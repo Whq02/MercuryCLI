@@ -289,7 +289,7 @@ src/tools/engines/web-search/duckduckgo.ts -> mercury/tools/engines/web-search/d
 src/tools/engines/web-search/brave.ts -> mercury/tools/engines/web-search/brave.qk
 src/tools/engines/web-search/tavily.ts -> mercury/tools/engines/web-search/tavily.qk
 src/tools/engines/web-search/officialSearch.ts -> mercury/tools/engines/web-search/officialSearch.qk
-src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google results in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
+src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google and Bing in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
 src/tools/engines/web-search/nativeSearchFamily.ts -> mercury/tools/engines/web-search/nativeSearchFamily.qk
 src/tools/engines/web-search/nativeSearchRequest.ts -> mercury/tools/engines/web-search/nativeSearchRequest.qk
 src/tools/engines/web-search/nativeSearch.ts -> mercury/tools/engines/web-search/nativeSearch.qk (no live progress rows: the reply is read whole)

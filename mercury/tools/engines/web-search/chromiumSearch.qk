@@ -1,69 +1,97 @@
 const SEARCH_RATE: searchPacing.SearchRatePolicy = { intervalMs: 3000, why: "Space searches apart and move on during a cooldown." }
+const OWNER_PREFIX = "web-search:"
+const GOOGLE_READY = "#search a[href] h3, #rso a[href] h3, #captcha-form, #topstuff .card-section, form[action*=sorry]"
+const BING_READY = "#b_results .b_algo h2 a[href], #b_results .b_no, #b_captcha, #b_challenge, #challenge-form"
 
-const READY = "#search a[href] h3, #rso a[href] h3, #captcha-form, #topstuff .card-section, form[action*=sorry]"
+type Engine = "google" | "bing"
 
-const RESULTS = `function results() {
-  if (location.hostname !== 'www.google.com' || location.pathname !== '/search') return { refused: true };
-  const root = document.querySelector('#rso') || document.querySelector('#search');
-  if (!root) return { refused: !!document.querySelector('form[action*="sorry"], #captcha-form') };
-  const hits = [];
-  for (const heading of root.querySelectorAll('a[href] h3')) {
-    const link = heading.closest('a[href]');
-    if (!heading.getClientRects().length || link.closest('[data-text-ad], [data-google-av-adk], #tads, #tadsb, nav, header, footer, aside, [role="dialog"]')) continue;
-    let url = new URL(link.href);
-    if (url.hostname === location.hostname && url.pathname === '/url') {
-      const dest = url.searchParams.get('q') || url.searchParams.get('url');
-      if (!dest || !URL.canParse(dest)) continue;
-      url = new URL(dest);
+const RESULTS = `function results(engine) {
+  const google = engine === 'google';
+  const site = google ? 'www.google.com' : 'www.bing.com';
+  if (location.hostname !== site || location.pathname !== '/search' || document.querySelector('#captcha-form, #b_captcha, #b_challenge, #challenge-form, form[action*=sorry]')) return {refused:true};
+  const headings = document.querySelectorAll(google ? '#rso a[href] h3, #search a[href] h3' : '#b_results .b_algo h2 a[href]');
+  function destination(a) {
+    const url = new URL(a.href);
+    if (url.hostname === site && google) {
+      const direct = a.dataset.href || a.dataset.url || url.searchParams.get('url') || url.searchParams.get('q');
+      if (direct && URL.canParse(direct)) return new URL(direct);
     }
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hostname === location.hostname || url.hostname === 'www.googleadservices.com') continue;
-    let snippet = '';
-    for (let box = link.parentElement; box && box !== root; box = box.parentElement) {
-      if (box.querySelectorAll('a[href] h3').length > 1) break;
-      const body = box.querySelector('[data-sncf], .VwiC3b, .IsZvec, .st');
-      if (body) { snippet = body.innerHTML; break; }
+    if (!google && url.hostname.endsWith('.bing.com') && url.pathname === '/ck/a') {
+      let to = url.searchParams.get('u') || '';
+      if (to.startsWith('a1')) {
+        const bytes = atob(to.slice(2).replaceAll('-', '+').replaceAll('_', '/'));
+        to = new TextDecoder().decode(Uint8Array.from(bytes, c => c.charCodeAt(0)));
+      }
+      return new URL(to);
     }
-    hits.push({title: heading.innerText, url: url.href, snippet});
+    return url;
   }
-  return { hits };
+  const hits = [];
+  for (const h of headings) {
+    const link = h.closest('a[href]');
+    if (link.closest('[data-text-ad], [data-google-av-adk], #tads, #tadsb, .b_ad, nav, header, footer, aside, [role="dialog"]')) continue;
+    let url;
+    try { url = destination(link); } catch { continue; }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hostname === site || url.hostname === 'www.googleadservices.com') continue;
+    let snippet = '';
+    if (!google) {
+      snippet = link.closest('.b_algo').querySelector('.b_caption p, .b_snippet, .b_lineclamp2')?.innerHTML || '';
+    } else {
+      for (let box = link.parentElement; box && box.id !== 'rso' && box.id !== 'search'; box = box.parentElement) {
+        if (box.querySelectorAll('a[href] h3').length > 1) break;
+        const body = box.querySelector('[data-sncf], .VwiC3b, .IsZvec, .st');
+        if (body) { snippet = body.innerHTML; break; }
+      }
+    }
+    hits.push({title: h.innerText || h.textContent, url: url.href, snippet});
+  }
+  return {hits};
 }`
+
+function ownerFor(owner: string): string {
+  return `${OWNER_PREFIX}${owner}`
+}
 
 function available(): bool uses files, shell {
   return opsSchema.browserToolEnabled() && browserResolver.resolveBrowser().ok != null
 }
 
-function refused(): searchContract.SearchOutcome uses clock, random {
-  const pause = searchPacing.noteRateLimited("google", 0)
-  return searchContract.searchFailure("rate-limited", "google", `cooling down ${searchPacing.secondsLeftLabel(pause)}`)
+function refused(engine: Engine): searchContract.SearchOutcome uses clock, random {
+  const pause = searchPacing.noteRateLimited(engine, 0)
+  return searchContract.searchFailure("rate-limited", engine, `cooling down ${searchPacing.secondsLeftLabel(pause)}`)
 }
 
-function readResults(mut w: sessionShapes.World, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout {
-  const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: "search", births: false, downloads: null })
-  const tab = session.tab
-  if (tab < 0) {
-    return searchContract.searchFailure("network", "google", session.state)
+function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout {
+  const google = engine == "google"
+  const base = google ? "https://www.google.com/search" : "https://www.bing.com/search"
+  let params = [["q", searchContract.operatorSearchQuery(request)]]
+  if (google) {
+    params.push(["hl", "en"])
   }
-  const url = searchContract.withQuery("https://www.google.com/search", [["q", searchContract.operatorSearchQuery(request)], ["hl", "en"]])
+  const url = searchContract.withQuery(base, params)
   const until = clock.now() + duckduckgo.REQUEST_TIMEOUT_MS
   const response = sessionNavigation.firstNavigation(w, tab, url, "domcontentloaded", duckduckgo.REQUEST_TIMEOUT_MS)
   if (response != null && response.status >= 400) {
     if (response.status == 403 || response.status == 429 || response.status == 503) {
-      return refused()
+      return refused(engine)
     }
-    return searchContract.searchFailure("network", "google", `HTTP ${response.status}`)
+    return searchContract.searchFailure("network", engine, `HTTP ${response.status}`)
   }
   const at = page.where(w, tab)
   if (at.p < 0) {
-    return searchContract.searchFailure("network", "google", "the results page closed")
+    return searchContract.searchFailure("network", engine, "the results page closed")
+  }
+  if (!w.holds[at.h].pages[at.p].url.startsWith(`${base}?`)) {
+    return refused(engine)
   }
   const frame = cdpPage.mainFrame(w, at.h, at.p)
-  cdpQuery.waitForSelector(w, at.h, at.target, frame, READY, "attached", until - clock.now()) catch (e: cdpQuery.WaitTimeout) {
-    return searchContract.searchFailure("network", "google", "the results did not load")
+  cdpQuery.waitForSelector(w, at.h, at.target, frame, google ? GOOGLE_READY : BING_READY, "attached", until - clock.now()) catch (e: cdpQuery.WaitTimeout) {
+    return searchContract.searchFailure("network", engine, "the results did not load")
   }
-  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", RESULTS, [], true, clock.now() + 3000)
+  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", RESULTS, [cdpPage.value(cdp.quote(engine))], true, clock.now() + 3000)
   const data = cdp.field(got, "value")
   if (cdp.flag(data, "refused")) {
-    return refused()
+    return refused(engine)
   }
   let hits: searchContract.SearchHit[] = []
   for (const row of cdp.list(data, "hits")) {
@@ -72,23 +100,53 @@ function readResults(mut w: sessionShapes.World, request: searchContract.SearchR
     if (parsed == null || privateHost.isPrivateReaderHost(parsed.hostname)) {
       continue
     }
-    const snippet = extractHtml.extractMainHtml(cdp.text(row, "snippet"))
-    hits.push({ title: jsSpace.collapse(cdp.text(row, "title")), url: link, snippet: htmlText.htmlToText(snippet.html), source_type: "google" })
+    const snippet = extractHtml.extractBody(cdp.text(row, "snippet"), true)
+    hits.push({ title: jsSpace.collapse(cdp.text(row, "title")), url: link, snippet: htmlText.htmlToText(snippet.html), source_type: engine })
   }
-  searchPacing.noteAnswered("google")
+  if (hits.length == 0) {
+    return searchContract.searchFailure("parse-failed", engine, "no result links on the page")
+  }
+  searchPacing.noteAnswered(engine)
   const filtered = searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? [])
-  return searchContract.searchSuccess("google", "chromium", searchContract.normaliseHits(filtered, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
+  return searchContract.searchSuccess(engine, "chromium", searchContract.normaliseHits(filtered, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
+}
+
+function attempt(mut w: sessionShapes.World, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
+  const left = searchPacing.searchTurn(engine, SEARCH_RATE)
+  if (left > 0) {
+    return searchContract.searchFailure("rate-limited", engine, `cooling down ${searchPacing.secondsLeftLabel(left)}`)
+  }
+  try {
+    const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: "search", births: false, downloads: null })
+    if (session.tab < 0) {
+      return searchContract.searchFailure("no-backend", engine, session.state)
+    }
+    return readResults(w, session.tab, engine, request)
+  } catch (e: cdp.Halted) {
+    return searchContract.searchFailure("aborted", engine, "")
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout) {
+    return searchContract.searchFailure("network", engine, "Chromium could not read the results")
+  }
+}
+
+function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  const request = json.parse<searchContract.SearchRequest>(body) catch {
+    return ""
+  }
+  owners.beginBrowserActivity(w)
+  let outcome = attempt(w, "google", request)
+  const failure = outcome.failure
+  if (failure != null && failure.kind != "aborted" && failure.kind != "no-backend") {
+    outcome = attempt(w, "bing", request)
+  }
+  owners.endBrowserActivity(w)
+  return json.stringify(outcome)
 }
 
 function search(request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
-  const left = searchPacing.searchTurn("google", SEARCH_RATE)
-  if (left > 0) {
-    return searchContract.searchFailure("rate-limited", "google", `cooling down ${searchPacing.secondsLeftLabel(left)}`)
+  const lane = BrowserTool.owner(use.seat)
+  const reply = browserActor.ask(ownerFor(lane), lane, json.stringify(request), use.seat)
+  return json.parse<searchContract.SearchOutcome>(reply) catch {
+    return searchContract.searchFailure("network", "google", "Chromium could not read the results")
   }
-  let w = sessionShapes.world(`search:${use.seat}:${use.id}`, use.seat == "" ? "main" : use.seat)
-  const outcome = readResults(w, request) catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout) {
-    searchContract.searchFailure("network", "google", "Chromium could not read the results")
-  }
-  owners.disposeBrowserOwner(w)
-  return outcome
 }
