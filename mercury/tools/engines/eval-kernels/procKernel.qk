@@ -3,7 +3,7 @@ const END_MARK_GRACE_MS = 1500
 const INTERRUPT_ESCALATION_MS = 2000
 
 type Kernel = { child: int, conn: int, token: string, count: int }
-type Started = { kernel: Kernel | null, error: string }
+type Started = { kernel: Kernel | null, error: resultText.Pair }
 type Stream = { sink: outputSink.Sink, held: string, marked: bool }
 
 function stream(): Stream {
@@ -73,10 +73,10 @@ function launch(language: string, interpreter: string, cwd: string, confined: bo
     const conn = admit(listener, child, token)
     network.close(listener)
     if (conn >= 0) {
-      return { kernel: { child, conn, token, count: 0 }, error: "" }
+      return { kernel: { child, conn, token, count: 0 }, error: { today: "", text: "" } }
     }
     shell.stop(child)
-    return { kernel: null, error: `${interpreter} started but the kernel handshake failed` }
+    return { kernel: null, error: resultText.format(evalResultWords.HANDSHAKE, [["interpreter", interpreter]]) }
   } catch {
     if (listener >= 0) {
       network.close(listener)
@@ -84,7 +84,7 @@ function launch(language: string, interpreter: string, cwd: string, confined: bo
     if (child >= 0) {
       shell.stop(child)
     }
-    return { kernel: null, error: `failed to spawn ${interpreter}` }
+    return { kernel: null, error: resultText.format(evalResultWords.START, [["interpreter", interpreter]]) }
   }
 }
 
@@ -97,7 +97,7 @@ door function start(language: string, interpreter: string, cwd: string, confined
   if (job != null) {
     return await job
   }
-  return { kernel: null, error: `failed to spawn ${interpreter}` }
+  return { kernel: null, error: resultText.format(evalResultWords.START, [["interpreter", interpreter]]) }
 }
 
 function dispose(kernel: Kernel) uses shell, network {

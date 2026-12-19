@@ -1,0 +1,73 @@
+const EMPTY: resultText.Pair = { today: "(the cell produced no output)", text: "(No cell output.)" }
+
+const BUDGET: resultText.Pair = { today: "the cell hit its {seconds}s runtime budget (bridge time excluded) and was interrupted — raise timeoutSeconds or pass 0 to disable", text: "The cell stopped at {seconds} seconds, not including bridge time. Set `timeoutSeconds` higher or use 0 for no maximum." }
+
+const WALL: resultText.Pair = { today: "the cell hit the hard wall-clock ceiling for one Eval call and was interrupted", text: "The cell stopped at the maximum time for one `Eval` call." }
+
+const ABORT: resultText.Pair = { today: "the cell was interrupted by the session (user abort)", text: "The user stopped the cell." }
+
+const LATE: resultText.Pair = { today: "an interrupt was requested but the cell had already settled", text: "The cell finished before the stop request." }
+
+const STUCK: resultText.Pair = { today: "the interrupt was not honoured in time (stuck native code?) — the kernel was killed and will be recreated on the next call", text: "The kernel did not stop in time. Native code can prevent a stop. The system stopped the kernel. The next call starts a new kernel." }
+
+const EXIT_STOP: resultText.Pair = { today: "the kernel exited while being interrupted — it will be recreated on the next call", text: "The kernel closed during the stop. The next call starts a new kernel." }
+
+const PY_OK: resultText.Pair = { today: "the kernel survived: variables are intact; pass reset:true if you want a clean runtime", text: "The kernel kept its variables. Use `reset:true` to start again." }
+
+const JS_STOP: resultText.Pair = { today: "the JS kernel was recreated after the interrupt: kernel state was reset (re-run your setup cell)", text: "The new JS kernel has no state after the stop. Run the setup cell again." }
+
+const RESET: resultText.Pair = { today: "the {lang} kernel was reset before this cell (other languages keep their state)", text: "The {lang} kernel restarted before this cell. Other languages keep their state." }
+
+const FRESH: resultText.Pair = { today: "a fresh {lang} kernel: earlier cells' variables are gone (re-run your setup cell)", text: "The new {lang} kernel has no previous variables. Run the setup cell again." }
+
+const CUT: resultText.Pair = { today: "the {lang} kernel was recreated after the interrupted cell; its bindings are gone, re-run your setup cell", text: "The new {lang} kernel has no bindings after the stop. Run the setup cell again." }
+
+const IDLE: resultText.Pair = { today: "the retained {lang} kernel had been reaped after {idle} idle — state was reset (re-run your setup cell)", text: "The {lang} kernel stopped after {idle} idle. It did not keep state. Run the setup cell again." }
+
+const DEAD: resultText.Pair = { today: "the retained kernel had died and was replaced before execution", text: "The kernel stopped. A new kernel started before this cell." }
+
+const RETRY: resultText.Pair = { today: "the kernel died mid-cell ({reason}) — replaced and the cell retried once on a fresh kernel", text: "The kernel stopped during the cell ({reason}). A new kernel ran the cell one more time." }
+
+const NO_RETRY: resultText.Pair = { today: "the kernel died mid-cell ({reason}) — not retried", text: "The kernel stopped during the cell ({reason}). No retry." }
+
+const TWICE: resultText.Pair = { today: "the kernel died mid-cell again ({reason}) — giving up after one retry", text: "The kernel stopped again during the cell ({reason}). No more retries after one retry." }
+
+const ABORTED: resultText.Pair = { today: "the kernel died mid-cell ({reason}) while the call was aborting — not retried", text: "The kernel closed during the cell ({reason}) during the stop request. No retry." }
+
+const DROPPED: resultText.Pair = { today: "{count} display(s) beyond the per-cell bounds were dropped", text: "The cell limit removed {count} displays." }
+
+const DISPLAY: resultText.Pair = { today: "… [display cut: {size} chars, the first {most} shown]", text: "… [First {most} of {size} characters.]" }
+
+const SPILL_FAILED: resultText.Pair = { today: "output was truncated and the spill write failed: {path}", text: "Output cut. The system did not save all output: {path}" }
+
+const SPILL_MAX: resultText.Pair = { today: "the spill artifact itself was capped (stream exceeded the spill ceiling)", text: "The saved output also reached its maximum size." }
+
+const SPILL: resultText.Pair = { today: "full output spilled: {path}{extra} — read it back with the Read tool", text: "Full output: {path}{extra}. Use `Read` to read it." }
+
+const BIND_JS: resultText.Pair = { today: "bindings that survived this failed cell: {names}", text: "The failed cell kept these bindings: {names}" }
+
+const BIND_JS_NONE: resultText.Pair = { today: "no top-level binding of this cell survived", text: "The cell kept no top-level bindings." }
+
+const BIND_LOST: resultText.Pair = { today: "; never bound (declared after the throw or uninitialised): {names}", text: ". Names not bound after the error or with no initial value: {names}" }
+
+const BIND_PY: resultText.Pair = { today: "bindings this failed cell made before the error (the kernel keeps them): {names}", text: "The kernel keeps the bindings made before the error: {names}" }
+
+const BIND_PY_NONE: resultText.Pair = { today: "this failed cell bound no new name before the error", text: "The cell bound no new name before the error." }
+
+const MODULE: resultText.Pair = { today: "this kernel is an ES module: `module`, `exports`, `__dirname` and `__filename` are not defined; `require()` resolves from the working directory; use `import { readFileSync } from 'node:fs'` at a cell's top level (it persists across cells) or `const fs = await import('node:fs')` anywhere; `process.cwd()` is the working directory", text: "This kernel is an `ES module`. It has no `module`, `exports`, `__dirname` or `__filename`. `require()` uses the working directory, `process.cwd()`. Use `import { readFileSync } from 'node:fs'` at the start of the cell to keep the import across cells. Use `const fs = await import('node:fs')` at any position." }
+
+const CRYPTO: resultText.Pair = { today: "the global `crypto` is the Web Crypto API (`subtle`, `randomUUID()`, `getRandomValues()`); Node's `createHash`, `createHmac` and `randomBytes` come from `import { createHash } from 'node:crypto'` or `await import('node:crypto')`", text: "The global `crypto` is Web Crypto (`subtle`, `randomUUID()`, `getRandomValues()`). For Node `createHash`, `createHmac` and `randomBytes`, use `import { createHash } from 'node:crypto'` or `await import('node:crypto')`." }
+
+const CLAMP: resultText.Pair = { today: "timeoutSeconds clamped to {value} s (the maximum)", text: "`timeoutSeconds` set to the maximum: {value} seconds." }
+
+const SHOT: resultText.Pair = { today: "(image not inlined — could not read {path} ({reason}))", text: "(No inline image. The system cannot read {path}: {reason})" }
+
+const NO_RUNTIME: resultText.Pair = { today: "No eval language is currently available.", text: "No `Eval` language is available." }
+
+const UNAVAILABLE: resultText.Pair = { today: "{lang} is unavailable on this machine{why}. {rest}", text: "{lang} is not available here{why}. {rest}" }
+
+const START: resultText.Pair = { today: "failed to spawn {interpreter}", text: "Cannot start {interpreter}." }
+
+const HANDSHAKE: resultText.Pair = { today: "{interpreter} started but the kernel handshake failed", text: "{interpreter} started. The kernel did not confirm the connection." }
+
+const EXIT: resultText.Pair = { today: "the kernel exited with code {code}", text: "Kernel exit code: {code}." }

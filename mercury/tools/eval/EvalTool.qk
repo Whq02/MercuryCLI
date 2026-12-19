@@ -11,7 +11,7 @@ type Outcome = {
   bridgeTools: { calls: int, elapsedMs: int, made: evalContracts.EvalBridgeCall[] }
 }
 
-function composeResultText(output: Outcome): string {
+function composeResultText(output: Outcome, modelNotes?: string[], errorText?: string): string {
   let parts: string[] = []
   if (output.status != "ok") {
     parts.push(`[cell ${output.status}]`)
@@ -26,7 +26,7 @@ function composeResultText(output: Outcome): string {
     if (d.mime == "text/plain" || d.mime == "text/markdown" || d.mime == "application/json") {
       const most = evalContracts.EVAL_MAX_DISPLAY_CHARS
       const size = d.data.length > most ? utf8.count(d.data) : d.data.length
-      const cut = size > most ? `\n… [display cut: ${size} chars, the first ${most} shown]` : ""
+      const cut = size > most ? "\n" + resultText.fill(modelNotes == null ? evalResultWords.DISPLAY.today : evalResultWords.DISPLAY.text, [["size", String(size)], ["most", String(most)]]) : ""
       parts.push(`${d.mime == "application/json" ? "[json]\n" : ""}${size > most ? utf8.slice(d.data, 0, most) : d.data}${cut}`)
     }
   }
@@ -35,35 +35,36 @@ function composeResultText(output: Outcome): string {
   }
   const fault = output.error
   if (fault != null) {
-    parts.push(`${fault.name}: ${fault.value}${fault.traceback != "" ? `\n${fault.traceback}` : ""}`)
+    const value = errorText ?? fault.value
+    parts.push(`${fault.name}: ${value}${fault.traceback != "" ? `\n${fault.traceback}` : ""}`)
   }
   for (const item of output.samples) {
     parts.push(`[sample] ${item.title} v${item.version} → ${item.url}${item.ask ? ` · asked: ${item.ask}` : ""}`)
   }
-  for (const note of output.annotations) {
+  for (const note of modelNotes ?? output.annotations) {
     parts.push(`[note] ${note}`)
   }
   if (output.bridgeTools.calls > 0) {
     parts.push(prompts.bridgeToolsNote(output.bridgeTools.calls))
   }
-  return parts.length == 0 ? "(the cell produced no output)" : parts.join("\n")
+  return parts.length == 0 ? modelNotes == null ? evalResultWords.EMPTY.today : evalResultWords.EMPTY.text : parts.join("\n")
 }
 
-function cellResult(id: string, output: Outcome, model: string): dialog.Part uses files {
+function cellResult(id: string, output: Outcome, model: string, modelNotes: string[], errorText?: string): dialog.Part uses files {
   const shot = output.screenshot
   if (shot == null || !factsCapabilities.modelReceivesImageBlocks(model)) {
-    return result(id, output, null)
+    return result(id, output, null, modelNotes, errorText)
   }
   const path = shot.inlinePath ?? shot.imagePath
   const bytes = files.read(path) catch (e) {
     const reason = e.kind == "NotFound" ? `ENOENT: no such file or directory, open '${path}'` : `EACCES: permission denied, open '${path}'`
-    return result(id, output, null, `\n(image not inlined — could not read ${path} (${reason}))`)
+    return result(id, output, null, modelNotes, errorText, resultText.format(evalResultWords.SHOT, [["path", path], ["reason", reason]]))
   }
   const media = shot.inlinePath != null && shot.inlineMediaType == "image/jpeg" ? "image/jpeg" : "image/png"
-  return result(id, output, { media, data: wirebase64.encode(httpwire.bytes(bytes)) })
+  return result(id, output, { media, data: wirebase64.encode(httpwire.bytes(bytes)) }, modelNotes, errorText)
 }
 
-function result(id: string, output: Outcome, screenshot: dialog.Picture | null, note: string = ""): dialog.Part {
+function result(id: string, output: Outcome, screenshot: dialog.Picture | null, modelNotes: string[], errorText?: string, note?: resultText.Pair): dialog.Part {
   let images: dialog.Picture[] = []
   if (screenshot != null) {
     images.push(screenshot)
@@ -73,5 +74,7 @@ function result(id: string, output: Outcome, screenshot: dialog.Picture | null, 
       images.push({ media: d.mime, data: d.data })
     }
   }
-  return { kind: "result", id, text: composeResultText(output) + note, failed: output.status != "ok", images, toolUseResult: wirecore.parse(json.stringify(output)) }
+  const text = composeResultText(output) + (note == null ? "" : "\n" + note.today)
+  const adapted = composeResultText(output, modelNotes, errorText) + (note == null ? "" : "\n" + note.text)
+  return { kind: "result", id, text, modelText: resultText.changed(text, adapted), failed: output.status != "ok", images, toolUseResult: wirecore.parse(json.stringify(output)) }
 }

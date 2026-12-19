@@ -1457,11 +1457,8 @@ function browserAttachedTabs(endpoint: string, product: string, count: int): str
 const BROWSER_ATTACHED_NOTE = "  note: this is the user's own browser \u{2014} every origin asks before its first read and its first act; op:\"open\" adds a tab here; op:\"close\" detaches and leaves the browser and these tabs open"
 function bridgeToolsNote(calls: int): string { return `[Bridge tools: ${calls} calls.]` }
 
-const EVAL_SPILL_CAPPED = "the spill artifact itself was capped (stream exceeded the spill ceiling)"
 
-function evalSpilled(path: string, withStderr: bool): string { return `full output spilled: ${path}${withStderr ? " (+ .stderr.txt)" : ""} \u{2014} read it back with the Read tool` }
 
-function evalSpillFailed(path: string): string { return `output was truncated and the spill write failed: ${path}` }
 
 const SKILL_DESCRIPTION = "Runs a skill by name, with optional arguments \u{2014} inline in this conversation, or in a forked crewmate when the skill declares one. The skills on offer ride in system-reminder messages in this conversation; a user's \"slash command\" or \"/something\" means a skill."
 const SKILL_SCHEMA = '{"type":"object","properties":{"skill":{"type":"string","description":"The skill\'s name, or \\"<extension>:<skill>\\" for an extension skill"},"args":{"description":"Optional arguments passed to the skill","type":"string"}},"required":["skill"]}'

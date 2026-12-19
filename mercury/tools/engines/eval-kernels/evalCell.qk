@@ -3,7 +3,7 @@ type Pending = { ticket: int, id: string, started: int, kind: string, name: stri
 type Cell = {
   exit: int, status: EvalTool.Status, stopped: string, escalated: bool, called: bool, id: string, limit: int,
   out: procKernel.Stream, err: procKernel.Stream, bridge: evalBridge.Bridge,
-  displays: evalContracts.EvalDisplay[], dropped: int, resultRepr?: string, error?: EvalTool.Failure,
+  displays: evalContracts.EvalDisplay[], dropped: int, resultRepr?: string, error?: EvalTool.Failure, modelError?: string,
   survived?: string[], declared?: string[], runtimeMs: int, bridgeMs: int,
 }
 
@@ -195,16 +195,20 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
   return cell
 }
 
-function failureNotes(lang: string, cell: Cell): string[] {
-  let notes: string[] = []
+function combined(first: resultText.Pair, second: resultText.Pair): resultText.Pair {
+  return { today: first.today + second.today, text: first.text + second.text }
+}
+
+function failureNotes(lang: string, cell: Cell): resultText.Pair[] {
+  let notes: resultText.Pair[] = []
   const survived = cell.survived
   if (survived != null) {
     if (lang == "js") {
       const lost = (cell.declared ?? []).filter(n => !survived.includes(n))
-      const kept = survived.length > 0 ? `bindings that survived this failed cell: ${survived.join(", ")}` : "no top-level binding of this cell survived"
-      notes.push(lost.length > 0 ? `${kept}; never bound (declared after the throw or uninitialised): ${lost.join(", ")}` : kept)
+      const kept = survived.length > 0 ? resultText.format(evalResultWords.BIND_JS, [["names", survived.join(", ")]]) : evalResultWords.BIND_JS_NONE
+      notes.push(lost.length > 0 ? combined(kept, resultText.format(evalResultWords.BIND_LOST, [["names", lost.join(", ")]])) : kept)
     } else {
-      notes.push(survived.length > 0 ? `bindings this failed cell made before the error (the kernel keeps them): ${survived.join(", ")}` : "this failed cell bound no new name before the error")
+      notes.push(survived.length > 0 ? resultText.format(evalResultWords.BIND_PY, [["names", survived.join(", ")]]) : evalResultWords.BIND_PY_NONE)
     }
   }
   if (lang == "js" && cell.error != null) {
@@ -213,25 +217,25 @@ function failureNotes(lang: string, cell: Cell): string[] {
   return notes
 }
 
-function cancelReasonNote(reason: string, limit: int): string {
+function cancelReasonNote(reason: string, limit: int): resultText.Pair {
   if (reason == "budget") {
-    return `the cell hit its ${limit / 1000}s runtime budget (bridge time excluded) and was interrupted — raise timeoutSeconds or pass 0 to disable`
+    return resultText.format(evalResultWords.BUDGET, [["seconds", String(limit / 1000)]])
   }
-  return reason == "wall" ? "the cell hit the hard wall-clock ceiling for one Eval call and was interrupted" : "the cell was interrupted by the session (user abort)"
+  return reason == "wall" ? evalResultWords.WALL : evalResultWords.ABORT
 }
 
-function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initial: string[], retry: bool): dialog.Part uses files, shell, random {
+function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initial: resultText.Pair[], retry: bool): dialog.Part uses files, shell, random {
   let notes = initial
   let status = cell.status
   if (cell.stopped != "" && cell.exit != -1) {
     status = "cancelled"
-    notes.push(cell.escalated ? "the interrupt was not honoured in time (stuck native code?) — the kernel was killed and will be recreated on the next call" : "the kernel exited while being interrupted — it will be recreated on the next call")
+    notes.push(cell.escalated ? evalResultWords.STUCK : evalResultWords.EXIT_STOP)
     notes.push(cancelReasonNote(cell.stopped, cell.limit))
   } else if (status == "cancelled") {
     notes.push(cancelReasonNote(cell.stopped, cell.limit))
-    notes.push(input.language == "js" ? "the JS kernel was recreated after the interrupt: kernel state was reset (re-run your setup cell)" : "the kernel survived: variables are intact; pass reset:true if you want a clean runtime")
+    notes.push(input.language == "js" ? evalResultWords.JS_STOP : evalResultWords.PY_OK)
   } else if (cell.stopped != "") {
-    notes.push("an interrupt was requested but the cell had already settled")
+    notes.push(evalResultWords.LATE)
   }
   if (status == "error") {
     notes.push(...failureNotes(input.language, cell))
@@ -240,14 +244,14 @@ function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initi
   if (status != "ok" || retry || evalBridge.anyFailed(bridge)) {
     const line = evalBridge.nestedCallsLine(bridge, retry ? evalBridge.opened(bridge.use, bridge.cwd) : null)
     if (line != null) {
-      notes.push(line)
+      notes.push({ today: line, text: line })
     }
   }
   const stdout = outputSink.finalize(cell.out.sink)
   const stderr = outputSink.finalize(cell.err.sink)
   const spillPath = stdout.truncated || stderr.truncated ? spilled(cell.id, cell.out.sink, cell.err.sink, notes) : null
   if (cell.dropped > 0) {
-    notes.push(`${cell.dropped} display(s) beyond the per-cell bounds were dropped`)
+    notes.push(resultText.format(evalResultWords.DROPPED, [["count", String(cell.dropped)]]))
   }
   let elapsedMs = 0
   let ok = 0
@@ -264,9 +268,9 @@ function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initi
       made.push(call)
     }
   }
-  return EvalTool.cellResult(id, { screenshot: bridge.screenshot, language: input.language, title: input.title, status, executionCount: count, stdout, stderr, displays: cell.displays, resultRepr: cell.resultRepr, error: cell.error, samples: bridge.samples, annotations: notes, runtimeMs: cell.runtimeMs, bridgeMs: cell.bridgeMs, spillPath, bridgeTools: { calls: bridge.made.length, elapsedMs, made } }, bridge.use.model)
+  return EvalTool.cellResult(id, { screenshot: bridge.screenshot, language: input.language, title: input.title, status, executionCount: count, stdout, stderr, displays: cell.displays, resultRepr: cell.resultRepr, error: cell.error, samples: bridge.samples, annotations: notes.map(n => n.today), runtimeMs: cell.runtimeMs, bridgeMs: cell.bridgeMs, spillPath, bridgeTools: { calls: bridge.made.length, elapsedMs, made } }, bridge.use.model, notes.map(n => n.text), cell.modelError)
 }
-function spilled(id: string, out: outputSink.Sink, err: outputSink.Sink, mut notes: string[]): string uses files, shell, random {
+function spilled(id: string, out: outputSink.Sink, err: outputSink.Sink, mut notes: resultText.Pair[]): string uses files, shell, random {
   const dir = toolResultStorage.getToolResultsDir() ?? `${settings.home() ?? "."}/eval/spill`
   const base = `${dir}/eval-${id}`
   const stdoutPath = `${base}.stdout.txt`
@@ -279,12 +283,12 @@ function spilled(id: string, out: outputSink.Sink, err: outputSink.Sink, mut not
       files.write(`${base}.stderr.txt`, errCapture.text)
     }
   } catch (e: files.NotFound | files.Denied) {
-    notes.push(prompts.evalSpillFailed(e.path))
+    notes.push(resultText.format(evalResultWords.SPILL_FAILED, [["path", e.path]]))
     return ""
   }
   if (outCapture.capped || errCapture.capped) {
-    notes.push(prompts.EVAL_SPILL_CAPPED)
+    notes.push(evalResultWords.SPILL_MAX)
   }
-  notes.push(prompts.evalSpilled(stdoutPath, errCapture.text.length > 0))
+  notes.push(resultText.format(evalResultWords.SPILL, [["path", stdoutPath], ["extra", errCapture.text.length > 0 ? " (+ .stderr.txt)" : ""]]))
   return stdoutPath
 }
