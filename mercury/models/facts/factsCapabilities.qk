@@ -528,6 +528,17 @@ function modelSupportsStructuredOutputs(model: string): bool uses files, shell {
   return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes(firstPartyIds.CLAUDE_SONNET_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_5.value) || canonical.includes(firstPartyIds.CLAUDE_FABLE_5.value) || canonical.includes(firstPartyIds.CLAUDE_SONNET_4_6.value) || canonical.includes(firstPartyIds.CLAUDE_SONNET_4_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_1.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_6.value) || canonical.includes(firstPartyIds.CLAUDE_HAIKU_4_5.value)
 }
 
+function modelSupportsMidConversationSystem(model: string): bool uses shell, files {
+  if (!providers.isFirstPartyAnthropicBaseUrl()) return false
+  const name = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return [
+    firstPartyIds.CLAUDE_FABLE_5.value, firstPartyIds.CLAUDE_FABLE_5_1.value, firstPartyIds.CLAUDE_FABLE_5_2.value,
+    firstPartyIds.CLAUDE_MYTHOS_5.value, firstPartyIds.CLAUDE_MYTHOS_5_1.value, firstPartyIds.CLAUDE_MYTHOS_5_2.value,
+    firstPartyIds.CLAUDE_OPUS_4_8.value, firstPartyIds.CLAUDE_OPUS_5.value, firstPartyIds.CLAUDE_OPUS_5_5.value,
+    firstPartyIds.CLAUDE_SONNET_5_5.value, firstPartyIds.CLAUDE_HAIKU_5_5.value
+  ].includes(name)
+}
+
 function modelSupportsMessageEffort(model: string): bool uses shell, files {
   if (!providers.isFirstPartyAnthropicBaseUrl()) {
     return false
