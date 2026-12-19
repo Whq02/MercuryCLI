@@ -40,6 +40,7 @@ type PermissionDecisionReason =
 type PermissionResult = {
   behavior: "allow" | "deny" | "ask" | "passthrough",
   message: string,
+  modelMessage?: string,
   decisionReason?: PermissionDecisionReason,
   updatedInput?: json.Value,
   suggestions?: PermissionUpdate[],
@@ -53,6 +54,7 @@ type PermissionResult = {
 type PermissionExplanation = { risk: RiskLevel, explanation: string, reasoning: string, riskStatement: string }
 
 type ToolPermissionContext = {
+  invocationHistory?: dialog.Turn[],
   mode: permissionMode.PermissionMode,
   baseTools?: string[],
   alwaysAllowRules: Map<string, string[]>,

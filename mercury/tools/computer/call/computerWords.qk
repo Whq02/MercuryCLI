@@ -1,6 +1,4 @@
-type RefPick = { kind: "element", element: desktopDriver.DesktopTreeElement } | { kind: "refusal", refusal: string }
-
-const REF_CHANGED = "its row or the rows around it changed since the tree was read \u{2014} read the tree again"
+type RefPick = { kind: "element", element: desktopDriver.DesktopTreeElement } | { kind: "refusal", refusal: resultText.Pair }
 
 function interruptedText(action: string): string {
   return computerResult.interrupted(action).today
@@ -45,7 +43,7 @@ function frontmostWords(driver: desktopDriver.DesktopDriver, known: desktopDrive
 function readRefElement(owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, ref: int, map: desktopSession.ScreenMap | null): RefPick {
   const elements = screenMap.resolveTreeRef(owner, app, tree, ref)
   if (elements.length == 0) {
-    return { kind: "refusal", refusal: screenMap.treeRefChanged(owner, app, tree, ref) ? `read ref ${ref}: ${REF_CHANGED}` : `read ref ${ref}: unavailable or stale \u{2014} read tree and use its current ref` }
+    return { kind: "refusal", refusal: screenMap.treeRefChanged(owner, app, tree, ref) ? computerResult.join([`read ref ${ref}: `, computerResultWords.OLD_REF]) : resultText.format(computerResultWords.REF_MISSING, [["ref", `${ref}`]]) }
   }
   const pick = fastRoad.targetElement({ ...tree, elements }, {}, map, null)
   if (pick.kind == "refusal") {
@@ -54,28 +52,29 @@ function readRefElement(owner: string, app: desktopDriver.DesktopApplication, tr
   return { kind: "element", element: pick.element }
 }
 
-function heldWords(tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk): string {
+function heldWords(tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk): resultText.Pair {
   const past = `(the tree goes on past ${fastRoad.walkStopWords(tree, walk)})`
   const nth = target.nth
-  const tail = nth == null ? `1 match in the part walked ${past}, so a second match further on is not ruled out` : `match ${nth} of ${held.of} in the part walked ${past}; the part not walked may hold others`
-  return `${metaComputer.targetWords(target)}: ${tail}`
+  const tail = nth == null ? resultText.format(computerResultWords.HELD_ONE, [["past", past]]) : resultText.format(computerResultWords.HELD_N, [["nth", `${nth}`], ["count", `${held.of}`], ["past", past]])
+  return computerResult.join([metaComputer.targetWords(target), ": ", tail])
 }
 
-function heldTargetWords(action: string, owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null): string {
+function heldTargetWords(action: string, owner: string, app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null): resultText.Pair {
   const ref = screenMap.addTreeRef(owner, app, tree, held.index)
   if (ref == null) {
-    return `${action} refused: ${heldWords(tree, target, held, walk)} \u{2014} read the tree and act on its row by ref`
+    return computerResult.join([`${action} refused: `, heldWords(tree, target, held, walk), " \u{2014} ", computerResultWords.BY_REF])
   }
-  return `${action} not done: ${heldWords(tree, target, held, walk)} \u{2014} act on it by ref\n${fastRoad.candidateWords([held.element], map, ref)}`
+  return computerResult.join([`${action} not done: `, heldWords(tree, target, held, walk), " \u{2014} ", computerResultWords.USE_REF, "\n", fastRoad.candidateWords([held.element], map, ref)])
 }
 
-function heldFarEndWords(tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk): string {
-  return `drag refused: ${heldWords(tree, target, held, walk)} \u{2014} the far end of a drag takes no ref: give it as toX/toY from a screenshot`
+function heldFarEndWords(tree: desktopDriver.DesktopTree, target: fastRoad.ElementTarget, held: fastRoad.HeldTarget, walk: fastRoad.TreeWalk): resultText.Pair {
+  return computerResult.join(["drag refused: ", heldWords(tree, target, held, walk), " \u{2014} ", computerResultWords.DRAG_END])
 }
 
-function readWords(label: string, text: string, truncated: bool): string {
+function readWords(label: string, text: string, truncated: bool): resultText.Pair {
   const cut = truncated || computerSchema.utf16Length(text) > 20000
-  return `read ${label}: ${json.stringify(text.slice(0, 20000))}${cut ? "\ntruncated: read stops at 20000 characters" : ""}`
+  const data = `read ${label}: ${json.stringify(text.slice(0, 20000))}`
+  return cut ? computerResult.join([data, computerResultWords.READ_CUT], "\n") : computerResult.pair(data)
 }
 
 function wholeOf(value: float | null, otherwise: int): int {
@@ -92,38 +91,38 @@ function treeLimitsOf(input: computerSchema.ComputerInput): desktopDriver.Deskto
   return { depth, count, scope: input.scope ?? "window" }
 }
 
-function cutWords(tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, raise: string, again: string): string {
+function cutWords(tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, raise: resultText.Pair, again: resultText.Pair): resultText.Pair {
   const cut = tree.cut
   if (cut != null) {
-    return `${cut} \u{2014} ${raise}`
+    return computerResult.join([cut, raise], " \u{2014} ")
   }
   const reason = tree.reason
   if (reason == desktopDriver.TREE_UNANSWERED_REASON) {
-    return `${reason} \u{2014} ${again}`
+    return computerResult.join([reason, again], " \u{2014} ")
   }
-  return `${fastRoad.walkStopWords(screenMap.treeOf(tree), walk)} \u{2014} act on a row shown here by its ref, or use a screenshot for the rest`
+  return computerResult.join([fastRoad.walkStopWords(screenMap.treeOf(tree), walk), computerResultWords.TREE_REST], " \u{2014} ")
 }
 
-function treeWords(app: desktopDriver.DesktopApplication, tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null, points: bool): string {
+function treeWords(app: desktopDriver.DesktopApplication, tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null, points: bool): resultText.Pair {
   const deepest = fastRoad.deepestOf(tree.elements)
-  let lines = [`tree: ${app.name} \u{2014} ${tree.elements.length} element${tree.elements.length == 1 ? "" : "s"} to depth ${deepest}`]
+  let lines: computerResult.Words[] = [`tree: ${app.name} \u{2014} ${tree.elements.length} element${tree.elements.length == 1 ? "" : "s"} to depth ${deepest}`]
   for (const element of tree.elements) {
     lines.push(screenMap.outlineRowWords(element, map, points))
   }
   const scope = tree.scope
-  lines.push(scope == null ? "scope not reported by this driver" : `scope ${scope}`)
+  lines.push(scope == null ? computerResultWords.NO_SCOPE : `scope ${scope}`)
   const pageNote = fastRoad.pageContentNote(app, screenMap.treeOf(tree))
-  if (pageNote != "") {
+  if (pageNote != null) {
     lines.push(pageNote)
   }
   if (tree.truncated) {
-    lines.push(`truncated: the tree goes on past ${cutWords(tree, walk, "narrow with root or find, raise limit or depth to read more, or act on what is shown", "read again, narrow with root or find, or act on what is shown")}`)
+    lines.push(computerResult.join([computerResultWords.TREE_CUT, cutWords(tree, walk, computerResultWords.RAISE_TREE, computerResultWords.RETRY_TREE)]))
   }
-  return lines.join("\n")
+  return computerResult.join(lines, "\n")
 }
 
-function fieldsWords(app: desktopDriver.DesktopApplication, tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null, points: bool): string {
-  let rows: string[] = []
+function fieldsWords(app: desktopDriver.DesktopApplication, tree: screenMap.DesktopOutline, walk: fastRoad.TreeWalk, map: desktopSession.ScreenMap | null, points: bool): resultText.Pair {
+  let rows: computerResult.Words[] = []
   for (const element of tree.elements) {
     const secure = element.role.includes("Secure")
     const value = element.value ?? ""
@@ -142,11 +141,11 @@ function fieldsWords(app: desktopDriver.DesktopApplication, tree: screenMap.Desk
     }
     rows.push(parts.join(" "))
   }
-  let lines = [`fields: ${app.name} \u{2014} ${rows.length} control${rows.length == 1 ? "" : "s"}`, ...rows]
+  let lines: computerResult.Words[] = [`fields: ${app.name} \u{2014} ${rows.length} control${rows.length == 1 ? "" : "s"}`, ...rows]
   if (tree.truncated) {
-    lines.push(`truncated: more controls past ${cutWords(tree, walk, "raise limit, or narrow with root", "read again, or narrow with root")}`)
+    lines.push(computerResult.join([computerResultWords.FIELDS_CUT, cutWords(tree, walk, computerResultWords.RAISE_FIELDS, computerResultWords.RETRY_FIELDS)]))
   }
-  return lines.join("\n")
+  return computerResult.join(lines, "\n")
 }
 
 function factsLine(driver: desktopDriver.DesktopDriver, map: desktopSession.ScreenMap | null, front: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null): string uses files, shell, clock, screen {

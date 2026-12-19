@@ -1,4 +1,4 @@
-type ActWords = { ok: bool, aborted: bool, words: string, text: string }
+type ActWords = { ok: bool, aborted: bool, words: computerResult.Words, text: computerResult.Words }
 
 type ActRun = { action: string, fault: ActWords | null }
 
@@ -18,11 +18,11 @@ const TEXT_ENTRY_ROLE = regex.compile("^AX(?:TextField|TextArea|ComboBox|SearchF
 const LINE_OR_TAB = regex.compile("[\\n\\t]", "")
 const LETTER_OR_NUMBER_END = regex.compile("[\\p{L}\\p{N}]$", "u")
 
-function done(words: string): ActWords {
+function done(words: computerResult.Words): ActWords {
   return { ok: true, aborted: false, words, text: "" }
 }
 
-function failedWith(text: string): ActWords {
+function failedWith(text: computerResult.Words): ActWords {
   return { ok: false, aborted: false, words: "", text }
 }
 
@@ -129,7 +129,7 @@ function stepped(mut run: ActRun, answer: desktopDriver.DesktopAnswer<desktopDri
 function tap(driver: desktopDriver.DesktopDriver, mut run: ActRun, keys: string): bool uses files, shell, clock, screen {
   const chord = keyChord.parseKeyChord(keys)
   if (chord.kind == "refused") {
-    run.fault = failedWith(`${run.action} failed: ${chord.reason.today}`)
+    run.fault = failedWith(computerResult.reason(computerResultWords.FAILED, run.action, chord.reason))
     return false
   }
   return stepped(run, driver.keyTap(chord.chord.key, chord.chord.modifiers))
@@ -154,7 +154,7 @@ function up(driver: desktopDriver.DesktopDriver, mut run: ActRun, modifiers: des
 }
 
 function failed(run: ActRun): ActWords {
-  return run.fault ?? failedWith(`${run.action} failed: the desktop driver answered nothing`)
+  return run.fault ?? failedWith(resultText.format(computerResultWords.DRIVER_EMPTY, [["action", run.action]]))
 }
 
 function scrolledWords(plan: computerPlan.ActPlan): string {
@@ -261,13 +261,13 @@ function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.
     }
   }
   if (opened == "unread") {
-    return failedWith(`file failed: the window's tree could not be read, so whether ${startWords(input, null)} opened a file dialog is unknown \u{2014} nothing typed; take a screenshot and drive the dialog with key and type`)
+    return failedWith(resultText.format(computerResultWords.FILE_TREE, [["start", startWords(input, null)]]))
   }
   if (opened == "unmet") {
-    return failedWith(`file failed: ${startWords(input, null)} opened no file dialog within ${pause}ms \u{2014} nothing typed; take a screenshot and re-issue`)
+    return failedWith(resultText.format(computerResultWords.FILE_TIMEOUT, [["start", startWords(input, null)], ["pause", `${pause}`]]))
   }
   if (opened == "field") {
-    return failedWith(`file failed: ${startWords(input, null)} opened a dialog whose focus is a text field (a Save panel or a form), not a file-open dialog \u{2014} nothing typed; take a screenshot`)
+    return failedWith(resultText.format(computerResultWords.FILE_FIELD, [["start", startWords(input, null)]]))
   }
   const steps = fileDialogKeys(path)
   for (let at = 0; at < steps.length; at += 1) {
@@ -301,12 +301,12 @@ function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.
   }
   const left = awaitDialog(driver, watch, state => state == "none", closed, before)
   if (left == "unread") {
-    return failedWith(`file failed: the window's tree could not be read after ${path}, so whether the dialog closed is unknown \u{2014} take a screenshot`)
+    return failedWith(resultText.format(computerResultWords.FILE_UNKNOWN, [["path", path]]))
   }
   if (left == "unmet") {
-    return failedWith(`file failed: the file dialog is still open after ${path} \u{2014} it may not accept that path; take a screenshot`)
+    return failedWith(resultText.format(computerResultWords.FILE_OPEN, [["path", path]]))
   }
-  return done(`file ${startWords(input, null)} \u{2190} ${paths.basename(filesPath.style(), path)} \u{2192} ${pointWords(point)}${scrolledWords(plan)} \u{b7} the dialog opened and closed`)
+  return done(computerResult.join([`file ${startWords(input, null)} \u{2190} ${paths.basename(filesPath.style(), path)} \u{2192} ${pointWords(point)}${scrolledWords(plan)} \u{b7} `, computerResultWords.DIALOG_CLOSED]))
 }
 
 function shown(text: string): string {
@@ -418,7 +418,7 @@ function performFill(driver: desktopDriver.DesktopDriver, input: computerSchema.
   }
   const short = (held: string): bool => held != "" && held != text && text.endsWith(held)
   const doneWords = (held: string | null, how: string): ActWords => done(`fill ${startWords(input, null)} \u{2190} ${length} chars by keystrokes${how} \u{2192} ${valueWords(held)}${scrolledWords(plan)}`)
-  const undone = (held: string, times: string): ActWords => failedWith(`fill failed: ${shown(text)} was typed into ${startWords(input, null)} by keystrokes${times} and the field holds ${shown(held)} \u{2014} click the field, then send key ${chord} and type the text as separate calls`)
+  const undone = (held: string, times: string): ActWords => failedWith(resultText.format(computerResultWords.FILL_MISMATCH, [["sent", shown(text)], ["target", startWords(input, null)], ["times", times], ["held", shown(held)], ["chord", chord]]))
   const paged = files.system() == "macos" && (before == null || fastRoad.bearsPage(front, before) != false)
   const first = typed(paged ? computerSchema.FILL_SELECT_MS : 0, 1)
   if (!first.done) {
@@ -537,5 +537,5 @@ function performAct(driver: desktopDriver.DesktopDriver, input: computerSchema.C
       return done(`hold ${input.key ?? ""} ${input.durationMs ?? 0.0}ms`)
     }
   }
-  return failedWith(`${input.action} is not an act`)
+  return failedWith(resultText.format(computerResultWords.NOT_ACT, [["action", input.action]]))
 }

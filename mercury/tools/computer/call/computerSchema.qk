@@ -77,11 +77,6 @@ const TREE_LIMIT_CAP = 2000
 const TREE_DEPTH_REACH = 128
 const TREE_LIMIT_REACH = 12000
 
-const NO_SCREENSHOT = "no screenshot yet \u{2014} coordinates are pixels of the last screenshot; take one first"
-const SCREENSHOT_GONE = "the last screenshot is no longer in the conversation \u{2014} coordinates are pixels of a screenshot you can see; take a new one first"
-const SCREENSHOT_UNSEEN = "the last screenshot was taken in this same message \u{2014} you have not seen it; take the screenshot alone, then the region or the act"
-const SCREENSHOT_SUPERSEDED = "screenshot taken by an earlier step but not returned: the terminal text below is this answer's content, so the previous screenshot's coordinates still apply \u{2014} take the screenshot alone to see it"
-
 function modifierKey(modifier: string): desktopDriver.DesktopModifier {
   switch (modifier) {
     case "Shift":
@@ -133,9 +128,9 @@ function usesScreenshotPixels(step: ComputerInput): bool {
   return (step.x != null && step.y != null) || (step.toX != null && step.toY != null) || step.region != null || scrollsAtCentre(step)
 }
 
-function ignoredWords(action: string, ignored: string[]): string {
-  const tail = ignored.includes("settleMs") && action != "wait" ? "; wait is the action that waits" : ""
-  return `ignored: ${ignored.join(", ")} \u{2014} this ${action} does not use ${ignored.length == 1 ? "it" : "them"}${tail}`
+function ignoredWords(action: string, ignored: string[]): resultText.Pair {
+  const note = resultText.format(computerResultWords.IGNORED, [["fields", ignored.join(", ")], ["action", action], ["them", ignored.length == 1 ? "it" : "them"]])
+  return ignored.includes("settleMs") && action != "wait" ? computerResult.join([note, computerResultWords.WAIT_ACTION]) : note
 }
 
 function definitelyTakesImage(step: ComputerInput, sequence: ComputerInput): bool {

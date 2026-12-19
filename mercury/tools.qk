@@ -238,7 +238,9 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use, keeps: ((given: 
     if (use.program != null) {
       bridgeProgress.denied(use.id)
     }
-    return dialog.result(use.id, cut(prompts.toolUseError(toolExecution.refusalWords(t, given, decision))), true)
+    const original = toolExecution.refusalWords(t, given, decision)
+    const model = decision.modelMessage
+    return dialog.result(use.id, cut(prompts.toolUseError(original)), true, model == null ? null : cut(prompts.toolUseError(model)))
   }
   const final = decision.updatedInput ?? given
   if (keeps != null && !keeps(final)) {

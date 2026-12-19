@@ -139,7 +139,7 @@ function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput,
       return computerResult.join([label, ": ", refusal])
     }
     if (sawDefiniteShot && computerSchema.usesScreenshotPixels(step)) {
-      return resultText.format(computerResultWords.STEP_PIXELS, [["label", label], ["action", step.action], ["why", computerSchema.SCREENSHOT_UNSEEN]])
+      return computerResult.join([label, ": ", computerResult.reason(computerResultWords.REFUSED, step.action, computerResultWords.UNSEEN)])
     }
     if (computerSchema.definitelyTakesImage(step, sequence)) {
       sawDefiniteShot = true

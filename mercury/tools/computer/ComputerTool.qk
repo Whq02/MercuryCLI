@@ -47,14 +47,14 @@ function computerPrompt(): string {
   return deferredPrompts.COMPUTER_PROMPT
 }
 
-function denied(message: string, reason: string): permissions.PermissionResult {
+function denied(message: computerResult.Words, reason: string): permissions.PermissionResult {
   return computerShot.denied(message, reason)
 }
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
   const posture = desktopSession.desktopPostureRefusal(seat)
   if (posture != null && seat == "") {
-    return denied(posture.today, "desktop session policy")
+    return denied(posture, "desktop session policy")
   }
   const input = computerSchema.read(given) catch {
     return { behavior: "allow", message: "", updatedInput: given }
@@ -81,14 +81,15 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   const driver = resolution.driver
   const front = driver.frontmostApplication()
   if (front.state != "ok") {
-    return denied(`Computer ${input.action} refused: the application in front could not be read \u{2014} ${front.error.note}`, "the application in front is unknown")
+    return denied(resultText.format(computerResultWords.FRONT_UNKNOWN, [["action", input.action], ["why", front.error.note]]), "the application in front is unknown")
   }
+  const history = context.invocationHistory ?? []
   let app = front.value
-  const home = desktopSession.noteTurnHome(owner, desktopSession.turnKeyOf(chat.history()), { identity: app.identity, name: app.name })
+  const home = desktopSession.noteTurnHome(owner, desktopSession.turnKeyOf(history), { identity: app.identity, name: app.name })
   if (input.action == "focusApp") {
     const find = driver.findApplication
     if (find == null) {
-      return denied("focusApp is unavailable in this desktop driver", "application lookup unavailable")
+      return denied(computerResultWords.FOCUS_MISSING, "application lookup unavailable")
     }
     const focus = input.focusApp
     const target = find(focus == null ? "" : focus.name)
@@ -97,7 +98,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     }
     app = target.value
   }
-  const planned = computerPlan.planOf(owner, chat.history(), input, [])
+  const planned = computerPlan.planOf(owner, history, input, computerShot.toolUseIdsOfParent(history))
   if (planned.kind == "refusal") {
     return denied(planned.refusal, "the act has no screenshot frame")
   }

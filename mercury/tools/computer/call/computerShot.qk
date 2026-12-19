@@ -1,24 +1,25 @@
-type Shot = { kind: "shot", line: string, imagePath: string, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap } | { kind: "failed", aborted: bool, text: string }
+type Shot = { kind: "shot", line: resultText.Pair, imagePath: string, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap } | { kind: "failed", aborted: bool, text: computerResult.Words }
 
-type Framed = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: "refusal", text: string }
+type Framed = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: "refusal", text: resultText.Pair }
 
 type ShotAsk = { toolUseId: string, wanted: int | null, label: string | null, region: desktopDriver.DesktopBounds | null, settleMs: float, full: bool, requestedScale: float | null, publish: bool, sameMessage: string[], compareMap: desktopSession.ScreenMap | null, compare: bool, kept: desktopSession.DesktopFrame | null }
 
-function failedShot(text: string): Shot {
+function failedShot(text: computerResult.Words): Shot {
   return { kind: "failed", aborted: false, text }
 }
 
 function framePixel(map: desktopSession.ScreenMap | null, history: dialog.Turn[], x: float, y: float, sameMessage: string[]): Framed {
   if (map == null) {
-    return { kind: "refusal", text: computerSchema.NO_SCREENSHOT }
+    return { kind: "refusal", text: computerResultWords.NO_FRAME }
   }
   if (map.toolUseId != "" && !screenshotRetention.screenshotVisibleInContext(history, map.toolUseId)) {
-    return { kind: "refusal", text: sameMessage.includes(map.toolUseId) ? computerSchema.SCREENSHOT_UNSEEN : computerSchema.SCREENSHOT_GONE }
+    return { kind: "refusal", text: sameMessage.includes(map.toolUseId) ? computerResultWords.UNSEEN : computerResultWords.FRAME_GONE }
   }
   const point = screenMap.pointOfPixel(map, x, y)
   if (point.kind == "outside") {
-    const tail = map.region == true ? `coordinates refer to this region (origin ${map.originX},${map.originY} pt); take a full screenshot with full:true to return` : "take a screenshot and use its pixels"
-    return { kind: "refusal", text: `(${x}, ${y}) is outside the last screenshot (${point.imageWidth}\u{d7}${point.imageHeight} px) \u{2014} ${tail}` }
+    const tail: resultText.Pair = map.region == true ? resultText.format(computerResultWords.ZOOM, [["x", `${map.originX}`], ["y", `${map.originY}`]]) : computerResultWords.NEW_PIXELS
+    const bounds = resultText.format(computerResultWords.OUTSIDE_FRAME, [["x", `${x}`], ["y", `${y}`], ["width", `${point.imageWidth}`], ["height", `${point.imageHeight}`]])
+    return { kind: "refusal", text: computerResult.join([bounds, tail]) }
   }
   return { kind: "point", point: point.point }
 }
@@ -64,7 +65,7 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   }
   const list = displays.value.displays
   if (list.length == 0) {
-    return failedShot("screenshot failed: no display is attached")
+    return failedShot(computerResultWords.DISPLAY_MISSING)
   }
   const map = desktopSession.screenOf(owner)
   const region = ask.region
@@ -102,7 +103,7 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   let frontApp: desktopDriver.DesktopApplication | null = null
   if (front != null) {
     if (front.state != "ok" || front.value.bounds == null) {
-      return failedShot("screenshot failed: the front window frame is unavailable \u{2014} use full:true for the display")
+      return failedShot(computerResultWords.FRAME_MISSING)
     }
     frontApp = front.value
   }
@@ -120,7 +121,7 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
       }
     }
     if (window == null) {
-      return failedShot("screenshot failed: the front window is outside the attached displays \u{2014} use full:true")
+      return failedShot(computerResultWords.FRAME_OUTSIDE)
     }
   }
   if (index == null) {
@@ -145,7 +146,7 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
     }
   }
   if (display == null) {
-    return failedShot(`screenshot failed: display ${index ?? -1} is not one of the displays \u{2014} displays lists ${list.map(d => `${d.index}`).join(", ")}`)
+    return failedShot(resultText.format(computerResultWords.DISPLAY_INVALID, [["index", `${index ?? -1}`], ["displays", list.map(d => `${d.index}`).join(", ")]]))
   }
   let captured: fastRoad.CaptureFrame | null = null
   try {
@@ -158,12 +159,12 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
     if (frontApp != null) {
       const after = driver.frontmostApplication()
       if (after.state != "ok" || !fastRoad.sameWindow(frontApp, after.value)) {
-        return failedShot("screenshot failed: the front window changed during capture \u{2014} re-issue")
+        return failedShot(computerResultWords.SHOT_CHANGED)
       }
     }
   } catch (e: fastRoad.CaptureFailed) {
     if (chat.stopped()) {
-      return { kind: "failed", aborted: true, text: computerWords.interruptedText("screenshot") }
+      return { kind: "failed", aborted: true, text: computerResult.interrupted("screenshot") }
     }
     return failedShot(`screenshot failed: ${e.note}`)
   } catch (e: imageProcessor.ProcessorFault) {
@@ -178,13 +179,13 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   }
   const dimensions = imageProcessorJs.imageDimensionsFromHeader(scaled)
   if (dimensions == null) {
-    return failedShot("screenshot failed: the scaled image has no readable dimensions")
+    return failedShot(computerResultWords.SIZE_MISSING)
   }
   const file = desktopSession.screenshotPath(ask.label ?? `display-${display.index}`) catch {
-    return failedShot("screenshot failed: the shots folder could not be made")
+    return failedShot(computerResultWords.SHOT_FOLDER)
   }
   files.write(file, capture.png) catch {
-    return failedShot(`screenshot failed: ${file} could not be written`)
+    return failedShot(resultText.format(computerResultWords.SHOT_WRITE, [["file", file]]))
   }
   desktopSession.pruneDesktopShots(paths.dirname(filesPath.style(), file), desktopSession.DESKTOP_SHOTS_KEEP)
   let imageWidth = dimensions.width
@@ -193,18 +194,18 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   let inlineMediaType: string | null = null
   if (factsCapabilities.modelReceivesImageBlocks(model)) {
     const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(scaled, scaled.length, "png", { role: "tool-result", model, imagesInRequest: 0 }) catch (e: imageResizer.ImageResizeError) {
-      return failedShot(`screenshot could not be prepared for the model: ${e.message}`)
+      return failedShot(resultText.format(computerResultWords.SHOT_PREPARE, [["reason", e.message]]))
     }
     const header = imageProcessorJs.imageDimensionsFromHeader(resized.buffer)
     if (header == null) {
-      return failedShot("screenshot could not be prepared for the model: the inline screenshot has no readable dimensions")
+      return failedShot(computerResultWords.INLINE_SIZE)
     }
     imageWidth = header.width
     imageHeight = header.height
     if (resized.buffer != capture.png) {
       inlinePath = `${file}.inline`
       files.write(`${file}.inline`, resized.buffer) catch {
-        return failedShot(`screenshot could not be prepared for the model: ${file}.inline could not be written`)
+        return failedShot(resultText.format(computerResultWords.INLINE_WRITE, [["file", file]]))
       }
       inlineMediaType = `image/${resized.mediaType}`
     }
@@ -219,19 +220,20 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   const prior = ask.compare ? ask.compareMap : map
   const changedFrame = prior != null && (prior.displayId != shown.displayId || prior.originX != shown.originX || prior.originY != shown.originY || prior.pointWidth != shown.pointWidth || prior.pointHeight != shown.pointHeight || prior.imageWidth != shown.imageWidth || prior.imageHeight != shown.imageHeight)
   const ratio: float = shown.imageWidth / shown.pointWidth
-  const resizedNote = imageWidth != dimensions.width || imageHeight != dimensions.height ? "; resized for the model route" : ""
-  const scaleWords = `scale ${ratio.toFixed(3)} px/pt (native fraction ${factor}${resizedNote})`
-  const changedWords = changedFrame ? "; frame changed: display, region or route image limits changed \u{2014} previous coordinates do not apply" : ""
-  let windowWords = ""
+  const resized = imageWidth != dimensions.width || imageHeight != dimensions.height
+  const scaleWords = computerResult.join([`scale ${ratio.toFixed(3)} px/pt (native fraction ${factor}`, resized ? computerResultWords.SCALED : "", ")"])
+  const changedWords: computerResult.Words = changedFrame ? computerResultWords.RESHAPED : ""
+  let windowWords: computerResult.Words = ""
   if (region != null || window != null) {
-    const cut = zoomed != null ? `, cut from the ${zoomed.imageWidth}\u{d7}${zoomed.imageHeight} px screenshot a further region is measured in` : ""
-    windowWords = `; coordinates now refer to this ${region != null ? "region" : "window"} (origin ${shown.originX},${shown.originY} pt)${cut}; full:true takes a full screenshot of the display`
+    const cut = zoomed == null ? computerResult.pair("") : resultText.format(computerResultWords.ZOOM_SIZE, [["width", `${zoomed.imageWidth}`], ["height", `${zoomed.imageHeight}`]])
+    const slots: resultText.Slots = [["area", region != null ? "region" : "window"], ["x", `${shown.originX}`], ["y", `${shown.originY}`]]
+    windowWords = { today: resultText.fill(computerResultWords.WINDOW.today, [...slots, ["cut", cut.today]]), text: resultText.fill(computerResultWords.WINDOW.text, [...slots, ["cut", cut.text]]) }
   }
   if (ask.publish) {
     desktopSession.setScreen(owner, shown)
   }
   desktopSession.noteScreenshot(owner, shown.toolUseId, file)
-  const line = `screenshot: ${file} \u{2014} display ${display.index} (${screenMap.screenMapSizeWords(shown)}) at scale ${factor} \u{b7} ${scaleWords}${changedWords}${windowWords} \u{b7} ${computerWords.factsLine(driver, shown, null)}`
+  const line = computerResult.join([`screenshot: ${file} \u{2014} display ${display.index} (${screenMap.screenMapSizeWords(shown)}) at scale ${factor} \u{b7} `, scaleWords, changedWords, windowWords, ` \u{b7} ${computerWords.factsLine(driver, shown, null)}`])
   return { kind: "shot", line, imagePath: file, inlinePath, inlineMediaType, screen: shown }
 }
 
@@ -286,6 +288,7 @@ function ruleVerdict(context: permissions.ToolPermissionContext, content: string
   return rule == null ? null : rule.ruleBehavior
 }
 
-function denied(message: string, reason: string): permissions.PermissionResult {
-  return { behavior: "deny", message, decisionReason: { type: "other", reason } }
+function denied(message: computerResult.Words, reason: string): permissions.PermissionResult {
+  const words = computerResult.pair(message)
+  return { behavior: "deny", message: words.today, modelMessage: resultText.changed(words.today, words.text), decisionReason: { type: "other", reason } }
 }

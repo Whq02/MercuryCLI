@@ -1,8 +1,8 @@
 type CallRun = { result: computerResult.Words, outcome: dialog.ToolEffectOutcome, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap | null, claimedForAct: bool, contentShown: bool, matched?: bool, observed?: string }
 
-type OmittedShot = { line: string, imagePath: string }
+type OmittedShot = { line: resultText.Pair, imagePath: string }
 
-type Call = { run: CallRun, input: computerSchema.ComputerInput, ignored: string[], owner: string, use: tool.Use, toolUseId: string, sameMessage: string[], kept: desktopSession.DesktopFrame | null, shotLines: string[], omittedShots: OmittedShot[], activeShotLine: string | null, startedAt: int, position?: string }
+type Call = { run: CallRun, input: computerSchema.ComputerInput, ignored: string[], owner: string, use: tool.Use, toolUseId: string, sameMessage: string[], kept: desktopSession.DesktopFrame | null, shotLines: resultText.Pair[], omittedShots: OmittedShot[], activeShotLine: resultText.Pair | null, startedAt: int, position?: string }
 
 type ComputerAnswer = { data: computerSchema.ComputerOutput, modelText?: string, effect: dialog.ToolEffect, matched?: bool, observed?: string }
 
@@ -27,7 +27,7 @@ function takeShot(mut call: Call, driver: desktopDriver.DesktopDriver, wanted: i
   return computerShot.takeScreenshot(call.owner, driver, call.use.history, call.use.model, { toolUseId: call.toolUseId, wanted, label, region: call.input.region, settleMs, full: call.input.full == true, requestedScale: call.input.scale, publish: true, sameMessage: call.sameMessage, compareMap: null, compare: false, kept: call.kept })
 }
 
-function adoptShot(mut call: Call, line: string, imagePath: string, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap) {
+function adoptShot(mut call: Call, line: resultText.Pair, imagePath: string, inlinePath: string | null, inlineMediaType: string | null, screen: desktopSession.ScreenMap) {
   const previous = call.run.imagePath
   const active = call.activeShotLine
   if (previous != null && active != null) {
@@ -88,7 +88,7 @@ function computerAnswer(given: json.Value, use: tool.Use, inSequence: bool, fron
     call.run.outcome = "failed"
     const checked = desktopSession.consumeCheckedAct(owner, input.action)
     if (driver.findApplication == null || driver.activateApplication == null) {
-      call.run.result = "focusApp is unavailable in this desktop driver"
+      call.run.result = computerResultWords.FOCUS_MISSING
       return finish(call)
     }
     return focusAppRoad(call, driver, checked)
@@ -125,7 +125,7 @@ function computerAnswer(given: json.Value, use: tool.Use, inSequence: bool, fron
       if (input.clipboard == true) {
         const readClipboard = driver.readClipboard
         if (readClipboard == null) {
-          call.run.result = "read clipboard is unavailable in this desktop driver"
+          call.run.result = computerResultWords.CLIPBOARD_MISSING
         } else {
           const clipboard = readClipboard()
           if (clipboard.state != "ok") {
@@ -155,7 +155,7 @@ function computerAnswer(given: json.Value, use: tool.Use, inSequence: bool, fron
       }
     }
     default: {
-      call.run.result = `${input.action} is not an action of this tool`
+      call.run.result = resultText.format(computerResultWords.NOT_ACTION, [["action", input.action]])
       call.run.outcome = "failed"
     }
   }
@@ -170,7 +170,7 @@ function screenshotRoad(mut call: Call, driver: desktopDriver.DesktopDriver, tur
       call.run.result = terminalApps.readTerminalText(driver, turnFront.value, null)
       call.run.outcome = "succeeded"
     } catch (e: terminalApps.TerminalUnread) {
-      call.run.result = `screenshot failed: ${computerAct.faultNote(e.note)}`
+      call.run.result = computerResult.terminalFailure("screenshot", e)
       call.run.outcome = "failed"
     }
     return
@@ -198,7 +198,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
     const checked = desktopSession.consumeCheckedAct(call.owner, "wait")
     const back = turnFront.state == "ok" ? computerPlan.frontAfterCard(driver, checked, turnFront.value) : null
     if (turnFront.state != "ok" || (back == null && checked != null && checked.app.identity != turnFront.value.identity)) {
-      call.run.result = "wait refused: the application changed since the permission check \u{2014} re-issue for the application in front"
+      call.run.result = computerResultWords.WAIT_APP
       call.run.outcome = "failed"
       return
     }
@@ -212,7 +212,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
     while (true) {
       const before = driver.frontmostApplication()
       if (before.state != "ok" || !fastRoad.sameWindow(before.value, app)) {
-        call.run.result = "wait refused: the front window changed while waiting \u{2014} re-issue"
+        call.run.result = computerResultWords.WAIT_FRONT
         call.run.outcome = "failed"
         return
       }
@@ -224,7 +224,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
         return
       }
       if (after.state != "ok" || !fastRoad.sameWindow(after.value, app)) {
-        call.run.result = "wait refused: the front window changed while reading \u{2014} re-issue"
+        call.run.result = computerResultWords.WAIT_READ
         call.run.outcome = "failed"
         return
       }
@@ -254,7 +254,8 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
     metAfterMs = clock.now() - waitStarted
     const captchaWords = lastTree == null ? "" : computerPlan.captchaLine(lastTree, app)
     if (!matched) {
-      call.run.result = `wait timed out after ${pause}ms: ${metaComputer.waitConditionWords(until)} \u{b7} last tree: ${lastSize < 0 ? "unavailable" : `${lastSize} elements`}${returned}${captchaWords}`
+      const timeout = resultText.format(computerResultWords.TIMED_OUT, [["ms", `${pause}`], ["condition", metaComputer.waitConditionWords(until)], ["tree", lastSize < 0 ? "unavailable" : `${lastSize} elements`]])
+      call.run.result = computerResult.join([timeout, returned, captchaWords])
       call.run.outcome = "failed"
       return
     }
@@ -272,12 +273,12 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
   }
   const shot = takeShot(call, driver, null, input.label, 0.0)
   if (shot.kind == "failed") {
-    call.run.result = shot.aborted ? computerResult.interrupted("wait") : `wait ${until != null ? metaComputer.waitConditionWords(until) : `${pause}ms`} \u{b7} ${shot.text}`
+    call.run.result = shot.aborted ? computerResult.interrupted("wait") : computerResult.join([`wait ${until != null ? metaComputer.waitConditionWords(until) : `${pause}ms`} \u{b7} `, shot.text])
     call.run.outcome = "failed"
     return
   }
   adoptShot(call, shot.line, shot.imagePath, shot.inlinePath, shot.inlineMediaType, shot.screen)
-  call.run.result = `wait ${head} \u{b7} ${shot.line}${waitNote}`
+  call.run.result = computerResult.join([`wait ${head} \u{b7} `, shot.line, waitNote])
   call.run.outcome = "succeeded"
 }
 
@@ -335,12 +336,12 @@ function readRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   const back = computerPlan.frontAfterCard(driver, checked, turnFront)
   const app = back == null ? turnFront : back.front
   if (back == null && checked != null && checked.app.identity != app.identity) {
-    call.run.result = "read refused: the application changed since the permission check \u{2014} re-issue"
+    call.run.result = computerResultWords.READ_APP
     return
   }
   const readElement = driver.readElement
   if (readElement == null) {
-    call.run.result = "read is unavailable in this desktop driver"
+    call.run.result = computerResultWords.READ_MISSING
     return
   }
   const tree = driver.accessibilityTree(app, computerWords.treeLimitsOf(input))
@@ -353,14 +354,14 @@ function readRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   if (ref != null) {
     const pick = computerWords.readRefElement(owner, app, tree.value, ref, desktopSession.screenOf(owner))
     if (pick.kind == "refusal") {
-      call.run.result = `read refused: ${pick.refusal}`
+      call.run.result = computerResult.reason(computerResultWords.REFUSED, "read", pick.refusal)
       return
     }
     element = pick.element
   } else {
     const pick = fastRoad.targetElement(tree.value, input.target ?? {}, desktopSession.screenOf(owner), null)
     if (pick.kind == "refusal") {
-      call.run.result = `read refused: ${pick.refusal}`
+      call.run.result = computerResult.reason(computerResultWords.REFUSED, "read", pick.refusal)
       return
     }
     element = pick.element
@@ -368,7 +369,7 @@ function readRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   }
   const before = driver.frontmostApplication()
   if (before.state != "ok" || !fastRoad.sameWindow(before.value, app)) {
-    call.run.result = "read refused: the front window changed while reading \u{2014} re-issue"
+    call.run.result = computerResultWords.READ_FRONT
     return
   }
   const sources = element.sourceIndices ?? []
@@ -378,7 +379,7 @@ function readRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
     let truncated = false
     for (const index of sources) {
       if (index >= tree.value.elements.length) {
-        call.run.result = computerAct.faultText("read", { kind: "input", note: "the referenced text changed \u{2014} read tree again" })
+        call.run.result = computerResult.reason(computerResultWords.FAILED, "read", computerResultWords.STALE_VALUE)
         return
       }
       const source = tree.value.elements[index]
@@ -401,7 +402,7 @@ function readRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
         }
         const got = full.value
         if (got == null) {
-          call.run.result = computerAct.faultText("read", { kind: "input", note: "the referenced text has no readable value" })
+          call.run.result = computerResult.reason(computerResultWords.FAILED, "read", computerResultWords.NO_VALUE)
           return
         }
         texts.push(got.text)
@@ -419,18 +420,18 @@ function readRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   }
   const after = driver.frontmostApplication()
   if (after.state != "ok" || !fastRoad.sameWindow(after.value, app)) {
-    call.run.result = "read refused: the front window changed while reading \u{2014} re-issue"
+    call.run.result = computerResultWords.READ_FRONT
     return
   }
   if (text == null) {
-    call.run.result = "read failed: the element has no readable text or value"
+    call.run.result = computerResultWords.READ_EMPTY
     return
   }
   if (checked == null || !checked.viaGrant) {
     desktopSession.approveApp(owner, { identity: app.identity, name: app.name })
   }
   const label = json.stringify(text.title ?? element.title ?? text.role)
-  call.run.result = `${computerWords.readWords(label, text.text, text.truncated == true)}${back != null ? `\n${back.returned}` : ""}${computerPlan.captchaLine(tree.value, app)}`
+  call.run.result = computerResult.join([computerWords.readWords(label, text.text, text.truncated == true), back != null ? `\n${back.returned}` : "", computerPlan.captchaLine(tree.value, app)])
   call.run.outcome = "succeeded"
 }
 
@@ -440,7 +441,7 @@ function treeRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   const back = computerPlan.frontAfterCard(driver, checked, turnFront)
   const app = back == null ? turnFront : back.front
   if (back == null && judged != null && judged.identity != app.identity) {
-    call.run.result = `tree refused: the screen moved from ${judged.name} (${judged.identity}) to ${app.name} (${app.identity}) between the permission check and the read \u{2014} nothing read; re-issue`
+    call.run.result = resultText.format(computerResultWords.TREE_FRONT, [["old", judged.name], ["oldId", judged.identity], ["app", app.name], ["id", app.identity]])
     call.run.outcome = "failed"
     return
   }
@@ -455,7 +456,7 @@ function treeRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   const walk = fastRoad.treeWalkOf(tree.value, limits, started)
   const after = driver.frontmostApplication()
   if (after.state != "ok" || !fastRoad.sameWindow(after.value, app)) {
-    call.run.result = `${input.action} refused: the front window changed while reading \u{2014} re-issue`
+    call.run.result = resultText.format(computerResultWords.READ_MOVED, [["action", input.action]])
     call.run.outcome = "failed"
     return
   }
@@ -471,14 +472,14 @@ function treeRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   const rootTarget = computerSchema.rootTarget(input)
   if (rootRef != null) {
     if (screenMap.treeRefChanged(owner, app, tree.value, rootRef)) {
-      call.run.result = `${input.action} refused: ref:${rootRef}: ${computerWords.REF_CHANGED}`
+      call.run.result = computerResult.join([`${input.action} refused: ref:${rootRef}: `, computerResultWords.OLD_REF])
       call.run.outcome = "failed"
       return
     }
     const named = screenMap.resolveTreeRef(owner, app, tree.value, rootRef)
     const pick = fastRoad.targetElement({ ...tree.value, elements: named, truncated: tree.value.truncated && named.length != 1 }, {}, null, null)
     if (pick.kind == "refusal") {
-      call.run.result = `${input.action} refused: ref:${rootRef}${pick.refusal}`
+      call.run.result = computerResult.join([`${input.action} refused: ref:${rootRef}`, pick.refusal])
       call.run.outcome = "failed"
       return
     }
@@ -486,14 +487,16 @@ function treeRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
   } else if (rootTarget != null) {
     if (fastRoad.targetMatchIndices(tree.value, rootTarget).length == 0) {
       const note = fastRoad.pageContentNote(app, tree.value)
-      call.run.result = `${input.action} refused: ${metaComputer.targetWords(rootTarget)}: 0 matches \u{2014} read tree or take a screenshot${note != "" ? `\n${note}` : ""}`
+      const missing = resultText.format(computerResultWords.NO_MATCH, [["target", metaComputer.targetWords(rootTarget)]])
+      const why = note == null ? missing : computerResult.join([missing, note], "\n")
+      call.run.result = computerResult.reason(computerResultWords.REFUSED, input.action, why)
       call.run.outcome = "failed"
       return
     }
     const pick = fastRoad.targetElement(tree.value, rootTarget, map, null)
     if (pick.kind == "refusal") {
       const held = pick.held
-      call.run.result = held != null ? computerWords.heldTargetWords(input.action, owner, app, tree.value, rootTarget, held, walk, map) : `${input.action} refused: ${pick.refusal}`
+      call.run.result = held != null ? computerWords.heldTargetWords(input.action, owner, app, tree.value, rootTarget, held, walk, map) : computerResult.reason(computerResultWords.REFUSED, input.action, pick.refusal)
       call.run.outcome = "failed"
       return
     }
@@ -531,7 +534,7 @@ function treeRoad(mut call: Call, driver: desktopDriver.DesktopDriver, checked: 
     try {
       call.run.result = terminalApps.readTerminalText(driver, app, tree.value)
     } catch (e: terminalApps.TerminalUnread) {
-      call.run.result = `tree failed: ${computerAct.faultNote(e.note)}`
+      call.run.result = computerResult.terminalFailure("tree", e)
       call.run.outcome = "failed"
       return
     }
@@ -550,7 +553,7 @@ function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, check
   const find = driver.findApplication
   const activate = driver.activateApplication
   if (find == null || activate == null) {
-    call.run.result = "focusApp is unavailable in this desktop driver"
+    call.run.result = computerResultWords.FOCUS_MISSING
     return finish(call)
   }
   const focus = input.focusApp
@@ -560,7 +563,7 @@ function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, check
     return finish(call)
   }
   if (checked != null && checked.app.identity != target.value.identity) {
-    call.run.result = "focusApp refused: the destination application changed since the permission check \u{2014} re-issue"
+    call.run.result = computerResultWords.FOCUS_APP
     return finish(call)
   }
   const front = driver.frontmostApplication()
@@ -576,7 +579,7 @@ function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, check
   if (!alreadyFront) {
     const current = driver.frontmostApplication()
     if (current.state != "ok" || !fastRoad.sameWindow(current.value, front.value)) {
-      call.run.result = "focusApp refused: the front window changed before focus \u{2014} re-issue"
+      call.run.result = computerResultWords.FOCUS_FRONT
       return finish(call)
     }
     const claim = desktopClaim.claimDesktop({ identity: target.value.identity, name: target.value.name })
@@ -587,7 +590,7 @@ function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, check
     call.run.claimedForAct = true
     const ready = driver.frontmostApplication()
     if (ready.state != "ok" || !fastRoad.sameWindow(ready.value, front.value)) {
-      call.run.result = "focusApp refused: the front window changed before focus \u{2014} re-issue"
+      call.run.result = computerResultWords.FOCUS_FRONT
       return finish(call)
     }
     desktopSession.setDrivingApp({ identity: target.value.identity, name: target.value.name })
@@ -598,7 +601,7 @@ function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, check
     }
     const after = driver.frontmostApplication()
     if (after.state != "ok" || after.value.identity != target.value.identity || after.value.pid != target.value.pid) {
-      call.run.result = `focusApp failed: ${target.value.name} did not come to the front`
+      call.run.result = resultText.format(computerResultWords.FOCUS_FAILED, [["name", target.value.name]])
       return finish(call)
     }
     focused = after.value
@@ -650,7 +653,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   if (judged != null && judged.identity != live.identity) {
     const back = computerPlan.frontAfterCard(driver, checked, front)
     if (back == null) {
-      return refused(call, `${input.action} refused: the screen moved from ${judged.name} (${judged.identity}) to ${live.name} (${live.identity}) between the permission check and the act \u{2014} nothing done; take a screenshot and re-issue`)
+      return refused(call, resultText.format(computerResultWords.ACT_APP, [["action", input.action], ["old", judged.name], ["oldId", judged.identity], ["app", live.name], ["id", live.identity]]))
     }
     front = back.front
     live = { identity: back.front.identity, name: back.front.name }
@@ -665,7 +668,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
     if (!(pass == 0 && known != null)) {
       const read = driver.frontmostApplication()
       if (read.state != "ok") {
-        return refused(call, `${input.action} refused: the front window changed before the act \u{2014} nothing done; take a screenshot and re-issue`)
+        return refused(call, resultText.format(computerResultWords.ACT_FRONT, [["action", input.action]]))
       }
       atAct = read.value
     }
@@ -677,12 +680,15 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
       }
     }
     if (!sameBounds(atAct, front)) {
-      return refused(call, `${input.action} refused: the front window changed before the act \u{2014} nothing done; take a screenshot and re-issue`)
+      return refused(call, resultText.format(computerResultWords.ACT_FRONT, [["action", input.action]]))
     }
     const targeting = computerPlan.resolveActTargets(driver, input, front, plan, owner, desktopSession.screenOf(owner))
     const resolvedTerminal = targeting == null ? computerPlan.ownTerminalRefusal(driver, input, front, plan) : null
-    if (targeting != null || resolvedTerminal != null) {
-      return refused(call, targeting ?? resolvedTerminal ?? "")
+    if (targeting != null) {
+      return refused(call, targeting)
+    }
+    if (resolvedTerminal != null) {
+      return refused(call, resolvedTerminal)
     }
     const challenge = challengeRoad(call, plan, front, challengeAnswered || pass > 0)
     if (challenge == "asked") {
@@ -703,11 +709,12 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   call.run.claimedForAct = true
   const ready = driver.frontmostApplication()
   if (ready.state != "ok" || !fastRoad.sameWindow(ready.value, front)) {
-    return refused(call, `${input.action} refused: the front window changed before the act \u{2014} nothing done; take a screenshot and re-issue`)
+    return refused(call, resultText.format(computerResultWords.ACT_FRONT, [["action", input.action]]))
   }
   desktopSession.setDrivingApp({ identity: live.identity, name: live.name })
   const map = desktopSession.screenOf(owner)
-  const unscrolled = computerPlan.scrollClippedEnds(driver, input, plan, ready.value, map) ?? computerPlan.settleActPoints(driver, input, plan, ready.value, map)
+  const scrolled = computerPlan.scrollClippedEnds(driver, input, plan, ready.value, map)
+  const unscrolled = scrolled == null ? computerPlan.settleActPoints(driver, input, plan, ready.value, map) : scrolled
   if (unscrolled != null) {
     driver.releaseAll()
     return refused(call, unscrolled)
@@ -728,7 +735,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   call.run.outcome = "succeeded"
   const label = input.label
   if (label != null && label != "") {
-    act.words = `${act.words} \u{b7} ${label}`
+    act.words = computerResult.join([act.words, label], " \u{b7} ")
   }
   const deadline = clock.now() + settleMs
   const quiet = fastRoad.quiet(watch, settleMs)
@@ -743,7 +750,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
     call.run.result = act.words
     return finish(call)
   }
-  let shotWords = ""
+  let shotWords: computerResult.Words = ""
   let shotTaken = false
   if (input.capture == true) {
     const shot = computerShot.takeScreenshot(owner, driver, call.use.history, call.use.model, { toolUseId: call.toolUseId, wanted: wholeDisplay(input.display), label: input.label, region: input.region, settleMs: 0.0 + remaining, full: input.full == true, requestedScale: input.scale, publish: true, sameMessage: call.sameMessage, compareMap: null, compare: false, kept: call.kept })
@@ -758,7 +765,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   const settled = fastRoad.settledObservation(driver, { app: ready.value, tree: plan.beforeTree }, shotTaken ? 0 : remaining, input.verify == true)
   const beforeSeen: fastRoad.DesktopObservation = { app: ready.value, tree: plan.beforeTree }
   const facts = shotTaken ? shotWords : computerWords.factsLine(driver, desktopSession.screenOf(owner), null)
-  call.run.result = `${act.words} \u{b7} ${facts}\n${fastRoad.stateWord(beforeSeen, settled.observation, settled.changed)} \u{b7} ${fastRoad.treeObservation(settled.observation)}`
+  call.run.result = computerResult.join([act.words, " \u{b7} ", facts, `\n${fastRoad.stateWord(beforeSeen, settled.observation, settled.changed)} \u{b7} ${fastRoad.treeObservation(settled.observation)}`])
   if (input.verify == true) {
     const afterApp = settled.observation.app
     call.run.result = computerResult.join([call.run.result, afterApp != null && fastRoad.sameWindow(afterApp, front) ? fastRoad.verificationWords(plan.beforeTree, settled.observation.tree) : computerResultWords.VERIFY_CHANGED], "\n")
@@ -839,7 +846,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
   }
   const preflight = preflightUnseenScreenshot(driver, input, steps)
   if (preflight != null) {
-    return refused(call, `sequence 0/${steps.length} completed \u{b7} ${preflight.action} refused: ${computerSchema.SCREENSHOT_UNSEEN}; nothing further done`)
+    return refused(call, computerResult.join([`sequence 0/${steps.length} completed \u{b7} ${preflight.action} refused: `, computerResultWords.UNSEEN, computerResultWords.NO_MORE]))
   }
   let lines: computerResult.Words[] = []
   let owed: resultText.Pair | null = null
@@ -854,7 +861,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
   let shotInSequence = false
   let lastShotScreen = desktopSession.screenOf(owner)
   let readable: string[] = []
-  const context = permissionDoor.toolPermissionContext()
+  const context: permissions.ToolPermissionContext = { ...permissionDoor.toolPermissionContext(), invocationHistory: call.use.history }
   while (true) {
     const instruction = computerProgram.nextStep(cursor)
     if (instruction == null) {
@@ -886,7 +893,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
         lines.push(computerResult.join([owed, computerWords.factsLine(driver, desktopSession.screenOf(owner), null)], " \u{b7} "))
         owed = null
       }
-      return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} ${step.action} refused: ${computerSchema.SCREENSHOT_UNSEEN}`, computerResultWords.NO_MORE, "\n", computerResult.join(lines, "\n")]))
+      return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} ${step.action} refused: `, computerResultWords.UNSEEN, computerResultWords.NO_MORE, "\n", computerResult.join(lines, "\n")]))
     }
     const held = desktopSession.peekCheckedActApp(owner)
     let decision = toolExecution.canUseTool(ComputerTool.TOOL, stepJson, call.use)
@@ -905,9 +912,8 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
       owed = null
     }
     if (decision.behavior != "allow") {
-      const message = decision.message != "" ? decision.message : "permission not granted"
-      const note = message.endsWith(computerPlan.TTY_CHECKED) ? computerPlan.TTY_CHECKED : ""
-      return refused(call, computerResult.join([computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} ${message.slice(0, message.length - note.length)}`, computerResultWords.NO_MORE, note]), ...lines], "\n"))
+      const stop = computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} `, computerResult.denial(decision)])
+      return refused(call, computerResult.join([stop, ...lines], "\n"))
     }
     const reads = computerSchema.ACT_ACTIONS.includes(step.action) || metaComputer.permissionAction(stepJson) == "tree"
     const last = cursor.last
@@ -942,13 +948,13 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
       const front = driver.frontmostApplication()
       if (front.state == "ok" && terminalApps.isTerminalApplication(front.value) && (step.pixels ?? input.pixels) != true && (step.full ?? input.full) != true && step.display == null && (step.region ?? input.region) == null) {
         for (let at = 0; at < lines.length; at += 1) {
-          if (call.shotLines.includes(computerResult.pair(lines[at]).today)) {
-            lines[at] = computerSchema.SCREENSHOT_SUPERSEDED
+          if (call.shotLines.some(shot => shot.today == computerResult.pair(lines[at]).today)) {
+            lines[at] = computerResultWords.SUPERSEDED
           }
         }
         desktopSession.chooseFrame(owner, { region: false, scale: step.scale ?? input.scale }, null)
         const text = terminalApps.readTerminalText(driver, front.value, null) catch (e: terminalApps.TerminalUnread) {
-          return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed`, computerResult.join(lines, "\n"), `screenshot failed: ${computerAct.faultNote(e.note)}`], "\n"))
+          return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed`, computerResult.join(lines, "\n"), computerResult.terminalFailure("screenshot", e)], "\n"))
         }
         lines.push(text)
         if (ignored.length > 0) {
@@ -1023,7 +1029,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
     const stepImage = answer.data.imagePath
     const stepScreen = answer.data.screen
     if (stepImage != null && stepScreen != null) {
-      adoptShot(call, "", stepImage, answer.data.inlinePath, answer.data.inlineMediaType, stepScreen)
+      adoptShot(call, computerResult.pair(""), stepImage, answer.data.inlinePath, answer.data.inlineMediaType, stepScreen)
     }
     if (answer.data.outcome != "succeeded") {
       return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed`, computerResult.join(lines, "\n")], "\n"))

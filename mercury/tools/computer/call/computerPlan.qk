@@ -18,7 +18,7 @@ type ActPlan = {
   centre: screenMap.Pixel | null,
 }
 
-type PlanRead = { kind: "plan", plan: ActPlan } | { kind: "refusal", refusal: string }
+type PlanRead = { kind: "plan", plan: ActPlan } | { kind: "refusal", refusal: resultText.Pair }
 
 type FrontBack = { front: desktopDriver.DesktopApplication, returned: string }
 
@@ -66,7 +66,7 @@ function pointOfFrame(frame: desktopDriver.DesktopBounds): desktopDriver.Desktop
   return { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 }
 }
 
-function settleActPoints(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, mut plan: ActPlan, front: desktopDriver.DesktopApplication, map: desktopSession.ScreenMap | null): string | null uses files, shell, clock, screen {
+function settleActPoints(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, mut plan: ActPlan, front: desktopDriver.DesktopApplication, map: desktopSession.ScreenMap | null): computerResult.Words | null uses files, shell, clock, screen {
   if (input.action == "scroll") {
     const point = plan.point
     const screens = plan.screens
@@ -106,7 +106,7 @@ function settleActPoints(driver: desktopDriver.DesktopDriver, input: computerSch
     const answer = clickable(front, fastRoad.withOrdinal(tree, end.element))
     if (answer.state != "ok") {
       if (answer.error.kind == "aborted") {
-        return computerWords.interruptedText(input.action)
+        return computerResult.interrupted(input.action)
       }
       continue
     }
@@ -192,7 +192,7 @@ function distanceTo(row: desktopDriver.DesktopTreeElement, wanted: desktopDriver
   return Math.sqrt(dx * dx + dy * dy)
 }
 
-function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, mut plan: ActPlan, front: desktopDriver.DesktopApplication, map: desktopSession.ScreenMap | null): string | null uses files, shell, clock, screen {
+function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, mut plan: ActPlan, front: desktopDriver.DesktopApplication, map: desktopSession.ScreenMap | null): computerResult.Words | null uses files, shell, clock, screen {
   const ends = plan.clipped
   const before = plan.beforeTree
   if (ends.length == 0 || before == null) {
@@ -271,7 +271,7 @@ function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerS
       const selector = field == "point" ? target : toTarget
       const point = fastRoad.targetPoint(tree, selector, map, null)
       if (point.kind == "refusal") {
-        return `drag refused after the scroll: ${point.refusal}`
+        return computerResult.join(["drag refused after the scroll: ", point.refusal])
       }
       const element = fastRoad.targetElement(tree, selector, map, null)
       const still = element.kind == "refusal" ? null : fastRoad.clippedWords(tree, element.element, front.bounds, plan.screens)
@@ -309,14 +309,14 @@ function planOf(owner: string, history: dialog.Turn[], input: computerSchema.Com
       const y: float = centre == null ? input.y ?? 0.0 : centre.y
       const framed = computerShot.framePixel(map, history, x, y, sameMessage)
       if (framed.kind == "refusal") {
-        return { kind: "refusal", refusal: `${input.action} refused: ${framed.text}` }
+        return { kind: "refusal", refusal: computerResult.reason(computerResultWords.REFUSED, input.action, framed.text) }
       }
       point = framed.point
     }
     if (input.action == "drag" && input.toTarget == null) {
       const end = computerShot.framePixel(map, history, input.toX ?? 0.0, input.toY ?? 0.0, sameMessage)
       if (end.kind == "refusal") {
-        return { kind: "refusal", refusal: `drag refused: ${end.text}` }
+        return { kind: "refusal", refusal: computerResult.reason(computerResultWords.REFUSED, "drag", end.text) }
       }
       target = end.point
     }
@@ -325,7 +325,7 @@ function planOf(owner: string, history: dialog.Turn[], input: computerSchema.Com
   if (input.action == "key" || input.action == "hold") {
     const parsed = keyChord.parseKeyChord(input.key ?? "")
     if (parsed.kind == "refused") {
-      return { kind: "refusal", refusal: `${input.action} refused: ${parsed.reason.today}` }
+      return { kind: "refusal", refusal: computerResult.reason(computerResultWords.REFUSED, input.action, parsed.reason) }
     }
     chord = parsed.chord
   }
@@ -347,7 +347,7 @@ function elementSight(element: desktopDriver.DesktopTreeElement): captcha.Captch
   return captcha.titleSight(`${element.role} ${element.title ?? ""} ${element.value ?? ""}`)
 }
 
-function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, mut plan: ActPlan, owner: string, map: desktopSession.ScreenMap | null): string | null uses files, shell, clock, screen {
+function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, mut plan: ActPlan, owner: string, map: desktopSession.ScreenMap | null): computerResult.Words | null uses files, shell, clock, screen {
   const chord = plan.chord
   if (chord != null && keyChord.isAppSwitchChord(chord)) {
     return null
@@ -398,7 +398,7 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
   if (ref != null) {
     const elements = screenMap.resolveTreeRef(owner, front, whole, ref)
     if (screenMap.treeRefChanged(owner, front, whole, ref)) {
-      return `${input.action} refused: ref:${ref}: ${computerWords.REF_CHANGED}`
+      return computerResult.join([`${input.action} refused: ref:${ref}: `, computerResultWords.OLD_REF])
     }
     if (elements.length != 1) {
       const which = elements.length == 0 ? "no element of the latest tree matches it now" : `${elements.length} elements match it now`
@@ -407,7 +407,7 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
     const element = elements[0]
     const point = fastRoad.targetPoint({ ...whole, elements: [element], truncated: false }, {}, map, null)
     if (point.kind == "refusal") {
-      return `${input.action} refused: ref:${ref}${point.refusal}`
+      return computerResult.join([`${input.action} refused: ref:${ref}`, point.refusal])
     }
     const clipped = scrollsInto ? fastRoad.clippedWords(whole, element, front.bounds, plan.screens) : null
     if (clipped != null) {
@@ -433,7 +433,7 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
       const held = point.held
       if (held == null || !computerSchema.POINT_ACTIONS.includes(input.action)) {
         const note = fastRoad.pageContentNote(front, whole)
-        return `${input.action} refused: ${point.refusal}${note != "" ? `\n${note}` : ""}`
+        return computerResult.join([`${input.action} refused: `, point.refusal, note == null ? "" : "\n", note ?? computerResult.pair("")])
       }
       return field == "point" ? computerWords.heldTargetWords(input.action, owner, front, whole, selector, held, walk, map) : computerWords.heldFarEndWords(whole, selector, held, walk)
     }
@@ -504,12 +504,12 @@ function switchChordWords(): string uses files {
   return `${chord.modifiers.map(modifier => modifier == "super" ? "cmd" : `${modifier}`).join("+")}+${chord.key}`
 }
 
-function ownTerminalRefusal(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, plan: ActPlan): string | null uses files, shell, clock, screen, random {
+function ownTerminalRefusal(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, plan: ActPlan): resultText.Pair | null uses files, shell, clock, screen, random {
   const own = driver.ownTerminalApplication(front)
   const action = input.action
   if (own.state != "ok" || own.value == null) {
     if (computerSchema.typesKeys(input, plan.chord)) {
-      return `${action} refused: the terminal running this session could not be identified \u{2014} keep the cockpit attached in a supported terminal before sending keystrokes`
+      return resultText.format(computerResultWords.TERMINAL_UNKNOWN, [["action", action]])
     }
     return null
   }
@@ -520,7 +520,7 @@ function ownTerminalRefusal(driver: desktopDriver.DesktopDriver, input: computer
   if (terminal.tty != null && terminal.tty != "") {
     const current = driver.frontmostApplication()
     if (current.state != "ok" || current.value.identity != front.identity || current.value.windowId != front.windowId) {
-      return `${action} refused: the front window changed while checking terminal ownership by tty \u{2014} nothing done; take a screenshot and re-issue`
+      return resultText.format(computerResultWords.TTY_CHANGED, [["action", action]])
     }
   }
   const windowKnown = terminal.windowId != null && front.windowId != null
@@ -538,43 +538,43 @@ function ownTerminalRefusal(driver: desktopDriver.DesktopDriver, input: computer
       }
       const ownBounds = terminal.bounds
       if (ownBounds == null) {
-        return `${action} refused: the point is outside the target window and the terminal running this session has unknown bounds \u{2014} keep the act inside the target window`
+        return resultText.format(computerResultWords.TERMINAL_BOUNDS, [["action", action]])
       }
       if (insideBounds(point, ownBounds)) {
-        return `${action} refused: ${computerAct.pixelWordsOf(input, point, plan)} is inside the window of the terminal running this session`
+        return resultText.format(computerResultWords.TERMINAL_INSIDE, [["action", action], ["point", computerAct.pixelWordsOf(input, point, plan)]])
       }
     }
     return null
   }
   const windowCheck = windowKnown && terminal.tty != null && terminal.tty != "" ? TTY_CHECKED : ""
-  const unknownWindow = "the terminal application running this session is in front, but its window identity is unknown \u{2014} all windows of this application remain protected; switch to another application first"
+  const unknownWindow = computerResultWords.UNKNOWN_WINDOW
   if (!windowKnown && computerSchema.typesKeys(input, plan.chord)) {
-    return `${action} refused: ${unknownWindow}`
+    return computerResult.reason(computerResultWords.REFUSED, action, unknownWindow)
   }
   if (action == "type" || action == "hold" || action == "fill" || action == "file") {
-    return `${action} refused: the application in front is the terminal running this session \u{2014} a keystroke there would land in this conversation; switch to the target application first${windowCheck}`
+    return resultText.format(computerResultWords.TERMINAL_KEYS, [["action", action], ["windowCheck", windowCheck]])
   }
   if (action == "key") {
     const chord = plan.chord
     if (chord != null && keyChord.isAppSwitchChord(chord)) {
       return null
     }
-    return `key refused: the terminal running this session is in front \u{2014} only the application switch chord (${switchChordWords()}) is allowed there; switch to the target application first${windowCheck}`
+    return resultText.format(computerResultWords.TERMINAL_SWITCH, [["chord", switchChordWords()], ["windowCheck", windowCheck]])
   }
   const bounds = front.bounds
   if (bounds == null) {
     if (!windowKnown) {
-      return `${action} refused: ${unknownWindow}; the front window's bounds are also unknown`
+      return computerResult.join([`${action} refused: `, unknownWindow, computerResultWords.UNKNOWN_BOUNDS])
     }
-    return `${action} refused: the terminal running this session is in front and its window bounds are unknown \u{2014} switch to the target application first${windowCheck}`
+    return resultText.format(computerResultWords.TERMINAL_FRONT, [["action", action], ["windowCheck", windowCheck]])
   }
   for (const point of points) {
     if (insideBounds(point, bounds)) {
       const pixel = computerAct.pixelWordsOf(input, point, plan)
       if (!windowKnown) {
-        return `${action} refused: ${pixel} is inside the front window; ${unknownWindow}`
+        return computerResult.join([`${action} refused: ${pixel} is inside the front window; `, unknownWindow])
       }
-      return `${action} refused: ${pixel} is inside the window of the terminal running this session${windowCheck}`
+      return resultText.format(computerResultWords.TERMINAL_PIXEL, [["action", action], ["pixel", pixel], ["windowCheck", windowCheck]])
     }
   }
   return null

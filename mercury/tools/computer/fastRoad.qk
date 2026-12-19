@@ -4,9 +4,9 @@ type TreeWalk = { count: int, depth: int, elements: int, deepest: int, ms: int }
 
 type HeldTarget = { element: desktopDriver.DesktopTreeElement, index: int, of: int }
 
-type TargetPick = { kind: "element", element: desktopDriver.DesktopTreeElement, index: int } | { kind: "refusal", refusal: string, held: HeldTarget | null }
+type TargetPick = { kind: "element", element: desktopDriver.DesktopTreeElement, index: int } | { kind: "refusal", refusal: resultText.Pair, held: HeldTarget | null }
 
-type TargetPointPick = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: "refusal", refusal: string, held: HeldTarget | null }
+type TargetPointPick = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: "refusal", refusal: resultText.Pair, held: HeldTarget | null }
 
 type ScreenFacts = { displays: desktopDriver.DesktopDisplay[], spanning: bool }
 
@@ -204,17 +204,23 @@ function targetElement(tree: desktopDriver.DesktopTree, target: ElementTarget, m
   if (selected < 0) {
     if (matches.length > 0) {
       const which = nth == null ? " (ambiguous)" : `; nth ${nth} is outside them`
-      return { kind: "refusal", refusal: `${metaComputer.targetWords(target)}: ${matches.length} matches${which} \u{2014} choose target.nth (1-based)\n${candidateWords(matches.slice(0, 8).map(index => tree.elements[index]), map, 1)}`, held: null }
+      const summary = resultText.format(computerResultWords.MATCHES, [["target", metaComputer.targetWords(target)], ["count", `${matches.length}`], ["which", which]])
+      const candidates = candidateWords(matches.slice(0, 8).map(index => tree.elements[index]), map, 1)
+      return { kind: "refusal", refusal: computerResult.join([summary, candidates], "\n"), held: null }
     }
     const nearby = nearestByText(tree, target)
     const part = !tree.truncated ? "" : walk != null ? ` in the part walked (the tree goes on past ${walkStopWords(tree, walk)})` : " in a truncated tree"
-    const tail = nearby.length > 0 ? ` \u{2014} nearest ${nearby.length} by text\n${candidateWords(nearby, map, 1)}` : " \u{2014} read tree or take a screenshot"
-    return { kind: "refusal", refusal: `${metaComputer.targetWords(target)}: 0 matches${part}${tail}`, held: null }
+    const description = metaComputer.targetWords(target)
+    if (nearby.length > 0) {
+      const found = resultText.format(computerResultWords.NEARBY, [["target", description], ["part", part], ["count", `${nearby.length}`]])
+      return { kind: "refusal", refusal: computerResult.join([found, candidateWords(nearby, map, 1)], "\n"), held: null }
+    }
+    return { kind: "refusal", refusal: resultText.format(computerResultWords.MISSING_POINT, [["target", description], ["part", part]]), held: null }
   }
   const element = tree.elements[selected]
   if (tree.truncated) {
     const remedy = tree.reason == desktopDriver.TREE_UNANSWERED_REASON ? "read the tree again" : "raise depth/limit"
-    return { kind: "refusal", refusal: `${metaComputer.targetWords(target)}: the tree is truncated, so uniqueness is unknown \u{2014} ${remedy} or use screenshot pixels`, held: { element, index: selected, of: matches.length } }
+    return { kind: "refusal", refusal: resultText.format(computerResultWords.TRUNCATED_MATCH, [["target", metaComputer.targetWords(target)], ["remedy", remedy]]), held: { element, index: selected, of: matches.length } }
   }
   return { kind: "element", element, index: selected }
 }
@@ -226,7 +232,7 @@ function targetPoint(tree: desktopDriver.DesktopTree, target: ElementTarget, map
   }
   const frame = pick.element.frame
   if (frame == null || !stripFrame(frame)) {
-    return { kind: "refusal", refusal: `${metaComputer.targetWords(target)} has no usable bounds \u{2014} take a screenshot and use its pixels`, held: null }
+    return { kind: "refusal", refusal: resultText.format(computerResultWords.STALE_TARGET, [["target", metaComputer.targetWords(target)]]), held: null }
   }
   return { kind: "point", point: { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 } }
 }
@@ -453,17 +459,17 @@ function bearsPage(app: desktopDriver.DesktopApplication, tree: desktopDriver.De
   return app.webEngine == false ? false : null
 }
 
-function pageContentNote(app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree | null): string {
+function pageContentNote(app: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree | null): resultText.Pair | null {
   if (tree == null || bearsPage(app, tree) == false) {
-    return ""
+    return null
   }
   if (tree.webContent == "absent") {
-    return "this application exposes no page content to the tree \u{2014} use a screenshot; a missing page element is not a confirmed absence"
+    return computerResultWords.NO_PAGE
   }
   if (tree.webContent == "pending") {
-    return "web accessibility requested; page content is still starting \u{2014} wait until the element appears with durationMs:5000, or take a screenshot"
+    return computerResultWords.PAGE_START
   }
-  return ""
+  return null
 }
 
 function readObservation(driver: desktopDriver.DesktopDriver, verify: bool, identity: string | null, knownFront: desktopDriver.DesktopApplication | null): DesktopObservation uses files, shell, clock, screen {
@@ -676,7 +682,7 @@ function treeObservation(seen: DesktopObservation): string {
   return `now: window ${title != null && title != "" ? json.stringify(title) : "unknown"}${dialog} \u{b7} focus ${focus}${url != null ? ` \u{b7} url ${url}` : ""}`
 }
 
-function verificationWords(before: desktopDriver.DesktopTree | null, after: desktopDriver.DesktopTree | null): string {
+function verificationWords(before: desktopDriver.DesktopTree | null, after: desktopDriver.DesktopTree | null): resultText.Pair {
   let focus = "focus unknown"
   if (after != null) {
     for (const element of after.elements) {
@@ -688,23 +694,23 @@ function verificationWords(before: desktopDriver.DesktopTree | null, after: desk
     }
   }
   if (before == null || after == null || before.truncated || after.truncated) {
-    return `verification unknown: a complete tree was not available \u{b7} ${focus} \u{2014} take a screenshot`
+    return resultText.format(computerResultWords.VERIFY_UNKNOWN, [["focus", focus]])
   }
-  const words = before.elements == after.elements ? "no observed change in the tree \u{2014} take a screenshot to check visibility or use wait-until before another act" : "tree changed; this is not confirmation of the task outcome \u{2014} read find for the expected result"
-  return `${words} \u{b7} ${focus}`
+  const words = before.elements == after.elements ? computerResultWords.NO_CHANGE : computerResultWords.TREE_CHANGE
+  return computerResult.join([words, focus], " \u{b7} ")
 }
 
 function sameWindow(a: desktopDriver.DesktopApplication, b: desktopDriver.DesktopApplication): bool {
   return a.identity == b.identity && a.windowId == b.windowId && a.bounds == b.bounds
 }
 
-function regionRefusal(region: desktopDriver.DesktopBounds, map: desktopSession.ScreenMap | null, afterZoom: bool): string | null {
+function regionRefusal(region: desktopDriver.DesktopBounds, map: desktopSession.ScreenMap | null, afterZoom: bool): resultText.Pair | null {
   if (map == null) {
-    return "region requires a screenshot first \u{2014} its rectangle uses pixels of the last screenshot"
+    return computerResultWords.REGION_FIRST
   }
   if (!finiteFrame(region) || region.x < 0.0 || region.y < 0.0 || region.width <= 0.0 || region.height <= 0.0 || region.x + region.width > 0.0 + map.imageWidth || region.y + region.height > 0.0 + map.imageHeight) {
     const which = afterZoom ? `screenshot it zooms into (${map.imageWidth}\u{d7}${map.imageHeight} px)` : "last screenshot"
-    return `region is outside the ${which} \u{2014} use a positive rectangle inside its pixels`
+    return resultText.format(computerResultWords.REGION_BOUNDS, [["which", which]])
   }
   return null
 }
@@ -757,7 +763,7 @@ function settledCapture(driver: desktopDriver.DesktopDriver, display: desktopDri
   if (region != null) {
     const refusal = regionRefusal(region, map, false)
     if (refusal != null || map == null) {
-      fail CaptureFailed { note: refusal ?? "region has no screenshot frame" }
+      fail CaptureFailed { note: refusal == null ? "region has no screenshot frame" : refusal.today }
     }
     if (map.displayId != display.id) {
       fail CaptureFailed { note: "the display changed since the last screenshot \u{2014} take a full screenshot first" }
