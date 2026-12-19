@@ -51,13 +51,6 @@ function folder(): string uses files, shell {
   return record.familyDoorFolder()
 }
 
-function doorAsk(what: string): Map<string, json.Value> {
-  let m: Map<string, json.Value> = new Map()
-  m.set("op", jsonvalue.text(sessionVerbs.daemonOp("phoneDoor")))
-  m.set("do", jsonvalue.text(what))
-  return m
-}
-
 function asking(what: Map<string, json.Value>): protocol.DaemonReply uses files, shell, network, clock {
   return keeper.ask(what, ANSWER_WITHIN_MS)
 }
@@ -98,6 +91,10 @@ function quoted(titles: string[]): string {
 }
 
 function keptWords(held: keeper.PortKeeper, port: int): string | null uses files, shell {
+  if (held.by == "the version before") return KEPT_BY_THE_VERSION_BEFORE
+  if (held.by == "a daemon of the family") {
+    return `The phone\u{2019}s door is open on this computer, kept by profile ${held.profile}\u{2019}s Mercury daemon, which did not answer: type /phone in a moment to see where it stands, and if it still does not answer, /daemon restart in a window of profile ${held.profile}.`
+  }
   if (held.by == "this version") {
     return held.profile == profiles.currentProfileId() ? null : `The phone\u{2019}s door is open on this computer, kept by profile ${held.profile}\u{2019}s Mercury daemon: type /phone in a moment to see where it stands.`
   }
@@ -107,7 +104,13 @@ function keptWords(held: keeper.PortKeeper, port: int): string | null uses files
   return null
 }
 
-function keptElsewhereWords(): string | null uses files, shell, network fails record.Unreadable {
+function unansweredWords(): string | null uses files, shell, network, clock fails record.Unreadable {
+  const port = doorPlace.doorPortOf(record.readDoorRecord(folder()))
+  const held = keeper.whoKeepsThePort(port)
+  return held.by == "a daemon of the family" ? keptWords(held, port) : null
+}
+
+function keptElsewhereWords(): string | null uses files, shell, network, clock fails record.Unreadable {
   const rec = record.readDoorRecord(folder())
   const host = rec?.host ?? null
   if (rec == null || !rec.on || rec.agreedAt == null || (host != null && shell.alive(host.pid))) {
@@ -248,7 +251,11 @@ function standing(): string uses files, shell, network, clock, random, secrets f
   if (stillOpen != null) {
     return [stillOpen].concat(unremovedWords(at), [phonesWords(pairing.pairedPhonesIn(at)), `${THE_WORDS}.`]).join("\n")
   }
-  let ask = doorAsk("state")
+  if (on && held.by == "a daemon of the family") {
+    const unanswered = keptWords(held, port)
+    if (unanswered != null) return [unanswered, phonesWords(pairing.pairedPhonesIn(at)), `${THE_WORDS}.`].join("\n")
+  }
+  let ask = keeper.doorAsk("state")
   ask.set("look", { kind: "bool", bool: true })
   const reply = asking(ask)
   const known = doorOf(reply)
@@ -287,7 +294,9 @@ function turnedOn(agreed: bool): Said uses files, shell, network, clock, random,
   if (!agreed && record.readDoorRecord(folder())?.agreedAt == null) {
     return { words: "", askFirst: true }
   }
-  const known = askTheDoor(doorAsk("state"), true)
+  const unanswered = unansweredWords()
+  if (unanswered != null) return said(unanswered)
+  const known = askTheDoor(keeper.doorAsk("state"), true)
   if (!known.ok) {
     return said(refusedSaying(known))
   }
@@ -299,7 +308,7 @@ function turnedOn(agreed: bool): Said uses files, shell, network, clock, random,
     return said(wirecore.text(stands, "state") == "open" ? KEPT_BY_THE_VERSION_BEFORE : BEFORE_THE_FAMILY)
   }
   const settings = doorPlace.phoneSettings()
-  let ask = doorAsk("open")
+  let ask = keeper.doorAsk("open")
   ask.set("agreed", { kind: "bool", bool: agreed })
   const app = settings.app
   if (app != null) ask.set("app", jsonvalue.text(app))
@@ -378,7 +387,7 @@ function offWithoutTheDaemon(why: string): string uses files, shell, network, cl
     return record.OPENING_ELSEWHERE
   }
   if (turned.kept) {
-    const reply = askTheDoor(doorAsk("close"), false)
+    const reply = askTheDoor(keeper.doorAsk("close"), false)
     if (reply.ok) {
       const door = doorOf(reply)
       return wirecore.text(door, "state") == "closed" ? closedWords(door) : CLOSED
@@ -392,11 +401,29 @@ function offWithoutTheDaemon(why: string): string uses files, shell, network, cl
   return `The phone\u{2019}s door is turned off and stays closed when Mercury\u{2019}s daemon next starts, but that daemon did not answer (${why}) and something still listens on port ${turned.port}: /health says why.${left}`
 }
 
-function turnedOff(): string uses files, shell, network, clock, random, secrets, screen {
-  const reply = askTheDoor(doorAsk("close"), false)
+function offBesideItsKeeper(at: string, held: keeper.PortKeeper, port: int): string uses files, shell, clock, random {
+  try {
+    const turned = turnedOffInTheRecord(at)
+    return turned == null ? record.OPENING_ELSEWHERE : keeper.stillOpenWords(held, port) ?? CLOSED
+  } catch (e: record.Unreadable) {
+    return `The phone\u{2019}s door could not be turned off: ${e.words}. Type /phone off again.`
+  } catch (e: durablePublish.DurablePublishError) {
+    return `The phone\u{2019}s door could not be turned off: it could not be written. Type /phone off again.`
+  }
+}
+
+function turnedOff(): string uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
+  const at = folder()
+  const port = doorPlace.doorPortOf(record.readDoorRecord(at))
+  const held = keeper.whoKeepsThePort(port)
+  if (held.by == "a daemon of the family") return offBesideItsKeeper(at, held, port)
+  const reply = askTheDoor(keeper.doorAsk("close"), false)
   if (reply.ok) {
     const door = doorOf(reply)
     return wirecore.text(door, "state") == "closed" ? closedWords(door) : CLOSED
+  }
+  if ((held.by == "the version before" || held.by == "this version") && held.profile != profiles.currentProfileId() && doorPlace.listensAt(port)) {
+    return offBesideItsKeeper(at, held, port)
   }
   return reply.code == "ENOCONN" || reply.code == "ETIMEOUT" ? offWithoutTheDaemon(reply.error) : refusedSaying(reply)
 }
@@ -405,7 +432,9 @@ function paired(): string uses files, shell, network, clock, random, secrets, sc
   if (!record.agreedOn(folder())) {
     return OFF_FIRST
   }
-  const reply = askTheDoor(doorAsk("pair"), true)
+  const unanswered = unansweredWords()
+  if (unanswered != null) return unanswered
+  const reply = askTheDoor(keeper.doorAsk("pair"), true)
   if (!reply.ok) {
     return keptElsewhereWords() ?? refusedSaying(reply)
   }
@@ -418,7 +447,7 @@ function paired(): string uses files, shell, network, clock, random, secrets, sc
   return [reached ? "A new pairing code is ready, and the one before no longer works." : "A new pairing code is ready, and the one before no longer works, but your phone cannot reach Mercury right now: type /phone on to see what is missing.", setUpWords(setUp.string, "The set-up page is open in your browser: follow it on your phone.")].join("\n")
 }
 
-function unpaired(device: string): string uses files, shell, network, clock, random, secrets, screen {
+function unpaired(device: string): string uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
   const phones = pairing.pairedPhonesIn(folder())
   if (device == "") {
     return phones.length == 0 ? "No phone is paired." : `${phonesWords(phones)}\nType /phone unpair and a phone\u{2019}s name to remove it, as in /phone unpair ${phones[0].name}.`
@@ -427,7 +456,9 @@ function unpaired(device: string): string uses files, shell, network, clock, ran
   if (selected == null) {
     return `No phone named \u{201c}${device}\u{201d} is paired. ${phonesWords(phones)}`
   }
-  let ask = doorAsk("unpair")
+  const unanswered = unansweredWords()
+  if (unanswered != null) return unanswered
+  let ask = keeper.doorAsk("unpair")
   ask.set("device", jsonvalue.text(selected.device))
   const reply = askTheDoor(ask, true)
   if (!reply.ok) {

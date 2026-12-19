@@ -1,4 +1,4 @@
-type PortKeeper = { by: "nobody" | "another program" | "a program not named" | "this version", profile: int }
+type PortKeeper = { by: "nobody" | "another program" | "a program not named" | "this version" | "the version before" | "a daemon of the family", profile: int }
 
 function keeperMember(): profiles.Member | null uses files, shell {
   const read = record.readDoorRecord(record.familyDoorFolder()) catch {
@@ -20,7 +20,25 @@ function ask(what: Map<string, json.Value>, timeoutMs: int): protocol.DaemonRepl
   return answer
 }
 
-function whoKeepsThePort(port: int): PortKeeper uses files, shell, network {
+function doorAsk(what: string): Map<string, json.Value> {
+  let m: Map<string, json.Value> = new Map()
+  m.set("op", jsonvalue.text(sessionVerbs.daemonOp("phoneDoor")))
+  m.set("do", jsonvalue.text(what))
+  return m
+}
+
+function answerOf(member: profiles.Member): PortKeeper uses files, shell, network, clock {
+  const reply = controlSocket.forMember(member, doorAsk("state"), 3000)
+  if (!reply.ok) {
+    if (reply.code == "EUNKNOWN") return { by: "the version before", profile: member.id }
+    return { by: "a daemon of the family", profile: member.id }
+  }
+  const family = wirecore.at(reply.fields.get("door") ?? null, "family")
+  if (family != null && family.kind == "bool" && family.bool) return { by: "this version", profile: member.id }
+  return { by: "the version before", profile: member.id }
+}
+
+function whoKeepsThePort(port: int): PortKeeper uses files, shell, network, clock {
   if (!doorPlace.listensAt(port)) {
     return { by: "nobody", profile: 0 }
   }
@@ -36,7 +54,7 @@ function whoKeepsThePort(port: int): PortKeeper uses files, shell, network {
     if (member.offTheList) continue
     const dir = record.joined(member.home, "daemon")
     const state = profiles.storedJson(record.joined(dir, "daemon.json"))
-    if (wirecore.number(state, "pid") == pid) return { by: "this version", profile: member.id }
+    if (wirecore.number(state, "pid") == pid) return answerOf(member)
   }
   return { by: "another program", profile: 0 }
 }
@@ -49,8 +67,10 @@ function stillOpenWords(keeper: PortKeeper, port: int): string | null {
       return `The phone\u{2019}s door is turned off, and a program that is not Mercury\u{2019}s listens on port ${port}.`
     case "a program not named":
       return `The phone\u{2019}s door is turned off, but a program Mercury could not name still listens on port ${port}: if it is Mercury\u{2019}s daemon of another profile, type /daemon restart in a window of that profile, and the door closes.`
+    case "a daemon of the family":
+    case "the version before":
     case "this version":
-      return `The phone\u{2019}s door is turned off, but profile ${keeper.profile}\u{2019}s Mercury daemon still keeps it open and did not close it: type /daemon restart in a window of profile ${keeper.profile}, and the door closes.`
+      return `The phone\u{2019}s door is turned off, but profile ${keeper.profile}\u{2019}s Mercury daemon${keeper.by == "the version before" ? " of the version before" : ""} still keeps it open and did not close it: type /daemon restart in a window of profile ${keeper.profile}, and the door closes.`
   }
   return null
 }
