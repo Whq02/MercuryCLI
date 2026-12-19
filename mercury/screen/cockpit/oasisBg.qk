@@ -5,7 +5,59 @@ let paintedSpec = 0
 let paintedBy = ""
 let exactOriginal: string | null = null
 let paintedAtQuerySend: bool | null = null
-let exitRestored = false
+let terminalModes: string | null = null
+let armedGround = ""
+
+door function armTerminal(modes: string, ground: string): bool uses screen {
+  if (terminalModes == modes && armedGround == ground) {
+    return true
+  }
+  if (!screen.raw(modes + ground)) {
+    return false
+  }
+  terminalModes = modes
+  armedGround = ground
+  return true
+}
+
+function openTerminal(modes: string): bool uses files, shell, screen {
+  useMercuryTokens.loadTheme()
+  return takeTerminal(modes)
+}
+
+door function takeTerminal(modes: string): bool uses screen, shell {
+  const wantsGround = painted || oasisBgEnabled(useMercuryTokens.themeName())
+  return armTerminal(modes, wantsGround ? restored() : "")
+}
+
+door function guardedModes(): string | null {
+  return terminalModes
+}
+
+function guardGround(ground: string) uses screen {
+  const modes = guardedModes()
+  if (modes != null) {
+    armTerminal(modes, ground)
+  }
+}
+
+door function finishTerminal() uses screen {
+  screen.cooked()
+  terminalModes = null
+  armedGround = ""
+  painted = false
+  paintedBy = ""
+}
+
+door function continueTerminal(fallback: string, enter: string): bool uses screen {
+  const modes = terminalModes
+  if (!screen.raw(modes == null ? fallback : modes + armedGround)) {
+    return false
+  }
+  screen.write(enter + (painted ? oasisBgSet(paintedSpec) : ""))
+  return true
+}
+
 
 function oasisBgAllowed(): bool uses screen, shell {
   if (!flagRegistry.flagEnabled("MERCURY_OASIS_BG")) {
@@ -29,7 +81,7 @@ function shouldHonorNoColor(): bool uses shell {
 }
 
 function hexSpec(rgb: int): string {
-  const digits = "0123456789abcdef"
+  const digits = "0123456789ABCDEF"
   let out = "#"
   for (let shift = 20; shift >= 0; shift -= 4) {
     out += digits[(rgb >> shift) & 15]
@@ -73,10 +125,9 @@ door function unpaint(): bool {
 }
 
 door function exited(): bool {
-  if (exitRestored || !painted) {
+  if (!painted || terminalModes != null) {
     return false
   }
-  exitRestored = true
   painted = false
   paintedBy = ""
   return true
@@ -121,7 +172,11 @@ function noteOriginalGroundReply(spec: string) uses screen, shell {
   if (spec == "" || shouldHonorNoColor() || term == "dumb" || term == "linux" || useMercuryTokens.themeName() == "mono") {
     return
   }
-  if (warmed(spec)) {
+  const apply = warmed(spec)
+  if (terminalGround().state == "painted") {
+    guardGround(restored())
+  }
+  if (apply) {
     screen.write(oasisBgSet(mercuryPalette.NIGHT))
   }
 }
@@ -148,10 +203,12 @@ function syncPainted(theme: string) uses screen {
     }
     const spec = mercuryPalette.groundFamilyFor(theme).NIGHT
     if (paint(spec)) {
+      guardGround(restored())
       screen.write(oasisBgSet(spec))
     }
   } else if (unpaint()) {
     screen.write(restored())
+    guardGround("")
   }
 }
 

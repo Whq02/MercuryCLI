@@ -37,6 +37,10 @@ function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: st
   return (first ? compositor.enter() : "") + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system)
 }
 
+function terminalLeave(keyboard: capabilities.KeyboardModes): string uses shell {
+  return pointer.POINTER_SHAPE_RESET + keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : "")
+}
+
 let fromSplash = false
 
 door function inheritSurface() {
@@ -46,7 +50,7 @@ door function inheritSurface() {
 let staying = false
 
 door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell {
-  if (!staying && (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : "")))) {
+  if (!staying && (!screen.isTerminal() || !oasisBg.takeTerminal(terminalLeave(keyboard)))) {
     return false
   }
   if (!staying) {
@@ -125,7 +129,7 @@ door function end(): string uses screen {
   const last = app == null ? "" : app.state.status
   staying = app != null && hop != ""
   if (!staying) {
-    screen.cooked()
+    oasisBg.finishTerminal()
   }
   app = null
   return last
@@ -140,8 +144,7 @@ door function suspend(): bool uses screen {
 }
 
 door function resume() uses screen, shell {
-  if (app != null && screen.raw(pointer.POINTER_SHAPE_RESET + app.keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : ""))) {
-    screen.write(entered(app.keyboard, app.capture, app.system))
+  if (app != null && oasisBg.continueTerminal(terminalLeave(app.keyboard), entered(app.keyboard, app.capture, app.system))) {
     app.previous = compositor.start()
     app.mark = ""
     app.shape = ""

@@ -18,14 +18,11 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
   }
   const askTrust = !pathTrusted && !trustedBefore
   const onboarding = Onboarding.needsOnboarding()
-  if ((askTrust || onboarding) && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+  if ((askTrust || onboarding) && oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
     screen.write(enterSetup())
     const ending = Onboarding.Onboarding(askTrust, onboarding)
-    if (ending != "done") {
-      oasisBg.exitOasisBg()
-    }
     screen.write(leaveSetup())
-    screen.cooked()
+    oasisBg.finishTerminal()
     if (ending == "stopped") {
       screen.error(TrustDialog.stoppedLine())
     }
@@ -225,7 +222,7 @@ function launchCards(allowSovereign: bool): string uses files, shell, screen, cl
   const bypassArmed = processState.getSessionSovereign() || allowSovereign
   const suppressed = settings.hasSkipSovereignConsentPrompt()
   let ending = "done"
-  if ((keyNew || (bypassArmed && !suppressed)) && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+  if ((keyNew || (bypassArmed && !suppressed)) && oasisBg.openTerminal(shutdownRestoration.cleanupTerminalModes())) {
     screen.write(enterSetup())
     oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
     if (keyNew && !keyApprovalCard(tail)) {
@@ -234,11 +231,8 @@ function launchCards(allowSovereign: bool): string uses files, shell, screen, cl
     if (ending == "done" && bypassArmed && !suppressed) {
       ending = sovereignConsentCard()
     }
-    if (ending != "done") {
-      oasisBg.exitOasisBg()
-    }
     screen.write(leaveSetup())
-    screen.cooked()
+    oasisBg.finishTerminal()
   }
   if (ending == "done") {
     trust.recordPermissionPosture(bypassArmed, envArmed, allowSovereign, suppressed, clock.now())

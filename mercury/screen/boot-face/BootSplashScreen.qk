@@ -439,7 +439,9 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
 }
 
 function start(now: int, overChat: bool): Face uses files, shell, clock, random, screen, secrets {
-  useMercuryTokens.loadTheme()
+  if (overChat) {
+    useMercuryTokens.loadTheme()
+  }
   const tokens = useMercuryTokens.tokens()
   const depth = compositor.depth()
   const cwd = processState.getOriginalCwd()
@@ -492,7 +494,7 @@ function start(now: int, overChat: bool): Face uses files, shell, clock, random,
 }
 
 function BootSplashScreen(): Landing uses files, shell, screen, network, clock, random, secrets {
-  if (!screen.isTerminal() || !screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+  if (!screen.isTerminal() || !oasisBg.openTerminal(chat.terminalLeave(capabilities.keyboardModes()))) {
     return { kind: "new", record: "", dir: "" }
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
@@ -502,8 +504,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   let window = Chat.windowDefaults()
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
-    oasisBg.exitOasisBg()
-    screen.cooked()
+    oasisBg.finishTerminal()
   } else {
     screen.write(keys.mouseOff() + paste.off())
     chat.inheritSurface()

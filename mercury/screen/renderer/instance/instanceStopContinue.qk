@@ -1,11 +1,7 @@
 function stopForSuspend(leave: string, enter: string): bool uses screen, shell {
   screen.cooked()
   shell.signal(shell.self(), "TSTP")
-  if (!screen.raw(leave)) {
-    return false
-  }
-  screen.write(enter)
-  return true
+  return oasisBg.continueTerminal(leave, enter)
 }
 
 function suspended(found: keys.Key[], enter: string): bool uses files, screen, shell {
