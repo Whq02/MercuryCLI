@@ -20,7 +20,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
     { id: "image-decode", label: "Inline image decode", run: () => imageDecode() },
     { id: "agent-definitions", label: "Agent definitions", run: () => agentDefinitions() },
-    healthReport.waitsFor("seats", "Seats", "daemon/switchboard-capacity/seatCeiling.ts"),
+    { id: "seats", label: "Seats", run: () => seatsRow() },
     healthReport.waitsFor("swarm", "Swarm", "crew/board/swarmChat.ts"),
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
     healthReport.waitsFor("spawn-switches", "Crewmates", "tools/crewmate/spawnSwitches.ts"),
@@ -386,6 +386,17 @@ function describeAgentDir(label: string, dir: string): string uses files {
     } catch {
     }
     return folder ? `${label} dir unreadable (EACCES: permission denied, scandir '${dir}')` : `${label} dir absent`
+  }
+}
+
+function seatsRow(): healthReport.CheckResult uses files, shell, clock {
+  const facts = capacityCheck.seatCeilingFacts()
+  const seats = composeCeilings.liveSeats()
+  const warning = capacityCheck.seatCostWarning(facts)
+  return {
+    status: warning != null ? "info" : "ok",
+    evidence: `${capacityCheck.seatCeilingValueWords(facts)} \u{b7} ${facts.readingSentence} \u{b7} ${seats} delegated lane${seats == 1 ? "" : "s"} for the crew (the seats)`,
+    detail: `Sessions and crewmates all run under this one number; a seat is held only while a model call is in flight, and a call past the ceiling waits with its row saying so.${warning != null ? ` ${warning}.` : ""} Setting: ${facts.lever}.`,
   }
 }
 
