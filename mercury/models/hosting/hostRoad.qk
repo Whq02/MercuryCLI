@@ -654,6 +654,11 @@ function decorated(vendor: hostVendors.HostVendorId, api: hostVendors.HostVendor
   return { ...decor, rows: [{ value: weightsSource.WEIGHTS_SOURCE_ROW, label: `Weights: ${weightsSource.weightsSourceWords(source, row.recipe, context.volume)} \u{2014} change` }] }
 }
 
+function placed(api: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): vast.VastRental | null uses files, shell, clock, network, screen fails hostVendors.VendorFailure {
+  const rental = api.vast
+  return rental != null ? vast.createVastRental(rental, offer, publicKey, name, ask, emit, volume) : { pod: hostCluster.createHostResource(api, offer, publicKey, name, volume), offer }
+}
+
 function mountOf(volume: hostVolumes.KeptVolume | null): runpod.HostVolumeMount | null {
   if (volume == null) {
     return null
@@ -825,16 +830,12 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
       fail hostStore.HostFailed { message: `The chosen weights volume ${source.volumeId} can no longer be read; no ${hostCluster.hostResourceKind(confirmed.recipe)} was created.` }
     }
     hostJobs.requireHostJobOwner()
-    const recipe = confirmed.recipe
     const notice = hostVendors.vendorKeyNotice(vendor)
     emit({ title: managed ? hostVendors.vendorResourceWord(vendor) : llmhostWords.word("publicKey"), words: notice })
     const sshKey = managed ? null : hostSsh.ensureHostKey()
-    if (vendor == "vast") {
-      return { kind: "result", result: waits("vendors/vast.ts (renting an offer)") }
-    }
     const pendingName = `mercury-${uuid.randomUUID().slice(0, 12)}`
     emit({ title: managed ? `Creating the ${hostVendors.vendorResourceWord(vendor)}` : llmhostWords.word("creating"), words: `${pendingName} \u{b7} ${price(confirmed.price)}${managed ? "" : " + storage"} \u{b7} closing does not cancel billing` })
-    const made = catch hostCluster.createHostResource(api, confirmed, sshKey?.publicKey ?? "", pendingName, mountOf(volume))
+    const made = catch placed(api, confirmed, sshKey?.publicKey ?? "", pendingName, mountOf(volume), ask, emit)
     if (!made.ok) {
       const detail = createFailureWords(vendor, () => {
         fail made.failure
@@ -854,14 +855,19 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
       forceShapeList = true
       continue
     }
-    const pod = made.value
-    let record: hostStore.HostRecord = hostCluster.withCluster({ vendor, id: pod.id, name: pod.name, recipe: recipe.id, weightsSource: source, price: confirmed.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sessionId: processState.getSessionId(), workspace: processState.getOriginalCwd() }, pod)
-    const machine = hostReliability.hostMachineOf(vendor, confirmed.machineId)
+    const rental = made.value
+    if (rental == null) {
+      return { kind: "result", result: stoppedOf(freshRun(vendor)) }
+    }
+    const pod = rental.pod
+    const taken = rental.offer
+    let record: hostStore.HostRecord = hostCluster.withCluster({ vendor, id: pod.id, name: pod.name, recipe: taken.recipe.id, weightsSource: source, price: taken.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sessionId: processState.getSessionId(), workspace: processState.getOriginalCwd() }, pod)
+    const machine = hostReliability.hostMachineOf(vendor, taken.machineId)
     if (machine != null) {
       record = { ...record, machineId: machine }
     }
     if (managed) {
-      record = { ...record, recipeRow: recipe }
+      record = { ...record, recipeRow: taken.recipe }
     }
     if (volume != null) {
       record = { ...record, volumeId: volume.id }

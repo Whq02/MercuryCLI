@@ -1,4 +1,3 @@
-const REQUEST_TIMEOUT_MS = 30000
 const REQUEST_GAP_MS = 1000
 const LAUNCH_GAP_MS = 12000
 const UNCERTAIN_CREATE_MS = 120000
@@ -348,7 +347,7 @@ function unreadable(api: VendorApi, method: string, path: string): hostStore.Hos
   return { message: redact(api, `${api.label} ${method} ${path.split("?")[0]} failed or returned an unreadable response. Check the ${api.label} console.`) }
 }
 
-function send(api: VendorApi, path: string, method: string, body: json.Value, paid: bool): Sent uses clock, network fails HostCreateError | HostVendorHttpError | HostVendorShapeError | HostVendorNetworkError | hostStore.HostFailed {
+function send(api: VendorApi, path: string, method: string, body: json.Value, paid: bool, limitMs: int = 30000): Sent uses clock, network fails HostCreateError | HostVendorHttpError | HostVendorShapeError | HostVendorNetworkError | hostStore.HostFailed {
   take(api, paid)
   const address = path.startsWith("/api/") ? `${api.origin}${path}` : `${api.base}${path}`
   const url = webUrl.parse(address)
@@ -368,7 +367,7 @@ function send(api: VendorApi, path: string, method: string, body: json.Value, pa
     headers.set("Authorization", `Bearer ${api.key}`)
   }
   headers.set("Content-Type", "application/json")
-  const answer = fetchDeadline.fetchWithProviderDeadline(api.label, REQUEST_TIMEOUT_MS, method, address, headers, body == null ? "" : json.stringify(body))
+  const answer = fetchDeadline.fetchWithProviderDeadline(api.label, limitMs, method, address, headers, body == null ? "" : json.stringify(body))
   if (answer.status == 0) {
     if (paid) {
       fail ambiguous(api, null)
@@ -413,8 +412,8 @@ function answerOf(api: VendorApi, sent: Sent): json.Value {
   return api.textResponses && parsed == null && text != "null" && text != "" ? text : parsed
 }
 
-function request<T>(api: VendorApi, path: string, method: string, body: json.Value, paid: bool, decode: (text: string) => T | null fails json.BadJson | json.Mismatch): T uses clock, network fails HostCreateError | HostVendorHttpError | HostVendorShapeError | HostVendorNetworkError | hostStore.HostFailed {
-  const sent = send(api, path, method, body, paid)
+function request<T>(api: VendorApi, path: string, method: string, body: json.Value, paid: bool, decode: (text: string) => T | null fails json.BadJson | json.Mismatch, limitMs: int = 30000): T uses clock, network fails HostCreateError | HostVendorHttpError | HostVendorShapeError | HostVendorNetworkError | hostStore.HostFailed {
+  const sent = send(api, path, method, body, paid, limitMs)
   const decoded = catch decode(sent.text)
   if (!decoded.ok || decoded.value == null) {
     if (paid) {
