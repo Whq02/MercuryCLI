@@ -187,7 +187,9 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   if (input?.mode == "prompt") {
     fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
-  let asked = item.parts
+  const first = item.parts.at(0)
+  const directTool = input?.mode == "prompt" && (line == "/tool" || line.startsWith("/tool ")) && item.parts.length == 1 && first != null && first.kind == "text"
+  let asked: dialog.Part[] = directTool ? [] : item.parts
   if (item.kind == "summarize" || (input?.mode == "prompt" && line.startsWith("/"))) {
     let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
     chat.listen()
@@ -210,7 +212,14 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     lineage.asked(line, clock.now())
   }
   const id = input?.mode == "prompt" ? item.id : input?.mode == "bash" ? (item.id != "" ? item.id : uuid.randomUUID()) : ""
+  if (directTool) {
+    chat.listen()
+  }
   const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id)
+  const operatorResult = directTool ? wrap.plain(chat.listened().join("\n")).trim() : ""
+  if (operatorResult != "") {
+    runnerRows.commanded("/tool", operatorResult, clock.now())
+  }
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   const cutWords = runnerPorts.cutWords()
@@ -222,6 +231,8 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     runnerRows.settled("interrupted", null, clock.now(), crew.working())
   } else if (status == 0 || input?.mode == "bash" && ran != null) {
     runnerRows.settled("completed", null, clock.now(), crew.working())
+  } else if (directTool && ran != null) {
+    runnerRows.settled("failed", project.outcomeError(operatorResult == "" ? "the tool command failed" : operatorResult, "command"), clock.now(), crew.working())
   } else {
     runnerRows.settled("failed", project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
   }
