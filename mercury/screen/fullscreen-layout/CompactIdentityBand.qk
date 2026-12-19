@@ -32,7 +32,7 @@ function identityLine(state: AppStateStore.AppState, tok: mercuryTokens.Tokens, 
 }
 
 function rows(state: AppStateStore.AppState, columns: int, rows: int): string[] {
-  const form = geometry.compactBandForm(columns, rows, state.critterShown)
+  const form = geometry.compactBandForm(columns, rows, sessionAccentState.isCritterShown())
   if (form == "none") {
     return []
   }

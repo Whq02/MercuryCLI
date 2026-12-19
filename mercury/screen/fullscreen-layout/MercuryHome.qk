@@ -56,3 +56,20 @@ function MercuryHome(state: AppStateStore.AppState, width: int, columns: int, ro
   out.push(" " + wrap.clip(color.paint(`  ${crewmateWords.CREW_VIEW_DOOR}  /schedule  /health  /trace`, tok.textMuted), max(1, width - 2), "\u{2026}"))
   return out
 }
+
+function PinnedCritterBerth(state: AppStateStore.AppState): string[] {
+  const accent = sessionAccentState.getSessionAccent()
+  const def: critterData.CritterDef = { ...critterData.critterDefForKey(accent.key), hue: accent.accent, hueDeep: accent.accentDeep }
+  let width = 0
+  for (const row of def.squareDock) {
+    width = max(width, row.length)
+  }
+  const art = AnimatedCritterArt.AnimatedCritterArt(def, { ...AnimatedCritterArt.plain(), square: true }, state.motion, state.now)
+  const shown = art.slice(Math.max(0, art.length - critterData.SQUARE_DOCK_ART_LINES))
+  let rows: string[] = []
+  for (let i = 0; i < critterData.SQUARE_DOCK_ART_LINES; i += 1) {
+    const at = i - (critterData.SQUARE_DOCK_ART_LINES - shown.length)
+    rows.push(click.bare(glyphs.padTo(wrap.clip(shown[at] ?? "", width, ""), width), "berth"))
+  }
+  return rows
+}
