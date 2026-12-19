@@ -12,7 +12,7 @@ type ValueRead = { set: bool, value: string | null, reason: string | null }
 
 type ClickRead = { x: float | null, y: float | null, road: string | null, reason: string | null }
 
-type CaptureRead = { png: string, width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float }
+type CaptureRead = { png?: string, width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float }
 
 type CursorRead = { x: float, y: float, display: int | null }
 
@@ -764,8 +764,12 @@ function captureReply(ask: HostAsk): string uses files, shell, network fails Hos
   const encoded = png.encode(image.width, image.height, image.rgba)
   const pointWidth = region == null ? display.width : region.width
   const wide: float = image.width
-  const read: CaptureRead = { png: wirebase64.encode(encoded.bytes()), width: image.width, height: image.height, scale: pointWidth > 0.0 ? wide / pointWidth : display.scale, display: display.index, displayId: display.id, originX: region == null ? display.originX : region.x, originY: region == null ? display.originY : region.y }
-  return replied(json.stringify(read))
+  const read: CaptureRead = { width: image.width, height: image.height, scale: pointWidth > 0.0 ? wide / pointWidth : display.scale, display: display.index, displayId: display.id, originX: region == null ? display.originX : region.x, originY: region == null ? display.originY : region.y }
+  if (listening()) {
+    return replied(`${json.stringify(read)}\n${encoded}`)
+  }
+  const single: CaptureRead = { ...read, png: wirebase64.encode(encoded.bytes()) }
+  return replied(json.stringify(single))
 }
 
 function cursorReply(): string uses files, shell, network {
@@ -986,7 +990,8 @@ function desktopHostMain(rest: string[]): int uses files, shell, screen, network
       screen.write(result)
       return 0
     }
-    screen.print(result)
+    screen.print(`${result.length}`)
+    screen.write(result)
   }
   return 0
 }

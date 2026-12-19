@@ -46,7 +46,7 @@ type Seed = { facts: seatProjections.SessionFactsV1 | null, completion: completi
 
 type Begun = { clientMessageId: string, provisionalId: string, sentAtMs: int }
 
-type Interrupted = { pressed: bool, hard: bool, sent: bool }
+type Interrupted = { pressed: bool, hard: bool, sent: bool, at?: int }
 
 type AnswerSent = { id: string, askId: string, answer: connectorTypes.AskAnswerV1 }
 
@@ -1194,12 +1194,12 @@ door function interruptPressed(id: string, now: int): Interrupted {
   }
   seat.version += 1
   seats.set(id, seat)
-  return { pressed: true, hard: press.hard, sent: true }
+  return { pressed: true, hard: press.hard, sent: true, at: seat.live.interruptPressedAtMs }
 }
 
-door function interruptUndone(id: string, hard: bool) {
+door function interruptUndone(id: string, hard: bool, at: int) {
   let seat = seats.get(id)
-  if (seat == null) {
+  if (seat == null || seat.live.interruptPressedAtMs != at || seat.live.hardStopping != hard) {
     return
   }
   let livePart990 = seat.live
@@ -1260,16 +1260,25 @@ function interrupt(id: string, now: int): bool uses files, shell, network, clock
   if (!pressed.sent) {
     return pressed.pressed
   }
+  sendInterrupt(id, pressed.hard, pressed.at ?? now)
+  return true
+}
+
+door function sendInterrupt(id: string, hard: bool, at: int) uses files, shell, network, clock, random {
+  jobs.kept(spawn interruptDelivery(id, hard, at))
+}
+
+function interruptDelivery(id: string, hard: bool, at: int): int uses files, shell, network, clock, random {
   let fields: Map<string, json.Value> = new Map()
   fields.set("clientOpId", boardSeam.uuid())
-  if (pressed.hard) {
+  if (hard) {
     fields.set("hard", true)
   }
   const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("interrupt", id, fields), controlCarrier.RPC_TIMEOUT_MS)
   if (!(reply.ok && controlCarrier.said(reply, "outcome") == "applied")) {
-    interruptUndone(id, pressed.hard)
+    interruptUndone(id, hard, at)
   }
-  return true
+  return 0
 }
 
 function answerAsk(id: string, askId: string, answer: connectorTypes.AskAnswerV1): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {

@@ -156,7 +156,36 @@ function receiveExactly(fd: int, mut pending: int[], size: int): int[] uses netw
   return taken
 }
 
+let connection: X11 | null = null
+let checkedOut = -1
+
+door function borrowed(): X11 | null uses network {
+  if (checkedOut >= 0) {
+    network.close(checkedOut)
+    checkedOut = -1
+  }
+  const x = connection
+  if (x != null) {
+    checkedOut = x.fd
+    connection = null
+  }
+  return x
+}
+
+door function opened(fd: int) {
+  checkedOut = fd
+}
+
+door function returned(x: X11) {
+  connection = x
+  checkedOut = -1
+}
+
 function connect(): X11 uses files, shell, network fails X11Fault {
+  const saved = borrowed()
+  if (saved != null) {
+    return saved
+  }
   const display = displayName()
   const colon = display.lastIndexOf(":")
   const host = colon < 0 ? "" : display.slice(0, colon)
@@ -177,6 +206,7 @@ function connect(): X11 uses files, shell, network fails X11Fault {
       fail X11Fault { note: `the X server could not be reached: ${host}:${6000 + which} did not answer` }
     }
   }
+  opened(fd)
   const auth = cookie(number)
   let hello: int[] = [0x6c, 0]
   put16(hello, 11)
@@ -267,17 +297,6 @@ function words(values: int[]): int[] {
   return out
 }
 
-function close(x: X11) uses network {
-  network.close(x.fd)
-}
-
-function answers(mut x: X11): bool uses network {
-  reply(x, request(43, 0, [])) catch {
-    return false
-  }
-  return true
-}
-
 function extension(mut x: X11, name: string): int uses network fails X11Fault {
   let payload: int[] = []
   put16(payload, name.length)
@@ -324,7 +343,7 @@ function permissions(): desktopDriver.DesktopPermissions uses files, shell, netw
   const x = connect() catch (e: X11Fault) {
     return { session: "no-display", screenCapture: "not-required", input: "not-required", reason: e.note }
   }
-  close(x)
+  returned(x)
   return { session: "desktop", screenCapture: "not-required", input: "not-required", reason: null }
 }
 
@@ -357,7 +376,7 @@ function displays(): X11Display[] uses files, shell, network fails X11Fault {
     }
     out[atOrigin].primary = true
   }
-  close(x)
+  returned(x)
   return out
 }
 
@@ -366,7 +385,7 @@ function capture(display: X11Display, index: int): X11Image uses files, shell, n
   const width = Math.round(display.width)
   const height = Math.round(display.height)
   if (width == 0 || height == 0) {
-    close(x)
+    returned(x)
     fail X11Fault { note: `no display ${index} area to capture` }
   }
   let payload = words([x.root])
@@ -376,7 +395,7 @@ function capture(display: X11Display, index: int): X11Image uses files, shell, n
   put16(payload, height)
   put32(payload, 0xffffffff)
   const got = reply(x, request(73, 2, payload))
-  close(x)
+  returned(x)
   const depth = got.head[1]
   if (depth != 24 && depth != 32) {
     fail X11Fault { note: `the root window has depth ${depth}; 24 or 32 expected` }
@@ -423,7 +442,7 @@ function frontmost(): X11Window uses files, shell, network fails X11Fault {
   const held = property(x, x.root, active, ATOM_WINDOW, 1)
   const window = held.length >= 4 ? u32(held, 0) : 0
   if (window == 0) {
-    close(x)
+    returned(x)
     fail X11Fault { note: "no frontmost application" }
   }
   const classBytes = property(x, window, ATOM_WM_CLASS, ATOM_STRING, 4096)
@@ -438,7 +457,7 @@ function frontmost(): X11Window uses files, shell, network fails X11Fault {
     }
   }
   if (parts.length == 0) {
-    close(x)
+    returned(x)
     fail X11Fault { note: "the active window has no class" }
   }
   const identity = parts.length > 1 ? parts[1] : parts[0]
@@ -449,14 +468,14 @@ function frontmost(): X11Window uses files, shell, network fails X11Fault {
   }
   const pidBytes = property(x, window, atom(x, "_NET_WM_PID"), ATOM_CARDINAL, 1)
   const bounds = windowBounds(x, window)
-  close(x)
+  returned(x)
   return { identity, title: titleBytes.length == 0 ? null : textOf(titleBytes), pid: pidBytes.length >= 4 ? u32(pidBytes, 0) : null, bounds }
 }
 
 function cursor(): desktopDriver.DesktopPoint uses files, shell, network fails X11Fault {
   let x = connect()
   const got = reply(x, request(38, 0, words([x.root])))
-  close(x)
+  returned(x)
   return { x: 0.0 + i16(got.head, 16), y: 0.0 + i16(got.head, 18) }
 }
 
@@ -473,18 +492,19 @@ function fake(mut x: X11, xtest: int, kind: int, detail: int, at: desktopDriver.
   send(x, request(xtest, 2, payload))
 }
 
-function withXtest(run: (x: X11, xtest: int) => void uses network fails X11Fault): void uses files, shell, network fails X11Fault {
+function withXtest(run: (x: X11, xtest: int) => X11 uses network fails X11Fault): void uses files, shell, network fails X11Fault {
   let x = connect()
   const xtest = extension(x, "XTEST")
-  run(x, xtest)
-  answers(x)
-  close(x)
+  x = run(x, xtest)
+  reply(x, request(43, 0, []))
+  returned(x)
 }
 
 function mouseMove(to: desktopDriver.DesktopPoint) uses files, shell, network fails X11Fault {
   withXtest((x, xtest) => {
     let held = x
     fake(held, xtest, MOTION_NOTIFY_EVENT, 0, to)
+    return held
   })
 }
 
@@ -496,6 +516,7 @@ function mouseButton(button: desktopDriver.DesktopButton, down: bool) uses files
   withXtest((x, xtest) => {
     let held = x
     fake(held, xtest, down ? BUTTON_PRESS_EVENT : BUTTON_RELEASE_EVENT, buttonNumber(button), null)
+    return held
   })
 }
 
@@ -512,6 +533,7 @@ function scroll(deltaX: int, deltaY: int) uses files, shell, network fails X11Fa
       fake(held, xtest, BUTTON_PRESS_EVENT, horizontal, null)
       fake(held, xtest, BUTTON_RELEASE_EVENT, horizontal, null)
     }
+    return held
   })
 }
 
@@ -641,7 +663,7 @@ function key(name: string, down: bool, shifted: bool, active: desktopDriver.Desk
     const found = keycodeOf(map, keysym)
     if (found == null) {
       remapped(held, xtest, map, keysym, [down])
-      return
+      return held
     }
     const shiftCode = keycodeOf(map, KEYSYM_SHIFT_L)
     const wantsShift = found.shifted && !active.includes("shift") && name != "shift"
@@ -652,6 +674,7 @@ function key(name: string, down: bool, shifted: bool, active: desktopDriver.Desk
     if (wantsShift && !down && shiftCode != null) {
       pressRelease(held, xtest, shiftCode.code, false)
     }
+    return held
   })
 }
 
@@ -663,7 +686,7 @@ function typeChar(character: string) uses files, shell, network fails X11Fault {
     const found = keycodeOf(map, keysym)
     if (found == null) {
       remapped(held, xtest, map, keysym, [true, false])
-      return
+      return held
     }
     const shiftCode = found.shifted ? keycodeOf(map, KEYSYM_SHIFT_L) : null
     if (shiftCode != null) {
@@ -674,5 +697,6 @@ function typeChar(character: string) uses files, shell, network fails X11Fault {
     if (shiftCode != null) {
       pressRelease(held, xtest, shiftCode.code, false)
     }
+    return held
   })
 }
