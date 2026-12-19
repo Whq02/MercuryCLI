@@ -858,7 +858,7 @@ function executableName(name, platform = process.platform) {
 import { spawn } from "node:child_process";
 import { resolve as resolve3 } from "node:path";
 import { createInterface } from "node:readline";
-import "vscode-jsonrpc";
+packRequire("vscode-jsonrpc");
 const {
   createMessageConnection,
   StreamMessageReader,

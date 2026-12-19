@@ -18,21 +18,6 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
       const line = optionalAdapters.fetchLine(pack)
       if (line != null) {
         chat.say(line)
-        optionalAdapters.ensureCarried(pack) catch {}
-      }
-    }
-    const resolved = dapAdapters.resolveAdapter(adapter, cwd)
-    const missing = resolved == null ? adapter : adapter == "python" && resolved.preflightError != "" ? "debugpy" : ""
-    if (missing != "") {
-      try {
-        adapterInstallConsent.provisionDebugAdapter(missing, TOOL, given, use)
-      } catch (e: optionalAdapters.AdapterInstall) {
-        const said = prompts.debugOpFailed(input.op, e.message)
-        let output: Map<string, json.Value> = new Map()
-        output.set("op", input.op)
-        output.set("result", said)
-        output.set("outcome", "failed")
-        return { kind: "result", id: use.id, text: said, failed: true, toolUseResult: output, effect: tool.effect("failed", `debug.${input.op}`, [], said, startedAt) }
       }
     }
   }

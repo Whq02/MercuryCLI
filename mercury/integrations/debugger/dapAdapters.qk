@@ -272,20 +272,23 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       return a
     }
     case "bash": {
-      const bash = find("bash")
-      const bashdb = find("bashdb")
-      const bashAdapter = find("bash-debug-adapter")
-      const home = settings.home() ?? ""
-      const style = filesPath.style()
-      const bashEntry = paths.join(style, home, "adapters/bash/extension/out/bashDebug.js")
-      const node = optionalAdapters.carriedPack("node")?.entry ?? ""
-      if (bash == "" || bashdb == "" || (bashAdapter == "" && (home == "" || node == "" || !folders.exists(bashEntry)))) {
+      const shellPack = bashPack.resolveBashPackDir()
+      const bash = shellPack.state == "ok" ? shellPack.binaryPath : find("bash")
+      const adapter = find("bash-debug-adapter")
+      const pack = optionalAdapters.carriedPack("bash")
+      const node = optionalAdapters.carriedPack("node")
+      const user = find("bashdb")
+      const bashdb = user != "" || pack == null ? user : paths.join(filesPath.style(), pack.root, "extension/bashdb_dir/bashdb")
+      if (bash == "" || bashdb == "" || adapter == "" && (node == null || pack == null)) {
         return null
       }
-      return bashDebugSpec(bashAdapter != "" ? bashAdapter : node, bashAdapter != "" ? [] : [bashEntry], bash, bashdb)
+      if (adapter != "") {
+        return bashDebugSpec(adapter, [], bash, bashdb)
+      }
+      return pack != null && node != null ? bashDebugSpec(node.entry, [pack.entry], bash, bashdb) : null
     }
     case "php": {
-      const phpDebug = optionalAdapters.installedOptionalAdapter("php")
+      const phpDebug = optionalAdapters.carriedPack("php")?.entry
       const node = optionalAdapters.carriedPack("node")?.entry ?? ""
       if (phpDebug == null || node == "") {
         return null
@@ -306,7 +309,7 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
     }
     case "codelldb": {
       const onPath = find("codelldb")
-      const found = onPath != "" ? onPath : optionalAdapters.installedOptionalAdapter("codelldb") ?? ""
+      const found = onPath != "" ? onPath : optionalAdapters.carriedPack("codelldb")?.entry ?? ""
       if (found == "") {
         return null
       }
@@ -317,10 +320,12 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       return a
     }
     case "go": {
-      if (find("dlv") == "") {
+      const onPath = find("dlv")
+      const command = onPath != "" ? onPath : optionalAdapters.carriedPack("go")?.entry ?? ""
+      if (command == "") {
         return null
       }
-      let a = row("dlv", ["dap", "--listen=127.0.0.1:${port}"])
+      let a = row(command, ["dap", "--listen=127.0.0.1:${port}"])
       a.connect = "tcp"
       a.fileTypes = [".go"]
       a.rootMarkers = ["go.mod"]
@@ -343,10 +348,12 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       return a
     }
     case "dotnet": {
-      if (find("netcoredbg") == "") {
+      const onPath = find("netcoredbg")
+      const command = onPath != "" ? onPath : optionalAdapters.carriedPack("dotnet")?.entry ?? ""
+      if (command == "") {
         return null
       }
-      let a = row("netcoredbg", ["--interpreter=vscode"])
+      let a = row(command, ["--interpreter=vscode"])
       a.fileTypes = [".cs"]
       a.rootMarkers = ["*.csproj", "*.sln"]
       a.installHint = netcoredbgInstallHint()
@@ -869,14 +876,28 @@ function present(key: string, cwd: string): bool uses files, shell {
   return builtin(key, cwd) != null
 }
 
-function carriedPacks(key: string): string[] uses shell {
+function carriedPacks(key: string): string[] uses files, shell {
+  if (envTable().rows.has(key) || fileTable().rows.has(key)) {
+    return []
+  }
   switch (key) {
     case "js":
       return (flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP") ?? "") == "" ? ["node", "js"] : ["node"]
     case "python":
       return (flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? "") == "" ? ["python", "debugpy"] : ["python"]
-    case "php", "bash":
-      return ["node"]
+    case "php":
+      return ["node", "php"]
+    case "bash":
+      if (find("bash-debug-adapter") == "") {
+        return ["node", "bash"]
+      }
+      return find("bashdb") == "" ? ["bash"] : []
+    case "go":
+      return find("dlv") == "" ? ["go"] : []
+    case "dotnet":
+      return find("netcoredbg") == "" ? ["dotnet"] : []
+    case "codelldb":
+      return find("codelldb") == "" ? ["codelldb"] : []
     default:
       return []
   }
