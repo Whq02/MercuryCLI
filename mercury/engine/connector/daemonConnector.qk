@@ -447,6 +447,8 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   seat.carrier = carrierPart342
   let factsPart343 = seat.facts
   const taken = daemonFacts.take(factsPart343, next, held)
+  openaiLimitState.adoptRunnerUsage(held.usage?.openaiObserved ?? null)
+  openaiLimitState.adoptOpenaiWindowFact(held.usage?.openaiWindow ?? null)
   seat.facts = factsPart343
   let admissionPart344 = seat.admission
   daemonAdmission.runnerReported(admissionPart344, held.runner)
@@ -877,6 +879,10 @@ function modelFacts(id: string): connectorTypes.ModelFactsV1 uses files, shell, 
   const seat = seatOf(id)
   if (seat == null) {
     return noSessionConnector.modelFacts()
+  }
+  const observed = seat.facts.facts?.usage
+  if (observed != null) {
+    anthropicLimits.adoptRunnerUsage(observed.anthropicWindow, observed.anthropicObserved)
   }
   return daemonFacts.modelFacts(seat.facts, seat.admission.awaitingRunnerFacts, seat.record.modelKey, seat.record.effort, engineModel.getEngineModel())
 }

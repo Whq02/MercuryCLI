@@ -52,7 +52,10 @@ function rewindSpec(): WireSpec {
 function usageSpec(): WireSpec {
   const context = obj({ usedTokens: "used_tokens", usedPct: "used_pct", fillSource: "fill_source", windowSource: "window_source", windowPinned: "window_pinned", windowReason: "window_reason", compactAtPct: "compact_at_pct", leftUntilCompactPct: "left_until_compact_pct" }, {})
   const spend = listOf(obj({ inputTokens: "input_tokens", outputTokens: "output_tokens", cacheReadInputTokens: "cache_read_input_tokens", cacheCreationInputTokens: "cache_creation_input_tokens", costUSD: "cost_usd", unpricedTurns: "unpriced_turns", lastUsedAtMs: "last_used_at_ms" }, {}))
-  const observed = obj({}, { primary: bandSpec(), secondary: bandSpec() })
+  const observed = obj({ windowsAtMs: "windows_at_ms" }, { primary: bandSpec(), secondary: bandSpec(), credits: obj({ hasCredits: "has_credits", observedAtMs: "observed_at_ms" }, {}) })
+  const quota = obj({ resetsAt: "resets_at", observedAtMs: "observed_at_ms" }, {})
+  const usage = obj({ windowsAtMs: "windows_at_ms", fiveHour: "five_hour", sevenDay: "seven_day", sevenDayFable: "seven_day_fable", sevenDayOpus: "seven_day_opus", sevenDaySonnet: "seven_day_sonnet" }, { fiveHour: quota, sevenDay: quota, sevenDayFable: quota, sevenDayOpus: quota, sevenDaySonnet: quota })
+  const window = obj({ observedAtMs: "observed_at_ms", resetsAtMs: "resets_at_ms", onExtraUsage: "on_extra_usage", overageStatus: "overage_status" }, {})
   const jev = obj({ lastCostUsd: "last_cost_usd", lastRequestId: "last_request_id", lastFailure: "last_failure", spendUsd: "spend_usd", inputTokens: "input_tokens", unconfirmedCharges: "unconfirmed_charges", holdUntilMs: "hold_until_ms", lastAnsweredAtMs: "last_answered_at_ms", lastModel: "last_model" }, { lastFailure: obj({ requestId: "request_id" }, {}) })
   return obj(
     {
@@ -71,12 +74,13 @@ function usageSpec(): WireSpec {
       limitWarning: "limit_warning",
       openaiObserved: "openai_observed",
       anthropicWindow: "anthropic_window",
+      anthropicObserved: "anthropic_observed",
       openaiWindow: "openai_window",
       geminiWindow: "gemini_window",
       openrouterWindow: "openrouter_window",
       huggingfaceWindow: "huggingface_window"
     },
-    { context, modelSpend: spend, openaiObserved: observed, anthropicWindow: windowSpec(), openaiWindow: windowSpec(), geminiWindow: windowSpec(), openrouterWindow: windowSpec(), huggingfaceWindow: windowSpec(), jev }
+    { context, modelSpend: spend, openaiObserved: observed, anthropicWindow: window, anthropicObserved: usage, openaiWindow: windowSpec(), geminiWindow: windowSpec(), openrouterWindow: windowSpec(), huggingfaceWindow: windowSpec(), jev }
   )
 }
 
