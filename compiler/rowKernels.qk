@@ -6,21 +6,21 @@ const GELU = [
 ]
 
 function arity(name: string): int {
-  if (name == "rt_rows.norm") {
+  if (name == "rt_vector.norm") {
     return 8
   }
-  if (name == "rt_rows.add") {
+  if (name == "rt_vector.add") {
     return 5
   }
-  return name == "rt_rows.gelu" ? 3 : 0
+  return name == "rt_vector.gelu" ? 3 : 0
 }
 
 function intel(mut a: schema.Code, name: string): bool {
-  if (name == "rt_rows.norm") {
+  if (name == "rt_vector.norm") {
     intelNorm(a)
-  } else if (name == "rt_rows.add") {
+  } else if (name == "rt_vector.add") {
     intelAdd(a)
-  } else if (name == "rt_rows.gelu") {
+  } else if (name == "rt_vector.gelu") {
     intelGelu(a)
     for (const value of GELU) {
       for (let shift = 0; shift < 32; shift += 8) {
@@ -34,11 +34,11 @@ function intel(mut a: schema.Code, name: string): bool {
 }
 
 function arm(mut a: schema.Code, name: string): bool {
-  if (name == "rt_rows.norm") {
+  if (name == "rt_vector.norm") {
     armNorm(a)
-  } else if (name == "rt_rows.add") {
+  } else if (name == "rt_vector.add") {
     armAdd(a)
-  } else if (name == "rt_rows.gelu") {
+  } else if (name == "rt_vector.gelu") {
     armGelu(a)
     for (const value of GELU) {
       arm64.word(a, value)

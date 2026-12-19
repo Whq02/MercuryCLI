@@ -2,7 +2,7 @@ function arity(name: string): int {
   if (name == "rt_vector.softmax") { return 4 }
   if (name == "rt_vector.gemm") { return 12 }
   if (name == "rt_vector.dot32") { return 4 }
-  return 0
+  return rowKernels.arity(name)
 }
 
 function arm(mut a: schema.Code, name: string): bool {
@@ -44,7 +44,7 @@ function arm(mut a: schema.Code, name: string): bool {
     ]) { arm64.word(a, step) }
     return true
   }
-  return false
+  return rowKernels.arm(a, name)
 }
 
 function intel(mut a: schema.Code, name: string): bool {
@@ -89,5 +89,5 @@ function intel(mut a: schema.Code, name: string): bool {
     ]) { x64.out(a, step) }
     return true
   }
-  return false
+  return rowKernels.intel(a, name)
 }

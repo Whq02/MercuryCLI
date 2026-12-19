@@ -28,15 +28,7 @@ door function dot(a: int, b: int, n: int): float uses files, shell {
   if (blas != 0) {
     return system.reals(blas, "ppppp>f", [n, a, 1, b, 1], [])[0]
   }
-  return product(a, b, n)
-}
-
-door function product(a: int, b: int, n: int): float uses shell {
-  let sum: float = 0
-  for (let i = 0; i < n; i += 1) {
-    sum += system.real(a + i * 4, 4) * system.real(b + i * 4, 4)
-  }
-  return sum
+  return system.dot(a, b, n)
 }
 
 door function gemm(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, ldb: int, ldc: int, transposeB: bool, alpha: float) uses files, shell {
@@ -45,154 +37,32 @@ door function gemm(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, l
     system.call(blas, "ppppppfppppfpp>v", [101, 111, transposeB ? 112 : 111, m, n, k, a, lda, b, ldb, out, ldc], [alpha, 0.0])
     return
   }
-  for (let i = 0; i < m; i += 1) {
-    const row = a + 4 * i * lda
-    for (let j = 0; j < n; j += 1) {
-      let value: float = 0
-      if (transposeB) {
-        value = product(row, b + 4 * j * ldb, k)
-      } else {
-        for (let t = 0; t < k; t += 1) {
-          value += system.real(row + t * 4, 4) * system.real(b + (t * ldb + j) * 4, 4)
-        }
-      }
-      system.setReal(out + (i * ldc + j) * 4, 4, value * alpha)
-    }
-  }
+  system.gemm(a, b, out, m, n, k, lda, ldb, ldc, transposeB, alpha)
 }
 
 door function matmul(a: int, b: int, out: int, m: int, n: int, k: int) uses files, shell {
   gemm(a, b, out, m, n, k, k, k, n, true, 1.0)
 }
 
-door function add(a: int, b: int, out: int, n: int) uses files, shell {
-  const plus = accelerate("vDSP_vadd")
-  if (plus != 0) {
-    system.call(plus, "ppppppp>v", [a, 1, b, 1, out, 1, n])
-    return
-  }
-  for (let i = 0; i < n; i += 1) {
-    system.setReal(out + i * 4, 4, system.real(a + i * 4, 4) + system.real(b + i * 4, 4))
-  }
+door function add(a: int, b: int, out: int, n: int) uses shell {
+  system.addf32(a, b, out, n)
 }
 
-door function bias(x: int, offset: int, rows: int, n: int) uses files, shell {
-  const plus = accelerate("vDSP_vadd")
+door function bias(x: int, offset: int, rows: int, n: int) uses shell {
   for (let i = 0; i < rows; i += 1) {
     const row = x + 4 * n * i
-    if (plus != 0) {
-      system.call(plus, "ppppppp>v", [row, 1, offset, 1, row, 1, n])
-    } else {
-      add(row, offset, row, n)
-    }
+    add(row, offset, row, n)
   }
 }
 
-door function norm(src: int, out: int, weights: int, offset: int, rows: int, n: int, epsilon: float) uses files, shell {
-  const mean = accelerate("vDSP_meanv")
-  const shift = accelerate("vDSP_vsadd")
-  const squares = accelerate("vDSP_svesq")
-  const scale = accelerate("vDSP_vsmul")
-  const affine = accelerate("vDSP_vma")
-  if (mean != 0 && shift != 0 && squares != 0 && scale != 0 && affine != 0) {
-    const scalar = system.memory(4)
-    for (let i = 0; i < rows; i += 1) {
-      const a = src + i * n * 4
-      const b = out + i * n * 4
-      system.call(mean, "pppp>v", [a, 1, scalar, n])
-      system.setReal(scalar, 4, -system.real(scalar, 4))
-      system.call(shift, "pppppp>v", [a, 1, scalar, b, 1, n])
-      system.call(squares, "pppp>v", [b, 1, scalar, n])
-      system.setReal(scalar, 4, 1.0 / Math.sqrt(system.real(scalar, 4) / n + epsilon))
-      system.call(scale, "pppppp>v", [b, 1, scalar, b, 1, n])
-      system.call(affine, "ppppppppp>v", [b, 1, weights, 1, offset, 1, b, 1, n])
-    }
-    system.release(scalar)
-    return
-  }
-  for (let i = 0; i < rows; i += 1) {
-    const a = src + i * n * 4
-    const b = out + i * n * 4
-    let average: float = 0
-    for (let j = 0; j < n; j += 1) {
-      average += system.real(a + 4 * j, 4)
-    }
-    average /= n
-    let variance: float = 0
-    for (let j = 0; j < n; j += 1) {
-      const delta = system.real(a + 4 * j, 4) - average
-      variance += delta * delta
-    }
-    const inv = 1.0 / Math.sqrt(variance / n + epsilon)
-    for (let j = 0; j < n; j += 1) {
-      const value = (system.real(a + 4 * j, 4) - average) * inv
-      system.setReal(b + 4 * j, 4, value * system.real(weights + 4 * j, 4) + system.real(offset + 4 * j, 4))
-    }
-  }
+door function norm(src: int, out: int, weights: int, offset: int, rows: int, n: int, epsilon: float) uses shell {
+  system.norm(src, out, weights, offset, rows, n, epsilon)
 }
 
-door function gelu(x: int, n: int) uses files, shell {
-  const multiply = accelerate("vDSP_vmul")
-  const affine = accelerate("vDSP_vsmsa")
-  const tanh = accelerate("vvtanhf")
-  if (multiply != 0 && affine != 0 && tanh != 0) {
-    const count = system.memory(12 + n * 4)
-    const z = count + 12
-    system.setWord(count, 4, n)
-    system.setReal(count + 4, 4, 0.7978845608028654 * 0.044715)
-    system.setReal(count + 8, 4, 0.7978845608028654)
-    system.call(multiply, "ppppppp>v", [x, 1, x, 1, z, 1, n])
-    system.call(affine, "ppppppp>v", [z, 1, count + 4, count + 8, z, 1, n])
-    system.call(multiply, "ppppppp>v", [z, 1, x, 1, z, 1, n])
-    system.call(tanh, "ppp>v", [z, z, count])
-    system.setReal(count + 4, 4, 0.5)
-    system.call(affine, "ppppppp>v", [z, 1, count + 4, count + 4, z, 1, n])
-    system.call(multiply, "ppppppp>v", [z, 1, x, 1, x, 1, n])
-    system.release(count)
-    return
-  }
-  for (let i = 0; i < n; i += 1) {
-    const v = system.real(x + 4 * i, 4)
-    system.setReal(x + 4 * i, 4, 0.5 * v * (1.0 + Math.tanh(0.7978845608028654 * (v + 0.044715 * v * v * v))))
-  }
+door function gelu(x: int, n: int) uses shell {
+  system.gelu(x, n)
 }
 
-door function softmax(x: int, n: int, rows: int = 1) uses files, shell {
-  const largest = accelerate("vDSP_maxv")
-  const shift = accelerate("vDSP_vsadd")
-  const exp = accelerate("vvexpf")
-  const sum = accelerate("vDSP_sve")
-  const scale = accelerate("vDSP_vsmul")
-  if (largest != 0 && shift != 0 && exp != 0 && sum != 0 && scale != 0) {
-    const scalar = system.memory(8)
-    system.setWord(scalar + 4, 4, n)
-    for (let i = 0; i < rows; i += 1) {
-      const a = x + i * n * 4
-      system.call(largest, "pppp>v", [a, 1, scalar, n])
-      system.setReal(scalar, 4, -system.real(scalar, 4))
-      system.call(shift, "pppppp>v", [a, 1, scalar, a, 1, n])
-      system.call(exp, "ppp>v", [a, a, scalar + 4])
-      system.call(sum, "pppp>v", [a, 1, scalar, n])
-      system.setReal(scalar, 4, 1.0 / system.real(scalar, 4))
-      system.call(scale, "pppppp>v", [a, 1, scalar, a, 1, n])
-    }
-    system.release(scalar)
-    return
-  }
-  for (let i = 0; i < rows; i += 1) {
-    const a = x + i * n * 4
-    let peak = system.real(a, 4)
-    for (let j = 1; j < n; j += 1) {
-      peak = Math.max(peak, system.real(a + j * 4, 4))
-    }
-    let total: float = 0
-    for (let j = 0; j < n; j += 1) {
-      const e = Math.exp(system.real(a + j * 4, 4) - peak)
-      system.setReal(a + j * 4, 4, e)
-      total += e
-    }
-    for (let j = 0; j < n; j += 1) {
-      system.setReal(a + j * 4, 4, system.real(a + j * 4, 4) / total)
-    }
-  }
+door function softmax(x: int, n: int, rows: int = 1) uses shell {
+  system.softmax(x, n, rows)
 }
