@@ -1,10 +1,10 @@
-const DESCRIPTION = "Run one code cell in a retained Python or JavaScript runtime: state persists across cells, and code can call session tools, spawn crewmates, and make model completions from inside the cell."
+const DESCRIPTION = evalWords.SHORT_DESCRIPTION.text
 
-const SCHEMA = "{\"type\":\"object\",\"properties\":{\"language\":{\"type\":\"string\",\"enum\":[\"py\",\"js\"],\"description\":\"The retained runtime this cell runs in.\"},\"code\":{\"type\":\"string\",\"minLength\":1,\"description\":\"The cell source.\"},\"title\":{\"description\":\"Short human title for the cell card.\",\"type\":\"string\"},\"timeoutSeconds\":{\"description\":\"Runtime budget in seconds: default 30, at most 600; 0 disables; time inside tool calls and permission waits never counts.\",\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"reset\":{\"description\":\"Recreate this language's kernel first (the other language keeps its state).\",\"type\":\"boolean\"}},\"required\":[\"language\",\"code\"],\"additionalProperties\":false}"
+const SCHEMA = `{"type":"object","properties":{"language":{"type":"string","enum":["py","js"],"description":${json.stringify(evalWords.FIELD_LANGUAGE.text)}},"code":{"type":"string","minLength":1,"description":${json.stringify(evalWords.FIELD_CODE.text)}},"title":{"description":${json.stringify(evalWords.FIELD_TITLE.text)},"type":"string"},"timeoutSeconds":{"description":${json.stringify(evalWords.FIELD_TIMEOUT_SECONDS.text)},"type":"integer","minimum":0,"maximum":9007199254740991},"reset":{"description":${json.stringify(evalWords.FIELD_RESET.text)},"type":"boolean"}},"required":["language","code"],"additionalProperties":false}`
 
-const WIRE = "Runs one code cell in a retained Python or JavaScript runtime and returns its value, output and errors. State is kept per agent, language and working directory, and reaped after 15 minutes idle; cells in one message run in order. Helpers inside a cell call session tools, launch a crewmate, run a model completion, read and write files and display rich output; their signatures arrive on first use."
+const WIRE = evalWords.DESCRIPTION.text
 
-const WIRE_SAMPLES = " With Samples on in this session, `sample()` in a cell publishes a versioned page to the operator's browser, listed under /samples: the road when the operator asks to see a sample, page, mockup or report."
+const WIRE_SAMPLES = evalWords.SAMPLES.text
 
 const INTRO = "Run one code cell in a retained runtime: parsing and transforming data, numbers, plots, a workflow of several tool calls whose results code must combine. Variables, imports, functions and classes survive to your next cell in the same language. One call is one cell: for several steps, make several Eval calls, each with its own result.\n\nLanguages in this session:\n"
 
