@@ -368,7 +368,7 @@ function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fo
   const store = sessionStoragePortable.getProjectDir(workspace)
   let receipts: sessionReceipts.SessionReceiptEntry[] = []
   if (store != null) {
-    receipts = sessionReceipts.readSessionReceipts(store, sel.sessionId).reverse()
+    receipts = sessionReceipts.listedReceipts(store, sel.sessionId)
   }
   const peek = b.snapshot.peek
   const peekFacts = peek != null && peek.sessionId == sel.sessionId ? peek : null

@@ -47,6 +47,22 @@ function appendSessionReceipt(home: string, sessionId: string, entry: SessionRec
   files.append(receiptsPathOf(home, sessionId), `${json.stringify(entry)}\n`)
 }
 
+function listedReceipts(home: string, sessionId: string): SessionReceiptEntry[] uses files {
+  const all = readSessionReceipts(home, sessionId)
+  let out: SessionReceiptEntry[] = []
+  let buildTold = false
+  for (let i = all.length - 1; i >= 0; i -= 1) {
+    if (all[i].kind == "build-behind") {
+      if (buildTold) {
+        continue
+      }
+      buildTold = true
+    }
+    out.push(all[i])
+  }
+  return out
+}
+
 function readSessionReceipts(home: string, sessionId: string): SessionReceiptEntry[] uses files {
   const text = files.read(receiptsPathOf(home, sessionId)) catch {
     NotFound => return []
