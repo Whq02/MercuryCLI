@@ -96,7 +96,7 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
   let report = ""
   for (const turn of turns) {
     if (turn.role == "assistant") {
-      const said = turn.parts.filter(part => part.kind == "text").map(part => part.text).join("")
+      const said = turn.parts.filter(part => part.kind == "text").map(part => dialog.textOf(part)).join("")
       if (said != "") {
         report = said
       }
