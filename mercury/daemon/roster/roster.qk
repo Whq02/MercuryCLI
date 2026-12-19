@@ -1057,19 +1057,49 @@ function dispatch(d: rosterTypes.DispatchBody): rosterTypes.DispatchOutcome uses
   return { ok: true, short, pid: entry.pid, via: "headless" }
 }
 
-door function awaitDispatch(short: string, child: int, limit: int) uses shell, clock {
+door function awaitDispatch(short: string, child: int, limit: int) uses files, shell, clock {
   jobs.kept(spawn finishDispatch(short, child, limit))
 }
 
-function finishDispatch(short: string, child: int, limit: int) uses shell, clock {
-  const done = shell.wait(child, limit)
-  const killed = done == null || shell.signal(child) != null
-  if (done == null) {
-    shell.stop(child)
+const RUN_KILL_GRACE_MS = 5000
+const RUN_MAXBUF_BYTES = 1024 * 1024
+
+type FireResult = { code: int, killed: bool, stdout: string }
+
+function drainDispatch(child: int, limit: int): FireResult uses files, shell, clock {
+  let until = clock.now() + limit
+  let timedOut = false
+  let stdout = ""
+  while (true) {
+    const left = until - clock.now()
+    if (left <= 0) {
+      if (timedOut || !processes.supportsGracefulSigterm()) {
+        shell.stop(child)
+        return { code: -1, killed: true, stdout }
+      }
+      timedOut = true
+      rosterEnd.killGroup(child, shell.pid(child), "TERM")
+      until = clock.now() + RUN_KILL_GRACE_MS
+      continue
+    }
+    const piece = shell.read(child, left) catch {
+      shell.TimedOut => continue
+      _ => return { code: -1, killed: true, stdout }
+    }
+    if (piece.stdout != "") {
+      stdout += piece.stdout
+      if (stdout.length > RUN_MAXBUF_BYTES) stdout = stdout.slice(-RUN_MAXBUF_BYTES)
+    }
+    if (piece.code >= 0) return { code: piece.code, killed: shell.signal(child) != null, stdout }
   }
-  if (killed) {
+  return { code: -1, killed: true, stdout }
+}
+
+function finishDispatch(short: string, child: int, limit: int) uses files, shell, clock {
+  const done = drainDispatch(child, limit)
+  if (done.killed) {
     dispatchEnded(short, "killed", "retiring")
-  } else if (done != null && done.code == 0) {
+  } else if (done.code == 0) {
     dispatchEnded(short, "ok", "settled")
   } else {
     dispatchEnded(short, "failed", "crashed")
