@@ -379,7 +379,7 @@ function numericCompare(a: string, b: string): int {
   return (a.length - i) - (b.length - j)
 }
 
-const OFFICE = carried("mercury/tools/read/officeText.mjs")
+const OFFICE = carried("mercury/tools/read/richZip.mjs") + "\n" + carried("mercury/tools/read/officeText.mjs")
 const SQLITE = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + carried("mercury/tools/read/sqliteRead.mjs")
 
 function renderDocumentBytes(buf: string, ext: string, filePath: string): string uses files, shell, network, clock fails RichRefusal {

@@ -85,19 +85,7 @@ function readFor(cwd: string, path: string): string uses files, shell fails docu
 }
 
 function render(input: documentSchema.Input, io: documentCreate.Io): documentSchema.Product uses files, network, shell, clock, random, secrets fails documentSchema.DocumentError {
-  switch (input.op) {
-    case "create":
-      return documentCreate.createDocument(input, io)
-    case "convert":
-      return documentConvert.convertDocument(input, io)
-    case "merge", "split":
-      return documentConvert.handlePdf(input, io)
-    case "cite":
-      return documentCite.citeDocument(input, io)
-    case "inspect":
-      return documentInspect.inspectDocument(input, io)
-  }
-  fail documentSchema.DocumentError { message: prompts.documentUnsupportedOp(input.op) }
+  return input.op == "cite" ? documentCite.citeDocument(input, io) : documentCreate.createDocument(input, io)
 }
 
 function validated(given: json.Value, use: tool.Use): string uses files, shell {
