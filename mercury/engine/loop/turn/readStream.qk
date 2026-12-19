@@ -17,10 +17,15 @@ function display(text: string) uses screen {
 }
 
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  if (show && request.oneShot != true) {
+  const hosted = show && request.oneShot != true && runnerRows.isArmed()
+  let signals = sourceRows.start(request.model, tries, clock.now())
+  if (hosted) {
     const promptTokens = streamIdleBudget.estimateRequestTokens(request)
     const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
-    runnerRows.waiting(cold, promptTokens, engineModel.getPublicModelDisplayName(request.model) ?? request.model, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), tries, clock.now())
+    signals.cold = cold
+    signals.tokens = promptTokens
+    signals.model = engineModel.getPublicModelDisplayName(request.model) ?? request.model
+    runnerRows.waiting(cold, promptTokens, signals.model, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), tries, clock.now())
   }
   const probeUntil = request.querySource == "overload_probe" ? clock.now() + crewmateOverload.OVERLOAD_PROBE_REQUEST_MS : 0
   const crewmate = show || probeUntil > 0 ? "" : request.seat ?? ""
@@ -32,7 +37,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   let headed = crewmate == ""
   const dumpDir = dumpPrompts.wireDumpDir()
   const first = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
-    runnerRows.waited(clock.now())
+    if (hosted) runnerRows.waited(clock.now())
     return withRetry.problem("auth", e.why)
   }
   let stream = first.stream
@@ -55,7 +60,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       driver.close(stream)
       crewmateWatch.opened(crewmate, true)
       const reopened = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
-        runnerRows.waited(clock.now())
+        if (hosted) runnerRows.waited(clock.now())
         crewmateWatch.closed(crewmate)
         return withRetry.problem("auth", e.why)
       }
@@ -79,8 +84,8 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     if (batch.length > 0) {
       crewmateWatch.produced(crewmate)
     }
+    if (hosted) sourceRows.observe(signals, stream, batch.length, clock.now())
     if (stream.head || stream.done) {
-      runnerRows.waited(clock.now())
       if (!headed) {
         headed = true
         chat.crewed(crew.headed(crewmate, clock.now()))
@@ -114,7 +119,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       }
     }
   }
-  runnerRows.waited(clock.now())
+  if (hosted) runnerRows.waited(clock.now())
   crewmateWatch.closed(crewmate)
   providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
   const settled = driver.finish(stream)

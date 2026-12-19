@@ -58,7 +58,9 @@ function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decid
   params.set("mode", { kind: "string", string: live.mode })
   params.set("request_id", { kind: "string", string: key })
   const recorded = seat == "" && live.record != "" && transcriptsWriter.askRaised(live.record, key, toolUseId, toolName, null)
+  hostAskLiveness.noteParked()
   const answer = asked(live.peer, params, toolName, seat)
+  hostAskLiveness.noteSettled()
   if (recorded) {
     transcriptsWriter.askLeft(live.record, key, toolUseId, leftHow(answer), answer.outcome == "allow", answer.by == "" || answer.unanswered ? null : answer.by)
   }

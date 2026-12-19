@@ -461,6 +461,7 @@ function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show
   if (relayed != null) {
     relayServer.forward(relayed, [event])
   } else if (show) {
+    runnerRows.retrying(fault, waitMs, attempt, total, clock.now())
     chat.relay(event)
   } else {
     crew.streaming(request.seat ?? "", [event], clock.now())
