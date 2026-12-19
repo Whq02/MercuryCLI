@@ -403,6 +403,7 @@ function converse(target: route.Target, selector: string, record: string, settin
   if (message == null) {
     recoveryOrchestrator.runBootRecovery("session")
     mcpClient.startConnecting()
+    lspActor.request()
     deferredPrefetches.startDeferredPrefetches()
     processSweepRun.startCockpitRegistry()
     startupProfiler.profileCheckpoint("before_chat_opens")

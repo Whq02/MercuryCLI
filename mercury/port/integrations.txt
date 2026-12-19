@@ -150,7 +150,7 @@ src/integrations/lsp/server-instance/record.ts -> mercury/integrations/lsp/lspSe
 src/integrations/lsp/server-instance/initializeParams.ts -> mercury/integrations/lsp/initializeParams.qk
 src/integrations/lsp/lspAbort.ts -> mercury/integrations/lsp/lspServerInstance.qk (folded)
 src/integrations/lsp/LSPServerManager.ts -> mercury/integrations/lsp/lspServerManager.qk
-src/integrations/lsp/serverManagerLifecycle.ts -> mercury/integrations/lsp/lspActor.qk (folded)
+src/integrations/lsp/serverManagerLifecycle.ts -> mercury/integrations/lsp/lspActor.qk (folded: the manager is requested when a session is seated (runner launch, claim, a direct chat) and initialized by the actor; a restart shuts every server down and reads the roster again)
 src/integrations/lsp/types.ts -> mercury/integrations/lsp/lspTypes.qk
 src/integrations/lsp/lspServerConfigSchema.ts -> mercury/integrations/lsp/lspTypes.qk (folded)
 src/integrations/lsp/config.ts -> mercury/integrations/lsp/lspConfig.qk

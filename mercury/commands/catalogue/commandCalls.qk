@@ -54,7 +54,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "unkill": return unkillCommand.call(args, chatting)
     case "llmhost": return llmhostCommand.call(command, chatting)
     case "localsetup": return localsetupCommand.call(command, args, chatting)
-    case "lsp": return lspCommand.call()
+    case "lsp": return lspCommand.call(args, chatting)
     case "mcp": return mcpCommand.call(args, command)
     case "memory": return memoryCommand.call(args, chatting)
     case "orient": return orientCommand.call(command, args, chatting)

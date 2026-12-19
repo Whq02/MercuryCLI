@@ -125,25 +125,26 @@ function initialize(mut w: lspServerManager.World, i: int, params: string, start
   }
 }
 
-function stop(mut w: lspServerManager.World, i: int) uses files, shell, network, clock {
+function stop(mut w: lspServerManager.World, i: int): lspClient.StopResult | null uses files, shell, network, clock {
   if (w.servers[i].state == "stopped") {
-    return
+    return null
   }
   w.servers[i].stops += 1
   w.servers[i].state = "stopping"
   const name = w.servers[i].name
-  lspClient.stopClient(w, i, w.servers[i].config.shutdownTimeout)
+  const stopped = lspClient.stopClient(w, i, w.servers[i].config.shutdownTimeout)
   const k = lspServerManager.find(w, name)
   if (k >= 0) {
     w.servers[k].state = "stopped"
   }
+  return stopped
 }
 
-function restart(mut w: lspServerManager.World, i: int) uses files, shell, network, clock fails lspServerManager.LspError {
+function restart(mut w: lspServerManager.World, i: int): lspClient.StopResult | null uses files, shell, network, clock fails lspServerManager.LspError {
   const name = w.servers[i].name
   w.servers[i].initFailures = 0
   w.servers[i].missingComponentCall = 0
-  stop(w, i)
+  const stopped = stop(w, i)
   const k = lspServerManager.find(w, name)
   w.servers[k].restartCount += 1
   try {
@@ -153,6 +154,7 @@ function restart(mut w: lspServerManager.World, i: int) uses files, shell, netwo
     wrapped.message = prompts.lspFailedToRestart(name, w.servers[lspServerManager.find(w, name)].restartCount, e.message)
     fail wrapped
   }
+  return stopped
 }
 
 function isHealthy(s: lspServerManager.Server): bool {
