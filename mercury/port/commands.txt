@@ -88,7 +88,7 @@ src/commands/run/run.tsx -> mercury/commands/run/runCommand.qk (NotYet inside)
 src/commands/runs/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/runs/tasks.tsx -> mercury/commands/runs/runsCommand.qk (NotYet inside)
 src/commands/samples/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/samples/samples.tsx -> mercury/commands/samples/samplesCommand.qk (NotYet inside)
+src/commands/samples/samples.tsx -> mercury/commands/samples/samplesCommand.qk
 src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/saturn/saturn.tsx -> mercury/commands/saturn/saturnCommand.qk (NotYet inside)
 src/commands/seats/applySeats.ts -> mercury/commands/seats/seatsCommand.qk

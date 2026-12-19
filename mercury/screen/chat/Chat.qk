@@ -373,6 +373,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     if (BackgroundTasksDialog.refresh()) {
       chat.repaint(clock.now())
     }
+    if (SamplesListView.refresh(clock.now())) {
+      chat.repaint(clock.now())
+    }
     if (agentWatch.changedFor("screen") && agentsCommand.refreshed()) {
       chat.repaint(clock.now())
     }

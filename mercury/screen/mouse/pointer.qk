@@ -243,6 +243,8 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       Config.clicked(state, rest)
     case "files":
       MercuryFilesMenu.clicked(state, rest)
+    case "samples":
+      SamplesListView.clicked(rest)
     case "toggle":
       const held = state.pointer.opened.indexOf(rest)
       if (held < 0) {

@@ -1074,3 +1074,4 @@ src/screen/renderer/bidi.ts -> mercury/screen/renderer/bidi.qk (on library/unico
 src/screen/renderer/arabicPresentationForms.json -> library/arabic.qk
 src/screen/renderer/terminalBidiFrame.ts -> mercury/screen/renderer/terminalBidiFrame.qk (a frame row is cut into cells by its styles and links and written again in visual order)
 src/screen/samples/samplesListText.ts -> mercury/screen/samples/samplesListText.qk
+src/screen/samples/SamplesListView.tsx -> mercury/screen/samples/SamplesListView.qk (a card at the input; the rows are read again on each turn of the chat loop while it is open)
