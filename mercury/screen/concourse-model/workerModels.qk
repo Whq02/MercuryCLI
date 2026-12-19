@@ -352,9 +352,7 @@ function admissionNamesKeyedFamily(idOrKey: string): string | null {
 }
 
 function readPending(family: string) uses files, screen, shell, network, clock, random, secrets {
-  const read = catalogueOnDemand.readCatalogueIfPending(family, false) catch {
-    return
-  }
+  const read = catalogueOnDemand.readCatalogueIfPending(family, false)
   if (read) {
     computedDefault.resetComputedDefaultMemo()
   }

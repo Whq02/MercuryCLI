@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 const KEYED_CATALOGUE_FAMILIES = ["openai", "openrouter", "gemini", "huggingface", "moonshot", "xai", "meta", "zai", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "openai-compat"]
 
 function isKeyedCatalogueFamily(family: string): bool {
@@ -10,9 +8,39 @@ function nothingUsable(models: int, lastError: string | null): bool {
   return models == 0 && lastError != null
 }
 
-function readCatalogueIfPending(family: string, force: bool): bool uses files, shell, network, clock, random, screen, secrets fails NotYet {
+function readCatalogueIfPending(family: string, force: bool): bool uses files, shell, network, clock, random, screen, secrets {
   if (!isKeyedCatalogueFamily(family)) {
     return false
+  }
+  if (family == "openrouter") {
+    const account = openrouterAccounts.resolveOpenrouterAccount()
+    if (account == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
+      return false
+    }
+    const cached = openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
+    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
+      return false
+    }
+    openrouterCatalogue.refreshOpenrouterCatalogue(account.keySource, force, clock.now())
+    return true
+  }
+  if (family == "qwen") {
+    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
+      return false
+    }
+    const cached = qwenCatalogue.getCachedQwenCatalogue()
+    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
+      return false
+    }
+    qwenCatalogue.refreshQwenCatalogue(force, clock.now())
+    return true
+  }
+  if (family == "openai-compat") {
+    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
+      return false
+    }
+    compatCatalogue.refreshCompatCatalogues(force, null, clock.now())
+    return true
   }
   if (compatChatCallModel.road(family) != null) {
     if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
@@ -58,19 +86,7 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
     geminiCatalogue.refreshGeminiCatalogue(force, clock.now())
     return true
   }
-  if (family == "openrouter") {
-    const account = openrouterAccounts.resolveOpenrouterAccount()
-    if (account == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
-      return false
-    }
-    const cached = openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
-    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
-      return false
-    }
-    openrouterCatalogue.refreshOpenrouterCatalogue(account.keySource, force, clock.now())
-    return true
-  }
-  fail NotYet { asked: `roads/${family}: its catalogue as a line in laneRoads.qk` }
+  return false
 }
 
 function readCataloguesForOtherFamilies(home: string | null): string[] uses files, shell, network, clock, random, screen, secrets {
@@ -79,8 +95,7 @@ function readCataloguesForOtherFamilies(home: string | null): string[] uses file
     if (family == home) {
       continue
     }
-    const pending = catch readCatalogueIfPending(family, false)
-    if (pending.ok && pending.value) {
+    if (readCatalogueIfPending(family, false)) {
       read.push(family)
     }
   }

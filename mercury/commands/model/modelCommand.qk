@@ -109,6 +109,26 @@ function setting(target: route.Target, selector: string, allowed: bool): string 
   return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
 }
 
+type Direct = { args: string, opened: callModelRouter.Opened, words: string | null, said: string }
+
+function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  const session = focusedConnector.focusedSessionId()
+  const next = choice.opened
+  const said = choice.said
+  const args = choice.args
+  if (session != "") {
+    return processSlashCommand.closed("model", args, `${said}${seated(session, next, choice.words, chatting.effort)}`, "user", false, chatting)
+  }
+  const result = settled(current(chatting), next, chatting.effort)
+  if (result.changed) {
+    chatting.target = result.opened.target
+    chatting.selector = result.opened.selector
+    chatting.kept.setting = setting(chatting.target, chatting.selector, chatting.allowed)
+    chat.switched(chatting.selector, result.opened.label, providerUsage.activeSourceUsage(chatting.selector))
+  }
+  return processSlashCommand.closed("model", args, `${said}${result.message}`, "user", false, chatting)
+}
+
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
   const trimmed = args.trim()
   const lowered = trimmed.toLowerCase()
@@ -156,17 +176,14 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   try {
     const next = callModelRouter.open(asked, chatting.effort)
-    if (session != "") {
-      return processSlashCommand.closed("model", args, `${said}${seated(session, next, matched != null && matched.kind == "match" ? trimmed : null, chatting.effort)}`, "user", false, chatting)
+    const choice: Direct = { args, opened: next, words: matched != null && matched.kind == "match" ? trimmed : null, said }
+    if (chat.screened()) {
+      const from = session != "" ? focusedConnector.modelFacts().effective : current(chatting).selector
+      if (from != next.selector && mercuryModel.previewCommand(chatting, from, choice)) {
+        return "done"
+      }
     }
-    const result = settled(current(chatting), next, chatting.effort)
-    if (result.changed) {
-      chatting.target = result.opened.target
-      chatting.selector = result.opened.selector
-      chatting.kept.setting = setting(chatting.target, chatting.selector, chatting.allowed)
-      chat.switched(chatting.selector, result.opened.label, providerUsage.activeSourceUsage(chatting.selector))
-    }
-    return processSlashCommand.closed("model", args, `${said}${result.message}`, "user", false, chatting)
+    return applyChoice(choice, chatting)
   } catch (e: callModelRouter.Refused) {
     chatting.status = 1
     return processSlashCommand.closed("model", args, callModelRouter.words(e), "system", false, chatting)

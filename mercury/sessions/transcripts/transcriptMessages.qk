@@ -238,6 +238,14 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (thinkingPrefix != null) {
     extra.set("thinkingPrefix", thinkingPrefix)
   }
+  const recoveryLine = turn.recoveryLine
+  if (recoveryLine != null) {
+    extra.set("recoveryLine", recoveryLine)
+  }
+  const recoveryDetail = turn.recoveryDetail
+  if (recoveryDetail != null) {
+    extra.set("recoveryDetail", recoveryDetail)
+  }
   const sentOn = turn.sentOn
   if (sentOn != null) {
     extra.set("sentOn", sentOn)
@@ -852,6 +860,14 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
         const thinkingPrefix = entryCodec.string(row.get("thinkingPrefix"))
         if (thinkingPrefix != null && thinkingPrefix != "") {
           turn.thinkingPrefix = thinkingPrefix
+        }
+        const recoveryLine = entryCodec.string(row.get("recoveryLine"))
+        if (recoveryLine != null) {
+          turn.recoveryLine = recoveryLine
+        }
+        const recoveryDetail = entryCodec.string(row.get("recoveryDetail"))
+        if (recoveryDetail != null) {
+          turn.recoveryDetail = recoveryDetail
         }
         const sentOn = entryCodec.string(row.get("sentOn"))
         if (sentOn != null && sentOn != "") {

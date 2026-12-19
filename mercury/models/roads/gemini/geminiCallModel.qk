@@ -106,7 +106,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   if (kind == null) {
     return { refusal: "", kind: "", target }
   }
-  catalogueOnDemand.readCatalogueIfPending("gemini", false) catch { }
+  catalogueOnDemand.readCatalogueIfPending("gemini", false)
   const requested = target.model
   const routed = kind == "api-key" ? geminiPins.geminiKeyRoute(requested, dates.iso(now).slice(0, 10)) : null
   const model = routed?.id ?? requested

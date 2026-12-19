@@ -7,7 +7,7 @@ function admit(target: route.Target, _now: int): compatChatCallModel.Admitted us
   if (account == null) {
     return { refusal: "", kind: "", target }
   }
-  catalogueOnDemand.readCatalogueIfPending("devin", false) catch { }
+  catalogueOnDemand.readCatalogueIfPending("devin", false)
   const snapshot = devinCatalogue.getCachedDevinCatalogue()
   const wire = devinPins.devinWireId(target.model)
   const listed = devinCatalogue.devinListedModel(snapshot, wire)

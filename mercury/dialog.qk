@@ -73,6 +73,8 @@ type Turn = {
   thinkingPrefix?: string,
   mediaRefusal?: mediaRefusal.MediaRefusal,
   replyEffort?: string,
+  recoveryLine?: string,
+  recoveryDetail?: string,
   sentOn?: string,
 }
 
@@ -186,6 +188,8 @@ type Event = {
 }
 
 type Reply = {
+  recoveryLine?: string,
+  recoveryDetail?: string,
   parts: Part[],
   stop: string,
   usage: Usage,
