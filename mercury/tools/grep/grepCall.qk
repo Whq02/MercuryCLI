@@ -746,7 +746,7 @@ function searchElsewhere(input: GrepTool.Input, use: tool.Use): GrepTool.Output 
     } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
       fail tools.Refused { why: e.message }
     }
-    const found = listed.lines.map(path => paths.isAbsolute(filesPath.style(), path) ? path : paths.join(filesPath.style(), cwd, path))
+    const found = documentSearch.discover(listed.lines, root, cwd == root, mirror.rules)
     const documents = found.filter(file => documentText.isSearchableDocument(file)).sorted().slice(0, documentSearch.MAX_DOCUMENTS)
     const plain = found.filter(file => !documentText.isSearchableDocument(file))
     let matched: string[] | null = null
