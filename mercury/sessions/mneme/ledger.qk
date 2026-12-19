@@ -292,3 +292,18 @@ function previousNote(entries: Entry[], sessionId: string): string | null {
   }
   return text
 }
+
+type LiveSession = { sessionId: string, startedAt: string }
+
+function liveSessions(projectKey: string): LiveSession[] uses files, shell {
+  let sessions: LiveSession[] = []
+  for (const worker of concourseStore.readSessionWorkers().values()) {
+    if (worker.endedAt != null || worker.attachedAt != null || worker.pid == null || !workerIdentity.workerPidAlive(worker)) {
+      continue
+    }
+    if (mnemePaths.mnemeProjectKeyFor(worker.workspaceId) == projectKey) {
+      sessions.push({ sessionId: worker.sessionId, startedAt: dates.iso(worker.spawnedAt) })
+    }
+  }
+  return sessions.sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+}

@@ -4653,3 +4653,10 @@ const SQL_PARAMETERS = "SQL parameters have no values in this Read target; suppl
 const SQLITE_LIVE_RESULT = "This is a live result, run again on continuation, not a snapshot."
 
 const SQLITE_REMOTE_COPY = "The database and any WAL were copied here before the query ran; continuation transfers them again."
+
+function otherLiveSessions(names: string[]): string {
+  if (names.length == 0) {
+    return ""
+  }
+  return names.length == 1 ? ` Another session of this project is live: ${names[0]}.` : ` Other sessions of this project are live: ${names.join(", ")}.`
+}

@@ -288,8 +288,9 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
   const neverRead = unread && !read.earlier
   const words = readKnowledgeWords(displayPath, read, unread ? null : addressed, named == null ? prompts.MISSING_OLD_STRING : named.missing)
   const why = neverRead ? `${prompts.UNREAD_EXISTING_FILE_NOTE}; ` : read.earlier ? prompts.CHANGED_AFTER_READ : ""
-  const lead = unread || (!anchorFailed && !outsideBound) ? prompts.readKnowledgeLead(why, "") : anchorFailed ? prompts.anchorMismatchLead() : prompts.anchorCoversOnly(boundWords(bound))
-  return { verdict: "refused", message: `${lead} ${failed.join(" ")} ${words}`, unread, gaps, carry: carried, unshown: neverRead && unshown }
+  const others = why == "" ? "" : otherSession.otherLiveSessionsClause()
+  const lead = unread || (!anchorFailed && !outsideBound) ? prompts.readKnowledgeLead(why, others) : anchorFailed ? prompts.anchorMismatchLead() : prompts.anchorCoversOnly(boundWords(bound))
+  return { verdict: "refused", message: `${lead} ${failed.join(" ")} ${words}`, unread, gaps, carry: carried, unshown: neverRead && others == "" && unshown }
 }
 
 const TOOL_HOOK_EVENTS = ["tool.before", "tool.after", "permission.ask", "permission.decided"]
