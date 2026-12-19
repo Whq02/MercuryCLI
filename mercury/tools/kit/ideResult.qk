@@ -1,0 +1,31 @@
+type Note = resultText.Pair
+
+function fill(pair: Note, values: Map<string, string>): Note {
+  let slots: resultText.Slots = []
+  for (const [key, value] of values) {
+    slots.push([key, value])
+  }
+  return resultText.format(pair, slots)
+}
+
+function refusal(note: Note): tools.Refused {
+  return { why: note.today, modelWhy: note.text }
+}
+
+function validation(e: tools.Refused): tool.Validation {
+  const model = e.modelWhy
+  if (model == null) return e.why
+  return { today: e.why, text: model }
+}
+
+function emptyMessage(output: json.Value, value: string): string | null {
+  if (wirecore.text(output, "outcome") != "no-change" || wirecore.number(output, "resultCount") != 0) return null
+  for (const note of [ideResultWords.LSP_NO_CALL_HIERARCHY_ITEM, ideResultWords.LSP_NO_DEFINITION, ideResultWords.LSP_NO_DOCUMENT_SYMBOLS, ideResultWords.LSP_NO_HOVER, ideResultWords.LSP_NO_INCOMING_CALLS, ideResultWords.LSP_NO_OUTGOING_CALLS, ideResultWords.LSP_NO_REFERENCES, ideResultWords.LSP_NO_WORKSPACE_SYMBOLS]) {
+    if (value == note.today) return note.text
+  }
+  return null
+}
+
+function report(pair: Note): tool.Validation {
+  return { today: pair.today, text: pair.text }
+}

@@ -37,26 +37,26 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   const pattern = input.pattern
   if (rules != null) {
     if (rules.length == 0 || pattern != null || (rewrite != null && rewrite != "")) {
-      fail tools.Refused { why: prompts.AST_EDIT_EXCLUSIVE_FORMS }
+      fail ideResult.refusal(ideResultWords.AST_EDIT_EXCLUSIVE_FORMS)
     }
     for (let i = 0; i < rules.length; i += 1) {
       if (rules[i].pattern.trim() == "") {
-        fail tools.Refused { why: prompts.astRulePatternEmpty(i) }
+        fail ideResult.refusal(ideResult.fill(ideResultWords.astRulePatternEmpty, { i: `${i}` }))
       }
     }
   } else {
     if (pattern == null || rewrite == null) {
-      fail tools.Refused { why: prompts.AST_EDIT_EXCLUSIVE_FORMS }
+      fail ideResult.refusal(ideResultWords.AST_EDIT_EXCLUSIVE_FORMS)
     }
     if (pattern.trim() == "") {
-      fail tools.Refused { why: prompts.AST_EDIT_PATTERN_EMPTY }
+      fail ideResult.refusal(ideResultWords.AST_EDIT_PATTERN_EMPTY)
     }
   }
   const lang = input.lang
   if (lang != null && lang.trim() != "") {
     const resolved = astLanguages.resolveAstLanguage(lang)
     if (resolved == null) {
-      fail tools.Refused { why: prompts.astUnknownLanguage(lang, astLanguages.astLanguageNames().join(", ")) }
+      fail ideResult.refusal(ideResult.fill(ideResultWords.astUnknownLanguage, { lang: lang, names: astLanguages.astLanguageNames().join(", ") }))
     }
     if (!astLanguages.isCarried(resolved)) {
       fail tools.Refused { why: astLanguages.uncarriedRefusal(resolved, `lang "${lang}"`) }
@@ -64,10 +64,10 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   }
   const plan = input.plan
   if (input.apply && (plan == null || plan.trim() == "")) {
-    fail tools.Refused { why: prompts.AST_EDIT_APPLY_NEEDS_PLAN }
+    fail ideResult.refusal(ideResultWords.AST_EDIT_APPLY_NEEDS_PLAN)
   }
   if (!input.apply && plan != null && plan.trim() != "") {
-    fail tools.Refused { why: prompts.AST_EDIT_PLAN_WITHOUT_APPLY }
+    fail ideResult.refusal(ideResultWords.AST_EDIT_PLAN_WITHOUT_APPLY)
   }
   const path = input.path
   if (path != null) {
@@ -86,11 +86,11 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   }
 }
 
-function validated(given: json.Value, use: tool.Use): string uses files, shell {
+function validated(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   try {
     validateInput(read(given), filesCwd.getCwd(use.seat))
   } catch (e: tools.Refused) {
-    return e.why
+    return ideResult.validation(e)
   }
   return ""
 }
@@ -288,7 +288,7 @@ function relsOf(plan: astRewriteParts.AstRewritePlan, paths: string[]): string {
   return rels.join(", ")
 }
 
-function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan, state: string, body: string, token: string | null, changedPaths: string[], view: json.Value, effect: dialog.ToolEffect): dialog.Part {
+function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan, state: string, body: string, token: string | null, changedPaths: string[], view: json.Value, effect: dialog.ToolEffect, model?: string): dialog.Part {
   const rules = input.rules
   let patterns: string[] = []
   let rewrites: string[] = []
@@ -315,7 +315,7 @@ function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: a
   if (view != null) {
     out.set("changeView", view)
   }
-  return { kind: "result", id: use.id, text: tools.cut(body), failed: false, toolUseResult: { kind: "map", map: out }, effect }
+  return { kind: "result", id: use.id, text: tools.cut(body), modelText: model == null ? null : tools.cut(model), failed: false, toolUseResult: { kind: "map", map: out }, effect }
 }
 
 function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random, screen fails tools.Refused {
@@ -333,10 +333,13 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     const glob = scope.glob ?? ""
     const lang = scope.lang
     const where = `${scope.singleFile ? scope.display : `under ${scope.display}`}${glob != "" ? ` matching ${glob}` : ""}${lang != null ? ` in ${lang.name}` : ""}`
-    const head = emptyScope ? prompts.astNothingToRewrite(where) : already ? prompts.astAlreadyRewritten(plan.unchangedMatches, targetLabel) : prompts.astNoMatchesToRewrite(targetLabel)
+    const nothing = ideResult.fill(ideResultWords.astNoMatchesToRewrite, { target: targetLabel })
+    const head = emptyScope ? prompts.astNothingToRewrite(where) : already ? prompts.astAlreadyRewritten(plan.unchangedMatches, targetLabel) : nothing.today
     const trailer = astRender.renderSearchTrailer(scope, plan.search)
-    const body = [head].concat(renderBatchSummaryLines(plan)).concat(emptyScope ? trailer.slice(1) : trailer).concat(astRender.renderLeftOut(plan.leftOut)).join("\n")
-    return answered(use, input, scope, plan, already ? "no-change" : "no-matches", body, null, [], null, { outcome: "no-change", operation: "ast.preview", changedPaths: [], evidence: already ? `${plan.unchangedMatches} match(es) already in the rewritten form` : `no structural matches in ${scope.files.length} file(s)`, startedAt, completedAt: clock.now() })
+    const rest = renderBatchSummaryLines(plan).concat(emptyScope ? trailer.slice(1) : trailer).concat(astRender.renderLeftOut(plan.leftOut))
+    const body = [head].concat(rest).join("\n")
+    const model = emptyScope || already ? null : [nothing.text].concat(rest).join("\n")
+    return answered(use, input, scope, plan, already ? "no-change" : "no-matches", body, null, [], null, { outcome: "no-change", operation: "ast.preview", changedPaths: [], evidence: already ? `${plan.unchangedMatches} match(es) already in the rewritten form` : `no structural matches in ${scope.files.length} file(s)`, startedAt, completedAt: clock.now() }, model)
   }
   if (!input.apply) {
     return answered(use, input, scope, plan, "dry-run", dryRunText(scope, plan), plan.token, [], changeViewOf(plan, "proposed"), { outcome: "succeeded", operation: "ast.preview", changedPaths: [], evidence: `dry run: ${plan.matchCount} match(es) in ${plan.files.length} file(s), plan ${plan.token}`, startedAt, completedAt: clock.now() })
@@ -369,13 +372,13 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   }
   const outcome = changeSetCommit.runVerbatimTextCommit(owner, "ast-edit", commits)
   if (outcome.kind == "stale") {
-    fail tools.Refused { why: prompts.astStale(relsOf(plan, outcome.stalePaths)) }
+    fail ideResult.refusal(ideResult.fill(ideResultWords.astStale, { rels: relsOf(plan, outcome.stalePaths) }))
   }
   if (outcome.kind == "cancelled") {
-    fail tools.Refused { why: prompts.AST_CANCELLED }
+    fail ideResult.refusal(ideResultWords.AST_CANCELLED)
   }
   if (outcome.kind == "in-flight") {
-    fail tools.Refused { why: prompts.astInFlight(outcome.operationId) }
+    fail ideResult.refusal(ideResult.fill(ideResultWords.astInFlight, { operation: outcome.operationId }))
   }
   if (outcome.kind == "failed-restored") {
     fail tools.Refused { why: prompts.astApplyFailed(outcome.reason) }
