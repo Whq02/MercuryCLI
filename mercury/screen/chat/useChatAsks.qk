@@ -114,6 +114,9 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
   const known = tools.records([ask.toolName])
   const shellOf = known.length > 0 ? known[0].shellCommandOf : null
   const description = projected.description ?? PermissionRequest.describedFor(ask.toolName, projected.input, known.length > 0 ? known[0].description : ask.toolName)
+  const inputCwd = wirecore.text(projected.input, "cwd")
+  const workspace = focusedConnector.workspace()
+  const runFolder = projected.cwd ?? (inputCwd == "" ? workspace.cwd : paths.join(filesPath.style(), workspace.originalCwd, inputCwd))
   const card = shell || file != null ? null : PermissionRequest.cardFor({ toolName: ask.toolName, given: projected.input, description, command: shellOf == null ? null : shellOf(projected.input), seat: "", suggestions: projected.suggestions ?? [], reasonType: wirecore.text(projected.decisionReasonDetail, "type"), reasonText: wirecore.text(projected.decisionReasonDetail, "reason"), message: projected.decisionReason ?? "" })
   return {
     id: ask.id,
@@ -123,7 +126,7 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
     title: shell ? `${ask.toolName} command` : "Tool use",
     text: shell ? command : "",
     description: shell ? projected.description ?? PermissionRequest.shellDescription(ask.toolName, projected.input) : "",
-    folder: projected.cwd ?? "",
+    folder: shell && ask.toolName != PermissionRequest.POWERSHELL_TOOL_NAME ? filesPath.toTildePath(runFolder) : "",
     crewmate: "",
     decided: { behavior: "ask", message: `${ask.toolName} asks to run`, suggestions: projected.suggestions ?? [], blockedPath: projected.blockedPath, decisionReason: decisionReasonWire.decodeDecisionReasonFromWire(projected.decisionReasonDetail) ?? (projected.decisionReason != null ? { type: "other", reason: projected.decisionReason ?? "" } : null) },
     debugHint: debugLog.isDebugMode(),
