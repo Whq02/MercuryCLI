@@ -1,0 +1,37 @@
+type Pair = { today: string, text: string }
+
+type Slots = [string, string][]
+
+const SLOT = regex.compile("\\{[A-Za-z_][A-Za-z_0-9]*\\}", "")
+
+function fill(template: string, values: Slots): string {
+  let out = ""
+  let at = 0
+  for (const match of regex.all(SLOT, template)) {
+    const name = template.slice(match.start + 1, match.end - 1)
+    for (const [key, value] of values) {
+      if (key == name) {
+        out += template.slice(at, match.start) + value
+        at = match.end
+        break
+      }
+    }
+  }
+  return out + template.slice(at)
+}
+
+function format(pair: Pair, values: Slots): Pair {
+  return { today: fill(pair.today, values), text: fill(pair.text, values) }
+}
+
+function select(pair: Pair, model?: bool): string {
+  return model == true ? pair.text : pair.today
+}
+
+function render(pair: Pair, values: Slots, model?: bool): string {
+  return fill(select(pair, model), values)
+}
+
+function changed(original: string, model: string): string | null {
+  return model == original ? null : model
+}
