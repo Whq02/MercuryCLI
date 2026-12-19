@@ -294,6 +294,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   }
   const sent = wireParams.wireParamsFor(target, request, road, true, false)
   const started = clock.now()
+  const billedTo = spendCredential.costCredential(request.model, road, typed)
   const asked = compatChatCallModel.prepared(target, sent.request)
   let reply = { ...compatChatCallModel.observed(target, readStream.attempt(target, asked, show, account, typed, road, tries), clock.now(), asked.tools), thinkingPrefix: sent.thinkingPrefix }
   const refusedEffort = reply.fault
@@ -324,9 +325,9 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   }
   const faulted = reply.fault
   if (faulted != null && target.wire != "anthropic" && reply.usage.input < 0 && reply.usage.output < 0 && (reply.parts.length > 0 || reply.stop != "")) {
-    reply.sentOn = sessionCost.recordReply(request.model, { ...reply, usage: faultUsageEstimate.estimateFaultedRequestUsage(target.family, target.model, json.stringify(asked.history.map(turn => turn.parts.map(part => part.kind == "text" || part.kind == "result" || part.kind == "call" || part.kind == "thinking" ? part.text : "").join(""))).length + dialog.instructions(asked).length, reply, faulted.code ?? faulted.kind) }, started, request.workload ?? null)
+    reply.sentOn = sessionCost.recordReply(request.model, { ...reply, usage: faultUsageEstimate.estimateFaultedRequestUsage(target.family, target.model, json.stringify(asked.history.map(turn => turn.parts.map(part => part.kind == "text" || part.kind == "result" || part.kind == "call" || part.kind == "thinking" ? part.text : "").join(""))).length + dialog.instructions(asked).length, reply, faulted.code ?? faulted.kind) }, started, request.workload ?? null, billedTo)
   } else {
-    reply.sentOn = sessionCost.recordReply(request.model, reply, started, request.workload ?? null)
+    reply.sentOn = sessionCost.recordReply(request.model, reply, started, request.workload ?? null, billedTo)
   }
   const ask = request.strictTool
   if (ask != null && target.wire == "anthropic") {
@@ -342,7 +343,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
       const resent = clock.now()
       const second = readStream.attempt(target, plainWire.request, show, account, typed, road, tries)
       streamEvents.observeStreamEnd(plainWire.cacheRequest, second, plainWire.turnOwning, plainWire.prefixKey)
-      const secondOn = sessionCost.recordReply(request.model, second, resent, request.workload ?? null)
+      const secondOn = sessionCost.recordReply(request.model, second, resent, request.workload ?? null, billedTo)
       strictTools.noteStrictResend(ask, seat, request.model, refused, second.fault)
       return { ...second, thinkingPrefix: plainWire.thinkingPrefix, sentOn: secondOn }
     }
@@ -354,7 +355,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   const restarted = clock.now()
   const plain = readStream.attempt(target, again.request, show, account, typed, road, tries)
   streamEvents.observeStreamEnd(again.cacheRequest, plain, again.turnOwning, again.prefixKey)
-  const plainOn = sessionCost.recordReply(request.model, plain, restarted, request.workload ?? null)
+  const plainOn = sessionCost.recordReply(request.model, plain, restarted, request.workload ?? null, billedTo)
   thinkingDisplay.noteThinkingSummariesRefused(road)
   return { ...plain, thinkingPrefix: again.thinkingPrefix, sentOn: plainOn }
 }
