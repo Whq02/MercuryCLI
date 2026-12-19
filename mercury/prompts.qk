@@ -4007,6 +4007,9 @@ const PDF_NO_PAGE_IMAGES = "The PDF renderer produced no page images; the file m
 const PDF_RENDERER_NO_IMAGES = "The PDF renderer produced no page images."
 function pdfOverTextExtraction(maxBytes: int): string { return `The PDF file exceeds the ${maxBytes}-byte limit for text extraction.` }
 function pdfOverTextLimit(path: string, maxBytes: int): string { return `${path}: PDF exceeds the ${maxBytes}-byte text limit. Split it into smaller PDFs and read one at a time.` }
+const PDF_READING_LIMIT = "PDF reading exceeded 60 seconds. Split the PDF into smaller files and read one at a time."
+const PDF_READING_CANCELLED = "PDF reading was cancelled."
+const PDF_READING_FAILED = "PDF text extraction failed."
 const PDF_NO_HEADER = "The file is not a valid PDF (missing the %PDF- header)."
 const PDF_TRUNCATED = "The PDF is truncated: its end marker is missing."
 const PDF_ENCRYPTED = "The PDF is encrypted. Open it with its password in a PDF reader and save an unencrypted copy."

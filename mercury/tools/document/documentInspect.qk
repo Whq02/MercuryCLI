@@ -89,7 +89,7 @@ function texts(doc: officeText.Doc, node: int): string {
   return out
 }
 
-function inspectDocument(input: documentSchema.Input, io: documentCreate.Io): documentSchema.Product uses files, shell fails documentSchema.DocumentError {
+function inspectDocument(input: documentSchema.Input, io: documentCreate.Io): documentSchema.Product uses files, shell, clock, network fails documentSchema.DocumentError {
   const source = input.source
   if (source == null || input.output != null) {
     fail documentSchema.DocumentError { message: prompts.DOCUMENT_INSPECT_SOURCE_ONLY }

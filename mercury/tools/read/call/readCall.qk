@@ -227,9 +227,9 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
   if (image) {
     if (request.ocr || !factsCapabilities.modelReceivesImageBlocks(model)) {
       const crop = readSchema.selectedCrop(request.crop)
-      const bytes = files.read(resolvedPath)
+      let bytes = files.read(resolvedPath)
       if (crop.length > 0) {
-        readImage.cropImageBuffer(bytes, crop, resolvedPath, request.scale ?? 1.0)
+        bytes = readImage.cropImageBuffer(bytes, crop, resolvedPath, request.scale ?? 1.0).buffer
       }
       const recognised = ocr.recogniseImage(bytes)
       if (!recognised.ok) {

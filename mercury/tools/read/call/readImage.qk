@@ -29,7 +29,7 @@ function boxWords(crop: int[]): string {
   return `[${parts.join(", ")}]`
 }
 
-function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: float) fails textLane.Failed {
+function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: float): Cut fails textLane.Failed {
   const box = boxWords(crop)
   let negative = false
   for (const value of crop) {
@@ -53,7 +53,11 @@ function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: f
   if (scale < 1.0) {
     fail textLane.Failed { message: prompts.SCALE_AT_LEAST_ONE }
   }
-  fail textLane.Failed { message: prompts.notBuiltYet(`cutting [${crop[0]}, ${crop[1]}, ${math.min(crop[2], header.width)}, ${math.min(crop[3], header.height)}] out of the ${header.width}x${header.height} px ${header.format} image (today's image processor)`) }
+  const clamped = [crop[0], crop[1], min(crop[2], header.width), min(crop[3], header.height)]
+  const cut = imageProcessor.cropAndScale(buffer, clamped, scale) catch (e: imageProcessor.ProcessorFault) {
+    fail textLane.Failed { message: e.message }
+  }
+  return { buffer: cut, full: { width: header.width, height: header.height }, box: clamped }
 }
 
 function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[], scale: float, model: string): ImageRead uses files fails textLane.Failed {
@@ -63,10 +67,13 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
   if (rawBuffer.length == 0) {
     fail textLane.Failed { message: prompts.emptyImageFile(filePath) }
   }
+  let buffer = rawBuffer
+  let cropped: Cropped | null = null
   if (crop.length > 0) {
-    cropImageBuffer(rawBuffer, crop, filePath, scale)
+    const cut = cropImageBuffer(rawBuffer, crop, filePath, scale)
+    buffer = cut.buffer
+    cropped = { box: cut.box, full: cut.full, asked: cut.box == crop ? [] : crop }
   }
-  const buffer = rawBuffer
   const originalSize = buffer.length
   const detected = imageResizer.detectImageFormatFromBuffer(buffer)
   const ext = detected.slice(6)
@@ -80,14 +87,14 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
   const resizedMime = toImageMime(resized.mediaType)
   const estimatedTokens = (base64.length + 7) / 8
   if (estimatedTokens <= maxTokens) {
-    return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: resized.dimensions }, bytes: resized.buffer, dimensions: resized.dimensions, cropped: null }
+    return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: resized.dimensions }, bytes: resized.buffer, dimensions: resized.dimensions, cropped }
   }
   try {
     const compressed = imageResizer.compressImageBufferWithTokenLimit(resized.buffer, maxTokens, resizedMime)
-    return { output: { type: "image", base64: compressed.base64, media: compressed.mediaType, originalSize, caption: "", dimensions: null }, bytes: textOf(wirebase64.decode(compressed.base64) ?? []), dimensions: null, cropped: null }
+    return { output: { type: "image", base64: compressed.base64, media: compressed.mediaType, originalSize, caption: "", dimensions: null }, bytes: textOf(wirebase64.decode(compressed.base64) ?? []), dimensions: null, cropped }
   } catch (e: imageResizer.ImageResizeError) {
   }
-  return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: null }, bytes: resized.buffer, dimensions: null, cropped: null }
+  return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: null }, bytes: resized.buffer, dimensions: null, cropped }
 }
 
 function imageReadCaptions(resolvedPath: string, dimensions: imageResizer.ImageDimensions | null, cropped: Cropped | null, scale: float): string[] {

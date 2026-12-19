@@ -93,7 +93,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
   return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && range.content.length > 0 } }
 }
 
-function renderTarget(resolvedContainerPath: string, rich: sqliteTargetPreview.ParsedRichTarget): RichRender uses files, shell, random fails textLane.Failed {
+function renderTarget(resolvedContainerPath: string, rich: sqliteTargetPreview.ParsedRichTarget): RichRender uses files, shell, random, clock, network fails textLane.Failed {
   if (rich.kind == "archive") {
     try {
       return readRichFormats.renderArchiveTarget(resolvedContainerPath, rich.ext, rich.subtarget)

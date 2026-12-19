@@ -58,7 +58,7 @@ function listsDocuments(discovery: string[]): bool {
   return !typed
 }
 
-function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string): Found uses files, shell, clock, random fails ripgrep.RipgrepUsageError {
+function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string): Found uses files, shell, clock, random, network fails ripgrep.RipgrepUsageError {
   const discovery = discoveryArgs(args, pattern)
   if (directory ? !listsDocuments(discovery) : !documentText.isSearchableDocument(root)) {
     return { lines: [], paths: [], note: "" }

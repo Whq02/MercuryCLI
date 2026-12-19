@@ -17,7 +17,7 @@ function extensionOf(path: string): string {
   return dot <= slash + 1 ? "" : path.slice(dot + 1).toLowerCase()
 }
 
-function extractDocumentText(path: string): string uses files, shell, random fails DocumentRefusal {
+function extractDocumentText(path: string): string uses files, shell, random, clock, network fails DocumentRefusal {
   const ext = extensionOf(path)
   if (ext == "pdf") {
     let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }

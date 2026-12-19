@@ -3,7 +3,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
   const media = factsCapabilities.resolveModelMedia(model)
   let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
   try {
-    document = pdfText.extractPdfText(resolvedPath, mediaLimits.PDF_MAX_EXTRACT_SIZE)
+    document = pdfText.extractPdfText(resolvedPath, mediaLimits.PDF_MAX_EXTRACT_SIZE, seat)
   } catch (e: pdfText.PdfTextRefusal) {
     fail textLane.Failed { message: e.message }
   }

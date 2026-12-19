@@ -41,7 +41,7 @@ function htmlMarkdown(html: string): string {
   return turndown.turndownDocument(html)
 }
 
-function sourceBlocks(source: string, bytes: string, io: documentCreate.Io): Source uses files, shell fails documentSchema.DocumentError {
+function sourceBlocks(source: string, bytes: string, io: documentCreate.Io): Source uses files, shell, clock, network fails documentSchema.DocumentError {
   const ext = documentCreate.extensionOf(source)
   if (ext == ".pdf") {
     let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
