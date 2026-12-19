@@ -27,7 +27,7 @@ type Input = {
   text?: string
 }
 
-type Output = { op: Op, result: string, state: string, name: string }
+type Output = { op: Op, result: string, modelResult?: string, state: string, name: string }
 
 function runOf(pid: int | null, startedAt: int | null): string {
   return `${pid == null ? "" : `${pid}`}:${startedAt == null ? "" : `${startedAt}`}`
