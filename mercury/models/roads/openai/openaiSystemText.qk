@@ -1,4 +1,4 @@
-function openaiSystemText(contract: behaviourContract.BehaviourContract, model: string, subscription: bool, native: bool, breakpointRefused: bool): dialog.SystemText {
+function openaiSystemText(contract: behaviourContract.BehaviourContract, model: string, subscription: bool, native: bool, breakpointRefused: bool, promptCacheTtl: string): dialog.SystemText {
   const split = behaviourContract.renderOpenaiSystemText(contract)
   const sessionRole: "developer" | "user" = subscription ? "user" : "developer"
   if (split.shared == "") {
@@ -15,5 +15,5 @@ function openaiSystemText(contract: behaviourContract.BehaviourContract, model: 
   if (!marksSharedPrefix) {
     return { instructions: split.shared, developer: "", developerCacheBreakpoint: false, sessionText, sessionRole }
   }
-  return { instructions: turnInInstructions ? split.turn : "", developer: split.shared, developerCacheBreakpoint: !breakpointRefused, sessionText, sessionRole }
+  return { instructions: turnInInstructions ? split.turn : "", developer: split.shared, developerCacheBreakpoint: !breakpointRefused, developerCacheTtl: promptCacheTtl == "12h" ? "12h" : null, sessionText, sessionRole }
 }

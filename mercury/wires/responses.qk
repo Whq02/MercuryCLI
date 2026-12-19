@@ -57,7 +57,7 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   let gap = ""
   if (system != null && system.developer.trim() != "") {
     put(out, "{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":", system.developer)
-    out.push(system.developerCacheBreakpoint ? ",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]}" : "}]}")
+    out.push(!system.developerCacheBreakpoint ? "}]}" : system.developerCacheTtl == "12h" ? ",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\",\"ttl\":\"12h\"}}]}" : ",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]}")
     gap = ","
   }
   if (system != null && system.sessionText.trim() != "") {

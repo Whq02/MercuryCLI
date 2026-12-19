@@ -181,7 +181,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   const bases = route.bases()
   const contract = behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != ""))
   if (target.family == "openai") {
-    const systemText = openaiSystemText.openaiSystemText(contract, target.model, road.kind == "chatgpt", openaiHost.nativeOpenaiPromptHost(bases), openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model))
+    const systemText = openaiSystemText.openaiSystemText(contract, target.model, road.kind == "chatgpt", openaiHost.nativeOpenaiPromptHost(bases), openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model), wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl"))
     const asked = planned.nativeWebSearch
     const apiKey = road.kind != "chatgpt"
     const nativeWebSearch = asked == null ? null : { ...asked, apiKey, nativeKey: apiKey && openaiHost.nativeOpenaiPromptHost(bases) }
