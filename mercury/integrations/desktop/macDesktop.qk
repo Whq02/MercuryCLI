@@ -557,9 +557,11 @@ door function focusedWindowFacts(pid: int, budgetMs: int): MacWindow uses shell 
   if (focused == 0) {
     return { windowId: null, bounds: null, title: null }
   }
-  const title = axString(focused, "AXTitle")
+  const values = readAttributes(focused, "window")
+  const title = values == 0 ? axString(focused, "AXTitle") : axText(elementAt(values, 0))
   const privateId = axWindowNumber(focused)
-  const geometry = axFrame(focused)
+  const geometry = values == 0 ? axFrame(focused) : frameFromValues(elementAt(values, 1), elementAt(values, 2)) ?? axFrame(focused)
+  release(values)
   release(focused)
   const exact = privateId == null ? null : windowFacts(pid, privateId, null)
   if (exact != null && exact.windowId != null && (geometry == null || exact.bounds == geometry)) {
@@ -620,29 +622,36 @@ function clipped(text: string, cap: int): string {
   return text
 }
 
-let elementKeys = 0
+let attributeLists: Map<string, int> = new Map()
 const ELEMENT_ATTRIBUTES = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize"]
+const WINDOW_ATTRIBUTES = ["AXTitle", "AXPosition", "AXSize"]
 
-door function readElementValues(element: int): int uses shell fails system.Missing {
-  if (elementKeys == 0) {
-    const words = system.memory(8 * ELEMENT_ATTRIBUTES.length)
-    for (let i = 0; i < ELEMENT_ATTRIBUTES.length; i += 1) {
-      system.setWord(words + i * 8, 8, cfString(ELEMENT_ATTRIBUTES[i]))
+door function readAttributes(element: int, part: "window" | "element"): int uses shell fails system.Missing {
+  const attributes = part == "window" ? WINDOW_ATTRIBUTES : ELEMENT_ATTRIBUTES
+  let keys = attributeLists.get(part) ?? 0
+  if (keys == 0) {
+    const words = system.memory(8 * attributes.length)
+    for (let i = 0; i < attributes.length; i += 1) {
+      system.setWord(words + i * 8, 8, cfString(attributes[i]))
     }
-    elementKeys = system.call(cf("CFArrayCreate"), "pppp>p", [0, words, ELEMENT_ATTRIBUTES.length, cf("kCFTypeArrayCallBacks")])
-    for (let i = 0; i < ELEMENT_ATTRIBUTES.length; i += 1) {
+    keys = system.call(cf("CFArrayCreate"), "pppp>p", [0, words, attributes.length, cf("kCFTypeArrayCallBacks")])
+    for (let i = 0; i < attributes.length; i += 1) {
       release(system.word(words + i * 8, 8))
     }
     system.release(words)
+    if (keys == 0) {
+      return 0
+    }
+    attributeLists.set(part, keys)
   }
   const out = system.memory(8)
-  const status = system.call(ax("AXUIElementCopyMultipleAttributeValues"), "pppp>i", [element, elementKeys, 0, out])
+  const status = system.call(ax("AXUIElementCopyMultipleAttributeValues"), "pppp>i", [element, keys, 0, out])
   const values = system.word(out, 8)
   system.release(out)
   if (status != 0 || values == 0) {
     return 0
   }
-  if (system.call(cf("CFArrayGetCount"), "p>p", [values]) != ELEMENT_ATTRIBUTES.length) {
+  if (system.call(cf("CFArrayGetCount"), "p>p", [values]) != attributes.length) {
     release(values)
     return 0
   }
@@ -654,7 +663,7 @@ door function elementAt(values: int, index: int): int uses shell fails system.Mi
 }
 
 door function treeElement(element: int, depth: int, focused: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
-  const values = readElementValues(element)
+  const values = readAttributes(element, "element")
   if (values != 0) {
     const role = axText(elementAt(values, 0))
     if (role != null) {
