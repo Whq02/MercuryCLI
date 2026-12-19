@@ -5,6 +5,11 @@ door function hold(value: pilotUi.Scene | null) {
   scene = value
 }
 
+door function received(value: pilotUi.Scene) uses shell {
+  if (value.press?.target == "stop") { pilotSignal.requestStop() }
+  hold(value)
+}
+
 door function take(): pilotUi.Scene | null {
   const value = scene
   scene = null

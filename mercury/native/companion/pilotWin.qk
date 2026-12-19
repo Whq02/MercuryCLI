@@ -88,7 +88,7 @@ door function dispatch(code: int, message: int, event: int, isKey: bool): int us
           const action = message == 512 ? "move" : message == 513 ? "down" : message == 514 ? "up" : "leave"
           taken = pilotUi.pointer(s, action, windowNative.signed(event), windowNative.signed(event + 4), pilotInput.now())
         }
-        pilotInput.hold(s)
+        pilotInput.received(s)
         if (taken) { return 1 }
       }
     }

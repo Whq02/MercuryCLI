@@ -432,6 +432,7 @@ function companionPump() uses files, shell, network, clock, random, screen, secr
         break
       }
       take(host, read.frame)
+      if (read.frame.type == "off" && hostNow()?.live?.child != live.child) { return }
     }
     if (code != -1) {
       gone(host, live.child)
