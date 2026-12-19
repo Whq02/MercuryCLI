@@ -102,28 +102,24 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
   if ((input.timeoutSeconds ?? 0) > evalContracts.EVAL_MAX_TIMEOUT_SECONDS) {
     notes.push(waitCeiling.clampClause("timeoutSeconds", evalContracts.EVAL_MAX_TIMEOUT_SECONDS, "maximum", "s"))
   }
-  if (current != null && shell.pid(current.child) == 0) {
+  const earlier = input.reset != true && evalCall.ranCellEarlier(use.history, lang)
+  const fresh = `a fresh ${lang} kernel: earlier cells' variables are gone (re-run your setup cell)`
+  if (current != null && (input.reset == true || !procKernel.alive(current))) {
     procKernel.dispose(current)
     current = null
   }
   if (input.reset == true) {
-    if (current != null) {
-      procKernel.dispose(current)
-      current = null
-    }
     notes.push(`the ${lang} kernel was reset before this cell (other languages keep their state)`)
-  } else if (current != null) {
-    if (!procKernel.alive(current)) {
-      procKernel.dispose(current)
-      current = null
+  } else if (current == null) {
+    if (held.interrupted) {
+      notes.push(`the ${lang} kernel was recreated after the interrupted cell; its bindings are gone, re-run your setup cell`)
+    } else if (held.idle != null) {
+      notes.push(`the retained ${lang} kernel had been reaped after ${formatIdleNote(held.idle)} idle — state was reset (re-run your setup cell)`)
+    } else if (earlier) {
+      notes.push(fresh)
+    } else if (held.current != null) {
       notes.push("the retained kernel had died and was replaced before execution")
     }
-  } else if (held.interrupted) {
-    notes.push(`the ${lang} kernel was recreated after the interrupted cell; its bindings are gone, re-run your setup cell`)
-  } else if (held.idle != null) {
-    notes.push(`the retained ${lang} kernel had been reaped after ${formatIdleNote(held.idle)} idle — state was reset (re-run your setup cell)`)
-  } else if (evalCall.ranCellEarlier(use.history, lang)) {
-    notes.push(`a fresh ${lang} kernel: earlier cells' variables are gone (re-run your setup cell)`)
   }
   let retry = false
   while (true) {
@@ -150,6 +146,9 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
       const reason = `exit ${cell.exit}`
       if (!retry && !aborting && !cell.called) {
         notes.push(`the kernel died mid-cell (${reason}) — replaced and the cell retried once on a fresh kernel`)
+        if (earlier) {
+          notes.push(fresh)
+        }
         current = null
         retry = true
         continue
