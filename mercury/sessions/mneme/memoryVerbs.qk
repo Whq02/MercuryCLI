@@ -63,6 +63,10 @@ function memoryVerbsEnabled(): bool uses files, shell {
   return mnemePaths.isMnemeEnabled()
 }
 
+function memoryVerbsWhyNot(): string | null uses files, shell {
+  return mnemePaths.isMnemeEnabled() ? null : "memory is off (memory.enabled is false in settings)"
+}
+
 function allDocs(dir: string): mnemeTopicDocs.MnemeTopicDoc[] uses files {
   return mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))
 }
