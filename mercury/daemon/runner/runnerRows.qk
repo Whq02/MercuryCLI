@@ -291,7 +291,7 @@ door function running(parent: string, call: dialog.Part, now: int)
 {
   const f = flight
   if (armed && f != null && parent == "") {
-    rows.push(project.stamp(project.toolStartRow(scopeOf(session, f.turn), dialog.idOf(call)), now))
+    rows.push(project.stamp(project.toolStartRow(scopeOf(session, f.turn), call.id), now))
   }
 }
 

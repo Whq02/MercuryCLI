@@ -82,9 +82,9 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
 function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], who: crew.Crew, early: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
-  const result = (early ? earlyStarts.take(seat, dialog.idOf(part)) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history)
+  const result = (early ? earlyStarts.take(seat, part.id) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history)
   crew.finished(who, result)
   runnerRows.finished(crew.parentCall(seat), result, clock.now())
-  toolOrchestration.end(seat, dialog.idOf(part))
+  toolOrchestration.end(seat, part.id)
   return result
 }

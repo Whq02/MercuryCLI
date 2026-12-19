@@ -143,17 +143,17 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
   requires part.kind == "call"
 {
   for (const t of all()) {
-    if (t.name == dialog.nameOf(part)) {
+    if (t.name == part.name) {
       try {
-        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(dialog.textOf(part)))
+        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text))
         if (checked.problem != "") {
-          return dialog.result(dialog.idOf(part), cut(prompts.toolUseError(`${checked.problem}${schemaNotSentHint.buildSchemaNotSentHint(t, history, offered, model) ?? ""}`)), true)
+          return dialog.result(part.id, cut(prompts.toolUseError(`${checked.problem}${schemaNotSentHint.buildSchemaNotSentHint(t, history, offered, model) ?? ""}`)), true)
         }
         const validate = t.validateInput
         if (validate != null) {
-          const invalid = validate(checked.value, { id: dialog.idOf(part), seat, allowed, target, model, offered, history })
+          const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history })
           if (invalid != "") {
-            return dialog.result(dialog.idOf(part), cut(prompts.toolUseError(invalid)), true)
+            return dialog.result(part.id, cut(prompts.toolUseError(invalid)), true)
           }
         }
         const seen = observable(t.name, checked.value, seat)
@@ -161,13 +161,13 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
         if (refused != null) {
           return refused
         }
-        return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, given, { id: dialog.idOf(part), seat, allowed, target, model, offered, history }, keeps, changed))
+        return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, given, { id: part.id, seat, allowed, target, model, offered, history }, keeps, changed))
       } catch (e: json.BadJson) {
-        return dialog.result(dialog.idOf(part), prompts.unreadable(e.at), true)
+        return dialog.result(part.id, prompts.unreadable(e.at), true)
       }
     }
   }
-  return dialog.result(dialog.idOf(part), prompts.UNKNOWN_TOOL, true)
+  return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
 function observable(name: string, input: json.Value, seat: string): json.Value uses files, shell {
@@ -191,7 +191,7 @@ function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: 
 {
   const reading = offeredInput.readOfferedInput(t, asked, given)
   if (reading.behavior == "deny") {
-    return dialog.result(dialog.idOf(part), prompts.toolUseError(reading.message), true)
+    return dialog.result(part.id, prompts.toolUseError(reading.message), true)
   }
   if (offeredInput.isChangedInput(given, asked)) {
     const refused = guardRefusal(part, reading.input, use.seat, use.offered, use.history)
@@ -208,11 +208,11 @@ function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offere
   const sessionId = processState.getSessionId()
   wardsGuard.registerWardsGuard(sessionId, seat)
   const context = permissionDoor.toolPermissionContext()
-  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, seat == "" ? null : seat), { tool: dialog.nameOf(part), input: observable(dialog.nameOf(part), input, seat), callId: dialog.idOf(part), seat, history, offeredTools: offered, operatorAllows: permissionSetup.exactOperatorAllows(context), asksAnswerable: runtimePosture.canAnswerAsks() && context.shouldAvoidPermissionPrompts != true })
+  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, seat == "" ? null : seat), { tool: part.name, input: observable(part.name, input, seat), callId: part.id, seat, history, offeredTools: offered, operatorAllows: permissionSetup.exactOperatorAllows(context), asksAnswerable: runtimePosture.canAnswerAsks() && context.shouldAvoidPermissionPrompts != true })
   for (const note of judgement.notes) {
     guards.noted(seat == "" ? sessionId : seat, note)
   }
-  return judgement.refused ? dialog.result(dialog.idOf(part), cut(prompts.toolUseError(judgement.reason)), true) : null
+  return judgement.refused ? dialog.result(part.id, cut(prompts.toolUseError(judgement.reason)), true) : null
 }
 
 function called(t: tool.Tool, given: json.Value, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
