@@ -1,7 +1,7 @@
 type Input = { text?: string, words?: string, id?: string, kind?: string, path?: string, line?: int, names?: string[] }
 
 function usage(): int uses screen {
-  screen.error("ste100 [--kind auto|description|procedure|safety] [--names FILE] FILE | --text TEXT | --catalog FILE | --word WORD")
+  screen.error("ste100 [--kind auto|description|procedure|safety] [--names FILE] FILE | --text TEXT | --catalog FILE | --word WORD | --dictionary")
   return 2
 }
 
@@ -43,6 +43,15 @@ function catalogue(path: string, body: string, kind: string, names: string[]): i
 }
 
 function main(args: string[]): int uses files, screen {
+  const conflict = steWords.conflict()
+  if (conflict != "") {
+    screen.error(`dictionary:1:1: 1.1: ${conflict}`)
+    return 2
+  }
+  if (args.length == 1 && args[0] == "--dictionary") {
+    for (const item of steWords.DICTIONARY) screen.print(steWords.describe(item))
+    return 0
+  }
   let kind = "auto"
   let names: string[] = []
   let mode = ""
@@ -73,12 +82,12 @@ function main(args: string[]): int uses files, screen {
   if (mode == "") return usage()
   if (mode == "--word") {
     const word = source.toLowerCase()
-    const meaning = steWords.meaning(word)
-    if (meaning == "") {
+    const entry = steWords.entryFor(word)
+    if (entry == null) {
       screen.error(`${source}: no entry.`)
       return 1
     }
-    screen.print(`${word}: ${meaning}`)
+    screen.print(steWords.describe(entry))
     return 0
   }
   if (mode == "--text") return run("text", source, kind, names, 0) > 0 ? 1 : 0

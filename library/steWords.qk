@@ -193,7 +193,7 @@ const DICTIONARY: Entry[] = [
   { forms: "valid", role: ADJECTIVE, meaning: "The value satisfies the applicable constraints." },
   { forms: "whole", role: ADJECTIVE, meaning: "The item includes all its parts." },
   { forms: "your", role: ADJECTIVE, meaning: "The item belongs to the reader." },
-  { forms: "be is was been", role: VERB, meaning: "State the condition or identity of the subject." },
+  { forms: "be is was been am are were", role: VERB, meaning: "State the condition or identity of the subject." },
   { forms: "can", role: VERB, meaning: "Indicate that an action is possible." },
   { forms: "cannot", role: VERB, meaning: "Indicate that an action is impossible." },
   { forms: "must", role: VERB, meaning: "State a requirement." },
@@ -841,29 +841,54 @@ const DICTIONARY: Entry[] = [
   { forms: "information information", role: NOUN, meaning: "Facts that help the reader make a decision." },
 ]
 
-type Vocabulary = { roles: Map<string, int>, definitions: Map<string, string> }
+type Vocabulary = { roles: Map<string, int>, roots: Map<string, int>, conflict: string }
 
-function define(mut vocab: Vocabulary, word: string, role: int, meaning: string) {
-  vocab.roles.set(word, (vocab.roles.get(word) ?? 0) | role)
-  vocab.definitions.set(word, meaning)
+function part(role: int): string {
+  if (role == NOUN) return "noun"
+  if (role == VERB) return "verb"
+  if (role == ADJECTIVE) return "adjective"
+  if (role == ADVERB) return "adverb"
+  if (role == PREPOSITION) return "preposition"
+  if (role == PRONOUN) return "pronoun"
+  if (role == ARTICLE) return "article"
+  if (role == CONJUNCTION) return "conjunction"
+  return ""
+}
+
+function spellings(entry: Entry): string[] {
+  const forms = entry.forms.split(" ")
+  const word = forms[0]
+  if (entry.role == VERB) {
+    if (forms.length == 1 && ["must", "will", "can", "cannot"].includes(word)) return forms
+    const past = forms.at(2) ?? word + (word.endsWith("e") ? "d" : "ed")
+    return [word, forms.at(1) ?? word + "s", past, forms.at(3) ?? past, ...forms.slice(4)]
+  }
+  if (entry.role == NOUN && forms.length == 1) {
+    if (word.endsWith("y") && !"aeiou".includes(word.charAt(word.length - 2))) return [word, word.slice(0, -1) + "ies"]
+    const suffix = ["s", "x", "z", "ch", "sh"].some(end => word.endsWith(end)) ? "es" : "s"
+    return [word, word + suffix]
+  }
+  return forms
 }
 
 function compileVocabulary(): Vocabulary {
-  let vocab: Vocabulary = { roles: new Map(), definitions: new Map() }
-  for (const entry of DICTIONARY) {
-    const forms = entry.forms.split(" ")
-    const word = forms[0]
-    define(vocab, word, entry.role, entry.meaning)
-    if (entry.role == VERB) {
-      if (forms.length == 1 && ["must", "will", "can", "cannot"].includes(word)) continue
-      const past = forms.at(2) ?? word + (word.endsWith("e") ? "d" : "ed")
-      define(vocab, forms.at(1) ?? word + "s", THIRD, entry.meaning)
-      define(vocab, past, PAST, entry.meaning)
-      define(vocab, forms.at(3) ?? past, PARTICIPLE, entry.meaning)
-    } else if (entry.role == NOUN) {
-      define(vocab, forms.at(1) ?? word + (word.endsWith("ch") || word.endsWith("s") ? "es" : "s"), NOUN, entry.meaning)
-    } else {
-      for (const form of forms.slice(1)) define(vocab, form, entry.role, entry.meaning)
+  let vocab: Vocabulary = { roles: new Map(), roots: new Map(), conflict: "" }
+  for (let i = 0; i < DICTIONARY.length; i += 1) {
+    const entry = DICTIONARY[i]
+    const forms = spellings(entry)
+    for (let k = 0; k < forms.length; k += 1) {
+      const word = forms[k]
+      if (vocab.roots.has(word) && vocab.roots.get(word) != i) {
+        vocab.conflict = `Give '${word}' one entry and one part of speech.`
+        return vocab
+      }
+      if (entry.meaning.trim() == "" || part(entry.role) == "" || word == "") {
+        vocab.conflict = `Give entry ${i + 1} a word, a part of speech and a meaning.`
+        return vocab
+      }
+      const role = entry.role != VERB || k == 0 ? entry.role : k == 1 ? THIRD : k == 2 || k > 3 ? PAST : PARTICIPLE
+      vocab.roots.set(word, i)
+      vocab.roles.set(word, (vocab.roles.get(word) ?? 0) | role)
     }
   }
   return vocab
@@ -875,8 +900,21 @@ door function lookup(word: string): int {
   return dictionary.roles.get(word) ?? 0
 }
 
-door function meaning(word: string): string {
-  return dictionary.definitions.get(word) ?? ""
+door function entryFor(word: string): Entry | null {
+  const i = dictionary.roots.get(word)
+  return i == null ? null : DICTIONARY[i]
+}
+
+door function conflict(): string {
+  return dictionary.conflict
+}
+
+function describe(entry: Entry): string {
+  let list: string[] = []
+  for (const form of spellings(entry)) {
+    if (!list.includes(form)) list.push(form)
+  }
+  return `${list.join(", ")} (${part(entry.role)}): ${entry.meaning}`
 }
 
 function letters(text: string): bool {
