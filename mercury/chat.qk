@@ -827,6 +827,7 @@ door function mirrored(history: dialog.Turn[], tail: string, busy: bool, started
     return false
   }
   app.state.history = history
+  app.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, app.state.model).usedPct
   app.state.queued = queued
   if (busy) {
     let live = app.state.busy ? app.state.live : streamToScreen.start(startedAt)
