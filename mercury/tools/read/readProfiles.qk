@@ -1,6 +1,6 @@
 type Loaded = { profile: profileModel.ProfileReading | null, identity: string }
 
-type Compared = { headings: string[], rows: string[] }
+type Compared = { headings: string[], modelHeadings: string[], rows: string[], modelRows?: string[] }
 
 type Delta = { self: float, key: string, text: string }
 
@@ -14,7 +14,7 @@ function sourceProfile(request: readJson.Request, source: string, additional: bo
     const profile = profileStream.streamProfile(local, source)
     const after = readJson.statOf(local)
     if (before.size != after.size || before.modified != after.modified || before.changed != after.changed) {
-      fail readJson.QueryFailed { message: prompts.PROFILE_CHANGED_WHILE_READ }
+      fail readJson.QueryFailed { message: readResultWords.PROFILE_CHANGED_WHILE_READ.today, modelMessage: readResultWords.PROFILE_CHANGED_WHILE_READ.text }
     }
     return { profile, identity: hash.sha256Hex(`[${profileModel.quoted(source)},${after.device},${after.inode},${after.size},${after.modified},${after.changed}]`) }
   } finally {
@@ -34,9 +34,10 @@ function comparisonRows(before: profileModel.ProfileReading, after: profileModel
   const b = profileModel.summarizeProfile(newer)
   let headings = [`before totals: ${totals(older, a)}`, `after totals: ${totals(newer, b)}`]
   if (older.format != newer.format || older.unit != newer.unit || (older.unit == "samples" && older.interval != newer.interval)) {
-    return { headings, rows: [prompts.PROFILE_NOT_COMPARABLE] }
+    return { headings, modelHeadings: headings, rows: [readResultWords.PROFILE_NOT_COMPARABLE.today], modelRows: [readResultWords.PROFILE_NOT_COMPARABLE.text] }
   }
-  headings.push(prompts.PROFILE_DELTA_NOTE)
+  const modelHeadings = headings.concat([readResultWords.PROFILE_DELTA_NOTE.text])
+  headings.push(readResultWords.PROFILE_DELTA_NOTE.today)
   let keys: string[] = []
   for (const key of a.hotspots.keys()) {
     keys.push(key)
@@ -60,7 +61,7 @@ function comparisonRows(before: profileModel.ProfileReading, after: profileModel
     rows.push({ self, key, text: `self delta=${profileModel.profileNumber(self)} ${newer.unit} \u{b7} inclusive delta=${profileModel.profileNumber(inclusive)} ${newer.unit} \u{b7} share delta=${profileModel.profileNumber(share)} pp \u{b7} identity=${profileModel.frameKey(frame)}` })
   }
   rows.sort((x, y) => Math.abs(y.self) != Math.abs(x.self) ? (Math.abs(y.self) > Math.abs(x.self) ? 1 : -1) : x.key.localeCompare(y.key))
-  return { headings, rows: rows.map(row => row.text) }
+  return { headings, modelHeadings, rows: rows.map(row => row.text) }
 }
 
 function rawTarget(source: string): string {
@@ -88,20 +89,23 @@ function readProfiles(request: readJson.Request, automatic: bool): readJson.Read
     if (automatic) {
       return null
     }
-    const content = prompts.profileUnavailable(source, rawTarget(source))
-    return { content, numLines: 2, readSource: false }
+    const content = readResultText.profileUnavailable(source, rawTarget(source))
+    return { content, modelContent: readResultText.profileUnavailable(source, rawTarget(source), true), numLines: 2, readSource: false }
   }
   let profile = found
   const summary = profileModel.summarizeProfile(profile)
   const duration = profile.duration == null ? "unknown" : `${profileModel.profileNumber(profile.duration)} ms`
   let headings = [
     `format: ${profile.format} \u{b7} duration: ${duration} \u{b7} samples: ${profile.samples} \u{b7} weighting: ${profile.weighting}`,
-    prompts.profileWeighted(profileModel.profileNumber(summary.cpu + summary.idle), profileModel.profileNumber(summary.cpu), profileModel.profileNumber(summary.idle), profile.unit)
+    readResultText.profileWeighted(profileModel.profileNumber(summary.cpu + summary.idle), profileModel.profileNumber(summary.cpu), profileModel.profileNumber(summary.idle), profile.unit)
   ]
   for (const line of profile.quality) {
     headings.push(`quality: ${line}`)
   }
-  headings.push(prompts.profileRawText(rawTarget(source)))
+  headings.push(readResultText.profileRawText(rawTarget(source)))
+  let modelHeadings = headings.slice()
+  modelHeadings[1] = readResultText.profileWeighted(profileModel.profileNumber(summary.cpu + summary.idle), profileModel.profileNumber(summary.cpu), profileModel.profileNumber(summary.idle), profile.unit, true)
+  let modelRows: string[] | null = null
   let rows = profileModel.profileRows(profile, summary)
   let identity = loaded.identity
   const compare = request.target.parameters.get("compare")
@@ -110,14 +114,20 @@ function readProfiles(request: readJson.Request, automatic: bool): readJson.Read
     identity += prior.identity
     headings.push(`before: ${compare}`)
     headings.push(`after: ${source}`)
+    modelHeadings.push(`before: ${compare}`)
+    modelHeadings.push(`after: ${source}`)
     const earlier = prior.profile
     if (earlier == null) {
-      rows = [prompts.PROFILE_BEFORE_UNRECOGNISED]
+      rows = [readResultWords.PROFILE_BEFORE_UNRECOGNISED.today]
+      modelRows = [readResultWords.PROFILE_BEFORE_UNRECOGNISED.text]
     } else {
       const compared = comparisonRows(earlier, profile)
       headings = headings.concat(compared.headings)
+      modelHeadings = modelHeadings.concat(compared.modelHeadings)
+      modelRows = compared.modelRows
       for (const line of earlier.quality) {
         headings.push(`before quality: ${line}`)
+        modelHeadings.push(`before quality: ${line}`)
       }
       rows = compared.rows
     }
@@ -125,10 +135,10 @@ function readProfiles(request: readJson.Request, automatic: bool): readJson.Read
   const token = hash.sha256Hex(identity)
   const given = request.target.parameters.get("source")
   if (given != null && given != token) {
-    fail readJson.QueryFailed { message: prompts.PROFILE_CHANGED_SINCE_PAGE }
+    fail readJson.QueryFailed { message: readResultWords.PROFILE_CHANGED_SINCE_PAGE.today, modelMessage: readResultWords.PROFILE_CHANGED_SINCE_PAGE.text }
   }
   let paged = request
   paged.target.parameters.set("source", token)
   const window = readViewPage.readViewWindow(paged)
-  return readViewPage.readViewPage(paged, "profile", headings, rows.slice(window.offset), rows.length, window)
+  return readViewPage.readViewPage(paged, "profile", headings, rows.slice(window.offset), rows.length, window, modelHeadings, modelRows?.slice(window.offset))
 }

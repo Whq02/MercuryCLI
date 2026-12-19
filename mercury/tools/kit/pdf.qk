@@ -3,7 +3,7 @@ const PDFINFO_TIMEOUT_MS = 10000
 const PDFTOPPM_PROBE_TIMEOUT_MS = 5000
 const PDFTOPPM_RENDER_TIMEOUT_MS = 120000
 
-type PDFError = { reason: "empty" | "too_large" | "password_protected" | "corrupted" | "unknown" | "unavailable", message: string }
+type PDFError = { reason: "empty" | "too_large" | "password_protected" | "corrupted" | "unknown" | "unavailable", message: string, modelMessage?: string }
 
 type PdfFile = { filePath: string, base64: string, originalSize: int }
 
@@ -18,10 +18,10 @@ let pdftoppmAvailable: int = -1
 function readPDF(filePath: string): PdfFile uses files fails PDFError {
   const info = statOf(filePath)
   if (info.size == 0) {
-    fail PDFError { reason: "empty", message: prompts.pdfEmpty(filePath) }
+    fail PDFError { reason: "empty", message: readResultText.pdfEmpty(filePath), modelMessage: readResultText.pdfEmpty(filePath, true) }
   }
   if (info.size > mediaLimits.PDF_TARGET_RAW_SIZE) {
-    fail PDFError { reason: "too_large", message: prompts.pdfOverInlineLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_TARGET_RAW_SIZE)) }
+    fail PDFError { reason: "too_large", message: readResultText.pdfOverInlineLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_TARGET_RAW_SIZE)), modelMessage: readResultText.pdfOverInlineLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_TARGET_RAW_SIZE), true) }
   }
   let buffer = ""
   try {
@@ -32,13 +32,13 @@ function readPDF(filePath: string): PdfFile uses files fails PDFError {
     fail PDFError { reason: "unknown", message: prompts.lspNoAccess("open", e.path) }
   }
   if (buffer.length == 0) {
-    fail PDFError { reason: "empty", message: prompts.pdfEmpty(filePath) }
+    fail PDFError { reason: "empty", message: readResultText.pdfEmpty(filePath), modelMessage: readResultText.pdfEmpty(filePath, true) }
   }
   if (buffer.length > mediaLimits.PDF_TARGET_RAW_SIZE) {
-    fail PDFError { reason: "too_large", message: prompts.pdfOverInlineLimit(textFormat.formatFileSize(buffer.length), textFormat.formatFileSize(mediaLimits.PDF_TARGET_RAW_SIZE)) }
+    fail PDFError { reason: "too_large", message: readResultText.pdfOverInlineLimit(textFormat.formatFileSize(buffer.length), textFormat.formatFileSize(mediaLimits.PDF_TARGET_RAW_SIZE)), modelMessage: readResultText.pdfOverInlineLimit(textFormat.formatFileSize(buffer.length), textFormat.formatFileSize(mediaLimits.PDF_TARGET_RAW_SIZE), true) }
   }
   if (!buffer.startsWith(PDF_MAGIC)) {
-    fail PDFError { reason: "corrupted", message: prompts.pdfMissingHeader(filePath) }
+    fail PDFError { reason: "corrupted", message: readResultText.pdfMissingHeader(filePath), modelMessage: readResultText.pdfMissingHeader(filePath, true) }
   }
   return { filePath, base64: wirebase64.encode(httpwire.bytes(buffer)), originalSize: info.size }
 }
@@ -122,13 +122,13 @@ function pageImages(outputDir: string): string[] uses files {
 function extractPDFPages(filePath: string, firstPage: int, lastPage: int): PDFExtractPages uses files, shell, random fails PDFError {
   const info = statOf(filePath)
   if (info.size == 0) {
-    fail PDFError { reason: "empty", message: prompts.pdfEmpty(filePath) }
+    fail PDFError { reason: "empty", message: readResultText.pdfEmpty(filePath), modelMessage: readResultText.pdfEmpty(filePath, true) }
   }
   if (info.size > mediaLimits.PDF_MAX_EXTRACT_SIZE) {
-    fail PDFError { reason: "too_large", message: prompts.pdfOverExtractLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_MAX_EXTRACT_SIZE)) }
+    fail PDFError { reason: "too_large", message: readResultText.pdfOverExtractLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_MAX_EXTRACT_SIZE)), modelMessage: readResultText.pdfOverExtractLimit(textFormat.formatFileSize(info.size), textFormat.formatFileSize(mediaLimits.PDF_MAX_EXTRACT_SIZE), true) }
   }
   if (!isPdftoppmAvailable()) {
-    fail PDFError { reason: "unavailable", message: prompts.PDFTOPPM_MISSING }
+    fail PDFError { reason: "unavailable", message: readResultWords.PDFTOPPM_MISSING.today, modelMessage: readResultWords.PDFTOPPM_MISSING.text }
   }
   const outputDir = pdfPageOutputDir()
   try {
@@ -152,23 +152,23 @@ function extractPDFPages(filePath: string, firstPage: int, lastPage: int): PDFEx
   args = args.concat([filePath, `${outputDir}/page`])
   const result = shell.run(shellQuote.quote(args), { timeout: PDFTOPPM_RENDER_TIMEOUT_MS }) catch {
     removePDFPages(outputDir)
-    fail PDFError { reason: "unknown", message: prompts.PDFTOPPM_FAILED }
+    fail PDFError { reason: "unknown", message: readResultWords.PDFTOPPM_FAILED.today, modelMessage: readResultWords.PDFTOPPM_FAILED.text }
   }
   if (result.code != 0) {
     removePDFPages(outputDir)
     const detail = result.stderr.trim()
     if (regex.test(PASSWORD, detail)) {
-      fail PDFError { reason: "password_protected", message: prompts.PDF_PASSWORD_PROTECTED }
+      fail PDFError { reason: "password_protected", message: readResultWords.PDF_PASSWORD_PROTECTED.today, modelMessage: readResultWords.PDF_PASSWORD_PROTECTED.text }
     }
     if (regex.test(DAMAGE, detail)) {
-      fail PDFError { reason: "corrupted", message: detail != "" ? detail : prompts.pdfCorrupted(filePath) }
+      fail PDFError { reason: "corrupted", message: detail != "" ? detail : readResultText.pdfCorrupted(filePath), modelMessage: detail != "" ? detail : readResultText.pdfCorrupted(filePath, true) }
     }
-    fail PDFError { reason: "unknown", message: detail != "" ? detail : prompts.PDFTOPPM_FAILED }
+    fail PDFError { reason: "unknown", message: detail != "" ? detail : readResultWords.PDFTOPPM_FAILED.today, modelMessage: detail != "" ? detail : readResultWords.PDFTOPPM_FAILED.text }
   }
   const entries = pageImages(outputDir)
   if (entries.length == 0) {
     removePDFPages(outputDir)
-    fail PDFError { reason: "corrupted", message: prompts.PDF_NO_PAGE_IMAGES }
+    fail PDFError { reason: "corrupted", message: readResultWords.PDF_NO_PAGE_IMAGES.today, modelMessage: readResultWords.PDF_NO_PAGE_IMAGES.text }
   }
   return { filePath, originalSize: info.size, count: entries.length, outputDir }
 }

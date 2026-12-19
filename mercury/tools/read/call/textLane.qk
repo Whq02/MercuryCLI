@@ -1,4 +1,4 @@
-type Failed = { message: string }
+type Failed = { message: string, modelMessage?: string }
 
 const LOSSLESS_WIDTH = 9007199254740991
 
@@ -13,7 +13,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   const maxBytes = input.limit == null ? (reach == null ? declared.maxSizeBytes : reach.bytes) : -1
   const remote = target.isRemotePath(resolvedPath)
   if (!remote && readSource.utf16be(resolvedPath)) {
-    fail Failed { message: prompts.UTF16_BE_REFUSAL }
+    fail Failed { message: readResultWords.UTF16_BE_REFUSAL.today, modelMessage: readResultWords.UTF16_BE_REFUSAL.text }
   }
   let range: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs: 0, endsWithNewline: false }
   try {
@@ -78,12 +78,12 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   const tokens = readWindow.tokensOverCap(rendered, ext, limits)
   if (tokens >= 0) {
     if (input.lossless) {
-      fail Failed { message: prompts.losslessOverBudget(limits.maxTokens) }
+      fail Failed { message: readResultText.losslessOverBudget(limits.maxTokens), modelMessage: readResultText.losslessOverBudget(limits.maxTokens, true) }
     }
     const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens, elided)
     if (window == null) {
-      const next = prompts.overCapNextWords(false, lineOffset + 1, 1)
-      fail Failed { message: prompts.maxTokensExceeded(tokens, limits.maxTokens, prompts.noLinesReturned(totalLines, next, true)) }
+      const next = readResultText.overCapNextWords(false, lineOffset + 1, 1)
+      fail Failed { message: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.noLinesReturned(totalLines, next, true)), modelMessage: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, lineOffset + 1, 1, true), true, true), true) }
     }
     range = window.shown
     shown = { content: range.content, count: range.lineCount }

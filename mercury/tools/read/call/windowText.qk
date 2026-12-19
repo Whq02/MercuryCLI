@@ -33,18 +33,18 @@ function windowSpan(file: readSchema.TextFile): string {
   return prompts.windowSpan(file.startLine, file.numLines)
 }
 
-function cutMark(file: readSchema.TextFile, outlined: bool): string {
+function cutMark(file: readSchema.TextFile, outlined: bool, model?: bool): string {
   const last = file.startLine + file.numLines - 1
   if (file.startLine <= 1 && last >= file.totalLines) {
     return ""
   }
   if (last >= file.totalLines) {
-    return prompts.cutMarkEnd(windowSpan(file), file.totalLines)
+    return readResultText.cutMarkEnd(windowSpan(file), file.totalLines, model)
   }
   const limit = math.min(file.numLines, file.totalLines - last)
-  return prompts.cutMarkContinues(windowSpan(file), file.totalLines, outlined, last + 1, limit)
+  return readResultText.cutMarkContinues(windowSpan(file), file.totalLines, outlined, last + 1, limit, model)
 }
 
-function overCapWords(file: readSchema.TextFile, note: readSchema.OverCapNote, outlined: bool): string {
-  return prompts.overCapWords(outlined, note.tokens, note.room, note.maxTokens, windowSpan(file), file.totalLines, file.numLines, prompts.overCapNextWords(outlined, note.nextOffset, note.nextLimit))
+function overCapWords(file: readSchema.TextFile, note: readSchema.OverCapNote, outlined: bool, model?: bool): string {
+  return readResultText.overCapWords(outlined, note.tokens, note.room, note.maxTokens, windowSpan(file), file.totalLines, file.numLines, readResultText.overCapNextWords(outlined, note.nextOffset, note.nextLimit, model), model)
 }

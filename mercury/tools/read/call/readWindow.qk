@@ -3,7 +3,7 @@ type MaxFileReadTokenExceeded = { tokenCount: int, maxTokens: int, words: string
 type UnderCap = { shown: readFileInRange.ReadFileRangeResult, note: readSchema.OverCapNote }
 
 function message(e: MaxFileReadTokenExceeded): string {
-  return prompts.maxTokensExceeded(e.tokenCount, e.maxTokens, e.words)
+  return readResultText.maxTokensExceeded(e.tokenCount, e.maxTokens, e.words)
 }
 
 function firstWindowUnderCap(whole: readFileInRange.ReadFileRangeResult, shownCount: int, totalLines: int, rendered: string, lineOffset: int, resolvedPath: string, ext: string, limits: fileReadLimits.FileReadingLimits, tokenCount: int, elided: outline.Outline | null): UnderCap | null {

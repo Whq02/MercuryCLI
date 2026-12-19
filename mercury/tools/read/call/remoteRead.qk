@@ -32,7 +32,7 @@ function resolve(raw: string, ask: bridge.RemoteAsk): bridge.RemoteRead uses fil
 function range(path: string, offset: int, limit: int, maxBytes: int): readFileInRange.ReadFileRangeResult uses files, shell, clock, random fails textLane.Failed {
   try {
     const result = bridge.readRangeViaRemote(path, offset, limit < 0 ? null : limit, maxBytes)
-    if (result.lead.startsWith("feff")) fail textLane.Failed { message: prompts.UTF16_BE_REFUSAL }
+    if (result.lead.startsWith("feff")) fail textLane.Failed { message: readResultWords.UTF16_BE_REFUSAL.today, modelMessage: readResultWords.UTF16_BE_REFUSAL.text }
     const { content, lineCount, totalLines, totalBytes, readBytes, mtimeMs, endsWithNewline } = result
     return { content, lineCount, totalLines, totalBytes, readBytes, mtimeMs, endsWithNewline }
   } catch (e: ops.FileTooLarge) {
@@ -46,10 +46,10 @@ function renamed(data: readSchema.Output, copy: string, path: string): readSchem
   const show = (s: string) => s.split(copy).join(path)
   switch (data.type) {
     case "image":
-      return { ...data, caption: show(data.caption) }
+      return { ...data, caption: show(data.caption), modelCaption: data.modelCaption == null ? null : show(data.modelCaption) }
     case "text": {
       const body = data.shown.preRendered
-      return { type: "text", file: { ...data.file, filePath: show(data.file.filePath), content: show(data.file.content) }, shown: { ...data.shown, preRendered: body == null ? null : show(body) } }
+      return { type: "text", file: { ...data.file, filePath: show(data.file.filePath), content: show(data.file.content) }, shown: { ...data.shown, modelRendered: data.shown.modelRendered == null ? null : show(data.shown.modelRendered), preRendered: body == null ? null : show(body) } }
     }
     case "notebook":
       return { ...data, filePath: path }
@@ -78,7 +78,7 @@ function read(input: readSchema.Input, seat: string, model: string, limits: file
   if (far.kind == "hosts") return readCall.rendered(raw, far.content, far.numLines)
   if (far.kind == "folder") {
     const directory = far.names == null ? readTarget.renderDirectoryUnavailable(far.path, far.failure) : readTarget.renderDirectoryNames(far.path, far.names)
-    return readCall.rendered(raw, directory.content, directory.numLines)
+    return readCall.rendered(raw, directory.content, directory.numLines, directory.modelContent)
   }
   const asked = richOf(raw)
   const rich = asked != null && asked.subtarget != "" ? { ...asked, containerPath: far.path } : richOf(far.path)
@@ -86,13 +86,13 @@ function read(input: readSchema.Input, seat: string, model: string, limits: file
   const ranges = input.ranges.length > 0 ? input.ranges : far.ranges ?? []
   const request = { ...input, file_path: far.path, ranges }
   const parsed = readCallTarget.parseLineRangesList(ranges)
-  if (parsed.invalid != "") fail textLane.Failed { message: parsed.tooMany ? prompts.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : prompts.invalidLineRange(parsed.invalid) }
+  if (parsed.invalid != "") fail textLane.Failed { message: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : readResultText.invalidLineRange(parsed.invalid), modelMessage: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ, true) : readResultText.invalidLineRange(parsed.invalid, true) }
   if (!asBytes(far, ext, rich)) {
     if (ranges.length > 0) return multiRangeLane.readMultiRangeTextLane(far.path, far.path, request, parsed.ranges, ext, seat, limits)
     return textLane.readTextLane(far.path, far.path, request, ext, seat, limits)
   }
   if (rich != null && rich.kind != "document" && far.size > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
-    fail textLane.Failed { message: prompts.containerTooLarge(textFormat.formatFileSize(far.size), textFormat.formatFileSize(sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES), far.path) }
+    fail textLane.Failed { message: readResultText.containerTooLarge(textFormat.formatFileSize(far.size), textFormat.formatFileSize(sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES), far.path), modelMessage: readResultText.containerTooLarge(textFormat.formatFileSize(far.size), textFormat.formatFileSize(sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES), far.path, true) }
   }
   const copy = bridge.remoteCopyFile(far.path) catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
     fail textLane.Failed { message: e.message }
@@ -101,7 +101,7 @@ function read(input: readSchema.Input, seat: string, model: string, limits: file
     const data = readCall.dispatch(copy, far.path, request, parsed.ranges, ext, seat, limits, model, rich, far.path)
     return renamed(data, copy, far.path)
   } catch (e: textLane.Failed) {
-    fail textLane.Failed { message: e.message.split(copy).join(far.path) }
+    fail textLane.Failed { message: e.message.split(copy).join(far.path), modelMessage: e.modelMessage == null ? null : e.modelMessage.split(copy).join(far.path) }
   } finally {
     bridge.remoteCopyDone(copy)
   }

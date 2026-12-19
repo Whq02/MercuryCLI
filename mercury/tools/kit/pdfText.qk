@@ -2,7 +2,7 @@ type PdfTextPage = { pageNumber: int, text: string, rawText: string, hasTextLaye
 
 type PdfTextDocument = { pageCount: int, pages: PdfTextPage[], metadata: Map<string, string> }
 
-type PdfTextRefusal = { message: string }
+type PdfTextRefusal = { message: string, modelMessage?: string }
 
 const PACK = carried("vendor/documents/pdfjs-6.4.299.tar.gz")
 const WORKER = carried("mercury/tools/kit/pdfTextWorker.mjs")
@@ -11,13 +11,13 @@ const EOF_MARK = regex.compile("%%EOF\\s*$", "")
 
 function parsePdfText(bytes: string, maxBytes: int, seat?: string): PdfTextDocument uses files, shell, network, clock fails PdfTextRefusal {
   if (bytes.length > maxBytes) {
-    fail PdfTextRefusal { message: prompts.pdfOverTextExtraction(maxBytes) }
+    fail PdfTextRefusal { message: readResultText.pdfOverTextExtraction(maxBytes), modelMessage: readResultText.pdfOverTextExtraction(maxBytes, true) }
   }
   if (!bytes.startsWith("%PDF-")) {
-    fail PdfTextRefusal { message: prompts.PDF_NO_HEADER }
+    fail PdfTextRefusal { message: readResultWords.PDF_NO_HEADER.today, modelMessage: readResultWords.PDF_NO_HEADER.text }
   }
   if (!regex.test(EOF_MARK, bytes.slice(math.max(0, bytes.length - 1024)))) {
-    fail PdfTextRefusal { message: prompts.PDF_TRUNCATED }
+    fail PdfTextRefusal { message: readResultWords.PDF_TRUNCATED.today, modelMessage: readResultWords.PDF_TRUNCATED.text }
   }
   try {
     const output = documentHost.run(WORKER, bytes, 60s, seat, PACK)
@@ -27,9 +27,9 @@ function parsePdfText(bytes: string, maxBytes: int, seat?: string): PdfTextDocum
     }
     return document
   } catch (e: documentHost.Failed) {
-    fail PdfTextRefusal { message: e.cancelled == true ? prompts.PDF_READING_CANCELLED : e.timedOut == true ? prompts.PDF_READING_LIMIT : e.message }
+    fail PdfTextRefusal { message: e.cancelled == true ? readResultWords.PDF_READING_CANCELLED.today : e.timedOut == true ? readResultWords.PDF_READING_LIMIT.today : e.message, modelMessage: e.cancelled == true ? readResultWords.PDF_READING_CANCELLED.text : e.timedOut == true ? readResultWords.PDF_READING_LIMIT.text : e.message }
   } catch (e: JsonError) {
-    fail PdfTextRefusal { message: prompts.PDF_READING_FAILED }
+    fail PdfTextRefusal { message: readResultWords.PDF_READING_FAILED.today, modelMessage: readResultWords.PDF_READING_FAILED.text }
   }
 }
 
@@ -53,10 +53,10 @@ function extractPdfText(filePath: string, maxBytes: int, seat?: string): PdfText
     fail PdfTextRefusal { message: prompts.lspNoSuchFile("stat", filePath) }
   }
   if (info.kind != "file") {
-    fail PdfTextRefusal { message: prompts.notRegularFileAt(filePath) }
+    fail PdfTextRefusal { message: readResultText.notRegularFileAt(filePath), modelMessage: readResultText.notRegularFileAt(filePath, true) }
   }
   if (info.size > maxBytes) {
-    fail PdfTextRefusal { message: prompts.pdfOverTextLimit(filePath, maxBytes) }
+    fail PdfTextRefusal { message: readResultText.pdfOverTextLimit(filePath, maxBytes), modelMessage: readResultText.pdfOverTextLimit(filePath, maxBytes, true) }
   }
   const bytes = files.read(filePath) catch {
     fail PdfTextRefusal { message: prompts.lspNoSuchFile("open", filePath) }
@@ -94,7 +94,7 @@ function renderPdfText(document: PdfTextDocument, first: int, last: int): string
     if (page.pageNumber < first || page.pageNumber > last) {
       continue
     }
-    const figure = page.hasImages ? `${page.text != "" ? "\n" : ""}${prompts.PDF_FIGURE_REGION}` : ""
+    const figure = page.hasImages ? `${page.text != "" ? "\n" : ""}${readResultWords.PDF_FIGURE_REGION.today}` : ""
     parts.push(`--- page ${page.pageNumber} ---\n${page.text}${figure}`)
   }
   return parts.join("\n\n")

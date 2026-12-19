@@ -3,17 +3,17 @@ function readNotebookLane(resolvedPath: string, keyPath: string, input: readSche
   try {
     cells = notebook.readNotebook(resolvedPath, "")
   } catch (e: json.BadJson) {
-    fail textLane.Failed { message: prompts.notebookUnreadable(e.at) }
+    fail textLane.Failed { message: readResultText.notebookUnreadable(e.at), modelMessage: readResultText.notebookUnreadable(e.at, true) }
   } catch (e: notebook.NotFound) {
-    fail textLane.Failed { message: prompts.notebookCellNotFound(e.id) }
+    fail textLane.Failed { message: readResultText.notebookCellNotFound(e.id), modelMessage: readResultText.notebookCellNotFound(e.id, true) }
   }
   const content = notebook.cellsJson(cells)
   if (content.length > declared.maxSizeBytes) {
-    fail textLane.Failed { message: prompts.notebookTooLarge(textFormat.formatFileSize(content.length), textFormat.formatFileSize(declared.maxSizeBytes), prompts.notebookSliceRemedy(keyPath)) }
+    fail textLane.Failed { message: readResultText.notebookTooLarge(textFormat.formatFileSize(content.length), textFormat.formatFileSize(declared.maxSizeBytes), readResultText.notebookSliceRemedy(keyPath)), modelMessage: readResultText.notebookTooLarge(textFormat.formatFileSize(content.length), textFormat.formatFileSize(declared.maxSizeBytes), readResultText.notebookSliceRemedy(keyPath, true), true) }
   }
   const tokens = readWindow.tokensOverCap(content, "json", declared)
   if (tokens >= 0) {
-    fail textLane.Failed { message: prompts.maxTokensExceeded(tokens, declared.maxTokens, prompts.notebookOverCap(prompts.notebookSliceRemedy(keyPath))) }
+    fail textLane.Failed { message: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.notebookOverCap(readResultText.notebookSliceRemedy(keyPath))), modelMessage: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.notebookOverCap(readResultText.notebookSliceRemedy(keyPath, true), true), true) }
   }
   const modified = files.stat(resolvedPath).modified / 1000000
   fileStateCache.put(seat, keyPath, fileStateCache.held(content, modified, input.offset ?? 0, input.limit, false, false), input.calledByProgram == true)

@@ -11,7 +11,7 @@ type RunRequest = { path: string, query: string, offset: int, limit: int, raw: b
 
 type JsonQueryRun = { output: string, outputBytes: int, outputLines: int, shown: int, hasMore: bool, array: bool, sourceBytes: int, sourceReadBytes: int, memoryBytes: int, origins: string[] | null, diagnostics: string, status: int, stopped: bool }
 
-type JsonQueryFailed = { message: string }
+type JsonQueryFailed = { message: string, modelMessage?: string }
 
 type Source = { path: string, at: int, buffered: string, sourceBytes: int, readBytes: int, sourceLines: bool, lastLine: bool, lastDepth: int, lastQuoted: bool, lastEscaped: bool, lastWhole: bool }
 
@@ -212,14 +212,14 @@ function framedOutput(mut p: Paged, bytes: string): bool fails JsonQueryFailed {
           p.commas += 1
         }
         if (p.prefix.length > 128) {
-          fail JsonQueryFailed { message: prompts.JSON_QUERY_BAD_FRAME }
+          fail JsonQueryFailed { message: readResultWords.JSON_QUERY_BAD_FRAME.today, modelMessage: readResultWords.JSON_QUERY_BAD_FRAME.text }
         }
       }
       piece = piece.slice(used)
       if (p.commas == 2) {
         const pair = regex.find(FRAME, p.prefix, 0)
         if (pair == null) {
-          fail JsonQueryFailed { message: prompts.JSON_QUERY_BAD_FRAME }
+          fail JsonQueryFailed { message: readResultWords.JSON_QUERY_BAD_FRAME.today, modelMessage: readResultWords.JSON_QUERY_BAD_FRAME.text }
         }
         p.origin = `[${regex.group(pair, p.prefix, 1) ?? ""},${regex.group(pair, p.prefix, 2) ?? ""}]`
       }
@@ -236,7 +236,7 @@ function framedOutput(mut p: Paged, bytes: string): bool fails JsonQueryFailed {
     }
     if (newline >= 0) {
       if (p.origin == null || p.held != "]") {
-        fail JsonQueryFailed { message: prompts.JSON_QUERY_INCOMPLETE_FRAME }
+        fail JsonQueryFailed { message: readResultWords.JSON_QUERY_INCOMPLETE_FRAME.today, modelMessage: readResultWords.JSON_QUERY_INCOMPLETE_FRAME.text }
       }
       if (accept(p, "\n")) {
         return true
@@ -252,7 +252,7 @@ function framedOutput(mut p: Paged, bytes: string): bool fails JsonQueryFailed {
 }
 
 function failedRun(exhausted: bool, e: wasm.Trap): JsonQueryFailed {
-  return { message: exhausted ? prompts.JSON_QUERY_OUT_OF_MEMORY : `${e}` }
+  return { message: exhausted ? readResultWords.JSON_QUERY_OUT_OF_MEMORY.today : `${e}`, modelMessage: exhausted ? readResultWords.JSON_QUERY_OUT_OF_MEMORY.text : `${e}` }
 }
 
 function firstRun(mut e: jq.Engine, mut s: Source, mut p: Paged, expression: string, setting: jq.Setting, began: int, mut memory: int): Ran uses files, clock fails JsonQueryFailed {
@@ -267,7 +267,7 @@ function firstRun(mut e: jq.Engine, mut s: Source, mut p: Paged, expression: str
   let stopped = false
   while (true) {
     if (clock.now() - began > QUERY_BOUND_MS) {
-      fail JsonQueryFailed { message: prompts.jsonQueryTooLong(QUERY_BOUND_MS / 60000) }
+      fail JsonQueryFailed { message: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000), modelMessage: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000, true) }
     }
     const step = jq.next(job, given) catch (t: wasm.Trap) {
       fail failedRun(exhausted, t)
@@ -312,7 +312,7 @@ function renderRun(mut e: jq.Engine, input: string, expression: string, flags: s
   let status = 0
   while (true) {
     if (clock.now() - began > QUERY_BOUND_MS) {
-      fail JsonQueryFailed { message: prompts.jsonQueryTooLong(QUERY_BOUND_MS / 60000) }
+      fail JsonQueryFailed { message: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000), modelMessage: readResultText.jsonQueryTooLong(QUERY_BOUND_MS / 60000, true) }
     }
     const step = jq.next(job, given) catch (t: wasm.Trap) {
       fail failedRun(exhausted, t)
@@ -334,7 +334,7 @@ function renderRun(mut e: jq.Engine, input: string, expression: string, flags: s
           r.counting = false
           const count = int(r.countText)
           if (count == null || count < 0) {
-            fail JsonQueryFailed { message: prompts.JSON_QUERY_BAD_LENGTH }
+            fail JsonQueryFailed { message: readResultWords.JSON_QUERY_BAD_LENGTH.today, modelMessage: readResultWords.JSON_QUERY_BAD_LENGTH.text }
           }
           r.arrayCount = count
           bytes = bytes.slice(end + 1)
@@ -385,7 +385,7 @@ function queried(mut e: jq.Engine, request: RunRequest, setting: jq.Setting): Js
   const expression = request.sourceLines ? framedQuery(request.query, `__mercury_read_${hexOf(random.bytes(8))}`) : request.query
   const first = firstRun(e, s, p, expression, setting, began, memory)
   if (p.currentBytes != 0) {
-    fail JsonQueryFailed { message: prompts.JSON_QUERY_INCOMPLETE_VALUE }
+    fail JsonQueryFailed { message: readResultWords.JSON_QUERY_INCOMPLETE_VALUE.today, modelMessage: readResultWords.JSON_QUERY_INCOMPLETE_VALUE.text }
   }
   const array = p.total == 1 && p.firstByte == 91
   let flags: string[] = []
@@ -401,7 +401,7 @@ function queried(mut e: jq.Engine, request: RunRequest, setting: jq.Setting): Js
     r.lines += 1
   }
   if (rendering.status != 0) {
-    fail JsonQueryFailed { message: rendering.diagnostics != "" ? rendering.diagnostics : prompts.JSON_QUERY_NOT_RENDERED }
+    fail JsonQueryFailed { message: rendering.diagnostics != "" ? rendering.diagnostics : readResultWords.JSON_QUERY_NOT_RENDERED.today, modelMessage: rendering.diagnostics != "" ? rendering.diagnostics : readResultWords.JSON_QUERY_NOT_RENDERED.text }
   }
   const shown = array ? math.min(request.limit, math.max(0, r.arrayCount - request.offset)) : math.max(0, math.min(p.total - request.offset, request.limit))
   let origins: string[] | null = null

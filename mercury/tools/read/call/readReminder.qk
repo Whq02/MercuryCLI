@@ -14,11 +14,11 @@ door function takenBy(id: string): bool {
 }
 
 function cyberRiskReminderFor(engineModel: string): string uses files, shell {
-  return modelNames.getCanonicalName(engineModel) == firstPartyIds.CLAUDE_OPUS_4_6.value ? "" : prompts.CYBER_RISK_MITIGATION_REMINDER
+  return modelNames.getCanonicalName(engineModel) == firstPartyIds.CLAUDE_OPUS_4_6.value ? "" : readResultWords.CYBER_RISK_MITIGATION_REMINDER.today
 }
 
 function textCarriesReminder(text: string): bool {
-  return text.trimEnd().endsWith(prompts.CYBER_RISK_MITIGATION_REMINDER.trimEnd())
+  return text.trimEnd().endsWith(readResultWords.CYBER_RISK_MITIGATION_REMINDER.today.trimEnd())
 }
 
 function contextCarriesReminder(history: dialog.Turn[]): bool {

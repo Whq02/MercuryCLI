@@ -92,6 +92,6 @@ function jsonQueryName(path: string): bool {
   return regex.test(JSON_NAME, path)
 }
 
-function jsonQueryDiscovery(path: string): string {
-  return prompts.jsonQueryDiscovery(json.stringify({ kind: "string", string: `${path}#read?q=<jq filter>` }))
+function jsonQueryDiscovery(path: string, model?: bool): string {
+  return readResultText.jsonQueryDiscovery(json.stringify({ kind: "string", string: `${path}#read?q=<jq filter>` }), model)
 }

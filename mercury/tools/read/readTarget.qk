@@ -2,7 +2,7 @@ const DIRECTORY_ENTRY_CAP = 200
 
 type ReadTargetKind = "file" | "directory" | "resource" | "url"
 
-type RenderedTarget = { content: string, numLines: int }
+type RenderedTarget = { content: string, modelContent?: string, numLines: int }
 
 function readTargetsEnabled(): bool uses shell {
   return !envUtils.isEnvDefinedFalsy(shell.env("MERCURY_READ_TARGETS"))
@@ -68,14 +68,17 @@ function renderDirectoryUnavailable(name: string, msg: string): RenderedTarget {
 function renderDirectoryNames(fullPath: string, names: string[]): RenderedTarget {
   const shown = names.slice(0, DIRECTORY_ENTRY_CAP)
   const omitted = names.length - shown.length
-  let lines = [prompts.directoryHead(shown.length, names.length)].concat(shown)
+  let lines = [readResultText.directoryHead(shown.length, names.length)].concat(shown)
   if (omitted > 0) {
-    lines.push(prompts.directoryOmitted(omitted, fullPath))
+    const note = readResultText.directoryOmitted(omitted, fullPath)
+    const modelNote = readResultText.directoryOmitted(omitted, fullPath, true)
+    const files = lines.join("\n") + "\n"
+    return { content: files + note, modelContent: files + modelNote, numLines: lines.length + 1 }
   }
   return { content: lines.join("\n"), numLines: lines.length }
 }
 
 function renderUrlDelegation(url: string): RenderedTarget {
-  const lines = prompts.urlDelegation(url.trim())
-  return { content: lines.join("\n"), numLines: lines.length }
+  const lines = readResultText.urlDelegation(url.trim())
+  return { content: lines.join("\n"), modelContent: readResultText.urlDelegation(url.trim(), true).join("\n"), numLines: lines.length }
 }

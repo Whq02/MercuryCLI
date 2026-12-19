@@ -1,4 +1,4 @@
-type Answer = { text: string, images: dialog.Picture[] }
+type Answer = { text: string, modelText?: string, images: dialog.Picture[] }
 
 const PROFILE_NAME = regex.compile("\\.(?:cpuprofile|sample\\.txt)$", "i")
 
@@ -66,8 +66,8 @@ function input(given: json.Value): readSchema.Input {
   return { file_path: path != null && path.kind == "string" ? path.string : "", ocr: flag(args, "ocr"), lossless: flag(args, "lossless"), offset: whole(args, "offset"), limit: whole(args, "limit"), ranges: strings(args, "ranges"), pages: pages != null && pages.kind == "string" ? pages.string : "", scale: scaled, crop: ints(args, "crop"), outline: flag(args, "outline"), line_anchors: flag(args, "line_anchors") }
 }
 
-function rendered(file: string, content: string, numLines: int): readSchema.Output {
-  return { type: "text", file: readSchema.textFile(file, content, numLines, 1, numLines), shown: readSchema.plain() }
+function rendered(file: string, content: string, numLines: int, modelContent?: string): readSchema.Output {
+  return { type: "text", file: readSchema.textFile(file, content, numLines, 1, numLines), shown: { ...readSchema.plain(), modelContent } }
 }
 
 function settle(lane: readSchema.Output, history: dialog.Turn[], model: string, parent: string | null): readSchema.Output uses files, shell {
@@ -95,10 +95,15 @@ function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Inp
 }
 
 function validated(given: json.Value, seat: string): string uses files, shell {
+  const answer = checkedInput(given, seat)
+  return typeof answer == "string" ? answer : answer.today
+}
+
+function checkedInput(given: json.Value, seat: string): tool.Validation uses files, shell {
   try {
     readValidate.validateReadInput(input(given), filesCwd.getCwd(seat))
   } catch (e: readValidate.Refusal) {
-    return e.message
+    return e.modelMessage == null ? e.message : { today: e.message, text: e.modelMessage }
   }
   return ""
 }
@@ -125,14 +130,14 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
     try {
       answered = query != null ? readQuery.readQuery(asked) : readProfiles.readProfiles(asked, true)
     } catch (e: readJson.QueryFailed) {
-      fail textLane.Failed { message: e.message }
+      fail textLane.Failed { message: e.message, modelMessage: e.modelMessage }
     }
     if (answered == null) {
       summaryFoundNone = true
     } else if (answered.readSource) {
       request = { ...request, file_path: asked.target.source }
     } else {
-      return settle({ ...rendered(request.file_path, answered.content, answered.numLines), shown: { ...readSchema.plain(), preRendered: answered.content } }, history, model, request.calledByProgram == true ? id : null)
+      return settle({ ...rendered(request.file_path, answered.content, answered.numLines), shown: { ...readSchema.plain(), preRendered: answered.content, modelRendered: answered.modelContent } }, history, model, request.calledByProgram == true ? id : null)
     }
   }
   if (target.isRemotePath(request.file_path)) {
@@ -161,7 +166,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     }
     if (kind == "url") {
       const target = readTarget.renderUrlDelegation(request.file_path)
-      return settle(rendered(request.file_path, target.content, target.numLines), history, model, request.calledByProgram == true ? id : null)
+      return settle(rendered(request.file_path, target.content, target.numLines, target.modelContent), history, model, request.calledByProgram == true ? id : null)
     }
   }
   const rawExpanded = filesPath.expandPath(request.file_path, cwd)
@@ -176,7 +181,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   if (readTarget.readTargetsEnabled() && readTarget.isDirectoryTarget(fullFilePath)) {
     ignoredParameterNotes(seat, request, ext, false)
     const target = readTarget.renderDirectoryTarget(fullFilePath)
-    return settle(rendered(request.file_path, target.content, target.numLines), history, model, request.calledByProgram == true ? id : null)
+    return settle(rendered(request.file_path, target.content, target.numLines, target.modelContent), history, model, request.calledByProgram == true ? id : null)
   }
   try {
     const stats = files.stat(fullFilePath)
@@ -194,7 +199,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   if (request.ranges.length > 0) {
     const parsed = readCallTarget.parseLineRangesList(request.ranges)
     if (parsed.invalid != "") {
-      fail textLane.Failed { message: parsed.tooMany ? prompts.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : prompts.invalidLineRange(parsed.invalid) }
+      fail textLane.Failed { message: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : readResultText.invalidLineRange(parsed.invalid), modelMessage: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ, true) : readResultText.invalidLineRange(parsed.invalid, true) }
     }
     parsedRanges = parsed.ranges
   }
@@ -216,7 +221,8 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
       } catch (again: files.NotFound) {
       }
     }
-    fail textLane.Failed { message: readCallTarget.friendlyNotFoundError(fullFilePath, cwd) }
+    const missing = readCallTarget.missingFile(fullFilePath, cwd)
+    fail textLane.Failed { message: missing.today, modelMessage: missing.text }
   }
 }
 
@@ -224,10 +230,10 @@ function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: str
   const kind = ext == "" ? "a file with no extension" : `.${ext}`
   let notes: dialog.Part[] = []
   if (readSchema.selectedCrop(request.crop).length > 0 && !image) {
-    notes.push(dialog.text(prompts.cropIgnored(kind)))
+    notes.push(dialog.text(readResultText.cropIgnored(kind, true)))
   }
   if (readSchema.selectedPages(request.pages) != "" && ext != "pdf") {
-    notes.push(dialog.text(prompts.pagesIgnored(kind)))
+    notes.push(dialog.text(readResultText.pagesIgnored(kind, true)))
   }
   if (notes.length > 0) {
     toolExecution.newMessages(seat, notes)
@@ -247,7 +253,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text, ownBytes: false, identity: null })
   }
   if (ext != "" && binaryExtensions.hasBinaryExtension(richTarget != null ? richTarget.containerPath : rawPath) && ext != "pdf" && !image && sqliteTargetPreview.parseRichFormatTarget(rawPath) == null) {
-    fail textLane.Failed { message: prompts.binaryRefusal(ext) }
+    fail textLane.Failed { message: readResultText.binaryRefusal(ext), modelMessage: readResultText.binaryRefusal(ext, true) }
   }
   if (ext == "ipynb") {
     return readNotebook.readNotebookLane(resolvedPath, keyPath, request, seat, declared)
@@ -261,7 +267,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
       }
       const recognised = ocr.recogniseImage(bytes)
       if (!recognised.ok) {
-        fail textLane.Failed { message: recognised.message }
+        fail textLane.Failed { message: recognised.message, modelMessage: recognised.modelMessage }
       }
       return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text: ocr.renderOcr(recognised), ownBytes: false, identity: null })
     }
@@ -283,20 +289,29 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
 function answer(data: readSchema.Output): Answer {
   switch (data.type) {
     case "image":
-      return { text: data.caption, images: [{ media: data.media, data: data.base64 }] }
+      return { text: data.caption, modelText: data.modelCaption, images: [{ media: data.media, data: data.base64 }] }
     case "notebook": {
       const blocks = notebook.mapNotebookCells(data.cells)
       return { text: blocks.text, images: blocks.images }
     }
-    case "pdf":
-      return { text: prompts.pdfInlineAnswer(data.filePath, textFormat.formatFileSize(data.originalSize)), images: [] }
-    case "parts":
-      return { text: prompts.pdfPagesAnswer(data.count, data.filePath, textFormat.formatFileSize(data.originalSize)), images: [] }
-    case "file_unchanged":
-      return { text: `${prompts.FILE_UNCHANGED_STUB}${data.anchor != "" ? `\n(anchor: ${data.anchor})` : ""}`, images: [] }
+    case "pdf": {
+      const size = textFormat.formatFileSize(data.originalSize)
+      return { text: readResultText.pdfInlineAnswer(data.filePath, size), modelText: readResultText.pdfInlineAnswer(data.filePath, size, true), images: [] }
+    }
+    case "parts": {
+      const size = textFormat.formatFileSize(data.originalSize)
+      return { text: readResultText.pdfPagesAnswer(data.count, data.filePath, size), modelText: readResultText.pdfPagesAnswer(data.count, data.filePath, size, true), images: [] }
+    }
+    case "file_unchanged": {
+      const anchor = data.anchor == "" ? "" : `\n(anchor: ${data.anchor})`
+      return { text: prompts.FILE_UNCHANGED_STUB + anchor, modelText: readResultWords.FILE_UNCHANGED_STUB.text + anchor, images: [] }
+    }
     case "text": {
       const body = readSerialize.serializeTextResult(data.file, data.shown)
-      return { text: data.file.content == "" ? body : `${body}${data.file.reminder ?? prompts.CYBER_RISK_MITIGATION_REMINDER}`, images: [] }
+      const reminder = data.file.content == "" ? "" : data.file.reminder ?? readResultWords.CYBER_RISK_MITIGATION_REMINDER.today
+      const text = body.today + reminder
+      const model = body.text + (reminder == "" ? "" : readResultWords.CYBER_RISK_MITIGATION_REMINDER.text)
+      return { text, modelText: resultText.changed(text, model), images: [] }
     }
   }
   return { text: "", images: [] }

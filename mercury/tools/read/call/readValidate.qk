@@ -1,4 +1,4 @@
-type Refusal = { message: string }
+type Refusal = { message: string, modelMessage?: string }
 
 type PageRange = { firstPage: int, lastPage: int }
 
@@ -46,29 +46,29 @@ function parsePDFPageRange(pages: string): PageRange | null {
 
 function validateReadInput(input: readSchema.Input, cwd: string) uses files, shell fails Refusal {
   if (input.scale != null && readSchema.selectedCrop(input.crop).length == 0) {
-    fail Refusal { message: prompts.SCALE_REQUIRES_CROP }
+    fail Refusal { message: readResultWords.SCALE_REQUIRES_CROP.today, modelMessage: readResultWords.SCALE_REQUIRES_CROP.text }
   }
   if (input.lossless && (input.outline || (input.ranges.length == 0 && (input.offset == null || input.limit == null)))) {
-    fail Refusal { message: prompts.LOSSLESS_REQUIRES }
+    fail Refusal { message: readResultWords.LOSSLESS_REQUIRES.today, modelMessage: readResultWords.LOSSLESS_REQUIRES.text }
   }
   const pathRefusal = filesPath.controlCharacterPathRefusal(input.file_path)
   if (pathRefusal != null) {
-    fail Refusal { message: pathRefusal }
+    fail Refusal { message: pathRefusal, modelMessage: filesPath.hasNulByte(input.file_path) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
   }
   const pages = readSchema.selectedPages(input.pages)
   if (pages != "") {
     const parsed = parsePDFPageRange(pages)
     if (parsed == null) {
-      fail Refusal { message: prompts.invalidPages(input.pages) }
+      fail Refusal { message: readResultText.invalidPages(input.pages), modelMessage: readResultText.invalidPages(input.pages, true) }
     }
     if (parsed.lastPage - parsed.firstPage + 1 > namesRead.MAX_PDF_PAGES_PER_REQUEST) {
-      fail Refusal { message: prompts.pagesTooWide(namesRead.MAX_PDF_PAGES_PER_REQUEST) }
+      fail Refusal { message: readResultText.pagesTooWide(namesRead.MAX_PDF_PAGES_PER_REQUEST), modelMessage: readResultText.pagesTooWide(namesRead.MAX_PDF_PAGES_PER_REQUEST, true) }
     }
   }
   if (input.ranges.length > 0) {
     const parsed = readCallTarget.parseLineRangesList(input.ranges)
     if (parsed.invalid != "") {
-      fail Refusal { message: parsed.tooMany ? prompts.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : prompts.invalidLineRange(parsed.invalid) }
+      fail Refusal { message: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : readResultText.invalidLineRange(parsed.invalid), modelMessage: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ, true) : readResultText.invalidLineRange(parsed.invalid, true) }
     }
   }
   const kind = readTarget.classifyReadTarget(input.file_path)
@@ -87,7 +87,7 @@ function validateReadInput(input: readSchema.Input, cwd: string) uses files, she
     fail Refusal { message: ruleReason.ruleSentence(`Reading ${rich == null ? split.rawPath : rich.containerPath}`, "deny", readDeny) }
   }
   if (readCallTarget.isBlockingDevicePath(split.expandedPath)) {
-    fail Refusal { message: prompts.deviceRefusal(split.rawPath) }
+    fail Refusal { message: readResultText.deviceRefusal(split.rawPath), modelMessage: readResultText.deviceRefusal(split.rawPath, true) }
   }
 }
 

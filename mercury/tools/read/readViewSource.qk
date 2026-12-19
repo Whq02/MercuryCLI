@@ -19,7 +19,7 @@ function withReadViewSource(request: readJson.Request, source: string, additiona
 function remoteCopy(source: string, use: tool.Use | null): string uses files, shell, clock, random, network, screen, secrets fails readJson.QueryFailed {
   try {
     const far = remoteRead.resolve(source, remoteRead.remoteAsk({ file_path: source }, use))
-    if (far.kind != "file") fail readJson.QueryFailed { message: `${source} is not a file.` }
+    if (far.kind != "file") fail readJson.QueryFailed { message: resultText.render(readResultWords.NOT_FILE, [["source", source]]), modelMessage: resultText.render(readResultWords.NOT_FILE, [["source", source]], true) }
     return bridge.remoteCopyFile(far.path)
   } catch (e: textLane.Failed | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
     fail readJson.QueryFailed { message: e.message }

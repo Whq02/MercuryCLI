@@ -5,11 +5,11 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
   try {
     document = pdfText.extractPdfText(resolvedPath, mediaLimits.PDF_MAX_EXTRACT_SIZE, seat)
   } catch (e: pdfText.PdfTextRefusal) {
-    fail textLane.Failed { message: e.message }
+    fail textLane.Failed { message: e.message, modelMessage: e.modelMessage }
   }
   const selection = pages == "" ? null : readValidate.parsePDFPageRange(pages)
   if (selection != null && selection.firstPage > document.pageCount) {
-    fail textLane.Failed { message: prompts.pdfPageMissing(document.pageCount, selection.firstPage) }
+    fail textLane.Failed { message: readResultText.pdfPageMissing(document.pageCount, selection.firstPage), modelMessage: readResultText.pdfPageMissing(document.pageCount, selection.firstPage, true) }
   }
   if (pages == "" || !media.images) {
     const first = selection == null ? 1 : selection.firstPage
@@ -25,6 +25,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
       }
     }
     let ocrFailure = ""
+    let modelFailure = ""
     let bytes = ""
     for (let i = 0; i < selected.length; i += 1) {
       if (selected[i].hasTextLayer) {
@@ -42,6 +43,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
       } else {
         selected[i].text = `[${read.message}]`
         ocrFailure = read.message
+        modelFailure = read.modelMessage ?? read.message
       }
     }
     if (readable) {
@@ -54,7 +56,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
           images = true
         }
       }
-      fail textLane.Failed { message: prompts.pdfUnreadable(resolvedPath, images, ocrFailure) }
+      fail textLane.Failed { message: readResultText.pdfUnreadable(resolvedPath, images, ocrFailure), modelMessage: readResultText.pdfUnreadable(resolvedPath, images, modelFailure, true) }
     }
   }
   if (pages != "" && media.images) {
@@ -63,7 +65,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
     try {
       extraction = pdf.extractPDFPages(resolvedPath, range == null ? 0 : range.firstPage, range == null || range.lastPage == 4611686018427387903 ? 0 : range.lastPage)
     } catch (e: pdf.PDFError) {
-      fail textLane.Failed { message: e.message }
+      fail textLane.Failed { message: e.message, modelMessage: e.modelMessage }
     }
     const outputDir = extraction.outputDir
     let entries = pdf.pageImages(outputDir)
@@ -98,7 +100,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
     return { type: "parts", filePath: resolvedPath, originalSize: extraction.originalSize, count: entries.length, outputDir }
   }
   if (document.pageCount > namesRead.MAX_PDF_PAGES_PER_REQUEST) {
-    fail textLane.Failed { message: prompts.pdfTooManyPages(document.pageCount, namesRead.MAX_PDF_PAGES_PER_REQUEST) }
+    fail textLane.Failed { message: readResultText.pdfTooManyPages(document.pageCount, namesRead.MAX_PDF_PAGES_PER_REQUEST), modelMessage: readResultText.pdfTooManyPages(document.pageCount, namesRead.MAX_PDF_PAGES_PER_REQUEST, true) }
   }
   const stats = files.stat(resolvedPath) catch {
     fail textLane.Failed { message: prompts.lspNoSuchFile("stat", resolvedPath) }
@@ -111,13 +113,13 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
     }
   }
   if (!media.pdf) {
-    fail textLane.Failed { message: prompts.pdfWholeUnsupported(media.images, namesRead.MAX_PDF_PAGES_PER_REQUEST) }
+    fail textLane.Failed { message: readResultText.pdfWholeUnsupported(media.images, namesRead.MAX_PDF_PAGES_PER_REQUEST), modelMessage: readResultText.pdfWholeUnsupported(media.images, namesRead.MAX_PDF_PAGES_PER_REQUEST, true) }
   }
   let read: pdf.PdfFile = { filePath: resolvedPath, base64: "", originalSize: 0 }
   try {
     read = pdf.readPDF(resolvedPath)
   } catch (e: pdf.PDFError) {
-    fail textLane.Failed { message: e.message }
+    fail textLane.Failed { message: e.message, modelMessage: e.modelMessage }
   }
   if (!target.isRemotePath(keyPath)) {
     nestedInstructions.trigger(seat, keyPath)

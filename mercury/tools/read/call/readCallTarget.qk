@@ -109,11 +109,15 @@ function alternateScreenshotPath(path: string): string {
 }
 
 function friendlyNotFoundError(expandedPath: string, cwd: string): string uses files, shell {
+  return missingFile(expandedPath, cwd).today
+}
+
+function missingFile(expandedPath: string, cwd: string): resultText.Pair uses files, shell {
   let suggestion = filesFile.suggestPathUnderCwd(expandedPath, cwd)
   if (suggestion == "") {
     suggestion = filesFile.findSimilarFile(expandedPath)
   }
-  return prompts.readNotFound(cwd, suggestion)
+  return { today: readResultText.readNotFound(cwd, suggestion), text: readResultText.readNotFound(cwd, suggestion, true) }
 }
 
 function digits(s: string): bool {

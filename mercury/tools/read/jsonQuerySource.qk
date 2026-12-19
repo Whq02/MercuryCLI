@@ -16,7 +16,7 @@ function here(asked: Asked, path: string, name: string, identity: string | null)
   const rich = sqliteTargetPreview.parseRichFormatTarget(name)
   if (rich != null && rich.kind == "archive" && rich.subtarget != "") {
     const rendered = readRichFormats.renderArchiveTarget(path, rich.ext, rich.subtarget) catch (e: readRichFormats.RichRefusal) {
-      fail readJson.QueryFailed { message: e.message }
+      fail readJson.QueryFailed { message: e.message, modelMessage: e.modelMessage }
     }
     return temporary(asked, rendered.text, rich.subtarget, identity)
   }
@@ -61,7 +61,7 @@ function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, c
     const resource = resolved.resource
     const text = resource == null ? null : resource.text
     if (resolved.state != "ok" || resource == null || text == null) {
-      fail readJson.QueryFailed { message: prompts.jsonQueryResourceText(source, resolved.state == "ok" ? prompts.JSON_QUERY_NO_RESOURCE_TEXT : resolved.note) }
+      fail readJson.QueryFailed { message: prompts.jsonQueryResourceText(source, resolved.state == "ok" ? readResultWords.JSON_QUERY_NO_RESOURCE_TEXT.today : resolved.note), modelMessage: prompts.jsonQueryResourceText(source, resolved.state == "ok" ? readResultWords.JSON_QUERY_NO_RESOURCE_TEXT.text : resolved.note) }
     }
     return temporary(asked, text, `${ref.id}.json`, resource.version)
   }

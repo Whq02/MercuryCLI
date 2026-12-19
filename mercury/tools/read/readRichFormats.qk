@@ -1,4 +1,4 @@
-type RichRefusal = { message: string }
+type RichRefusal = { message: string, modelMessage?: string }
 
 type ZipCentral = { offset: int, length: int, flags: int, crc32: int, externalAttrs: int }
 
@@ -33,7 +33,7 @@ function readZipEntries(buf: string, filePath: string): ArchiveEntryMeta[] fails
     const totalEntries = u16(buf, eocd + 10)
     const cdSize = u32(buf, eocd + 12)
     const cdOffset = u32(buf, eocd + 16)
-    const corrupt = prompts.zipCorrupt(filePath)
+    const corrupt = readResultText.zipCorrupt(filePath)
     const end = cdOffset + cdSize
     if (end > eocd || eocd + 22 + u16(buf, eocd + 20) > buf.length || u16(buf, eocd + 8) != totalEntries) {
       fail RichRefusal { message: corrupt }
@@ -75,51 +75,51 @@ function readZipEntries(buf: string, filePath: string): ArchiveEntryMeta[] fails
     pos += 30 + nameLen + extraLen + compressedSize
   }
   if (entries.length == 0) {
-    fail RichRefusal { message: prompts.zipMissingDirectory(filePath) }
+    fail RichRefusal { message: readResultText.zipMissingDirectory(filePath), modelMessage: readResultText.zipMissingDirectory(filePath, true) }
   }
   return entries
 }
 
-function entryTooLarge(name: string, size: int): string {
-  return prompts.archiveEntryTooLarge(name, textFormat.formatFileSize(size), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES))
+function entryTooLarge(name: string, size: int, model?: bool): string {
+  return readResultText.archiveEntryTooLarge(name, textFormat.formatFileSize(size), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES), model)
 }
 
 function extractZipEntryBuffer(buf: string, entry: ArchiveEntryMeta): string fails RichRefusal {
   if (entry.uncompressedSize > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
-    fail RichRefusal { message: prompts.archiveEntryTooLargeUncompressed(entry.name, textFormat.formatFileSize(entry.uncompressedSize), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)) }
+    fail RichRefusal { message: readResultText.archiveEntryTooLargeUncompressed(entry.name, textFormat.formatFileSize(entry.uncompressedSize), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)), modelMessage: readResultText.archiveEntryTooLargeUncompressed(entry.name, textFormat.formatFileSize(entry.uncompressedSize), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES), true) }
   }
   const pos = entry.localHeaderOffset
   if (pos + 30 > buf.length || u32(buf, pos) != 0x04034b50) {
-    fail RichRefusal { message: prompts.zipBadLocalHeader(entry.name) }
+    fail RichRefusal { message: readResultText.zipBadLocalHeader(entry.name), modelMessage: readResultText.zipBadLocalHeader(entry.name, true) }
   }
   const dataStart = pos + 30 + u16(buf, pos + 26) + u16(buf, pos + 28)
   const dataEnd = dataStart + entry.compressedSize
   if (dataEnd > buf.length) {
-    fail RichRefusal { message: prompts.zipTruncatedEntry(entry.name) }
+    fail RichRefusal { message: readResultText.zipTruncatedEntry(entry.name), modelMessage: readResultText.zipTruncatedEntry(entry.name, true) }
   }
   const raw = buf.slice(dataStart, dataEnd)
   if (entry.method == 0) {
     if (raw.length > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
-      fail RichRefusal { message: entryTooLarge(entry.name, raw.length) }
+      fail RichRefusal { message: entryTooLarge(entry.name, raw.length), modelMessage: entryTooLarge(entry.name, raw.length, true) }
     }
     if (raw.length != entry.uncompressedSize) {
-      fail RichRefusal { message: prompts.zipSizeMismatch(entry.name) }
+      fail RichRefusal { message: readResultText.zipSizeMismatch(entry.name), modelMessage: readResultText.zipSizeMismatch(entry.name, true) }
     }
     return raw
   }
   if (entry.method == 8) {
     const data = zlib.inflateRaw(raw) catch {
-      fail RichRefusal { message: prompts.zipBadDeflate(entry.name) }
+      fail RichRefusal { message: readResultText.zipBadDeflate(entry.name), modelMessage: readResultText.zipBadDeflate(entry.name, true) }
     }
     if (data.length > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
-      fail RichRefusal { message: prompts.archiveEntryInflatedPast(entry.name, textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)) }
+      fail RichRefusal { message: readResultText.archiveEntryInflatedPast(entry.name, textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)), modelMessage: readResultText.archiveEntryInflatedPast(entry.name, textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES), true) }
     }
     if (data.length != entry.uncompressedSize) {
-      fail RichRefusal { message: prompts.zipSizeMismatch(entry.name) }
+      fail RichRefusal { message: readResultText.zipSizeMismatch(entry.name), modelMessage: readResultText.zipSizeMismatch(entry.name, true) }
     }
     return data
   }
-  fail RichRefusal { message: prompts.zipMethodUnsupported(entry.method, entry.name) }
+  fail RichRefusal { message: readResultText.zipMethodUnsupported(entry.method, entry.name), modelMessage: readResultText.zipMethodUnsupported(entry.method, entry.name, true) }
 }
 
 function cString(buf: string, offset: int, length: int): string {
@@ -186,7 +186,7 @@ function readTarEntries(bytes: string, filePath: string, wantedSubtarget: string
   let pendingLongName: string | null = null
   while (pos < bytes.length) {
     if (pos + 512 > bytes.length) {
-      fail RichRefusal { message: prompts.tarTruncatedHeader(pos, filePath) }
+      fail RichRefusal { message: readResultText.tarTruncatedHeader(pos, filePath), modelMessage: readResultText.tarTruncatedHeader(pos, filePath, true) }
     }
     const header = bytes.slice(pos, pos + 512)
     let allZero = true
@@ -200,7 +200,7 @@ function readTarEntries(bytes: string, filePath: string, wantedSubtarget: string
       break
     }
     if (!verifyTarHeaderChecksum(header)) {
-      fail RichRefusal { message: prompts.tarBadChecksum(pos, filePath) }
+      fail RichRefusal { message: readResultText.tarBadChecksum(pos, filePath), modelMessage: readResultText.tarBadChecksum(pos, filePath, true) }
     }
     const namePart = cString(header, 0, 100)
     const size = parseOctal(header, 124, 12)
@@ -230,10 +230,10 @@ function readTarEntries(bytes: string, filePath: string, wantedSubtarget: string
     let data: string | null = null
     if (matchesTarget && !isDir) {
       if (size > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
-        fail RichRefusal { message: entryTooLarge(fullName, size) }
+        fail RichRefusal { message: entryTooLarge(fullName, size), modelMessage: entryTooLarge(fullName, size, true) }
       }
       if (dataStart + size > bytes.length) {
-        fail RichRefusal { message: prompts.tarTruncatedEntry(fullName, filePath) }
+        fail RichRefusal { message: readResultText.tarTruncatedEntry(fullName, filePath), modelMessage: readResultText.tarTruncatedEntry(fullName, filePath, true) }
       }
       data = bytes.slice(dataStart, dataStart + size)
     }
@@ -281,7 +281,7 @@ function renderArchiveTarget(containerPath: string, ext: string, subtarget: stri
   const isTgz = ext == "tar.gz" || ext == "tgz"
   const isTar = ext == "tar" || isTgz
   const raw = files.read(containerPath) catch {
-    fail RichRefusal { message: prompts.notRegularFileAt(containerPath) }
+    fail RichRefusal { message: readResultText.notRegularFileAt(containerPath), modelMessage: readResultText.notRegularFileAt(containerPath, true) }
   }
   let zipBuf = ""
   let entries: ArchiveEntryMeta[] = []
@@ -314,7 +314,7 @@ function renderArchiveTarget(containerPath: string, ext: string, subtarget: stri
       for (const e of entries.slice(0, 20)) {
         names.push(e.name)
       }
-      fail RichRefusal { message: prompts.archiveEntryNotFound(subtarget, containerPath, entries.length, names.join(", ")) }
+      fail RichRefusal { message: readResultText.archiveEntryNotFound(subtarget, containerPath, entries.length, names.join(", ")), modelMessage: readResultText.archiveEntryNotFound(subtarget, containerPath, entries.length, names.join(", "), true) }
     }
     const entry = entries[found]
     if (entry.isDirectory) {
@@ -325,19 +325,19 @@ function renderArchiveTarget(containerPath: string, ext: string, subtarget: stri
           children.push(`${entries[i].name}\t(${entries[i].uncompressedSize} B)`)
         }
       }
-      return { text: [prompts.archiveDirectoryHead(ext, entry.name, children.length)].concat(children).join("\n"), ownBytes: false, identity: null }
+      return { text: [readResultText.archiveDirectoryHead(ext, entry.name, children.length)].concat(children).join("\n"), ownBytes: false, identity: null }
     }
     const special = isNestedArchiveOrBinaryEntry(entry.name)
     if (special != null) {
-      return { text: prompts.archiveSpecialEntry(ext, entry.name, special.kind == "nested-archive" ? prompts.nestedArchiveWords(special.ext) : prompts.binaryFileWords(special.ext), entry.uncompressedSize), ownBytes: false, identity: null }
+      return { text: readResultText.archiveSpecialEntry(ext, entry.name, special.kind == "nested-archive" ? readResultText.nestedArchiveWords(special.ext) : readResultText.binaryFileWords(special.ext), entry.uncompressedSize), ownBytes: false, identity: null }
     }
     const data = isTar ? entry.data ?? "" : extractZipEntryBuffer(zipBuf, entry)
     if (hasNonTextBytes(data)) {
-      return { text: prompts.archiveBinaryEntry(ext, entry.name, data.length), ownBytes: false, identity: null }
+      return { text: readResultText.archiveBinaryEntry(ext, entry.name, data.length), ownBytes: false, identity: null }
     }
     return { text: utf8.repair(data), ownBytes: true, identity: null }
   }
-  let lines = [prompts.archiveListingHead(ext, entries.length, containerPath)]
+  let lines = [readResultText.archiveListingHead(ext, entries.length, containerPath)]
   for (const e of entries) {
     lines.push(e.isDirectory ? `${e.name}\t(dir)` : `${e.name}\t(${e.uncompressedSize} B)`)
   }
@@ -388,7 +388,7 @@ function renderDocumentBytes(buf: string, ext: string, filePath: string): string
     const response = documentHost.run(OFFICE, `${request}\n${buf}`, 0)
     return json.parse<string>(response)
   } catch (e: JsonError) {
-    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT }
+    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
   } catch (e: documentHost.Failed) {
     fail RichRefusal { message: e.message }
   }
@@ -402,7 +402,7 @@ function renderSqliteTarget(dbPath: string, subtarget: string, sourcePath?: stri
     const answer = json.parse<SqliteRead>(documentHost.run(SQLITE, request, 0))
     return { text: answer.text, ownBytes: answer.ownBytes, identity: answer.sqliteRowIdentity }
   } catch (e: JsonError) {
-    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT }
+    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
   } catch (e: documentHost.Failed) {
     fail RichRefusal { message: e.message }
   }

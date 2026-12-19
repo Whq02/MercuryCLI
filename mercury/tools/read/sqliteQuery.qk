@@ -52,11 +52,13 @@ function sqliteQuery(request: readJson.Request): readJson.ReadQueryResult uses f
       artifactDirectory: paths.join(style, results, `result-${oauthLifecycle.uuid(random.bytes(16))}`),
     }
     const page = run(job, privateCopy, request.seat)
-    let headings = [prompts.SQLITE_LIVE_RESULT, `SQL: ${json.stringify(page.sql)}`, `Columns: ${json.stringify(page.columns)}`]
+    let headings = [readResultWords.SQLITE_LIVE_RESULT.today, `SQL: ${json.stringify(page.sql)}`, `Columns: ${json.stringify(page.columns)}`]
+    let modelHeadings = [readResultWords.SQLITE_LIVE_RESULT.text, headings[1], headings[2]]
     if (remote) {
-      headings.push(prompts.SQLITE_REMOTE_COPY)
+      headings.push(readResultWords.SQLITE_REMOTE_COPY.today)
+      modelHeadings.push(readResultWords.SQLITE_REMOTE_COPY.text)
     }
-    return readViewPage.readViewPage(request, privateCopy ? "SQLite query · source-mode: private copy of leftover WAL" : "SQLite query", headings, page.rows, window.offset + page.rows.length + (page.more ? 1 : 0), window)
+    return readViewPage.readViewPage(request, privateCopy ? "SQLite query · source-mode: private copy of leftover WAL" : "SQLite query", headings, page.rows, window.offset + page.rows.length + (page.more ? 1 : 0), window, modelHeadings)
   } finally {
     if (remote) bridge.remoteCopyDone(fetched)
   }

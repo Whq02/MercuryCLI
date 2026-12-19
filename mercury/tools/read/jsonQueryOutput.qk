@@ -30,7 +30,7 @@ function spans(input: readSchema.Input, total: int): Span[] fails readJson.Query
         }
         const parts = regex.find(SPAN, range, 0)
         if (parts == null) {
-          fail readJson.QueryFailed { message: prompts.jsonQueryBadRange(range) }
+          fail readJson.QueryFailed { message: readResultText.jsonQueryBadRange(range), modelMessage: readResultText.jsonQueryBadRange(range, true) }
         }
         const upper = regex.group(parts, range, 2)
         out.push({ start: number(parts, range, 1), end: upper == null ? number(parts, range, 1) : upper == "" ? total : int(upper) ?? 0 })

@@ -12,9 +12,9 @@ function runSqliteQuery(job: SqliteQueryJob, seat: string): SqliteQueryPage uses
     completed = true
     return page
   } catch (e: documentHost.Failed) {
-    fail readJson.QueryFailed { message: e.timedOut == true ? prompts.SQLITE_QUERY_TIMEOUT : e.cancelled == true ? prompts.SQLITE_QUERY_CANCELLED : e.message == "" ? prompts.SQLITE_QUERY_NO_RESULT : e.message }
+    fail readJson.QueryFailed { message: e.timedOut == true ? readResultWords.SQLITE_QUERY_TIMEOUT.today : e.cancelled == true ? readResultWords.SQLITE_QUERY_CANCELLED.today : e.message == "" ? readResultWords.SQLITE_QUERY_NO_RESULT.today : e.message, modelMessage: e.timedOut == true ? readResultWords.SQLITE_QUERY_TIMEOUT.text : e.cancelled == true ? readResultWords.SQLITE_QUERY_CANCELLED.text : e.message == "" ? readResultWords.SQLITE_QUERY_NO_RESULT.text : e.message }
   } catch (e: JsonError) {
-    fail readJson.QueryFailed { message: prompts.SQLITE_QUERY_NO_RESULT }
+    fail readJson.QueryFailed { message: readResultWords.SQLITE_QUERY_NO_RESULT.today, modelMessage: readResultWords.SQLITE_QUERY_NO_RESULT.text }
   } finally {
     if (!completed) { folders.remove(job.artifactDirectory) catch {} }
   }

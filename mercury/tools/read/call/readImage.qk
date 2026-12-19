@@ -40,20 +40,20 @@ function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: f
     }
   }
   if (crop.length != 4 || negative) {
-    fail textLane.Failed { message: prompts.cropNotFourIntegers(box) }
+    fail textLane.Failed { message: readResultText.cropNotFourIntegers(box), modelMessage: readResultText.cropNotFourIntegers(box, true) }
   }
   if (crop[2] <= crop[0] || crop[3] <= crop[1]) {
-    fail textLane.Failed { message: prompts.cropInverted(box) }
+    fail textLane.Failed { message: readResultText.cropInverted(box), modelMessage: readResultText.cropInverted(box, true) }
   }
   const header = imageProcessorJs.imageDimensionsFromHeader(buffer)
   if (header == null) {
-    fail textLane.Failed { message: prompts.cropSizeUnknown(filePath, box) }
+    fail textLane.Failed { message: readResultText.cropSizeUnknown(filePath, box), modelMessage: readResultText.cropSizeUnknown(filePath, box, true) }
   }
   if (crop[0] >= header.width || crop[1] >= header.height) {
-    fail textLane.Failed { message: prompts.cropOutside(box, header.width, header.height) }
+    fail textLane.Failed { message: readResultText.cropOutside(box, header.width, header.height), modelMessage: readResultText.cropOutside(box, header.width, header.height, true) }
   }
   if (scale < 1.0) {
-    fail textLane.Failed { message: prompts.SCALE_AT_LEAST_ONE }
+    fail textLane.Failed { message: prompts.SCALE_AT_LEAST_ONE, modelMessage: readResultWords.SCALE_AT_LEAST_ONE.text }
   }
   const clamped = [crop[0], crop[1], min(crop[2], header.width), min(crop[3], header.height)]
   const cut = imageProcessor.cropAndScale(buffer, clamped, scale) catch (e: imageProcessor.ProcessorFault) {
@@ -64,10 +64,10 @@ function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: f
 
 function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[], scale: float, model: string): ImageRead uses files, shell fails textLane.Failed {
   const rawBuffer = files.read(filePath) catch {
-    fail textLane.Failed { message: prompts.emptyImageFile(filePath) }
+    fail textLane.Failed { message: readResultText.emptyImageFile(filePath), modelMessage: readResultText.emptyImageFile(filePath, true) }
   }
   if (rawBuffer.length == 0) {
-    fail textLane.Failed { message: prompts.emptyImageFile(filePath) }
+    fail textLane.Failed { message: readResultText.emptyImageFile(filePath), modelMessage: readResultText.emptyImageFile(filePath, true) }
   }
   let buffer = rawBuffer
   let cropped: Cropped | null = null
@@ -99,12 +99,12 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
   return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: null }, bytes: resized.buffer, dimensions: null, cropped }
 }
 
-function imageReadCaptions(resolvedPath: string, dimensions: imageResizer.ImageDimensions | null, cropped: Cropped | null, scale: float): string[] {
+function imageReadCaptions(resolvedPath: string, dimensions: imageResizer.ImageDimensions | null, cropped: Cropped | null, scale: float, model?: bool): string[] {
   let captions: string[] = []
   if (cropped != null) {
-    const clampedNote = cropped.asked.length > 0 ? prompts.cropClampedNote(boxWords(cropped.asked)) : ""
-    const scaleNote = scale > 1.0 ? prompts.cropScaleNote(`${scale}`) : ""
-    captions.push(prompts.cropCaption(boxWords(cropped.box), resolvedPath, clampedNote, cropped.full.width, cropped.full.height, scaleNote))
+    const clampedNote = cropped.asked.length > 0 ? readResultText.cropClampedNote(boxWords(cropped.asked), model) : ""
+    const scaleNote = scale > 1.0 ? readResultText.cropScaleNote(`${scale}`, model) : ""
+    captions.push(readResultText.cropCaption(boxWords(cropped.box), resolvedPath, clampedNote, cropped.full.width, cropped.full.height, scaleNote, model))
   }
   if (dimensions != null) {
     const meta = imageResizer.createImageMetadataText(dimensions, resolvedPath, null)
@@ -134,7 +134,11 @@ function readImageLane(resolvedPath: string, keyPath: string, input: readSchema.
   if (words != "") {
     captions.push(words)
   }
-  return { ...data, caption: captions.join("\n") }
+  const caption = captions.join("\n")
+  if (read.cropped == null) return { ...data, caption }
+  let notes = imageReadCaptions(resolvedPath, read.dimensions, read.cropped, input.scale ?? 1.0, true)
+  if (words != "") notes.push(words)
+  return { ...data, caption, modelCaption: notes.join("\n") }
 }
 
 function textOf(bytes: int[]): string {
