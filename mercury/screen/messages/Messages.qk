@@ -37,7 +37,7 @@ type Row =
 
 type CrewCall = { call: dialog.Part, result: dialog.Part }
 
-type Enlist = { text: string, at: int | null, launching: bool, posted: bool }
+type Enlist = { text: string, at: int | null, launching: bool, posted: bool, agent: string }
 
 type Piece = { index: int, rows: string[] }
 
@@ -414,10 +414,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             w.work = w.rows.length - 1
           }
           if (part.name == "Crewmate" && result != null && result.kind == "result" && board != null && !result.failed) {
-            enlists.push({ text: part.text, at: turn.at, launching: false, posted: false })
+            enlists.push({ text: part.text, at: turn.at, launching: false, posted: false, agent: wirecore.text(result.toolUseResult ?? null, "agentId") })
           }
           if (part.name == crewBoard.CREW_BOARD_TOOL_NAME && result != null && result.kind == "result" && board != null && !result.failed) {
-            enlists.push({ text: part.text, at: turn.at, launching: false, posted: true })
+            enlists.push({ text: part.text, at: turn.at, launching: false, posted: true, agent: "" })
           }
         }
       }
@@ -425,7 +425,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         if (enlist.posted) {
           leadPosted(w, board ?? [], enlist.text)
         } else {
-          enlisted(w, enlist.text, enlist.at, enlist.launching)
+          enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent)
         }
       }
     }
@@ -448,7 +448,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         if (enlist.posted) {
           leadPosted(w, board ?? [], enlist.text)
         } else {
-          enlisted(w, enlist.text, enlist.at, enlist.launching)
+          enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent)
         }
       }
       liveEnlists = []
@@ -479,10 +479,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.rows.push({ kind: "crewgroup", at: liveAt, members: grouped, withheld: false })
       }
       if (board != null && block.name == "Crewmate" && (result == null ? live.running.includes(block.id) : result.kind == "result" && !result.failed)) {
-        liveEnlists.push({ text: block.text, at: result == null ? liveAt : null, launching: result == null, posted: false })
+        liveEnlists.push({ text: block.text, at: result == null ? liveAt : null, launching: result == null, posted: false, agent: result != null && result.kind == "result" ? wirecore.text(result.toolUseResult ?? null, "agentId") : "" })
       }
       if (board != null && block.name == crewBoard.CREW_BOARD_TOOL_NAME && result != null && result.kind == "result" && !result.failed) {
-        liveEnlists.push({ text: block.text, at: liveAt, launching: false, posted: true })
+        liveEnlists.push({ text: block.text, at: liveAt, launching: false, posted: true, agent: "" })
       }
     }
   }
@@ -490,7 +490,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     if (enlist.posted) {
       leadPosted(w, board ?? [], enlist.text)
     } else {
-      enlisted(w, enlist.text, enlist.at, enlist.launching)
+      enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent)
     }
   }
   const retry = live.retry
@@ -703,7 +703,7 @@ function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
   }
 }
 
-function enlisted(mut w: Walk, input: string, at: int | null, launching: bool) {
+function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, agent: string) {
   const given = toolViewsRegistry.parsed(input)
   const description = toolViewsRegistry.field(given, "description")
   const name = toolViewsRegistry.field(given, "name") == "" ? description : toolViewsRegistry.field(given, "name")
@@ -725,7 +725,7 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool) {
     }
   }
   w.joined.set(name, w.rows.length)
-  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: party.JOINED, seat: launching ? "" : name, blocker: false })
+  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: party.JOINED, seat: launching ? "" : crew.seatOf(agent) == "" ? agent : crew.seatOf(agent), blocker: false })
 }
 
 function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | null) {
