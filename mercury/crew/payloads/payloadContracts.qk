@@ -11,21 +11,14 @@ const MERGE_STAGES = ["fast_forward", "disjoint", "line_merge", "reconciled"]
 const VERIFICATION_STATES = ["verified", "unverified", "diagnostics_clean", "failed", "timed_out"]
 const STAMPED_KEYS = ["origin", "source", "agent"]
 const PASS_ON_FIELDS = "{schema, from: a crewmate's id or name, \"self\" or \"main\", kinds?: the kinds to pass on}"
-const UNDERSTOOD = "this Mercury understands schema 1 with kinds changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source"
 const OBSERVED_LEGEND = "records Mercury observed:"
 const MIXED_LEGEND = "records (observed: Mercury recorded it; declared: the sender says so, unchecked):"
-const RELATIVE_ERROR = "write the path relative to the repository root, with no leading / and no .."
-const SHA_ERROR = "write the 64 lowercase hex characters of the file content sha256"
-const COMMIT_ERROR = "write a git commit id, 7 to 64 lowercase hex characters"
-const TREE_ERROR = "write a git tree id, 40 to 64 lowercase hex characters"
-const DIGEST_ERROR = "write 16 to 64 lowercase hex characters of the sha256 of the whole failure message"
-const RANGE_ERROR = "write [firstLine, lastLine], both 1-based"
 const RENDERED_COMMAND = 100
 const CITED_CAP_CHARS = 6000
 const LINE_BREAKS = regex.compile("\\s*[\\r\\n\\u{b}\\f\\u{85}\\u{2028}\\u{2029}]+\\s*", "g")
 
 type Shape =
-  | { kind: "string", min: int, max: int, pattern: string, error: string, relative: bool }
+  | { kind: "string", min: int, max: int, pattern: string, error: resultText.Pair, relative: bool }
   | { kind: "int", min: int }
   | { kind: "true" }
   | { kind: "bool" }
@@ -38,34 +31,34 @@ type Shape =
 
 type Field = { name: string, shape: Shape, optional: bool, nullable: bool }
 
-type Issue = { path: string, message: string, keys: string[], arms: Issue[][] }
+type Issue = { path: string, message: resultText.Pair, keys: string[], arms: Issue[][] }
 
-type Written = { ok: bool, reason: string, declared: json.Value[], passedOn: PassOn[] }
+type Written = { ok: bool, reason: string, modelReason?: string, declared: json.Value[], passedOn: PassOn[] }
 
 type PassOn = { from: string, kinds: string[] }
 
-type Sent = { ok: bool, reason: string, payloads: json.Value[] }
+type Sent = { ok: bool, reason: string, modelReason?: string, payloads: json.Value[] }
 
 type Lines = { head: string, rows: string[] }
 
 function text(min: int, max: int): Shape {
-  return { kind: "string", min, max, pattern: "", error: "", relative: false }
+  return { kind: "string", min, max, pattern: "", error: crewResult.words(""), relative: false }
 }
 
-function hex(pattern: string, error: string): Shape {
+function hex(pattern: string, error: resultText.Pair): Shape {
   return { kind: "string", min: -1, max: -1, pattern, error, relative: false }
 }
 
 function relativePath(): Shape {
-  return { kind: "string", min: 1, max: 512, pattern: "", error: RELATIVE_ERROR, relative: true }
+  return { kind: "string", min: 1, max: 512, pattern: "", error: crewResultWords.RELATIVE_ERROR, relative: true }
 }
 
 function commitId(): Shape {
-  return hex("^[a-f0-9]{7,64}$", COMMIT_ERROR)
+  return hex("^[a-f0-9]{7,64}$", crewResultWords.COMMIT_ERROR)
 }
 
 function sha256(): Shape {
-  return hex("^[a-f0-9]{64}$", SHA_ERROR)
+  return hex("^[a-f0-9]{64}$", crewResultWords.SHA_ERROR)
 }
 
 function count(): Shape {
@@ -110,10 +103,10 @@ function bodyShape(kind: string): Shape {
     return { kind: "object", fields: [...head(kind), may("base", commitId()), need("files", list(file, 1, 32)), may("omittedFiles", count())] }
   }
   if (kind == "test_results") {
-    const failure: Shape = { kind: "object", fields: [need("node", text(1, 400)), may("file", text(1, 512)), may("line", lineNumber()), need("message", text(-1, 400)), need("digest", hex("^[a-f0-9]{16,64}$", DIGEST_ERROR))] }
+    const failure: Shape = { kind: "object", fields: [need("node", text(1, 400)), may("file", text(1, 512)), may("line", lineNumber()), need("message", text(-1, 400)), need("digest", hex("^[a-f0-9]{16,64}$", crewResultWords.DIGEST_ERROR))] }
     return { kind: "object", fields: [
       ...head(kind), need("runId", text(1, 120)), need("framework", text(1, 40)), need("passed", count()), need("failed", count()), need("skipped", count()), may("errored", count()), orNull("exitCode", anyInt(), true),
-      may("verdict", { kind: "enum", values: ["no-match", "zero-run", "uncollected"] }), may("command", list(text(-1, 400), -1, 64)), orNull("tree", hex("^[a-f0-9]{40,64}$", TREE_ERROR), true), need("failures", list(failure, -1, 20)), may("omittedFailures", count())
+      may("verdict", { kind: "enum", values: ["no-match", "zero-run", "uncollected"] }), may("command", list(text(-1, 400), -1, 64)), orNull("tree", hex("^[a-f0-9]{40,64}$", crewResultWords.TREE_ERROR), true), need("failures", list(failure, -1, 20)), may("omittedFailures", count())
     ] }
   }
   if (kind == "diagnostics") {
@@ -166,7 +159,7 @@ function units(written: string): int {
   return total
 }
 
-function plain(path: string, message: string): Issue {
+function plain(path: string, message: resultText.Pair): Issue {
   return { path, message, keys: [], arms: [] }
 }
 
@@ -184,15 +177,15 @@ function check(shape: Shape, value: json.Value, present: bool, at: string, mut i
   switch (shape.kind) {
     case "string": {
       if (!present || value == null || value.kind != "string") {
-        issues.push(plain(at, `Invalid input: expected string, received ${received(value, present)}`))
+        issues.push(plain(at, resultText.format(crewResultWords.EXPECTED, [["type", "string"], ["value", received(value, present)]])))
         return
       }
       const size = units(value.string)
       if (shape.min >= 0 && size < shape.min) {
-        issues.push(plain(at, `Too small: expected string to have >=${shape.min} characters`))
+        issues.push(plain(at, resultText.format(crewResultWords.STRING_MIN, [["limit", `${shape.min}`]])))
       }
       if (shape.max >= 0 && size > shape.max) {
-        issues.push(plain(at, `Too big: expected string to have <=${shape.max} characters`))
+        issues.push(plain(at, resultText.format(crewResultWords.STRING_MAX, [["limit", `${shape.max}`]])))
       }
       if (shape.pattern != "") {
         const re = regex.compile(shape.pattern, "") catch {
@@ -209,61 +202,61 @@ function check(shape: Shape, value: json.Value, present: bool, at: string, mut i
     }
     case "int": {
       if (present && value != null && value.kind == "decimal") {
-        issues.push(plain(at, "Invalid input: expected int, received number"))
+        issues.push(plain(at, resultText.format(crewResultWords.EXPECTED, [["type", "int"], ["value", "number"]])))
         return
       }
       if (!present || value == null || value.kind != "int") {
-        issues.push(plain(at, `Invalid input: expected number, received ${received(value, present)}`))
+        issues.push(plain(at, resultText.format(crewResultWords.EXPECTED, [["type", "number"], ["value", received(value, present)]])))
         return
       }
       if (value.int < shape.min) {
-        issues.push(plain(at, `Too small: expected number to be >=${shape.min}`))
+        issues.push(plain(at, resultText.format(crewResultWords.NUMBER_MIN, [["limit", `${shape.min}`]])))
       }
       return
     }
     case "true": {
       if (!present || value == null || value.kind != "bool" || !value.bool) {
-        issues.push(plain(at, "Invalid input: expected true"))
+        issues.push(plain(at, resultText.format(crewResultWords.NEEDS, [["value", "true"]])))
       }
       return
     }
     case "bool": {
       if (!present || value == null || value.kind != "bool") {
-        issues.push(plain(at, `Invalid input: expected boolean, received ${received(value, present)}`))
+        issues.push(plain(at, resultText.format(crewResultWords.EXPECTED, [["type", "boolean"], ["value", received(value, present)]])))
       }
       return
     }
     case "one": {
       if (!present || json.stringify(value) != shape.value) {
-        issues.push(plain(at, `Invalid input: expected ${shape.value}`))
+        issues.push(plain(at, resultText.format(crewResultWords.NEEDS, [["value", shape.value]])))
       }
       return
     }
     case "enum": {
       if (!present || value == null || value.kind != "string" || !shape.values.includes(value.string)) {
-        issues.push(plain(at, `Invalid option: expected one of ${shape.values.map(each => json.stringify(each)).join("|")}`))
+        issues.push(plain(at, resultText.format(crewResultWords.CHOICE, [["values", shape.values.map(each => json.stringify(each)).join("|")]])))
       }
       return
     }
     case "array": {
       if (!present || value == null || value.kind != "list") {
-        issues.push(plain(at, `Invalid input: expected array, received ${received(value, present)}`))
+        issues.push(plain(at, resultText.format(crewResultWords.EXPECTED, [["type", "array"], ["value", received(value, present)]])))
         return
       }
       for (let i = 0; i < value.list.length; i += 1) {
         check(shape.of, value.list[i], true, `${at}[${i}]`, issues)
       }
       if (shape.min >= 0 && value.list.length < shape.min) {
-        issues.push(plain(at, `Too small: expected array to have >=${shape.min} items`))
+        issues.push(plain(at, resultText.format(crewResultWords.ARRAY_MIN, [["limit", `${shape.min}`]])))
       }
       if (shape.max >= 0 && value.list.length > shape.max) {
-        issues.push(plain(at, `Too big: expected array to have <=${shape.max} items`))
+        issues.push(plain(at, resultText.format(crewResultWords.ARRAY_MAX, [["limit", `${shape.max}`]])))
       }
       return
     }
     case "range": {
       if (!present || value == null || value.kind != "list" || value.list.length != 2) {
-        issues.push(plain(at, RANGE_ERROR))
+        issues.push(plain(at, crewResultWords.RANGE_ERROR))
         return
       }
       check(lineNumber(), value.list[0], true, `${at}[0]`, issues)
@@ -280,12 +273,12 @@ function check(shape: Shape, value: json.Value, present: bool, at: string, mut i
         }
         arms.push(found)
       }
-      issues.push({ path: at, message: "Invalid input", keys: [], arms })
+      issues.push({ path: at, message: crewResult.words("Invalid input"), keys: [], arms })
       return
     }
     case "object": {
       if (!present || value == null || value.kind != "map") {
-        issues.push(plain(at, `Invalid input: expected object, received ${received(value, present)}`))
+        issues.push(plain(at, resultText.format(crewResultWords.EXPECTED, [["type", "object"], ["value", received(value, present)]])))
         return
       }
       let known: string[] = []
@@ -308,25 +301,25 @@ function check(shape: Shape, value: json.Value, present: bool, at: string, mut i
         }
       }
       if (extra.length > 0) {
-        issues.push({ path: at, message: "", keys: extra, arms: [] })
+        issues.push({ path: at, message: crewResult.words(""), keys: extra, arms: [] })
       }
       return
     }
   }
 }
 
-function issueWords(issue: Issue): string {
+function issueWords(issue: Issue): resultText.Pair {
   if (issue.keys.length > 0) {
     const stamped = issue.keys.filter(key => STAMPED_KEYS.includes(key))
     const unknown = issue.keys.filter(key => !STAMPED_KEYS.includes(key))
-    let words: string[] = []
+    let words: resultText.Pair[] = []
     if (stamped.length > 0) {
-      words.push(`${stamped.map(key => `${issue.path}.${key}`).join(" and ")}: remove ${stamped.length == 1 ? "it" : "them"}; Mercury stamps origin itself, and a payload you write is recorded as declared`)
+      words.push(resultText.format(stamped.length == 1 ? crewResultWords.STAMP_ONE : crewResultWords.STAMP_MANY, [["keys", stamped.map(key => `${issue.path}.${key}`).join(" and ")]]))
     }
     if (unknown.length > 0) {
-      words.push(`${unknown.map(key => `${issue.path}.${key}`).join(", ")}: not a field of this kind; remove ${unknown.length == 1 ? "it" : "them"}`)
+      words.push(resultText.format(unknown.length == 1 ? crewResultWords.EXTRA_ONE : crewResultWords.EXTRA_MANY, [["keys", unknown.map(key => `${issue.path}.${key}`).join(", ")]]))
     }
-    return words.join("; ")
+    return crewResult.join(words, "; ")
   }
   if (issue.arms.length > 0) {
     let nearest = issue.arms[0]
@@ -335,9 +328,9 @@ function issueWords(issue: Issue): string {
         nearest = arm
       }
     }
-    return nearest.slice(0, 3).map(inner => issueWords(inner)).join("; ")
+    return crewResult.join(nearest.slice(0, 3).map(inner => issueWords(inner)), "; ")
   }
-  return `${issue.path}: ${issue.message}`
+  return crewResult.join([crewResult.words(issue.path), issue.message], ": ")
 }
 
 function ordered(shape: Shape, value: json.Value): json.Value {
@@ -375,21 +368,21 @@ function spelled(value: json.Value, present: bool): string {
 
 function parseCrewPayloadBody(where: string, value: json.Value): Written {
   if (value == null || value.kind != "map") {
-    return { ok: false, reason: `${where}: write an object {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}; ${UNDERSTOOD}`, declared: [], passedOn: [] }
+    return refused(crewResult.nested(crewResultWords.RECORD, [["where", where], ["schema", `${CREW_PAYLOAD_SCHEMA}`]], "types", crewResultWords.UNDERSTOOD))
   }
   const schema = value.map.get("schema") ?? null
   if (schema == null || schema.kind != "int" || schema.int != CREW_PAYLOAD_SCHEMA) {
-    return { ok: false, reason: `${where}.schema is ${spelled(schema, value.map.has("schema"))}; ${UNDERSTOOD}. Resend it as schema ${CREW_PAYLOAD_SCHEMA}, or put what it cannot hold in the message text`, declared: [], passedOn: [] }
+    return refused(crewResult.nested(crewResultWords.SCHEMA, [["where", where], ["schema", `${CREW_PAYLOAD_SCHEMA}`], ["value", spelled(schema, value.map.has("schema"))]], "types", crewResultWords.UNDERSTOOD))
   }
   const kind = value.map.get("kind") ?? null
   if (kind == null || kind.kind != "string" || !CREW_PAYLOAD_KINDS.includes(kind.string)) {
-    return { ok: false, reason: `${where}.kind is ${spelled(kind, value.map.has("kind"))}; ${UNDERSTOOD}. Use one of those kinds, or put the rest in the message text`, declared: [], passedOn: [] }
+    return refused(crewResult.nested(crewResultWords.KIND, [["where", where], ["value", spelled(kind, value.map.has("kind"))]], "types", crewResultWords.UNDERSTOOD))
   }
   const shape = bodyShape(kind.string)
   let issues: Issue[] = []
   check(shape, value, true, where, issues)
   if (issues.length > 0) {
-    return { ok: false, reason: `${issues.slice(0, 6).map(issue => issueWords(issue)).join("; ")}. ${kind.string} takes ${kindFields(kind.string)}`, declared: [], passedOn: [] }
+    return refused(crewResult.nested(crewResultWords.KIND_FIELDS, [["kind", kind.string], ["fields", kindFields(kind.string)]], "issues", crewResult.join(issues.slice(0, 6).map(issue => issueWords(issue)), "; ")))
   }
   return { ok: true, reason: "", declared: [ordered(shape, value)], passedOn: [] }
 }
@@ -405,19 +398,19 @@ function kindFields(kind: string): string {
   }
 }
 
-function crewPayloadLimitRefusal(payloads: json.Value[], where: string): string {
+function crewPayloadLimitRefusal(payloads: json.Value[], where: string): resultText.Pair | null {
   if (payloads.length > COUNT_LIMIT) {
-    return `${where} holds ${payloads.length} records; the limit is ${COUNT_LIMIT} per post or message. Send the rest in a second one`
+    return resultText.format(crewResultWords.RECORDS, [["where", where], ["count", `${payloads.length}`], ["limit", `${COUNT_LIMIT}`]])
   }
   let total = 0
   for (let index = 0; index < payloads.length; index += 1) {
     const bytes = json.stringify(payloads[index]).length
     if (bytes > PAYLOAD_BYTES) {
-      return `${where}[${index}] is ${bytes} bytes as JSON; the limit is ${PAYLOAD_BYTES} bytes per record. Keep the entries the receiver must act on and count the rest in its omitted field`
+      return resultText.format(crewResultWords.RECORD_SIZE, [["where", where], ["index", `${index}`], ["bytes", `${bytes}`], ["limit", `${PAYLOAD_BYTES}`]])
     }
     total += bytes
   }
-  return total > TOTAL_BYTES ? `${where} is ${total} bytes as JSON; the limit is ${TOTAL_BYTES} bytes per post or message. Send fewer records, or split them over two` : ""
+  return total > TOTAL_BYTES ? resultText.format(crewResultWords.TOTAL_SIZE, [["where", where], ["bytes", `${total}`], ["limit", `${TOTAL_BYTES}`]]) : null
 }
 
 function stamped(body: json.Value, origin: string): json.Value {
@@ -431,8 +424,12 @@ function stamped(body: json.Value, origin: string): json.Value {
   return { kind: "map", map: out }
 }
 
-function refused(reason: string): Written {
-  return { ok: false, reason, declared: [], passedOn: [] }
+function refused(reason: resultText.Pair): Written {
+  return { ok: false, reason: reason.today, modelReason: reason.text, declared: [], passedOn: [] }
+}
+
+function unsent(reason: resultText.Pair): Sent {
+  return { ok: false, reason: reason.today, modelReason: reason.text, payloads: [] }
 }
 
 function writtenPayloads(input: json.Value, where: string): Written {
@@ -440,10 +437,10 @@ function writtenPayloads(input: json.Value, where: string): Written {
     return { ok: true, reason: "", declared: [], passedOn: [] }
   }
   if (input.kind != "list") {
-    return refused(`${where}: write an array of records, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}`)
+    return refused(resultText.format(crewResultWords.ARRAY, [["where", where], ["schema", `${CREW_PAYLOAD_SCHEMA}`]]))
   }
   if (input.list.length > COUNT_LIMIT) {
-    return refused(`${where} holds ${input.list.length} records; the limit is ${COUNT_LIMIT} per post or message. Send the rest in a second one`)
+    return refused(resultText.format(crewResultWords.RECORDS, [["where", where], ["count", `${input.list.length}`], ["limit", `${COUNT_LIMIT}`]]))
   }
   let declared: json.Value[] = []
   let passedOn: PassOn[] = []
@@ -453,17 +450,17 @@ function writtenPayloads(input: json.Value, where: string): Written {
     let value = written
     if (written != null && written.kind == "string") {
       value = json.parse(written.string) catch {
-        return refused(`${at}: write one JSON object as text, {"schema": ${CREW_PAYLOAD_SCHEMA}, "kind": \u{2026}}; ${UNDERSTOOD}`)
+        return refused(crewResult.nested(crewResultWords.RECORD_TEXT, [["where", at], ["schema", `${CREW_PAYLOAD_SCHEMA}`]], "types", crewResultWords.UNDERSTOOD))
       }
       if (value == null || value.kind != "map") {
-        return refused(`${at}: write one JSON object as text, {"schema": ${CREW_PAYLOAD_SCHEMA}, "kind": \u{2026}}; ${UNDERSTOOD}`)
+        return refused(crewResult.nested(crewResultWords.RECORD_TEXT, [["where", at], ["schema", `${CREW_PAYLOAD_SCHEMA}`]], "types", crewResultWords.UNDERSTOOD))
       }
     }
     if (value != null && value.kind == "map" && json.stringify(value.map.get("schema") ?? null) == "1" && !value.map.has("kind") && value.map.has("from")) {
       let issues: Issue[] = []
       check(passOnShape(), value, true, at, issues)
       if (issues.length > 0) {
-        return refused(`${issues.slice(0, 4).map(issue => issueWords(issue)).join("; ")}. A pass-on takes ${PASS_ON_FIELDS}`)
+        return refused(crewResult.nested(crewResultWords.PASS_FIELDS, [["fields", PASS_ON_FIELDS]], "issues", crewResult.join(issues.slice(0, 4).map(issue => issueWords(issue)), "; ")))
       }
       let kinds: string[] = []
       for (const each of wirecore.list(value, "kinds")) {
@@ -481,7 +478,7 @@ function writtenPayloads(input: json.Value, where: string): Written {
     declared.push(stamped(parsed.declared[0], "declared"))
   }
   const over = crewPayloadLimitRefusal(declared, where)
-  return over == "" ? { ok: true, reason: "", declared, passedOn } : refused(over)
+  return over == null ? { ok: true, reason: "", declared, passedOn } : refused(over)
 }
 
 function kindOf(payload: json.Value): string {
@@ -491,14 +488,14 @@ function kindOf(payload: json.Value): string {
 function sentPayloads(input: json.Value, seat: string, where: string): Sent uses files, shell, network, clock, random, screen {
   const written = writtenPayloads(input, where)
   if (!written.ok) {
-    return { ok: false, reason: written.reason, payloads: [] }
+    return { ok: false, reason: written.reason, modelReason: written.modelReason, payloads: [] }
   }
   let passed: json.Value[] = []
   for (const reference of written.passedOn) {
     const named = reference.from == "self" ? seat : reference.from.toLowerCase() == boardStore.LEAD ? "" : crew.addressed(reference.from)
     const agentId = named != "" ? crew.agentOf(named) : reference.from == "self" || reference.from.toLowerCase() == boardStore.LEAD ? boardStore.LEAD : ""
     if (agentId == "") {
-      return { ok: false, reason: `${where}: no crewmate "${reference.from}" is known here; write a crewmate's id or launch name, "self" or "main"`, payloads: [] }
+      return unsent(resultText.format(crewResultWords.NO_RECORD_SEAT, [["where", where], ["name", reference.from]]))
     }
     const held = agentResultsObserve.passedOnRecordsOf(named, agentId)
     const wanted = reference.kinds.length == 0 ? held : held.filter(record => reference.kinds.includes(kindOf(record)))
@@ -509,17 +506,17 @@ function sentPayloads(input: json.Value, seat: string, where: string): Sent uses
           kinds.push(kindOf(record))
         }
       }
-      const holds = held.length == 0 ? "a record exists once that agent has written a file, run the Test tool or had a language-server report" : `it holds ${kinds.join(", ")}`
-      return { ok: false, reason: `${where}: Mercury holds no observed ${reference.kinds.length == 0 ? "record" : reference.kinds.join(" or ")} of ${reference.from}; ${holds}. Write the facts as records of your own, which arrive as declared, or put them in the message`, payloads: [] }
+      const holds = held.length == 0 ? crewResultWords.WHEN_RECORDED : resultText.format(crewResultWords.HOLDS, [["kinds", kinds.join(", ")]])
+      return unsent(crewResult.nested(crewResultWords.NO_RECORDS, [["where", where], ["kinds", reference.kinds.length == 0 ? "record" : reference.kinds.join(" or ")], ["name", reference.from]], "holds", holds))
     }
     passed = passed.concat(wanted)
   }
   const payloads = written.declared.concat(passed)
   const over = crewPayloadLimitRefusal(payloads, where)
-  if (over == "") {
+  if (over == null) {
     return { ok: true, reason: "", payloads }
   }
-  return { ok: false, reason: passed.length == 0 ? over : `${over}. ${passed.length} of them are passed on; "kinds" on the from entry narrows them`, payloads: [] }
+  return unsent(passed.length == 0 ? over : crewResult.nested(crewResultWords.FORWARDED, [["count", `${passed.length}`]], "reason", over))
 }
 
 function short(hexText: string, length: int): string {

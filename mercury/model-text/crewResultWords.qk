@@ -317,3 +317,11 @@ const TREE_ERROR: resultText.Pair = { today: "write a git tree id, 40 to 64 lowe
 const DIGEST_ERROR: resultText.Pair = { today: "write 16 to 64 lowercase hex characters of the sha256 of the whole failure message", text: "Give 16 to 64 lowercase hex characters of the sha256 of the full failure message" }
 
 const RANGE_ERROR: resultText.Pair = { today: "write [firstLine, lastLine], both 1-based", text: "Give [firstLine, lastLine]. Both start at 1" }
+
+const REVIEW_REALPATH: resultText.Pair = { today: "ENOENT: no such file or directory, realpath '{path}'", text: "ENOENT: no such file or directory, realpath '{path}'" }
+
+const REVIEW_BWRAP: resultText.Pair = { today: "Reviewer verification needs filesystem confinement: bubblewrap is unavailable; no command ran.", text: "Reviewer verification needs filesystem confinement. No bubblewrap available. No command ran." }
+
+const REVIEW_PLATFORM: resultText.Pair = { today: "Reviewer verification needs filesystem confinement, unavailable on this platform; no command ran.", text: "Reviewer verification needs filesystem confinement. This platform does not support it. No command ran." }
+
+const REVIEW_CHANGED: resultText.Pair = { today: "Reviewer verification changed after admission; no command ran.", text: "Reviewer verification changed after reviewer admission. No command ran." }

@@ -36,22 +36,22 @@ function inside(root: string, path: string): bool uses files {
 function canonicalReviewerReceipt(path: string, worktree: string): string uses files fails tools.Refused {
   const style = gitRoot.style()
   if (!paths.isAbsolute(style, path)) {
-    fail tools.Refused { why: "review_receipt must be an absolute path" }
+    fail crewResult.refusal(crewResultWords.REVIEW_ABSOLUTE)
   }
   const receipt = files.realpath(path) catch {
-    fail tools.Refused { why: `ENOENT: no such file or directory, realpath '${path}'` }
+    fail crewResult.refusal(resultText.format(crewResultWords.REVIEW_REALPATH, [["path", path]]))
   }
   const frozen = files.realpath(worktree) catch {
-    fail tools.Refused { why: `ENOENT: no such file or directory, realpath '${worktree}'` }
+    fail crewResult.refusal(resultText.format(crewResultWords.REVIEW_REALPATH, [["path", worktree]]))
   }
   if (inside(frozen, receipt)) {
-    fail tools.Refused { why: "The review receipt must be outside the frozen worktree" }
+    fail crewResult.refusal(crewResultWords.REVIEW_OUTSIDE)
   }
   const facts = files.stat(receipt) catch {
-    fail tools.Refused { why: "The review receipt must be an existing Markdown file" }
+    fail crewResult.refusal(crewResultWords.REVIEW_FILE)
   }
   if (facts.kind != "file" || paths.extname(style, receipt).toLowerCase() != ".md") {
-    fail tools.Refused { why: "The review receipt must be an existing Markdown file" }
+    fail crewResult.refusal(crewResultWords.REVIEW_FILE)
   }
   return receipt
 }
@@ -189,12 +189,12 @@ function confinedVerification(command: string, worktree: string, receipt: string
   if (system == "linux") {
     const bwrap = which.whichSync("bwrap")
     if (bwrap == null) {
-      fail tools.Refused { why: "Reviewer verification needs filesystem confinement: bubblewrap is unavailable; no command ran." }
+      fail crewResult.refusal(crewResultWords.REVIEW_BWRAP)
     }
     const wrapped = [bwrap, "--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", scratch, scratch].concat(lockRoot == "" ? ["--chdir", worktree, "--"] : ["--bind", lockRoot, lockRoot, "--chdir", worktree, "--"])
     return `${shellQuote.quote(wrapped)} ${SHELL_THAT_RUNS_THIS} ${shellQuote.quote(["-c", inner])}`
   }
-  fail tools.Refused { why: "Reviewer verification needs filesystem confinement, unavailable on this platform; no command ran." }
+  fail crewResult.refusal(crewResultWords.REVIEW_PLATFORM)
 }
 
 function reviewSection(text: string, append: bool): bool {
@@ -433,7 +433,7 @@ function call(t: tool.Tool, given: json.Value, use: tool.Use, receipt: string, w
   const verification = command == null ? null : verificationCommand(command, worktree, receipt)
   if (verification == null) {
     if (t.name == bash.BASH_TOOL_NAME && !tool.readsOnly(t, input, use.seat) && !hardenedGitRead(t, input, use.seat)) {
-      fail tools.Refused { why: "Reviewer verification changed after admission; no command ran." }
+      fail crewResult.refusal(crewResultWords.REVIEW_CHANGED)
     }
     return t.call(input, use)
   }
