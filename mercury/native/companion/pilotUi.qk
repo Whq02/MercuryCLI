@@ -56,9 +56,9 @@ function dock(d: window.Display, edge: companionWire.CompanionEdge, fraction: fl
 
 function begin(pane: window.Pane, edge: companionWire.CompanionEdge, fraction: float, choice: string | null, access: bool): Scene {
   const home = dock(pane.display, edge, fraction)
-  const windows = pane.platform == "windows"
-  const trigger = choice ?? (windows ? "ctrl" : "option")
-  const hint = trigger == "ctrl" ? (windows ? "Ctrl Ctrl" : "⌃⌃") : trigger == "option" && !windows ? "⌥⌥" : ""
+  const mac = pane.platform == "macos"
+  const trigger = choice ?? (mac ? "option" : "ctrl")
+  const hint = trigger == "ctrl" ? (mac ? "⌃⌃" : "Ctrl Ctrl") : trigger == "option" && mac ? "⌥⌥" : ""
   return { display: pane.display, trigger, hint, home, above: home.y > 316.0, x: at(home.x), y: at(home.y), fold: at(0.0), glow: at(0.0), sent: at(0.0), notice: at(0.0), stopInk: at(0.0), active: true, access, open: false, field: BLANK, drafts: [], newest: 0, latest: 0, until: 0.0, outbox: [], retry: null, lines: [], events: [], press: null, pointer: null, shortcut: RESET, keys: new Map(), changed: true, consumed: false, lastTick: 0.0 }
 }
 

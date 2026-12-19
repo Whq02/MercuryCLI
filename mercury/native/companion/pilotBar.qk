@@ -1,5 +1,4 @@
 function launch(): desktopDriver.DesktopCompanionLaunch | null uses files, shell {
-  if (files.system() == "linux") { return null }
   return { command: shell.program(), args: ["desktop-host", "pilot"] }
 }
 

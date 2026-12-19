@@ -24,14 +24,14 @@ function nowOpens(shortcut: companionData.CompanionShortcut): string {
 
 function shortcutWords(id: string, choice: string): string uses files, shell, clock, random, screen {
   if (choice == "") {
-    const kept = companionData.companionShortcut(id) ?? (files.system() == "windows" ? "ctrl" : "option")
+    const kept = companionData.companionShortcut(id) ?? (files.system() == "macos" ? "option" : "ctrl")
     return `${opens(kept)} ${CHOOSE}`
   }
   const chosen = companionData.shortcutOf(choice)
   if (chosen == null) {
     return CHOOSE
   }
-  if (chosen == "option" && files.system() == "windows") {
+  if (chosen == "option" && files.system() != "macos") {
     return OPTION_IS_MAC
   }
   companionData.keepCompanionShortcut(id, chosen)

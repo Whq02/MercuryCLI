@@ -132,7 +132,7 @@ function acquire(app: desktopSession.DesktopDrivingApp | null): DesktopClaimVerd
   next.claimedSince = since
   keepClaimState(next)
   hookClaim()
-  if (files.system() != "linux") { pilotSignal.start(desktopClaimPath() + ".point") }
+  pilotSignal.start(desktopClaimPath() + ".point")
   desktopHandoff.arm()
   if (startWatching()) {
     watchIdle()
