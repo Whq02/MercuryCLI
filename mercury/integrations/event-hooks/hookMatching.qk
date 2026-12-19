@@ -135,11 +135,12 @@ door function claimOnceHook(id: string, scope: sessionHooks.HookScope): bool {
 }
 
 function hooksFor(event: string, scope: sessionHooks.HookScope): hooksConfigSnapshot.LayeredHook[] uses files, shell {
-  if (hooksConfigSnapshot.hooksDisabled()) {
+  const settings = hooksConfigSnapshot.hooksSnapshot()
+  if (settings.disabled) {
     return []
   }
-  let hooks = hooksConfigSnapshot.settingsHooksFor(event)
-  if (hooksConfigSnapshot.managedHooksOnly()) {
+  const hooks = settings.hooks.filter(hook => hook.event == event)
+  if (settings.managedOnly) {
     return hooks
   }
   return hooks.concat(extensionHooks.extensionHooksFor(event), sessionHooks.sessionHooksFor(scope, event))
@@ -170,8 +171,7 @@ function dedupeHooks(hooks: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] {
   return out
 }
 
-function matchHooks(event: string, payload: Map<string, json.Value>, scope: sessionHooks.HookScope): MatchedHook[] uses files, shell, clock, random, screen {
-  const candidates = hooksFor(event, scope)
+function matchHooks(event: string, payload: Map<string, json.Value>, scope: sessionHooks.HookScope, candidates: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] uses files, shell, clock, random, screen {
   const value = contract.hookMatchValue(event, payload)
   let input: json.Value = null
   const given = payload.get("input")

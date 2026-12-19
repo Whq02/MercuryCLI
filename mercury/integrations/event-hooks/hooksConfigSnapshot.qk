@@ -167,10 +167,6 @@ function refreshHooksSnapshot() uses files, shell {
   captureHooksSnapshot()
 }
 
-function settingsHooksFor(event: string): LayeredHook[] uses files, shell {
-  return hooksSnapshot().hooks.filter(hook => hook.event == event)
-}
-
 function hooksSettingsUnreadErrors(): HookSettingsReadError[] uses files, shell {
   return hooksSnapshot().unreadErrors
 }
