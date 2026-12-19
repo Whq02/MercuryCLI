@@ -3,14 +3,14 @@ const OUT_REFERENCES = regex.compile("^out references ", "")
 
 type RewriteAsk = { pattern: string, rewrite: string, rules: astRewriteParts.AstRewriteRule[] | null }
 
-type Planned = { plan: astRewriteParts.AstRewritePlan | null, refused: string }
+type Planned = { plan: astRewriteParts.AstRewritePlan | null, refused: ideResult.Note }
 
 let grammarEngine: grammarFacility.LoadedEngine | null = null
 
 door function planAstRewrite(scope: astScope.AstScope, ask: RewriteAsk): astRewriteParts.AstRewritePlan uses files, shell, network, clock fails astScope.AstRefused {
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine() catch (e: grammarFacility.Unavailable) {
-      fail astScope.AstRefused { refused: e.note }
+      fail astScope.AstRefused { refused: ideResult.verbatim(e.note) }
     }
   }
   const rules = ask.rules
@@ -22,7 +22,7 @@ door function planAstRewrite(scope: astScope.AstScope, ask: RewriteAsk): astRewr
   return plan
 }
 
-function refused(words: string): Planned {
+function refused(words: ideResult.Note): Planned {
   return { plan: null, refused: words }
 }
 
@@ -32,7 +32,7 @@ function squeezed(text: string): string {
 
 function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, singlePattern: string, singleRewrite: string): Planned uses files, shell, network, clock {
   if (regex.test(astRewriteParts.ANON_IN_REWRITE, singleRewrite)) {
-    return refused(prompts.AST_REWRITE_ANONYMOUS)
+    return refused(ideAstWords.AST_REWRITE_ANONYMOUS)
   }
   const search = astPatternSearch.searchWith(engine, scope, { pattern: singlePattern, matchCap: astLanguages.AST_BOUNDS.editMaxMatches + 1, recover: true, retainSource: true, recoveredApart: true })
   const bounds = astLanguages.AST_BOUNDS
@@ -55,7 +55,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     }
   }
   if (parsedMatches > bounds.editMaxMatches) {
-    return refused(prompts.astTooManyMatches(bounds.editMaxMatches, "pattern"))
+    return refused(ideAstText.astTooManyMatches(bounds.editMaxMatches, "pattern"))
   }
   let parsedFiles = 0
   for (const rel of order) {
@@ -64,16 +64,16 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     }
   }
   if (parsedFiles > bounds.editMaxFiles) {
-    return refused(prompts.astTooManyFiles(parsedFiles, bounds.editMaxFiles))
+    return refused(ideAstText.astTooManyFiles(parsedFiles, bounds.editMaxFiles))
   }
-  let pastNote = ""
-  let pastRefusal = ""
+  let pastNote = ideResult.verbatim("")
+  let pastRefusal = ideResult.verbatim("")
   if (search.matches.length > bounds.editMaxMatches) {
-    pastNote = prompts.astPastMatches(bounds.editMaxMatches)
-    pastRefusal = prompts.astTooManyMatches(bounds.editMaxMatches, "pattern")
+    pastNote = ideAstText.astPastMatches(bounds.editMaxMatches)
+    pastRefusal = ideAstText.astTooManyMatches(bounds.editMaxMatches, "pattern")
   } else if (order.length > bounds.editMaxFiles) {
-    pastNote = prompts.astPastFiles(bounds.editMaxFiles)
-    pastRefusal = prompts.astTooManyFiles(order.length, bounds.editMaxFiles)
+    pastNote = ideAstText.astPastFiles(bounds.editMaxFiles)
+    pastRefusal = ideAstText.astTooManyFiles(order.length, bounds.editMaxFiles)
   }
   let patternCache: Map<string, polyglotQuery.Compiled> = new Map()
   let rewriteCache: Map<string, polyglotQuery.Compiled> = new Map()
@@ -99,7 +99,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
       lang = grammarFacility.patternLanguageForFile(first.abs)
     }
     if (lang == null) {
-      return refused(prompts.astNoGrammarForFile(rel))
+      return refused(ideAstText.astNoGrammarForFile(rel))
     }
     let recovery: astPatternSearch.Recovered | null = null
     for (const r of search.recovered) {
@@ -107,7 +107,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
         recovery = r
       }
     }
-    if (recovery != null && pastNote != "") {
+    if (recovery != null && pastNote.today != "") {
       leftOut.push({ rel, note: pastNote, refusal: pastRefusal })
       leftOutMatches += list.length
       continue
@@ -124,9 +124,9 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
       try {
         before = files.read(first.abs)
       } catch (e: files.NotFound) {
-        return refused(prompts.astFileUnreadable(rel, polyglotQuery.nodeFailure(false, "open", first.abs)))
+        return refused(ideAstText.astFileUnreadable(rel, polyglotQuery.nodeFailure(false, "open", first.abs)))
       } catch (e: files.Denied) {
-        return refused(prompts.astFileUnreadable(rel, polyglotQuery.nodeFailure(true, "open", first.abs)))
+        return refused(ideAstText.astFileUnreadable(rel, polyglotQuery.nodeFailure(true, "open", first.abs)))
       }
     }
     list.sort((a, b) => a.startIndex != b.startIndex ? a.startIndex - b.startIndex : b.endIndex - a.endIndex)
@@ -135,11 +135,11 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
       const prev = list[i - 1]
       const cur = list[i]
       if (cur.startIndex < prev.endIndex) {
-        const refusal = prompts.astNestedMatch(rel, cur.startLine, prev.startLine, json.stringify(cur.text.split("\n")[0].slice(0, 60)), json.stringify(prev.text.split("\n")[0].slice(0, 60)))
+        const refusal = ideAstText.astNestedMatch(rel, cur.startLine, prev.startLine, json.stringify(cur.text.split("\n")[0].slice(0, 60)), json.stringify(prev.text.split("\n")[0].slice(0, 60)))
         if (recovery == null) {
           return refused(refusal)
         }
-        nested = { rel, note: prompts.astNestedNote(cur.startLine, cur.startCol, prev.startLine), refusal }
+        nested = { rel, note: ideAstText.astNestedNote(cur.startLine, cur.startCol, prev.startLine), refusal }
       }
     }
     if (nested != null) {
@@ -164,7 +164,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
         }
       }
       if (dirty != null) {
-        leftOut.push({ rel, note: prompts.astTouchesNote(dirty.startLine, dirty.startCol), refusal: prompts.astTouchesError(rel, dirty.startLine, dirty.startCol, "") })
+        leftOut.push({ rel, note: ideAstText.astTouchesNote(dirty.startLine, dirty.startCol), refusal: ideAstText.astTouchesError(rel, dirty.startLine, dirty.startCol, "") })
         leftOutMatches += list.length
         continue
       }
@@ -194,7 +194,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
       const substituted = structurePattern.substituteRewrite(singleRewrite, captures, captureNames.length > 0 ? captureNames : search.captureNamesByLang.get(lang.name) ?? [])
       const refuse = substituted.refuse
       if (refuse != null) {
-        return refused(prompts.astRewriteUncaptured(rel, m.startLine, regex.replace(OUT_REFERENCES, refuse, "references ")))
+        return refused(ideAstText.astRewriteUncaptured(rel, m.startLine, regex.replace(OUT_REFERENCES, refuse, "references ")))
       }
       const codeLength = before.slice(m.startIndex, m.endIndex).trimEnd().length
       const codeEnd = codeLength > 0 ? m.startIndex + codeLength : m.endIndex
@@ -250,7 +250,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     let sharing: astRender.LeftOut | null = null
     for (let i = 1; i < edits.length && sharing == null; i += 1) {
       if (edits[i].start < edits[i - 1].end) {
-        const refusal = prompts.astSharedLineSingle(rel)
+        const refusal = ideAstText.astSharedLineSingle(rel)
         if (recovery == null) {
           return refused(refusal)
         }
@@ -262,7 +262,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
             found = true
           }
         }
-        sharing = { rel, note: prompts.astSharingNote(match.startLine, match.startCol), refusal }
+        sharing = { rel, note: ideAstText.astSharingNote(match.startLine, match.startCol), refusal }
       }
     }
     if (sharing != null) {
@@ -289,7 +289,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
             found = true
           }
         }
-        leftOut.push({ rel, note: prompts.astTouchesNote(match.startLine, match.startCol), refusal: prompts.astTouchesError(rel, match.startLine, match.startCol, "") })
+        leftOut.push({ rel, note: ideAstText.astTouchesNote(match.startLine, match.startCol), refusal: ideAstText.astTouchesError(rel, match.startLine, match.startCol, "") })
         leftOutMatches += list.length - unchangedInFile
         inPlaceMatches -= inPlaceInFile
         continue
@@ -303,19 +303,19 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     try {
       reparsed = grammarFacility.parsePolyglot(engine, lang, after, recovery != null)
     } catch (e: grammarFacility.Unavailable) {
-      return refused(prompts.astReparseUnavailable(rel, e.note))
+      return refused(ideAstText.astReparseUnavailable(rel, e.note))
     }
     const broken = reparsed.parseErrors.length > 0
     if (recovery != null && broken && reparsed.errorRegions.length > 0) {
       const introduced = astRewriteParts.introducedParseError(before, after, edits, spans, reparsed.errorRegions)
       if (introduced != null) {
-        leftOut.push({ rel, note: prompts.astIntroducedNote(introduced.line, introduced.column, introduced.missing, introduced.type), refusal: prompts.astIntroducedError(rel, introduced.line, introduced.column, introduced.missing, introduced.type) })
+        leftOut.push({ rel, note: ideAstText.astIntroducedNote(introduced.line, introduced.column, introduced.missing, introduced.type), refusal: ideAstText.astIntroducedError(rel, introduced.line, introduced.column, introduced.missing, introduced.type) })
         leftOutMatches += list.length - unchangedInFile
         inPlaceMatches -= inPlaceInFile
         continue
       }
     } else if (broken) {
-      return refused(prompts.astLeavesUnparsable(rel, lang.name, reparsed.parseErrors[0]))
+      return refused(ideAstText.astLeavesUnparsable(rel, lang.name, reparsed.parseErrors[0]))
     }
     const shown = astRewriteParts.unifiedDiff(rel, before, after, bounds.diffLinesPerFile)
     const bounded = diffBudget.buildDiffHunks(rel, before, after, diffBudget.HUNK_LINE_BUDGET)
@@ -329,5 +329,5 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     leftRels.push(f.rel)
   }
   const token = astRewriteParts.rewritePlanToken(singlePattern, singleRewrite, rewritten, leftRels)
-  return { plan: { token, files: rewritten, matchCount: search.matches.length - unchangedMatches - leftOutMatches, unchangedMatches, inPlaceMatches, search, batch: null, leftOut }, refused: "" }
+  return { plan: { token, files: rewritten, matchCount: search.matches.length - unchangedMatches - leftOutMatches, unchangedMatches, inPlaceMatches, search, batch: null, leftOut }, refused: ideResult.verbatim("") }
 }

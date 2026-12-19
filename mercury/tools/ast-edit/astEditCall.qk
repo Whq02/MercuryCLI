@@ -59,7 +59,7 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
       fail ideResult.refusal(ideResult.fill(ideResultWords.astUnknownLanguage, { lang: lang, names: astLanguages.astLanguageNames().join(", ") }))
     }
     if (!astLanguages.isCarried(resolved)) {
-      fail tools.Refused { why: astLanguages.uncarriedRefusal(resolved, `lang "${lang}"`) }
+      fail ideResult.refusal(astLanguages.uncarriedRefusal(resolved, `lang "${lang}"`))
     }
   }
   const plan = input.plan
@@ -152,14 +152,14 @@ function planFor(input: Input, cwd: string): Planned uses files, shell, random, 
   const context = permissionDoor.toolPermissionContext()
   const path = input.path
   let scope: astScope.AstScope = astScope.resolveAstScope(path == null ? null : filesPath.expandPath(path, cwd), input.glob, input.lang, cwd, astSearchCall.readableFor(cwd), filesystem.ruleMatcherFor(context, "read", "deny", null) != null) catch (e: astScope.AstRefused) {
-    fail tools.Refused { why: e.refused }
+    fail ideResult.refusal(e.refused)
   }
   scope.display = path == null || path == "" ? "." : path
   const plan = astPatterns.planAstRewrite(scope, { pattern: input.pattern ?? "", rewrite: input.rewrite ?? "", rules: input.rules }) catch (e: astScope.AstRefused) {
-    fail tools.Refused { why: e.refused }
+    fail ideResult.refusal(e.refused)
   }
   if (input.rules == null && astPatternSearch.patternRefusedEverywhere(scope, plan.search)) {
-    fail tools.Refused { why: astPatternSearch.patternErrorText(input.pattern ?? "", plan.search) }
+    fail ideResult.refusal(astPatternSearch.patternErrorText(input.pattern ?? "", plan.search))
   }
   return { scope, plan }
 }
@@ -202,10 +202,10 @@ function renderBatchSummaryLines(plan: astRewriteParts.AstRewritePlan): string[]
   return lines
 }
 
-function dryRunText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan): string {
+function dryRunText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan): ideResult.Note {
   const batch = plan.batch
-  let lines = [prompts.astDryRunHead(plan.matchCount, plan.files.length, batch == null ? 0 : batch.rules.length, plan.unchangedMatches)]
-  lines = lines.concat(renderBatchSummaryLines(plan))
+  const head = ideAstText.astDryRunHead(plan.matchCount, plan.files.length, batch == null ? 0 : batch.rules.length, plan.unchangedMatches)
+  let lines = renderBatchSummaryLines(plan)
   for (const f of plan.files) {
     if (batch != null) {
       const changes = batch.fileChanges.get(f.rel) ?? []
@@ -225,8 +225,9 @@ function dryRunText(scope: astScope.AstScope, plan: astRewriteParts.AstRewritePl
     }
   }
   lines.push("")
-  lines.push(prompts.astPlanLine(plan.token))
-  return lines.concat(astRender.renderSearchTrailer(scope, plan.search)).concat(astRender.renderLeftOut(plan.leftOut)).join("\n")
+  const changes = ideResult.join(head, "\n", ideResult.verbatim(lines.join("\n")))
+  const tail = [ideAstText.astPlanLine(plan.token)].concat(astRender.renderSearchTrailer(scope, plan.search)).concat(astRender.renderLeftOut(plan.leftOut))
+  return ideResult.join(changes, "\n", ideResult.lines(tail))
 }
 
 function hunkJson(h: diff.StructuredPatchHunk): json.Value {
@@ -288,7 +289,7 @@ function relsOf(plan: astRewriteParts.AstRewritePlan, paths: string[]): string {
   return rels.join(", ")
 }
 
-function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan, state: string, body: string, token: string | null, changedPaths: string[], view: json.Value, effect: dialog.ToolEffect, model?: string): dialog.Part {
+function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: astRewriteParts.AstRewritePlan, state: string, body: ideResult.Note, token: string | null, changedPaths: string[], view: json.Value, effect: dialog.ToolEffect): dialog.Part {
   const rules = input.rules
   let patterns: string[] = []
   let rewrites: string[] = []
@@ -303,7 +304,7 @@ function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: a
   out.set("matchCount", { kind: "int", int: plan.matchCount })
   out.set("fileCount", { kind: "int", int: plan.files.length })
   out.set("state", { kind: "string", string: state })
-  out.set("text", { kind: "string", string: body })
+  out.set("text", { kind: "string", string: body.today })
   if (token != null) {
     out.set("plan", { kind: "string", string: token })
   }
@@ -315,7 +316,7 @@ function answered(use: tool.Use, input: Input, scope: astScope.AstScope, plan: a
   if (view != null) {
     out.set("changeView", view)
   }
-  return { kind: "result", id: use.id, text: tools.cut(body), modelText: model == null ? null : tools.cut(model), failed: false, toolUseResult: { kind: "map", map: out }, effect }
+  return { kind: "result", id: use.id, text: tools.cut(body.today), modelText: resultText.changed(tools.cut(body.today), tools.cut(body.text)), failed: false, toolUseResult: { kind: "map", map: out }, effect }
 }
 
 function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random, screen fails tools.Refused {
@@ -333,20 +334,18 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     const glob = scope.glob ?? ""
     const lang = scope.lang
     const where = `${scope.singleFile ? scope.display : `under ${scope.display}`}${glob != "" ? ` matching ${glob}` : ""}${lang != null ? ` in ${lang.name}` : ""}`
-    const nothing = ideResult.fill(ideResultWords.astNoMatchesToRewrite, { target: targetLabel })
-    const head = emptyScope ? prompts.astNothingToRewrite(where) : already ? prompts.astAlreadyRewritten(plan.unchangedMatches, targetLabel) : nothing.today
+    const head = emptyScope ? ideAstText.astNothingToRewrite(where) : already ? ideAstText.astAlreadyRewritten(plan.unchangedMatches, targetLabel) : ideResult.fill(ideResultWords.astNoMatchesToRewrite, { target: targetLabel })
     const trailer = astRender.renderSearchTrailer(scope, plan.search)
-    const rest = renderBatchSummaryLines(plan).concat(emptyScope ? trailer.slice(1) : trailer).concat(astRender.renderLeftOut(plan.leftOut))
-    const body = [head].concat(rest).join("\n")
-    const model = emptyScope || already ? null : [nothing.text].concat(rest).join("\n")
-    return answered(use, input, scope, plan, already ? "no-change" : "no-matches", body, null, [], null, { outcome: "no-change", operation: "ast.preview", changedPaths: [], evidence: already ? `${plan.unchangedMatches} match(es) already in the rewritten form` : `no structural matches in ${scope.files.length} file(s)`, startedAt, completedAt: clock.now() }, model)
+    const rest = renderBatchSummaryLines(plan).map(row => ideResult.verbatim(row)).concat(emptyScope ? trailer.slice(1) : trailer).concat(astRender.renderLeftOut(plan.leftOut))
+    const body = ideResult.lines([head].concat(rest))
+    return answered(use, input, scope, plan, already ? "no-change" : "no-matches", body, null, [], null, { outcome: "no-change", operation: "ast.preview", changedPaths: [], evidence: already ? `${plan.unchangedMatches} match(es) already in the rewritten form` : `no structural matches in ${scope.files.length} file(s)`, startedAt, completedAt: clock.now() })
   }
   if (!input.apply) {
     return answered(use, input, scope, plan, "dry-run", dryRunText(scope, plan), plan.token, [], changeViewOf(plan, "proposed"), { outcome: "succeeded", operation: "ast.preview", changedPaths: [], evidence: `dry run: ${plan.matchCount} match(es) in ${plan.files.length} file(s), plan ${plan.token}`, startedAt, completedAt: clock.now() })
   }
   const givenPlan = input.plan ?? ""
   if (givenPlan.trim() != plan.token) {
-    fail tools.Refused { why: prompts.astPlanMismatch(givenPlan, plan.token, rules != null, dryRunText(scope, plan)) }
+    fail ideResult.refusal(ideAstText.astPlanMismatch(givenPlan, plan.token, rules != null, dryRunText(scope, plan)))
   }
   const context = permissionDoor.toolPermissionContext()
   let denied: string[] = []
@@ -360,7 +359,7 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     }
   }
   if (denied.length > 0) {
-    fail tools.Refused { why: prompts.astApplyRefused(denied, ruled) }
+    fail ideResult.refusal(ideAstText.astApplyRefused(denied, ruled))
   }
   for (const f of plan.files) {
     fileHistory.fileHistoryTrackEdit(f.abs, use.id)
@@ -381,13 +380,13 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     fail ideResult.refusal(ideResult.fill(ideResultWords.astInFlight, { operation: outcome.operationId }))
   }
   if (outcome.kind == "failed-restored") {
-    fail tools.Refused { why: prompts.astApplyFailed(outcome.reason) }
+    fail ideResult.refusal(ideAstText.astApplyFailed(outcome.reason))
   }
   if (outcome.kind == "indeterminate") {
-    fail tools.Refused { why: prompts.astApplyIndeterminate(outcome.reason, relsOf(plan, outcome.divergedPaths)) }
+    fail ideResult.refusal(ideAstText.astApplyIndeterminate(outcome.reason, relsOf(plan, outcome.divergedPaths)))
   }
   if (outcome.kind == "replayed") {
-    return answered(use, input, scope, plan, "no-change", prompts.astReplayed(plan.token, outcome.changedPaths.length), plan.token, [], changeViewOf(plan, "applied"), { outcome: "no-change", operation: "file.astEdit", changedPaths: [], evidence: `replayed committed plan ${plan.token}`, startedAt, completedAt: clock.now() })
+    return answered(use, input, scope, plan, "no-change", ideAstText.astReplayed(plan.token, outcome.changedPaths.length), plan.token, [], changeViewOf(plan, "applied"), { outcome: "no-change", operation: "file.astEdit", changedPaths: [], evidence: `replayed committed plan ${plan.token}`, startedAt, completedAt: clock.now() })
   }
   let writes: afterWrite.Write[] = []
   for (const f of plan.files) {
@@ -416,7 +415,8 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     seenLines.dropSeenLines(owner, f.abs)
   }
   const withAnchors = lineAnchors.changeTransactionEnabled()
-  let lines = [prompts.astApplied(plan.matchCount, plan.files.length)]
+  const applied = ideAstText.astApplied(plan.matchCount, plan.files.length)
+  let lines: string[] = []
   const batch = plan.batch
   for (const f of plan.files) {
     const anchor = withAnchors ? anchors.get(f.abs) ?? "" : ""
@@ -435,9 +435,9 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
       lines.push(prompts.astAppliedRow(f.rel, f.matchCount, "", anchor))
     }
   }
-  lines = lines.concat(renderBatchSummaryLines(plan)).concat(astRender.renderLeftOut(plan.leftOut))
+  let notes = [applied].concat(lines.concat(renderBatchSummaryLines(plan)).map(row => ideResult.verbatim(row))).concat(astRender.renderLeftOut(plan.leftOut))
   if (syncFailures.length > 0) {
-    lines.push(prompts.astSyncFailed(syncFailures.join("; ")))
+    notes.push(ideAstText.astSyncFailed(syncFailures.join("; ")))
   }
-  return answered(use, input, scope, plan, "applied", lines.join("\n"), plan.token, outcome.changedPaths, changeViewOf(plan, "applied"), { outcome: syncFailures.length > 0 ? "indeterminate" : "succeeded", operation: "file.astEdit", changedPaths: outcome.changedPaths, evidence: syncFailures.length > 0 ? `wrote ${outcome.changedPaths.length} file(s), re-read verified; editor sync failed for ${syncFailures.length}` : `applied ${plan.matchCount} structural rewrite(s) in ${plan.files.length} file(s), re-read verified`, startedAt, completedAt: clock.now() })
+  return answered(use, input, scope, plan, "applied", ideResult.lines(notes), plan.token, outcome.changedPaths, changeViewOf(plan, "applied"), { outcome: syncFailures.length > 0 ? "indeterminate" : "succeeded", operation: "file.astEdit", changedPaths: outcome.changedPaths, evidence: syncFailures.length > 0 ? `wrote ${outcome.changedPaths.length} file(s), re-read verified; editor sync failed for ${syncFailures.length}` : `applied ${plan.matchCount} structural rewrite(s) in ${plan.files.length} file(s), re-read verified`, startedAt, completedAt: clock.now() })
 }

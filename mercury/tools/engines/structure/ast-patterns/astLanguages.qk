@@ -162,8 +162,8 @@ function isCarried(lang: grammarRegistry.GrammarRegistryEntry): bool {
   return astLanguageNames().includes(lang.name)
 }
 
-function uncarriedRefusal(lang: grammarRegistry.GrammarRegistryEntry, what: string): string {
-  return prompts.astUncarried(what, lang.name, astLanguageNames().join(", "))
+function uncarriedRefusal(lang: grammarRegistry.GrammarRegistryEntry, what: string): ideResult.Note {
+  return ideAstText.astUncarried(what, lang.name, astLanguageNames().join(", "))
 }
 
 function resolveAstLanguage(name: string): grammarRegistry.GrammarRegistryEntry | null {

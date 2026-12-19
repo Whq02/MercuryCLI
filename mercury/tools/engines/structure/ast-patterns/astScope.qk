@@ -6,7 +6,7 @@ type SkippedUnreadable = { count: int, firstPath: string, firstError: string }
 
 type AstScope = { root: string, target: string, display: string, singleFile: bool, files: AstScopeFile[], skippedNoGrammar: Count[], skippedUncarried: Count[], skippedDenied: int, skippedUnreadable: SkippedUnreadable | null, truncatedWalk: bool, glob: string | null, lang: grammarRegistry.GrammarRegistryEntry | null }
 
-type AstRefused = { refused: string }
+type AstRefused = { refused: ideResult.Note }
 
 type Readable = ((abs: string, throughLink: bool) => bool uses files, shell, random fails shell.NotStarted | files.Denied)
 
@@ -75,7 +75,7 @@ function expandGlobAlternatives(glob: string): string[] fails AstRefused {
       }
     }
     if (expanded.length + pending.length > 64) {
-      fail AstRefused { refused: prompts.astGlobTooWide(glob) }
+      fail AstRefused { refused: ideAstText.astGlobTooWide(glob) }
     }
   }
   return expanded
@@ -100,7 +100,7 @@ function resolveAstScope(path: string | null, glob: string | null, langName: str
   if (langName != null && langName.trim() != "") {
     const resolved = astLanguages.resolveAstLanguage(langName)
     if (resolved == null) {
-      fail AstRefused { refused: prompts.astUnknownLanguage(langName, astLanguages.astLanguageNames().join(", ")) }
+      fail AstRefused { refused: ideResult.fill(ideResultWords.astUnknownLanguage, { lang: langName, names: astLanguages.astLanguageNames().join(", ") }) }
     }
     if (!astLanguages.isCarried(resolved)) {
       fail AstRefused { refused: astLanguages.uncarriedRefusal(resolved, `lang "${langName}"`) }
@@ -113,24 +113,24 @@ function resolveAstScope(path: string | null, glob: string | null, langName: str
   try {
     kind = files.stat(target).kind
   } catch (e: files.NotFound | files.Denied) {
-    fail AstRefused { refused: prompts.astPathMissing(display, cwd) }
+    fail AstRefused { refused: ideAstText.astPathMissing(display, cwd) }
   }
   if (kind == "file") {
     const fileLang = lang ?? grammarFacility.patternLanguageForFile(target)
     if (fileLang == null) {
       const ext = extname(target)
-      fail AstRefused { refused: prompts.astNoGrammar(display, ext == "" ? "(no extension)" : ext, astLanguages.astLanguageNames().join(", ")) }
+      fail AstRefused { refused: ideAstText.astNoGrammar(display, ext == "" ? "(no extension)" : ext, astLanguages.astLanguageNames().join(", ")) }
     }
     if (!astLanguages.isCarried(fileLang)) {
       fail AstRefused { refused: astLanguages.uncarriedRefusal(fileLang, display) }
     }
     if (readable != null && !admits(readable, target, false)) {
-      fail AstRefused { refused: prompts.astReadDenied(display) }
+      fail AstRefused { refused: ideAstText.astReadDenied(display) }
     }
     return { root: paths.dirname(filesPath.style(), target), target, display, singleFile: true, files: [{ abs: target, rel: paths.basename(filesPath.style(), target), lang: fileLang }], skippedNoGrammar: [], skippedUncarried: [], skippedDenied: 0, skippedUnreadable: null, truncatedWalk: false, glob, lang }
   }
   if (kind != "folder") {
-    fail AstRefused { refused: prompts.astNeitherFileNorDirectory(display) }
+    fail AstRefused { refused: ideAstText.astNeitherFileNorDirectory(display) }
   }
   const given = glob != null && glob.trim() != "" ? glob : null
   let alternatives: string[] | null = null

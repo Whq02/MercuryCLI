@@ -66,7 +66,7 @@ function bump(mut counts: Map<string, int>, key: string) {
 door function searchAstPattern(scope: astScope.AstScope, opts: SearchOptions): AstSearchResult uses files, shell, network, clock fails astScope.AstRefused {
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine() catch (e: grammarFacility.Unavailable) {
-      fail astScope.AstRefused { refused: e.note }
+      fail astScope.AstRefused { refused: ideResult.verbatim(e.note) }
     }
   }
   return searchWith(grammarEngine, scope, opts)
@@ -219,7 +219,7 @@ function patternRefusedEverywhere(scope: astScope.AstScope, result: AstSearchRes
   return result.patternRefusals.length > 0 && !result.compiledSomewhere && result.filesParsed == 0 && scope.files.length > 0
 }
 
-function patternErrorText(pattern: string, result: AstSearchResult): string {
+function patternErrorText(pattern: string, result: AstSearchResult): ideResult.Note {
   const first = result.patternRefusals.length > 0 ? result.patternRefusals[0] : null
   const where = first == null ? "" : ` as ${first.lang} (${regex.replace(NOTE_TAIL, regex.replace(NOTE_HEAD, first.note, ""), "")})`
   let others: string[] = []
@@ -228,21 +228,21 @@ function patternErrorText(pattern: string, result: AstSearchResult): string {
   }
   const shown = json.stringify(pattern.length > 120 ? `${pattern.slice(0, 117)}\u{2026}` : pattern)
   const own = first == null ? null : astLanguages.LANGUAGE_PATTERN_EXAMPLES.get(first.lang)
-  let lines = [prompts.astPatternDidNotParse(shown, where, others.join(", "))]
+  let lines: ideResult.Note[] = [ideResult.fill(others.length == 0 ? ideAstWords.NOT_PARSED : ideAstWords.OTHER_LANGUAGES, { shown: shown, where: where, others: others.join(", ") })]
   if (first != null && own != null) {
     let examples: string[] = []
     for (const e of own) {
       examples.push(json.stringify(e))
     }
-    lines.push(prompts.astPatternInLanguage(first.lang, examples.join(", ")))
-    lines.push(prompts.AST_METAVAR_NAMES)
+    lines.push(ideAstText.astPatternInLanguage(first.lang, examples.join(", ")))
+    lines.push(ideAstWords.AST_METAVAR_NAMES)
   } else {
     let examples: string[] = []
     for (const e of prompts.AST_PATTERN_EXAMPLES) {
       examples.push(json.stringify(e))
     }
-    lines.push(prompts.AST_PATTERN_GRAMMAR_FIRST)
-    lines.push(prompts.astMetavarNamesTry(examples.join(", ")))
+    lines.push(ideAstWords.AST_PATTERN_GRAMMAR_FIRST)
+    lines.push(ideResult.join(ideAstWords.AST_METAVAR_NAMES, " ", ideResult.fill(ideAstWords.EXAMPLES, { examples: examples.join(", ") })))
   }
-  return lines.join("\n")
+  return ideResult.lines(lines)
 }

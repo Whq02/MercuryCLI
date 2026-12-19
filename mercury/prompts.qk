@@ -1662,17 +1662,8 @@ const LSP_REQUEST_DESCRIPTION = "Sends one raw request to the language server fo
 const LSP_REQUEST_SCHEMA = "{\"type\":\"object\",\"properties\":{\"filePath\":{\"type\":\"string\",\"description\":\"Absolute file path\"},\"method\":{\"type\":\"string\",\"description\":\"Read-only LSP method (editing methods refused: textDocument/rename, codeAction, codeAction/resolve, formatting, rangeFormatting; workspace/executeCommand, willRenameFiles, applyEdit)\"},\"params\":{\"type\":\"string\",\"description\":\"Verbatim JSON params string (textDocument/position not auto-filled)\"}},\"required\":[\"filePath\",\"method\"],\"additionalProperties\":false}"
 const DEBUG_DESCRIPTION = "Drive a real debugger over DAP: breakpoints, stepping, stacks, scopes, variables, evaluate"
 const NO_LSP_SERVERS_CONFIGURED = "No LSP servers are configured for this workspace."
-const LSP_CHECK_NEEDS_PATH = "check needs a non-empty project path. Use \".\" for the current directory. Nothing ran."
-const LSP_DIAGNOSTICS_CURSOR_NEEDS_PATHS = "A diagnostics cursor needs the same paths as the earlier call."
-const LSP_DIAGNOSTICS_NEEDS_PATHS = "diagnostics requires paths (files or directories) or filePath for one file; neither was given. Example: {\"operation\":\"diagnostics\",\"paths\":[\"/absolute/path/a.ts\",\"/absolute/path/src\"]}. Nothing was sent to a language server."
-const LSP_DOCUMENT_SYMBOL_NEEDS_FILE = "documentSymbol reads filePath, which is missing. Example: {\"operation\":\"documentSymbol\",\"filePath\":\"/absolute/path/file.ts\"}. Nothing was sent to a language server."
 const LSP_DOCUMENT_SYMBOLS_HEAD = "Document symbols:"
-const LSP_FORMAT_NEEDS_BOTH = "LspFormat formats lines line through endLine: give both, or neither to format the whole file. Nothing was sent to a language server."
-const LSP_FORMAT_ORGANIZE_WHOLE_FILE = "organizeImports works on the whole file; drop line and endLine. Nothing was sent to a language server."
 const LSP_FOUND_ONE_REFERENCE = "Found 1 reference:"
-const LSP_IMPACT_NEEDS_PATHS = "impact needs non-empty file paths. Omit both filePath and paths to use transaction changes."
-const LSP_IMPACT_ONE_SYMBOL = "For one symbol give filePath, line and character without paths."
-const LSP_MOVE_FILE_SAME_PATH = "newPath is the same path as filePath; give the new location. Nothing was moved."
 const LSP_NO_CALL_HIERARCHY_ITEM = "No call-hierarchy item found at this position."
 const LSP_NO_DEFINITION = "No definition found. The cursor may not be on a symbol, or the definition may be in an external library that is not indexed."
 const LSP_NO_DOCUMENT_SYMBOLS = "No symbols found. The file may be empty, the server may not support document symbols, or the file may not be indexed yet."
@@ -1692,7 +1683,6 @@ const LSP_RAW_USE_RENAME = "use LspRename — its result rides the drift-safe ap
 const LSP_STATUS_CLAIMS_FILE = " · claims this file"
 const LSP_STATUS_NO_CAPABILITIES_YET = "    capabilities: (none until running)"
 const LSP_UNKNOWN_LOCATION = "<unknown location>"
-const LSP_WORKSPACE_SYMBOL_NEEDS_QUERY = "workspaceSymbol requires a non-empty query (a symbol name or substring). Example: {\"operation\":\"workspaceSymbol\",\"query\":\"parseConfig\"}. Nothing was sent to a language server."
 function lspAbortedBeforeCommit(kind: string): string { return `Apply aborted before commit (${kind}); nothing was written.` }
 function lspApplied(lead: string, edits: int, fileCount: int, fileLines: string, note: string): string { return `${lead}Applied ${edits} edit(s) across ${fileCount} file(s):\n${fileLines}\n${note}` }
 function lspAppliedSyncUnconfirmed(lead: string, failures: string, note: string): string { return `${lead}Applied, but the language-server sync did not confirm: ${failures}. The files ARE written; the language servers' view is unconfirmed — diagnostics may lag until the next edit.\n${note}` }
@@ -1704,7 +1694,6 @@ function lspApplyNeedsPlan(unread: string, preview: string): string { return `Ap
 function lspApplyRefused(lines: string): string { return `Apply refused — nothing written:\n${lines}\nApprove the requested file edits or adjust permission rules, then apply again.` }
 function lspArmPythonLanes(reasons: string): string { return `Arm the Python lanes: ${reasons}` }
 function lspBridgeDisabled(tool: string): string { return `The ${tool} operation requires the IDE bridge, which is disabled (MERCURY_LSP is off).` }
-function lspCannotAccess(filePath: string, why: string): string { return `Cannot access ${filePath}: ${why}. Nothing was sent to a language server.` }
 function lspCauseAndRemedy(cause: string, remedy: string): string { return `${cause}. What helps: ${remedy}.` }
 function lspClean(display: string, provenance: string): string { return `No diagnostics — ${display} is clean. ${provenance}` }
 function lspCouldNotSync(display: string, why: string): string { return `could not sync ${display}: ${why}` }
@@ -1766,7 +1755,6 @@ function lspDiskDrift(display: string): string { return `Apply aborted: disk dri
 function lspEditDidNotStabilize(rounds: int): string { return `the edit did not stabilize after ${rounds} rounds — the server kept widening the touched-file set; nothing was written` }
 function lspFileTooLarge(megabytes: string): string { return `File is too large for language-server analysis (${megabytes} MB; the limit is 10 MB).` }
 function lspFileTooLargeToSync(megabytes: int): string { return `file too large for LSP analysis (${megabytes}MB exceeds 10MB limit)` }
-function lspFormatEndBeforeStart(endLine: int, line: int): string { return `endLine (${endLine}) comes before line (${line}); the range is line through endLine. Nothing was sent to a language server.` }
 function lspFoundCalls(count: int, label: string): string { return `Found ${count} ${label}:` }
 function lspFoundDefinitions(count: int): string { return `Found ${count} definitions:` }
 function lspFoundReferences(count: int, fileCount: int): string { return `Found ${count} references in ${fileCount} ${fileCount == 1 ? "file" : "files"}:` }
@@ -1774,12 +1762,10 @@ function lspFoundSymbols(count: int): string { return `Found ${count} ${count ==
 function lspHoverAt(line: int, character: int, text: string): string { return `Hover information at line ${line}, character ${character}:\n\n${text}` }
 function lspInstallClangd(command: string): string { return `Install clangd (${command}) and supply compile_commands.json.` }
 function lspInstallOneOf(list: string): string { return `Install ${list}.` }
-function lspIsDirectory(filePath: string, what: string): string { return `${filePath} is a directory; ${what} reads one file. Nothing was sent to a language server.` }
 function lspMoreDefinitions(count: int): string { return `${count} more definitions.` }
 function lspMoreDiagnosticsOmitted(count: int): string { return `${count} more diagnostics omitted.` }
 function lspMoreReferences(count: int): string { return `${count} more references.` }
 function lspMoreTypeDefinitions(count: int): string { return `${count} more type definitions.` }
-function lspMoveFileMissing(filePath: string): string { return `${filePath} does not exist; LspMoveFile moves an existing file or directory. Nothing was moved.` }
 function lspNoAccess(syscall: string, path: string): string { return `EACCES: permission denied, ${syscall} '${path}'` }
 function lspNoBaseMapping(operation: string): string { return `No base LSP method mapping for operation: ${operation}` }
 function lspNoDiagnosticsPartly(display: string, provenance: string): string { return `No diagnostics from the servers that reported on ${display}; not every server that claims it reported, so it is not known to be clean. ${provenance}` }
@@ -1866,13 +1852,10 @@ function lspNotCheckedPushOnly(display: string, names: string, one: bool): strin
 function lspNotCheckedUnclaimed(display: string, extension: string, remedy: string): string { return `${display} was not checked: no language server claims '${extension}' files in this session — ${remedy}` }
 function lspNotFullyChecked(list: string): string { return `Not fully checked: ${list}. Verify with a project check.` }
 function lspNothingToWrite(operation: string): string { return `Nothing to write: the ${operation} leaves every file exactly as it is.` }
-function lspNotReadOperation(op: string): string { return `${op} is not an LspRead operation. LspRead answers goToDefinition, findReferences, hover, goToImplementation, typeDefinition, incomingCalls, outgoingCalls, documentSymbol, workspaceSymbol, diagnostics, check, impact and serverStatus; renaming, moving, code actions, formatting and raw requests are LspRename, LspMoveSymbol, LspMoveFile, LspCodeAction, LspFormat and LspRequest.` }
-function lspNotRegularFile(filePath: string): string { return `${filePath} is not a regular file. Nothing was sent to a language server.` }
 function lspNoTypeDefinition(display: string, line: int, character: int): string { return `No type definition found at ${display}:${line}:${character}.` }
 function lspNoTypeDefinitionSupport(display: string): string { return `The language server for ${display} does not support typeDefinition.` }
 function lspOperationFailed(operation: string, message: string): string { return `The ${operation} operation failed: ${message}` }
 function lspPlannedCreateExists(display: string): string { return `${display} already exists — the service planned to create it; name a file that does not exist or an existing module to move into` }
-function lspPositionArgumentsMissing(op: string, missing: string): string { return `${op} requires filePath, line and character (1-based symbol position, as Read shows it); missing: ${missing}. Example: {"operation":"${op}","filePath":"/absolute/path/file.ts","line":12,"character":8}. Nothing was sent to a language server.` }
 function lspPostApplyDiagnostics(errors: int, warnings: int): string { return `Post-apply diagnostics: ${errors} error(s), ${warnings} warning(s).` }
 function lspPostApplyDiagnosticsAcross(errors: int, warnings: int, fileCount: int): string { return `Post-apply diagnostics: ${errors} error(s), ${warnings} warning(s) reported across ${fileCount} file(s).` }
 function lspPostApplyState(state: string): string { return `post-apply diagnostics ${state} — verify the change with a real check.` }
@@ -1886,7 +1869,6 @@ function lspRawFailed(method: string, message: string): string { return `LspRequ
 function lspRawNoClaimant(display: string): string { return `No language server claims ${display} — LspRequest has no target.` }
 function lspRawParamsNotJson(why: string): string { return `LspRequest failed: params is not valid JSON (${why}). Nothing was sent.` }
 function lspReadBeforeEdit(count: int, unread: string): string { return `Apply refused — the read-before-edit law: ${count} touched file(s) were not read in this session as they stand now:\n${unread}\nRead them (a Read covering the lines each edit touches), or attest the exact edit set: run the dry run (apply omitted), read it, and re-run with apply: true and the plan it prints. Nothing was written.` }
-function lspReadFileMissing(filePath: string, operation: string): string { return `${filePath} does not exist. ${operation} needs an existing file; Glob finds a file by name. Nothing was sent to a language server.` }
 function lspReferenceLine(line: int, character: int): string { return `Line ${line}:${character}` }
 function lspRenameBadName(given: string): string { return `Rename failed: newName must be a non-empty identifier without whitespace (got ${given}).` }
 function lspRenameFailed(reason: string): string { return `Rename failed: ${reason}` }
@@ -1900,7 +1882,6 @@ function lspStatusRow(name: string, state: string, generation: int, restarts: in
 function lspSymbolRow(name: string, kind: string, detail: string, line: int): string { return `${name} (${kind})${detail} - line ${line}` }
 function lspSymbolsIncomplete(error: string): string { return `Workspace symbols may be incomplete: one or more TypeScript projects failed to search (${error}).` }
 function lspTheLanguageServer(server: string): string { return `the language server ${server}` }
-function lspToolFileMissing(filePath: string, tool: string): string { return `${filePath} does not exist. ${tool} needs the file it works on; Glob finds a file by name. Nothing was sent to a language server.` }
 function lspTypeDefinitions(total: int, rows: string): string { return `${total} type definition(s):\n${rows}` }
 function lspUnchangedWithoutBaseline(server: string): string { return `${server} answered 'unchanged' without a baseline to be unchanged against (protocol violation)` }
 function lspUnclaimed(operation: string, ext: string, cause: string, remedy: string, note: string): string { return `The ${operation} operation was not run: no language server claims '${ext}' files in this session — ${cause}.${remedy != "" ? ` What helps: ${remedy}.` : ""}${note}` }
@@ -3943,47 +3924,15 @@ function askDiscuss(label: string, answersSoFar: string): string { return `The u
 function askCancelled(preserveDraft: bool, answersSoFar: string): string { return `The user cancelled the interview${preserveDraft ? " (drafts preserved for resume)" : ""}. Do not re-ask these questions now.${answersSoFar}` }
 const ASK_ANSWERED_HEAD = "User has answered your questions:"
 const ASK_ANSWERED_FOOT = "You can now continue with the user's answers in mind."
-const AST_GRAMMAR_PACK_REMEDY = "the grammar-pack extension is not vendored in this build \u{2014} the operator prepares it with `bun run scripts/vendor/fetch-grammars.ts` and rebuilds (release archives carry it)"
-const AST_PATTERN_GRAMMAR_FIRST = "A pattern is ONE complete node of the target language, written as code: a call \"$FN($$$ARGS)\", a statement \"if ($COND) { $$$BODY }\", a declaration \"function $NAME($$$ARGS) { $$$BODY }\", an import \"import { $$$NAMES } from '$MODULE'\". Wrap a fragment that is not standalone in its container: \"class $_ { $$$BODY }\"."
 const AST_PATTERN_EXAMPLES = ["$FN($$$ARGS)", "if ($COND) { $$$BODY }", "function $NAME($$$ARGS) { $$$BODY }"]
-const AST_METAVAR_NAMES = "Meta-variable names are UPPERCASE: $NAME for one node, $$$NAME for a sequence ($$X and $$$name are literal text)."
-function astMetavarNamesTry(examples: string): string { return `${AST_METAVAR_NAMES} Try one of: ${examples}.` }
-function astPatternDidNotParse(shown: string, where: string, others: string): string { return `The pattern ${shown} did not parse${where}${others == "" ? "" : `; nor as ${others}`}.` }
-function astPatternInLanguage(lang: string, examples: string): string { return `A pattern is ONE complete node of the target language, written as code. In ${lang}: ${examples}.` }
-function astUncarried(what: string, lang: string, names: string): string { return `${what} routes to ${lang}, but this build does not carry the ${lang} grammar: ${AST_GRAMMAR_PACK_REMEDY}. Languages this build carries: ${names}.` }
-function astGlobTooWide(glob: string): string { return `glob "${glob}" expands to more than 64 alternatives \u{2014} use fewer {a,b} lists or a broader glob.` }
-function astUnknownLanguage(lang: string, names: string): string { return `Unknown language "${lang}". Supported languages: ${names}. Omit lang to detect the language per file from its extension.` }
-function astPathMissing(display: string, cwd: string): string { return `Path does not exist: ${display} (resolved against ${cwd}).` }
-function astNoGrammar(display: string, ext: string, names: string): string { return `${display} has no grammar for its extension ${ext}, so it cannot be searched structurally. Supported languages: ${names}. Pass lang to force one when the extension is misleading.` }
-function astReadDenied(display: string): string { return `${display} is hidden by a read-deny permission rule.` }
-function astNeitherFileNorDirectory(display: string): string { return `${display} is neither a file nor a directory.` }
-function astLeftUnchanged(shown: string, more: int): string { return `Left unchanged: ${shown}${more > 0 ? `; +${more} more` : ""}.` }
-function astSearched(parsed: int, total: int, where: string, langs: string, partial: bool): string { return `Searched ${parsed} of ${total} files ${where}${langs == "" ? "" : ` \u{2014} ${langs}`}${partial ? " (files that cannot contain the pattern were not parsed)" : ""}.` }
-function astSearchedRecovered(rel: string, lang: string, notes: string, omitted: int): string { return `Searched recovered tree: ${rel} (${lang}; ${notes}${omitted > 0 ? `; +${omitted} more diagnostics` : ""}). Matches may include parser recovery; code inside a syntax error may go unmatched.` }
-function astMoreRecovered(n: int): string { return `+${n} more files searched over recovered trees.` }
-function astNotSearched(refused: string): string { return `Not searched: ${refused}.` }
-function astDidNotParse(shown: string, more: int): string { return `Did not parse, never matched: ${shown}${more > 0 ? `; +${more} more` : ""}.` }
-function astSkippedNoGrammar(n: int, described: string): string { return `Skipped ${n} file${n == 1 ? "" : "s"} with no grammar for the extension: ${described}.` }
-function astSkippedUncarried(n: int, described: string): string { return `Skipped ${n} file${n == 1 ? "" : "s"} whose grammar this build does not carry (${described}): ${AST_GRAMMAR_PACK_REMEDY}.` }
-function astSkippedDenied(n: int): string { return `Skipped ${n} file${n == 1 ? "" : "s"} hidden by read-deny rules.` }
-function astUnreadable(count: int, firstPath: string, firstError: string): string { return `${count} folders or files could not be read and were not searched (first: ${firstPath}: ${firstError})` }
-function astSkippedLarge(n: int, megabytes: int): string { return `Skipped ${n} file${n == 1 ? "" : "s"} over ${megabytes}MB.` }
-const AST_WALK_STOPPED = "The directory walk stopped at its file bound \u{2014} narrow path or glob to search the rest."
-function astParseStopped(bound: int): string { return `Stopped after ${bound} parsed files \u{2014} narrow path or glob to search the rest.` }
 const AST_PATTERN_FIELD = "One complete node written as code in the target language: a fragment that is not standalone goes inside its container, and a declaration carries every part it has (a declared return type as \": $_\" in TypeScript, \" -> $_\" in Python). $NAME matches one node and captures it; $$$NAME matches zero or more siblings and captures them; $_ and $$$ match without capturing. Names are uppercase letters, digits and underscores, a repeated name must match identical code, and spacing, line breaks and comments never matter."
 const AST_PATH_FIELD = "File or directory (default working directory). Dot-entries, node_modules, dist, build, out, coverage, venv, __pycache__, vendor, target and root .gitignore entries are skipped unless named."
 const AST_GLOB_FIELD = "Glob filter relative to path ({a,b} for alternatives)."
 function astLanguageField(count: int, named: string): string { return `One grammar for every file, instead of each file's name deciding; this build carries ${count == 0 ? "no grammar engine" : `${count} grammars, among them ${named}`}; a name it does not carry is answered with the list; a file without a grammar is skipped and counted.` }
 const AST_SEARCH_DESCRIPTION = "Searches code by its syntax: a pattern written as code in the target language, with meta-variables for the parts that vary, is matched against each file's parsed tree, so strings and comments never match. Matches come in file order as file:line:col with the matched code and every capture, 50 at a time by default with the rest counted; a file that does not parse is named."
 function astSearchSchema(langField: string): string { return `{"type":"object","properties":{"pattern":{"type":"string","description":${json.stringify(AST_PATTERN_FIELD)}},"path":{"description":${json.stringify(AST_PATH_FIELD)},"type":"string"},"glob":{"description":${json.stringify(AST_GLOB_FIELD)},"type":"string"},"lang":{"description":${json.stringify(langField)},"type":"string"},"mode":{"description":"Default \\"matches\\" (each match + captures); \\"count\\" tallies per file","type":"string","enum":["matches","count"]},"limit":{"description":"Max matches (default 50, max 200; rest counted)","type":"number"},"offset":{"description":"Matches skipped before limit (default 0)","type":"number"}},"required":["pattern"],"additionalProperties":false}` }
-function astNothingSearched(where: string): string { return `Nothing searched: no files with a supported language ${where}.` }
-function astNoMatches(shown: string): string { return `No matches for ${shown}.` }
-function astCountTotal(total: int, capped: bool, files: int, matchCap: int): string { return `${total}${capped ? "+" : ""} ${total == 1 ? "match" : "matches"} across ${files} ${files == 1 ? "file" : "files"}${capped ? ` (counting stopped at ${matchCap} \u{2014} narrow the scope for an exact total)` : ""}.` }
 function astOffsetPast(offset: int, total: int, capped: bool): string { return `offset ${offset} is past the last match (${total}${capped ? "+" : ""} in total).` }
-function astShowing(first: int, last: int, total: int, capped: bool, files: int, remaining: int, next: int): string { return `Showing ${first}-${last} of ${total}${capped ? "+" : ""} ${total == 1 ? "match" : "matches"} in ${files} ${files == 1 ? "file" : "files"} \u{2014} ${remaining}${capped ? "+" : ""} more; pass offset: ${next} for the next page.` }
 function astAllShown(total: int, files: int): string { return `${total} ${total == 1 ? "match" : "matches"} in ${files} ${files == 1 ? "file" : "files"}.` }
-const AST_PATTERN_EMPTY = "pattern is empty \u{2014} give a structural pattern such as \"$FN($$$ARGS)\"."
-const AST_OFFSET_NEGATIVE = "offset must be a non-negative number."
 function parseError(format: string, cleaned: string): string { return `${format} parse error: ${cleaned}` }
 function parseErrorAt(format: string, line: int, column: int, cleaned: string): string { return `${format} parse error (line ${line}, column ${column}): ${cleaned}` }
 function sourceParseError(name: string, line: int, node: string): string { return `${name} parse error at line ${line}: ${node} (the edit introduced it)` }
@@ -4004,67 +3953,22 @@ const TRANSACTION_RECEIPT_STALE = " \u{2014} receipt not visible here (earlier p
 const TRANSACTION_SAVED_ON_FINISH = "Saved as mercury://ide/transaction/<id> when you finish."
 function transactionOpFailed(op: string, message: string): string { return `${op} failed: ${message} \u{2014} run { op: "status" } to see what the record holds now` }
 function transactionCounts(root: string, landed: int, checks: int, steps: int, manual: int, elided: int): string { return `root ${root} \u{b7} ${landed} change(s) \u{b7} ${checks} check(s) \u{b7} ${steps} step(s), ${manual > 0 ? `${manual} of them noted by hand on an older build` : "recorded automatically"}${elided > 0 ? ` \u{b7} ${elided} earlier step(s) dropped` : ""}` }
-const AST_REWRITE_ANONYMOUS = "The rewrite uses an anonymous meta-variable ($$$ or $_), which captures nothing and so cannot be inserted. Name it in both the pattern and the rewrite (for example $$$ARGS), or drop it from the rewrite."
-function astRuleAnonymous(i: int, pattern: string): string { return `Rule ${i} (${pattern}): ${AST_REWRITE_ANONYMOUS}` }
-function astRuleDidNotParse(i: int, text: string): string { return `Rule ${i}: ${text}` }
-function astTooManyMatches(n: int, what: string): string { return `More than ${n} matches in one edit \u{2014} narrow the scope (path or glob) or the ${what}, then run again. Nothing was written.` }
-function astTooManyFiles(count: int, bound: int): string { return `Matches in ${count} files, more than the ${bound}-file bound for one edit \u{2014} narrow the scope (path or glob), then run again. Nothing was written.` }
-function astPastMatches(n: int): string { return `more than ${n} matches in one edit` }
-function astPastFiles(bound: int): string { return `more than the ${bound}-file bound for one edit` }
-function astNoGrammarForFile(rel: string): string { return `${rel}: no grammar for this file (it should not have matched).` }
-function astFileUnreadable(rel: string, message: string): string { return `${rel}: unreadable \u{2014} ${message}. Nothing was written.` }
-function astNestedMatch(rel: string, curLine: int, prevLine: int, curText: string, prevText: string): string { return `Ambiguous rewrite in ${rel}: the match at line ${curLine} sits inside the match at line ${prevLine} (${curText} inside ${prevText}), so rewriting both would rewrite the same bytes twice. Narrow the pattern so matches do not nest, or split the scope. Nothing was written.` }
-function astNestedNote(line: int, col: int, prevLine: int): string { return `${line}:${col} the match sits inside the match at line ${prevLine}` }
-function astTouchesNote(line: int, col: int): string { return `${line}:${col} the match touches a syntax-error region` }
-function astTouchesError(rel: string, line: int, col: int, rule: string): string { return `Cannot rewrite ${rel}:${line}:${col}${rule}: the match touches a syntax-error region. Nothing was written.` }
-function astRewriteUncaptured(rel: string, line: int, refuse: string): string { return `${rel}:${line}: the rewrite ${refuse} \u{2014} every meta-variable in the rewrite must be captured by the pattern. Nothing was written.` }
-function astRuleRewriteUncaptured(index: int, rel: string, line: int, refuse: string): string { return `Rule ${index} at ${rel}:${line}: the rewrite ${refuse} \u{2014} every meta-variable in the rewrite must be captured by the pattern. Nothing was written.` }
-function astRuleRewriteUncapturedWhole(index: int, pattern: string, rewrite: string, refuse: string): string { return `Rule ${index} (${pattern} \u{2192} ${rewrite}): the rewrite ${refuse} \u{2014} every meta-variable in the rewrite must be captured by the pattern. Nothing was written.` }
-function astSharedLineSingle(rel: string): string { return `Ambiguous rewrite in ${rel}: two deletions share a line \u{2014} narrow the pattern. Nothing was written.` }
-function astSharedLineRules(rel: string): string { return `Ambiguous rewrite in ${rel}: two deletions share a line \u{2014} narrow the rules so their matches do not overlap. Nothing was written.` }
-function astSharingNote(line: int, col: int): string { return `${line}:${col} two deletions share a line` }
-function astReparseUnavailable(rel: string, note: string): string { return `${rel}: ${note}. Nothing was written.` }
-function astIntroducedNote(line: int, col: int, missing: bool, kind: string): string { return `${line}:${col} the rewrite would introduce a syntax error${missing ? `, missing ${kind}` : ""}` }
-function astIntroducedError(rel: string, line: int, col: int, missing: bool, kind: string): string { return `The rewrite introduces a syntax error in ${rel} at ${line}:${col} (${missing ? `missing ${kind}` : "syntax error"}). Nothing was written.` }
-function astLeavesUnparsable(rel: string, lang: string, error: string): string { return `The rewrite would leave ${rel} unparsable as ${lang} (${error}) \u{2014} adjust the rewrite so the result is valid code. Nothing was written.` }
-function astOverlappingRewrites(rel: string, ruleA: int, patA: string, lineA: int, colA: int, ruleB: int, patB: string, lineB: int, colB: int): string { return `Overlapping rewrites in ${rel}: rule ${ruleA} (${patA}) at ${lineA}:${colA} and rule ${ruleB} (${patB}) at ${lineB}:${colB} touch the same source span with different replacements. Narrow the rules so their matches do not overlap. Nothing was written.` }
-function astOverlapNote(line: int, col: int, a: int, b: int): string { return `${line}:${col} rule ${a} and rule ${b} touch the same source span with different replacements` }
-const AST_EDIT_EXCLUSIVE_FORMS = "Pass either pattern and rewrite for one rule, or a non-empty rules array of { pattern, rewrite } pairs, never both."
-function astRulePatternEmpty(i: int): string { return `Rule ${i}: pattern is empty \u{2014} give a structural pattern such as "oldName($$$ARGS)".` }
 function astEditDeniedByRule(rel: string, words: string): string { return `Editing ${rel} is denied by ${words} \u{2014} a denied file refuses the whole structural edit (zero writes).` }
 const AST_EDIT_DENIED_ZERO_WRITES = "A denied file refuses the whole structural edit (zero writes)."
 function astEditMatches(count: int): string { return count == 1 ? "match" : "matches" }
 function astEditFiles(count: int): string { return count == 1 ? "file" : "files" }
 function astEditAskRules(matches: int, rules: int, fileCount: int, shown: string, safety: string): string { return `Rewrite ${matches} ${astEditMatches(matches)} across ${rules} ${rules == 1 ? "rule" : "rules"} in ${fileCount} ${astEditFiles(fileCount)} (${shown})? One decision covers every file; a denied file means zero writes.${safety}` }
 function astEditAskPattern(matches: int, pattern: string, fileCount: int, shown: string, safety: string): string { return `Rewrite ${matches} ${astEditMatches(matches)} of ${pattern} in ${fileCount} ${astEditFiles(fileCount)} (${shown})? One decision covers every file; a denied file means zero writes.${safety}` }
-const AST_EDIT_PATTERN_EMPTY = "pattern is empty \u{2014} give a structural pattern such as \"oldName($$$ARGS)\"."
-const AST_EDIT_APPLY_NEEDS_PLAN = "apply: true needs plan \u{2014} run the dry run first (the same call without apply), read the diff, then use the plan token it returned as plan."
-const AST_EDIT_PLAN_WITHOUT_APPLY = "plan accompanies apply: true \u{2014} omit it for a dry run, or use apply: true to write that plan."
 function astEditDescription(anchors: bool): string { return `Rewrites every match of a syntax pattern across files as one change: each match is replaced by the rewrite built from its captures. A call without apply is a dry run that returns the unified diff per file and a plan token and writes nothing; the same call with apply: true and that plan writes the change after the edit permission ask, atomically with rollback and a re-read of every file, and returns one change receipt${anchors ? " naming each file's new anchor" : ""}.` }
 const AST_REWRITE_FIELD = "Replacement code in target language: $NAME and $$$NAME insert captured source ($_/$$$ cannot be inserted; every meta-variable must be captured); \"\" deletes the node (and its line when owned)."
 function astEditSchema(langField: string): string { return `{"type":"object","properties":{"pattern":{"description":${json.stringify(AST_PATTERN_FIELD)},"type":"string"},"rewrite":{"description":${json.stringify(AST_REWRITE_FIELD)},"type":"string"},"rules":{"description":"Pattern/rewrite pairs applied in one pass over the original text, in place of pattern and rewrite.","type":"array","items":{"type":"object","properties":{"pattern":{"type":"string"},"rewrite":{"type":"string"}},"required":["pattern","rewrite"],"additionalProperties":false}},"path":{"description":${json.stringify(AST_PATH_FIELD)},"type":"string"},"glob":{"description":${json.stringify(AST_GLOB_FIELD)},"type":"string"},"lang":{"description":${json.stringify(langField)},"type":"string"},"apply":{"description":"Default false dry-runs (returns diff + plan token); true writes using plan.","type":"boolean"},"plan":{"description":"The plan token (ae-\u{2026}) the dry run returned; apply refuses when a file, the pattern, the rewrite, the rules or the scope differs from that dry run.","type":"string"}},"additionalProperties":false}` }
-function astDryRunHead(matches: int, files: int, rules: int, unchanged: int): string { return `Dry run \u{2014} ${matches} ${matches == 1 ? "match" : "matches"} in ${files} ${files == 1 ? "file" : "files"} would change${rules > 0 ? ` across ${rules} ${rules == 1 ? "rule" : "rules"}` : ""}; nothing written.${unchanged > 0 ? ` ${unchanged} ${unchanged == 1 ? "match" : "matches"} already in the rewritten form stay untouched.` : ""}` }
 function astRuleSummary(index: int, pattern: string, rewrite: string, changed: int, files: int, unchanged: int): string { return `  rule ${index} (${pattern} \u{2192} ${rewrite}): ${changed} ${changed == 1 ? "rewrite" : "rewrites"} in ${files} ${files == 1 ? "file" : "files"}${unchanged > 0 ? ` (${unchanged} already rewritten)` : ""}` }
 function astMatchedNothing(rules: string): string { return `Matched nothing: ${rules == "" ? "none" : rules}.` }
 function astCoalesced(count: int, shown: string, more: int): string { return `Coalesced edits (${count}): ${shown}${more > 0 ? `; +${more} more` : ""}.` }
 const AST_COALESCED_NONE = "Coalesced edits: none."
 function astRuleAttribution(rel: string, shown: string, more: int): string { return `Rule attribution for ${rel}: ${shown}${more > 0 ? `, +${more} more` : ""}` }
 function astDiffOmitted(lines: int, rel: string): string { return `(\u{2026} ${lines} more diff ${lines == 1 ? "line" : "lines"} in ${rel})` }
-function astPlanLine(token: string): string { return `plan: ${token} \u{2014} write these changes with apply: true, plan: "${token}" (refused if any of these files changes first).` }
-function astNothingToRewrite(where: string): string { return `Nothing searched: no files with a supported language ${where} \u{2014} nothing to rewrite.` }
-function astAlreadyRewritten(n: int, target: string): string { return `${n} ${n == 1 ? "match" : "matches"} of ${target} already read exactly as the rewrite \u{2014} nothing to write.` }
-function astNoMatchesToRewrite(target: string): string { return `No matches for ${target} \u{2014} nothing to rewrite.` }
-function astPlanMismatch(given: string, token: string, rules: bool, dryRun: string): string { return `Plan ${given} does not match the current dry run (${token}): ${rules ? "a file, the rules or the scope differs from the dry run you read" : "a file, the pattern, the rewrite or the scope differs from the dry run you read"}. Nothing was written. The current dry run follows \u{2014} apply it with plan: "${token}" if it is what you want.\n\n${dryRun}` }
-function astApplyRefused(rows: string[], ruled: bool): string { return `Apply refused \u{2014} ${rows.length} ${rows.length == 1 ? "file" : "files"} not writable:\n${rows.join("\n")}\nNothing was written (a denied path refuses the whole edit). ${ruled ? "Adjust permission rules, then apply again." : "Apply again once the paths above are free."}` }
-function astStale(rels: string): string { return `Stale \u{2014} changed since the dry run: ${rels}. Nothing was written. Run the dry run again and apply the new plan.` }
-const AST_CANCELLED = "Cancelled before writing \u{2014} nothing was written."
-function astInFlight(operation: string): string { return `Another live Mercury process is committing this exact change (operation ${operation}) \u{2014} nothing was written here.` }
-function astApplyFailed(reason: string): string { return `Apply FAILED (${reason}) \u{2014} partial application is failure; every touched file was restored to its original bytes and VERIFIED by reread.` }
-function astApplyIndeterminate(reason: string, rels: string): string { return `Apply INDETERMINATE (${reason}) \u{2014} the final state differs from both the plan and the original at: ${rels}; re-read those files before relying on them.` }
-function astReplayed(token: string, files: int): string { return `Plan ${token} was already committed \u{2014} replayed the prior result without writing twice (${files} ${files == 1 ? "file" : "files"}).` }
-function astApplied(matches: int, files: int): string { return `Applied ${matches} structural ${matches == 1 ? "rewrite" : "rewrites"} in ${files} ${files == 1 ? "file" : "files"} (re-read verified):` }
 function astAppliedRow(rel: string, matches: int, rules: string, anchor: string): string { return `  ${rel} \u{2014} ${matches} ${matches == 1 ? "rewrite" : "rewrites"}${rules}${anchor == "" ? "" : ` (anchor: ${anchor})`}` }
-function astSyncFailed(failures: string): string { return `Written and verified, but the editor/language-server sync failed for: ${failures} \u{2014} re-open those files before relying on live diagnostics.` }
 const JSON_QUERY_PROVENANCE = "A query's result, not the file's bytes: it gives no edit anchor and does not count as reading the file."
 function jsonQuerySourceChanged(source: string): string { return `(target: JSON query \u{b7} source: ${source} \u{b7} state: changed)\n${JSON_QUERY_PROVENANCE}\nThe source changed since this continuation was made; start the query again without source=.` }
 function jsonQueryPageNumber(name: string, minimum: int): string { return `JSON query ${name} must be an integer of at least ${minimum}.` }

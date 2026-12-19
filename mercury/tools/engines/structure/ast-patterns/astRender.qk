@@ -2,17 +2,17 @@ const MATCH_TEXT_LINES = 4
 const MATCH_LINE_CHARS = 160
 const CAPTURE_CHARS = 80
 
-type LeftOut = { rel: string, note: string, refusal: string }
+type LeftOut = { rel: string, note: ideResult.Note, refusal: ideResult.Note }
 
-function renderLeftOut(leftOut: LeftOut[]): string[] {
+function renderLeftOut(leftOut: LeftOut[]): ideResult.Note[] {
   if (leftOut.length == 0) {
     return []
   }
-  let shown: string[] = []
-  for (const file of leftOut.slice(0, 5)) {
-    shown.push(`${file.rel} (${file.note})`)
-  }
-  return [prompts.astLeftUnchanged(shown.join("; "), leftOut.length > 5 ? leftOut.length - 5 : 0)]
+  const files = leftOut.slice(0, 5)
+  const more = math.max(0, leftOut.length - 5)
+  const original = ideAstText.astLeftUnchanged(files.map(f => `${f.rel} (${f.note.today})`).join("; "), more)
+  const model = ideAstText.astLeftUnchanged(files.map(f => `${f.rel} (${f.note.text})`).join("; "), more)
+  return [{ today: original.today, text: model.text }]
 }
 
 function matchLocation(m: astPatternSearch.AstMatch): string {
@@ -42,8 +42,8 @@ function plural(n: int): string {
   return n == 1 ? "" : "s"
 }
 
-function renderSearchTrailer(scope: astScope.AstScope, result: astPatternSearch.AstSearchResult): string[] {
-  let out: string[] = []
+function renderSearchTrailer(scope: astScope.AstScope, result: astPatternSearch.AstSearchResult): ideResult.Note[] {
+  let out: ideResult.Note[] = []
   const glob = scope.glob ?? ""
   const lang = scope.lang
   const where = scope.singleFile ? scope.display : `under ${scope.display}${glob != "" ? ` (glob ${glob})` : ""}${lang != null ? ` (lang ${lang.name})` : ""}`
@@ -51,57 +51,57 @@ function renderSearchTrailer(scope: astScope.AstScope, result: astPatternSearch.
   for (const l of result.languagesSearched) {
     langs.push(`${l.count} ${l.key}`)
   }
-  out.push(prompts.astSearched(result.filesParsed, scope.files.length, where, langs.join(", "), result.filesParsed < scope.files.length && scope.files.length > 0))
+  out.push(ideAstText.astSearched(result.filesParsed, scope.files.length, where, langs.join(", "), result.filesParsed < scope.files.length && scope.files.length > 0))
   for (const file of result.recovered.slice(0, 5)) {
     const omitted = math.max(0, file.diagnostics - file.notes.length)
-    out.push(prompts.astSearchedRecovered(file.rel, file.lang, file.notes.join("; "), omitted))
+    out.push(ideAstText.astSearchedRecovered(file.rel, file.lang, file.notes.join("; "), omitted))
   }
   if (result.recovered.length > 5) {
-    out.push(prompts.astMoreRecovered(result.recovered.length - 5))
+    out.push(ideAstText.astMoreRecovered(result.recovered.length - 5))
   }
   if (result.patternRefusals.length > 0) {
     let refused: string[] = []
     for (const r of result.patternRefusals) {
       refused.push(`${r.files} ${r.lang} file${plural(r.files)} (${r.note})`)
     }
-    out.push(prompts.astNotSearched(refused.join("; ")))
+    out.push(ideAstText.astNotSearched(refused.join("; ")))
   }
   if (result.parseFailures.length > 0) {
     let shown: string[] = []
     for (const f of result.parseFailures.slice(0, 5)) {
       shown.push(`${f.rel} (${f.message})`)
     }
-    out.push(prompts.astDidNotParse(shown.join("; "), result.parseFailures.length > 5 ? result.parseFailures.length - 5 : 0))
+    out.push(ideAstText.astDidNotParse(shown.join("; "), result.parseFailures.length > 5 ? result.parseFailures.length - 5 : 0))
   }
   if (scope.skippedNoGrammar.length > 0) {
     let n = 0
     for (const s of scope.skippedNoGrammar) {
       n += s.count
     }
-    out.push(prompts.astSkippedNoGrammar(n, astScope.describeSkipped(scope.skippedNoGrammar, 6)))
+    out.push(ideAstText.astSkippedNoGrammar(n, astScope.describeSkipped(scope.skippedNoGrammar, 6)))
   }
   if (scope.skippedUncarried.length > 0) {
     let n = 0
     for (const s of scope.skippedUncarried) {
       n += s.count
     }
-    out.push(prompts.astSkippedUncarried(n, astScope.describeSkipped(scope.skippedUncarried, 6)))
+    out.push(ideAstText.astSkippedUncarried(n, astScope.describeSkipped(scope.skippedUncarried, 6)))
   }
   if (scope.skippedDenied > 0) {
-    out.push(prompts.astSkippedDenied(scope.skippedDenied))
+    out.push(ideAstText.astSkippedDenied(scope.skippedDenied))
   }
   const unreadable = scope.skippedUnreadable
   if (unreadable != null && unreadable.count > 0) {
-    out.push(prompts.astUnreadable(unreadable.count, unreadable.firstPath, unreadable.firstError))
+    out.push(ideAstText.astUnreadable(unreadable.count, unreadable.firstPath, unreadable.firstError))
   }
   if (result.skippedLarge > 0) {
-    out.push(prompts.astSkippedLarge(result.skippedLarge, astLanguages.AST_BOUNDS.maxFileBytes / 1000000))
+    out.push(ideAstText.astSkippedLarge(result.skippedLarge, astLanguages.AST_BOUNDS.maxFileBytes / 1000000))
   }
   if (scope.truncatedWalk) {
-    out.push(prompts.AST_WALK_STOPPED)
+    out.push(ideAstWords.AST_WALK_STOPPED)
   }
   if (result.truncatedParse) {
-    out.push(prompts.astParseStopped(astLanguages.AST_BOUNDS.maxFilesParsed))
+    out.push(ideAstText.astParseStopped(astLanguages.AST_BOUNDS.maxFilesParsed))
   }
   return out
 }

@@ -37,3 +37,11 @@ function verbatim(value: string): Note {
 function join(a: Note, separator: string, b: Note): Note {
   return { today: a.today + separator + b.today, text: a.text + separator + b.text }
 }
+
+function nested(pair: Note, values: resultText.Slots, key: string, child: Note): Note {
+  return { today: resultText.fill(pair.today, values.concat([[key, child.today]])), text: resultText.fill(pair.text, values.concat([[key, child.text]])) }
+}
+
+function lines(notes: Note[]): Note {
+  return { today: notes.map(n => n.today).join("\n"), text: notes.map(n => n.text).join("\n") }
+}
