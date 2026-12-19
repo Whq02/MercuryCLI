@@ -49,6 +49,18 @@ function previousRetired(entries: foldEntries.Entry[]): foldRetirement.FoldMemor
   return entries.length == 0 ? null : entries[entries.length - 1].retired ?? null
 }
 
+function askedOf(history: dialog.Turn[], at: int, cut: int, before: foldEntries.FoldAsked | null): foldEntries.FoldAsked | null {
+  if (at == 0 && ladder.isFoldCapsule(history[0])) {
+    if (before == null) {
+      return null
+    }
+    let counts = turnReceipt.countedTurns(history.slice(1, cut))
+    turnReceipt.addCounts(counts, before.counts)
+    return { at: before.at, counts }
+  }
+  return { at: history[at].at ?? 0, counts: turnReceipt.countedTurns(history.slice(at + 1, cut)) }
+}
+
 function firstWorking(history: dialog.Turn[]): int {
   return history.length > 0 && ladder.isFoldCapsule(history[0]) ? 1 : 0
 }
@@ -188,8 +200,9 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const from = stamps.length > 0 ? stamps[0] : ""
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
   const prior = input.entries.length > 0 ? input.entries[input.entries.length - 1].work ?? null : null
-  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, memory, retired: retired.envelope }]
   const carriedAsk = turnAsk.turnAskRows(ask, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
+  const asked = ask == null || carriedAsk.length == 0 ? null : askedOf(history, ask.at, cut, input.entries.length > 0 ? input.entries[input.entries.length - 1].asked ?? null : null)
+  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, memory, retired: retired.envelope, asked }]
   const closed = foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
   for (const result of landed.results) {
@@ -206,23 +219,24 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   }
   const byItself = input.auto || overflow != null
   contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now(), tokensBefore: preFoldTokenCount, tokensAfter, preservedTailCount: landed.keep }, skipped != null ? { version: 1, state: "degraded", reason: skipped } : summarised.rawSummary.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { version: 1, state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : capsule != null ? { version: 1, state: "installed", reason: "summary + capsule" } : { version: 1, state: "none", reason: "no substantive run" })
+  const facts: foldResult.Fold = {
+    rounds: landed.rounds,
+    tail: landed.tokens,
+    budget: landed.budget,
+    reason: landed.reason,
+    before: preFoldTokenCount,
+    after: tokensAfter,
+    trigger,
+    folded: landed.results.length,
+    turnAsk: carriedAsk.length > 0,
+    who: overflow == null ? "" : overflowSignal.overflowWhoClause(overflow),
+    proseSkipped: skipped != null
+  }
   return {
     summary: answer,
     folded: cut,
     kept: landed.keep,
-    facts: {
-      rounds: landed.rounds,
-      tail: landed.tokens,
-      budget: landed.budget,
-      reason: landed.reason,
-      before: preFoldTokenCount,
-      after: tokensAfter,
-      trigger,
-      folded: landed.results.length,
-      turnAsk: carriedAsk.length > 0,
-      who: overflow == null ? "" : overflowSignal.overflowWhoClause(overflow),
-      proseSkipped: skipped != null
-    },
+    facts: asked == null ? facts : { ...facts, asked },
     from,
     to,
     closes: closed,

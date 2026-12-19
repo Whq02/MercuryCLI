@@ -1,5 +1,5 @@
 function turnAskParts(opener: dialog.Turn): dialog.Part[] {
-  return [dialog.text(prompts.systemReminder(prompts.TURN_ASK_NOTE)), ...opener.parts]
+  return [dialog.text(prompts.systemReminder(prompts.TURN_ASK_NOTE)), ...opener.parts.filter(part => part.kind != "text" || part.meta != true)]
 }
 
 function turnAskOf(history: dialog.Turn[], openerAt: int): verbatimTail.Ask | null {
