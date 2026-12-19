@@ -168,12 +168,13 @@ door function waitingFor(seat: string): bool {
   return owners.includes(seat)
 }
 
-door function drain(seat: string): string[] {
+door function drain(seat: string): string[] uses clock {
   let taken: string[] = []
   let keptOwners: string[] = []
   let keptNotices: string[] = []
   for (let i = 0; i < notices.length; i += 1) {
     if (owners[i] == seat) {
+      if (seat == "" && runnerRows.isArmed()) bindNotificationFrames.drained(notices[i], clock.now())
       taken.push(notices[i])
     } else {
       keptOwners.push(owners[i])

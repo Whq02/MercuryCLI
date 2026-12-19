@@ -188,7 +188,7 @@ function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: i
   return { size: watch.size, quietSince: now, told: true }
 }
 
-function taken(seat: string): string[] {
+function taken(seat: string): string[] uses clock {
   let framed: string[] = []
   for (const raw of shellTaskState.drain(seat)) {
     framed.push(prompts.backgroundFinished(raw))

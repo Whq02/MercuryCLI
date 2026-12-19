@@ -31,6 +31,7 @@ door function arm(sessionId: string, partialRows: bool) {
   partial = partialRows
   lastOutcome = null
   session = sessionId
+  watchMission.arm(sessionId)
 }
 
 door function claimHookRows(): bool {
@@ -58,6 +59,7 @@ function armHookRows() uses files, shell, clock, random, screen {
 
 door function claimed(sessionId: string) {
   session = sessionId
+  watchMission.arm(sessionId)
 }
 
 door function isArmed(): bool {
@@ -68,7 +70,14 @@ door function sessionId(): string {
   return session
 }
 
-door function take(): json.Value[] {
+door function take(): json.Value[] uses clock {
+  const changes = watchMission.due(flight == null)
+  if (changes != null) {
+    const scope = liveScope(session, flight)
+    const now = clock.now()
+    if (changes.goal) rows.push(project.stamp(project.missionUpdatedRow(scope), now))
+    if (changes.samples) rows.push(project.stamp(project.samplesUpdatedRow(scope), now))
+  }
   const out = rows
   rows = []
   return out
@@ -171,6 +180,12 @@ door function taskProgress(taskId: string, callId: string, description: string, 
   fields.set("usage", taskUsage(tokens, toolUses, durationMs))
   fields.set("last_tool", jsonvalue.text(lastTool))
   rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
+}
+
+door function notification(fields: Map<string, json.Value>, now: int) {
+  if (armed) {
+    rows.push(project.stamp(project.scoped(liveScope(session, flight), fields), now))
+  }
 }
 
 door function taskNote(taskId: string, callId: string, summary: string, now: int) {

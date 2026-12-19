@@ -16,10 +16,12 @@ door function getActiveMission(sessionId: string): ActiveMission | null {
 
 door function storeMission(sessionId: string, mission: ActiveMission) {
   missions.set(sessionId, mission)
+  watchMission.missionMoved(sessionId)
 }
 
 door function dropMission(sessionId: string) {
   missions.delete(sessionId)
+  watchMission.missionMoved(sessionId)
 }
 
 function isMissionClearKeyword(text: string): bool {

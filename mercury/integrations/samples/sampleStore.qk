@@ -30,6 +30,7 @@ door function sampleChangeRevision(): int {
 
 door function noteSampleChange() {
   changeRevision += 1
+  watchMission.samplesMoved()
 }
 
 door function noteSessionOf(id: string, sessionId: string) {
@@ -43,6 +44,7 @@ door function sessionOfSample(id: string): string | null {
 door function setSampleListenerAddress(address: ListenerAddress | null) {
   listenerAddress = address
   changeRevision += 1
+  watchMission.samplesMoved()
 }
 
 door function sampleListenerAddress(): ListenerAddress | null {

@@ -131,7 +131,7 @@ function seamed(lines: string[]): dialog.Part[] {
   return parts
 }
 
-function noticed(): string[] uses files {
+function noticed(): string[] uses files, clock {
   return crew.news().concat(shellTaskState.drain(""))
 }
 

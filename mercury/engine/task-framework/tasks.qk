@@ -100,6 +100,7 @@ function taskLockPath(taskListId: string, taskId: string): string uses files, sh
 
 door function notifyTasksUpdated() {
   tasksRevision += 1
+  watchMission.missionMoved("")
 }
 
 door function tasksUpdatedRevision(): int {

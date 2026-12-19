@@ -272,6 +272,9 @@ door function logOperation(operation: messageQueueTypes.QueueOperation, value: s
     entry.origin = origin
   }
   if (reason != null) entry.reason = reason
+  if ((operation == "remove" || operation == "dequeue") && reason == null && cmd.mode == "task-notification" && cmd.agentId == null) {
+    bindNotificationFrames.drained(cmd.value, now)
+  }
   operations.push(entry)
 }
 
