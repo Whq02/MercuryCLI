@@ -509,12 +509,13 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   if (landing.kind == "quit") {
     oasisBg.finishTerminal()
   } else {
-    screen.write(keys.mouseOff() + paste.off())
-    chat.inheritSurface()
-    let window = f.root
+    const window = f.root
     if (landing.kind == "new" && window != null) {
       Chat.presentRoot(window)
       Chat.watch()
+    } else {
+      screen.write(keys.mouseOff() + paste.off())
+      chat.inheritSurface()
     }
   }
   return landing

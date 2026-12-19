@@ -64,6 +64,7 @@ function prepareRootWindow(state: AppStateStore.AppState, capture: bool, pointer
   const now = clock.now()
   const print = pendingInput.fingerprint(state.composer)
   window.draft = { seen: print, changedAt: now, saved: print }
+  window.away = false
   const draw = renderer.prepare(window, now)
   return { window, draw, modes: entered(keyboard, capture, system, false) }
 }
@@ -101,7 +102,7 @@ door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
   app = root.window
   born += 1
   inputStage = "root"
-  screen.write(root.modes)
+  screen.write(keys.mouseOff() + paste.off() + root.modes)
   const draw = root.draw
   if (draw != null) {
     renderer.present(draw, now)
