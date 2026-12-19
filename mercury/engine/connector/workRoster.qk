@@ -32,9 +32,9 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
   if (seat.selector != "") {
     row.model = seat.selector
   }
-  const kept = crew.current(agent.name)
-  if (kept != null && kept.wanted != "") {
-    row.effort = kept.wanted
+  const effort = crew.wantedEffort(agent.name)
+  if (effort != "") {
+    row.effort = effort
   }
   row.toolUses = seat.tools
   const doing = seat.doing != "" ? seat.doing : seat.lastDoing ?? ""
