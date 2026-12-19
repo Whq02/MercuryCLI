@@ -112,7 +112,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [] }
+  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, handler: -1, exits: [], given: [], lifts: [], lends: [], locals: [], caught: [], blind: 0 }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
@@ -121,6 +121,17 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   const argc = start && params.length > 1 ? 1 : params.length
   let p = piece(start ? "main.main" : t.nodes[fn].target, argc, ast.home(t, fn))
   const failures: int[] = start ? b.escaping.keys() : []
+  if (t.nodes[fn].tag == tag.ARROW) {
+    p.blind = 1
+  } else if (!start) {
+    for (const failed of ast.tail(t, fn, 4)) {
+      if (t.nodes[failed].tok != t.nodes[fn].tok) {
+        for (const key of syntax.members(t.types[t.nodes[failed].ty])) {
+          p.caught.push(key)
+        }
+      }
+    }
+  }
   if (t.lines.length > 0) {
     dwarf.mark(t, p, t.nodes[fn].tok)
   }

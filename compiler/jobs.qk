@@ -683,7 +683,8 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>,
       ilist.load(q, 1)
       ilist.data(q, path)
       ilist.number(q, line)
-      pause(q, stops, "rt_job.join", 6)
+      ilist.data(q, text)
+      pause(q, stops, "rt_job.join", 7)
       settle(q, words, depth - 1, handler)
     } else if (code == opcode.LOAD) {
       cell(q, n)
@@ -744,6 +745,7 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.drop(q)
   jobemit.shapes(t, q)
   jobemit.faults(t, q)
+  jobemit.words(t, b, q)
   ilist.heap(q)
   ilist.func(q, STEP)
   ilist.call(q, "rt_job.stepper", 2)

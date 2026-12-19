@@ -297,6 +297,7 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   if (exit.stop >= 0) {
     p.handler = failed
+    p.blind += 1
     p.exits.push(exit)
   }
   closures.rewrap(t, p, id)
@@ -305,6 +306,7 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.here(p, left)
   if (exit.stop >= 0) {
     p.handler = outer
+    p.blind -= 1
     p.exits.pop()
     release(t, p, exit)
     ilist.jump(p, done)

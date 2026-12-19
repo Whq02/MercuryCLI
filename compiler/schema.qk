@@ -167,7 +167,9 @@ type Piece = {
   given: int[],
   lifts: int[],
   lends: int[],
-  locals: dwarfvalues.Local[]
+  locals: dwarfvalues.Local[],
+  caught: string[],
+  blind: int
 }
 
 type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table }

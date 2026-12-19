@@ -1,3 +1,5 @@
+const DOOR_FAILURES = ["faults.NotFound", "faults.Denied", "faults.Locked", "faults.Exists", "faults.Missing", "faults.Unreachable", "faults.TimedOut", "faults.Closed", "faults.Untrusted", "faults.Taken", "faults.Status", "shell.NotStarted", "json.BadJson", "json.Mismatch", "rt_secrets.Exposed", "rt_secrets.Denied"]
+
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const operand = t.nodes[id].kids[0]
   if (t.nodes[id].target == builtin.SURE) {
@@ -7,7 +9,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   if (t.nodes[id].text == "await") {
     emitexpr.value(t, b, p, operand)
-    p.ops.push(opcode.AWAIT)
+    if (p.blind > 0) {
+      p.ops.push(opcode.AWAIT)
+    } else {
+      p.ops.push(opcode.AWAIT | p.texts.length << 8)
+      p.texts.push(`|${p.caught.join("|")}|`)
+    }
     ilist.check(p, p.handler)
     holds.lent(p, t.nodes[id].ty)
     return
@@ -71,6 +78,31 @@ function faults(t: schema.Tree, mut p: schema.Piece) {
       ilist.heap(p)
       ilist.shape(p, ast.typeDeclArms(t, root)[0])
       ilist.call(p, "rt_job.faults", 2)
+      ilist.drop(p)
+    }
+  }
+}
+
+function words(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {
+  for (const key of DOOR_FAILURES) {
+    const decl = b.symbols.get(key)
+    if (decl == null) {
+      continue
+    }
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      if (t.nodes[arm].ty == 0) {
+        continue
+      }
+      let text = `${key}|${t.nodes[decl].text}`
+      for (const field of t.nodes[arm].kids) {
+        const ty = t.nodes[field].ty
+        const form = t.forms[ty]
+        text = `${text}|${t.nodes[field].text}=${form == typekey.INT || form == typekey.BOOL ? "i" : typekey.primitive(ty) && form != typekey.FLOAT ? "t" : "x"}`
+      }
+      ilist.heap(p)
+      ilist.shape(p, arm)
+      ilist.data(p, text)
+      ilist.call(p, "rt_job.words", 3)
       ilist.drop(p)
     }
   }

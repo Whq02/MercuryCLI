@@ -29,6 +29,7 @@ const FAULTS = 152
 const READING = 160
 const ALL = 168
 const POOL = 176
+const WORDS = 688
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -61,7 +62,8 @@ const PATH = 176
 const LINED = 184
 const AHEAD = 192
 const ABACK = 200
-const TASK = 208
+const ALLOW = 208
+const TASK = 216
 
 const KIND = 0
 const HANDLE = 8
@@ -175,6 +177,7 @@ function create(h: int, f: int, g: int, inner: int, gives: int): int {
   store(task + HARD, 0)
   store(task + HELD, 0)
   store(task + AWAITS, 0)
+  store(task + ALLOW, 0)
   const first = load(state + ALL)
   store(task + AHEAD, first)
   store(task + ABACK, 0)
@@ -210,7 +213,7 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
   if (namedRoots == 0 || first != 0 && load(first + layout.LENGTH) == 8 && load(first + layout.TEXT) == 0x64726f6365722d2d) {
     input = rt_journal.begin(h, args, program)
   }
-  const state = rt_heap.alloc(h, POOL + 512)
+  const state = rt_heap.alloc(h, WORDS + 8)
   store(h + STATE, state)
   store(state + PROGRAM, program)
   store(state + SHAPES, rt_list.make(h, 0, 16))
@@ -329,23 +332,108 @@ function named(h: int, f: int, code: int, count: int, words: int, gives: int, he
   return again(h, f, pc)
 }
 
-function deliver(state: int, task: int, source: int): int {
+function deliver(h: int, state: int, task: int, source: int): int {
   const f = load(task + FRAME)
-  push(f, rt_share.gain(load(source + FAULT)))
+  push(f, planned(h, state, task, rt_share.gain(load(source + FAULT))))
   push(f, load(source + VALUE))
   return queue(state, task)
 }
 
-function join(h: int, f: int, source: int, path: int, line: int, pc: int): int {
+function words(h: int, shape: int, text: int): int {
+  const state = load(h + STATE)
+  if (load(state + WORDS) == 0) {
+    store(state + WORDS, rt_list.make(h, 0, 32))
+  }
+  rt_list.push(h, load(state + WORDS), shape)
+  return rt_list.push(h, load(state + WORDS), text)
+}
+
+function worded(state: int, shape: int): int {
+  const list = load(state + WORDS)
+  const count = list == 0 ? 0 : load(list + layout.LENGTH)
+  for (let i = 0; i + 1 < count; i += 2) {
+    if (rt_list.get(list, i) == shape) {
+      return rt_list.get(list, i + 1)
+    }
+  }
+  return 0
+}
+
+function listed(allowed: int, text: int, size: int): bool {
+  const room = load(allowed + layout.LENGTH)
+  const from = allowed + layout.TEXT
+  for (let at = 0; at + size + 2 <= room; at += 1) {
+    if (load8(from + at) == 124 && load8(from + at + size + 1) == 124) {
+      let i = 0
+      while (i < size && load8(from + at + 1 + i) == load8(text + i)) {
+        i += 1
+      }
+      if (i == size) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function planned(h: int, state: int, task: int, failure: int): int {
+  const allowed = load(task + ALLOW)
+  if (failure == 0 || allowed == 0 || load(allowed + layout.LENGTH) == 0 || load(state + FAULTS) == 0) {
+    return failure
+  }
+  const said = worded(state, load(failure + layout.SHAPE))
+  if (said == 0) {
+    return failure
+  }
+  const size = load(said + layout.LENGTH)
+  const text = said + layout.TEXT
+  let at = 0
+  while (at < size && load8(text + at) != 124) {
+    at += 1
+  }
+  if (listed(allowed, text, at)) {
+    return failure
+  }
+  let start = at + 1
+  at = start
+  while (at < size && load8(text + at) != 124) {
+    at += 1
+  }
+  let what = rt_text.from(h, text + start, at - start)
+  let field = 0
+  while (at < size) {
+    start = at + 1
+    at = start
+    while (at < size && load8(text + at) != 124) {
+      at += 1
+    }
+    const kind = load8(text + at - 1)
+    const value = load(failure + layout.FIELDS + field * 8)
+    if (kind != 120) {
+      what = rt_text.join(h, rt_text.join(h, what, literal(" ")), rt_text.from(h, text + start, at - start - 1))
+      what = rt_text.join(h, what, kind == 116 ? rt_text.quote(h, value) : rt_num.text(h, value))
+    }
+    field += 1
+  }
+  const fault = rt_record.make(h, load(state + FAULTS))
+  store(fault + layout.SHARED, 0)
+  store(fault + layout.FIELDS, what)
+  store(fault + layout.FIELDS + 8, load(task + LINED) == 0 ? literal("") : rt_text.join(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED))))
+  rt_share.lose(h, failure)
+  return fault
+}
+
+function join(h: int, f: int, source: int, path: int, line: int, allowed: int, pc: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   store(f + PC, pc)
   store(source + SEEN, 1)
-  if (load(source + FRAME) == 0) {
-    return deliver(state, task, source)
-  }
+  store(task + ALLOW, allowed)
   store(task + PATH, path)
   store(task + LINED, line)
+  if (load(source + FRAME) == 0) {
+    return deliver(h, state, task, source)
+  }
   let ahead = source
   let left = load(state + LIVE)
   while (ahead != 0 && ahead != task && left > 0) {
@@ -389,7 +477,7 @@ function settle(h: int, state: int, task: int, value: int): int {
   while (waiter != 0) {
     const rest = load(waiter + NEXT)
     store(waiter + AWAITS, 0)
-    deliver(state, waiter, task)
+    deliver(h, state, waiter, task)
     waiter = rest
   }
   store(task + WAITING, 0)
