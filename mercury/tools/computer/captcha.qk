@@ -1,10 +1,6 @@
 type CaptchaSight = "challenge" | "widget" | "none"
 
-const CAPTCHA_WIDGET_NOTE = "note: the page carries a captcha widget; a badge is not a challenge and never stops an act"
-const CAPTCHA_CHALLENGE_NOTE = "a human-verification challenge is on screen: the next act asks the operator to complete it themselves or to let you try it; captcha: true on the act asks at once"
-const CAPTCHA_GRANTED_NOTE = "a human-verification challenge is on screen; the operator allowed you to try it in this window"
-const CAPTCHA_OPERATOR_COMPLETES = "a human-verification challenge is on screen and the operator will complete it themselves \u{2014} wait until it is gone, then re-issue"
-const CAPTCHA_ASK_UNAVAILABLE = "a human-verification challenge is on screen and no permission host can ask the operator \u{2014} re-issue with captcha: true once one can, or let the operator complete it, then re-issue"
+const CAPTCHA_OPERATOR_COMPLETES = computerResultWords.CAPTCHA_OPERATOR_COMPLETES.today
 const CAPTCHA_QUESTION = "a human-verification challenge is on screen: complete it yourself and Mercury carries on, or allow Mercury to try it in this window until the challenge is gone"
 
 const CHALLENGE = regex.compile("verify\\s+(?:that\\s+)?you\\s+are\\s+(?:a\\s+)?human|verify\\s+you\\s+are\\s+not\\s+a\\s+robot|i(?:['\u{2019}]m|\\s+am)\\s+not\\s+a\\s+robot|i\\s+am\\s+human|are\\s+you\\s+a\\s+robot|select\\s+all\\s+(?:the\\s+)?(?:images|squares)", "i")
@@ -40,9 +36,9 @@ function treeSight(tree: desktopDriver.DesktopTree, bounds: desktopDriver.Deskto
   return sight
 }
 
-function captchaNote(sight: CaptchaSight, granted: bool): string {
+function captchaNote(sight: CaptchaSight, granted: bool): resultText.Pair | null {
   if (sight == "challenge") {
-    return granted ? CAPTCHA_GRANTED_NOTE : CAPTCHA_CHALLENGE_NOTE
+    return granted ? computerResultWords.CAPTCHA_GRANTED_NOTE : computerResultWords.CAPTCHA_CHALLENGE_NOTE
   }
-  return sight == "widget" ? CAPTCHA_WIDGET_NOTE : ""
+  return sight == "widget" ? computerResultWords.CAPTCHA_WIDGET_NOTE : null
 }

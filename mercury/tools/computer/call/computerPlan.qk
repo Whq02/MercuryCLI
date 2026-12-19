@@ -1,4 +1,5 @@
-type ClippedEnd = { field: "point" | "target", element: desktopDriver.DesktopTreeElement, words: string, label: string }
+type ClippedEnd = { field: "point" | "target", element: desktopDriver.DesktopTreeElement, words: resultText.Pair, label: string }
+type Aim = { field: "point" | "target", element: desktopDriver.DesktopTreeElement, label: string }
 
 type ActPlan = {
   point: desktopDriver.DesktopPoint | null,
@@ -22,14 +23,12 @@ type PlanRead = { kind: "plan", plan: ActPlan } | { kind: "refusal", refusal: re
 
 type FrontBack = { front: desktopDriver.DesktopApplication, returned: string }
 
-type Scrolled = { kind: "scrolled", element: desktopDriver.DesktopTreeElement, road: string } | { kind: "refusal", refusal: string }
+type Scrolled = { kind: "scrolled", element: desktopDriver.DesktopTreeElement, road: string } | { kind: "refusal", refusal: resultText.Pair } | { kind: "interrupted" }
 
-type ChallengeVerdict = { verdict: "deny", text: string } | { verdict: "allow" } | { verdict: "ask", decision: permissions.PermissionResult }
+type ChallengeVerdict = { verdict: "deny", text: resultText.Pair } | { verdict: "allow" } | { verdict: "ask", decision: permissions.PermissionResult }
 
 const TTY_CHECKED = "\nWindow ownership checked by tty."
 const AIMED_ACTS = ["click", "doubleClick", "rightClick", "move", "drag", "file"]
-const UNSCROLLED = "the pane has no scroll action and the wheel moved nothing"
-const SCROLL_TAIL = " \u{2014} scroll it into view first"
 const EDGE_REACH_PT = 2.0
 
 function backFromOwnTerminal(driver: desktopDriver.DesktopDriver, judged: desktopSession.DesktopJudgedApp, front: desktopDriver.DesktopApplication): desktopDriver.DesktopApplication | null uses files, shell, clock, screen, random {
@@ -84,17 +83,17 @@ function settleActPoints(driver: desktopDriver.DesktopDriver, input: computerSch
   if (!AIMED_ACTS.includes(input.action) || clickable == null) {
     return null
   }
-  let ends: ClippedEnd[] = []
+  let ends: Aim[] = []
   const element = plan.element
   if (element != null && plan.point != null && (input.target != null || input.ref != null)) {
-    ends.push({ field: "point", element, words: "", label: "its" })
+    ends.push({ field: "point", element, label: "its" })
   }
   const toTarget = input.toTarget
   const before = plan.beforeTree
   if (input.action == "drag" && toTarget != null && before != null) {
     const other = fastRoad.targetElement(before, toTarget, map, null)
     if (other.kind == "element") {
-      ends.push({ field: "target", element: other.element, words: "", label: `${metaComputer.targetWords(toTarget)}'s` })
+      ends.push({ field: "target", element: other.element, label: `${metaComputer.targetWords(toTarget)}'s` })
     }
   }
   for (const end of ends) {
@@ -133,14 +132,11 @@ function settleActPoints(driver: desktopDriver.DesktopDriver, input: computerSch
   return null
 }
 
-function bare(words: string): string {
-  return words.replaceAll(SCROLL_TAIL, "")
-}
-
-function stillClipped(where: string, road: string, still: string, moved: bool): string {
-  const now = bare(still)
-  const advice = still.includes("display's edge") ? "move or resize the window so the target lies on the screen, or scroll the page further, then re-issue" : "it may be collapsed or covered: take a screenshot"
-  return `${where}; it was scrolled (${road}) and ${!moved && now == where ? "did not move" : `is still clipped: ${now}`} \u{2014} ${advice}`
+function stillClipped(where: resultText.Pair, road: string, still: fastRoad.Clip, moved: bool): resultText.Pair {
+  const advice = still.displayEdge ? computerResultWords.CLIP_ADVICE : computerResultWords.CLIP_CHECK
+  const fixed = !moved && still.location.today == where.today
+  const status = resultText.format(fixed ? computerResultWords.CLIP_FIXED : computerResultWords.CLIP_PART, [["road", road]])
+  return fixed ? computerResult.join([where, status, advice]) : computerResult.join([where, status, still.location, " \u{2014} ", advice])
 }
 
 function usableRowFrame(row: desktopDriver.DesktopTreeElement): bool {
@@ -148,28 +144,27 @@ function usableRowFrame(row: desktopDriver.DesktopTreeElement): bool {
   return frame != null && fastRoad.finiteFrame(frame) && frame.width > 0.0 && frame.height > 0.0
 }
 
-function scrollIntoView(driver: desktopDriver.DesktopDriver, front: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, clipped: string, screens: fastRoad.ScreenFacts | null): Scrolled uses files, shell, clock, screen {
-  const where = bare(clipped)
+function scrollIntoView(driver: desktopDriver.DesktopDriver, front: desktopDriver.DesktopApplication, tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, where: resultText.Pair, screens: fastRoad.ScreenFacts | null): Scrolled uses files, shell, clock, screen {
   const scroll = driver.scrollToVisible
   if (scroll == null) {
-    return { kind: "refusal", refusal: `${where}${SCROLL_TAIL} (this desktop driver cannot scroll an element into view)` }
+    return { kind: "refusal", refusal: computerResult.join([where, computerResultWords.SCROLL_UNAVAILABLE]) }
   }
   const sources = element.sourceIndices
   const source = sources != null && sources.length > 0 ? sources[0] : -1
   const asked = source >= 0 && source < tree.elements.length ? tree.elements[source] : element
   const answer = scroll(front, fastRoad.withOrdinal(tree, asked))
   if (answer.state != "ok") {
-    return { kind: "refusal", refusal: answer.error.kind == "aborted" ? computerWords.interruptedText("scroll") : `${where}; scrolling it into view failed: ${answer.error.note}` }
+    return answer.error.kind == "aborted" ? { kind: "interrupted" } : { kind: "refusal", refusal: computerResult.join([where, resultText.format(computerResultWords.SCROLL_FAILED, [["why", answer.error.note]])]) }
   }
   const receipt = answer.value
   const road = receipt.road
   const wheeledNothing = road == "wheel" && receipt.note == null && receipt.frame == element.frame
   if (!receipt.scrolled || road == null || wheeledNothing) {
-    return { kind: "refusal", refusal: `${where}; it did not scroll into view (${receipt.note ?? UNSCROLLED}) \u{2014} it may be collapsed or covered: take a screenshot` }
+    return { kind: "refusal", refusal: computerResult.join([where, computerResultWords.SCROLL_MISSED, receipt.note == null ? computerResultWords.SCROLL_NONE : receipt.note, ") \u{2014} ", computerResultWords.CLIP_CHECK]) }
   }
   const frame = receipt.frame
   if (frame == null) {
-    return { kind: "refusal", refusal: `${where}; it was scrolled (${road}) but its frame could not be read afterwards \u{2014} take a screenshot and use its pixels` }
+    return { kind: "refusal", refusal: computerResult.join([where, resultText.format(computerResultWords.SCROLL_LOST, [["road", road]])]) }
   }
   let moved = element
   moved.offscreen = null
@@ -202,11 +197,13 @@ function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerS
   let scrolledEnds: string[] = []
   for (const end of ends) {
     const scrolled = scrollIntoView(driver, front, tree, end.element, end.words, plan.screens)
+    if (scrolled.kind == "interrupted") {
+      return computerResult.interrupted("scroll")
+    }
     if (scrolled.kind == "refusal") {
-      if (scrolled.refusal == computerWords.interruptedText("scroll")) {
-        return scrolled.refusal
-      }
-      return `${input.action} refused: ${end.label}: ${scrolled.refusal}${scrolledEnds.length > 0 ? ` (${scrolledEnds.join(", ")} was scrolled into view first)` : ""}`
+      const prefix = `${input.action} refused: ${end.label}: `
+      const prior = resultText.format(computerResultWords.SCROLL_FIRST, [["ends", scrolledEnds.join(", ")]])
+      return computerResult.join([prefix, scrolled.refusal, scrolledEnds.length > 0 ? prior : ""])
     }
     plan.scrolled = scrolled.road
     scrolledEnds.push(end.label)
@@ -243,12 +240,12 @@ function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerS
         found = sorted[0]
       }
       if (found == null) {
-        return `${input.action} refused: ${end.label}: ${bare(end.words)}; it was scrolled (${scrolled.road}) but it is not where the window's tree shows it afterwards \u{2014} take a screenshot and use its pixels`
+        return computerResult.join([`${input.action} refused: ${end.label}: `, end.words, resultText.format(computerResultWords.SCROLL_STALE, [["road", scrolled.road]])])
       }
       settled = found
       const still = fastRoad.clippedWords(tree, settled, front.bounds, plan.screens)
       if (still != null) {
-        return `${input.action} refused: ${end.label}: ${stillClipped(bare(end.words), scrolled.road, still, end.element.frame != settled.frame)}`
+        return computerResult.join([`${input.action} refused: ${end.label}: `, stillClipped(end.words, scrolled.road, still, end.element.frame != settled.frame)])
       }
     }
     const frame = settled.frame ?? { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
@@ -265,7 +262,7 @@ function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerS
     const target = input.target
     const toTarget = input.toTarget
     if (target == null || toTarget == null) {
-      return `drag refused: ${scrolledEnds.join(" and ")} was scrolled into view, so the drag's pixel end is stale \u{2014} take a screenshot and re-issue, or name both ends as targets`
+      return resultText.format(computerResultWords.DRAG_AGAIN, [["ends", scrolledEnds.join(" and ")]])
     }
     for (const field of ["point", "target"]) {
       const selector = field == "point" ? target : toTarget
@@ -275,7 +272,7 @@ function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerS
       }
       const still = fastRoad.clippedWords(tree, point.element, front.bounds, plan.screens)
       if (still != null) {
-        return `drag refused: the two ends are not in view together after scrolling (${metaComputer.targetWords(selector)}: ${bare(still)}) \u{2014} scroll first or drag in steps`
+        return computerResult.join([computerResultWords.DRAG_SEPARATE, metaComputer.targetWords(selector), ": ", still.location, computerResultWords.DRAG_STEPS])
       }
       if (field == "point") {
         plan.point = point.point
@@ -396,7 +393,7 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
     }
     if (elements.length != 1) {
       const which = elements.length == 0 ? "no element of the latest tree matches it now" : `${elements.length} elements match it now`
-      return `${input.action} refused: ref:${ref}: ${which} \u{2014} read the tree or find again${elements.length > 0 ? `\n${fastRoad.candidateWords(elements, map, 1)}` : ""}`
+      return computerResult.join([`${input.action} refused: ref:${ref}: ${which}`, computerResultWords.NEW_REF, elements.length > 0 ? `\n${fastRoad.candidateWords(elements, map, 1)}` : ""])
     }
     const element = elements[0]
     const point = fastRoad.targetPoint({ ...whole, elements: [element], truncated: false }, {}, map, null)
@@ -408,7 +405,7 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
       if (elementSight(element) == "challenge") {
         plan.captcha = "challenge"
       }
-      plan.clipped.push({ field: "point", element, words: clipped, label: `ref:${ref}` })
+      plan.clipped.push({ field: "point", element, words: clipped.location, label: `ref:${ref}` })
     }
     plan.point = point.point
     plan.element = element
@@ -437,7 +434,7 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
       if (elementSight(element) == "challenge") {
         plan.captcha = "challenge"
       }
-      plan.clipped.push({ field: field == "point" ? "point" : "target", element, words: clipped, label: metaComputer.targetWords(selector) })
+      plan.clipped.push({ field: field == "point" ? "point" : "target", element, words: clipped.location, label: metaComputer.targetWords(selector) })
     }
     if (field == "point") {
       plan.point = point.point
@@ -457,7 +454,7 @@ function windowOf(front: desktopDriver.DesktopApplication): computerGrant.Challe
 function challengeVerdict(input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, context: permissions.ToolPermissionContext) : ChallengeVerdict uses files, shell, clock, random {
   const rule = computerShot.ruleFor(context, "captcha")
   if (rule != null && rule.ruleBehavior == "deny") {
-    return { verdict: "deny", text: `${ruleReason.ruleSentence("Trying a human-verification challenge", "deny", rule)} The operator completes it \u{2014} wait until it is gone, then re-issue` }
+    return { verdict: "deny", text: computerResult.join([ruleReason.ruleSentence("Trying a human-verification challenge", "deny", rule), computerResultWords.CHALLENGE_DENIED]) }
   }
   if (computerGrant.challengeGranted(processState.getSessionId(), windowOf(front), clock.now()) != null || (rule != null && rule.ruleBehavior == "allow") || permissionMode.modeBypassesPermissions(context.mode)) {
     return { verdict: "allow" }
@@ -477,9 +474,9 @@ function challengeAction(action: string): string {
   return `${action} captcha`
 }
 
-function captchaLine(tree: desktopDriver.DesktopTree, app: desktopDriver.DesktopApplication): string uses random, clock {
+function captchaLine(tree: desktopDriver.DesktopTree, app: desktopDriver.DesktopApplication): computerResult.Words uses random, clock {
   const note = captcha.captchaNote(captcha.treeSight(tree, app.bounds), computerGrant.challengeGranted(processState.getSessionId(), windowOf(app), clock.now()) != null)
-  return note != "" ? `\n${note}` : ""
+  return note == null ? "" : computerResult.join(["\n", note])
 }
 
 function insideBounds(point: desktopDriver.DesktopPoint, bounds: desktopDriver.DesktopBounds): bool {

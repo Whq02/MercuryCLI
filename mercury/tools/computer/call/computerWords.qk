@@ -1,13 +1,5 @@
 type RefPick = { kind: "element", element: desktopDriver.DesktopTreeElement } | { kind: "refusal", refusal: resultText.Pair }
 
-function interruptedText(action: string): string {
-  return computerResult.interrupted(action).today
-}
-
-function interruptedAfterActText(action: string): string {
-  return computerResult.interrupted(action, true).today
-}
-
 function applicationWords(app: desktopDriver.DesktopApplication): string {
   const title = app.title
   return `${app.name}${title != null && title != "" ? ` \u{2014} ${title}` : ""}`
