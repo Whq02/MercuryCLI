@@ -300,7 +300,7 @@ function paint(mut b: Board) uses files, shell, screen {
   const body = id == "theme" ? themeBody(b, inner, rows) : id == "provider" ? providerBody(b, inner, rows) : id == "api-key" ? apiKeyCard(b.keySelect, b.keyTail, inner, columns) : id == "guardrails" ? guardrailsBody() : id == "terminal" ? terminalBody(b, inner) : trustBody(b, inner, rows)
   const footer = b.exitKey != "" ? ExitChordNotice.exitChordNoticeText(b.exitKey) : FOOTERS.get(id) ?? ""
   const tag = `${RAIL_LABELS.get(id) ?? id} \u{b7} ${b.index + 1}/${b.steps.length}`
-  const placed = MercurySetupFrame.frame("first run", tag, railSteps(b), id == "trust", footer, body, bootNotes.bootNotes(), b.notesOpen, columns, rows)
+  const placed = MercurySetupFrame.frame("first run", tag, railSteps(b), id == "trust", MercurySetupFrame.firstRunCardsCentred(), footer, body, bootNotes.bootNotes(), b.notesOpen, columns, rows)
   b.notesRow = placed.notesRow
   let lines: string[] = []
   for (let i = 0; i < rows; i += 1) {

@@ -50,11 +50,16 @@ function padded(text: string, inner: int): string {
   return `${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))}`
 }
 
-function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone: bool, footer: string, body: string[], notes: bootNotes.BootNote[], notesOpen: bool, columns: int, rows: int): Placed {
+function firstRunCardsCentred(): bool uses files, shell {
+  return wirecore.text(wirecore.at(settings.getInitialSettings(), "view"), "firstRunCards") != "top-left"
+}
+
+function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone: bool, centredByDesign: bool, footer: string, body: string[], notes: bootNotes.BootNote[], notesOpen: bool, columns: int, rows: int): Placed {
   const t = useMercuryTokens.tokens()
   const width = frameWidth(columns)
   const inner = width - 4
-  const border = trustTone ? t.cardBrown : t.accent
+  const trustInk = centredByDesign ? t.cardBrown : t.warning
+  const border = trustTone ? trustInk : t.accent
   const edge = (text: string) => color.paint(text, border)
   const row = (text: string) => `${edge("\u{2502}")} ${padded(text, inner)} ${edge("\u{2502}")}`
   const gap = rows >= 28 ? 1 : 0
@@ -80,7 +85,7 @@ function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone
     lines.push(row(color.paint(`${notesOpen ? menuFold.foldOpenLead() : menuFold.foldClosedLead()}${notes.length} boot note${notes.length == 1 ? "" : "s"}`, t.textMuted)))
     if (notesOpen) {
       for (const note of notes) {
-        lines.push(row(`${note.kind == "warn" ? color.paint(`${glyphs.GLYPH.warn} `, t.cardBrown) : color.paint("\u{b7} ", t.textMuted)}${color.paint(note.text, t.textSecondary)}`))
+        lines.push(row(`${note.kind == "warn" ? color.paint(`${glyphs.GLYPH.warn} `, trustInk) : color.paint("\u{b7} ", t.textMuted)}${color.paint(note.text, t.textSecondary)}`))
       }
     }
   }
@@ -90,7 +95,7 @@ function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone
   lines.push(row(color.paint(wrap.clip(footer, inner, "\u{2026}"), t.textMuted)))
   lines.push(edge(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`))
   const frameCap = max(8, rows - 1)
-  const centred = width <= columns && rows >= 28 && lines.length <= frameCap
+  const centred = centredByDesign && width <= columns && rows >= 28 && lines.length <= frameCap
   const top = centred ? max(0, (frameCap - lines.length + 1) / 2) : 0
   const leftAt = centred ? max(0, (columns - width + 1) / 2) : 0
   return { lines: lines.map(line => `${" ".repeat(leftAt)}${line}`), top, left: leftAt, width, notesRow: notesRow < 0 ? -1 : top + notesRow }
