@@ -491,7 +491,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     ilist.call(p, "rt_native.gemvQ5", args.length + 2)
   } else if (row.call == "rt_vector.gemm") {
     ilist.func(p, row.call)
-    ilist.call(p, "rt_native.matrix", args.length + 2)
+    ilist.call(p, row.name == "system.gemvBatch" ? "rt_native.gemvBatch" : "rt_native.matrix", args.length + 2)
   } else if (row.name.startsWith("jobs.") && row.call.startsWith("rt_handles.")) {
     ilist.number(p, jobemit.mix(0, jobtypes.result(t.types[typekey.base(t, t.plains[row.gives == "job" ? t.nodes[id].ty : t.nodes[args[0]].ty])])))
     ilist.call(p, row.call, 3)

@@ -35,6 +35,18 @@ door function transpose(src: int, dst: int, rows: int, cols: int, stride: int, p
 
 door function attention(q: int, k: int, v: int, out: int, rows: int, history: int, heads: int, scratch: int, packedStride: int, causal: bool = false, groupedKeys: bool = false) uses files, shell {
   const stride = heads * 64
+  if (rows == 1 && packedStride > 0) {
+    const scores = clock.ticks()
+    system.gemvBatch(q, k, scratch, history, 64, groupedKeys ? 64 : stride, heads, 64, groupedKeys ? history * 64 : 64, 0.125)
+    listen.note("net:f32.gemm", clock.ticks() - scores)
+    const probabilities = clock.ticks()
+    f32.softmax(scratch, history, heads)
+    listen.note("net:f32.softmax", clock.ticks() - probabilities)
+    const values = clock.ticks()
+    system.gemvBatch(scratch, v, out, 64, history, packedStride, heads, history, packedStride * 64, 1.0)
+    listen.note("net:value", clock.ticks() - values)
+    return
+  }
   for (let head = 0; head < heads; head += 1) {
     const base = head * 64 * 4
     const began4 = clock.ticks()
@@ -69,7 +81,8 @@ type State = { block: int, key: int, value: int, crossK: int, crossV: int, enc: 
 door function allocate(m: tensor.Model): State uses shell {
   const a = 4 * m.dim * m.frames
   const b = 4 * m.dim * m.text
-  const attentionSpace = 4 * m.frames * m.frames
+  const history = m.frames > m.text ? m.frames : m.text
+  const attentionSpace = 4 * (m.frames * m.frames > m.heads * history ? m.frames * m.frames : m.heads * history)
   return { block: system.memory(7 * a), key: system.memory(m.layers * b), value: system.memory(m.layers * b), crossK: system.memory(m.layers * a), crossV: system.memory(m.layers * a), enc: system.memory(a), hidden: system.memory(b), scratch: system.memory(attentionSpace), logits: system.memory(4 * m.classes) }
 }
 
