@@ -1,0 +1,27 @@
+type Source = "task" | "monitor" | "wake" | "hook" | "reminder" | "report"
+
+type Notice = { kind: "notice", source: Source, text: string }
+
+function task(text: string): Notice {
+  return { kind: "notice", source: "task", text }
+}
+
+function monitor(text: string): Notice {
+  return { kind: "notice", source: "monitor", text }
+}
+
+function wake(text: string): Notice {
+  return { kind: "notice", source: "wake", text }
+}
+
+function hook(text: string): Notice {
+  return { kind: "notice", source: "hook", text }
+}
+
+function reminder(text: string): Notice {
+  return { kind: "notice", source: "reminder", text }
+}
+
+function report(text: string): Notice {
+  return { kind: "notice", source: "report", text }
+}
