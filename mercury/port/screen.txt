@@ -1077,3 +1077,4 @@ src/screen/samples/samplesListText.ts -> mercury/screen/samples/samplesListText.
 src/screen/samples/SamplesListView.tsx -> mercury/screen/samples/SamplesListView.qk (a card at the input; the rows are read again on each turn of the chat loop while it is open)
 src/screen/messages/RowErrorBoundary.tsx -> mercury/screen/messages/RowErrorBoundary.qk (a boundary awaits a spawned draw and keeps its row broken once it faults; no row is drawn through it yet)
 src/screen/messages/HookProgressMessage.tsx -> mercury/screen/messages/HookProgressMessage.qk (drawn by no tool row yet: no hook_progress frame reaches the screen)
+src/screen/messages/ResumeRecapCard.tsx -> mercury/screen/messages/ResumeRecapCard.qk (drawn by nothing yet: hopIntoSession makes no recap)
