@@ -1,5 +1,7 @@
 type RowScope = { session_id: string, turn: int, parent_call_id: string }
 
+type ToolUpdateFacts = { callId: string, tick: int, source: "shell" | "powershell", line: string | null, elapsedS: int | null, lines: int | null, bytes: int | null, budgetMs: int | null }
+
 type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], agents: string[], skills: string[], extensions: json.Value[], toolsWithheld?: json.Value[] }
 
 type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[] }
@@ -109,6 +111,35 @@ function toolResultRow(scope: RowScope, callId: string, status: "ok" | "error" |
 
 function toolStartRow(scope: RowScope, callId: string): json.Value {
   return scoped(scope, { type: jsonvalue.text("tool_start"), call_id: jsonvalue.text(callId) })
+}
+
+function toolUpdateRow(scope: RowScope, facts: ToolUpdateFacts): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", jsonvalue.text("tool_update"))
+  fields.set("call_id", jsonvalue.text(facts.callId))
+  fields.set("tick", jsonvalue.number(facts.tick))
+  fields.set("source", jsonvalue.text(facts.source))
+  const line = facts.line
+  if (line != null) {
+    fields.set("line", jsonvalue.text(line))
+  }
+  const elapsed = facts.elapsedS
+  if (elapsed != null) {
+    fields.set("elapsed_s", jsonvalue.number(elapsed))
+  }
+  const lines = facts.lines
+  if (lines != null) {
+    fields.set("lines", jsonvalue.number(lines))
+  }
+  const bytes = facts.bytes
+  if (bytes != null) {
+    fields.set("bytes", jsonvalue.number(bytes))
+  }
+  const budget = facts.budgetMs
+  if (budget != null) {
+    fields.set("budget_ms", jsonvalue.number(budget))
+  }
+  return scoped(scope, fields)
 }
 
 function stepRow(scope: RowScope, messageId: string, model: string, stopReason: string | null, usage: dialog.Usage): json.Value {
