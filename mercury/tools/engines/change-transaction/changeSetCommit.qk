@@ -7,7 +7,7 @@ type CommitTarget = { canonicalPath: string, originalDigest: string, plannedDige
 
 type CommitRequest = { ownerKey: string, source: string, planDigest: string, targets: CommitTarget[] }
 
-type CommitOutcome = { kind: "committed" | "replayed" | "stale" | "cancelled" | "in-flight" | "failed-restored" | "indeterminate", changedPaths: string[], operationId: string, stalePaths: string[], reason: string, divergedPaths: string[], landedPaths: string[] }
+type CommitOutcome = { kind: "committed" | "replayed" | "stale" | "cancelled" | "in-flight" | "failed-restored" | "indeterminate", changedPaths: string[], operationId: string, stalePaths: string[], reason: string, divergedPaths: string[], landedPaths: string[], leasesWrittenThrough?: string[] }
 
 type JournalTarget = { path: string, originalDigest: string, plannedDigest: string, bundleFile: string, kind: CommitTargetKind }
 
@@ -284,6 +284,22 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
   if (stalePaths.length > 0) {
     return { ...outcome("stale"), stalePaths }
   }
+  const operator = req.source == OPERATOR_SOURCE
+  const acting = leaseHolders.acting(operator ? "" : req.ownerKey)
+  let leasesWrittenThrough: string[] = []
+  for (const t of req.targets) {
+    const refusal = leaseGate.leaseRefusalFor(paths.dirname(filesPath.style(), t.canonicalPath), [t.canonicalPath], acting)
+    if (refusal == null) {
+      continue
+    }
+    if (!operator) {
+      return { ...outcome("failed-restored"), reason: `${refusal.message} Nothing was written` }
+    }
+    if (refusal.kind == "held") {
+      const holder = refusal.heldBy
+      leasesWrittenThrough.push(`${refusal.leasedPath ?? refusal.target} (agent ${holder?.agentId ?? "unknown"}, session ${holder?.sessionId ?? "unknown"}, pid ${holder?.pid ?? 0})`)
+    }
+  }
   let hex = ""
   for (const byte of random.bytes(8)) {
     hex += "0123456789abcdef"[byte >> 4]
@@ -354,7 +370,7 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
     }
     writeJournal({ ...entry, state: "committed", changedPaths, at: clock.now() })
     compactChangeSetBundles(req.planDigest.slice(0, 16))
-    return { ...outcome("committed"), changedPaths, operationId }
+    return { ...outcome("committed"), changedPaths, operationId, leasesWrittenThrough: leasesWrittenThrough.length == 0 ? null : leasesWrittenThrough }
   }
   let unrestored: string[] = []
   for (let i = touched.length - 1; i >= 0; i -= 1) {

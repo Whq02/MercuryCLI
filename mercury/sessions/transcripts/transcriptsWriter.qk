@@ -1001,6 +1001,7 @@ function forkRecord(record: string, sessionId: string): string | null uses files
     return null
   }
   files.chmod(path, 0o600) catch { }
+  fileHistory.copyFileHistoryForResume(transcriptReader.past(record).fileHistorySnapshots, from, sessionId)
   return path
 }
 

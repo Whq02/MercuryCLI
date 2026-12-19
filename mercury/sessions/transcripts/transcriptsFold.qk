@@ -143,7 +143,8 @@ function step(mut st: FoldState, entry: Map<string, json.Value>) fails json.BadJ
       const replaced: pruneToolResults.Replaced[] = json.parse(json.stringify(entryCodec.orList(entry.get("replacements"))))
       st.prunes.push(replaced)
     case "file-history-snapshot":
-      st.snapshots.set(rowGraph.str(entry.get("messageId")), entry)
+      const id = wirecore.text(entry.get("snapshot"), "messageId")
+      st.snapshots.set(id == "" ? rowGraph.str(entry.get("messageId")) : id, entry)
   }
 }
 

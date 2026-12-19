@@ -645,7 +645,7 @@ src/tools/glob/prompt.ts -> mercury/prompts.qk (GLOB_DESCRIPTION; the name is to
 src/tools/grep/prompt.ts -> mercury/tools/grep/grepPrompt.qk
 src/tools/task-stop/stopSettlement.ts -> mercury/tools/task-stop/stopSettlement.qk
 src/tools/write/rowRewind.ts -> mercury/tools/write/rowRewind.qk
-src/tools/write/structuredTargets.ts -> mercury/tools/write/structuredTargets.qk (a zip entry is written and edited whole, deflated by library/zlib; a SQLite row is written, inserted, edited and deleted through mercury/platform/files/sqliteWrite.qk, a SQLite page writer written here in place of node:sqlite, under SQLite's own locks, with its rollback journal or write-ahead log and its NOT NULL, CHECK, UNIQUE, STRICT and foreign key checks; a row whose write would run a trigger or a cascading foreign key, a WITHOUT ROWID or generated-column table, a partial or expression index, an auto-vacuum file and a hot journal are refused by name)
+src/tools/write/structuredTargets.ts -> mercury/tools/write/structuredTargets.qk, mercury/tools/write/sqliteWrite.mjs (zip rewrites, SQLite savepoints, row and schema rechecks, read-back, trigger and foreign-key effects)
 src/tools/glob/call.ts -> mercury/tools/glob/globCall.qk
 src/tools/glob/glob.ts -> mercury/tools/glob/globSearch.qk
 src/tools/grep/call.ts -> mercury/tools/grep/grepCall.qk (output_mode "ranked" waits on rankedSearch.qk, NotYet inside)

@@ -147,6 +147,7 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
       }
     }
     processState.switchSession(claimed.sid)
+    fileHistory.fileHistoryRestoreStateFromSnapshots(resumed.fileHistorySnapshots)
     runnerPorts.resumed(claimed.sid)
     runnerRows.resumedAt(priorTurnCount(resumed.history))
   } else {

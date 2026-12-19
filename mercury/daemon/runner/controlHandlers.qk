@@ -69,6 +69,9 @@ function handleRewindSession(params: json.Value): json.Value uses files, shell, 
       return refusedRewind(mode, restored.kind == "" ? "restore-failed" : restored.kind, restored.detail)
     }
     receipt.set("code", codeOf(restored))
+    if (restored.detail != "") {
+      receipt.set("detail", jsonvalue.text(restored.detail))
+    }
     restoredFiles = restored.changed.length
     if (!wantsConversation && restoredFiles == 0) {
       receipt.set("outcome", jsonvalue.text("noop"))
@@ -120,6 +123,9 @@ function handleFileRestoreSession(params: json.Value): json.Value uses files, sh
     out.set("dry_run", { kind: "bool", bool: true })
   }
   out.set("code", codeOf(result))
+  if (result.detail != "") {
+    out.set("detail", jsonvalue.text(result.detail))
+  }
   return { kind: "map", map: out }
 }
 

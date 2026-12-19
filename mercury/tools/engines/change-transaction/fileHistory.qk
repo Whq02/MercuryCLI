@@ -262,7 +262,7 @@ function fileHistoryRestoreStateFromSnapshots(given: json.Value[]) uses files, s
   }
   let tracked: string[] = []
   let snapshots: FileHistorySnapshot[] = []
-  for (const raw of given) {
+  for (const raw of given.slice(max(0, given.length - MAX_SNAPSHOTS))) {
     let backups: Map<string, FileHistoryBackup> = new Map()
     const rows = entryCodec.object(wirecore.at(raw, "trackedFileBackups")) ?? new Map()
     for (const [key, row] of rows) {
@@ -473,7 +473,9 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
         fileStateCache.set(opts.seat, t.canonicalPath, fileStateCache.held(t.plannedBytes.split("\r\n").join("\n"), stats == null ? clock.now() : stats.modified / 1000000, null, null, false, false))
       }
       putFileHistoryState({ ...fileHistoryState(), rewindUndo: undoNext })
-      return { ok: true, changed, insertions, deletions, dryRun: false, kind: "", paths: [], detail: "" }
+      const leases = outcome.leasesWrittenThrough
+      const detail = leases == null ? "" : `the restore wrote through file leases: ${leases.join("; ")}`
+      return { ok: true, changed, insertions, deletions, dryRun: false, kind: "", paths: [], detail }
     }
     case "stale":
       return restoreRefused("drift", outcome.stalePaths, `${listPaths(outcome.stalePaths)} changed while the restore was being prepared — nothing was restored; /rewind again`)
@@ -486,6 +488,23 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
     case "indeterminate":
       return restoreRefused("restore-failed", outcome.divergedPaths, `the restore was interrupted: ${outcome.landedPaths.length} file(s) restored, ${listPaths(outcome.divergedPaths)} could not be put back without overwriting later bytes (${outcome.reason}) — the tree is mixed; check those files by hand`)
   }
+}
+
+function copyFileHistoryForResume(snapshots: json.Value[], from: string, to: string) uses files, shell {
+  if (from == to || snapshots.length == 0) {
+    return
+  }
+  let names: Set<string> = new Set()
+  for (const snapshot of snapshots) {
+    const rows = entryCodec.object(wirecore.at(snapshot, "trackedFileBackups")) ?? new Map()
+    for (const row of rows.values()) {
+      const name = wirecore.text(row, "backupFileName")
+      if (name != "") {
+        names.add(name)
+      }
+    }
+  }
+  bringBackups([...names], from, to)
 }
 
 function bringBackups(names: string[], from: string, to: string) uses files, shell {

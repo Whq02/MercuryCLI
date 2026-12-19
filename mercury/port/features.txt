@@ -103,7 +103,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - a session's minted title · the board's title after the first reply · screen/concourse-model/sessionTitleMint.qk · seen with a real model (144ded2e5): the title shows during the first turn; not seen beside today's
 
 - a chat born in the daemon that outlives its window · New Session · daemon · on main; seen by the daemon lane
-- /rewind · /rewind · screen/rewind-picker · on main end to end (lane note)
+- /rewind · pick a prompt to restore, branch, rerun or summarise from it · screen/rewind-picker, commands/rewind · branch leaves the source unchanged; rerun stages the prompt for Enter (229f51b79)
 - a crewmate launched by the lead, its row, its notice · the Crewmate tool · tools/crewmate, crew · equal on the scripted wave beside today's, the notice's "records Mercury observed" block with it (1edc11d0)
 - a wave run from a monitor: a lead on rows launching, answering, stopping and resuming crewmates · `quicksilver run --input rows --format rows` · daemon/runner/runLaunch.qk, crew.qk · equal on the scripted wave beside today's (7048f6e5)
 - typed records on a brief, a resume or a board post · `payloads` on Crewmate, ResumeCrewmate, CrewBoard · crew/payloads/payloadContracts.qk · equal for declared records; passing on observed ones with {schema, from}: not seen
@@ -332,3 +332,5 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - large MCP replies · a tool that returns 2 MB · integrations/mcp/client/mcpResults, engine/tool-dispatch/toolResultStorage · equal (266363fb4): the whole answer in tool-results, a preview and the Read call
 A new effort in the live model list does not stop a turn at max. · equal · a8c58bcf0
 - crop and enlarge part of an image · Read a picture with crop and scale · platform/images/imageProcessor.qk · equal 99d1526f0 8759ade7d
+- delete a SQLite row · Read db.sqlite:table/key then Write db.sqlite:table/key#delete with DELETE · tools/write/sqliteWrite.mjs · equal: cascades, triggers, WITHOUT ROWID and restricted delete rollback (78f1d56ae)
+- edit an unread file while a second session is live · Edit the one matching string · tools/edit/call/readKnowledge · equal: names the other session before any change (a54e847ab)
