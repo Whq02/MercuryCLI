@@ -371,24 +371,26 @@ function visibleAlong(frame: desktopDriver.DesktopBounds, edge: desktopDriver.De
   return Math.round(side == "below" || side == "above" ? overlap(frame.y, frame.height, edge.y, edge.height) : overlap(frame.x, frame.width, edge.x, edge.width))
 }
 
-function clippedWords(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, bounds: desktopDriver.DesktopBounds | null, screens: ScreenFacts | null): string | null {
+type Clip = { location: resultText.Pair, displayEdge: bool }
+
+function clippedWords(tree: desktopDriver.DesktopTree, element: desktopDriver.DesktopTreeElement, bounds: desktopDriver.DesktopBounds | null, screens: ScreenFacts | null): Clip | null {
   const frame = element.frame
   if (frame == null || !stripFrame(frame)) {
     return null
   }
   if (element.offscreen == true) {
-    return "the target is scrolled out of view (its window reports it off screen) \u{2014} scroll it into view first"
+    return { location: computerResultWords.CLIP_OFF, displayEdge: false }
   }
   if (!regex.test(STRIP_ROLES, element.role) && (frame.height <= EDGE_MARGIN_PT || frame.width <= EDGE_MARGIN_PT)) {
     const squashed = frame.height <= EDGE_MARGIN_PT ? `${rounded1(frame.height)} pt tall` : `${rounded1(frame.width)} pt wide`
-    return `the target is squashed to a strip ${squashed} at the edge of its pane (scrolled out of view) \u{2014} scroll it into view first`
+    return { location: resultText.format(computerResultWords.CLIP_STRIP, [["size", squashed]]), displayEdge: false }
   }
   const centre: desktopDriver.DesktopPoint = { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 }
   const viewport = viewportOf(tree, element, bounds)
   if (viewport != null) {
     const side = sideOf(viewport.frame, centre)
     if (side != null) {
-      return `the target is ${side} the ${viewport.name}'s edge (${visibleAlong(frame, viewport.frame, side)} pt visible) \u{2014} scroll it into view first`
+      return { location: resultText.format(computerResultWords.CLIP_SIDE, [["side", side], ["name", viewport.name], ["points", `${visibleAlong(frame, viewport.frame, side)}`]]), displayEdge: false }
     }
   }
   if (screens != null && screens.displays.length > 0) {
@@ -396,7 +398,7 @@ function clippedWords(tree: desktopDriver.DesktopTree, element: desktopDriver.De
     if (!onView(screens, window).some(screen => contains(screen, centre))) {
       const screen = screenUnder(screens, window)
       const side = sideOf(screen, centre) ?? "past"
-      return `the target is ${side} the display's edge (${visibleAlong(frame, screen, side)} pt visible; the window extends past the screen) \u{2014} scroll it into view first`
+      return { location: resultText.format(computerResultWords.CLIP_SCREEN, [["side", side], ["points", `${visibleAlong(frame, screen, side)}`]]), displayEdge: true }
     }
   }
   return null

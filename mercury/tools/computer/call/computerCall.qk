@@ -193,7 +193,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
   const pause = Math.trunc(computerSchema.clamp(input.durationMs ?? (until != null ? 5000.0 : 1000.0), 0.0, 10000.0))
   const waitStarted = clock.now()
   let metAfterMs = 0
-  let waitNote = ""
+  let waitNote: computerResult.Words = ""
   if (until != null) {
     const checked = desktopSession.consumeCheckedAct(call.owner, "wait")
     const back = turnFront.state == "ok" ? computerPlan.frontAfterCard(driver, checked, turnFront.value) : null
@@ -252,14 +252,14 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
       return
     }
     metAfterMs = clock.now() - waitStarted
-    const captchaWords = lastTree == null ? "" : computerPlan.captchaLine(lastTree, app)
+    const captchaWords: computerResult.Words = lastTree == null ? "" : computerPlan.captchaLine(lastTree, app)
     if (!matched) {
       const timeout = resultText.format(computerResultWords.TIMED_OUT, [["ms", `${pause}`], ["condition", metaComputer.waitConditionWords(until)], ["tree", lastSize < 0 ? "unavailable" : `${lastSize} elements`]])
       call.run.result = computerResult.join([timeout, returned, captchaWords])
       call.run.outcome = "failed"
       return
     }
-    waitNote = `${returned}${captchaWords}`
+    waitNote = computerResult.join([returned, captchaWords])
   } else {
     if (!desktopTransport.pause(pause)) {
       return
@@ -267,7 +267,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
   }
   const head = until != null ? `${metaComputer.waitConditionWords(until)} \u{b7} met after ${metAfterMs}ms of ${pause}` : `${pause}ms`
   if (input.capture == false || (input.capture != true && until == null)) {
-    call.run.result = `wait ${head} \u{b7} ${computerWords.factsLine(driver, desktopSession.screenOf(call.owner), null)}${waitNote}`
+    call.run.result = computerResult.join([`wait ${head} \u{b7} ${computerWords.factsLine(driver, desktopSession.screenOf(call.owner), null)}`, waitNote])
     call.run.outcome = "succeeded"
     return
   }
@@ -584,7 +584,7 @@ function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, check
     }
     const claim = desktopClaim.claimDesktop({ identity: target.value.identity, name: target.value.name })
     if (!claim.held) {
-      call.run.result = `computer refused: ${desktopClaim.desktopClaimBusyNote(claim.holder)}`
+      call.run.result = computerResult.reason(computerResultWords.REFUSED, "computer", desktopClaim.desktopClaimBusyNote(claim.holder))
       return finish(call)
     }
     call.run.claimedForAct = true
@@ -691,11 +691,11 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
       return refused(call, resolvedTerminal)
     }
     const challenge = challengeRoad(call, plan, front, challengeAnswered || pass > 0)
-    if (challenge == "asked") {
+    if (challenge != null && challenge.kind == "asked") {
       continue
     }
-    if (challenge != null) {
-      return refused(call, challenge)
+    if (challenge != null && challenge.kind == "denied") {
+      return refused(call, challenge.why)
     }
     break
   }
@@ -704,7 +704,7 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   }
   const claim = desktopClaim.claimDesktop({ identity: live.identity, name: live.name })
   if (!claim.held) {
-    return refused(call, `computer refused: ${desktopClaim.desktopClaimBusyNote(claim.holder)}`)
+    return refused(call, computerResult.reason(computerResultWords.REFUSED, "computer", desktopClaim.desktopClaimBusyNote(claim.holder)))
   }
   call.run.claimedForAct = true
   const ready = driver.frontmostApplication()
@@ -773,7 +773,9 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   return finish(call)
 }
 
-function challengeRoad(mut call: Call, plan: computerPlan.ActPlan, front: desktopDriver.DesktopApplication, answered: bool): string | null uses files, shell, screen, network, clock, random, secrets {
+type Challenge = { kind: "asked" } | { kind: "denied", why: resultText.Pair }
+
+function challengeRoad(mut call: Call, plan: computerPlan.ActPlan, front: desktopDriver.DesktopApplication, answered: bool): Challenge | null uses files, shell, screen, network, clock, random, secrets {
   const input = call.input
   const sessionId = processState.getSessionId()
   const window = computerPlan.windowOf(front)
@@ -784,7 +786,7 @@ function challengeRoad(mut call: Call, plan: computerPlan.ActPlan, front: deskto
   }
   const verdict = computerPlan.challengeVerdict(input, front, permissionDoor.toolPermissionContext())
   if (verdict.verdict == "deny") {
-    return `${input.action} not done: ${verdict.text}`
+    return { kind: "denied", why: computerResult.join([`${input.action} not done: `, verdict.text]) }
   }
   if (verdict.verdict == "allow" || answered) {
     computerGrant.grantChallenge(sessionId, window, seen)
@@ -797,14 +799,14 @@ function challengeRoad(mut call: Call, plan: computerPlan.ActPlan, front: deskto
   const decision = toolExecution.canUseToolDecided(ComputerTool.TOOL, asked, call.use, verdict.decision)
   if (decision.behavior == "allow") {
     computerGrant.grantChallenge(sessionId, window, seen)
-    return "asked"
+    return { kind: "asked" }
   }
   const message = decision.message
   if (message.includes(captcha.CAPTCHA_OPERATOR_COMPLETES)) {
-    return `${input.action} not done: ${captcha.CAPTCHA_OPERATOR_COMPLETES}`
+    return { kind: "denied", why: computerResult.join([`${input.action} not done: `, computerResultWords.CAPTCHA_OPERATOR_COMPLETES]) }
   }
   const cause = decision.behavior == "ask" ? "" : regex.replace(computerSchema.SPACES, message.replaceAll(prompts.DENIAL_WORKAROUND_GUIDANCE, ""), " ").trim()
-  return `${input.action} not done: ${cause != "" ? cause : "no one answered the challenge question"} \u{2014} a Computer(captcha) allow rule in guardrails.allow answers it without a card`
+  return { kind: "denied", why: computerResult.join([`${input.action} not done: `, cause != "" ? cause : computerResultWords.CHALLENGE_SILENT, computerResultWords.CHALLENGE_RULE]) }
 }
 
 function preflightUnseenScreenshot(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, steps: computerSchema.ComputerInput[]): computerSchema.ComputerInput | null uses files, shell, clock, screen {

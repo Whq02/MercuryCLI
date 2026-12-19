@@ -437,9 +437,9 @@ function claimAgeWords(ms: int): string {
   return `${Math.round(minutesF / 60.0)}h`
 }
 
-function desktopClaimBusyNote(holder: pidLock.PidLockHolder | null): string uses clock {
+function desktopClaimBusyNote(holder: pidLock.PidLockHolder | null): resultText.Pair uses clock {
   if (holder == null) {
-    return "the desktop could not be claimed \u{2014} one driver at a time; try again in a moment"
+    return computerResultWords.NO_CLAIM
   }
-  return `another session is driving the desktop (pid ${holder.pid}, for ${claimAgeWords(clock.now() - holder.acquiredAt)}) \u{2014} one driver at a time; wait for its turn to end`
+  return resultText.format(computerResultWords.BUSY, [["pid", `${holder.pid}`], ["age", claimAgeWords(clock.now() - holder.acquiredAt)]])
 }
