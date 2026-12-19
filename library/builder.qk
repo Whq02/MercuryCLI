@@ -2,7 +2,9 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const runtime = files.catalog()
   const ready = args.length == 3 && args[0] == "ready"
   const cross = args.length == 2 && args[0] == "--target"
-  if (args.length != 0 && !ready && !cross) {
+  const watch = args.length == 2 && args[0] == "check" && args[1] == "--watch"
+  const checking = watch || args.length == 1 && args[0] == "check"
+  if (args.length != 0 && !ready && !cross && !checking) {
     screen.error("usage: build | build ready FOLDER URL")
     return 2
   }
@@ -30,8 +32,10 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (ready) {
       again = `${again} ready ${quote(host, args[1])} ${quote(host, args[2])}`
     }
+    if (checking) { again += watch ? " check --watch" : " check" }
     return said(shell.run(again))
   }
+  if (checking) { return checked(runtime, host, watch) }
   const paths = sources()
   const given = contents(paths)
   const issue = arena misplacedPin(given, host)
@@ -84,6 +88,28 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     screen.print(out)
   }
   return code
+}
+
+function checked(runtime: string, host: schema.Target, watch: bool): int uses files, screen, clock fails NotFound | Denied {
+  let receipt: freshcheck.Receipt | null = null
+  while (true) {
+    if (watch && screen.readLine() == null) { return 0 }
+    const paths = sources()
+    const given = contents(paths)
+    let error = arena misplacedPin(given, host)
+    let code = 1
+    if (error == "" && stands(runtime, host)) {
+      const result = build.verdict(paths, given, host, runtime, receipt)
+      error = result.error
+      if (error == "") {
+        receipt = result.receipt
+        code = 0
+      }
+    }
+    if (error != "") { screen.error(error) }
+    if (!watch) { return code }
+    screen.print(code == 0 ? "ok" : "error")
+  }
 }
 
 function contents(paths: string[]): Map<string, string> uses files fails NotFound | Denied {
