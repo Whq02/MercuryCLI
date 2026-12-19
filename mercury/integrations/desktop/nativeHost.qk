@@ -22,7 +22,7 @@ type Hidden = { x: int, y: int }
 
 type Gate = "none" | "session" | "capture" | "input"
 
-type HostAsk = { method: string, held: desktopDriver.DesktopHeld, request: bool, display: int, region: desktopDriver.DesktopBounds | null, pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, element: desktopDriver.DesktopTreeElement | null, text: string, name: string, identity: string, tty: string, front: int | null, from: desktopDriver.DesktopPoint | null, to: desktopDriver.DesktopPoint | null, button: string, clicks: int, key: string, modifiers: string[], gapMs: int | null, deltaX: int, deltaY: int, wheel: bool }
+type HostAsk = { method: string, waitMs?: int, held: desktopDriver.DesktopHeld, request: bool, display: int, region: desktopDriver.DesktopBounds | null, pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, element: desktopDriver.DesktopTreeElement | null, text: string, name: string, identity: string, tty: string, front: int | null, from: desktopDriver.DesktopPoint | null, to: desktopDriver.DesktopPoint | null, button: string, clicks: int, key: string, modifiers: string[], gapMs: int | null, deltaX: int, deltaY: int, wheel: bool }
 
 type HostHead = { reason: string | null, error: string | null, refused: desktopDriver.DesktopPermissions | null, held: desktopDriver.DesktopHeld | null }
 
@@ -312,8 +312,10 @@ function backendTree(ask: HostAsk): HostTree uses files, shell, clock {
       return refusedTree(missingNote(e))
     }
   }
-  if (!onMac()) {
-    return refusedTree(NO_TREE_READER)
+  if (onLinux()) {
+    return atspiDesktop.tree(ask) catch (e: system.Missing) {
+      return refusedTree(NO_TREE_READER)
+    }
   }
   try {
     return ask.observation ? macDesktop.accessibilityObservation(ask.pid) : macDesktop.accessibilityTree(ask.pid, ask.depth, ask.count, ask.scope, ask.web)
@@ -697,7 +699,7 @@ function gateOf(method: string): Gate {
   switch (method) {
     case "capture": return "capture"
     case "focusedText": return "input"
-    case "tree": return "input"
+    case "tree", "waitForChange": return "input"
     case "readElement": return "input"
     case "scrollToVisible": return "input"
     case "setValue": return "input"
@@ -954,11 +956,15 @@ function answer(ask: HostAsk): string uses files, shell, network, clock, screen 
     case "frontmost": return appReply(() => backendFrontmost())
     case "ownTerminal": return appReply(() => backendOwnTerminal(ask.identity, ask.tty, ask.front))
     case "findApplication": return appReply(() => macOnly(() => macDesktop.findApplication(ask.name)))
-    case "tree": return replied(json.stringify(backendTree(ask)))
+    case "tree": return replied(json.stringify(desktopObserver.tree(ask)))
+    case "waitForChange": return replied(json.stringify(desktopObserver.changed(ask.pid, ask.waitMs ?? 0)))
     case "cursor": return cursorReply()
     case "held": return replied(json.stringify(ask.held))
   }
   if (gate == "input" || ask.method == "releaseAll") {
+    if (ask.method != "focusedText" && ask.method != "readElement") {
+      desktopObserver.clearTrees()
+    }
     if (["focusedText", "tree", "readElement", "scrollToVisible", "setValue", "activateApplication"].includes(ask.method)) {
       return queryReply(ask)
     }

@@ -1,0 +1,144 @@
+type Monitor = { system: string, device: int, property: int, sample: int }
+
+const IOKIT = "/System/Library/Frameworks/IOKit.framework/IOKit"
+const X11 = "libX11.so.6"
+const XSS = "libXss.so.1"
+
+let active: Monitor | null = null
+let posting = false
+
+door function held(): Monitor | null {
+  return active
+}
+
+door function keep(value: Monitor | null) {
+  active = value
+  posting = false
+}
+
+door function busy(): bool {
+  return posting
+}
+
+door function postingInput(value: bool) {
+  posting = value
+}
+
+door function openMeter(platform: string): Monitor | null uses shell fails system.Missing {
+  if (platform == "macos") {
+    const match = macDesktop.symbol(IOKIT, "IOServiceMatching")
+    const service = macDesktop.symbol(IOKIT, "IOServiceGetMatchingService")
+    const name = macDesktop.cString("IOHIDSystem")
+    const dict = system.call(match, "p>p", [name])
+    system.release(name)
+    const device = dict == 0 ? 0 : system.call(service, "pp>u", [0, dict])
+    if (device == 0) {
+      return null
+    }
+    return { system: platform, device, property: macDesktop.cfString("HIDIdleTime"), sample: 0 }
+  }
+  if (platform == "windows") {
+    return { system: platform, device: winDesktop.fn(winDesktop.USER32, "GetLastInputInfo"), property: 0, sample: 0 }
+  }
+  const query = winDesktop.fn(XSS, "XScreenSaverQueryInfo")
+  const display = system.call(winDesktop.fn(X11, "XOpenDisplay"), "p>p", [0])
+  if (display == 0) {
+    return null
+  }
+  return { system: platform, device: display, property: query, sample: 0 }
+}
+
+door function release(meter: Monitor) uses shell fails system.Missing {
+  if (meter.system == "macos") {
+    system.call(macDesktop.symbol(IOKIT, "IOObjectRelease"), "p>i", [meter.device])
+    macDesktop.release(meter.property)
+  } else if (meter.system == "linux") {
+    system.call(winDesktop.fn(X11, "XCloseDisplay"), "p>i", [meter.device])
+  }
+}
+
+door function stamp(meter: Monitor): int | null uses shell fails system.Missing {
+  if (meter.system == "macos") {
+    const value = system.call(macDesktop.symbol(IOKIT, "IORegistryEntryCreateCFProperty"), "pppp>p", [meter.device, meter.property, 0, 0])
+    if (value == 0) {
+      return null
+    }
+    const now = clock.ticks()
+    const out = system.memory(8)
+    const ok = system.call(macDesktop.cf("CFNumberGetValue"), "ppp>b", [value, 4, out])
+    const idle = system.word(out, 8)
+    system.release(out)
+    macDesktop.release(value)
+    return ok == 0 ? null : (now - idle) / 1000000
+  }
+  if (meter.system == "windows") {
+    const out = system.memory(8)
+    system.setWord(out, 4, 8)
+    const ok = system.call(meter.device, "p>i", [out])
+    const time = system.word(out + 4, 4)
+    system.release(out)
+    return ok == 0 ? null : time
+  }
+  const root = system.call(winDesktop.fn(X11, "XDefaultRootWindow"), "p>p", [meter.device])
+  const info = system.memory(40)
+  const ok = system.call(meter.property, "ppp>i", [meter.device, root, info])
+  const idle = system.word(info + 24, 8)
+  system.release(info)
+  return ok == 0 ? null : clock.ticks() / 1000000 - idle
+}
+
+function reading(meter: Monitor): int | null uses shell {
+  return stamp(meter) catch { return null }
+}
+
+function arm() uses files, shell {
+  const meter = openMeter(files.system()) catch { return }
+  if (meter != null) {
+    const sample = reading(meter)
+    if (sample == null) {
+      release(meter) catch {}
+    } else {
+      keep({ ...meter, sample })
+    }
+  }
+}
+
+function disarm() uses shell {
+  const meter = held()
+  keep(null)
+  if (meter != null) {
+    release(meter) catch {}
+  }
+}
+
+function changed(meter: Monitor): bool uses shell {
+  const stamp = reading(meter)
+  return stamp != null && (meter.system == "windows" ? stamp != meter.sample : stamp > meter.sample + 2)
+}
+
+function check(): bool uses shell {
+  const meter = held()
+  if (meter == null || busy() || !changed(meter)) {
+    return false
+  }
+  if (!runnerPorts.interrupt(null)) {
+    chat.stopDriving()
+  }
+  return true
+}
+
+function begins(method: string): bool {
+  const meter = held()
+  if (meter == null || meter.system == "macos" || !["mouseMove", "mouseDown", "mouseUp", "click", "drag", "scroll", "keyTap", "keyDown", "keyUp", "typeText"].includes(method)) {
+    return false
+  }
+  postingInput(true)
+  return true
+}
+
+function ended() uses shell {
+  const meter = held()
+  if (meter != null) {
+    keep({ ...meter, sample: reading(meter) ?? meter.sample })
+  }
+}

@@ -86,6 +86,7 @@ function recordOf(app: desktopSession.DesktopDrivingApp | null, since: int): Map
 }
 
 function releaseOwnedClaim() uses files, shell, clock, random, screen {
+  desktopHandoff.disarm()
   let next = claimState()
   next.held = false
   next.actInFlight = false
@@ -130,6 +131,10 @@ function acquire(app: desktopSession.DesktopDrivingApp | null): DesktopClaimVerd
   next.claimedSince = since
   keepClaimState(next)
   hookClaim()
+  desktopHandoff.arm()
+  if (startWatching()) {
+    watchIdle()
+  }
   return { held: true, holder: null }
 }
 
@@ -195,12 +200,20 @@ function idleWatch(): int uses files, shell, clock, random, screen {
       stopWatching()
       return 0
     }
+    if (chat.stopped() || desktopHandoff.check()) {
+      if (!now.actInFlight) {
+        nativeDriver.releaseHeld()
+        releaseDesktopClaim()
+      }
+      stopWatching()
+      return 0
+    }
     const due = now.idleDue
     const left = due == 0 ? DESKTOP_CLAIM_IDLE_RELEASE_MS : due - clock.now()
     if (due != 0 && left <= 0) {
       releaseDesktopClaimForIdle()
     } else {
-      clock.sleep(left)
+      clock.sleep(min(left, desktopTransport.INTERRUPT_MS))
     }
   }
   return 0
