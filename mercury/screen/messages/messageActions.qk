@@ -69,7 +69,7 @@ function actionsOf(row: Messages.Row, expanded: bool): string[] {
   }
   found.push(`${style.paint("c", { ...style.plain(), bold: true })}${ThemedText.dimColor(" copy")}`)
   if (row.kind == "call" && row.call.kind == "call") {
-    const primary = primaryOf(row.call.name)
+    const primary = primaryOf(dialog.nameOf(row.call))
     if (primary != null) {
       found.push(`${style.paint("p", { ...style.plain(), bold: true })}${ThemedText.dimColor(` copy ${primary.label}`)}`)
     }
