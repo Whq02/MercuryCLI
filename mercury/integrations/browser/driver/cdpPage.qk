@@ -38,7 +38,10 @@ function pageOfSession(w: sessionShapes.World, h: int, session: string): int {
   return -1
 }
 
-function frameAt(w: sessionShapes.World, h: int, p: int, id: string): int {
+function frameAt(w: sessionShapes.World, h: int, p: int, id: string): int
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const frames = w.holds[h].pages[p].frames
   for (let i = 0; i < frames.length; i += 1) {
     if (frames[i].id == id) {
@@ -48,7 +51,10 @@ function frameAt(w: sessionShapes.World, h: int, p: int, id: string): int {
   return -1
 }
 
-function mainFrame(w: sessionShapes.World, h: int, p: int): string {
+function mainFrame(w: sessionShapes.World, h: int, p: int): string
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   for (const f of w.holds[h].pages[p].frames) {
     if (f.parent == "") {
       return f.id
@@ -309,7 +315,10 @@ function header(headers: json.Value, name: string): string | null {
   return null
 }
 
-function settleStatus(mut w: sessionShapes.World, h: int, p: int, at: int) {
+function settleStatus(mut w: sessionShapes.World, h: int, p: int, at: int)
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const r = w.holds[h].pages[p].requests[at]
   if (r.base == 0) {
     return
@@ -337,7 +346,10 @@ function statusLine(text: string): string {
   return first.slice(two + 1)
 }
 
-function requestAt(w: sessionShapes.World, h: int, p: int, id: string): int {
+function requestAt(w: sessionShapes.World, h: int, p: int, id: string): int
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const requests = w.holds[h].pages[p].requests
   for (let i = requests.length - 1; i >= 0; i -= 1) {
     if (requests[i].id == id) {
@@ -365,7 +377,10 @@ function isolate(mut w: sessionShapes.World, h: int, p: int, frame: string) uses
   cdp.post(w, h, frameSession(w, h, p, frame), "Page.createIsolatedWorld", `{"frameId":${cdp.quote(frame)},"worldName":${cdp.quote(UTILITY_WORLD)},"grantUniveralAccess":true}`)
 }
 
-function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport) uses network, random, secrets {
+function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport) uses network, random, secrets
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const session = w.holds[h].pages[p].session
   const orientation = v.isLandscape ? `{"angle":90,"type":"landscapePrimary"}` : `{"angle":0,"type":"portraitPrimary"}`
   const scale = v.deviceScaleFactor == 0.0 ? "1" : cdp.floatText(v.deviceScaleFactor)
@@ -374,7 +389,10 @@ function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.V
   w.holds[h].pages[p].viewport = v
 }
 
-function contextOf(w: sessionShapes.World, h: int, p: int, frame: string, world: string): int {
+function contextOf(w: sessionShapes.World, h: int, p: int, frame: string, world: string): int
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const contexts = w.holds[h].pages[p].contexts
   for (let i = 0; i < contexts.length; i += 1) {
     if (contexts[i].frame == frame && contexts[i].world == world) {

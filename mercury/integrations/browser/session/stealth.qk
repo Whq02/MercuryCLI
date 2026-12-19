@@ -514,7 +514,10 @@ function stealthSource(languages: string[]): string {
   return `(${STEALTH_INIT})([${quoted.join(",")}])`
 }
 
-function prepareDocuments(mut w: sessionShapes.World, h: int, p: int, languages: string[]) uses files, network, shell, clock, random, secrets {
+function prepareDocuments(mut w: sessionShapes.World, h: int, p: int, languages: string[]) uses files, network, shell, clock, random, secrets
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const session = w.holds[h].pages[p].session
   cdp.post(w, h, session, "Page.enable", "{}")
   cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":${cdp.quote(stealthSource(languages))}}`)
