@@ -1,0 +1,117 @@
+type Before = { turn: int, open: bool, text: string, past: transcriptReader.Past | null }
+
+type Cursor = {
+  record: string,
+  at: string,
+  tip: string,
+  lastId: string,
+  turn: int,
+  open: bool,
+  asking: transcriptsFold.Ask | null,
+  past: transcriptReader.Past
+}
+
+let current: Cursor | null = null
+
+door function watching(record: string): bool {
+  const cursor = current
+  return cursor != null && cursor.record == record
+}
+
+door function held(record: string, at: string): Cursor | null {
+  const cursor = current
+  return cursor != null && cursor.record == record && at != "" && cursor.at == at ? cursor : null
+}
+
+door function remember(cursor: Cursor | null) {
+  current = cursor
+}
+
+function loaded(record: string, at: string, text: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
+  let state = transcriptsFold.freshFold()
+  transcriptsFold.stepAll(state, text)
+  const seen = transcriptsFold.finished(state)
+  if (at != "" && (seen.own || state.order.length == 0)) {
+    remember({ record, at, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past })
+  }
+  return seen.past
+}
+
+function before(record: string): Before | null uses files, shell, screen, clock, random {
+  const at = transcriptsWriter.standing(record)
+  const cached = held(record, at)
+  if (cached != null) {
+    return { turn: cached.turn, open: cached.open, text: "", past: cached.past }
+  }
+  const read = transcriptReader.read(record)
+  if (read == null) {
+    return null
+  }
+  const past = loaded(record, at, read.text) catch (e) {
+    return { turn: read.turn, open: read.begun != "", text: read.text, past: null }
+  }
+  return { turn: read.turn, open: read.begun != "", text: "", past }
+}
+
+function history(record: string): dialog.Turn[] uses files {
+  const at = transcriptsWriter.standing(record)
+  const cached = held(record, at)
+  if (cached != null) {
+    return cached.past.history
+  }
+  const text = files.notes(record) catch (e) {
+    return []
+  }
+  if (text == null) {
+    return []
+  }
+  const past = loaded(record, at, text) catch (e) {
+    return []
+  }
+  return past.history
+}
+
+function extended(prior: Cursor, at: string, rows: string[]): Cursor | null fails json.BadJson | json.Mismatch {
+  const batch = transcriptDecode.decodeTranscriptBuffer(rows.join("\n"))
+  if (batch.entries.length != rows.length) {
+    return null
+  }
+  let state = transcriptsFold.freshFold()
+  state.past = prior.past
+  state.turns = prior.turn
+  state.turnOpen = prior.open
+  state.asking = prior.asking
+  state.ownLast = true
+  let tip = prior.tip
+  let lastId = prior.lastId
+  let chain: Map<string, json.Value>[] = []
+  for (const entry of batch.entries) {
+    const kind = rowGraph.typeOf(entry)
+    if (kind == "user" || kind == "assistant" || kind == "attachment" || kind == "system") {
+      const next = rowGraph.uuidOf(entry)
+      if (next == "" || rowGraph.parentOf(entry) != tip || rowGraph.isFoldBoundary(entry)) {
+        return null
+      }
+      tip = next
+      chain.push(entry)
+      lastId = kind == "assistant" ? rowGraph.messageIdOf(entry) : ""
+    } else if (kind != "turn-part" && kind != "turn-start" && kind != "turn-end" && kind != "last-prompt" && kind != "custom-title") {
+      return null
+    }
+    transcriptsFold.step(state, entry)
+  }
+  if (!state.ownLast) {
+    return null
+  }
+  if (chain.length > 0) {
+    state.past.history = transcriptMessages.appendRows(state.past.history, prior.lastId, chain)
+  }
+  return { record: prior.record, at, tip, lastId, turn: state.turns, open: state.turnOpen, asking: state.asking, past: state.past }
+}
+
+function appended(prior: Cursor, at: string, rows: string[]) {
+  const next = extended(prior, at, rows) catch (e) {
+    return
+  }
+  remember(next)
+}

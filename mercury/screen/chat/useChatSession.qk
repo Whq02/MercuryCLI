@@ -130,12 +130,12 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
   return status
 }
 
-function turn(target: route.Target, selector: string, allowed: bool, record: string, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
+function turn(target: route.Target, selector: string, allowed: bool, record: string, before: liveHistory.Before, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   const note: startTurn.Begin = json.parse(begun)
   factsCapabilities.noteStatedContextWindow(selector)
   const modeNotice = attachmentDrain.modeNoticeParts()
   let request = briefed(selector, note.line)
-  let past = transcriptsFold.recall(before)
+  let past = before.past ?? transcriptsFold.recall(before.text)
   past.history = apiPlan.withoutVirtualParts(past.history)
   let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn, record) }
   request.history = past.history
