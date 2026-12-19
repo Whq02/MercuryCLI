@@ -1209,9 +1209,21 @@ door function expandedView(): string {
   return app == null ? "none" : app.state.expandedView
 }
 
-door function crewed(seats: helmLanesModelTypes.CrewSeat[]) {
+door function rostered(seats: helmLanesModelTypes.CrewSeat[]) {
   if (app != null) {
     app.state.crew = seats.filter(seat => !seat.cleared)
+  }
+}
+
+door function crewed(update: helmLanesModelTypes.CrewSeat | null) {
+  if (app == null || update == null) {
+    return
+  }
+  const at = app.state.crew.findIndex(seat => seat.name == update.name)
+  if (at >= 0) {
+    app.state.crew[at] = update
+  } else if (!update.cleared) {
+    app.state.crew.push(update)
   }
 }
 

@@ -116,7 +116,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       if (seatedMode != null) {
         chosen = seatedMode
       }
-      chat.crewed(crewFacts.hostedSeats(daemonConnector.workRoster(id).rows))
+      chat.rostered(crewFacts.hostedSeats(daemonConnector.workRoster(id).rows))
       if (launchedFor != id || launched == 0) {
         launchedFor = id
         launched = boardSeam.launchedIn(daemonConnector.recordPathOf(id))

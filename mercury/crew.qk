@@ -22,7 +22,7 @@ type Note = { text: string, at: int }
 
 let seats: Map<string, int> = new Map()
 let offering = true
-let roster: helmLanesModelTypes.CrewSeat[] = []
+let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
 let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
 let cuts: Map<string, bool> = new Map()
@@ -123,7 +123,7 @@ door function flip(on: bool): bool {
 }
 
 door function seated(): helmLanesModelTypes.CrewSeat[] {
-  return roster
+  return roster.values()
 }
 
 function lead(target: route.Target, selector: string, allowed: bool): Crew {
@@ -178,31 +178,34 @@ function finished(crew: Crew, result: dialog.Part) uses clock {
   }
 }
 
-door function requesting(name: string, now: int): helmLanesModelTypes.CrewSeat[] {
-  for (let i = 0; i < roster.length; i += 1) {
-    if (roster[i].name == name) {
-      roster[i].phase = crewmateWait.requestSent(roster[i].phase, now)
-    }
+door function requesting(name: string, now: int): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
   }
-  return roster
+  seat.phase = crewmateWait.requestSent(seat.phase, now)
+  roster.set(name, seat)
+  return seat
 }
 
-door function asking(name: string, budgetMs: int, now: int): helmLanesModelTypes.CrewSeat[] {
-  for (let i = 0; i < roster.length; i += 1) {
-    if (roster[i].name == name) {
-      roster[i].phase = crewmateWait.firstByte(crewmateWait.requestSent(roster[i].phase, now), budgetMs, now)
-    }
+door function asking(name: string, budgetMs: int, now: int): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
   }
-  return roster
+  seat.phase = crewmateWait.firstByte(crewmateWait.requestSent(seat.phase, now), budgetMs, now)
+  roster.set(name, seat)
+  return seat
 }
 
-door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat[] {
-  for (let i = 0; i < roster.length; i += 1) {
-    if (roster[i].name == name) {
-      roster[i].phase = crewmateWait.headed(roster[i].phase, now)
-    }
+door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
   }
-  return roster
+  seat.phase = crewmateWait.headed(seat.phase, now)
+  roster.set(name, seat)
+  return seat
 }
 
 function replied(crew: Crew, reply: dialog.Reply, requested: string) uses files, shell, screen, clock, random, secrets {
@@ -212,13 +215,14 @@ function replied(crew: Crew, reply: dialog.Reply, requested: string) uses files,
   }
 }
 
-door function spent(name: string, input: int, output: int, price: modelCost.Priced | null): helmLanesModelTypes.CrewSeat[] {
-  for (let i = 0; i < roster.length; i += 1) {
-    if (roster[i].name == name) {
-      roster[i] = { ...roster[i], tokens: input + output, input: roster[i].input + input, output: roster[i].output + output, spent: roster[i].spent + input + output, costUSD: roster[i].costUSD + (price?.costUSD ?? 0.0), unpriced: roster[i].unpriced + (price == null || price.basis == "unpriced" ? 1 : 0) }
-    }
+door function spent(name: string, input: int, output: int, price: modelCost.Priced | null): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
   }
-  return roster
+  seat = { ...seat, tokens: input + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + input + output, costUSD: seat.costUSD + (price?.costUSD ?? 0.0), unpriced: seat.unpriced + (price == null || price.basis == "unpriced" ? 1 : 0) }
+  roster.set(name, seat)
+  return seat
 }
 
 function spoken(crew: Crew, history: dialog.Turn[]) uses files {
@@ -229,10 +233,16 @@ function spoken(crew: Crew, history: dialog.Turn[]) uses files {
       return
     }
     const file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, crew.name)
-    for (let i = penned(crew.name, history.length); i < history.length; i += 1) {
-      files.note(file, crewmateTranscriptReader.row(history[i])) catch {
+    const start = min(inkedThrough(crew.name), history.length)
+    if (start < history.length) {
+      let rows: string[] = []
+      for (let i = start; i < history.length; i += 1) {
+        rows.push(crewmateTranscriptReader.row(history[i]))
+      }
+      files.note(file, rows.join("\n")) catch {
         return
       }
+      penned(crew.name, history.length)
     }
   }
 }
@@ -335,10 +345,12 @@ door function attached(): string {
   return recorded
 }
 
-door function penned(name: string, count: int): int {
-  const had = inked.get(name) ?? 0
+door function inkedThrough(name: string): int {
+  return inked.get(name) ?? 0
+}
+
+door function penned(name: string, count: int) {
   inked.set(name, count)
-  return min(had, count)
 }
 
 door function record(name: string, history: dialog.Turn[]): bool {
@@ -372,17 +384,18 @@ function streaming(name: string, batch: dialog.Event[], now: int) {
   chat.crewed(flowed(name, batch, now))
 }
 
-door function flowed(name: string, batch: dialog.Event[], now: int): helmLanesModelTypes.CrewSeat[] {
-  for (let i = 0; i < roster.length; i += 1) {
-    if (roster[i].name == name) {
-      let phase = roster[i].phase
-      for (const event of batch) {
-        phase = crewmateWait.foldCrewmateWaitEvent(phase, event, now)
-      }
-      roster[i].phase = phase
-    }
+door function flowed(name: string, batch: dialog.Event[], now: int): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
   }
-  return roster
+  let phase = seat.phase
+  for (const event of batch) {
+    phase = crewmateWait.foldCrewmateWaitEvent(phase, event, now)
+  }
+  seat.phase = phase
+  roster.set(name, seat)
+  return seat
 }
 
 function parked(crew: Crew, tool: string) uses clock {
@@ -470,49 +483,41 @@ function brief(text: string): string {
   return line.length > 200 ? line.slice(0, 200) : line
 }
 
-door function enrol(name: string, model: string, effort: string, selector: string, description: string, task: string, now: int): helmLanesModelTypes.CrewSeat[] {
-  let kept: helmLanesModelTypes.CrewSeat[] = []
-  for (const seat of roster) {
-    if (seat.name != name) {
-      kept.push(seat)
-    }
-  }
-  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, costUSD: 0.0, unpriced: 0, phase: null, reason: "", wait: "", next: "", description, cleared: false })
-  roster = kept
-  return kept
+door function enrol(name: string, model: string, effort: string, selector: string, description: string, task: string, now: int): helmLanesModelTypes.CrewSeat {
+  roster.delete(name)
+  const seat: helmLanesModelTypes.CrewSeat = { name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, costUSD: 0.0, unpriced: 0, phase: null, reason: "", wait: "", next: "", description, cleared: false }
+  roster.set(name, seat)
+  return seat
 }
 
-door function worked(name: string, doing: string, counted: bool, now: int, did: renderToolActivity.ToolActivity | null): helmLanesModelTypes.CrewSeat[] {
-  for (let i = 0; i < roster.length; i += 1) {
-    if (roster[i].name == name) {
-      const had = roster[i].recent ?? []
-      const recent = did == null ? had : had.concat([did]).slice(max(0, had.length + 1 - MAX_RECENT_ACTIVITIES))
-      roster[i] = { ...roster[i], doing, tools: roster[i].tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(roster[i].phase, now), recent, lastDoing: doing == "" || doing == THINKING ? roster[i].lastDoing : doing }
-    }
+door function worked(name: string, doing: string, counted: bool, now: int, did: renderToolActivity.ToolActivity | null): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
   }
-  return roster
+  const had = seat.recent ?? []
+  const recent = did == null ? had : had.concat([did]).slice(max(0, had.length + 1 - MAX_RECENT_ACTIVITIES))
+  seat = { ...seat, doing, tools: seat.tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(seat.phase, now), recent, lastDoing: doing == "" || doing == THINKING ? seat.lastDoing : doing }
+  roster.set(name, seat)
+  return seat
 }
 
 door function cleared(name: string): helmLanesModelTypes.CrewSeat[] {
-  let kept: helmLanesModelTypes.CrewSeat[] = []
-  for (const seat of roster) {
-    if (seat.name != name) {
-      kept.push(seat)
-    } else if (agents.has(name)) {
-      kept.push({ ...seat, cleared: seat.state != "running" })
-    }
+  const seat = roster.get(name)
+  if (seat != null && agents.has(name)) {
+    roster.set(name, { ...seat, cleared: seat.state != "running" })
+  } else {
+    roster.delete(name)
   }
-  roster = kept
-  return kept
+  return roster.values()
 }
 
 door function seatFacts(name: string): helmLanesModelTypes.CrewSeat | null {
-  for (const seat of roster) {
-    if (seat.name == name) {
-      return seat
-    }
-  }
-  return null
+  return roster.get(name)
+}
+
+door function wantedEffort(name: string): string {
+  return talks.get(name)?.wanted ?? ""
 }
 
 function obey(order: string) uses files, shell, screen, network, clock, random, secrets {
@@ -521,7 +526,7 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
   const name = cut < 0 ? rest : rest.slice(0, cut)
   const text = cut < 0 ? "" : rest.slice(cut + 1)
   if (order.startsWith("clear ")) {
-    chat.crewed(cleared(name))
+    chat.rostered(cleared(name))
   } else if (order.startsWith("stop ")) {
     if (held(name)) {
       chat.crewed(change(name, { reason: crewFacts.CREW_STOPPED_FROM_VIEW_WORDS }))
@@ -634,19 +639,19 @@ door function uncut(name: string): bool {
   return had
 }
 
-door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
-  for (let i = 0; i < roster.length; i += 1) {
-    if (roster[i].name == name) {
-      const was = roster[i]
-      roster[i] = {
-        ...was, pause: to.state == null ? was.pause : to.pause, state: to.state ?? was.state, doing: to.doing ?? was.doing, tokens: to.tokens ?? was.tokens, last: to.last ?? was.last, since: to.since ?? was.since, ended: to.ended ?? was.ended,
-        input: to.input ?? was.input, output: to.output ?? was.output, spent: to.spent ?? was.spent, phase: to.state == "running" ? null : was.phase, reason: to.reason ?? was.reason,
-        wait: to.wait ?? was.wait, model: to.model ?? was.model, effort: to.effort ?? was.effort, selector: to.selector ?? was.selector, next: to.next ?? was.next,
-        cleared: was.cleared && to.state != "running", recent: to.state == "running" ? [] : was.recent
-      }
-    }
+door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat | null {
+  let seat = roster.get(name)
+  if (seat == null) {
+    return null
   }
-  return roster
+  seat = {
+    ...seat, pause: to.state == null ? seat.pause : to.pause, state: to.state ?? seat.state, doing: to.doing ?? seat.doing, tokens: to.tokens ?? seat.tokens, last: to.last ?? seat.last, since: to.since ?? seat.since, ended: to.ended ?? seat.ended,
+    input: to.input ?? seat.input, output: to.output ?? seat.output, spent: to.spent ?? seat.spent, phase: to.state == "running" ? null : seat.phase, reason: to.reason ?? seat.reason,
+    wait: to.wait ?? seat.wait, model: to.model ?? seat.model, effort: to.effort ?? seat.effort, selector: to.selector ?? seat.selector, next: to.next ?? seat.next,
+    cleared: seat.cleared && to.state != "running", recent: to.state == "running" ? [] : seat.recent
+  }
+  roster.set(name, seat)
+  return seat
 }
 
 door function admit(agent: Agent) {
@@ -659,11 +664,7 @@ door function admit(agent: Agent) {
 }
 
 door function everyAgent(): Agent[] {
-  let out: Agent[] = []
-  for (const agent of agents.values()) {
-    out.push(agent)
-  }
-  return out
+  return agents.values()
 }
 
 door function revive(name: string) {
