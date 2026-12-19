@@ -246,7 +246,7 @@ src/integrations/mcp/kitStore.ts -> mercury/integrations/mcp/kitStore.qk
 src/integrations/mcp/presetStore.ts -> mercury/integrations/mcp/presetStore.qk
 src/integrations/extensions/validate.ts -> mercury/integrations/extensions/extensionValidate.qk
 docs/templates/extension-source-README.md -> mercury/integrations/extensions/extensionsCli.qk (README_TEMPLATE)
-src/integrations/mcp/auth.ts -> mercury/integrations/mcp/mcpOAuth.qk (readClientSecret waits for the mcp add command)
+src/integrations/mcp/auth.ts -> mercury/integrations/mcp/mcpOAuth.qk (the sign-in job belongs to its server; readClientSecret waits for the mcp add command)
 src/integrations/mcp/oauthPort.ts -> mercury/integrations/mcp/oauthPort.qk
 src/integrations/extensions/load/keybindings.ts -> mercury/integrations/extensions/load/extensionKeybindings.qk
 src/integrations/extensions/load/language.ts -> mercury/integrations/extensions/load/extensionLanguage.qk

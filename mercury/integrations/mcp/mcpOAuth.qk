@@ -1,4 +1,41 @@
 const FLOW_TIMEOUT_MS = 300000
+
+let signIns: Map<string, int> = new Map()
+
+door function finishSignIn(token: int) uses screen {
+  const done: Job<int> | null = jobs.taken(token)
+  if (done == null) return
+  try {
+    await done
+  } catch (e: Fault) {
+    if (e.what != "cancelled") screen.error(`${e.at}: ${e.what}`)
+  }
+}
+
+type SignInState = { active: bool, finished?: int }
+
+door function signInState(name: string, cancel: bool): SignInState {
+  const token = signIns.get(name)
+  if (token == null) return { active: false }
+  if (!jobs.ended(token)) {
+    if (!cancel) return { active: true }
+    jobs.cancel(token)
+  }
+  signIns.delete(name)
+  return { active: false, finished: token }
+}
+
+function signingIn(name: string, cancel: bool = false): bool uses screen {
+  const state = signInState(name, cancel)
+  const token = state.finished
+  if (token != null) finishSignIn(token)
+  return state.active
+}
+
+door function keepSignIn(name: string, token: int) {
+  signIns.set(name, token)
+}
+
 const DEFAULT_TOKEN_LIFETIME_S = 3600
 const REFRESH_LEAD_S = 300
 const REFRESH_ATTEMPTS = 3
@@ -558,6 +595,7 @@ function awaited(pending: Pending): int uses files, shell, network, clock, rando
 }
 
 door function performMCPOAuthFlow(serverName: string, config: mcpServerRecords.ServerConfig, skipBrowserOpen: bool): Begun uses files, shell, network, clock, random, secrets, screen {
+  if (signingIn(serverName)) return { url: "", error: "sign-in is already in progress" }
   const serverKey = getServerKey(serverName, config)
   const previous = readEntry(serverKey)
   if (!writeEntry(serverKey, null)) {
@@ -584,7 +622,7 @@ door function performMCPOAuthFlow(serverName: string, config: mcpServerRecords.S
     if (!skipBrowserOpen) {
       authCodeListener.openBrowser(pending.authorizationUrl)
     }
-    jobs.kept(spawn awaited(pending))
+    keepSignIn(serverName, jobs.kept(spawn awaited(pending)))
     return { url: pending.authorizationUrl, error: "" }
   } catch (e: mcpOAuthSdk.OAuthError) {
     return { url: "", error: `OAuth authorization failed: ${e.message}` }

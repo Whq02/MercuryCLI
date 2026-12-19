@@ -917,7 +917,7 @@ src/screen/mcp/mcpServerApproval.tsx -> mercury/screen/mcp/mcpServerApproval.qk 
 src/screen/mcp/MCPServerApprovalDialog.tsx -> mercury/screen/mcp/MCPServerApprovalDialog.qk
 src/screen/mcp/MCPServerMultiselectDialog.tsx -> mercury/screen/mcp/MCPServerMultiselectDialog.qk
 src/screen/mcp/MCPSettings.tsx -> mercury/commands/mcp/McpPopup.qk (folded: /mcp opens McpPopup itself)
-src/screen/mcp/MCPReconnect.tsx -> mercury/commands/mcp/mcpCommand.qk (folded: /mcp reconnect acts in the call and notes mcpActionLine)
+src/screen/mcp/MCPReconnect.tsx -> mercury/commands/mcp/mcpCommand.qk (folded: /mcp reconnect shows progress, then the result from the live runner)
 src/screen/widgets/faces/anthropicLoginModel.ts -> mercury/screen/widgets/faces/anthropicLoginModel.qk (the waiting headline after 30 s or a browser that did not open, the manual code, exchange and TLS words; models/sign-in/oauth/oauthIndex.signIn runs the flow, records the sign-in and fetches the roles in the background; the setup-token mode waits on oauthIndex's inference-only flow for auth mint, the forced-organisation check on oauthLifecycle.validateForceLoginOrg)
 src/screen/extensions/rowWords.ts -> mercury/screen/extensions/extensionRowWords.qk
 src/screen/extensions/bindings.ts -> mercury/screen/extensions/extensionBindings.qk

@@ -9,11 +9,16 @@ function roster(): connectorTypes.McpRosterEntryV1[] {
 }
 
 function mcpAction(name: string, action: string): wireMethods.McpActionResult uses files, network, shell, clock, random, secrets, screen {
-  const config = serverConfigs.getMcpConfigByName(name)
+  if (action == "cancel-auth") {
+    mcpOAuth.signingIn(name, true)
+    return { outcome: "applied" }
+  }
+  const config = permittedConfig(name)
   const live = mcpClient.connection(name)
-  if (config == null || !membership.recordMembership(name) || live != null && live.type == "disabled") {
+  if (config == null || !membership.isMcpCatalogueMember(name) || live != null && live.type == "disabled") {
     return { outcome: "refused", detail: NOT_A_MEMBER }
   }
+  if (mcpOAuth.signingIn(name)) return { outcome: "refused", detail: "sign-in is already in progress" }
   const transport = mcpServerRecords.transportOf(config)
   if (action == "authenticate") {
     if (transport != "http" && transport != "sse") {

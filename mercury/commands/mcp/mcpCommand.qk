@@ -30,7 +30,14 @@ function call(args: string, command: commands.Command): processSlashCommand.Answ
   const session = focusedConnector.focusedSessionId()
   const rest = tokens.slice(1).join(" ")
   if (tokens.length > 1 && tokens[0] == "reconnect") {
-    chat.note(mcpRoute.mcpActionLine(rest, mcpRoute.acted(session, rest, "reconnect")))
+    if (session == "") {
+      chat.note(mcpRoute.mcpActionLine(rest, mcpRoute.acted(session, rest, "reconnect")))
+    } else {
+      const key = `mcp-reconnect:${session}:${rest}`
+      chat.toast({ key, priority: "immediate", text: `Reconnecting to ${rest}\u{2026}` }, clock.now())
+      chat.repaint(clock.now())
+      reconnectLater(session, rest, key, chat.generation())
+    }
     return "done"
   }
   if (tokens.length > 0 && (tokens[0] == "enable" || tokens[0] == "disable")) {
@@ -87,4 +94,17 @@ function obey(order: string): processSlashCommand.Answer uses files, network, sh
   lowered(h.token)
   chat.note(mcpRoute.mcpActionLine(name, receipt))
   return "done"
+}
+
+door function reconnectLater(session: string, name: string, key: string, generation: int) uses files, network, shell, clock, random, secrets, screen {
+  jobs.kept(spawn reconnect(session, name, key, generation))
+}
+
+function reconnect(session: string, name: string, key: string, generation: int): int uses files, network, shell, clock, random, secrets, screen {
+  const receipt = mcpRoute.acted(session, name, "reconnect")
+  if (chat.generation() == generation) {
+    chat.untoast(key, clock.now())
+    if (focusedConnector.focusedSessionId() == session) chat.note(mcpRoute.mcpActionLine(name, receipt))
+  }
+  return 0
 }
