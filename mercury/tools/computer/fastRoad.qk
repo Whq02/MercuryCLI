@@ -676,17 +676,6 @@ function windowOnDisplay(bounds: desktopDriver.DesktopBounds, display: desktopDr
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null
 }
 
-function cropPixels(p: imageProcessor.Pixels, left: int, top: int, width: int, height: int): imageProcessor.Pixels {
-  let rgba: int[] = []
-  for (let row = top; row < top + height; row += 1) {
-    const from = (row * p.width + left) * 4
-    for (let i = from; i < from + width * 4; i += 1) {
-      rgba.push(p.rgba[i])
-    }
-  }
-  return { width, height, rgba }
-}
-
 function observationPixels(capture: desktopDriver.DesktopCapture, width: float, height: float, bounds: desktopDriver.DesktopBounds): string | null fails imageProcessor.ProcessorFault {
   const sx = capture.width / width
   const sy = capture.height / height
@@ -698,7 +687,7 @@ function observationPixels(capture: desktopDriver.DesktopCapture, width: float, 
     return null
   }
   const pixels = imageProcessor.decodeImage(capture.png)
-  return imageProcessor.encodePng(cropPixels(pixels, left, top, right - left, bottom - top), false)
+  return imageProcessor.encodePng(imageProcessor.cropPixels(pixels, left, top, right - left, bottom - top), false)
 }
 
 function cropCapture(capture: desktopDriver.DesktopCapture, display: desktopDriver.DesktopDisplay, bounds: desktopDriver.DesktopBounds | null): CaptureFrame fails CaptureFailed | imageProcessor.ProcessorFault {
@@ -716,7 +705,7 @@ function cropCapture(capture: desktopDriver.DesktopCapture, display: desktopDriv
   }
   const width = right - left
   const height = bottom - top
-  const png = imageProcessor.encodePng(cropPixels(imageProcessor.decodeImage(capture.png), left, top, width, height), false)
+  const png = imageProcessor.encodePng(imageProcessor.cropPixels(imageProcessor.decodeImage(capture.png), left, top, width, height), false)
   return { capture: { ...capture, png, width, height, originX: capture.originX + left / scaleX, originY: capture.originY + top / scaleY }, width: width / scaleX, height: height / scaleY }
 }
 
