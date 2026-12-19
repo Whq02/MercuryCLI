@@ -1,6 +1,6 @@
 type SettingsPopupGeometry = { width: int, inner: int, rowBudget: int, compact: bool }
 
-type SettingsPopupRequest = { view: string, width: int, rows: int, line: string, hint: string, bodyOwnsEscape: bool, bodyOwnsFrame: bool, position: int, note: string, door: "" | "crew", atInput: bool }
+type SettingsPopupRequest = { view: string, width: int, rows: int, line: string, hint: string, bodyOwnsEscape: bool, bodyOwnsFrame: bool, position: int, note: string, door: "" | "crew" | "picker", atInput: bool }
 
 type Spot = { row: int, column: int }
 

@@ -21,6 +21,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
     case "memory-files": return InstructionFileSelector.body(geometry)
     case "samples": return SamplesListView.body(geometry, state.now)
     case "feedback": return BugReport.body(state, geometry)
+    case "copyedit": return CopyeditPanel.body(geometry)
   }
   return { rows: [] }
 }
@@ -49,6 +50,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     case "memory-files": return InstructionFileSelector.press(request, state, key, outside)
     case "samples": return SamplesListView.press(request, key)
     case "feedback": return BugReport.press(request, state, geometry, key)
+    case "copyedit": return CopyeditPanel.press(key)
   }
   return { position: request.position }
 }
