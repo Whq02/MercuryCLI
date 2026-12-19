@@ -77,9 +77,7 @@
  #10 rtalloc !p #1 @p s @n @p #8 + s @p
 ;
 
-:rtbool
- #0 = #0 = !v G #1100 + @v #4 < + !p #6 @p s @v @p #8 + s @p
-;
+:rtbool #0 = #0 = #4 < G #1100 + + ;
 
 :rtkind D #1 & [ P #1 | q ] ;
 :rtvalue D #1 & [ #1 > #400 - R ] D [ #8 + q ] ;
@@ -127,11 +125,28 @@
  @a rtvalue #8000000000000000 ^ @b rtvalue #8000000000000000 ^ rtrawcmp
 ;
 
+:rtjoinpair
+ !y !b !x !a @x @y + !n
+ @a rtdata !r @b rtdata !t
+ @n #40 L [
+  @n rtalloc !p @r @p @x rtcopy @t @p @x + @y rtcopy @p @n rtstring R
+ ]
+ @r #3 > #3fff & #5 < G #100000 + + !u
+ @u q @r = @u #8 + q @x = & [
+  @u #10 + q @n L #0 = [
+   @t @r @x + @y rtcopy @n @u #8 + s @r @n rtstring R
+  ]
+ ]
+ #40 !k ( @k @n L [ @k #1 < !k #1 | #0 ] )
+ @k rtalloc !d @r @d @x rtcopy @t @d @x + @y rtcopy
+ @d #3 > #3fff & #5 < G #100000 + + !w
+ @d @w s @n @w #8 + s @k @w #10 + s @d @n rtstring
+;
+
 :rtadd
- !b !a @a rtkind #2 = [
+ !b !a @a @b & #1 & [ @a #1 > @b #1 > + #800 - rtint R ] @a rtkind #2 = [
   @a rtvalue !x @b rtvalue !y @x #0 = [ @b R ] @y #0 = [ @a R ]
-  @x @y + rtalloc !p @a rtdata @p @x rtcopy @b rtdata @p @x + @y rtcopy
-  @p @x @y + rtstring R
+  @a @x @b @y rtjoinpair R
  ]
  @a rtvalue @b rtvalue + rtint
 ;
@@ -242,8 +257,9 @@
 ;
 
 :rtextend
- !a @a rtvalue !n @a @n #1 + rtreserve @n #1 + @a #8 + s
- @a rtdata @n @a rtstride * +
+ !a @a #8 + q !n
+ @a #28 + q @n @a #18 + q L #0 = ~ [ @a @n #1 + rtreserve ]
+ @n #1 + @a #8 + s @a #10 + q @n @a q #3 = [ #3 | #4 ] < +
 ;
 
 :rtappend rtshare !v !a @v @a rtextend s @a ;
@@ -268,7 +284,7 @@
  @a q #2 = [ @a #10 + q @i + b rtbyte | @a #10 + q @i #3 < + q ]
 ;
 
-:rtcharcode rtvalue !i !a @a @i rtcheck @a rtdata @i + b rtint ;
+:rtcharcode rtvalue !i !a @a @i rtcheck @a #10 + q @i + b #400 + #1 < #1 ~ ;
 
 :rtindexref
  !k q rtunique !a @a #0 = [ #2 rtstop ]
@@ -284,7 +300,7 @@
 
 :rtfieldptr
  !k !a @a #0 = [ #2 rtstop ]
- @a rtdata !p @a rtvalue #4 < !n
+ @a #10 + q !p @a #8 + q #4 < !n
  G #10000 + @k #ffff & #3 < + !h @h q !i
  @i @n L [ @p @i + q @k = [ @p @i + #8 + R ] ]
  #0 !i
@@ -383,6 +399,7 @@
 ;
 
 :rtargs
+ #6 G #1100 + s #6 G #1110 + s #1 G #1118 + s
  rtlist !a #1 !i
  ( @i A L [ @a V @i #3 < + q rtcstring rtappend P @i #1 + !i #1 | #0 ] ) @a
 ;
@@ -444,7 +461,7 @@
 ;
 :rtallocated G #1010 + q rtint ;
 
-:rtpair rtvalue X rtvalue X ;
+:rtpair !b !a @a @b & #1 & [ @a #1 > #400 - @b #1 > #400 - R ] @a rtvalue @b rtvalue ;
 :rtsub rtpair - rtint ;
 :rtmul rtpair * rtint ;
 :rtand rtpair & rtint ;
