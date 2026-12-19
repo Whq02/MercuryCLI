@@ -1,12 +1,12 @@
 type Mode = "prompt" | "bash"
 
-type Input = { kind: "operator", mode: Mode, text: string }
+sealed type Input = { kind: "operator", mode: Mode, text: string }
 
-function prompt(text: string): Input {
+function prompt(text: string): Input from ChatKeys, runLaunch, sampleListener, reviewLayer {
   return { kind: "operator", mode: "prompt", text }
 }
 
-function row(text: string, mode: Mode): Input {
+function row(text: string, mode: Mode): Input from inputDoor, restartCarry {
   return { kind: "operator", mode, text }
 }
 
