@@ -35,8 +35,8 @@ function wakeOf(agentId: string, notices: unreadLedger.NoticeRecord[]): bool use
   }
   const words = idleNudge.nudgeWords(notices, clock.now() - first, null)
   const now = clock.now()
-  const parts = attachmentDrain.queuedParts({ value: systemNotice.reminder(words), sentAt: now }, now)
-  runnerPorts.enqueueNotice({ id: "", kind: "notification", notices: [systemNotice.reminder(words)], parts, priority: "later", at: now })
+  const parts = attachmentDrain.queuedParts({ mode: "task-notification", value: words, sentAt: now }, now)
+  runnerPorts.enqueue({ id: "", kind: "notification", text: words, parts, priority: "later", at: now })
   return true
 }
 

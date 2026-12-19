@@ -1,6 +1,6 @@
 type Source = "task" | "monitor" | "wake" | "hook" | "reminder" | "report"
 
-sealed type Notice = { kind: "notice", source: Source, text: string }
+type Notice = { kind: "notice", source: Source, text: string }
 
 function task(text: string): Notice {
   return { kind: "notice", source: "task", text }

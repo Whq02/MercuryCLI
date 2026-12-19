@@ -47,7 +47,7 @@ function handleRewindSession(params: json.Value): json.Value uses files, shell, 
   if (mode == "summarize") {
     const instructions = wirecore.text(params, "instructions").trim()
     if (!dryRun && instructions != "") {
-      runnerPorts.enqueueSummary({ id: "", kind: "summarize", instructions, parts: [], priority: "now", at: clock.now(), fromMessageId: id })
+      runnerPorts.enqueue({ id: "", kind: "summarize", text: instructions, parts: [], priority: "now", at: clock.now(), fromMessageId: id })
     }
     return { kind: "map", map: { mode: jsonvalue.text(mode), outcome: jsonvalue.text(instructions == "" ? "noop" : "applied") } }
   }

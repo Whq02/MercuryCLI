@@ -56,7 +56,7 @@ function queueWithdraw(params: json.Value): json.Value uses files, shell, screen
     }
     return { kind: "map", map: { withdrawn: flag(false), reason: jsonvalue.text(riding.reason == "taken" ? "taken" : "unknown") } }
   }
-  return { kind: "map", map: { withdrawn: flag(true), text: jsonvalue.text(operatorInput.line(popped.input)) } }
+  return { kind: "map", map: { withdrawn: flag(true), text: jsonvalue.text(popped.text) } }
 }
 
 function interrupt(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
