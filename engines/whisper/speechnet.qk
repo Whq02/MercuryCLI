@@ -203,11 +203,9 @@ door function step(m: tensor.Model, s: State, token: int, pos: int) uses files, 
   transformer(m, s, pos)
   const began15 = clock.ticks()
   const projection = m.tensors.get("decoder.token_embedding.weight")
-  if (projection != null && projection.kind == 7) {
-    if (!metalProjection.project(projection.raw, s.hidden, s.logits, m.classes, m.dim)) {
-      system.gemvQ5(s.hidden, projection.raw, s.logits, m.classes, m.dim)
-    }
-  } else {
+  if (projection != null && projection.kind == 7 && files.system() != "macos") {
+    system.gemvQ5(s.hidden, projection.raw, s.logits, m.classes, m.dim)
+  } else if (projection == null || projection.kind != 7 || !metalProjection.project(projection.raw, s.hidden, s.logits, m.classes, m.dim)) {
     f32.matmul(s.hidden, table, s.logits, 1, m.classes, m.dim)
   }
   listen.note("net:f32.matmul", clock.ticks() - began15)

@@ -36,12 +36,8 @@ door function pick(m: tensor.Model, x: int, blocked: int[], sequence: int[], tim
   const start = prev && !before ? m.eot : 0
   for (let i = m.eot + 1; i < lo; i += 1) { system.setReal(x + i * 4, 4, -1000000.0) }
   system.softmax(x + start * 4, end - start, 1)
-  let best = -1.0
-  let textId = m.eot
-  for (let i = start; i <= m.eot; i += 1) {
-    const p = system.real(x + i * 4, 4)
-    if (p > best) { best = p; textId = i }
-  }
+  const textId = start + system.argmax(x + start * 4, m.eot + 1 - start)
+  const best = system.real(x + textId * 4, 4)
   let ts = -1.0
   let position = timestamp
   let mass = 0.0
