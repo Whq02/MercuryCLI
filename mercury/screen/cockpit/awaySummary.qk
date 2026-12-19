@@ -32,7 +32,7 @@ function humanGap(ms: int): string {
 }
 
 function isSyntheticResumeAssistant(turn: dialog.Turn): bool {
-  return turn.role == "assistant" && turn.parts.length == 1 && turn.parts[0].kind == "text" && turn.parts[0].text == prompts.NO_RESPONSE_REQUESTED
+  return turn.role == "assistant" && turn.parts.length == 1 && turn.parts[0].kind == "text" && dialog.textOf(turn.parts[0]) == prompts.NO_RESPONSE_REQUESTED
 }
 
 function isSyntheticOrMeta(turn: dialog.Turn): bool {
