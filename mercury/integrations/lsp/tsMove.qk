@@ -318,8 +318,9 @@ function body(mut session: tsNative.Session, t: tsNative.Source, i: int, mustExp
   const n = t.nodes[i]
   const prefix = mustExport && !tsEdits.modified(t, i, "ExportKeyword") ? "export " : ""
   let raw = `${prefix}${tsNative.code(t, i)}`
-  const leading = t.text.slice(commentStart(t, i), n.start).trim()
-  const prior = t.text.slice(n.pos, n.start)
+  const comment = commentStart(t, i)
+  const leading = t.text.slice(comment, n.start).trim()
+  const prior = t.text.slice(n.pos, comment)
   const emptyLines = "\n".repeat(math.max(0, prior.split("\n").length - 2))
   if (fresh && (n.kind == "FunctionDeclaration" || n.kind == "VariableStatement" && !raw.includes("\n"))) {
     const file = tsNative.request(session, "createSourceFile", `{"fileName":${json.stringify(target)},"sourceText":${json.stringify(raw)},"options":{}}`)
