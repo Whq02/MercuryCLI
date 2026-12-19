@@ -71,6 +71,8 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     baseUrl: baseOf(login.accessToken, login.fields?.get("cluster")),
     dialect: "chat-completions",
     models: slotPins.XIAOMI.models,
+    replyCapField: "max_completion_tokens",
+    needsReasoningBack: ["."],
     liveList: true,
     skip: ["-asr", "-tts"]
   }

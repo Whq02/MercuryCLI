@@ -54,6 +54,8 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     baseUrl: `https://${login.fields?.get("account") ?? ""}/api/v2/cortex/v1`,
     dialect: "chat-completions",
     models: slotPins.SNOWFLAKE.models,
+    replyCapField: "max_completion_tokens",
+    needsReplyCap: true,
     liveList: false
   }
 }

@@ -9,7 +9,7 @@ function hostRequestFacts(endpoint: compatEndpoints.CompatEndpoint): Facts | nul
     return { models: host.models, replyCapField: host.replyCapField, needsReplyCap: host.needsReplyCap, alwaysSend: host.alwaysSend, neverSend: host.neverSend, needsReasoningBack: host.needsReasoningBack }
   }
   const wire = slotStore.standingWire(endpoint.name)
-  return wire == null ? null : { models: wire.models.map(model => ({ id: model.id, contextWindow: model.contextWindow, maxOutputTokens: model.maxOutputTokens, images: model.images, efforts: model.efforts })) }
+  return wire == null ? null : { models: wire.models.map(model => ({ id: model.id, contextWindow: model.contextWindow, maxOutputTokens: model.maxOutputTokens, images: model.images, efforts: model.efforts })), replyCapField: wire.replyCapField, needsReplyCap: wire.needsReplyCap, alwaysSend: wire.alwaysSend, neverSend: wire.neverSend, needsReasoningBack: wire.needsReasoningBack }
 }
 
 function hostNeedsReasoningBack(facts: Facts | null, wireId: string): bool {
