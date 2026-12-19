@@ -106,7 +106,8 @@ function checkEmbedModel(pin: EmbedModelPin, dir: string | null = null, digest: 
     return { state: "present", path: pin.path, name: pin.name, bytes: size, dimension: 768, license: "custom", pinned: true }
   }
   const row = pin.row
-  const path = paths.join(filesPath.style(), dir ?? embedModelsDir(), row.file)
+  const primary = paths.join(filesPath.style(), dir ?? embedModelsDir(), row.file)
+  const path = dir == null && row.name == EMBED_DEFAULT_MODEL && sizeOf(primary) == null ? optionalAdapters.installedOptionalAdapter("bge-base-en") ?? primary : primary
   const size = sizeOf(path)
   if (size == null) {
     return { state: "absent", path, row, note: `pack present, model missing (${row.file}, ${mbWords(row.bytes)}) \u{2014} ${WORD_MATCH_ONLY_WORDS}` }
