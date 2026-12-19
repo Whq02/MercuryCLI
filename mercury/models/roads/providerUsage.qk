@@ -67,7 +67,7 @@ type ActiveSourceUsage = {
 
 type UsageSlotView = { kind: string, kindLabel: string, words: string, stateNote?: string, active: bool }
 
-type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: providerIdentityLine.ProviderIdentityLine, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string, servers?: string[], probedAtMs?: int, localKey?: string, rental?: hostCosts.HostRentalUsage }
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: providerIdentityLine.ProviderIdentityLine, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string, servers?: string[], probedAtMs?: int, localKey?: string, localServer?: string, rental?: hostCosts.HostRentalUsage }
 
 const NO_ACCOUNT_WORDS = "no account"
 
@@ -87,9 +87,13 @@ function noSpend(): ProviderSessionSpend {
   return { inputTokens: 0, outputTokens: 0, costUSD: 0.0, models: 0 }
 }
 
+function unrecognised(signedIn: bool): ActiveSourceUsage {
+  return { provider: "unrecognised", sourceKind: "none", label: signedIn ? "Unrecognised model usage" : "Usage", identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: signedIn ? "no provider family declares the session model \u{2014} /model picks a listed row" : "not signed in \u{2014} /logins signs in" }
+}
+
 function absent(provider: string): ActiveSourceUsage {
   if (provider == "unrecognised") {
-    return { provider, sourceKind: "none", label: "Usage", identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: "not signed in \u{2014} /logins signs in" }
+    return unrecognised(false)
   }
   const title = routeLaw.providerDisplayName(provider)
   return { provider, sourceKind: "none", label: `${title} usage`, identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: `not connected \u{2014} /logins connects ${title}` }
@@ -739,6 +743,7 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       const source = account?.keySource
       if (account != null) {
         presence.localKey = account.kind == "keyless" || source == null ? "keyless" : `key (${source})`
+        presence.localServer = account.label
       }
       presence.probedAtMs = snapshot?.probedAtMs
     }
@@ -757,7 +762,7 @@ door function providerFamilyPresences(families: string[], model: string): Provid
 door function activeSourceUsage(model: string): ActiveSourceUsage uses files, shell, secrets {
   const target = route.pick(model)
   if (target == null) {
-    return absent("unrecognised")
+    return unrecognised(anyProviderSignedIn())
   }
   const provider = target.family
   if (provider == "anthropic" && oauthLifecycle.subscribed()) {
