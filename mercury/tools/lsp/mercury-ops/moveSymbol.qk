@@ -30,6 +30,9 @@ function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
   if (["go", "cpp", "c", "python"].includes(language)) {
     return opsCodeActions.opCodeActions(w, env, target, useId)
   }
+  if (claimantName == builtinServers.MERCURY_TS_SERVER_NAME) {
+    return opsTypes.out(prompts.lspTsRefactorNotYet("LspMoveSymbol"), 0, 0, "no-change", "symbol move unsupported by the claimant")
+  }
   opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
   const uri = hostPaths.pathToFileURL(env.absolutePath)
   const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${(input.line ?? 1) - 1},"character":${(input.character ?? 1) - 1}},"targetUri":${json.stringify(hostPaths.pathToFileURL(target))}}`

@@ -2027,8 +2027,7 @@ function lspNotificationFailed(method: string, name: string, message: string): s
 function lspNotificationUnhealthy(method: string, name: string): string { return `Cannot send notification ${method}: LSP server ${name} is not healthy` }
 function lspNotInitialized(name: string): string { return `LSP server ${name} not initialized` }
 function lspNotStarted(name: string): string { return `LSP server ${name} not started` }
-function lspNoHelper(name: string): string { return `the server ${name} that answers refactors is not configured` }
-function lspHelperUnread(path: string): string { return `${path} could not be read for the refactor` }
+function lspTsRefactorNotYet(what: string): string { return `${what} on TypeScript and JavaScript is not built yet \u{2014} waits for extract, inline and move-to-file refactors in TypeScript 7's native language server (7.1.2 offers none)` }
 const LSP_NO_SIDECAR_HOME = "no home folder to lay the language sidecars out in"
 function lspSidecarNotWritten(path: string): string { return `${path} could not be written` }
 function lspNoRuntimePack(platform: string): string { return `no Node.js pack exists for ${platform}` }
@@ -4415,7 +4414,7 @@ const ADAPTER_RELEASE_MISMATCH = "Installed release does not match the requested
 const ADAPTER_FILES_CHANGED = "Installed files have changed"
 function healthNodeVendored(version: string): string { return `vendored node ${version} (vendor/node)` }
 function healthNodeNotLaidOut(version: string): string { return `node ${version} is not laid out yet (vendor/node): the install lays it out, and a source build fetches it at its first use` }
-const HEALTH_NODE_NO_PACK_FIX = "The web and Pyright servers, the TypeScript refactors and the js debug adapter need Node.js; no pack exists for this system."
+const HEALTH_NODE_NO_PACK_FIX = "The web and Pyright servers and the js debug adapter need Node.js; no pack exists for this system."
 function adapterNoArchive(archive: string, folder: string): string { return `${archive} is not in ${folder}` }
 function packFetching(title: string, version: string, bytes: int): string { return `Fetching ${title} ${version} (${(bytes + 524288) / 1048576} MB)` }
 function packLaid(title: string, version: string, state: string, note: string): string { return `${title} ${version}: ${state}${note != "" ? ` (${note})` : ""}` }

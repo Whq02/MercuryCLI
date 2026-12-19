@@ -21,8 +21,6 @@ type ServerConfig = {
   source: string,
   pullIsPush: bool,
   packs: string[],
-  helper: bool,
-  refactorsBy: string,
   diagnosticSource: string
 }
 
@@ -48,8 +46,6 @@ function blank(command: string, args: string[], extensionToLanguage: Map<string,
     source,
     pullIsPush: false,
     packs: [],
-    helper: false,
-    refactorsBy: "",
     diagnosticSource: ""
   }
 }

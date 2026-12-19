@@ -1,6 +1,4 @@
-const TS_SIDECAR = carried("mercury/integrations/lsp/ts-sidecar/sidecar.mjs")
 const WEB_SIDECAR = carried("mercury/integrations/lsp/web-sidecar/sidecar.mjs")
-const TS_SIDECAR_DIGEST = hash.sha256Hex(TS_SIDECAR)
 const WEB_SIDECAR_DIGEST = hash.sha256Hex(WEB_SIDECAR)
 
 type Entry = { script: string, reason: string }
@@ -26,10 +24,6 @@ function laidOut(name: string, text: string, digest: string): Entry uses files, 
     return { script: "", reason: prompts.lspSidecarNotWritten(e.path) }
   }
   return { script, reason: "" }
-}
-
-function tsSidecarEntry(): Entry uses files, shell {
-  return laidOut("ts-sidecar.mjs", TS_SIDECAR, TS_SIDECAR_DIGEST)
 }
 
 function webSidecarEntry(): Entry uses files, shell {

@@ -147,9 +147,6 @@ function initialize(mut w: World) uses files, shell {
 }
 
 function claim(mut w: World, name: string, config: lspTypes.ServerConfig) {
-  if (config.helper) {
-    return
-  }
   for (const ext of config.extensionToLanguage.keys()) {
     const normalized = ext.toLowerCase()
     let list = w.extensionToServers.get(normalized) ?? []
@@ -222,55 +219,12 @@ function ensureServerStarted(mut w: World, filePath: string): int uses files, sh
   return i
 }
 
-function refactorKinds(given: json.Value): bool {
-  const only = wirecore.at(wirecore.at(given, "context"), "only")
-  if (only == null || only.kind != "list") {
-    return true
-  }
-  for (const kind of only.list) {
-    if (kind != null && kind.kind == "string" && kind.startsWith("refactor")) {
-      return true
-    }
-  }
-  return false
-}
-
-function helped(mut w: World, helper: string, filePath: string, method: string, params: string): json.Value uses files, shell, network, clock fails LspError {
-  if (find(w, helper) < 0) {
-    fail failure(prompts.lspNoHelper(helper))
-  }
-  const text = files.read(hostPaths.documentPath(filePath)) catch {
-    fail failure(prompts.lspHelperUnread(filePath))
-  }
-  act(w, find(w, helper), filePath, "change", text)
-  return lspServerInstance.sendRequest(w, find(w, helper), method, params)
-}
-
 function sendRequest(mut w: World, filePath: string, method: string, params: string): Answer uses files, shell, network, clock fails LspError {
   const i = ensureServerStarted(w, filePath)
   if (i < 0) {
     return { claimed: false, value: null }
   }
-  const name = w.servers[i].name
-  const helper = w.servers[i].config.refactorsBy
-  if (helper == "") {
-    return { claimed: true, value: lspServerInstance.sendRequest(w, i, method, params) }
-  }
-  if (method == "mercury/moveToFile" || method == "codeAction/resolve" && wirecore.text(wirecore.parse(params), "kind").startsWith("refactor")) {
-    return { claimed: true, value: helped(w, helper, filePath, method, params) }
-  }
-  const own = lspServerInstance.sendRequest(w, find(w, name), method, params)
-  if (method != "textDocument/codeAction" || !refactorKinds(wirecore.parse(params))) {
-    return { claimed: true, value: own }
-  }
-  let actions: json.Value[] = own != null && own.kind == "list" ? own.list : []
-  const more = helped(w, helper, filePath, method, params)
-  for (const action of more != null && more.kind == "list" ? more.list : []) {
-    if (wirecore.text(action, "kind").startsWith("refactor")) {
-      actions.push(action)
-    }
-  }
-  return { claimed: true, value: actions }
+  return { claimed: true, value: lspServerInstance.sendRequest(w, i, method, params) }
 }
 
 function tracking(w: World, uri: string, serverName: string): Tracking | null {

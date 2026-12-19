@@ -263,6 +263,9 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   if (intent == "" && (input.newName != null || input.value != null)) {
     return refuse(prompts.LSP_REFACTOR_NEEDS_NAMED)
   }
+  if (intent != "" && primary >= 0 && w.servers[primary].name == builtinServers.MERCURY_TS_SERVER_NAME) {
+    return refuse(prompts.lspTsRefactorNotYet(intent))
+  }
   const clang = language == "cpp" || language == "c"
   const newName = input.newName ?? ""
   if (intent != "") {
