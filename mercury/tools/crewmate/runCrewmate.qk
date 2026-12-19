@@ -372,7 +372,12 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   if (crew.operatorTurn(name)) {
     return
   }
-  crew.settled(agent.id, settledOutcome)
+  if (agent.foreground && pause != null) {
+    const line = crewmatePause.pauseLineWords(pause.pause, now)
+    crew.settled(agent.id, { ...settledOutcome, statusWord: "paused", error: settledOutcome.error == "" ? line : `${line} — ${settledOutcome.error}` })
+  } else {
+    crew.settled(agent.id, settledOutcome)
+  }
   if (agent.foreground) {
     runnerRows.taskEnded(agent.id, crew.parentCall(name), tokens, toolUses, now - began, agent.description, settledOutcome.status, crew.outputFile(name), now)
     return
