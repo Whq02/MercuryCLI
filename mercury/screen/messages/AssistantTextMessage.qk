@@ -8,7 +8,7 @@ function idleFacts(): Facts {
   return { otherProviders: [], switchTarget: "their models", timeoutConfigured: null, timeoutParsed: null, opus1m: false, sonnet1m: false }
 }
 
-function readFacts(): Facts uses files, shell, secrets {
+function readFacts(): Facts uses files, shell, secrets, clock {
   let otherProviders: string[] = []
   for (const entry of wallet.walletEntries()) {
     const display = routeLaw.providerDisplayName(entry.provider)

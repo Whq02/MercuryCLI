@@ -33,7 +33,7 @@ function catalogueKey(id: string): string {
   return out.toLowerCase()
 }
 
-function anthropicCatalogueRefusal(model: string): string | null uses files, shell, secrets {
+function anthropicCatalogueRefusal(model: string): string | null uses files, shell, secrets, clock {
   if ((shell.env("ANTHROPIC_BASE_URL") ?? "").trim() != "") {
     return null
   }

@@ -197,7 +197,7 @@ function refusalWordsOf(family: string): string | null uses files, shell, secret
   return refusal == null ? null : signInRefusal.signInRefusalWords(refusal, family)
 }
 
-function listAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, secrets {
+function listAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, secrets, clock {
   modelRegistry.buildProviderSnapshot()
   const slots = signedInRows()
   let rows: json.Value[] = []
@@ -237,7 +237,7 @@ function listAction(_operands: string[], given: Map<string, string[]>): int uses
   return 0
 }
 
-function familyStatus(raw: string, asJson: bool): int uses files, shell, screen, secrets {
+function familyStatus(raw: string, asJson: bool): int uses files, shell, screen, secrets, clock {
   const normalized = normalizeTerminalAuthFamily(raw)
   if (normalized == null) {
     screen.error(unknownAuthFamilyMessage(raw))

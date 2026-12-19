@@ -70,7 +70,7 @@ function fraction(part: int, whole: int): float {
   return top / bottom
 }
 
-function countingApplies(): bool uses files, shell, secrets {
+function countingApplies(): bool uses files, shell, secrets, clock {
   return routeLaw.declaredRouteOf(engineModel.getEngineModel()) == "anthropic"
 }
 

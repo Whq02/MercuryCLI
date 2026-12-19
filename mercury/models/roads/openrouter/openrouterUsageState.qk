@@ -198,7 +198,7 @@ function openrouterObservedKeyUsage(): OpenrouterObserved uses files, shell, sec
   return seen
 }
 
-function refreshOpenrouterKeyUsage(force: bool, now: int): OpenrouterKeyUsage | null uses files, shell, network, secrets {
+function refreshOpenrouterKeyUsage(force: bool, now: int): OpenrouterKeyUsage | null uses files, shell, network, secrets, clock {
   const identity = keyIdentity()
   const seen = heldFor(identity)
   if (!catalogueGate.catalogueTrafficVerdict("openrouter").allowed) {

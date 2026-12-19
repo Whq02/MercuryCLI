@@ -1,6 +1,6 @@
 error ModelWordRefused { message: string }
 
-function crewmateModelOverride(model: string, parent: string): string uses files, shell, secrets fails ModelWordRefused {
+function crewmateModelOverride(model: string, parent: string): string uses files, shell, secrets, clock fails ModelWordRefused {
   if (model.trim() == "") {
     fail ModelWordRefused { message: "Model is empty. Read mercury://models and name a model id." }
   }

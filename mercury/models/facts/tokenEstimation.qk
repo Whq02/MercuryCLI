@@ -9,11 +9,11 @@ type Counted = { tokens: int | null, fault: dialog.Fault | null }
 
 type ProbeCall = { model: string, effort: string | null }
 
-function firstPartyCountApplies(): bool uses files, shell, secrets {
+function firstPartyCountApplies(): bool uses files, shell, secrets, clock {
   return routeLaw.declaredRouteOf(engineModel.getEngineModel()) == "anthropic"
 }
 
-function countProbeCall(): ProbeCall uses files, shell, secrets {
+function countProbeCall(): ProbeCall uses files, shell, secrets, clock {
   const seat = utilityModel.utilityCallFor(null, false).model
   const model = engineModel.normalizeModelStringForAPI(routeLaw.declaredRouteOf(seat) == "anthropic" ? seat : engineModel.getDefaultSonnetModel())
   const effort = utilityModel.utilityCallFor(model, false).effortValue

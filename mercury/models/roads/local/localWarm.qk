@@ -219,7 +219,7 @@ function noteLocalTurn(record: localDiscovery.LocalModelRecord) uses files, shel
   }
 }
 
-function currentModel(): string uses files, shell, secrets {
+function currentModel(): string uses files, shell, secrets, clock {
   const selector = runnerPorts.state().selector
   return selector != "" ? selector : engineModel.getEngineModel()
 }

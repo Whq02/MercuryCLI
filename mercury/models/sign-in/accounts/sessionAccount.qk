@@ -1,4 +1,4 @@
-function sessionAccountFamily(mainModel: string): string | null uses files, shell, secrets {
+function sessionAccountFamily(mainModel: string): string | null uses files, shell, secrets, clock {
   const road = routeLaw.declaredRouteOf(mainModel)
   if (engineModel.getUserSpecifiedModelSetting() != null) {
     return road

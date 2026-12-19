@@ -6,7 +6,7 @@ function servedModelOfAssistantRow(row: json.Value): string | null {
   return model != "" && model != factories.SYNTHETIC_MODEL ? model : null
 }
 
-function billingSafeRetainedForm(servedModel: string): string uses files, shell, secrets {
+function billingSafeRetainedForm(servedModel: string): string uses files, shell, secrets, clock {
   const resolvedDefault = engineModel.parseUserSpecifiedModel(engineModel.getDefaultEngineModelSetting())
   return servedModel == engineModel.normalizeModelStringForAPI(resolvedDefault) ? resolvedDefault : servedModel
 }

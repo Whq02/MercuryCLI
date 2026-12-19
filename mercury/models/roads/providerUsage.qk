@@ -1014,7 +1014,7 @@ function presenceIdentityWords(presence: FamilyPresence, shown: bool): string | 
   return identityWords.familyAccountWord(presence.id) ?? "signed in"
 }
 
-function familyPresences(): FamilyPresence[] uses files, shell, secrets {
+function familyPresences(): FamilyPresence[] uses files, shell, secrets, clock {
   let presences: FamilyPresence[] = []
   for (const provider of modelRegistry.buildProviderSnapshot()) {
     const credentialed = provider.account.kind != "none"
@@ -1023,7 +1023,7 @@ function familyPresences(): FamilyPresence[] uses files, shell, secrets {
   return presences
 }
 
-function familyPresence(family: string): FamilyPresence uses files, shell, secrets {
+function familyPresence(family: string): FamilyPresence uses files, shell, secrets, clock {
   return familyPresences().find(presence => presence.id == family) ?? { id: family, available: false, credentialed: false }
 }
 
@@ -1037,14 +1037,14 @@ function presenceSignedIn(presence: FamilyPresence): bool uses files, shell, sec
   return !credentialEnvSpellings.keyInSharedVariable(presence.id) || userWordStands(presence.id)
 }
 
-function signedInPresences(): FamilyPresence[] uses files, shell, secrets {
+function signedInPresences(): FamilyPresence[] uses files, shell, secrets, clock {
   return familyPresences().filter(presence => presenceSignedIn(presence))
 }
 
-function namedOnlyFamilies(): string[] uses files, shell, secrets {
+function namedOnlyFamilies(): string[] uses files, shell, secrets, clock {
   return familyPresences().filter(presence => presence.credentialed && !presenceSignedIn(presence)).map(presence => presence.id)
 }
 
-function anyProviderSignedIn(): bool uses files, shell, secrets {
+function anyProviderSignedIn(): bool uses files, shell, secrets, clock {
   return signedInPresences().length > 0
 }

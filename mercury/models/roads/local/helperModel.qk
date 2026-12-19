@@ -107,7 +107,7 @@ function helperCheckpointFit(point: localEngineModels.EngineCheckpoint, window: 
   return localFitEvaluate.evaluateLocalFit(machine, { name: point.label, weightsBytes: point.weightsBytes, kv: { bytesPerToken: point.kvBytesPerToken }, window, cacheTypes: point.kvCache.map(kv => { const name: string = kv; return name }), gpu: { weightsBytes: point.onGpu.weightsBytes, contextBytes: point.onGpu.contextBytes, computeBytes: point.onGpu.computeBytes, computeBytesPerToken: point.onGpu.computeBytesPerToken }, promptCacheMaxMib: localFitPromptCache.PROMPT_CACHE_MAX_MIB, reserved: reservedBytes > 0 ? { gpuBytes: reservedBytes, ramBytes: reservedBytes } : null })
 }
 
-function sessionLocalRecord(): localDiscovery.LocalModelRecord | null uses files, shell, secrets {
+function sessionLocalRecord(): localDiscovery.LocalModelRecord | null uses files, shell, secrets, clock {
   return localCatalogue.localRecordFor(engineModel.getEngineModel())
 }
 
@@ -157,7 +157,7 @@ function helperModelChoicesFor(session: localDiscovery.LocalModelRecord | null):
   return [{ size: "off", label: "off", available: true }, twoB, fourB, sessionChoice]
 }
 
-function helperModelChoices(): HelperModelChoice[] uses files, shell, secrets {
+function helperModelChoices(): HelperModelChoice[] uses files, shell, secrets, clock {
   return helperModelChoicesFor(sessionLocalRecord())
 }
 
@@ -182,7 +182,7 @@ function helperJobsWords(compaction: bool): string {
   return `${HELPER_JOB_WORDS.titles} \u{2713} \u{b7} ${HELPER_JOB_WORDS.judge} \u{2713} \u{b7} ${HELPER_JOB_WORDS.compaction} ${compaction ? "\u{2713}" : `\u{2717} \u{b7} ${HELPER_JOB_WORDS.compactionReason}`}`
 }
 
-function helperServing(size: localEngineContracts.HelperModelSize): localDiscovery.LocalModelRecord | null uses files, shell, secrets {
+function helperServing(size: localEngineContracts.HelperModelSize): localDiscovery.LocalModelRecord | null uses files, shell, secrets, clock {
   if (size == "session") {
     return sessionLocalRecord()
   }
@@ -213,7 +213,7 @@ function portOf(baseUrl: string): int | null {
   return at == null ? null : at.port
 }
 
-function readHelperModelState(): localEngineContracts.HelperModelState uses files, shell, secrets {
+function readHelperModelState(): localEngineContracts.HelperModelState uses files, shell, secrets, clock {
   const size = servedSize(readHelperModelSetting().size)
   if (size == null) {
     return { enabled: false }
@@ -231,7 +231,7 @@ function readHelperModelState(): localEngineContracts.HelperModelState uses file
   return { enabled: choice?.available == true, size, engine, repo, port }
 }
 
-function helperModelId(start: bool): string | null uses files, shell, secrets fails NotYet {
+function helperModelId(start: bool): string | null uses files, shell, secrets, clock fails NotYet {
   const size = servedSize(readHelperModelSetting().size)
   if (size == null) {
     return null
@@ -250,7 +250,7 @@ function helperModelId(start: bool): string | null uses files, shell, secrets fa
   return size == "session" ? localCatalogue.localModelIdOf(serving, localDiscovery.cachedLocalModels()) : localCatalogue.dedicatedHelperModelId(serving)
 }
 
-function helperFoldModelId(): string | null uses files, shell, secrets {
+function helperFoldModelId(): string | null uses files, shell, secrets, clock {
   if (!readHelperModelSetting().compaction) {
     return null
   }
@@ -259,7 +259,7 @@ function helperFoldModelId(): string | null uses files, shell, secrets {
   }
 }
 
-function helperHeadingWords(): string | null uses files, shell, secrets {
+function helperHeadingWords(): string | null uses files, shell, secrets, clock {
   const setting = readHelperModelSetting()
   const size = setting.size
   if (size == "off") {
