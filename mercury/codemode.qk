@@ -1,6 +1,6 @@
 const HANDED = ["screen", "clock", "random", "files", "shell", "network"]
 
-const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, manual: manual, schema: prompts.QUICK_SCHEMA, call: quick, checkPermissions, searchHint: "build and run a quicksilver program with tool re-entry and kept values", maxResultSizeChars: 80000 }
+const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, manual: manual, schema: prompts.QUICK_SCHEMA, call: quick, checkPermissions, enabled: evalContracts.evalEnabled, searchHint: "build and run a quicksilver program with tool re-entry and kept values", maxResultSizeChars: 80000 }
 
 const GLANCE = 100
 

@@ -1,3 +1,7 @@
+function evalEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_EVAL")
+}
+
 const EVAL_IDLE_TTL_MS = 900000
 const EVAL_KEPT_CALLS = 500
 const EVAL_DEFAULT_TIMEOUT_MS = 30000

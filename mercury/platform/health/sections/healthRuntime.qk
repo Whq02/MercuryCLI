@@ -3,7 +3,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "version-locks", label: "Version locks", run: () => ({ status: "off", evidence: "pid-based version locking disabled" }) },
     { id: "crash-reports", label: "Crash reports", run: () => crashReports() },
     { id: "shell", label: "Bash tool shell", run: () => shellCheck() },
-    healthReport.waitsFor("eval-kernels", "Eval languages", "tools/engines/eval-kernels/kernelHealth.ts"),
+    { id: "eval-kernels", label: "Eval languages", run: () => evalLanguages() },
     { id: "color", label: "Terminal color", run: () => terminalColor() },
     { id: "mcp", label: "MCP policy", run: () => mcpPolicy() },
     { id: "extensions", label: "Extensions", run: () => extensionsCheck() },
@@ -289,4 +289,11 @@ function sessionKindRow(): healthReport.CheckResult uses files, shell {
     return { status: "info", evidence: "the focused session carries no kind on its record: it runs headless until it is resumed from the screen" }
   }
   return { status: "info", evidence: `the focused session is ${sessionKind.sessionKindWords(kind)}` }
+}
+
+function evalLanguages(): healthReport.CheckResult uses files, shell {
+  if (!evalContracts.evalEnabled()) {
+    return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_EVAL")} \u{2014} the quick tool is out of the catalogue` }
+  }
+  return { status: "ok", evidence: `quicksilver ${product.MERCURY_VERSION} @ ${shell.program()}` }
 }
