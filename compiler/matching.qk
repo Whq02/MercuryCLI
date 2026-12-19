@@ -103,6 +103,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   let rows: Choice[][] = []
   let wanted = expected
   let joined: Map<int, int> | null = null
+  let seen: int[] = []
   for (let i = 1; i < kids.length && b.error == ""; i += 1) {
     const parts = t.nodes[kids[i]].kids
     const body = parts[parts.length - 1]
@@ -133,6 +134,12 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (plain == typekey.STRING) {
       selected(t, b, s, kids[0], tests)
     }
+    if (arms.length == 0) {
+      tagged.among(t, b, s, kids[0], tests, tests.length == 0 ? seen : t.emptyKids)
+      for (const each of tests) {
+        seen.push(each)
+      }
+    }
     const kind = t.nodes[body].tag
     if (b.error != "") {
       return 0
@@ -140,7 +147,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     let path = 1
     if (t.nodes[id].text == "" || kind == tag.FAIL_STMT || kind == tag.RETURN_STMT) {
       path = statements.walk(t, b, s, body)
-      joined = statements.meld(joined, path, s.narrow)
+      joined = statements.meld(t, joined, path, s.narrow)
     } else {
       const got = expressions.infer(t, b, s, body, wanted)
       wanted = wanted == 0 ? got : wanted

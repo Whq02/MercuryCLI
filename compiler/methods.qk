@@ -252,6 +252,11 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (count == row.takes.length) {
     const takes = typekey.ids(t, b, row.takes)
     apply(t, b, s, id, op, takes, "#" + row.name, gives)
+    if (op == "secrets.set" && b.error == "" && written(t, t.nodes[id].kids[2], 0)) {
+      const kept = t.nodes[id].kids[1]
+      const name = t.nodes[kept].tag == tag.NAME ? t.nodes[kept].text : t.nodes[kept].tag == tag.STRING_LIT ? `"${t.nodes[kept].text}"` : "name"
+      diag.reject(t, b, t.nodes[id].kids[2], `write secrets.mark(${name}) and test it with secrets.marked(${name}): a value written in the program is no secret, and every value secrets.get hands out is private to the record, so a record that holds these bytes stops with record: private value`)
+    }
   } else {
     let forms: int[][] = []
     const space = op.slice(0, op.indexOf("."))
@@ -416,6 +421,28 @@ function handover(mut t: schema.Tree, mut b: schema.Table, options: int) {
   }
   t.nodes[options].kids = rest
   bindings.note(t, b)
+}
+
+function written(t: schema.Tree, id: int, depth: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.STRING_LIT) {
+    return true
+  }
+  if (kind == tag.TEMPLATE || kind == tag.TERNARY || kind == tag.BINARY && (t.nodes[id].text == "+" || t.nodes[id].text == "??")) {
+    const kids = t.nodes[id].kids
+    for (let i = kind == tag.TERNARY ? 1 : 0; i < kids.length; i += 1) {
+      if (!written(t, kids[i], depth)) {
+        return false
+      }
+    }
+    return true
+  }
+  const decl = kind == tag.NAME ? t.nodes[id].ref : -1
+  if (decl < 0 || depth > 7 || t.nodes[decl].tag != tag.GLOBAL && t.nodes[decl].tag != tag.CONST_DECL) {
+    return false
+  }
+  const made = t.nodes[decl].kids[1]
+  return made >= 0 && written(t, made, depth + 1)
 }
 
 function bare(t: schema.Tree, id: int, depth: int): int {

@@ -774,6 +774,11 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   const right = t.nodes[id].kids[1]
   const first = infer(t, b, s, left, 0)
   const second = infer(t, b, s, right, 0)
+  const said = t.nodes[left].tag == tag.STRING_LIT ? left : t.nodes[right].tag == tag.STRING_LIT ? right : -1
+  const handed = said == left ? right : left
+  if (said >= 0 && t.nodes[said].text != "" && t.nodes[handed].tag == tag.CALL && (t.nodes[handed].target == "#secrets.get" || t.nodes[handed].target == "#secrets.env")) {
+    diag.reject(t, b, handed, "test this against null, or keep the label in a file or as a flag with secrets.mark(name) and secrets.marked(name): text the program compares a secret with is a label, and every value secrets.get hands out is private to the record")
+  }
   const ty = jsonform.compared(t, b, left, first, second)
   const other = jsonform.compared(t, b, right, second, ty)
   const bare = typekey.base(t, ty)
@@ -932,6 +937,7 @@ function shown(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const ty = jsonform.shown(t, b, id, t.types[found]) == syntax.STRING ? typekey.STRING : found
   if (!lower.plain(t, b, ty)) {
     const job = t.forms[t.plains[ty]] == typekey.JOB
-    diag.reject(t, b, id, `${verb} plain data, not ${t.types[ty]}${job ? `: await it first, as in await ${t.nodes[id].tag == tag.NAME ? t.nodes[id].text : "job"}` : ""}`)
+    const bound = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
+    diag.reject(t, b, id, t.types[ty] == "" && bound >= 0 && t.nodes[bound].tag == tag.CATCH ? `drop the catch that binds ${t.nodes[id].text}: no failure reaches it, so ${t.nodes[id].text} holds nothing` : `${verb} plain data, not ${t.types[ty]}${job ? `: await it first, as in await ${t.nodes[id].tag == tag.NAME ? t.nodes[id].text : "job"}` : ""}`)
   }
 }
