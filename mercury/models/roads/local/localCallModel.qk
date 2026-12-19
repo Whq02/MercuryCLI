@@ -344,6 +344,42 @@ function label(target: route.Target): string {
   return server == null ? "Local models" : localCatalogue.serverName(server) ?? server
 }
 
+type TurnRecovery = { again: bool, suffix: string }
+
+function llamaCppTurn(target: route.Target, request: dialog.Request, fault: dialog.Fault, replayed: bool, show: bool): TurnRecovery | null uses files, shell, network, clock, random, screen, secrets {
+  if (target.endpoint != "mercury" && target.endpoint != "llamacpp") {
+    return null
+  }
+  const record = recordOf(target)
+  if (record == null) {
+    return null
+  }
+  const root = record.baseUrl.endsWith("/v1") ? record.baseUrl.slice(0, record.baseUrl.length - 3) : record.baseUrl
+  const compute = ggufFault.isComputeError(fault.said ?? fault.message)
+  const outage = reconnectLadder.outageCauseOf(fault)
+  const deadPid = record.server == "mercury" && outage != null && reconnectLadder.outageIsRefusal(outage.code) ? record.enginePid : null
+  if (!compute && (deadPid == null || replayed)) {
+    return null
+  }
+  if (replayed) {
+    return { again: false, suffix: ggufFault.ggufStillFailingWords(root, record.server == "mercury" ? "/model" : "/localsetup") }
+  }
+  const service = ggufRecover.startedServiceOf(root, deadPid)
+  if (service == null) {
+    return compute ? { again: false, suffix: ggufFault.ggufForeignComputeErrorWords(root) } : null
+  }
+  if (compute) {
+    const words = ggufFault.ggufTurnRestartWords(root, ggufRecover.ggufGpuMemorySaid(service))
+    withRetry.notice({ ...fault, message: words }, 0, 1, 1, show, request)
+  }
+  const restart = ggufRecover.restartGgufServer(service, root, deadPid != null, () => withRetry.stopped(request))
+  if (!restart.ok || withRetry.stopped(request)) {
+    return { again: false, suffix: restart.words == "" ? "" : ` ${restart.words}` }
+  }
+  localDiscovery.refreshLocalDiscovery(true, clock.now())
+  return { again: true, suffix: "" }
+}
+
 function observed(target: route.Target, reply: dialog.Reply, tools: dialog.Tool[], now: int): dialog.Reply uses network, random {
   const record = recordOf(target)
   if (record != null && confirmed(`${record.server}@${record.baseUrl}/${record.id}`)) {

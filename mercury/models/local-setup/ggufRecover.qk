@@ -1,12 +1,12 @@
 type GgufRestart = { ok: bool, gpuMemory: bool, words: string }
 
-type StartedService = { cwd: string, name: string, startNeed?: localFitEvaluate.LocalStartNeed }
+type StartedService = { cwd: string, name: string, startNeed?: localFitEvaluate.LocalStartNeed, engine?: engineServe.EngineService }
 
 const RESTART_WAIT_MS = 600000
 const READY_STEP_MS = 500
 
-function startedServiceOf(root: string): StartedService | null uses files, shell, clock, random, screen {
-  const gguf = ggufServers.ggufServiceOf(root)
+function startedServiceOf(root: string, deadPid: int | null): StartedService | null uses files, shell, clock, random, screen {
+  const gguf = deadPid == null ? ggufServers.ggufServiceOf(root) : null
   if (gguf != null) {
     let found: StartedService = { cwd: gguf.cwd, name: gguf.name }
     if (gguf.startNeed != null) {
@@ -14,49 +14,52 @@ function startedServiceOf(root: string): StartedService | null uses files, shell
     }
     return found
   }
-  const engine = engineServe.engineServiceOf(root)
+  const engine = engineServe.engineServiceOf(root, deadPid)
   if (engine == null) {
     return null
   }
-  let found: StartedService = { cwd: engine.cwd, name: engine.name }
+  let found: StartedService = { cwd: engine.cwd, name: engine.name, engine }
   if (engine.startNeed != null) {
     found.startNeed = engine.startNeed
   }
   return found
 }
 
-function ggufGpuMemorySaid(root: string): bool uses files, shell, clock, random, screen {
-  const service = startedServiceOf(root)
-  if (service == null) {
-    return false
-  }
+function ggufGpuMemorySaid(service: StartedService): bool uses files, shell, clock, random, screen {
   const logs = serviceManager.readLogs(service.cwd, service.name, { tail: true, limitLines: 400 })
   return logs.error == "" && logs.lines.some(line => regex.test(ggufFault.GGUF_GPU_MEMORY_LOG, line))
 }
 
-function restartGgufServer(root: string, stopAsked: () => bool): GgufRestart uses files, shell, network, clock, random, screen {
-  const service = startedServiceOf(root)
-  const gpuMemory = ggufGpuMemorySaid(root)
-  const spec = service == null ? null : serviceManager.readRecord(service.cwd, service.name)?.spec ?? null
-  const startNeed = service?.startNeed ?? null
-  if (service == null || spec == null || startNeed == null) {
+function restartGgufServer(service: StartedService, root: string, died: bool, stopAsked: () => bool uses screen): GgufRestart uses files, shell, network, clock, random, screen {
+  const gpuMemory = ggufGpuMemorySaid(service)
+  const spec = serviceManager.readRecord(service.cwd, service.name)?.spec ?? null
+  const startNeed = service.startNeed
+  if (spec == null || startNeed == null) {
     return { ok: false, gpuMemory, words: `Mercury no longer holds how it started the server at ${root}: start it again from /localsetup.` }
   }
   if (stopAsked()) {
     return { ok: true, gpuMemory, words: "" }
   }
-  const stopped = serviceManager.stopService(service.cwd, service.name)
-  if (stopped.error != "") {
-    return { ok: false, gpuMemory, words: `Stop ${service.name} with Service: ${stopped.error}` }
+  if (!died) {
+    const stopped = serviceManager.stopService(service.cwd, service.name)
+    if (stopped.error != "") {
+      return { ok: false, gpuMemory, words: `Stop ${service.name} with Service: ${stopped.error}` }
+    }
   }
   const afterStop = (words: string): GgufRestart => ({ ok: false, gpuMemory, words: `Mercury stopped the server it started at ${root} to start it again: ${words}` })
   const freeBytes = availableMemory.readAvailableRamBytes()
   if (localFitEvaluate.localStartShort(startNeed, freeBytes)) {
     return afterStop(localFitEvaluate.localStartRefusal(startNeed, freeBytes))
   }
-  const started = serviceManager.startService(spec, processState.getSessionId(), null)
+  const owner = spec.lifecycle == "session" ? resolveOwner.processMainOwner() : null
+  const started = serviceManager.startService(spec, processState.getSessionId(), owner)
   if (started.error != "") {
     return afterStop(started.error)
+  }
+  const engine = service.engine
+  const pid = started.record?.pid
+  if (engine != null && pid != null) {
+    engineServe.rememberRestart(engine, pid)
   }
   const deadline = clock.now() + RESTART_WAIT_MS
   while (clock.now() < deadline) {
