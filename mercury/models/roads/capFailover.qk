@@ -230,6 +230,31 @@ function observedFamilyWindow(family: string, model: string | null, nowMs: int):
     const pct = useBinding ? bindingPct : headerPct
     return percentFact(family, pct, useBinding ? bindingResets : resetsAtMs, useBinding ? binding?.windowName ?? null : windowName, elapsed && pct == null ? "stated-reset-elapsed" : "observed")
   }
+  if (family == "openai") {
+    const source = openaiWindowFact.activeSource()
+    if (source == null) {
+      return unknown
+    }
+    const wall = openaiLimitState.openaiObservedWall(source)
+    const bands: providerUsage.UsageWindowView[] = source == "chatgpt-subscription" ? providerUsage.openaiWindowViews(openaiLimitState.openaiObservedUsage()) : []
+    if (wall != null) {
+      const matches = bands.filter(b => b.resetsAtMs == wall.resetsAtMs)
+      const reached = bands.filter(b => (b.usedPct ?? 0.0) >= 100.0 && (b.resetsAtMs == null || b.resetsAtMs > nowMs))
+      const named = matches.length == 1 ? matches[0] : reached.length == 1 ? reached[0] : null
+      return wallFact(family, wall.resetsAtMs, nowMs, named == null ? "usage window" : providerUsage.usageWindowWord(named))
+    }
+    if (laneBillingState.laneBillingState(family).state == "credit-exhausted") {
+      return { family, state: "rejected", basis: "observed", windowName: "credits" }
+    }
+    let live: providerUsage.UsageWindowView[] = []
+    for (const band of bands) {
+      if (band.state != "unavailable" && (band.resetsAtMs == null || band.resetsAtMs > nowMs) && usageFreshness.usageFreshness({ observedAtMs: band.observedAtMs, source: band.source, freshForMs: band.freshForMs }, nowMs).state != "stale") {
+        live.push(band)
+      }
+    }
+    const worst = providerUsage.worstLiveWindow(live)
+    return worst == null ? unknown : percentFact(family, worst.usedPct, worst.resetsAtMs, providerUsage.usageWindowWord(worst), "observed")
+  }
   const usage = providerUsage.usageForProvider(family, model ?? "")
   const limited = usage.limited
   if (limited != null) {
@@ -239,7 +264,7 @@ function observedFamilyWindow(family: string, model: string | null, nowMs: int):
   if (billing.state == "credit-exhausted") {
     return { family, state: "rejected", basis: "observed", windowName: "credits" }
   }
-  if (family == "openai" || family == "moonshot" || family == "openrouter") {
+  if (family == "moonshot" || family == "openrouter") {
     let live: providerUsage.UsageWindowView[] = []
     for (const window of usage.windows) {
       const resets = window.resetsAtMs
