@@ -8,7 +8,7 @@ const MOST = 0x7fffffff
 
 function run(h: int, command: int, limit: int, vars: int, confined: int, keep: bool): int {
   if (limit < 1) {
-    return keep ? pack(h, EXPIRED, rt_text.make(h, 0), rt_text.make(h, 0)) : EXPIRED
+    return keep ? blank(h, EXPIRED) : EXPIRED
   }
   return conclude(h, begin(h, command, vars, confined), limit, keep)
 }
@@ -27,6 +27,8 @@ function progress(h: int, child: int, wait: int): int {
   while (got > 0) {
     if (load(got + layout.LENGTH) > 0) {
       rt_list.push(h, load(child + 8 * load(process + 24)), got)
+    } else {
+      rt_share.lose(h, got)
     }
     got = rt_os.output(h, process, 0)
   }
@@ -88,7 +90,10 @@ function read(h: int, id: int, limit: int): int {
   if (got > 0) {
     const empty = rt_text.make(h, 0)
     const out = load(process + 24) == 1
-    return pack(h, LIVE, out ? got : empty, out ? empty : got)
+    const packed = pack(h, LIVE, out ? got : empty, out ? empty : got)
+    rt_share.lose(h, got)
+    rt_share.lose(h, empty)
+    return packed
   }
   const code = got < 0 ? got : reap(h, child, begun, limit)
   return code < 0 ? code : take(h, child, code)
@@ -304,6 +309,9 @@ function next(h: int, process: int, begun: int, limit: int): int {
     if (got > 0 && load(got + layout.LENGTH) > 0) {
       return got
     }
+    if (got > 0) {
+      rt_share.lose(h, got)
+    }
     rest = left(h, begun, limit)
   }
   return got > 0 ? EXPIRED : got
@@ -340,11 +348,26 @@ function waiting(child: int): bool {
 
 function take(h: int, child: int, code: int): int {
   const empty = rt_text.make(h, 0)
-  const out = rt_sequence.join(h, load(child + 8), empty)
-  const err = rt_sequence.join(h, load(child + 16), empty)
+  const outs = load(child + 8)
+  const errs = load(child + 16)
+  const out = rt_sequence.join(h, outs, empty)
+  const err = rt_sequence.join(h, errs, empty)
   store(child + 8, rt_list.make(h, 1, 0))
   store(child + 16, rt_list.make(h, 1, 0))
-  return pack(h, code, out, err)
+  const packed = pack(h, code, out, err)
+  rt_share.lose(h, outs)
+  rt_share.lose(h, errs)
+  rt_share.lose(h, out)
+  rt_share.lose(h, err)
+  rt_share.lose(h, empty)
+  return packed
+}
+
+function blank(h: int, code: int): int {
+  const empty = rt_text.make(h, 0)
+  const packed = pack(h, code, empty, empty)
+  rt_share.lose(h, empty)
+  return packed
 }
 
 function pack(h: int, code: int, out: int, err: int): int {
