@@ -442,11 +442,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
   }
   let undoNext: RewindUndo | null = null
   if (!opts.undo) {
-    let hex = ""
-    for (const byte of random.bytes(16)) {
-      hex += "0123456789abcdef"[byte >> 4]
-      hex += "0123456789abcdef"[byte & 15]
-    }
+    const undoId = uuid.randomUUID()
     let saved: Map<string, FileHistoryBackup> = new Map()
     let digests: Map<string, string | null> = new Map()
     const now = clock.now()
@@ -454,7 +450,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
       const t = targets[i]
       let name: string | null = null
       if (t.kind != "create") {
-        name = `${backupFileName(t.canonicalPath, 0)}-${hex}`
+        name = `${backupFileName(t.canonicalPath, 0)}-${undoId}`
         try {
           tools.parents(backupDirectory(processState.getSessionId()))
         } catch (e: files.NotFound) {
@@ -476,7 +472,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
       saved.set(changed[i], { backupFileName: name, version: 0, backupTime: now, sourceSize: t.originalBytes.length, sourceMtimeMs: null })
       digests.set(changed[i], t.kind == "delete" ? null : t.plannedDigest)
     }
-    undoNext = { messageId: hex, trackedFileBackups: saved, timestamp: now, restoredDigests: digests }
+    undoNext = { messageId: undoId, trackedFileBackups: saved, timestamp: now, restoredDigests: digests }
   }
   const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: opts.ownerKey, source: changeSetCommit.OPERATOR_SOURCE, planDigest: changeSetCommit.commitPlanDigest(targets), targets })
   switch (outcome.kind) {
