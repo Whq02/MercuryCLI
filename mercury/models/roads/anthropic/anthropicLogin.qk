@@ -24,7 +24,7 @@ function storeAnthropicApiKeyLogin(raw: string, workspace: string): AnthropicKey
   if (workspaceId != "") {
     headers.set("anthropic-workspace-id", workspaceId)
   }
-  let base = oauth.BASE_API_URL
+  let base = oauth.anthropicAccountApiBase()
   while (base.endsWith("/")) {
     base = base.slice(0, base.length - 1)
   }

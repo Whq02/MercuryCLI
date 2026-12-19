@@ -38,3 +38,8 @@ function getAnthropicClientContractVersion(): string uses files, shell {
 function scopes(): string {
   return SUBSCRIPTION_OAUTH_SCOPES.join(" ")
 }
+
+function anthropicAccountApiBase(): string uses shell {
+  const base = shell.env("ANTHROPIC_BASE_URL") ?? ""
+  return base != "" ? base : BASE_API_URL
+}
