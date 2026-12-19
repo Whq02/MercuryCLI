@@ -368,7 +368,7 @@ function follow(place: runnerSession.RunnerPlace, io: AgentIo, key: string, stop
   }
 }
 
-function modelRefusal(model: string): string | null uses shell, secrets {
+function modelRefusal(model: string): string | null uses files, shell, secrets {
   callModelRouter.open(model, "") catch (e) {
     return callModelRouter.words(e)
   }
