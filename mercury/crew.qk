@@ -9,7 +9,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { eventId?: string, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string }
+type Line = { eventId?: string, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
@@ -1078,6 +1078,9 @@ function boardLines(): Line[] uses files, shell {
     if (event.authorRole == "cloud") {
       line.cloud = event.target ?? ""
     }
+    if (event.authorRole == "owner") {
+      line.owner = true
+    }
     out.push(line)
   }
   return out
@@ -1144,7 +1147,7 @@ function origin(board: Line[], heard: Line): Line {
   for (let i = board.length - 1; i >= 0; i -= 1) {
     const row = board[i]
     if (heard.eventId != null ? row.eventId == heard.eventId : row.from == heard.from && row.text == heard.text) {
-      return { ...heard, at: row.at, to: row.to, filtered: row.filtered, cloud: row.cloud }
+      return { ...heard, at: row.at, to: row.to, filtered: row.filtered, cloud: row.cloud, owner: row.owner }
     }
   }
   return heard

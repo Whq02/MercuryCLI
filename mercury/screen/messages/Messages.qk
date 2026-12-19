@@ -31,7 +31,7 @@ type Row =
   | { kind: "notice", detail?: string, level: "info" | "warning" | "error" | "suggestion", text: string }
   | { kind: "system", level: "info" | "warning" | "error" | "suggestion", text: string, note: SystemTextMessage.SystemNote }
   | { kind: "folding", status: foldStatus.FoldStatus }
-  | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
+  | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool, owner?: bool, cloud?: string }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice, attached?: bool }
   | { kind: "advisor", at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[] }
   | { kind: "crewgroup", at: int | null, members: CrewCall[], withheld: bool }
@@ -785,6 +785,7 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, a
   if (name == "") {
     return
   }
+  const team = toolViewsRegistry.field(given, "team")
   w.described.set(name, description == "" ? name : description)
   if (w.slots.size == 0 && w.launchedAt > 0 && w.launchedAt >= (at ?? 0)) {
     w.rows.push({ kind: "crew", at, name: crew.LEAD, slot: null, words: party.SWARM_LAUNCHED, seat: "", blocker: false })
@@ -800,7 +801,7 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, a
     }
   }
   w.joined.set(name, w.rows.length)
-  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: party.JOINED, seat: launching ? "" : crew.seatOf(agent) == "" ? agent : crew.seatOf(agent), blocker: false })
+  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: team == "" ? party.JOINED : `${party.JOINED} \u{b7} team ${team}`, seat: launching ? "" : crew.seatOf(agent) == "" ? agent : crew.seatOf(agent), blocker: false })
 }
 
 function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | null) {
@@ -813,7 +814,7 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
     if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
       w.rows.push({ kind: "task", at, delivered, block: noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) })
     } else {
-      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker" })
+      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker", owner: origin.owner == true, cloud: origin.cloud })
     }
   }
 }
@@ -1117,7 +1118,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "crew": {
       const facts: crewFacts.CrewmateFacts | null = row.seat == "" ? null : useCrewmateView.crewmateFacts(row.seat, state.crew)
       const at: int | null = row.at == null && facts != null ? facts.startedAt : row.at
-      body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: row.words, blocker: row.blocker }, facts, now, state.columns, width)
+      body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: row.words, blocker: row.blocker, owner: row.owner == true, cloud: row.cloud }, facts, now, state.columns, width)
     }
     case "advisor":
       body = UserNoticeMessage.AdvisorNotice(zone, row.at, row.origin, row.lines, width)

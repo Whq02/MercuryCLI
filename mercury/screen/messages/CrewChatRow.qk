@@ -1,4 +1,4 @@
-type CrewChatMessage = { at: int | null, name: string, slot: int | null, content: string, blocker: bool }
+type CrewChatMessage = { at: int | null, name: string, slot: int | null, content: string, blocker: bool, owner?: bool, cloud?: string }
 
 function clockOf(zone: localtime.Zone, at: int | null): string {
   const clock = TranscriptNameplate.formatClock(zone, at)
@@ -6,9 +6,11 @@ function clockOf(zone: localtime.Zone, at: int | null): string {
 }
 
 function ChatLine(tok: mercuryTokens.Tokens, zone: localtime.Zone, message: CrewChatMessage, width: int): string[] {
-  const name = boardChat.chatNameColor(message.name, tok, message.slot)
+  const name = message.owner == true ? tok.textPrimary : boardChat.chatNameColor(message.name, tok, message.slot)
   const body = message.blocker ? tok.failureText : tok.textSecondary
-  const row = color.paint(`${clockOf(zone, message.at)}[`, tok.textSecondary) + color.paint(message.name, name) + color.paint("] ", tok.textSecondary) + color.paint(wrap.plain(message.content), body)
+  const target = message.cloud
+  const cloudTag = target == null ? "" : ` [${target != "" ? `cloud \u{b7} ${wrap.plain(target)} \u{b7} outside this computer` : "cloud \u{b7} outside this computer"}]`
+  const row = color.paint(`${clockOf(zone, message.at)}[`, tok.textSecondary) + color.paint(message.name, name) + color.paint(`]${cloudTag} `, tok.textSecondary) + color.paint(wrap.plain(message.content), body)
   return wrap.flowed(row, max(1, width))
 }
 

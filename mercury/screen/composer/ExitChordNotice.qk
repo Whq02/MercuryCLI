@@ -1,5 +1,17 @@
+let working = 0
+
+door function countWorking(count: int) {
+  working = count
+}
+
+door function workingThisCloseStops(): int {
+  return working
+}
+
 function exitChordNoticeText(keyName: string): string {
-  return `press ${keyName == "Ctrl-D" ? "ctrl+d" : "ctrl+c"} again to close Mercury`
+  const count = workingThisCloseStops()
+  const stops = count == 0 ? "" : ` and stop ${count} working ${count == 1 ? "session" : "sessions"}`
+  return `press ${keyName == "Ctrl-D" ? "ctrl+d" : "ctrl+c"} again to close Mercury${stops}`
 }
 
 function ExitChordNotice(keyName: string): string {
