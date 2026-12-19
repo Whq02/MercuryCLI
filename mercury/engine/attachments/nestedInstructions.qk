@@ -87,10 +87,11 @@ function getNestedInstructionAttachments(seat: string, model: string): contextCa
   const cap = instructionFiles.getMaxInstructionFileCharacterCount(model)
   const cwd = filesCwd.getCwd(seat)
   let out: contextCapsule.Raw[] = []
-  for (const filePath of taken(seat)) {
-    if (!filesystem.pathInAllowedWorkingPath(filePath, null)) {
-      continue
-    }
+  const touched = taken(seat).filter(path => filesystem.pathInAllowedWorkingPath(path, null))
+  if (touched.length > 0) {
+    loadSkillsDir.discoverSkillsForPaths(touched, cwd, clock.now())
+  }
+  for (const filePath of touched) {
     for (const entry of batches(filePath)) {
       if (fileStateCache.shown(seat, entry.path) != null || loadedBefore(seat, entry.path)) {
         continue
