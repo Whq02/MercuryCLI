@@ -490,6 +490,13 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
 
 function crewOrder(order: string) uses files, shell, screen, network, clock, random, secrets {
   const id = order.slice(order.indexOf(" ") + 1)
+  if (order.startsWith("compact ")) {
+    const refusal = focusedConnector.hasFocusedSession() ? focusedConnector.compactAgent(id) : crew.requestCompact(id)
+    if (refusal != "") {
+      chat.warned(refusal, clock.now())
+    }
+    return
+  }
   if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say ") || order == "kill all")) {
     crew.obey(order)
   } else if (order == "kill all") {

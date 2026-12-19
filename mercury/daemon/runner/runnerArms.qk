@@ -208,6 +208,19 @@ function stopAgent(params: json.Value): json.Value uses files, shell, screen, ne
   return { kind: "map", map: { receipt: jsonvalue.text("applied"), kind: jsonvalue.text(receipt.kind), status: jsonvalue.text(receipt.status) } }
 }
 
+function compactAgent(params: json.Value): json.Value uses files fails wireErrors.RpcError {
+  if (!(params is wireMethods.AgentParams)) {
+    const refusal = wireErrors.invalidParams("agent/compact", { kind: "list", list: [] })
+    fail refusal
+  }
+  const error = crew.requestCompact(params.agent_id)
+  if (error != "") {
+    const refusal = wireErrors.refused(error, "agent", new Map())
+    fail refusal
+  }
+  return { kind: "map", map: { agent_id: jsonvalue.text(params.agent_id), receipt: jsonvalue.text("applied") } }
+}
+
 function resumeAgent(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   if (!(params is wireMethods.AgentParams)) {
     const refusal = wireErrors.invalidParams("agent/resume", { kind: "list", list: [] })
@@ -263,10 +276,11 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "project/query": return projectQuery.projectQuery(asked.params, permissionDoor.toolPermissionContext())
     case "session/board_post": return postBoard(asked.params)
     case "agent/stop": return stopAgent(asked.params)
+    case "agent/compact": return compactAgent(asked.params)
     case "agent/resume": return resumeAgent(asked.params)
   }
   const refusal = wireErrors.methodNotFound(method)
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/resume"]

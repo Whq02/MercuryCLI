@@ -131,6 +131,8 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
   request.history = [...history, ...carry]
   if (seat == "") {
     chat.compacted(request.history, result.facts, now)
+  } else {
+    crew.folded(session.crew, request.history)
   }
 }
 

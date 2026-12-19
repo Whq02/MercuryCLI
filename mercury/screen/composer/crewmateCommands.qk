@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 const CREWMATE_FOLD_INSTRUCTIONS_NOTE = "the instructions are not carried; a crewmate compacts with the standard summary"
 
 type Receipt = { text: string, warning: bool }
@@ -12,9 +10,9 @@ function argsOf(line: string): string {
   return spaceAt < 0 ? "" : trimmed.slice(spaceAt + 1).trim()
 }
 
-function runFold(crewmate: useCrewmateView.CrewmateInView, args: string): string fails NotYet {
+function runFold(crewmate: useCrewmateView.CrewmateInView, args: string): string {
   const note = args == "" ? "" : ` \u{2014} ${CREWMATE_FOLD_INSTRUCTIONS_NOTE}`
-  fail NotYet { asked: `${crewmateWords.crewmateFoldWords(crewmate.name, useCrewmateView.crewmateLive(crewmate))}${note}: a crewmate's compaction is not built yet` }
+  return `${crewmateWords.crewmateFoldWords(crewmate.name, useCrewmateView.crewmateLive(crewmate))}${note}`
 }
 
 function runContext(crewmate: useCrewmateView.CrewmateInView): string uses files, shell {
@@ -52,8 +50,7 @@ function runCrewmateCommand(command: commands.Command, line: string, crewmate: u
   const args = argsOf(line)
   switch (command.name) {
     case "compact":
-      const folded = catch runFold(crewmate, args)
-      return folded.ok ? { text: folded.value, warning: false } : { text: `/${name} for ${crewmate.name} failed \u{2014} ${folded.failure.asked}`, warning: true }
+      return { text: runFold(crewmate, args), warning: false }
     case "context":
       return { text: runContext(crewmate), warning: false }
     case "usage":

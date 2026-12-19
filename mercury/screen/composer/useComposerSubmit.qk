@@ -81,6 +81,9 @@ function submit(mut state: AppStateStore.AppState, line: string, fromKeybinding:
         notifyCrewmate(state, crewmateWords.crewmateCommandUnreachableWords(targetName, commands.getCommandName(intent.command)), true, CREWMATE_COMMAND_RECEIPT_MS)
         return null
       }
+      if (intent.command.name == "compact") {
+        state.crewOrders.push(`compact ${commandCrewmate.taskId}`)
+      }
       const receipt = crewmateCommands.runCrewmateCommand(intent.command, text, commandCrewmate, state.now)
       notifyCrewmate(state, receipt.text, receipt.warning, CREWMATE_COMMAND_RECEIPT_MS)
       return null

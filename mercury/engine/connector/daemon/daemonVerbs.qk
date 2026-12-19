@@ -136,7 +136,7 @@ function agentVerb(id: string, action: string, agentId: string, note: string | n
   if (note != null) {
     fields.set("note", note)
   }
-  return controlCarrier.sendControlReceipt(id, action == sessionVerbs.daemonAction("stopAgent") ? "stopAgent" : "resumeAgent", fields)
+  return controlCarrier.sendControlReceipt(id, sessionVerbs.agentVerbKey(action), fields)
 }
 
 function controlVerb(id: string, key: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {

@@ -143,6 +143,12 @@ function backgroundShell(): connectorTypes.CrewmateControlReceiptV1 uses files, 
   return id == "" ? noSessionConnector.controlRefused() : daemonConnector.backgroundShell(id)
 }
 
+function compactAgent(agentId: string): string uses files, shell, network, clock {
+  const id = focusedSessionId()
+  const reply = id == "" ? noSessionConnector.controlRefused() : daemonVerbs.agentVerb(id, sessionVerbs.daemonAction("compactAgent"), agentId, null)
+  return reply.outcome == "refused" ? reply.detail ?? "no reason given" : ""
+}
+
 function stopAgent(agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.controlRefused() : daemonConnector.stopAgent(id, agentId, note)
