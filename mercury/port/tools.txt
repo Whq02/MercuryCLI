@@ -181,7 +181,7 @@ src/tools/kit/names/resumeCrewmate.ts -> mercury/tools/kit/names/resumeCrewmate.
 src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/change-transaction/seenLines.qk (the remote generation joins when platform/remote-file-target/target gives one)
 src/tools/engines/web-search/htmlText.ts -> mercury/tools/engines/web-search/htmlText.qk
 src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk (coolDownWindowMs; engines grows the rest)
-src/tools/web-fetch/webUserAgent.ts -> mercury/tools/web-fetch/webUserAgent.qk
+src/tools/web-fetch/webUserAgent.ts -> mercury/tools/web-fetch/webUserAgent.qk (without the issues link of today's repository)
 src/tools/kit/toolErrorReason.ts -> mercury/screen/tool-views/kit/toolErrorReason.qk
 src/tools/notebook-edit/NotebookEditTool.ts -> mercury/tools/notebook-edit/NotebookEditTool.qk
 src/tools/notebook-edit/prompt.ts -> mercury/tools/notebook-edit/NotebookEditTool.qk (folded)

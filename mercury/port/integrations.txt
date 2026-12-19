@@ -138,7 +138,7 @@ src/integrations/skills/bundled/keybindings.ts -> mercury/integrations/skills/bu
 src/integrations/skills/bundled/debug.ts -> mercury/integrations/skills/bundled/debugSkill.qk
 src/integrations/skills/bundled/skillify.ts -> mercury/integrations/skills/bundled/skillify.qk (getSessionMemoryContent waits on sessions/session-memory)
 src/integrations/skills/bundled/mercuryDocs.ts -> mercury/integrations/skills/bundled/mercuryDocs.qk
-src/integrations/skills/bundled/mercuryDocsPages.ts -> mercury/integrations/skills/bundled/mercuryDocsPages.qk (today's README and docs pages packed in)
+src/integrations/skills/bundled/mercuryDocsPages.ts -> mercury/integrations/skills/bundled/mercuryDocsPages.qk (today's README and docs pages packed in; NIX.md, INSTALL-WINDOWS-FROM-SOURCE.md, the Homebrew tap, the repository badges and the Author section are left out: they name today's repository and its author)
 src/integrations/skills/bundled/packedDocPage.ts -> mercury/integrations/skills/bundled/mercuryDocsPages.qk (folded)
 src/integrations/skills/bundled/loop.ts -> mercury/integrations/skills/bundled/loop.qk
 src/integrations/skills/bundled/schedule.ts -> mercury/integrations/skills/bundled/scheduleSkill.qk (the daemon line waits on daemon/control/status)

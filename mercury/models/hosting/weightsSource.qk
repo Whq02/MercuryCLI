@@ -120,7 +120,7 @@ function downloadPrivateRepoForRental(repo: string, patterns: string[] | null, s
   if (!placed.ok) {
     failure = scrubbed(placed.failure.message, token)
   } else {
-    const estimate = llmhostWords.hostSetupEstimate(sized.engine, sized.pythonInstall, sized.image, sized.diskGb, weightsGb, false).split(" \u{b7} ").find(part => part.startsWith("downloads")) ?? ""
+    const estimate = llmhostWords.hostSetupEstimate(sized.engine, sized.pythonInstall, sized.diskGb, weightsGb, false).split(" \u{b7} ").find(part => part.startsWith("downloads")) ?? ""
     mark(`downloading from ${repo} \u{b7} ${known > 0.0 ? hostBank.bytesWords(sourceBytes ?? 0) : hostBank.sizeWords(recipe.weightsGb)} \u{b7} ${estimate}`)
     const args = hostSsh.sshArguments(target)
     const fetched = catch hostSsh.hostRun("ssh", [...args, privateRepoDownloadCommand(repo, patterns, weightsGb * 1000000000.0, recipe, directory, tokenPath, run)], download.keptRunMs(recipe), null)

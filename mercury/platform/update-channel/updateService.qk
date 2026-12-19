@@ -1,6 +1,6 @@
 type Progress = (state: string, detail: string) => void uses screen
 
-type ChannelStatus = { runningVersion: string, installedVersion: string | null, installedPointer: "ok" | "absent" | "empty" | "unreadable", previousVersion: string | null, versionsPresent: string[], versionsDir: string, shim: "absent" | "managed" | "foreign", shimPath: string, channelRepo: string, access: channelTransport.ChannelAccess }
+type ChannelStatus = { runningVersion: string, installedVersion: string | null, installedPointer: "ok" | "absent" | "empty" | "unreadable", previousVersion: string | null, versionsPresent: string[], versionsDir: string, shim: "absent" | "managed" | "foreign", shimPath: string, channelRepo: string | null, access: channelTransport.ChannelAccess }
 
 type CheckOutcome = { state: "update-available" | "current" | "no-releases" | "access-unavailable" | "unsupported-platform" | "malformed-release" | "invalid-installed-version" | "pointer-unreadable", installed: string, tag: string, version: string, assetName: string, channelRepo: string, road: "gh" | "anonymous", assetUrl: string | null, checksumUrl: string | null, archiveSignature: channelCore.ArchiveSignatureListing | null, access: channelTransport.ChannelAccess | null, note: string }
 
@@ -40,7 +40,7 @@ function channelStatus(roots: installLayout.LayoutRoots): ChannelStatus uses fil
     shim: installLayout.shimStatus(roots),
     shimPath: roots.shimPath,
     channelRepo: slug,
-    access: channelTransport.checkChannelAccess(slug, channelCore.parsePrivateVersion(installedVersionTruth(roots))),
+    access: slug == null ? channelTransport.noChannel() : channelTransport.checkChannelAccess(slug, channelCore.parsePrivateVersion(installedVersionTruth(roots))),
   }
 }
 
@@ -59,6 +59,9 @@ function checkForUpdate(roots: installLayout.LayoutRoots, progress: Progress): C
   const installedParsed = channelCore.parsePrivateVersion(installed)
   if (installedParsed == null) {
     return { ...blankCheck("invalid-installed-version"), installed }
+  }
+  if (slug == null) {
+    return { ...blankCheck("access-unavailable"), installed, access: channelTransport.noChannel() }
   }
   const listed = channelTransport.listChannelReleases(slug, installedParsed)
   if (listed.state != "ok") {

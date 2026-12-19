@@ -55,10 +55,6 @@ function describeSignatureVerdict(verdict: SignatureVerdict): string {
   }
 }
 
-function releasesPage(): string {
-  return `${product.PACKAGE_URL.slice("https://".length)}/releases`
-}
-
 function artifactSignatureCheck(provenance: installProvenance.InstallProvenanceV1, depth: VerifyDepth): SignatureCheckRow uses files {
   if (provenance.kind == "development") {
     return { status: "info", evidence: "development build \u{2014} signatures are produced at packaging time (./build ready); there is no release payload here to verify" }
@@ -71,8 +67,8 @@ function artifactSignatureCheck(provenance: installProvenance.InstallProvenanceV
   const evidence = `${describeSignatureVerdict(verdict)} \u{b7} ${depthNote}`
   return match (verdict.state) {
     "signed" => { status: "ok", evidence },
-    "unsigned" => { status: "warn", evidence, fix: `Run \`${product.binaryName()} update\`, or download a signed release from ${releasesPage()}.` },
-    "unrecognized-key" => { status: "warn", evidence, fix: `a trusted payload is signed by the Mercury release key compiled into this build (the roster in mercury/platform/update-channel/signingTrust.qk); one signed by another key is unattested \u{2014} re-download from ${releasesPage()}` },
+    "unsigned" => { status: "warn", evidence, fix: `Run \`${product.binaryName()} update\`, or download a signed release.` },
+    "unrecognized-key" => { status: "warn", evidence, fix: `a trusted payload is signed by the Mercury release key compiled into this build (the roster in mercury/platform/update-channel/signingTrust.qk); one signed by another key is unattested \u{2014} re-download the release archive` },
     "tampered" => { status: "fail", evidence, fix: "re-download or reinstall the release archive \u{2014} the payload does not match what was signed" },
     "malformed" => { status: "fail", evidence, fix: "the signing block is undecodable \u{2014} re-download the release archive and report it if this repeats" }
   }

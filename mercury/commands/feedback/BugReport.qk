@@ -351,7 +351,7 @@ door function view(width: int, rows: int): feedbackView.View {
 }
 
 function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
-  return feedbackView.feedbackView({ ...view(geometry.width - 4, state.rows), slug: ghIssue.issueRepoSlug() }, geometry.width)
+  return feedbackView.feedbackView({ ...view(geometry.width - 4, state.rows), slug: ghIssue.issueRepoSlug() ?? "" }, geometry.width)
 }
 
 door function moved(next: feedbackView.Step) {
@@ -376,7 +376,7 @@ door function ready(at: int, p: Prepared, message: string) {
   formUrl = p.formUrl
   record = p.record
   closing = message
-  step = p.access.state != "ok" && p.formUrl != null ? "unavailable" : "review"
+  step = p.access.state != "ok" ? "unavailable" : "review"
 }
 
 door function filed(at: int, url: string, message: string, kept: Map<string, json.Value> | null) {
@@ -400,7 +400,7 @@ function prepare(at: int, active: issueForms.IssueForm, finalAnswers: Map<string
   const gathered = gatherReport(description, turns)
   const draftedTitle = active.kind == "tester" ? fallbackTitle(description, `${active.name} from Mercury`) : generateTitle(active, description)
   const healthText = needsHealth ? healthSection.gatherHealthSection() : null
-  const accessResult = ghIssue.checkIssueAccess(slug)
+  const accessResult = slug == null ? ghIssue.NO_ISSUE_REPO : ghIssue.checkIssueAccess(slug)
   if (at != epochNow()) {
     return
   }
@@ -412,11 +412,13 @@ function prepare(at: int, active: issueForms.IssueForm, finalAnswers: Map<string
     failed(DRAFT_WRITE_FAILURE, keptMessage(active, null))
     return
   }
-  const prefilledUrl = accessResult.state != "ok" ? buildPrefilledUrl(active, slug, finalTitle, values, outPaths.body) : null
+  const prefilledUrl = accessResult.state != "ok" && slug != null ? buildPrefilledUrl(active, slug, finalTitle, values, outPaths.body) : null
   let draftRecord = gathered.report
   draftRecord.set("kind", jsonvalue.text(active.kind))
   draftRecord.set("title", jsonvalue.text(finalTitle))
-  draftRecord.set("issue_repo", jsonvalue.text(slug))
+  if (slug != null) {
+    draftRecord.set("issue_repo", jsonvalue.text(slug))
+  }
   draftRecord.set("body_path", jsonvalue.text(outPaths.body))
   if (prefilledUrl != null) {
     draftRecord.set("issue_form_url", jsonvalue.text(prefilledUrl))
@@ -432,7 +434,12 @@ function prepare(at: int, active: issueForms.IssueForm, finalAnswers: Map<string
 }
 
 function fileIt(at: int, active: issueForms.IssueForm, filedTitle: string, drafted: feedbackView.Paths, kept: Map<string, json.Value> | null) uses files, shell, clock, random, screen {
-  const result = ghIssue.fileIssue({ slug: ghIssue.issueRepoSlug(), title: filedTitle, bodyFile: drafted.body })
+  const slug = ghIssue.issueRepoSlug()
+  if (slug == null) {
+    failed({ note: ghIssue.NO_ISSUE_REPO.note, remedy: ghIssue.NO_ISSUE_REPO.remedy }, keptMessage(active, drafted))
+    return
+  }
+  const result = ghIssue.fileIssue({ slug, title: filedTitle, bodyFile: drafted.body })
   if (at != epochNow()) {
     return
   }
