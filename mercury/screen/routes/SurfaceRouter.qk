@@ -1,4 +1,4 @@
-type RouteLanding = { kind: "chat" | "open" | "new" | "quit", record: string, dir: string }
+type RouteLanding = { kind: "chat" | "open" | "new" | "quit", record: string, dir: string, root?: chat.RootWindow }
 
 function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLanding uses files, shell, screen, network, clock, random, secrets {
   screen.write(keys.mouseOn() + paste.on())
@@ -23,7 +23,7 @@ function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLand
         case "open":
           return { kind: "open", record: board.record, dir: board.dir }
         case "new":
-          return { kind: "new", record: "", dir: "" }
+          return { kind: "new", record: "", dir: "", root: board.root }
         case "quit":
           return { kind: "quit", record: "", dir: "" }
       }
@@ -69,6 +69,17 @@ function couldNotStart(reason: string) uses screen, clock {
   chat.routeTo("face")
 }
 
+function readThroughBirth(root: chat.RootWindow) uses files, shell, screen, network, clock, random, secrets {
+  Chat.presentRoot(root)
+  Chat.watch()
+  while (chat.alive() && bornSession.firstBirthPending()) {
+    seatWaitTick()
+    if (bornSession.firstBirthPending()) {
+      clock.sleep(ChatKeys.TICK)
+    }
+  }
+}
+
 function overChat(route: string, now: int): bool uses files, shell, screen, network, clock, random, secrets {
   if (!fullscreen.isFullscreenEnvEnabled()) {
     chat.warned(surfaceRoute.FULLSCREEN_NEEDED, now)
@@ -103,6 +114,10 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
     "new" => {
       if (focusedConnector.hasFocusedSession()) {
         bornSession.startBirth({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
+        const root = landing.root
+        if (root != null) {
+          readThroughBirth(root)
+        }
       } else {
         processState.switchSession(uuid.randomUUID())
         chat.hopTo(transcriptsPaths.begin() ?? "")

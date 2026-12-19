@@ -16,7 +16,7 @@ type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string
 
 type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instruction" | "warning" | "failure" }
 
-type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string }
+type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string, root?: chat.RootWindow }
 
 type Board = {
   doorNoteAt: int,
@@ -905,6 +905,10 @@ function newSession(mut b: Board, now: int) uses files, shell, network, clock, r
   }
   noteControl(b, "board:new-session", { state: "pending", reason: "starting a session\u{2026}" })
   paint(b, now)
+  if (b.chatPresent && !splitFrameStands()) {
+    b.landing = { kind: "new", record: "", dir: "" }
+    return
+  }
   launchControls.newSession(filesCwd.getCwd(""))
 }
 
@@ -2251,6 +2255,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     pumped(b, clock.now())
   }
   paint(b, clock.now())
+  const root = chatPresent && focusedConnector.hasFocusedSession() && !splitFrameStands() ? Chat.prepareRoot() : null
   let warming = ""
   while (b.landing == null) {
     const selected = selectedRow(b, sessionRowsOf(boardGroups(b)))
@@ -2340,5 +2345,9 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     }
   }
   keepCapsule(b)
-  return b.landing ?? { kind: "quit", record: "", dir: "" }
+  const ending = b.landing ?? { kind: "quit", record: "", dir: "" }
+  if (ending.kind == "new" && root != null && chat.rootFits(root)) {
+    return { ...ending, root }
+  }
+  return ending
 }
