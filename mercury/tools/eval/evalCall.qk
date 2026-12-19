@@ -49,6 +49,9 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   const cwd = filesCwd.getCwd(use.seat)
   const active = { ...use, allowed: toolExecution.liveAllowed(use.allowed, use.seat) }
   const result = kernelManager.runCell(input, active, cwd, toolExecution.confined()) catch (e: Fault) {
+    if (use.seat == "") {
+      kernelManager.finished()
+    }
     bridgeProgress.ended(use.id)
     return dialog.result(use.id, `${e.what} at ${e.at}`, true)
   }

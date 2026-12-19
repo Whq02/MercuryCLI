@@ -60,6 +60,10 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
   shell.write(kernel.child, json.stringify({ t: "exec", id, code: input.code, seq: kernel.count }) + "\n") catch {
     cell.exit = 1
   }
+  const interrupt = json.stringify({ t: "interrupt", id, token: kernel.token }) + "\n"
+  if (use.seat == "" && cell.exit == -1) {
+    kernelManager.running(id, kernel.child, interrupt)
+  }
   while (cell.exit == -1) {
     bridgeProgress.tick(use.id, clock.now())
     let flow = false
@@ -141,6 +145,13 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
       }
     }
     const now = (clock.ticks() / 1000000)
+    if (interruptAt < 0 && use.seat == "") {
+      const at = kernelManager.cutAt(id)
+      if (at >= 0) {
+        cell.stopped = "abort"
+        interruptAt = at
+      }
+    }
     if (doneAt >= 0 && ((cell.out.marked && cell.err.marked) || now - doneAt >= procKernel.END_MARK_GRACE_MS)) {
       break
     }
@@ -161,11 +172,14 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
       }
       if (cell.stopped != "") {
         interruptAt = now
-        shell.write(kernel.child, json.stringify({ t: "interrupt", id, token: kernel.token }) + "\n") catch {
+        shell.write(kernel.child, interrupt) catch {
           closed = true
         }
       }
     }
+  }
+  if (use.seat == "") {
+    kernelManager.finished()
   }
   for (const item of pending) {
     cancel(item.ticket)

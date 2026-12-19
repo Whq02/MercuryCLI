@@ -1,3 +1,27 @@
+type InFlight = { id: string, child: int, frame: string, cutAt: int }
+
+let lead: InFlight | null = null
+
+door function running(id: string, child: int, frame: string) {
+  lead = { id, child, frame, cutAt: -1 }
+}
+
+door function interruptLead() uses shell {
+  const active = lead
+  if (active != null && active.cutAt == -1) {
+    lead = { ...active, cutAt: clock.ticks() / 1000000 }
+    shell.write(active.child, active.frame) catch {}
+  }
+}
+
+door function cutAt(id: string): int {
+  return lead != null && lead.id == id ? lead.cutAt : -1
+}
+
+door function finished() {
+  lead = null
+}
+
 type Entry = { kernel: procKernel.Kernel, usedAt: int }
 type Held = { current: procKernel.Kernel | null, idle: int | null, interrupted: bool }
 
