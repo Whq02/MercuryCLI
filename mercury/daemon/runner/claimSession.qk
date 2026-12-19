@@ -75,7 +75,7 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
       fail refusal
     }
   }
-  if (claimedEffort != "" && !effortLadder.isEffortLevel(claimedEffort)) {
+  if (claimedEffort != "" && effortLadder.requestedLevel(claimedEffort) == null) {
     const refusal = refusedClaim(`claim refused — effort '${claimedEffort}' is not on the shared ladder`)
     fail refusal
   }

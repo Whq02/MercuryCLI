@@ -177,7 +177,7 @@ function setSubModel(container: string, modelId: string | null): SubModelSetResu
 
 function resolveSubModelEffort(container: string): string | null uses files, shell {
   const stored = wirecore.text(wirecore.at(savedSubModels(), "effort"), container)
-  return stored == "" ? null : effortLadder.normalizeEffortLevelString(stored)
+  return stored == "" ? null : effortLadder.requestedLevel(stored)
 }
 
 function truthOf(model: string, requested: string): modelEffort.EffortResolution | null uses files, shell {
@@ -268,7 +268,7 @@ function setSubModelEffort(container: string, effortWord: string | null): SubMod
     }
     return { ok: true, receipt: `${CONTAINER_LABEL} effort cleared \u{2014} the model default applies`, reason: "" }
   }
-  const level = effortLadder.normalizeEffortLevelString(effortWord)
+  const level = effortLadder.requestedLevel(effortWord)
   if (level == null) {
     return { ok: false, receipt: "", reason: `'${effortWord}' is not on the effort ladder \u{2014} the levels are ${effortLadder.EFFORT_LEVELS.join(" | ")}` }
   }

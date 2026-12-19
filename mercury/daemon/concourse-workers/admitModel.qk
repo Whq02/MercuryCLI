@@ -60,7 +60,7 @@ function resumeEffortOf(sessionId: string, workspaceId: string): string | null u
     if (wirecore.text(entry, "type") != "assistant") {
       return false
     }
-    saved = effortLadder.normalizeEffortLevelString(wirecore.text(wirecore.at(entry, "effort"), "asked"))
+    saved = effortLadder.requestedLevel(wirecore.text(wirecore.at(entry, "effort"), "asked"))
     return saved != null
   }, -1)
   return saved

@@ -36,7 +36,7 @@ function showSeatEffort(facts: connectorTypes.ModelFactsV1): string {
   if (target == null || !modelEffort.modelSupportsEffort(target)) {
     return `Effort is automatic \u{2014} ${model} takes no effort setting.`
   }
-  const value = effortLadder.normalizeEffortLevelString(facts.effort ?? "")
+  const value = effortLadder.requestedLevel(facts.effort ?? "")
   if (value == null) {
     return `Effort is automatic \u{2014} this session carries no effort word; currently ${modelEffort.resolveStampedEffortTruth(target, "", {}).label} on ${model}.`
   }
@@ -62,7 +62,7 @@ function executeEffort(args: string, stored: string, target: route.Target, model
     }
     return { message: env.state == "level" ? `Effort settings cleared \u{2014} but ${EFFORT_ENV_VAR}=${env.raw} still controls this session.` : "Effort is now automatic.", changed: true, value: modelEffort.sessionEffort("", env) }
   }
-  const level = effortLadder.normalizeEffortLevelString(lower)
+  const level = selected(args, target)
   if (level == null) {
     return { message: `Valid options: ${OPTION_LIST} \u{2014} "${args.trim()}" is not an effort option.`, changed: false, value: stored }
   }
@@ -83,16 +83,21 @@ function executeEffort(args: string, stored: string, target: route.Target, model
   return { message: `Effort set to ${level} \u{2014} saved as your default for future sessions.${trailing}`, changed: true, value: level }
 }
 
-function wanted(args: string): string | null {
+function selected(input: string, target: route.Target): string | null {
+  const word = input.trim()
+  return modelEffort.selectableEffortLevels(target).includes(word) ? word : effortLadder.normalizeEffortLevelString(word)
+}
+
+function wanted(args: string, target: route.Target): string | null {
   const lower = args.trim().toLowerCase()
   if (lower == "auto" || lower == "unset") {
     return ""
   }
-  return effortLadder.normalizeEffortLevelString(lower)
+  return selected(args, target)
 }
 
 function saved(): string uses files, shell {
-  return effortLadder.normalizeEffortLevelString(settings.text("engine", "effort")) ?? ""
+  return effortLadder.requestedLevel(settings.text("engine", "effort")) ?? ""
 }
 
 function session(): string uses files, shell {
@@ -156,7 +161,7 @@ function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses 
 }
 
 function settle(args: string, mut chatting: chat.Chatting): EffortReceipt uses files, shell, screen, secrets, network, clock, random {
-  const want = wanted(args)
+  const want = wanted(args, chatting.target)
   const model = engineModel.renderModelName(chatting.selector)
   const session = focusedConnector.focusedSessionId()
   const lower = args.trim().toLowerCase()

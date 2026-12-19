@@ -3,6 +3,24 @@ const STALE_MS = 300000
 type Catalogue = { models: string[], contextWindows: Map<string, int>, efforts: Map<string, string[]>, capabilities: Map<string, compatProbe.Caps>, dialect?: string, fetchedAtMs: int, attemptedAtMs: int, error?: string }
 
 let cache: Map<string, Catalogue> = new Map()
+let currentByName: Map<string, string> = new Map()
+
+door function active(name: string, id: string): string {
+  currentByName.set(name, id)
+  return id
+}
+
+door function displayedEfforts(selector: string): string[] {
+  const slash = selector.indexOf("/")
+  const name = slash < 0 ? "" : selector.slice(0, slash)
+  const named = name != "" && currentByName.has(name)
+  const id = currentByName.get(named ? name : "")
+  if (id == null) {
+    return []
+  }
+  const model = named ? selector.slice(slash + 1) : selector
+  return cache.get(id)?.efforts.get(model) ?? []
+}
 
 door function cached(id: string): Catalogue | null {
   return cache.get(id)
@@ -33,7 +51,7 @@ function identity(endpoint: compatEndpoints.CompatEndpoint): string uses files, 
   for (const [name, value] of endpoint.headers ?? new Map()) {
     headers.push(`${name}\0${value}`)
   }
-  return cacheDomain.digest([endpoint.name, endpoint.baseUrl, headers.join("\0"), endpoint.dialect ?? "", key ?? ""].join("\u{1}"), 64)
+  return active(endpoint.named ? endpoint.name : "", cacheDomain.digest([endpoint.name, endpoint.baseUrl, headers.join("\0"), endpoint.dialect ?? "", key ?? ""].join("\u{1}"), 64))
 }
 
 function cachedCompatCatalogue(endpoint: compatEndpoints.CompatEndpoint): Catalogue | null uses files, shell, clock, random, screen, secrets {

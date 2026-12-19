@@ -37,7 +37,7 @@ function switchBreadcrumbs(record: string, toModel: string, fromModel: string, w
 }
 
 function applySeatEffort(level: string) uses files, shell, screen, network, clock, random, secrets {
-  if (!effortLadder.isEffortLevel(level)) {
+  if (effortLadder.requestedLevel(level) == null) {
     return
   }
   shell.setenv("MERCURY_EFFORT_LEVEL", level)

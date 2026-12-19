@@ -112,7 +112,7 @@ function setModel(params: json.Value): json.Value uses files, shell, screen, net
 
 function setEffort(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const requested = wirecore.text(params, "effort")
-  if (!effortLadder.isEffortLevel(requested)) {
+  if (effortLadder.requestedLevel(requested) == null) {
     const refusal = wireErrors.refused(`effort refused ('${requested}' is not on the shared ladder)`, "effort", new Map())
     fail refusal
   }

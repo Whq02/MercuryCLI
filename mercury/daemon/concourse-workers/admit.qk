@@ -118,7 +118,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   }
   let effort = req.effort
   if (effort != null) {
-    const level = effortLadder.normalizeEffortLevelString(effort)
+    const level = effortLadder.requestedLevel(effort)
     if (level == null) {
       return refused("invalid-request", `effort refused ('${effort}' is not a valid level \u{2014} the levels are ${effortLadder.EFFORT_LEVELS.join(" | ")})`)
     }

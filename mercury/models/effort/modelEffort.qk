@@ -75,7 +75,7 @@ function noteSessionEffortFacts() uses files, shell {
 }
 
 function toPersistableEffort(v: string): string {
-  return effortLadder.isEffortLevel(v) ? v : ""
+  return effortLadder.requestedLevel(v) ?? ""
 }
 
 function getInitialEffortSetting(): string uses files, shell {
@@ -127,6 +127,10 @@ function unserved(): EffortVocabularyView {
 function effortVocabularyFor(target: route.Target): EffortVocabularyView {
   if (target.family == "local") {
     return target.wire == "responses" ? { kind: "provider", vocabulary: effortLadder.EFFORT_LEVELS, thinkingGated: false, thinkingOffWire: null, steps: new Map() } : unserved()
+  }
+  if (target.family == "openai-compat") {
+    const vocabulary = compatCatalogue.displayedEfforts(target.model)
+    return vocabulary.length == 0 ? unserved() : { kind: "provider", vocabulary, thinkingGated: false, thinkingOffWire: null, steps: new Map() }
   }
   const road = compatChatCallModel.road(target.family)
   if (road != null) {
@@ -232,7 +236,7 @@ function getLaunchDefaultEffort(model: string): string {
 function getDefaultEffortForModel(target: route.Target): string {
   if (target.family == "openai") {
     const listed = gptListDefault(target.model)
-    return listed != null && effortLadder.isEffortLevel(listed) ? listed : ""
+    return listed ?? ""
   }
   if (glmPins.isGlmModelId(target.model)) {
     return ""
@@ -264,7 +268,7 @@ function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: str
   const envLevel = !pinned && !agent && sessionEnvOverride != null && sessionEnvOverride.state == "level" ? sessionEnvOverride.level : ""
   const requestedSource: "pinned" | "agent" | "env" | "env-suppressed" | "session" | "none" = pinned ? "pinned" : agent ? "agent" : deferred ? "env-suppressed" : envLevel != "" ? "env" : sessionEffortValue != "" ? "session" : "none"
   const rawRequest = deferred ? "" : envLevel != "" ? envLevel : sessionEffortValue
-  const stated = effortLadder.isEffortLevel(rawRequest) ? rawRequest : ""
+  const stated = rawRequest
   if (target.family == "openai") {
     const row = openaiCatalogue.liveGptModel(target.model)
     const live = row != null && row.supportedReasoningEfforts.length > 0
@@ -276,8 +280,8 @@ function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: str
       return { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS, requested: rawRequest, requestedSource, wire: "", label: EXTERNAL_DEFAULT_LABEL, adjustedFrom: stated }
     }
     const fallback = (row != null && live ? gptPins.wireEffortForListDefault(row.defaultReasoningEffort, vocabulary, row.effortWordsFromRow == true) : gptPins.wireEffortForListDefault(gptListDefault(target.model), vocabulary, false)) ?? ""
-    const wire = rawRequest == "" ? fallback : gptPins.nearestSupportedWireEffort(rawRequest, vocabulary) ?? fallback
-    return { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS.filter(level => vocabulary.includes(level)), requested: rawRequest, requestedSource, wire, label: wire == "" ? EXTERNAL_DEFAULT_LABEL : wire, adjustedFrom: stated != wire ? stated : "" }
+    const wire = rawRequest == "" ? fallback : vocabulary.includes(rawRequest) ? rawRequest : gptPins.nearestSupportedWireEffort(rawRequest, vocabulary) ?? fallback
+    return { supportsEffort: true, selectable: vocabulary, requested: rawRequest, requestedSource, wire, label: wire == "" ? EXTERNAL_DEFAULT_LABEL : wire, adjustedFrom: stated != wire ? stated : "" }
   }
   const view = effortVocabularyFor(target)
   if (view.kind == "none") {
@@ -294,7 +298,7 @@ function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: str
       const stepped = view.steps.get(rawRequest)
       wire = vocabulary.includes(rawRequest) ? rawRequest : stepped != null && vocabulary.includes(stepped) ? stepped : gptPins.nearestSupportedWireEffort(rawRequest, vocabulary) ?? ""
     }
-    let truth: EffortResolution = { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS.filter(level => vocabulary.includes(level)), requested: rawRequest, requestedSource, wire, label: wire == "" ? EXTERNAL_DEFAULT_LABEL : wire, adjustedFrom: !thinkingOff && stated != wire ? stated : "" }
+    let truth: EffortResolution = { supportsEffort: true, selectable: vocabulary, requested: rawRequest, requestedSource, wire, label: wire == "" ? EXTERNAL_DEFAULT_LABEL : wire, adjustedFrom: !thinkingOff && stated != wire ? stated : "" }
     if (thinkingOff && floor == null) {
       truth.suppressedBy = "thinking-off"
     }
@@ -352,7 +356,7 @@ function effortAdjustedReceiptLine(adjusted: EffortAdjustedV1): string {
 
 function resolveAppliedEffort(target: route.Target, appStateEffortValue: string, context: EffortTruthContext): string {
   const truth = resolveEffortTruthIn(target, appStateEffortValue, context)
-  return effortLadder.isEffortLevel(truth.wire) ? truth.wire : ""
+  return truth.wire
 }
 
 function selectableEffortLevels(target: route.Target): string[] {
