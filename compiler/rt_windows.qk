@@ -162,13 +162,32 @@ function read(fd: int, ptr: int, size: int): int {
   return got
 }
 
+const GET_CONSOLE_CP = 176
+const GET_CONSOLE_OUTPUT_CP = 177
+const SET_CONSOLE_CP = 178
+const SET_CONSOLE_OUTPUT_CP = 179
+
+function consolePages(input: int, output: int) {
+  if (input != 0) {
+    syscall(SET_CONSOLE_CP, input, 0, 0, 0, 0, 0)
+  }
+  if (output != 0) {
+    syscall(SET_CONSOLE_OUTPUT_CP, output, 0, 0, 0, 0, 0)
+  }
+}
+
 function screen(fd: int, saved: int, how: int): int {
   if (how == 0) {
     store(saved + 8, 0)
+    store(saved + 16, 0)
+    store(saved + 24, 0)
     return done(syscall(GET_CONSOLE_MODE, handle(fd), saved, 0, 0, 0, 0))
   }
   if (how == 3) {
     return raw(fd, saved)
+  }
+  if (how == 2) {
+    consolePages(load(saved + 16), load(saved + 24))
   }
   if (how == 2 && load(saved + 8) != 0) {
     syscall(SET_CONSOLE_MODE, handle(1), load(saved + 8) & 0xffffffff, 0, 0, 0, 0)
@@ -181,6 +200,9 @@ function raw(fd: int, saved: int): int {
   const out = handle(1)
   if (failed == 0 && (syscall(GET_CONSOLE_MODE, out, saved + 8, 0, 0, 0, 0) & 0xffffffff) != 0) {
     store(saved + 8, load(saved + 8) | 1 << 32)
+    store(saved + 16, syscall(GET_CONSOLE_CP, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+    store(saved + 24, syscall(GET_CONSOLE_OUTPUT_CP, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+    consolePages(65001, 65001)
     syscall(SET_CONSOLE_MODE, out, load(saved + 8) & 0xffffffff | 5, 0, 0, 0, 0)
   }
   return failed
@@ -1781,12 +1803,14 @@ function window(h: int): int {
 
 function guard(h: int, saved: int, leave: int): int {
   const size = load(leave + layout.LENGTH) < 0xff00 ? load(leave + layout.LENGTH) : 0xff00
-  const told = rt_heap.alloc(h, size + 32)
+  const told = rt_heap.alloc(h, size + 48)
   store(told, GUARDIAN)
   store(told + 8, load(saved) & 0xffffffff)
   store(told + 16, load(saved + 8))
   store(told + 24, size)
-  rt_bytes.copy(told + 32, leave + layout.TEXT, size)
+  store(told + 32, load(saved + 16))
+  store(told + 40, load(saved + 24))
+  rt_bytes.copy(told + 48, leave + layout.TEXT, size)
   const app = rt_heap.alloc(h, 65536)
   const length = syscall(MODULE_PATH, 0, app, 32768, 0, 0, 0) & 0xffffffff
   const cell = rt_heap.alloc(h, 144)
@@ -1798,7 +1822,7 @@ function guard(h: int, saved: int, leave: int): int {
   }
   store(cell + 16, 104)
   store(cell + 72, 0x100 << 32)
-  store(cell + 80, size + 32 << 16)
+  store(cell + 80, size + 48 << 16)
   store(cell + 88, told)
   store(cell + 96, load(cell))
   const made = (syscall(SET_HANDLE_INFORMATION, load(cell), 1, 1, 0, 0, 0) & 0xffffffff) != 0 && (syscall(CREATE_PROCESS, app, 0, 0, 0, 1, 0, 0, 0, cell + 16, cell + 120) & 0xffffffff) != 0
@@ -1825,7 +1849,7 @@ function begin(h: int): int {
   const info = rt_heap.alloc(h, 104)
   syscall(GET_STARTUP_INFO, info, 0, 0, 0, 0, 0)
   const told = load(info + 72)
-  if ((load(info + 64) >> 16 & 0xffff) >= 32 && told != 0 && load(told) == GUARDIAN) {
+  if ((load(info + 64) >> 16 & 0xffff) >= 48 && told != 0 && load(told) == GUARDIAN) {
     guardian(h, told)
   }
   return h
@@ -1838,9 +1862,10 @@ function guardian(h: int, told: int) {
     const out = syscall(CREATE_WIDE_FILE, widen(h, literal("CONOUT$") + layout.TEXT), 0xc0000000, 3, 0, 3, 0, 0)
     let sent = 0
     while (sent < load(told + 24)) {
-      const wrote = shown(out, console(h), told + 32 + sent, load(told + 24) - sent)
+      const wrote = shown(out, console(h), told + 48 + sent, load(told + 24) - sent)
       sent = wrote <= 0 ? load(told + 24) : sent + wrote
     }
+    consolePages(load(told + 32), load(told + 40))
     if (load(told + 16) != 0) {
       syscall(SET_CONSOLE_MODE, out, load(told + 16) & 0xffffffff, 0, 0, 0, 0)
     }
