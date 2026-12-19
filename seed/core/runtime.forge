@@ -73,17 +73,16 @@
 
 :rtint
  !n @n #400 + !i
- @i #200000 L [
-  G #10000 + @i #4 < + !p @p q [ @p R ]
- | #10 rtalloc !p ]
- #1 @p s @n @p #8 + s @p
+ @i #8000000000000000 L [ @i #1 < #1 ~ R ]
+ #10 rtalloc !p #1 @p s @n @p #8 + s @p
 ;
 
 :rtbool
  #0 = #0 = !v G #1100 + @v #4 < + !p #6 @p s @v @p #8 + s @p
 ;
 
-:rtvalue D [ #8 + q ] ;
+:rtkind D #1 & [ P #1 | q ] ;
+:rtvalue D #1 & [ #1 > #400 - R ] D [ #8 + q ] ;
 :rtdata #10 + q ;
 :rtlen D #0 = [ #2 rtstop ] rtvalue rtint ;
 
@@ -99,7 +98,8 @@
 :rtfromchar rtvalue rtbyte ;
 
 :rtrawcmp
- !b !a @a @b = [ #0 R ] @a @b L [ #ffffffffffffffff R ] #1
+ !b !a @a @b = [ #0 R ]
+ @a @b & #1 & [ @a @b L [ #ffffffffffffffff | #1 ] R ] @a @b L [ #ffffffffffffffff R ] #1
 ;
 
 :rtmemcmp
@@ -119,8 +119,8 @@
 :rtcmp
  !b !a @a @b = [ #0 R ]
  @a #0 = @b #0 = ~ [ @a @b rtrawcmp R ]
- @a q @b q = #0 = [ @a q @b q rtrawcmp R ]
- @a q #2 = [
+ @a rtkind @b rtkind = #0 = [ @a rtkind @b rtkind rtrawcmp R ]
+ @a rtkind #2 = [
   @a rtvalue !x @b rtvalue !y @x @y L [ @x | @y ] !n
   @a rtdata @b rtdata @n rtmemcmp !t @t [ @t R ] @x @y rtrawcmp R
  ]
@@ -128,7 +128,7 @@
 ;
 
 :rtadd
- !b !a @a q #2 = [
+ !b !a @a rtkind #2 = [
   @a rtvalue !x @b rtvalue !y @x #0 = [ @b R ] @y #0 = [ @a R ]
   @x @y + rtalloc !p @a rtdata @p @x rtcopy @b rtdata @p @x + @y rtcopy
   @p @x @y + rtstring R
@@ -138,8 +138,8 @@
 
 :rtshow
  !p @p #0 = [ #6c6c756e G #1140 + v G #1140 + #4 rtstring R ]
- @p q #2 = [ @p R ] @p rtvalue !v
- @p q #6 = [
+ @p rtkind #2 = [ @p R ] @p rtvalue !v
+ @p rtkind #6 = [
   @v [ #65757274 G #1148 + v G #1148 + #4 rtstring R ]
   #65736c6166 G #1150 + s G #1150 + #5 rtstring R
  ]
@@ -202,7 +202,7 @@
 :rtstride q #3 = [ #8 | #10 ] ;
 
 :rthash
- !k @k q #2 = [
+ !k @k rtkind #2 = [
   #cbf29ce484222325 !h @k rtdata !p @p @k rtvalue + !z
   (
    @p @z L [ @h @p b ^ #100000001b3 * !h @p #1 + !p #1 | #0 ]
@@ -263,9 +263,9 @@
 :rtindex
  !k !a @a #0 = [ #2 rtstop ]
  @a q #5 = [ @a @k rtentry q R ]
- @a q #2 = @a q #3 = ~ #0 = [ #6 rtstop ]
- @k rtvalue !i @a @i rtcheck
- @a q #2 = [ @a rtdata @i + b rtbyte | @a rtdata @i #3 < + q ]
+ @a rtkind #2 = @a q #3 = ~ #0 = [ #6 rtstop ]
+ @k rtvalue !i @i @a #8 + q L #0 = [ #1 rtstop ]
+ @a q #2 = [ @a #10 + q @i + b rtbyte | @a #10 + q @i #3 < + q ]
 ;
 
 :rtcharcode rtvalue !i !a @a @i rtcheck @a rtdata @i + b rtint ;
@@ -284,9 +284,12 @@
 
 :rtfieldptr
  !k !a @a #0 = [ #2 rtstop ]
- @a rtdata !p @p @a rtvalue #4 < + !z
+ @a rtdata !p @a rtvalue #4 < !n
+ G #10000 + @k #ffff & #3 < + !h @h q !i
+ @i @n L [ @p @i + q @k = [ @p @i + #8 + R ] ]
+ #0 !i
  (
-  @p @z = [ #2 rtstop ] @p q @k = [ @p #8 + R ] @p #10 + !p #1
+  @i @n = [ #2 rtstop ] @p @i + q @k = [ @i @h s @p @i + #8 + R ] @i #10 + !i #1
  )
 ;
 

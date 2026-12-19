@@ -79,7 +79,7 @@
 
 :mtlit #b848 #2 mtbytes #8 mtbytes #50 put ;
 
-:mtint mtlit &rtint mtrt ;
+:mtint D #400 + #8000000000000000 L [ #400 + #1 < #1 ~ mtlit | mtlit &rtint mtrt ] ;
 :mtbool mtlit &rtbool mtrt ;
 
 :mtstr
