@@ -8,7 +8,7 @@ type UserRow = { uuid: string, ids: string[], text: string, at: int | null, meta
 
 type RowFacts = { users: UserRow[], texts: Map<string, string[]>, issued: Map<string, int>, live: LiveTurnState }
 
-type Reading = { history: dialog.Turn[], rows: RowFacts }
+type Reading = { history: dialog.Turn[], rows: RowFacts, fold: foldResult.Fold | null }
 
 type DisplayRow = { row: daemonShared.DisplayRowV1, anchor: int }
 
@@ -18,6 +18,7 @@ type State = {
   read: bool,
   history: dialog.Turn[],
   rows: RowFacts,
+  fold: foldResult.Fold | null,
   displayRows: DisplayRow[],
   painted: dialog.Turn[],
   rowsAfterTail: int,
@@ -27,7 +28,7 @@ type State = {
 const NO_ROWS: RowFacts = { users: [], texts: {}, issued: {}, live: IDLE_TURN_STATE }
 
 function fresh(path: string): State {
-  return { path, lastFingerprint: "", read: false, history: [], rows: NO_ROWS, displayRows: [], painted: [], rowsAfterTail: 0, unreadableFingerprint: "" }
+  return { path, lastFingerprint: "", read: false, history: [], rows: NO_ROWS, fold: null, displayRows: [], painted: [], rowsAfterTail: 0, unreadableFingerprint: "" }
 }
 
 function fingerprint(path: string): string uses files {
@@ -179,12 +180,13 @@ function readRecord(path: string): Reading | null uses files {
   const folded = transcriptsFold.recall(text) catch {
     return null
   }
-  return { history: folded.history, rows: rowFactsOf(transcriptDecode.decodeTranscriptBuffer(text).entries) }
+  return { history: folded.history, rows: rowFactsOf(transcriptDecode.decodeTranscriptBuffer(text).entries), fold: folded.fold }
 }
 
 function take(mut s: State, reading: Reading, at: string) {
   s.history = reading.history
   s.rows = reading.rows
+  s.fold = reading.fold
   s.read = true
   s.lastFingerprint = at
   s.unreadableFingerprint = ""

@@ -709,6 +709,10 @@ function records(id: string): dialog.Turn[] {
   return seatOf(id)?.transcript?.painted ?? []
 }
 
+function foldFacts(id: string): foldResult.Fold | null {
+  return seatOf(id)?.transcript?.fold ?? null
+}
+
 function displayRows(id: string): daemonTranscript.DisplayRow[] {
   return seatOf(id)?.transcript?.displayRows ?? []
 }
