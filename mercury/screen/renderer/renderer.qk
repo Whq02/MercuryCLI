@@ -1,7 +1,4 @@
-<<<<<<< Updated upstream
 
-=======
->>>>>>> Stashed changes
 function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   const columns = screen.columns()
   const rows = screen.rows()
@@ -27,11 +24,7 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   s.state.columns = columns
   s.state.rows = rows
   if (s.noted != "") {
-<<<<<<< Updated upstream
     s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "command", text: s.noted, priority: "immediate" }, now)
-=======
-    s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "command", text: s.noted, priority: "immediate", timeoutMs: sessionSend.RECEIPT_TIMEOUT_MS }, now)
->>>>>>> Stashed changes
     s.noted = ""
   }
   s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
