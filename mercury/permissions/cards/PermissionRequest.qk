@@ -1,5 +1,6 @@
 type Ask = {
   id: string,
+  callId: string,
   source: "local" | "session" | "seat",
   toolName: string,
   kind: "shell" | "file" | "card",
@@ -549,7 +550,7 @@ function askFor(t: tool.Tool, given: json.Value, use: tool.Use, decided: permiss
   }
   const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
   const card = shell || file != null ? null : cardFor({ toolName: t.name, given, description: describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: reasonTypeOf(decided.decisionReason ?? null), reasonText: reasonTextOf(decided.decisionReason ?? null), message: decided.message })
-  return { id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? shellDescription(t.name, given) : "", folder, crewmate: use.seat, decided, debugHint: debugLog.isDebugMode(), input: given, shell: shell ? shellFacts(t.name, command ?? "", offered, reasonType, filesCwd.getOriginalCwd()) : null, file, card }
+  return { id: use.id, callId: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? shellDescription(t.name, given) : "", folder, crewmate: use.seat, decided, debugHint: debugLog.isDebugMode(), input: given, shell: shell ? shellFacts(t.name, command ?? "", offered, reasonType, filesCwd.getOriginalCwd()) : null, file, card }
 }
 
 function seatKindTag(kind: externalSeatAsk.ExternalPermissionOptionKind): string {
@@ -575,6 +576,6 @@ function ofSeat(ask: externalSeatAsk.ExternalSeatPermissionAsk): Ask {
   const noRules: permissions.PermissionUpdate[] = []
   const choices: CardChoice[] = ask.options.map(option => ({ value: option.optionId, label: `${seatKindTag(option.kind)} ${option.name}`, outcome: "allow", rules: noRules, feedback: "", effect: option.optionId }))
   const card: CardFacts = { title: `${ask.displayName} permission`, body: toolKind != "" ? `${toolKind}: ${ask.title}` : ask.title, after: "", started: ask.targets.join("\n"), lines: [], lead: "", description, question: PermissionPrompt.QUESTION, prompt: true, choices, unexplained: true }
-  return { id: ask.askId, source: "seat", toolName: "", kind: "card", title: card.title, text: "", description: "", folder: "", crewmate: `\u{25b3} ${ask.displayName} (${ask.adapterKind})`, decided: { behavior: "ask", message: "" }, debugHint: false, card }
+  return { id: ask.askId, callId: "", source: "seat", toolName: "", kind: "card", title: card.title, text: "", description: "", folder: "", crewmate: `\u{25b3} ${ask.displayName} (${ask.adapterKind})`, decided: { behavior: "ask", message: "" }, debugHint: false, card }
 }
 

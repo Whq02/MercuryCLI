@@ -120,6 +120,7 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
   const card = shell || file != null ? null : PermissionRequest.cardFor({ toolName: ask.toolName, given: projected.input, description, command: shellOf == null ? null : shellOf(projected.input), seat: "", suggestions: projected.suggestions ?? [], reasonType: wirecore.text(projected.decisionReasonDetail, "type"), reasonText: wirecore.text(projected.decisionReasonDetail, "reason"), message: projected.decisionReason ?? "" })
   return {
     id: ask.id,
+    callId: projected.toolUseId,
     source: "session",
     toolName: ask.toolName,
     kind: shell ? "shell" : file != null ? "file" : "card",

@@ -988,7 +988,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     }
     case "call": {
       const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
-      const asked = row.result == null && state.composer.asks.some(ask => ask.id == dialog.idOf(row.call))
+      const asked = row.result == null && state.composer.asks.some(ask => ask.callId == dialog.idOf(row.call))
       body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null }, plate, expanded, width)
       skip = wrap.width(plate) + 2
       const result = row.result
