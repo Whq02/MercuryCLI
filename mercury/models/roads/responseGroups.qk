@@ -3,9 +3,9 @@ type Namespace = "crew" | "language" | "syntax" | "checks" | "project" | "web_to
 type Group = { name: Namespace, description: string, tools: string[] }
 
 const GROUPS: Group[] = [
-  { name: "crew", description: responseGroupWords.CREW.text, tools: ["Crewmate", "ResumeCrewmate", "AskAdvisor", "AskUserQuestion", "Skill"] },
+  { name: "crew", description: responseGroupWords.CREW.text, tools: ["CrewBoard", "Crewmate", "ResumeCrewmate", "AskAdvisor", "AskUserQuestion", "Skill"] },
   { name: "language", description: responseGroupWords.LANGUAGE.text, tools: ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"] },
-  { name: "syntax", description: responseGroupWords.SYNTAX.text, tools: ["AstSearch", "AstEdit", "Structure", "NotebookEdit"] },
+  { name: "syntax", description: responseGroupWords.SYNTAX.text, tools: ["ChangeSet", "AstSearch", "AstEdit", "Structure", "NotebookEdit"] },
   { name: "checks", description: responseGroupWords.CHECKS.text, tools: ["Debug", "Test", "Launch", "Journey"] },
   { name: "project", description: responseGroupWords.PROJECT.text, tools: ["Git", "EnterWorktree", "ExitWorktree", "Transaction", "Inspect", "Journal"] },
   { name: "web_tools", description: responseGroupWords.WEB.text, tools: ["Browser", "WebFetch", "WebSearch", "Computer"] },
@@ -16,7 +16,7 @@ const GROUPS: Group[] = [
   { name: "resources", description: responseGroupWords.RESOURCES.text, tools: ["ListMcpResources", "ReadMcpResource"] },
 ]
 
-const EAGER = ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Eval", "ChangeSet", "CrewBoard", "ToolSearch", "StructuredOutput"]
+const EAGER = ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Eval", "ToolSearch", "StructuredOutput"]
 
 function eager(toolName: string): bool {
   return EAGER.includes(toolName)
