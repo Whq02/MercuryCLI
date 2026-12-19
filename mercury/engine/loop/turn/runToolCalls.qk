@@ -57,7 +57,7 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
       let result = landed[i]
       if (!halted) {
         const args = wirecore.parse(dialog.textOf(call.part))
-        const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, dialog.nameOf(call.part), dialog.idOf(call.part), args, result)
+        const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, dialog.nameOf(call.part), dialog.idOf(call.part), args, result, request.history)
         if (pointer != null && result.kind == "result") {
           const kept = toolResultStorage.persistToolResult(result.text, false, dialog.idOf(call.part))
           result = { ...result, text: kept.kind == "saved" ? `${pointer.words}${prompts.repeatedResultKeptAt(kept.saved.filepath)}` : pointer.words }

@@ -319,7 +319,18 @@ function isReferenceResult(said: string): bool {
   return said.startsWith(toolLimits.REPEATED_RESULT_TAG) || said.startsWith(prompts.FILE_UNCHANGED_STUB)
 }
 
-door function repeatedResultPointer(owner: string, boundary: string, roundID: string, toolName: string, toolUseID: string, args: json.Value, result: dialog.Part): RepeatedResult | null {
+function earlierResultStillWhole(history: dialog.Turn[], toolUseID: string, digest: string): bool {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    for (const part of history[at].parts) {
+      if (part.kind == "result" && part.id == toolUseID) {
+        return !part.failed && requestGauge.sha(json.stringify(part.text)) == digest
+      }
+    }
+  }
+  return false
+}
+
+door function repeatedResultPointer(owner: string, boundary: string, roundID: string, toolName: string, toolUseID: string, args: json.Value, result: dialog.Part, history: dialog.Turn[]): RepeatedResult | null {
   if (result.kind != "result" || result.failed || isBookkeepingTool(toolName) || (result.images ?? []).length > 0) {
     return null
   }
@@ -331,7 +342,7 @@ door function repeatedResultPointer(owner: string, boundary: string, roundID: st
   const key = toolCallKey(toolName, args)
   const digest = requestGauge.sha(json.stringify(said))
   const known = state.results.get(key)
-  if (known == null || known.toolUseID == toolUseID || known.digest != digest) {
+  if (known == null || known.toolUseID == toolUseID || known.digest != digest || known.roundID != roundID && !earlierResultStillWhole(history, known.toolUseID, digest)) {
     state.results.delete(key)
     state.results.set(key, { toolUseID, roundID, digest })
     if (state.results.size > RESULT_MEMORY) {
