@@ -87,8 +87,23 @@ function word(text: string, at: int): bool {
 
 function bad(mut t: schema.Tree, tok: int, fix: string) {
   if (t.error == "") {
-    located(t, tok < 0 ? tok : (t.tokens[tok] >> 24), fix)
+    const site = tok < 0 ? tok : t.tokens[tok] >> 24
+    located(t, site, conflictMarker(t, site) ? "resolve the Git merge conflict before building" : fix)
   }
+}
+
+function conflictMarker(t: schema.Tree, site: int): bool {
+  if (site < 0) {
+    return false
+  }
+  const file = syntax.unit(t, site)
+  const offset = (site >> 3) - t.starts[file]
+  const src = t.files[file].text
+  if (offset != 0 && src.charCodeAt(offset - 1) != 10) {
+    return false
+  }
+  const marker = src.slice(offset, offset + 8)
+  return marker == "<<<<<<< " || marker == ">>>>>>> " || marker == "||||||| " || marker == "=======\n" || marker == "=======\r" || marker == "======="
 }
 
 function located(mut t: schema.Tree, site: int, fix: string) {
