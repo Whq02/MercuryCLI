@@ -315,17 +315,19 @@ function openrouterWait(fault: dialog.Fault, body: string): dialog.Fault | null 
 
 function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fault uses clock {
   const parsed = wirecore.parse(body)
-  const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null) : parsed
-  const error = wirecore.at(envelope, "error")
+  const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null || wirecore.text(item, "object") == "error") : parsed
+  const error = wirecore.at(envelope, "error") ?? (wirecore.text(envelope, "object") == "error" ? envelope : null)
   const status = fault.status ?? 0
   const message = error != null && error.kind == "map" && wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : error != null && error.kind == "string" && error.string.trim() != "" ? error.string : wirecore.text(envelope, "message") != "" ? wirecore.text(envelope, "message") : `HTTP ${status}`
   const word = vendorWord(error)
-  const billing = status == 402 || BILLING.includes(word.toLowerCase()) || BILLING.includes(wirecore.text(error, "type").toLowerCase())
+  const category = wirecore.text(error, "type").toLowerCase()
+  const authentication = status == 429 && (category == "authentication_error" || word == "authentication_rate_limited")
+  const billing = status == 402 || BILLING.includes(word.toLowerCase()) || BILLING.includes(category)
   const stated = wirecore.at(error, "code") ?? wirecore.at(envelope, "code")
   const number = stated == null ? null : stated.kind == "int" ? stated.int : stated.kind == "string" ? parseInt(stated.string.trim()) : null
   const code = numbered != "" ? (number != null && number > 0 ? `${numbered}-${number}` : `http-${status}`) : word != "" ? `api-${word}` : `http-${status}`
-  const retryable = !billing && (status == 429 || status == 408 || status == 409 || status >= 500)
-  const mapped: dialog.Fault = { retryable, kind: billing ? "billing" : fault.kind, message: fault.message, retryMs: billing ? -1 : fault.retryMs, status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers, body: fault.body }
+  const retryable = !authentication && !billing && (status == 429 || status == 408 || status == 409 || status >= 500)
+  const mapped: dialog.Fault = { retryable, kind: authentication ? "auth" : billing ? "billing" : fault.kind, message: fault.message, retryMs: authentication || billing ? -1 : fault.retryMs, status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers, body: fault.body }
   return numbered == "zai" ? zaiClient.mapZaiHttpFailure(mapped, number, clock.now()) : mapped
 }
 
