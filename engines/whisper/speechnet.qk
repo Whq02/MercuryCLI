@@ -8,7 +8,11 @@ door function affine(src: int, dst: int, m: tensor.Model, key: string, rows: int
   const w = m.tensors.get(key + ".weight")
   if (w == null) { fail tensor.ModelFault { reason: `missing ${key}.weight` } }
   const began2 = clock.ticks()
-  f32.matmul(src, w.data, dst, rows, w.rows, w.cols)
+  if (rows == 1 && w.kind == 7 && files.system() != "macos") {
+    system.gemvQ5(src, w.raw, dst, w.rows, w.cols)
+  } else {
+    f32.matmul(src, w.data, dst, rows, w.rows, w.cols)
+  }
   listen.note("net:f32.matmul", clock.ticks() - began2)
   if (!key.endsWith(".key")) {
     const began3 = clock.ticks()
@@ -174,6 +178,13 @@ door function step(m: tensor.Model, s: State, token: int, pos: int) uses files, 
   listen.note("net:f32.add", clock.ticks() - began14)
   transformer(m, s, pos)
   const began15 = clock.ticks()
-  f32.matmul(s.hidden, table, s.logits, 1, m.classes, m.dim)
+  const projection = m.tensors.get("decoder.token_embedding.weight")
+  if (projection != null && projection.kind == 7) {
+    if (!metalProjection.project(projection.raw, s.hidden, s.logits, m.classes, m.dim)) {
+      system.gemvQ5(s.hidden, projection.raw, s.logits, m.classes, m.dim)
+    }
+  } else {
+    f32.matmul(s.hidden, table, s.logits, 1, m.classes, m.dim)
+  }
   listen.note("net:f32.matmul", clock.ticks() - began15)
 }
