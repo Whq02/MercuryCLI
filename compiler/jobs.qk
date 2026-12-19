@@ -1,5 +1,16 @@
 const STEP = "main.main$step"
 
+function signalRoot(functions: schema.Piece[]): bool {
+  for (const p of functions) {
+    if (!p.name.startsWith("rt_") && p.texts.indexOf("rt_clock.signal") >= 0) {
+      for (const word of p.ops) {
+        if ((word & 127) == opcode.CALL && ilist.text(p, word) == "rt_clock.signal") { return true }
+      }
+    }
+  }
+  return false
+}
+
 function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): bool {
   if (!t.spawning && !t.remembering) {
     return false
@@ -41,7 +52,9 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   }
   alone(t, b, functions, index, spots, values)
   if (codes.size == 0) {
-    return false
+    if (!index.has("main.main") || !signalRoot(functions)) { return false }
+    codes.set("main.main", 0)
+    named = 1
   }
   let on: bool[] = []
   let calls: int[][] = []
