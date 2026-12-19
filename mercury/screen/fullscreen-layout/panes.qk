@@ -19,6 +19,7 @@ type Modal =
   | { kind: "hooks", hooks: HooksConfigMenu.State }
   | { kind: "elicitation", elicitation: ElicitationDialog.State }
   | { kind: "modelPicker", picker: ModelPicker.State }
+  | { kind: "defaultprovider", picker: defaultproviderCommand.Picker }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -54,6 +55,7 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
     case "hooks": return pane(HooksConfigMenu.HooksConfigMenu(modal.hooks, columns, exitNotice))
     case "elicitation": return pane(ElicitationDialog.ElicitationDialog(modal.elicitation, columns, termRows, exitNotice, facts.now))
     case "modelPicker": return pane(ModelPicker.ModelPicker(modal.picker, columns, useMercuryTokens.tokens()))
+    case "defaultprovider": return pane(defaultproviderCommand.DefaultProviderPicker(modal.picker, columns, slotRows))
     case "daemon": return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
     case "run": return pane(runCommand.RunInspector(modal.run, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
   }
@@ -81,6 +83,7 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
     case "hooks": return HooksConfigMenu.panePressed(modal, key, columns)
     case "elicitation": return ElicitationDialog.panePressed(modal, key, facts, termRows)
     case "modelPicker": return ModelPicker.panePressed(modal, key, columns)
+    case "defaultprovider": return defaultproviderCommand.panePressed(modal, key, columns, slotRows)
   }
 }
 
@@ -106,6 +109,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
     case "hooks": return modal
     case "elicitation": return modal
     case "modelPicker": return modal
+    case "defaultprovider": return modal
   }
 }
 

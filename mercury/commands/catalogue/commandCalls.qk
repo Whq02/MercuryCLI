@@ -39,7 +39,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "crew": return crewCommand.call(args, chatting)
     case "critter": return critterCommand.call(args)
     case "daemon": return daemonCommand.call(command)
-    case "defaultprovider": return defaultproviderCommand.call()
+    case "defaultprovider": return defaultproviderCommand.call(args)
     case "diff": return diffCommand.call()
     case "extensions": return extensionsCommand.call(command, args, chatting)
     case "feedback": return feedbackCommand.call(command, args, chatting)

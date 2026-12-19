@@ -41,7 +41,7 @@ src/commands/critter/critter.tsx -> mercury/commands/critter/critterCommand.qk (
 src/commands/critter/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/daemon/daemon.tsx -> mercury/commands/daemon/daemonCommand.qk (NotYet inside)
 src/commands/daemon/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/defaultprovider/defaultprovider.tsx -> mercury/commands/defaultprovider/defaultproviderCommand.qk (NotYet inside)
+src/commands/defaultprovider/defaultprovider.tsx -> mercury/commands/defaultprovider/defaultproviderCommand.qk (the picker is a modal pane: panes.qk "defaultprovider")
 src/commands/defaultprovider/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/diff/diff.tsx -> mercury/commands/diff/diffCommand.qk (NotYet inside)
 src/commands/diff/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
