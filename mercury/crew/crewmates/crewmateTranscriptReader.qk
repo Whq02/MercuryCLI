@@ -10,7 +10,7 @@ function row(turn: dialog.Turn): string {
     out.push(`,"at":${at}`)
   }
   out.push(",\"parts\":[")
-  transcriptsWriter.parts(turn.parts, out)
+  transcriptsWriter.parts(turn.parts.map(part => part.kind == "result" ? { ...part, toolUseResult: null } : part), out)
   out.push("]")
   const usage = turn.usage
   if (usage != null) {
