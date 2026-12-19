@@ -3,6 +3,7 @@ type RouteLanding = { kind: "chat" | "open" | "new" | "quit", record: string, di
 function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLanding uses files, shell, screen, network, clock, random, secrets {
   screen.write(keys.mouseOn() + paste.on())
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  let ready: bootCardFacts.BootCardFacts | null = null
   let at = start
   while (true) {
     if (at == "concourse") {
@@ -16,6 +17,7 @@ function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLand
       }
       switch (board.kind) {
         case "face":
+          ready = board.home ?? null
           at = "boot-settings"
           continue
         case "chat":
@@ -28,7 +30,7 @@ function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLand
           return { kind: "quit", record: "", dir: "" }
       }
     }
-    const face = BootSplashScreen.BootSplashOverChat(bootMenu && at == start)
+    const face = BootSplashScreen.BootSplashOverChat(bootMenu && at == start, ready)
     return { kind: face.kind, record: face.record, dir: face.dir }
   }
 }

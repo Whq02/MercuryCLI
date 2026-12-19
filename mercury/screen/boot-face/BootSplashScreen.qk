@@ -441,7 +441,7 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
   }
 }
 
-function start(now: int, overChat: bool): Face uses files, shell, clock, random, screen, secrets {
+function start(now: int, overChat: bool, ready: bootCardFacts.BootCardFacts | null = null): Face uses files, shell, clock, random, screen, secrets {
   if (overChat) {
     useMercuryTokens.loadTheme()
   }
@@ -455,7 +455,7 @@ function start(now: int, overChat: bool): Face uses files, shell, clock, random,
   return {
     core: splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName())),
     basic: depth == "basic" ? splashCore.create(true, { ...accent, t16: ansi16(accent.main), t16deep: ansi16(accent.deep), t16mid: ansi16(splashCore.mixc(accent.deep, accent.main, 0.5)) }, splashCore.groundOf(useMercuryTokens.themeName())) : null,
-    facts: bootCardFacts.scanBootFaceFacts(cwd, processState.getSessionId(), now),
+    facts: ready ?? bootCardFacts.scanBootFaceFacts(cwd, processState.getSessionId(), now),
     cardRows: [],
     sel: 0,
     cleared: false,
@@ -521,8 +521,8 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   return landing
 }
 
-function BootSplashOverChat(bootMenu: bool): Landing uses files, shell, screen, network, clock, random, secrets {
-  let f = start(clock.now(), true)
+function BootSplashOverChat(bootMenu: bool, ready: bootCardFacts.BootCardFacts | null = null): Landing uses files, shell, screen, network, clock, random, secrets {
+  let f = start(clock.now(), true, ready)
   f.menu = bootMenu
   return faceLoop(f)
 }
