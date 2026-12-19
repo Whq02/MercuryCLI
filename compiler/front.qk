@@ -37,6 +37,18 @@ function last(t: schema.Tree, front: Front): Turn {
   return { front: front, again: t, more: false }
 }
 
+function propagate(mut t: schema.Tree, b: schema.Table) {
+  let size = 0
+  while (t.shared.size > size) {
+    size = t.shared.size
+    for (let i = 0; i < b.sharing.length; i += 2) {
+      if (t.shared.has(b.sharing[i]) && !t.shared.has(b.sharing[i + 1])) {
+        t.shared.set(b.sharing[i + 1], true)
+      }
+    }
+  }
+}
+
 function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, ask: probe.Ask): Turn uses clock {
   let tree = t
   let timing = meter
@@ -145,6 +157,9 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   }
   if (b.error == "") {
     statements.check(tree, b)
+    if (b.error == "" && tree.shared.size > t.shared.size) {
+      propagate(tree, b)
+    }
     times.mark(timing, "check")
   }
   const moved = tree.changing.size > t.changing.size || tree.waits.size > t.waits.size || tree.shared.size > t.shared.size || tree.changed.size > t.changed.size || b.floating.size > 0
