@@ -71,23 +71,21 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
   const windows = files.system() == "windows"
   const id = taskBase.generateTaskId("b")
   const outputFile = diskOutput.getTaskOutputPath(id)
-  let frame = `cd /d "${shellExec.getShellCwd(seat)}" && ${command}`
-  let env: Map<string, string> | null = null
+  let launch: shellExec.Launch = { kind: "shell", line: `cd /d "${shellExec.getShellCwd(seat)}" && ${command}`, env: null, pump: true }
   let markFile = ""
   if (!windows) {
     const ready = prepared(command, id, outputFile, seat)
     if (ready.refused != "") {
       fail tools.Refused { why: ready.refused }
     }
-    frame = ready.line
-    env = ready.env
+    launch = ready.launch
     markFile = ready.built.cwdFilePath
   }
   const now = clock.now()
   shellTaskState.enrol({
     kind: "monitor",
     id, command, description, seat, toolUseId,
-    frame, env, confined, pump: true, outputFile, markFile,
+    launch, confined, outputFile, markFile,
     status: "starting", backgrounded: true, listed: true, notified: false, startTime: now, endTime: 0, code: 0,
     timeout: 0, capAt: 0, stop: "", killedBy: "", pid: 0,
     verifyCwd: "", verificationStart: null
@@ -160,13 +158,13 @@ function appended(path: string, piece: string) uses files {
 
 function watching(w: Watch): int uses files, shell, clock, random, screen {
   const task = shellTaskState.look(w.id)
-  if (task == null) {
+  if (task == null || task.launch.kind != "shell") {
     return 0
   }
   let child = -1
   const confined = task.confined
   try {
-    child = shell.start(task.frame, { confine: confined, session: true })
+    child = shell.start(task.launch.line, { confine: confined, session: true })
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(w.id, 1, "unstarted", clock.now())
     taskExecution.projectShellTask(w.id, "monitor_mcp")

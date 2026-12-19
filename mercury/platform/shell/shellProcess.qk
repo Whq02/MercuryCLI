@@ -20,10 +20,15 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   }
   let child = -1
   const confined = task.confined
-  const env = task.env
+  const launch = task.launch
   try {
     const handed = subprocessEnv.handedOnSecrets(false)
-    child = env == null ? shell.start(task.frame, { confine: confined, session: true, secrets: handed }) : shell.start(task.frame, { env, confine: confined, session: true, secrets: handed })
+    if (launch.kind == "program") {
+      child = shell.start(launch.argv, { cwd: launch.cwd, env: launch.env, confine: confined, session: true, secrets: handed })
+    } else {
+      const env = launch.env
+      child = env == null ? shell.start(launch.line, { confine: confined, session: true, secrets: handed }) : shell.start(launch.line, { env, confine: confined, session: true, secrets: handed })
+    }
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(id, 1, "unstarted", clock.now())
     return 0
@@ -45,7 +50,7 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
     const elapsed = clock.now() - task.startTime
     const waitMs = elapsed < 100 ? 2 : elapsed < 2000 ? 6 : elapsed < 60000 ? 26 : 101
     try {
-      if (task.pump) {
+      if (launch.kind == "program" || launch.pump) {
         const seen = shell.read(child, waitMs)
         pumped(task.outputFile, seen.stdout + seen.stderr)
         code = seen.code

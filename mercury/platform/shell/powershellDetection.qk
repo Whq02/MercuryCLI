@@ -56,10 +56,8 @@ function candidates(): string[] uses files, shell {
 }
 
 function starts(exe: string): bool uses files, shell {
-  const windows = files.system() == "windows"
-  const line = windows ? `"${exe}" -NoProfile -NonInteractive -Command exit` : shellQuote.quote([exe, "-NoProfile", "-NonInteractive", "-Command", "exit"])
   try {
-    const child = shell.start(line)
+    const child = shell.start([exe, ...powershellProvider.buildPowerShellArgs("exit")])
     shell.stop(child)
     return true
   } catch (e: shell.NotStarted) {

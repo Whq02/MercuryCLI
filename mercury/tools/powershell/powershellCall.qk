@@ -183,7 +183,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   shellTaskState.enrol({
     kind: "bash",
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat: use.seat, toolUseId: use.id,
-    frame: prepared.line, env: prepared.env, confined: false, pump: false, outputFile: output, markFile: prepared.built.cwdFilePath,
+    launch: prepared.launch, confined: false, outputFile: output, markFile: prepared.built.cwdFilePath,
     status: "starting", backgrounded: false, listed: processBashCommand.isOperatorCall(use.id), notified: false, startTime: clock.now(), endTime: 0, code: 0,
     timeout: p.effective, capAt: 0, stop: "", killedBy: "", pid: 0,
     verifyCwd: prepared.folder, verificationStart: verificationState.captureVerificationStart(input.command, prepared.folder, resolveOwner.processOwnerForLane(use.seat))

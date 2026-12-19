@@ -22,17 +22,17 @@ function byRunning(aRunning: bool, aStart: int, bRunning: bool, bStart: int): in
 }
 
 function itemsOf(seats: helmLanesModelTypes.CrewSeat[], viewing: string): rows.BoardItem[] {
-  const shells = shellTaskState.all().filter(task => task.backgrounded || task.pump).sort((a, b) => byRunning(a.status == "running", a.startTime, b.status == "running", b.startTime))
+  const shells = shellTaskState.all().filter(task => task.backgrounded || task.kind == "monitor").sort((a, b) => byRunning(a.status == "running", a.startTime, b.status == "running", b.startTime))
   const crewmates = crewFacts.crewmatesOf(seats).filter(facts => facts.id != viewing).sort((a, b) => byRunning(a.running, a.startedAt, b.running, b.startedAt))
   const roster = focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().rows : crew.everyAgent().map(agent => workRoster.agentRow(agent))
   let items: rows.BoardItem[] = []
   for (const shell of shells) {
-    if (!shell.pump) {
+    if (shell.kind != "monitor") {
       items.push({ id: shell.id, kind: "shell", shell, crew: null, work: null })
     }
   }
   for (const shell of shells) {
-    if (shell.pump) {
+    if (shell.kind == "monitor") {
       items.push({ id: shell.id, kind: "monitor", shell, crew: null, work: null })
     }
   }
@@ -124,7 +124,7 @@ function body(facts: useComposerState.Facts, viewing: string, turns: int, contex
   const shell = detail?.shell
   if (shell != null) {
     const found = ShellDetailDialog.ShellDetailDialog(useMercuryTokens.tokens(), shell, model.tail ?? ShellDetailDialog.freshTail(shell.outputFile), g, geometry.inner, geometry.rowBudget)
-    return { ...found, view: shell.pump ? "monitor" : "shell" }
+    return { ...found, view: shell.kind == "monitor" ? "monitor" : "shell" }
   }
   const work = detail?.work
   if (work != null) {

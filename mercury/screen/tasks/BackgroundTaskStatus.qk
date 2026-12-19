@@ -2,7 +2,7 @@ function manageable(): pillLabel.PillTask[] {
   let found: pillLabel.PillTask[] = []
   for (const shell of shellTaskState.all()) {
     if ((shell.status == "running" || shell.status == "starting") && shell.backgrounded) {
-      found.push({ type: "local_bash", kind: shell.pump && shell.timeout == 0 ? "monitor" : null })
+      found.push({ type: "local_bash", kind: shell.kind == "monitor" && shell.timeout == 0 ? "monitor" : null })
     }
   }
   return found

@@ -2,7 +2,9 @@ const FRAME_UNREAD = "the shell has not read this command\n"
 
 type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, seat: string, powershell: string | null }
 
-type Prepared = { refused: string, modelRefused?: string, line: string, env: Map<string, string>, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
+type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string> }
+
+type Prepared = { refused: string, modelRefused?: string, launch: Launch, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
 
 type After = { code: int, lines: resultText.Pair[], pipelineStatus: int[], closingEndedOnOne: bool }
 
@@ -115,7 +117,7 @@ function q(word: string): string {
 }
 
 function refusedWith(refusal: resultText.Pair, seat: string): Prepared {
-  return { refused: refusal.today, modelRefused: resultText.changed(refusal.today, refusal.text), line: "", env: new Map(), scrubbed: [], folder: "", asked: null, notes: [], built: { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }, preventCwdChanges: false, seat }
+  return { refused: refusal.today, modelRefused: resultText.changed(refusal.today, refusal.text), launch: { kind: "shell", line: "", env: null, pump: false }, scrubbed: [], folder: "", asked: null, notes: [], built: { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }, preventCwdChanges: false, seat }
 }
 
 function prepare(command: string, id: string, options: ExecOptions): Prepared uses files, shell, clock, random {
@@ -179,11 +181,19 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
     files.write(built.cwdFilePath, FRAME_UNREAD) catch {}
   } catch (e: NotFound | Denied) {
   }
+  const launch = invocation(record, shellPath, folder, built, options, starting.env)
+  return { refused: "", launch, scrubbed: starting.scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
+}
+
+function invocation(record: shellRecord.ShellRecord | null, shellPath: string, folder: string, built: bashProvider.Built, options: ExecOptions, env: Map<string, string>): Launch {
+  if (record == null) {
+    return { kind: "program", argv: [shellPath, ...powershellProvider.buildPowerShellArgs(built.commandString)], cwd: folder, env }
+  }
   const streams = options.onStdout ? `2>>${q(options.output)}` : `>${q(options.output)} 2>&1`
-  const flags = record != null && record.origin == "engine" ? `${engineSession.ENGINE_FLAGS.join(" ")} ` : ""
-  const run = record != null ? `${q(shellPath)} ${flags}-c ${q(built.commandString)}` : shellQuote.quote([shellPath].concat(powershellProvider.buildPowerShellArgs(built.commandString)))
+  const flags = record.origin == "engine" ? `${engineSession.ENGINE_FLAGS.join(" ")} ` : ""
+  const run = `${q(shellPath)} ${flags}-c ${q(built.commandString)}`
   const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; unset OLDPWD; exec ${run}`
-  return { refused: "", line, env: starting.env, scrubbed: starting.scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
+  return { kind: "shell", line, env, pump: options.onStdout }
 }
 
 function dropped(path: string | null) uses files {
