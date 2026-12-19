@@ -17,6 +17,7 @@ function runSwarmchatCommand(raw: string): string uses files, shell, random {
   if (!["", "all", "team", "main"].includes(verb) || words.length > (verb == "team" ? 2 : 1) || (verb == "team" && words.length < 2)) {
     return USAGE
   }
+  boardSeam.refreshView()
   const current = boardStore.chat()
   if (verb == "") {
     return `Swarm chat · ${current.filter == "team" ? `team ${current.team}` : current.filter}`

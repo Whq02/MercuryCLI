@@ -23,6 +23,13 @@ function boardFile(): string {
   return boardFileOf(crew.attached())
 }
 
+function refreshView() uses files, shell {
+  const id = focusedConnector.focusedSessionId()
+  if (id != "") {
+    follow(daemonConnector.recordPathOf(id), "", false)
+  }
+}
+
 function select(view: boardStore.Selection) uses files {
   const record = focusedConnector.hasFocusedSession() ? daemonConnector.recordPathOf(focusedConnector.focusedSessionId()) : crew.attached()
   const selected = boardStore.setChat(view)

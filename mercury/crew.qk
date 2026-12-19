@@ -1027,6 +1027,10 @@ door function forkDropped(name: string) {
 }
 
 door function start(name: string, prompt: SeatTurn): int uses files, shell, screen, network, clock, random, secrets {
+  const agent = agentNamed(name)
+  if (agent != null) {
+    boardSeam.running(agent.id, name)
+  }
   return jobs.kept(spawn runCrewmate.seatTurn(name, prompt))
 }
 
