@@ -1,0 +1,164 @@
+type Session = { conn: http2.Conn, secure: bool, authority: string, port: int, metadata: string[][], secrets: string[] }
+
+type ModalFailure = hostHttp.HostVendorHttpError | hostHttp.HostVendorNetworkError | hostStore.HostFailed
+
+const SERVERS = ["api.modal.com", "api.modal2.com"]
+
+const SERVICE = "/modal.client.ModalClient/"
+
+const CLIENT_VERSION = "1.7.0"
+
+const PYTHON_VERSION = "3.12.16"
+
+const CONNECT_MS = 10000
+
+const RETRIES = 3
+
+const CONTROLS = regex.compile("[\\p{Cc}\\p{Cf}]+", "gu")
+
+function machine(): string uses files {
+  const target = files.target()
+  const arm = target.endsWith("arm64")
+  return target.startsWith("windows") ? (arm ? "ARM64" : "AMD64") : !arm ? "x86_64" : target.startsWith("linux") ? "aarch64" : "arm64"
+}
+
+function said(command: string[]): string uses shell {
+  const ran = shell.run(command, { timeout: 5000 }) catch {
+    return ""
+  }
+  return ran.code == 0 ? ran.stdout.trim() : ""
+}
+
+function platformWords(): string uses files, shell {
+  const system = files.system()
+  const release = files.release()
+  const windows = int(release.split(".").at(2) ?? "") ?? 0
+  const parts = system == "macos" ? ["macOS", said(["sw_vers", "-productVersion"])] : system == "windows" ? ["Windows", windows >= 22000 ? "11" : "10"] : ["Linux", release]
+  return [...parts, machine()].map(part => part.split("-").join("_")).join("-")
+}
+
+function tokenParts(token: string): string[] fails hostStore.HostFailed {
+  const joined = hostVendor.joinModalToken(token, null)
+  if (joined.key == "") {
+    fail hostStore.HostFailed { message: joined.words }
+  }
+  const colon = joined.key.indexOf(":")
+  return [joined.key.slice(0, colon), joined.key.slice(colon + 1)]
+}
+
+function loopback(base: string): webUrl.Url fails hostStore.HostFailed {
+  const url = webUrl.parse(base)
+  if (url == null || url.protocol != "http:" || !(url.hostname == "127.0.0.1" || url.hostname == "[::1]") || url.username != "" || url.password != "" || url.pathname != "/" || url.search != "" || url.hash != "") {
+    fail hostStore.HostFailed { message: "Modal uses its official API URL only." }
+  }
+  return url
+}
+
+function reached(host: string, port: int, secure: bool): http2.Conn uses clock, network {
+  return secure ? http2.connect(host, port, CONNECT_MS) : http2.plain(host, port, CONNECT_MS)
+}
+
+function connected(mut s: Session) uses clock, network {
+  if (!s.conn.done) {
+    return
+  }
+  for (const host of s.secure ? SERVERS : [s.authority]) {
+    s.conn = reached(host, s.port, s.secure)
+    if (!s.conn.done) {
+      s.authority = host
+      return
+    }
+  }
+}
+
+function open(token: string, base: string | null): Session uses files, shell, clock, network fails hostStore.HostFailed {
+  const parts = tokenParts(token)
+  const local = base == null ? null : loopback(base)
+  const metadata = [["x-modal-client-version", CLIENT_VERSION], ["x-modal-client-type", "1"], ["x-modal-python-version", PYTHON_VERSION], ["x-modal-node", webUrl.encodeURIComponent(said(["hostname"]))], ["x-modal-platform", webUrl.encodeURIComponent(platformWords())], ["x-modal-token-id", parts[0]], ["x-modal-token-secret", parts[1]]]
+  const host = local == null ? SERVERS[0] : local.hostname == "[::1]" ? "::1" : local.hostname
+  const port = local == null ? 443 : int(local.port) ?? 80
+  let s: Session = { conn: reached(host, port, local == null), secure: local == null, authority: host, port, metadata, secrets: parts }
+  connected(s)
+  return s
+}
+
+function router(url: string, jwt: string): Session uses clock, network fails hostStore.HostFailed {
+  const at = webUrl.parse(url)
+  if (at == null || !(at.protocol == "https:" || (at.protocol == "http:" && (at.hostname == "127.0.0.1" || at.hostname == "[::1]")))) {
+    fail hostStore.HostFailed { message: "Modal gave the sandbox an address Mercury cannot read; nothing was sent to it." }
+  }
+  const secure = at.protocol == "https:"
+  const port = int(at.port) ?? (secure ? 443 : 80)
+  return { conn: reached(at.hostname, port, secure), secure, authority: at.hostname, port, metadata: [["authorization", `Bearer ${jwt}`]], secrets: [jwt] }
+}
+
+function close(mut s: Session) uses clock, network {
+  http2.close(s.conn)
+}
+
+function scrubbed(s: Session, text: string): string {
+  let clean = text
+  for (const secret of s.secrets) {
+    if (secret != "") {
+      clean = clean.split(secret).join("[redacted]")
+    }
+  }
+  return clean
+}
+
+function stamp(now: int): string {
+  return `${now / 1000}.${`${1000 + now % 1000}`.slice(1)}000`
+}
+
+function asked(mut s: Session, path: string, body: string, limitMs: int, stopped: (() => bool) | null, once: bool): grpc.Answer uses clock, network, random {
+  const key = uuid.randomUUID()
+  const started = clock.now()
+  const until = started + limitMs
+  let delay = 100
+  for (let attempt = 0; ; attempt += 1) {
+    connected(s)
+    let metadata = [["x-idempotency-key", key], ["x-retry-attempt", `${attempt}`], ["x-throttle-retry-attempt", "0"], ["x-modal-timestamp", stamp(started)], ...s.metadata, ["x-modal-host", s.authority]]
+    if (attempt > 0) {
+      metadata.push(["x-retry-delay", `${(clock.now() - started) / 1000}.${`${1000 + (clock.now() - started) % 1000}`.slice(1)}`])
+    }
+    const answer = s.conn.done ? grpc.lost(s.conn, [], `${s.authority} could not be reached`) : grpc.call(s.conn, s.secure, s.authority, path, metadata, body, Math.max(1, until - clock.now()), stopped)
+    const transient = answer.status == grpc.NO_ANSWER ? answer.lost != "timed out" && answer.lost != "stopped" : grpc.TRANSIENT.includes(answer.status)
+    if (once || !transient || attempt >= RETRIES || clock.now() + delay >= until) {
+      return answer
+    }
+    clock.sleep(delay)
+    delay = Math.min(1000, delay * 2)
+  }
+  return grpc.lost(s.conn, [], "timed out")
+}
+
+function refused(s: Session, answer: grpc.Answer, what: string, limitMs: int) fails ModalFailure {
+  const words = regex.replace(CONTROLS, scrubbed(s, answer.message), " ").trim().slice(0, 240)
+  if (answer.status == grpc.NO_ANSWER) {
+    fail hostHttp.HostVendorNetworkError { message: `Modal did not answer ${what} in ${Math.round(limitMs / 1000.0)} s \u{b7} check the connection`, reason: "no answer" }
+  }
+  if (answer.status == grpc.UNAUTHENTICATED) {
+    fail hostHttp.HostVendorHttpError { message: `Modal refused the saved token (${what}) \u{b7} replace it in /llmhost`, status: 401 }
+  }
+  if (answer.status == grpc.PERMISSION_DENIED) {
+    fail hostHttp.HostVendorHttpError { message: `Modal accepted the token but it may not ${what} (${words}) \u{b7} check its workspace and environment at https://modal.com/settings/tokens`, status: 403 }
+  }
+  if (answer.status == grpc.NOT_FOUND) {
+    fail hostHttp.HostVendorHttpError { message: `Modal could not ${what}: ${words}`, status: 404 }
+  }
+  if (answer.status != grpc.OK) {
+    fail hostStore.HostFailed { message: `Modal could not ${what}: ${words}` }
+  }
+}
+
+function unary(mut s: Session, method: string, body: string, what: string, limitMs: int = 60000): string uses clock, network, random fails ModalFailure {
+  const answer = asked(s, `${SERVICE}${method}`, body, limitMs, null, false)
+  refused(s, answer, what, limitMs)
+  return answer.messages.at(0) ?? ""
+}
+
+function streamed(mut s: Session, method: string, body: string, what: string, limitMs: int, stopped: (() => bool) | null): string[] uses clock, network, random fails ModalFailure {
+  const answer = asked(s, `${SERVICE}${method}`, body, limitMs, stopped, true)
+  refused(s, answer, what, limitMs)
+  return answer.messages
+}

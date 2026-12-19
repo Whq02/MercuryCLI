@@ -1,0 +1,98 @@
+type Answer = { status: int, message: string, messages: string[], lost: string }
+
+const OK = 0
+
+const NOT_FOUND = 5
+
+const ALREADY_EXISTS = 6
+
+const PERMISSION_DENIED = 7
+
+const FAILED_PRECONDITION = 9
+
+const UNAUTHENTICATED = 16
+
+const NO_ANSWER = -1
+
+const TRANSIENT = [1, 2, 4, 13, 14]
+
+const GLANCE_MS = 200
+
+function framed(body: string): int[] {
+  const n = body.length
+  return [0, n >> 24 & 255, n >> 16 & 255, n >> 8 & 255, n & 255, ...body.bytes()]
+}
+
+function unframed(data: int[]): string[] {
+  let found: string[] = []
+  let at = 0
+  while (at + 5 <= data.length) {
+    const n = data[at + 1] << 24 | data[at + 2] << 16 | data[at + 3] << 8 | data[at + 4]
+    if (data[at] != 0 || at + 5 + n > data.length) {
+      break
+    }
+    found.push(String.fromCharCode(...data.slice(at + 5, at + 5 + n)))
+    at += 5 + n
+  }
+  return found
+}
+
+function unescaped(text: string): string {
+  let out: int[] = []
+  let at = 0
+  while (at < text.length) {
+    const code = at + 2 < text.length && text[at] == "%" ? parseInt(text.slice(at + 1, at + 3), 16) : null
+    if (code != null) {
+      out.push(code)
+      at += 3
+    } else {
+      out.push(text.charCodeAt(at))
+      at += 1
+    }
+  }
+  return String.fromCharCode(...out)
+}
+
+function headerOf(headers: string[][], name: string): string | null {
+  return headers.find(header => header.length == 2 && header[0] == name)?.[1]
+}
+
+function lost(conn: http2.Conn, data: int[], why: string): Answer {
+  return { status: NO_ANSWER, message: "", messages: unframed(data), lost: conn.error != "" ? conn.error : why }
+}
+
+function call(mut conn: http2.Conn, secure: bool, authority: string, path: string, metadata: string[][], body: string, limitMs: int, stopped: (() => bool) | null): Answer uses clock, network {
+  const stream = http2.send(conn, [[":method", "POST"], [":scheme", secure ? "https" : "http"], [":path", path], [":authority", authority], ["te", "trailers"], ["content-type", "application/grpc"], ...metadata], framed(body), true)
+  if (stream < 0) {
+    return lost(conn, [], "the connection is closed")
+  }
+  const until = clock.now() + limitMs
+  let data: int[] = []
+  let status: string | null = null
+  let message = ""
+  let seen = 0
+  while (true) {
+    const left = until - clock.now()
+    if (left <= 0 || stopped?.() == true) {
+      http2.reset(conn, stream)
+      return { status: NO_ANSWER, message: "", messages: unframed(data), lost: left <= 0 ? "timed out" : "stopped" }
+    }
+    const event = http2.read(conn, stream, Math.min(left, GLANCE_MS))
+    if (event.kind == "headers" || event.kind == "trailers") {
+      seen = parseInt(headerOf(event.headers, ":status") ?? "") ?? seen
+      status = headerOf(event.headers, "grpc-status") ?? status
+      message = headerOf(event.headers, "grpc-message") ?? message
+    } else if (event.kind == "data") {
+      data.push(...event.bytes)
+    } else if (event.kind == "end") {
+      break
+    } else if (event.kind == "reset") {
+      return lost(conn, data, event.code < 0 ? "the connection was lost" : `the stream was reset, code ${event.code}`)
+    }
+  }
+  const code = parseInt(status ?? "")
+  if (code == null) {
+    return { status: NO_ANSWER, message: "", messages: unframed(data), lost: `no grpc-status in the answer (HTTP ${seen})` }
+  }
+  return { status: code, message: unescaped(message), messages: unframed(data), lost: "" }
+}
