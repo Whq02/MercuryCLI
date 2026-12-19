@@ -103,6 +103,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   let rows: Choice[][] = []
   let wanted = expected
   let joined: Map<int, int> | null = null
+  let settled = s.narrow
   let seen: int[] = []
   for (let i = 1; i < kids.length && b.error == ""; i += 1) {
     const parts = t.nodes[kids[i]].kids
@@ -149,7 +150,9 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       path = statements.walk(t, b, s, body)
       joined = statements.meld(t, joined, path, s.narrow)
     } else {
+      const entered = s.narrow
       const got = expressions.infer(t, b, s, body, wanted)
+      settled = scopes.kept(settled, entered, s.narrow)
       wanted = wanted == 0 ? got : wanted
       if (kind == tag.MATCH) {
         path = flow(t, body)
@@ -177,9 +180,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (t.nodes[id].text != "" && wanted == 0) {
     diag.reject(t, b, id, "give an arm of this match a value")
   }
-  if (joined != null) {
-    s.narrow = joined
-  }
+  s.narrow = joined == null ? settled : joined
   return wanted
 }
 

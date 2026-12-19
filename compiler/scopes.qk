@@ -190,6 +190,28 @@ function narrows(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condi
   }
 }
 
+function kept(before: Map<int, int>, entered: Map<int, int>, left: Map<int, int>): Map<int, int> {
+  if (before.size == 0) {
+    return before
+  }
+  let lost: int[] = []
+  for (const key of before.keys()) {
+    const was = entered.get(key)
+    const now = left.get(key)
+    if (was == null ? now != null : now == null || now != was) {
+      lost.push(key)
+    }
+  }
+  if (lost.length == 0) {
+    return before
+  }
+  let out = before
+  for (const key of lost) {
+    out.delete(key)
+  }
+  return out
+}
+
 function present(t: schema.Tree, id: int): bool {
   const ty = t.nodes[id].ty
   return ty != 0 && ty != typekey.NONE && t.forms[ty] != typekey.OPTIONAL

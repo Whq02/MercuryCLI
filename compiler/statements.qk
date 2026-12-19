@@ -587,7 +587,6 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const value = t.nodes[id].kids[0]
   const top = s.top
-  const before = s.narrow
   const start = needs.begin(b, id)
   const found = expressions.infer(t, b, s, value, expected)
   const limit = needs.end(b, start)
@@ -601,6 +600,7 @@ function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return ty
   }
   const entry = s.narrow
+  let settled = entry
   let caught: Map<int, bool> = new Map()
   let last = false
   for (const handler of ast.tail(t, id, 1)) {
@@ -639,6 +639,7 @@ function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     b.gives = ty
     b.giver = id
     const out = walk(t, b, s, handled)
+    settled = scopes.kept(settled, entry, s.narrow)
     b.gives = gives
     b.giver = giver
     if (b.error == "" && (out & 1) == 1 && !stmtparse.gave(t, handler)) {
@@ -647,7 +648,7 @@ function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     }
   }
   s.top = top
-  s.narrow = before
+  s.narrow = settled
   return ty
 }
 
