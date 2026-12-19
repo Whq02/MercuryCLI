@@ -327,7 +327,7 @@ src/models/sign-in/flow-cards/XaiConnect.tsx -> mercury/models/sign-in/flow-card
 src/models/roads/xai/xaiUsageState.ts -> mercury/models/roads/xai/xaiUsageState.qk (the Grok subscription's pool and fetchXaiUsage, the management key's team read; refreshXaiUsage's cache for /usage waits)
 src/models/roads/provider-usage/xai.ts -> mercury/models/roads/provider-usage/providerUsageXai.qk (the subscription's view; the API key's figures wait with the management key)
 src/models/roads/anthropic/toolIds.ts -> mercury/wires/anthropic.qk (normalizeAnthropicToolIds)
-src/models/roads/openai/openaiSystemText.ts -> mercury/models/roads/openai/openaiSystemText.qk (a prompt with no shared part goes in the first developer message on every 6.2 and later model, where today's asks the model's pin: the provider appends top-level instructions after the input there and bills them uncached)
+src/models/roads/openai/openaiSystemText.ts -> mercury/models/roads/openai/openaiSystemText.qk (For ChatGPT sign-in, the first `developer` message has the shared text. The session has no `prompt_cache_breakpoint`. A separate message has the crewmate environment. For an API key, GPT-6.2 and later use the first `developer` message even without a shared section.)
 src/models/roads/openai/openaiHost.ts -> mercury/models/roads/openai/openaiHost.qk
 src/models/roads/openai/openaiCacheBreakpoint.ts -> mercury/models/roads/openai/openaiCacheBreakpoint.qk
 src/models/catalogue/crewmateModel.ts -> mercury/models/catalogue/crewmateModel.qk (the parent's family read from route.pick)

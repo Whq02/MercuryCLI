@@ -127,6 +127,8 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 ## Tools, models, sign-in
 
+- Tool descriptions, manuals and skills · start a chat · `model-text/` · `differs`: the model gets shorter text. Tool names and parameters stay the same.
+- Prompt cache for ChatGPT · start a chat with ChatGPT sign-in · `models/roads/openai/openaiSystemText.qk` · `differs`: the first `developer` message has the shared text, not `instructions` (`c7e2ffab7`).
 - file tools Read, Write, Edit, NotebookEdit, Glob, Grep · a model's call · tools/read, write, edit, notebook-edit, glob, grep · equal (07221691, 13 calls)
 - writing inside a zip or a database · Write or Edit on archive.zip:path/inside.txt or db.sqlite:table/key · tools/write/structuredTargets · equal for zip entries (0dd6bea42) and SQLite rows (driver calls: update, edit, insert, delete, a moved key, NOT NULL, CHECK, UNIQUE, STRICT, foreign keys, a locked file, rollback journal and write-ahead log)
 - report a bug · /feedback, /bug, /feedback --short · commands/feedback/BugReport, screen/feedback/feedbackView · differs: the kind and ask cards are equal (5a5d8bf92) but no caret is drawn in the card, and the closing line shows under the input; no issue repository unless MERCURY_ISSUES_REPO_URL names one: the report stays a local draft
