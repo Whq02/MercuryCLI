@@ -69,6 +69,24 @@ function beat(now: int): bool uses files, shell, network, clock, random, screen 
   return id != "" && daemonConnector.beat(id, now)
 }
 
+function sendNotice(notice: systemNotice.Notice, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+  const id = focusedSessionId()
+  if (id == "") return noSessionConnector.sendWords()
+  let request: Map<string, json.Value> = new Map()
+  request.set("op", sessionVerbs.daemonOp("sendWords"))
+  request.set("clientMessageId", boardSeam.uuid())
+  request.set("prompt", notice.text)
+  request.set("workspaceDir", "")
+  request.set("targetSessionId", id)
+  request.set("by", "system")
+  request.set("sentAt", dates.format(now) ?? "")
+  request.set("mode", "task-notification")
+  request.set("agentId", unreadLedger.MAIN_THREAD_AGENT)
+  const reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok) return { state: "refused", detail: reply.error }
+  return { state: "accepted" }
+}
+
 function sendWords(text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.sendWords() : daemonConnector.sendWords(id, text, opts, now)

@@ -535,7 +535,7 @@ function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session:
   const budget = grant.grantCiBudget({ session, repo, logDir: filesystem.scratchpadDirFor(workspace.originalCwd, session), host }, proposed, startCi) catch (e) {
     return { result: null, note: e.message }
   }
-  const receipt = focusedConnector.sendWords(cloudWords.budgetNote(name, ciBudget.left(budget), provider), { metaFrom: "cloud" }, clock.now())
+  const receipt = focusedConnector.sendNotice(systemNotice.reminder(cloudWords.budgetNote(name, ciBudget.left(budget), provider)), clock.now())
   const refusedDetail = receipt.state == "refused" ? receipt.detail : null
   return { result: { ok: true, words: `Gave this chat ${ciBudget.amountText(budget)} for CI on ${name} \u{b7} ${refusedDetail != null ? "the chat did not take the note (" + refusedDetail + "): tell it to run mercury cloud ci status" : "see spending or take it back under CI"}` }, note: "" }
 }
@@ -698,7 +698,7 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   const skill = cloudCiSkill.renderCloudCiSkill(saved.profile, machine.target) catch (e) {
     return { result: null, note: e.message }
   }
-  const receipt = focusedConnector.sendWords(`${skill}\n${cloudWords.ready(machine.target, runs)}`, { metaFrom: "cloud" }, clock.now())
+  const receipt = focusedConnector.sendNotice(systemNotice.reminder(`${skill}\n${cloudWords.ready(machine.target, runs)}`), clock.now())
   const refusedDetail = receipt.state == "refused" ? receipt.detail : null
   return { result: { ok: true, words: `CI is set up for this session on ${machine.target} \u{b7} ${plural(runs, "run")} \u{b7} ${refusedDetail != null ? "the session did not take the note (" + refusedDetail + "): tell it to run mercury cloud ci" : "ask for a run in the chat"}` }, note: "" }
 }
@@ -740,7 +740,7 @@ function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAs
   } })
   const runner = agentRunner(run)
   if (runner != "") {
-    focusedConnector.sendWords(cloudWords.agentEnded(runner, lines.at(-1) ?? "no closing line"), { metaFrom: "cloud" }, clock.now())
+    focusedConnector.sendNotice(systemNotice.reminder(cloudWords.agentEnded(runner, lines.at(-1) ?? "no closing line")), clock.now())
   }
   agentLines(run, lines.slice(-3).join(" \u{b7} "))
   agentFinished(run)
@@ -830,7 +830,7 @@ function startAgent(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next us
     const tail = agentTail(run)
     return { result: null, note: tail != "" ? tail : "Nothing was started." }
   }
-  focusedConnector.sendWords(cloudWords.agentStarted(id, machine.target), { metaFrom: "cloud" }, clock.now())
+  focusedConnector.sendNotice(systemNotice.reminder(cloudWords.agentStarted(id, machine.target)), clock.now())
   return { result: { ok: true, words: cloudWords.agentRuns(id, machine.target) }, note: "" }
 }
 
