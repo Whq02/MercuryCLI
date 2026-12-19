@@ -119,7 +119,10 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       }
     }
   }
-  if (hosted) runnerRows.waited(clock.now())
+  if (hosted) {
+    if (stream.fault == null) runnerRows.waited(clock.now())
+    hostAskLiveness.promised(0)
+  }
   crewmateWatch.closed(crewmate)
   providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
   const settled = driver.finish(stream)
