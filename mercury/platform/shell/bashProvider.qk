@@ -8,23 +8,52 @@ type Built = { commandString: string, cwdFilePath: string, closingMarks: Closing
 
 let snapshotFilePath: string | null = null
 let snapshotTried = false
+let snapshotWaiters: int[] = []
 
 door function snapshotKept(): string | null {
   return snapshotFilePath
 }
 
-door function snapshotSettled(): bool {
-  return snapshotTried
+door function watchSnapshot(record: shellRecord.ShellRecord): int uses files, shell, clock, random {
+  if (snapshotTried) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  if (snapshotWaiters.length == 0) {
+    jobs.kept(spawn captureSnapshot(record))
+  }
+  snapshotWaiters.push(ticket)
+  return ticket
+}
+
+function captureSnapshot(record: shellRecord.ShellRecord): int uses files, shell, clock, random {
+  const capture = spawn shellSnapshot.createAndSaveSnapshot(record, false)
+  let path: string | null = null
+  try {
+    path = await capture
+  } catch (e: Interrupted) {
+    keepSnapshot(null)
+    fail e
+  } catch {
+    path = null
+  }
+  keepSnapshot(path)
+  return 0
 }
 
 door function keepSnapshot(path: string | null) {
   snapshotFilePath = path
   snapshotTried = true
+  for (const ticket of snapshotWaiters) {
+    jobs.wake(ticket)
+  }
+  snapshotWaiters = []
 }
 
 function snapshotFor(record: shellRecord.ShellRecord): string | null uses files, shell, clock, random {
-  if (!snapshotSettled()) {
-    keepSnapshot(shellSnapshot.createAndSaveSnapshot(record, false))
+  const ticket = watchSnapshot(record)
+  if (ticket > 0) {
+    clock.wait(ticket, 2147483647)
   }
   const kept = snapshotKept()
   if (kept != null && !folders.exists(kept)) {
