@@ -883,7 +883,12 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
         live.blocks.push({ kind: "call", round: live.round, index: live.blocks.length, id, name: dialog.nameOf(issued), text: dialog.textOf(issued) })
       }
     }
-    live.mode = tail != "" ? "responding" : tools.length > 0 ? "tool-use" : "thinking"
+    live.mode = seat.phase == "waiting" ? "requesting" : tail != "" ? "responding" : tools.length > 0 ? "tool-use" : "thinking"
+    if (seat.phase == "waiting" && live.label == "") {
+      live.label = toolVerb.WAITING_VERB
+    } else if (seat.phase != "waiting" && live.label == toolVerb.WAITING_VERB) {
+      live.label = ""
+    }
     streamToScreen.mirroredFacts(live, facts, now)
     let starts: int[] = []
     for (const id of tools) {
