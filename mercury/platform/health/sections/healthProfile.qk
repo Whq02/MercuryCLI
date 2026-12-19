@@ -1,7 +1,7 @@
 function profileChecks(): healthReport.CheckSpec[] {
   return [
     { id: "appearance", label: "Resolved appearance", run: () => resolvedAppearance() },
-    healthReport.waitsFor("roster-normalization", "Agent roster", "crew/agents/roster.ts"),
+    { id: "roster-normalization", label: "Agent roster", run: () => agentRoster() },
     healthReport.waitsFor("crew-launch", "Crewmate launch", "tools/crewmate/launchMode.ts"),
   ]
 }
@@ -10,4 +10,8 @@ function resolvedAppearance(): healthReport.CheckResult uses files, shell, scree
   const a = appearanceSnapshot.getMercuryAppearanceSnapshot()
   const ground = oasisBg.oasisBgEnabled(a.concreteTheme) ? "oasis ground painted" : mercuryTokens.isDarkThemeFamily(a.concreteTheme) ? "ground off (env/TTY gate)" : "profile ground"
   return { status: "info", evidence: `theme ${a.requestedTheme}${a.requestedTheme == "auto" ? `\u{2192}${a.concreteTheme}` : ""} \u{b7} ${a.colorMode} \u{b7} accent ${a.accent} \u{b7} motion ${a.motion} \u{b7} ${ground}`, link: "/appearance" }
+}
+
+function agentRoster(): healthReport.CheckResult uses shell {
+  return { status: "ok", evidence: `${builtInAgents.getBuiltInAgents(processState.getIsNonInteractiveSession()).length} built-in roles ship` }
 }
