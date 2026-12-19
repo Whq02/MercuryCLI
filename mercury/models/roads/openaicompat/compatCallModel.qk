@@ -144,6 +144,12 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
     return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)
   }
   let words: string[] = []
+  if (road.endpoint.builtIn == true && road.endpoint.name == "litellm" && road.dialect == "chat-completions") {
+    const leaf = road.wireId.toLowerCase().split("/").at(-1) ?? ""
+    if (leaf.startsWith("claude-") || leaf.startsWith("anthropic.claude-")) {
+      words.push("claude-cache")
+    }
+  }
   if (!imagesSupported(model)) {
     words.push("noimage")
   }

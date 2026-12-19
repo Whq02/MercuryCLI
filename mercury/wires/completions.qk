@@ -225,7 +225,8 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
   if (extra != null) {
     const inner = extra.slice(1, extra.length - 1)
     out.push(inner == "" ? ',"stream":true}' : `,${inner},"stream":true}`)
-    return out.join("")
+    const body = out.join("")
+    return has(variant, "claude-cache") ? openrouterCache.claudeChatCache(body) : body
   }
   const enabled = r.effort != "none"
   out.push(',"stream_options":{"include_usage":true}')
