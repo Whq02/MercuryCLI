@@ -18,6 +18,13 @@ function start(command: string, framing: string, env: Map<string, string> | null
   return c
 }
 
+function startProgram(argv: string[], cwd: string, framing: string, env: Map<string, string> | null, confined: bool): Channel uses shell {
+  let c = closed(framing)
+  c.child = env == null ? shell.start(argv, { cwd, confine: confined }) : shell.start(argv, { cwd, env, confine: confined })
+  c.ended = false
+  return c
+}
+
 function dial(host: string, port: int, limitMs: int, framing: string): Channel uses network {
   let c = closed(framing)
   c.fd = network.open(host, port, limitMs)

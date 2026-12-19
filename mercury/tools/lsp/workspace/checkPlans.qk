@@ -51,13 +51,23 @@ function cargoDiagnosticRoot(cwd: string, mut scope: workspaceScope.ReadScope): 
   return cwd
 }
 
+function commandLine(plan: ProjectCheck): string uses files {
+  if (files.system() == "windows" && paths.isAbsolute("windows", plan.argv[0])) {
+    const words = plan.argv.map(word => word.split("\\").join("/"))
+    const batch = windowsBatchLine.windowsBatchTail(words)
+    if (batch != null) return batch.slice(1, batch.length - 1)
+    return shellQuote.quote(words)
+  }
+  return shellQuote.quote(plan.argv)
+}
+
 function pyright(cwd: string): ProjectCheck uses files, shell {
   const style = filesPath.style()
   const node = optionalAdapters.carriedPack("node")
   if (node != null) {
     const libraries = optionalAdapters.nodeLibraryPath()
     const prefix: string[] = libraries != null ? ["env", `LD_LIBRARY_PATH=${libraries}`] : []
-    const program = hostPaths.nativePathToShell(node.entry)
+    const program = node.entry
     if (exists(paths.join(style, cwd, "node_modules/pyright/index.js"))) {
       return { cwd, source: "pyright", argv: [...prefix, program, "./node_modules/pyright/index.js", "--outputjson"], packs: ["node"] }
     }
@@ -65,7 +75,7 @@ function pyright(cwd: string): ProjectCheck uses files, shell {
     if (probe.available && probe.source != "path") {
       const entry = paths.join(style, paths.dirname(style, probe.entry), "index.js")
       if (probe.source == "bundled" || exists(entry)) {
-        return { cwd, source: "pyright", argv: [...prefix, program, hostPaths.nativePathToShell(entry), "--outputjson"], packs: probe.source == "bundled" ? ["node", "pyright"] : ["node"] }
+        return { cwd, source: "pyright", argv: [...prefix, program, entry, "--outputjson"], packs: probe.source == "bundled" ? ["node", "pyright"] : ["node"] }
       }
     }
   }

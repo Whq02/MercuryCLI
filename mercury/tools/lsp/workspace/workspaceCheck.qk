@@ -42,7 +42,7 @@ function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcom
         skipped.push(ideWorkspaceText.checkNoChecker(keyOrDot(root, path)))
       }
       for (const check of checks) {
-        plans.set(`${check.cwd}\x00${shellQuote.quote(check.argv)}`, check)
+        plans.set(`${check.cwd}\x00${checkPlans.commandLine(check)}`, check)
       }
     } catch (e: checkPlans.PlanFault) {
       skipped.push(ideResult.verbatim(`${path}: ${e.message}`))
@@ -51,7 +51,7 @@ function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcom
     }
   }
   for (const plan of plans.values()) {
-    const command = shellQuote.quote(plan.argv)
+    const command = checkPlans.commandLine(plan)
     const label = `${keyOrDot(root, plan.cwd)}: ${command}`
     const missingTool = plan.missing
     if (missingTool != null) {

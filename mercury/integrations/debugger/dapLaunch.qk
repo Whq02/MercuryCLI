@@ -110,7 +110,11 @@ function open(mut w: dapClient.World, i: int) uses files, network, clock, shell,
     return
   }
   try {
-    w.sessions[i].channel = rpcChild.start(quoteCommand(s.spec.command, s.spec.args, s.cwd), "length", nodeEnv(s.spec.command), w.confined)
+    if (s.spec.command == optionalAdapters.carriedPack("node")?.entry || files.system() == "windows" && s.spec.command.toLowerCase().endsWith(".exe")) {
+      w.sessions[i].channel = rpcChild.startProgram([s.spec.command, ...s.spec.args], s.cwd, "length", nodeEnv(s.spec.command), w.confined)
+    } else {
+      w.sessions[i].channel = rpcChild.start(quoteCommand(s.spec.command, s.spec.args, s.cwd), "length", nodeEnv(s.spec.command), w.confined)
+    }
   } catch (e: shell.NotStarted) {
     w.sessions[i].terminated = true
     w.sessions[i].exitDetail = prompts.dapAdapterFailedToStart(e.command)

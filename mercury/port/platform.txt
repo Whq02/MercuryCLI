@@ -219,7 +219,7 @@ src/platform/shell/bash/parsedCommand.ts -> mercury/platform/shell/bash/parsedCo
 src/platform/shell/bash/treeSitterAnalysis.ts -> mercury/permissions/rules/decision/command-analysis/analysis.qk (a re-export)
 src/platform/grammars/grammarRegistry.ts -> mercury/platform/grammars/grammarRegistry.qk
 src/platform/grammars/grammarFacility.ts -> mercury/platform/grammars/grammarFacility.qk and grammarHost.qk, grammarHost.cjs (carried tree-sitter runtime and 57 grammar packs)
-src/platform/grammars/wasmTiering.ts -> mercury/platform/grammars/grammarHost.cjs (WebAssembly runs in the isolated grammar process)
+src/platform/grammars/wasmTiering.ts -> mercury/platform/grammars/grammarHost.cjs (the isolated process holds the optimizing tier for nine grammars unless disabled with MERCURY_GRAMMAR_BASELINE=0)
 src/platform/environment/envValidation.ts -> mercury/platform/environment/envValidation.qk
 src/platform/host-os/commandForms.ts -> mercury/platform/host-os/commandForms.qk
 src/platform/shell/bash/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (named bashPathValidation: permissions/rules/pathValidation holds the name; the seat whose shell folder a check reads is passed, where today's reads it from the async context; a folder the walk cannot read is passed over, as the files door tells no other failure from NotFound and Denied)

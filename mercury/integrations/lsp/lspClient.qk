@@ -42,7 +42,11 @@ function startClient(mut w: lspServerManager.World, i: int, command: string, arg
     fail fault16
   }
   try {
-    w.servers[i].channel = rpcChild.start(quoteCommand(command, args, cwd, fds), "length", env, toolExecution.confined())
+    if (fds.length == 0 && (files.system() != "windows" || command.toLowerCase().endsWith(".exe"))) {
+      w.servers[i].channel = rpcChild.startProgram([command, ...args], cwd, "length", env, toolExecution.confined())
+    } else {
+      w.servers[i].channel = rpcChild.start(quoteCommand(command, args, cwd, fds), "length", env, toolExecution.confined())
+    }
   } catch (e: shell.NotStarted) {
     const message = prompts.lspSpawnFailed(command, e.code == 2 ? "ENOENT" : `failed (${e.code})`)
     w.servers[i].startFailed = true
