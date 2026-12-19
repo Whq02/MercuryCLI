@@ -20,6 +20,13 @@ function schemaHintSilence(t: tool.Tool, history: dialog.Turn[], offered: string
   return null
 }
 
-function buildSchemaNotSentHint(t: tool.Tool, history: dialog.Turn[], offered: string[], model: string): string | null uses files, shell, clock {
-  return schemaHintSilence(t, history, offered, model) == null ? prompts.schemaNotSentWords(t.name) : null
+function buildSchemaNotSentHint(t: tool.Tool, history: dialog.Turn[], offered: string[], model: string): resultText.Pair | null uses files, shell, clock {
+  return schemaHintSilence(t, history, offered, model) == null ? resultText.format(dispatchWords.SCHEMA_NOT_SENT, [["name", t.name]]) : null
+}
+
+function refusal(id: string, t: tool.Tool, history: dialog.Turn[], offered: string[], model: string, problem: resultText.Pair): dialog.Part uses files, shell, clock {
+  const hint = buildSchemaNotSentHint(t, history, offered, model)
+  const original = tools.cut(prompts.toolUseError(problem.today + (hint?.today ?? "")))
+  const text = tools.cut(prompts.toolUseError(problem.text + (hint?.text ?? "")))
+  return dialog.result(id, original, true, resultText.changed(original, text))
 }
