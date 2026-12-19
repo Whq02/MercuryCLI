@@ -233,7 +233,7 @@ function runnerOutcome(out: projectRunners.RunnerRunOutcome, here: string, label
   }
 }
 
-function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.RunnerProfile, provenance: pythonTests.TestRunProvenance, here: string): Operation uses files, shell, clock, random, screen, network {
+function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.RunnerProfile, provenance: pythonTests.TestRunProvenance, here: string, seat: string): Operation uses files, shell, clock, random, screen, network {
   if (input.op == "discover") {
     const rel = paths.relative(filesPath.style(), paths.normalize(filesPath.style(), anchor.from), paths.normalize(filesPath.style(), profile.root)) ?? ""
     const below = rel != "" && rel != "." && !rel.startsWith("..") && !paths.isAbsolute(filesPath.style(), rel) ? `${rel.split("\\").join("/")}/` : null
@@ -256,12 +256,12 @@ function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.Runne
     if (sel.state == "unavailable") {
       return failedOp(`changed-file selection unavailable: ${sel.reason}\nremedy: ${sel.remedy}`)
     }
-    return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, argvOverride: sel.argv, selectionLabel: sel.label, provenance }), here, "test run")
+    return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, argvOverride: sel.argv, selectionLabel: sel.label, provenance, seat }), here, "test run")
   }
   const node = input.node
   const selection = node ?? anchor.selection
   const label = node != null ? `nodes:${node}` : anchor.selection != null ? `file:${input.path ?? ""}` : "all"
-  let opts: projectRunners.RunnerRunOptions = { from: anchor.from, provenance }
+  let opts: projectRunners.RunnerRunOptions = { from: anchor.from, provenance, seat }
   if (selection != null) {
     opts.selection = selection
     opts.selectionKind = node != null ? "node" : "path"
@@ -305,7 +305,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
     if (profile.kind != "test") {
       return failedOp(`profile '${profileId}' is a ${profile.kind} profile \u{2014} run builds/checks with the Launch tool`)
     }
-    return runRunnerOp(input, anchor, profile, provenance, here)
+    return runRunnerOp(input, anchor, profile, provenance, here, seat)
   }
   const framework = input.framework ?? ""
   const listing = input.op == "discover" || input.op == "run"
@@ -321,7 +321,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       case "runner-missing":
         return failedOp(runnerMissingWords(lane.runner, lane.below ?? null, anchor))
       case "runner":
-        return runRunnerOp(input, anchor, lane.profile, provenance, here)
+        return runRunnerOp(input, anchor, lane.profile, provenance, here, seat)
       default:
     }
   }
@@ -335,7 +335,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       if (latest.verdict == "no-match") {
         return said(pythonTests.noMatchRerunNote(latest), "no-change")
       }
-      const out = projectRunners.rerunRunnerFailures(latest, anchor.from, provenance)
+      const out = projectRunners.rerunRunnerFailures(latest, anchor.from, provenance, seat)
       switch (out.state) {
         case "unavailable":
           return failedOp(`rerun unavailable: ${out.reason}\nremedy: ${out.remedy}`)
@@ -349,7 +349,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
   const explicit = pythonFramework(input.framework ?? null)
   switch (input.op) {
     case "discover": {
-      const out = pythonTests.discoverPythonTests(anchor.from, explicit)
+      const out = pythonTests.discoverPythonTests(anchor.from, explicit, seat)
       if (out.state != "ok") {
         return failedOp(`test discovery unavailable: ${out.reason}\nremedy: ${out.remedy}`)
       }
@@ -376,7 +376,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
         if (testFiles.length == 0) {
           return said(prompts.TEST_NO_CHANGED_PYTHON, "no-change")
         }
-        let opts: pythonTests.RunOptions = { from: anchor.from, selection: testFiles, selectionLabel: `changed (${testFiles.length} file(s))`, provenance }
+        let opts: pythonTests.RunOptions = { from: anchor.from, selection: testFiles, selectionLabel: `changed (${testFiles.length} file(s))`, provenance, seat }
         if (explicit != null) {
           opts.framework = explicit
         }
@@ -385,14 +385,14 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       const node = input.node
       const selection = node != null ? [node] : anchor.selection != null ? [anchor.selection ?? ""] : []
       const label = node != null ? `nodes:${node}` : anchor.selection != null ? `file:${input.path ?? ""}` : "all"
-      let opts: pythonTests.RunOptions = { from: anchor.from, selection, selectionLabel: label, provenance }
+      let opts: pythonTests.RunOptions = { from: anchor.from, selection, selectionLabel: label, provenance, seat }
       if (explicit != null) {
         opts.framework = explicit
       }
       return pythonOutcome(pythonTests.runPythonTests(opts), here, input.framework ?? null, anchor.from)
     }
     case "rerunFailed": {
-      const out = pythonTests.rerunFailedTests(pythonRecordBelow ?? anchor.from, provenance)
+      const out = pythonTests.rerunFailedTests(pythonRecordBelow ?? anchor.from, provenance, seat)
       switch (out.state) {
         case "nothing-to-rerun":
           return said(out.note, "no-change")

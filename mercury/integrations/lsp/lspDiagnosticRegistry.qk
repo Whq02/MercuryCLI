@@ -1,6 +1,7 @@
 const MAX_PER_FILE = 10
 const MAX_TOTAL = 30
 const MAX_TRACKED_FILES = 500
+const MAX_WRITE_BASELINES = 256
 const AWAITING_WRITE_MAX_AGE_MS = 60000
 const MAX_PENDING_PUBLISHES = 500
 const MAX_BASELINE_TEXT_CHARS = 10000000
@@ -34,6 +35,14 @@ function laneOf(seat: string): string {
 
 function reportKey(serverName: string, fileKey: string): string {
   return `${serverName}::${fileKey}`
+}
+
+function bounded<V>(mut m: Map<string, V>, key: string, value: V, most: int) {
+  m.delete(key)
+  m.set(key, value)
+  while (m.size > most) {
+    m.delete(m.keys()[0])
+  }
 }
 
 function lineShiftStepBetween(before: string, after: string): Hunk[] | null {
@@ -120,7 +129,7 @@ function recordPublishedReport(mut w: lspServerManager.World, serverName: string
     return
   }
   settleAwaitingWrite(w, file.uri, version)
-  w.reports.set(reportKey(serverName, file.uri), { uri: file.uri, diagnostics: file.diagnostics, at: clock.now(), version, serial: nextSerial() })
+  bounded(w.reports, reportKey(serverName, file.uri), { uri: file.uri, diagnostics: file.diagnostics, at: clock.now(), version, serial: nextSerial() }, MAX_TRACKED_FILES)
 }
 
 function noteDocumentLifecycle(mut w: lspServerManager.World, serverName: string, path: string) uses files, shell {
@@ -171,12 +180,11 @@ function claimDiagnosticsLook(mut w: lspServerManager.World, path: string, seat:
   if (seat == "" || w.writers.has(fileKey)) {
     return
   }
-  w.writers.set(fileKey, seat)
+  bounded(w.writers, fileKey, seat, MAX_TRACKED_FILES)
 }
 
 function armAwaitingWrite(mut w: lspServerManager.World, lane: string, fileKey: string, docVersion: int, pull: string) uses clock {
-  w.awaiting.delete(fileKey)
-  w.awaiting.set(fileKey, { owner: lane, docVersion, at: clock.now(), pull })
+  bounded(w.awaiting, fileKey, { owner: lane, docVersion, at: clock.now(), pull }, MAX_TRACKED_FILES)
 }
 
 function writesAwaitingReport(mut w: lspServerManager.World, seat: string): string[] uses clock {
@@ -323,7 +331,7 @@ function snapshotDiagnosticsBeforeWrite(mut w: lspServerManager.World, path: str
   if (lane == "") {
     w.writers.delete(fileKey)
   } else {
-    w.writers.set(fileKey, lane)
+    bounded(w.writers, fileKey, lane, MAX_TRACKED_FILES)
   }
   armAwaitingWrite(w, lane, fileKey, docVersion, "none")
   dropPendingForFile(w, fileKey)
@@ -359,7 +367,7 @@ function snapshotDiagnosticsBeforeWrite(mut w: lspServerManager.World, path: str
   if (next.length == 0) {
     w.baselines.delete(fileKey)
   } else {
-    w.baselines.set(fileKey, next)
+    bounded(w.baselines, fileKey, next, MAX_WRITE_BASELINES)
   }
 }
 
@@ -388,7 +396,7 @@ function noteOutOfBandWrite(mut w: lspServerManager.World, path: string, version
     }
   }
   if (next.length > 0) {
-    w.baselines.set(fileKey, next)
+    bounded(w.baselines, fileKey, next, MAX_WRITE_BASELINES)
   }
 }
 
@@ -490,7 +498,7 @@ function checkForLSPDiagnostics(mut w: lspServerManager.World, seat: string): De
     for (const d of file.diagnostics) {
       keys.push(diagnosticKey(d))
     }
-    w.delivered.set(key, keys)
+    bounded(w.delivered, key, keys, MAX_TRACKED_FILES)
   }
   return [{ serverName: names.join(", "), files: capped }]
 }

@@ -93,8 +93,11 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       rows.push(`  ${row}`)
     }
   } else if (use.running) {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "Crewmate" ? toolViewsCrewmate.CrewmateFactsOrInitialising(use.crewmate, use.now) : toolViewsRegistry.progressWords(call.name)), max(1, width - 2), 1)) {
-      rows.push(`  ${row}`)
+    const words = call.name == "Crewmate" ? toolViewsCrewmate.CrewmateFactsOrInitialising(use.crewmate, use.now) : toolViewsRegistry.progressWords(call.name)
+    if (words != null) {
+      for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(words), max(1, width - 2), 1)) {
+        rows.push(`  ${row}`)
+      }
     }
   }
   if (use.queued) {

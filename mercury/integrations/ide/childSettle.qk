@@ -1,6 +1,8 @@
-type ChildSpec = { argv: string[], cwd: string, env: Map<string, string>, timeoutMs: int, headCap: int, tailCap: int, apart: bool }
+const HALT_POLL_MS = 250
 
-type ChildRun = { code: int | null, signal: string | null, timedOut: bool, spawnError: string | null, head: string, tail: string, dropped: int, lines: int, stdout: string, stderr: string }
+type ChildSpec = { argv: string[], cwd: string, env: Map<string, string>, timeoutMs: int, headCap: int, tailCap: int, apart: bool, seat?: string }
+
+type ChildRun = { code: int | null, signal: string | null, timedOut: bool, aborted: bool, spawnError: string | null, head: string, tail: string, dropped: int, lines: int, stdout: string, stderr: string }
 
 function located(program: string, env: Map<string, string>): string | null uses files {
   const platform = files.system()
@@ -33,7 +35,7 @@ function lineEnds(text: string): int {
 }
 
 function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
-  let run: ChildRun = { code: null, signal: null, timedOut: false, spawnError: null, head: "", tail: "", dropped: 0, lines: 0, stdout: "", stderr: "" }
+  let run: ChildRun = { code: null, signal: null, timedOut: false, aborted: false, spawnError: null, head: "", tail: "", dropped: 0, lines: 0, stdout: "", stderr: "" }
   if (spec.argv.length == 0 || located(spec.argv[0], spec.env) == null) {
     run.spawnError = `spawn ${spec.argv[0] ?? ""} ENOENT`
     return run
@@ -48,6 +50,7 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
   let tails: string[] = []
   let tailBytes = 0
   const deadline = clock.now() + spec.timeoutMs
+  const seat = spec.seat
   while (true) {
     const left = deadline - clock.now()
     if (left <= 0) {
@@ -55,11 +58,14 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
       run.timedOut = true
       break
     }
-    const piece = shell.read(child, left) catch {
+    if (seat != null && crew.halted(seat)) {
+      shell.stop(child)
+      run.aborted = true
+      break
+    }
+    const piece = shell.read(child, seat == null ? left : min(left, HALT_POLL_MS)) catch {
       TimedOut => {
-        shell.stop(child)
-        run.timedOut = true
-        break
+        continue
       }
       Closed => {
         break
@@ -96,7 +102,7 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
     }
   }
   const ended = shell.signal(child)
-  if (run.timedOut) {
+  if (run.timedOut || run.aborted) {
     run.code = null
   } else if (ended != null) {
     run.code = null
