@@ -10,6 +10,7 @@ type Turning = {
   rules: operatorRules.Rule[],
   asked: transcriptReader.Asked[],
   openerAt: int,
+  submitted?: { id: string, extra: dialog.Part[] },
   ledger: foldLedger.FoldLedger | null,
   recorded: int,
   turn: int,
@@ -38,11 +39,28 @@ function opened(mut session: chat.Session, history: dialog.Turn[]) {
   }
 }
 
+function unwritten(history: dialog.Turn[], fold: Turning, upTo: int): dialog.Turn[] {
+  const from = fold.recorded
+  const submitted = fold.submitted
+  if (submitted == null || from >= upTo || history[from].id != submitted.id) {
+    return history.slice(from, upTo)
+  }
+  const later = history.slice(from + 1, upTo)
+  if (submitted.extra.length == 0) {
+    return later
+  }
+  const context: dialog.Turn = { role: "user", parts: submitted.extra, at: history[from].at }
+  return [context, ...later]
+}
+
 function flush(request: dialog.Request, mut session: chat.Session, upTo: int) uses files, shell, screen, clock, random {
-  if (upTo > session.fold.recorded && session.fold.record != "" && !transcriptsWriter.keep(session.fold.record, transcriptsWriter.partNote(session.fold.turn, request.history.slice(session.fold.recorded, upTo), session.user, session.model))) {
+  if (upTo > session.fold.recorded && session.fold.record != "" && !transcriptsWriter.keep(session.fold.record, transcriptsWriter.partNote(session.fold.turn, unwritten(request.history, session.fold, upTo), session.user, session.model))) {
     return
   }
-  session.fold.recorded = max(session.fold.recorded, upTo)
+  if (upTo > session.fold.recorded) {
+    session.fold.submitted = null
+    session.fold.recorded = upTo
+  }
 }
 
 function noted(session: chat.Session, note: string) uses files, shell, screen, clock, random {

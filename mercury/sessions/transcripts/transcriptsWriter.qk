@@ -262,6 +262,10 @@ function messagesOf(mut tail: Tail, turns: dialog.Turn[], now: int, mut out: str
   tail.source = chain.source
 }
 
+function savesInput(id: string | null, parts: dialog.Part[]): bool {
+  return id != null && id != "" && parts.length > 0
+}
+
 function recordsOf(mut tail: Tail, text: string, line: string): string[] uses files, shell, clock, random fails json.BadJson | json.Mismatch {
   const note: transcriptEntries.Note = json.parse(line)
   const now = clock.now()
@@ -293,6 +297,9 @@ function recordsOf(mut tail: Tail, text: string, line: string): string[] uses fi
       fields.set("turnId", tail.turnId)
       fields.set("quicksilver", entryCodec.value(own))
       out.push(encoded(tail, meta("turn-start", fields), now))
+      if (savesInput(note.id, note.parts)) {
+        messagesOf(tail, [{ role: "user", parts: note.parts, id: note.id, at: now }], now, out)
+      }
     case "end":
       messagesOf(tail, note.turns, now, out)
       out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, "", standingAsks(text, tail.sessionId).length == 0), now))
