@@ -2259,7 +2259,6 @@ const MEMORY_WRITE_VERBS_SENTENCE = "Memory is written only when the user asks f
 const MEMORY_EMPTY_INDEX_LINE = "(nothing saved yet \u{2014} memory is written only when the user asks for something to be remembered)"
 const MEMORY_EMPTY_INDEX_LINE_READ_ONLY = "(nothing saved yet)"
 const MEMORY_EMPTY_PAGE_WRITE_WORDS = " Memory is written only when the user asks for something to be remembered;"
-const MEMORY_WORD_MATCH_ONLY_WORDS = "word match only"
 const MEMORY_NO_PINNED_LINE = "(no pinned rules \u{2014} a rule the user asks to remember is pinned as said; the user pins and unpins in /memory; follow a pinned rule word for word)"
 const MEMORY_PINNED_HEAD = "Standing rules and preferences the user pinned \u{2014} follow them word for word; one marked \"asked for by the user\" is never reworded, merged or dropped:"
 function emptyMemoryPage(dir: string): string { return `# Memory\nWhat Mercury remembers about this project lives in topic pages under ${dir}: nothing saved yet.${MEMORY_EMPTY_PAGE_WRITE_WORDS} Recall searches the pages once there are any.` }

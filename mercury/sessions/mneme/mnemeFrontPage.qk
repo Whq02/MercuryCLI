@@ -128,7 +128,7 @@ function renderFrontPage(libraries: Library[], limit: int, role: string, now: in
   if (factCount + archivedFacts + pinCount == 0) {
     return { text: prompts.emptyMemoryPage(dir), status }
   }
-  let lines: string[] = ["# Memory", prompts.memoryPageIntro(dir), "", prompts.memoryRecallModeLine(prompts.MEMORY_WORD_MATCH_ONLY_WORDS), prompts.MEMORY_EVIDENCE_CONTRACT, "", "## Index"]
+  let lines: string[] = ["# Memory", prompts.memoryPageIntro(dir), "", prompts.memoryRecallModeLine(embedModels.memoryRecallModeWords()), prompts.MEMORY_EVIDENCE_CONTRACT, "", "## Index"]
   const index = indexLines(topics)
   if (index.length == 0) {
     lines.push(prompts.MEMORY_EMPTY_INDEX_LINE)
