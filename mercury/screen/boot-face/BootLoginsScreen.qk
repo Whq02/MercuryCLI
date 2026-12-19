@@ -19,6 +19,7 @@ type Logins = {
   held: string,
   apiReceipt: string,
   copied: bool,
+  copiedAt: int,
   notice: string | null,
   hover: int,
   entryAt: Map<int, int>,
@@ -343,6 +344,7 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
       } else if (typed == "c" && l.draft == "" && view.page != null && (view.page?.waits ?? false)) {
         screen.write(osc.setClipboardWithReceipt(view.page?.url ?? "", files.system()).sequence)
         l.copied = true
+        l.copiedAt = now
       } else if (asking != null) {
         if (key.name == "enter") {
           if (slotCard.answer(l.draft)) {
@@ -370,6 +372,7 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
       } else if (typed == "c" && l.draft == "" && SignInFlow.offered() != "") {
         screen.write(osc.setClipboardWithReceipt(SignInFlow.offered(), files.system()).sequence)
         l.copied = true
+        l.copiedAt = now
       } else if (typed != "") {
         l.draft += typed
       }
@@ -492,6 +495,7 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     held: "",
     apiReceipt: "",
     copied: false,
+    copiedAt: 0,
     notice: null,
     hover: -1,
     entryAt: new Map(),
@@ -540,6 +544,9 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     }
     settleRun(l, clock.now())
     settleSignIn(l, clock.now())
+    if (l.copied && clock.now() - l.copiedAt >= signInCopy.SIGN_IN_COPY_ACK_MS) {
+      l.copied = false
+    }
     const flow = l.flow
     if (flow != null && flow.kind == "receipt" && flow.ok) {
       signedIn = true
