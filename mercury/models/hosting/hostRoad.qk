@@ -240,8 +240,14 @@ function roadFailure(failed: () => void fails hostVendors.VendorFailure): llmHos
   return { ok: false, words: scrubbedAll(hostVendors.failureWords(failed)) }
 }
 
-function pickHuggingFace(model: hfRecipes.HfModel): Picked {
-  return { title: "", words: `${model.id} \u{b7} not built yet \u{2014} waits for src/models/hosting/hfRecipes.ts (reading a repository) and ggufHeader.ts` }
+function pickHuggingFace(model: hfRecipes.HfModel): Picked uses files, shell, network, clock, random, screen, secrets {
+  const read = hfRecipes.huggingFaceTokenRead()
+  const picked = hfRecipes.pickHuggingFaceModel(model, hfRecipes.huggingFaceHubBase(), read.state == "ok" ? read.token : null)
+  const recipe = picked.recipe
+  if (recipe == null) {
+    return { title: "", words: read.state == "unread" ? `${picked.words} \u{b7} ${hfRecipes.huggingFaceTokenUnreadNote(read.error)}` : picked.words }
+  }
+  return { title: hostDoor.modelTitle(recipe), words: "" }
 }
 
 function servedModel(endpoint: compatEndpoints.CompatEndpoint, recipe: recipes.HostRecipe): string | null uses files, shell, network, clock, random, screen, secrets {
