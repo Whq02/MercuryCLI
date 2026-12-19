@@ -52,7 +52,6 @@ const LINUX_TIMED = 0x187
 const LINUX_USER = 0xaf006b
 const LINUX_READ_LINK = 0x4e010b
 const SPELLING = 8
-const RECORDS = 16
 const MARKS = 40
 const VAULT = 48
 const VAULT_DEVICE = 56
@@ -117,7 +116,6 @@ function record(h: int, linux: int, path: int, reading: bool): int {
   }
   rt_os.close(dir)
   if (!reading) {
-    rt_list.push(h, load(block + RECORDS), path)
     rt_list.push(h, load(block + MARKS), device(linux, found))
     rt_list.push(h, load(block + MARKS), inode(linux, found))
   }
@@ -377,7 +375,6 @@ function held(h: int, linux: int, root: int): int {
 function guard(h: int): int {
   if (load(h + layout.WORKSPACE) == 0) {
     const block = rt_heap.alloc(h, BLOCK)
-    store(block + RECORDS, rt_list.make(h, 1, 2))
     store(block + MARKS, rt_list.make(h, 0, 4))
     store(block + CLEARED, rt_list.make(h, 0, 16))
     store(h + layout.WORKSPACE, block)

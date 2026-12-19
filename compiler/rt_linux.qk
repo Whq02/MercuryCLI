@@ -161,6 +161,16 @@ function numbered(from: int, end: int, nth: int): int {
   return value
 }
 
+function begin(h: int): int {
+  const action = rt_heap.alloc(h, 32)
+  store(action, 1)
+  store(action + 8, 0)
+  store(action + 16, 0)
+  store(action + 24, 0)
+  syscall(ACTION, 13, action, 0, 8, 0, 0)
+  return rt_heap.freed(h, action, h)
+}
+
 function faulty(h: int, entry: int): int {
   return h - h + entry - entry
 }

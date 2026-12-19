@@ -53,6 +53,16 @@ function usage(h: int, pid: int): int {
   return rt_heap.freed(h, cell, packed)
 }
 
+function begin(h: int): int {
+  const action = rt_heap.alloc(h, 32)
+  store(action, 1)
+  store(action + 8, 0)
+  store(action + 16, 0)
+  store(action + 24, 0)
+  syscall(46, 13, action, 0, 0, 0, 0)
+  return rt_heap.freed(h, action, h)
+}
+
 function faulty(h: int, entry: int): int {
   const cell = rt_heap.alloc(h, 32)
   store(cell, entry)
