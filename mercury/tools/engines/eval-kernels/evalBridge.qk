@@ -2,11 +2,13 @@ const IMAGE_NOTE = "[image result — view it in the transcript; binary does not
 
 type Nested = { seq: int, name: string, target: string, ok: bool, error: string, cut?: bool, code: int | null }
 
-type Bridge = { use: tool.Use, cwd: string, made: evalContracts.EvalBridgeCall[], calls: Nested[], reads: int, readsFailed: int, samples: sampleContracts.SampleItem[], screenshot: dialog.Picture | null }
+type BridgeScreenshot = { imagePath: string, inlinePath?: string, inlineMediaType?: string }
+
+type Bridge = { use: tool.Use, cwd: string, made: evalContracts.EvalBridgeCall[], calls: Nested[], reads: int, readsFailed: int, samples: sampleContracts.SampleItem[], screenshot: BridgeScreenshot | null }
 
 type Answer = { ok: bool, value: json.Value, error: string, errorKind: string, code: int | null, target: string }
 
-type Reentry = { answer: Answer, call?: evalContracts.EvalBridgeCall, screenshot?: dialog.Picture }
+type Reentry = { answer: Answer, call?: evalContracts.EvalBridgeCall, screenshot?: BridgeScreenshot }
 
 function opened(use: tool.Use, cwd: string): Bridge {
   return { use, cwd, made: [], calls: [], reads: 0, readsFailed: 0, samples: [], screenshot: null }
@@ -136,8 +138,18 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): 
     return { answer: { ...answered(wirecore.text(data, "value")), target }, call }
   }
   const images = result.images ?? []
-  const screenshot = name == "Computer" && images.length > 0 ? images[0] : null
-  const note = screenshot == null ? IMAGE_NOTE : "[screenshot attached to this cell's result]"
+  const computer = t != null && t.name == namesComputer.COMPUTER_TOOL_NAME
+  const imagePath = computer ? wirecore.text(data, "imagePath") : ""
+  let screenshot: BridgeScreenshot | null = null
+  if (imagePath != "") {
+    const owner = resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat)
+    if (use.id == "" || desktopSession.rekeyScreenshot(owner, id, use.id)) {
+      const inlinePath = wirecore.text(data, "inlinePath")
+      const media = wirecore.text(data, "inlineMediaType")
+      screenshot = { imagePath, inlinePath: inlinePath == "" ? null : inlinePath, inlineMediaType: media == "" ? null : media }
+    }
+  }
+  const note = computer ? "[screenshot attached to this cell's result]" : IMAGE_NOTE
   const words = [text, ...images.map(_image => note)].filter(line => line != "").join("\n")
   return { answer: { ...answered(words), target }, call, screenshot }
 }
