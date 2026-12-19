@@ -302,7 +302,9 @@ function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: i
   const span = columns ? cols : rows
   const tile = columns ? 16 : 4
   const tiles = (span + tile - 1) / tile
-  const work = rows * cols * depth / 1048576
+  const resident = columns && load(h + rt_heap.MATRIX_TEAM) != 0
+  const total = rows * cols * depth
+  const work = resident && total < 262144 ? total / 24576 : total / (resident ? 65536 : 1048576)
   const cores = tiles > 1 && work > 1 ? rt_os.matrixCores(h, group) : 1
   const many = work < tiles ? work : tiles
   const count = cores <= 1 || many <= 1 ? 1 : cores < many ? cores : many
