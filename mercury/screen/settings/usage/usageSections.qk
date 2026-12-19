@@ -37,11 +37,11 @@ function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: 
         rows.push(row)
       }
     }
-    for (const row of usageLines.SlotSpend(usage.sourceKind == "subscription-oauth", usage.spend, false, look)) {
+    for (const row of usageLines.SlotSpend(usage.sourceKind == "subscription-oauth", family.id, usage.spend, false, look)) {
       rows.push(row)
     }
   }
-  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, usage.shape == "api-spend" ? usage.absence : null, look)) {
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, usage.shape == "api-spend" ? usage.absence : null, look)) {
     rows.push(row)
   }
   return rows
@@ -56,7 +56,7 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
     for (const row of usageLines.dim(family.subscriptionLabel ?? usage.label, look)) {
       rows.push(row)
     }
-    for (const row of usageLines.SlotSpend(true, usage.spend, false, look)) {
+    for (const row of usageLines.SlotSpend(true, family.id, usage.spend, false, look)) {
       rows.push(row)
     }
     const absence = usage.absence
@@ -92,7 +92,7 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
       rows.push(row)
     }
   }
-  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, null, look)) {
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look)) {
     rows.push(row)
   }
   const figures = usageLines.figuresLine(usage, look.now)
@@ -131,7 +131,7 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
         rows.push(row)
       }
     }
-    for (const row of usageLines.SlotSpend(subscription, usage.spend, false, look)) {
+    for (const row of usageLines.SlotSpend(subscription, family.id, usage.spend, false, look)) {
       rows.push(row)
     }
     const note = plan.readerNote
@@ -165,7 +165,7 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
       rows.push(row)
     }
   }
-  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, null, look)) {
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look)) {
     rows.push(row)
   }
   const stored = family.storedNote
@@ -215,7 +215,7 @@ function MoonshotUsageSection(section: usagePlan.UsageSection, look: usageLines.
   let rows = heading("Moonshot usage", usage, family.identityLine, "Kimi sign-in", look)
   if (kimi) {
     put(rows, usageLines.dim(family.subscriptionLabel ?? usage.label, look))
-    put(rows, usageLines.SlotSpend(true, usage.spend, false, look))
+    put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
     if (usage.windows.length > 0) {
       planWindows(rows, usage.windows, true, true, look)
     } else {
@@ -228,7 +228,7 @@ function MoonshotUsageSection(section: usagePlan.UsageSection, look: usageLines.
   } else {
     put(rows, usageLines.dim("none \u{2014} /logins moonshot signs in with a device code \u{b7} n/a", look))
   }
-  put(rows, usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, null, look))
+  put(rows, usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look))
   put(rows, closing(section, section.limitsNote, look))
   return rows
 }
@@ -243,7 +243,7 @@ function PlanKeyUsageSection(section: usagePlan.UsageSection, title: string, slo
   } else {
     put(rows, usageLines.dim(credentialed ? usage.readerNote ?? unread : usageLines.absentSlotLine(absent), look))
   }
-  put(rows, usageLines.ApiKeySlot(family.keyLabel, credentialed, usage.spend, null, look))
+  put(rows, usageLines.ApiKeySlot(family.keyLabel, credentialed, family.id, usage.spend, null, look))
   put(rows, closing(section, usage.absence ?? section.limitsNote, look))
   return rows
 }
@@ -257,7 +257,7 @@ function ZaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
   if (coding) {
     const tier = usage.tier
     put(rows, usageLines.dim([family.keyLabel ?? "GLM Coding Plan key", tier ?? ""].filter(part => part != "").join(" \u{b7} "), look))
-    put(rows, usageLines.SlotSpend(true, usage.spend, false, look))
+    put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
     const absence = usage.absence
     const note = usage.readerNote
     if (absence != null) {
@@ -281,7 +281,7 @@ function ZaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
   } else {
     put(rows, usageLines.dim(usageLines.absentSlotLine("/logins zai adds a GLM Coding Plan key"), look))
   }
-  put(rows, usageLines.ApiKeySlot(!coding && credentialed ? family.keyLabel ?? "Z.AI API key" : null, !coding && credentialed, usage.spend, null, look))
+  put(rows, usageLines.ApiKeySlot(!coding && credentialed ? family.keyLabel ?? "Z.AI API key" : null, !coding && credentialed, family.id, usage.spend, null, look))
   put(rows, closing(section, coding ? section.limitsNote : usage.absence ?? section.limitsNote, look))
   return rows
 }
@@ -302,10 +302,10 @@ function OpenrouterUsageSection(section: usagePlan.UsageSection, look: usageLine
     if (note != null) {
       put(rows, usageLines.dim(note, look))
     }
-    put(rows, usageLines.SlotSpend(oauth.active, usage.spend, true, look))
+    put(rows, usageLines.SlotSpend(oauth.active, family.id, usage.spend, true, look))
   }
   if (keys.length == 0) {
-    put(rows, usageLines.ApiKeySlot(null, false, usage.spend, null, look))
+    put(rows, usageLines.ApiKeySlot(null, false, family.id, usage.spend, null, look))
   }
   for (const key of keys) {
     rows.push("")
@@ -315,7 +315,7 @@ function OpenrouterUsageSection(section: usagePlan.UsageSection, look: usageLine
     if (note != null) {
       put(rows, usageLines.dim(note, look))
     }
-    put(rows, usageLines.SlotSpend(key.active, usage.spend, true, look))
+    put(rows, usageLines.SlotSpend(key.active, family.id, usage.spend, true, look))
   }
   for (const w of usage.windows) {
     put(rows, usageLines.ObservedWindowMeter(w, "Key credit cap", look))
@@ -336,11 +336,11 @@ function HuggingfaceUsageSection(section: usagePlan.UsageSection, look: usageLin
   let rows = heading("Hugging Face usage", usage, family.identityLine, "Sign-in", look)
   if (signedIn) {
     put(rows, usageLines.dim(family.accountWords ?? usage.identity, look))
-    put(rows, usageLines.SlotSpend(true, usage.spend, false, look))
+    put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
   } else {
     put(rows, usageLines.dim(usageLines.absentSlotLine("/logins huggingface signs in with the Hub's device-code flow"), look))
   }
-  put(rows, usageLines.ApiKeySlot(signedIn ? null : family.accountWords, !signedIn, usage.spend, null, look))
+  put(rows, usageLines.ApiKeySlot(signedIn ? null : family.accountWords, !signedIn, family.id, usage.spend, null, look))
   const figures = usage.figures ?? []
   const plan = figures.find(figure => figure.key == "plan")
   const rate = figures.find(figure => figure.key == "rate-remaining")
@@ -380,7 +380,7 @@ function GeminiUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
   rows.push("")
   rows.push(usageLines.SlotHeading("Google account", look.tok))
   put(rows, usageLines.dim(usageLines.absentSlotLine("/logins gemini connects Google OAuth (needs your own OAuth client)"), look))
-  put(rows, usageLines.ApiKeySlot(family.keyLabel, family.keyLabel != null, usage.spend, null, look))
+  put(rows, usageLines.ApiKeySlot(family.keyLabel, family.keyLabel != null, family.id, usage.spend, null, look))
   put(rows, usageLines.dim(usage.absence ?? section.limitsNote, look))
   return rows
 }
@@ -394,7 +394,7 @@ function LocalUsageSection(section: usagePlan.UsageSection, look: usageLines.Loo
     for (const server of servers) {
       put(rows, usageLines.dim(server, look))
     }
-    put(rows, usageLines.SlotSpend(true, usage.spend, false, look))
+    put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
   } else {
     put(rows, usageLines.dim(usageLines.absentSlotLine(section.connect), look))
   }
@@ -414,7 +414,7 @@ function RentalUsageSection(rental: hostCosts.HostRentalUsage, section: usagePla
     put(rows, usageLines.dim(line, look))
   }
   rows.push("")
-  put(rows, usageLines.SlotSpend(true, section.family.usage.spend, false, look))
+  put(rows, usageLines.SlotSpend(true, "openai-compat", section.family.usage.spend, false, look))
   return rows
 }
 
@@ -449,7 +449,7 @@ function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
   for (const row of usageLines.dim(usageLines.absentSlotLine("this family connects by API key"), look)) {
     rows.push(row)
   }
-  for (const row of usageLines.ApiKeySlot(section.family.keyLabel, true, usage.spend, null, look)) {
+  for (const row of usageLines.ApiKeySlot(section.family.keyLabel, true, section.family.id, usage.spend, null, look)) {
     rows.push(row)
   }
   const figures = usageLines.figuresLine(usage, look.now)

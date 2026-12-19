@@ -299,7 +299,7 @@ function setActiveMission(sessionId: string, condition: string, setAt: int, targ
   }
   const hookId = `mission-${sessionId}-${setAt}`
   const record: ActiveMission = { condition, goal: goal.compileGoal(condition), iterations: 0, idleTurns: 0, lastReason: null, met: false, closed: "", outcome: null, paused: null, verdict: null, setAt, hookId }
-  guards.engageTurnGuard(sessionId, { id: hookId, silent: false, judge: (history: dialog.Turn[]) => judgeMission(sessionId, setAt, target, selector, history) })
+  guards.engageTurnGuard(sessionId, { id: hookId, silent: false, timeoutMs: goalJudge.GOAL_CHECK_TIMEOUT_MS, judge: (history: dialog.Turn[]) => judgeMission(sessionId, setAt, target, selector, history) })
   storeMission(sessionId, record)
   const saveWarning = persistCard(sessionId, record, "armed")
   const directive = buildMissionDirective(condition)

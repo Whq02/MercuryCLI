@@ -8,6 +8,10 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const INACTIVE_SLOT_LINE = "not the active billing source this session"
 
 const SESSION_SPEND_LABEL = "This session"
+const SCHEDULED_SPEND_LABEL = "Scheduled"
+const ADVISOR_SPEND_LABEL = "Advisor"
+const MODEL_ROW_INDENT = "  "
+const AT_API_RATES = "at API rates"
 
 type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, model: string, tok: mercuryTokens.Tokens }
 
@@ -99,11 +103,67 @@ function tokensLine(label: string, spend: providerUsage.ProviderSessionSpend, wi
   return `${label}: ${providerUsage.groupedDigits(`${spend.inputTokens}`)} input \u{b7} ${providerUsage.groupedDigits(`${spend.outputTokens}`)} output tokens${withCost ? ` \u{b7} ${spendSpelling.formatLaneSpend(spend)}` : ""}`
 }
 
-function SlotSpend(active: bool, spend: providerUsage.ProviderSessionSpend, withCost: bool, look: Look): string[] {
+function workloadLines(spend: providerUsage.ProviderSessionSpend, withCost: bool): string[] {
+  let lines: string[] = []
+  const scheduled = spend.scheduled
+  if (scheduled != null) {
+    lines.push(tokensLine(SCHEDULED_SPEND_LABEL, scheduled, withCost))
+  }
+  const advisor = spend.advisor
+  if (advisor != null) {
+    lines.push(tokensLine(ADVISOR_SPEND_LABEL, advisor, withCost))
+  }
+  return lines
+}
+
+function apartLines(spend: providerUsage.ProviderSessionSpend): string[] {
+  let lines: string[] = []
+  const apart = spend.apart
+  if (apart == null) {
+    return lines
+  }
+  const signIn = apart.signIn
+  if (signIn != null) {
+    lines.push(`${tokensLine("Sign-in", signIn, true)} ${AT_API_RATES}, not billed to a key`)
+  }
+  const keys = apart.keys
+  if (keys != null) {
+    lines.push(tokensLine("Keys", keys, true))
+  }
+  const otherKeys = apart.otherKeys
+  if (otherKeys != null) {
+    lines.push(tokensLine("Other keys", otherKeys, true))
+  }
+  const unrecorded = apart.unrecorded
+  if (unrecorded != null) {
+    lines.push(`${tokensLine("No credential recorded", unrecorded, true)} ${AT_API_RATES}`)
+  }
+  return lines
+}
+
+function sessionSpendLines(route: string, spend: providerUsage.ProviderSessionSpend, withCost: bool): string[] {
+  const modelSpend = providerUsageSpend.focusedSessionRows()
+  if (modelSpend == null) {
+    return workloadLines(spend, withCost)
+  }
+  if (spend.models == 0) {
+    return [`${SESSION_SPEND_LABEL}: 0 tokens.`, ...workloadLines(spend, withCost), ...apartLines(spend)]
+  }
+  const perModel = providerUsageSpend.sessionSpendByModel(modelSpend, route).map(entry => `${MODEL_ROW_INDENT}${tokensLine(engineModel.renderModelName(entry.model), entry.spend, withCost)}`)
+  return [tokensLine(SESSION_SPEND_LABEL, spend, withCost), ...perModel, ...workloadLines(spend, withCost), ...apartLines(spend)]
+}
+
+function SlotSpend(active: bool, route: string, spend: providerUsage.ProviderSessionSpend, withCost: bool, look: Look): string[] {
   if (!active) {
     return dim(INACTIVE_SLOT_LINE, look)
   }
-  return dim(spend.models == 0 ? `${SESSION_SPEND_LABEL}: 0 tokens.` : tokensLine(SESSION_SPEND_LABEL, spend, withCost), look)
+  let rows: string[] = []
+  for (const line of sessionSpendLines(route, spend, withCost)) {
+    for (const row of dim(line, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
 }
 
 function figuresLine(usage: providerUsage.ActiveSourceUsage, now: int): string | null {
@@ -121,7 +181,7 @@ function absentSlotLine(route: string): string {
   return `none \u{2014} ${route} \u{b7} n/a`
 }
 
-function ApiKeySlot(presentLabel: string | null, isActive: bool, spend: providerUsage.ProviderSessionSpend, note: string | null, look: Look): string[] {
+function ApiKeySlot(presentLabel: string | null, isActive: bool, route: string, spend: providerUsage.ProviderSessionSpend, note: string | null, look: Look): string[] {
   let rows = ["", SlotHeading("API key", look.tok)]
   if (presentLabel == null) {
     for (const row of dim(absentSlotLine("a pasted key attaches one"), look)) {
@@ -132,7 +192,7 @@ function ApiKeySlot(presentLabel: string | null, isActive: bool, spend: provider
   for (const row of dim(presentLabel, look)) {
     rows.push(row)
   }
-  for (const row of SlotSpend(isActive, spend, true, look)) {
+  for (const row of SlotSpend(isActive, route, spend, true, look)) {
     rows.push(row)
   }
   if (isActive && note != null) {

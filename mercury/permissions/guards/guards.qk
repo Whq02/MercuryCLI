@@ -2,7 +2,7 @@ type TurnNote = { level: "suggestion" | "warning", text: string }
 
 type TurnVerdict = { hold: bool, words: string, note: TurnNote | null }
 
-type TurnGuard = { id: string, silent: bool, judge: (history: dialog.Turn[]) => TurnVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted }
+type TurnGuard = { id: string, silent: bool, timeoutMs?: int, judge: (history: dialog.Turn[]) => TurnVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted }
 
 type TurnHold = { guard: string, words: string, silent: bool }
 
@@ -10,10 +10,19 @@ type ToolCallUnderGuard = { tool: string, input: json.Value, callId: string, sea
 
 type ToolVerdict = { allow: bool, reason: string, note: TurnNote | null }
 
-type ToolGuard = { id: string, tools: string[] | null, judge: (call: ToolCallUnderGuard) => ToolVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted }
+type ToolGuard = { id: string, tools: string[] | null, timeoutMs?: int, judge: (call: ToolCallUnderGuard) => ToolVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted }
 
 type ToolCallJudgement = { refused: bool, guard: string, reason: string, notes: TurnNote[] }
 
+type ToolJudged = { verdict: ToolVerdict | null, why: string }
+
+type TurnJudged = { verdict: TurnVerdict | null, why: string }
+
+const DEFAULT_GUARD_TIMEOUT_MS = 5000
+const GUARD_NAP = 1
+const GUARD_CUT = "the guard was cut"
+
+let unjudgedSaid: Set<string> = new Set()
 let toolGuards: Map<string, ToolGuard[]> = new Map()
 let turnGuards: Map<string, TurnGuard[]> = new Map()
 let turnNotes: Map<string, TurnNote[]> = new Map()
@@ -81,6 +90,76 @@ function guardKeysOf(sessionId: string, contextId: string | null): string[] {
   return contextId == null ? [sessionId] : [sessionId, contextId]
 }
 
+door function firstUnjudged(said: string): bool {
+  if (unjudgedSaid.has(said)) {
+    return false
+  }
+  unjudgedSaid.add(said)
+  return true
+}
+
+door function toolJudging(judge: (call: ToolCallUnderGuard) => ToolVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted, call: ToolCallUnderGuard): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn judge(call))
+}
+
+door function turnJudging(judge: (history: dialog.Turn[]) => TurnVerdict uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted, history: dialog.Turn[]): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn judge(history))
+}
+
+door function judgingEnded(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function judgingCut(token: int) {
+  jobs.cancel(token)
+}
+
+door function toolJudged(token: int): ToolJudged uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<ToolVerdict> | null = jobs.taken(token)
+  if (job == null) {
+    return { verdict: null, why: GUARD_CUT }
+  }
+  try {
+    return { verdict: await job, why: "" }
+  } catch (e: Fault) {
+    return { verdict: null, why: e.what }
+  }
+}
+
+door function turnJudged(token: int): TurnJudged uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<TurnVerdict> | null = jobs.taken(token)
+  if (job == null) {
+    return { verdict: null, why: GUARD_CUT }
+  }
+  try {
+    return { verdict: await job, why: "" }
+  } catch (e: Fault) {
+    return { verdict: null, why: e.what }
+  }
+}
+
+function settled(token: int, timeoutMs: int, seat: string): bool uses clock {
+  const until = clock.ticks() + timeoutMs * 1000000
+  while (!judgingEnded(token)) {
+    if (clock.ticks() >= until || crew.halted(seat)) {
+      judgingCut(token)
+      return false
+    }
+    clock.sleep(GUARD_NAP)
+  }
+  return true
+}
+
+function toolJudgement(guard: ToolGuard, call: ToolCallUnderGuard): ToolJudged uses files, shell, screen, network, clock, random, secrets {
+  const token = toolJudging(guard.judge, call)
+  return settled(token, guard.timeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS, call.seat) ? toolJudged(token) : { verdict: null, why: GUARD_CUT }
+}
+
+function turnJudgement(guard: TurnGuard, history: dialog.Turn[]): TurnJudged uses files, shell, screen, network, clock, random, secrets {
+  const token = turnJudging(guard.judge, history)
+  return settled(token, guard.timeoutMs ?? DEFAULT_GUARD_TIMEOUT_MS, "") ? turnJudged(token) : { verdict: null, why: GUARD_CUT }
+}
+
 function judgeToolCall(keys: string[], call: ToolCallUnderGuard): ToolCallJudgement uses files, shell, screen, network, clock, random, secrets {
   let notes: TurnNote[] = []
   let seen: string[] = []
@@ -90,7 +169,15 @@ function judgeToolCall(keys: string[], call: ToolCallUnderGuard): ToolCallJudgem
       for (const guard of toolGuardsOf(key)) {
         const watched = guard.tools
         if (watched == null || watched.includes(call.tool)) {
-          const verdict = guard.judge(call)
+          const judged = toolJudgement(guard, call)
+          const verdict = judged.verdict
+          if (verdict == null) {
+            debugLog.logForDebugging(`guard ${guard.id} did not judge ${call.tool} (${judged.why}); the call proceeds`, "error")
+            if (!crew.halted(call.seat) && firstUnjudged(`${key}\n${guard.id}`)) {
+              notes.push({ level: "warning", text: `One check of this ${call.tool} call could not be completed (${judged.why}), so this call and any later one it cannot finish run without it.` })
+            }
+            continue
+          }
           if (!verdict.allow) {
             return { refused: true, guard: guard.id, reason: verdict.reason, notes }
           }
@@ -111,7 +198,12 @@ function judgeTurnEnd(key: string, history: dialog.Turn[]): TurnHold[] uses file
     if (chat.stopped()) {
       break
     }
-    const verdict = guard.judge(history)
+    const judged = turnJudgement(guard, history)
+    const verdict = judged.verdict
+    if (verdict == null) {
+      debugLog.logForDebugging(`guard ${guard.id} threw at the turn's end and holds nothing: ${judged.why}`, "error")
+      continue
+    }
     const note = verdict.note
     if (note != null) {
       noted(key, note)
