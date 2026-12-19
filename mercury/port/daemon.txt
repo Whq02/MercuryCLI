@@ -69,7 +69,7 @@ src/daemon/runner/controlHandlers.ts -> mercury/daemon/runner/controlHandlers.qk
 src/daemon/runner/sessionFactsArm.ts -> mercury/daemon/runner/sessionFactsArm.qk (missing: the Anthropic window and observed usage, the OpenAI catalogue, jev, samples, the mission card, advisor, swarm and lsp facts, an MCP server's addedAt and sign-in)
 src/daemon/runner/runnerAsks.ts -> mercury/daemon/runner/runnerAsks.qk (the host canUseTool is toolExecution.canUseTool: the decision door, then the runner's host, the chat's card, or the ask left standing; the lead's asks are named by request_id and written raised and left in the record; missing: the permission.ask hook race, the ask clock (its rows carry no expires), elicitation, holder liveness, re-checking held asks)
 src/daemon/runner/model.ts -> mercury/daemon/runner/runnerModel.qk
-src/daemon/runner/interruptArm.ts -> mercury/daemon/runner/interruptArm.qk
+src/daemon/runner/interruptArm.ts -> mercury/daemon/runner/interruptArm.qk (missing: releasing the driver's hold on notices, which turnDriver.qk does not keep)
 src/daemon/runner/structuredIO.ts -> mercury/daemon/runner/structuredIO.qk (missing: schema refusals of input rows, the broken-pipe exit)
 src/daemon/runner/inputDoor.ts -> mercury/daemon/runner/inputDoor.qk (missing: local wake, task notification frames)
 src/daemon/runner/turnDriver.ts -> mercury/daemon/runner/turnDriver.qk (missing: notification folding and batching, waits on background work)
@@ -242,8 +242,8 @@ src/daemon/runner/boot/refuseBadOptions.ts -> missing: --replay-to and --restore
 src/daemon/runner/boot/restoreFilesAlone.ts -> missing: --restore-files as a standalone run
 src/daemon/runner/boot/refuseClaimlessRowsDoor.ts -> missing: a rows-door run as a session worker with no session named is not refused
 src/daemon/runner/boot/takeSessionWriter.ts -> missing: the runner does not take sessions/transcripts/sessionWriter's writer claim
-src/daemon/runner/boot/ownSignals.ts -> mercury/daemon/runner/boot/ownSignals.qk (TERM, INT and HUP stop the turn in flight and the runner leaves with 143, 130 or 129 once it has settled; missing: the five-second limit on that settle, the host's cut words and the session costs saved at exit)
-src/daemon/runner/hostCut.ts -> missing: waits for the runner owning its signals (park.holderLeftWordsOf is on main)
+src/daemon/runner/boot/ownSignals.ts -> mercury/daemon/runner/boot/ownSignals.qk (TERM, INT and HUP stop the turn in flight and the runner leaves with 143, 130 or 129 once it has settled; missing: the five-second limit on that settle and the session costs saved at exit)
+src/daemon/runner/hostCut.ts -> mercury/daemon/runner/hostCut.qk
 src/daemon/runner/boot/watchMode.ts -> mercury/daemon/runner/runnerRows.qk (folded: moded, the mode row on a permission-mode change) + mercury/engine/posture/runtimePosture.qk (noteOperatorMode, takeModeNotice)
 src/daemon/runner/boot/watchRateLimits.ts -> missing: the rate-limit row
 src/daemon/runner/boot/watchMission.ts -> missing: the mission_updated and samples_updated rows (project.missionUpdatedRow and samplesUpdatedRow are on main)

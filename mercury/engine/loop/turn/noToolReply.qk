@@ -236,7 +236,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     pushed(request, session, settled.rows)
   }
   if (settled.interrupted) {
-    pushed(request, session, [dialog.text(prompts.INTERRUPT_MESSAGE)])
+    pushed(request, session, [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(seat)), false))])
     return { kind: "end", status: 130 }
   }
   if (settled.preventContinuation) {

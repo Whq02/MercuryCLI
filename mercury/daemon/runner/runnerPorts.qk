@@ -17,6 +17,7 @@ type Live = {
   turnId: string,
   inputClosed: bool,
   interrupted: bool,
+  cutWords: string | null,
   heldModel: string,
   heldEffort: string,
   title: string,
@@ -46,6 +47,7 @@ let live: Live = {
   turnId: "",
   inputClosed: false,
   interrupted: false,
+  cutWords: null,
   heldModel: "",
   heldEffort: "",
   title: "",
@@ -170,24 +172,33 @@ door function flying(turnId: string) {
   live.inFlight = true
   live.turnId = turnId
   live.interrupted = false
+  live.cutWords = null
 }
 
 door function landed() {
   live.inFlight = false
   live.turnId = ""
   live.interrupted = false
+  live.cutWords = null
 }
 
-door function interrupt(): bool {
+door function interrupt(words: string | null): bool {
   if (!live.inFlight) {
     return false
   }
-  live.interrupted = true
+  if (!live.interrupted) {
+    live.interrupted = true
+    live.cutWords = words
+  }
   return true
 }
 
 door function interrupted(): bool {
   return live.interrupted
+}
+
+door function cutWords(): string | null {
+  return live.interrupted ? live.cutWords : null
 }
 
 door function closeInput() {

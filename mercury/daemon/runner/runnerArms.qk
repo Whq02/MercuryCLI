@@ -55,8 +55,8 @@ function queueWithdraw(params: json.Value): json.Value uses files, shell, screen
   return { kind: "map", map: { withdrawn: flag(true), text: jsonvalue.text(popped.text) } }
 }
 
-function interrupt(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
-  return { kind: "map", map: { interrupted: flag(interruptArm.interruptArm()) } }
+function interrupt(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  return { kind: "map", map: { interrupted: flag(interruptArm.interruptArm(params)) } }
 }
 
 function sessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -175,7 +175,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/claim": return claim(asked.params)
     case "queue/add": return queueAdd(asked.params)
     case "queue/withdraw": return queueWithdraw(asked.params)
-    case "turn/interrupt": return interrupt()
+    case "turn/interrupt": return interrupt(asked.params)
     case "session/facts": return sessionFacts()
     case "schedule/roster": return scheduleRoster(asked.params)
     case "session/set_model": return setModel(asked.params)
