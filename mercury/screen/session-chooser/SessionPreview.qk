@@ -1,13 +1,7 @@
 type Preview = { log: transcriptEntries.SessionListing, history: dialog.Turn[] }
 
 function load(log: transcriptEntries.SessionListing): Preview uses files {
-  const text = catch files.read(log.fullPath)
-  if (!text.ok) {
-    return { log, history: [] }
-  }
-  const whole = text.value.endsWith("\n") ? text.value : text.value.slice(0, text.value.lastIndexOf("\n") + 1)
-  const past = catch transcriptsFold.recall(whole)
-  return { log, history: past.ok ? past.value.history : [] }
+  return { log, history: transcriptReader.past(log.fullPath).history }
 }
 
 function SessionPreview(p: Preview, columns: int, rows: int, nowMs: int): string[] {

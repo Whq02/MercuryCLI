@@ -103,3 +103,17 @@ function prime(path: string) uses files, shell, clock, random {
   if (stored != null && stored.byteCursor == view.snap.byteCursor && stored.historyPart == view.snap.historyPart && stored.prefixDigest == view.snap.prefixDigest) return
   durablePublish.durableAtomicPublishSync(snapshotPathFor(path), json.stringify(view.snap), { mode: 0o600, parent: "must-stand" }) catch { return }
 }
+
+function beforeTurn(path: string, before: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
+  const hit = cached(path)
+  if (hit != null && hit.snap.byteCursor <= before.length) {
+    const cut = hit.snap.byteCursor
+    if (hit.snap.prefixDigest == hash.sha256Hex(before.slice(max(0, cut - DIGEST_TAIL_BYTES), cut))) {
+      if (cut == before.length) return hit.result
+      let fold = hit.snap.fold
+      transcriptsFold.stepAll(fold, before.slice(cut))
+      return transcriptsFold.finished(fold).past
+    }
+  }
+  return transcriptsFold.recall(before)
+}

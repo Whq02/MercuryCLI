@@ -104,6 +104,12 @@ function readFold(sessionId: string, workspaceId: string, held: Fold | null): Fo
   if (held != null && held.record == record && held.size == st.value.size && held.modified == st.value.modified) {
     return held
   }
+  const view = resumeSnapshot.read(record, false)
+  if (view != null) {
+    const history = view.result.history
+    const shed = max(0, history.length - RECORD_CAP)
+    return { record, size: view.snap.byteCursor, modified: view.modified, history: history.slice(shed), shed, error: null }
+  }
   const text = files.read(record) catch (e) {
     return { record, size: st.value.size, modified: st.value.modified, history: held?.history ?? [], shed: held?.shed ?? 0, error: e.kind == "Denied" ? "permission denied" : e.kind }
   }

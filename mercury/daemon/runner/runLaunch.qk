@@ -73,6 +73,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   runnerRows.arm(sid, commandLine.on(given, "partial"))
   runnerRows.armHookRows()
   if (resumeOf != null) {
+    resumeSnapshot.prime(record)
     const past = transcriptReader.past(record)
     fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
     const history = past.history
@@ -142,6 +143,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     }
     runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
     startSessionServices()
+    if (commandLine.text(given, "resume") != null) resumeSnapshot.prime(record)
     const past = transcriptReader.past(record)
     fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
     const history = past.history
