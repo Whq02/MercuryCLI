@@ -74,6 +74,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /schedule (Saturn: the schedules board, a schedule birth form, x delete, n run-now, p pause) · /schedule · commands/saturn, screen/boot-face/BootSaturnScreen · equal for the board and the form but the live-session count (today's counts its own --chat chat)
 - /update-notes · /update-notes · commands/update-notes · differs: today's bullets show their first line only
 - /submodels · /submodels · commands/submodels · differs: the picker, its keys, the effort strip and the sign-in route as today's; its catalogue rows differ (ours has no agy family, adds deepseek-flash and Amazon Bedrock, and names the key's variable)
+- /caching · /caching, ↑↓ pgup/pgdn ↵ ←→ esc · commands/caching · equal: the bottom pane under the ▔ line, the dial turned and its receipt, the page keys scrolling the card at 30 rows
 - /keys, /export · /keys, /export · commands/keys, export · equal (4456212d7): the bottom pane under the ▔ line, the cursor in the field
 - /config · /config · screen/settings/Config, settings/config · differs: engine, crewmate, language, crewmate-model, local model window and helper rows equal (572d6619e); the memory rows are held; the local server rows and the media rows missing
 

@@ -101,7 +101,7 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, raised: PopupGu
     return ""
   }
   const geometry = SettingsPopupSlot.sized(raised)
-  const pressed = popupBodies.press(request, state, request.bodyOwnsFrame ? framed(geometry) : bodyGeometry(geometry, laid(request, state, geometry).chrome.budget), key, outside)
+  const pressed = popupBodies.press(request, state, request.atInput ? settingsPopup.cardGeometry(state.columns, state.rows) : request.bodyOwnsFrame ? framed(geometry) : bodyGeometry(geometry, laid(request, state, geometry).chrome.budget), key, outside)
   state.composer.popup = (pressed.close ?? false) ? null : { ...request, position: pressed.position, note: pressed.note ?? request.note }
   return pressed.run ?? ""
 }
