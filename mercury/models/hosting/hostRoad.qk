@@ -1180,6 +1180,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     return run.saved ?? stoppedOf(run)
   }
   const label = api.label
+  let shown: modal.ModalControl | null = null
   while (true) {
     run = refreshed(run)
     const pod = run.pod
@@ -1194,12 +1195,14 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     const generation = watchingRecord()
     launchRecordWatch(pod.id, generation, snapshotOf(pod.id))
     const wake = llmHost.wakeCount()
-    const control = api.modal != null ? modal.controlWords(pod) : null
+    const control = shown ?? (api.modal != null ? modal.controlWords(pod) : null)
     const action = ask({ step: "pod-controls", title: llmhostWords.word("manage"), found: `${label} \u{b7} ${pod.name} \u{b7} ${pod.id} \u{b7} ${price(pod.cost)}`, willRun: pod.family != null ? "Cluster nodes and disks bill until Terminate." : "", rows: controlRows(run, api, pod, control), wake })
     watchingRecord()
     if (action == llmHost.WOKEN) {
+      shown = control
       continue
     }
+    shown = null
     run = refreshed(run)
     if (run.record?.status == "TERMINATED") {
       return { ok: false, words: run.record?.error ?? "Instance terminated." }
