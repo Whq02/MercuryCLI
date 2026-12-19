@@ -25,6 +25,7 @@ type Event = {
   captain: bool,
   authorRole: "peer" | "owner" | "system" | "cloud",
   target?: string,
+  channel?: Channel,
   addresses: string[],
   mentions: string[],
   recipients: Seat[],
@@ -762,7 +763,7 @@ function ownerPosting(mut b: Board, input: OwnerPost, eventId: string, threadSee
       if (prior.payloadDigest != hash) {
         return ownerRefused(prompts.BOARD_RETRY_TAKEN, [])
       }
-      return { ok: true, reason: "", eventId: prior.eventId, seq: prior.seq, replay: true, channel: { kind: input.channel, target: prior.addresses.length > 0 ? prior.addresses[0] : "" }, recipients: prior.mentions, candidates: [] }
+      return { ok: true, reason: "", eventId: prior.eventId, seq: prior.seq, replay: true, channel: prior.channel ?? { kind: input.channel, target: input.channel == "general" || prior.addresses.length == 0 ? "" : prior.addresses[0] }, recipients: prior.mentions, candidates: [] }
     }
   }
   if (input.clientOpId == "" || input.clientOpId.length > 160) {
@@ -819,7 +820,7 @@ function ownerPosting(mut b: Board, input: OwnerPost, eventId: string, threadSee
   }
   const post: Post = { clientOpId: input.clientOpId, kind: "ask", text: input.text, threadId: threadSeed, replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: noLifecycle() }
   const event = append(b, {
-    post, seq: 0, eventId, agent: "owner", authorName: "owner", team: "", captain: false, authorRole: "owner", addresses: [address, LEAD], mentions,
+    post, seq: 0, eventId, agent: "owner", authorName: "owner", team: "", captain: false, authorRole: "owner", channel, addresses: [address, LEAD], mentions,
     recipients: seats.filter(seat => seat.agent == LEAD || recipients.some(one => one.agent == seat.agent)), unknownMentions: [], taskId: "",
     createdAt: stamp, at: now, payloadDigest: hash, threadId: threadSeed, mirror: false, author: "owner"
   })
@@ -1603,6 +1604,18 @@ function seatJson(seat: Seat): json.Value {
   return out
 }
 
+function includeChannel(mut fields: Map<string, json.Value>, event: Event) {
+  const channel = event.channel
+  if (channel != null) {
+    let value: Map<string, json.Value> = new Map()
+    value.set("kind", channel.kind)
+    if (channel.kind != "general") {
+      value.set("target", channel.target)
+    }
+    fields.set("channel", { kind: "map", map: value })
+  }
+}
+
 function eventJson(e: Event, sessionId: string, waveId: string): json.Value {
   let out = postJson(e.post)
   out.set("addresses", strings(e.addresses))
@@ -1612,9 +1625,10 @@ function eventJson(e: Event, sessionId: string, waveId: string): json.Value {
     recipients.push(seatJson(seat))
   }
   out.set("recipients", recipients)
-  if (e.authorRole == "system") {
-    out.set("authorRole", "system")
+  if (e.authorRole == "system" || e.authorRole == "owner") {
+    out.set("authorRole", e.authorRole)
   }
+  includeChannel(out, e)
   if (e.authorRole == "cloud") {
     out.set("authorRole", "cloud")
     out.set("target", e.target ?? "")
@@ -1653,6 +1667,7 @@ function envelopeJson(e: Event): json.Value {
   out.set("when", e.createdAt)
   out.set("kind", e.post.kind)
   out.set("authorRole", e.authorRole)
+  includeChannel(out, e)
   const target = e.target
   if (e.authorRole == "cloud" && target != null) {
     out.set("target", target)

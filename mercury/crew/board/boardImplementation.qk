@@ -243,7 +243,7 @@ function call(given: json.Value, seat: string, callId: string): Answer uses file
   const input = json.parse<Input>(json.stringify(given)) catch {
     return failed(prompts.BOARD_BAD_INPUT)
   }
-  boardSeam.opened()
+  boardSeam.activate()
   const p = boardSeam.principal(seat)
   if (seat != "" && !crew.held(seat)) {
     return failed(prompts.BOARD_NOT_ON)

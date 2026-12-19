@@ -178,6 +178,19 @@ function quiesce(params: json.Value): json.Value uses files, shell, screen, netw
   return { kind: "map", map: { token: jsonvalue.text(answer.token), phase: jsonvalue.text(answer.phase) } }
 }
 
+function postBoard(params: json.Value): json.Value uses files, clock, random fails wireErrors.RpcError {
+  if (!(params is wireMethods.BoardPostParams)) {
+    const refusal = wireErrors.invalidParams("session/board_post", { kind: "list", list: [] })
+    fail refusal
+  }
+  const receipt = boardSeam.swarmOwnerPost({ clientOpId: params.client_op_id, channel: params.channel, target: params.target ?? "", text: params.text })
+  if (!receipt.ok) {
+    return { ok: false, reason: receipt.reason, candidates: boardStore.strings(receipt.candidates) }
+  }
+  const address = receipt.channel.kind == "general" ? "all" : receipt.channel.target
+  return { ok: true, event_id: receipt.eventId, seq: receipt.seq, replay: receipt.replay, address, recipients: boardStore.strings(receipt.recipients) }
+}
+
 function stopAgent(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   if (!(params is wireMethods.AgentParams)) {
     const refusal = wireErrors.invalidParams("agent/stop", { kind: "list", list: [] })
@@ -243,6 +256,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/rewind": return controlHandlers.handleRewindSession(asked.params)
     case "session/file_restore": return controlHandlers.handleFileRestoreSession(asked.params)
     case "project/query": return projectQuery.projectQuery(asked.params, permissionDoor.toolPermissionContext())
+    case "session/board_post": return postBoard(asked.params)
     case "agent/stop": return stopAgent(asked.params)
     case "agent/resume": return resumeAgent(asked.params)
   }
@@ -250,4 +264,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "agent/stop", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/resume"]
