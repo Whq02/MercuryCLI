@@ -21,6 +21,9 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
   runnerRows.arm(runnerPorts.state().sessionId, params.capabilities.partial_rows)
   runnerRows.armHookRows()
   const live = runnerPorts.state()
+  if (!live.awaitingClaim && live.resumeOf != "" && watchBuildBehind.concourseWorker()) {
+    resumeHydration.hydrateRunner(live)
+  }
   const answer = runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: fileHistory.fileHistoryEnabled(), source: fileHistory.fileCheckpointSource() }, product.MERCURY_VERSION, shell.self())
   if (offer == null || offer.kind != "bool" || !offer.bool || answer == null || answer.kind != "map") {
     return answer
@@ -48,6 +51,7 @@ function queueWithdraw(params: json.Value): json.Value uses files, shell, screen
   if (popped == null) {
     const riding = commandQueue.popById(wirecore.text(params, "id"), clock.now())
     if (riding.popped) {
+      turnDriver.queueRows()
       return { kind: "map", map: { withdrawn: flag(true), text: jsonvalue.text(riding.text) } }
     }
     return { kind: "map", map: { withdrawn: flag(false), reason: jsonvalue.text(riding.reason == "taken" ? "taken" : "unknown") } }

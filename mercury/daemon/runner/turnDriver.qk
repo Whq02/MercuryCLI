@@ -7,6 +7,10 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       structuredIO.flush(p)
       return signalled
     }
+    if (runnerPorts.state().settling) {
+      clock.sleep(IDLE_NAP)
+      continue
+    }
     const next = nextUp()
     queueRows()
     if (next == null) {
@@ -59,7 +63,26 @@ function nextUp(): runnerPorts.Queued | null uses clock {
   if (words.length > 0 && (waiting.length == 0 || (words[0].sentAt ?? 0) <= waiting[0].at)) {
     const line = commandQueue.dequeueOperatorLine(clock.now())
     if (line != null) {
-      return inputDoor.queuedWords(line)
+      let item = inputDoor.queuedWords(line)
+      if (line.mode == "prompt" && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
+        let ids: string[] = item.id == "" ? [] : [item.id]
+        for (let i = 1; i < words.length; i += 1) {
+          const after = words[i]
+          if (after.mode != "prompt" || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
+          const taken = commandQueue.dequeueOperatorLine(clock.now())
+          if (taken == null) break
+          const joined = inputDoor.queuedWords(taken)
+          if (joined.id != "") ids.push(joined.id)
+          item.text += "\n" + joined.text
+          if (item.parts.length == 1 && joined.parts.length == 1) {
+            item.parts = [dialog.text(item.text)]
+          } else {
+            item.parts = item.parts.concat(joined.parts)
+          }
+        }
+        item.ids = ids
+      }
+      return item
     }
   }
   return runnerPorts.dequeue()
@@ -95,7 +118,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   }
   tellMcpNotices.tellSkippedProjectMcpServers(live.wire)
   tellMcpNotices.tellFailedMcpServers(live.wire)
-  runnerRows.began(turnId, live.selector, [item.kind == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
+  runnerRows.began(turnId, live.selector, item.ids != null && item.ids.length > 0 ? item.ids : [item.kind == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
   if (!live.wire) {
     for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record)]) {
       warnAtBoot.warn(line)
