@@ -241,6 +241,24 @@ function frozenHeadFor(model: string, liveHead: string): string | null uses file
   return systemPromptSections.resolveSystemPromptSections([systemPromptSections.keyedSystemPromptSection("head", () => model, () => liveHead, "project")])[0]
 }
 
+function memorySection(): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "project")
+}
+
+function environmentSection(model: string, local: bool): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.keyedSystemPromptSection(local ? "local_env" : "env_info_simple", () => model, () => computeSimpleEnvInfo(model), "project")
+}
+
+function prepareForRunner(model: string) uses files, shell, clock, random, screen {
+  if (model == "" || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE")) || turnPrompt.briefs().custom != null) return
+  const local = localPromptProfile.localPromptProfileApplies(model)
+  systemPromptSections.resolveSystemPromptSections([languageSpec(), memorySection(), environmentSection(model, local)])
+}
+
+door function prepareRunnerSections(model: string) uses files, shell, clock, random, screen {
+  jobs.kept(spawn prepareForRunner(model))
+}
+
 function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null, task: string): string[] uses files, clock, shell, screen, random {
   const recorded = recordedComposition.recordedComposition(model)
   if (recorded != null) {
@@ -262,8 +280,8 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
       systemPromptSections.keyedSystemPromptSection("local_estate", memorySwitchKey, () => localPromptProfile.localEstateSection(toolNames.includes(prompts.RECORD_CONVENTION_TOOL_NAME) ? prompts.RECORD_CONVENTION_TOOL_NAME : "", toolNames.includes(namesMemory.RETAIN_TOOL_NAME) ? namesMemory.RETAIN_TOOL_NAME : ""), "product"),
       languageSpec(),
       systemPromptSections.systemPromptSection("summarize_tool_results", () => runtimePosture.isUnattendedRun() ? null : prompts.SUMMARIZE_TOOL_RESULTS, "product"),
-      systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "project"),
-      systemPromptSections.keyedSystemPromptSection("local_env", () => model, () => computeSimpleEnvInfo(model), "project"),
+      memorySection(),
+      environmentSection(model, true),
       systemPromptSections.systemPromptSection("local_posture", () => localRuntimePostureSection(), "project"),
       missionSpec(),
       memoryAtStartSpec(localStartTask(task)),
@@ -288,8 +306,8 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     systemPromptSections.keyedSystemPromptSection("frc", () => model, () => null, "product"),
     systemPromptSections.systemPromptSection("summarize_tool_results", () => stockLaw == mercuryContract.MERCURY_HEADLESS_CONSTITUTION ? null : prompts.SUMMARIZE_TOOL_RESULTS, "product"),
     systemPromptSections.systemPromptSection("harness_map", () => harnessMap.getHarnessMapSection(), "product"),
-    systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "project"),
-    systemPromptSections.keyedSystemPromptSection("env_info_simple", () => model, () => computeSimpleEnvInfo(model), "project"),
+    memorySection(),
+    environmentSection(model, false),
     systemPromptSections.systemPromptSection("runtime_posture", () => runtimePosture.getRuntimePostureSection(), "project"),
     missionSpec(),
     memoryAtStartSpec(task),

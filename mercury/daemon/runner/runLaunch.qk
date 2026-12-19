@@ -107,6 +107,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
 }
 
 function startSessionServices() uses files, network, shell, clock, random, secrets, screen {
+  defaultSystemPrompt.prepareRunnerSections(runnerPorts.state().selector)
   lspActor.request()
   mcpClient.startConnecting()
 }
