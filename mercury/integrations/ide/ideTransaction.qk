@@ -32,13 +32,13 @@ type OpenTransactionOptions = { owner: string, intent: string, from: string, ste
 
 type NoteStepOptions = { id: string, owner: string, from: string, seat: string, step: TxStep }
 
-type NoteStepResult = { record: TxRecord | null, reason: string }
+type NoteStepResult = { record: TxRecord | null, reason: string, modelReason?: string, unresolved?: resultText.Pair[] }
 
 type FinishTransactionOptions = { id: string, owner: string, verdict: TxVerdict, unresolved?: string[], from: string }
 
 type OpenId = { id: string | null }
 
-failure TxFault { message: string }
+failure TxFault { message: string, modelMessage?: string }
 
 let rootMemo: Map<string, string> = new Map()
 let openIndex: Map<string, OpenId> = new Map()
@@ -155,7 +155,7 @@ function decodeCheck(whole: json.Value): checkCoverage.CheckTarget | null fails 
       const tests: checkCoverage.TestCoverage = whole.tests
       check.tests = tests
     } catch (e: json.Mismatch) {
-      fail TxFault { message: "invalid transaction test coverage" }
+      fail TxFault { message: txResultWords.INVALID.today, modelMessage: txResultWords.INVALID.text }
     }
   }
   return check
@@ -301,11 +301,13 @@ function readRecordFile(dir: string, file: string, root: string): TxRecord | nul
     fail TxFault { message: `EACCES: permission denied, open '${filePath}'` }
   }
   const parsed = json.parse(raw) catch {
-    fail TxFault { message: `corrupt transaction record ${filePath}: ${jsonfault.message(raw) ?? "Unexpected end of JSON input"}` }
+    const words = resultText.format(txResultWords.CORRUPT, [["path", filePath], ["detail", jsonfault.message(raw) ?? "Unexpected end of JSON input"]])
+    fail TxFault { message: words.today, modelMessage: words.text }
   }
   let record = decodeRecord(parsed)
   if (record == null) {
-    fail TxFault { message: `corrupt transaction record ${filePath}: invalid schema` }
+    const words = resultText.format(txResultWords.SCHEMA, [["path", filePath]])
+    fail TxFault { message: words.today, modelMessage: words.text }
   }
   if (record.projectRoot == "") {
     record.projectRoot = root
@@ -402,7 +404,8 @@ function noteStep(opts: NoteStepOptions): NoteStepResult uses files, shell, cloc
   const root = resolveRoot(opts.from)
   let record = getTransaction(opts.id, root)
   if (record == null) {
-    return refused(`no transaction ${opts.id}`)
+    const words = resultText.format(txResultWords.NO_RECORD, [["id", opts.id]])
+    return { record: null, reason: words.today, modelReason: words.text }
   }
   if (record.verdict != "open") {
     return refused(`transaction ${opts.id} is ${record.verdict} \u{2014} open a new transaction to keep working`)
@@ -567,26 +570,28 @@ function appendTransactionStep(mut record: TxRecord, given: TxStep): bool uses f
   return true
 }
 
-function outstandingWords(record: TxRecord): string[] uses files {
-  let out: string[] = []
+function outstandingPairs(record: TxRecord): resultText.Pair[] uses files {
+  let out: resultText.Pair[] = []
   for (const step of record.outstanding ?? []) {
     const check = step.check
     const problem = check == null ? null : check.problem
     if (problem != null && problem != "") {
-      out.push(problem)
+      out.push(resultText.data(problem))
       continue
     }
     const command = check == null ? null : check.command
     if (check == null || command == null) {
-      out.push(`The check failed (${shortStep(step)}) \u{2014} run it again.`)
+      out.push(resultText.format(txResultWords.CHECK_FAILED, [["step", shortStep(step)]]))
       continue
     }
     const local = paths.relative(filesPath.style(), record.projectRoot, check.dir) ?? check.dir
-    const dir = check.dir != record.projectRoot ? ` in ${local != "" ? local : "."}` : ""
+    const dir = check.dir != record.projectRoot ? resultText.format(txResultWords.DIR, [["dir", local != "" ? local : "."]]) : resultText.data("")
     const tests = check.tests
     const failed: string[] = tests == null ? [] : tests.failed
-    const again = tests != null && tests.complete && failed.length > 0 ? "rerun this selection or a suite covering it" : "the same command must pass"
-    out.push(`${step.outcome == "indeterminate" ? "incomplete" : "failed"}${failed.length > 0 ? ` (${failed.join(", ")})` : ""}: ${command}${dir} \u{2014} ${again}`)
+    const again = tests != null && tests.complete && failed.length > 0 ? txResultWords.REPEAT : txResultWords.PASS
+    const status = step.outcome == "indeterminate" ? txResultWords.INCOMPLETE : txResultWords.FAILURE
+    const info = resultText.data(`${failed.length > 0 ? ` (${failed.join(", ")})` : ""}: ${command}`)
+    out.push(resultText.join([status, info, dir, resultText.data(" — "), again], ""))
   }
   return out
 }
@@ -595,19 +600,23 @@ function finishTransaction(opts: FinishTransactionOptions): NoteStepResult uses 
   const root = resolveRoot(opts.from)
   let record = getTransaction(opts.id, root)
   if (record == null) {
-    return refused(`no transaction ${opts.id}`)
+    const words = resultText.format(txResultWords.NO_RECORD, [["id", opts.id]])
+    return { record: null, reason: words.today, modelReason: words.text }
   }
   if (record.verdict != "open") {
-    return refused(`transaction ${opts.id} already finished as ${record.verdict}`)
+    const words = resultText.format(txResultWords.ALREADY, [["id", opts.id], ["verdict", record.verdict]])
+    return { record: null, reason: words.today, modelReason: words.text }
   }
+  let unresolved = record.unresolved.map(resultText.data)
   if (opts.verdict != "completed") {
-    record.unresolved = record.unresolved.concat(outstandingWords(record))
+    unresolved = unresolved.concat(outstandingPairs(record))
   }
-  record.unresolved = record.unresolved.concat(opts.unresolved ?? [])
+  unresolved = unresolved.concat((opts.unresolved ?? []).map(resultText.data))
+  record.unresolved = unresolved.map(row => row.today)
   record.verdict = opts.verdict
   record.finishedAt = clock.now()
   persist(record, root)
   keepOpen(root, null)
   txAutoCapture.clearTxJournal(root)
-  return { record, reason: "" }
+  return { record, reason: "", unresolved }
 }

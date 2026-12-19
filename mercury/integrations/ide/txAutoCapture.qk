@@ -188,7 +188,8 @@ function captureIntoJournal(root: string, owner: string, given: ideTransaction.T
   if (failed.length == 0) {
     keepReminder(root, null)
   } else if (step.outcome == "failed" || step.outcome == "indeterminate" || reminderOf(root) != null) {
-    keepReminder(root, `Transaction: ${failed.length} outstanding \u{2014} ${regex.replace(WHITESPACE, ideTransaction.outstandingWords(record)[0], " ").slice(0, 200)}.`)
+    const check = regex.replace(WHITESPACE, ideTransaction.outstandingPairs(record)[0].text, " ").slice(0, 200)
+    keepReminder(root, resultText.fill(txResultWords.REMINDER.text, [["count", `${failed.length}`], ["check", check]]))
   }
 }
 

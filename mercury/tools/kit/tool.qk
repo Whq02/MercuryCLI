@@ -6,6 +6,10 @@ type Use = { program?: ProgramCall, id: string, seat: string, allowed: bool, tar
 
 type Validation = string | { today: string, text: string, schemaIssue?: bool }
 
+function validation(message: resultText.Pair): Validation {
+  return { today: message.today, text: message.text }
+}
+
 function schemaIssue(message: resultText.Pair): Validation {
   return { today: message.today, text: message.text, schemaIssue: true }
 }

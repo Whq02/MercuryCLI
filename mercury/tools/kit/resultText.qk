@@ -35,3 +35,15 @@ function render(pair: Pair, values: Slots, model?: bool): string {
 function changed(original: string, model: string): string | null {
   return model == original ? null : model
 }
+
+function data(value: string): Pair {
+  return { today: value, text: value }
+}
+
+function join(rows: Pair[], separator: string): Pair {
+  return { today: rows.map(row => row.today).join(separator), text: rows.map(row => row.text).join(separator) }
+}
+
+function append(left: Pair, right: Pair): Pair {
+  return { today: left.today + right.today, text: left.text + right.text }
+}
