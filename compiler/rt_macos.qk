@@ -893,7 +893,9 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
   syscall(46, 20, cell, 0, 0, 0, 0)
   const tty = (confined & 4) != 0
   const feed = tty ? terminal(h, confined >> 16 & 0xffff, confined >> 32 & 0xffff) : pair(h)
-  const out = feed < 0 ? feed : tty ? again(feed) : pair(h)
+  store(cell, 1)
+  const quiet = feed < 0 ? feed : tty || (confined & 8) != 0 ? 0 : syscall(105, feed & 0xffffffff, 0xffff, 0x1022, cell, 4, 0)
+  const out = quiet < 0 ? quiet : tty ? again(feed) : pair(h)
   const err = out < 0 ? out : pair(h)
   const report = err < 0 ? err : pair(h)
   const keep = report < 0 ? report : profile == 0 ? 0 : pair(h)
@@ -904,7 +906,6 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
     drop(report)
     return launched(h, cell, env, vars, profile, keep)
   }
-  store(cell, 1)
   const argv = parts == 0 ? cell + 80 : cell + 184
   if (parts > 0 && profile == 0) {
     rt_heldprocess.vector(argv, command, parts)
@@ -964,8 +965,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
   }
   const got = read(report & 0xffffffff, cell + 160, 8)
   close(report & 0xffffffff)
-  const quiet = tty || (confined & 8) != 0 ? 0 : syscall(105, feed & 0xffffffff, 0xffff, 0x1022, cell, 4, 0)
-  const failed = pid < 0 ? pid : got > 0 ? load(cell + 160) : quiet
+  const failed = pid < 0 ? pid : got > 0 ? load(cell + 160) : 0
   if (failed != 0) {
     if (profile != 0) {
       close(keep & 0xffffffff)
