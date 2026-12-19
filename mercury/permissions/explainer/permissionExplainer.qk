@@ -20,7 +20,7 @@ function extractConversationContext(history: dialog.Turn[]): string {
     if (turn.role != "assistant") {
       continue
     }
-    assistantTexts.push(turn.parts.filter(part => part.kind == "text").map(part => part.text).join(" "))
+    assistantTexts.push(turn.parts.filter(part => part.kind == "text").map(part => dialog.textOf(part)).join(" "))
   }
   const lastThree = assistantTexts.slice(max(0, assistantTexts.length - 3))
   let budget = 1000
