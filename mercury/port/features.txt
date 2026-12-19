@@ -257,7 +257,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the record after a fold · /compact or a fold near the window · sessions/transcripts/writer/sealPart.qk · not seen beside today's: the record moves to history/<end>.jsonl with its index and starts again from a part header, as today's layout (df08d97c)
 - a damaged session record · -c / -r on a record with a line that does not parse · sessions/transcripts/transcriptReader.qk · not seen beside today's: opens with today's "transcript degraded on load" words where ours refused the session (8f35fb17)
 - the API time in /cost · /cost · engine/requests/apiCallLogging.qk · not seen beside today's: Total duration (API) counts each request; it read 0 before (c53c01cc)
-- an image too big for the model · paste or attach an oversized image · engine/requests/imageValidation.qk · not seen beside today's: the turn ends before sending, in today's words (629890d0)
+- a picture that cannot fit · paste a 9 MB image that cannot be decoded, then send text · screen/composer/imagePaste.qk · equal c511a356a: the warning gives the size and the limit; the next message goes through
 - mercury://mission/current · Read mercury://mission/current · sessions/mission/missionProjection.qk · not seen beside today's (2029c7a9)
 - review artifacts and the walkthrough · Read mercury://artifact/<ra-id>, a completed interactive run that changed files · sessions/artifact-reviews/reviewStore.qk, sessions/walkthrough · not seen beside today's; the review screen and /rewind's branch are not wired yet (34cba361, 7003598e, f9b44efb)
 - a new session starts on a runner already warmed in its folder · n on the first screen; daemon.log says `warm claim acked` · daemon/concourse-workers/admit.qk · differs: seen in ours only (od-warm), not beside today's
@@ -390,7 +390,14 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Keep JavaScript variables and imports across cells. Reload local modules and keep installed packages. · Eval js · tools/engines/eval-kernels · equal (0e9495b06, 9777b6e7a; require, import, top-level await and reset)
 - Use a selected Python, the active environment or the project's .venv. · Eval py · tools/engines/eval-kernels/interpreters · equal (b265c744a, 232425740, 9777b6e7a; one probe across three cells, including a reset)
 - Run JavaScript and Python cells without Node or Python on PATH. · Eval · tools/engines/eval-kernels · bundled Node and CPython (e41b99fd7, ab21f2fca, 9777b6e7a; both return 42 in a new home)
-- paste a screenshot of any size · ctrl+v or paste an image path · screen/composer/imagePaste.qk · c511a356a, the displayed dimensions use the model's native limit
+- paste a screenshot of any size · press ctrl+v or drop a picture into the chat · screen/composer/imagePaste.qk · 3eb32a7cb: type while the picture is sized; the chip and size note use the model's native limit
+- send five large pictures together · paste their paths in one message · platform/images/requestImages.qk · 3eb32a7cb: all five fit the selected model
+- change models after a paste · stash the message with ctrl+s, use /model and send · platform/images/requestImages.qk · 3eb32a7cb: the picture fits the new model
+- send more than 20 pictures · send again after the service gives a smaller limit · platform/images/requestImages.qk · equal 14342e6cb: at 512 px, 21 of 22 pictures went through; one warning named the omission and the transcript kept the picture
+- resume a chat with a picture · send a picture, close the window and reopen the chat · platform/images/imageStore.qk · equal 5a8465b07: the next request kept the original picture after the cache file changed
+- mention a picture · type @shot.png · engine/attachments/fileAttachments.qk · 5a8465b07: even a 9.4 MB picture reaches the model at the same size as a paste
+- mention a long PDF · type @book.pdf · engine/attachments/fileAttachments.qk · 3eb32a7cb: a 300-page PDF is a reference; Read returns text without pages and pictures with pages
+- crop a WebP picture · use Read with crop and scale · platform/images/webp.qk · e6e993ab5: the lossless and lossy crops matched all 44,312 color and alpha values
 - send a picture through a hosted session · paste and send · daemon/concourse-workers/concourseDispatch.qk · equal c511a356a
 - Check Python without Node on PATH · LspRead check · tools/lsp/workspace/checkPlans · equal Pyright check and counts. The installed executable and script paths differ (e41b99fd7)
 - See project information, launch profiles and recorded coding transactions · Inspect mercury://ide · integrations/resources/adapters/ideAdapter · five live resources (e41b99fd7)
