@@ -157,6 +157,7 @@ type Fault = {
   forensics?: string,
   error?: string,
   busy?: BusySpent,
+  mediaRefusal?: mediaRefusal.MediaRefusal,
 }
 
 type BusySpent = { waits: int, busyMs: int }

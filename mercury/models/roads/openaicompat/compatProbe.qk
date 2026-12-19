@@ -149,6 +149,20 @@ function compatModelImageReading(model: string): ImageReading | null uses files,
   return supported == null ? null : { supported, source: "model" }
 }
 
+function refreshCompatModelImageReading(model: string) uses files, shell, network, clock, random, screen, secrets {
+  const resolved = compatAccounts.compatModelEndpoint(model) catch {
+    return
+  }
+  if (resolved == null || resolved.endpoint.dialect != "llamacpp") {
+    return
+  }
+  invalidateLlamacppTotalSlots(resolved.endpoint)
+  const key = compatAccounts.resolveCompatApiKey(resolved.endpoint.name) catch {
+    null
+  }
+  resolveLlamacppTotalSlots(resolved.endpoint, key?.key, resolved.wireId)
+}
+
 function compatImageRefusalWords(model: string, error: string): string | null uses files, shell, secrets {
   const reading = compatModelImageReading(model)
   const lowered = error.toLowerCase()

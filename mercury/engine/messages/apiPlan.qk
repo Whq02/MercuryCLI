@@ -272,9 +272,47 @@ function coalesceAdjacentUsers(history: dialog.Turn[]): dialog.Turn[] {
   return out
 }
 
+function holdsImage(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.some(part => part.kind == "image" || (part.kind == "result" && (part.images ?? []).length > 0))
+}
+
+function withoutImages(part: dialog.Part): dialog.Part {
+  if (part.kind == "image") {
+    return dialog.text(imageRequestFit.IMAGE_ELIDED_TEXT)
+  }
+  if (part.kind == "result" && (part.images ?? []).length > 0) {
+    return { ...part, images: null, text: part.text == "" ? imageRequestFit.IMAGE_ELIDED_TEXT : `${part.text}\n${imageRequestFit.IMAGE_ELIDED_TEXT}` }
+  }
+  return part
+}
+
+function stripImagesRefusedByStamp(history: dialog.Turn[]): dialog.Turn[] {
+  let claimed: int[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    const stamp = mediaRefusal.mediaRefusalOf(history[at])
+    if (stamp == null || !stamp.blockTypes.includes("image")) {
+      continue
+    }
+    for (let earlier = at - 1; earlier >= 0; earlier -= 1) {
+      if (!claimed.includes(earlier) && holdsImage(history[earlier])) {
+        claimed.push(earlier)
+        break
+      }
+    }
+  }
+  if (claimed.length == 0) {
+    return history
+  }
+  let out: dialog.Turn[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    out.push(claimed.includes(at) ? { ...history[at], parts: history[at].parts.map(withoutImages) } : history[at])
+  }
+  return out
+}
+
 function projectForFamily(history: dialog.Turn[]): dialog.Turn[] {
   let out: dialog.Turn[] = []
-  for (const turn of planned(history)) {
+  for (const turn of planned(stripImagesRefusedByStamp(history))) {
     if (turn.role != "user") {
       out.push(turn)
       continue
