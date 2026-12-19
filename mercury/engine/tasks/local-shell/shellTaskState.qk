@@ -18,6 +18,33 @@ let owners: string[] = []
 let lifetime = "session"
 let standing = ""
 
+let listeners: Map<string, int> = new Map()
+
+door function listen(id: string, starting: bool): int | null {
+  const task = tasks.get(id)
+  if (task == null || taskBase.isTerminalTaskStatus(task.status) || (starting && task.status != "starting")) {
+    return null
+  }
+  const ticket = jobs.signal()
+  listeners.set(id, ticket)
+  return ticket
+}
+
+function wake(mut waiting: Map<string, int>, id: string) {
+  const ticket = waiting.get(id)
+  if (ticket != null) {
+    waiting.delete(id)
+    jobs.wake(ticket)
+  }
+}
+
+function waitForChange(id: string, starting: bool, limitMs: int) uses clock {
+  const ticket = listen(id, starting)
+  if (ticket != null) {
+    clock.wait(ticket, limitMs)
+  }
+}
+
 door function enrol(task: LocalShellTaskState) {
   tasks.set(task.id, task)
 }
@@ -29,6 +56,7 @@ door function look(id: string): LocalShellTaskState | null {
 door function forget(id: string): LocalShellTaskState | null {
   const task = tasks.get(id)
   tasks.delete(id)
+  wake(listeners, id)
   views.delete(id)
   return task
 }
@@ -64,6 +92,7 @@ door function running(id: string, pid: int) {
   const task = tasks.get(id)
   if (task != null && task.status == "starting") {
     tasks.set(id, { ...task, status: "running", pid })
+    wake(listeners, id)
   }
 }
 
@@ -75,6 +104,7 @@ door function settle(id: string, code: int, killedBy: string, now: int): Glance 
   const status = killedBy == "operator" || killedBy == "agent-end" ? "killed" : code == 0 ? "completed" : "failed"
   const settled = { ...task, status, code, killedBy, endTime: now }
   tasks.set(id, settled)
+  wake(listeners, id)
   views.delete(id)
   return { status, backgrounded: task.backgrounded, code, killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
 }
