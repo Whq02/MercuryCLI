@@ -5,7 +5,7 @@ const KEYED_DOOR_COMMANDS = "BRAVE_API_KEY · TAVILY_API_KEY"
 const KEYED_DOOR_FREE_TIER = "both offer a free tier"
 const KEYED_DOOR_REMEDY = "a Brave or Tavily key lifts the keyless door's rate limit — BRAVE_API_KEY · TAVILY_API_KEY (both offer a free tier)"
 
-type SearchSourceType = "provider" | "brave" | "tavily" | "perplexity" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng" | "duckduckgo"
+type SearchSourceType = "google" | "provider" | "brave" | "tavily" | "perplexity" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng" | "duckduckgo"
 
 type SearchHit = { title: string, url: string, snippet: string, source_type: SearchSourceType }
 
