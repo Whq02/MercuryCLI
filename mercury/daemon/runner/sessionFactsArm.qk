@@ -175,6 +175,10 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: false }, parked: jsonvalue.number(0) } })
   out.set("notices", valueOf(json.stringify(unreadLedger.noticeRows())))
   out.set("mission", missionFacts())
+  const card = mission.missionCardView(processState.getSessionId())
+  if (card != null) {
+    out.set("missionCard", valueOf(json.stringify(card)))
+  }
   const kit = sessionKitPin.sessionKitOf()
   if (kit != null) {
     out.set("kit", valueOf(json.stringify(kit)))

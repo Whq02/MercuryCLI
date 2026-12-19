@@ -46,6 +46,24 @@ function queuedWords(cmd: commandQueue.QueuedCommand): runnerPorts.Queued {
   return { id: cmd.uuid ?? "", kind: "prompt", text: cmd.value, parts, priority: cmd.priority ?? "next", at: cmd.sentAt ?? 0 }
 }
 
+function missionLineOf(text: string): string | null {
+  const parsed = slashCommandParsing.parseSlashCommand(text)
+  if (parsed == null) {
+    return null
+  }
+  const found = commands.findCommand(parsed.commandName, commands.builtinCommands())
+  if (found == null || found.name != "goal") {
+    return null
+  }
+  const words = parsed.args.trim()
+  return words.length > mission.MISSION_CONDITION_MAX_LENGTH ? null : words
+}
+
+function screenCommand(row: json.Value): bool {
+  const origin = wirecore.at(row, "origin")
+  return origin != null && wirecore.text(origin, "kind") == "screen-command"
+}
+
 function accepted(ok: bool): json.Value {
   if (ok) {
     runnerQuiescence.invalidate()
@@ -62,7 +80,28 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
   if (kind == "prompt") {
     const parts = contentParts(wirecore.at(row, "content"))
     const text = contentText(parts)
-    if (runnerPorts.state().inFlight && !text.trim().startsWith("/")) {
+    const sessionId = processState.getSessionId()
+    if (!screenCommand(row)) {
+      mission.resumeMissionOnOperatorInput(sessionId)
+    }
+    const goal = missionLineOf(text)
+    if (goal != null && mission.isMissionClearKeyword(goal)) {
+      if (!runnerPorts.fresh(id)) {
+        return accepted(false)
+      }
+      mission.clearActiveMission(sessionId)
+      return accepted(true)
+    }
+    const live = runnerPorts.state()
+    const target = live.target
+    if (goal != null && goal != "" && target != null) {
+      if (runnerPorts.seen(id)) {
+        return accepted(false)
+      }
+      const directive = mission.setActiveMission(sessionId, goal, now, target, live.selector)
+      return accepted(runnerPorts.enqueue({ id, kind: "prompt", text: directive, parts: [{ kind: "text", id: "", text: directive, meta: true }], priority, at: now }))
+    }
+    if (live.inFlight && !text.trim().startsWith("/")) {
       if (!runnerPorts.fresh(id)) {
         return accepted(false)
       }

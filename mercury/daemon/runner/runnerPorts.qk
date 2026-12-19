@@ -118,6 +118,10 @@ door function capable(capabilities: wireMethods.Capabilities) {
   live.capabilities = capabilities
 }
 
+door function seen(id: string): bool {
+  return id != "" && live.received.includes(id)
+}
+
 door function fresh(id: string): bool {
   if (id == "") {
     return true

@@ -35,6 +35,23 @@ function cardStateOf(mission: ActiveMission): string {
   return mission.met ? "met" : mission.paused != null ? "paused" : "armed"
 }
 
+function missionCardView(sessionId: string): connectorTypes.MissionCardFactV1 | null uses files, shell, clock {
+  const live = getActiveMission(sessionId)
+  if (live != null) {
+    const state = cardStateOf(live)
+    const outcome = live.outcome
+    const view: connectorTypes.MissionCardFactV1 = { goal: live.condition, state, nextStep: state == "met" ? null : live.lastReason, iterations: live.iterations, setAt: dates.iso(live.setAt), updatedAt: dates.iso(clock.now()) }
+    return outcome == null ? view : { ...view, outcome }
+  }
+  const card = missionCard.readMissionCard(sessionId)
+  if (card == null) {
+    return null
+  }
+  const view: connectorTypes.MissionCardFactV1 = { goal: card.goal, state: card.state, nextStep: card.nextStep, iterations: card.iterations, setAt: card.setAt, updatedAt: card.updatedAt }
+  const outcome = card.outcome
+  return outcome == null ? view : { ...view, outcome }
+}
+
 function persistCard(sessionId: string, mission: ActiveMission, state: string): string | null uses files, shell, clock {
   const standing = missionCard.readMissionCard(sessionId)
   if (standing != null && missionCard.missionCardStands(standing.state)) {
