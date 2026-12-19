@@ -1,6 +1,6 @@
 type RetainedChoice = { modelKey: string, signOuts: int | null }
 
-function resumeModelChoiceOf(sessionId: string, workspaceDir: string): RetainedChoice | null uses files, shell, secrets, clock {
+function resumeModelChoiceOf(sessionId: string, workspaceDir: string): RetainedChoice | null uses files, shell, secrets {
   const fromRecord = concourseStore.readSessionWorkers().values().filter(r => r.sessionId == sessionId && r.keyless != true).sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0)
   if (fromRecord != null) {
     return { modelKey: fromRecord.modelKey, signOuts: fromRecord.modelSignOuts }
@@ -36,7 +36,7 @@ function resumeModelChoiceOf(sessionId: string, workspaceDir: string): RetainedC
   return retained ?? (ran == null ? null : { modelKey: retainedModel.billingSafeRetainedForm(ran), signOuts: null })
 }
 
-function resumeModelKeyOf(sessionId: string, workspaceDir: string): string | null uses files, shell, secrets, clock {
+function resumeModelKeyOf(sessionId: string, workspaceDir: string): string | null uses files, shell, secrets {
   return resumeModelChoiceOf(sessionId, workspaceDir)?.modelKey
 }
 

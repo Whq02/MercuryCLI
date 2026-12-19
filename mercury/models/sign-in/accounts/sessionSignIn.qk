@@ -1,7 +1,7 @@
 const NOT_SIGNED_IN_WORDS = "not signed in"
 const SIGN_IN_COMMAND = "/logins"
 
-function sessionSignInGate(mainModel: string): wallet.NotLoggedInGate uses files, shell, secrets, clock {
+function sessionSignInGate(mainModel: string): wallet.NotLoggedInGate uses files, shell, secrets {
   let family = sessionAccount.sessionAccountFamily(mainModel)
   if (family == null) {
     family = routeLaw.declaredRouteOf(mainModel)

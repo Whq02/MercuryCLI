@@ -199,7 +199,7 @@ function extraCaCerts(): healthReport.CheckResult uses files, shell {
   }
 }
 
-function unresolvedDefaultRow(): string | null uses files, shell, secrets, clock {
+function unresolvedDefaultRow(): string | null uses files, shell, secrets {
   if (engineModel.getUserSpecifiedModelSetting() != null) {
     return null
   }

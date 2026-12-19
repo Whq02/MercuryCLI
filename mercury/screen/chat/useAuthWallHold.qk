@@ -53,7 +53,7 @@ function decideResend(hold: HeldPrompt | null, facts: ResendFacts): "send" | "ke
   return "send"
 }
 
-function currentModel(): string uses files, shell, secrets, clock {
+function currentModel(): string uses files, shell, secrets {
   const id = focusedConnector.focusedSessionId()
   return id != "" ? daemonConnector.modelFacts(id).effective : chat.readAppState(state => state.model) ?? ""
 }
@@ -62,7 +62,7 @@ function composerText(): string {
   return chat.readAppState(state => state.composer.input.text) ?? ""
 }
 
-function observed(history: dialog.Turn[]) uses files, shell, secrets, clock {
+function observed(history: dialog.Turn[]) uses files, shell, secrets {
   const hold = authWallHold.promptBehindAuthWall(history, openedAtMs())
   if (hold == null || !firstSight(hold.errorUuid)) {
     return

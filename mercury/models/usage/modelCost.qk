@@ -115,7 +115,7 @@ function firstPartyCosts(canonical: string, promptTokens: int | null): ModelCost
   return MODEL_COSTS.get(canonical)
 }
 
-function firstPartyDefaultSetting(): string | null uses files, shell, secrets, clock {
+function firstPartyDefaultSetting(): string | null uses files, shell, secrets {
   const byDefault = engineModel.getDefaultEngineModelSetting()
   return routeLaw.declaredRouteOf(byDefault) == "anthropic" ? byDefault : null
 }

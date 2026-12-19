@@ -71,7 +71,7 @@ function notFolded(priorFailures: int | null, measuredRawTokenCount: int | null,
   return { result: null, consecutiveFailures: priorFailures, consecutiveRapidRefills: null, rapidRefillBreakerTripped: false, measuredRawTokenCount, refusal, paused: false }
 }
 
-function foldModelFor(seated: string): string uses files, shell, secrets, clock {
+function foldModelFor(seated: string): string uses files, shell, secrets {
   return helperModel.helperFoldModelId() ?? seated
 }
 

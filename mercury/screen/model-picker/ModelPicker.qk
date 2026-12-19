@@ -162,7 +162,7 @@ function ModelPicker(s: State, columns: int, tok: mercuryTokens.Tokens): string[
   return rows
 }
 
-function open(chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, secrets, clock {
+function open(chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, secrets {
   const facts = focusedConnector.modelFacts()
   const session = facts.sessionPin ?? ""
   const initial = session != "" ? session : chatting.selector != "" ? chatting.selector : facts.main

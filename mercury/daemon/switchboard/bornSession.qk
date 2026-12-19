@@ -64,7 +64,7 @@ function fallbackOf(decision: computedDefault.ComputedDefault): bootBirthFacts.F
   return decision.source == "keyless" || provider == null ? null : { setting: decision.setting, family: provider, row: decision.row }
 }
 
-function passedOverDefaultNote(): string | null uses files, shell, secrets, clock {
+function passedOverDefaultNote(): string | null uses files, shell, secrets {
   if (processState.getEngineModelOverride() != null || (flagRegistry.flagEnv("MERCURY_MODEL") ?? "") != "") {
     return null
   }
@@ -79,7 +79,7 @@ function passedOverDefaultNote(): string | null uses files, shell, secrets, cloc
   return bootBirthFacts.passedOverDefaultReceipt(saved, defaultProviderRung.defaultProviderWord(family), providerUsage.passedOverDefaultWords(saved), fallbackOf(computedDefault.computedDefault()))
 }
 
-function birthModelForSignedInFamily(resolved: string | null, screenRoad: bool): BirthModel uses files, shell, secrets, clock {
+function birthModelForSignedInFamily(resolved: string | null, screenRoad: bool): BirthModel uses files, shell, secrets {
   if (!screenRoad) {
     return { setting: resolved, receipt: null }
   }

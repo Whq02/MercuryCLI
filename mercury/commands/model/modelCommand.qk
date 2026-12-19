@@ -94,7 +94,7 @@ function seated(session: string, opened: callModelRouter.Opened, words: string |
   return `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`
 }
 
-function seatReadout(): string uses files, shell, secrets, clock {
+function seatReadout(): string uses files, shell, secrets {
   const facts = focusedConnector.modelFacts()
   const pending = facts.pendingSwitch
   return `Current model: ${engineModel.renderModelName(facts.effective)}${pending != null ? ` (switching to ${engineModel.renderModelName(pending.setting ?? engineModel.getEngineModel())} when this turn ends)` : ""}`

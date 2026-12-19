@@ -153,7 +153,7 @@ function unusable(why: string, unfetched: bool): LaneRowVerdict {
   return verdict
 }
 
-function keyLaneListState(family: string): KeyLaneList uses files, shell, secrets, clock {
+function keyLaneListState(family: string): KeyLaneList uses files, shell, secrets {
   const source = compatRoadCatalogue.rows(family).source
   if (source.kind == "live") {
     return { kind: "live", count: source.count }
@@ -166,7 +166,7 @@ function keyLaneListState(family: string): KeyLaneList uses files, shell, secret
   return { kind: "unread", reading: error == null, error }
 }
 
-function keyLaneRow(family: string): LaneRowVerdict uses files, shell, secrets, clock {
+function keyLaneRow(family: string): LaneRowVerdict uses files, shell, secrets {
   const pins = compatRoadCatalogue.rows(family).rows
   const pin = family == "meta" ? pins.find(row => !row.id.toLowerCase().endsWith("-contributor")) : pins.at(0)
   if (pin == null) {
@@ -189,7 +189,7 @@ function sameId(value: string, id: string): bool {
   return engineModel.normalizeModelStringForAPI(value).toLowerCase() == engineModel.normalizeModelStringForAPI(id).toLowerCase()
 }
 
-function pickerRowFor(family: string, rows: modelOptions.ModelOption[]): LaneRowVerdict uses files, shell, secrets, clock {
+function pickerRowFor(family: string, rows: modelOptions.ModelOption[]): LaneRowVerdict uses files, shell, secrets {
   const familyRows = rows.filter(option => !option.value.startsWith("__") && !modelOptions.isProviderActionRow(option.value) && routeLaw.declaredRouteOf(option.value) == family)
   const selectable = familyRows.filter(option => option.unavailable == null)
   if (selectable.length == 0) {
@@ -227,7 +227,7 @@ function liveKeyless(): KeylessFact {
   return { setting: chooseAModel.CHOOSE_A_MODEL_ID, why: "no provider is signed in yet \u{2014} /logins signs one in, and its newest usable row becomes the default" }
 }
 
-function signedInCredentials(): CredentialFact[] uses files, shell, secrets, clock {
+function signedInCredentials(): CredentialFact[] uses files, shell, secrets {
   const ledger = signInLedger.readSignInLedger()
   let credentials: CredentialFact[] = []
   for (const presence of providerUsage.signedInPresences()) {
@@ -237,15 +237,15 @@ function signedInCredentials(): CredentialFact[] uses files, shell, secrets, clo
   return credentials
 }
 
-function recentSignIns(): CredentialFact[] uses files, shell, secrets, clock {
+function recentSignIns(): CredentialFact[] uses files, shell, secrets {
   return orderCredentials(signedInCredentials(), defaultProviderRung.configuredDefaultProvider(), modelRegistry.PROVIDER_ORDER)
 }
 
-function mostRecentSignInFamily(): string | null uses files, shell, secrets, clock {
+function mostRecentSignInFamily(): string | null uses files, shell, secrets {
   return recentSignIns().at(0)?.family
 }
 
-function laneRow(family: string, rows: modelOptions.ModelOption[]): LaneRowVerdict uses files, shell, secrets, clock {
+function laneRow(family: string, rows: modelOptions.ModelOption[]): LaneRowVerdict uses files, shell, secrets {
   const refusal = signInRefusal.readSignInRefusal(family)
   if (refusal != null) {
     return unusable(signInRefusal.signInRefusalWords(refusal, family), false)
@@ -285,29 +285,28 @@ door function resetComputedDefaultMemo() {
   memo = null
 }
 
-door function heldComputedDefault(now: int): ComputedDefault | null {
+door function heldComputedDefault(): ComputedDefault | null {
   const held = memo
-  return held != null && held.epoch == signInLedger.signInLedgerEpoch() && held.catalogue == catalogueEpoch.catalogueEpoch() && now - held.at < MEMO_TTL_MS ? held.decision : null
+  return held != null && held.epoch == signInLedger.signInLedgerEpoch() && held.catalogue == catalogueEpoch.catalogueEpoch() && clock.ticks() - held.at < MEMO_TTL_MS * 1000000 ? held.decision : null
 }
 
-door function keepComputedDefault(decision: ComputedDefault, epoch: int, catalogue: int, now: int) {
-  memo = { at: now, epoch, catalogue, decision }
+door function keepComputedDefault(decision: ComputedDefault, epoch: int, catalogue: int) {
+  memo = { at: clock.ticks(), epoch, catalogue, decision }
 }
 
-function computedDefault(): ComputedDefault uses files, shell, secrets, clock {
+function computedDefault(): ComputedDefault uses files, shell, secrets {
   const epoch = signInLedger.signInLedgerEpoch()
   const catalogue = catalogueEpoch.catalogueEpoch()
-  const now = clock.now()
-  const held = heldComputedDefault(now)
+  const held = heldComputedDefault()
   if (held != null) {
     return held
   }
   const decision = gatherComputedDefault()
-  keepComputedDefault(decision, epoch, catalogue, now)
+  keepComputedDefault(decision, epoch, catalogue)
   return decision
 }
 
-function gatherComputedDefault(): ComputedDefault uses files, shell, secrets, clock {
+function gatherComputedDefault(): ComputedDefault uses files, shell, secrets {
   const recorded = defaultProviderRung.configuredDefaultProvider()
   const ordered = orderCredentials(signedInCredentials(), recorded, modelRegistry.PROVIDER_ORDER)
   modelOptions.read()

@@ -100,7 +100,7 @@ function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses files, 
   return { outcome: "deny", feedback: "" }
 }
 
-function explainSeed(toolName: string, input: json.Value, description: string): permissionExplainer.ExplainSeed | null uses files, shell, secrets, clock {
+function explainSeed(toolName: string, input: json.Value, description: string): permissionExplainer.ExplainSeed | null uses files, shell, secrets {
   const model = focusedConnector.modelFacts().effective
   const target = route.pick(model)
   return target == null ? null : { target, model, toolName, input, description, context: permissionExplainer.extractConversationContext(focusedConnector.records()) }

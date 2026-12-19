@@ -54,7 +54,7 @@ function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: bool): string {
   return stripHint == "" ? phrase : `${stripHint} \u{b7} ${phrase}`
 }
 
-function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets, clock {
+function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets {
   const decision = computedDefault.computedDefault()
   const keyless = engineModel.getUserSpecifiedModelSetting() == null && decision.source == "keyless"
   return { model: keyless ? decision.row : engineModel.renderModelChip(engineModel.getEngineModel()), dir: bootCardFacts.projectDisplayName(cwd) }

@@ -55,7 +55,7 @@ function postBoard(): connectorTypes.BoardPostReceiptV1 {
   return { ok: false, reason: NO_CHAT_OPEN }
 }
 
-function modelFacts(): connectorTypes.ModelFactsV1 uses files, shell, secrets, clock {
+function modelFacts(): connectorTypes.ModelFactsV1 uses files, shell, secrets {
   const main = engineModel.getEngineModel()
   return { effective: main, main, setting: null, sessionPin: null, pendingSwitch: null }
 }
