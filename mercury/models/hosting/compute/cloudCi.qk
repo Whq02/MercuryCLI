@@ -685,12 +685,12 @@ function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, c
   let gone: string | null = null
   let networkError: vastNetworkWatch.NetworkLimitError | null = null
   let thrown: string | null = null
+  let failure: string | null = null
+  let lostWords: string | null = null
   if (!claimed.ok) {
-    thrown = claimed.failure.message
+    failure = claimed.failure.message
   } else {
     owner = claimed.value
-    let failure: string | null = null
-    let lostWords: string | null = null
     try {
       code = runnerLease.active(id, () => leaseRun(opened, sink))
       reason = code == 0 ? "completed" : "failed"
@@ -704,14 +704,14 @@ function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, c
     } catch (e: runnerFollow.FollowBroken) {
       failure = e.message
     }
-    if (failure != null) {
-      code = 1
-      const limit = runnerLease.networkLimit(id)
-      if (limit != null) {
-        networkError = limit
-      } else if (runnerLease.stopped(id) || runnerLease.stoppedByOperator(id)) {
-        code = 1
-      } else if (lostWords != null) {
+  }
+  if (failure != null) {
+    code = 1
+    const limit = runnerLease.networkLimit(id)
+    if (limit != null) {
+      networkError = limit
+    } else if (!runnerLease.stopped(id) && !runnerLease.stoppedByOperator(id)) {
+      if (lostWords != null) {
         gone = lostWords
       } else {
         emit(sink, failedFields(failure))
