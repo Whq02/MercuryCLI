@@ -23,8 +23,9 @@ door function sessionIdSoFar(): string {
   return sessionId
 }
 
-door function switchSession(id: string) {
+door function switchSession(id: string) uses files, shell {
   sessionId = id
+  concurrentSessions.recordOwnSession(id)
 }
 
 function sessionIdFor(transcript: string): string {
