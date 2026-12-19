@@ -285,7 +285,9 @@ function attachedOf(w: sessionShapes.World, h: int): bool {
   return h >= 0 && w.holds[h].attached != null
 }
 
-function attachClaimed(mut w: sessionShapes.World, h: int, target: string): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function attachClaimed(mut w: sessionShapes.World, h: int, target: string): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
+  requires h >= 0 && h < w.holds.length
+{
   const holdId = w.holds[h].id
   w.holds[h].claiming.push(target)
   try {

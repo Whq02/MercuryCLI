@@ -192,7 +192,9 @@ function endDownloads(mut w: sessionShapes.World, h: int) uses files {
   endTransfers(w, guids, prompts.BROWSER_TRANSFER_BROWSER_CLOSED)
 }
 
-function sweepDownloads(mut w: sessionShapes.World, h: int) uses files, shell {
+function sweepDownloads(mut w: sessionShapes.World, h: int) uses files, shell
+  requires h >= 0 && h < w.holds.length
+{
   const downloads = w.holds[h].downloads
   if (downloads == null || w.holds.length > 1 || w.launching) {
     return

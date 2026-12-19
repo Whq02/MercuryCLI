@@ -40,7 +40,9 @@ function slice16(text: string, units: int): string {
   return text
 }
 
-function tabOf(w: sessionShapes.World, h: int, target: string): int {
+function tabOf(w: sessionShapes.World, h: int, target: string): int
+  requires h >= 0 && h < w.holds.length
+{
   const id = w.holds[h].id
   for (let i = 0; i < w.tabs.length; i += 1) {
     if (w.tabs[i].hold == id && w.tabs[i].target == target && !w.tabs[i].left) {
@@ -254,7 +256,9 @@ function answered(mut w: sessionShapes.World, h: int, id: int, response: json.Va
   }
 }
 
-function waitFor(mut w: sessionShapes.World, h: int, id: int, kind: string, target: string, session: string) {
+function waitFor(mut w: sessionShapes.World, h: int, id: int, kind: string, target: string, session: string)
+  requires h >= 0 && h < w.holds.length
+{
   w.holds[h].waits.push({ id, kind, target, session })
 }
 

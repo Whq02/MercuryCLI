@@ -70,7 +70,9 @@ function endBrowserActivity(mut w: sessionShapes.World) uses clock {
   armIdleLease(w)
 }
 
-function tempProfileDirOf(w: sessionShapes.World, h: int): string | null {
+function tempProfileDirOf(w: sessionShapes.World, h: int): string | null
+  requires h >= 0 && h < w.holds.length
+{
   const dir = w.holds[h].tempDir
   if (dir == "") {
     return null
@@ -85,7 +87,9 @@ function shellQuoted(text: string): string uses files {
   return `'${text.split("'").join("'\\''")}'`
 }
 
-function removeTempProfile(mut w: sessionShapes.World, h: int) uses files, shell {
+function removeTempProfile(mut w: sessionShapes.World, h: int) uses files, shell
+  requires h >= 0 && h < w.holds.length
+{
   const dir = w.holds[h].tempDir
   folders.remove(dir) catch {}
   w.holds[h].tempDir = ""
@@ -98,7 +102,9 @@ function removeTempProfile(mut w: sessionShapes.World, h: int) uses files, shell
   }
 }
 
-function childExited(w: sessionShapes.World, h: int): bool uses shell {
+function childExited(w: sessionShapes.World, h: int): bool uses shell
+  requires h >= 0 && h < w.holds.length
+{
   const child = w.holds[h].child
   if (child < 0) {
     return true
@@ -111,7 +117,9 @@ function childExited(w: sessionShapes.World, h: int): bool uses shell {
   }
 }
 
-function endChild(mut w: sessionShapes.World, h: int) uses files, network, shell {
+function endChild(mut w: sessionShapes.World, h: int) uses files, network, shell
+  requires h >= 0 && h < w.holds.length
+{
   if (w.holds[h].child >= 0) {
     shell.stop(w.holds[h].child)
     w.holds[h].child = -1
@@ -123,7 +131,9 @@ function endChild(mut w: sessionShapes.World, h: int) uses files, network, shell
   removeTempProfile(w, h)
 }
 
-function childGone(w: sessionShapes.World, h: int): bool uses shell {
+function childGone(w: sessionShapes.World, h: int): bool uses shell
+  requires h >= 0 && h < w.holds.length
+{
   return !w.holds[h].connected || childExited(w, h)
 }
 
@@ -545,7 +555,9 @@ function approvedOriginList(w: sessionShapes.World): string[] {
   return w.approvedOrigins
 }
 
-function closeHoldNetwork(w: sessionShapes.World, h: int) uses network {
+function closeHoldNetwork(w: sessionShapes.World, h: int) uses network
+  requires h >= 0 && h < w.holds.length
+{
   metadataProxy.close(w.holds[h].proxy)
 }
 
