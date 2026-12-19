@@ -34,6 +34,7 @@ let promptLists: Map<string, json.Value[]> = new Map()
 let watching = false
 let listReads: Map<string, int> = new Map()
 let clientsChanged = 0
+let terminalStreaks: Map<string, int> = new Map()
 
 door function begin(now: int): bool {
   const first = !begun
@@ -288,13 +289,40 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: s
     }
     return answer
   }
-  if (mcpServerRecords.transportOf(conn.config) == "sse") {
-    return mcpSse.exchange(conn, message, id, limitMs, seat)
-  }
   if (mcpServerRecords.transportOf(conn.config) == "ws") {
     return wsTransport.exchange(conn, message, id, limitMs, seat)
   }
-  return mcpHttp.exchange(conn, message, id, limitMs, seat)
+  const answer = mcpServerRecords.transportOf(conn.config) == "sse" ? mcpSse.exchange(conn, message, id, limitMs, seat) : mcpHttp.exchange(conn, message, id, limitMs, seat)
+  const streak = noteTransportError(conn.name, transportErrorOf(answer))
+  if (streak >= mcpLimits.TERMINAL_ERROR_LIMIT) {
+    clearServerCache(conn.name)
+    keep(fresh(conn.name, conn.config, "pending"))
+  }
+  return answer
+}
+
+function transportErrorOf(answer: Answer): string | null {
+  if (answer.kind == "ended") {
+    return "terminated"
+  }
+  if (answer.kind == "http" || answer.kind == "timeout" || answer.kind == "auth" || answer.kind == "expired") {
+    const frame = answer.frame
+    return frame != null && frame.kind == "string" ? frame.string : answer.kind
+  }
+  return null
+}
+
+door function noteTransportError(name: string, message: string | null): int {
+  if (message == null) {
+    return terminalStreaks.get(name) ?? 0
+  }
+  const streak = mcpLimits.TERMINAL_ERROR_SUBSTRINGS.some(part => message.includes(part)) ? (terminalStreaks.get(name) ?? 0) + 1 : 0
+  if (streak >= mcpLimits.TERMINAL_ERROR_LIMIT) {
+    terminalStreaks.delete(name)
+  } else {
+    terminalStreaks.set(name, streak)
+  }
+  return streak
 }
 
 function wake(conn: Conn): string uses files, network, shell, clock, random, secrets, screen {
@@ -939,6 +967,12 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
   }
   if (answer.kind == "expired") {
     fail McpSessionExpired { serverName: conn.name }
+  }
+  if (answer.kind == "ended") {
+    fail Failed { message: prompts.mcpToolStreamEnded(tool, conn.name) }
+  }
+  if (answer.kind == "http") {
+    fail Failed { message: prompts.mcpToolUnknownOutcome(tool, conn.name) }
   }
   const error = rpcError(answer.frame)
   if (error != null) {

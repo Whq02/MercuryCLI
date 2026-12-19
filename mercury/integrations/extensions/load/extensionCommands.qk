@@ -82,5 +82,5 @@ function extensionPrompt(skill: loadSkillsDir.Skill, args: string, use: tool.Use
     text = text.split("${MERCURY_SKILL_DIR}").join(skill.skillRoot.split("\\").join("/"))
   }
   text = text.split("${MERCURY_SESSION_ID}").join(processState.getSessionId())
-  return promptShellExecution.executeShellCommandsInPrompt(text, use)
+  return promptShellExecution.executeShellCommandsInPrompt(text, use, skill.allowedTools, skill.shell)
 }
