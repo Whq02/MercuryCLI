@@ -22,6 +22,8 @@ type SelfHosted = {
 }
 type Silence = { plan: SelfHosted, probe: Probe | null, firstMs: int, since: int, fenceAt: int, due: int, extended: bool }
 
+type Replay = { payload: string, words: string }
+
 type Stream = {
   done: bool,
   target: route.Target,
@@ -52,6 +54,7 @@ type Stream = {
   dump: wireDumpReader.WireReader | null,
   again: Again | null,
   replay: { at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int } | null,
+  retryHistory?: ((payload: string, fault: dialog.Fault) => Replay | null),
   via: int,
   tally: streamCutForensics.Tally,
   follow: Follow | null,
@@ -505,8 +508,9 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     if (fault != null) {
       const refused = refusal(s, p, fault)
       const replay = s.replay
-      if (replay != null) {
-        const next = openrouterReplay.mixedUpstreamRetry(replay.payload, refused)
+      const retryHistory = s.retryHistory
+      if (replay != null && retryHistory != null) {
+        const next = retryHistory(replay.payload, refused)
         if (next != null) {
           shut(s)
           s.replay = null

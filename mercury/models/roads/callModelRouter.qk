@@ -216,7 +216,9 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road, domain), systemText, nativeWebSearch }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
   }
   if (target.family == "openrouter" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
+    let stream = driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
+    stream.retryHistory = openrouterReplay.mixedUpstreamRetry
+    return stream
   }
   if (target.family == "openai-compat" && target.wire == "responses") {
     return driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)

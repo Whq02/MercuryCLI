@@ -1,6 +1,4 @@
-type Replay = { payload: string, words: string }
-
-function mixedUpstreamRetry(payload: string, fault: dialog.Fault): Replay | null {
+function mixedUpstreamRetry(payload: string, fault: dialog.Fault): driver.Replay | null {
   if (fault.status != 400 || !fault.message.toLowerCase().includes("encrypted reasoning or compaction content from multiple providers")) {
     return null
   }
