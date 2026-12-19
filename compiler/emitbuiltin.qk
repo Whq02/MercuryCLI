@@ -1,6 +1,11 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].target
   const row = doortable.called(t.doors, target)
+  if (target == "#clock.steady") {
+    ilist.heap(p)
+    ilist.call(p, "rt_os.steady", 1)
+    return
+  }
   if (row.name == "system.callback") {
     ilist.func(p, callbackAbi.PREFIX + t.nodes[t.nodes[t.nodes[id].kids[1]].ref].target)
     return
