@@ -20,7 +20,9 @@ function pageAt(w: sessionShapes.World, h: int, target: string): int {
   return -1
 }
 
-function pageOfSession(w: sessionShapes.World, h: int, session: string): int {
+function pageOfSession(w: sessionShapes.World, h: int, session: string): int
+  requires h >= 0 && h < w.holds.length
+{
   const pages = w.holds[h].pages
   for (let i = 0; i < pages.length; i += 1) {
     if (pages[i].closed) {

@@ -13,7 +13,9 @@ function hold(w: sessionShapes.World, id: int): int {
   return -1
 }
 
-function post(mut w: sessionShapes.World, h: int, session: string, method: string, params: string): int uses network, random, secrets {
+function post(mut w: sessionShapes.World, h: int, session: string, method: string, params: string): int uses network, random, secrets
+  requires h >= 0 && h < w.holds.length
+{
   const id = w.holds[h].seq
   w.holds[h].seq += 1
   if (!w.holds[h].connected) {
@@ -122,7 +124,9 @@ function pump(mut w: sessionShapes.World, h: int, until: int) uses files, networ
   pumpFor(w, h, until, -1)
 }
 
-function pumpFor(mut w: sessionShapes.World, h: int, until: int, awaited: int): json.Value uses files, network, shell, clock, random, secrets {
+function pumpFor(mut w: sessionShapes.World, h: int, until: int, awaited: int): json.Value uses files, network, shell, clock, random, secrets
+  requires h >= 0 && h < w.holds.length
+{
   const holdId = w.holds[h].id
   let wire = w.holds[h].wire
   const messages = cdpSocket.poll(wire, until)

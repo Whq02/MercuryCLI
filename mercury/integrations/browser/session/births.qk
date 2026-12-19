@@ -218,7 +218,10 @@ function frameTree(mut w: sessionShapes.World, h: int, p: int, tree: json.Value,
   }
 }
 
-function newPage(mut w: sessionShapes.World, h: int, target: string, session: string, url: string, kit: sessionShapes.PageKit, birth: sessionShapes.Birth | null): int {
+function newPage(mut w: sessionShapes.World, h: int, target: string, session: string, url: string, kit: sessionShapes.PageKit, birth: sessionShapes.Birth | null): int
+  requires h >= 0 && h < w.holds.length
+  ensures result == w.holds[h].pages.length - 1
+{
   w.holds[h].pages.push({
     target, session, url, frames: [{ id: target, parent: "", url, name: "", loader: "", events: [], started: false, session }], contexts: [], requests: [], viewport: null,
     closed: false, crashed: false, kit, wiring: sessionShapes.newWiring(), birth, observe: null, mend: null, opening: null, consoleWaits: [], shown: "", emulation: null,
@@ -286,7 +289,9 @@ function bornAttached(mut w: sessionShapes.World, h: int, session: string, info:
   armAttached(w, h, newPage(w, h, cdp.text(info, "targetId"), session, cdp.text(info, "url"), kit, birth))
 }
 
-function bornPage(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses files, network, shell, clock, random, secrets {
+function bornPage(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses files, network, shell, clock, random, secrets
+  requires h >= 0 && h < w.holds.length
+{
   if (w.holds[h].attached != null) {
     bornAttached(w, h, session, info)
     return
@@ -563,7 +568,9 @@ function watchBirths(mut w: sessionShapes.World, h: int, downloads: sessionShape
   }
 }
 
-function pageDetached(mut w: sessionShapes.World, h: int, session: string) uses files, network, shell, clock, random, secrets {
+function pageDetached(mut w: sessionShapes.World, h: int, session: string) uses files, network, shell, clock, random, secrets
+  requires h >= 0 && h < w.holds.length
+{
   for (let p = 0; p < w.holds[h].pages.length; p += 1) {
     if (w.holds[h].pages[p].session == session) {
       if (w.holds[h].pages[p].birth != null) {
