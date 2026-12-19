@@ -1,4 +1,3 @@
-const COMPANION_SYSTEMS = ["macos", "windows"]
 const NO_RELEASE = regex.compile("^server [^:]+: no release for \\S+$", "")
 
 type BundledExtension = { name: string, root: string, defaultOn: bool, metadata: bundledContent.BundledMetadata }
@@ -69,18 +68,12 @@ function shippedFilesOf(name: string): [string, string][] | null {
 function bundledRoster(): BundledExtension[] uses files, shell {
   let out: BundledExtension[] = []
   for (const metadata of bundledContent.BUNDLED_METADATA) {
-    if (companionOf(metadata) != "" && !COMPANION_SYSTEMS.includes(files.system())) {
-      continue
-    }
     out.push({ name: metadata.name, root: payloadRoot(metadata.name, metadata.digest), defaultOn: metadata.name != "mercury-media" && metadata.name != "paraphrase", metadata })
   }
   return out
 }
 
 function bundledCompanion(kind: string): string | null uses files {
-  if (!COMPANION_SYSTEMS.includes(files.system())) {
-    return null
-  }
   for (const metadata of bundledContent.BUNDLED_METADATA) {
     if (companionOf(metadata) == kind) {
       return metadata.name
