@@ -284,7 +284,9 @@ function kept(text: string, at: int, end: int): int {
   return split + 1 < stop ? 2 : 3
 }
 
-function step(text: string, at: int): int {
+function step(text: string, at: int): int
+  requires at >= 0 && at < text.length
+{
   const c = text.charCodeAt(at)
   if (c < 128) {
     if (c < 32 || c == 127 || at + 1 >= text.length || text.charCodeAt(at + 1) < 128) {
@@ -296,7 +298,9 @@ function step(text: string, at: int): int {
   return grapheme.next(text, at)
 }
 
-function measure(text: string, at: int, end: int): int {
+function measure(text: string, at: int, end: int): int
+  requires at >= 0 && at < text.length
+{
   const c = text.charCodeAt(at)
   if (c < 128 && end == at + 1) {
     return c < 32 || c == 127 ? 0 : 1
@@ -321,7 +325,9 @@ door function joinWith(cells: int) {
   joining = cells
 }
 
-function blank(text: string, at: int): bool {
+function blank(text: string, at: int): bool
+  requires at >= 0 && at < text.length
+{
   const c = text.charCodeAt(at)
   if (c == 9) {
     return true
@@ -332,7 +338,9 @@ function blank(text: string, at: int): bool {
   return at + 1 >= text.length || text.charCodeAt(at + 1) < 128 || grapheme.next(text, at) == at + 1
 }
 
-function control(text: string, at: int): bool {
+function control(text: string, at: int): bool
+  requires at >= 0 && at < text.length
+{
   const c = text.charCodeAt(at)
   if (c < 32 || c == 127) {
     return true
