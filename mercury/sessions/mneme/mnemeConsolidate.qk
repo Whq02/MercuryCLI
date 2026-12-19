@@ -874,6 +874,7 @@ function consolidateLocked(dir: string, now: int, rewriter: MnemeRewriter | null
   }
   const tidy = tidyUp(dir, now, touched)
   mnemeFrontPage.publishFrontPage(dir, now)
+  mnemeIndex.ensureEmbedIndexInBackground(dir)
   if (unlinkConsumedFiles(consumed.files) == 0) {
     unlinkBatchManifests([manifestPath].concat(consumed.staleManifests))
   }

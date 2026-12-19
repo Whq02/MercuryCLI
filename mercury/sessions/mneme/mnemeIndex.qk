@@ -1,6 +1,12 @@
 const INDEX_DIR = ".index"
 const INDEX_FILE = "embeddings.json"
 const INDEX_VERSION = 3
+const INDEX_BUILDING_WORDS = "index building\u{2026}"
+const VECTOR_SCALE: float = 100000
+const BUILD_CHUNK = 4
+const EMBED_ENGINE = "an embedding engine that encodes GGUF BERT models, as today's gguf-bert does from its native pack"
+
+failure NotYet { asked: string }
 
 type EmbeddingIndexRow = { key: string, h: string, v: float[] }
 
@@ -16,9 +22,16 @@ type EnsureOutcome = { built: bool, reused: bool, rows: int, ms: int, reason: st
 
 type EngineStatus = { state: "ok", model: string, dimension: int } | { state: "off", note: string }
 
+type LoadedEngine = { path: string, model: string, dimension: int }
+
+type EmbedSearchRow = { key: string, sim: float }
+
+type Unembedded = { key: string, text: string, h: string }
+
 type Cached = { path: string, stamp: string, file: EmbeddingIndexFile | null }
 
 let fileCache: Cached | null = null
+let building: string[] = []
 
 door function cachedFile(path: string, stamp: string): Cached | null {
   const held = fileCache
@@ -27,6 +40,82 @@ door function cachedFile(path: string, stamp: string): Cached | null {
 
 door function cache(next: Cached) {
   fileCache = next
+}
+
+door function startBuilding(path: string): bool {
+  if (building.includes(path)) {
+    return false
+  }
+  building.push(path)
+  return true
+}
+
+door function endBuilding(path: string) {
+  building = building.filter(one => one != path)
+}
+
+door function buildingNow(path: string): bool {
+  return building.includes(path)
+}
+
+function embedIndexBuilding(dir: string): bool uses files {
+  return buildingNow(indexPath(dir))
+}
+
+function loadEmbedIndexEngine(): LoadedEngine | null {
+  match (embedModels.describeSemanticReadiness()) {
+    { state: "ok", path, model, dimension } => {
+      return { path, model, dimension }
+    },
+    _ => {
+      return null
+    }
+  }
+}
+
+function embedTexts(engine: LoadedEngine, texts: string[], isQuery: bool): float[][] fails NotYet {
+  fail NotYet { asked: `${EMBED_ENGINE} (asked for ${isQuery ? "a query" : `${texts.length} fact(s)`} with ${engine.path})` }
+}
+
+function roundVector(v: float[]): float[] {
+  return v.map(x => Math.round(x * VECTOR_SCALE) / VECTOR_SCALE)
+}
+
+function cosine(a: float[], b: float[]): float {
+  let sum: float = 0
+  for (let i = 0; i < a.length && i < b.length; i += 1) {
+    sum += a[i] * b[i]
+  }
+  return sum
+}
+
+function byKey(a: EmbeddingIndexRow, b: EmbeddingIndexRow): int {
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+}
+
+function searchEmbedIndex(query: string, index: EmbeddingIndexFile, engineStatus: EngineStatus, limit: int): EmbedSearchRow[] {
+  const load = loadEmbedIndexEngine()
+  if (load == null || engineStatus.state != "ok" || index.model != load.model || index.dimension != load.dimension) {
+    return []
+  }
+  const asked = embedTexts(load, [query], true) catch {
+    return []
+  }
+  if (asked.length == 0) {
+    return []
+  }
+  const q = roundVector(asked[0])
+  if (q.length != index.dimension) {
+    return []
+  }
+  let out: EmbedSearchRow[] = []
+  for (const row of index.rows) {
+    if (row.v.length == index.dimension) {
+      out.push({ key: row.key, sim: cosine(q, row.v) })
+    }
+  }
+  out.sort((a, b) => a.sim > b.sim ? -1 : a.sim < b.sim ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+  return limit < 0 ? out : out.slice(0, limit)
 }
 
 function indexPath(dir: string): string uses files {
@@ -44,7 +133,8 @@ function embedIndexOffNote(): string uses files, shell {
 }
 
 function embedIndexEngineStatus(): EngineStatus uses files, shell {
-  return { state: "off", note: embedIndexOffNote() }
+  const load = loadEmbedIndexEngine()
+  return load == null ? { state: "off", note: embedIndexOffNote() } : { state: "ok", model: load.model, dimension: load.dimension }
 }
 
 function digits(text: string, from: int, hex: bool): bool {
@@ -125,13 +215,17 @@ function decodeIndexFile(raw: json.Value): EmbeddingIndexFile | null {
   return { version: INDEX_VERSION, model: model.string, dimension: dimension.int, rows }
 }
 
+function embedIndexStamp(dir: string): string uses files {
+  const st = files.stat(indexPath(dir)) catch {
+    return ""
+  }
+  return `${st.modified}:${st.size}`
+}
+
 function readEmbedIndex(dir: string): EmbeddingIndexFile | null uses files {
   const path = indexPath(dir)
-  let stamp = ""
-  try {
-    const st = files.stat(path)
-    stamp = `${st.modified}:${st.size}`
-  } catch (e: files.NotFound | files.Denied) {
+  const stamp = embedIndexStamp(dir)
+  if (stamp == "") {
     return null
   }
   const held = cachedFile(path, stamp)
@@ -216,22 +310,111 @@ function embedIndexFreshness(index: EmbeddingIndexFile | null, facts: IndexedFac
   return { current: true, reason: "current", rows: index.rows.length }
 }
 
-function rebuildEmbedIndex(): RebuildOutcome uses files, shell {
-  return { built: false, rows: 0, ms: 0, reason: embedIndexOffNote() }
+function rebuildEmbedIndex(dir: string, facts: IndexedFact[]): RebuildOutcome uses files, shell, clock, random {
+  const path = indexPath(dir)
+  if (!startBuilding(path)) {
+    return { built: false, rows: 0, ms: 0, reason: INDEX_BUILDING_WORDS }
+  }
+  const outcome = rebuildNow(dir, facts)
+  endBuilding(path)
+  return outcome
 }
 
-function ensureEmbedIndex(dir: string, given: IndexedFact[] | null = null): EnsureOutcome uses files, shell {
+function rebuildNow(dir: string, facts: IndexedFact[]): RebuildOutcome uses files, shell, clock, random {
+  const t0 = clock.now()
+  const load = loadEmbedIndexEngine()
+  if (load == null) {
+    return { built: false, rows: 0, ms: 0, reason: embedIndexOffNote() }
+  }
+  const prior = readEmbedIndex(dir)
+  let byDigest: Map<string, float[]> = new Map()
+  if (prior != null && prior.model == load.model && prior.dimension == load.dimension) {
+    for (const row of prior.rows) {
+      byDigest.set(row.h, row.v)
+    }
+  }
+  let rows: EmbeddingIndexRow[] = []
+  let todo: Unembedded[] = []
+  for (const fact of facts) {
+    const h = textDigest(fact.text)
+    const kept = byDigest.get(h)
+    if (kept != null) {
+      rows.push({ key: fact.key, h, v: kept })
+    } else {
+      todo.push({ key: fact.key, text: fact.text, h })
+    }
+  }
+  for (let at = 0; at < todo.length; at += BUILD_CHUNK) {
+    const chunk = todo.slice(at, at + BUILD_CHUNK)
+    const vectors = embedTexts(load, chunk.map(one => one.text), false) catch (e: NotYet) {
+      return { built: false, rows: 0, ms: clock.now() - t0, reason: `the engine refused a fact: ${e.asked}` }
+    }
+    for (let i = 0; i < chunk.length; i += 1) {
+      rows.push({ key: chunk[i].key, h: chunk[i].h, v: roundVector(i < vectors.length ? vectors[i] : []) })
+    }
+  }
+  if (rows.some(row => row.v.length != load.dimension)) {
+    return { built: false, rows: 0, ms: clock.now() - t0, reason: "the engine answered a vector of the wrong size" }
+  }
+  rows.sort(byKey)
+  const file: EmbeddingIndexFile = { version: INDEX_VERSION, model: load.model, dimension: load.dimension, rows }
+  if (!mnemeLibrary.publishLibraryFile(indexPath(dir), json.stringify(file))) {
+    return { built: false, rows: 0, ms: clock.now() - t0, reason: `the index write failed: ${indexPath(dir)} could not be written` }
+  }
+  return { built: true, rows: rows.length, ms: clock.now() - t0, reason: todo.length > 0 ? `embedded ${todo.length} fact(s), kept ${rows.length - todo.length}` : `kept ${rows.length} fact(s)` }
+}
+
+function ensureEmbedIndex(dir: string, given: IndexedFact[] | null = null): EnsureOutcome uses files, shell, clock, random {
   const facts = given ?? libraryFacts(dir)
   const index = readEmbedIndex(dir)
   const freshness = embedIndexFreshness(index, facts)
   if (freshness.current && index != null) {
     return { built: false, reused: true, rows: index.rows.length, ms: 0, reason: "current" }
   }
-  const outcome = rebuildEmbedIndex()
+  const outcome = rebuildEmbedIndex(dir, facts)
   return { built: outcome.built, reused: false, rows: outcome.rows, ms: outcome.ms, reason: outcome.reason }
 }
 
-function recallRankingWords(): string {
-  const ready = embedModels.describeSemanticReadiness()
-  return ready.state == "word-only" ? embedModels.WORD_MATCH_ONLY_WORDS : `semantic + word match (${ready.model})`
+function appendFactToEmbedIndex(dir: string, fact: IndexedFact): bool uses files, shell, clock, random {
+  const index = readEmbedIndex(dir)
+  if (index == null) {
+    return false
+  }
+  const load = loadEmbedIndexEngine()
+  if (load == null || index.model != load.model) {
+    return false
+  }
+  const vectors = embedTexts(load, [fact.text], false) catch {
+    return false
+  }
+  const v = roundVector(vectors.length > 0 ? vectors[0] : [])
+  if (v.length != index.dimension) {
+    return false
+  }
+  const current = readEmbedIndex(dir) ?? index
+  let rows = current.rows.filter(row => row.key != fact.key)
+  rows.push({ key: fact.key, h: textDigest(fact.text), v })
+  rows.sort(byKey)
+  const file: EmbeddingIndexFile = { version: INDEX_VERSION, model: current.model, dimension: current.dimension, rows }
+  return mnemeLibrary.publishLibraryFile(indexPath(dir), json.stringify(file))
+}
+
+door function appendFactInBackground(dir: string, fact: IndexedFact) uses files, shell, clock, random {
+  jobs.kept(spawn appendFactToEmbedIndex(dir, fact))
+}
+
+door function ensureEmbedIndexInBackground(dir: string) uses files, shell, clock, random {
+  jobs.kept(spawn ensureEmbedIndex(dir, null))
+}
+
+function recallRankingWords(): string uses files, shell {
+  match (embedModels.describeSemanticReadiness()) {
+    { state: "ok", model } => {
+      const dir = mnemePaths.mnemeLibraryDir()
+      return dir != null && embedIndexBuilding(dir) ? `${embedModels.WORD_MATCH_ONLY_WORDS} (${INDEX_BUILDING_WORDS})` : `semantic + word match (${model})`
+    },
+    _ => {
+      return embedModels.WORD_MATCH_ONLY_WORDS
+    }
+  }
 }

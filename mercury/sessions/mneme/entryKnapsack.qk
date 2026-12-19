@@ -13,6 +13,7 @@ type ChannelHit = { score: float, names: int, latest: int }
 const MEMORY_AT_START_HEADING = "# Memory at start"
 const EARLIER_NOTE_HEADING = "## An earlier note left"
 const FUSE_K = 60
+const SEMANTIC_CHUNKS = 4
 const ZERO: float = 0
 const ONE: float = 1
 
@@ -94,14 +95,16 @@ function historicalMark(names: int, latest: int): string {
   return ` [historical \u{2014} names beta.${names}; the library's latest cycle is beta.${latest}; not a current obligation]`
 }
 
-function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int): Map<string, ChannelHit> {
+function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int, dir: string, semantic: bool): Map<string, ChannelHit> uses files, shell {
   let scores: Map<string, ChannelHit> = new Map()
   if (text.trim() == "") {
     return scores
   }
   const units = text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "")
-  for (const chunk of entryState.stateQueryChunks(units, 16)) {
-    const hits = mnemeLookup.automaticMemoryCandidates(chunk, pool, [], now, -1, true)
+  const chunks = entryState.stateQueryChunks(units, 16)
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index]
+    const hits = mnemeLookup.automaticMemoryCandidates(chunk, pool, [], now, -1, true, dir, semantic && index < SEMANTIC_CHUNKS)
     for (let rank = 0; rank < hits.length; rank += 1) {
       const hit = hits[rank]
       const score = ONE / (FUSE_K + rank + 1)
@@ -114,8 +117,9 @@ function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int
   return scores
 }
 
-function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], now: int): Map<string, float> {
+function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], now: int, dir: string): Map<string, float> uses files, shell {
   let words: Map<string, float> = new Map()
+  let meaning: Map<string, float> = new Map()
   for (const chunk of [...new Set(chunks)]) {
     let lexical = mnemeLookup.scoreCandidates(chunk, pool, now).filter(row => row.score > ZERO)
     lexical.sort((a, b) => a.score > b.score ? -1 : a.score < b.score ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -124,6 +128,15 @@ function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], no
       const known = words.get(lexical[rank].id) ?? ZERO
       words.set(lexical[rank].id, score > known ? score : known)
     }
+    const ranked = mnemeLookup.semanticRanking(chunk, pool, dir)
+    for (let rank = 0; rank < ranked.length; rank += 1) {
+      const score = ONE / (FUSE_K + rank + 1)
+      const known = meaning.get(ranked[rank]) ?? ZERO
+      meaning.set(ranked[rank], score > known ? score : known)
+    }
+  }
+  for (const [id, score] of meaning) {
+    words.set(id, (words.get(id) ?? ZERO) + score)
   }
   return words
 }
@@ -143,10 +156,11 @@ function byScore(a: StartScored, b: StartScored): int {
   return a.candidate.lookup.id < b.candidate.lookup.id ? -1 : a.candidate.lookup.id > b.candidate.lookup.id ? 1 : 0
 }
 
-function chooseAtStart(candidates: StartCandidate[], chunks: string[], limit: int, pinnedChars: int, now: int, prompt: string): StartChoice uses files {
+function chooseAtStart(candidates: StartCandidate[], chunks: string[], limit: int, pinnedChars: int, now: int, prompt: string): StartChoice uses files, shell {
   const pool = candidates.map(candidate => candidate.lookup)
-  const promptHits = taskChannel(prompt, pool, now)
-  const fallback: Map<string, float> = promptHits.size > 0 ? new Map() : channelScores(chunks, pool, now)
+  const dir = mnemePaths.mnemeLibraryDir() ?? ""
+  const promptHits = taskChannel(prompt, pool, now, dir, true)
+  const fallback: Map<string, float> = promptHits.size > 0 ? new Map() : channelScores(chunks, pool, now, dir)
   let scored: StartScored[] = []
   for (const candidate of candidates) {
     const id = candidate.lookup.id

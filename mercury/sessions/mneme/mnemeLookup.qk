@@ -6,6 +6,21 @@ type Scored = { id: string, text: string, pinned: bool, score: float, useCount: 
 
 type AutomaticHit = { id: string, score: float, admission: string, names: int, latest: int }
 
+type SemanticHit = { id: string, sim: float }
+
+type SemanticRead = { hits: SemanticHit[], scores: Map<string, float> }
+
+type ScoredQueries = { key: string, queries: string[], scores: Map<string, float>[] }
+
+const LOOKUP_LIMIT = 5
+const SEMANTIC_POOL = 16
+const SEMANTIC_MIN_SIM = 0.45
+const SEMANTIC_TIE_WIDTH = 0.02
+const SEMANTIC_FLOOR = 0.62
+const SCORED_QUERIES = 16
+
+let scoredQueries: ScoredQueries = { key: "", queries: [], scores: [] }
+
 const MAX_QUERY_TOKENS = 16
 const BM25_K1 = 1.2
 const BM25_B = 0.75
@@ -200,6 +215,164 @@ function fuseRankings(rankings: string[][]): string[] {
   return ranked
 }
 
+door function scoredQuery(key: string, query: string): Map<string, float> | null {
+  if (scoredQueries.key != key) {
+    return null
+  }
+  const at = scoredQueries.queries.indexOf(query)
+  return at < 0 ? null : scoredQueries.scores[at]
+}
+
+door function keepScoredQuery(key: string, query: string, scores: Map<string, float>) {
+  let queries: string[] = []
+  let kept: Map<string, float>[] = []
+  if (scoredQueries.key == key) {
+    for (let at = 0; at < scoredQueries.queries.length; at += 1) {
+      if (scoredQueries.queries[at] != query) {
+        queries.push(scoredQueries.queries[at])
+        kept.push(scoredQueries.scores[at])
+      }
+    }
+  }
+  queries.push(query)
+  kept.push(scores)
+  if (queries.length > SCORED_QUERIES) {
+    queries = queries.slice(1)
+    kept = kept.slice(1)
+  }
+  scoredQueries = { key, queries, scores: kept }
+}
+
+function semanticRead(query: string, pool: LookupCandidate[], dir: string): SemanticRead uses files, shell {
+  let scores: Map<string, float> = new Map()
+  if (dir == "") {
+    return { hits: [], scores }
+  }
+  const index = mnemeIndex.readEmbedIndex(dir)
+  if (index == null) {
+    return { hits: [], scores }
+  }
+  let digests: Map<string, string> = new Map()
+  for (const row of index.rows) {
+    digests.set(row.key, row.h)
+  }
+  let byKey: Map<string, string> = new Map()
+  for (const candidate of pool) {
+    const key = candidate.seq >= 0 ? `seq:${candidate.seq}` : candidate.id
+    if (digests.get(key) == mnemeIndex.textDigest(candidate.text)) {
+      byKey.set(key, candidate.id)
+    }
+  }
+  let all: SemanticHit[] = []
+  for (const row of mnemeIndex.searchEmbedIndex(query, index, mnemeIndex.embedIndexEngineStatus(), -1)) {
+    const id = byKey.get(row.key)
+    if (id != null) {
+      all.push({ id, sim: row.sim })
+      scores.set(id, row.sim)
+    }
+  }
+  const hits = all.slice(0, SEMANTIC_POOL)
+  if (hits.length == 0) {
+    return { hits: [], scores }
+  }
+  let sum = ZERO
+  for (const hit of hits) {
+    sum += hit.sim
+  }
+  const mean = sum / hits.length
+  let spread = ZERO
+  for (const hit of hits) {
+    spread += (hit.sim - mean) * (hit.sim - mean)
+  }
+  const deviation = Math.sqrt(spread / hits.length)
+  const floor = mean + 0.5 * (deviation > ZERO ? deviation : ONE)
+  const top = hits[0].sim
+  if (top < SEMANTIC_MIN_SIM) {
+    return { hits: [], scores }
+  }
+  let out: SemanticHit[] = []
+  for (const hit of hits) {
+    if ((hit.sim < floor && hit.sim < top - SEMANTIC_TIE_WIDTH) || out.length >= LOOKUP_LIMIT + 4) {
+      break
+    }
+    out.push(hit)
+  }
+  return { hits: out, scores }
+}
+
+function semanticRanking(query: string, pool: LookupCandidate[], dir: string): string[] uses files, shell {
+  return semanticRead(query, pool, dir).hits.map(hit => hit.id)
+}
+
+function semanticTieKeys(hits: SemanticHit[]): Map<string, string> {
+  let sorted = hits.slice(0)
+  sorted.sort((a, b) => a.sim > b.sim ? -1 : a.sim < b.sim ? 1 : 0)
+  let group: Map<string, string> = new Map()
+  let groupTop = ZERO
+  let groupIndex = -1
+  for (const hit of sorted) {
+    if (groupIndex < 0 || hit.sim < groupTop - SEMANTIC_TIE_WIDTH) {
+      groupTop = hit.sim
+      groupIndex += 1
+    }
+    group.set(hit.id, `${groupIndex}`)
+  }
+  return group
+}
+
+function refineBySemantic(order: string[], scores: Map<string, float>): string[] {
+  if (scores.size == 0) {
+    return order
+  }
+  let top = order.slice(0, LOOKUP_LIMIT)
+  top.sort((a, b) => {
+    const x = scores.get(a) ?? -ONE
+    const y = scores.get(b) ?? -ONE
+    return x > y ? -1 : x < y ? 1 : 0
+  })
+  return top.concat(order.slice(LOOKUP_LIMIT))
+}
+
+function automaticSemanticScores(query: string, pool: LookupCandidate[], dir: string): Map<string, float> uses files, shell {
+  let valid: Map<string, float> = new Map()
+  const index = mnemeIndex.readEmbedIndex(dir)
+  if (index == null) {
+    return valid
+  }
+  const status = mnemeIndex.embedIndexEngineStatus()
+  match (status) {
+    { state: "ok", model, dimension } => {
+      if (model != index.model || dimension != index.dimension) {
+        return valid
+      }
+    },
+    _ => {
+      return valid
+    }
+  }
+  const key = `${dir}\u{0}${mnemeIndex.embedIndexStamp(dir)}`
+  let scores = scoredQuery(key, query)
+  if (scores == null) {
+    let fresh: Map<string, float> = new Map()
+    for (const row of mnemeIndex.searchEmbedIndex(query, index, status, -1)) {
+      fresh.set(row.key, row.sim)
+    }
+    scores = fresh
+  }
+  keepScoredQuery(key, query, scores)
+  let rows: Map<string, string> = new Map()
+  for (const row of index.rows) {
+    rows.set(row.key, row.h)
+  }
+  for (const candidate of pool) {
+    const score = scores.get(candidate.id)
+    if (rows.get(candidate.id) == mnemeIndex.textDigest(candidate.text) && score != null) {
+      valid.set(candidate.id, score)
+    }
+  }
+  return valid
+}
+
 function fuseRecallRankings(query: string, pool: LookupCandidate[], grepIds: string[], now: int, dir: string): string[] uses files, shell, clock, random {
   const scored = scoreCandidates(query, pool, now)
   const signals = scored.map(hit => ({ id: hit.id, score: hit.score, useCount: hit.useCount, features: { bm25: hit.bm25, recency: hit.recency, pinned: hit.pinned, kind: hit.kind } }))
@@ -212,7 +385,9 @@ function fuseRecallRankings(query: string, pool: LookupCandidate[], grepIds: str
       grep.push(id)
     }
   }
-  return mnemeSignalRanking.fuseSignalRanking([grep, lexical.map(hit => hit.id)], signals, dir)
+  const semantic = semanticRead(query, pool, dir)
+  const extra: mnemeSignalRanking.ExtraOrdering[] = semantic.hits.length > 0 ? [{ order: semantic.hits.map(hit => hit.id), keys: semanticTieKeys(semantic.hits) }] : []
+  return mnemeSignalRanking.fuseSignalRanking([grep, lexical.map(hit => hit.id)], signals, dir, extra, order => refineBySemantic(order, semantic.scores))
 }
 
 const CONSTRAINT_WORDS = regex.compile("\\b(?:always|never|must|only|rule|constraint|census|guard|do not)\\b", "i")
@@ -334,17 +509,19 @@ function companionsOf(constraint: Scored, pool: LookupCandidate[], taken: string
   return ats.map(at => pool[at]).filter(hit => hit.id != constraint.id && !taken.includes(hit.id) && !regex.test(RETIRED, hit.text) && (hit.pinned || !logNote(hit.text)))
 }
 
-function admissionOf(hit: Scored, query: string, files: string[], rareTier: bool): string {
+function admissionOf(hit: Scored, query: string, files: string[], rareTier: bool, cosine: float | null): string {
   const stems = hit.discriminatingStems >= 2 && hit.rareStems >= STEM_RARE_MIN
   const rare = hit.maxIdf >= RARE_STEM_IDF && hit.bm25 >= RARE_STEM_BM25
+  const meaning = cosine != null && cosine >= SEMANTIC_FLOOR
   const tier = rareTier && hit.rareStems >= 1
   if (!hit.pinned && logNote(hit.text)) {
-    return stems ? "stems" : rare ? "rare-stem" : tier ? "rare-tier" : ""
+    return stems ? "stems" : rare ? "rare-stem" : meaning ? "semantic" : tier ? "rare-tier" : ""
   }
-  return taskConstraint(hit.text, query, files) ? "constraint" : stems ? "stems" : rare ? "rare-stem" : tier ? "rare-tier" : ""
+  return taskConstraint(hit.text, query, files) ? "constraint" : stems ? "stems" : rare ? "rare-stem" : meaning ? "semantic" : tier ? "rare-tier" : ""
 }
 
-function automaticMemoryCandidates(query: string, pool: LookupCandidate[], files: string[], now: int, limit: int, rareTier: bool): AutomaticHit[] {
+function automaticMemoryCandidates(query: string, pool: LookupCandidate[], files: string[], now: int, limit: int, rareTier: bool, dir: string, semantic: bool): AutomaticHit[] uses files, shell {
+  const semanticScores: Map<string, float> = semantic && dir != "" ? automaticSemanticScores(query, pool, dir) : new Map()
   let admitted: AutomaticHit[] = []
   const observed = regex.find(CYCLE, [query].concat(files).join(" "), 0)
   const cycleWord = observed == null ? null : regex.group(observed, [query].concat(files).join(" "), 1)
@@ -365,15 +542,17 @@ function automaticMemoryCandidates(query: string, pool: LookupCandidate[], files
     if (!hit.pinned && cycleWord != null && priorCycle != null && (int(cycleWord) ?? 0) > (int(priorCycle) ?? 0) && regex.test(PLAN_WORDS, hit.text)) {
       continue
     }
-    const admission = admissionOf(hit, query, files, rareTier)
+    const cosine = semanticScores.get(hit.id)
+    const admission = admissionOf(hit, query, files, rareTier, cosine)
     if (admission == "") {
       continue
     }
     const names = cycleNamed(hit.text)
     const historical = !hit.pinned && names > 0 && names < latest && (regex.test(PLAN_WORDS, hit.text) || logNote(hit.text))
     const share = hit.bm25 / 10
+    const lexical = share < ONE ? share : ONE
     const stems = hit.discriminatingStems < 4 ? hit.discriminatingStems : 4
-    admitted.push({ id: hit.id, score: (share < ONE ? share : ONE) + STEM_BONUS * stems, admission, names: historical ? names : 0, latest: historical ? latest : 0 })
+    admitted.push({ id: hit.id, score: (cosine != null && cosine > lexical ? cosine : lexical) + STEM_BONUS * stems, admission, names: historical ? names : 0, latest: historical ? latest : 0 })
   }
   let taken = admitted.map(row => row.id)
   for (const constraint of scored.filter(hit => admitted.some(row => row.id == hit.id && row.admission == "constraint"))) {

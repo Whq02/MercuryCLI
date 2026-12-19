@@ -144,7 +144,7 @@ function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
   }
   const catalog = output.catalog.length > 0 ? `\nTopics: ${output.catalog.map(row => `${row.slug} (${row.summary.slice(0, 60)})`).join(" \u{b7} ")}` : ""
   const cut = mnemePointers.limitCutLine(output)
-  return tool.answer(use, `${output.pointers.length} pointer(s) \u{2014} a pointer carries no content: open one with read:"<id>" before you rely on it\nranked by ${embedModels.memoryRecallModeWords()}\n${cut == null ? "" : `${cut}\n`}${output.pointers.map(mnemePointers.renderPointerLine).join("\n")}${catalog}`)
+  return tool.answer(use, `${output.pointers.length} pointer(s) \u{2014} a pointer carries no content: open one with read:"<id>" before you rely on it\nranked by ${mnemeIndex.recallRankingWords()}\n${cut == null ? "" : `${cut}\n`}${output.pointers.map(mnemePointers.renderPointerLine).join("\n")}${catalog}`)
 }
 
 function ruleAnswerWords(via: string, verb: string, history: bool): string {
