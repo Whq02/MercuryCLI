@@ -16,7 +16,7 @@ function isErrored(member: collapseReadSearch.Member): bool {
   return result != null && result.kind == "result" && result.failed
 }
 
-function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, width: int): string[] {
+function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, shellId: string | null, shellHint: string | null, width: int): string[] {
   const room = max(1, width - 2)
   const count = group.members.length
   let rows: string[] = [`  ${plate}${ThemedText.dimColor(`Expanded group (${count} ${count == 1 ? "call" : "calls"})`)}`]
@@ -46,6 +46,9 @@ function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, gr
         rows.push(`    ${line}`)
       }
     }
+    if (shellHint != null && call.id == shellId) {
+      rows.push(`      ${shellHint}`)
+    }
   }
   return rows
 }
@@ -61,7 +64,7 @@ function memberResult(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: 
   return toolViewsRegistry.renderToolResultMessage(tok, theme, call.name, raw, verbose, false, width)
 }
 
-function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, active: bool, sentence: string, tail: string, hint: string | null, width: int): string[] {
+function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, active: bool, sentence: string, tail: string, hint: string | null, shellHint: string | null, width: int): string[] {
   const anyErrored = group.members.some(member => isErrored(member))
   const anyDenied = group.members.some(member => isDenied(member))
   const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(!active, anyErrored, anyDenied))
@@ -79,6 +82,9 @@ function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch
         rows.push(`  ${row}`)
       }
     }
+  }
+  if (shellHint != null) {
+    rows.push(`    ${shellHint}`)
   }
   if (group.members.some(member => member.result != null && member.result.kind == "result" && interruptKeys.movedToBackgroundByOperator(member.result.toolUseResult ?? null))) {
     for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(interruptKeys.BACKGROUND_MOVED_WORDS), room, 1)) {

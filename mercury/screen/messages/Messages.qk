@@ -1033,7 +1033,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "call": {
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       const asked = row.result == null && state.composer.asks.some(ask => ask.callId == dialog.idOf(row.call))
-      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null }, plate, expanded, width)
+      const backgroundChord = !transcriptScreen && row.running && dialog.nameOf(row.call) == "Bash" ? interruptKeys.backgroundHintChord(state) : null
+      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null, backgroundChord }, plate, expanded, width)
       skip = wrap.width(plate) + 2
       const result = row.result
       if (result != null) {
@@ -1048,7 +1049,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     }
     case "group": {
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
-      body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, now, width)
+      const backgroundChord = !transcriptScreen && row.group.members.some(member => member.running && dialog.nameOf(member.call) == "Bash") ? interruptKeys.backgroundHintChord(state) : null
+      body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, backgroundChord, now, width)
       clickable = !verbose
       skip = wrap.width(plate) + 2
       for (const member of row.group.members) {

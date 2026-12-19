@@ -893,7 +893,7 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
     let starts: int[] = []
     for (const id of tools) {
       const at = live.running.indexOf(id)
-      starts.push(at >= 0 && at < live.starts.length ? live.starts[at] : now)
+      starts.push(seat.toolStartedAtMs.get(id) ?? (at >= 0 && at < live.starts.length ? live.starts[at] : now))
     }
     live.running = tools
     live.starts = starts
