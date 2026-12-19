@@ -18,7 +18,6 @@ function applyOnSeat(session: string, value: string, label: string, pick: picker
     return { words: saved == "" ? `Already on ${label} \u{2014} nothing to change` : `Already on ${label}${saved}`, refused: false }
   }
   pickerRows.noteModelUse(value, pick.door, now)
-  persistModelChoice.followSavedDefault(choice, value)
   const doorCross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(value) ? modelTransition.crossProviderNote(value) : ""
   const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, value, now))
   if (receipt.state == "queued") {

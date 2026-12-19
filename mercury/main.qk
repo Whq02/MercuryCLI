@@ -393,13 +393,13 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
   if (request.scheduling) {
     return schedule.run(target, selector, allowed, args[1], request.at, request.fixed)
   }
+  processState.setEngineModelOverride(target.family == "local" ? localfamily.name(target) : selector)
   return converse(target, selector, args[1], `${args[0]} ${args.slice(2, args.length).join(" ")}`, request)
 }
 
 function converse(target: route.Target, selector: string, record: string, setting: string, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
   receipts.installChangeReceiptObserver()
   txAutoCapture.installTxAutoCapture()
-  processState.setEngineModelOverride(target.family == "local" ? localfamily.name(target) : selector)
   const message = request.message
   if (message == null) {
     recoveryOrchestrator.runBootRecovery("session")
