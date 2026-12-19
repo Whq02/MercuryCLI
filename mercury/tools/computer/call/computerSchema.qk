@@ -80,7 +80,6 @@ const TREE_LIMIT_REACH = 12000
 const NO_SCREENSHOT = "no screenshot yet \u{2014} coordinates are pixels of the last screenshot; take one first"
 const SCREENSHOT_GONE = "the last screenshot is no longer in the conversation \u{2014} coordinates are pixels of a screenshot you can see; take a new one first"
 const SCREENSHOT_UNSEEN = "the last screenshot was taken in this same message \u{2014} you have not seen it; take the screenshot alone, then the region or the act"
-const SCREENSHOT_NOT_RETURNED = "screenshot taken by the step but not returned: a failed answer carries no image, so the previous screenshot's coordinates still apply \u{2014} take the screenshot alone to see it"
 const SCREENSHOT_SUPERSEDED = "screenshot taken by an earlier step but not returned: the terminal text below is this answer's content, so the previous screenshot's coordinates still apply \u{2014} take the screenshot alone to see it"
 
 function modifierKey(modifier: string): desktopDriver.DesktopModifier {
@@ -99,9 +98,9 @@ function read(given: json.Value): ComputerInput fails Unread {
   try {
     return json.parse<ComputerInput>(json.stringify(given))
   } catch (e: json.BadJson) {
-    fail Unread { why: "the Computer input could not be read" }
+    fail Unread { why: computerResultWords.UNREAD.today }
   } catch (e: json.Mismatch) {
-    fail Unread { why: "the Computer input could not be read" }
+    fail Unread { why: computerResultWords.UNREAD.today }
   }
 }
 
@@ -172,7 +171,7 @@ function present(map: Map<string, json.Value>, field: string): bool {
   return map.has(field)
 }
 
-function fieldRefusal(input: ComputerInput, settled: Map<string, json.Value>): string | null {
+function fieldRefusal(input: ComputerInput, settled: Map<string, json.Value>): resultText.Pair | null {
   const allowed = metaComputer.ACTION_FIELDS.get(input.action) ?? []
   for (const field of FIELD_ORDER) {
     if (field == "action" || field == "captcha" || !present(settled, field)) {
@@ -185,7 +184,7 @@ function fieldRefusal(input: ComputerInput, settled: Map<string, json.Value>): s
       continue
     }
     if (!allowed.includes(field)) {
-      return `${input.action} does not take ${field}`
+      return resultText.format(computerResultWords.FIELD, [["action", input.action], ["field", field]])
     }
   }
   return null
@@ -195,14 +194,14 @@ function selectorWord(value: string | null): bool {
   return value != null && value.trim() != ""
 }
 
-function selectorRefusal(selector: fastRoad.ElementTarget): string | null {
+function selectorRefusal(selector: fastRoad.ElementTarget): resultText.Pair | null {
   const values = [selector.role, selector.name, selector.text]
   if (!values.some(value => selectorWord(value)) || values.some(value => value != null && value.trim() == "")) {
-    return "a target needs a nonempty role, name or text \u{2014} read tree first"
+    return computerResultWords.SELECTOR
   }
   const nth = selector.nth
   if (nth != null && nth < 1) {
-    return "target.nth must be a whole number starting at 1"
+    return computerResultWords.NTH
   }
   return null
 }
@@ -231,9 +230,9 @@ function stepsOf(given: json.Value): json.Value[] {
   return steps != null && steps.kind == "list" ? steps.list : []
 }
 
-function tableRefusal(given: json.Value, framed: bool): string | null uses files, shell {
+function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null uses files, shell {
   const read = settledOf(given) catch (e: Unread) {
-    return e.why
+    return computerResultWords.UNREAD
   }
   const input = read.input
   const action = input.action
@@ -243,7 +242,7 @@ function tableRefusal(given: json.Value, framed: bool): string | null uses files
       const beside = key == "role" ? input.role : key == "name" ? input.name : input.text
       const inside = target == null ? null : key == "role" ? target.role : key == "name" ? target.name : target.text
       if (beside != null && inside != null && inside != beside) {
-        return `find has ${key} twice, in target and beside it, and the two differ \u{2014} give it once`
+        return resultText.format(computerResultWords.DUPLICATE, [["key", key]])
       }
     }
   }
@@ -253,10 +252,10 @@ function tableRefusal(given: json.Value, framed: bool): string | null uses files
   }
   if (!metaComputer.TREE_READS.includes(action) && action != "read" && input.target == null && input.ref == null && input.toTarget == null && input.until == null) {
     if (input.depth != null) {
-      return `${action} does not take depth`
+      return resultText.format(computerResultWords.NO_DEPTH, [["action", action]])
     }
     if (input.limit != null) {
-      return `${action} does not take limit`
+      return resultText.format(computerResultWords.NO_LIMIT, [["action", action]])
     }
   }
   const until = input.until
@@ -268,11 +267,11 @@ function tableRefusal(given: json.Value, framed: bool): string | null uses files
   }
   for (const ref of [input.ref, rootRef(input)]) {
     if (ref != null && ref < 1) {
-      return "ref requires a positive row number from tree"
+      return computerResultWords.REF
     }
   }
   if (input.ref != null && (input.target != null || input.x != null || input.y != null)) {
-    return "choose ref, target or x/y, not more than one"
+    return computerResultWords.ONE_POINT
   }
   if (action == "read") {
     let chosen = 0
@@ -282,13 +281,13 @@ function tableRefusal(given: json.Value, framed: bool): string | null uses files
       }
     }
     if (chosen != 1) {
-      return "read requires one target, ref or clipboard:true"
+      return computerResultWords.READ_ONE
     }
   }
   if (action == "focusApp") {
     const focus = input.focusApp
     if (focus == null || focus.name.trim() == "") {
-      return "focusApp requires a nonempty application name or bundle id"
+      return computerResultWords.FOCUS
     }
   }
   for (const selector of [input.target, input.toTarget, rootTarget(input)]) {
@@ -300,28 +299,28 @@ function tableRefusal(given: json.Value, framed: bool): string | null uses files
     }
   }
   if (input.target != null && (input.x != null || input.y != null)) {
-    return "choose target or x/y, not both"
+    return computerResultWords.POINT
   }
   if (input.toTarget != null && (input.toX != null || input.toY != null)) {
-    return "choose toTarget or toX/toY, not both"
+    return computerResultWords.END_POINT
   }
   if (action == "find" && input.target == null) {
-    return "find requires target (role, name or text)"
+    return computerResultWords.FIND
   }
   const count = input.count
   if (count != null && count != 1.0 && count != 2.0 && count != 3.0) {
-    return "click count must be 1, 2 or 3"
+    return computerResultWords.COUNT
   }
   if (input.region != null && input.display != null) {
-    return "region uses the last screenshot display \u{2014} omit display"
+    return computerResultWords.REGION
   }
   const steps = input.steps ?? []
   if (input.label != null && action == "sequence" && (input.capture == false || (steps.length > 0 && steps[steps.length - 1].action == "screenshot"))) {
-    return "sequence takes label only for its final capture \u{2014} put the label on the screenshot step, or drop capture: false"
+    return computerResultWords.LABEL
   }
   if (action == "sequence") {
     if (steps.length == 0) {
-      return "sequence requires nonempty steps"
+      return computerResultWords.STEPS
     }
     const problem = computerProgram.blockRefusal(stepsOf(given), input, framed, false)
     if (problem != null) {
@@ -329,35 +328,35 @@ function tableRefusal(given: json.Value, framed: bool): string | null uses files
     }
   }
   if (POINT_ACTIONS.includes(action) && input.target == null && input.ref == null && !(finite(input.x) && finite(input.y)) && !(framed && scrollsAtCentre(input))) {
-    return `${action} requires x and y (pixels of the last screenshot), or target from tree`
+    return resultText.format(computerResultWords.PIXELS, [["action", action]])
   }
   if (action == "drag" && input.toTarget == null && !(finite(input.toX) && finite(input.toY))) {
-    return "drag requires toX and toY (the end, in the same pixels), or toTarget from tree"
+    return computerResultWords.DRAG
   }
   if (action == "scroll" && !(finite(input.dx) || finite(input.dy))) {
-    return "scroll requires dx or dy (wheel notches)"
+    return computerResultWords.SCROLL
   }
   if (action == "type" || action == "fill") {
     const text = input.text ?? ""
     if (text.length == 0) {
-      return `${action} requires text (the characters to ${action == "fill" ? "set" : "type"})`
+      return resultText.format(computerResultWords.TEXT, [["action", action], ["verb", action == "fill" ? "set" : "type"]])
     }
     const length = utf16Length(text)
     if (length > TYPE_TEXT_CAP) {
-      return `${action} takes up to ${TYPE_TEXT_CAP} characters \u{2014} this text is ${length}; split it`
+      return resultText.format(computerResultWords.TEXT_MAX, [["action", action], ["max", `${TYPE_TEXT_CAP}`], ["length", `${length}`]])
     }
     const control = controlCharacterOf(text)
     if (control != null) {
-      return `${action} refuses the control character ${control} \u{2014} newline and tab are the only control characters typed`
+      return resultText.format(computerResultWords.CONTROL, [["action", action], ["control", control]])
     }
   }
   if (action == "fill" && input.target == null && input.ref == null) {
-    return "fill requires target or ref from tree (the text field to set)"
+    return computerResultWords.FILL
   }
   if (action == "file") {
     const path = input.path
     if (path == null || !paths.isAbsolute(filesPath.style(), path)) {
-      return "file requires path: the absolute path of the file to upload"
+      return computerResultWords.FILE_PATH
     }
     let isFile = false
     try {
@@ -365,64 +364,64 @@ function tableRefusal(given: json.Value, framed: bool): string | null uses files
     } catch (e: files.NotFound) {
       isFile = false
     } catch (e: files.Denied) {
-      return `file: ${path}: EACCES: permission denied, stat '${path}'`
+      return resultText.format(computerResultWords.FILE_STAT, [["path", path]])
     }
     if (!isFile) {
-      return `file: ${path} is not a file on this machine`
+      return resultText.format(computerResultWords.NOT_FILE, [["path", path]])
     }
     const duration = input.durationMs
     if (duration != null && !(finite(duration) && duration >= 0.0 && duration <= 10000.0)) {
-      return `file takes durationMs as the milliseconds to wait for the dialog, up to ${WAIT_CAP_MS}`
+      return resultText.format(computerResultWords.FILE_TIME, [["max", `${WAIT_CAP_MS}`]])
     }
   }
   if (action == "key" || action == "hold") {
     const key = input.key
     if (key == null) {
-      return `${action} requires key (one chord)`
+      return resultText.format(computerResultWords.KEY, [["action", action]])
     }
     const chord = keyChord.parseKeyChord(key)
     if (chord.kind == "refused") {
-      return `${action} refused: ${chord.reason}`
+      return computerResult.reason(computerResultWords.REFUSED, action, chord.reason)
     }
   }
   if (action == "hold") {
     const duration = input.durationMs
     if (duration == null || !finite(duration)) {
-      return `hold requires durationMs (${HOLD_MIN_MS}\u{2013}${HOLD_CAP_MS})`
+      return resultText.format(computerResultWords.HOLD, [["min", `${HOLD_MIN_MS}`], ["max", `${HOLD_CAP_MS}`]])
     }
     if (duration < 50.0 || duration > 5000.0) {
-      return `hold takes durationMs between ${HOLD_MIN_MS} and ${HOLD_CAP_MS} \u{2014} ${duration} is outside`
+      return resultText.format(computerResultWords.HOLD_RANGE, [["min", `${HOLD_MIN_MS}`], ["max", `${HOLD_CAP_MS}`], ["duration", `${duration}`]])
     }
   }
   if (action == "wait") {
     const duration = input.durationMs
     if (duration != null && !(finite(duration) && duration >= 0.0)) {
-      return "wait takes durationMs as a whole number of milliseconds"
+      return computerResultWords.WAIT
     }
   }
   const display = input.display
   if (display != null && !(wholeNumber(display) && display >= 0.0)) {
-    return "screenshot takes display as a display number from displays"
+    return computerResultWords.DISPLAY
   }
   const scale = input.scale
   if (scale != null && !(finite(scale) && scale >= 0.25 && scale <= 1.0)) {
-    return "scale must be between 0.25 and 1"
+    return computerResultWords.SCALE
   }
   if (input.full == true && input.region != null) {
-    return "choose full or region, not both"
+    return computerResultWords.FULL
   }
   const settle = input.settleMs
   if (settle != null && !(finite(settle) && settle >= 0.0)) {
-    return `${action} takes settleMs as a number of milliseconds`
+    return resultText.format(computerResultWords.SETTLE, [["action", action]])
   }
   if (metaComputer.TREE_READS.includes(action) || action == "read" || input.ref != null || input.target != null || input.toTarget != null || input.until != null) {
     const depth = input.depth
     if (depth != null && !(wholeNumber(depth) && depth >= 0.0)) {
-      return `tree takes depth as a whole number from 0 to ${TREE_DEPTH_CAP} \u{2014} ${depth} is outside`
+      return resultText.format(computerResultWords.DEPTH, [["max", `${TREE_DEPTH_CAP}`], ["depth", `${depth}`]])
     }
     const limit = input.limit
     if (limit != null && !(wholeNumber(limit) && limit >= 1.0)) {
-      return `tree takes limit as a whole number from 1 to ${TREE_LIMIT_CAP} \u{2014} ${limit} is outside`
+      return resultText.format(computerResultWords.LIMIT, [["max", `${TREE_LIMIT_CAP}`], ["limit", `${limit}`]])
     }
   }
   return null

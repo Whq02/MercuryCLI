@@ -54,7 +54,7 @@ function denied(message: string, reason: string): permissions.PermissionResult {
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
   const posture = desktopSession.desktopPostureRefusal(seat)
   if (posture != null && seat == "") {
-    return denied(posture, "desktop session policy")
+    return denied(posture.today, "desktop session policy")
   }
   const input = computerSchema.read(given) catch {
     return { behavior: "allow", message: "", updatedInput: given }
@@ -149,9 +149,14 @@ function challenge(given: json.Value, input: computerSchema.ComputerInput, owner
   return verdict.decision
 }
 
-function validateInput(given: json.Value, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets {
+function validateInput(given: json.Value, use: tool.Use): tool.Validation uses files, shell, screen, network, clock, random, secrets {
+  const problem = inputProblem(given, use)
+  return problem == null ? "" : { today: problem.today, text: problem.text }
+}
+
+function inputProblem(given: json.Value, use: tool.Use): resultText.Pair | null uses files, shell, screen, network, clock, random, secrets {
   if (!flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")) {
-    return "the Computer tool is off \u{2014} MERCURY_COMPUTER_USE=0 in this session's environment removes it; unset it before the session starts"
+    return computerResultWords.DISABLED
   }
   const posture = desktopSession.desktopPostureRefusal(use.seat)
   if (posture != null && use.seat != "") {
@@ -164,27 +169,28 @@ function validateInput(given: json.Value, use: tool.Use): string uses files, she
   const resolution = resolveDriver.resolveDesktopDriver()
   if (resolution.state == "unavailable") {
     const remedy = resolution.remedy
-    return `no desktop driver: ${resolution.note}${remedy != null && remedy != "" ? ` \u{2014} ${remedy}` : ""}`
+    return computerResult.noDriver(resolution.note, remedy)
   }
   const owner = resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat)
-  return computerSchema.tableRefusal(given, desktopSession.screenOf(owner) != null) ?? ""
+  return computerSchema.tableRefusal(given, desktopSession.screenOf(owner) != null)
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const answer = computerCall.computerAnswer(given, use, false, null) catch (e: json.Mismatch) {
-    return dialog.result(use.id, `${wirecore.text(given, "action")} failed: ${computerAct.faultNote(`${e}`)}`, true)
+    const failure = resultText.format(computerResultWords.FAILED, [["action", wirecore.text(given, "action")], ["why", computerAct.faultNote(`${e}`)]])
+    return dialog.result(use.id, failure.today, true, resultText.changed(failure.today, failure.text))
   }
   const data = answer.data
   const failed = data.outcome == "failed"
-  let part = dialog.result(use.id, data.result, failed)
+  let part = dialog.result(use.id, data.result, failed, answer.modelText)
   const imagePath = data.imagePath
   if (imagePath != null) {
     const path = data.inlinePath ?? imagePath
     const bytes = files.read(path) catch {
-      return { ...dialog.result(use.id, data.result, failed), toolUseResult: outputOf(data), effect: answer.effect }
+      return { ...part, toolUseResult: outputOf(data), effect: answer.effect }
     }
     const media = data.inlinePath == null ? "image/png" : data.inlineMediaType ?? "image/png"
-    part = { kind: "result", id: use.id, text: data.result, failed, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
+    part = { ...part, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
   }
   return { ...part, toolUseResult: outputOf(data), effect: answer.effect }
 }

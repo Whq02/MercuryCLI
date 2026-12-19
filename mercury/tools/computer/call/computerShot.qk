@@ -235,17 +235,17 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   return { kind: "shot", line, imagePath: file, inlinePath, inlineMediaType, screen: shown }
 }
 
-function textOnlyRefusal(model: string, route: string | null): string {
+function textOnlyRefusal(model: string, route: string | null): resultText.Pair {
   const where = route != null ? `on the ${routeLaw.providerDisplayName(route)} route` : "on its route"
-  return `the Computer tool needs a model that receives images; ${model} ${where} receives text only in this release \u{2014} switch to a model on a route that carries images (/model)`
+  return resultText.format(computerResultWords.ROUTE, [["model", model], ["where", where]])
 }
 
-function imageRefusalText(model: string, route: string | null, error: string): string {
+function imageRefusalText(model: string, route: string | null, error: string): resultText.Pair {
   const where = route != null ? routeLaw.providerDisplayName(route) : "its"
-  return `the model on the ${where} route refused the image: ${error} \u{2014} ${model} cannot drive the screen until the route carries images; switch to a model that receives images (/model)`
+  return resultText.format(computerResultWords.IMAGE_REFUSAL, [["where", where], ["error", error], ["model", model]])
 }
 
-function routeRefusal(model: string, route: string | null): string | null uses files, shell, secrets {
+function routeRefusal(model: string, route: string | null): resultText.Pair | null uses files, shell, secrets {
   if (route == "openai-compat") {
     const reading = compatProbe.compatModelImageReading(model)
     if (reading != null && reading.supported) {
@@ -254,7 +254,7 @@ function routeRefusal(model: string, route: string | null): string | null uses f
     const refused = desktopSession.imageRefusedFor(engineModel.normalizeModelStringForAPI(model))
     const serverRefusal = compatProbe.compatImageRefusalWords(model, refused ?? "")
     if (serverRefusal != null) {
-      return `the Computer tool needs a model that receives images; ${serverRefusal}`
+      return resultText.format(computerResultWords.IMAGE_INPUT, [["reason", serverRefusal]])
     }
   }
   if (!factsCapabilities.modelReceivesImageBlocks(model)) {

@@ -1,0 +1,64 @@
+type Words = string | resultText.Pair
+
+function pair(value: Words): resultText.Pair {
+  return typeof value == "string" ? { today: value, text: value } : value
+}
+
+function join(values: Words[], separator: string = ""): resultText.Pair {
+  let original: string[] = []
+  let model: string[] = []
+  for (const value of values) {
+    const item = pair(value)
+    original.push(item.today)
+    model.push(item.text)
+  }
+  return { today: original.join(separator), text: model.join(separator) }
+}
+
+function reason(template: resultText.Pair, action: string, why: resultText.Pair): resultText.Pair {
+  return { today: resultText.fill(template.today, [["action", action], ["why", why.today]]), text: resultText.fill(template.text, [["action", action], ["why", why.text]]) }
+}
+
+function noDriver(note: string, remedy: string | null): resultText.Pair {
+  return resultText.format(computerResultWords.NO_DRIVER, [["reason", note], ["remedy", remedy != null && remedy != "" ? ` \u{2014} ${remedy}` : ""]])
+}
+
+function interrupted(action: string, after: bool = false): resultText.Pair {
+  return resultText.format(after ? computerResultWords.AFTER_ACT : computerResultWords.INTERRUPT, [["action", action]])
+}
+
+function stepWords(original: string[], modelText: string | null): resultText.Pair {
+  const today = original.filter(line => !regex.test(computerCall.STATE_LINE, line)).join("\n")
+  if (modelText == null) {
+    return { today, text: today }
+  }
+  const text = modelText.split("\n").filter(line => line != webResultWords.WEB_CONTENT_NOTICE.text && !regex.test(computerCall.STATE_LINE, line)).join("\n")
+  return { today, text }
+}
+
+function withoutImage(value: Words, shots: string[]): resultText.Pair {
+  const answer = pair(value)
+  const today = answer.today.split("\n").map(line => shots.includes(line) ? computerResultWords.NO_IMAGE.today : line).join("\n")
+  const text = answer.text.split("\n").map(line => shots.includes(line) ? computerResultWords.NO_IMAGE.text : line).join("\n")
+  return { today, text }
+}
+
+function withOmitted(value: string, omittedShots: computerCall.OmittedShot[], imagePath: string, model: bool): { text: string, kept: computerCall.OmittedShot[] } {
+  let rows: string[] = []
+  let kept: computerCall.OmittedShot[] = []
+  for (const line of value.split("\n")) {
+    let replaced = line
+    for (const omitted of omittedShots) {
+      if (omitted.line == line && line != "") {
+        kept.push(omitted)
+        replaced = resultText.render(computerResultWords.OMITTED, [["path", omitted.imagePath]], model)
+        break
+      }
+    }
+    rows.push(replaced)
+  }
+  if (kept.length > 0) {
+    rows.push(resultText.render(computerResultWords.IMAGES, [["total", `${kept.length + 1}`], ["count", `${kept.length}`], ["path", imagePath]], model))
+  }
+  return { text: rows.join("\n"), kept }
+}

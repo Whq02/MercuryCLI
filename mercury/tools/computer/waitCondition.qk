@@ -38,9 +38,9 @@ function blank(value: string | null): bool {
   return value != null && value.trim() == ""
 }
 
-function waitConditionRefusal(until: WaitCondition): string | null {
+function waitConditionRefusal(until: WaitCondition): resultText.Pair | null {
   if (blank(until.role) || blank(until.name) || blank(until.text) || blank(until.title) || blank(until.url) || blank(until.focus)) {
-    return "until needs nonempty text, role/name, title, url or focus"
+    return computerResultWords.EMPTY_CONDITION
   }
   const element = until.role != null || until.name != null || until.text != null
   let kinds = 0
@@ -50,13 +50,13 @@ function waitConditionRefusal(until: WaitCondition): string | null {
     }
   }
   if (kinds == 0) {
-    return "until needs nonempty text, role/name, title, url, dialog: true or focus"
+    return computerResultWords.CONDITION
   }
   if (kinds != 1) {
-    return "until takes one element, title, url, dialog or focus condition"
+    return computerResultWords.ONE_CONDITION
   }
   if (until.gone == true && !element && until.dialog != true) {
-    return "until.gone needs an element target or dialog: true"
+    return computerResultWords.GONE
   }
   return null
 }

@@ -325,7 +325,7 @@ function planOf(owner: string, history: dialog.Turn[], input: computerSchema.Com
   if (input.action == "key" || input.action == "hold") {
     const parsed = keyChord.parseKeyChord(input.key ?? "")
     if (parsed.kind == "refused") {
-      return { kind: "refusal", refusal: `${input.action} refused: ${parsed.reason}` }
+      return { kind: "refusal", refusal: `${input.action} refused: ${parsed.reason.today}` }
     }
     chord = parsed.chord
   }
