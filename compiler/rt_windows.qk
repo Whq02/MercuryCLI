@@ -2126,8 +2126,54 @@ function lock(h: int, path: int): int {
   if (name == 0) {
     return -2
   }
-  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0xc0000000, 0, 0, 4, 0x80, 0))
-  return fd == -32 || fd == -33 ? -11 : fd
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0xc0000000, 7, 0, 4, 0x80, 0))
+  rt_heap.free(h, name)
+  if (fd < 0) {
+    return fd == -32 || fd == -33 ? -11 : fd
+  }
+  const wide = rt_heap.alloc(h, 65544)
+  const units = syscall(FINAL_PATH, fd, wide, 32768, 0, 0, 0) & 0xffffffff
+  const failed = units == 0 ? failure() : units >= 32768 ? -206 : 0
+  close(fd)
+  const held = failed == 0 ? nameLock(h, wide, units * 2) : failed
+  rt_heap.free(h, wide)
+  return held
+}
+
+function nameLock(h: int, wide: int, size: int): int {
+  const state = rt_heap.alloc(h, 160)
+  if (!shaStart(h, state)) {
+    rt_heap.free(h, state)
+    return -5
+  }
+  const added = shaUpdate(h, state, wide, size)
+  const finished = shaFinish(h, state, state + 24)
+  if (!added || !finished) {
+    rt_heap.free(h, state)
+    return -5
+  }
+  const label = literal("Global\\quicksilver-lock-")
+  const count = load(label + layout.LENGTH)
+  const text = state + 64
+  rt_bytes.copy(text, label + layout.TEXT, count)
+  rt_winstore.hex(text + count, state + 24, 32)
+  store8(text + count + 64, 0)
+  const key = widen(h, text)
+  rt_heap.free(h, state)
+  if (key == 0) {
+    return -2
+  }
+  const event = syscall(CREATE_EVENT, 0, 1, 0, key, 0, 0)
+  const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+  rt_heap.free(h, key)
+  if (event == 0) {
+    return linux(error)
+  }
+  if (error == 183) {
+    close(event)
+    return -11
+  }
+  return event
 }
 
 function unlock(fd: int): int {
