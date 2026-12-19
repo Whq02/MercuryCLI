@@ -8,14 +8,17 @@ function conversationKey(request: dialog.Request): string uses files, shell, ran
   return toolEconomy.conversationRosterKey(resolveOwner.processOwnerForLane(request.seat ?? null), request.history, request.model)
 }
 
-function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, random {
+function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, clock, random, screen {
   const key = conversationKey(request)
   const recorded = toolSchemaCache.getConversationToolSchemas(key)
+  const rendered = toolEconomy.toolsOnTheWire(toolEconomy.planToolPayloadUnseeded(request, request.model)).map(tool => tool.name)
   let sent: dialog.Tool[] = []
   for (const tool of request.tools) {
     const stored = recorded.get(tool.name)
     if (stored == null) {
-      toolSchemaCache.restoreConversationToolSchema(key, tool.name, definitionOf(tool))
+      if (rendered.includes(tool.name)) {
+        toolSchemaCache.restoreConversationToolSchema(key, tool.name, definitionOf(tool))
+      }
       sent.push(tool)
       continue
     }
