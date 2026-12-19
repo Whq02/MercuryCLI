@@ -656,6 +656,12 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
     const mapped = wirefault.openai(worded, body)
     return fault.status == 429 ? responses.usageLimit(body, first.headers) ?? mapped : mapped
   }
+  if (s.target.family == "openai-compat" && s.target.endpoint == "zhipu-coding-plan") {
+    return wirefault.compat(worded, body, "zai")
+  }
+  if (s.target.family == "openai-compat" && s.target.endpoint == "cloudflare-workers-ai") {
+    return wirefault.compat(worded, body, "workers-ai")
+  }
   return s.target.wire == "completions" || s.target.family == "openai-compat" || s.target.family == "gemini" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
 }
 
