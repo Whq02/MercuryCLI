@@ -51,6 +51,10 @@ type VastRented = { vendor: "vast", resourceId: string, target: hostSsh.SshTarge
 
 type VastEndRecord = { id: string, vendor: "vast", resourceId?: string, pricePerHour: float, startedAt: string, expiresAt: string, targetLabel?: string }
 
+type ModalImage = { imageId: string, elapsedMs: int }
+
+type ModalOpened = { row: modal.SandboxOpened, seconds: int }
+
 type CachedImage = { recipe: string, tokenIdHash: string, imageId: string, builtAt: string }
 
 const MODAL_DEFAULT_IMAGE_RECIPE = "debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1,curl"
@@ -78,6 +82,12 @@ const LINE_ENDS = regex.compile("[\\r\\n]+", "g")
 const GLANCE_MS = 200
 
 failure Unproven
+
+const SANDBOX_ID = regex.compile("^sb-[a-zA-Z0-9]+$", "")
+
+const SANDBOX_HOST = regex.compile("^[A-Za-z0-9][a-zA-Z0-9.-]*$", "")
+
+const NO_MODAL_TOKEN = "No Modal token is connected, so nothing was rented. In a Mercury session: /cloud, MODAL."
 
 const NO_VAST_KEY = "No Vast.ai API key is connected, so nothing was rented. In a Mercury session: /cloud, VAST.AI."
 
@@ -301,8 +311,84 @@ function prepareVastRental(spec: VastRentSpec, stopped: () => bool): Prepared us
   return { client, offer, facts }
 }
 
-function rentModal(_spec: ModalRentSpec, _id: string, _stopped: () => bool, _beforeCreate: BeforeCreate, _onProgress: OnProgress | null): ModalRented uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
-  fail failed(hostVendors.notYet("modal").message)
+function modalClient(): modal.ModalClient uses secrets fails computeTransport.ComputeFailed {
+  const token = hostVendors.storedKey("modal") ?? fail failed(NO_MODAL_TOKEN)
+  return modal.modalClient(token, null) catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+}
+
+function builtDefaultImage(api: modal.ModalClient, leftMs: int, stopped: () => bool, onProgress: OnProgress | null): ModalImage uses files, shell, network, clock, random, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  if (leftMs < 1000) {
+    fail failed("The compute limit has no room left to build Mercury\u{2019}s default image on Modal; no sandbox was started. Raise --cap-usd or --max-seconds and run again.")
+  }
+  onProgress?.({ type: "image-build-start", estimatedSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS })
+  const started = clock.now()
+  const imageId = modal.ensureImage(api, leftMs, stopped) catch (e: modalWire.ModalFailure) {
+    halted(stopped)
+    fail failed(e.message)
+  }
+  const elapsedMs = Math.max(0, clock.now() - started)
+  writeCachedModalDefaultImage(api.token, imageId)
+  onProgress?.({ type: "image-build-done", imageId, elapsedMs })
+  return { imageId, elapsedMs }
+}
+
+function openedSandbox(api: modal.ModalClient, spec: ModalRentSpec, id: string, imageId: string, publicKey: string, totalSeconds: int, leftMs: int, stopped: () => bool, beforeCreate: BeforeCreate): ModalOpened uses files, shell, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostVendorHttpError {
+  const seconds = leftMs / 1000
+  if (seconds < 1) {
+    fail failed("Building Mercury\u{2019}s default image on Modal used the whole compute limit; no sandbox was started. The built image is kept on Modal, so the next run does not build it. Raise --cap-usd or --max-seconds and run again.")
+  }
+  halted(stopped)
+  beforeCreate(hostCosts.modalComputeRate(), totalSeconds, seconds)
+  const row = modal.sandboxOpen(api, id, imageId, publicKey, seconds, Math.min(seconds, (spec.idleMs + 999) / 1000), spec.cacheVolume ?? "") catch (e: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  return { row, seconds }
+}
+
+function rentModal(spec: ModalRentSpec, id: string, stopped: () => bool, beforeCreate: BeforeCreate, onProgress: OnProgress | null): ModalRented uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
+  const rate = hostCosts.modalComputeRate()
+  const totalSeconds = secondsFor(spec.capUsd, rate, spec.maxMs)
+  const startedMs = clock.now()
+  const remainingMs = (): int => Math.max(0, totalSeconds * 1000 - Math.max(0, clock.now() - startedMs))
+  const api = modalClient()
+  const cached = (spec.image ?? "") != "" ? null : readCachedModalDefaultImage(api.token)
+  let image: ModalImage = { imageId: spec.image ?? cached ?? "", elapsedMs: 0 }
+  let imageBuilt = false
+  if (image.imageId == "") {
+    image = builtDefaultImage(api, remainingMs(), stopped, onProgress)
+    imageBuilt = true
+  }
+  const key = hostSsh.ensureHostKey() catch (e: hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  let opened: ModalOpened | null = null
+  try {
+    opened = openedSandbox(api, spec, id, image.imageId, key.publicKey, totalSeconds, remainingMs(), stopped, beforeCreate)
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (cached == null || e.status != 404) {
+      fail failed(e.message)
+    }
+  }
+  if (opened == null) {
+    forgetCachedModalDefaultImage(image.imageId)
+    const rebuilt = builtDefaultImage(api, remainingMs(), stopped, onProgress)
+    image = { imageId: rebuilt.imageId, elapsedMs: image.elapsedMs + rebuilt.elapsedMs }
+    imageBuilt = true
+    opened = openedSandbox(api, spec, id, image.imageId, key.publicKey, totalSeconds, remainingMs(), stopped, beforeCreate) catch (e: hostHttp.HostVendorHttpError) {
+      fail failed(e.message)
+    }
+  }
+  const row = opened.row
+  if (!regex.test(SANDBOX_ID, row.id) || !regex.test(SANDBOX_HOST, row.host) || row.port < 1 || row.port > 65535) {
+    fail failed("Modal answered the sandbox in a shape Mercury does not read; Mercury needs an update.")
+  }
+  const pinnedHostsFile = hostStore.joined(runnerKeys(), id)
+  files.writeNew(pinnedHostsFile, `${row.port == 22 ? row.host : `[${row.host}]:${row.port}`} ${row.pub}\n`, 0o600) catch {
+    fail failed(`EEXIST: file already exists, open '${pinnedHostsFile}'`)
+  }
+  return { vendor: "modal", resourceId: row.id, target: { host: row.host, user: "root", key: key.path, port: row.port, pinnedHostsFile }, pricePerHour: rate, seconds: opened.seconds, totalSeconds, expiresAt: dates.iso(startedMs + totalSeconds * 1000), imageId: image.imageId, imageBuilt, imageBuildMs: image.elapsedMs }
 }
 
 function halted(stopped: () => bool) fails computeTransport.ComputeStopped {
@@ -512,5 +598,16 @@ function endRental(record: runnerLease.RunnerRecord): string | null uses files, 
   if (record.vendor != "modal") {
     fail failed(`Unknown rental provider: ${record.vendor}`)
   }
-  fail failed(hostVendors.notYet("modal").message)
+  const sandbox = record.resourceId ?? record.id
+  try {
+    modal.sandboxEnd(modalClient(), sandbox)
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status == 404) {
+      return null
+    }
+    fail failed(e.message)
+  } catch (e: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
+    fail failed(e.message)
+  }
+  return sandbox
 }
