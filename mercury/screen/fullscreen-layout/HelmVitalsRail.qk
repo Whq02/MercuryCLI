@@ -1,7 +1,23 @@
 type State = { forecast: ctxForecast.ForecastState }
 
+type Glow = { pct: int | null, at: int }
+
+let glow: Glow = { pct: null, at: 0 }
+
 function start(): State {
   return { forecast: ctxForecast.start() }
+}
+
+door function ctxChangedAt(pct: int | null, now: int): int {
+  if (pct != glow.pct) {
+    glow = { pct, at: pct == null || glow.pct == null ? 0 : now }
+  }
+  return glow.at
+}
+
+function identified(usage: providerUsage.ActiveSourceUsage, families: providerUsage.ProviderFamilyPresence[]): providerUsage.ActiveSourceUsage {
+  const line = families.find(each => each.id == usage.provider)?.identityLine
+  return line == null ? usage : { ...usage, identity: line.text }
 }
 
 function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceUsage {
@@ -10,15 +26,14 @@ function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceU
   if (read == null || read.provider != provider) {
     return providerUsage.absent(provider)
   }
-  const family = state.usageFamilies.find(each => each.id == provider)
-  return { ...read, identity: family?.identityLine ?? read.identity, spend: providerUsageSpend.spendForRoute(provider) }
+  return { ...identified(read, state.usageFamilies), spend: providerUsageSpend.spendForRoute(provider) }
 }
 
 function otherWindowUsages(state: AppStateStore.AppState, primary: string): providerUsage.ActiveSourceUsage[] {
   let others: providerUsage.ActiveSourceUsage[] = []
   for (const family of state.usageFamilies) {
     if (family.id != primary && helmVitalsModel.anyLive(family.usage)) {
-      others.push(family.usage)
+      others.push(identified(family.usage, state.usageFamilies))
     }
   }
   return others
@@ -32,47 +47,37 @@ function caret(selected: bool, tok: mercuryTokens.Tokens): string {
   return selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : "  "
 }
 
-function healthBody(spec: { verdict: healthCertCore.CertVerdict | null, age: string, stale: bool }, tok: mercuryTokens.Tokens): string {
-  const verdict = spec.verdict
+function healthBody(verdict: healthCertCore.CertVerdict | null, age: string, stale: bool, tok: mercuryTokens.Tokens): string {
   if (verdict == null) {
     return color.paint(`${glyphs.GLYPH.read} no cert /health`, tok.textMuted)
   }
   const shown = verdict == "certified"
     ? color.paint(`${glyphs.GLYPH.check} certified`, tok.success)
     : verdict == "caution" ? color.paint(`${glyphs.GLYPH.warn} caution`, tok.warning) : color.paint(`${glyphs.GLYPH.failed} fault`, tok.failure)
-  return color.paint("health ", tok.textMuted) + shown + color.paint(` ${spec.age}${spec.stale ? " stale" : ""}`, spec.stale ? tok.warning : tok.textMuted)
+  return color.paint("health ", tok.textMuted) + shown + color.paint(` ${age}${stale ? " stale" : ""}`, stale ? tok.warning : tok.textMuted)
 }
 
-function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, selected: bool, tok: mercuryTokens.Tokens): string {
+function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, selected: bool, state: AppStateStore.AppState, tok: mercuryTokens.Tokens): string {
+  const lead = caret(selected, tok)
   switch (spec.kind) {
     case "text":
       return spec.fixed ? color.paint(spec.text, spec.color) : glyphs.truncateToWidth(color.paint(spec.text, spec.color), rowW)
     case "empty":
-      return glyphs.truncateToWidth(caret(selected, tok) + color.paint(spec.text, tok.textMuted), rowW)
+      return glyphs.truncateToWidth(lead + color.paint(spec.text, tok.textMuted), rowW)
     case "meter":
-      return glyphs.truncateToWidth(caret(selected, tok) + widgetsComponents.UsageMeter(tok, spec.window, spec.value, 100, spec.resetIn ?? "", "live", "", 4, true, false), rowW)
+      return glyphs.truncateToWidth(lead + widgetsComponents.UsageMeter(tok, spec.window, spec.value, 100, spec.resetIn ?? "", "live", "", 4, true, false), rowW)
     case "spend":
-      return glyphs.truncateToWidth(caret(selected, tok) + color.paint("spend ", tok.textMuted) + color.paint(spec.spent, tok.textSecondary), rowW)
+      return glyphs.truncateToWidth(lead + color.paint("spend ", tok.textMuted) + color.paint(spec.spent, tok.textSecondary), rowW)
     case "ctx":
-      const shown = spec.pct == null ? color.paint("\u{2014}", tok.textMuted) : color.paint(spec.pctLabel, spec.color)
-      return glyphs.truncateToWidth(caret(selected, tok) + color.paint("ctx ", tok.textMuted) + shown + color.paint(spec.tail, spec.tailColor), rowW)
+      const changed = ctxChangedAt(spec.pct, state.now)
+      const shown = spec.pct == null
+        ? color.paint("\u{2014}", tok.textMuted)
+        : LiveGlyphs.ValueGlow(spec.pctLabel, spec.color, changed, LiveGlyphs.VALUE_GLOW_MS, { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused), reducedMotion: state.motion.reducedMotionSetting, typing: false, now: state.now })
+      return glyphs.truncateToWidth(lead + color.paint("ctx ", tok.textMuted) + shown + color.paint(spec.tail, spec.tailColor), rowW)
+    case "spark":
+      return glyphs.truncateToWidth(color.paint(spec.label, tok.textMuted) + widgetsComponents.Sparkline(spec.values, null, null, tok), rowW)
     case "health":
-      return glyphs.truncateToWidth(caret(selected, tok) + healthBody({ verdict: spec.verdict, age: spec.age, stale: spec.stale }, tok), rowW)
-  }
-}
-
-function rowOf(spec: helmVitalsModel.VitalsRowSpec): helmFocus.HelmRow | null {
-  switch (spec.kind) {
-    case "meter":
-      return { kind: "command", command: "/usage", label: spec.key }
-    case "spend":
-      return { kind: "command", command: "/usage", label: "usage:spend" }
-    case "ctx":
-      return { kind: "command", command: "/context", label: "ctx" }
-    case "health":
-      return { kind: "command", command: "/health", label: "health" }
-    case "text", "empty":
-      return null
+      return glyphs.truncateToWidth(lead + healthBody(spec.verdict, spec.age, spec.stale, tok), rowW)
   }
 }
 
@@ -80,34 +85,38 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
   const tok = useMercuryTokens.tokens()
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
   const usage = sourceUsage(state)
+  const forecast = ctx.window > 0 && ctxForecast.ctxForecastEnabled()
   const model = helmVitalsModel.buildVitalsModel({
     width,
     availRows: height,
     sessionModel: state.model,
+    sessionEffort: state.effort,
     usage,
     otherUsages: otherWindowUsages(state, usage.provider),
-    ctx,
-    ctxTurns: ctx.window > 0 ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
+    openrouterSlots: state.usageFamilies.find(each => each.id == "openrouter")?.slots ?? [],
     crew: state.crew,
+    ctx,
+    ctxTurns: forecast ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
+    ctxGrowth: forecast ? ctxForecast.ctxGrowthHistory(state.vitals.forecast) : [],
+    activity: usageActivity.usageActivityBins(state.now),
     cert: certSnapshot(state.now),
+    zone: state.zone,
     now: state.now,
     readNow: state.now,
     tok
   })
   const cursor = helmFocus.selectedSig(state.helm, "vitals")
-  let published: helmFocus.HelmRow[] = []
   let out: string[] = []
   for (const section of model.sections) {
     let body: string[] = []
     for (const spec of section.rows) {
-      const row = rowOf(spec)
+      const row = helmVitalsModel.rowOf(spec)
       if (row == null) {
-        body.push(paintRow(spec, model.rowW, false, tok))
+        body.push(paintRow(spec, model.rowW, false, state, tok))
         continue
       }
       const selected = helmFocus.helmRowSig(row) == cursor
-      const painted = glyphs.padTo(paintRow(spec, model.rowW, selected, tok), model.rowW)
-      published.push(row)
+      const painted = glyphs.padTo(paintRow(spec, model.rowW, selected, state, tok), model.rowW)
       const action = helmFocus.zone("vitals", false, row)
       body.push(selected ? click.bare(color.ground(painted, tok.selectionBand), action) : click.zone(painted, action))
     }
@@ -123,5 +132,5 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
       out.push(color.paint(line, tok.textMuted))
     }
   }
-  return { rows: out, published }
+  return { rows: out, published: model.rows }
 }
