@@ -53,7 +53,7 @@ function signalled(taskId: string, reason: string): OperatorStopReceipt | null u
     crew.cut(name)
   } else {
     crew.stopping(name, reason == CREWMATE_STOP_BY_OPERATOR ? crewFacts.CREW_STOPPED_FROM_VIEW_WORDS : reason)
-    crew.halt(name)
+    crew.stopRequested(name)
   }
   return null
 }
@@ -104,9 +104,12 @@ function stopFromView(taskId: string) uses files, shell, clock {
 function killAll() uses files, shell, screen, clock, random {
   let stopped: string[] = []
   for (const agent of crew.everyAgent()) {
-    if (crew.held(agent.name)) {
+    if (crew.seatFacts(agent.name)?.pause != null) {
+      crewmateLifecycle.stop(agent.name)
+      stopped.push(agent.description)
+    } else if (crew.held(agent.name)) {
       crew.hush(agent.name)
-      crew.halt(agent.name)
+      crew.stopRequested(agent.name)
       stopped.push(agent.description)
     }
   }

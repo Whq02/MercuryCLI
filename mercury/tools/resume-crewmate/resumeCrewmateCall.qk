@@ -131,7 +131,7 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
   }
   const status = meta.status == "running" ? "stopped" : meta.status
   crew.admit({
-    id: meta.agentId, name, compactOnResume: meta.compactOnResume, description: meta.description, agentType: definition == null ? meta.agentType : definition.agentType, outputSchema, schemaMode: meta.schemaMode ?? "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
+    id: meta.agentId, name, stoppedByUser: meta.stoppedByUser, compactOnResume: meta.compactOnResume, description: meta.description, agentType: definition == null ? meta.agentType : definition.agentType, outputSchema, schemaMode: meta.schemaMode ?? "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
     background: true, toolUseId: "", began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: false, status, stopReason: ""
   })
   crew.keep(name, on, meta.effort, allowed, turns)

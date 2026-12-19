@@ -137,7 +137,7 @@ function carryCrew(live: runnerPorts.Live, pending: Queued[], reason: launchRece
     if ((!meta.running && notice == null) || crew.agentNamed(meta.name) != null) continue
     const status = notice == null ? "" : text.extractTag(notice.value, "status") ?? ""
     const killed = status == "killed" || status == "stopped"
-    const ended = notice != null && (!killed || notice.value.includes(crewFacts.CREW_STOPPED_FROM_VIEW_WORDS))
+    const ended = meta.stoppedByUser == true || !meta.running || notice != null && (!killed || notice.value.includes(crewFacts.CREW_STOPPED_FROM_VIEW_WORDS))
     if (!ended && relaunch(meta, live.allowed, notice)) {
       relaunched += 1
       continue

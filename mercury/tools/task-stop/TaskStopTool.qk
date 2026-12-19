@@ -19,14 +19,14 @@ function stopped(words: resultText.Pair, record: Map<string, json.Value>): resul
   return { today, text: json.stringify({ kind: "map", map: fields }) }
 }
 
-function crewmateStop(name: string, seat: string): resultText.Pair fails tools.Refused {
+function crewmateStop(name: string, seat: string): resultText.Pair uses files, clock fails tools.Refused {
   const agent = crew.agentNamed(name)
   if (agent == null || seat != "") {
     fail tools.Refused { why: taskResultWords.OWN.today, modelWhy: taskResultWords.OWN.text }
   }
   let out: Map<string, json.Value> = new Map()
   if (crew.held(name)) {
-    crew.halt(name)
+    crew.stopRequested(name)
     const message = resultText.format(taskResultWords.STOPPED, [["id", agent.id], ["command", agent.description]])
     out.set("message", message.today)
     out.set("task_id", jsonvalue.text(agent.id))

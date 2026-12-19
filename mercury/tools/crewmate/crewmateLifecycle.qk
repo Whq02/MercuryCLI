@@ -121,6 +121,7 @@ function disarm(name: string): bool uses files, clock {
 
 function stop(name: string) uses files, clock {
   if (disarm(name)) {
+    crew.markStopped(name)
     crew.stopping(name, "stopped while paused")
     crew.ended(name, "stopped")
     crew.writeSeatMeta(name, false, "stopped")
