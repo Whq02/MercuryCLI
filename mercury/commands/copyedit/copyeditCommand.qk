@@ -91,13 +91,16 @@ function runCopyeditVerb(raw: string): string uses files, shell, network, clock,
   return `${statusWords()}${hint}`
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets fails command.NotYet {
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const words = args.trim()
   if (processState.getIsNonInteractiveSession()) {
     return processSlashCommand.closed("copyedit", args, runCopyeditVerb(words), "user", false, chatting)
   }
   if (words == "") {
-    fail command.NotYet { asked: "screen/copyedit/CopyeditPanel" }
+    if (!CopyeditPanel.open()) {
+      chat.note(processSlashCommand.unavailableCommandLine(command))
+    }
+    return "done"
   }
   if (!VERBS.includes(regex.split(BLANKS, words)[0])) {
     return processSlashCommand.closed("copyedit", args, USAGE, "system", false, chatting)

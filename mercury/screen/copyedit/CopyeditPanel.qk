@@ -1,6 +1,7 @@
 const VIEW = "copyedit"
 const ORDER = "copyedit:send:"
 const COMPACT_ROWS = 18
+const FRAME_ROWS = 2
 const NAP = 50
 
 type Panel = {
@@ -81,7 +82,7 @@ door function stopRequested(): bool {
 
 function open(): bool uses files, shell, network, clock, random, screen, secrets {
   begin()
-  if (!chat.popup({ ...settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 0), bodyOwnsEscape: true, bodyOwnsFrame: true })) {
+  if (!chat.popup({ ...settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 0), bodyOwnsEscape: true, bodyOwnsFrame: true, door: "picker" })) {
     return false
   }
   started()
@@ -227,7 +228,7 @@ function cellInk(tone: copyeditRows.CopyeditTone, tok: mercuryTokens.Tokens): in
   return tone == "warn" ? mercuryPalette.SAND : tone == "info" ? tok.info : mercuryPalette.FAINT
 }
 
-function body(geometry: settingsPopup.SettingsPopupGeometry, rowsHere: int): settingsPopup.Body {
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const tok = useMercuryTokens.tokens()
   const accent = sessionAccentState.getSessionAccent().accent
   const p = current()
@@ -243,7 +244,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, rowsHere: int): set
     lines = lines.concat(wrap.lines(color.paint(failure, tok.info), inner))
     return { rows: GroundPicker.roundBox(lines, panelWidth, 1, tok.borderStrong) }
   }
-  const compact = rowsHere < COMPACT_ROWS
+  const compact = geometry.rowBudget + FRAME_ROWS < COMPACT_ROWS
   const labelWidth = copyeditRows.copyeditLabelWidth(facts)
   const asked = p.ask == null ? -1 : facts.rows.findIndex(candidate => candidate.row.id == p.ask)
   const here = at(p)
