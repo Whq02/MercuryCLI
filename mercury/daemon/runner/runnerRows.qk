@@ -296,9 +296,9 @@ door function running(parent: string, call: dialog.Part, now: int) {
 door function finished(parent: string, result: dialog.Part, now: int) {
   const f = flight
   if (armed && parent != "") {
-    rows.push(project.stamp(project.toolResultRow(crewScope(session, flight, parent), dialog.idOf(result), result.failed ? "error" : "ok", dialog.textOf(result)), now))
+    rows.push(project.stamp(project.toolResultRow(crewScope(session, flight, parent), dialog.idOf(result), dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
   } else if (armed && f != null) {
-    rows.push(project.stamp(project.toolResultRow(scopeOf(session, f.turn), dialog.idOf(result), result.failed ? "error" : "ok", dialog.textOf(result)), now))
+    rows.push(project.stamp(project.toolResultRow(scopeOf(session, f.turn), dialog.idOf(result), dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
   }
 }
 

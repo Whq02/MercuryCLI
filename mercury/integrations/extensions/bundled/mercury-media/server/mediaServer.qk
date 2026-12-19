@@ -144,15 +144,13 @@ function call(tool: string, given: json.Value, seat: string): json.Value uses fi
   }
   const cwd = filesCwd.getCwd(seat)
   const args = mediaPipeline.mediaPipelineArguments(mediaSettings.MEDIA_SERVER_NAME, tool, given, cwd)
-  const outcome = catch dispatch(tool, args, cwd)
-  if (!outcome.ok) {
-    return refusal(outcome.failure.message)
+  const result = dispatch(tool, args, cwd) catch (e) {
+    return refusal(e.kind == "MediaFailed" ? e.message : `${e}`)
   }
   if (tool == "pipeline_describe") {
     const discovery = mediaPipeline.mediaPipelineDiscoveryContent(mediaSettings.MEDIA_SERVER_NAME, tool, args, cwd)
     if (discovery.length > 0) {
       let out: Map<string, json.Value> = new Map()
-      const result = outcome.value
       if (result != null && result.kind == "map") {
         for (const [key, value] of result.map) {
           out.set(key, value)
@@ -162,7 +160,7 @@ function call(tool: string, given: json.Value, seat: string): json.Value uses fi
       return map(out)
     }
   }
-  return outcome.value
+  return result
 }
 
 function dispatch(tool: string, input: json.Value, cwd: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {

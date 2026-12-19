@@ -280,7 +280,8 @@ function startCapture(env: Map<string, string>, backend: CaptureBackendResolutio
     },
     { state: "ok", kind } => {
       if (kind == "vendored") {
-        fail CaptureError { kind, message: vendoredResolution().note }
+        const vendored = vendoredResolution()
+        fail CaptureError { kind, message: vendored.state == "none" ? vendored.note : vendored.detail }
       }
       const exe = findOnPath(kind, env)
       if (exe == null) {

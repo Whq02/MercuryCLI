@@ -36,7 +36,11 @@ function indexPath(dir: string): string uses files {
 
 function embedIndexOffNote(): string uses files, shell {
   const check = embedModels.checkEmbedModel(embedModels.resolveEmbedModelPin())
-  return check.state == "broken" || check.state == "mismatch" ? check.note : embedModels.describeSemanticReadiness().note
+  if (check.state == "broken" || check.state == "mismatch") {
+    return check.note
+  }
+  const ready = embedModels.describeSemanticReadiness()
+  return ready.state == "word-only" ? ready.note : "the model is present but the engine refused it"
 }
 
 function embedIndexEngineStatus(): EngineStatus uses files, shell {

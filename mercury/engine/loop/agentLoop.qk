@@ -316,7 +316,10 @@ function boarded(mut request: dialog.Request) uses files, shell, network, clock 
   }
   const parts = request.history[last].parts
   let at = 0
-  while (at < parts.length && parts[at].kind == "text" && parts[at].meta == true) {
+  for (const part of parts) {
+    if (part.kind != "text" || part.meta != true) {
+      break
+    }
     at += 1
   }
   request.history[last].parts = parts.slice(0, at).concat(packets.map(packet => dialog.text(packet)), parts.slice(at))

@@ -45,7 +45,8 @@ function parse(text: string): Value fails BadJson {
       ready = c != 44
       naming = !ready && !array
       if (ready) {
-        value = array ? open[top].list : open[top].map
+        const whole = open[top]
+        value = whole.kind == "list" ? whole.list : whole.map
         open.pop()
         names.pop()
       }
@@ -306,8 +307,9 @@ function stringify(v: Value): string {
       }
       const top = open.length - 1
       const i = at[top]
-      const array = open[top].kind == "list"
-      more = i == (array ? open[top].list.length : keys[top].length)
+      const node = open[top]
+      const array = node.kind == "list"
+      more = i == (node.kind == "list" ? node.list.length : keys[top].length)
       if (more) {
         out.push(array ? "]" : "}")
         open.pop()
@@ -318,12 +320,12 @@ function stringify(v: Value): string {
         if (i > 0) {
           out.push(",")
         }
-        if (array) {
-          value = open[top].list[i]
+        if (node.kind == "list") {
+          value = node.list[i]
         } else {
           quote(keys[top][i], out)
           out.push(":")
-          value = open[top].map.get(keys[top][i])
+          value = node.map.get(keys[top][i])
         }
       }
     }

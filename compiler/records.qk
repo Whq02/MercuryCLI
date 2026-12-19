@@ -293,10 +293,14 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (name == "chunks" && t.types[typekey.base(t, whole)] == "network.Stream") {
     name = "body"
   }
+  let sure = false
   if (t.nodes[receiver].target == builtin.HELD) {
     const union = t.nodes[t.nodes[receiver].ref].ty
+    const narrowed = whole
     for (const arm of armsOf(t, b, id, typekey.base(t, union))) {
-      if (find(t, t.nodes[arm].kids, name) >= 0) {
+      const field = find(t, t.nodes[arm].kids, name)
+      if (field >= 0) {
+        sure = sure || t.nodes[field].ty == narrowed
         t.nodes[receiver].target = ""
         t.nodes[receiver].ty = t.plains[union]
         whole = union
@@ -386,12 +390,82 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, id, t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}${t.types[ty].indexOf(" or ") > 0 ? `: test which failure came first, as in if (${t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : "e"}.kind == "${expressions.short(t.types[ty].slice(0, t.types[ty].indexOf(" or ")))}"), or catch each by name, as catch (e: ${t.types[ty].slice(0, t.types[ty].indexOf(" or "))})` : ""}`)
     return 0
   }
+  const lacking = sure || arms.length < 2 || t.types[whole].startsWith("Caught<") || jsonform.raw(t.types[whole]) ? "" : partial(t, b, receiver, ty, open, name)
+  if (lacking != "") {
+    diag.reject(t, b, id, lacking)
+    return 0
+  }
   t.nodes[id].ref = found
   const read = plain ? t.nodes[found].ty : typekey.labelled(t, b, labels)
   if (open < 0) {
     b.reads.set(key, { opened: opened, found: found, read: read })
   }
   return optional ? t.nulls[read] : nulls.read(t, s, id, read)
+}
+
+function partial(t: schema.Tree, b: schema.Table, receiver: int, ty: int, open: int, name: string): string {
+  let has: string[] = []
+  let lacks: string[] = []
+  let told = ""
+  let bare = false
+  let k = 0
+  const keys = syntax.members(t.types[ty])
+  for (const key of keys) {
+    const decl = b.symbols.get(key)
+    for (const arm of decl == null ? t.emptyKids : ast.typeDeclArms(t, decl)) {
+      told = told == "" ? discriminant(t, arm) : told
+      if (open < 0 || (open >> k & 1) == 1) {
+        const label = tagged.label(t, arm, told)
+        bare = bare || label == ""
+        const said = label == "" ? expressions.short(key) : label
+        if (find(t, t.nodes[arm].kids, name) >= 0) {
+          if (has.indexOf(said) < 0) {
+            has.push(said)
+          }
+        } else if (lacks.indexOf(said) < 0) {
+          lacks.push(said)
+        }
+      }
+      k += 1
+    }
+  }
+  if (lacks.length == 0) {
+    return ""
+  }
+  const field = bare && keys.length > 1 ? "kind" : told
+  let root = receiver
+  while (nulls.member(t, root)) {
+    root = t.nodes[root].kids[0]
+  }
+  const decl = t.nodes[root].tag == tag.NAME ? t.nodes[root].ref : -1
+  const local = decl >= 0 && t.nodes[decl].tag != tag.GLOBAL && (root == receiver || keys.length == 1)
+  const subject = local ? spelled(t, receiver) : "it"
+  const few = has.length <= lacks.length || bare && keys.length == 1
+  let tests: string[] = []
+  for (const label of few ? has : lacks) {
+    tests.push(`${subject}.${field} ${few ? "==" : "!="} "${label}"`)
+  }
+  const one = tests.length == 1
+  const why = few ? `only ${one ? "that arm" : "those arms"} of ${t.types[ty]} ${one ? "has" : "have"} the field ${name}` : `${one ? "that arm" : "those arms"} of ${t.types[ty]} ${one ? "has" : "have"} no field ${name}`
+  const test = `test ${tests.join(few ? " || " : " && ")} before ${subject}.${name}: ${why}`
+  if (local) {
+    return test
+  }
+  const path = spelled(t, receiver)
+  return `write const it = ${path == "" ? "this value" : path}, then ${test}`
+}
+
+function spelled(t: schema.Tree, id: int): string {
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    return t.nodes[id].text
+  }
+  const inner = kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX ? spelled(t, t.nodes[id].kids[0]) : ""
+  if (inner == "" || kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER) {
+    return inner == "" ? "" : `${inner}${kind == tag.MEMBER ? "." : "?."}${t.nodes[id].text}`
+  }
+  const at = t.nodes[id].kids[1]
+  return t.nodes[at].tag == tag.NAME || t.nodes[at].tag == tag.INTEGER ? `${inner}[${t.nodes[at].text}]` : ""
 }
 
 function kept(mut t: schema.Tree, receiver: int, whole: int): int {

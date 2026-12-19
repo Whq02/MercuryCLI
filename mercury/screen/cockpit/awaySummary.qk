@@ -36,7 +36,7 @@ function isSyntheticResumeAssistant(turn: dialog.Turn): bool {
 }
 
 function isSyntheticOrMeta(turn: dialog.Turn): bool {
-  return isSyntheticResumeAssistant(turn) || turn.parts.length > 0 && turn.parts.every(part => part.meta == true)
+  return isSyntheticResumeAssistant(turn) || turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true)
 }
 
 function plural(n: int, word: string): string {

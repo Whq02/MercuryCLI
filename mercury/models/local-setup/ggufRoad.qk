@@ -324,8 +324,8 @@ function bankedModel(run: ChecklistRun, pick: GgufPick, recipe: recipes.HostReci
 
 function checklist(pick: GgufPick, run: ChecklistRun, seam: ggufServer.GgufServerIo, mut held: Held) uses files, shell, network, clock, random, screen, secrets fails RoadFailed {
   match (pick) {
-    { kind: "server", root, server, wireId, label } => {
-      servedPick(run, root, server, wireId, label, pick.window ?? null, held)
+    { kind: "server", root, server, wireId, label, window } => {
+      servedPick(run, root, server, wireId, label, window, held)
       return
     },
     _ => {}

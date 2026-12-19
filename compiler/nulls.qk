@@ -1,4 +1,5 @@
 const SPAN = 2147483648
+const MASKS = 2147483648
 
 function tested(t: schema.Tree, mut s: schema.Scope, subject: int) {
   if (key(t, s, subject) == -1) {
@@ -79,7 +80,8 @@ function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
     return
   }
   for (const each of s.narrow.keys()) {
-    if (each < -SPAN && (-1 - each) % SPAN == decl && under(t, (-1 - each) / SPAN - 1, destination)) {
+    const node = (-1 - each) / SPAN - 1
+    if (each < -SPAN && (-1 - each) % SPAN == decl && under(t, node >= MASKS ? node - MASKS : node, destination)) {
       s.narrow.delete(each)
     }
   }
@@ -106,7 +108,20 @@ function path(decl: int, node: int): int {
 }
 
 function arms(key: int): bool {
-  return key < -SPAN && (-1 - key) / SPAN - 1 == (-1 - key) % SPAN
+  return key < -SPAN && ((-1 - key) / SPAN - 1 == (-1 - key) % SPAN || (-1 - key) / SPAN > MASKS)
+}
+
+function masked(path: int): int {
+  return path - SPAN * MASKS
+}
+
+function masking(s: schema.Scope): bool {
+  for (const each of s.narrow.keys()) {
+    if (each < -SPAN && (-1 - each) / SPAN > MASKS) {
+      return true
+    }
+  }
+  return false
 }
 
 function first(t: schema.Tree, node: int, id: int): int {

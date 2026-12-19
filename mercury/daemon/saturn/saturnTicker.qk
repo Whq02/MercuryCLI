@@ -755,13 +755,12 @@ function pulseSaturnTicker(ports: SaturnTickerPortsV1) uses files, shell, screen
   if (!dueForTick(clock.now(), saturnStoreStamp())) {
     return
   }
-  const outcome = catch tickSaturnOnce(ports)
-  if (!outcome.ok) {
+  const r = tickSaturnOnce(ports) catch (e) {
     tickFailed()
-    screen.error(`[saturn] tick failed: ${outcome.failure.words}`)
+    const words = e.kind == "RecordsUnread" ? e.words : e.kind == "LockBusy" ? e.words : `${e}`
+    screen.error(`[saturn] tick failed: ${words}`)
     return
   }
-  const r = outcome.value
   tickSettled(r.pending)
   if (moves(r) > 0) {
     screen.error(`[daemon] saturn tick: ${r.fired} fired, ${r.replayed} replayed, ${r.held} held, ${r.missed} missed${r.dropped > 0 ? `, ${r.dropped} self-paced wake${r.dropped == 1 ? "" : "s"} dropped (stopped)` : ""}`)

@@ -169,7 +169,8 @@ function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.In
   } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed) {
     for (const each of rules) {
       if (each.content.startsWith("origin:") && (each.rule.ruleBehavior == "deny" || each.rule.ruleBehavior == "ask")) {
-        return denied(e.message, e.message)
+        const said = e.kind == "Halted" ? prompts.browserInterrupted(input.op) : e.message
+        return denied(said, said)
       }
     }
     return allow()

@@ -472,7 +472,7 @@ function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   const no = s.narrow
   s.top = top
   s.narrow = before
-  const joined = meld((left & 1) == 0 ? null : yes, right, no)
+  const joined = meld(t, (left & 1) == 0 ? null : yes, right, no)
   if (joined != null) {
     s.narrow = joined
   }
@@ -508,6 +508,12 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   let out = 0
   let tests: int[] = []
   let covered: Map<string, bool> = new Map()
+  let every: int[] = []
+  for (const option of ast.tail(t, id, 1)) {
+    if (t.nodes[option].kids[0] != -1) {
+      every.push(t.nodes[option].kids[0])
+    }
+  }
   for (const option of ast.tail(t, id, 1)) {
     const match = t.nodes[option].kids[0]
     if (match == -1) {
@@ -520,12 +526,18 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     fallback = fallback || match == -1
     const top = s.top
     const narrow = s.narrow
+    if (!shared) { tests = [] }
+    tests.push(match)
     if (plain == typekey.STRING && t.nodes[subject].tag == tag.NAME) {
-      if (!shared) { tests = [] }
-      tests.push(match)
       matching.selected(t, b, s, subject, tests)
-    } else if (!shared && match != -1) {
-      tagged.tested(t, b, s, subject, match, true)
+    } else if (tests.indexOf(-1) >= 0) {
+      let others: int[] = []
+      for (const each of every) {
+        if (tests.indexOf(each) < 0) { others.push(each) }
+      }
+      tagged.among(t, b, s, subject, t.emptyKids, others)
+    } else {
+      tagged.among(t, b, s, subject, tests, t.emptyKids)
     }
     s.switches += 1
     const body = t.nodes[option].kids[1]
@@ -622,7 +634,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   let paths = walk(t, b, s, body)
   const limit = needs.end(b, start)
   const kept = t.chain.slice(top * 2, s.top * 2)
-  let joined = meld(null, paths, s.narrow)
+  let joined = meld(t, null, paths, s.narrow)
   let caught: Map<int, bool> = new Map()
   let last = false
   for (const handler of ast.tail(t, id, 1)) {
@@ -673,7 +685,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       diag.reject(t, b, handled, "end the catch with the value to use, as in catch { \"\" }, or with return, fail, continue or break")
       return 1
     }
-    joined = meld(joined, out, s.narrow)
+    joined = meld(t, joined, out, s.narrow)
   }
   s.top = top
   s.narrow = before
@@ -808,7 +820,7 @@ function settle(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   }
 }
 
-function meld(joined: Map<int, int> | null, bits: int, path: Map<int, int>): Map<int, int> | null {
+function meld(t: schema.Tree, joined: Map<int, int> | null, bits: int, path: Map<int, int>): Map<int, int> | null {
   if ((bits & 1) == 0) {
     return joined
   }
@@ -819,7 +831,9 @@ function meld(joined: Map<int, int> | null, bits: int, path: Map<int, int>): Map
   for (const key of joined.keys()) {
     const mine = joined.get(key)
     const theirs = path.get(key)
-    if (mine != null && theirs != null && mine == theirs) {
+    if (mine != null && theirs != null && tagged.masked(t, key)) {
+      both.set(key, mine | theirs)
+    } else if (mine != null && theirs != null && mine == theirs) {
       both.set(key, mine)
     }
   }

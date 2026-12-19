@@ -181,6 +181,9 @@ function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: in
   const subject = t.nodes[member].kids[0]
   const decl = t.nodes[subject].tag == tag.NAME ? t.nodes[subject].ref : -1
   if (decl < 0 || t.nodes[decl].tag == tag.GLOBAL) {
+    if (decl < 0 && nulls.member(t, subject)) {
+      pathed(t, b, s, member, label, positive)
+    }
     return
   }
   const u = union(t, b, typekey.base(t, t.nodes[decl].ty))
@@ -210,7 +213,56 @@ function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: in
   s.narrow.set(key, positive ? open & named : open - (open & named))
 }
 
+function among(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: int, tests: int[], others: int[]) {
+  const base = s.narrow
+  let any = base
+  for (let k = 0; k < tests.length; k += 1) {
+    s.narrow = base
+    tested(t, b, s, subject, tests[k], true)
+    const one = s.narrow
+    if (k > 0) {
+      s.narrow = base
+      scopes.either(t, b, s, any, one)
+    }
+    any = s.narrow
+  }
+  s.narrow = any
+  for (const each of others) {
+    tested(t, b, s, subject, each, false)
+  }
+}
+
+function pathed(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int, positive: bool) {
+  const subject = t.nodes[member].kids[0]
+  const u = union(t, b, typekey.base(t, t.nodes[subject].ty))
+  if (u.field != t.nodes[member].text || u.arms.length > 60) {
+    return
+  }
+  let named = 0
+  for (let k = 0; k < u.arms.length; k += 1) {
+    if (u.arms[k].ty != 0) {
+      return
+    }
+    if (u.arms[k].label == t.nodes[label].text) {
+      named = named | 1 << k
+    }
+  }
+  const path = named == 0 ? -1 : nulls.key(t, s, subject)
+  if (path >= -1) {
+    return
+  }
+  const key = nulls.masked(path)
+  const had = s.narrow.get(key)
+  const open = had == null ? (1 << u.arms.length) - 1 : had
+  s.narrow.set(key, positive ? open & named : open - (open & named))
+}
+
 function armed(t: schema.Tree, s: schema.Scope, receiver: int): int {
+  if (s.narrow.size > 0 && nulls.member(t, receiver) && nulls.masking(s)) {
+    const path = nulls.key(t, s, receiver)
+    const held = path < -1 ? s.narrow.get(nulls.masked(path)) : null
+    return held == null ? -1 : held
+  }
   const decl = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].ref : -1
   if (decl < 0 || s.narrow.size == 0 || caught(t, decl)) {
     return -1

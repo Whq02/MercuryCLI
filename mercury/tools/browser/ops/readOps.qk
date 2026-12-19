@@ -183,7 +183,7 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
         }
       }
     } catch (e: textLane.Failed | files.NotFound | files.Denied) {
-      w.call.unread = e.message
+      w.call.unread = e.kind == "Failed" ? e.message : e.kind == "NotFound" ? `ENOENT: no such file or directory, open '${e.path}'` : `EACCES: permission denied, open '${e.path}'`
     }
   }
   const now = page.where(w, s)
