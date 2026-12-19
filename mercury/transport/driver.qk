@@ -190,7 +190,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       body = responses.encode(request, target.variant, target.family)
     case "completions":
       const chat = completions.encode(request, target.variant, target.family, request.extra)
-      body = chat != null && target.family == "openrouter" ? openrouterCache.openrouterChatCache(chat, request.model, request.chatSystem?.system ?? "") : chat
+      body = chat != null && (target.family == "openrouter" || (target.family == "orcarouter" && request.model.startsWith("anthropic/"))) ? openrouterCache.openrouterChatCache(chat, request.model, request.chatSystem?.system ?? "") : chat
     case "generatecontent":
       body = permits(target, request.effort) ? generatecontent.body(request) : null
     case "interactions":
