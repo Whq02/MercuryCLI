@@ -3358,6 +3358,8 @@ function imageSmallestOver(sizeWords: string, width: int, height: int, kind: str
 function imageNotReencoded(sizeWords: string, limits: string, reason: string): string { return `The image is ${sizeWords}, over ${limits}, and it could not be re-encoded here.${reason == "" ? "" : ` ${reason}.`}` }
 function notBuiltYet(what: string): string { return `not built yet \u{2014} waits for ${what}` }
 function imageCompressionFailed(size: string, budget: string): string { return `Image compression failed: the image is ${size} and no encoding tried fit the ${budget} read budget (the Read tool's token budget, not a provider limit). Supply a smaller image or a smaller budget.` }
+function unsizedRequestImage(width: int, height: int, media: string, side: int): string { return `[An image of ${width}x${height} px${media == "" ? "" : ` (${media})`} could not be sized to this request's ${side} px limit and was left out of the request; the transcript keeps it.]` }
+function unreadableRequestImage(media: string, side: int, images: int): string { return `[An image${media == "" ? "" : ` (${media})`} whose size could not be read was left out of this request of ${images} images, which the API holds to ${side} px a side; the transcript keeps it.]` }
 function inputImageDimensions(id: int | null, width: int, height: int): string { return `[Image${id == null ? "" : ` #${id}`} dimensions: ${width}x${height}]` }
 function inputImageSource(id: int, path: string): string { return `[Image #${id} source: ${path}]` }
 function imageSourceOnly(path: string): string { return `[Image source: ${path}]` }
@@ -3836,6 +3838,7 @@ const SKILL_TRUNCATION_MARKER = "\n\n[Skill content truncated for compaction \u{
 function fileTooLargeShown(filename: string, shown: string, read: string): string { return `${filename} was too large — only ${shown} are shown above. Read further with ${read} when you need more; do not mention the truncation to the user.` }
 function droppedImageMention(filename: string, reason: string): string { return `${filename} was mentioned, but its image could not be attached and was dropped from this turn: ${reason} Attach a smaller copy, or Read it with a crop.` }
 function droppedUnreadMention(filename: string, reason: string, retry: bool, read: string): string { return `${filename} was mentioned, but it could not be read and was dropped from this turn: ${reason}${retry ? ` Read it with ${read} when you need it.` : ""}` }
+function mentionedPdf(path: string, pages: int, size: string, tool: string): string { return `PDF: ${path} (${pages} pages, ${size}) — too large to read in one pass. ${tool} without pages returns the text; use the pages parameter for page pictures, in ranges (e.g. pages: "1-5"). Start with the first few pages to learn the structure, then pull more as needed — at most 20 pages per request.` }
 function mentionTooLarge(kind: string, size: string, limit: string): string { return `The ${kind} is ${size}, over the ${limit} limit for a mentioned file.` }
 function mentionReadFailed(line: string): string { return `Reading it failed: ${line}.` }
 function mentionPastCeiling(seconds: int): string { return `Reading it took longer than ${seconds} seconds.` }

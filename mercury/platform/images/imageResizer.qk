@@ -6,7 +6,7 @@ type ResizeResult = { buffer: string, mediaType: string, dimensions: ImageDimens
 
 type ImageRole = "input" | "tool-result"
 
-type ResizeOptions = { model: string | null, imagesInRequest: int, role: ImageRole }
+type ResizeOptions = { model: string | null, imagesInRequest: int, role: ImageRole, sidePx?: int }
 
 type Caps = { limits: mediaLimits.ImageLimits, sidePx: int | null, longEdgePx: int | null, patches: mediaLimits.Patches | null, rawBytes: int }
 
@@ -57,7 +57,7 @@ function base64LengthOf(rawBytes: int): int {
   return (rawBytes + 2) / 3 * 4
 }
 
-function requestImageSidePx(limits: mediaLimits.ImageLimits, imagesInRequest: int): int | null {
+function requestImageSidePx(limits: mediaLimits.ImageLimits, imagesInRequest: int, stated?: int): int | null {
   const many = limits.manyImages
   if (many == null) {
     return limits.maxSidePx
@@ -65,13 +65,13 @@ function requestImageSidePx(limits: mediaLimits.ImageLimits, imagesInRequest: in
   if (!many.fromFirstSend && imagesInRequest <= many.threshold) {
     return limits.maxSidePx
   }
-  const side = limits.maxSidePx
-  return side == null ? many.maxSidePx : math.min(side, many.maxSidePx)
+  const bound = min(many.maxSidePx, stated ?? many.maxSidePx)
+  return min(limits.maxSidePx ?? bound, bound)
 }
 
 function resolveCaps(options: ResizeOptions): Caps {
   const limits = imageLimitsForModel(options.model)
-  const sidePx = requestImageSidePx(limits, options.imagesInRequest)
+  const sidePx = options.sidePx ?? requestImageSidePx(limits, options.imagesInRequest)
   let longEdgePx: int | null = null
   let patches = limits.maxPatchesPerImage
   const native = limits.nativePatches

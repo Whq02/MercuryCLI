@@ -369,7 +369,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     }
     const wanted = chat.imaging()
     if (wanted != null) {
-      pastedImages(wanted)
+      startPaste(wanted, mine)
       chat.repaint(clock.now())
     }
     const transcript = chat.transcriptExport()
@@ -464,6 +464,24 @@ function crewOrder(order: string) uses files, shell, screen, network, clock, ran
   }
 }
 
+door function startPaste(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
+  jobs.kept(spawn handlePaste(wanted, generation))
+}
+
+function handlePaste(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
+  try {
+    const work = spawn pastedImages(wanted, generation)
+    await work
+  } catch (e: Fault) {
+    if (generation == chat.generation()) chat.imageFailed(`${e.what} at ${e.at}`, clock.now())
+  } finally {
+    if (generation == chat.generation()) {
+      chat.imageSettled()
+      chat.repaint(clock.now())
+    }
+  }
+}
+
 function attachImage(image: imagePaste.ImageWithDimensions, filename: string | null, path: string | null) uses files, shell, clock, random, screen {
   const paste = chat.imagePasted(image, filename, path, clock.now())
   if (paste != null) {
@@ -471,11 +489,12 @@ function attachImage(image: imagePaste.ImageWithDimensions, filename: string | n
   }
 }
 
-function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random, screen {
+function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
   const model = chat.readAppState(state => state.model) ?? ""
   try {
     if (wanted.kind != "paths") {
       const image = imagePaste.getImageFromClipboard(model)
+      if (generation != chat.generation()) return
       if (image != null) {
         attachImage(image, null, null)
       } else {
@@ -494,9 +513,10 @@ function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random, sc
       }
       const found = imagePaste.tryReadImageFromPath(candidate, model) catch (e) {
         handled += 1
-        chat.imageFailed(e.message, clock.now())
+        if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
         continue
       }
+      if (generation != chat.generation()) return
       if (found == null) {
         remaining.push(candidate)
         continue
@@ -510,6 +530,7 @@ function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random, sc
     }
     if (files.system() == "macos" && candidates.some(candidate => macScreenshot(candidate))) {
       const image = imagePaste.getImageFromClipboard(model)
+      if (generation != chat.generation()) return
       if (image != null) {
         attachImage(image, null, null)
         return
@@ -517,9 +538,9 @@ function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random, sc
     }
     chat.textPasted(wanted.text)
   } catch (e: imageResizer.ImageResizeError) {
-    chat.imageFailed(e.message, clock.now())
+    if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
   } catch (e: imageProcessor.ProcessorFault) {
-    chat.imageFailed(e.message, clock.now())
+    if (generation == chat.generation()) chat.imageFailed(e.message, clock.now())
   }
 }
 

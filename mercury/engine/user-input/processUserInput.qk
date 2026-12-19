@@ -27,12 +27,12 @@ function fitInputImages(parts: dialog.Part[], model: string): dialog.Part[] uses
     }
     const raw = wirebase64.decode(part.data)
     if (raw == null) {
-      fitted.push(original)
+      fitted.push(part)
       continue
     }
     const bytes = String.fromCharCode(...raw)
     let dimensions: imageResizer.ImageDimensions | null = null
-    let image = original
+    let image = part
     try {
       const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(bytes, bytes.length, part.media.split("/").at(1) ?? "png", { model, imagesInRequest: 0, role: "input" })
       dimensions = resized.dimensions

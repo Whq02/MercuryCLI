@@ -1,4 +1,4 @@
-type Section = { name: string, kinds: string[], content: string[] }
+type Section = { name: string, kinds: string[], content: dialog.Block[] }
 
 type WorkingRef = { ref: string, path: string, reason: string }
 
@@ -29,7 +29,8 @@ function mcpInstructionsDelta(addedBlocks: string[], removedNames: string[]): st
   return changedLists([[addedBlocks, [`${prompts.MCP_INSTRUCTIONS_HEAD}\n\n`], ["\n\n"]], [removedNames, [`${prompts.MCP_INSTRUCTIONS_REMOVED_HEAD}\n`], ["\n"]]])
 }
 
-function capsule(markdown: string, digest: string, delta: string, workingSet: WorkingRef[], sections: Section[]): string {
+function capsuleBlocks(markdown: string, digest: string, delta: string, workingSet: WorkingRef[], sections: Section[]): dialog.Block[] {
+  let blocks: dialog.Block[] = []
   let out = `<system-reminder>\n${text.withoutReminderEdges(markdown == "" ? prompts.WORKING_SET_HEADING : markdown)}`
   if (markdown != "") {
     out += `\n\n${prompts.WORKING_SET_GUIDANCE}`
@@ -44,14 +45,45 @@ function capsule(markdown: string, digest: string, delta: string, workingSet: Wo
   for (const section of sections) {
     out += `\n\n## ${text.withoutReminderEdges(section.name)}`
     for (const body of section.content) {
-      out += `\n\n${text.withoutReminderEdges(body)}`
+      if (body.kind == "text") {
+        out += `\n\n${text.withoutReminderEdges(body.text)}`
+      } else {
+        if (out != "") blocks.push({ kind: "text", text: out })
+        blocks.push(body)
+        out = ""
+      }
     }
   }
   out += `\n\n${prompts.capsuleDigestLine(text.withoutReminderEdges(digest))}`
   if (delta != "") {
     out += `\n${prompts.workingSetDeltaLine(text.withoutReminderEdges(delta))}`
   }
-  return `${out}\n</system-reminder>`
+  blocks.push({ kind: "text", text: `${out}\n</system-reminder>` })
+  return blocks
+}
+
+function capsule(markdown: string, digest: string, delta: string, workingSet: WorkingRef[], sections: Section[]): string {
+  return capsuleBlocks(markdown, digest, delta, workingSet, sections).map(block => block.kind == "text" ? block.text : "").join("")
+}
+
+function expandCapsule(part: dialog.Part): dialog.Part[] {
+  if (part.kind != "text" || part.attachment != "context_capsule" || part.fields == null) return [part]
+  const fields = part.fields
+  const sections = sectionsOf(fields)
+  if (!sections.some(section => section.content.some(block => block.kind == "image"))) return [part]
+  let parts: dialog.Part[] = []
+  for (const block of capsuleBlocks(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sections)) {
+    if (block.kind == "text") {
+      parts.push({ ...part, text: block.text })
+    } else {
+      parts.push({ kind: "image", media: block.media, data: block.data })
+    }
+  }
+  return parts
+}
+
+function pdfReference(fields: json.Value): string {
+  return reminder(prompts.mentionedPdf(wirecore.text(fields, "filename"), wirecore.number(fields, "pageCount"), textFormat.formatFileSize(wirecore.number(fields, "fileSize")), namesRead.READ_TOOL_NAME))
 }
 
 function workingSetOf(value: json.Value): WorkingRef[] {
@@ -65,10 +97,13 @@ function workingSetOf(value: json.Value): WorkingRef[] {
 function sectionsOf(value: json.Value): Section[] {
   let out: Section[] = []
   for (const each of wirecore.list(value, "sections")) {
-    let content: string[] = []
+    let content: dialog.Block[] = []
     for (const block of wirecore.list(each, "content")) {
       if (wirecore.text(block, "type") == "text") {
-        content.push(wirecore.text(block, "text"))
+        content.push({ kind: "text", text: wirecore.text(block, "text") })
+      } else if (wirecore.text(block, "type") == "image") {
+        const source = wirecore.at(block, "source")
+        content.push({ kind: "image", media: wirecore.text(source, "media_type"), data: wirecore.text(source, "data") })
       }
     }
     out.push({ name: wirecore.text(each, "name"), kinds: jsonvalue.strings(wirecore.at(each, "kinds")), content })
@@ -119,6 +154,8 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return reminder(wirecore.text(fields, "body"))
     case "date_change":
       return reminder(prompts.dateChange(wirecore.text(fields, "newDate")))
+    case "pdf_reference":
+      return pdfReference(fields)
     case "dropped_image_file":
       const unread = wirecore.text(fields, "unread")
       return reminder(unread == "" ? prompts.droppedImageMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason")) : prompts.droppedUnreadMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason"), unread == "retry", namesRead.READ_TOOL_NAME))

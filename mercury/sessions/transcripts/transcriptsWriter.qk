@@ -833,6 +833,8 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (turns[i].apiError == true) {
       out.push(",\"apiError\":true")
     }
+    const imageSidePx = turns[i].imageSidePx
+    if (imageSidePx != null) out.push(`,"imageSidePx":${imageSidePx}`)
     const errorClass = turns[i].error
     if (errorClass != null) {
       text("error", errorClass, out)

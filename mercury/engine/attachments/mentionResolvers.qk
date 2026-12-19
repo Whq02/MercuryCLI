@@ -32,7 +32,7 @@ function directoryMention(seat: string, path: string): contextCapsule.Raw[] uses
   return [{ type: "directory", text: blocks.join(""), fields: wirecore.parse(json.stringify({ path, content, displayPath: fileAttachments.displayOf(seat, path) })), blocks }]
 }
 
-function readMention(seat: string, path: string, range: mentions.AtMentionedFileLines) : contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+function readMention(seat: string, path: string, range: mentions.AtMentionedFileLines, model: string) : contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
   const context = permissionDoor.toolPermissionContext()
   if (fileReadDenied.isFileReadDenied(path, context)) {
     if (!fileAttachments.standing(path)) {
@@ -50,14 +50,14 @@ function readMention(seat: string, path: string, range: mentions.AtMentionedFile
   const lineStart = range.lineStart
   const lineEnd = range.lineEnd
   const limit: int | null = lineStart != null && lineEnd != null ? lineEnd - lineStart + 1 : null
-  const row = fileAttachments.generateFileAttachment(seat, path, lineStart, limit)
+  const row = fileAttachments.generateFileAttachment(seat, path, lineStart, limit, model)
   return row == null ? [] : [row]
 }
 
-door function readWithinCeiling(seat: string, wanted: Mentioned[]): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+door function readWithinCeiling(seat: string, wanted: Mentioned[], model: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
   let tokens: int[] = []
   for (const mention of wanted) {
-    tokens.push(jobs.kept(spawn readMention(seat, mention.path, mention.range)))
+    tokens.push(jobs.kept(spawn readMention(seat, mention.path, mention.range, model)))
   }
   const until = clock.now() + MENTION_READ_CEILING_MS
   while (tokens.some(token => !jobs.ended(token)) && clock.now() < until) {
@@ -81,7 +81,7 @@ door function readWithinCeiling(seat: string, wanted: Mentioned[]): contextCapsu
   return out
 }
 
-function processAtMentionedFiles(input: string, seat: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+function processAtMentionedFiles(input: string, seat: string, model: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
   let wanted: Mentioned[] = []
   for (const word of mentions.extractAtMentionedFiles(input)) {
     const range = mentions.parseAtMentionedFileLines(word)
@@ -90,5 +90,5 @@ function processAtMentionedFiles(input: string, seat: string): contextCapsule.Ra
       wanted.push({ path, range })
     }
   }
-  return wanted.length == 0 ? [] : readWithinCeiling(seat, wanted)
+  return wanted.length == 0 ? [] : readWithinCeiling(seat, wanted, model)
 }

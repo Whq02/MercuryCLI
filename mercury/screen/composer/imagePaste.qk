@@ -176,8 +176,9 @@ function normalizeBmp(raw: string): string fails imageProcessor.ProcessorFault {
   return raw
 }
 
-function fitted(raw: string, ext: string, model: string): ImageWithDimensions fails imageResizer.ImageResizeError {
-  const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(raw, raw.length, ext, { model, imagesInRequest: 0, role: "input" })
+function fitted(raw: string, ext: string, model: string): ImageWithDimensions uses shell fails imageResizer.ImageResizeError {
+  const options: imageResizer.ResizeOptions = { model, imagesInRequest: 0, role: "input" }
+  const resized = nativeImage.fit(raw, options) ?? imageResizer.maybeResizeAndDownsampleImageBuffer(raw, raw.length, ext, options)
   const bytes = resized.buffer
   return { base64: wirebase64.encode(bytes.bytes()), mediaType: imageResizer.detectImageFormatFromBuffer(bytes), dimensions: resized.dimensions, byteLength: bytes.length }
 }
@@ -199,12 +200,11 @@ function getImageFromClipboard(model: string): ImageWithDimensions | null uses f
   if (!saveClipboardImage(platform, path)) {
     return null
   }
-  const raw = files.read(path) catch {
+  try {
+    return imageWorker.fit(path, "png", model)
+  } finally {
     deleteArtifact(platform, path)
-    return null
   }
-  deleteArtifact(platform, path)
-  return fitted(normalizeBmp(raw), "png", model)
 }
 
 function getImagePathFromClipboard(): string | null uses files, shell {
@@ -235,12 +235,7 @@ function tryReadImageFromPath(text: string, model: string): PathImage | null use
       source = clipboard
     }
   }
-  const raw = files.read(source) catch {
-    return null
-  }
-  if (raw.length == 0) {
-    return null
-  }
   const extension = paths.extname(style, path).slice(1).toLowerCase()
-  return { image: fitted(normalizeBmp(raw), extension == "" ? "png" : extension, model), path }
+  const image = imageWorker.fit(source, extension == "" ? "png" : extension, model)
+  return image == null ? null : { image, path }
 }

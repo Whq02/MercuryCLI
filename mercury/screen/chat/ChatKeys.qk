@@ -275,6 +275,10 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
         continue
       }
     }
+    if ((s.imaging != null || s.processingImage != null) && (s.imageKeys.length > 0 || key.name == "enter" || key.name == "paste" || (key.name == "text" && key.text == "v" && (key.ctrl || key.alt)))) {
+      s.imageKeys.push(key)
+      continue
+    }
     const pressed = composer.press(s.state.composer, key, useComposerState.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     switch (pressed.act) {
@@ -308,11 +312,11 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
           sendNow.sendQueuedWordsNow()
         }
       case "clipboardImage":
-        s.imaging = { kind: "chord", text: "" }
+        s.imaging = pendingImage(s, "chord", "")
       case "clipboardPaste":
-        s.imaging = { kind: "empty", text: "" }
+        s.imaging = pendingImage(s, "empty", "")
       case "imagePaths":
-        s.imaging = { kind: "paths", text: pressed.text }
+        s.imaging = pendingImage(s, "paths", pressed.text)
       case "shellComplete":
         s.completing = { input: pressed.text, at: s.state.composer.input.at }
       case "cycleMode":
@@ -384,4 +388,9 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
     s.state.messages = messages
     s.state.messages.scroll = pane.reach(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width, height)
   }
+}
+
+function pendingImage(s: chat.Screen, kind: chat.Imaging["kind"], text: string): chat.Imaging {
+  const line = s.state.composer.input
+  return { kind, text, at: line.at, prefix: line.text.slice(0, line.at) }
 }

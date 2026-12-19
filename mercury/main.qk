@@ -129,6 +129,9 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     holdSessionJob.keepSessionJob(given.at(1))
     return 0
   }
+  if (given.at(0) == imageWorker.FLAG) {
+    return imageWorker.mainOfWorker(given.slice(1))
+  }
   startupProfiler.profileCheckpoint("cli_entry")
   wrap.joinWith(terminalTextCells.terminalTextCells().joinerCells)
   if (given.at(0) == localEngineIdentity.ENGINE_FLAG) {

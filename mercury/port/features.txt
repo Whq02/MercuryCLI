@@ -350,3 +350,5 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Keep JavaScript variables and imports across cells. Reload local modules and keep installed packages. · Eval js · tools/engines/eval-kernels · equal (0e9495b06, 9777b6e7a; require, import, top-level await and reset)
 - Use a selected Python, the active environment or the project's .venv. · Eval py · tools/engines/eval-kernels/interpreters · equal (b265c744a, 232425740, 9777b6e7a; one probe across three cells, including a reset)
 - Run JavaScript and Python cells without Node or Python on PATH. · Eval · tools/engines/eval-kernels · bundled Node and CPython (e41b99fd7, ab21f2fca, 9777b6e7a; both return 42 in a new home)
+- paste a screenshot of any size · ctrl+v or paste an image path · screen/composer/imagePaste.qk · c511a356a, the displayed dimensions use the model's native limit
+- send a picture through a hosted session · paste and send · daemon/concourse-workers/concourseDispatch.qk · equal c511a356a

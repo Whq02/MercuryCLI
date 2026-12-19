@@ -47,7 +47,7 @@ src/screen/composer/crewmateCommands.tsx -> mercury/screen/composer/crewmateComm
 src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk
 src/screen/composer/history-search/scan.ts -> mercury/screen/composer/history-search/scan.qk
 src/screen/composer/history-search/useHistorySearch.ts -> mercury/screen/composer/history-search/useHistorySearch.qk
-src/screen/composer/imagePaste.ts -> mercury/screen/composer/imagePaste.qk (clipboard and path images sized for the selected model before attaching; BMP conversion not yet built)
+src/screen/composer/imagePaste.ts -> mercury/screen/composer/imagePaste.qk (clipboard and path images sized for the selected model in a background process; BMP images become PNG first)
 src/screen/composer/input-core/escRung.ts -> mercury/screen/composer/input-core/escRung.qk
 src/screen/composer/input-core/promptDraft.ts -> mercury/screen/composer/input-core/promptDraft.qk
 src/screen/composer/input-core/sendNowChord.ts -> mercury/screen/composer/input-core/sendNowChord.qk

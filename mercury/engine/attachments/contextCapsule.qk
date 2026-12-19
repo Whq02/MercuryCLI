@@ -1,4 +1,4 @@
-type Raw = { type: string, text: string, fields: json.Value, blocks?: string[] }
+type Raw = { type: string, text: string, fields: json.Value, blocks?: string[], picture?: dialog.Picture }
 
 type Prior = { digest: string, refs: string[], baseDigest: string | null, semDigest: string | null, sectioned: bool }
 
@@ -98,7 +98,7 @@ function sectionsJson(sections: attachmentText.Section[]): string {
     }
     let content: string[] = []
     for (const body of section.content) {
-      content.push(`{"type":"text","text":${quoted(body)}}`)
+      content.push(body.kind == "text" ? `{"type":"text","text":${quoted(body.text)}}` : `{"type":"image","source":{"type":"base64","media_type":${quoted(body.media)},"data":${quoted(body.data)}}}`)
     }
     out.push(`{"name":${quoted(section.name)},"kinds":[${kinds.join(",")}],"content":[${content.join(",")}]}`)
   }
@@ -157,7 +157,11 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
       sections[at].kinds.push(attachments[index].type)
       const blocks = attachments[index].blocks ?? [attachments[index].text]
       for (const block of blocks) {
-        sections[at].content.push(capsuleBody(block))
+        sections[at].content.push({ kind: "text", text: capsuleBody(block) })
+      }
+      const picture = attachments[index].picture
+      if (picture != null) {
+        sections[at].content.push({ kind: "image", media: picture.media, data: picture.data })
       }
       const ref = workingRefOf(attachments[index])
       if (ref != null) {

@@ -224,7 +224,11 @@ function readPart(part: dialog.Part): dialog.Part uses files, shell {
 function readStoredImageRefsForRequest(turns: dialog.Turn[]): dialog.Turn[] uses files, shell {
   let rows = turns
   for (let i = 0; i < rows.length; i += 1) {
-    if (rows[i].role == "user" && rows[i].parts.some(part => part.kind == "image" && part.stored != null)) {
+    if (rows[i].role != "user") continue
+    if (rows[i].parts.some(part => part.kind == "text" && part.attachment == "context_capsule")) {
+      rows[i].parts = rows[i].parts.flatMap(attachmentText.expandCapsule)
+    }
+    if (rows[i].parts.some(part => part.kind == "image" && part.stored != null)) {
       rows[i].parts = rows[i].parts.map(readPart)
     }
   }
