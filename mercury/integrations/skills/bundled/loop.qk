@@ -10,7 +10,7 @@ const SHORT_INTERVAL_RE = regex.compile("^(\\d+)\\s*([smhd])$", "i")
 const EVERY_INTERVAL_RE = regex.compile("^every\\s+(\\d+)\\s*([a-z]+)$", "i")
 
 function skill(): loadSkillsDir.Skill uses shell {
-  let made = bundledSkills.blank("loop", loopFire.isDynamicLoopEnabled() ? prompts.LOOP_DESCRIPTION_DYNAMIC : prompts.LOOP_DESCRIPTION_FIXED)
+  let made = bundledSkills.blank("loop", loopFire.isDynamicLoopEnabled() ? skillLoopWords.LOOP_DESCRIPTION_DYNAMIC.text : skillLoopWords.LOOP_DESCRIPTION_FIXED.text)
   made.aliases = ["proactive"]
   made.menuDescription = "Run a prompt on a schedule"
   made.argumentHint = loopFire.isLoopDefaultPromptEnabled() ? "[interval] [prompt or /slash-command]" : "[interval] <prompt or /slash-command>"
@@ -68,7 +68,7 @@ function cadenceForInterval(input: string): LoopCadence | null {
 
 function defaultPromptBody(dynamic: bool, cadence: LoopCadence): string uses files, shell {
   const loopFile = loopFire.readLoopFileFrom(filesCwd.getOriginalCwd())
-  let heading = prompts.LOOP_AUTONOMOUS_HEADING
+  let heading = skillLoopWords.LOOP_AUTONOMOUS_HEADING.text
   let body = ""
   let sentinel = ""
   if (loopFile != null) {

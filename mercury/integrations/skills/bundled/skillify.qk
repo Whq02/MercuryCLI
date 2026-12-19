@@ -1,7 +1,7 @@
 const MESSAGE_SEPARATOR = "\n---\n"
 
 function skill(): loadSkillsDir.Skill {
-  let made = bundledSkills.blank("skillify", prompts.SKILLIFY_SKILL_DESCRIPTION)
+  let made = bundledSkills.blank("skillify", skillSkillifyWords.DESCRIPTION.text)
   made.argumentHint = "[what process to capture]"
   made.disableModelInvocation = true
   made.allowedTools = ["Read", "Write", "Edit", "Glob", "Grep", "AskUserQuestion", "Bash(mkdir *)"]
@@ -34,12 +34,12 @@ function collectUserMessages(history: dialog.Turn[]): string {
 
 function prompt(args: string, history: dialog.Turn[]): string {
   const memory = getSessionMemoryContent() catch {
-    return prompts.skillifyPrompt(args.trim(), prompts.SKILLIFY_NO_MEMORY, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
+    return prompts.skillifyPrompt(args.trim(), skillSkillifyWords.SKILLIFY_NO_MEMORY.text, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
   }
   return prompts.skillifyPrompt(args.trim(), memory, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
 }
 
 function userTexts(history: dialog.Turn[]): string {
   const collected = collectUserMessages(history)
-  return collected != "" ? collected : prompts.SKILLIFY_NO_MESSAGES
+  return collected != "" ? collected : skillSkillifyWords.SKILLIFY_NO_MESSAGES.text
 }
