@@ -331,8 +331,9 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
       capabilities.set(id, { images: modalities.list.some(each => each != null && each.kind == "string" && each.string == "image") })
     }
     const metadata = wirecore.at(row, "metadata")
-    const levels = wirecore.at(row, "supported_reasoning_levels") ?? wirecore.at(metadata, "supported_reasoning_levels")
-    const defaultLevel = wirecore.at(row, "default_reasoning_level") ?? wirecore.at(metadata, "default_reasoning_level")
+    const reasoning = wirecore.at(row, "reasoning")
+    const levels = wirecore.at(row, "supported_reasoning_levels") ?? wirecore.at(row, "reasoning_efforts") ?? wirecore.at(reasoning, "supported_efforts") ?? wirecore.at(metadata, "supported_reasoning_levels")
+    const defaultLevel = wirecore.at(row, "default_reasoning_level") ?? wirecore.at(reasoning, "default_effort") ?? wirecore.at(metadata, "default_reasoning_level")
     const values: json.Value[] | null = levels != null && levels.kind == "list" ? levels.list : defaultLevel != null && defaultLevel.kind == "string" ? [defaultLevel] : null
     if (values != null) {
       let found: string[] = []

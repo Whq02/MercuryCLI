@@ -24,8 +24,16 @@ function compatModelEfforts(model: string): string[] uses files, shell, clock, r
   if (resolved == null) {
     return []
   }
+  const host = compatCatalogue.keyHostOf(resolved.endpoint)
+  if (host?.neverSend?.includes("reasoning_effort") ?? false) {
+    return []
+  }
   const stated = modelOverrides.operatorModelFacts(model, {})?.efforts
-  return hostModelEfforts(resolved.wireId, resolved.endpoint.dialect ?? "chat-completions", stated ?? compatCatalogue.cachedCompatCatalogue(resolved.endpoint)?.efforts.get(resolved.wireId))
+  const listed = stated ?? compatCatalogue.cachedCompatCatalogue(resolved.endpoint)?.efforts.get(resolved.wireId)
+  if (listed == null && kimiReplay.isKimiK3WireModel(resolved.wireId) && resolved.endpoint.dialect != "responses") {
+    return kimiPins.kimiEffortsFor(modelIds.KIMI_K3.value)
+  }
+  return hostModelEfforts(resolved.wireId, resolved.endpoint.dialect ?? "chat-completions", listed)
 }
 
 function compatModelThinkingOffWire(model: string): string | null uses files, shell, secrets {
