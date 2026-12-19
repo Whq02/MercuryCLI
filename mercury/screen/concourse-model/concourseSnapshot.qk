@@ -249,7 +249,7 @@ function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: i
 }
 
 function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, seenAt: Map<string, int>, needsYouSessions: string[], mut live: Liveness): contracts.ConcourseRowV1 uses files, shell {
-  const alive = workerIdentity.workerPidAlive(rec)
+  const alive = workerIdentity.workerPidAlive(rec, true)
   live.alive.set(rec.sessionId, alive)
   const state: contracts.Lifecycle = recordState.concourseRecordState(rec, { needsYou: needsYouSessions.includes(rec.sessionId), alive })
   live.states.set(rec.sessionId, state)
@@ -401,7 +401,7 @@ function heldDispatchRows(project: bootCardFacts.ProjectIdentity, allRecords: co
     }
     let waitReason = concourseDispatch.normalizeHoldReason(d.heldReason)
     if (waitReason == "repo-held") {
-      const holderLive = allRecords.some(r => r.endedAt == null && r.workspaceId == workspace && r.isolation == "exclusive" && (workerIdentity.workerPidAlive(r) || r.attachedAt != null))
+      const holderLive = allRecords.some(r => r.endedAt == null && r.workspaceId == workspace && r.isolation == "exclusive" && (workerIdentity.workerPidAlive(r, true) || r.attachedAt != null))
       if (!holderLive) {
         waitReason = "unblocked"
       }
@@ -516,7 +516,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
   for (const o of openObl) {
     needsYou.push(needsYouRowOf(o, allRecords, project, nowMs, project.name))
   }
-  const workerRegistry = workerModels.composeWorkerModelRegistry()
+  const workerRegistry = workerModels.heldWorkerModelRegistry()
   for (let g = 0; g < groups.length; g += 1) {
     for (let i = 0; i < groups[g].rows.length; i += 1) {
       let row = groups[g].rows[i]

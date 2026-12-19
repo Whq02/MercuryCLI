@@ -15,7 +15,7 @@ function isProcessAlive(pid: int): bool uses shell {
 }
 
 function getProcessStartToken(pid: int): string | null uses shell {
-  const probed = shell.run(`LC_ALL=C ps -o lstart= -p ${pid}`, 2000) catch {
+  const probed = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { env: { LC_ALL: "C" }, timeout: 2000 }) catch {
     return null
   }
   if (probed.code != 0) {
@@ -26,6 +26,58 @@ function getProcessStartToken(pid: int): string | null uses shell {
 
 function getProcessStartInstant(pid: int): string | null uses shell {
   return getProcessStartToken(pid)
+}
+
+const START_TOKEN_FRESH_NS = 10000000000
+
+type HeldStartToken = { token: string | null, at: int }
+
+type StartTokenRead = { fresh: bool, token: string | null }
+
+let startTokens: Map<string, HeldStartToken> = new Map()
+
+let startProbes: Map<string, int> = new Map()
+
+door function readStartToken(pid: int): StartTokenRead {
+  const held = startTokens.get(`${pid}`)
+  if (held == null) {
+    return { fresh: false, token: null }
+  }
+  return { fresh: clock.ticks() - held.at < START_TOKEN_FRESH_NS, token: held.token }
+}
+
+door function noteStartToken(pid: int, token: string | null) {
+  startTokens.set(`${pid}`, { token, at: clock.ticks() })
+  startProbes.delete(`${pid}`)
+}
+
+door function claimStartProbe(pid: int): bool {
+  const since = startProbes.get(`${pid}`)
+  if (since != null && clock.ticks() - since < START_TOKEN_FRESH_NS) {
+    return false
+  }
+  startProbes.set(`${pid}`, clock.ticks())
+  return true
+}
+
+function probedStartToken(pid: int): int uses shell {
+  noteStartToken(pid, getProcessStartToken(pid))
+  return 0
+}
+
+door function keepStartProbe(pid: int) uses shell {
+  jobs.kept(spawn probedStartToken(pid))
+}
+
+function getProcessStartTokenCachedOrRefresh(pid: int): string | null uses shell {
+  const held = readStartToken(pid)
+  if (held.fresh) {
+    return held.token
+  }
+  if (claimStartProbe(pid)) {
+    keepStartProbe(pid)
+  }
+  return held.token
 }
 
 function parseOwnerPid(): int | null uses shell {

@@ -182,6 +182,86 @@ function entryOf(modelId: string, displayName: string, arms: Arms): WorkerModelE
   return entry
 }
 
+const REGISTRY_FRESH_NS = 5000000000
+
+const REGISTRY_READ_STALE_NS = 10000000000
+
+type HeldRegistry = { key: string, at: int, registry: WorkerModelRegistryV1 }
+
+type RegistryRead = { registry: WorkerModelRegistryV1 | null, fresh: bool }
+
+let heldRegistry: HeldRegistry | null = null
+
+let registryReadAt = 0
+
+let registryChanges = 0
+
+door function readHeldRegistry(key: string): RegistryRead {
+  const held = heldRegistry
+  if (held == null) {
+    return { registry: null, fresh: false }
+  }
+  return { registry: held.registry, fresh: held.key == key && clock.ticks() - held.at < REGISTRY_FRESH_NS }
+}
+
+door function holdRegistry(key: string, registry: WorkerModelRegistryV1) {
+  const before = heldRegistry
+  heldRegistry = { key, at: clock.ticks(), registry }
+  registryReadAt = 0
+  if (before != null && json.stringify(before.registry) != json.stringify(registry)) {
+    registryChanges += 1
+  }
+}
+
+door function claimRegistryRead(): bool {
+  if (registryReadAt != 0 && clock.ticks() - registryReadAt < REGISTRY_READ_STALE_NS) {
+    return false
+  }
+  registryReadAt = clock.ticks()
+  return true
+}
+
+door function heldRegistryChanges(): int {
+  return registryChanges
+}
+
+door function heldRegistryReading(): bool {
+  return registryReadAt != 0 && clock.ticks() - registryReadAt < REGISTRY_READ_STALE_NS
+}
+
+function readAndHoldRegistry(key: string): int uses files, shell, clock, random, screen, secrets {
+  holdRegistry(key, composeWorkerModelRegistry())
+  return 0
+}
+
+door function keepRegistryRead(key: string) uses files, shell, clock, random, screen, secrets {
+  jobs.kept(spawn readAndHoldRegistry(key))
+}
+
+function registryKey(): string uses files, shell, secrets {
+  let disabled = modelOptions.stated().disabled
+  disabled.sort()
+  return `${signInLedger.signInLedgerEpoch()}:${catalogueEpoch.catalogueEpoch()}:${engineModel.getEngineModel()}:${disabled.join(",")}`
+}
+
+function heldWorkerModelRegistry(): WorkerModelRegistryV1 uses files, shell, clock, random, screen, secrets {
+  const key = registryKey()
+  const known = readHeldRegistry(key).registry
+  if (known != null) {
+    return known
+  }
+  const made = composeWorkerModelRegistry()
+  holdRegistry(key, made)
+  return made
+}
+
+function refreshHeldRegistry() uses files, shell, clock, random, screen, secrets {
+  const key = registryKey()
+  if (!readHeldRegistry(key).fresh && claimRegistryRead()) {
+    keepRegistryRead(key)
+  }
+}
+
 function composeWorkerModelRegistry(): WorkerModelRegistryV1 uses files, shell, clock, random, screen, secrets {
   modelOptions.read()
   const options = modelOptions.getModelOptions()

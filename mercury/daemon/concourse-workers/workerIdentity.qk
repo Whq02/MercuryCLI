@@ -1,11 +1,11 @@
-function workerPidAlive(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+function workerPidAlive(rec: concourseRecord.ConcourseWorkerRecordV1, display: bool = false): bool uses files, shell {
   const pid = rec.pid
   if (pid == null || !shell.alive(pid)) {
     return false
   }
   const procStart = rec.procStart
   if (procStart != null) {
-    const current = ownerWatch.getProcessStartToken(pid)
+    const current = display ? ownerWatch.getProcessStartTokenCachedOrRefresh(pid) : ownerWatch.getProcessStartToken(pid)
     if (current == "") {
       return false
     }

@@ -76,6 +76,7 @@ type Board = {
   ground: style.Style,
   system: string,
   zone: localtime.Zone,
+  registryChanges: int,
   user: string,
   motion: motionGovernor.Motion,
   hostSessionId: string,
@@ -100,6 +101,7 @@ function stampOf(): string uses files, shell {
     parts.push(st.ok ? `${st.value.modified}:${st.value.size}` : "-")
   }
   parts.push(`${focusedConnector.focusChanges()}`)
+  parts.push(`${workerModels.heldRegistryChanges()}`)
   return parts.join("|")
 }
 
@@ -791,7 +793,7 @@ function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: i
   b.previous = next
 }
 
-function selectSession(mut b: Board, sessionId: string, now: int) uses files, shell, clock, random, screen, secrets {
+function selectSession(mut b: Board, sessionId: string) {
   if (sessionId == b.boardSel) {
     return
   }
@@ -801,18 +803,18 @@ function selectSession(mut b: Board, sessionId: string, now: int) uses files, sh
   b.fold = null
   if (sessionId != ConcourseLayout.NEW_SESSION_ROW_ID) {
     b.peek = sessionId
-    rebuild(b, now)
+    b.builtAt = 0
   }
 }
 
-function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir: int, now: int) uses files, shell, screen, clock, random, secrets {
+function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir: int) uses screen {
   if (rows.length == 0) {
     return
   }
   const lineShown = newSessionLineNow(b, rows)
   if (lineShown && b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID) {
     if (dir == 1) {
-      selectSession(b, rows[0].sessionId, now)
+      selectSession(b, rows[0].sessionId)
     }
     return
   }
@@ -823,12 +825,12 @@ function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir:
     }
   }
   if (lineShown && at == 0 && dir == -1) {
-    selectSession(b, ConcourseLayout.NEW_SESSION_ROW_ID, now)
+    selectSession(b, ConcourseLayout.NEW_SESSION_ROW_ID)
     return
   }
   const next = min(rows.length - 1, max(0, at + dir))
   if (rows[next].sessionId != b.boardSel) {
-    selectSession(b, rows[next].sessionId, now)
+    selectSession(b, rows[next].sessionId)
   }
 }
 
@@ -1045,7 +1047,7 @@ function chatKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   } else if (plainText(key, "[") || plainText(key, "]")) {
     splitView.nudgeSplitRatio(key.text == "[" ? -1 : 1)
   } else if (key.name == "up" || key.name == "down") {
-    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1, now)
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1)
   } else if (plainText(key, "?")) {
     b.helpOpen = true
   }
@@ -1436,7 +1438,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
       b.olderList = { ...open, at: min(open.entries.length - 1, max(0, open.at + (key.name == "down" ? 1 : -1))) }
       return true
     }
-    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1, now)
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1)
     return true
   }
   if (key.name == "enter") {
@@ -1562,7 +1564,7 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
       b.olderList = { ...open, at: min(open.entries.length - 1, max(0, open.at + (key.name == "down" ? 1 : -1))) }
       return
     }
-    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1, now)
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1)
     return
   }
   if (plainText(key, "?") && b.liveDraft.text.length == 0) {
@@ -1807,7 +1809,7 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
     if (b.boardSel == id) {
       enterSession(b, rows, id, true, now)
     } else {
-      selectSession(b, id, now)
+      selectSession(b, id)
     }
     return
   }
@@ -2054,6 +2056,7 @@ function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses
     ground: mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth),
     system,
     zone,
+    registryChanges: workerModels.heldRegistryChanges(),
     user: TranscriptNameplate.operatorName(),
     motion: motionGovernor.readMotion(),
     hostSessionId,
@@ -2092,24 +2095,35 @@ function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, 
   }
 }
 
-function assembling(chatPresent: bool) uses files, shell, screen, clock, random {
-  const cols = screen.columns()
-  const termRows = screen.rows()
-  if (cols < 1 || termRows < 1) {
-    return
+let warmed = false
+
+door function claimWarm(): bool {
+  if (warmed) {
+    return false
   }
-  const t = useMercuryTokens.tokens()
-  const depth = compositor.depth()
-  const next = compositor.frame(Assembling.ConcourseAssemblingShell(false, chatPresent, cols, termRows, files.system(), t), cols, termRows, -1, 0, mercuryTokens.estateGroundBg(t, depth), depth)
-  screen.write(compositor.draw(compositor.start(), next))
+  warmed = true
+  return true
+}
+
+function warmedFacts(): int uses files, shell, clock, random, screen, secrets {
+  capacityCheck.resolveSeatCeiling()
+  TranscriptNameplate.operatorName()
+  workerModels.heldWorkerModelRegistry()
+  return 0
+}
+
+door function keepWarm() uses files, shell, clock, random, screen, secrets {
+  jobs.kept(spawn warmedFacts())
+}
+
+function warm() uses files, shell, clock, random, screen, secrets {
+  if (claimWarm()) {
+    keepWarm()
+  }
 }
 
 function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
-  const held = takeSnapshot()
-  if (held == null) {
-    assembling(chatPresent)
-  }
-  let b = start(clock.now(), held)
+  let b = start(clock.now(), takeSnapshot())
   b.chatPresent = chatPresent
   reopenedPicker(b)
   if (b.builtAt != 0) {
@@ -2119,7 +2133,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
   while (b.landing == null) {
     const now = clock.now()
     const ahead = keyCarry.take()
-    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : TICK * 6
+    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || workerModels.heldRegistryReading() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : TICK * 6
     const bytes = screen.keys(wait)
     if (bytes == null) {
       b.landing = { kind: "quit", record: "", dir: "" }
@@ -2157,10 +2171,12 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     const after = clock.now()
     seatWaitLanded(b, after)
     settleControlNotes(b, after)
-    if (after - b.stampAt >= STAMP_EVERY_MS) {
+    const held = b.builtAt == 0
+    if (found.length == 0 && (held || after - b.stampAt >= STAMP_EVERY_MS || workerModels.heldRegistryChanges() != b.registryChanges)) {
       const stamp = stampOf()
       b.stampAt = after
-      if (stamp != b.stamp || after - b.builtAt >= SNAPSHOT_EVERY_MS) {
+      b.registryChanges = workerModels.heldRegistryChanges()
+      if (held || stamp != b.stamp || after - b.builtAt >= SNAPSHOT_EVERY_MS) {
         b.stamp = stamp
         rebuild(b, after)
         pumped(b, after)
@@ -2168,6 +2184,9 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     }
     if (b.landing == null) {
       paint(b, clock.now())
+      if (found.length == 0) {
+        workerModels.refreshHeldRegistry()
+      }
     }
   }
   keepCapsule(b)
