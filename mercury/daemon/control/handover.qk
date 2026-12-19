@@ -50,7 +50,7 @@ function releaseDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
     return null
   }
   const dir = installLayout.versionDir(roots, version)
-  return { script, buildTree: daemonBuild.buildTreeOf(script), dir, layout: "release", version: manifestVersion(dir) ?? version }
+  return { script, buildTree: artifactIdentity.buildTreeOf(script), dir, layout: "release", version: manifestVersion(dir) ?? version }
 }
 
 function sourceDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
@@ -68,7 +68,7 @@ function sourceDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
   if (found.kind != "file") {
     return null
   }
-  return { script, buildTree: daemonBuild.buildTreeOf(script), dir: paths.dirname(filesPath.style(), script), layout: "source", version: null }
+  return { script, buildTree: artifactIdentity.buildTreeOf(script), dir: paths.dirname(filesPath.style(), script), layout: "source", version: null }
 }
 
 function pathWithin(parent: string, child: string): bool uses files {

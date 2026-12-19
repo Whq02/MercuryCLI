@@ -61,7 +61,7 @@ function checkBuildBehind(now: int, forced: bool) uses files, shell, screen, clo
   if (!concourseWorker() || live.awaitingClaim || live.inputClosed || live.inFlight || throttled(now, forced)) {
     return
   }
-  const own = daemonBuild.selfBuildTree()
+  const own = artifactIdentity.runningBuildTree()
   if (own == null) {
     return
   }

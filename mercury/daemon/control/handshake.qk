@@ -41,7 +41,7 @@ function otherBuildWayOut(): string {
 }
 
 function clientVersionFacts(): ClientVersionFacts uses files, shell {
-  return { proto: protocol.MERCURY_DAEMON_PROTO, version: controlSocket.currentVersion(), buildTree: daemonBuild.selfBuildTree() }
+  return { proto: protocol.MERCURY_DAEMON_PROTO, version: controlSocket.currentVersion(), buildTree: artifactIdentity.runningBuildTree() }
 }
 
 function installedBuildFacts(runtime: handover.DeployedRuntimeV1 | null): InstalledBuildFacts | null {

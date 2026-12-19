@@ -1,8 +1,6 @@
 const BUILD_MANIFEST = "manifest.json"
 
 let selfScriptMemo = ""
-let selfTreeMemo: string | null = null
-let selfTreeRead = false
 
 function resolveScriptPath(script: string): string uses files {
   if (script == "") {
@@ -35,41 +33,6 @@ function selfScriptPath(): string uses files, shell {
 
 function invokedScriptPath(): string uses files, shell {
   return selfScriptPath()
-}
-
-function buildTreeOf(script: string): string | null uses files {
-  if (script == "") {
-    return null
-  }
-  const found = files.stat(script) catch {
-    return null
-  }
-  if (found.kind != "file") {
-    return null
-  }
-  return numerals.hex(shaone.digest(`${found.device}:${found.inode}:${found.size}:${found.modified}`.bytes())).slice(0, 12)
-}
-
-door function treeKept(): bool {
-  return selfTreeRead
-}
-
-door function keptTree(): string | null {
-  return selfTreeMemo
-}
-
-door function keepTree(tree: string | null) {
-  selfTreeMemo = tree
-  selfTreeRead = true
-}
-
-function selfBuildTree(): string | null uses files, shell {
-  if (treeKept()) {
-    return keptTree()
-  }
-  const tree = buildTreeOf(selfScriptPath())
-  keepTree(tree)
-  return tree
 }
 
 function manifestBeside(): bool uses files, shell {

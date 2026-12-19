@@ -137,7 +137,7 @@ function planeBootFacts(successorOf: int | null, handoverFrom: int | null): plan
   if (owner != null && owner.alive) {
     record = { pid: owner.pid, buildTree: owner.buildTree }
   }
-  return { selfPid: shell.self(), selfBuildTree: daemonBuild.selfBuildTree(), successorOf, handoverFrom, lockHolder: planeRecords.lockHeldByLivePidSync(), record, plane: planeAnswer() }
+  return { selfPid: shell.self(), selfBuildTree: artifactIdentity.runningBuildTree(), successorOf, handoverFrom, lockHolder: planeRecords.lockHeldByLivePidSync(), record, plane: planeAnswer() }
 }
 
 function handoverPid(name: string): int | null uses shell {
@@ -164,7 +164,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   if (!foreground) {
     daemonLogStamp.installStampedDaemonLog()
   }
-  const bootBuildTree = daemonBuild.selfBuildTree()
+  const bootBuildTree = artifactIdentity.runningBuildTree()
   daemonLogStamp.say(`[daemon] build ${bootBuildTree ?? "unstamped"} at ${daemonBuild.selfScriptPath() == "" ? "?" : daemonBuild.selfScriptPath()}${daemonBuild.manifestBeside() ? "" : " (no manifest beside the bundle)"}`)
   const home = controlSocket.daemonDir()
   const stays = daemonHome.standInDaemonHome(home)
