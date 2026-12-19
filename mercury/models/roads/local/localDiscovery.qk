@@ -133,6 +133,10 @@ function askJson(url: string, method: string, body: string): Asked | null uses n
 }
 
 function askJsonWithin(url: string, method: string, body: string, timeoutMs: int): Asked | null uses network {
+  return askJsonKeyed(url, method, body, timeoutMs, null)
+}
+
+function askJsonKeyed(url: string, method: string, body: string, timeoutMs: int, key: string | null): Asked | null uses network {
   const port = loopbackPort(url)
   if (port == null) {
     return null
@@ -142,6 +146,9 @@ function askJsonWithin(url: string, method: string, body: string, timeoutMs: int
   let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
   if (body != "") {
     headers.set("content-type", "application/json")
+  }
+  if (key != null) {
+    headers.set("authorization", `Bearer ${key}`)
   }
   let c = loophttp.request(port, method, slash < 0 ? "/" : rest.slice(slash), fetchDeadline.withFetchDefaults(headers), body, timeoutMs)
   let parts: string[] = []
