@@ -1,4 +1,4 @@
-type X11 = { fd: int, sequence: int, root: int, rootWidth: int, rootHeight: int, lsbFirst: bool, minKeycode: int, maxKeycode: int, pending: int[], atoms: Map<string, int>, extensions: Map<string, int> }
+type X11 = { fd: int, sequence: int, root: int, rootWidth: int, rootHeight: int, lsbFirst: bool, minKeycode: int, maxKeycode: int, pending: int[], atoms: Map<string, int>, extensions: Map<string, int>, monitors: Map<int, string> }
 
 type Sent = { sequence: int, opcode: int }
 
@@ -145,6 +145,7 @@ function cookie(number: string): XAuth uses files, shell {
 }
 
 function receiveExactly(fd: int, mut pending: int[], size: int): int[] uses network fails X11Fault {
+  if (size == 0) return []
   while (pending.length < size) {
     const chunk = network.receive(fd, max(WIRE_CHUNK, size - pending.length), REPLY_MS) catch {
       fail X11Fault { note: "the X server stopped answering" }
@@ -152,7 +153,12 @@ function receiveExactly(fd: int, mut pending: int[], size: int): int[] uses netw
     if (chunk.length == 0) {
       fail X11Fault { note: "the X server closed the connection" }
     }
-    pending.push(...chunk)
+    if (pending.length == 0) {
+      if (chunk.length == size) return chunk
+      pending = chunk
+    } else {
+      pending.push(...chunk)
+    }
   }
   const taken = pending.slice(0, size)
   pending = pending.slice(size)
@@ -257,7 +263,7 @@ function connect(): X11 uses files, shell, network fails X11Fault {
   if (root == 0) {
     fail X11Fault { note: "the X server names no root window" }
   }
-  return { fd, sequence: 0, root, rootWidth, rootHeight, lsbFirst, minKeycode, maxKeycode, pending, atoms: new Map(), extensions: new Map() }
+  return { fd, sequence: 0, root, rootWidth, rootHeight, lsbFirst, minKeycode, maxKeycode, pending, atoms: new Map(), extensions: new Map(), monitors: new Map() }
 }
 
 function send(mut x: X11, request: int[]) uses network fails X11Fault {
@@ -289,8 +295,8 @@ function receiveHead(mut x: X11, sent: Sent): int[] uses network fails X11Fault 
         return head
       }
       skipBody(x, u32(head, 4) * 4)
-    } else if (head[0] == 0 && u16(head, 2) == wanted) {
-      fail X11Fault { note: `the X server refused request ${sent.opcode} (error ${head[1]})` }
+    } else if (head[0] == 0 && (u16(head, 2) == wanted || sent.opcode == 43)) {
+      fail X11Fault { note: `the X server refused request ${head[10]} (error ${head[1]})` }
     }
   }
   fail X11Fault { note: "the X server stopped answering" }
@@ -374,9 +380,12 @@ function atomName(mut x: X11, value: int): string uses network fails X11Fault {
 }
 
 function monitorName(mut x: X11, value: int): string uses network {
+  const known = x.monitors.get(value)
+  if (known != null) return known
   const named = atomName(x, value) catch {
     return `monitor-${value}`
   }
+  x.monitors.set(value, named)
   return named
 }
 
@@ -565,17 +574,17 @@ function cursor(): desktopDriver.DesktopPoint uses files, shell, network fails X
   return { x: 0.0 + i16(got.head, 16), y: 0.0 + i16(got.head, 18) }
 }
 
-function fake(mut x: X11, xtest: int, kind: int, detail: int, at: desktopDriver.DesktopPoint | null) uses network fails X11Fault {
-  let payload = [kind, detail, 0, 0]
-  put32(payload, 0)
-  put32(payload, x.root)
-  put32(payload, 0)
-  put32(payload, 0)
-  put16(payload, at == null ? 0 : Math.round(at.x))
-  put16(payload, at == null ? 0 : Math.round(at.y))
-  put32(payload, 0)
-  payload.push(0, 0, 0, 0)
-  send(x, request(xtest, 2, payload))
+function input(root: int, xtest: int, kind: int, detail: int, at: desktopDriver.DesktopPoint | null): int[] {
+  let packet = [xtest, 2, 9, 0, kind, detail, 0, 0]
+  put32(packet, 0)
+  put32(packet, root)
+  put32(packet, 0)
+  put32(packet, 0)
+  put16(packet, at == null ? 0 : Math.round(at.x))
+  put16(packet, at == null ? 0 : Math.round(at.y))
+  put32(packet, 0)
+  put32(packet, 0)
+  return packet
 }
 
 function withXtest(run: (x: X11, xtest: int) => X11 uses network fails X11Fault): void uses files, shell, network fails X11Fault {
@@ -586,12 +595,32 @@ function withXtest(run: (x: X11, xtest: int) => X11 uses network fails X11Fault)
   returned(x)
 }
 
+type Presses = { button: int, count: int }
+
+function postPointer(mut x: X11, mut events: int[][]) uses network fails X11Fault {
+  events.push(request(43, 0, []))
+  const sent = issue(x, events)
+  receiveReply(x, sent[sent.length - 1])
+  returned(x)
+}
+
+function pointAndPress(to: desktopDriver.DesktopPoint, presses: Presses[]) uses files, shell, network fails X11Fault {
+  let x = connect()
+  const xtest = extension(x, "XTEST")
+  let events = [input(x.root, xtest, MOTION_NOTIFY_EVENT, 0, to)]
+  for (const group of presses) {
+    if (group.count == 0) continue
+    const down = input(x.root, xtest, BUTTON_PRESS_EVENT, group.button, null)
+    const up = input(x.root, xtest, BUTTON_RELEASE_EVENT, group.button, null)
+    for (let n = 0; n < group.count; n += 1) {
+      events.push(down, up)
+    }
+  }
+  postPointer(x, events)
+}
+
 function mouseMove(to: desktopDriver.DesktopPoint) uses files, shell, network fails X11Fault {
-  withXtest((x, xtest) => {
-    let held = x
-    fake(held, xtest, MOTION_NOTIFY_EVENT, 0, to)
-    return held
-  })
+  pointAndPress(to, [])
 }
 
 function buttonNumber(button: desktopDriver.DesktopButton): int {
@@ -599,28 +628,21 @@ function buttonNumber(button: desktopDriver.DesktopButton): int {
 }
 
 function mouseButton(button: desktopDriver.DesktopButton, down: bool) uses files, shell, network fails X11Fault {
-  withXtest((x, xtest) => {
-    let held = x
-    fake(held, xtest, down ? BUTTON_PRESS_EVENT : BUTTON_RELEASE_EVENT, buttonNumber(button), null)
-    return held
-  })
+  let x = connect()
+  const xtest = extension(x, "XTEST")
+  let events = [input(x.root, xtest, down ? BUTTON_PRESS_EVENT : BUTTON_RELEASE_EVENT, buttonNumber(button), null)]
+  postPointer(x, events)
 }
 
-function scroll(deltaX: int, deltaY: int) uses files, shell, network fails X11Fault {
-  withXtest((x, xtest) => {
-    let held = x
-    const vertical = deltaY > 0 ? 5 : 4
-    for (let i = 0; i < min(100, deltaY < 0 ? -deltaY : deltaY); i += 1) {
-      fake(held, xtest, BUTTON_PRESS_EVENT, vertical, null)
-      fake(held, xtest, BUTTON_RELEASE_EVENT, vertical, null)
-    }
-    const horizontal = deltaX > 0 ? 7 : 6
-    for (let i = 0; i < min(100, deltaX < 0 ? -deltaX : deltaX); i += 1) {
-      fake(held, xtest, BUTTON_PRESS_EVENT, horizontal, null)
-      fake(held, xtest, BUTTON_RELEASE_EVENT, horizontal, null)
-    }
-    return held
-  })
+function click(to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int) uses files, shell, network fails X11Fault {
+  pointAndPress(to, [{ button: buttonNumber(button), count }])
+}
+
+function scroll(to: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses files, shell, network fails X11Fault {
+  pointAndPress(to, [
+    { button: deltaY > 0 ? 5 : 4, count: min(100, deltaY < 0 ? -deltaY : deltaY) },
+    { button: deltaX > 0 ? 7 : 6, count: min(100, deltaX < 0 ? -deltaX : deltaX) },
+  ])
 }
 
 function keymap(mut x: X11): Keymap uses network fails X11Fault {
@@ -715,7 +737,7 @@ function keysymOf(key: string, shifted: bool): int {
 }
 
 function pressRelease(mut x: X11, xtest: int, keycode: int, down: bool) uses network fails X11Fault {
-  fake(x, xtest, down ? KEY_PRESS_EVENT : KEY_RELEASE_EVENT, keycode, null)
+  send(x, input(x.root, xtest, down ? KEY_PRESS_EVENT : KEY_RELEASE_EVENT, keycode, null))
 }
 
 function remapped(mut x: X11, xtest: int, map: Keymap, keysym: int, presses: bool[]) uses network fails X11Fault {

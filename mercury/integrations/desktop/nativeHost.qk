@@ -433,7 +433,14 @@ function backendButton(button: desktopDriver.DesktopButton, down: bool, at: desk
   winAct(() => winDesktop.mouseButton(button, down))
 }
 
-function backendScroll(deltaX: int, deltaY: int) uses files, shell, network fails HostFault {
+function backendScroll(at: desktopDriver.DesktopPoint, deltaX: int, deltaY: int) uses files, shell, network fails HostFault {
+  if (onLinux()) {
+    x11Desktop.scroll(at, deltaX, deltaY) catch (e: x11Desktop.X11Fault) {
+      fail HostFault { note: e.note }
+    }
+    return
+  }
+  backendMove(at)
   if (onMac()) {
     try {
       macDesktop.scroll(deltaX, deltaY)
@@ -441,12 +448,6 @@ function backendScroll(deltaX: int, deltaY: int) uses files, shell, network fail
       fail HostFault { note: e.note }
     } catch (e: system.Missing) {
       fail HostFault { note: missingNote(e) }
-    }
-    return
-  }
-  if (onLinux()) {
-    x11Desktop.scroll(deltaX, deltaY) catch (e: x11Desktop.X11Fault) {
-      fail HostFault { note: e.note }
     }
     return
   }
@@ -616,6 +617,14 @@ function click(mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoi
   if (count < 1 || count > 3) {
     fail HostFault { note: `a click count is 1, 2 or 3 (got ${count})` }
   }
+  if (onLinux()) {
+    if (!held.buttons.includes(button)) held.buttons.push(button)
+    x11Desktop.click(at, button, count) catch (e: x11Desktop.X11Fault) {
+      fail HostFault { note: e.note }
+    }
+    held.buttons = held.buttons.filter(b => b != button)
+    return
+  }
   backendMove(at)
   for (let n = 1; n <= count; n += 1) {
     if (!held.buttons.includes(button)) {
@@ -702,6 +711,7 @@ function releaseAll(mut held: desktopDriver.DesktopHeld): desktopDriver.DesktopH
       released.keys.push(key)
     }
   }
+  if (held.buttons.length == 0) return released
   const at = cursorOr({ x: 0.0, y: 0.0 })
   for (const button of held.buttons) {
     if (tryButton(button, false, at, 1) == null) {
@@ -828,8 +838,7 @@ function actReply(ask: HostAsk): string uses files, shell, network, clock, scree
         drag(held, ask.from ?? { x: 0.0, y: 0.0 }, ask.to ?? { x: 0.0, y: 0.0 }, desktopKeys.parseButton(ask.button))
       }
       case "scroll": {
-        backendMove(ask.to ?? { x: 0.0, y: 0.0 })
-        backendScroll(ask.deltaX, ask.deltaY)
+        backendScroll(ask.to ?? { x: 0.0, y: 0.0 }, ask.deltaX, ask.deltaY)
       }
       case "keyTap": {
         keyTap(held, ask.key, ask.modifiers)
