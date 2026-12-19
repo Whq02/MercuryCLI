@@ -109,7 +109,7 @@ function countToolUse(mut c: TurnReceiptCounts, id: string, name: string) {
   switch (name) {
     case "Read", "NotebookRead":
       c.reads += 1
-    case "Grep", "Glob", "WebSearch", "ProviderSearch":
+    case "Grep", "Glob", "WebSearch":
       c.searches += 1
     case "WebFetch":
       c.fetches += 1

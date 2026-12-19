@@ -48,7 +48,7 @@ function toolVerbFor(toolName: string, input: json.Value): string {
       const u = wirecore.text(input, "url")
       return u != "" ? `Fetching ${host(u)}` : "Fetching"
     }
-    case "WebSearch", "ProviderSearch":
+    case "WebSearch":
       return "Searching the web"
     case "Crewmate":
       return WAITING_VERB
@@ -77,7 +77,7 @@ function toolKindOf(toolName: string): ToolKind | null {
       return "editing"
     case "Bash", "PowerShell", "Test":
       return "shell"
-    case "WebFetch", "WebSearch", "ProviderSearch", "Browser":
+    case "WebFetch", "WebSearch", "Browser":
       return "web"
     case "Crewmate", "ResumeCrewmate", "CrewBoard":
       return "crew"

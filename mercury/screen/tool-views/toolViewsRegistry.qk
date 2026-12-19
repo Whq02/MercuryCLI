@@ -58,7 +58,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsBrowser.renderToolUseMessage(input)
     case "WebFetch":
       return toolViewsWebFetch.renderToolUseMessage(input, verbose)
-    case "WebSearch", "ProviderSearch":
+    case "WebSearch":
       return toolViewsWebSearch.renderToolUseMessage(input, verbose)
     case "ChangeSet":
       return toolViewsChangeSet.renderToolUseMessage(input)
@@ -135,7 +135,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer":
+    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer":
       return true
   }
   return false
@@ -171,7 +171,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return toolViewsBrowser.renderToolResultMessage(tok, output, verbose, width)
     case "WebFetch":
       return toolViewsWebFetch.renderToolResultMessage(theme, output, verbose, width)
-    case "WebSearch", "ProviderSearch":
+    case "WebSearch":
       return toolViewsWebSearch.renderToolResultMessage(tok, theme, output, width)
     case "ChangeSet":
       return toolViewsChangeSet.renderToolResultMessage(tok, theme, output, verbose, width)

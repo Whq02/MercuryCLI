@@ -9,7 +9,6 @@ const ORDER = [
   "NotebookEdit",
   "WebFetch",
   "WebSearch",
-  "ProviderSearch",
   "TaskStop",
   "AskUserQuestion",
   "Skill",

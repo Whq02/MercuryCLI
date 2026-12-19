@@ -12,7 +12,7 @@ function primaryOf(name: string): Primary | null {
       return { label: "pattern", field: "pattern" }
     case "WebFetch":
       return { label: "url", field: "url" }
-    case "WebSearch", "ProviderSearch":
+    case "WebSearch":
       return { label: "query", field: "query" }
     case "Task", "Crewmate":
       return { label: "prompt", field: "prompt" }

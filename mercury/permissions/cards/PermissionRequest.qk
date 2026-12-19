@@ -458,8 +458,6 @@ function describedFor(toolName: string, given: json.Value, fixed: string): strin
   switch (toolName) {
     case "WebSearch":
       return `Mercury wants to search the web for: ${wirecore.text(given, "query")}`
-    case "ProviderSearch":
-      return `Mercury wants to search the web through the provider's own search for: ${wirecore.text(given, "query")}`
     case "Browser":
       return BrowserPermissionRequest.describedFor(given)
     case "Debug":

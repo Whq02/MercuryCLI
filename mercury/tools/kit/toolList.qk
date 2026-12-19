@@ -54,7 +54,6 @@ const TOOLS: tool.Tool[] = [
   StructureTool.TOOL,
   WebFetchTool.TOOL,
   WebSearchTool.TOOL,
-  ProviderSearchTool.TOOL,
   VideoTool.TOOL,
   CopyeditTool.TOOL,
   JevEvalTool.TOOL,

@@ -10,8 +10,6 @@ type Tool = {
 
 type StrictAsk = { name: string, schema: string }
 
-type NativeWebSearch = { maxUses: int, allowedDomains?: string[], blockedDomains?: string[], apiKey?: bool, nativeKey?: bool }
-
 type Picture = { media: string, data: string }
 
 type HookRow = { outcome: string, event: string, name: string, words: string, notice?: string, row?: string }
@@ -109,7 +107,6 @@ type Request = {
   outputFormat?: string,
   effortSteps?: MessageEffortStep[],
   toolChoice?: string,
-  nativeWebSearch?: NativeWebSearch,
   toolChoiceWire?: string,
   enablePromptCaching?: bool,
   skipCacheWrite?: bool,

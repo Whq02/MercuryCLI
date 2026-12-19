@@ -578,13 +578,12 @@ function documentsOf(request: dialog.Request): dialog.Part[] {
 
 function quoted(id: int, relay: Relay, call: relayWire.RelayCall, bodyBytes: int): relayMoney.CallQuote uses files, shell, screen, network, clock, random, secrets fails Refusal {
   const model = call.request.model
-  const searching = call.request.nativeWebSearch != null
   const basis = modelCost.modelPricingBasis(model) catch {
     "unpriced"
   }
   const documents: dialog.Part[] = basis == "unpriced" ? [] : documentsOf(call.request)
   if (documents.length == 0) {
-    return relayMoney.quoteCall(model, bodyBytes, null, call.request.maxOutput, searching)
+    return relayMoney.quoteCall(model, bodyBytes, null, call.request.maxOutput)
   }
   let bytes = 0
   let digests: string[] = []
@@ -604,12 +603,12 @@ function quoted(id: int, relay: Relay, call: relayWire.RelayCall, bodyBytes: int
     }
   }
   if (fresh.length == 0) {
-    return relayMoney.quoteCall(model, bodyBytes, { tokens: kept, bytes, wholeWindow: null }, call.request.maxOutput, searching)
+    return relayMoney.quoteCall(model, bodyBytes, { tokens: kept, bytes, wholeWindow: null }, call.request.maxOutput)
   }
   const group = keyOf(model, fresh.map(at => digests[at]))
   let groupTokens = countedTokens(id, group)
   if (groupTokens == null) {
-    const before = relayMoney.quoteCall(model, bodyBytes, { tokens: kept, bytes, wholeWindow: null }, call.request.maxOutput, searching)
+    const before = relayMoney.quoteCall(model, bodyBytes, { tokens: kept, bytes, wholeWindow: null }, call.request.maxOutput)
     const spent = relaySpentUsd(id)
     if (relayMoney.leastUsd(before) > relay.policy.maxUsd - spent) {
       fail Refusal { status: 402, words: overBudgetWords(id, relay, before, true) }
@@ -620,12 +619,12 @@ function quoted(id: int, relay: Relay, call: relayWire.RelayCall, bodyBytes: int
       if (window == null) {
         fail Refusal { status: 402, words: `This input carries a document, which a provider bills by the page; ${count.uncounted}, and Mercury has no context window on record for ${model} to hold it against. No model call was started.` }
       }
-      return relayMoney.quoteCall(model, bodyBytes, { tokens: window, bytes: 0, wholeWindow: count.uncounted }, call.request.maxOutput, searching)
+      return relayMoney.quoteCall(model, bodyBytes, { tokens: window, bytes: 0, wholeWindow: count.uncounted }, call.request.maxOutput)
     }
     keepCounted(id, group, count.tokens)
     groupTokens = count.tokens
   }
-  return relayMoney.quoteCall(model, bodyBytes, { tokens: kept + (groupTokens ?? 0), bytes, wholeWindow: null }, call.request.maxOutput, searching)
+  return relayMoney.quoteCall(model, bodyBytes, { tokens: kept + (groupTokens ?? 0), bytes, wholeWindow: null }, call.request.maxOutput)
 }
 
 function keyOf(model: string, group: string[]): string {
@@ -638,8 +637,7 @@ function overBudgetWords(id: int, relay: Relay, quote: relayMoney.CallQuote, cou
   const waiting = relayWaiting(id)
   const document = quote.document
   const held = counting ? ", before its document is counted," : document == null ? "" : document.wholeWindow == null ? `, with its document held at ${document.tokens} tokens by the provider\u{2019}s count,` : `, held as the model\u{2019}s whole ${document.tokens}-token window because it carries a document and ${document.wholeWindow},`
-  const searches = quote.searches > 0 ? ` with its ${quote.searches} web searches` : ""
-  return `This input${held}${searches} and at least ${quote.floorTokens} tokens of reply are estimated at $${money(relayMoney.leastUsd(quote))}; $${money(waiting.spentUsd)} is spent and $${money(waiting.heldUsd)} is held for other calls, against a $${dollars(relay.policy.maxUsd)} model budget. No model call was started. Start it again with a larger --model-budget.`
+  return `This input${held} and at least ${quote.floorTokens} tokens of reply are estimated at $${money(relayMoney.leastUsd(quote))}; $${money(waiting.spentUsd)} is spent and $${money(waiting.heldUsd)} is held for other calls, against a $${dollars(relay.policy.maxUsd)} model budget. No model call was started. Start it again with a larger --model-budget.`
 }
 
 function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote): relayMoney.Hold uses files, shell, screen, clock, random fails Refusal {
