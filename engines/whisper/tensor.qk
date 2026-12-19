@@ -1,10 +1,10 @@
 failure ModelFault { reason: string }
-type Tensor = { data: int, rows: int, cols: int, owned: bool }
+type Tensor = { data: int, rows: int, cols: int, raw: int, kind: int }
 type Model = { file: int, size: int, tensors: Map<string, Tensor>, vocabulary: string[], filters: int, dim: int, heads: int, layers: int, frames: int, text: int, classes: int, eot: int, sot: int, firstTime: int }
 
 door function free(tensors: Map<string, Tensor>) uses shell {
   for (const row of tensors.values()) {
-    if (row.owned) { system.release(row.data) }
+    if (row.kind != 0) { system.release(row.data) }
   }
 }
 
@@ -65,7 +65,7 @@ door function read(ptr: int, size: int): Model uses shell fails ModelFault {
         data = system.memory(4 * count)
         if (kind == 7) { system.expandQ5(ptr + at, data, count) } else { system.expandHalf(ptr + at, data, count) }
       }
-      tensors.set(key, { data, rows, cols, owned: kind != 0 })
+      tensors.set(key, { data, rows, cols, raw: ptr + at, kind })
       at += extent
     }
   } catch (e: ModelFault) {
