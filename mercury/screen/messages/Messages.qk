@@ -122,7 +122,9 @@ function banded(state: AppStateStore.AppState, capsule: string[], width: int, cr
   return [...rows, rule]
 }
 
-function keyOf(list: Row[], index: int): string {
+function keyOf(list: Row[], index: int): string
+  requires index >= 0 && index < list.length
+{
   const row = list[index]
   switch (row.kind) {
     case "call":
@@ -878,7 +880,9 @@ function latestShellOutput(list: Row[], index: int): bool {
   return true
 }
 
-function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStateStore.AppState, list: Row[], index: int, width: int): string[] {
+function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStateStore.AppState, list: Row[], index: int, width: int): string[]
+  requires index >= 0 && index < list.length
+{
   const row = list[index]
   const zone = state.zone
   const user = state.user
