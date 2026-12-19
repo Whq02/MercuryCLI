@@ -27,7 +27,7 @@ type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: s
 
 type Explained = { asked: bool, settled: bool, value: permissionExplainer.PermissionExplanation | null }
 
-type Answer = { outcome: "allow" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[], interview?: QuestionPermissionRequest.Op[], effect?: string }
+type Answer = { outcome: "allow" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[], interview?: QuestionPermissionRequest.Op[], contentBlocks?: json.Value[], effect?: string }
 
 type Seed = { prefix: string | null, hadWildcard: bool }
 

@@ -308,6 +308,15 @@ function remembered(before: useComposerState.Composer, after: useComposerState.C
 function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed uses files, shell {
   const asking = c.permission
   if (asking != null && !(key.ctrl && key.name == "text" && (key.text == "c" || key.text == "d" && asking.ask.kind != "shell"))) {
+    const question = asking.question
+    if (question != null && QuestionPermissionRequest.editingOther(question)) {
+      const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, ["Chat", "Attachments"], KeybindingProviderSetup.bindings(facts.system), facts.now)
+      c = { ...c, chords: chord.chords }
+      if (chord.kind == "consumed") return edited(c)
+      if (chord.action == "chat:imagePaste") return { composer: c, act: "clipboardImage", text: "" }
+      const changed = QuestionPermissionRequest.imageKey(question, key, chord.action, facts.system)
+      if (changed != null) return edited({ ...c, permission: { ...asking, question: changed } })
+    }
     const asked = useChatAsks.pressed(c, key, columns, facts.now)
     const edit = asked.edit
     return edit == null ? edited(asked.composer) : { composer: asked.composer, act: "externalEditor", text: edit }
