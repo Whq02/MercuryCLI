@@ -191,7 +191,8 @@ function fetchLiveOn(lane: string, typed: string | null, other: ListRoad | null)
     const ahead = rank == null ? 0 : rank(a) - rank(b)
     return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : stable ? 0 : ordered(a.id, b.id)
   })
-  return { models: sorted, tally: road.tally ? tally : 0, error: catalogueBody.checkCatalogueRows(lane, true, data.list.length, read.length), status: got.status }
+  const unread = road.listUnread
+  return { models: sorted, tally: road.tally ? tally : 0, error: unread == null ? "" : unread(data.list.length, read.length), status: got.status }
 }
 
 door function kept(lane: string): Live[] {
