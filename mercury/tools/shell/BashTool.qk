@@ -173,7 +173,7 @@ function commandOf(given: json.Value): string | null {
   return command != null && command.kind == "string" ? command.string : null
 }
 
-door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {
+door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random, network, secrets {
   try {
     return shellCall.bashCall(use.id, read(given), toolExecution.confined(), use.seat, use.offered)
   } catch (e: tools.Refused) {

@@ -29,7 +29,7 @@ function dropped(path: string) uses files {
   }
 }
 
-function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, offered: string[]): dialog.Part uses files, shell, clock, random, screen {
+function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, offered: string[]): dialog.Part uses files, shell, clock, random, screen, network, secrets {
   const windows = files.system() == "windows"
   const cap = timeouts.getMaxBashTimeoutMs()
   const asked = input.timeout

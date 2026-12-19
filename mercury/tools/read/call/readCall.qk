@@ -103,7 +103,7 @@ function validated(given: json.Value, seat: string): string uses files, shell {
   return ""
 }
 
-function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random, screen, network fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   let request = input(given)
   let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)
@@ -138,7 +138,7 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
   return out
 }
 
-function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random, screen, network fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   let request = given
   if (readTarget.readTargetsEnabled()) {
     const kind = readTarget.classifyReadTarget(request.file_path)

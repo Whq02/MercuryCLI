@@ -74,7 +74,7 @@ function tokensOf(parts: dialog.Part[]): int {
   return parts.length == 0 ? 0 : roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts }])
 }
 
-function createPostFoldFileAttachments(seat: string, held: HeldReads, preserved: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network {
+function createPostFoldFileAttachments(seat: string, held: HeldReads, preserved: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const cwd = filesCwd.getCwd(seat)
   const preservedReads = collectPreservedReadPaths(preserved, null, cwd)
   let candidates: HeldRead[] = []
@@ -204,7 +204,7 @@ function dropped(attached: dialog.Part[], kind: string, lead: string): dialog.Pa
   return out
 }
 
-function assembleAttachments(request: dialog.Request, held: HeldReads, preserved: dialog.Turn[], standing: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network {
+function assembleAttachments(request: dialog.Request, held: HeldReads, preserved: dialog.Turn[], standing: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const seat = request.seat ?? ""
   let attached = createPostFoldFileAttachments(seat, held, preserved)
   const roster = agentRoster.agentRosterText(seat)

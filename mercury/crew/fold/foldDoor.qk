@@ -89,7 +89,7 @@ function sharedFiles(members: ideTransaction.TxContribution[]): string[] uses fi
   return common
 }
 
-function recordFold(root: string, source: ideTransaction.TxContribution, members: ideTransaction.TxContribution[], verdict: foldContracts.FoldVerdict, verification: foldContracts.FoldVerification) uses files, shell, clock, random, screen fails foldContracts.Stopped {
+function recordFold(root: string, source: ideTransaction.TxContribution, members: ideTransaction.TxContribution[], verdict: foldContracts.FoldVerdict, verification: foldContracts.FoldVerification) uses files, shell, clock, random, screen, network, secrets fails foldContracts.Stopped {
   const landed = verdict.status == "landed"
   if (!landed && verification.state != "failed" && verification.state != "timed_out") {
     return

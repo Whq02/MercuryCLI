@@ -157,7 +157,7 @@ function refused(toolUseId: string, code: int, text: string): dialog.Part {
   return { ...dialog.result(toolUseId, shellCall.failure(code, text, false, "", false), true), toolUseResult: BashTool.failedValue(code, text, false) }
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   const input = read(given)
   const pwsh = powershellDetection.powerShellPath()
   if (pwsh == null) {
