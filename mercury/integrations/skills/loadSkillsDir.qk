@@ -746,10 +746,11 @@ function getSkillToolCommands(cwd: string): Skill[] uses files, shell {
 }
 
 function skillsRosterOf(cwd: string): json.Value[] uses files, shell {
+  const builtin = commands.builtInCommandNames()
   let rows: json.Value[] = []
   let names: string[] = []
   for (const skill of skillCommands(cwd)) {
-    if (names.includes(skill.name) || !listedSkill(skill)) {
+    if (names.includes(skill.name) || builtin.includes(skill.name) || !listedSkill(skill)) {
       continue
     }
     names.push(skill.name)
