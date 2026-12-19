@@ -47,6 +47,15 @@ function outsideMarkedPrefix(messages: dialog.Turn[]): int {
   return tail.kind == "text" && tail.text.startsWith(prompts.RULES_HEADING) ? 1 : 0
 }
 
+function configuredOutput(limits: factsCapabilities.OutputTokens): int uses shell {
+  const override = envValidation.wholePositive(flagRegistry.flagEnv("MERCURY_MAX_OUTPUT_TOKENS") ?? "")
+  return override == null ? limits.byDefault : min(override, limits.upperLimit)
+}
+
+function getMaxOutputTokensForModel(model: string): int uses files, shell {
+  return configuredOutput(factsCapabilities.getModelMaxOutputTokens(model))
+}
+
 function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets {
   if (target.wire != "anthropic") {
     return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "", prefixOwner: "", thinkingPrefix: null }
@@ -62,7 +71,7 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const offered = eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools
   const planned = requestPlan.wireRequestOf(request, model, road, rosterOwnerKey, { ...request, tools: offered, deferral: plan.form }, config.type == "disabled")
   const messages = apiPlan.scopeMessages(planned.messagesForAPI, scoped)
-  const asked = request.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : request.maxOutput
+  const asked = request.maxOutput == 0 ? getMaxOutputTokensForModel(target.model) : request.maxOutput
   const plannedBudget = config.type != "disabled" && factsCapabilities.modelSupportsThinking(target.model) && !factsCapabilities.modelSupportsAdaptiveThinking(target.model) ? (config.type == "enabled" ? config.budgetTokens : factsCapabilities.getMaxThinkingTokensForModel(target.model)) : 0
   const fit = outputFit.fitOutputTokensForRequest(asked, given.history, target.model, fixedTokens(planned.system, request.tools), plannedBudget + 1)
   if (fit.clamped) {

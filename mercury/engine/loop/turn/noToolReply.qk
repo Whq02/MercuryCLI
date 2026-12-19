@@ -122,7 +122,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     const decision = judgements.decideReasoningOnlyRecovery(recoveryCount, capped)
     let limitWords: string | null = null
     if (capped) {
-      limitWords = outputLimitWords(request.maxOutput > 0 ? request.maxOutput : factsCapabilities.getModelMaxOutputTokens(request.model).byDefault)
+      limitWords = outputLimitWords(request.maxOutput > 0 ? request.maxOutput : wireParams.getMaxOutputTokensForModel(request.model))
     }
     if (decision.kind == "continue") {
       const fewerWords = capped && decision.attempt == judgements.REASONING_CUT_RECOVERY_LIMIT

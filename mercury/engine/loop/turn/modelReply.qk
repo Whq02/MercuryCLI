@@ -74,7 +74,7 @@ function cutToolCallRecovered(target: route.Target, request: dialog.Request, ses
     return false
   }
   const limits = factsCapabilities.getModelMaxOutputTokens(target.model)
-  const sent = request.maxOutput > 0 ? request.maxOutput : target.wire == "anthropic" ? limits.byDefault : null
+  const sent = request.maxOutput > 0 ? request.maxOutput : target.wire == "anthropic" ? wireParams.configuredOutput(limits) : null
   const fixed = wireParams.fixedTokens(request.systemPrompt.map(words => ({ text: words, cacheControl: null })), request.tools)
   const decision = judgements.decideCutToolCallRecovery(state.cutToolCallRecoveryCount, state.maxOutputTokensOverride ?? sent, cut.cutAt, limits.upperLimit, outputFit.outputRoomOf(request.history, target.model, fixed), target.family != "openai")
   if (decision.kind != "retry") {

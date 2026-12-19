@@ -178,7 +178,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
 
 function outputCeiling(road: Road, modelId: string): int | null uses files, shell, secrets {
   if (road.dialect == "ollama") {
-    return factsCapabilities.getModelMaxOutputTokens(modelId).byDefault
+    return wireParams.getMaxOutputTokensForModel(modelId)
   }
   const facts = hostRequest.hostRequestFacts(road.endpoint)
   if (facts?.needsReplyCap ?? false) {

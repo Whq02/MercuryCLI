@@ -277,7 +277,7 @@ function prepared(target: route.Target, asked: dialog.Request): dialog.Request u
   } else if (wanted != null && stated != null && !stated.includes(wanted)) {
     effortValue = gptPins.nearestSupportedWireEffort(wanted, stated)
   }
-  const ceiling = record.server == "mercury" ? mercuryEngineOutputCeiling(record) : record.server == "ollama" ? factsCapabilities.getModelMaxOutputTokens(nameOf(target)).byDefault : null
+  const ceiling = record.server == "mercury" ? mercuryEngineOutputCeiling(record) : record.server == "ollama" ? wireParams.getMaxOutputTokensForModel(nameOf(target)) : null
   if (record.server == "ollama") {
     return { ...request, extra: ollamaExtras(record, request, effortValue, ceiling ?? 0) }
   }
