@@ -1,4 +1,6 @@
-type X11 = { fd: int, sequence: int, root: int, rootWidth: int, rootHeight: int, lsbFirst: bool, minKeycode: int, maxKeycode: int, pending: int[] }
+type X11 = { fd: int, sequence: int, root: int, rootWidth: int, rootHeight: int, lsbFirst: bool, minKeycode: int, maxKeycode: int, pending: int[], atoms: Map<string, int>, extensions: Map<string, int> }
+
+type Sent = { sequence: int, opcode: int }
 
 type X11Reply = { head: int[], body: int[] }
 
@@ -255,7 +257,7 @@ function connect(): X11 uses files, shell, network fails X11Fault {
   if (root == 0) {
     fail X11Fault { note: "the X server names no root window" }
   }
-  return { fd, sequence: 0, root, rootWidth, rootHeight, lsbFirst, minKeycode, maxKeycode, pending }
+  return { fd, sequence: 0, root, rootWidth, rootHeight, lsbFirst, minKeycode, maxKeycode, pending, atoms: new Map(), extensions: new Map() }
 }
 
 function send(mut x: X11, request: int[]) uses network fails X11Fault {
@@ -275,7 +277,11 @@ function skipBody(mut x: X11, size: int) uses network fails X11Fault {
 
 function replyHead(mut x: X11, request: int[]): int[] uses network fails X11Fault {
   send(x, request)
-  const wanted = x.sequence
+  return receiveHead(x, { sequence: x.sequence, opcode: request[0] })
+}
+
+function receiveHead(mut x: X11, sent: Sent): int[] uses network fails X11Fault {
+  const wanted = sent.sequence
   while (true) {
     const head = receiveExactly(x.fd, x.pending, 32)
     if (head[0] == 1) {
@@ -284,7 +290,7 @@ function replyHead(mut x: X11, request: int[]): int[] uses network fails X11Faul
       }
       skipBody(x, u32(head, 4) * 4)
     } else if (head[0] == 0 && u16(head, 2) == wanted) {
-      fail X11Fault { note: `the X server refused request ${request[0]} (error ${head[1]})` }
+      fail X11Fault { note: `the X server refused request ${sent.opcode} (error ${head[1]})` }
     }
   }
   fail X11Fault { note: "the X server stopped answering" }
@@ -292,6 +298,25 @@ function replyHead(mut x: X11, request: int[]): int[] uses network fails X11Faul
 
 function reply(mut x: X11, request: int[]): X11Reply uses network fails X11Fault {
   const head = replyHead(x, request)
+  return { head, body: receiveExactly(x.fd, x.pending, u32(head, 4) * 4) }
+}
+
+function issue(mut x: X11, requests: int[][]): Sent[] uses network fails X11Fault {
+  let packet: int[] = []
+  let pending: Sent[] = []
+  for (const part of requests) {
+    x.sequence = (x.sequence + 1) & 0xffff
+    pending.push({ sequence: x.sequence, opcode: part[0] })
+    packet.push(...part)
+  }
+  network.send(x.fd, packet, REPLY_MS) catch {
+    fail X11Fault { note: "the X server closed the connection" }
+  }
+  return pending
+}
+
+function receiveReply(mut x: X11, sent: Sent): X11Reply uses network fails X11Fault {
+  const head = receiveHead(x, sent)
   return { head, body: receiveExactly(x.fd, x.pending, u32(head, 4) * 4) }
 }
 
@@ -311,24 +336,36 @@ function words(values: int[]): int[] {
   return out
 }
 
-function extension(mut x: X11, name: string): int uses network fails X11Fault {
+function namedRequest(opcode: int, name: string): int[] {
   let payload: int[] = []
   put16(payload, name.length)
   put16(payload, 0)
   payload.push(...name.bytes())
-  const got = reply(x, request(98, 0, payload))
+  return request(opcode, 0, payload)
+}
+
+function extension(mut x: X11, name: string): int uses network fails X11Fault {
+  const cached = x.extensions.get(name)
+  if (cached != null) return cached
+  const got = reply(x, namedRequest(98, name))
   if (got.head[8] == 0) {
     fail X11Fault { note: `the X server has no ${name} extension` }
   }
+  x.extensions.set(name, got.head[9])
   return got.head[9]
 }
 
+const WINDOW_ATOMS = ["_NET_ACTIVE_WINDOW", "UTF8_STRING", "_NET_WM_NAME", "_NET_WM_PID"]
+
 function atom(mut x: X11, name: string): int uses network fails X11Fault {
-  let payload: int[] = []
-  put16(payload, name.length)
-  put16(payload, 0)
-  payload.push(...name.bytes())
-  return u32(reply(x, request(16, 0, payload)).head, 8)
+  const known = x.atoms.get(name)
+  if (known != null) return known
+  const sent = issue(x, WINDOW_ATOMS.map(key => namedRequest(16, key)))
+  for (let i = 0; i < sent.length; i += 1) {
+    const answer = receiveReply(x, sent[i])
+    x.atoms.set(WINDOW_ATOMS[i], u32(answer.head, 8))
+  }
+  return x.atoms.get(name) ?? 0
 }
 
 function atomName(mut x: X11, value: int): string uses network fails X11Fault {
@@ -344,7 +381,14 @@ function monitorName(mut x: X11, value: int): string uses network {
 }
 
 function property(mut x: X11, window: int, name: int, kind: int, longs: int): int[] uses network fails X11Fault {
-  const got = reply(x, request(20, 0, words([window, name, kind, 0, longs])))
+  return propertyBytes(reply(x, propertyRequest(window, name, kind, longs)))
+}
+
+function propertyRequest(window: int, name: int, kind: int, longs: int): int[] {
+  return request(20, 0, words([window, name, kind, 0, longs]))
+}
+
+function propertyBytes(got: X11Reply): int[] {
   const format = got.head[1]
   const count = u32(got.head, 16)
   return got.body.slice(0, count * (format / 8))
@@ -442,16 +486,10 @@ function capture(display: X11Display, index: int): X11Image uses files, shell, n
   return { width, height, rgba: parts.join("") }
 }
 
-function windowBounds(mut x: X11, window: int): desktopDriver.DesktopBounds | null uses network {
-  const geometry = reply(x, request(14, 0, words([window]))) catch {
-    return null
-  }
-  let payload = words([window, x.root])
-  put16(payload, 0)
-  put16(payload, 0)
-  const translated = reply(x, request(40, 0, payload)) catch {
-    return null
-  }
+function windowBounds(mut x: X11, size: Sent, origin: Sent): desktopDriver.DesktopBounds | null uses network {
+  const geometry: X11Reply | null = receiveReply(x, size) catch { null }
+  const translated: X11Reply | null = receiveReply(x, origin) catch { null }
+  if (geometry == null || translated == null) return null
   return { x: 0.0 + i16(translated.head, 12), y: 0.0 + i16(translated.head, 14), width: 0.0 + u16(geometry.head, 16), height: 0.0 + u16(geometry.head, 18) }
 }
 
@@ -484,7 +522,23 @@ function ownWindow(id: int): X11Window uses files, shell, network fails X11Fault
 }
 
 function windowInfo(mut x: X11, window: int): X11Window uses network fails X11Fault {
-  const classBytes = property(x, window, ATOM_WM_CLASS, ATOM_STRING, 4096)
+  const utf8 = atom(x, "UTF8_STRING")
+  const title = atom(x, "_NET_WM_NAME")
+  const pid = atom(x, "_NET_WM_PID")
+  const sent = issue(x, [
+    propertyRequest(window, ATOM_WM_CLASS, ATOM_STRING, 4096),
+    propertyRequest(window, title, utf8, 4096),
+    propertyRequest(window, ATOM_WM_NAME, ATOM_STRING, 4096),
+    propertyRequest(window, pid, ATOM_CARDINAL, 1),
+    request(14, 0, words([window])),
+    request(40, 0, words([window, x.root, 0])),
+  ])
+  const classBytes = propertyBytes(receiveReply(x, sent[0]))
+  let titleBytes = propertyBytes(receiveReply(x, sent[1]))
+  const fallback = propertyBytes(receiveReply(x, sent[2]))
+  if (titleBytes.length == 0) titleBytes = fallback
+  const pidBytes = propertyBytes(receiveReply(x, sent[3]))
+  const bounds = windowBounds(x, sent[4], sent[5])
   let parts: string[] = []
   let start = 0
   for (let i = 0; i <= classBytes.length; i += 1) {
@@ -500,13 +554,6 @@ function windowInfo(mut x: X11, window: int): X11Window uses network fails X11Fa
     fail X11Fault { note: "the active window has no class" }
   }
   const identity = parts.length > 1 ? parts[1] : parts[0]
-  const utf8 = atom(x, "UTF8_STRING")
-  let titleBytes = property(x, window, atom(x, "_NET_WM_NAME"), utf8, 4096)
-  if (titleBytes.length == 0) {
-    titleBytes = property(x, window, ATOM_WM_NAME, ATOM_STRING, 4096)
-  }
-  const pidBytes = property(x, window, atom(x, "_NET_WM_PID"), ATOM_CARDINAL, 1)
-  const bounds = windowBounds(x, window)
   returned(x)
   return { windowId: `${window}`, identity, title: titleBytes.length == 0 ? null : textOf(titleBytes), pid: pidBytes.length >= 4 ? u32(pidBytes, 0) : null, bounds }
 }
