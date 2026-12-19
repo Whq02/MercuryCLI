@@ -1,4 +1,4 @@
-function readNotebookLane(resolvedPath: string, keyPath: string, input: readSchema.Input, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell fails textLane.Failed {
+function readNotebookLane(resolvedPath: string, keyPath: string, input: readSchema.Input, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed {
   let cells: readSchema.NotebookCell[] = []
   try {
     cells = notebook.readNotebook(resolvedPath, "")
@@ -11,7 +11,7 @@ function readNotebookLane(resolvedPath: string, keyPath: string, input: readSche
   if (content.length > declared.maxSizeBytes) {
     fail textLane.Failed { message: prompts.notebookTooLarge(textFormat.formatFileSize(content.length), textFormat.formatFileSize(declared.maxSizeBytes), prompts.notebookSliceRemedy(keyPath)) }
   }
-  const tokens = readWindow.tokensOverCap(content, "json", declared.maxTokens)
+  const tokens = readWindow.tokensOverCap(content, "json", declared)
   if (tokens >= 0) {
     fail textLane.Failed { message: prompts.maxTokensExceeded(tokens, declared.maxTokens, prompts.notebookOverCap(prompts.notebookSliceRemedy(keyPath))) }
   }

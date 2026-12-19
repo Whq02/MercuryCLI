@@ -4,7 +4,7 @@ function overBudget(tokens: int, maxTokens: int, totalLines: int, offset: int, l
   return prompts.maxTokensExceeded(tokens, maxTokens, prompts.noLinesReturned(totalLines, prompts.overCapNextWords(false, offset, limit), false))
 }
 
-function readRichFormatLane(resolvedContainerPath: string, subtarget: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], seat: string, declared: fileReadLimits.FileReadingLimits, rendering: RichRender): readSchema.Output uses files, shell fails textLane.Failed {
+function readRichFormatLane(resolvedContainerPath: string, subtarget: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], seat: string, declared: fileReadLimits.FileReadingLimits, rendering: RichRender): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed {
   const stats = files.stat(resolvedContainerPath)
   const extracted = rendering.text
   const mtimeMs = stats.modified / 1000000
@@ -43,7 +43,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
     const joinedContent = rawPieces.join("\n")
     let overCap: readSchema.OverCapNote | null = null
     let combinedRendered = blocks.join("\n\n")
-    const tokens = readWindow.tokensOverCap(combinedRendered, "txt", declared.maxTokens)
+    const tokens = readWindow.tokensOverCap(combinedRendered, "txt", declared)
     if (tokens >= 0) {
       const synth: readFileInRange.ReadFileRangeResult = { content: joinedContent, lineCount: totalShownLines, totalLines, totalBytes, readBytes: joinedContent.length, mtimeMs, endsWithNewline: false }
       const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, displayPath, "txt", declared, tokens, null)
@@ -74,7 +74,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
   let overCap: readSchema.OverCapNote | null = null
   let shown = readSource.shownWindow(range, lineOffset)
   const rendered = windowText.numberedReadContent(shown.content, lineOffset + 1, anchored, false, "")
-  const tokens = readWindow.tokensOverCap(rendered, "txt", declared.maxTokens)
+  const tokens = readWindow.tokensOverCap(rendered, "txt", declared)
   if (tokens >= 0) {
     const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, displayPath, "txt", declared, tokens, null)
     if (window == null) {

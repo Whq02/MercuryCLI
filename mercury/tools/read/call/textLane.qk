@@ -2,11 +2,11 @@ type Failed = { message: string }
 
 const LOSSLESS_WIDTH = 9007199254740991
 
-function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   return readTextLaneWithin(resolvedPath, keyPath, input, ext, seat, declared, input.outline && input.limit == null && input.offset == null ? outline.outlineReach(resolvedPath) : null)
 }
 
-function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, reach: outline.Reach | null): readSchema.Output uses files, shell, clock fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, reach: outline.Reach | null): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const rawOffset = input.offset
   let lineOffset = rawOffset != null && rawOffset > 0 ? rawOffset - 1 : 0
   let maxLines = input.limit ?? (reach == null ? namesRead.MAX_LINES_TO_READ : reach.lines)
@@ -66,7 +66,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   }
   let outlineBody: string | null = elided == null ? null : elided.body
   const rendered = outlineBody ?? windowText.numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless, resolvedPath)
-  const tokens = readWindow.tokensOverCap(rendered, ext, limits.maxTokens)
+  const tokens = readWindow.tokensOverCap(rendered, ext, limits)
   if (tokens >= 0) {
     if (input.lossless) {
       fail Failed { message: prompts.losslessOverBudget(limits.maxTokens) }

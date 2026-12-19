@@ -1,6 +1,6 @@
 type Displayed = { start: int, content: string }
 
-function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   if (readSource.utf16be(resolvedPath)) {
     fail textLane.Failed { message: prompts.UTF16_BE_REFUSAL }
   }
@@ -82,7 +82,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
   const joinedContent = rawPieces.join("\n")
   let overCap: readSchema.OverCapNote | null = null
   let combinedRendered = blocks.join("\n\n")
-  const tokens = readWindow.tokensOverCap(combinedRendered, ext, declared.maxTokens)
+  const tokens = readWindow.tokensOverCap(combinedRendered, ext, declared)
   if (tokens >= 0) {
     if (input.lossless) {
       fail textLane.Failed { message: prompts.losslessOverBudget(declared.maxTokens) }

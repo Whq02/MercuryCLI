@@ -1,4 +1,4 @@
-function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, random fails textLane.Failed {
+function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed {
   const pages = readSchema.selectedPages(input.pages)
   const media = factsCapabilities.resolveModelMedia(model)
   let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }

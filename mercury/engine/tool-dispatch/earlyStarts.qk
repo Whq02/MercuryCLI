@@ -76,19 +76,24 @@ function take(seat: string, id: string): dialog.Part | null uses files, shell, s
   return token == null ? null : landed(token)
 }
 
-function offerCall(seat: string, event: dialog.Event) uses files, shell, screen, network, clock, random, secrets {
+function offerCall(seat: string, event: dialog.Event, usage: dialog.Usage | null) uses files, shell, screen, network, clock, random, secrets {
   if (event.kind != "call_stop" || event.id == "") {
     return
   }
   const part = dialog.call(event.id, event.name, event.text == "" ? "{}" : event.text)
-  const offered = offeredNames(seat)
-  if (offered == null) {
+  const round = currentRound(seat)
+  if (round == null || resultRoom.windowHoldsNoWholeResult(autoFoldWindow.seated(round.model))) {
     return
   }
-  offer(seat, part, toolBatching.batchClaimOf(part, offered, seat))
+  const claim = toolBatching.batchClaimOf(part, round.offered.map(t => t.name), seat)
+  if (admitted(round, part, claim)) {
+    const parent: dialog.Turn = { role: "assistant", model: round.model, parts: [part], usage }
+    resultRoom.openResultRoomForRound(seat, round.model, [...round.history, parent])
+  }
+  offer(seat, part, claim)
 }
 
-door function offeredNames(seat: string): string[] | null {
+door function currentRound(seat: string): EarlyRound | null {
   const held = rounds.get(seat)
-  return held == null || !held.open ? null : held.offered.map(t => t.name)
+  return held == null || !held.open ? null : held
 }

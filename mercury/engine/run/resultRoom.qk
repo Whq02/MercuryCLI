@@ -90,15 +90,23 @@ function tokensOfResultText(text: string): int {
   return roughTokenEstimation.estimateContentTokens(text)
 }
 
+function windowHoldsNoWholeResult(seated: autoFoldWindow.Seated): bool {
+  return autoFoldWindow.foldWindowLimits(seated, autoFoldWindow.resolveAutoFoldWindow(seated, null).window, 0).foldLine < fileReadLimits.DEFAULT_MAX_OUTPUT_TOKENS
+}
+
 function openResultRoomForRound(seat: string, model: string, history: dialog.Turn[]): ResultRoom | null uses files, shell, clock, random, screen {
   if (model == "" || history.length == 0) {
     bindResultRoomRound(seat, null)
     return null
   }
+  const held = resultRoomForRound(seat)
+  if (held != null) {
+    return held
+  }
   const seated = autoFoldWindow.seated(model)
-  const gauge = messageContextFill.messageContextFill(history).tokens
+  const gauge = messageContextFill.messageContextFillFor(history, model).tokens
   const resultCap = fileReadLimits.getDefaultFileReadingLimits().maxTokens
-  const small = autoFoldWindow.foldWindowLimits(seated, autoFoldWindow.resolveAutoFoldWindow(seated, null).window, 0).foldLine < resultCap
+  const small = windowHoldsNoWholeResult(seated)
   const working = windowHold.workingWindow(seat, seated, gauge)
   const view = small ? requestGauge.readRequestGauge(history, model) : null
   const budget = resultRoomBudget({ window: working.window, blockingLimit: working.holds, foldLine: working.foldLine, gauge, small, density: view == null ? 1.0 : view.density.ratio })

@@ -77,6 +77,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         return 1
       }
       const gauge = boundGauge(target, request)
+      resultRoom.bindResultRoomRound(request.seat ?? "", null)
       earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
       const permit = modelSeat.take(request, session)
       if (permit == null) {

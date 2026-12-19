@@ -35,6 +35,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     return withRetry.problem("auth", e.why)
   }
   crewmateWatch.opened(crewmate, false)
+  let usage: dialog.Usage | null = null
   let newline = false
   const bounded = request.querySource == "compact"
   let watch = chantGuard.streamChantWatch()
@@ -81,7 +82,10 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
         chantGuard.streamChanted(request.seat ?? "", chant)
         chanted = true
       }
-      earlyStarts.offerCall(request.seat ?? "", event)
+      if (event.usage != null) {
+        usage = event.usage
+      }
+      earlyStarts.offerCall(request.seat ?? "", event, usage)
     }
     if (!show) {
       crew.streaming(request.seat ?? "", batch, clock.now())

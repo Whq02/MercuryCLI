@@ -103,8 +103,9 @@ function validated(given: json.Value, seat: string): string uses files, shell {
   return ""
 }
 
-function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], id?: string): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
+  let granted: fileReadLimits.FileReadingLimits | null = null
   let request = input(given)
   let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)
   if (query != null && query.parameters.get("view") == "raw") {
@@ -116,7 +117,8 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
   if (query != null || automaticProfile) {
     let parameters: Map<string, string> = new Map()
     parameters.set("view", "profile")
-    const asked: readJson.Request = { target: query ?? { source: request.file_path, suffix: "#read?view=profile", parameters }, input: request, seat, model, cwd, limits: fileReadLimits.getDefaultFileReadingLimits() }
+    granted = fileReadLimits.reserve(seat, id)
+    const asked: readJson.Request = { target: query ?? { source: request.file_path, suffix: "#read?view=profile", parameters }, input: request, seat, model, cwd, limits: granted }
     let answered: readJson.ReadQueryResult | null = null
     try {
       answered = query != null ? readQuery.readQuery(asked) : readProfiles.readProfiles(asked, true)
@@ -131,14 +133,14 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
       return settle({ ...rendered(request.file_path, answered.content, answered.numLines), shown: { ...readSchema.plain(), preRendered: answered.content } }, history, model)
     }
   }
-  const out = readFile(request, cwd, seat, model, history)
+  const out = readFile(request, cwd, seat, model, history, id, granted)
   if (summaryFoundNone && out.type == "text") {
     return { type: "text", file: out.file, shown: { ...out.shown, withoutProfileHint: true } }
   }
   return out
 }
 
-function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[], id: string | null, granted: fileReadLimits.FileReadingLimits | null): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   let request = given
   if (readTarget.readTargetsEnabled()) {
     const kind = readTarget.classifyReadTarget(request.file_path)
@@ -184,7 +186,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     }
     parsedRanges = parsed.ranges
   }
-  const declared = fileReadLimits.getDefaultFileReadingLimits()
+  const declared = granted ?? fileReadLimits.reserve(seat, id)
   try {
     return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, declared, model, richTarget), history, model)
   } catch (e: files.NotFound) {
@@ -206,7 +208,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   }
 }
 
-function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null): readSchema.Output uses files, shell, clock, random, network fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   files.stat(resolvedPath)
   const media = fileTranscript.mediaFileFormat(resolvedPath)
   if (media != null) {
