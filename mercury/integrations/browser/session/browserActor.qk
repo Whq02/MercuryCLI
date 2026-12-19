@@ -149,7 +149,7 @@ function run(owner: string, lane: string): int uses files, network, shell, clock
       unhalt(owner)
       w.halted = false
       owners.compact(w)
-      const reply = BrowserTool.serve(w, letter.body)
+      const reply = owner.startsWith(chromiumSearch.OWNER_PREFIX) ? chromiumSearch.serve(w, letter.body) : BrowserTool.serve(w, letter.body)
       owners.compact(w)
       answer(letter.serial, reply)
       reportWorld(w)
