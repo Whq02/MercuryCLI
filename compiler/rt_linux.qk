@@ -1365,11 +1365,21 @@ function symbol(h: int, library: int, name: int): int {
 }
 
 function borrow(h: int, size: int): int {
-  return 0
+  const bytes = size + 64
+  if (bytes < 64) {
+    return 0
+  }
+  const base = reserve(bytes)
+  if (base == 0) {
+    return 0
+  }
+  store(base, bytes)
+  return base + 64
 }
 
 function repay(h: int, address: int): int {
-  return 0
+  const base = address - 64
+  return unreserve(base, load(base))
 }
 
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
