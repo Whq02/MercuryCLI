@@ -513,7 +513,7 @@ function catalogueDeclaresImages(model: string, road: string): bool {
     case "cerebras":
       return cerebrasPins.cerebrasDisplayPin(id)?.images ?? false
     case "fireworks":
-      return fireworksPins.fireworksDisplayPin(id)?.images ?? false
+      return fireworksPins.vision(id)
     case "bedrock":
       return bedrockPins.bedrockDisplayPin(id)?.images ?? false
     case "zai":
