@@ -552,7 +552,7 @@ function escape(c: useComposerState.Composer, facts: useComposerState.Facts): Pr
     return edited({ ...c, mode: "prompt", input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall) })
   }
   if (!useDoublePress.pending(c.escape, "Escape", facts.now)) {
-    const window = useDoublePress.EXIT_CHORD_WINDOW_MS
+    const window = c.input.text == "" && facts.hasMessages && !facts.busy ? useDoublePress.DOUBLE_PRESS_TIMEOUT_MS : useDoublePress.EXIT_CHORD_WINDOW_MS
     const notifications = c.input.text != "" ? notificationQueue.enqueueNotification(c.notifications, { key: ESCAPE_CLEAR_NOTIFICATION_KEY, text: ESCAPE_CLEAR_NOTIFICATION, priority: "immediate", timeoutMs: window }, facts.now) : c.notifications
     return edited({ ...c, escape: useDoublePress.armed("Escape", facts.now, window), notifications })
   }
