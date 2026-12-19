@@ -145,11 +145,11 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
         t.files[i].text = data.slice(unit.at, unit.end)
       }
     }
-    carry(t, t.files[i].text)
+    carry(t, t.files[i].text, given)
   }
 }
 
-function carry(mut t: schema.Tree, text: string) uses files fails NotFound | Denied {
+function carry(mut t: schema.Tree, text: string, given: Map<string, string>) uses files fails NotFound | Denied {
   const call = "carried(\""
   let rest = text
   let at = rest.indexOf(call)
@@ -178,7 +178,8 @@ function carry(mut t: schema.Tree, text: string) uses files fails NotFound | Den
       }
     }
     if (here && !t.carried.has(path)) {
-      t.carried.set(path, files.read(path))
+      const held = given.get(path)
+      t.carried.set(path, held != null ? held : files.read(path))
     }
     at = rest.indexOf(call)
   }

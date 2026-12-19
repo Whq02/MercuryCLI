@@ -54,7 +54,9 @@ function buildRunner(args: string[]): int uses files, screen, clock {
     return 2
   }
   try {
-    const built = build.program(runnerSources(), new Map(), target, files.catalog(), true, false, false, false, times.start(false))
+    let given: Map<string, string> = new Map()
+    given.set(".mercury/package-url", product.PACKAGE_URL)
+    const built = build.program(runnerSources(), given, target, files.catalog(), true, false, false, false, times.start(false))
     if (built.error != "") {
       screen.error(built.error)
       return 1
