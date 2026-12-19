@@ -65,7 +65,7 @@ function handleRewindSession(params: json.Value): json.Value uses files, shell, 
       return refusedRewind(mode, "no-checkpoint", "no saved files at this point \u{2014} the checkpoint store holds nothing for it")
     }
     const restored = fileHistory.fileHistoryRestore(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: null, undo: false }) catch (e) {
-      return refusedRewind(mode, "restore-failed", `the restore threw before any file was written: ${e.message}`)
+      return refusedRewind(mode, "restore-failed", `the restore threw before any file was written: ${e}`)
     }
     if (!restored.ok) {
       return refusedRewind(mode, restored.kind == "" ? "restore-failed" : restored.kind, restored.detail)
@@ -115,7 +115,7 @@ function handleFileRestoreSession(params: json.Value): json.Value uses files, sh
   const dryRun = flagged(params, "dry_run")
   const path = wirecore.text(params, "file_path")
   const result = fileHistory.fileHistoryRestore(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: undo || path == "" ? null : path, undo }) catch (e) {
-    return refusedRewind("code", "restore-failed", `the restore failed: ${e.message}`)
+    return refusedRewind("code", "restore-failed", `the restore failed: ${e}`)
   }
   if (!result.ok) {
     return refusedRewind("code", result.kind == "" ? "restore-failed" : result.kind, result.detail)
