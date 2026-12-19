@@ -383,7 +383,13 @@ function captureHeldNote(): string uses files, shell {
 
 function captureCall(ask: nativeHost.HostAsk): Answered uses files, shell, clock, random {
   if (files.system() != "macos") {
-    return answered(hostCall(ask, null), "capture", NO_HOST_ANSWER)
+    const overlay = files.system() == "linux" ? pilotSignal.open(desktopClaim.desktopClaimPath() + ".point", false) : null
+    if (overlay == null) { return answered(hostCall(ask, null), "capture", NO_HOST_ANSWER) }
+    const clear = pilotSignal.waitForFrame(overlay, CAPTURE_CHILD_TIMEOUT_MS)
+    const reply: HostCall = clear ? hostCall(ask, null) : { kind: "deadline" }
+    pilotSignal.camera(overlay, false)
+    pilotSignal.close(overlay)
+    return answered(reply, "capture", NO_HOST_ANSWER)
   }
   const first = hostCall(ask, CAPTURE_CHILD_TIMEOUT_MS)
   if (first.kind != "deadline") {

@@ -37,7 +37,9 @@ door function open(options: window.Options): window.X11 uses shell fails system.
     system.release(above)
   }
   const gc = system.call(x("XCreateGC"), "pppp>p", [server, handle, 0, 0])
-  return { platform: "linux", handle, server, gc, visual, colormap, depth, display: { x: 0.0, y: 0.0, width, height, scale: 1.0, unit: 1.0, primaryHeight: height } }
+  const compositor = atom(server, `_NET_WM_CM_S${screen}`)
+  const composited = argb && system.call(x("XGetSelectionOwner"), "pp>p", [server, compositor]) != 0
+  return { platform: "linux", handle, server, gc, visual, colormap, depth, composited, display: { x: 0.0, y: 0.0, width, height, scale: 1.0, unit: 1.0, primaryHeight: height } }
 }
 
 door function show(pane: window.X11, frame: canvas.Frame, left: float, top: float) uses shell fails system.Missing {
@@ -45,6 +47,7 @@ door function show(pane: window.X11, frame: canvas.Frame, left: float, top: floa
   const image = system.call(x("XCreateImage"), "pppppppppp>p", [server, pane.visual, pane.depth, 2, 0, frame.pixels, frame.width, frame.height, 32, frame.width * 4])
   if (image == 0) { fail system.Missing { name: "XCreateImage" } }
   system.call(x("XMoveResizeWindow"), "pppppp>i", [server, pane.handle, Math.round(left), Math.round(top), frame.width, frame.height])
+  if (!pane.composited) { silhouette(pane, frame) }
   system.call(x("XMapWindow"), "pp>i", [server, pane.handle])
   system.call(x("XPutImage"), "pppppppppp>i", [server, pane.handle, pane.gc, image, 0, 0, 0, 0, frame.width, frame.height])
   system.setWord(image + 16, 8, 0)
@@ -87,4 +90,30 @@ door function next(pane: window.X11): window.Event | null uses shell fails syste
   }
   if (kind == 17) { return { kind: "close" } }
   return { kind: "redraw" }
+}
+
+
+door function silhouette(pane: window.X11, frame: canvas.Frame) uses shell fails system.Missing {
+  const stride = (frame.width + 7) / 8
+  const data = system.memory(stride * frame.height)
+  for (let y = 0; y < frame.height; y += 1) {
+    const row = frame.pixels + 4 * y * frame.width
+    for (let x = 0; x < frame.width; x += 8) {
+      let bits = 0
+      for (let k = 0; k < 8 && x + k < frame.width; k += 1) {
+        if (system.word(row + 4 * (x + k) + 3, 1) >= 127) { bits |= 1 << k }
+      }
+      system.setWord(data + y * stride + x / 8, 1, bits)
+    }
+  }
+  const bitmap = system.call(windowX11.x("XCreateBitmapFromData"), "ppppp>p", [pane.server, pane.handle, data, frame.width, frame.height])
+  system.release(data)
+  if (bitmap == 0) { fail system.Missing { name: "XCreateBitmapFromData" } }
+  system.call(windowNative.symbol("libXext.so.6", "XShapeCombineMask"), "ppppppp>v", [pane.server, pane.handle, 0, 0, 0, bitmap, 0])
+  system.call(x("XFreePixmap"), "pp>i", [pane.server, bitmap])
+}
+
+door function hide(pane: window.X11) uses shell fails system.Missing {
+  system.call(x("XUnmapWindow"), "pp>i", [pane.server, pane.handle])
+  system.call(x("XSync"), "pp>i", [pane.server, 0])
 }

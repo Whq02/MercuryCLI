@@ -116,3 +116,34 @@ door function stopRequested(): bool uses shell {
   const view = publisher
   return view != null && system.word(view.address + 1, 1) != 0
 }
+
+
+door function attached(view: View, active: bool) uses shell {
+  system.setWord(view.address + 2, 1, active ? 1 : 0)
+}
+
+door function camera(view: View, active: bool) uses shell {
+  system.setWord(view.address + 3, 1, active ? 1 : 0)
+}
+
+door function capturing(view: View): bool uses shell {
+  return system.word(view.address + 3, 1) != 0
+}
+
+door function hidden(view: View, value: bool) uses shell {
+  system.setWord(view.address + 4, 1, value ? 1 : 0)
+}
+
+door function visible(view: View): bool uses shell {
+  return system.word(view.address + 2, 1) != 0 && system.word(view.address + 4, 1) == 0
+}
+
+function waitForFrame(view: View, timeout: int): bool uses shell, clock {
+  camera(view, true)
+  const end = clock.now() + timeout
+  while (visible(view)) {
+    if (clock.now() >= end) { return false }
+    clock.sleep(1)
+  }
+  return true
+}
