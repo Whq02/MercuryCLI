@@ -159,6 +159,7 @@ type Fault = {
   busy?: BusySpent,
   mediaRefusal?: mediaRefusal.MediaRefusal,
   reason?: string,
+  offMachine?: string,
 }
 
 type BusySpent = { waits: int, busyMs: int }
