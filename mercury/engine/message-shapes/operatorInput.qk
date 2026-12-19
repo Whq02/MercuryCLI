@@ -13,3 +13,7 @@ function row(text: string, mode: Mode): Input {
 function joined(first: Input, next: Input): Input {
   return prompt(`${first.text}\n${next.text}`)
 }
+
+function line(input: Input): string {
+  return input.mode == "bash" ? `!${input.text}` : input.text
+}
