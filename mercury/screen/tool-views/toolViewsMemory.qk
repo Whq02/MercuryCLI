@@ -1,0 +1,34 @@
+function renderToolUseMessage(name: string, input: json.Value): string {
+  if (name == "Retain") {
+    const items = input["items"]
+    return items != null && items.kind == "list" ? `${items.list.length} fact(s)` : ""
+  }
+  const query = wirecore.text(input, "query")
+  return wrap.plain(query == "" ? wirecore.text(input, "read") : query)
+}
+
+function retainResult(tok: mercuryTokens.Tokens, output: json.Value, width: int): string[] {
+  const stored = wirecore.number(output, "stored")
+  const refused = wirecore.number(output, "refused")
+  if (refused > 0) {
+    return MessageResponse.MessageResponse(color.paint(`${stored} stored \u{b7} ${refused} REFUSED`, tok.warning), width, 0)
+  }
+  const shelf = output["shelf"]
+  const status = shelf != null && shelf.kind == "bool" ? (shelf.bool ? "pinned rule on the shelf" : "pinned rule waits for the next maintenance pass") : "pending until consolidation"
+  return MessageResponse.MessageResponse(color.paint(`${stored} stored`, tok.success) + ThemedText.dimColor(` (${status})`), width, 0)
+}
+
+function recallResult(output: json.Value, width: int): string[] {
+  const id = wirecore.text(output, "id")
+  if (id != "") {
+    return MessageResponse.MessageResponse(ThemedText.dimColor(`read ${wrap.plain(id)}`), width, 0)
+  }
+  const pointers = wirecore.list(output, "pointers")
+  let rows = [ThemedText.dimColor(pointers.length == 0 ? "no memory matched" : `${pointers.length} pointer(s)`)]
+  for (let i = 0; i < min(pointers.length, 5); i += 1) {
+    const pointer = pointers[i]
+    const line = `[${wirecore.text(pointer, "id")}] ${wirecore.text(pointer, "kind")} \u{b7} ${wirecore.text(pointer, "title")}`
+    rows.push(ThemedText.dimColor(glyphs.truncateToWidth(wrap.plain(line), max(1, width - 4))))
+  }
+  return MessageResponse.MessageResponse(rows.join("\n"), width, 0)
+}
