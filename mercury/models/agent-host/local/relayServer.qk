@@ -43,6 +43,12 @@ const SOCKET_PATH_BYTES = 103
 
 const ACCEPT_BEAT_MS = 1000
 
+const LISTEN_BEAT_MS = 5
+
+const LISTEN_PENDING = -1
+
+const LISTEN_FAILED = -2
+
 const READ_IDLE_MS = 30000
 
 const ROOM_BEAT_MS = 50
@@ -82,6 +88,22 @@ door function keepRelay(relay: Relay, watch: RelayWatch): int {
   relays.set(lastRelay, relay)
   watches.set(lastRelay, watch)
   return lastRelay
+}
+
+door function listened(id: int, listener: int) {
+  let relay = relays.get(id)
+  if (relay != null) {
+    relay.listener = listener
+    relays.set(id, relay)
+  }
+}
+
+door function listenerOf(id: int): int {
+  return relays.get(id)?.listener ?? LISTEN_FAILED
+}
+
+door function runs(id: int): bool {
+  return relays.get(id)?.running ?? false
 }
 
 door function watchOf(id: int): RelayWatch | null {
@@ -277,9 +299,9 @@ door function settledTokens(): int[] {
   return out
 }
 
-door function spawnAccept(id: int, listening: int, board: cloudDoor.CloudDoor | null) uses files, shell, screen, network, clock, random, secrets {
+door function spawnAccept(id: int, socket: string, board: cloudDoor.CloudDoor | null) uses files, shell, screen, network, clock, random, secrets {
   lastServed += 1
-  serving.set(lastServed, jobs.kept(spawn accepting(id, listening, board)))
+  serving.set(lastServed, jobs.kept(spawn accepting(id, socket, board)))
 }
 
 door function spawnConnection(id: int, fd: int, board: cloudDoor.CloudDoor | null) uses files, shell, screen, network, clock, random, secrets {
@@ -312,35 +334,46 @@ function startModelRelay(policy: RelayPolicy, opening: RelayLedger, board: cloud
   if (socket.bytes().length > SOCKET_PATH_BYTES) {
     fail RelayStartFailed { message: `The model relay\u{2019}s socket would be ${socket}, a longer path than a socket can have. Set TMPDIR to a shorter folder and start again.` }
   }
-  let listening = -1
-  try {
-    folders.make(folder)
-    listening = network.listen(socket)
-  } catch (e: network.Taken | files.NotFound | files.Denied) {
+  folders.make(folder) catch {
+    fail RelayStartFailed { message: `The model relay could not listen at ${socket}.` }
+  }
+  const id = keepRelay({ policy, wanted: hash.sha256Hex(`Bearer ${policy.capability}`), bodyLimitBytes, folder, socket, listener: LISTEN_PENDING, running: true, inFlight: 0, calls: opening.calls, spentUsd: opening.spentUsd, callsWaiting: 0, holds: new Map(), counted: new Map() }, watch)
+  spawnAccept(id, socket, board)
+  while (listenerOf(id) == LISTEN_PENDING) {
+    clock.sleep(LISTEN_BEAT_MS)
+  }
+  if (listenerOf(id) == LISTEN_FAILED) {
+    takeRelayDown(id)
     files.remove(folder) catch {
     }
     fail RelayStartFailed { message: `The model relay could not listen at ${socket}.` }
   }
-  const id = keepRelay({ policy, wanted: hash.sha256Hex(`Bearer ${policy.capability}`), bodyLimitBytes, folder, socket, listener: listening, running: true, inFlight: 0, calls: opening.calls, spentUsd: opening.spentUsd, callsWaiting: 0, holds: new Map(), counted: new Map() }, watch)
-  spawnAccept(id, listening, board)
   return { id, socket, bodyLimitBytes }
 }
 
-function closeModelRelay(relay: ModelRelay) uses files, network {
+function closeModelRelay(relay: ModelRelay) uses files {
   takeRelayDown(relay.id)
   const kept = relayOf(relay.id)
   if (kept == null) {
     return
   }
-  network.close(kept.listener)
   files.remove(kept.socket) catch {
   }
   files.remove(kept.folder) catch {
   }
 }
 
-function accepting(id: int, listening: int, board: cloudDoor.CloudDoor | null): int uses files, shell, screen, network, clock, random, secrets {
-  while (true) {
+function accepting(id: int, socket: string, board: cloudDoor.CloudDoor | null): int uses files, shell, screen, network, clock, random, secrets {
+  let listening = LISTEN_FAILED
+  try {
+    listening = network.listen(socket)
+  } catch (e: network.Taken | files.NotFound | files.Denied) {
+  }
+  listened(id, listening)
+  if (listening == LISTEN_FAILED) {
+    return 0
+  }
+  while (runs(id)) {
     try {
       spawnConnection(id, network.accept(listening, ACCEPT_BEAT_MS), board)
     } catch (e: network.TimedOut) {
@@ -351,6 +384,7 @@ function accepting(id: int, listening: int, board: cloudDoor.CloudDoor | null): 
       reaped(kept)
     }
   }
+  network.close(listening)
   return 0
 }
 
