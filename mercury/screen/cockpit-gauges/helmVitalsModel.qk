@@ -21,7 +21,6 @@ type VitalsInput = {
   ctx: contextUsageLive.LiveContextUsage,
   ctxTurns: int | null,
   ctxGrowth: float[],
-  activity: usageActivity.Bins,
   cert: cockpitTypes.Snapshot<healthCertCore.CertChip>,
   zone: localtime.Zone,
   now: int,
@@ -223,9 +222,6 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
     slotsOf(other, `usage:other:${other.provider}:slots`)
     meterRowsOf(other, `usage:${other.provider}:`)
     creditsOf(other, `usage:other:${other.provider}:credits`)
-  }
-  if (input.activity.pulses >= 2) {
-    usageRows.push({ kind: "spark", key: "usage:activity", label: "  1h ", values: input.activity.perBin })
   }
   const ctx = input.ctx
   if (ctx.window > 0) {
