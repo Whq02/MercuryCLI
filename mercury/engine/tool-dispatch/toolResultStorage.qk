@@ -41,9 +41,9 @@ function resultBudgetsForModel(model: string): toolLimits.ResultBudgets uses fil
   return toolLimits.toolResultBudgetsForWindow(window.source == "fallback" ? null : window.effectiveWindow)
 }
 
-function getPersistenceThreshold(declared: int, model: string): int uses files, shell {
-  if (declared == UNBOUNDED) {
-    return UNBOUNDED
+function getPersistenceThreshold(declared: int, model: string, size: int): int uses files, shell {
+  if (declared <= toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS || size <= toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS) {
+    return declared
   }
   return min(declared, resultBudgetsForModel(model).resultChars)
 }
@@ -208,8 +208,8 @@ function replaced(part: dialog.Part, replacement: string): dialog.Part {
   return { ...part, text: replacement, modelText: null, blocks: kept }
 }
 
-function applySizePersistence(part: dialog.Part, toolName: string, threshold: int, room: ResultRoomShare | null): dialog.Part uses files, shell, random, clock, screen {
-  if (part.kind != "result" || part.failed) {
+function processToolResult(part: dialog.Part, toolName: string, maxResultSizeChars: int, model: string, room: ResultRoomShare | null): dialog.Part uses files, shell, random, clock, screen {
+  if (part.kind != "result" || part.failed || !isStorageId(part.id)) {
     return part
   }
   if (isToolResultContentEmpty(part)) {
@@ -220,6 +220,7 @@ function applySizePersistence(part: dialog.Part, toolName: string, threshold: in
     return part
   }
   const size = contentSizeOf(part)
+  const threshold = getPersistenceThreshold(maxResultSizeChars, model, size)
   const limit = threshold == UNBOUNDED ? size : room == null ? threshold : min(threshold, room.shareChars)
   if (size <= limit) {
     return part
@@ -247,13 +248,6 @@ function applySizePersistence(part: dialog.Part, toolName: string, threshold: in
     words.push("narrow with root or find")
   }
   return replaced(part, buildLargeToolResultMessage(persisting.saved, words.join("; ")))
-}
-
-function processToolResult(part: dialog.Part, toolName: string, maxResultSizeChars: int, model: string, room: ResultRoomShare | null): dialog.Part uses files, shell, random, clock, screen {
-  if (part.kind != "result" || !isStorageId(part.id)) {
-    return part
-  }
-  return applySizePersistence(part, toolName, getPersistenceThreshold(maxResultSizeChars, model), room)
 }
 
 function createContentReplacementState(): ContentReplacementState {

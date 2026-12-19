@@ -224,7 +224,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         crew.spoken(session.crew, request.history)
         return 0
       }
-      const rewound = checkpointRewind.buildRewindRecordIfSettled([...request.history, { role: "user", parts: results }], reply.parts, results, null)
+      const rewound = checkpointRewind.buildRewindRecordIfSettled(request.history, reply.parts, results, null)
       if (rewound != null) {
         results.push(rewound)
       }
