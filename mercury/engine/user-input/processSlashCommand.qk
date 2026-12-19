@@ -157,6 +157,14 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     const sentence = surfaceRoute.concourseOffSentence()
     return failed(command.name, args, `The /${command.name} command opens a Session Manager surface \u{2014} ${sentence != "" ? sentence : "the Session Manager is off in this boot"}.`, chatting)
   }
+  if (commands.runsPromptWithArgs(command, args)) {
+    const skill = skillCall.findCommand(command.name, loadSkillsDir.skillCommands(filesCwd.getOriginalCwd()))
+    if (skill == null) {
+      chatting.status = 1
+      return failed(command.name, args, `The /${commands.getCommandName(command)} command exists but is not enabled in this session.`, chatting)
+    }
+    return skilled(skill, command.name, args, chatting)
+  }
   const answer = commandCalls.call(command, args, chatting) catch (e: command.NotYet) {
     chat.note(`/${command.name} is not built yet \u{2014} waits for ${e.asked}`)
     return "done"

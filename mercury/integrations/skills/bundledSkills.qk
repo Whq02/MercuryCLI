@@ -98,7 +98,7 @@ function staticPrompt(skill: loadSkillsDir.Skill, args: string): string {
   return parts.join("\n\n")
 }
 
-function bundledPrompt(skill: loadSkillsDir.Skill, args: string, history: dialog.Turn[]): string uses files, shell, clock, random, screen fails NotYet {
+function bundledPrompt(skill: loadSkillsDir.Skill, args: string, history: dialog.Turn[]): string uses files, shell, network, clock, random, screen fails NotYet {
   let text = ""
   switch (skill.name) {
     case "update-config":

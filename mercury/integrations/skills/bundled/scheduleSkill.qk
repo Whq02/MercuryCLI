@@ -1,25 +1,20 @@
-type DaemonStatus = { pid: int, uptimeSec: int, dir: string, controlReachable: bool }
-
 function skill(): loadSkillsDir.Skill {
   let made = bundledSkills.blank("schedule", prompts.SCHEDULE_SKILL_DESCRIPTION)
   made.allowedTools = [namesCron.CRON_CREATE_TOOL_NAME, namesCron.CRON_DELETE_TOOL_NAME, namesCron.CRON_LIST_TOOL_NAME, "AskUserQuestion"]
   return made
 }
 
-function getMercuryDaemonStatus(): DaemonStatus | null fails bundledSkills.NotYet {
-  fail bundledSkills.NotYet { asked: "daemon/control/status.getMercuryDaemonStatus" }
-}
-
-function daemonStatusLine(): string {
-  const status = getMercuryDaemonStatus() catch {
+function daemonStatusLine(): string uses files, shell, network, clock, random, screen {
+  const found = status.getMercuryDaemonStatus() catch {
     return prompts.SCHEDULE_DAEMON_UNKNOWN
   }
-  if (status != null) {
-    return prompts.scheduleDaemonRunning(status.pid, status.uptimeSec, status.dir, status.controlReachable)
+  const daemon = found.daemon
+  if (daemon != null) {
+    return prompts.scheduleDaemonRunning(daemon.pid, daemon.uptimeSec, daemon.dir, found.controlReachable)
   }
   return prompts.scheduleDaemonStopped(product.binaryName())
 }
 
-function prompt(args: string): string uses files, shell {
+function prompt(args: string): string uses files, shell, network, clock, random, screen {
   return prompts.scheduleSkillPrompt(daemonStatusLine(), filesCwd.getCwd(""), cron.timeZone(), args.trim())
 }
