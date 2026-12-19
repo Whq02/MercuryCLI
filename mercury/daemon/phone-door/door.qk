@@ -294,7 +294,7 @@ function connection(fd: int, doorPort: int, serial: int): int uses files, shell,
   }
   let w = listener.wire(fd)
   while (isOpen()) {
-    const read = listener.readRequest(w, listener.KEEP_ALIVE_MS, requests.BODY_CAP_BYTES)
+    const read = listener.readRequest(w, listener.KEEP_ALIVE_MS, requests.BODY_CAP_BYTES, () => stopping())
     if (read.kind == "ended") {
       break
     }
