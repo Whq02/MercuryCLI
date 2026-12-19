@@ -103,7 +103,9 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - a session's minted title · the board's title after the first reply · screen/concourse-model/sessionTitleMint.qk · seen with a real model (144ded2e5): the title shows during the first turn; not seen beside today's
 
 - a chat born in the daemon that outlives its window · New Session · daemon · on main; seen by the daemon lane
-- /rewind · pick a prompt to restore, branch, rerun or summarise from it · screen/rewind-picker, commands/rewind · branch leaves the source unchanged; rerun stages the prompt for Enter (229f51b79)
+- /rewind · restore the files, the conversation or both, even after resume · screen/rewind-picker, commands/rewind · equal: original bytes and prompt after reopening the session (6affa07e2)
+- branch or rerun from a prompt · /rewind · sessions/branches · the source stays unchanged; Enter reruns the staged prompt on its new branch (229f51b79)
+- summarise from a prompt · /rewind · engine/compaction, sessions/transcripts/writer · keep earlier messages, replace the selected stretch with the focused summary in a hosted session (2cc9dfc40)
 - a crewmate launched by the lead, its row, its notice · the Crewmate tool · tools/crewmate, crew · equal on the scripted wave beside today's, the notice's "records Mercury observed" block with it (1edc11d0)
 - a wave run from a monitor: a lead on rows launching, answering, stopping and resuming crewmates · `quicksilver run --input rows --format rows` · daemon/runner/runLaunch.qk, crew.qk · equal on the scripted wave beside today's (7048f6e5)
 - typed records on a brief, a resume or a board post · `payloads` on Crewmate, ResumeCrewmate, CrewBoard · crew/payloads/payloadContracts.qk · equal for declared records; passing on observed ones with {schema, from}: not seen
@@ -130,11 +132,12 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Service · a model starts a dev server · tools/service · equal (7bb033a5: 14 calls, and a project-lifecycle service on a pseudo-terminal stops with exit 241 as today's, without Python)
 - Git, AstSearch, Structure, Document, Inspect, Transaction, Skill, Recall, Journey, Sleep · ToolSearch then a call · tools/* · equal (07221691, 1-2 calls each)
 - Git's host ops (reviewContext, hostSearch, prDiff, runs, runWatch, reviewRecord) · a model's call · tools/git over platform/repo-host · differs: reviewContext's diagnostics clause names no live provider where today's counts pending LSP diagnostics; the other five equal (6ccb5ecf)
-- ContextLeft, Checkpoint · ToolSearch then a call · tools/context-left, checkpoint · differs: their counts read each side's own transcript (07221691)
+- ContextLeft · ToolSearch then a call · tools/context-left · differs: the count follows the local transcript (07221691)
+- Checkpoint and Rewind · set a goal, explore, return with a report · tools/checkpoint, tools/rewind · equal: 6 messages before the first call, report accepted, no active checkpoint after rewind (2cc9dfc40)
 - ChangeSet, AstEdit, Monitor, RecordConvention, WebFetch · a model's call · tools/* · equal (2fd853b9: 11, 4, 2, 4 and 12 calls beside today's on the same project, the trees after them alike); a page whose robots read meets TLS on a plain-http port says "(unknown)" where today's names EPROTO
 - Stop at a line in Python without a system Python · Debug launch, file and lines · tools/debug, integrations/debugger · equal: CPython 3.14.10 and debugpy 1.8.22, with a project interpreter for the program when compatible (e41b99fd7)
 - Browser · a model's call with a Chrome for Testing · tools/browser · differs: status names its own driver (the DevTools protocol over loopback, no puppeteer); open, extract (text and tree), click, info, back, console, waitFor and close equal (10 calls on a loopback page beside today's)
-- Rewind, Lsp tools, MCP tools · a model's call · tools/* · not seen beyond the asks (MCP tools, WebSearch and ProviderSearch ask as today's)
+- Lsp tools, MCP tools · a model's call · tools/* · not seen beyond the asks (MCP tools, WebSearch and ProviderSearch ask as today's)
 - WebSearch and ProviderSearch on the session's own search (Claude, GPT) · a model's call · tools/web-search, engines/web-search/nativeSearch · equal (2 calls unasked and asked, the native answer as today's)
 - the debugger stopping at a line (lldb on C: launch, stack, evaluate, continue, status, breakpoints, output, disconnect) · Debug · integrations/debugger, tools/debug · equal; js (stop at a line in node, on the carried Node.js 26.14.0 and js-debug 1.140.0) and python (debugpy 1.8.22) too, from a fresh home with no card
 - Debug a shell script, a Go program or a compiled executable · Debug launch · integrations/debugger · equal stops with Bash Debug, Delve and CodeLLDB. The install also carries PHP Debug and NetCoreDbg. PHP without Xdebug reports the missing runtime (0f26dbe6a)
