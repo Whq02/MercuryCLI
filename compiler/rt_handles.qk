@@ -168,6 +168,7 @@ function leaveJob(h: int, token: int): int {
         const job = load(at + 16)
         store(at, 0)
         store(at + 16, 0)
+        rt_job.unpin(h, job, load(job + rt_job.GROUP))
         return rt_share.lose(h, job)
       }
     }
