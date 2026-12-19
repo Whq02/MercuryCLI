@@ -4,8 +4,18 @@ type Glow = { pct: int | null, at: int }
 
 let glow: Glow = { pct: null, at: 0 }
 
+let born = 0
+
 function start(): State {
   return { forecast: ctxForecast.start() }
+}
+
+door function lastClockTick(now: int, cadence: int): int {
+  if (born == 0) {
+    born = now
+  }
+  const fired = born + (now - born) / cadence * cadence
+  return fired - fired % cadence
 }
 
 door function ctxChangedAt(pct: int | null, now: int): int {
@@ -86,7 +96,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
   const usage = sourceUsage(state)
   const forecast = ctx.window > 0 && ctxForecast.ctxForecastEnabled()
-  const now = state.now - state.now % min(30s, usageFreshness.USAGE_POLL_TTL_MS)
+  const now = lastClockTick(state.now, min(30s, usageFreshness.USAGE_POLL_TTL_MS))
   const model = helmVitalsModel.buildVitalsModel({
     width,
     availRows: height,
