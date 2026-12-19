@@ -69,8 +69,8 @@ type RailSpec = {
 }
 
 function workGlyphForTime(time: int): string {
-  const idx = time / WORK_TICK_MS % glyphs.WORKING.length
-  return glyphs.WORKING[idx < 0 ? 0 : idx]
+  const idx = time / WORK_TICK_MS % glyphs.ORBIT.length
+  return glyphs.ORBIT[idx < 0 ? 0 : idx]
 }
 
 function tinted(row: string, width: int, tint: int | null): string {
