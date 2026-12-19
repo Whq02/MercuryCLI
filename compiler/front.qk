@@ -213,7 +213,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     times.mark(timing, "lower")
   }
   if (check && ask.review == true && b.error == "") {
-    return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), receipt: freshcheck.record(tree, parsed) })
+    return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), receipt: freshcheck.record(tree, parsed, t.files.length) })
   }
   if (b.error != "" || check) {
     if (ask.path != "") {
