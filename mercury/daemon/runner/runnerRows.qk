@@ -26,7 +26,8 @@ const TOOL_UPDATE_LINE_MAX = 300
 
 type Update = { lastEmitMs: int, tick: int }
 
-door function arm(sessionId: string, partialRows: bool) {
+door function arm(sessionId: string, partialRows: bool) uses shell {
+  hostAskLiveness.arm()
   armed = true
   partial = partialRows
   lastOutcome = null
@@ -71,6 +72,8 @@ door function sessionId(): string {
 }
 
 door function take(): json.Value[] uses clock {
+  const expired = hostAskLiveness.tick(rows.length > 0)
+  if (expired != null) runnerPorts.interrupt(expired)
   const changes = watchMission.due(flight == null)
   if (changes != null) {
     const scope = liveScope(session, flight)
@@ -262,6 +265,8 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
     return
   }
   holdReleased = false
+  hostAskLiveness.begin()
+  waitOpen = false
   lastTurnId = turnId
   turns += 1
   flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
@@ -362,6 +367,37 @@ door function waiting(cold: bool, promptTokens: int, model: string, budgetMs: in
   }
 }
 
+door function heartbeat(now: int) {
+  const f = flight
+  if (armed && f != null) rows.push(project.stamp(project.heartbeatRow(scopeOf(session, f.turn)), now))
+}
+
+door function waitingFields(fields: Map<string, json.Value>, now: int) {
+  const f = flight
+  if (!armed || f == null) return
+  waitOpen = true
+  let out = fields
+  out.set("type", jsonvalue.text("wait"))
+  rows.push(project.stamp(project.scoped(scopeOf(session, f.turn), out), now))
+}
+
+function loading(model: string, attempt: int, since: int, budget: int, checked: int, cold: bool, tokens: int, now: int) {
+  let fields: Map<string, json.Value> = { state: jsonvalue.text("loading"), model: jsonvalue.text(model), attempt: jsonvalue.number(attempt), cold: { kind: "bool", bool: cold }, prompt_tokens_estimate: jsonvalue.number(tokens), budget_ms: jsonvalue.number(budget), since_ms: jsonvalue.number(since), promise: { kind: "bool", bool: true } }
+  if (checked > 0) fields.set("checked_ms", jsonvalue.number(checked))
+  waitingFields(fields, now)
+}
+
+function retrying(fault: dialog.Fault, delayMs: int, attempt: int, total: int, now: int) {
+  const status = fault.status
+  let fields: Map<string, json.Value> = { state: jsonvalue.text("retry"), attempt: jsonvalue.number(attempt), of: jsonvalue.number(total), since_ms: jsonvalue.number(now), reason: jsonvalue.text(streamIdleBudget.retryReasonWords(status, fault.message)), delay_ms: jsonvalue.number(delayMs) }
+  if (status != null) fields.set("http_status", jsonvalue.number(status))
+  waitingFields(fields, now)
+}
+
+function silence(model: string, since: int, silent: int, answered: bool, askAt: int, now: int) {
+  waitingFields({ state: jsonvalue.text("silence"), model: jsonvalue.text(model), silent_ms: jsonvalue.number(silent), since_ms: jsonvalue.number(since), answered: { kind: "bool", bool: answered }, ask_at_ms: jsonvalue.number(askAt) }, now)
+}
+
 door function waited(now: int) {
   const f = flight
   if (armed && f != null && waitOpen) {
@@ -430,6 +466,11 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   const f = flight
   if (!armed || f == null) {
     return
+  }
+  hostAskLiveness.stop()
+  if (waitOpen) {
+    rows.push(project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
+    waitOpen = false
   }
   lastOutcome = status
   let models: Map<string, json.Value> = new Map()
