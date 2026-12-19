@@ -77,22 +77,26 @@ door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Pla
       let gpu = true
     let likelihood = 0.0
       let noise = 0.0
-      for (let i = 0; i < m.text / 2 - 4; i += 1) {
+      let stream = 0
+      let start = 0
+      const limit = m.text / 2 - 4
+      for (let i = 0; i < limit; i += 1) {
         const began3 = clock.ticks()
-        let logits = gpu ? metalDecoder.step(m, state, token, i + offset, i == 0) : 0
-        if (logits < 0) {
-          for (let j = 0; j < i; j += 1) {
-            speechnet.step(m, state, j == 0 ? m.sot : sequence[j - 1], j + offset)
+        if (gpu && (i == 0 || i == start + 8)) {
+          start = i
+          stream = metalDecoder.step(m, state, blocked, offset, i, frames - seek, min(8, limit - i))
+          if (stream == 0) {
+            gpu = false
+            for (let j = 0; j < i; j += 1) {
+              speechnet.step(m, state, j == 0 ? m.sot : sequence[j - 1], j + offset)
+            }
           }
         }
-        if (logits <= 0) {
-          gpu = false
-          speechnet.step(m, state, token, i + offset)
-          logits = state.logits
-        }
+        if (!gpu) { speechnet.step(m, state, token, i + offset) }
         listen.note(gpu ? "rec:gpu" : "rec:speechnet.step", clock.ticks() - began3)
         const began4 = clock.ticks()
-        const choice = pick(m, logits, blocked, sequence, end)
+        const at = stream + 12 * (i - start)
+        const choice: Choice = gpu ? { id: Math.round(system.real(at, 4)), logprob: system.real(at + 4, 4), noise: system.real(at + 8, 4) } : pick(m, state.logits, blocked, sequence, end)
         listen.note("rec:pick", clock.ticks() - began4)
         if (i == 0) { noise = choice.noise }
         likelihood += choice.logprob

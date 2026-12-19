@@ -19,9 +19,9 @@ door function release(p: Pipeline) uses shell {
   if (p.backend == "metal") { computeMetal.destroy(p.engine) } else { computeCL.destroy(p.engine) }
 }
 
-door function execute(p: Pipeline, writes: Span[], reads: Span[]): bool uses shell {
-  if (p.backend == "metal") { return computeMetal.submit(p.engine) }
-  return computeCL.submit(p.engine, writes, reads)
+door function execute(p: Pipeline, writes: Span[], reads: Span[], repeats: int = 1): bool uses shell {
+  if (p.backend == "metal") { return computeMetal.submit(p.engine, repeats) }
+  return computeCL.submit(p.engine, writes, reads, repeats)
 }
 
 door function copy(p: Pipeline, dst: int, src: int, length: int) uses shell {
@@ -30,9 +30,4 @@ door function copy(p: Pipeline, dst: int, src: int, length: int) uses shell {
   } else {
     system.write(dst, system.read(src, length))
   }
-}
-
-door function download(p: Pipeline, offset: int, length: int): bool uses shell {
-  if (p.backend == "metal") { return true }
-  return computeCL.read(p.engine, offset, length)
 }
