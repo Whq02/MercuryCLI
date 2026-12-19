@@ -106,6 +106,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       daemonConnector.follow(id, now)
     }
     hopIntoSession.resumeRecapTick(id)
+    chat.seatSeen(daemonConnector.sessionLive(id), daemonConnector.status(id, now))
     const version = daemonConnector.versionOf(id)
     if (version != shown || chat.stopped()) {
       shown = version
@@ -120,8 +121,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
         launched = boardSeam.launchedIn(daemonConnector.recordPathOf(id))
         chat.swarmLaunched(launched)
       }
-      const live = daemonConnector.sessionLive(id)
-      if (chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, daemonConnector.turnFacts(id), now)) {
+      if (chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.sessionLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)) {
         daemonConnector.interrupt(id, now)
       }
       useAuthWallHold.observed(daemonConnector.records(id))
@@ -156,8 +156,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
 function send(words: string, pastes: Map<int, configSchema.PastedContent>): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedConnector.focusedSessionId()
   const receipt = focusedConnector.sendWords(words, { pastedContents: pastes }, clock.now())
-  const live = daemonConnector.sessionLive(id)
-  chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? clock.now(), daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, daemonConnector.turnFacts(id), clock.now())
+  chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.sessionLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), clock.now())
   return receipt
 }
 
