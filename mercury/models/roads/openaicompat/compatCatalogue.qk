@@ -10,16 +10,23 @@ door function active(name: string, id: string): string {
   return id
 }
 
-door function displayedEfforts(selector: string): string[] {
+type DisplayedModel = { efforts: string[], contextWindow?: int }
+
+door function displayedModel(selector: string): DisplayedModel {
   const slash = selector.indexOf("/")
   const name = slash < 0 ? "" : selector.slice(0, slash)
   const named = name != "" && currentByName.has(name)
   const id = currentByName.get(named ? name : "")
   if (id == null) {
-    return []
+    return { efforts: [] }
   }
   const model = named ? selector.slice(slash + 1) : selector
-  return cache.get(id)?.efforts.get(model) ?? []
+  const catalogue = cache.get(id)
+  return { efforts: catalogue?.efforts.get(model) ?? [], contextWindow: catalogue?.contextWindows.get(model) }
+}
+
+function displayedEfforts(selector: string): string[] {
+  return displayedModel(selector).efforts
 }
 
 door function cached(id: string): Catalogue | null {
