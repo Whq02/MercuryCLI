@@ -8,7 +8,7 @@ function road(lane: string): laneRoad.LaneRoad | null {
   return laneRoads.LANE_ROADS.find(each => each.lane == lane)
 }
 
-function admit(target: route.Target, request: dialog.Request, now: int): Admitted uses files, shell, network, clock, random, screen, secrets {
+door function admit(target: route.Target, request: dialog.Request, now: int): Admitted uses files, shell, network, clock, random, screen, secrets {
   if (target.family == "openai-compat") {
     if (carriesImage(request.history)) {
       compatProbe.refreshCompatModelImageReading(request.model)
@@ -28,7 +28,11 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
     return geminiCallModel.admit(target, request, now)
   }
   if (target.family == "bedrock") {
-    return bedrockCallModel.admit(target, request)
+    const admitted = bedrockCallModel.admit(target, request)
+    if (admitted.refusal == "") {
+      jobs.kept(spawn compatCatalogue.refreshCompatCatalogues(false, "bedrock-mantle", now))
+    }
+    return admitted
   }
   const line = route.lane(target.family)
   const lane = road(target.family)
