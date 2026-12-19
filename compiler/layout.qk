@@ -188,6 +188,8 @@ function direct(): string[] {
     "0 secrets.get(string): string|null raise rt_secrets.fault call rt_secrets.get",
     "0 secrets.set(string, string): void raise rt_secrets.fault call rt_secrets.set",
     "0 secrets.remove(string): void raise rt_secrets.fault call rt_secrets.remove",
+    "0 secrets.mark(string): void raise rt_secrets.fault call rt_secrets.mark",
+    "0 secrets.marked(string): bool raise rt_secrets.fault call rt_secrets.marked",
     "0 secrets.random(int): int[] call rt_random.secret",
     "0 secrets.env(string): string|null call rt_secrets.env",
     "0 secrets.store(): string call rt_secrets.folder",
