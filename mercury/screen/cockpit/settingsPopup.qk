@@ -28,6 +28,10 @@ function inputCard(view: string): SettingsPopupRequest {
   return { ...request(view, "", "", 0, 0), atInput: true }
 }
 
+function cardGeometry(columns: int, rows: int): SettingsPopupGeometry {
+  return { width: columns, inner: max(1, columns - 4), rowBudget: max(0, rows - 1), compact: false }
+}
+
 function settingsPopupHintText(hint: string, inner: int): string {
   if (wrap.width(hint) > inner && hint.endsWith(SETTINGS_POPUP_MOUSE_CLAUSE)) {
     return hint.slice(0, hint.length - SETTINGS_POPUP_MOUSE_CLAUSE.length) + " closes"

@@ -1,6 +1,4 @@
 const VIEW = "caching"
-const WIDTH = 110
-const ROWS = 30
 const ORDER = "caching "
 const SUBTITLE = "every family's prompt-caching truth"
 const FOOTER = "\u{2191}\u{2193} family \u{b7} pgup/pgdn page \u{b7} \u{21b5}/space/\u{2190}\u{2192} turn the dial where a row has one \u{b7} esc close"
@@ -12,9 +10,13 @@ type FamilyCachingRow = { route: string, lines: string[], dial: bool }
 
 type Pinned = { displayName: string, observedAt: string, costInPerMtok: float | null, cachedInPerMtok: float | null }
 
-type Held = { rows: FamilyCachingRow[], saved: string, pinSpelling: string, pinValue: string, readError: string, receipt: string, note: string }
+type Held = { rows: FamilyCachingRow[], saved: string, pinSpelling: string, pinValue: string, readError: string, receipt: string, note: string, top: int }
 
-type Turned = { position: int, value: string }
+type Laid = { rows: string[], starts: int[] }
+
+type Fit = { laid: Laid, cap: int, top: int, inner: int }
+
+type Turned = { position: int, top: int, value: string }
 
 function shortest(x: float): string {
   const text = `${x}`
@@ -113,7 +115,7 @@ function turnedText(turned: Turned): string {
 
 function held(note: string): Held {
   const h: Held = json.parse(note) catch {
-    return { rows: [], saved: "", pinSpelling: "", pinValue: "", readError: "", receipt: "", note: "" }
+    return { rows: [], saved: "", pinSpelling: "", pinValue: "", readError: "", receipt: "", note: "", top: 0 }
   }
   return h
 }
@@ -130,8 +132,8 @@ function block(h: Held, row: FamilyCachingRow, focused: bool, inner: int, tokens
     title += "  "
     const choices = startupMenu.menuRowChoices(ttlRow())
     for (let i = 0; i < choices.length; i += 1) {
-      title += i > 0 ? color.paint(" \u{b7} ", tokens.textInstruction) : ""
-      title += active(h, choices[i]) ? color.bold(choices[i].label, tokens.accent) : color.paint(choices[i].label, tokens.textInstruction)
+      const label = `${i > 0 ? " \u{b7} " : ""}${choices[i].label}`
+      title += active(h, choices[i]) ? color.bold(label, tokens.accent) : color.paint(label, tokens.textInstruction)
     }
     if (h.pinSpelling != "") {
       title += color.paint(" (env-pinned)", tokens.warning)
@@ -154,49 +156,85 @@ function block(h: Held, row: FamilyCachingRow, focused: bool, inner: int, tokens
       lines.push(`   ${color.paint(part, tokens.warning)}`)
     }
   }
-  return InteractiveRow.InteractiveRow(lines, inner, InteractiveRow.row(focused, false), "", tokens)
+  return lines
+}
+
+function laid(h: Held, position: int, inner: int, tokens: mercuryTokens.Tokens): Laid {
+  let rows: string[] = []
+  let starts: int[] = []
+  for (let i = 0; i < h.rows.length; i += 1) {
+    starts.push(rows.length)
+    for (const line of block(h, h.rows[i], i == position, inner, tokens)) {
+      rows.push(line)
+    }
+  }
+  starts.push(rows.length)
+  if ((h.pinSpelling != "" ? h.pinValue : h.saved) == "1h") {
+    for (const part of wrap.flowed(CONSENT, max(1, inner))) {
+      rows.push(color.paint(part, tokens.textInstruction))
+    }
+  }
+  return { rows, starts }
+}
+
+function center(top: int): widgetsComponents.Center {
+  return { view: VIEW, subtitle: SUBTITLE, footer: FOOTER, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false, top }
+}
+
+function fitted(h: Held, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): Fit {
+  const cap = widgetsComponents.commandCenterBodyRows(center(0), geometry.width, geometry.rowBudget, false)
+  const whole = laid(h, -1, max(1, geometry.width - 4), tokens)
+  const inner = whole.rows.length <= cap ? max(1, geometry.width - 4) : max(1, geometry.width - 5)
+  const shown = whole.rows.length <= cap ? whole : laid(h, -1, inner, tokens)
+  return { laid: shown, cap, top: min(max(0, h.top), max(0, shown.rows.length - cap)), inner }
+}
+
+function followedTo(f: Fit, position: int): int {
+  if (f.laid.starts.length < 2) {
+    return f.top
+  }
+  const at = min(max(0, position), f.laid.starts.length - 2)
+  return widgetsComponents.followed(f.top, f.laid.starts[at], f.laid.starts[at + 1] - 1, f.cap, f.laid.rows.length)
+}
+
+function pageRows(f: Fit): int {
+  let count = 0
+  for (let i = 0; i + 1 < f.laid.starts.length; i += 1) {
+    if (f.laid.starts[i + 1] > f.top && f.laid.starts[i] < f.top + f.cap) {
+      count += 1
+    }
+  }
+  return count
 }
 
 function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const tokens = useMercuryTokens.tokens()
   const h = held(request.note)
-  let rows: string[] = []
-  let start = 0
-  for (let i = 0; i < h.rows.length; i += 1) {
-    if (i == request.position) {
-      start = rows.length
-    }
-    for (const line of block(h, h.rows[i], i == request.position, geometry.inner, tokens)) {
-      rows.push(line)
-    }
-  }
-  if ((h.pinSpelling != "" ? h.pinValue : h.saved) == "1h") {
-    rows.push(color.paint(CONSENT, tokens.textInstruction))
-  }
-  const from = max(0, min(start, rows.length - geometry.rowBudget))
-  return { rows: rows.slice(from, from + geometry.rowBudget), line: SUBTITLE, hint: FOOTER }
+  const f = fitted(h, geometry, tokens)
+  return { rows: widgetsComponents.CommandCenter(center(f.top), laid(h, request.position, f.inner, tokens).rows, geometry.width, geometry.rowBudget, false, tokens) }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
   const h = held(request.note)
-  const last = max(0, h.rows.length - 1)
-  const at = min(max(0, request.position), last)
   if (key.name == "escape") {
-    return { position: at, close: true }
+    return { position: request.position, close: true }
   }
-  if (key.name == "up" || key.name == "down") {
-    return { position: min(max(0, at + (key.name == "up" ? -1 : 1)), last) }
+  const shown = fitted(h, geometry, useMercuryTokens.tokens())
+  if ((key.name == "pageup" || key.name == "pagedown") && shown.laid.rows.length > shown.cap) {
+    const step = max(1, shown.cap - 2)
+    return { position: request.position, note: kept({ ...h, top: min(max(0, shown.top + (key.name == "pageup" ? -step : step)), shown.laid.rows.length - shown.cap) }) }
   }
-  if (key.name == "pageup" || key.name == "pagedown") {
-    const page = max(1, geometry.rowBudget / 4)
-    return { position: min(max(0, at + (key.name == "pageup" ? -page : page)), last) }
+  const moved = popupList.popupListMotion(key, request.position, h.rows.length, pageRows(shown))
+  if (moved != null) {
+    return { position: moved, note: kept({ ...h, top: followedTo(shown, moved) }) }
   }
+  const at = min(max(0, request.position), max(0, h.rows.length - 1))
   const forward = key.name == "enter" || key.name == "right" || (key.name == "text" && !key.ctrl && !key.alt && key.text == " ")
   if ((!forward && key.name != "left") || h.rows.length == 0 || !h.rows[at].dial) {
-    return { position: at }
+    return { position: request.position }
   }
   if (h.pinSpelling != "") {
-    return { position: at, note: kept({ ...h, note: `pinned by the environment (${h.pinSpelling}=${h.pinValue}) \u{2014} explicit env always wins; unset it to dial from here` }) }
+    return { position: request.position, note: kept({ ...h, note: `pinned by the environment (${h.pinSpelling}=${h.pinValue}) \u{2014} explicit env always wins; unset it to dial from here` }) }
   }
   const choices = startupMenu.menuRowChoices(ttlRow())
   let current = 0
@@ -206,11 +244,11 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     }
   }
   const next = choices[(current + (forward ? 1 : -1) + choices.length) % choices.length]
-  state.order = `${ORDER}${turnedText({ position: at, value: next.value ?? "" })}`
-  return { position: at }
+  state.order = `${ORDER}${turnedText({ position: request.position, top: shown.top, value: next.value ?? "" })}`
+  return { position: request.position }
 }
 
-function opened(position: int, receipt: string, note: string): settingsPopup.SettingsPopupRequest uses files, shell {
+function opened(position: int, top: int, receipt: string, note: string): settingsPopup.SettingsPopupRequest uses files, shell {
   const path = startupMenu.bootEnvPath()
   const read: startupMenu.BootEnvRead = path == null ? { ok: true, env: new Map(), reason: "" } : startupMenu.readBootEnvChoicesStrict(path)
   const pin = startupMenu.realEnvPin(TTL_ENV)
@@ -222,9 +260,10 @@ function opened(position: int, receipt: string, note: string): settingsPopup.Set
     pinValue: pin == null ? "" : pin.value,
     readError: read.ok ? "" : `could not be read (${read.reason})`,
     receipt,
-    note
+    note,
+    top
   }
-  return { ...settingsPopup.request(VIEW, SUBTITLE, FOOTER, WIDTH, ROWS), position, note: kept(h) }
+  return { ...settingsPopup.inputCard(VIEW), position, note: kept(h) }
 }
 
 function obey(order: string): processSlashCommand.Answer uses files, shell, clock {
@@ -233,22 +272,22 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, cloc
   }
   const path = startupMenu.bootEnvPath()
   if (path == null) {
-    chat.popup(opened(turned.position, "", "no home folder is set"))
+    chat.popup(opened(turned.position, turned.top, "", "no home folder is set"))
     return "done"
   }
   const written = startupMenu.writeBootEnvChoice(TTL_ENV, turned.value == "" ? null : turned.value, path)
   if (!written.ok) {
-    chat.popup(opened(turned.position, "", written.reason))
+    chat.popup(opened(turned.position, turned.top, "", written.reason))
     return "done"
   }
   const profile = startupMenu.readBootDefaultsProfileStrict(path)
   const kept = profile.profile
-  chat.popup(opened(turned.position, kept == null ? "" : kept.receipt, profile.ok ? "" : `could not be read (${profile.reason})`))
+  chat.popup(opened(turned.position, turned.top, kept == null ? "" : kept.receipt, profile.ok ? "" : `could not be read (${profile.reason})`))
   return "done"
 }
 
 function call(): processSlashCommand.Answer uses files, shell, screen {
-  const request = opened(0, "", "")
+  const request = opened(0, 0, "", "")
   if (!chat.popup(request)) {
     const h = held(request.note)
     let lines: string[] = []
