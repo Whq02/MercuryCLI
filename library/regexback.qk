@@ -939,7 +939,9 @@ function advance(text: string, at: int, byte: bool): int {
   return pos
 }
 
-function scalar(text: string, at: int): int {
+function scalar(text: string, at: int): int
+  requires at >= 0 && at < text.length
+{
   const n = text.length
   const a = text.charCodeAt(at)
   if (a < 0x80) {

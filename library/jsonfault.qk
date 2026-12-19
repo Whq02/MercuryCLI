@@ -277,7 +277,9 @@ function digits(mut r: Reader) {
   }
 }
 
-function number(mut r: Reader, text: string) {
+function number(mut r: Reader, text: string)
+  requires r.at >= 0 && r.at < r.units.length
+{
   if (r.units[r.at] == 45) {
     r.at += 1
   }

@@ -185,7 +185,9 @@ function lineEnd(text: string, at: int): int {
   return end < 0 ? text.length : end + 1
 }
 
-function section(rows: string[], mut i: int): Patch fails BadPatch {
+function section(rows: string[], mut i: int): Patch fails BadPatch
+  requires i >= 0 && i + 1 < rows.length
+{
   const from = named(bare(rows[i]), i + 1)
   const to = named(bare(rows[i + 1]), i + 2)
   i += 2
