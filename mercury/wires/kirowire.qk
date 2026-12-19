@@ -219,14 +219,18 @@ function spec(name: string, description: string, schema: string, mut specs: stri
 }
 
 function thinking(r: dialog.Request): string {
-  if (r.effort == "") {
+  const extra = wirecore.parse(r.extra ?? "")
+  const selected = wirecore.text(extra, "reasoning_effort")
+  if (selected == "") {
     return ""
   }
-  const effort = wirecore.quote(r.effort)
+  const effort = wirecore.quote(selected)
   if (r.model.toLowerCase().indexOf("claude") < 0) {
     return `,"additionalModelRequestFields":{"reasoning":{"effort":${effort}}}`
   }
-  const cap = r.maxOutput > 0 ? `,"max_tokens":${r.maxOutput}` : ""
+  const maxTokens = wirecore.number(extra, "max_tokens")
+  const ceiling = maxTokens > 0 ? maxTokens : wirecore.number(extra, "max_completion_tokens")
+  const cap = ceiling > 0 ? `,"max_tokens":${ceiling}` : ""
   return `,"additionalModelRequestFields":{"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":${effort}}${cap}}`
 }
 
