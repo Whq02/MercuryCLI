@@ -11,12 +11,12 @@ door function keepHooked(next: Hooked | null) {
 }
 
 function useComputerPilot() uses files, shell, network, clock, random, screen, secrets {
+  desktopClaim.armDesktopClaimPoll(true)
   const id = companionData.computerCompanionId()
   if (id == null) {
     return
   }
   computerPilot.keepPilot({ id, session: "", held: false, driving: false, open: false, pointsSeen: [], version: -1 })
-  desktopClaim.armDesktopClaimPoll(true)
   keepHooked({ switchToken: companionData.subscribeCompanionSwitch(() => switchedHere()), shortcutToken: companionData.subscribeCompanionShortcut(() => companionHost.companionRestart()), version: changeDetector.currentGeneration() })
 }
 
@@ -29,6 +29,7 @@ function switchedHere() uses files, shell, network, clock, random, screen, secre
 }
 
 function left() uses files, shell, network, clock, random, screen {
+  desktopClaim.armDesktopClaimPoll(false)
   const h = hookedNow()
   if (h == null) {
     return
@@ -38,7 +39,6 @@ function left() uses files, shell, network, clock, random, screen {
   keepHooked(null)
   computerPilot.dropHost()
   computerPilot.keepPilot(null)
-  desktopClaim.armDesktopClaimPoll(false)
 }
 
 function tick() uses files, shell, network, clock, random, screen, secrets {
