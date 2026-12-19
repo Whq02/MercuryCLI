@@ -1285,15 +1285,18 @@ function bankJob(ctx: JobCtx, recipe: recipes.HostRecipe | null) uses files, she
       addSecret(ctx.id, token)
     }
   }
-  const done = catch bankRun(ctx, recipe, verifying, token)
-  if (done.ok) {
+  let said = ""
+  try {
+    bankRun(ctx, recipe, verifying, token)
     return
+  } catch (e: hostStore.HostFailed) {
+    said = e.message
   }
   const current = readRecord(ctx.id)
   if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
     return
   }
-  const detail = plain(clean(ctx.id, done.failure.message)).slice(0, 400)
+  const detail = plain(clean(ctx.id, said)).slice(0, 400)
   const words = `${initial.name} \u{b7} ${verifying ? `verification failed: ${detail} \u{b7} b banks the weights again` : `banking failed: ${detail} \u{b7} what was downloaded stays in the folder; b resumes`} \u{b7} /llmhost \u{2192} Bank`
   const folder = initial.bankFolder
   if (recipe != null && folder != null) {
@@ -1365,9 +1368,14 @@ function runHostJob(id: string, generation: string) uses files, shell, network, 
     return
   }
   if (initial.jobKind == "watch") {
-    const watched = catch watchJob(ctx, recipe)
-    if (!watched.ok) {
-      hostWatchFailed(ctx, watchRunOf(id), watched.failure.message)
+    try {
+      watchJob(ctx, recipe)
+    } catch (e: files.Denied | files.NotFound | secrets.Denied | secrets.Exposed | shell.NotStarted) {
+      hostWatchFailed(ctx, watchRunOf(id), `${e}`)
+    } catch (e: Fault) {
+      hostWatchFailed(ctx, watchRunOf(id), `${e.what} at ${e.at}`)
+    } catch (e) {
+      hostWatchFailed(ctx, watchRunOf(id), e.message)
     }
     endJob(id)
     return
