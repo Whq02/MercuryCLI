@@ -13,7 +13,7 @@ function TrustDialog(inner: int, rows: int, selected: int, tone: int, folder: st
   const body = width - 6
   let content: string[] = [color.bold("Trust this folder?", tone), ""]
   for (const line of wrap.lines(folder, body)) {
-    content.push(color.bold(line, t.textPrimary))
+    content.push(style.paint(line, { ...style.plain(), bold: true }))
   }
   content.push("")
   if (!shortFrame) {

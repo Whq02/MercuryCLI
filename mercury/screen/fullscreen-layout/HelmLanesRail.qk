@@ -110,7 +110,7 @@ function runColor(now: int, reduced: bool, tok: mercuryTokens.Tokens): int {
 }
 
 function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, selected: bool, tok: mercuryTokens.Tokens, reduced: bool): string[] {
-  const lead = selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : "  "
+  const lead = color.paint(selected ? `${glyphs.GLYPH.prompt} ` : "  ", tok.accent)
   switch (spec.kind) {
     case "text":
       return [glyphs.truncateToWidth(color.paint(spec.text, spec.color), width)]

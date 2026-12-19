@@ -56,7 +56,7 @@ function certSnapshot(now: int): cockpitTypes.Snapshot<healthCertCore.CertChip> 
 }
 
 function caret(selected: bool, tok: mercuryTokens.Tokens): string {
-  return selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : "  "
+  return color.paint(selected ? `${glyphs.GLYPH.prompt} ` : "  ", tok.accent)
 }
 
 function healthBody(verdict: healthCertCore.CertVerdict | null, age: string, stale: bool, tok: mercuryTokens.Tokens): string {

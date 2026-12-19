@@ -714,6 +714,7 @@ function prepareRoot(past: transcriptReader.Past | null = null, dir: string = ""
   let state = windowDefaults()
   const selector = model == "" ? engineModel.getEngineModel() : model
   state.model = selector
+  state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
   state.effort = past == null ? (bootBirthFacts.bootBirthFacts().effort ?? "") : effort
   const cwd = dir == "" ? filesCwd.getCwd("") : dir
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
