@@ -3,7 +3,8 @@ type State = {
   selectable: int[],
   checkpoints: connectorTypes.CheckpointFactsV1,
   mutating: string[],
-  phase: "pick" | "confirm",
+  phase: "pick" | "confirm" | "summarize",
+  feedback: input.Input,
   index: int,
   focused: int,
   optionTop: int,
@@ -21,7 +22,9 @@ const VISIBLE_OPTIONS = 5
 const RESTORE = "restore "
 const DRY = "dry "
 const VIEW = "view"
-const WAITS = "waits "
+const BRANCH = "branch "
+const RERUN = "rerun "
+const SUMMARY = "summarize"
 const CONVERSATION_DESCRIPTION = "The conversation winds back to before this point \u{2014} later messages leave the model's view (the transcript keeps them)"
 const COMPLETE_TAG_MARKERS = ["<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>", "<task-notification>", "<tick>"]
 const CREWMATE_PREFIX = "<crewmate-message"
@@ -61,7 +64,7 @@ function start(history: dialog.Turn[], checkpoints: connectorTypes.CheckpointFac
     }
   }
   const entries = selectable.length + (checkpoints.undo != null ? 1 : 0) + 1
-  return { history, selectable, checkpoints, mutating, phase: "pick", index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null }
+  return { history, selectable, checkpoints, mutating, phase: "pick", feedback: SelectInputOption.field(""), index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null }
 }
 
 function historyOn(s: State): bool {
@@ -125,10 +128,10 @@ function decided(s: State, value: string): Pressed {
     return { state: null, order: VIEW }
   }
   if (value == "branch" || value == "rerun") {
-    return { state: s, order: `${WAITS}sessions/branch/branchSession` }
+    return { state: { ...s, busy: true }, order: (value == "branch" ? BRANCH : RERUN) + id }
   }
   if (value == "summarize") {
-    return { state: s, order: `${WAITS}engine/compaction/fold/partialFold` }
+    return kept({ ...s, phase: "summarize" })
   }
   if (value.startsWith("file:")) {
     return restoring(s, "code", id, value.slice(5), false)
@@ -136,16 +139,23 @@ function decided(s: State, value: string): Pressed {
   return restoring(s, value, id, "", false)
 }
 
-function press(s: State, key: keys.Key): Pressed {
+function press(s: State, key: keys.Key, columns: int): Pressed {
   const typed = key.name == "text" && !key.alt ? key.text : ""
   if (key.name == "escape") {
     if (s.busy || s.error != null || s.phase == "pick") {
       return { state: null, order: "" }
     }
-    return kept({ ...s, phase: "pick" })
+    return kept({ ...s, phase: s.phase == "summarize" ? "confirm" : "pick" })
   }
   if (s.busy || s.error != null) {
     return kept(s)
+  }
+  if (s.phase == "summarize") {
+    if (key.name == "enter" && !key.shift && !key.alt) {
+      return s.feedback.text.trim() == "" ? kept({ ...s, phase: "confirm" }) : { state: null, order: SUMMARY }
+    }
+    const changed = input.apply(s.feedback, key, max(30, columns - 8), BaseTextInput.look("", "", SelectInputOption.INPUT_ROWS, BaseTextInput.OWN_INK))
+    return kept({ ...s, feedback: changed.input })
   }
   const up = key.name == "up" || (key.ctrl && typed == "p") || (!key.ctrl && typed == "k")
   const down = key.name == "down" || (key.ctrl && typed == "n") || (!key.ctrl && typed == "j")
@@ -331,6 +341,11 @@ function RewindPicker(s: State, columns: int, now: int): composerSurface.Surface
   const turn = chosen(s)
   if (s.phase == "pick" || turn == null) {
     return { rows: pickView(s, columns, t), row: -1, column: 0 }
+  }
+  if (s.phase == "summarize") {
+    const field = BaseTextInput.BaseTextInput(s.feedback.text, s.feedback.at, max(30, columns - 8), SelectInputOption.INPUT_ROWS, "", "", BaseTextInput.OWN_INK, true, null, [], null)
+    const body = [style.paint("Summarise from this point", { ...style.plain(), bold: true }), "", ...wrap.lines(ThemedText.dimColor("Optional extra context for the summary (empty cancels):"), max(1, columns - 4)), "", ...field.rows]
+    return { rows: compositor.box(body, columns, body.length + 2, color.ink(t.borderSubtle), 1), row: body.length - field.rows.length + 1 + field.row, column: field.column + 2 }
   }
   return { rows: confirmView(s, turn, columns, now, t), row: -1, column: 0 }
 }

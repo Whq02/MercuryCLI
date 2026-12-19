@@ -83,7 +83,6 @@ function createBranchSession(sourceTranscriptPath: string, forkOrdinal: int, bou
   boundary.set("sourceSnapshotDigest", digest)
   boundary.set("branchSessionId", branchSessionId)
   let tail = transcriptsWriter.tailOf(branchTranscriptPath, prefix)
-  tail.sessionId = processState.getSessionId()
   const line = transcriptsWriter.encoded(tail, boundary, clock.now())
   try {
     fileStore.publishAtomicSync(branchTranscriptPath, `${prefix}${line}\n`, { mode: 0o600 })

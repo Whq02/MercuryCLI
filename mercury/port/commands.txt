@@ -82,7 +82,7 @@ src/commands/restart/index.ts -> mercury/commands/catalogue/commandList.qk (fold
 src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk
 src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk
 src/commands/rewind/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/rewind/rewind.ts -> mercury/commands/rewind/rewindCommand.qk (NotYet inside)
+src/commands/rewind/rewind.ts -> mercury/commands/rewind/rewindCommand.qk
 src/commands/run/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/run/run.tsx -> mercury/commands/run/runCommand.qk (a panes modal; the mission row is gathered on the chat's tick when the run changes)
 src/commands/runs/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
