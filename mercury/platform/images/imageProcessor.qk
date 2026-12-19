@@ -12,6 +12,9 @@ function decodeImage(bytes: string): Pixels fails ProcessorFault {
   const format = header.format
   if (format == "png") {
     const image = png.decode(bytes) catch (e: png.BadImage) {
+      if (bytes.length < 33 || !bytes.startsWith("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")) {
+        fail ProcessorFault { message: "Input buffer has corrupt header:" }
+      }
       fail ProcessorFault { message: `PNG image data is not decodable: ${e.reason}` }
     }
     return image
