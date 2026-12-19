@@ -434,3 +434,6 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - A busy provider answers after retries · Ctrl+O shows the provider’s words and the waits · models/roads/busyRetry · equal on Responses (eee05c576)
 - A foreground crewmate pauses on overload and resumes when the provider answers · engine/tasks/local-agent/crewmateOverload · equal for pause, one-token probe and automatic resume (581800b7e)
 - Recall · Remember a note and find it by meaning · memory and sessions/mneme · equal for the indexed vectors and ordered results on macOS and Linux (4918fa080).
+- Stop the lead and keep the crewmates running · press Escape once while the lead runs a shell command · daemon/runner/interruptArm.qk, screen/chat/interruptKeys.qk · the command stops and ten crewmates continue on Messages and Responses (a8ec73e3d, 5fa010b79, 512020110; stand-ins)
+- Keep queued messages after a runner restart · send two messages during a command and resume after a crash · daemon/runner/restartCarry.qk, daemon/runner/turnDriver.qk · both messages return in order (2e94fa5ed, 7ea367ce1)
+- Resume a long session after more messages arrive · open the same session again · sessions/transcripts/resumeSnapshot.qk, sessions/transcripts/transcriptReader.qk · the reader checks the saved prefix and reads the new entries (6cfe11cb6)
