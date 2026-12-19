@@ -47,6 +47,7 @@ const SESSION_VERBS: SessionVerbRow[] = [
   { key: "interrupt", connector: "interrupt", daemon: { op: "sessionControl", action: "interrupt", caller: "operator" }, runner: { name: "turn/interrupt", from: "host", kind: "request", scope: "none", deadlineMs: 5000 } },
   { key: "stopAgent", connector: "stopAgent", daemon: { op: "sessionControl", action: "stop-agent", bornAt: 8, caller: "operator" }, runner: { name: "agent/stop", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
   { key: "resumeAgent", connector: "resumeAgent", daemon: { op: "sessionControl", action: "resume-agent", bornAt: 8, caller: "operator" }, runner: { name: "agent/resume", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
+  { key: "compactAgent", connector: "compactAgent", daemon: { op: "sessionControl", action: "compact-agent", bornAt: 22, caller: "operator" }, runner: { name: "agent/compact", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
   { key: "backgroundShell", connector: "backgroundShell", daemon: { op: "sessionControl", action: "background-shell", bornAt: 11, caller: "operator" }, runner: { name: "shell/background", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true, carrier: "empty-detail" },
   { key: "sendNow", connector: "sendNow", daemon: { op: "sessionControl", action: "send-now", bornAt: 18, caller: "operator" }, runner: { name: "session/send_now", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true, carrier: "empty-detail" },
   { key: "scheduleEdit", runner: { name: "schedule/edit", from: "runner", kind: "request", scope: "none", deadlineMs: 10000 }, codec: "scheduleEdit" },
@@ -130,6 +131,15 @@ function daemonOp(key: string): string {
 
 function daemonAction(key: string): string {
   return verb(key).daemon?.action ?? ""
+}
+
+function agentVerbKey(action: string): string {
+  for (const key of ["stopAgent", "resumeAgent", "compactAgent"]) {
+    if (daemonAction(key) == action) {
+      return key
+    }
+  }
+  return ""
 }
 
 function daemonVerbBornAt(): Map<string, int> {

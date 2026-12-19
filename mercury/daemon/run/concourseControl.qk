@@ -4,7 +4,7 @@ type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "dra
 
 const BASE_ADVERTISED = [
   "pause", "resume", "interrupt", "attach", "detach", "grantWorkflows", "revokeWorkflows", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
-  "focus", "blur", "park", "parkAll", "windowLeaves", "setEffort", "setKit", "setSchedule", "setSpawnSwitch", "stopAgent", "resumeAgent", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
+  "focus", "blur", "park", "parkAll", "windowLeaves", "setEffort", "setKit", "setSchedule", "setSpawnSwitch", "stopAgent", "resumeAgent", "compactAgent", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
   "sendNow", "postBoard"
 ]
 
@@ -320,7 +320,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   if (action == sessionVerbs.daemonAction("sessionFacts")) {
     return seated(seatVerbs.refreshSessionFacts(sessionId))
   }
-  if (action == sessionVerbs.daemonAction("stopAgent") || action == sessionVerbs.daemonAction("resumeAgent")) {
+  if (sessionVerbs.agentVerbKey(action) != "") {
     const agentId = protocol.text(raw, "agentId").slice(0, 128)
     if (agentId == "") {
       return { outcome: "refused", detail: `${action} requires agentId` }

@@ -15,7 +15,7 @@ type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopp
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
 type Review = { receipt: string, worktree: string }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
-type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
+type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, compactOnResume?: bool, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, modelText?: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { notice: systemNotice.Notice, at: int }
@@ -277,13 +277,65 @@ function blank(name: string) uses files {
   }
 }
 
-type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, outputSchema?: string, schemaMode?: string }
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, compactOnResume?: bool, outputSchema?: string, schemaMode?: string }
 
 function seatMetaFile(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
 }
 
-function writeSeatMeta(name: string, running: bool, status: string) uses files {
+door function setCompact(name: string, wanted: bool): bool {
+  const agent = agents.get(name)
+  if (agent == null || !wanted && agent.compactOnResume != true) {
+    return false
+  }
+  agents.set(name, { ...agent, compactOnResume: wanted })
+  return true
+}
+
+function requestCompact(to: string): string uses files {
+  const name = addressed(to)
+  const agent = agentNamed(name)
+  if (agent != null && setCompact(name, true)) {
+    writeSeatMeta(name, held(name), agent.status)
+    return ""
+  }
+  const record = attached()
+  if (record == "") {
+    return prompts.noCrewmate(to)
+  }
+  const saved = resumeCrewmateCall.recordedSeat(record, to)
+  if (saved == null) {
+    return prompts.noCrewmate(to)
+  }
+  const updated: SeatMeta = { ...saved, compactOnResume: true }
+  files.write(seatMetaFile(record, saved.name), json.stringify(updated)) catch {
+    return crewmateWords.crewmateCommandUnreachableWords(to, "compact")
+  }
+  return ""
+}
+
+function takeCompact(name: string): bool uses files {
+  if (!setCompact(name, false)) {
+    return false
+  }
+  writeSeatMeta(name, true, "running")
+  return true
+}
+
+function folded(seat: Crew, history: dialog.Turn[]) uses files {
+  const base = attached()
+  if (base != "") {
+    const path = crewmateTranscriptReader.crewmateTranscriptFileIn(base, seat.name)
+    const rows = history.map(turn => crewmateTranscriptReader.row(turn))
+    files.write(path, rows.join("\n") + "\n") catch {
+      return
+    }
+    penned(seat.name, history.length)
+  }
+  spoken(seat, history)
+}
+
+door function writeSeatMeta(name: string, running: bool, status: string) uses files {
   const record = attached()
   const agent = agentNamed(name)
   const kept = current(name)
@@ -291,6 +343,9 @@ function writeSeatMeta(name: string, running: bool, status: string) uses files {
     return
   }
   let meta: SeatMeta = { agentId: agent.id, name, description: agent.description, agentType: agent.agentType, selector: kept.on.selector, effort: kept.wanted, worktreePath: agent.worktreePath, gitRoot: agent.gitRoot, toolUseId: agent.toolUseId, launchedAt: agent.began, running, status }
+  if (agent.compactOnResume == true) {
+    meta.compactOnResume = true
+  }
   if (agent.outputSchema != "") {
     meta.outputSchema = agent.outputSchema
     meta.schemaMode = agent.schemaMode

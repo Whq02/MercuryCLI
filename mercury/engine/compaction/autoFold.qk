@@ -128,10 +128,11 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
   }
   const s = autoFoldWindow.seated(a.selector)
   const fixedTokens = summariserFit.fixedRequestTokens(a.head, a.request)
-  let shouldFold = forced
+  const manual = a.seat != "" && crew.takeCompact(a.seat) && !forced
+  let shouldFold = forced || (manual && a.head.length > 0)
   let measuredRawTokenCount: int | null = null
   let heldByFixedMaterial = false
-  if (!forced) {
+  if (!forced && !manual) {
     const raw = messageContextFill.messageContextFill([...a.head, ...a.carry]).tokens
     const tokenCount = raw - snipTokensFreed
     measuredRawTokenCount = raw
@@ -162,7 +163,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
   if (!shouldFold) {
     return notFolded(priorFailures, measuredRawTokenCount, null)
   }
-  if (!forced && detectFixedPrefixOverflow(a.head, s, snipTokensFreed, fixedTokens) != null) {
+  if (!forced && !manual && detectFixedPrefixOverflow(a.head, s, snipTokensFreed, fixedTokens) != null) {
     return notFolded(priorFailures, measuredRawTokenCount, null)
   }
   const consecutiveRapidRefills = rapidRefillCount(tracking)
@@ -172,12 +173,12 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
     turnsSincePreviousFold: tracking != null && tracking.folded ? tracking.turnCounter : -1,
     autoFoldThreshold: autoFoldWindow.getAutoFoldThresholdWithFixed(s, fixedTokens),
     previousFoldTurnId: tracking == null ? "" : tracking.turnId,
-    mustShrink: false
+    mustShrink: manual
   }
   const started = clock.now()
-  foldStatusAndRestore.began(a.seat, "auto", started)
+  foldStatusAndRestore.began(a.seat, manual ? "manual" : "auto", started)
   try {
-    if (sessionNotesFold.shouldUseSessionNotesFold()) {
+    if (!manual && sessionNotesFold.shouldUseSessionNotesFold()) {
       const fromNotes = notesFold(a, refold.autoFoldThreshold)
       if (fromNotes != null) {
         foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", fromNotes.preFoldTokenCount)
@@ -198,7 +199,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
       openerAt: a.openerAt,
       ledger: a.ledger,
       instructions: "",
-      auto: true,
+      auto: !manual,
       refold,
       overflow,
       zone: a.zone

@@ -121,7 +121,7 @@ function controlSessionCrewmate(sessionId: string, agentId: string, verb: string
   if (note != null) {
     params.set("note", jsonvalue.text(note))
   }
-  const reply = asked(rec, params, { verb: verb == sessionVerbs.daemonAction("stopAgent") ? "stopAgent" : "resumeAgent", label: verb, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: true, olderDetail: null })
+  const reply = asked(rec, params, { verb: sessionVerbs.agentVerbKey(verb), label: verb, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: true, olderDetail: null })
   if (reply.ok) {
     daemonLogStamp.say(`[daemon] seat ${verb} applied: ${rec.runnerId} \u{2192} ${agentId}`)
     return appliedDetail(reply.result)
