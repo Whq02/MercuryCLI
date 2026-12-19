@@ -561,7 +561,7 @@ src/models/local-fit/promptCache.ts -> mercury/models/local-fit/localFitPromptCa
 src/models/local-fit/index.ts -> not needed: each local-fit file is named where it is used
 src/models/local-engine/server/projection.ts -> mercury/models/local-engine/server/localEngineProjection.qk
 src/models/hosting/bankManifest.ts -> mercury/models/hosting/bankManifest.qk
-src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (verifyBank and sealBank hash with files.digest, the git blob id read whole and only for a file the manifest pins by it; the download script waits for bankPull.ts)
+src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (files.digest checks the open file with the system SHA-256 provider or the portable implementation; bankDownloadPlan is in bankPull.qk)
 src/models/hosting/boxBank.ts -> mercury/models/hosting/boxBank.qk (whole: parseBankSums, verifyBoxBank and sealDownloadedBank over the box's own shell)
 src/models/local-server/localServerTruth.ts -> mercury/models/local-server/localServerTruth.qk (a server on another host is read as discovery reads it, on loopback)
 src/models/local-server/localWindowFit.ts -> mercury/models/local-server/localWindowFit.qk
@@ -760,7 +760,7 @@ src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineMode
 src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk
 src/models/facts/familyWords.ts -> mercury/models/facts/familyWords.qk
 src/models/catalogue/bareFamilyWords.ts -> mercury/models/catalogue/bareFamilyWords.qk (a family is a { word, route } record and its rows, state and pins are functions of it; engineModel reads the held head row without doors, through heldHeadId)
-src/models/hosting/bankPull.ts -> mercury/models/hosting/bankPull.qk (native: each file is pulled from Hugging Face with network.resume a piece at a time, so a stop lands between pieces and a part file goes on where it stopped, in place of today's hf CLI in a python venv; bank.ts's bankDownloadPlan with it)
+src/models/hosting/bankPull.ts -> mercury/models/hosting/bankPull.qk (native range requests, per-pull progress over the selected files, a twelve-hour deadline and cancellation during a read)
 src/models/roads/validate-model/result.ts -> mercury/models/roads/validate-model/validateModelResult.qk (renamed twin: a namespace is the file's name and must be unique)
 src/models/roads/validate-model/catalogues.ts -> mercury/models/roads/validate-model/validateCatalogues.qk (renamed twin)
 src/models/roads/validate-model/credentials.ts -> mercury/models/roads/validate-model/validateCredentials.qk (renamed twin)

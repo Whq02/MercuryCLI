@@ -33,9 +33,6 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
   if (call.name == "Crewmate") {
     return toolViewsCrewmate.renderToolResultMessage(theme, input, output, verbose, isTranscriptMode, width)
   }
-  if (call.name == "Copyedit" || mcp != null) {
-    return toolViewsMcp.renderToolResultMessage(tok, output, part.text, part.blocks ?? [], input, verbose || isTranscriptMode, width)
-  }
   if (call.name == "ResumeCrewmate") {
     return toolViewsResumeCrewmate.renderToolResultMessage(output ?? toolViewsRegistry.parsed(part.text), part.text, width)
   }
@@ -44,6 +41,9 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
   }
   if (!verbose && !isTranscriptMode && toolResultSummary.summarizeToolResult(call.name, output, input) != "") {
     return []
+  }
+  if (call.name == "Copyedit" || mcp != null) {
+    return toolViewsMcp.renderToolResultMessage(tok, output, part.text, part.blocks ?? [], input, verbose || isTranscriptMode, width)
   }
   return toolViewsRegistry.renderToolResultMessage(tok, theme, call.name, output, verbose, isTranscriptMode, width)
 }
