@@ -46,7 +46,7 @@ function selectableUserMessagesFilter(turn: dialog.Turn): bool {
       plain = false
     }
   }
-  if (plain && COMPLETE_TAG_MARKERS.some(marker => whole.includes(marker)) && displayTags.stripDisplayTagsAllowEmpty(whole) == "") {
+  if (plain && (noticeRows.wrappedNoticeBlocks(whole) != null || (COMPLETE_TAG_MARKERS.some(marker => whole.includes(marker)) && displayTags.stripDisplayTagsAllowEmpty(whole) == ""))) {
     return false
   }
   const text = rewindPreview.messageText(turn)
