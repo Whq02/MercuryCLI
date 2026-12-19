@@ -1,6 +1,7 @@
 const SUCCESSOR_LOCK_WAIT_MS = 10000
 const MAX_INFLIGHT = 4
 const ACCEPT_BEAT_MS = 100
+const HOME_BEAT_MS = 1000
 const ANSWERS_OUT_MS = 250
 
 type LiveWorkers = { live: int, liveSessions: int }
@@ -289,13 +290,33 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   let nextArmed = startedAt + restart.ARMED_RESTART_BEAT_MS
   let observedWrites = concourseStore.writeCount()
   let nextReconcile = startedAt + sweep.RECONCILE_TICK_MS
+  let nextHome = startedAt
+  let deniedAt = 0
+  let previous: daemonHome.HomeObservation = "present"
   while (true) {
     const signal = shell.asked()
     if (signal != null) {
       daemonRunState.askToLeave(`SIG${signal}`)
     }
-    if (!daemonHome.daemonHomeStands("the daemon's beat")) {
-      daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at ${daemonHome.homeGoneAt()}; the world ended and nothing more is written`)
+    const checkAt = clock.now()
+    const refused = daemonHome.takeRefusal()
+    if (checkAt >= nextHome || (refused != "" && previous == "present")) {
+      const checked = daemonHome.beat(home)
+      if (checked == "absent" && previous == "absent") {
+        daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at the daemon's beat; the world ended and nothing more is written`)
+      }
+      if (checked == "refused" && deniedAt == 0) {
+        deniedAt = checkAt
+        daemonLogStamp.say(`[daemon] access to ${home} was refused; waiting for file access to return`)
+      } else if (checked == "present" && deniedAt != 0) {
+        daemonLogStamp.say(`[daemon] file access to ${home} returned after ${checkAt - deniedAt}ms of refused opens`)
+        deniedAt = 0
+      }
+      if (refused != "" && checked == "present") {
+        daemonLogStamp.say(`[daemon] file access refused at ${refused}; the daemon directory is present`)
+      }
+      previous = checked
+      nextHome = checkAt + HOME_BEAT_MS
     }
     const leaving = daemonRunState.asked()
     if (leaving != "") {
@@ -305,6 +326,11 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       }
       shutdown.shutdownDaemon(leaving, dir)
       return 0
+    }
+    if (previous != "present") {
+      clock.sleep(ACCEPT_BEAT_MS)
+      controlServer.reap()
+      continue
     }
     controlServer.serveOne(ACCEPT_BEAT_MS)
     const now = clock.now()
