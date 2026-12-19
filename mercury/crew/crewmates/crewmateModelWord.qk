@@ -1,6 +1,6 @@
 error ModelWordRefused { message: string }
 
-function crewmateModelOverride(model: string, parent: string): string uses files, shell, secrets fails ModelWordRefused {
+function crewmateModelOverride(model: string, parent: string): engineDispatch.Dispatch uses files, shell, network, clock, screen, random, secrets fails ModelWordRefused {
   if (model.trim() == "") {
     fail ModelWordRefused { message: "Model is empty. Read mercury://models and name a model id." }
   }
@@ -10,10 +10,13 @@ function crewmateModelOverride(model: string, parent: string): string uses files
   }
   const word = matched != null && (matched.kind == "match" || matched.kind == "exact") ? matched.id : model
   const resolved = crewmateModel.getCrewmateModel(null, parent, word, null)
-  const provider = engineDispatch.engineProviderOf(resolved)
-  const refusal = provider == null ? engineDispatch.unrecognisedModelWordRefusal(word) : engineDispatch.providerRefusal(provider)
+  const dispatch = engineDispatch.resolveEngineDispatch(resolved)
+  if (dispatch != null) {
+    return dispatch
+  }
+  const refusal = engineDispatch.unrecognisedModelWordRefusal(word)
   if (refusal != null) {
     fail ModelWordRefused { message: refusal }
   }
-  return resolved
+  return { model: resolved }
 }
