@@ -9,7 +9,7 @@ src/tools/glob/globPrefix.ts -> mercury/tools/glob/globPrefix.qk (NotYet inside)
 src/tools/grep/GrepTool.ts -> mercury/tools/grep/GrepTool.qk
 src/tools/grep/documentSearch.ts -> mercury/tools/grep/documentSearch.qk (Read permission, normalized extraction, page and section labels; same in-memory matcher as files)
 src/tools/grep/rankedSearch.ts -> mercury/tools/grep/rankedSearch.qk (NotYet inside)
-src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk (NotYet inside)
+src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk (PDF.js and the carried office readers)
 src/tools/kit/gitOperationTracking.ts -> mercury/tools/kit/gitOperationTracking.qk
 src/tools/kit/names/crewmate.ts -> mercury/tools/kit/names/crewmate.qk
 src/tools/kit/timeouts.ts -> mercury/tools/kit/timeouts.qk
@@ -76,7 +76,7 @@ src/tools/read/ReadTool.ts -> mercury/tools/read/ReadTool.qk
 src/tools/read/binaryExtensions.ts -> mercury/tools/read/binaryExtensions.qk
 src/tools/read/readTarget.ts -> mercury/tools/read/readTarget.qk
 src/tools/read/regularFile.ts -> mercury/platform/files/regularFile.qk (folded)
-src/tools/read/call/call.ts -> mercury/tools/read/call/readCall.qk
+src/tools/read/call/call.ts -> mercury/tools/read/call/readCall.qk and remoteRead.qk
 src/tools/read/call/callParts.ts -> mercury/tools/read/call/readCall.qk (folded)
 src/tools/read/call/checks.ts -> mercury/tools/read/call/readValidate.qk (folded: validateInput and checkPermissions; a mercury://git reference waits for platform/git-graph)
 src/tools/read/call/fileReadLimits.ts -> mercury/tools/read/call/fileReadLimits.qk
@@ -178,7 +178,7 @@ src/tools/structured-output/StructuredOutputTool.ts -> mercury/tools/structured-
 src/tools/structured-output/call.ts -> mercury/tools/structured-output/structuredOutputCall.qk
 src/tools/structured-output/crewmateOutcome.ts -> mercury/tools/crewmate/structuredResult.qk (folded)
 src/tools/kit/names/resumeCrewmate.ts -> mercury/tools/kit/names/resumeCrewmate.qk
-src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/change-transaction/seenLines.qk (the remote generation joins when platform/remote-file-target/target gives one)
+src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/change-transaction/seenLines.qk (local and remote file generations)
 src/tools/engines/web-search/htmlText.ts -> mercury/tools/engines/web-search/htmlText.qk
 src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk (coolDownWindowMs; engines grows the rest)
 src/tools/web-fetch/webUserAgent.ts -> mercury/tools/web-fetch/webUserAgent.qk (without the issues link of today's repository)
@@ -308,7 +308,6 @@ src/tools/web-search/ProviderSearchTool.ts -> not in this port: the provider's o
 src/tools/web-search/providerSearchCall.ts -> not in this port: the provider's own search does not come back
 src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk (a SQLite database's overview, a table and one row are read by the reader in mercury/platform/files/sqliteFile.qk; a view's rows, a virtual table's rows and a generated column's value wait for a SQL engine written in Quicksilver)
 src/tools/read/officeText.ts -> mercury/tools/read/officeText.qk
-src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk
 src/tools/inspect/InspectTool.ts -> mercury/tools/inspect/InspectTool.qk
 src/tools/inspect/call.ts -> mercury/tools/inspect/inspectCall.qk
 src/tools/cron/CronCreateTool.ts -> mercury/tools/cron/CronCreateTool.qk
@@ -323,7 +322,7 @@ src/tools/cron/prompt.ts -> mercury/prompts.qk (folded: CRON_* and cron* lines; 
 src/tools/kit/meta/cron.ts -> mercury/tools/cron/CronCreateTool.qk (folded)
 src/tools/lsp/mercury-ops/codeActions.ts -> mercury/tools/lsp/mercury-ops/opsCodeActions.qk
 src/tools/lsp/mercury-ops/format.ts -> mercury/tools/lsp/mercury-ops/opsFormat.qk
-src/tools/read/readQueryTarget.ts -> mercury/tools/read/readQueryTarget.qk (the queries it names: readJson's jq waits on its pack, sqliteQuery on a SQL engine written in Quicksilver, readProfiles not ported yet)
+src/tools/read/readQueryTarget.ts -> mercury/tools/read/readQueryTarget.qk
 src/tools/engines/journeys/contracts.ts -> mercury/tools/engines/journeys/journeyContracts.qk
 src/tools/engines/journeys/runner.ts -> mercury/tools/engines/journeys/journeyRunner.qk
 src/tools/journey/JourneyTool.ts -> mercury/tools/journey/JourneyTool.qk
@@ -437,11 +436,11 @@ src/tools/ast-edit/call.ts -> mercury/tools/ast-edit/astEditCall.qk
 src/tools/ast-edit/prompt.ts -> mercury/prompts.qk (astEditDescription)
 src/tools/kit/names/astEdit.ts -> mercury/tools/kit/names/namesAstEdit.qk
 src/tools/monitor/watchReceipts.ts -> mercury/tools/monitor/watchReceipts.qk (a dead notice is queued as a next-priority task notification: today's rides the operator's next words, ours is taken at the turn's first tool round until a turn's start takes queued notices)
-src/tools/read/readQuery.ts -> mercury/tools/read/readQuery.qk (view=profile waits for tools/read/readProfiles; SQL waits for a SQL engine written in Quicksilver)
+src/tools/read/readQuery.ts -> mercury/tools/read/readQuery.qk (JSON, profiles and SQLite)
 src/tools/read/readJson.ts -> mercury/tools/read/readJson.qk
 src/tools/read/jsonQueryRuntime.ts -> mercury/tools/read/jsonQueryRuntime.qk (with vendor/json-query/jsonQueryProcess.mjs and jsonQueryWorker.mjs, run in-process on library/jq)
 src/tools/read/jsonQueryOutput.ts -> mercury/tools/read/jsonQueryOutput.qk
-src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (a remote source waits for platform/remote-files/bridge remoteCopy)
+src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (including private copies of remote files)
 src/tools/read/jsonQueryProvenance.ts -> mercury/tools/read/jsonQueryProvenance.qk
 src/tools/crewmate/resultFile.ts -> mercury/tools/crewmate/resultFile.qk (missing: road.strict's flagged, plain and resend ledger, which waits for models/roads/toolRules; publishCrewmateResult of run/repair.ts folded in)
 src/tools/structure/StructureTool.ts -> mercury/tools/structure/StructureTool.qk
@@ -660,7 +659,7 @@ src/tools/copyedit/voice.ts -> mercury/tools/copyedit/copyeditVoice.qk
 src/tools/tool-search/call.ts -> mercury/tools/tool-search/toolSearchCall.qk
 src/tools/tool-search/cooccurPrior.ts -> mercury/tools/tool-search/cooccurPrior.qk
 src/tools/read/readViewPage.ts -> mercury/tools/read/readViewPage.qk
-src/tools/read/readViewSource.ts -> mercury/tools/read/readViewSource.qk (the source is checked and handed back as a path; a file on another machine waits on remote-files remoteCopy)
+src/tools/read/readViewSource.ts -> mercury/tools/read/readViewSource.qk (the local and remote source used by a query)
 src/tools/read/profileJson.ts -> mercury/tools/read/profileJson.qk (one streamed pass over the report gathers what today's two passes read)
 src/tools/read/profileModel.ts -> mercury/tools/read/profileModel.qk
 src/tools/read/profileParse.ts -> mercury/tools/read/profileParse.qk

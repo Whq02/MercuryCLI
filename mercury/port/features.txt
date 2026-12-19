@@ -123,7 +123,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 ## Tools, models, sign-in
 
-- file tools Read, Write, Edit, NotebookEdit, Glob, Grep · a model's call · tools/read, write, edit, notebook-edit, glob, grep · equal (07221691, 13 calls); Read on a sqlite view or SQL is missing
+- file tools Read, Write, Edit, NotebookEdit, Glob, Grep · a model's call · tools/read, write, edit, notebook-edit, glob, grep · equal (07221691, 13 calls)
 - writing inside a zip or a database · Write or Edit on archive.zip:path/inside.txt or db.sqlite:table/key · tools/write/structuredTargets · equal for zip entries (0dd6bea42) and SQLite rows (driver calls: update, edit, insert, delete, a moved key, NOT NULL, CHECK, UNIQUE, STRICT, foreign keys, a locked file, rollback journal and write-ahead log)
 - report a bug · /feedback, /bug, /feedback --short · commands/feedback/BugReport, screen/feedback/feedbackView · differs: the kind and ask cards are equal (5a5d8bf92) but no caret is drawn in the card, and the closing line shows under the input; no issue repository unless MERCURY_ISSUES_REPO_URL names one: the report stays a local draft
 - Bash · a model's call · tools/shell · differs: today's adds a line naming the node stamps it scrubbed; ours has none (07221691)
@@ -373,3 +373,7 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Ten crewmates start from one reply. The limit applies to the tasks already running before that reply. · tools/crewmate/call/crewmateCall.qk · equal: 10 of 10 at the default, 2 of 2 with MERCURY_AGENT_FANOUT_CAP=1, b7e500769
 - Build for Linux, macOS and Windows on arm64 and x86-64 · `./build ready` and `quick --target` · compiler/targets.qk, compiler/macho.qk, library/downloadunix.qk · all six application and compiler images built; Intel Mac runs a hosted ten-call turn under Rosetta · 0eccf3bf3 f19b674cd
 - On Linux x86-64, build from source, install the release and run a hosted session · `./build`, `quicksilver install`, `quicksilver install --packs` · opened a session, queued a second message during ten tool calls and quit with the foreground and terminal modes restored · c2d899830; 14 packs installed offline and PHP stopped at a breakpoint · 644f9afc3
+- Read a table or view and run a SQL query · Read books.db:birds or books.db#read?sql=EXPLAIN SELECT title FROM books · tools/read/sqliteRead.mjs and sqliteQueryProcess.mjs · equal bddd77944 (view, table, addressed row, EXPLAIN, SQL parameters, window function and blob)
+- Read part of an image · Read with crop and scale, with or without ocr · tools/read/call/readImage.qk · equal 8759ade7d and 6698e9f1b (a box past the edge and a scaled crop before OCR)
+- Read and change files on another machine · Read, Edit or Write ssh://host/path · platform/remote-files, tools/read/call/remoteRead.qk · equal 747fe7eae (11 calls on the SSH stand-in, including a range, a folder, an archive entry, a database view and SQL, and readback after an edit)
+- Send a scanned PDF when OCR is unavailable · Read on OpenAI, Gemini or Mistral · wires/pdfBlock.qk · equal bf6be6390 (same bytes on all three provider stand-ins)
