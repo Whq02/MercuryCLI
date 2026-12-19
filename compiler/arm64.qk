@@ -177,8 +177,6 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (p.name.startsWith("rt_native.")) { native(a, p, target) }
   const start = a.size
   const patches = a.patches.length
-  const sites = a.trace.sites.length
-  const marks = a.trace.marks.length
   const rows = a.rows.length
   const steps = a.steps.length
   if (!body(a, p, target, codes, a.debug)) {
@@ -187,8 +185,6 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
       a.size -= 4
     }
     while (a.patches.length > patches) { a.patches.pop() }
-    while (a.trace.sites.length > sites) { a.trace.sites.pop() }
-    while (a.trace.marks.length > marks) { a.trace.marks.pop() }
     while (a.rows.length > rows) { a.rows.pop() }
     while (a.steps.length > steps) { a.steps.pop() }
     for (let k = 0; k < p.labels; k += 1) { a.labels[assembly.local(a, k)] = -1 }
@@ -313,9 +309,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       case opcode.DROP: drop(a, s)
       case opcode.DUP: dup(a, s)
       case opcode.HEAP: hold(s, VALUE | (28 << 4))
-      case opcode.DATA:
-      page(a, s, assembly.literal(a, p.texts[op >> 8 & 0xffffff]))
-      if (a.trace.active) { a.trace.sites.push(n) }
+      case opcode.DATA: page(a, s, assembly.literal(a, p.texts[op >> 8 & 0xffffff]))
       case opcode.PUT: put(a, s, 0xf9000000)
       case opcode.JUMP: jump(a, s, n)
       case opcode.RETURN:
@@ -1182,7 +1176,6 @@ function stack(mut a: schema.Code, base: int, size: int) {
 }
 
 function move(mut a: schema.Code, reg: int, value: int) {
-  if (a.trace.active && value == a.trace.stamp) { a.trace.marks.push(a.size) }
   let balance = 0
   for (let i = 0; i < 4; i += 1) {
     const half = (value >> (16 * i)) & 0xffff

@@ -234,7 +234,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_os", "machine", 2)
     case builtin.BUILD:
       ilist.data(p, `${t.stamp}`)
-      p.ops[p.ops.length - 1] = p.ops[p.ops.length - 1] | (-1 << 32)
   }
   emitexpr.forget(p, mark)
 }

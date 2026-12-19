@@ -184,7 +184,6 @@ type Piece = {
 type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table }
 
 type Code = {
-  trace: relink.Trace,
   words: int[],
   size: int,
   stage: int[],
