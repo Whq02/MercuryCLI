@@ -9,7 +9,7 @@ function interfaceChecks(): healthReport.CheckSpec[] {
     { id: "iface-samples", label: "Samples", run: () => samplesRow() },
     { id: "iface-ocr", label: "OCR", depth: "fast", probe: "configuration", run: () => ocrReadiness() },
     { id: "iface-image-processor", label: "Image processor", run: () => ({ status: "ok", evidence: "native image processor \u{2014} in the binary: PNG, GIF, BMP and JPEG decoded, PNG and JPEG written; WebP not built yet" }) },
-    healthReport.waitsFor("iface-shell-engine", "Shell engine", "platform/shell/engineSession.ts"),
+    { id: "iface-shell-engine", label: "Shell engine", run: () => shellEngineRow() },
   ]
 }
 
@@ -75,4 +75,30 @@ function samplesRow(): healthReport.CheckResult uses files, shell {
 function voiceInput(): healthReport.CheckResult uses files, shell {
   const readiness = voiceSession.describeVoiceReadiness()
   return { status: readiness.ready ? "ok" : "info", evidence: readiness.line, detail: readiness.detail }
+}
+
+function shellEngineRow(): healthReport.CheckResult uses files, shell, clock {
+  const setting = engineSession.shellEngineSetting()
+  const resolved = engineSession.resolveShellEngine(setting)
+  match (resolved) {
+    { engine: "brush", version, platform, source, arm } => {
+      const ceiling = engineSession.resolveEngineSessionCeiling(engineSession.shellSessionsSetting())
+      const armed = arm == "no-bash" ? "armed by itself: no bash.exe was found on this machine, so the bundled engine serves the Bash tool" : `armed by ${shellEngineArm.shellEngineArmWords(arm)}`
+      const pin = flagRegistry.flagEnv("MERCURY_SHELL_ENGINE") ?? ""
+      return {
+        status: "ok",
+        evidence: `brush ${version} (${platform}, ${source}) \u{2014} ${armed} \u{2014} one persistent process per conversation and one per crewmate, up to ${ceiling} at once; shell state persists between calls; a stop while a command runs resets the session`,
+        detail: `setting: ${setting ?? "system"}${pin != "" ? ` \u{b7} env pin MERCURY_SHELL_ENGINE=${pin}` : ""} \u{b7} sessions ceiling ${ceiling} (${engineSession.engineSessionCeilingPinned() ? "the env pin MERCURY_SHELL_ENGINE_SESSIONS" : "the shell.sessions setting"})`,
+      }
+    },
+    { engine: "system", requested, arm, reason } => {
+      if (requested == "brush") {
+        return { status: "info", evidence: reason }
+      }
+      shellRecord.shellRecordIfAny()
+      const record = shellRecord.shellRecordNow()
+      const serving = record == null ? "no shell" : record.origin == "shipped" ? "the shipped bash" : record.origin == "engine" ? "the bundled engine" : words.systemBashLabel()
+      return { status: "info", evidence: `${serving} serves the Bash tool (${shellEngineArm.shellEngineArmWords(arm)}); arm the vendored engine with the Shell engine setting or MERCURY_SHELL_ENGINE=brush` }
+    }
+  }
 }
