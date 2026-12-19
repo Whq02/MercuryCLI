@@ -41,8 +41,11 @@ function isMinimaxModelId(model: string): bool {
 
 function isMinimaxTextModelId(model: string): bool {
   const id = bareId(model)
+  if (!id.startsWith("minimax-m") || id.length <= 9) {
+    return false
+  }
   const digit = id.charCodeAt(9)
-  return id.startsWith("minimax-m") && id.length > 9 && digit >= 48 && digit <= 57
+  return digit >= 48 && digit <= 57
 }
 
 function minimaxDisplayPin(id: string): MinimaxDisplayPin | null {
