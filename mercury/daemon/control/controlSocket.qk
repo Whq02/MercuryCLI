@@ -2,7 +2,7 @@ const SUN_PATH_SAFE_MAX = 100
 
 failure ControlFolder { words: string }
 
-type RpcOptions = { timeoutMs?: int, path?: string, protoRetry?: bool, probe?: bool }
+type RpcOptions = { timeoutMs?: int, path?: string, protoRetry?: bool, probe?: bool, knowHost?: bool, host?: operatorCaller.PeerProcess }
 
 type Served = { serves: bool, working: int | null }
 
@@ -329,14 +329,27 @@ function unreachable(path: string): protocol.DaemonReply uses files {
 function daemonServes(timeoutMs: int, path: string): Served uses files, shell, network, clock {
   let ping = request("ping")
   ping.set("proto", { kind: "int", int: protoToStamp() })
-  const reply = rpcOnce(framed(ping), timeoutMs, path, true)
+  const reply = rpcOnce(framed(ping), timeoutMs, path, { probe: true })
   return { serves: reply.ok, working: protocol.number(reply.fields, "working") }
 }
 
-function rpcOnce(line: string, timeoutMs: int, path: string, probe: bool): protocol.DaemonReply uses files, shell, network, clock {
+function rpcOnce(line: string, timeoutMs: int, path: string, opts: RpcOptions): protocol.DaemonReply uses files, shell, network, clock {
   const started = clock.now()
   const conn = network.connect(path, timeoutMs) catch {
     return unreachable(path)
+  }
+  const probe = opts.probe == true
+  const host = opts.host
+  let answeredBy: operatorCaller.PeerProcess | null = null
+  if (opts.knowHost == true || host != null) {
+    const named = peerProcess.readPeerProcess(conn)
+    if (named.kind == "process") {
+      answeredBy = named.process
+    }
+    if (host != null && (answeredBy == null || answeredBy.pid != host.pid || Math.abs(answeredBy.startedAtMs - host.startedAtMs) > 1000)) {
+      network.close(conn)
+      return protocol.refused("EHOST", "the daemon that answered is not the one that hosts this session")
+    }
   }
   let written = false
   let collected: int[] = []
@@ -380,7 +393,8 @@ function rpcOnce(line: string, timeoutMs: int, path: string, probe: bool): proto
   if (end < 0) {
     return { ...protocol.refused("ENOCONN", "daemon closed without reply"), frameWritten: written }
   }
-  return protocol.read(String.fromCharCode(...collected.slice(0, end)))
+  const reply = protocol.read(String.fromCharCode(...collected.slice(0, end)))
+  return answeredBy == null ? reply : { ...reply, answeredBy }
 }
 
 function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): protocol.DaemonReply uses files, shell, network, clock {
@@ -404,7 +418,7 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
       outbound.set("auth", { kind: "string", string: key })
     }
   }
-  let reply = rpcOnce(framed(outbound), timeoutMs, path, opts.probe == true)
+  let reply = rpcOnce(framed(outbound), timeoutMs, path, opts)
   if (!reply.ok && reply.code == "ENOCONN") {
     noteUnreachable(clock.now())
   }
@@ -414,7 +428,7 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
     const fresh = controlKeyForStamp()
     if (fresh != "" && fresh != stale) {
       outbound.set("auth", { kind: "string", string: fresh })
-      reply = rpcOnce(framed(outbound), timeoutMs, path, opts.probe == true)
+      reply = rpcOnce(framed(outbound), timeoutMs, path, opts)
     }
   }
   const host = protocol.number(reply.fields, "host")
@@ -422,7 +436,7 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
     const door = predecessorSockPath(host) catch (e: ControlFolder) {
       return protocol.refused("ENOCONN", e.words)
     }
-    reply = rpcOnce(framed(outbound), timeoutMs, door, opts.probe == true)
+    reply = rpcOnce(framed(outbound), timeoutMs, door, opts)
     if (!reply.ok && reply.code == "EREDIRECT") {
       const again = protocol.number(reply.fields, "host")
       reply = protocol.refused("EREFUSED", `the earlier daemon (process ${again == null ? "?" : `${again}`}) sent this request on again; Mercury follows a daemon's redirect once`)
@@ -432,7 +446,7 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
   if (opts.protoRetry != false && !reply.ok && reply.code == "EPROTO" && serverProto != null && serverProto >= protocol.MIN_PROTO && serverProto < protoToStamp()) {
     noteDaemonProto(serverProto)
     outbound.set("proto", { kind: "int", int: serverProto })
-    reply = rpcOnce(framed(outbound), timeoutMs, path, opts.probe == true)
+    reply = rpcOnce(framed(outbound), timeoutMs, path, opts)
   }
   if (!reply.ok && reply.code == "EUNKNOWN" && reply.error.startsWith("unknown op") && negotiatedDaemonProto() < protocol.verbBornAt(op, action)) {
     const known = negotiatedDaemonProto()

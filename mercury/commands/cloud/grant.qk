@@ -369,12 +369,35 @@ function ciArguments(argv: string[] | null): string[] | null uses files, shell {
   return own != null && realPath(argv[0]) == own && verb[0] == "cloud" && verb[1] == "ci" ? verb.slice(2) : null
 }
 
-function grantHost(_session: string): Hosted {
-  return { host: null, refused: "commands/cloud/grant waits for daemon/control/controlSocket's knowHost: the process of the daemon that answers sessionControl focus" }
+function grantHost(session: string): Hosted uses files, shell, network, clock {
+  const request = controlSocket.request("sessionControl")
+  request.set("action", { kind: "string", string: "focus" })
+  request.set("sessionId", { kind: "string", string: session })
+  request.set("by", { kind: "string", string: `operator:${shell.self()}` })
+  const focused = controlSocket.daemonControlRpc(request, { timeoutMs: 10000, knowHost: true })
+  const host = focused.answeredBy
+  if (!focused.ok || host == null) {
+    return { host: null, refused: cloudWords.HOST_UNKNOWN }
+  }
+  const refused = operatorCaller.hostRefusal(host)
+  return refused == null ? { host, refused: "" } : { host: null, refused: cloudWords.hostUntold(refused) }
 }
 
-function asksForSession(_asker: operatorCaller.PeerProcess, _grant: Held): string[] | string {
-  return "commands/cloud/grant waits for daemon/control/controlSocket's host option: a process-session ask pinned to the daemon that hosts the session"
+function asksForSession(asker: operatorCaller.PeerProcess, grant: Held): string[] | string uses files, shell, network, clock, random, secrets {
+  const request = controlSocket.request("process-session")
+  request.set("pid", { kind: "int", int: asker.pid })
+  request.set("startedAtMs", { kind: "int", int: asker.startedAtMs })
+  request.set("sessionId", { kind: "string", string: grant.session })
+  const placed = controlSocket.daemonControlRpc(request, { timeoutMs: 10000, host: grant.host })
+  if (!placed.ok && (placed.code == "EHOST" || placed.code == "ENOCONN")) {
+    closeAll(grant)
+    return cloudWords.HOST_GONE
+  }
+  if (!placed.ok || protocol.text(placed.fields, "op") != "process-session" || protocol.text(placed.fields, "session") != grant.session) {
+    return cloudWords.NOT_THIS_SESSION
+  }
+  const args = ciArguments(operatorCaller.processArgv(asker.pid))
+  return args == null ? cloudWords.NOT_PLAIN_CI : args
 }
 
 function budgetRequest(entry: Held, given: string[]): BudgetRun {
