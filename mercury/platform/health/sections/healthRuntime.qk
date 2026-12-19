@@ -181,10 +181,6 @@ function crashReports(): healthReport.CheckResult uses files, shell {
   return { status: "info", evidence: `${reports.length} recent \u{b7} newest: ${newest.at} ${newest.origin}${newest.component != null ? ` in ${newest.component}` : ""} \u{2014} ${newest.message.slice(0, 60)}${at != "" ? ` \u{b7} ${at}` : ""} \u{b7} ${crashReport.crashReportDirDisplay()}` }
 }
 
-<<<<<<< Updated upstream
-=======
-
->>>>>>> Stashed changes
 function nodeCheck(): healthReport.CheckResult uses files, shell {
   const pack = optionalAdapters.carriedPack("node")
   if (pack == null) {
