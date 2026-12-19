@@ -82,7 +82,7 @@ src/sessions/mneme/memoryCitations.ts -> mercury/sessions/mneme/memoryCitations.
 src/sessions/instructions/projectInstructionWriter.ts -> mercury/sessions/instructions/projectInstructionWriter.qk
 src/sessions/notices/unreadLedger.ts -> mercury/sessions/notices/unreadLedger.qk
 src/sessions/mneme/mnemeSimilarity.ts -> mercury/sessions/mneme/mnemeSimilarity.qk
-src/sessions/transcripts/transcriptEntries.ts -> mercury/sessions/transcripts/transcriptEntries.qk (SessionListing, compareSessionListings, sortSessionListings; the record entry shapes live in transcriptMessages.qk)
+src/sessions/transcripts/transcriptEntries.ts -> mercury/sessions/transcripts/transcriptEntries.qk (SessionListing, compareSessionListings, sortSessionListings; transcriptMessages.qk keeps the structured tool input and its original spelling when they differ)
 src/sessions/mneme/mnemeConsolidate.ts -> mercury/sessions/mneme/mnemeConsolidate.qk
 src/sessions/project-intel-pins/contracts.ts -> mercury/sessions/project-intel-pins/projectIntelContracts.qk
 src/sessions/project-intel-pins/pins.ts -> mercury/sessions/project-intel-pins/pins.qk
