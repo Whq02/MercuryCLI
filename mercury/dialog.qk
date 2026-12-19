@@ -132,6 +132,7 @@ type Usage = {
   written5m?: int,
   written1h?: int,
   stated?: string,
+  statedCost?: string,
   context?: int,
 }
 

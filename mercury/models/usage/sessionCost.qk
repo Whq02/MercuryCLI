@@ -59,6 +59,15 @@ function pricingModel(requested: string, served: string | null): string uses fil
   return basis.ok && basis.value == "recorded" ? served : requested
 }
 
+function statedCostUSD(stated: string): float | null {
+  if (stated == "") {
+    return null
+  }
+  const held = wirecore.parse(stated)
+  const ticks = catalogueBody.amount(wirecore.at(held, "ticks"))
+  return catalogueBody.amount(wirecore.at(held, "usd")) ?? (ticks == null ? null : ticks / 10000000000.0)
+}
+
 function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null) uses files, shell, screen, clock, random, secrets {
   const told = reply.usage
   const reads = max(told.cached, 0)
@@ -76,7 +85,7 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, w
   }
   const model = pricingModel(requested, reply.served)
   const credential = spendCredential.costCredential(model)
-  const price = catch modelCost.priceRequest(model, usage, null)
+  const price = catch modelCost.priceRequest(model, usage, statedCostUSD(told.statedCost ?? ""))
   if (price.ok) {
     const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, workload)
     if (settled.ok) {

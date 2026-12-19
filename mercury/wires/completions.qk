@@ -688,13 +688,17 @@ function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value,
   }
   const total = wirecore.number(usage, "total_tokens")
   const apart = (route.lane(family)?.outputFromTotal ?? false) && prompt >= 0 && completion >= 0 && total - prompt > completion
+  const written = later(wirecore.number(wirecore.at(usage, "prompt_tokens_details"), "cache_write_tokens"), state.usage.written)
   state.usage = {
     input: later(prompt, state.usage.input),
     output: later(apart ? total - prompt : completion, state.usage.output),
     cached: later(cached, state.usage.cached),
     reasoning: later(reasoning, state.usage.reasoning),
     total: family == "zai" ? -1 : later(total, state.usage.total),
-    written: -1
+    written,
+    written5m: written >= 0 ? written : null,
+    written1h: written >= 0 ? 0 : null,
+    statedCost: family == "melious" ? null : statedCost(usage) ?? state.usage.statedCost
   }
   out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
 }
@@ -712,6 +716,16 @@ function charged(mut state: Stream, chunk: json.Value, family: string) {
     }
   }
   state.usage = { ...state.usage, stated: json.stringify(stated) }
+}
+
+function statedCost(usage: json.Value): string | null {
+  for (const name of ["cost_usd", "cost", "cost_in_usd_ticks"]) {
+    const value = wirecore.at(usage, name)
+    if (value != null && (value.kind == "int" || value.kind == "decimal")) {
+      return `{"${name == "cost_in_usd_ticks" ? "ticks" : "usd"}":${json.stringify(value)}}`
+    }
+  }
+  return null
 }
 
 function later(seen: int, was: int): int {
