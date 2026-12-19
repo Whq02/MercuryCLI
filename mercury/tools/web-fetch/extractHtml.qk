@@ -149,6 +149,10 @@ function unwanted(tag: string, attributes: string): bool {
 }
 
 function extractMainHtml(source: string): Extracted {
+  return extractBody(source, false)
+}
+
+function extractBody(source: string, omitHeader: bool): Extracted {
   const clean = cleaned(source)
   let nodes: Block[] = [{ tag: "body", open: "", close: "", parts: [], parent: -1, dropped: false, landmark: false, text: 0, links: 0, markup: 0 }]
   let stack: int[] = [0]
@@ -196,7 +200,7 @@ function extractMainHtml(source: string): Extracted {
     const at = nodes.length
     nodes.push({
       tag, open: raw, close: "", parts: [], parent: current,
-      dropped: nodes[current].dropped || unwanted(tag, attributes),
+      dropped: nodes[current].dropped || omitHeader && tag == "header" || unwanted(tag, attributes),
       landmark: tag == "main" || tag == "article" || htmlText.readAttribute(attributes, "role") == "main",
       text: 0, links: 0, markup: units(raw)
     })

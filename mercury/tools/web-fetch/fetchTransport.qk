@@ -86,13 +86,13 @@ function looksLikePage(text: string): bool {
   return spaced && text.slice(at, at + 4).toLowerCase() == "html"
 }
 
-function checkRobots(url: webUrl.Url) uses files, shell, network, clock, random fails fetchErrors.FetchRefused | Egress {
+function checkRobots(url: webUrl.Url, until: int) uses files, shell, network, clock, random fails fetchErrors.FetchRefused | Egress {
   const origin = webUrl.origin(url)
   let rules = robotsHeld(origin, clock.now())
   if (rules == null) {
     let response: Fetched = blank()
     try {
-      response = fetchPage(`${origin}/robots.txt`, true, 0)
+      response = fetchPageUntil(`${origin}/robots.txt`, true, 0, until)
     } catch (e: fetchErrors.FetchRefused) {
       fail fetchErrors.FetchRefused { code: e.code, message: prompts.webFetchRobotsUnverified(e.message) }
     }
@@ -129,6 +129,10 @@ function header(headers: Map<string, string>, name: string): string {
 }
 
 function fetchPage(raw: string, robots: bool, depth: int): Fetched uses files, shell, network, clock, random fails fetchErrors.FetchRefused | Egress {
+  return fetchPageUntil(raw, robots, depth, 0)
+}
+
+function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetched uses files, shell, network, clock, random fails fetchErrors.FetchRefused | Egress {
   const url = webUrl.parse(raw)
   if (url == null) {
     fail Egress { message: prompts.WEB_FETCH_INVALID_URL }
@@ -142,7 +146,7 @@ function fetchPage(raw: string, robots: bool, depth: int): Fetched uses files, s
     fail fetchErrors.FetchRefused { code: 429, message: cooling(url, left) }
   }
   if (!robots && url.pathname != "/robots.txt") {
-    checkRobots(url)
+    checkRobots(url, until)
   }
   const wait = fetchPacing.turn(key, 0)
   if (wait > 0) {
@@ -150,14 +154,21 @@ function fetchPage(raw: string, robots: bool, depth: int): Fetched uses files, s
   }
   privateHost.metadataSafeAddresses(url)
   const href = webUrl.href(url)
+  const timeoutMs = until == 0 ? 60000 : until - clock.now()
+  if (timeoutMs <= 0) {
+    fail fetchErrors.FetchRefused { code: 0, message: fetchErrors.networkFailureClass("ETIMEDOUT") }
+  }
   let response: network.Response = { status: 0, headers: new Map(), body: "" }
   let cause = ""
   try {
-    response = network.request({ method: "GET", url: href, headers: { Accept: robots ? "text/plain" : "text/markdown, text/html, */*", "User-Agent": webUserAgent.webUserAgent() }, timeoutMs: 60000 })
+    response = network.request({ method: "GET", url: href, headers: { Accept: robots ? "text/plain" : "text/markdown, text/html, */*", "User-Agent": webUserAgent.webUserAgent() }, timeoutMs })
     if (response.body.length > (robots ? ROBOTS_MAX_BYTES : PAGE_MAX_BYTES)) {
       cause = "network failure (ERR_BAD_RESPONSE)"
     }
   } catch (e: network.TimedOut) {
+    if (until != 0) {
+      fail fetchErrors.FetchRefused { code: 0, message: fetchErrors.networkFailureClass("ETIMEDOUT") }
+    }
     cause = fetchErrors.networkFailureClass("ETIMEDOUT")
   } catch (e: network.Closed) {
     cause = fetchErrors.networkFailureClass("ECONNRESET")
@@ -199,7 +210,7 @@ function fetchPage(raw: string, robots: bool, depth: int): Fetched uses files, s
     if (!permittedFetchRedirect(href, next)) {
       return { redirect: true, url: href, status, statusText: "", headers: new Map(), body: "", originalUrl: href, redirectUrl: next }
     }
-    return fetchPage(next, robots, depth + 1)
+    return fetchPageUntil(next, robots, depth + 1, until)
   }
   return { redirect: false, url: href, status, statusText: metadataProxy.statusPhrase(status), headers: response.headers, body: response.body, originalUrl: "", redirectUrl: "" }
 }
