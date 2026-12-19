@@ -325,7 +325,7 @@ src/platform/native/cpuFloor.ts -> mercury/integrations/voice/transcriberEngine.
 src/platform/archive/vendorPack.ts -> not needed: today's packed vendor archive; vendor files are carried in the binary (carried) and laid out where they run
 src/platform/archive/unpackedVendor.ts -> not needed: as vendorPack.ts
 src/platform/environment/bundledMode.ts -> not needed: tells node's bundle from a source checkout
-src/platform/environment/platform.ts -> not needed: files.system() names the system
+src/platform/environment/platform.ts -> mercury/platform/environment/platform.qk (WSL read from /proc/version, as today's; the four branches that tell WSL from Linux use it: Grep's 60 s, tool batching's case fold, the alternate data stream ward, the snap PowerShell check)
 src/platform/node-runtime/nodePolicy.ts -> not needed: node's version floor
 src/platform/terminal/ansi.ts -> not needed: escape spellings the screen library writes itself (library/compositor, library/keys)
 src/platform/terminal/csi.ts -> not needed: as ansi.ts

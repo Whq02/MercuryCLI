@@ -149,6 +149,11 @@ function foldCaseInsensitivePath(filePath: string): string uses files {
   return system == "macos" || system == "windows" ? filePath.toLowerCase() : filePath
 }
 
+function foldHostCaseInsensitivePath(filePath: string): string uses files {
+  const host = platform.getPlatform()
+  return host == "macos" || host == "windows" || host == "wsl" ? filePath.toLowerCase() : filePath
+}
+
 const WINDOWS_SEPARATORS = regex.compile("[/\\\\]", "g")
 const POSIX_SEPARATORS = regex.compile("\\/", "g")
 const CYGDRIVE = regex.compile("^\\/cygdrive\\/([A-Za-z])(\\/.*)?\$", "s")

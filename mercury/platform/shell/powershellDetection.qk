@@ -43,7 +43,7 @@ function candidates(): string[] uses files, shell {
   const pwsh = which.whichSync("pwsh")
   const powershell = which.whichSync("powershell")
   let out: string[] = []
-  if (pwsh != null && files.system() == "linux" && isUnderSnap(pwsh)) {
+  if (pwsh != null && platform.getPlatform() == "linux" && isUnderSnap(pwsh)) {
     out = LINUX_NON_SNAP_CANDIDATES.filter(candidate => isFile(candidate) && !isUnderSnap(candidate))
   }
   if (pwsh != null) {

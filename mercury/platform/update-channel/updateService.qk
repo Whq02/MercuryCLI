@@ -200,6 +200,8 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
   let switched: installLayout.PointerSwitch = { previous: null, priorPrevious: null }
   try {
     switched = installLayout.switchCurrent(roots, check.version)
+  } catch (e: installLayout.PointerHeld) {
+    return refused("pointer", `pointer selection failed: ${installLayout.pointerHeldWords(e.path)}`, installLayout.pointerHeldRemedy(rerun()), true)
   } catch (e: files.NotFound | files.Denied) {
     return refused("pointer", `pointer selection failed: ${e.path} could not be written`, `the active installation is unchanged; rerun \`${rerun()}\``, true)
   }
@@ -247,7 +249,7 @@ function writeUpdateReceipt(roots: installLayout.LayoutRoots, startedAt: string,
   return path
 }
 
-function performRollback(roots: installLayout.LayoutRoots, progress: Progress): RollbackOutcome uses files, shell, screen {
+function performRollback(roots: installLayout.LayoutRoots, progress: Progress): RollbackOutcome uses files, shell, screen, clock {
   const lock = installLayout.acquireUpdateLock(roots)
   if (lock.state != "acquired") {
     return { state: "refused", from: null, to: "", reason: "another update is already running", remedy: "wait for it to finish; if it crashed, remove <versions>/.update.lock and retry" }
@@ -257,7 +259,7 @@ function performRollback(roots: installLayout.LayoutRoots, progress: Progress): 
   return outcome
 }
 
-function rollBack(roots: installLayout.LayoutRoots, progress: Progress): RollbackOutcome uses files, shell, screen {
+function rollBack(roots: installLayout.LayoutRoots, progress: Progress): RollbackOutcome uses files, shell, screen, clock {
   const current = installLayout.readCurrentVersion(roots)
   const previous = installLayout.readPreviousVersion(roots)
   if (previous == null) {
@@ -273,6 +275,8 @@ function rollBack(roots: installLayout.LayoutRoots, progress: Progress): Rollbac
   }
   try {
     installLayout.switchCurrent(roots, previous)
+  } catch (e: installLayout.PointerHeld) {
+    return { state: "refused", from: current, to: "", reason: `pointer selection failed: ${installLayout.pointerHeldWords(e.path)}`, remedy: installLayout.pointerHeldRemedy(`${product.binaryName()} update --rollback`) }
   } catch (e: files.NotFound | files.Denied) {
     return { state: "refused", from: current, to: "", reason: `pointer selection failed: ${e.path} could not be written`, remedy: `the active installation is unchanged; rerun \`${product.binaryName()} update --rollback\`` }
   }
