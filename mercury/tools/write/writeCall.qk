@@ -166,7 +166,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
   }
 }
 
-function validateInput(given: json.Value, use: tool.Use): string uses files, shell, random, clock, screen {
+function validateInput(given: json.Value, use: tool.Use): string uses network, files, shell, random, clock, screen {
   const filePath = text(given, "file_path")
   const cwd = filesCwd.getCwd(use.seat)
   try {

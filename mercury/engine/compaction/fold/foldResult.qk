@@ -5,6 +5,7 @@ type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, 
 type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
 
 type FoldResult = {
+  fromMessageId?: string,
   summary: string,
   folded: int,
   kept: int,
@@ -29,6 +30,9 @@ function foldNote(at: int, result: FoldResult): string {
   const facts = result.facts
   let out: string[] = [`{"kind":"fold","at":${at}`]
   transcriptsWriter.text("summary", result.summary, out)
+  if (result.fromMessageId != null) {
+    transcriptsWriter.text("fromMessageId", result.fromMessageId, out)
+  }
   out.push(`,"folded":${result.folded},"kept":${result.kept},"rounds":${facts.rounds},"tail":${facts.tail},"budget":${facts.budget}`)
   transcriptsWriter.text("reason", facts.reason, out)
   out.push(`,"before":${facts.before},"after":${facts.after}`)

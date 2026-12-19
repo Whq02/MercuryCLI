@@ -3600,7 +3600,8 @@ function sqliteStillPresent(table: string): string { return `The row of "${table
 const SQLITE_DELETE_CONTENT = "SQLite row deletion requires content \"DELETE\"; empty content never deletes a row."
 const SQLITE_DELETION_ONE_ROW = "A SQLite deletion names one row followed by #delete."
 function sqliteDeletionReach(parts: string): string { return `Other rows may change with it: ${parts}.` }
-function sqliteRowDeleted(path: string): string { return `Deleted one SQLite row at ${path}; the row is absent on read-back.` }
+function sqliteOtherRowsChanged(n: int): string { return n > 0 ? `${n} other row${n == 1 ? "" : "s"} changed with it` : "" }
+function sqliteRowDeleted(path: string, changed: string): string { return `Deleted one SQLite row at ${path}; the row is absent on read-back.${changed == "" ? "" : ` ${changed} through foreign keys or triggers.`}` }
 function sqliteRowNotDeleted(path: string): string { return `Row not found at ${path}; nothing was deleted.` }
 function feedbackTitleSystem(formName: string): string { return `Generate a concise, technical issue title (max 80 chars) for this ${formName} about Mercury, a terminal software-development harness.\nNo prefix, no brackets, no trailing period \u{2014} the title starts with the subject.\nBe specific and use technical vocabulary. For long error messages, extract the key error. Be direct \u{2014} no filler.\nIf the issue cannot be determined, answer exactly: Report needs triage.\nAny model API errors mentioned come from the configured provider.\nYour response is used directly as the title with no commentary.\nExamples:\nScroll position resets when a background task completes\nTypeError in transcript renderer on empty tool result\nStartup takes 8s with large session index` }
 function archiveEntryTooLargeUncompressed(name: string, size: string, most: string): string { return `Archive entry "${name}" (${size} uncompressed) exceeds the maximum allowed entry size (${most}).` }

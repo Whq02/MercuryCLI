@@ -56,7 +56,7 @@ function refusedRewind(mode: string, refusal: string, detail: string): json.Valu
   return { kind: "map", map: out }
 }
 
-function rewindSession(sessionId: string, mode: string, userMessageId: string, dryRun: bool, fileRestore: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
+function rewindSession(sessionId: string, mode: string, userMessageId: string, dryRun: bool, fileRestore: json.Value, instructions?: string): json.Value uses files, shell, screen, network, clock, random, secrets {
   const rec = seatState.liveRecordBySession(sessionId)
   if (rec == null) {
     return refusedRewind(mode, "unknown-session", "no live worker record owns this session")
@@ -81,6 +81,9 @@ function rewindSession(sessionId: string, mode: string, userMessageId: string, d
   } else {
     params.set("user_message_id", jsonvalue.text(userMessageId))
     params.set("mode", jsonvalue.text(mode))
+    if (mode == "summarize") {
+      params.set("instructions", jsonvalue.text(instructions ?? ""))
+    }
     if (dryRun) {
       params.set("dry_run", { kind: "bool", bool: true })
     }

@@ -160,13 +160,13 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
   let asked = item.parts
-  if (item.kind == "prompt" && item.text.startsWith("/")) {
+  if (item.kind == "summarize" || (item.kind == "prompt" && item.text.startsWith("/"))) {
     let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
     chat.listen()
-    const answer = submitLine.commanded(chatting, item.text)
+    const answer = item.kind == "summarize" ? compactCommand.call(item.text, chatting, item.fromMessageId) : submitLine.commanded(chatting, item.text)
     const said = wrap.plain(chat.listened().join("\n")).trim()
     if (answer != "raw") {
-      runnerRows.commanded(item.text.split(" ")[0], said, clock.now())
+      runnerRows.commanded(item.kind == "summarize" ? "/compact" : item.text.split(" ")[0], said, clock.now())
       runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now(), crew.working())
       runnerPorts.landed()
       runnerModel.applyHeld()

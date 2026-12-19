@@ -547,7 +547,8 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   if (note.kind != "fold") {
     return
   }
-  let past = transcriptsFold.recall(text)
+  const folded = transcriptsFold.fold(text, note.fromMessageId)
+  let past = folded.past
   foldResult.recalled(past, note)
   let compact: Map<string, json.Value> = new Map()
   compact.set("trigger", note.trigger ?? "manual")
@@ -577,6 +578,16 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   }
   const kept = note.ledger
   const uuid = kept == null ? transcriptMessages.mint() : kept.boundary
+  const prefix = folded.prefix
+  if (note.fromMessageId != null) {
+    if (prefix == null) {
+      fail json.Mismatch
+    }
+    compact.set("summarizeMetadata", entryCodec.value({ messagesSummarized: note.folded, userContext: note.live?.focus ?? "", direction: "from" }))
+    if (prefix.length > 0) {
+      compact.set("preservedSegment", entryCodec.value({ headUuid: prefix[0], anchorUuid: uuid, tailUuid: prefix[prefix.length - 1], keptUuids: entryCodec.list(prefix.map(id => jsonvalue.text(id))) }))
+    }
+  }
   boundary.set("uuid", uuid)
   boundary.set("level", "info")
   boundary.set("compactMetadata", entryCodec.value(compact))

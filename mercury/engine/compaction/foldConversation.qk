@@ -14,6 +14,7 @@ type FoldInput = {
   ledger: foldLedger.FoldLedger | null,
   instructions: string,
   auto: bool,
+  partial?: bool,
   refold: foldResult.RefoldInfo | null,
   overflow: overflowSignal.OverflowSignal | null,
   zone: localtime.Zone
@@ -128,12 +129,12 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   if (bar != null && input.entries.length == 0 && fixed + meter.carry >= bar) {
     fail foldLimits.Failed { message: obligationsOverThresholdMessage(fixed + meter.carry, ceiling ?? bar), cause: "error" }
   }
-  const newestMessageFollows = input.carry.length > 0
+  const newestMessageFollows = input.partial != true && input.carry.length > 0
   let ask: verbatimTail.Ask | null = null
-  if (!newestMessageFollows) {
+  if (!newestMessageFollows && input.partial != true) {
     ask = turnAsk.turnAskOf(history, input.openerAt)
   }
-  const keepTail = verbatimTail.isMercuryFoldKeepTailEnabled()
+  const keepTail = input.partial != true && verbatimTail.isMercuryFoldKeepTailEnabled()
   const tokenBudget = autoFoldWindow.getFoldTailTokenBudget(seated, null)
   const start = firstWorking(history)
   const fitsUnder = makeFitsUnder({ messages: history, turnAsk: ask, density })

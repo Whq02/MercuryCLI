@@ -14,6 +14,9 @@ function rewind(id: string, req: connectorTypes.RewindRequestV1, now: int): conn
     }
   } else {
     frame.set("mode", req.mode)
+    if (req.instructions != null) {
+      frame.set("instructions", req.instructions)
+    }
   }
   if (req.dryRun == true) {
     frame.set("dryRun", true)

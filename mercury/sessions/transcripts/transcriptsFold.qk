@@ -1,6 +1,6 @@
 type Ask = { turn: int, line: string, own: bool }
 
-type Folded = { past: transcriptReader.Past, own: bool }
+type Folded = { past: transcriptReader.Past, own: bool, prefix?: string[] }
 
 type FoldState = {
   past: transcriptReader.Past,
@@ -48,10 +48,10 @@ function freshFold(): FoldState {
   return { past: transcriptReader.empty(), rows: new Map(), order: [], bridge: new Map(), prunes: [], asking: null, turns: 0, ownLast: false, snapshots: new Map(), turnEnd: null, turnOpen: false }
 }
 
-function fold(text: string): Folded fails json.BadJson | json.Mismatch {
+function fold(text: string, until?: string): Folded fails json.BadJson | json.Mismatch {
   let st = freshFold()
   stepAll(st, text)
-  return finished(st)
+  return finished(st, until)
 }
 
 function stepAll(mut st: FoldState, text: string) fails json.BadJson | json.Mismatch {
@@ -147,7 +147,7 @@ function step(mut st: FoldState, entry: Map<string, json.Value>) fails json.BadJ
   }
 }
 
-function finished(st: FoldState): Folded fails json.BadJson | json.Mismatch {
+function finished(st: FoldState, until?: string): Folded fails json.BadJson | json.Mismatch {
   let past = st.past
   let g = rowGraph.build(st.rows, st.order)
   rowGraph.finish(g)
@@ -170,6 +170,18 @@ function finished(st: FoldState): Folded fails json.BadJson | json.Mismatch {
     history = pruneToolResults.pruned(history, replaced)
   }
   past.history = history
+  if (until != null) {
+    let prefix: string[] = []
+    for (const row of chain) {
+      const id = rowGraph.uuidOf(row)
+      if (id == until) {
+        return { past, own: st.ownLast, prefix }
+      }
+      if (id != "" && !rowGraph.isFoldBoundary(row)) {
+        prefix.push(id)
+      }
+    }
+  }
   return { past, own: st.ownLast }
 }
 

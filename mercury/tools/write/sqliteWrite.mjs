@@ -256,7 +256,7 @@ function run(input) {
       const state = readSqliteRowState(db, hostPath, table, selector)
       const { schema, identity, text } = state
       const found = state.row !== null
-      if (expected && (expected.schema !== schema || expected.identity !== identity)) return { stale: true }
+      if (expected && (expected.schema !== schema || (expected.identity ?? null) !== identity)) return { stale: true }
       const changes = wanted === null ? [] : plannedRowChanges(state, table, wanted)
       const same = found && wanted !== null && changes.length === 0
       if (!mutate || same || (op === 'delete' && !found)) {

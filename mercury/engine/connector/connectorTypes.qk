@@ -71,7 +71,7 @@ type McpToolsV1 = { server: string, state: string, tools: McpToolEntryV1[], omit
 
 type CheckpointFactsV1 = { capture: "on" | "off" | "unknown", restorable: string[], files?: string[], undo?: string }
 
-type RewindRequestV1 = { userMessageId: string, mode: string, dryRun?: bool, filePath?: string, undo?: bool }
+type RewindRequestV1 = { userMessageId: string, mode: string, instructions?: string, dryRun?: bool, filePath?: string, undo?: bool }
 
 type RewindReceiptV1 = { outcome: string, mode: string, refusal?: string, detail?: string, dryRun?: bool, code?: string, conversation?: json.Value }
 

@@ -37,9 +37,15 @@ function failureLine(e: foldLimits.Failed): string {
   return `Error during compaction: ${e.message}`
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const past = transcriptReader.past(chatting.kept.record)
-  const history = past.history
+  const partial = fromMessageId != null
+  const start = fromMessageId == null ? 0 : controlHandlers.operatorTurnAt(past.history, fromMessageId)
+  if (start < 0) {
+    return refused(args, chatting, "that point is not in this session's conversation")
+  }
+  const history = partial ? past.history.slice(start) : past.history
+  const prefix = past.history.slice(0, start)
   if (history.length == 0) {
     return refused(args, chatting, foldLimits.NO_MESSAGES_TO_FOLD)
   }
@@ -57,7 +63,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   const previous = past.entries.length == 0 ? null : past.entries[past.entries.length - 1].retired ?? null
   const rows = foldLedger.rowsOf(history)
   const memoryText = foldRetirement.previewFoldMemoryText({ history, rows, previous, owner, epoch: max(contextEpochs.getContextEpoch(owner).epoch, priorLedger == null ? 0 : priorLedger.epoch) + 1, records: foldLedger.totalsThrough(priorLedger).records + rows.length, aborted: false, crewmate: "" })
-  const projected = projection.projectManualFold(history, meter, past.now, memoryText, {
+  const projected = partial ? null : projection.projectManualFold(history, meter, past.now, memoryText, {
     keepTail: verbatimTail.isMercuryFoldKeepTailEnabled(),
     tokenBudget,
     density,
@@ -80,30 +86,31 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     seat: "",
     request,
     history,
-    carry: [],
-    entries: past.entries,
-    now: past.now,
+    carry: prefix,
+    partial,
+    entries: partial ? [] : past.entries,
+    now: partial ? "" : past.now,
     rules: past.rules,
     asked: past.asked,
     openerAt: -1,
     ledger: past.ledger,
     instructions: args,
     auto: false,
-    refold: { isRefold: false, turnsSincePreviousFold: -1, autoFoldThreshold: ceiling, previousFoldTurnId: "", mustShrink: true },
+    refold: { isRefold: false, turnsSincePreviousFold: -1, autoFoldThreshold: ceiling, previousFoldTurnId: "", mustShrink: !partial },
     overflow: null,
     zone: localtime.load()
   }) catch (e: foldLimits.Failed) {
     const line = failureLine(e)
     foldStatusAndRestore.ended("", e.cause == "abort" ? "cancelled" : "failed", clock.now(), line, null)
-    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+    chat.settled(past.history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
     return refused(args, chatting, line)
   }
   const now = clock.now()
   const keptRows = result.ledger.keptRecordIds.length
-  const landed: foldResult.FoldResult = { ...result, facts: { ...result.facts, live: { summarized: max(0, result.handedIn - keptRows), kept: keptRows, focus: args.trim() } } }
+  const landed: foldResult.FoldResult = { ...result, fromMessageId, facts: { ...result.facts, live: { summarized: max(0, result.handedIn - keptRows), kept: keptRows, focus: args.trim() } } }
   if (!foldResult.folded(chatting.kept, now, landed)) {
     foldStatusAndRestore.ended("", "failed", now, "the record could not be written", null)
-    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), now)
+    chat.settled(past.history, providerUsage.activeSourceUsage(chatting.selector), now)
     return refused(args, chatting, "Error during compaction: the record could not be written")
   }
   foldWarningSuppression.suppressFoldWarning()

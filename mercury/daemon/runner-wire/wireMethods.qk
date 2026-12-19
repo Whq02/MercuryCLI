@@ -66,7 +66,7 @@ type SetKitParams = { kit: json.Value }
 
 type SetKitResult = { applied: bool, connected: string[], disconnected: string[], errors: Map<string, string> }
 
-type RewindParams = { user_message_id: string, mode: "code" | "conversation" | "both", dry_run?: bool }
+type RewindParams = { user_message_id: string, mode: "code" | "conversation" | "both" | "summarize", instructions?: string, dry_run?: bool }
 
 type FileRestoreParams = { action: "restore", user_message_id: string, file_path: string, dry_run?: bool } | { action: "undo", user_message_id: string, dry_run?: bool }
 

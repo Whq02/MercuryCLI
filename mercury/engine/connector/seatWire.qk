@@ -208,7 +208,7 @@ function factsAccepted(raw: Map<string, json.Value>): bool {
 function rewindAccepted(raw: Map<string, json.Value>): bool {
   const outcome = entryCodec.str(raw.get("outcome") ?? null)
   const mode = entryCodec.str(raw.get("mode") ?? null)
-  return (outcome == "applied" || outcome == "refused" || outcome == "noop") && (mode == "code" || mode == "conversation" || mode == "both")
+  return (outcome == "applied" || outcome == "refused" || outcome == "noop") && (mode == "code" || mode == "conversation" || mode == "both" || mode == "summarize")
 }
 
 function fromWire(raw: json.Value, spec: WireSpec): json.Value {

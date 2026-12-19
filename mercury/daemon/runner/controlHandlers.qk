@@ -34,6 +34,13 @@ function handleRewindSession(params: json.Value): json.Value uses files, shell, 
   if (turnIndex == -1) {
     return refusedRewind(mode, "not-found", "that point is not in this session's conversation")
   }
+  if (mode == "summarize") {
+    const instructions = wirecore.text(params, "instructions").trim()
+    if (!dryRun && instructions != "") {
+      runnerPorts.enqueue({ id: "", kind: "summarize", text: instructions, parts: [], priority: "now", at: clock.now(), fromMessageId: id })
+    }
+    return { kind: "map", map: { mode: jsonvalue.text(mode), outcome: jsonvalue.text(instructions == "" ? "noop" : "applied") } }
+  }
   const wantsCode = mode == "code" || mode == "both"
   const wantsConversation = mode == "conversation" || mode == "both"
   if (wantsConversation) {

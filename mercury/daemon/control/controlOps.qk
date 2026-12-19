@@ -480,10 +480,10 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
     const sessionId = protocol.text(raw, "sessionId")
     const mode = protocol.text(raw, "mode")
     const userMessageId = protocol.text(raw, "userMessageId").slice(0, 128)
-    if (sessionId == "" || protocol.text(raw, "by") == "" || (mode != "code" && mode != "conversation" && mode != "both") || userMessageId == "") {
-      return protocol.refusal("EUNKNOWN", "sessionRewind requires { sessionId, by, mode: code|conversation|both, userMessageId }")
+    if (sessionId == "" || protocol.text(raw, "by") == "" || (mode != "code" && mode != "conversation" && mode != "both" && mode != "summarize") || userMessageId == "") {
+      return protocol.refusal("EUNKNOWN", "sessionRewind requires { sessionId, by, mode: code|conversation|both|summarize, userMessageId }")
     }
-    return rewound(op, seatVerbs.rewindSession(sessionId, mode, userMessageId, protocol.flag(raw, "dryRun"), null))
+    return rewound(op, seatVerbs.rewindSession(sessionId, mode, userMessageId, protocol.flag(raw, "dryRun"), null, protocol.text(raw, "instructions")))
   }
   if (op == sessionVerbs.daemonOp("fileRestore")) {
     const sessionId = protocol.text(raw, "sessionId")

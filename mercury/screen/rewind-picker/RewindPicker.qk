@@ -24,7 +24,7 @@ const DRY = "dry "
 const VIEW = "view"
 const BRANCH = "branch "
 const RERUN = "rerun "
-const SUMMARY = "summarize"
+const SUMMARY = "summarize "
 const CONVERSATION_DESCRIPTION = "The conversation winds back to before this point \u{2014} later messages leave the model's view (the transcript keeps them)"
 const COMPLETE_TAG_MARKERS = ["<local-command-stdout>", "<local-command-stderr>", "<bash-stdout>", "<bash-stderr>", "<task-notification>", "<tick>"]
 const CREWMATE_PREFIX = "<crewmate-message"
@@ -152,7 +152,7 @@ function press(s: State, key: keys.Key, columns: int): Pressed {
   }
   if (s.phase == "summarize") {
     if (key.name == "enter" && !key.shift && !key.alt) {
-      return s.feedback.text.trim() == "" ? kept({ ...s, phase: "confirm" }) : { state: null, order: SUMMARY }
+      return s.feedback.text.trim() == "" ? kept({ ...s, phase: "confirm" }) : { state: { ...s, busy: true }, order: `${SUMMARY}${json.stringify({ id: idOf(chosen(s)), instructions: s.feedback.text.trim() })}` }
     }
     const changed = input.apply(s.feedback, key, max(30, columns - 8), BaseTextInput.look("", "", SelectInputOption.INPUT_ROWS, BaseTextInput.OWN_INK))
     return kept({ ...s, feedback: changed.input })
