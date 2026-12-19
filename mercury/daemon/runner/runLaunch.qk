@@ -100,10 +100,14 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   if (!input) {
     runnerPorts.closeInput()
   }
-  structuredIO.openRows(p, input)
+  const document = commandLine.text(given, "format") == "json"
+  structuredIO.openRows(p, input, document)
   const status = turnDriver.drive(p)
   dapActor.reap()
   lspActor.reap()
+  if (document) {
+    return structuredIO.writeDocument(status)
+  }
   return status == 0 && !input && !runnerRows.completed() ? 1 : status
 }
 
