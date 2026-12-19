@@ -60,13 +60,13 @@ src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eva
 src/tools/engines/eval-kernels/contracts.ts -> mercury/tools/engines/eval-kernels/evalContracts.qk
 src/tools/engines/eval-kernels/kernelManager.ts -> mercury/tools/engines/eval-kernels/kernelManager.qk (what is kept between programs is `keep`'s values; the budget, the wall ceiling, the notes and the spill are in mercury/codemode.qk; no journal of kernels: the shell door's warden ends a program with its session)
 src/tools/engines/eval-kernels/jsonExtract.ts -> mercury/tools/engines/eval-kernels/jsonExtract.qk
-src/tools/engines/eval-kernels/protocol.ts -> mercury/codemode.qk (folded)
+src/tools/engines/eval-kernels/protocol.ts -> mercury/tools/engines/eval-kernels/evalProtocol.qk
 src/tools/engines/eval-kernels/outputSink.ts -> mercury/tools/engines/eval-kernels/outputSink.qk
 src/tools/engines/eval-kernels/pyRunnerSource.ts -> mercury/tools/engines/eval-kernels/pyRunnerSource.py
 src/tools/engines/eval-kernels/jsRunnerSource.ts -> mercury/tools/engines/eval-kernels/jsRunnerSource.mjs
 src/tools/engines/eval-kernels/jsCellTransform.ts -> mercury/tools/engines/eval-kernels/jsRunnerSource.mjs (the embedded lexical transform)
 src/tools/engines/eval-kernels/jsKernelWords.ts -> mercury/tools/engines/eval-kernels/jsKernelWords.qk
-src/tools/engines/eval-kernels/procKernel.ts -> not needed: code mode's language is Quicksilver here
+src/tools/engines/eval-kernels/procKernel.ts -> mercury/tools/engines/eval-kernels/procKernel.qk
 src/tools/engines/eval-kernels/kernelEnv.ts -> mercury/tools/engines/eval-kernels/kernelEnv.qk
 src/tools/engines/eval-kernels/bridgeProgress.ts -> not needed: code mode's language is Quicksilver here
 src/tools/skill/SkillTool.ts -> mercury/tools/skill/SkillTool.qk
