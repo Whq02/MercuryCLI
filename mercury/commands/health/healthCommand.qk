@@ -140,7 +140,7 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
   const cert = run.cert
   if (cert == null) {
     const why = run.why == "" ? "" : ` \u{b7} ${run.why}`
-    return { rows: [], line: run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}`, mercuryPalette.FAINT), hint: footer(0, 0) }
+    return { rows: [], status: run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}`, mercuryPalette.FAINT), line: "", hint: footer(0, 0) }
   }
   const checks = healthCertCore.flattenChecks(cert.sections)
   const cursor = max(0, min(request.position, checks.length - 1))
@@ -157,7 +157,7 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
       last = i
     }
   }
-  const from = max(0, min(max(0, first - 2), all.length - budget))
+  const from = cursor == 0 ? 0 : max(0, min(max(0, first - 2), all.length - budget))
   const shown = all.slice(from, from + budget).map(line => line.text)
   return { rows: popupList.PopupListViewport(shown, geometry.inner, from, all.length - from - shown.length), status: "", line: countsLine(checks), subtitle: badge(cert.verdict), hint: footer(checks.length, cursor) }
 }
