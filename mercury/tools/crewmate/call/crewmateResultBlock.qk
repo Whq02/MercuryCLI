@@ -2,7 +2,7 @@ const RESULT_WHOLE_CHARS = 100000
 
 type Launched = { agentId: string, agentName: string, modelNote: string, outputFile: string, canReadOutputFile: bool, backgroundReason: string }
 
-type Finished = { status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, costUSD: float, unpricedTurns: int, contextTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, kept: string, lastCalls: string[] }
+type Finished = { billingSources?: crewBilling.Source[], status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, costUSD: float, unpricedTurns: int, contextTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, kept: string, lastCalls: string[] }
 
 function continuationHint(agentId: string, name: string): string {
   return prompts.crewmateContinuationHint(agentId, name)
@@ -86,6 +86,9 @@ function finishedOutput(f: Finished): json.Value {
   out.set("totalDurationMs", { kind: "int", int: f.durationMs })
   out.set("totalTokens", { kind: "int", int: f.totalTokens })
   out.set("costUSD", sessionCost.amount(f.costUSD))
+  if (f.billingSources != null && f.billingSources.length > 0) {
+    out.set("billingSources", wirecore.parse(json.stringify(f.billingSources)))
+  }
   out.set("unpricedTurns", { kind: "int", int: f.unpricedTurns })
   out.set("contextTokens", { kind: "int", int: f.contextTokens })
   return { kind: "map", map: out }

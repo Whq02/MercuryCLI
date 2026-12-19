@@ -6,7 +6,7 @@ type RelayWaiting = { calls: int, spentUsd: float, heldUsd: float }
 
 type ModelRelay = { id: int, socket: string, bodyLimitBytes: int }
 
-type RelayUsage = { model: string, costUSD: float, usage: modelCost.UsageLike }
+type RelayUsage = { model: string, sentOn?: string, costUSD: float, usage: modelCost.UsageLike }
 
 type RelayWatch = {
   running?: (() => bool uses files, shell),
@@ -734,7 +734,7 @@ function serve(id: int, relay: Relay, serial: int, fd: int, admitted: Admitted) 
   }
   const told = watchOf(id)?.usage
   if (told != null && reported) {
-    told({ model, costUSD: spent[0].costUSD, usage })
+    told({ model, sentOn: reply.sentOn, costUSD: spent[0].costUSD, usage })
   }
   frame(serial, { kind: "end", reply, spend: spent })
   closeForward(serial)
