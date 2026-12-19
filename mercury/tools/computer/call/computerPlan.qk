@@ -328,10 +328,14 @@ function planOf(owner: string, history: dialog.Turn[], input: computerSchema.Com
   return { kind: "plan", plan: { point, target, chord, modifiers, beforeTree: null, beforeLimits: null, observe, captcha: "none", element: null, scrolled: null, clipped: [], screens: null, aimed: null, returned: null, centre } }
 }
 
+function needsLayout(input: computerSchema.ComputerInput): bool {
+  return input.ref != null || input.target != null || input.toTarget != null || input.action == "scroll"
+}
+
 function limitsOf(input: computerSchema.ComputerInput, reach: bool): desktopDriver.DesktopTreeLimits {
   const depth = min(computerWords.wholeOf(input.depth, reach ? computerSchema.TREE_DEPTH_CAP : computerSchema.TREE_DEPTH_DEFAULT), computerSchema.TREE_DEPTH_CAP)
   const count = min(computerWords.wholeOf(input.limit, reach ? computerSchema.TREE_LIMIT_CAP : computerSchema.TREE_LIMIT_DEFAULT), computerSchema.TREE_LIMIT_CAP)
-  return { depth, count, scope: "window" }
+  return { depth, count, scope: "window", withLayout: needsLayout(input) }
 }
 
 function elementSight(element: desktopDriver.DesktopTreeElement): captcha.CaptchaSight {
@@ -357,7 +361,7 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
   const walk = fastRoad.treeWalkOf(tree.value, limitsOf(input, fullReach), started)
   const part = tree.value
   let whole = part
-  const further: desktopDriver.DesktopTreeLimits = { depth: computerSchema.TREE_DEPTH_REACH, count: computerSchema.TREE_LIMIT_REACH, scope: "window" }
+  const further: desktopDriver.DesktopTreeLimits = { withLayout: true, depth: computerSchema.TREE_DEPTH_REACH, count: computerSchema.TREE_LIMIT_REACH, scope: "window" }
   if (input.ref == null && (input.target != null || input.toTarget != null) && part.truncated && part.reason == null) {
     const deeper = driver.accessibilityTree(front, further)
     if (deeper.state != "ok" && deeper.error.kind == "aborted") {
@@ -381,7 +385,8 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
   plan.beforeLimits = whole == part ? null : further
   const scrollsInto = input.action != "scroll"
   plan.clipped = []
-  if (input.ref != null || input.target != null || input.toTarget != null || input.action == "scroll") {
+  plan.screens = whole.layout ?? null
+  if (needsLayout(input) && plan.screens == null) {
     const displays = driver.displays()
     plan.screens = displays.state == "ok" ? { displays: displays.value.displays, spanning: displays.value.spanning ?? true } : null
   }
