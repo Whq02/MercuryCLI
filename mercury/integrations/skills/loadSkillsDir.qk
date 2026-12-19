@@ -695,8 +695,7 @@ function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string 
     return extensionCommands.extensionPrompt(skill, args, use)
   }
   if (skill.loadedFrom == "bundled") {
-    const history: dialog.Turn[] = []
-    return bundledSkills.bundledPrompt(skill, args, history)
+    return bundledSkills.bundledPrompt(skill, args, use.history)
   }
   let content = skill.skillRoot != "" ? prompts.baseDirLine(skill.skillRoot) + skill.markdown : skill.markdown
   content = argumentSubstitution.substituteArguments(content, args, true, skill.argNames)

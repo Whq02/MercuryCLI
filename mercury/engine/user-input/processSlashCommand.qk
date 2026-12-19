@@ -129,6 +129,12 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
   const list = commands.builtinCommands()
   const command = commands.findCommand(parsed.commandName, list)
   if (command == null) {
+    const skill = skillCall.findCommand(parsed.commandName, loadSkillsDir.skillCommands(filesCwd.getOriginalCwd()))
+    if (skill != null) {
+      typedAs(parsed.commandName)
+      chatting.status = 0
+      return skilled(skill, parsed.commandName, parsed.args, chatting)
+    }
     if (!looksLikeCommand(parsed.commandName) || isExistingPath(parsed.commandName)) {
       return "raw"
     }
@@ -156,6 +162,40 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     return "done"
   }
   return answer
+}
+
+function skilled(skill: loadSkillsDir.Skill, typed: string, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets {
+  const shown = commands.skillCommand(skill)
+  const name = commands.getCommandName(shown)
+  if (!skill.userInvocable) {
+    const refusal = `The ${skill.name} skill can only be invoked by the assistant. Ask for it by name instead.`
+    kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: refusal, answered: "user", caveat: true, asWritten: true }, refusal, chatting)
+    return "done"
+  }
+  if (commands.requiresArgument(shown) && args.trim() == "") {
+    return said(name, args, argumentHint.bareUsageLine(shown), false, chatting)
+  }
+  if (skill.context == "fork") {
+    chat.note(`/${typed} is not built yet \u{2014} waits for engine/user-input/processSlashCommand.runForkedPromptCommand`)
+    return "done"
+  }
+  const use: tool.Use = { id: "", seat: "", allowed: chatting.allowed, target: chatting.target, model: chatting.selector, offered: [], history: transcriptReader.history(chatting.kept.record) }
+  let expansion = ""
+  try {
+    expansion = loadSkillsDir.getPromptForCommand(skill, args, use)
+  } catch (e: promptShellExecution.MalformedCommand) {
+    return failed(name, args, e.message, chatting)
+  } catch (e: bundledSkills.NotYet) {
+    chat.note(`/${typed} is not built yet \u{2014} waits for ${e.asked}`)
+    return "done"
+  }
+  if (skill.hooks != null && skill.skillRoot != "") {
+    sessionHooks.registerSkillHooks(hookFire.scopeOf(""), skill.hooks, skill.name, skill.skillRoot)
+  }
+  processState.addInvokedSkill(skill.name, skill.source != "" ? skill.source : skill.name, expansion, null)
+  skillUsage.recordSkillUsage(skill.name)
+  chatting.prompted = [dialog.text(factories.formatCommandInputTags(name, args)), { kind: "text", id: "", text: expansion, meta: true }]
+  return "raw"
 }
 
 function prompted(command: commands.Command, args: string, prompt: string, mut chatting: chat.Chatting): Answer {
