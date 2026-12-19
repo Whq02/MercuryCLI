@@ -64,3 +64,24 @@ function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Fr
   inputs.settle(t, named, runtime, pack, false)
   return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter, doors: built.doors }
 }
+
+function verdict(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, prior: freshcheck.Receipt | null): front.Front uses files, clock fails NotFound | Denied {
+  let t = schema.empty([], target)
+  const timing = times.start(false)
+  shelf.open(t, sources, given, runtime, "")
+  if (t.error != "") {
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+    return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing, doors: [] }
+  }
+  t.whole = true
+  if (prior != null && freshcheck.apply(t, prior)) {
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
+    return { program: nothing, error: "", lacks: "", claims: false, meter: timing, doors: [], receipt: prior }
+  }
+  const answer = front.examine(t, true, false, timing, { path: "", at: 0, review: true })
+  if (answer.lacks != "" || answer.error != "" && prior != null) {
+    return program(sources, given, target, runtime, true, false, false, false, timing)
+  }
+  const checked = settled(t, runtime, t.catalog.length, answer)
+  return { program: checked.program, error: checked.error, lacks: checked.lacks, claims: checked.claims, meter: checked.meter, doors: checked.doors, receipt: answer.receipt }
+}

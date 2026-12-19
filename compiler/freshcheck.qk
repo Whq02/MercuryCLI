@@ -1,0 +1,121 @@
+type Receipt = { files: schema.Source[], starts: int[], links: string[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
+
+type Sources = { before: schema.Source[], now: schema.Source[] }
+
+type Job = { start: int, end: int }
+
+function record(t: schema.Tree, parsed: int): Receipt {
+  return { files: t.files, starts: t.starts, links: probe.links(t, parsed), changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
+}
+
+function batch(tree: Sources, job: Job): int[] {
+  let changed: int[] = []
+  for (let i = job.start; i < job.end; i += 1) {
+    if (tree.before[i].text != tree.now[i].text) {
+      changed.push(i)
+    }
+  }
+  return changed
+}
+
+function edits(tree: Sources): Map<int, bool> uses clock {
+  let jobs: Job[] = []
+  let start = 0
+  let size = 0
+  for (let i = 0; i < tree.now.length; i += 1) {
+    size += tree.now[i].text.length
+    if (size >= 1048576 || i + 1 == tree.now.length) {
+      jobs.push({ start: start, end: i + 1 })
+      start = i + 1
+      size = 0
+    }
+  }
+  let out: int[][] = []
+  for (const job of jobs) {
+    out.push(arena batch(tree, job))
+  }
+  let dirty: Map<int, bool> = new Map()
+  for (const group of out) {
+    for (const unit of group) { dirty.set(unit, true) }
+  }
+  return dirty
+}
+
+function dependents(mut dirty: Map<int, bool>, links: string[]) {
+  let heads: Map<int, int> = new Map()
+  let users: int[] = []
+  let prior: int[] = []
+  for (const line of links) {
+    const pieces = line.split("\t")
+    const user = parseInt(pieces[0])
+    const used = parseInt(pieces[2])
+    if (user != null && used != null) {
+      const tail = heads.get(used)
+      prior.push(tail == null ? -1 : tail)
+      heads.set(used, users.length)
+      users.push(user)
+    }
+  }
+  let queue = dirty.keys()
+  for (let i = 0; i < queue.length; i += 1) {
+    const first = heads.get(queue[i])
+    let edge = first == null ? -1 : first
+    while (edge >= 0) {
+      const caller = users[edge]
+      if (!dirty.has(caller)) {
+        dirty.set(caller, true)
+        queue.push(caller)
+      }
+      edge = prior[edge]
+    }
+  }
+}
+
+function shift(site: int, previous: int[], offsets: int[]): int {
+  if (site < 0) { return -1 }
+  let a = 0
+  let b = previous.length
+  while (a + 1 < b) {
+    const mid = (a + b) >> 1
+    if (previous[mid] <= (site >> 3)) { a = mid } else { b = mid }
+  }
+  return offsets[a] < 0 ? -1 : site + ((offsets[a] - previous[a]) << 3)
+}
+
+function translated(facts: Map<int, bool>, previous: int[], offsets: int[]): Map<int, bool> {
+  let kept: Map<int, bool> = new Map()
+  for (const site of facts.keys()) {
+    const at = shift(site, previous, offsets)
+    if (at >= 0) { kept.set(at, true) }
+  }
+  return kept
+}
+
+function apply(mut t: schema.Tree, old: Receipt): bool uses clock {
+  if (old.files.length != t.files.length || old.starts.length != t.files.length) { return false }
+  let offsets: int[] = []
+  let start = 0
+  for (let i = 0; i < t.files.length; i += 1) {
+    if (old.files[i].path != t.files[i].path || old.files[i].supplied != t.files[i].supplied) { return false }
+    offsets.push(start)
+    start += t.files[i].text.length + 1
+  }
+  let dirty = edits({ before: old.files, now: t.files })
+  if (dirty.size == 0) { return true }
+  dependents(dirty, old.links)
+  for (const unit of dirty.keys()) { offsets[unit] = -1 }
+  t.changing = translated(old.changing, old.starts, offsets)
+  t.waits = translated(old.waits, old.starts, offsets)
+  t.changed = translated(old.changed, old.starts, offsets)
+  t.shared = translated(old.shared, old.starts, offsets)
+  for (const site of old.floated.keys()) {
+    const at = shift(site, old.starts, offsets)
+    const cause = shift(old.floated[site], old.starts, offsets)
+    if (at >= 0 && cause >= 0) { t.floated.set(at, cause) }
+  }
+  for (const site of old.inferred.keys()) {
+    const at = shift(site, old.starts, offsets)
+    if (at >= 0) { t.inferred.set(at, old.inferred[site]) }
+  }
+  return false
+}
