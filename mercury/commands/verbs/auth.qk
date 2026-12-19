@@ -375,19 +375,10 @@ function statusAction(operands: string[], given: Map<string, string[]>): int use
   return routedPresent ? 0 : 1
 }
 
-function logoutAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, clock, random, secrets {
+function logoutAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, clock, random, secrets, network {
   const raw = operands.at(0) ?? ""
   if (raw.trim() == "") {
-    let refused: string[] = []
-    modelRegistry.buildProviderSnapshot()
-    for (const slot of signedInRows()) {
-      if (slot.signedIn && !slot.envPinned) {
-        const outcome = signin.forgot(slot.kind == "api-key" ? route.login(slot.family) ?? slot.family : slot.family, slot.kind)
-        if (!outcome.mutated) {
-          refused.push(outcome.note)
-        }
-      }
-    }
+    const refused = logoutCommand.performLogout(false)
     if (refused.length > 0) {
       screen.error(refused.join("\n"))
       return 1
