@@ -528,15 +528,13 @@ function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | 
     ownerApp = attached
     ownerPid = pid
   } else {
-    const reply = answered(hostCall(hostAsk("ownTerminal"), null), "ownTerminal", NO_HOST_ANSWER)
-    if (reply.state != "ok") {
-      return { state: "error", error: reply.error }
-    }
-    const raw = json.parse<nativeHost.HostApp | null>(reply.value) catch {
-    return { state: "error", error: unreadable("ownTerminal") }
-  }
-    if (raw != null && raw.identity != "") {
-      terminal = application(raw)
+    try {
+      const raw = nativeHost.backendOwnTerminal("", "", null)
+      if (raw.identity != "") {
+        terminal = application(raw)
+      }
+    } catch (e: nativeHost.HostFault) {
+      terminal = null
     }
     if (terminal == null && files.system() == "macos") {
       const program = (shell.env("TERM_PROGRAM") ?? "").trim()

@@ -269,12 +269,29 @@ function feedPaths(sessionId: string, record: string): string[] uses files, shel
   return [seatProjections.sessionFactsPath(sessionId, null), seatProjections.sessionAsksPath(sessionId, null), seatProjections.sessionTailPath(sessionId, null), seatProjections.sessionProgressPath(sessionId, null), record]
 }
 
+function focusTerminal(): json.Value uses files, shell, clock, random, screen {
+  const resolution = resolveDriver.resolveDesktopDriver()
+  if (resolution.state != "ok") {
+    return null
+  }
+  const terminal = resolution.driver.ownTerminalApplication(null)
+  if (terminal.state != "ok" || terminal.value == null) {
+    return null
+  }
+  const app = terminal.value
+  const stamp: concourseRecord.TerminalApplication = { identity: app.identity, name: app.name, windowId: app.windowId ?? null, tty: app.tty ?? null }
+  return json.parse(json.stringify(stamp)) catch { return null }
+}
+
 function seatVerb(action: string, sessionId: string) uses files, shell, network, clock, random, screen {
   let frame: Map<string, json.Value> = new Map()
   frame.set("op", sessionVerbs.daemonOp("sessionControl"))
   frame.set("action", action)
   frame.set("sessionId", sessionId)
   frame.set("by", `operator:${shell.self()}`)
+  if (action == "focus" && nativeDriver.computerUseSwitchOn()) {
+    frame.set("terminalApplication", focusTerminal())
+  }
   const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
   if (!reply.ok) {
     debugLog.logForDebugging(`[engine-connector] ${action} ${sessionId} not applied: ${controlCarrier.errorOr(reply, "no reply")}`, "debug")
