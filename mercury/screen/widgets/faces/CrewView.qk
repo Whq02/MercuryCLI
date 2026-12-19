@@ -148,7 +148,8 @@ function CrewmateRow(facts: crewFacts.CrewmateFacts, on: bool, now: int, width: 
   const waitingOn = shown.waitingOn
   const waitWords: string | null = waitingOn == null ? null : wrap.width(waitingOn) <= waitRoom ? waitingOn : waitRoom >= WAIT_FLOOR ? glyphs.truncateToWidth(waitingOn, waitRoom) : null
   const stopReason = facts.stopReason
-  const name = ` ${glyphs.padTo(glyphs.truncateToWidth(facts.seat, cells.name), cells.name)}`
+  const boardSeat = boardStore.seats().find(each => each.agent == facts.id)
+  const name = ` ${glyphs.padTo(glyphs.truncateToWidth(boardSeat != null ? boardStore.seatName({ name: boardSeat.name, captain: boardSeat.captain }) : facts.name, cells.name), cells.name)}`
   let line = color.paint(on ? `${glyphs.GLYPH.cursor} ` : "  ", on ? tokens.textPrimary : tokens.textMuted)
   line += facts.running && !pending && wait == null ? color.paint(HelmLanesRail.workGlyphForTime(now), tokens.success) : color.paint(wait != null ? glyphs.GLYPH.pending : glyph, wait != null ? tokens.warning : tone)
   line += on ? color.bold(name, nameColor) : color.paint(name, nameColor)

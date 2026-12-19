@@ -38,6 +38,9 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
   if (seat.wait != "") {
     row.wait = seat.wait
   }
+  if (seat.tokens > 0) {
+    row.contextTokens = seat.tokens
+  }
   if (seat.input + seat.output > 0) {
     row.inputTokens = seat.input
     row.outputTokens = seat.output

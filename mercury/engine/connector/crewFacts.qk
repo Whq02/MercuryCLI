@@ -121,6 +121,15 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
   }
 }
 
+function hostedSeatOf(row: connectorTypes.WorkRowV1): helmLanesModelTypes.CrewSeat {
+  const state: "running" | "idle" | "stopped" | "ended" | "failed" = row.status == "running" ? "running" : row.status == "failed" ? "failed" : row.status == "stopped" || row.status == "killed" ? "stopped" : "idle"
+  return { name: row.id, model: row.model ?? "", effort: row.effort ?? "", state, doing: row.activity ?? "", tokens: row.contextTokens ?? 0, tools: row.toolUses ?? 0, task: row.description ?? "", last: row.error ?? "", began: row.startTime, since: row.startTime, ended: row.endTime ?? 0, selector: row.model ?? "", input: row.inputTokens ?? 0, output: row.outputTokens ?? 0, spent: row.totalTokens ?? 0, phase: null, reason: row.stopReason ?? "", wait: row.wait ?? "", next: "", description: row.name, cleared: false }
+}
+
+function hostedSeats(rows: connectorTypes.WorkRowV1[]): helmLanesModelTypes.CrewSeat[] {
+  return rows.filter(row => row.kind == "agent").map(row => hostedSeatOf(row))
+}
+
 function crewmatesOf(seats: helmLanesModelTypes.CrewSeat[]): CrewmateFacts[] {
   return seats.map(seat => crewmateFactsOf(seat)).sorted((a, b) => a.running != b.running ? (a.running ? -1 : 1) : (a.startedAt != b.startedAt ? b.startedAt - a.startedAt : (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0))))
 }
