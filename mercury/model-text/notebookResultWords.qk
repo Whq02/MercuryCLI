@@ -1,0 +1,29 @@
+const ONLY: resultText.Pair = { today: "File must be a Jupyter notebook (.ipynb file). For other file types, use the {edit} tool.", text: "Use a Jupyter notebook (`.ipynb`). For other file types, use {edit}." }
+
+const UNKNOWN: resultText.Pair = { today: "Cell with ID \"{cellId}\" not found in notebook.", text: "No cell with ID \"{cellId}\" in this notebook." }
+
+const RANGE: resultText.Pair = { today: "Cell index {index} is out of range for this notebook.", text: "Cell index {index} outside the range of this notebook." }
+
+const UPDATED: resultText.Pair = { today: "Updated cell {cellId} with {source}", text: "Cell {cellId} updated: {source}" }
+
+const INSERTED: resultText.Pair = { today: "Inserted cell {cellId} with {source}", text: "Cell {cellId} inserted: {source}" }
+
+const DELETED: resultText.Pair = { today: "Deleted cell {cellId}", text: "Cell {cellId} deleted." }
+
+const CHECK: resultText.Pair = { today: "{path} could not be checked for changes since it was read (EACCES: permission denied, stat '{path}') — read it again, then retry", text: "Cannot check {path} for changes since the last read (EACCES: permission denied, stat '{path}'). Read it again. Then retry." }
+
+const MODE: resultText.Pair = { today: "Edit mode must be replace, insert, or delete.", text: "Use `replace`, `insert` or `delete` for the edit mode." }
+
+const TYPE: resultText.Pair = { today: "Cell type is required when using edit_mode=insert.", text: "For `edit_mode=insert`, specify the cell type." }
+
+const READ: resultText.Pair = { today: "File has not been read yet. Read it first before editing it.", text: "File not read. Read it before you edit it." }
+
+const CHANGED: resultText.Pair = { today: "The notebook has been modified since it was last read, either by the user or by a linter or formatter. Read it again before attempting to edit it.", text: "The user, a linter or a formatter changed the notebook after the last read. Read it again before you edit it." }
+
+const MISSING: resultText.Pair = { today: "Notebook does not exist.", text: "Notebook does not exist." }
+
+const INVALID: resultText.Pair = { today: "Notebook is not valid JSON.", text: "Notebook is not valid JSON." }
+
+const ID: resultText.Pair = { today: "cell_id is required for edit_mode=replace and edit_mode=delete.", text: "Specify `cell_id` for `edit_mode=replace` and `edit_mode=delete`." }
+
+const REGULAR: resultText.Pair = { today: "{filePath} is {kind}, not a regular file, and is not read", text: "{filePath} is {kind}, not a regular file. Mercury did not read it." }
