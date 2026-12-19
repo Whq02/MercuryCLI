@@ -123,7 +123,7 @@ door function saveMcpClientSecret(serverName: string, config: mcpServerRecords.S
 door function clearMcpClientConfig(serverName: string, config: mcpServerRecords.ServerConfig) uses secrets fails mcpOAuthSdk.AuthFailed {
   const name = secretName("mcp-oauth-client", getServerKey(serverName, config))
   try {
-    if (secrets.get(name) != null) {
+    if (secrets.marked(name)) {
       secrets.remove(name)
     }
   } catch (e: secrets.Exposed | secrets.Denied) {
