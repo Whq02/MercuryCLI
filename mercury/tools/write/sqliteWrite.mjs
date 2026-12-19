@@ -261,7 +261,7 @@ function run(input) {
       const same = found && wanted !== null && changes.length === 0
       if (!mutate || same || (op === 'delete' && !found)) {
         const reach = found && op === 'preview' ? sqliteDeletionReach(db, table) : ''
-        return { schema, identity, text, found, same, reach }
+        return { schema, identity, text, characters: text.length, found, same, reach }
       }
       keepPreviousRow(state, input.artifact, input.inlineLimit)
       if (op === 'delete') {
