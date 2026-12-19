@@ -244,7 +244,7 @@ function further(mut t: schema.Tree): bool {
 }
 
 function labelled(t: schema.Tree): bool {
-  return syntax.kind(t) == tokenkind.ID && syntax.at(t, t.cursor + 1) == ":"
+  return syntax.kind(t) == tokenkind.ID && (syntax.at(t, t.cursor + 1) == ":" || syntax.at(t, t.cursor + 1) == "?")
 }
 
 function typeDecl(mut t: schema.Tree): int {
