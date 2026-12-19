@@ -88,10 +88,3 @@ function afterDoor(door: ResendDoor) uses files, shell, clock, secrets {
   chat.setAppState(state => ({ ...state, composer: { ...state.composer, input: input.clear(state.composer.input) } }))
   chat.queue(hold.text)
 }
-
-function afterModel(answer: processSlashCommand.Answer): processSlashCommand.Answer uses files, shell, clock, secrets {
-  if (mercuryModel.view() == null) {
-    afterDoor("model")
-  }
-  return answer
-}

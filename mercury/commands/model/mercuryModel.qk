@@ -283,12 +283,27 @@ function select(mut chatting: chat.Chatting, id: string): processSlashCommand.An
   return now == null ? "done" : handleSelect(now, chatting, id, null)
 }
 
-function done(words: string) uses screen {
+function closed() {
   lower()
   chat.modelled(false)
+}
+
+function done(words: string) uses files, shell, screen, clock, secrets {
+  closed()
   if (words != "") {
     chat.note(words)
   }
+  useAuthWallHold.afterDoor("model")
+}
+
+door function seat(session: string, value: string, label: string, pick: pickerSelect.PickRoad): int uses files, shell, screen, network, clock, secrets, random {
+  return jobs.kept(spawn seating(session, value, label, pick))
+}
+
+function seating(session: string, value: string, label: string, pick: pickerSelect.PickRoad): int uses files, shell, screen, network, clock, secrets, random {
+  chat.note(pickerApply.applyOnSeat(session, value, label, pick, clock.now()).words)
+  useAuthWallHold.afterDoor("model")
+  return 0
 }
 
 function switched(chatting: chat.Chatting) uses files, shell, secrets {
@@ -299,12 +314,8 @@ function switched(chatting: chat.Chatting) uses files, shell, secrets {
 function applySelection(now: Held, mut chatting: chat.Chatting, value: string, id: string, door: string | null) uses files, shell, screen, network, clock, secrets, random {
   const session = focusedConnector.focusedSessionId()
   if (session != "") {
-    const seated = pickerApply.applyOnSeat(session, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, clock.now())
-    if (seated.refused) {
-      say(seated.words)
-    } else {
-      done(seated.words)
-    }
+    closed()
+    seat(session, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door })
     return
   }
   const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, transcriptReader.history(chatting.kept.record), clock.now())
