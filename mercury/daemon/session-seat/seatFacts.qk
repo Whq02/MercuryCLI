@@ -51,6 +51,7 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (rec == null) {
     return
   }
+  const claim = seatState.factsClaimed(short)
   const saturnFacts = saturn.saturnFactsOf(rec)
   const entry = seatState.rosterRow(short)
   const seat = seatState.seatOf(short)
@@ -121,14 +122,13 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (runnerFact != null) {
     facts.set("runner", jsonOf(json.stringify(runnerFact)))
   }
-  const atMs = seatState.factsStamped(short, now, busy)
-  facts.set("atMs", jsonvalue.number(atMs))
   seatState.publishActivity(short, null)
+  if (!seatState.factsClaimStands(short, claim)) {
+    return
+  }
+  facts.set("atMs", jsonvalue.number(seatState.factsStamped(short, now, busy)))
   seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), json.stringify({ kind: "map", map: facts }))
   phoneDoor.factsPublished(rec.sessionId)
-  if (seatState.seatOf(short).lastFactsAtMs != atMs) {
-    publishSeatFacts(short)
-  }
 }
 
 door function armDebounce(short: string): bool {
