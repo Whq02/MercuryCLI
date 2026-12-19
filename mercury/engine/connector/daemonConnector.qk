@@ -798,7 +798,7 @@ function transcriptFile(id: string): string {
   return recordPathOf(id)
 }
 
-function modelFacts(id: string): connectorTypes.ModelFactsV1 uses files, shell, secrets {
+function modelFacts(id: string): connectorTypes.ModelFactsV1 uses files, shell, secrets, clock {
   const seat = seatOf(id)
   if (seat == null) {
     return noSessionConnector.modelFacts()

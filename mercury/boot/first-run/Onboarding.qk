@@ -49,7 +49,7 @@ const HELD = 30
 const PASTE = 1048576
 const EXIT_CHORD_MS = 2000
 
-function oauthEnabled(): bool uses files, shell, secrets {
+function oauthEnabled(): bool uses files, shell, secrets, clock {
   for (const provider of modelRegistry.buildProviderSnapshot()) {
     if (provider.id != "local" && provider.available && provider.account.kind != "none") {
       return false

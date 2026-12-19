@@ -31,7 +31,7 @@ function providerIdentityLineOf(presence: providerUsage.FamilyPresence, slots: a
   return { kind: "label", text: words }
 }
 
-function providerIdentityLine(family: string): ProviderIdentityLine uses files, shell, secrets {
+function providerIdentityLine(family: string): ProviderIdentityLine uses files, shell, secrets, clock {
   const presence = providerUsage.familyPresences().find(each => each.id == family)
   if (presence == null) {
     return { kind: "none", text: NO_ACCOUNT_WORDS }
@@ -61,7 +61,7 @@ function providerDoorAccount(slot: accountSlots.AccountSlot, identity: string | 
   return tail == "" ? null : tail
 }
 
-function shownIdentityWords(family: string, words: string): string uses files, shell, secrets {
+function shownIdentityWords(family: string, words: string): string uses files, shell, secrets, clock {
   if (identityWords.accountIdentityShown()) {
     return words
   }

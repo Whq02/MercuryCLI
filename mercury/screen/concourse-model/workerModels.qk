@@ -43,7 +43,7 @@ function isSeatFamilyWord(word: string): bool {
   return LOGINS_FAMILY_WORDS.includes(word) || word == "openai-compat" || word == "local"
 }
 
-function neutralSeatDefault(): SeatFamilyChoiceV1 | null uses files, shell, secrets {
+function neutralSeatDefault(): SeatFamilyChoiceV1 | null uses files, shell, secrets, clock {
   const decision = computedDefault.computedDefault()
   const provider = decision.provider
   if (decision.source == "keyless" || provider == null) {
@@ -52,7 +52,7 @@ function neutralSeatDefault(): SeatFamilyChoiceV1 | null uses files, shell, secr
   return { family: provider, setting: decision.setting, row: decision.row }
 }
 
-function seatFamilyChoices(): SeatFamilyChoiceV1[] uses files, shell, secrets {
+function seatFamilyChoices(): SeatFamilyChoiceV1[] uses files, shell, secrets, clock {
   let out: SeatFamilyChoiceV1[] = []
   for (const considered of computedDefault.computedDefault().considered) {
     if (considered.verdict.usable) {
@@ -62,7 +62,7 @@ function seatFamilyChoices(): SeatFamilyChoiceV1[] uses files, shell, secrets {
   return out
 }
 
-function familySeatSetting(family: string): string | null uses files, shell, secrets {
+function familySeatSetting(family: string): string | null uses files, shell, secrets, clock {
   return seatFamilyChoices().find(c => c.family == family)?.setting
 }
 
@@ -70,7 +70,7 @@ function familyHoldsNoCredentialWords(family: string): string {
   return `the ${family} family holds no credential on this account`
 }
 
-function noCredentialAction(family: string, compatEndpoint: string | null): string uses files, shell, secrets {
+function noCredentialAction(family: string, compatEndpoint: string | null): string uses files, shell, secrets, clock {
   const door = loginsActionFor(family, compatEndpoint)
   const other = seatFamilyChoices().find(c => c.family != family)
   if (other == null) {
@@ -93,7 +93,7 @@ function defaultProviderDriftNote(refusal: string, configuredProvider: string | 
   }
 }
 
-function readCredentialPresences(): Map<string, bool> uses files, shell, secrets {
+function readCredentialPresences(): Map<string, bool> uses files, shell, secrets, clock {
   let map: Map<string, bool> = new Map()
   for (const presence of providerUsage.familyPresences()) {
     map.set(presence.id, presence.credentialed)
@@ -155,7 +155,7 @@ function composeArms(modelId: string, credentials: Map<string, bool>, road: stri
   })
 }
 
-function foldLegacyWorkerModelKey(idOrKey: string): string uses files, shell, secrets {
+function foldLegacyWorkerModelKey(idOrKey: string): string uses files, shell, secrets, clock {
   if (WORKER_MODEL_LEGACY_KEY_NAMES.includes(idOrKey)) {
     return engineModel.parseUserSpecifiedModel(idOrKey)
   }
@@ -170,7 +170,7 @@ function canonicalModelId(value: string): string {
   return parsed.endsWith("[1m]") ? parsed.slice(0, parsed.length - 4) : parsed
 }
 
-function canonicalWorkerModelId(idOrKey: string): string uses files, shell, secrets {
+function canonicalWorkerModelId(idOrKey: string): string uses files, shell, secrets, clock {
   return canonicalModelId(foldLegacyWorkerModelKey(idOrKey))
 }
 
@@ -243,7 +243,7 @@ function armOf(entry: WorkerModelEntryV1, arm: WorkerDispatchArm): WorkerArmAvai
   return arm == "session" ? entry.session : entry.crew
 }
 
-function defaultWorkerModelId(registry: WorkerModelRegistryV1, arm: WorkerDispatchArm): string uses files, shell, secrets {
+function defaultWorkerModelId(registry: WorkerModelRegistryV1, arm: WorkerDispatchArm): string uses files, shell, secrets, clock {
   const operatorDefault = registry.entries.find(e => e.isOperatorDefault == true && armOf(e, arm).availability == "available")
   if (operatorDefault != null) {
     return operatorDefault.modelId
@@ -272,8 +272,11 @@ function admissionNamesKeyedFamily(idOrKey: string): string | null {
 }
 
 function readPending(family: string) uses files, screen, shell, network, clock, random, secrets {
-  catalogueOnDemand.readCatalogueIfPending(family, false) catch {
+  const read = catalogueOnDemand.readCatalogueIfPending(family, false) catch {
     return
+  }
+  if (read) {
+    computedDefault.resetComputedDefaultMemo()
   }
 }
 
@@ -331,7 +334,9 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
     if (family != null) {
       readPending(family)
     }
-    readLocalDiscoveryIfUnlisted(idOrKey)
+    if (readLocalDiscoveryIfUnlisted(idOrKey)) {
+      computedDefault.resetComputedDefaultMemo()
+    }
   }
   const refused = idOrKey == null ? null : unseatedFamily(idOrKey)
   if (refused != null) {

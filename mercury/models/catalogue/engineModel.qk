@@ -145,11 +145,11 @@ function getDefaultFableModel(): string uses files, shell {
   return modelNames.getDefaultFableModel()
 }
 
-function getDefaultEngineModelSetting(): string uses files, shell, secrets {
+function getDefaultEngineModelSetting(): string uses files, shell, secrets, clock {
   return computedDefault.computedDefault().setting
 }
 
-function getDefaultEngineModel(): string uses files, shell, secrets {
+function getDefaultEngineModel(): string uses files, shell, secrets, clock {
   return parseUserSpecifiedModel(getDefaultEngineModelSetting())
 }
 
@@ -166,7 +166,7 @@ function getUserSpecifiedModelSetting(): string | null uses files, shell {
   return saved == "" ? null : saved
 }
 
-function getEngineModel(): string uses files, shell, secrets {
+function getEngineModel(): string uses files, shell, secrets, clock {
   const setting = getUserSpecifiedModelSetting()
   return setting == null ? getDefaultEngineModel() : parseUserSpecifiedModel(setting)
 }

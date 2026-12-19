@@ -138,13 +138,13 @@ function installLine(): string uses files, shell {
   return `${option} \u{2014} ${installProvenance.provenanceLine(p)}`
 }
 
-function modelFacts(): [string, string] uses files, shell, secrets {
+function modelFacts(): [string, string] uses files, shell, secrets, clock {
   const model = focusedConnector.focusedSessionModelFacts()?.effective ?? engineModel.getEngineModel()
   const route = modelTransition.providerFamilyOfSetting(model)
   return [route == "unrecognised" ? "Not sure" : routeLaw.providerDisplayName(route), model]
 }
 
-function autoFieldValue(fieldId: string, kind: issueForms.IssueKind): string uses files, shell, screen, secrets {
+function autoFieldValue(fieldId: string, kind: issueForms.IssueKind): string uses files, shell, screen, secrets, clock {
   switch (fieldId) {
     case "version":
       return `Mercury ${product.MERCURY_VERSION}`
@@ -286,7 +286,7 @@ function keptMessage(active: issueForms.IssueForm | null, drafted: feedbackView.
   return drafted != null ? `${name} drafted locally at ${drafted.json} \u{2014} nothing was filed.` : `${name} drafted locally \u{2014} the draft file could not be written (see the error log); nothing was filed.`
 }
 
-function buildFormValues(active: issueForms.IssueForm, finalAnswers: Map<string, string>, healthText: string | null): Map<string, string> uses files, shell, screen, secrets {
+function buildFormValues(active: issueForms.IssueForm, finalAnswers: Map<string, string>, healthText: string | null): Map<string, string> uses files, shell, screen, secrets, clock {
   let values: Map<string, string> = new Map()
   for (const f of active.fields) {
     if (f.source == "words" || f.source == "ask") {

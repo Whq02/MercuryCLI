@@ -176,7 +176,7 @@ function contentWards(): healthReport.CheckResult uses files, shell {
   return { status: "ok", evidence }
 }
 
-function defaultModel(): healthReport.CheckResult uses files, shell, secrets {
+function defaultModel(): healthReport.CheckResult uses files, shell, secrets, clock {
   const decision = computedDefault.computedDefault()
   const firstParty = frontierPolicy.frontierOperatorDecision()
   const order = firstParty.candidates.map(c => `${c.family}@${c.rank} ${c.eligible ? "eligible" : c.code}`).join(" \u{b7} ")
@@ -343,7 +343,7 @@ function envLimits(): healthReport.CheckResult uses shell {
   return { status: "ok", evidence: "output-limit env rows unset or within bounds" }
 }
 
-function modelPins(): healthReport.CheckResult uses files, shell, secrets {
+function modelPins(): healthReport.CheckResult uses files, shell, secrets, clock {
   const session = engineModel.getEngineModel()
   const pin = settings.text("engine", "model")
   if (pin == "") {

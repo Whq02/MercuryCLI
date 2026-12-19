@@ -26,7 +26,7 @@ function rowOf(id: string, displayName: string): BareFamilyWordRow {
   return { id, displayName }
 }
 
-function gateError(route: string): string | null uses files, shell, secrets {
+function gateError(route: string): string | null uses files, shell, secrets, clock {
   const verdict = catalogueGate.catalogueTrafficVerdict(route)
   return verdict.allowed ? null : verdict.reason
 }

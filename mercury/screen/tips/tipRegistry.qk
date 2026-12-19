@@ -45,7 +45,7 @@ function boundChatChord(action: string): string | null uses files, shell {
   return affordance.kind == "bound" ? affordance.chord : null
 }
 
-function isLocalModelActive(): bool uses files, shell, secrets {
+function isLocalModelActive(): bool uses files, shell, secrets, clock {
   return localCatalogue.isLocalModelId(engineModel.getEngineModel())
 }
 
@@ -161,7 +161,7 @@ function tipContent(tip: Tip): string uses files, shell, screen {
   return ""
 }
 
-function isRelevant(id: string): bool uses files, shell, secrets {
+function isRelevant(id: string): bool uses files, shell, secrets, clock {
   switch (id) {
     case "cycle-mode":
       return boundChatChord("chat:cycleMode") != null
@@ -212,7 +212,7 @@ function customTipsFromSettings(): { tips: Tip[], excludeDefault: bool } uses fi
   return { tips, excludeDefault: isTrue(wirecore.at(words, "excludeDefault")) }
 }
 
-function getRelevantTips(): Tip[] uses files, shell, secrets {
+function getRelevantTips(): Tip[] uses files, shell, secrets, clock {
   const custom = customTipsFromSettings()
   if (custom.excludeDefault && custom.tips.length > 0) {
     return custom.tips

@@ -6,7 +6,7 @@ function ctxChip(usageOwnedElsewhere: bool, used: int | null, fillSource: contex
   return widgetsComponents.Sep(tok) + color.paint("ctx ", tok.textMuted) + color.paint(contextWindowContextFill.contextPercentLabel(used, fillSource), tone)
 }
 
-function usageChip(tier: useLayoutTier.LayoutTier, usageNow: int, tok: mercuryTokens.Tokens): string uses files, shell, secrets {
+function usageChip(tier: useLayoutTier.LayoutTier, usageNow: int, tok: mercuryTokens.Tokens): string uses files, shell, secrets, clock {
   if (!tier.showFrameQuota) {
     return ""
   }

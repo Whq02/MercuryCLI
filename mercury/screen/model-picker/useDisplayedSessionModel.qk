@@ -13,7 +13,7 @@ function resolveDisplayedSessionModel(mainModel: string, pendingSwitch: { settin
   }
 }
 
-function useFocusedServedModel(): string | null uses files, shell, secrets {
+function useFocusedServedModel(): string | null uses files, shell, secrets, clock {
   const served = focusedConnector.focusedSessionModelFacts()?.effective ?? ""
   return served == "" ? null : served
 }
@@ -37,19 +37,19 @@ function useFocusedContextFill(messages: dialog.Turn[], model: string, focused: 
   return focused && context != null && context.model == model ? contextFillOf(context) : contextWindowContextFill.contextFillView(messages, model)
 }
 
-function useFocusedServedEffort(): string | null uses files, shell, secrets {
+function useFocusedServedEffort(): string | null uses files, shell, secrets, clock {
   const effort = focusedConnector.focusedSessionModelFacts()?.effort ?? ""
   return effort == "" ? null : effort
 }
 
-function useFocusedBornEffort(): string | null uses files, shell, secrets {
+function useFocusedBornEffort(): string | null uses files, shell, secrets, clock {
   const born = focusedConnector.hasFocusedSession() ? "" : focusedConnector.modelFacts().effort ?? ""
   return born == "" ? null : born
 }
 
 type SentEffort = { kind: "unresolved" } | { kind: "none" } | { kind: "sent", effort: string }
 
-function useFocusedSentEffort(): SentEffort uses files, shell, secrets {
+function useFocusedSentEffort(): SentEffort uses files, shell, secrets, clock {
   const facts = focusedConnector.focusedSessionModelFacts()
   if (facts == null || facts.effectiveSource != "live") {
     return { kind: "unresolved" }
@@ -58,7 +58,7 @@ function useFocusedSentEffort(): SentEffort uses files, shell, secrets {
   return sent == null ? { kind: "none" } : { kind: "sent", effort: sent }
 }
 
-function useDisplayedSessionModel(): DisplayedSessionModel uses files, shell, secrets {
+function useDisplayedSessionModel(): DisplayedSessionModel uses files, shell, secrets, clock {
   const facts = focusedConnector.modelFacts()
   const mainModel = facts.main
   const effort = focusedConnector.focusedSessionModelFacts()?.effort ?? ""

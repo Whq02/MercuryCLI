@@ -46,7 +46,46 @@ function localRow(disabled: bool): ProviderRow uses files, shell, secrets {
   return { id: "local", available: false, reason: probed ? "no-server:local" : "discovery-pending:local", account: described }
 }
 
-function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
+const SNAPSHOT_TTL_MS = 5000
+
+type SnapshotMemo = { at: int, key: string, snapshot: ProviderRow[] }
+
+let snapshotMemo: SnapshotMemo | null = null
+
+let snapshotAsked = ""
+
+door function resetProviderSnapshotMemo() {
+  snapshotMemo = null
+}
+
+door function heldProviderSnapshot(now: int): ProviderRow[] | null uses secrets {
+  let env = ""
+  for (const name of credentialEnvSpellings.allProviderCredentialEnvVars()) {
+    env += `${name}=${secrets.env(name) ?? ""}\0`
+  }
+  let disabled = modelOptions.stated().disabled
+  disabled.sort()
+  snapshotAsked = `${signInLedger.signInLedgerEpoch()}:${catalogueEpoch.catalogueEpoch()}:${disabled.join(",")}:${env}`
+  const held = snapshotMemo
+  return held != null && held.key == snapshotAsked && now - held.at < SNAPSHOT_TTL_MS ? held.snapshot : null
+}
+
+door function keepProviderSnapshot(snapshot: ProviderRow[], now: int) {
+  snapshotMemo = { at: now, key: snapshotAsked, snapshot }
+}
+
+function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets, clock {
+  const now = clock.now()
+  const held = heldProviderSnapshot(now)
+  if (held != null) {
+    return held
+  }
+  const snapshot = composeProviderSnapshot()
+  keepProviderSnapshot(snapshot, now)
+  return snapshot
+}
+
+function composeProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
   accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
   let providers: ProviderRow[] = []
   for (const id of PROVIDER_ORDER) {

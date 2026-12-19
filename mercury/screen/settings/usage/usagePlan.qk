@@ -140,7 +140,7 @@ function byRecency(families: providerUsage.ProviderFamilyPresence[], recency: st
   })
 }
 
-function liveSignInRecency(): string[] uses files, shell, secrets {
+function liveSignInRecency(): string[] uses files, shell, secrets, clock {
   return computedDefault.recentSignIns().map(fact => fact.family)
 }
 

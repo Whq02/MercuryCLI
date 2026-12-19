@@ -190,7 +190,7 @@ function geminiList(): CachedList | null {
   return held == null ? null : { ids: held.models.map(model => model.id), fetchedAtMs: held.fetchedAtMs, lastError: held.lastError, lastAttemptAtMs: held.lastAttemptAtMs }
 }
 
-function readModelListFacts(): ModelListFact[] uses files, shell, secrets {
+function readModelListFacts(): ModelListFact[] uses files, shell, secrets, clock {
   const presences = providerUsage.familyPresences()
   const name = (family: string) => routeLaw.providerDisplayName(family)
   const lane = (family: string, typed: string[]) => heldFact(family, name(family), typed, presences, laneList(family), null)

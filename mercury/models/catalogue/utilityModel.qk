@@ -8,7 +8,7 @@ const LOCAL_LABEL_MAX_TOKENS = 1024
 
 const UNRANKED = 1073741824
 
-function focusedTranscriptModel(fallback: string | null): string uses files, shell, secrets {
+function focusedTranscriptModel(fallback: string | null): string uses files, shell, secrets, clock {
   const facts = focusedConnector.focusedSessionModelFacts()
   if (facts != null) {
     return facts.effective
@@ -44,13 +44,13 @@ function floorEffort(vocabulary: string[]): string | null {
   return vocabulary.length > 0 ? vocabulary[0] : null
 }
 
-function servingLocalHelper(): string | null uses files, shell, secrets {
+function servingLocalHelper(): string | null uses files, shell, secrets, clock {
   return helperModel.helperModelId(false) catch {
     return null
   }
 }
 
-function utilityCallFor(seatModel: string | null, named: bool): UtilityCall uses files, shell, secrets {
+function utilityCallFor(seatModel: string | null, named: bool): UtilityCall uses files, shell, secrets, clock {
   const seat = seatModel ?? engineModel.getEngineModel()
   const model = !named ? (servingLocalHelper() ?? seat) : seat
   const target = callModelRouter.declaredRouteOf(model)

@@ -168,7 +168,7 @@ function getCachedOpenrouterCatalogue(keySource: string): OpenrouterCatalogueSna
   return cached(catalogueIdentity(keySource))
 }
 
-function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets {
+function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets, clock {
   const identity = catalogueIdentity(keySource)
   const refused = openrouterAccounts.openrouterKeyRefusal()
   noted(keySource, identity, refused == null ? "" : openrouterAccounts.openrouterRefusalNote(refused), overrideBase())

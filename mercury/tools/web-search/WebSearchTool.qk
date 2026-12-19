@@ -44,6 +44,6 @@ function requestOf(input: Input): searchContract.SearchRequest {
   return request
 }
 
-function engineModelOf(use: tool.Use): string uses files, shell, secrets {
+function engineModelOf(use: tool.Use): string uses files, shell, secrets, clock {
   return use.model != "" ? use.model : engineModel.getEngineModel()
 }
