@@ -11,6 +11,7 @@ type Modal =
   | { kind: "submodels", picker: SubModelPicker.State }
   | { kind: "capabilities", capabilities: CapabilityManagerView.State }
   | { kind: "daemon", daemon: DaemonView.State }
+  | { kind: "run", run: runCommand.State }
   | { kind: "accounts", accounts: AccountView.State }
   | { kind: "permissions", permissions: PermissionRuleList.State }
   | { kind: "workbench", workbench: PromptsPanel.State }
@@ -54,6 +55,7 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
     case "elicitation": return pane(ElicitationDialog.ElicitationDialog(modal.elicitation, columns, termRows, exitNotice, facts.now))
     case "modelPicker": return pane(ModelPicker.ModelPicker(modal.picker, columns, useMercuryTokens.tokens()))
     case "daemon": return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
+    case "run": return pane(runCommand.RunInspector(modal.run, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
   }
 }
 
@@ -71,6 +73,7 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
     case "accounts": return AccountView.panePressed(modal, key, facts, columns, slotRows)
     case "workbench": return PromptsPanel.panePressed(modal, key, facts)
     case "daemon": return DaemonView.panePressed(modal, key)
+    case "run": return runCommand.panePressed(modal, key, facts, columns, slotRows)
     case "permissions": return PermissionRuleList.panePressed(modal, key, columns)
     case "capabilities": return CapabilityManagerView.panePressed(modal, key, facts, columns, termRows)
     case "agents": return AgentStudio.panePressed(modal, key)
@@ -96,6 +99,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
     case "capabilities": return modal
     case "permissions": return verb == "permtab" ? { kind: "permissions", permissions: PermissionRuleList.switched(modal.permissions, index - modal.permissions.tab) } : modal
     case "daemon": return modal
+    case "run": return modal
     case "accounts": return { kind: "accounts", accounts: AccountView.clicked(modal.accounts, index) }
     case "workbench": return modal
     case "extensions": return modal
