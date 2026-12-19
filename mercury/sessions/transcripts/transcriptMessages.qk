@@ -376,6 +376,15 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       if (kind == "operator_rules") {
         continue
       }
+      const inputs = wirecore.list(part.fields, "queuedInputs")
+      if (kind == "" && inputs.length > 1 && inputs.map(input => wirecore.text(input, "text")).join("\n") == part.text) {
+        said(chain, at, blocks, out, turn.origin, id, row)
+        blocks = []
+        for (const input of inputs) {
+          said(chain, at, [textBlock(wirecore.text(input, "text"))], out, turn.origin, id, wirecore.text(input, "id"))
+        }
+        continue
+      }
       if (!worded && (kind == "user_context" || (kind != "" && part.fields != null))) {
         out.push(attachmentEntry(chain, at, kind, part.text, part.fields, part.row ?? null))
       } else if (kind == "user_context" || (kind != "" && part.fields != null)) {

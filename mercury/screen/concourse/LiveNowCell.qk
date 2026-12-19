@@ -17,7 +17,6 @@ function leads(row: contracts.ConcourseRowV1, brief: bool, trail: bool, now: int
 
 function LiveNowCell(row: contracts.ConcourseRowV1, ask: string | null, brief: bool, width: int, now: int, t: mercuryTokens.Tokens): string uses files, shell {
   const live = row.state == "working" || row.state == "needs-you" || row.state == "starting"
-  const tile = liveTiles.useLiveTile(row.sessionId, row.workspaceDir, live && !brief, now)
   if (row.state == "queued") {
     return glyphs.truncateToWidth(leads(row, brief, true, now, t) + color.paint(contracts.concourseWaitCopy(row.waitReason, row.waitDetail), t.textMuted), width)
   }
@@ -28,6 +27,8 @@ function LiveNowCell(row: contracts.ConcourseRowV1, ask: string | null, brief: b
   if (row.state == "needs-you") {
     return glyphs.truncateToWidth(leads(row, brief, label != "", now, t) + color.paint(label, t.warning), width)
   }
+  const tool = row.nowLive == true && label != "" && label != concourseSnapshot.MODEL_TURN_NOW_WORD
+  const tile: liveTiles.LiveTileNow = live && tool ? { kind: "tool", line: label } : liveTiles.useLiveTile(row.sessionId, row.workspaceDir, live && !brief, now)
   if (tile.kind != "still") {
     const lead = leads(row, brief, true, now, t)
     const words = tile.kind == "tool" ? `running ${tile.line}` : tile.line

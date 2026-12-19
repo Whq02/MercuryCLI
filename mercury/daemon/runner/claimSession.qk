@@ -171,7 +171,9 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
     shell.setenv("MERCURY_EFFORT_LEVEL", claimed.effort)
     modelEffort.noteSessionEffortFacts()
   }
-  if (!claimed.resume) {
+  if (claimed.resume) {
+    sessionStart.runSessionStartHooks("resumed", claimed.sid, runnerPorts.state().selector)
+  } else {
     sessionStart.runSessionStartHooks("new", claimed.sid, runnerPorts.state().selector)
   }
   runnerPorts.seated(claimed.sid, claimed.record, claimed.title)

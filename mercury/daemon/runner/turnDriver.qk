@@ -39,7 +39,13 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       clock.sleep(IDLE_NAP)
       continue
     }
+<<<<<<< Updated upstream
     crewmateLifecycle.accountChanged()
+=======
+    if (!runnerPorts.state().awaitingClaim && runnerMethods.takeReload()) {
+      extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
+    }
+>>>>>>> Stashed changes
     const next = nextUp()
     queueRows()
     if (next == null) {
@@ -93,6 +99,7 @@ function nextUp(): runnerPorts.Queued | null uses clock {
       let item = inputDoor.queuedWords(line)
       if (line.mode == "prompt" && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
         let ids: string[] = item.id == "" ? [] : [item.id]
+        let inputs: json.Value[] = [entryCodec.value({ id: item.id, text: item.text })]
         for (let i = 1; i < words.length; i += 1) {
           const after = words[i]
           if (after.mode != "prompt" || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
@@ -102,7 +109,8 @@ function nextUp(): runnerPorts.Queued | null uses clock {
           if (joined.id != "") ids.push(joined.id)
           item.text += "\n" + joined.text
           if (item.parts.length == 1 && joined.parts.length == 1) {
-            item.parts = [dialog.text(item.text)]
+            inputs.push(entryCodec.value({ id: joined.id, text: joined.text }))
+            item.parts = [{ kind: "text", id: "", text: item.text, fields: entryCodec.value({ queuedInputs: entryCodec.list(inputs) }) }]
           } else {
             item.parts = item.parts.concat(joined.parts)
           }

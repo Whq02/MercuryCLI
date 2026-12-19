@@ -110,3 +110,23 @@ function spawnOwnedDaemon(projectDir: string): int | null uses files, shell, clo
   const spawned = spawnOwnedDaemonHandle(projectDir, "daemon", false, new Map(), [], "")
   return spawned.ok ? spawned.pid : null
 }
+
+let lastEpoch = 0
+
+door function pokeChanges() uses files, shell, network, clock {
+  const epoch = signInLedger.signInLedgerEpoch()
+  if (epoch != lastEpoch) {
+    lastEpoch = epoch
+    jobs.kept(spawn pokeDaemon("signIns"))
+  }
+}
+
+door function extensionsChanged() uses files, shell, network, clock {
+  if (!runnerPorts.state().wire) jobs.kept(spawn pokeDaemon("extensionsChanged"))
+}
+
+function pokeDaemon(op: "signIns" | "extensionsChanged") uses files, shell, network, clock {
+  const frame = controlSocket.request(sessionVerbs.daemonOp(op))
+  if (op == "signIns") frame.set("refresh", true)
+  controlSocket.daemonControlRpc(frame, { timeoutMs: 3000 })
+}

@@ -38,3 +38,37 @@ function restartEndsHostedCaller(first: handshake.DaemonHandshakeVerdict): bool 
 function hostedCallerRefusalLine(verb: "stop" | "restart"): string {
   return `[daemon] ${verb} refused \u{2014} ${HOSTED_CALLER_REFUSAL}`
 }
+
+const WORKER_WATCH_INTERVAL_MS = 4000
+const WORKER_WATCH_GRACE_CHECKS = 2
+const WORKER_ORPHAN_CLEANUP_CAP_MS = 1500
+
+function watchWorkerParent(pid: int) uses files, shell, clock, random, screen, network, secrets {
+  let missed = 0
+  while (true) {
+    clock.sleep(WORKER_WATCH_INTERVAL_MS)
+    const alive = ownerWatch.isProcessAlive(pid)
+    missed = alive ? 0 : missed + 1
+    if (ownerWatch.decideOrphanShutdown(pid, alive, missed, WORKER_WATCH_GRACE_CHECKS, false)) {
+      runnerPorts.interrupt(null)
+      finishOrphan()
+      cleanupRegistry.runCleanupFunctions()
+      runnerPorts.endWith(0)
+      return
+    }
+  }
+}
+
+function orphanDeadline() uses clock {
+  clock.sleep(WORKER_ORPHAN_CLEANUP_CAP_MS)
+  runnerPorts.endWith(0)
+}
+
+door function finishOrphan() uses clock {
+  jobs.kept(spawn orphanDeadline())
+}
+
+door function armWorkerParentWatch() uses files, shell, clock, random, screen, network, secrets {
+  const pid = parseWorkerParentPid()
+  if (pid != null) jobs.kept(spawn watchWorkerParent(pid))
+}

@@ -36,7 +36,7 @@ src/daemon/control/daemonLogStamp.ts -> mercury/daemon/control/daemonLogStamp.qk
 src/daemon/control/handshake.ts -> mercury/daemon/control/handshake.qk (no nix install road: nothing of ours is installed by nix; the last verdict is read with lastDaemonHandshake when a screen paints, where today's calls its subscribers)
 src/daemon/control/stopDaemons.ts -> mercury/daemon/control/stopDaemons.qk
 src/daemon/control/status.ts -> mercury/daemon/control/status.qk
-src/daemon/control/ownedDaemon.ts -> mercury/daemon/control/ownedDaemon.qk (missing: the sign-in and extensions pokes, the stored-token scrub, the owner pipe)
+src/daemon/control/ownedDaemon.ts -> mercury/daemon/control/ownedDaemon.qk (sign-in and extension changes reach the hosted seats; missing: the stored-token scrub and owner pipe)
 src/daemon/run/state.ts -> mercury/daemon/run/daemonRunState.qk
 src/daemon/run/shutdown.ts -> mercury/daemon/run/shutdown.qk
 src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (missing: the phone's door keeping the daemon, warm runners retired with their window, the asks of a cut session retired)
@@ -284,7 +284,7 @@ src/daemon/runner/refusalEnvelope.ts -> missing: the refused outcome row of the 
 src/daemon/runner/hostAskLiveness.ts -> missing: the turn kept live while the host answers an ask
 src/daemon/runner/provisionalSessionReconcile.ts -> missing: the provisional session-env of an abandoned boot id removed
 src/daemon/roster/dispatch.ts -> mercury/daemon/roster/roster.qk (named one-shot runs with the roster slot, process and outcome)
-src/daemon/concourse-workers/workerParentWatch.ts -> mercury/daemon/control/hostedCaller.qk (folded: parseWorkerParentPid; missing: the worker ending itself when its parent goes)
+src/daemon/concourse-workers/workerParentWatch.ts -> mercury/daemon/control/hostedCaller.qk (parent liveness and bounded cleanup)
 src/daemon/session-seat/signInView.ts -> mercury/daemon/session-seat/signInView.qk (the store named is the secrets door's folder; no read is memoized here, so a refresh only stamps the view; no family carries a process presence, which ours' presences do not read)
 src/daemon/control/otherBuilds.ts -> missing: another build alive read from the process table (the sealed store's start asks it)
 src/daemon/phone-door/voice.ts -> mercury/daemon/phone-door/phoneVoice.qk (the phone's transcribe and cancel on integrations/voice/clip.qk; the welcome offers voice only when the transcriber is ready)

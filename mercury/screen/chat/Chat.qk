@@ -335,6 +335,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       instanceStopContinue.stopChatForSuspend()
     }
     daemonCommand.tick(clock.now())
+    ownedDaemon.pokeChanges()
     SurfaceRouter.seatWaitTick()
     runCommand.tick()
     accountsCommand.tick(clock.now())

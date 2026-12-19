@@ -42,11 +42,16 @@ function getGitStatus(seat: string = ""): string | null uses files, shell {
     return null
   }
   const cwd = filesCwd.getCwd(seat)
-  const currentBranch = getBranch(cwd)
-  const mainBranch = getDefaultBranch(cwd)
-  const status = gitOutcome(cwd, ["--no-optional-locks", "status", "--short", ...projectBoundary.projectScopePathspec(cwd)])
-  const log = gitOutcome(cwd, ["--no-optional-locks", "log", "--oneline", "-n", "5"]).stdout
-  const gitUser = gitOutcome(cwd, ["config", "user.name"]).stdout
+  const branch = spawn getBranch(cwd)
+  const upstream = spawn getDefaultBranch(cwd)
+  const tree = spawn gitOutcome(cwd, ["--no-optional-locks", "status", "--short", ...projectBoundary.projectScopePathspec(cwd)])
+  const recent = spawn gitOutcome(cwd, ["--no-optional-locks", "log", "--oneline", "-n", "5"])
+  const user = spawn gitOutcome(cwd, ["config", "user.name"])
+  const currentBranch = await branch
+  const mainBranch = await upstream
+  const status = await tree
+  const log = (await recent).stdout
+  const gitUser = (await user).stdout
   let statusBody = ""
   if (status.code != 0) {
     statusBody = prompts.GIT_STATUS_NOT_READ
@@ -83,6 +88,15 @@ door function knownUser(key: string): string[][] | null {
 door function clearContexts() {
   systemContexts = new Map()
   userContexts = new Map()
+}
+
+function prepare() uses files, shell, clock {
+  getUserContext()
+  getSystemContext()
+}
+
+door function startPreparing() uses files, shell, clock {
+  jobs.kept(spawn prepare())
 }
 
 function getSystemContext(seat: string = ""): string[][] uses files, shell {

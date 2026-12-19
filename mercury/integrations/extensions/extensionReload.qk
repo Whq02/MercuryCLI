@@ -100,6 +100,7 @@ function reloadExtensions(cwd: string): ReloadResult uses files, network, shell,
   const serversBefore = extensionServers.getExtensionMcpServers()
   const result = reloaded(cwd)
   reconnectServers(serversBefore, result.set.servers.servers)
+  ownedDaemon.extensionsChanged()
   debugLog.logForDebugging(result.line, "debug")
   return result
 }
