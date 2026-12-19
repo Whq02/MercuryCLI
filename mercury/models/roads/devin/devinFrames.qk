@@ -1,7 +1,7 @@
 type ConnectError = { code: string, message: string, coded: bool }
 
 function connectErrorOf(value: json.Value): ConnectError | null {
-  if (!wirecore.isKind(value, "object")) {
+  if (!wirecore.isKind(value, "map")) {
     return null
   }
   const code = wirecore.text(value, "code")
@@ -14,14 +14,11 @@ function connectErrorOf(value: json.Value): ConnectError | null {
 
 function connectStreamError(payload: string): ConnectError | null {
   const trailer = wirecore.parse(payload)
-  return trailer == null || !wirecore.isKind(trailer, "object") ? null : connectErrorOf(wirecore.at(trailer, "error"))
+  return connectErrorOf(wirecore.at(trailer, "error"))
 }
 
 function connectUnaryError(body: string): ConnectError | null {
   const parsed = wirecore.parse(body)
-  if (parsed == null) {
-    return null
-  }
   const inner = wirecore.at(parsed, "error")
-  return connectErrorOf(wirecore.isKind(parsed, "object") && wirecore.isKind(inner, "object") ? inner : parsed)
+  return connectErrorOf(wirecore.isKind(inner, "map") ? inner : parsed)
 }

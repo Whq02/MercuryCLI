@@ -73,6 +73,6 @@ function fault(kind: string, message: string): dialog.Fault {
   return { kind: kind, message: message, retryMs: -1 }
 }
 
-function isKind(v: json.Value, kind: string): bool {
+function isKind(v: json.Value, kind: "bool" | "int" | "string" | "list" | "map" | "decimal"): bool {
   return v != null && v.kind == kind
 }
