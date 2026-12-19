@@ -1,12 +1,7 @@
-<<<<<<< Updated upstream
 type ModelSpendRowV1 = connectorTypes.ModelSpendRowV1
 
 function modelSpendRowsOf(usage: Map<string, processState.ModelUsage>, unpriced: Map<string, int>, workload: string | null, sentOn: string | null): ModelSpendRowV1[] {
   let rows: ModelSpendRowV1[] = []
-=======
-function modelSpendRowsOf(usage: Map<string, processState.ModelUsage>, unpriced: Map<string, int>, workload: string | null, sentOn: string | null): connectorTypes.ModelSpendRowV1[] {
-  let rows: connectorTypes.ModelSpendRowV1[] = []
->>>>>>> Stashed changes
   for (const model of usage.keys()) {
     const record = usage.get(model)
     if (record != null) {
