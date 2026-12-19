@@ -72,6 +72,11 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       }
     }
   }
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && codes.has(callbackAbi.PREFIX + t.nodes[root].target)) {
+      diag.reject(t, b, root, "return from a system callback without waiting: start or await a job after the system call returns")
+    }
+  }
   for (const order of t.orders) {
     const ty = t.nodes[order].ty
     if (t.nodes[order].tag == tag.ARROW ? codes.has(closures.ARROW + String(order)) : t.forms[ty] == typekey.FUNCTION && waiting.has(closures.shape(t, ty, false))) {

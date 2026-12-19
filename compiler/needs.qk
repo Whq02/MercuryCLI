@@ -621,6 +621,14 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
     opened = due(t, b, callee)
   } else if (!stopwatch(t, fn, target)) {
     opened = opens(t, target)
+    if (called.name == "system.callback" && t.nodes[id].kids.length == 2) {
+      const callback = t.nodes[t.nodes[id].kids[1]].ref
+      if (callback >= 0) {
+        for (const door of due(t, b, callback)) {
+          if (opened.indexOf(door) < 0) { opened.push(door) }
+        }
+      }
+    }
   }
   let missing = ""
   for (const door of opened) {

@@ -56,6 +56,7 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     t.error = owns.proved(functions)
   }
   doorwrap.lower(t, b, functions)
+  callbackAbi.lowerEntries(functions)
   const scheduled = jobs.lower(t, b, functions)
   let made: Map<string, bool> = new Map()
   let shows: schema.Piece[] = []
