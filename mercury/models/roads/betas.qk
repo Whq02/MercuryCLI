@@ -41,7 +41,7 @@ function vetSdkBetas(betas: string[], subscriber: bool): VettedBetas {
   return { kept: betas.filter(beta => ALLOWED_SDK_BETAS.includes(beta)), warnings: betas.filter(beta => !ALLOWED_SDK_BETAS.includes(beta)).map(beta => `--provider-preview ${beta} is not a header Mercury sends; the ones it does: ${ALLOWED_SDK_BETAS.join(", ")}`) }
 }
 
-function filterAllowedSdkBetas(betas: string[]): string[] | null uses screen, secrets {
+function filterAllowedSdkBetas(betas: string[]): string[] | null uses screen, secrets, files, shell {
   if (betas.length == 0) {
     return null
   }

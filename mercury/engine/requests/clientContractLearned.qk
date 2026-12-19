@@ -386,7 +386,7 @@ function presentedNow(): Presented uses files, shell {
   return { presented: contract.presented, source: contract.source, constant: oauth.ANTHROPIC_CLIENT_CONTRACT_VERSION }
 }
 
-function hasAnthropicCredential(): bool uses secrets {
+function hasAnthropicCredential(): bool uses secrets, files, shell {
   return oauthLifecycle.subscribed() || providerUsability.anthropicKeyPresent()
 }
 

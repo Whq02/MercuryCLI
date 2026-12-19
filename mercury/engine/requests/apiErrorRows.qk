@@ -192,7 +192,7 @@ function requestIdOf(fault: dialog.Fault): string {
   return header != null && header != "" ? header : "unknown"
 }
 
-door function wireCredentialSource(): string uses secrets {
+door function wireCredentialSource(): string uses secrets, files, shell {
   return secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : oauthLifecycle.subscribed() ? "managed" : providerUsability.anthropicKeyPresent() ? "managed" : "none"
 }
 
@@ -203,7 +203,7 @@ function invalidCredentialWords(source: string): string {
   return INVALID_API_KEY_ERROR_MESSAGE
 }
 
-function anthropicWireCredential(model: string, status: int | null): credentialWall.WireCredentialKind | null uses secrets {
+function anthropicWireCredential(model: string, status: int | null): credentialWall.WireCredentialKind | null uses secrets, files, shell {
   if ((status != 401 && status != 403) || !(routeOfModel(model) == "anthropic" || routeOfModel(model) == "gateway")) {
     return null
   }
@@ -250,7 +250,7 @@ function composeRateLimitErrorMessage(fault: dialog.Fault, model: string, messag
   return { content, error: "rate_limit", errorDetails: message }
 }
 
-function composeAuthFailureMessage(status: int, model: string, message: string, nonInteractive: bool): ApiErrorRow uses secrets {
+function composeAuthFailureMessage(status: int, model: string, message: string, nonInteractive: bool): ApiErrorRow uses secrets, files, shell {
   const detail = extractProviderDetail(status, message)
   const family = providerNameOfModel(model)
   const evidence = detail == null ? `${PREFIX} (${status}): ${family} sent no detail` : detail.providerSentence ? `${PREFIX} (${status}): ${family} says: ${detail.text}` : `${PREFIX} (${status}): ${detail.text}`

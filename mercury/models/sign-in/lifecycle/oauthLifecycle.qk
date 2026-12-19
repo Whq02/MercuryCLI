@@ -2,9 +2,10 @@ const ACCESS = "claude-subscription"
 const REFRESH = "claude-subscription-refresh"
 const PREFERS_KEY = "anthropic-prefers-key"
 const PLAN = "claude-subscription-plan"
-const PLAN_KEY = "oauthSubscriptionType"
 const SCOPES = "claude-subscription-scopes"
-const PREFERRED = "api-key-preferred"
+const PLAN_FIELD = "oauthSubscriptionType"
+const SCOPES_FIELD = "oauthScopes"
+const PREFERS_FIELD = "anthropicPrefersKey"
 const REFRESH_SETTLE_MS = 30000
 
 let expiresAt = 0
@@ -43,23 +44,31 @@ door function due(now: int): bool {
   return oauthShapesScopes.isOAuthTokenExpired(expiresAt, now)
 }
 
-door function preferred(): bool uses secrets {
+function kept(field: string): json.Value uses files, shell {
+  const raw = globalConfig.getGlobalConfigRaw() catch {
+    return null
+  }
+  return raw.get(field)
+}
+
+function keep(field: string, value: json.Value) uses files, shell, clock {
+  globalConfig.saveGlobalConfig(field, value) catch { }
+}
+
+function preferred(): bool uses files, shell {
+  const on = kept(PREFERS_FIELD)
+  return on != null && on.kind == "bool" && on.bool
+}
+
+door function subscribed(): bool uses files, shell, secrets {
   try {
-    return secrets.get(PREFERS_KEY) != null
+    return (secrets.env("ANTHROPIC_API_KEY") == null || !credentialsAuth.environmentApiKeyHonoured()) && secrets.get(ACCESS) != null && !(preferred() && secrets.get("anthropic") != null)
   } catch {
     return false
   }
 }
 
-door function subscribed(): bool uses secrets {
-  try {
-    return (secrets.env("ANTHROPIC_API_KEY") == null || !credentialsAuth.environmentApiKeyHonoured()) && secrets.get(ACCESS) != null && !(secrets.get(PREFERS_KEY) != null && secrets.get("anthropic") != null)
-  } catch {
-    return false
-  }
-}
-
-door function signInExpired(now: int): bool uses secrets {
+door function signInExpired(now: int): bool uses secrets, files, shell {
   try {
     if (!subscribed()) {
       return false
@@ -75,27 +84,20 @@ door function signInExpired(now: int): bool uses secrets {
 }
 
 function storedPlan(): string | null uses files, shell {
-  const raw = globalConfig.getGlobalConfigRaw() catch {
-    return null
-  }
-  const plan = raw.get(PLAN_KEY)
+  const plan = kept(PLAN_FIELD)
   return plan != null && plan.kind == "string" && plan.string != "" ? plan.string : null
 }
 
 function keepPlan(plan: string) uses files, shell, clock {
-  globalConfig.saveGlobalConfig(PLAN_KEY, plan == "" ? null : { kind: "string", string: plan }) catch { }
+  keep(PLAN_FIELD, { kind: "string", string: plan })
 }
 
 function subscriptionType(): string | null uses files, shell, secrets {
   return subscribed() ? storedPlan() : null
 }
 
-door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
-  if (on) {
-    secrets.set(PREFERS_KEY, PREFERRED)
-  } else if (secrets.get(PREFERS_KEY) != null) {
-    secrets.remove(PREFERS_KEY)
-  }
+function preferKey(on: bool) uses files, shell, clock {
+  keep(PREFERS_FIELD, on ? { kind: "bool", bool: true } : null)
 }
 
 door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
@@ -104,7 +106,7 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   }
   secrets.set(ACCESS, tokens.accessToken)
   secrets.set(REFRESH, tokens.refreshToken)
-  secrets.set(SCOPES, tokens.scopes.join(" "))
+  keep(SCOPES_FIELD, { kind: "string", string: tokens.scopes.join(" ") })
   if (tokens.subscriptionType != "") {
     keepPlan(tokens.subscriptionType)
   }
@@ -115,13 +117,16 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
 }
 
 door function forget() uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
-  for (const name of [ACCESS, REFRESH, PREFERS_KEY, SCOPES]) {
-    if (secrets.get(name) != null) {
-      secrets.remove(name)
-    }
+  for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN, SCOPES]) {
+    secrets.remove(name)
   }
-  secrets.remove(PLAN)
-  keepPlan("")
+  globalConfig.updateGlobalConfig(config => {
+    let next = config
+    for (const field of [PLAN_FIELD, SCOPES_FIELD, PREFERS_FIELD]) {
+      next.delete(field)
+    }
+    return next
+  }) catch { }
   expiresAt = 0
   refreshedAt = 0
   account = ""
@@ -141,13 +146,9 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   }
 }
 
-door function grantedScopes(): string[] uses secrets {
-  try {
-    const held = secrets.get(SCOPES) ?? ""
-    return held == "" ? [] : held.split(" ")
-  } catch (e: secrets.Exposed | secrets.Denied) {
-    return []
-  }
+function grantedScopes(): string[] uses files, shell {
+  const held = kept(SCOPES_FIELD)
+  return held != null && held.kind == "string" && held.string != "" ? held.string.split(" ") : []
 }
 
 function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
@@ -180,6 +181,10 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
     const plan = refreshed.profile?.subscriptionType ?? ""
     if (plan != "") {
       keepPlan(plan)
+    }
+    const granted = data.scope ?? ""
+    if (granted != "") {
+      keep(SCOPES_FIELD, { kind: "string", string: granted })
     }
     secrets.set(ACCESS, data.access_token)
     const rotated = data.refresh_token

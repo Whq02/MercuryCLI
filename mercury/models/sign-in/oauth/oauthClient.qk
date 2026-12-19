@@ -146,7 +146,8 @@ door function populateOAuthAccountInfoIfNeeded(now: int) uses files, shell, cloc
   if (wirecore.text(account, "billingType") != "" && wirecore.text(account, "accountCreatedAt") != "" && wirecore.text(account, "subscriptionCreatedAt") != "" && oauthLifecycle.storedPlan() != null) {
     return
   }
-  if (!oauthLifecycle.subscribed() || !oauthLifecycle.grantedScopes().includes(oauth.PROFILE_SCOPE)) {
+  const scopes = oauthLifecycle.grantedScopes()
+  if (!oauthLifecycle.subscribed() || scopes.length > 0 && !scopes.includes(oauth.PROFILE_SCOPE)) {
     return
   }
   const token = oauthLifecycle.accessToken() catch {

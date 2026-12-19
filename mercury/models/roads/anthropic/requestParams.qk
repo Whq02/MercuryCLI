@@ -29,7 +29,7 @@ door function anthropicAuthEnabled(): bool uses secrets {
   return secrets.env("ANTHROPIC_API_KEY") == null
 }
 
-door function storedSignInYieldsToKey(): bool uses secrets {
+door function storedSignInYieldsToKey(): bool uses secrets, files, shell {
   try {
     return secrets.get(oauthLifecycle.ACCESS) != null && oauthLifecycle.preferred()
   } catch {
@@ -37,7 +37,7 @@ door function storedSignInYieldsToKey(): bool uses secrets {
   }
 }
 
-function promptCache1hEligibility(): Eligibility uses secrets {
+function promptCache1hEligibility(): Eligibility uses secrets, files, shell {
   if (oauthLifecycle.subscribed()) {
     if (anthropicLimits.isUsingOverage()) {
       return { eligible: false, reason: `the claude.ai account is on extra usage, ${USAGE_BILLED}` }
