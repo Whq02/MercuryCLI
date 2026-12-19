@@ -532,12 +532,13 @@ function startedCommandVerdict(started: StartedCommand[], context: permissions.T
 function decideBashPermission(input: BashInput, context: permissions.ToolPermissionContext, depth: int, inheritedHasCd: bool, whole: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
   const command = input.command
   const cwd = shellExec.resolveShellCwd(input.cwd, input.seat)
-  const selfProtection = shellProtectedPaths.shellSelfProtectionReason(command, false, cwd)
+  const floor = storeHomes.shellFloor(command, "posix", cwd)
+  const selfProtection = shellProtectedPaths.shellSelfProtectionReason(floor)
   if (selfProtection != null) {
     return { behavior: "deny", message: selfProtection, decisionReason: { type: "other", reason: selfProtection } }
   }
   if (depth == 0 && whole) {
-    const leased = leaseTargets.shellLeaseDenial(command, false, cwd, input.seat)
+    const leased = leaseTargets.shellLeaseDenial(floor, input.seat)
     if (leased != null) {
       return leased
     }
@@ -551,7 +552,7 @@ function decideBashPermission(input: BashInput, context: permissions.ToolPermiss
   const raw = parser.parseCommandRaw(command)
   const rooted = raw.kind != "none"
   const astRoot: bashParser.TsNode | null = raw.kind == "tree" ? raw.root : null
-  const secretRead = shellProtectedPaths.shellMercurySecretPath(command, false, cwd)
+  const secretRead = shellProtectedPaths.shellMercurySecretPath(floor)
   if (secretRead != null) {
     const message = shellProtectedPaths.mercurySecretRefusal(secretRead, "it")
     return { behavior: "deny", message, decisionReason: { type: "other", reason: message } }

@@ -368,12 +368,15 @@ function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: str
   return null
 }
 
-function readSelfProtection(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
+function readSelfProtection(floor: storeHomes.ShellFloor): string | null uses files, shell, clock, random, screen {
+  const read = floor.read
+  const command = read.text
+  const powershell = read.dialect == "powershell"
+  const cwd = floor.cwd
   const named = namedSelfProtectionReason(command, powershell, cwd)
   if (named != null) {
     return named
   }
-  const read = storeHomes.readForFloors(command, powershell, cwd, null, null)
   const hit = selfProtectionFromRead(read, cwd)
   if (hit != null) {
     return !powershell && read.exact.kind == "parse-unavailable" ? `${hit} ${shellWords.UNREAD_ADVICE}.` : hit
@@ -389,7 +392,7 @@ function readSelfProtection(command: string, powershell: bool, cwd: string): str
     }
   }
   if (!powershell) {
-    for (const place of shellFolders.oldFolderPlaces(read.read, command, cwd, storeHomes.floorsWorld(cwd).home, storeHomes.mercuryHomes())) {
+    for (const place of shellFolders.previousFolders(read, cwd, null)) {
       const again = storeHomes.readForFloors(command, false, cwd, place, null)
       const found = selfProtectionFromRead(again, cwd)
       if (found != null) {

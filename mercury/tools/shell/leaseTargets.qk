@@ -2015,9 +2015,10 @@ function writesShownBy(read: reading.CommandReading, cwd: string, acting: leaseH
   return shown
 }
 
-function refusalShownBy(command: string, powershell: bool, cwd: string, depth: int, mentions: bool, seat: string): permissions.LeaseRefusal | null uses files, shell, clock, random, screen {
+function refusalShownBy(floor: storeHomes.ShellFloor, depth: int, mentions: bool, seat: string): permissions.LeaseRefusal | null uses files, shell, clock, random, screen {
   const acting = leaseHolders.acting(seat)
-  const read = storeHomes.readForFloors(command, powershell, cwd, null, null)
+  const read = floor.read
+  const cwd = floor.cwd
   const shown = writesShownBy(read, cwd, acting)
   const leased = shown.written.length == 0 ? null : leaseGate.leaseRefusalFor(cwd, shown.written, acting)
   if (leased != null) {
@@ -2050,7 +2051,7 @@ function refusalShownBy(command: string, powershell: bool, cwd: string, depth: i
     return null
   }
   for (const script of shown.scripts) {
-    const inner = refusalShownBy(script.text, false, script.here, depth + 1, mentions && script.typed, seat)
+    const inner = refusalShownBy(storeHomes.shellFloor(script.text, "posix", script.here), depth + 1, mentions && script.typed, seat)
     if (inner != null) {
       return inner
     }
@@ -2058,7 +2059,7 @@ function refusalShownBy(command: string, powershell: bool, cwd: string, depth: i
   return null
 }
 
-function shellLeaseDenial(command: string, powershell: bool, cwd: string, seat: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
-  const refusal = refusalShownBy(command, powershell, cwd, 0, true, seat)
+function shellLeaseDenial(floor: storeHomes.ShellFloor, seat: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  const refusal = refusalShownBy(floor, 0, true, seat)
   return refusal == null ? null : { behavior: "deny", message: refusal.message, decisionReason: { type: "lease", reason: refusal.message, refusal } }
 }

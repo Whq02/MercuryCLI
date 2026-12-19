@@ -16,13 +16,13 @@ function shellCredentialWritePath(command: string, powershell: bool, cwd: string
   return written == null ? null : written.split(reading.UNREAD_PART).join(UNREAD_SHOWN)
 }
 
-function shellMercurySecretPath(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
-  const reached = secretReach.readSecretReach(command, powershell, cwd)
+function shellMercurySecretPath(floor: storeHomes.ShellFloor): string | null uses files, shell, clock, random, screen {
+  const reached = secretReach.readSecretReach(floor)
   return reached == null ? null : reached.split(reading.UNREAD_PART).join(UNREAD_SHOWN)
 }
 
-function shellSelfProtectionReason(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
-  return selfProtection.readSelfProtection(command, powershell, cwd)
+function shellSelfProtectionReason(floor: storeHomes.ShellFloor): string | null uses files, shell, clock, random, screen {
+  return selfProtection.readSelfProtection(floor)
 }
 
 function inlineScriptWriteTargets(script: string): string[] uses files, shell {

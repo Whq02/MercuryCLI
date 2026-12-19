@@ -313,19 +313,20 @@ function mercurySecretPath(path: string, cwd: string): string | null uses files,
     target = decodedPercent(raw)
   }
   const plain = withoutLineSuffix(target)
-  let homes: string[] = []
-  for (const entry of mercurySecretReadIgnores()) {
-    homes.push(comparable(entry.home))
-  }
+  let homes: string[] | null = null
   for (const candidate of protectedPathForms(plain, cwd)) {
-    const parent = paths.dirname("posix", candidate)
-    const name = paths.basename("posix", candidate)
-    const home = conventionalHome(parent)
-    const conventional = home != null && parent == `${home}/.mercury`
-    if (!conventional && !homes.includes(parent)) {
+    if (!secretName(paths.basename("posix", candidate))) {
       continue
     }
-    if (secretName(name)) {
+    const parent = paths.dirname("posix", candidate)
+    const home = conventionalHome(parent)
+    if (home != null && parent == `${home}/.mercury`) {
+      return candidate
+    }
+    if (homes == null) {
+      homes = mercurySecretReadIgnores().map(entry => comparable(entry.home))
+    }
+    if (homes.includes(parent)) {
       return candidate
     }
   }
