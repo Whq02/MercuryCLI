@@ -8,6 +8,22 @@ type Kept = {
 
 type Tail = { ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
 
+type TailAt = { at: string, tail: Tail }
+
+let tails: Map<string, TailAt> = new Map()
+
+door function tailAt(record: string): TailAt | null {
+  return tails.get(record)
+}
+
+door function tailKept(record: string, held: TailAt | null) {
+  if (held == null || held.at == "") {
+    tails.delete(record)
+  } else {
+    tails.set(record, held)
+  }
+}
+
 function keep(record: string, line: string): bool uses files, shell, screen, clock, random {
   const fault = fault(record, line)
   if (fault != "") {
@@ -25,16 +41,36 @@ function kept(record: string, line: string): bool uses files, shell, clock, rand
 }
 
 function fault(record: string, line: string): string uses files, shell, clock, random {
+  const part = !line.includes("\n") && line.startsWith("{\"kind\":\"part\",")
+  const held = part ? tailAt(record) : null
+  if (held != null && held.at == standing(record)) {
+    let tail = held.tail
+    const written = recordsOf(tail, "", line) catch {
+      return "the record is damaged"
+    }
+    if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
+      const refused = appended(record, written)
+      tailKept(record, refused == "" ? { at: standing(record), tail } : null)
+      return refused
+    }
+  }
+  tailKept(record, null)
   const had = files.notes(record) catch {
     files.NotFound => return "no such file or directory"
     files.Denied => return "permission denied"
   }
   let text = had ?? ""
+  let tail = tailOf(record, text)
+  let first = true
   for (const note of line.split("\n")) {
     if (note == "") {
       continue
     }
-    const written = recordsOf(record, text, note) catch {
+    if (!first) {
+      tail = tailOf(record, text)
+    }
+    first = false
+    const written = recordsOf(tail, text, note) catch {
       return "the record is damaged"
     }
     let batch: string[] = []
@@ -63,7 +99,17 @@ function fault(record: string, line: string): string uses files, shell, clock, r
     }
     text += batch.map(row => `${row}\n`).join("")
   }
+  if (part) {
+    tailKept(record, { at: standing(record), tail })
+  }
   return ""
+}
+
+function standing(record: string): string uses files {
+  const stat = files.stat(record) catch {
+    return ""
+  }
+  return `${stat.device}:${stat.inode}:${stat.size}`
 }
 
 function appended(record: string, rows: string[]): string uses files {
@@ -216,10 +262,9 @@ function messagesOf(mut tail: Tail, turns: dialog.Turn[], now: int, mut out: str
   tail.source = chain.source
 }
 
-function recordsOf(record: string, text: string, line: string): string[] uses files, shell, clock, random fails json.BadJson | json.Mismatch {
+function recordsOf(mut tail: Tail, text: string, line: string): string[] uses files, shell, clock, random fails json.BadJson | json.Mismatch {
   const note: transcriptEntries.Note = json.parse(line)
   const now = clock.now()
-  let tail = tailOf(record, text)
   let out: string[] = []
   switch (note.kind) {
     case "chat":
