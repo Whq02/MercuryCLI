@@ -33,7 +33,7 @@ function settledReply(reply: dialog.Reply): dialog.Reply uses files, shell, cloc
       added.push(note(shown))
     }
   }
-  return { ...reply, stop, parts: [...reply.parts, ...added] }
+  return { ...reply, stop, parts: [...reply.parts.map(toolCallGate.straightenQuoteArgs), ...added] }
 }
 
 function settledCut(reply: dialog.Reply, label: string): dialog.Reply uses files, shell, clock, random, screen {

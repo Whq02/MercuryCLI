@@ -18,6 +18,25 @@ function buildMoonshotExtras(args: compatWire.LaneExtrasArgs): Map<string, json.
 }
 
 function moonshotAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
+  const verdict = admitted(asked, snapshot)
+  const retirement = kimiPins.kimiDisplayPin(verdict.model)?.retirement
+  if (verdict.refusal != "" || retirement == null || !firstRetirementNotice(verdict.model)) {
+    return verdict
+  }
+  return { ...verdict, notes: [...(verdict.notes ?? []), `Kimi lists ${retirement} for retirement of ${verdict.model}. Use /model to choose a newer model.`] }
+}
+
+let retirementNotices: string[] = []
+
+door function firstRetirementNotice(id: string): bool {
+  if (retirementNotices.includes(id)) {
+    return false
+  }
+  retirementNotices.push(id)
+  return true
+}
+
+function admitted(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
   const lastError = snapshot?.lastError ?? ""
   const live = snapshot != null && snapshot.fetchedAtMs > 0 ? snapshot.models : []
   if (asked.toLowerCase() == "kimi") {
