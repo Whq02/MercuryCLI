@@ -137,6 +137,10 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const said = noted.length == 0 ? reply.parts : [...noted, ...reply.parts]
       const inReplyTo: json.Value = awaitingReply.length > 0 && attachmentDrain.isReplyText(said) ? { kind: "list", list: awaitingReply } : null
       awaitingReply = []
+      const prefixRow = boundPrefixRow(request)
+      if (prefixRow != null) {
+        request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
+      }
       request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix })
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)
@@ -292,6 +296,14 @@ function streamFaultRecovered(mut request: dialog.Request, session: chat.Session
   const why = decision.why == "budget" ? " (patience budget spent)" : decision.why == "limit" ? " (the most for one reply)" : ""
   noToolReply.noted(session, "warning", apiErrorRows.streamFaultNoticeLine(faultText, `stopped after ${count} continuation${count == 1 ? "" : "s"}${why}; the reply so far stands`))
   return false
+}
+
+function boundPrefixRow(request: dialog.Request): dialog.Part | null uses files, shell, random {
+  const seat = request.seat ?? ""
+  const cwd = filesCwd.getCwd(seat)
+  const options: boundPrefixRecord.RecordOptions = seat == "" ? { rosterOnly: false } : { rosterOnly: true, context: { userContext: boundPrefixRecord.contextMap(requestContext.knownUser(cwd) ?? []), systemContext: boundPrefixRecord.contextMap(requestContext.knownSystem(cwd) ?? []) } }
+  const row = boundPrefixRecord.boundPrefixRecordToEmit(resolveOwner.processOwnerForLane(seat), request.history, request.model, options)
+  return row == null ? null : { kind: "text", id: "", text: "", meta: true, attachment: row.type, fields: row.fields }
 }
 
 function boundGauge(target: route.Target, request: dialog.Request): requestGauge.RequestGaugeView uses files, shell, random {
