@@ -18,6 +18,7 @@ type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
 type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
 type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
+type Note = { text: string, at: int }
 
 let seats: Map<string, int> = new Map()
 let offering = true
@@ -32,7 +33,7 @@ let agents: Map<string, Agent> = new Map()
 let ids: Map<string, string> = new Map()
 let outcomes: Map<string, Outcome> = new Map()
 let queued: Map<string, string> = new Map()
-let notes: string[] = []
+let notes: Note[] = []
 let ticks = 0
 let launches: Map<string, Launch> = new Map()
 let leading = ""
@@ -780,15 +781,15 @@ door function handOverForegroundCrewmatesToQueuedMessage(): int {
   return moved
 }
 
-door function notify(text: string) {
-  notes.push(text)
+door function notify(text: string, at: int) {
+  notes.push({ text, at })
 }
 
 door function pendingNotes(): string[] {
-  return notes
+  return notes.map(note => note.text)
 }
 
-door function noted(): string[] {
+door function noted(): Note[] {
   const had = notes
   notes = []
   return had
@@ -803,7 +804,7 @@ door function boardTicks(): int {
 }
 
 function news(): string[] uses files {
-  return boardSeam.leadWakeFree().concat(noted())
+  return boardSeam.leadWakeFree().concat(noted().map(note => note.text))
 }
 
 function awaited(): string[] uses files, clock {

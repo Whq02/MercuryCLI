@@ -39,7 +39,7 @@ function reconcileBackgroundLaunchesOnResume(record: string): crew.SeatMeta[] us
     }
     runnerRows.taskEnded(meta.agentId, meta.toolUseId, 0, 0, -1, restartStopSummary(meta.description, reason), "stopped", "", clock.now())
     const tool = meta.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", meta.toolUseId)}`
-    crew.notify(`<task-notification>\n${crewFrames.crewElement("task-id", meta.agentId)}${tool}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(meta.agentId))}\n${crewFrames.crewElement("status", "killed")}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(restartStopSummary(meta.description, reason)))}\n</task-notification>`)
+    crew.notify(`<task-notification>\n${crewFrames.crewElement("task-id", meta.agentId)}${tool}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(meta.agentId))}\n${crewFrames.crewElement("status", "killed")}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(restartStopSummary(meta.description, reason)))}\n</task-notification>`, clock.now())
   }
   return orphans
 }

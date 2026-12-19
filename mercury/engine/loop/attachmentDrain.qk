@@ -82,8 +82,10 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
     }
   }
   if (seat == "") {
-    for (const note of summaryRoom.fitCompletionNotices(crew.noted(), chat.history(), crew.leadSelector())) {
-      parts.push(dialog.text(text.wrapInSystemReminder(text.wrapCommandText(note, "task-notification"))))
+    const notes = crew.noted()
+    const fitted = summaryRoom.fitCompletionNotices(notes.map(note => note.text), chat.history(), crew.leadSelector())
+    for (let i = 0; i < notes.length; i += 1) {
+      parts = parts.concat(queuedParts({ value: fitted[i], mode: "task-notification", sentAt: notes[i].at }, now))
     }
     chat.drained(words, queuedTexts())
   }
