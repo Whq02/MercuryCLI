@@ -153,7 +153,7 @@ function projectRewoundWindows(history: dialog.Turn[]): dialog.Turn[] {
   return keep(history, excluded)
 }
 
-function buildRewindRecordIfSettled(round: dialog.Turn[], calls: dialog.Part[], results: dialog.Part[], shellDirectory: string | null): dialog.Part | null {
+function buildRewindRecordIfSettled(history: dialog.Turn[], calls: dialog.Part[], results: dialog.Part[], shellDirectory: string | null): dialog.Part | null {
   let rewindUse: dialog.Part | null = null
   for (const part of calls) {
     if (rewindUse == null && part.kind == "call" && part.name == rewind.REWIND_TOOL_NAME && part.id != "") {
@@ -168,6 +168,7 @@ function buildRewindRecordIfSettled(round: dialog.Turn[], calls: dialog.Part[], 
     return null
   }
   const report = wirecore.at(wirecore.parse(rewindUse.text), "report")
+  const round: dialog.Turn[] = [...history, { role: "user", parts: results }]
   const active = findActiveCheckpoint(round)
   if (active == null) {
     return null
