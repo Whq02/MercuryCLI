@@ -1,6 +1,8 @@
 type RichRefusal = { message: string }
 
-type ArchiveEntryMeta = { name: string, uncompressedSize: int, compressedSize: int, isDirectory: bool, method: int, localHeaderOffset: int, data: string | null }
+type ZipCentral = { offset: int, length: int, flags: int, crc32: int, externalAttrs: int }
+
+type ArchiveEntryMeta = { name: string, uncompressedSize: int, compressedSize: int, isDirectory: bool, method: int, localHeaderOffset: int, data: string | null, central: ZipCentral | null }
 
 type Special = { kind: "nested-archive" | "binary", ext: string }
 
@@ -79,7 +81,7 @@ function readZipEntries(buf: string, filePath: string): ArchiveEntryMeta[] fails
       if (pos + length > end || localHeaderOffset + 30 > cdOffset) {
         fail RichRefusal { message: corrupt }
       }
-      entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset, data: null })
+      entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset, data: null, central: { offset: pos, length, flags: u16(buf, pos + 8), crc32: u32(buf, pos + 16), externalAttrs: u32(buf, pos + 38) } })
       pos += length
     }
     if (pos != end) {
@@ -95,7 +97,7 @@ function readZipEntries(buf: string, filePath: string): ArchiveEntryMeta[] fails
     const nameLen = u16(buf, pos + 26)
     const extraLen = u16(buf, pos + 28)
     const name = utf8.repair(buf.slice(pos + 30, pos + 30 + nameLen))
-    entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset: pos, data: null })
+    entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset: pos, data: null, central: null })
     pos += 30 + nameLen + extraLen + compressedSize
   }
   if (entries.length == 0) {
@@ -261,7 +263,7 @@ function readTarEntries(bytes: string, filePath: string, wantedSubtarget: string
       }
       data = bytes.slice(dataStart, dataStart + size)
     }
-    entries.push({ name: fullName, uncompressedSize: size, compressedSize: size, isDirectory: isDir, method: 0, localHeaderOffset: dataStart, data })
+    entries.push({ name: fullName, uncompressedSize: size, compressedSize: size, isDirectory: isDir, method: 0, localHeaderOffset: dataStart, data, central: null })
     pos = dataStart + paddedSize
   }
   return entries

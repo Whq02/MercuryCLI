@@ -143,6 +143,14 @@ function edit(raw: Input, use: tool.Use, checking: bool): Edited uses files, net
   if (pathRefusal != null) {
     fail Refusal { message: pathRefusal }
   }
+  const structured = target.isRemotePath(given.file_path) ? null : sqliteTargetPreview.parseStructuredWriteTarget(given.file_path, cwd)
+  if (structured != null) {
+    try {
+      return structuredTargets.edit(given, structured, use, checking, startedAt)
+    } catch (e: structuredTargets.Refusal) {
+      fail Refusal { message: e.message }
+    }
+  }
   const mode = editMode(given)
   const anchorChecked = lineAnchors.changeTransactionEnabled() && given.expected_anchor != ""
   modeShapeRefusal(given, mode)
@@ -507,5 +515,5 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (target.isRemotePath(filePath)) {
     return bridge.remotePermission(namesEdit.EDIT_TOOL_NAME, filePath, null, given, context, "edit")
   }
-  return filesystem.checkWritePermissionForTool({ name: namesEdit.EDIT_TOOL_NAME, path: filesystem.seatPath(filePath, seat), seat }, given, context, null)
+  return filesystem.checkWritePermissionForTool({ name: namesEdit.EDIT_TOOL_NAME, path: filesystem.seatPath(sqliteTargetPreview.hostPartOfWriteTarget(filePath), seat), seat }, given, context, null)
 }
