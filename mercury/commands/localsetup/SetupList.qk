@@ -191,7 +191,7 @@ function readHub(epoch: int, machine: setupList.SetupMachine, query: string) use
   chat.repaint(clock.now())
 }
 
-function readOllama(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, screen {
+function readOllama(epoch: int, machine: setupList.SetupMachine) uses files, shell, network, clock, screen, random {
   put(epoch, "ollama", setupList.readSetupOllama(machine))
   chat.repaint(clock.now())
 }

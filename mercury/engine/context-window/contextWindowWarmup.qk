@@ -51,7 +51,7 @@ function localWindowKnown(model: string): bool {
   return localWindow.localPlannedWindow(record) != null
 }
 
-function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses files, shell, network, clock {
+function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses files, shell, network, clock, random, screen {
   let record = localCatalogue.localRecordFor(model)
   if (record == null) {
     localDiscovery.refreshLocalDiscovery(false, now)
@@ -83,7 +83,7 @@ function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses fi
   return localWindow.localPlannedWindow(record) != null
 }
 
-door function awaitContextWindowSource(model: string, estTokens: int, now: int): bool uses files, shell, network, secrets, clock {
+door function awaitContextWindowSource(model: string, estTokens: int, now: int): bool uses files, shell, network, secrets, clock, random, screen {
   if (contextWindowSourceReady(model)) {
     return true
   }

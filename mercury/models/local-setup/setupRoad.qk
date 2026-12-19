@@ -127,7 +127,7 @@ function pickOf(consent: setupTypes.SetupConsent): string | null {
   return consent.kind == "pick" && consent.pick.trim() != "" ? consent.pick.trim() : null
 }
 
-function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses files, shell, network, clock, screen, secrets {
+function runSetupRoad(run: setupTypes.SetupRun): setupTypes.SetupSummary uses files, shell, network, clock, screen, secrets, random {
   let l: Ledger = { ran: [], skipped: [], failed: [], model: null, kept: null, ready: null }
   let ollamaRoot = setupDetect.ollamaRootOf()
   const targets = localDiscovery.localProbeTargets()
