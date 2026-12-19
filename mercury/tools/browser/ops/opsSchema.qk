@@ -1,4 +1,4 @@
-failure Invalid { lines: string[] }
+failure Invalid { lines: resultText.Pair[] }
 
 type Input = {
   op: string, tab: string | null, url: string | null, endpoint: string | null, persist: bool | null, waitUntil: string | null, selector: string | null,
@@ -75,16 +75,16 @@ function number(v: json.Value): float | null {
 
 function read(given: json.Value): Input fails Invalid {
   if (given == null || given.kind != "map") {
-    fail Invalid { lines: [prompts.browserExpectsType("", "object", kindOf(given))] }
+    fail Invalid { lines: [browserValidationText.expectsType("", "object", kindOf(given))] }
   }
   const args = given.map
-  let lines: string[] = []
+  let lines: resultText.Pair[] = []
   let input = blank("")
   for (const key of FIELD_NAMES) {
     const v = args.get(key)
     if (!args.has(key)) {
       if (key == "op") {
-        lines.push(prompts.browserMissing("op"))
+        lines.push(browserValidationText.missing("op"))
       }
       continue
     }
@@ -92,7 +92,7 @@ function read(given: json.Value): Input fails Invalid {
       case "op", "waitUntil", "state", "mode": {
         const allowed = key == "op" ? OPS : key == "waitUntil" ? ["domcontentloaded", "load", "networkidle2"] : key == "state" ? ["visible", "attached", "hidden"] : ["text", "tree"]
         if (v == null || v.kind != "string" || !allowed.includes(v.string)) {
-          lines.push(prompts.browserOneOf(key, allowed))
+          lines.push(browserValidationText.oneOf(key, allowed))
         } else if (key == "op") {
           input.op = v.string
         } else if (key == "waitUntil") {
@@ -105,7 +105,7 @@ function read(given: json.Value): Input fails Invalid {
       }
       case "tab", "url", "endpoint", "selector", "text", "secretRef", "key", "buildId", "downloadId", "label": {
         if (v == null || v.kind != "string") {
-          lines.push(prompts.browserExpectsType(key, "string", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "string", kindOf(v)))
         } else {
           switch (key) {
             case "tab":
@@ -133,7 +133,7 @@ function read(given: json.Value): Input fails Invalid {
       }
       case "persist", "force", "clear", "enter", "fullPage": {
         if (v == null || v.kind != "bool") {
-          lines.push(prompts.browserExpectsType(key, "boolean", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "boolean", kindOf(v)))
         } else {
           switch (key) {
             case "persist":
@@ -152,7 +152,7 @@ function read(given: json.Value): Input fails Invalid {
       case "x", "y", "dy", "timeoutMs", "width", "height", "deviceScaleFactor", "offset", "limit": {
         const n = number(v)
         if (n == null) {
-          lines.push(prompts.browserExpectsType(key, "number", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "number", kindOf(v)))
         } else {
           switch (key) {
             case "x":
@@ -182,20 +182,20 @@ function read(given: json.Value): Input fails Invalid {
         } else if (v != null && v.kind == "string" && v.string != "") {
           input.frameText = v.string
         } else {
-          lines.push(prompts.browserInvalidInput("frame"))
+          lines.push(browserValidationText.invalidInput("frame"))
         }
       }
       case "values", "files", "modifiers": {
         if (v == null || v.kind != "list") {
-          lines.push(prompts.browserExpectsType(key, "array", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "array", kindOf(v)))
         } else {
           let items: string[] = []
           let i = 0
           for (const item of v.list) {
             if (key == "modifiers" && (item == null || item.kind != "string" || !["Shift", "Control", "Alt", "Meta"].includes(item.string))) {
-              lines.push(prompts.browserOneOf(`modifiers.${i}`, ["Shift", "Control", "Alt", "Meta"]))
+              lines.push(browserValidationText.oneOf(`modifiers.${i}`, ["Shift", "Control", "Alt", "Meta"]))
             } else if (item == null || item.kind != "string") {
-              lines.push(prompts.browserExpectsType(`${key}.${i}`, "string", kindOf(item)))
+              lines.push(browserValidationText.expectsType(`${key}.${i}`, "string", kindOf(item)))
             } else {
               items.push(item.string)
             }
@@ -212,7 +212,7 @@ function read(given: json.Value): Input fails Invalid {
       }
       case "emulation": {
         if (v == null || v.kind != "map") {
-          lines.push(prompts.browserExpectsType(key, "object", kindOf(v)))
+          lines.push(browserValidationText.expectsType(key, "object", kindOf(v)))
         } else {
           input.emulation = v
           input.emulationGiven = true
@@ -222,7 +222,7 @@ function read(given: json.Value): Input fails Invalid {
   }
   for (const key of args.keys()) {
     if (!FIELD_NAMES.includes(key)) {
-      lines.push(prompts.browserUnexpected(key))
+      lines.push(browserValidationText.unexpected(key))
     }
   }
   if (lines.length > 0) {

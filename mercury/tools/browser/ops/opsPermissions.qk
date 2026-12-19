@@ -114,7 +114,7 @@ function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.In
   if (input.op == browserWords.ATTACH_OP) {
     const endpoint = sessionAttach.parseAttachEndpoint(input.endpoint)
     if (endpoint.kind == "refused") {
-      return denied(endpoint.refusal, endpoint.refusal)
+      return denied(endpoint.refusal.today, endpoint.refusal.today)
     }
     if (attached != null && attached.endpoint == endpoint.address) {
       return allow()

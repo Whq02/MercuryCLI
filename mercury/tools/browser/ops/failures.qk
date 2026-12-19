@@ -4,7 +4,7 @@ const BROWSER_GONE_ERROR = "BrowserGoneError"
 const PAGE_CRASHED_ERROR = "PageCrashedError"
 const CRASH_OPEN_OPS = ["status", "devices", "provision", "open", "attach", "reload", "close", "console"]
 
-function openSchemeRefusal(url: string | null): string {
+function openSchemeRefusal(url: string | null): resultText.Pair {
   const given = url ?? ""
   let end = -1
   for (let i = 0; i < given.length; i += 1) {
@@ -19,13 +19,13 @@ function openSchemeRefusal(url: string | null): string {
     }
   }
   if (end < 0) {
-    return prompts.browserNoScheme(given)
+    return browserValidationText.noScheme(given)
   }
   const scheme = given.slice(0, end).toLowerCase()
   if (scheme == "file") {
-    return prompts.BROWSER_FILE_SCHEME
+    return browserValidationResultWords.FILE_SCHEME
   }
-  return prompts.browserOtherScheme(scheme)
+  return browserValidationText.otherScheme(scheme)
 }
 
 function noSessionWords(w: sessionShapes.World, tab: string): string {

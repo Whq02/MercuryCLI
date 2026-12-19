@@ -1,0 +1,77 @@
+function missing(name: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.MISSING, [["name", name]])
+}
+
+function expectsType(name: string, expected: string, received: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.EXPECTS_TYPE, [["name", name], ["expected", expected], ["received", received]])
+}
+
+function unexpected(name: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.UNEXPECTED, [["name", name]])
+}
+
+function invalidInput(name: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.INVALID_INPUT, [["name", name]])
+}
+
+function secretGrammar(field: string, ref: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.SECRET_GRAMMAR, [["field", field], ["ref", ref]])
+}
+
+function pressAllowlist(keys: string[]): resultText.Pair {
+  return resultText.format(browserValidationResultWords.PRESS_ALLOWLIST, [["keys", keys.join(", ")]])
+}
+
+function noScheme(url: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.NO_SCHEME, [["url", url]])
+}
+
+function otherScheme(scheme: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.OTHER_SCHEME, [["scheme", scheme]])
+}
+
+function emulationObject(names: string[]): resultText.Pair {
+  return resultText.format(browserValidationResultWords.EMULATION_OBJECT, [["names", names.join(", ")]])
+}
+
+function emulationUnknown(names: string[], unknown: string[]): resultText.Pair {
+  return resultText.format(browserValidationResultWords.EMULATION_UNKNOWN, [["names", names.join(", ")], ["unknown", unknown.join(", ")]])
+}
+
+function attachNotBrowserSocket(raw: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.ATTACH_NOT_BROWSER_SOCKET, [["raw", raw]])
+}
+
+function attachNotAddress(raw: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.ATTACH_NOT_ADDRESS, [["raw", raw]])
+}
+
+function attachScheme(scheme: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.ATTACH_SCHEME, [["scheme", scheme]])
+}
+
+function attachNotLoopback(host: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.ATTACH_NOT_LOOPBACK, [["host", host]])
+}
+
+function attachNoPort(raw: string): resultText.Pair {
+  return resultText.format(browserValidationResultWords.ATTACH_NO_PORT, [["raw", raw]])
+}
+
+function oneOf(name: string, values: string[]): resultText.Pair {
+  let quoted: string[] = []
+  for (const value of values) {
+    quoted.push(`"${value}"`)
+  }
+  return resultText.format(browserValidationResultWords.ONE_OF, [["name", name], ["values", quoted.join(", ")]])
+}
+
+function issues(lines: resultText.Pair[]): resultText.Pair {
+  const template = lines.length == 1 ? browserValidationResultWords.ISSUE : browserValidationResultWords.ISSUES
+  return webResultText.compose(template, [["lines", webResultText.join(lines, "\n")]])
+}
+
+function emulationField(name: string): resultText.Pair {
+  const template = name == "reset" ? browserValidationResultWords.EMULATION_RESET : browserValidationResultWords.EMULATION_FIELD
+  return resultText.format(template, [["name", name], ["shape", prompts.browserFieldShape(name)]])
+}

@@ -1,41 +1,41 @@
-type AttachEndpoint = { kind: string, address: string, refusal: string }
+type AttachEndpoint = { kind: string, address: string, refusal: resultText.Pair }
 
 type Found = { socket: string, failure: string }
 
 type AttachOutcome = { state: string, attached: sessionShapes.AttachedBrowser | null, note: string }
 
-function refused(refusal: string): AttachEndpoint {
+function refused(refusal: resultText.Pair): AttachEndpoint {
   return { kind: "refused", address: "", refusal }
 }
 
 function parseAttachEndpoint(raw: string | null): AttachEndpoint {
   if (raw == null || raw.trim() == "") {
-    return refused(prompts.BROWSER_ATTACH_NEEDS_ENDPOINT)
+    return refused(browserValidationResultWords.ATTACH_NEEDS_ENDPOINT)
   }
   const url = owners.parseUrl(raw.trim())
   if (url == null) {
-    return refused(prompts.browserAttachNotAddress(raw))
+    return refused(browserValidationText.attachNotAddress(raw))
   }
   const kind = url.scheme == "http" ? "http" : url.scheme == "ws" ? "ws" : ""
   if (kind == "") {
-    return refused(prompts.browserAttachScheme(url.scheme))
+    return refused(browserValidationText.attachScheme(url.scheme))
   }
   if (url.host != "127.0.0.1" && url.host != "localhost") {
-    return refused(prompts.browserAttachNotLoopback(url.host))
+    return refused(browserValidationText.attachNotLoopback(url.host))
   }
   if (url.username != "" || url.password != "") {
-    return refused(prompts.BROWSER_ATTACH_NO_CREDENTIALS)
+    return refused(browserValidationResultWords.ATTACH_NO_CREDENTIALS)
   }
   if (url.port == "") {
-    return refused(prompts.browserAttachNoPort(raw))
+    return refused(browserValidationText.attachNoPort(raw))
   }
   if (kind == "http") {
-    return { kind, address: `http://${url.host}:${url.port}`, refusal: "" }
+    return { kind, address: `http://${url.host}:${url.port}`, refusal: webResultText.raw("") }
   }
   if (!url.path.startsWith("/devtools/browser/")) {
-    return refused(prompts.browserAttachNotBrowserSocket(raw))
+    return refused(browserValidationText.attachNotBrowserSocket(raw))
   }
-  return { kind, address: `ws://${url.host}:${url.port}${url.path}`, refusal: "" }
+  return { kind, address: `ws://${url.host}:${url.port}${url.path}`, refusal: webResultText.raw("") }
 }
 
 function portOf(address: string): int {

@@ -106,8 +106,8 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
         return viewportOps.viewportHeldOp(w, s, run, held)
       }
       const parsed = browserEmulation.parseEmulation(input.emulation)
-      if (parsed.refusal != "") {
-        return { result: prompts.browserViewportRefused(parsed.refusal), outcome: "failed" }
+      if (parsed.refusal.today != "") {
+        return { result: prompts.browserViewportRefused(parsed.refusal.today), outcome: "failed" }
       }
       let answers = ""
       if (opsPermissions.sendsByEmulation(input)) {

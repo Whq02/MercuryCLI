@@ -6,11 +6,11 @@ function owner(seat: string): string {
   return seat == "" ? "main" : seat
 }
 
-function validated(given: json.Value, _use: tool.Use): string uses files, shell, network, clock, random, secrets {
+function validated(given: json.Value, _use: tool.Use): tool.Validation uses files, shell, network, clock, random, secrets {
   try {
-    return opsValidate.validateBrowserInput(opsSchema.read(given))
+    return webResultText.validation(opsValidate.validateBrowserInput(opsSchema.read(given)))
   } catch (e: opsSchema.Invalid) {
-    return prompts.browserIssues(e.lines)
+    return webResultText.validation(browserValidationText.issues(e.lines))
   }
 }
 
@@ -38,7 +38,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
   try {
     asked = opsSchema.read(given)
   } catch (e: opsSchema.Invalid) {
-    return dialog.result(use.id, prompts.toolUseError(prompts.browserIssues(e.lines)), true)
+    const why = browserValidationText.issues(e.lines)
+    return dialog.result(use.id, prompts.toolUseError(why.today), true, prompts.toolUseError(why.text))
   }
   const startedAt = clock.now()
   const who = owner(use.seat)

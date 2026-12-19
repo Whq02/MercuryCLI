@@ -1,4 +1,4 @@
-type Parsed = { request: json.Value, refusal: string }
+type Parsed = { request: json.Value, refusal: resultText.Pair }
 
 type Size = { width: float | null, height: float | null, scale: float | null }
 
@@ -145,7 +145,7 @@ function fieldFits(name: string, value: json.Value): bool {
 
 function parseEmulation(raw: json.Value): Parsed {
   if (raw == null || raw.kind != "map") {
-    return { request: null, refusal: prompts.browserEmulationObject(REQUEST_NAMES) }
+    return { request: null, refusal: browserValidationText.emulationObject(REQUEST_NAMES) }
   }
   let unknown: string[] = []
   for (const key of raw.map.keys()) {
@@ -154,7 +154,7 @@ function parseEmulation(raw: json.Value): Parsed {
     }
   }
   if (unknown.length > 0) {
-    return { request: null, refusal: prompts.browserEmulationUnknown(REQUEST_NAMES, unknown) }
+    return { request: null, refusal: browserValidationText.emulationUnknown(REQUEST_NAMES, unknown) }
   }
   for (const name of REQUEST_NAMES) {
     if (!raw.map.has(name)) {
@@ -165,10 +165,10 @@ function parseEmulation(raw: json.Value): Parsed {
       continue
     }
     if (!fieldFits(name, value)) {
-      return { request: null, refusal: prompts.browserEmulationField(name) }
+      return { request: null, refusal: browserValidationText.emulationField(name) }
     }
   }
-  return { request: raw, refusal: "" }
+  return { request: raw, refusal: webResultText.raw("") }
 }
 
 function presetName(key: string): string {

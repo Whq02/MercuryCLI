@@ -1,6 +1,6 @@
-function validateBrowserInput(asked: opsSchema.Input): string uses shell {
+function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shell {
   if (!opsSchema.browserToolEnabled()) {
-    return prompts.BROWSER_DISABLED
+    return browserValidationResultWords.DISABLED
   }
   if (asked.op == "download") {
     let given = 0
@@ -10,7 +10,7 @@ function validateBrowserInput(asked: opsSchema.Input): string uses shell {
       }
     }
     if (given > 1) {
-      return prompts.BROWSER_DOWNLOAD_ONE_OF
+      return browserValidationResultWords.DOWNLOAD_ONE_OF
     }
   }
   if (asked.op == browserWords.ATTACH_OP) {
@@ -20,26 +20,26 @@ function validateBrowserInput(asked: opsSchema.Input): string uses shell {
     }
   }
   if (asked.endpoint != null && asked.op != browserWords.ATTACH_OP) {
-    return prompts.BROWSER_ENDPOINT_NEEDS_ATTACH
+    return browserValidationResultWords.ENDPOINT_NEEDS_ATTACH
   }
   const input = downloads.downloadAct(asked)
   const tab = input.tab
   if (tab != null && (tab.trim() == "" || tab != tab.trim() || tab.includes("\r") || tab.includes("\n"))) {
-    return prompts.BROWSER_TAB_ONE_LINE
+    return browserValidationResultWords.TAB_ONE_LINE
   }
   if ((input.persist ?? false) && input.op != "open") {
-    return prompts.BROWSER_PERSIST_NEEDS_OPEN
+    return browserValidationResultWords.PERSIST_NEEDS_OPEN
   }
   const downloadId = asked.downloadId
   if (downloadId != null && downloadId != "" && asked.op != "download") {
-    return prompts.BROWSER_DOWNLOAD_ID_NEEDS_DOWNLOAD
+    return browserValidationResultWords.DOWNLOAD_ID_NEEDS_DOWNLOAD
   }
   const files = asked.files
   if (files != null && files.length > 0 && asked.op != "upload") {
-    return prompts.BROWSER_FILES_NEED_UPLOAD
+    return browserValidationResultWords.FILES_NEED_UPLOAD
   }
   if (asked.op == "upload" && (asked.selector == null || asked.selector == "" || files == null)) {
-    return prompts.BROWSER_UPLOAD_NEEDS
+    return browserValidationResultWords.UPLOAD_NEEDS
   }
   const url = input.url
   if (input.op == "open" && !(url == null && input.tab != null) && (url == null || url == "" || !webUrl(url))) {
@@ -48,69 +48,69 @@ function validateBrowserInput(asked: opsSchema.Input): string uses shell {
   const selector = input.selector
   const hasSelector = selector != null && selector != ""
   if (opsSchema.frameGiven(input) && (!["click", "type", "scroll", "waitFor", "select", "hover", "extract", "screenshot", "upload"].includes(input.op) || ["click", "scroll", "screenshot"].includes(input.op) && !hasSelector || input.op == "waitFor" && !hasSelector && input.text == null)) {
-    return prompts.BROWSER_FRAME_NEEDS
+    return browserValidationResultWords.FRAME_NEEDS
   }
   if ((input.force ?? false) && (input.op != "click" || !hasSelector)) {
-    return prompts.BROWSER_FORCE_NEEDS
+    return browserValidationResultWords.FORCE_NEEDS
   }
   if (input.op == "click" && !hasSelector && !(input.x != null && input.y != null)) {
-    return prompts.BROWSER_CLICK_NEEDS
+    return browserValidationResultWords.CLICK_NEEDS
   }
   const secretRef = input.secretRef
   if (input.op == "type" && secretRef != null) {
     if (input.text != null) {
-      return prompts.BROWSER_TEXT_OR_SECRET
+      return browserValidationResultWords.TEXT_OR_SECRET
     }
     if (!hasSelector) {
-      return prompts.BROWSER_SECRET_NEEDS_SELECTOR
+      return browserValidationResultWords.SECRET_NEEDS_SELECTOR
     }
     if (!browserSecrets.secretRefShaped(secretRef)) {
-      return prompts.browserSecretGrammar("secretRef", secretRef)
+      return browserValidationText.secretGrammar("secretRef", secretRef)
     }
   }
   if (input.op == "type" && secretRef == null && input.text == null) {
-    return prompts.BROWSER_TYPE_NEEDS
+    return browserValidationResultWords.TYPE_NEEDS
   }
   if (input.op == "type" && (input.clear ?? false) && !hasSelector) {
-    return prompts.BROWSER_CLEAR_NEEDS
+    return browserValidationResultWords.CLEAR_NEEDS
   }
   if (input.op == "scroll" && !hasSelector && input.dy == null) {
-    return prompts.BROWSER_SCROLL_NEEDS
+    return browserValidationResultWords.SCROLL_NEEDS
   }
   if (input.op == "waitFor" && selector != null && input.text != null) {
-    return prompts.BROWSER_WAIT_ONE_OF
+    return browserValidationResultWords.WAIT_ONE_OF
   }
   if (input.op == "waitFor" && input.state != null && selector == null) {
-    return prompts.BROWSER_STATE_NEEDS_SELECTOR
+    return browserValidationResultWords.STATE_NEEDS_SELECTOR
   }
   const values = input.values
   if (input.op == "select" && (!hasSelector || values == null || values.length == 0)) {
-    return prompts.BROWSER_SELECT_NEEDS
+    return browserValidationResultWords.SELECT_NEEDS
   }
   const key = input.key
   if (input.op == "press" && (key == null || key == "" || !opsSchema.PRESS_KEYS.includes(key))) {
-    return prompts.browserPressAllowlist(opsSchema.PRESS_KEYS)
+    return browserValidationText.pressAllowlist(opsSchema.PRESS_KEYS)
   }
   if (input.op == "hover" && !hasSelector) {
-    return prompts.BROWSER_HOVER_NEEDS
+    return browserValidationResultWords.HOVER_NEEDS
   }
   if (input.emulationGiven) {
     if (input.op != "viewport") {
-      return prompts.BROWSER_EMULATION_NEEDS_VIEWPORT
+      return browserValidationResultWords.EMULATION_NEEDS_VIEWPORT
     }
     const parsed = browserEmulation.parseEmulation(input.emulation)
-    if (parsed.refusal != "") {
+    if (parsed.refusal.today != "") {
       return parsed.refusal
     }
     const ref = cdp.maybe(cdp.field(input.emulation, "credentials"), "secret")
     if (ref != null && !browserSecrets.secretRefShaped(ref)) {
-      return prompts.browserSecretGrammar("emulation.credentials.secret", ref)
+      return browserValidationText.secretGrammar("emulation.credentials.secret", ref)
     }
   }
   if (input.op == "viewport" && !input.emulationGiven && (input.width == null || input.height == null)) {
-    return prompts.BROWSER_VIEWPORT_NEEDS
+    return browserValidationResultWords.VIEWPORT_NEEDS
   }
-  return ""
+  return webResultText.raw("")
 }
 
 function webUrl(url: string): bool {
