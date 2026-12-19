@@ -311,7 +311,7 @@ src/engine/attachment-shapes/samplesRoad.ts -> mercury/engine/attachments/turnAt
 src/engine/attachment-shapes/taskStatus.ts -> mercury/integrations/event-hooks/background.qk (folded: getBackgroundHookAttachments; getUnifiedTaskAttachments' offsets and evictions wait for engine/task-framework/taskRegistry)
 src/engine/attachments/attachments.ts -> mercury/engine/attachments/turnAttachments.qk (folded: today's file only gathers the attachment modules' names; each is reached by its own file here)
 src/engine/compaction-window/operatorMessages.ts -> mercury/engine/compaction/foldLedger.qk (folded: operatorTextOf and steerTextOf over the record's rows, beside the ledger that reads them)
-src/engine/cwdMemo.ts -> mercury/engine/requestContext.qk (folded: the system and user context are kept per working directory in its two maps; differs: no cap of 64 directories)
+src/engine/cwdMemo.ts -> mercury/engine/cwdMemo.qk (system and user context each keep the 64 most recently used working directories)
 src/engine/compaction/postFoldCleanup.ts -> mercury/engine/compaction/postFoldCleanup.qk (after /compact and after a fold inside a turn: the main seat forgets its system and user context, its instruction files and its frozen prompt sections and takes up the bound prefix the kept rows carry; a crewmate only its roster)
 src/engine/request-parts/transportEvidence.ts -> mercury/engine/request-parts/transportEvidence.qk (a fault carries its own code and cut, so there is no cause chain to walk and no ring of recent failures to read it from)
 src/engine/request-parts/sdkErrors.ts -> mercury/dialog.qk (folded: the SDK's error classes are a dialog.Fault's kind and status, which each wire sorts as it reads the answer, as wires/anthropic.qk sort does)

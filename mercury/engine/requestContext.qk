@@ -3,8 +3,8 @@ const GIT_LIMIT = 10000
 
 type Outcome = { stdout: string, code: int }
 
-let systemContexts: Map<string, string[][]> = new Map()
-let userContexts: Map<string, string[][]> = new Map()
+let systemContexts: cwdMemo.Contexts = cwdMemo.empty()
+let userContexts: cwdMemo.Contexts = cwdMemo.empty()
 
 function gitOutcome(cwd: string, args: string[]): Outcome uses shell {
   try {
@@ -79,24 +79,24 @@ function getGitStatus(seat: string = ""): string | null uses files, shell {
 }
 
 door function rememberSystem(key: string, value: string[][]) {
-  systemContexts.set(key, value)
+  cwdMemo.remember(systemContexts, key, value)
 }
 
 door function knownSystem(key: string): string[][] | null {
-  return systemContexts.get(key)
+  return cwdMemo.get(systemContexts, key)
 }
 
 door function rememberUser(key: string, value: string[][]) {
-  userContexts.set(key, value)
+  cwdMemo.remember(userContexts, key, value)
 }
 
 door function knownUser(key: string): string[][] | null {
-  return userContexts.get(key)
+  return cwdMemo.get(userContexts, key)
 }
 
 door function clearContexts() {
-  systemContexts = new Map()
-  userContexts = new Map()
+  systemContexts = cwdMemo.empty()
+  userContexts = cwdMemo.empty()
 }
 
 function prepare() uses files, shell, clock {
