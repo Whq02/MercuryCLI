@@ -33,7 +33,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   return waited(use.id, done)
 }
 
-function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses files, shell, screen, network, clock, random, secrets {
+function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior: int) uses files, shell, screen, network, clock, random, secrets {
   if (part.kind != "call") {
     return
   }
@@ -41,7 +41,7 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses 
     return
   }
   try {
-    crew.launched(part.id, launch(part.id, given, target, allowed))
+    crew.launched(part.id, launch(part.id, given, target, allowed, prior))
   } catch (e: tools.Refused) {
     crew.launched(part.id, { text: prompts.toolUseError(e.why), failed: true, agentId: "", wait: false, prompt: "", output: null })
   }
@@ -54,7 +54,7 @@ function definitionWaits(definition: agentDefinition.AgentDefinition): string {
   return ""
 }
 
-function launch(callId: string, given: json.Value, target: route.Target, allowed: bool): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, prior?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
   }
@@ -112,7 +112,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     }
   }
   const fanout = crewmateDefaults.crewmateConcurrencyCap(crewmateDoctrine.crewmateFanoutCap())
-  const runningAgents = crew.working()
+  const runningAgents = prior ?? crew.working()
   if (runningAgents >= fanout.cap) {
     fail tools.Refused { why: prompts.crewmateFanoutRefused(runningAgents, fanout.cap, fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config") }
   }
