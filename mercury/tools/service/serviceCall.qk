@@ -1,29 +1,29 @@
 failure Needs { field: string }
 
-function describeRecord(r: serviceContracts.ServiceRecord): string {
-  let lines = [
-    `${r.spec.name} — ${r.state}${r.pid != null && r.pid != 0 ? ` (pid ${r.pid})` : ""}`,
-    `  command: ${r.spec.command} ${r.spec.args.join(" ")}`,
-    `  cwd: ${r.spec.cwd}`,
-    `  lifecycle: ${r.spec.lifecycle} · restart: ${r.spec.restart} · restarts so far: ${r.restartCount}${r.spec.pty == true ? " · pseudo-terminal" : ""}`
+function describeRecord(r: serviceContracts.ServiceRecord): resultText.Pair {
+  let lines: resultText.Pair[] = [
+    resultText.data(`${r.spec.name} — ${r.state}${r.pid != null && r.pid != 0 ? ` (pid ${r.pid})` : ""}`),
+    resultText.format(serviceResultWords.COMMAND, [["command", r.spec.command], ["args", r.spec.args.join(" ")]]),
+    resultText.format(serviceResultWords.CWD, [["cwd", r.spec.cwd]]),
+    resultText.format(serviceResultWords.DETAIL, [["life", r.spec.lifecycle], ["restart", r.spec.restart], ["count", `${r.restartCount}`], ["pty", r.spec.pty == true ? serviceResultWords.PTY.today : ""]])
   ]
   const startedAt = r.startedAt ?? 0
   if (startedAt != 0) {
-    lines.push(`  started: ${dates.format(startedAt) ?? ""}`)
+    lines.push(resultText.format(serviceResultWords.STARTED, [["time", dates.format(startedAt) ?? ""]]))
   }
   const stoppedAt = r.stoppedAt ?? 0
   if (stoppedAt != 0) {
-    lines.push(`  stopped: ${dates.format(stoppedAt) ?? ""}${r.lastExitCode != null ? ` (exit ${r.lastExitCode})` : ""}`)
+    lines.push(resultText.format(serviceResultWords.STOPPED_AT, [["time", dates.format(stoppedAt) ?? ""], ["exit", r.lastExitCode != null ? ` (exit ${r.lastExitCode})` : ""]]))
   }
-  lines.push(`  log: ${r.logFile}`)
-  lines.push(`  ref: mercury://service/${r.spec.name}`)
+  lines.push(resultText.format(serviceResultWords.LOG, [["file", r.logFile]]))
+  lines.push(resultText.format(serviceResultWords.REF, [["name", r.spec.name]]))
   if (r.spec.readiness.length > 0) {
-    lines.push(`  readiness (${r.spec.readinessMode}):`)
+    lines.push(resultText.format(serviceResultWords.CONDITIONS, [["mode", r.spec.readinessMode]]))
     for (const c of r.spec.readiness) {
-      lines.push(`    · ${serviceContracts.describeCondition(c)}`)
+      lines.push(resultText.data(`    · ${serviceContracts.describeCondition(c)}`))
     }
   }
-  return lines.join("\n")
+  return resultText.join(lines, "\n")
 }
 
 function wanted(value: string | null, field: string): string fails Needs {
@@ -37,8 +37,15 @@ const MUTATING_OPS = ["start", "stop", "restart", "input"]
 const OP_FAILED = regex.compile("\\A(start|wait|stop|restart|input) (failed|needs)", "")
 const RESULT_FAILED = regex.compile("did NOT become ready|already .* — stop or restart|no service '", "")
 
-function out(op: ServiceTool.Op, result: string, state: string, name: string): ServiceTool.Output {
-  return { op, result, state, name }
+function out(op: ServiceTool.Op, words: resultText.Pair, state: string, name: string): ServiceTool.Output {
+  return { op, result: words.today, modelResult: resultText.changed(words.today, words.text), state, name }
+}
+
+function logView(lines: string[], empty: resultText.Pair, logs: serviceManager.Logs, state: string): resultText.Pair {
+  const more = state == "" ? (logs.eof ? serviceResultWords.END : serviceResultWords.MORE) : (logs.eof ? resultText.data("") : serviceResultWords.MORE_LOGS)
+  const cursor = resultText.format(serviceResultWords.CURSOR, [["cursor", `${logs.nextCursor}`]])
+  const bytes = resultText.format(serviceResultWords.TOTAL, [["count", `${logs.totalBytes}`]])
+  return resultText.join([lines.length > 0 ? resultText.data(lines.join("\n")) : empty, cursor, more, bytes, resultText.data(state == "" ? "]" : ` · ${state}]`)], "")
 }
 
 function runOp(input: ServiceTool.Input, sessionId: string, owner: string): ServiceTool.Output uses files, shell, network, clock, random fails Needs {
@@ -51,47 +58,50 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
       const started = serviceManager.startService({ name, command, args: input.args ?? [], cwd: input.cwd ?? cwd, project, env: input.env, readiness: input.readiness ?? [], readinessMode: input.readinessMode ?? "all", restart: input.restart ?? "never", lifecycle: input.lifecycle ?? "session", pty: input.pty == true ? true : null }, sessionId, owner)
       const record = started.record
       if (record == null) {
-        return out("start", started.error, "failed", name)
+        return out("start", { today: started.error, text: started.modelError ?? started.error }, "failed", name)
       }
-      const hint = record.spec.readiness.length > 0 ? "\nop:\"wait\" blocks until readiness; op:\"logs\" follows output." : "\nop:\"logs\" follows output; no readiness conditions were declared."
-      return out("start", describeRecord(record) + hint, record.state, name)
+      const hint = record.spec.readiness.length > 0 ? serviceResultWords.WAIT : serviceResultWords.NO_WAIT
+      return out("start", resultText.append(describeRecord(record), hint), record.state, name)
     }
     case "list": {
       const listed = serviceManager.reconcileAllStrict(project)
       if (!listed.ok) {
-        return out("list", listed.error, "failed", "")
+        return out("list", { today: listed.error, text: listed.modelError ?? listed.error }, "failed", "")
       }
       if (listed.records.length == 0 && listed.unreadable.length == 0) {
-        return out("list", "no services in this project (start one with op:\"start\")", "", "")
+        return out("list", serviceResultWords.EMPTY, "", "")
       }
-      let lines: string[] = []
+      let lines: resultText.Pair[] = []
       for (const r of listed.records) {
-        lines.push(`${r.spec.name} — ${r.state}${r.pid != null && r.pid != 0 ? ` (pid ${r.pid})` : ""}${r.restartCount != 0 ? ` · ${r.restartCount} restart(s)` : ""} · mercury://service/${r.spec.name}`)
+        lines.push(resultText.data(`${r.spec.name} — ${r.state}${r.pid != null && r.pid != 0 ? ` (pid ${r.pid})` : ""}${r.restartCount != 0 ? ` · ${r.restartCount} restart(s)` : ""} · mercury://service/${r.spec.name}`))
       }
       for (const u of listed.unreadable) {
-        lines.push(`not read: ${u.name} (${u.error})`)
+        const today = resultText.fill(serviceResultWords.UNREAD.today, [["name", u.name], ["error", u.error]])
+        const text = resultText.fill(serviceResultWords.UNREAD.text, [["name", u.name], ["error", u.modelError ?? u.error]])
+        lines.push({ today, text })
       }
-      return out("list", lines.join("\n"), "", "")
+      return out("list", resultText.join(lines, "\n"), "", "")
     }
     case "describe": {
       const name = wanted(input.name, "name")
       const loaded = serviceManager.reconcileRecordStrict(project, name)
       if (!loaded.ok) {
-        return out("describe", loaded.error, "failed", name)
+        return out("describe", { today: loaded.error, text: loaded.modelError ?? loaded.error }, "failed", name)
       }
       const record = loaded.record
       if (record == null) {
-        return out("describe", `no service '${name}' in this project`, "absent", "")
+        return out("describe", resultText.format(serviceResultWords.MISSING, [["name", name]]), "absent", "")
       }
       const verdict = serviceManager.evaluateReadiness(project, record)
-      let readinessLines = ""
+      let readinessLines: resultText.Pair[] = []
       if (verdict.statuses.length > 0) {
-        readinessLines = "\nreadiness now:"
+        readinessLines.push(serviceResultWords.NOW)
         for (const s of verdict.statuses) {
-          readinessLines += `\n  ${s.met ? "✓" : "·"} ${s.detail}`
+          readinessLines.push(resultText.data(`\n  ${s.met ? "✓" : "·"} ${s.detail}`))
         }
       }
-      return out("describe", describeRecord(record) + readinessLines + (verdict.ready && record.state == "starting" ? "\n(conditions met — op:\"wait\" promotes to ready)" : ""), record.state, name)
+      if (verdict.ready && record.state == "starting") readinessLines.push(serviceResultWords.PROMOTE)
+      return out("describe", resultText.append(describeRecord(record), resultText.join(readinessLines, "")), record.state, name)
     }
     case "wait": {
       const name = wanted(input.name, "name")
@@ -99,14 +109,14 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
       const said = wait.clause == null ? "" : `\n${wait.clause}`
       const outcome = serviceManager.waitForReady(project, name, wait.value)
       if (outcome.error != "") {
-        return out("wait", `${outcome.error}${said}`, "failed", name)
+        return out("wait", { today: outcome.error + said, text: (outcome.modelError ?? outcome.error) + said }, "failed", name)
       }
       const record = outcome.record
       if (record == null) {
-        return out("wait", `no service '${name}' in this project${said}`, "absent", "")
+        return out("wait", resultText.append(resultText.format(serviceResultWords.MISSING, [["name", name]]), resultText.data(said)), "absent", "")
       }
       if (outcome.ready) {
-        return out("wait", `service '${name}' is READY\n${describeRecord(record)}${said}`, record.state, name)
+        return out("wait", resultText.join([resultText.format(serviceResultWords.READY, [["name", name]]), describeRecord(record), resultText.data(said)], ""), record.state, name)
       }
       let unmet: string[] = []
       for (const s of outcome.statuses) {
@@ -114,18 +124,19 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
           unmet.push(`  · ${s.detail}`)
         }
       }
-      const exited = record.state == "failed" ? `\nThe process exited (${record.lastExitCode == null ? "?" : `${record.lastExitCode}`}) — op:"logs" shows why.` : ""
-      return out("wait", `service '${name}' did NOT become ready (state ${record.state}) — unmet condition(s):\n${unmet.join("\n")}${exited}${said}`, record.state, name)
+      const exited = record.state == "failed" ? resultText.format(serviceResultWords.EXIT, [["code", record.lastExitCode == null ? "?" : `${record.lastExitCode}`]]) : resultText.data("")
+      const head = resultText.format(serviceResultWords.UNMET, [["name", name], ["state", record.state]])
+      return out("wait", resultText.join([head, resultText.data(unmet.join("\n")), exited, resultText.data(said)], ""), record.state, name)
     }
     case "logs": {
       const name = wanted(input.name, "name")
       const logs = serviceManager.readLogs(project, name, { cursor: input.cursor, limitLines: input.limitLines, filterRegex: input.filterRegex, tail: input.cursor == null })
       if (logs.error != "") {
-        return out("logs", logs.error, "", name)
+        return out("logs", { today: logs.error, text: logs.modelError ?? logs.error }, "", name)
       }
       const record = serviceManager.reconcileRecord(project, name)
       const lines = record != null && record.spec.pty == true ? terminalText.readableTerminalLines(logs.lines) : logs.lines
-      return out("logs", `${lines.length > 0 ? lines.join("\n") : "(no log lines in this window)"}\n[cursor: ${logs.nextCursor}${logs.eof ? " — end of log" : " — more available: pass cursor"} · ${logs.totalBytes} bytes total]`, "", name)
+      return out("logs", logView(lines, serviceResultWords.NO_LOG, logs, ""), "", name)
     }
     case "input": {
       const name = wanted(input.name, "name")
@@ -137,14 +148,14 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
       const cursor = serviceManager.logEnd(project, name)
       const sent = serviceManager.sendInput(project, name, text, sessionId, mode)
       if (sent.error != "") {
-        return out("input", sent.error, "", name)
+        return out("input", { today: sent.error, text: sent.modelError ?? sent.error }, "", name)
       }
       if (mode != "eof") {
         const record = serviceManager.readRecord(project, name)
         serviceInputHistory.noteServiceInput(serviceInputHistory.serviceInputKey(project, name), record == null ? ServiceTool.runOf(null, null) : ServiceTool.runOf(record.pid, record.startedAt), text, mode != "write")
       }
       const where = sent.pty ? "terminal" : "stdin"
-      const ack = mode == "eof" ? `sent end of input to '${name}' ${where}` : `${mode == "write" ? "wrote" : "submitted"} ${text.length} chars to '${name}' ${where}${mode == "submit" ? " with Enter" : ""}`
+      const ack = resultText.format(mode == "eof" ? serviceResultWords.EOF : mode == "write" ? serviceResultWords.WRITE : serviceResultWords.SUBMIT, [["name", name], ["where", where], ["count", `${text.length}`]])
       const wait = waitCeiling.clampWait("timeoutMs", input.timeoutMs ?? ServiceTool.INPUT_WAIT_DEFAULT_MS, ServiceTool.INPUT_WAIT_MIN_MS, ServiceTool.INPUT_WAIT_MAX_MS, "ms")
       const said = wait.clause == null ? "" : `\n${wait.clause}`
       const answered = serviceManager.awaitOutput(project, name, cursor, wait.value)
@@ -155,29 +166,32 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
         state = `${record.state}${record.pid == null && record.lastExitCode != null ? ` (exit ${record.lastExitCode})` : ""}`
       }
       if (logs.error != "") {
-        return out("input", `${ack}\n${logs.error}\n[${state}]${said}`, "", name)
+        return out("input", resultText.join([ack, { today: logs.error, text: logs.modelError ?? logs.error }, resultText.data(`[${state}]${said}`)], "\n"), "", name)
       }
       const lines = sent.pty ? terminalText.readableTerminalLines(logs.lines) : logs.lines
-      return out("input", `${ack}\n${lines.length > 0 ? lines.join("\n") : `(nothing printed within ${wait.value} ms)`}\n[cursor: ${logs.nextCursor}${logs.eof ? "" : " — more available: pass cursor to op:\"logs\""} · ${logs.totalBytes} bytes total · ${state}]${said}`, "", name)
+      const quiet = resultText.format(serviceResultWords.QUIET, [["ms", `${wait.value}`]])
+      const body = logView(lines, quiet, logs, state)
+      return out("input", resultText.join([ack, resultText.data("\n"), body, resultText.data(said)], ""), "", name)
     }
     case "stop": {
       const name = wanted(input.name, "name")
       const result = serviceManager.stopService(project, name)
       const record = result.record
       if (result.error != "" || record == null) {
-        return out("stop", result.error, "", name)
+        return out("stop", { today: result.error, text: result.modelError ?? result.error }, "", name)
       }
       const note = result.note != "" ? result.note : record.stopNote ?? ""
-      return out("stop", note != "" ? `${note}\n(auto-restart suppressed)` : `service '${name}' stopped (explicit — auto-restart suppressed)${record.lastExitCode != null ? ` · exit ${record.lastExitCode}` : ""}`, record.state, name)
+      const words = note != "" ? resultText.append(resultText.data(note), serviceResultWords.NO_AUTO) : resultText.format(serviceResultWords.STOPPED, [["name", name], ["exit", record.lastExitCode != null ? ` · exit ${record.lastExitCode}` : ""]])
+      return out("stop", words, record.state, name)
     }
     case "restart": {
       const name = wanted(input.name, "name")
       const result = serviceManager.restartService(project, name, sessionId, owner)
       const record = result.record
       if (record == null) {
-        return out("restart", result.error, "", name)
+        return out("restart", { today: result.error, text: result.modelError ?? result.error }, "", name)
       }
-      return out("restart", `service '${name}' restarted (restart #${record.restartCount})\n${describeRecord(record)}`, record.state, name)
+      return out("restart", resultText.append(resultText.format(serviceResultWords.RESTARTED, [["name", name], ["count", `${record.restartCount}`]]), describeRecord(record)), record.state, name)
     }
   }
 }
@@ -329,18 +343,18 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   return allow
 }
 
-function validateInput(given: json.Value, _use: tool.Use): string {
+function validateInput(given: json.Value, _use: tool.Use): tool.Validation {
   const input = json.parse<ServiceTool.Input>(json.stringify(given)) catch {
     return prompts.FIELDS
   }
   if (input.op != "list" && (input.name ?? "") == "") {
-    return `${input.op} requires name`
+    return tool.validation(resultText.format(serviceResultWords.NAME, [["op", input.op]]))
   }
   if (input.op == "start" && (input.command ?? "") == "") {
-    return "start requires command"
+    return tool.validation(serviceResultWords.START)
   }
   if (input.op == "input" && (input.text ?? "") == "" && input.mode != "eof") {
-    return "input requires text"
+    return tool.validation(serviceResultWords.INPUT)
   }
   return ""
 }
@@ -354,7 +368,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   try {
     output = runOp(input, processState.getSessionId(), use.seat)
   } catch (e: Needs) {
-    output = { op: input.op, result: `${input.op} failed: ${input.op} needs ${e.field}`, state: "", name: "" }
+    output = out(input.op, resultText.format(serviceResultWords.NEED, [["op", input.op], ["field", e.field]]), "", "")
   }
   const failed = regex.test(OP_FAILED, output.result) || output.state == "failed" || output.state == "absent" || regex.test(RESULT_FAILED, output.result)
   let fields: Map<string, json.Value> = new Map()
@@ -375,5 +389,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     }
     effect = { ...effect, details: { kind: "map", map: details } }
   }
-  return { ...tool.answer(use, output.result), toolUseResult: { kind: "map", map: fields }, effect }
+  return { ...dialog.result(use.id, output.result, false, output.modelResult), toolUseResult: { kind: "map", map: fields }, effect }
 }
