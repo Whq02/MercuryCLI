@@ -40,10 +40,17 @@ type Face = {
   pickerZones: click.Zone[],
   updateLine: string | null,
   updateAt: int,
+  warnSeq: int,
+  warnInitial: bool,
   overChat: bool,
   chatBoot: bool,
   plainWhy: string,
   landing: Landing | null
+}
+
+function birthReceipt(f: Face): string {
+  const latest = seatReceipts.latestWarningSnapshot()
+  return latest != null && (latest.seq > f.warnSeq || f.warnInitial) ? latest.receipt.text : ""
 }
 
 function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: bool): string {
@@ -148,11 +155,11 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
   const built = composition(f, columns, rows, f.cleared ? -1 : f.sel, glowOf(f, columns, rows, now), f.cardRows)
   f.actionAt = built.actionAt
   let lines: string[] = []
+  const note = f.note != "" ? f.note : birthReceipt(f)
   for (let i = 0; i < rows; i += 1) {
     const placed = i < built.placed.length ? built.placed[i] : ""
-    if (i == rows - 1 && f.note != "") {
-      const noteLine = "  " + splashCore.faint(f.core) + f.note + splashCore.R
-      lines.push(compact ? wrap.clip(noteLine, columns, "\u{2026}") : noteLine)
+    if (i == rows - 1 && note != "") {
+      lines.push(wrap.clip("  " + splashCore.faint(f.core) + note + splashCore.R, columns, "\u{2026}"))
       continue
     }
     if (i == rows - 1 && built.lastRowFree && f.keyMapHint != "") {
@@ -457,6 +464,8 @@ function start(now: int, overChat: bool): Face uses files, shell, clock, random,
     picker: null,
     updateLine: quietUpdateNotice.takeFaceUpdateNotice(),
     updateAt: now,
+    warnSeq: seatReceipts.latestWarningSnapshot()?.seq ?? 0,
+    warnInitial: seatReceipts.recentWarningReceipt() != null || seatReceipts.hasQueuedWarningReceipt(),
     pickerZones: [],
     overChat,
     chatBoot: surfaceRoute.chatBootMarked(),
