@@ -341,3 +341,6 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - a skill sets the model, effort and allowed tools just for this turn · Skill with model, effort and allowed-tools, then a tool call · tools/skill/skillTurn · equal (c99875661): the next request uses the new model and effort, the granted tool runs in Default
 - a typed skill that runs in a fork · type /name with context: fork in its SKILL.md · crew/agents/forkedAgent, engine/user-input/processSlashCommand · equal (4a251818f): the same system prompt and prior rows, the fork's last words beneath the command
 - Computer · one sequence can repeat a group of steps and branch on the same conditions as wait · tools/computer/roads/computerProgram · 120d3cce6 · find, three indexed approvals and one otherwise gave four approvals on both desktops
+- Read a PDF larger than the room left in the window, then continue where the previous call stopped · Read · engine/run/resultRoom.qk, tools/read/call/readWindow.qk · equal 88b7fd140 (600 pages, lines 1-509 then 510-1018)
+- Search the text in PDF and Office files with page and sheet labels · Grep · tools/grep/documentSearch.qk · equal 8d8e3f1b2 (content, count, paths, context and glob)
+- Read a scan or a cropped picture as text on macOS · Read · tools/kit/ocr.qk · equal 6698e9f1b (Vision on arm64)

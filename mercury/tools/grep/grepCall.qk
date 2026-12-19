@@ -403,6 +403,12 @@ function validateGrepInput(input: GrepTool.Input, seat: string) uses files, shel
   if (control != null) {
     fail tools.Refused { why: control }
   }
+  if (target.isRemotePath(input.path)) {
+    const checked = bridge.remoteValidation(input.path, null, "read", "Searching", permissionDoor.toolPermissionContext(), false)
+    if (!checked.result) fail tools.Refused { why: checked.message }
+    return
+  }
+  if (windowsPath.windowsPathNeedsPermission(input.path)) return
   const expanded = filesPath.expandPath(input.path, cwd)
   if (!folders.exists(expanded)) {
     let suggestion = filesFile.suggestPathUnderCwd(input.path, cwd)
