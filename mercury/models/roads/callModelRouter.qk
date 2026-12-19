@@ -120,10 +120,13 @@ function promptDomain(contract: behaviourContract.BehaviourContract, seat: strin
   }
   const identity = gptPins.parseGptModelId(model)
   const keyed = gptPins.gptDisplayPin(model)?.promptCache?.key == "accounting" || (identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6)))
-  if (apiKey && native && keyed) {
+  if (native && (!apiKey || keyed)) {
     const sessionId = processState.getSessionId()
     const prefix = behaviourContract.withCrewmatePrefix(contract, sessionId)
     if (prefix != null) {
+      if (!apiKey) {
+        return { contract: prefix, profileId: ownerKey.agentLane(seat) }
+      }
       return { contract: prefix, profileId: json.stringify(["crew", sessionId, envUtils.getAuthConfigHomeDir(), credentialIdentity.credentialFingerprint(credential)]) }
     }
   }

@@ -1,8 +1,12 @@
 function openaiSystemText(contract: behaviourContract.BehaviourContract, model: string, subscription: bool, native: bool, breakpointRefused: bool, promptCacheTtl: string): dialog.SystemText {
   const split = behaviourContract.renderOpenaiSystemText(contract)
-  const sessionRole: "developer" | "user" = subscription ? "user" : "developer"
+  const raw = contract.sections.some(section => section.group == "segment")
+  const sessionRole: "developer" | "user" = subscription && !raw ? "user" : "developer"
   const identity = gptPins.parseGptModelId(model)
   if (split.shared == "") {
+    if (native && subscription) {
+      return { instructions: "", developer: behaviourContract.renderOpenaiInstructions(contract), developerCacheBreakpoint: false, sessionText: "", sessionRole }
+    }
     const afterInput = gptPins.gptDisplayPin(model)?.promptCache?.instructions == "after-input" || (identity != null && (identity.major > 6 || (identity.major == 6 && identity.minor >= 2)))
     if (native && !subscription && afterInput) {
       return { instructions: split.turn, developer: split.session, developerCacheBreakpoint: false, sessionText: "", sessionRole }
@@ -12,7 +16,10 @@ function openaiSystemText(contract: behaviourContract.BehaviourContract, model: 
   const marksSharedPrefix = !subscription && native && identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6))
   const turnInInstructions = marksSharedPrefix && identity != null && (identity.major > 6 || (identity.major == 6 && identity.minor >= 2))
   const said = [split.session, turnInInstructions ? "" : split.turn].filter(part => part != "").join("\n\n")
-  const sessionText = subscription && said.trim() != "" ? text.wrapInSystemReminder(said) : said
+  const sessionText = sessionRole == "user" && said.trim() != "" ? text.wrapInSystemReminder(said) : said
+  if (native && subscription) {
+    return { instructions: "", developer: split.shared, developerCacheBreakpoint: false, sessionText, sessionRole }
+  }
   if (!marksSharedPrefix) {
     return { instructions: split.shared, developer: "", developerCacheBreakpoint: false, sessionText, sessionRole }
   }
