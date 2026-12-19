@@ -59,7 +59,7 @@ function answer(t: schema.Tree, ask: Ask): Found {
   return { path: t.files[home].path, at: (t.nodes[target].tok >> 3) - t.starts[home], shown: shown(t, target, use) }
 }
 
-function links(t: schema.Tree): string[] {
+function links(t: schema.Tree, parsed: int): string[] {
   let seen: Map<int, bool> = new Map()
   let found: string[] = []
   for (let id = 0; id < t.nodes.length; id += 1) {
@@ -67,7 +67,7 @@ function links(t: schema.Tree): string[] {
     if (ref >= 0 && ref < t.nodes.length && ref != id && (declares(t.nodes[ref].tag) || t.nodes[ref].tag == tag.GENERIC)) {
       link(t, seen, found, id, syntax.unit(t, t.nodes[ref].tok), t.nodes[ref].text)
     }
-    if (t.nodes[id].tag == tag.TYPE_NAME || t.nodes[id].tag == tag.CALL && t.nodes[id].text != "") {
+    if (id < parsed && (t.nodes[id].tag == tag.TYPE_NAME || t.nodes[id].tag == tag.CALL && t.nodes[id].text != "")) {
       const text = t.nodes[id].text
       let start = 0
       for (let i = 0; i <= text.length; i += 1) {

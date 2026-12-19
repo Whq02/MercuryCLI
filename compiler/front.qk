@@ -88,6 +88,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   }
   bindings.finish(tree, b)
   times.mark(timing, "bind")
+  const parsed = tree.nodes.length
   if (b.error == "") {
     specialize.expand(tree, b)
   }
@@ -216,7 +217,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], found: probe.answer(tree, ask) })
     }
     if (ask.links == true && b.error == "") {
-      return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [], links: probe.links(tree) })
+      return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [], links: probe.links(tree, parsed) })
     }
     return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [] })
   }
