@@ -38,7 +38,7 @@ src/tools/browser/ops/validate.ts -> mercury/tools/browser/ops/opsValidate.qk
 src/tools/browser/ops/viewportOps.ts -> mercury/tools/browser/ops/viewportOps.qk
 src/tools/kit/names/browser.ts -> mercury/tools/kit/names/namesBrowser.qk
 src/tools/engines/project-services/contracts.ts -> mercury/tools/engines/project-services/serviceContracts.qk
-src/tools/engines/project-services/serviceManager.ts -> mercury/tools/engines/project-services/serviceManager.qk
+src/tools/engines/project-services/serviceManager.ts -> mercury/tools/engines/project-services/serviceManager.qk (session services start with their own arguments, folder and environment; the process start time identifies the child)
 src/tools/engines/project-services/ptyHost.ts -> mercury/tools/engines/project-services/ptyHost.qk (the host is this binary's hidden `pty-host` verb, written in Quicksilver, with no Python: a session-lifecycle service uses the shell door's pseudo-terminal directly; a project-lifecycle one runs the verb detached, which reads input frames from a file beside the log and leaves its exit code there; Linux and Windows wait for the door's pseudo-terminal)
 src/tools/engines/project-services/terminalText.ts -> mercury/tools/engines/project-services/terminalText.qk
 src/tools/engines/eval-kernels/runnerCache.ts -> mercury/tools/engines/eval-kernels/runnerCache.qk
@@ -663,7 +663,7 @@ src/tools/read/profileParse.ts -> mercury/tools/read/profileParse.qk
 src/tools/read/profileStream.ts -> mercury/tools/read/profileStream.qk
 src/tools/read/readProfiles.ts -> mercury/tools/read/readProfiles.qk
 src/tools/copyedit/engines/local/fit.ts -> mercury/tools/copyedit/engines/local/copyeditFit.qk
-src/tools/copyedit/engines/local/files.ts -> mercury/tools/copyedit/engines/local/copyeditFiles.qk (the pull is native, so today's no-Python words have no case; its part file is the bank pull's own)
+src/tools/copyedit/engines/local/files.ts -> mercury/tools/copyedit/engines/local/copyeditFiles.qk (public native pull without a Python install; stale parts from both Bank layouts are removed)
 src/tools/read/sqliteQuery.ts -> mercury/tools/read/sqliteQuery.qk
 src/tools/read/sqliteQueryProcess.ts -> mercury/tools/read/sqliteQueryProcess.qk and sqliteQueryProcess.mjs on node:sqlite
 src/tools/copyedit/engines/local/host.ts -> mercury/tools/copyedit/engines/local/copyeditHost.qk (its node -e keeper is copyeditKeeper.qk, run as the binary's copyedit-engine word)
