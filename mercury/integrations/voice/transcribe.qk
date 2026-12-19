@@ -97,7 +97,6 @@ function resolveTranscriber(): TranscriberResolution uses files, shell {
 }
 
 function prepareLocalTranscriber(): PreparedTranscriber uses files, shell, network, clock fails TranscribeError {
-  nativeLoader.prepare() catch (e: nativeLoader.NativeRefusal) { fail TranscribeError { message: e.note } }
   const pin = whisperModels.resolveWhisperModelPin()
   const local = localTranscriberRead()
   match (local) {
@@ -134,7 +133,11 @@ function prepareLocalTranscriber(): PreparedTranscriber uses files, shell, netwo
     { state: "absent", note } => {
       fail TranscribeError { message: note }
     },
-    _ => {}
+    { state: "ok", path } => {
+      if (!tensor.accepts(path)) {
+        nativeLoader.prepare() catch (e: nativeLoader.NativeRefusal) { fail TranscribeError { message: e.note } }
+      }
+    }
   }
   return { local: ready, downloaded }
 }
