@@ -6,7 +6,13 @@ async function decode() {
     if (mode === 'stream') {
       const stream = await addon.openStream(model, { language })
       try {
-        for await (const pcm of process.stdin) addon.feedStream(stream, pcm)
+        let tail
+        for await (const chunk of process.stdin) {
+          const pcm = tail ? Buffer.concat([tail, chunk]) : chunk
+          const length = pcm.length - pcm.length % 2
+          if (length) addon.feedStream(stream, pcm.subarray(0, length))
+          tail = length === pcm.length ? null : pcm.subarray(length)
+        }
         return { engine, ...await addon.finishStream(stream) }
       } catch (error) {
         addon.cancelStream(stream)

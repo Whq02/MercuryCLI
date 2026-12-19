@@ -8,6 +8,13 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   if (c.pasting) {
     return [footerLeftSideView.dim("pasting text\u{2026}")]
   }
+  const phase = voiceSession.current().phase
+  if (phase == "recording") {
+    return [color.paint("\u{25cf}", tokens.failure) + " " + voiceSession.RECORDING_FOOTER]
+  }
+  if (phase == "transcribing") {
+    return [footerLeftSideView.dim(voiceSession.TRANSCRIBING_FOOTER)]
+  }
   const currentNotice = c.notifications.current
   const searchField = c.search.searching ? HistorySearchInput.HistorySearchInput(c.search.query, c.search.failed) : ""
   const noticeBlock = Notifications.noticeRowBlock(currentNotice)

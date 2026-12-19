@@ -20,9 +20,13 @@ function useComposerVoiceReceipt(now: int) uses files, shell, screen, clock {
   chat.repaint(now)
 }
 
-function useComposerHoldToTalk(found: keys.Key[], composerMode: string, now: int): keys.Key[] uses files, shell {
+function useComposerHoldToTalk(found: keys.Key[], composerMode: string, now: int): keys.Key[] uses files, shell, clock {
   let out: keys.Key[] = []
   for (const key of found) {
+    if (key.name == "escape" && voiceSession.current().phase == "recording" && voiceSession.cancelVoiceCapture()) {
+      holdToTalk.keep(null)
+      continue
+    }
     if (key.name != "text") {
       holdToTalk.holdToTalkKey("", key, composerMode, now)
       out.push(key)
