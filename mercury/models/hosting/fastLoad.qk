@@ -62,11 +62,11 @@ function modelTitle(recipe: recipes.HostRecipe): string {
 }
 
 function pad(text: string, width: int): string {
-  return text.length >= width ? text + " " : text.padEnd(width)
+  return text + repeat(" ", max(1, width - wrap.width(text))).join("")
 }
 
 function fit(text: string, width: int): string {
-  return text.length <= width ? text : text.slice(0, max(1, width - 1)) + "\u{2026}"
+  return wrap.clip(text, width, "\u{2026}")
 }
 
 function bankDrive(folder: string): string uses files, shell {
@@ -160,13 +160,13 @@ type BankTable = { question: llmHost.LlmHostQuestion, kept: int }
 
 function bankTable(folder: string, models: recipes.HostRecipe[], volumes: hostVolumes.KeptVolume[]): BankTable uses files, shell, clock, random, screen {
   const jobs = hostJobs.activeHostBanks()
-  const bankedWidth = min(20, max(14, bankDrive(folder).length + 3))
+  const bankedWidth = min(20, max(14, wrap.width(bankDrive(folder)) + 3))
   let labels: Map<string, string> = new Map()
   let nameWidth = 10
   for (const recipe of models) {
     const title = modelTitle(recipe)
     const label = models.some(row => row.id != recipe.id && modelTitle(row) == title) ? recipe.label : title
-    nameWidth = max(nameWidth, label.length + 2)
+    nameWidth = max(nameWidth, wrap.width(label) + 2)
     labels.set(recipe.id, label)
   }
   nameWidth = min(45 - bankedWidth, nameWidth)
