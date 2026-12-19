@@ -24,7 +24,10 @@ type Silence = { plan: SelfHosted, probe: Probe | null, firstMs: int, since: int
 
 type Replay = { payload: string, words: string }
 
+sealed type CachePost = { startedAt: int, hour: bool, open: (ms: int) => Http uses clock, network }
+
 type Stream = {
+  cachePost?: CachePost,
   done: bool,
   target: route.Target,
   http: Http,
@@ -326,6 +329,13 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       }
       openaiSocketTransport.note(`[openai-socket] ${ridden.why} \u{2014} the request rides HTTP`)
     }
+    if (target.family == "anthropic" && target.wire == "anthropic" && shaping == null && request.oneShot != true && request.relayCall == null && (request.seat ?? "") == "") {
+      const marker = request.prefix?.marker
+      const thinking = request.thinking ?? ""
+      if (marker != null && (request.outputFormat ?? "") == "" && (request.toolChoiceWire ?? "") == "" && (thinking == "" || wirecore.text(wirecore.parse(thinking), "type") != "enabled")) {
+        s.cachePost = cachePost(at, joined, payload, anthropic.tail(request, false).length, anthropic.tail(request, true), marker.cacheControl.ttl == "1h")
+      }
+    }
     send(s, at, joined, payload, limitMs)
     if (target.wire == "responses" && target.family == "openrouter" && payload.includes('"encrypted_content"')) {
       s.replay = { at, headers: joined, payload, limitMs }
@@ -345,6 +355,14 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     }
   }
   return s
+}
+
+function cachePost(at: route.Origin, headers: Map<string, string>, body: string, endLength: int, suffix: string, hour: bool): CachePost uses clock {
+  return { startedAt: clock.now(), hour, open: ms => {
+    let http: Http = { tls: null, loop: null, deadline: 0 }
+    sendAs(http, at, "POST", headers, body.slice(0, body.length - endLength) + suffix, ms)
+    return http
+  } }
 }
 
 function send(mut s: Stream, at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {

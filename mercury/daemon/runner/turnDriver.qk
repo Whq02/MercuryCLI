@@ -44,6 +44,7 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
   while (true) {
     const signalled = ownSignals.signalled()
     if (signalled != 0) {
+      idleRefresh.cancel()
       structuredIO.flush(p)
       return signalled
     }
@@ -60,6 +61,7 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
     if (next == null) {
       const live = runnerPorts.state()
       if (live.exitCode >= 0) {
+        idleRefresh.cancel()
         clock.sleep(50)
         structuredIO.flush(p)
         return live.exitCode
@@ -77,9 +79,11 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
       }
       const agents = crew.working()
       runnerRows.agentsWaiting(agents, agents == 0, clock.now())
+      if (idleRefresh.due(now)) idleRefresh.idle(now, agents > 0 || settleAt != 0)
       nudgeWhenIdle.nudgeWhenIdle()
       watchBuildBehind.beat(clock.now())
       if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
+        idleRefresh.cancel()
         structuredIO.flush(p)
         return 0
       }
@@ -142,6 +146,7 @@ function noticed(): systemNotice.Notice[] uses files, clock {
 
 function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {
   const turnId = oauthLifecycle.uuid(random.bytes(16))
+  idleRefresh.cancel()
   runnerPorts.flying(turnId)
   localWarm.cancelInFlight("a real turn takes the server")
   memorySwitchTurn.declareMemorySwitchMove()
@@ -234,6 +239,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   const cutWords = runnerPorts.cutWords()
+  idleRefresh.settled(turnId, status == 0 && limit == null && cutWords == null && !runnerPorts.interrupted())
   if (limit != null) {
     runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status), clock.now(), crew.working())
   } else if (cutWords != null) {

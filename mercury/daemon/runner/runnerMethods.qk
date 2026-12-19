@@ -29,6 +29,7 @@ door function takeReload(): bool {
 }
 
 function credentialsChanged() uses files, shell {
+  idleRefresh.cancel()
   globalConfig.readGlobalConfigAgain()
   anthropicLimits.resetLimitsForCredentialSwitch()
   signInLedger.noteCredentialChange()

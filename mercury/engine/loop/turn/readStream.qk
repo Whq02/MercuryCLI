@@ -36,6 +36,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   }
   let headed = crewmate == ""
   const dumpDir = dumpPrompts.wireDumpDir()
+  const credentialEpoch = hosted && target.family == "anthropic" ? signInLedger.signInLedgerEpoch() : -1
   const first = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
     if (hosted) runnerRows.waited(clock.now())
     messageStarts.release(crewmate)
@@ -134,6 +135,10 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
   const settled = driver.finish(stream)
   const reply = { ...settled, sentOn: sentOn ?? settled.sentOn }
+  const post = stream.cachePost
+  if (hosted && post != null && expired == null && !chanted && modelEffort.isTurnOwningQuerySource(request.querySource ?? null)) {
+    idleRefresh.offered(post, request.model, reply, credentialEpoch)
+  }
   driver.close(stream)
   const tapped = stream.dump
   if (dumpDir != null && tapped != null) {

@@ -122,7 +122,12 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
     json.quote(metadata, out)
     out.push("}")
   }
-  out.push(`,"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput}`)
+  out.push(tail(r, false))
+  return out.join("")
+}
+
+function tail(r: dialog.Request, refresh: bool): string {
+  let out = [`,"max_tokens":${refresh ? 0 : r.maxOutput == 0 ? OUTPUT : r.maxOutput}`]
   const thinking = r.thinking
   if (thinking != null && thinking != "") {
     out.push(`,"thinking":${thinking}`)
@@ -132,7 +137,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
     out.push(`,"temperature":${temperature}`)
   }
   const diagnostics = r.diagnostics ?? ""
-  if (diagnostics != "") {
+  if (!refresh && diagnostics != "") {
     out.push(`,"diagnostics":${diagnostics}`)
   }
   const format = r.outputFormat ?? ""
@@ -148,7 +153,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
     }
     out.push("}")
   }
-  out.push(r.oneShot == true ? "}" : ",\"stream\":true}")
+  out.push(refresh ? ",\"stream\":false}" : r.oneShot == true ? "}" : ",\"stream\":true}")
   return out.join("")
 }
 
