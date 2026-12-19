@@ -348,7 +348,14 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
     text = ""
   }
   ilist.data(p, top ? text : text + (pair ? "]" : "}"))
-  joins.call(p, kinds + "t")
+  if (top) {
+    ilist.heap(p)
+    ilist.call(p, "rt_fault.suffix", 1)
+    holds.made(p)
+    joins.call(p, kinds + "tt")
+  } else {
+    joins.call(p, kinds + "t")
+  }
   if (top) {
     holds.made(p)
     ilist.number(p, 0)

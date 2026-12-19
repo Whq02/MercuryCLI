@@ -1,5 +1,19 @@
 const DOOR_FAILURES = ["faults.NotFound", "faults.Denied", "faults.Locked", "faults.Exists", "faults.Missing", "faults.Unreachable", "faults.TimedOut", "faults.Closed", "faults.Untrusted", "faults.Taken", "faults.Status", "shell.NotStarted", "json.BadJson", "json.Mismatch", "rt_secrets.Exposed", "rt_secrets.Denied"]
 
+function origin(mut p: schema.Piece) {
+  if (p.name.startsWith("rt_")) { return }
+  for (let i = p.ops.length - 1; i >= 0; i -= 1) {
+    const op = p.ops[i]
+    if ((op & 127) == opcode.LINE) {
+      ilist.heap(p)
+      ilist.data(p, ilist.text(p, op) + ":" + String(ilist.value(p, op)))
+      ilist.call(p, "rt_fault.origin", 2)
+      ilist.drop(p)
+      return
+    }
+  }
+}
+
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const operand = t.nodes[id].kids[0]
   if (t.nodes[id].target == builtin.SURE) {
