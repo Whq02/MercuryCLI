@@ -75,7 +75,7 @@ function wheel(mut s: State, notches: int, height: int) {
 
 function reach(state: AppStateStore.AppState, width: int, height: int): int {
   const scroll = max(0, state.messages.scroll)
-  const room = height - working(state, width).length
+  const room = height - (state.chrome.cockpit ? working(state, width).length : 0)
   if (scroll == 0 || width < 1 || room < 1) {
     return scroll
   }
@@ -242,7 +242,7 @@ function steer(mut state: AppStateStore.AppState, key: keys.Key, width: int, hei
     below += draw(tok, theme, state, list, i, width).length
   }
   const size = draw(tok, theme, state, list, next, width).length
-  const room = max(1, height - working(state, width).length)
+  const room = max(1, height - (state.chrome.cockpit ? working(state, width).length : 0))
   if (below < state.messages.scroll) {
     state.messages.scroll = below
   } else if (below + size > state.messages.scroll + room) {
