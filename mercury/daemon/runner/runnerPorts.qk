@@ -1,8 +1,4 @@
-<<<<<<< Updated upstream
-type Queued = { id: string, kind: "prompt" | "shell" | "notification", text: string, parts: dialog.Part[], priority: string, at: int, ids?: string[] }
-=======
-type Queued = { id: string, kind: "prompt" | "shell" | "notification" | "summarize", fromMessageId?: string, text: string, parts: dialog.Part[], priority: string, at: int }
->>>>>>> Stashed changes
+type Queued = { id: string, kind: "prompt" | "shell" | "notification" | "summarize", fromMessageId?: string, text: string, parts: dialog.Part[], priority: string, at: int, ids?: string[] }
 
 type Live = {
   peer: int,
