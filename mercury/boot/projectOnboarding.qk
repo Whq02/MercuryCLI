@@ -1,6 +1,9 @@
 type Hint = { cwd: string, text: string }
 
 const ONBOARDING_SEEN_COUNT_LIMIT = 4
+const ONBOARDING_MEMO_CAP = 50
+
+let hints: Map<string, Hint | null> = new Map()
 
 function seen(config: Map<string, json.Value>): int {
   const count = config.get("projectOnboardingSeenCount")
@@ -14,7 +17,19 @@ function empty(cwd: string): bool uses files {
   return entries.length == 0
 }
 
-function projectOnboardingHint(cwd: string): Hint | null uses files, shell {
+door function projectOnboardingHint(cwd: string): Hint | null uses files, shell {
+  if (hints.has(cwd)) {
+    return hints.get(cwd)
+  }
+  const hint = readHint(cwd)
+  if (hints.size >= ONBOARDING_MEMO_CAP) {
+    hints.delete(hints.keys()[0])
+  }
+  hints.set(cwd, hint)
+  return hint
+}
+
+function readHint(cwd: string): Hint | null uses files, shell {
   const config = configProjectConfig.getProjectConfigForWorkspace(cwd)
   const completed = config.get("hasCompletedProjectOnboarding")
   if ((completed != null && completed.kind == "bool" && completed.bool) || seen(config) >= ONBOARDING_SEEN_COUNT_LIMIT || flagRegistry.flagEnv("MERCURY_DEMO") != null) {
