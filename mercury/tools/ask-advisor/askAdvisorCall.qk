@@ -4,10 +4,11 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const result = askAdvisor.askAdvisor(agentId, wirecore.text(given, "question"), use.history, seat)
   let output: Map<string, json.Value> = new Map()
   output.set("status", result.ok ? "ok" : "refused")
-  const said = result.ok ? result.reply : prompts.askAdvisorRefused(result.reason)
+  const refusal = result.ok ? null : resultText.format(providerResultWords.ASK_ADVISOR_REFUSED, [["reason", result.reason]])
+  const said = refusal == null ? result.reply : refusal.today
   output.set("text", said)
   if (result.ok) {
     output.set("model", result.model)
   }
-  return { ...tool.answer(use, said), toolUseResult: entryCodec.value(output) }
+  return { ...dialog.result(use.id, said, false, refusal?.text), toolUseResult: entryCodec.value(output) }
 }

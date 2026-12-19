@@ -1,11 +1,6 @@
 const PREFIX = "API Error"
 const STREAM_FAULT_AFTER_PARTIAL_MARKER = "stream fault after partial content"
-const STREAM_FAULT_RECOVERY_NUDGE = "The provider stream dropped mid-response after partial content. Pick up exactly where your output stopped rather than restarting. Do not apologise and do not restate anything you already produced. Finish the outstanding work and end with a complete final message."
 const STREAM_FAULT_RECOVERY_TAIL_CHARS = 160
-const EMPTY_REPLY_RECOVERY_NUDGE = "[System: the previous reply came back empty \u{2014} no text and no tool call reached the user. Give the final answer now, or make the tool call you meant to make.]"
-const REASONING_ONLY_RECOVERY_NUDGE = "[System: your last turn carried thinking only \u{2014} say your reply, or call the tool you meant.]"
-const REASONING_ONLY_FEWER_WORDS_NUDGE = "[System: your last turn carried thinking only \u{2014} say your reply, or call the tool you meant; you ran out of output while thinking \u{2014} answer in fewer words.]"
-const REASONING_CUT_MARKER = "[output ran out while thinking \u{2014} no reply was written yet]"
 const PROMPT_TOO_LONG_ERROR_MESSAGE = "Prompt is too long"
 const CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE = "Credit balance is too low"
 const INVALID_API_KEY_ERROR_MESSAGE = "Not logged in \u{b7} Please run /logins"
@@ -35,22 +30,23 @@ type ProviderDetail = { text: string, providerSentence: bool }
 
 type StreamFaultFacts = { provider: string, code: string, message: string }
 
-function streamFaultRecoveryTailLine(replyText: string): string | null {
+function streamFaultRecoveryTailLine(replyText: string): resultText.Pair | null {
   const settled = replyText.trimEnd()
   if (settled == "") {
     return null
   }
   const tail = settled.length > STREAM_FAULT_RECOVERY_TAIL_CHARS ? `\u{2026}${settled.slice(settled.length - STREAM_FAULT_RECOVERY_TAIL_CHARS)}` : settled
-  return `Your reply so far is the assistant message directly above this one; the stream was cut right after its last words: \u{201c}${tail}\u{201d}. Continue from exactly that point.`
+  return resultText.format(providerResultWords.STREAM_TAIL, [["tail", tail]])
 }
 
-function streamFaultRecoveryContent(replyText: string): string[] {
+function streamFaultRecoveryContent(replyText: string): resultText.Pair[] {
+  const head = providerResultWords.STREAM_FAULT_RECOVERY_NUDGE
   const tailLine = streamFaultRecoveryTailLine(replyText)
-  return tailLine == null ? [STREAM_FAULT_RECOVERY_NUDGE] : [STREAM_FAULT_RECOVERY_NUDGE, tailLine]
+  return tailLine == null ? [head] : [head, tailLine]
 }
 
-function reasoningOnlyRecoveryNudge(fewerWords: bool): string {
-  return fewerWords ? REASONING_ONLY_FEWER_WORDS_NUDGE : REASONING_ONLY_RECOVERY_NUDGE
+function reasoningOnlyRecoveryNudge(fewerWords: bool): resultText.Pair {
+  return fewerWords ? providerResultWords.REASONING_ONLY_FEWER_WORDS_NUDGE : providerResultWords.REASONING_ONLY_RECOVERY_NUDGE
 }
 
 function reasoningOnlyNoticeLine(outputLimit: string | null, again: bool, action: string): string {
@@ -122,11 +118,12 @@ function isContinuableStreamFaultText(text: string): bool {
 }
 
 function isStreamFaultRecoveryNudgeText(text: string): bool {
-  return text == STREAM_FAULT_RECOVERY_NUDGE
+  return text == providerResultWords.STREAM_FAULT_RECOVERY_NUDGE.today || text == providerResultWords.STREAM_FAULT_RECOVERY_NUDGE.text
 }
 
 function isStreamFaultRecoveryNudgeEcho(text: string): bool {
-  return text.trim().startsWith(STREAM_FAULT_RECOVERY_NUDGE)
+  const words = text.trim()
+  return words.startsWith(providerResultWords.STREAM_FAULT_RECOVERY_NUDGE.today) || words.startsWith(providerResultWords.STREAM_FAULT_RECOVERY_NUDGE.text)
 }
 
 function isInvalidCredentialWords(text: string): bool {

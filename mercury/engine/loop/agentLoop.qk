@@ -320,7 +320,7 @@ function streamFaultRecovered(mut request: dialog.Request, session: chat.Session
     request.history[cut] = { ...request.history[cut], recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"} \u{b7} context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
     let parts: dialog.Part[] = []
     for (const words of apiErrorRows.streamFaultRecoveryContent(said)) {
-      parts.push({ kind: "text", id: "", text: words, meta: true })
+      parts.push(noToolReply.recovery(words))
     }
     noToolReply.pushed(request, session, parts)
     state.streamFaultRecoveryCount += 1

@@ -1304,26 +1304,6 @@ const NO_RESPONSE_REQUESTED = "No response requested."
 const SYNTHETIC_TOOL_RESULT_PLACEHOLDER = "No result was recorded for this tool call. It is unknown whether it started or completed. Retry only if it is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly."
 const ENDED_RUN_TOOL_RESULT = "The previous run ended before this call returned a result; whether the call started or finished is not known."
 function changedCallRefused(tool: string, words: string): string { return `The ${tool} call was changed before it ran, and the changed call was refused: ${words}` }
-function refusalNoteUnknownTool(lane: string, name: string, offered: string): string { return `[${lane}] No such tool available: ${name} \u{2014} it is not in this session's tool list, so it was not executed. Call one of the tools you were given${offered} (a ToolSearch query loads a deferred tool when one is offered).` }
-function refusalNoteMissingId(lane: string, name: string): string { return `[${lane}] the provider emitted a malformed tool call (${name}): it carried no call id, so it was not executed.` }
-function refusalNoteInvalidJson(lane: string, name: string): string { return `[${lane}] the provider emitted a malformed tool call (${name}): its arguments were not valid JSON, so it was not executed.` }
-function refusalNoteNotAnObject(lane: string, name: string): string { return `[${lane}] the provider emitted a malformed tool call (${name}): its arguments were not a JSON object, so it was not executed.` }
-function refusalNoteSchema(lane: string, name: string, issues: string): string { return `[${lane}] the provider emitted a malformed tool call (${name}): the arguments do not match the tool's input schema (${issues}) \u{2014} it was not executed.` }
-function refusalNoteDuplicateId(lane: string, name: string, id: string): string { return `[${lane}] the provider emitted a second tool call (${name}) under a call id already used in this turn (${id}) \u{2014} only the first call with that id was executed.` }
-function refusalNoteProviderMalformed(lane: string, named: string, issues: string): string { return `[${lane}] the provider could not parse the function call the model wrote${named}: ${issues} \u{2014} it was not executed.` }
-function refusalResultSchema(reason: string, name: string): string { return `${reason}\nThe call did not run. Send it again with arguments that match ${name}'s input schema exactly (required parameters present, correct types, no extra fields on strict tools).` }
-function refusalResultArguments(reason: string, preview: string, name: string): string { return `${reason}.\nArguments received: ${preview}\nThe call did not run. Send it again with its arguments as one JSON object that matches ${name}'s input schema.` }
-function refusalResultOther(reason: string): string { return `${reason}\nThe call did not run.` }
-function refusalHeadlineUnknownTool(name: string, reason: string): string { return `unknown tool ${name}: ${reason}` }
-function refusalHeadlineDuplicateId(name: string, reason: string): string { return `duplicate call id for ${name}: ${reason}` }
-function refusalHeadlineProviderMalformed(forName: string, reason: string): string { return `the provider could not parse the function call you wrote${forName}: ${reason}` }
-function refusalHeadlineArguments(name: string, reason: string): string { return `malformed arguments for ${name}: ${reason}` }
-function refusalCorrectionItem(id: string, headline: string, preview: string): string { return `- call ${id} \u{2014} ${headline}\n  Arguments received: ${preview}` }
-const TOOL_CALL_REFUSAL_CORRECTION_HEAD = "One or more of your tool calls were refused by the harness before execution:"
-function refusalCorrectionTail(memoryLine: string): string { return `None of these calls ran, so nothing happened. Re-issue each one with a tool name from your tool list, a call id of its own, and arguments that match that tool's input schema exactly (required parameters present, correct types, no extra fields on strict tools).${memoryLine}` }
-function refusalMemoryLine(name: string): string { return `The user asked for the ${name} call's facts to be kept and nothing was stored: re-issue that ${name} call now, with the same facts and arguments that match its schema, before anything else \u{2014} the user will not type them again.` }
-function cutArgumentsReason(chars: int): string { return `the arguments were not valid JSON (${chars} characters arrived before the reply ended)` }
-function notAnObjectReason(what: string): string { return `the arguments must be a JSON object, not ${what}` }
 const LOOP_CHECK_THIRD_CALL = "Loop check: this is the third identical tool call, and its result has not changed. Read the result you already have before calling again, then change the approach or finish if the work is done."
 function loopNoticeRepeated(tool: string, run: int, preview: string): string { return `Loop notice: ${tool} has been called ${run} times with identical arguments (${preview}) and the result has not changed. Inspect the result you already have, then take a different action or finish.` }
 function loopNoticeStop(tool: string, run: int, preview: string): string { return `Loop notice: ${tool} has been called ${run} times with identical arguments (${preview}) and the result has not changed. Repeating it has not produced anything new. Stop, state what you found so far, and either change the approach or end the turn.` }
@@ -1334,10 +1314,7 @@ function loopGuardEndedTurn(shape: string): string { return `The loop guard ende
 function repeatedResultKeptAt(path: string): string { return ` The full text is also kept at ${path}.` }
 function repeatedResultWords(tag: string, tool: string, preview: string, chars: int, earlier: string): string { return `${tag} this ${tool} call (${preview}) returned exactly the same ${chars} characters as call ${earlier} earlier in this turn, so the text is not repeated here. Reread that result \u{2014} it is unchanged.` }
 const CHANT_OMITTED = "[repeated text omitted]"
-function chantNudge(repeats: int, span: int, said: string): string { return `Loop notice: your last reply repeated the same stretch of text ${repeats} times within ${span} characters ("${said}"). The repeated text was omitted; do not write that stretch again. Continue from the first new step after it, or end the turn and report what you found.` }
 function chantStop(repeats: int, said: string): string { return `The loop guard ended the turn: the reply repeated the same stretch of text ${repeats} times ("${said}") after the loop notice had already asked for something new. When the turn resumes, report what was found and continue with a different step.` }
-const OUTPUT_LIMIT_RECOVERY_TEXT = "The reply hit the output ceiling. Carry on from exactly where it stopped \u{2014} no recap, no apology \u{2014} in smaller pieces."
-const ANNOUNCED_STEP_NUDGE = "You ended your turn right after announcing a next step, with no tool call: if the task still needs that step, do it now; if the task is already done, give your final answer."
 const INTERRUPTED_RESULT_LEAD = "Interrupted by user"
 const INTERRUPTED_RESULT_FACTS = "An aborted command may have partially executed (check before re-running it), and any background task or process it launched keeps running unless it was stopped."
 const CUT_OFF_BY = "Cut off by "
@@ -3673,7 +3650,6 @@ function goConstraintsDiffer(donor: string, required: string, offered: string): 
 function goCopyChanged(path: string): string { return `the private copy of ${path} changed while gopls planned the move` }
 const LSP_PURPOSE_GO = "to apply this Go move"
 const LSP_GO_PREFIX = "Go moveSymbol (gopls)\n"
-function askAdvisorRefused(reason: string): string { return `The advisor did not answer: ${reason}. Decide with what you have and say so.` }
 const ADVISOR_CREWMATE_REFUSAL = "the advisor is not available to crewmates"
 const ADVISOR_SETTINGS_OFF_REFUSAL = "the advisor is off in the settings \u{2014} /config \u{2192} Advisor turns it on"
 const ADVISOR_CHAT_OFF_REFUSAL = "the advisor is off for this chat \u{2014} /advise on turns it on"

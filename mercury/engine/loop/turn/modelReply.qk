@@ -22,9 +22,11 @@ function refusalOf(part: dialog.Part): toolCallGate.RefusedToolCall | null {
     if (parsed != null && parsed.kind == "map") {
       return null
     }
-    return { id: part.id, name: part.name, argumentsRaw: part.text, argumentsLength: part.text.length, code: "not-an-object", reason: prompts.notAnObjectReason(shapeOf(parsed)) }
+    const words = resultText.format(providerResultWords.NOT_AN_OBJECT_REASON, [["what", shapeOf(parsed)]])
+    return { id: part.id, name: part.name, argumentsRaw: part.text, argumentsLength: part.text.length, code: "not-an-object", reason: words.today, modelReason: words.text }
   } catch (e: json.BadJson) {
-    return { id: part.id, name: part.name, argumentsRaw: part.text, argumentsLength: part.text.length, code: "invalid-json", reason: prompts.cutArgumentsReason(part.text.length) }
+    const words = resultText.format(providerResultWords.CUT_ARGUMENTS_REASON, [["chars", `${part.text.length}`]])
+    return { id: part.id, name: part.name, argumentsRaw: part.text, argumentsLength: part.text.length, code: "invalid-json", reason: words.today, modelReason: words.text }
   }
 }
 
@@ -46,7 +48,8 @@ function withRefusalNotes(parts: dialog.Part[], refused: toolCallGate.RefusedToo
     }
     for (const refusal of refused) {
       if (refusal.id == part.id && refusal.name == part.name) {
-        return dialog.text(toolCallGate.toolCallRefusalNote(lane, refusal))
+        const note = toolCallGate.toolCallRefusalNote(lane, refusal)
+        return { kind: "text", id: "", text: note.today, modelText: note.text }
       }
     }
     return part

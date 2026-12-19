@@ -187,6 +187,9 @@ function hookNotice(hook: dialog.HookRow, after: bool): dialog.Part[] {
 }
 
 function forModel(part: dialog.Part): dialog.Part {
+  if (part.kind == "text" && part.modelText != null) {
+    return { ...part, text: part.modelText, modelText: null }
+  }
   if (part.kind != "result" || part.modelText == null) return part
   const text = part.modelText
   const blocks = part.blocks
@@ -203,7 +206,7 @@ function forModel(part: dialog.Part): dialog.Part {
 }
 
 function modelTurn(turn: dialog.Turn): dialog.Turn {
-  if (turn.role != "user" || !turn.parts.some(part => part.kind == "result" && (part.modelText != null || (part.hooks ?? []).some(hook => hook.notice != null)))) {
+  if (!turn.parts.some(part => (part.kind == "text" && part.modelText != null) || (turn.role == "user" && part.kind == "result" && (part.modelText != null || (part.hooks ?? []).some(hook => hook.notice != null))))) {
     return turn
   }
   let parts: dialog.Part[] = []

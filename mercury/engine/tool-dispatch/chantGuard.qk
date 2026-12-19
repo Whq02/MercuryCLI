@@ -234,8 +234,8 @@ function preview(detection: ChantDetection): string {
   return flat.length > CHANT_PREVIEW_CHARS ? `${flat.slice(0, CHANT_PREVIEW_CHARS)}...` : flat
 }
 
-function chantNudgeText(detection: ChantDetection): string {
-  return prompts.chantNudge(detection.repeats, detection.span, preview(detection))
+function chantNudgeText(detection: ChantDetection): resultText.Pair {
+  return resultText.format(providerResultWords.CHANT_NUDGE, [["repeats", `${detection.repeats}`], ["span", `${detection.span}`], ["said", preview(detection)]])
 }
 
 function chantNoticeLine(detection: ChantDetection, tail: string): string {

@@ -21,6 +21,7 @@ type Part =
     kind: "text",
     id: string,
     text: string,
+    modelText?: string,
     meta?: bool,
     attachment?: string,
     fields?: json.Value,

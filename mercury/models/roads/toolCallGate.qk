@@ -1,6 +1,6 @@
 type RefusalCode = "unknown-tool" | "missing-id" | "invalid-json" | "not-an-object" | "schema" | "duplicate-id" | "provider-malformed"
 
-type RefusedToolCall = { id: string, name: string, argumentsRaw: string, argumentsLength?: int, code: RefusalCode, reason: string, offered?: string[] }
+type RefusedToolCall = { id: string, name: string, argumentsRaw: string, argumentsLength?: int, code: RefusalCode, reason: string, modelReason?: string, offered?: string[] }
 
 const PLACEHOLDER_ID = regex.compile("^missing-(call-)?id(-\\d+)?$", "")
 const ISSUES_HEAD = regex.compile("failed \\(issues?\\):$", "")
@@ -110,17 +110,18 @@ function toolCallRefusalDiagnostic(refusal: RefusedToolCall): string {
   return `refused tool call ${shownName(refusal, "unnamed")} (${refusal.code}, call ${refusal.id == "" ? "no id" : refusal.id}): ${issueSummary(refusal.reason)} \u{2014} raw arguments (${length} chars${cut}): ${raw == "" ? "(empty)" : raw}`
 }
 
-function toolCallRefusalNote(lane: string, refusal: RefusedToolCall): string {
+function toolCallRefusalNote(lane: string, refusal: RefusedToolCall): resultText.Pair {
   const name = shownName(refusal, "unnamed")
-  return match (refusal.code) {
-    "unknown-tool" => prompts.refusalNoteUnknownTool(lane, name, tool.offeredToolNamesClause(refusal.offered ?? [])),
-    "missing-id" => prompts.refusalNoteMissingId(lane, name),
-    "invalid-json" => prompts.refusalNoteInvalidJson(lane, name),
-    "not-an-object" => prompts.refusalNoteNotAnObject(lane, name),
-    "schema" => prompts.refusalNoteSchema(lane, name, issueSummary(refusal.reason)),
-    "duplicate-id" => prompts.refusalNoteDuplicateId(lane, name, refusal.id),
-    _ => prompts.refusalNoteProviderMalformed(lane, name == "unnamed" ? "" : ` (${name})`, issueSummary(refusal.reason)),
+  const pair = match (refusal.code) {
+    "unknown-tool" => providerResultWords.REFUSAL_NOTE_UNKNOWN_TOOL,
+    "missing-id" => providerResultWords.REFUSAL_NOTE_MISSING_ID,
+    "invalid-json" => providerResultWords.REFUSAL_NOTE_INVALID_JSON,
+    "not-an-object" => providerResultWords.REFUSAL_NOTE_NOT_AN_OBJECT,
+    "schema" => providerResultWords.REFUSAL_NOTE_SCHEMA,
+    "duplicate-id" => providerResultWords.REFUSAL_NOTE_DUPLICATE_ID,
+    _ => providerResultWords.REFUSAL_NOTE_PROVIDER_MALFORMED,
   }
+  return resultText.format(pair, [["lane", lane], ["name", name], ["named", name == "unnamed" ? "" : ` (${name})`], ["offered", tool.offeredToolNamesClause(refusal.offered ?? [])], ["issues", issueSummary(refusal.reason)], ["id", refusal.id]])
 }
 
 function refusalAnswersAsToolResult(refusal: RefusedToolCall): bool {
@@ -137,23 +138,24 @@ function refusedCallInput(refusal: RefusedToolCall): json.Value {
 }
 
 function toolCallRefusalResultText(refusal: RefusedToolCall): string {
-  const name = shownName(refusal, "the tool")
-  return match (refusal.code) {
-    "schema" => prompts.refusalResultSchema(refusal.reason, name),
-    "invalid-json" => prompts.refusalResultArguments(refusal.reason, previewRaw(refusal.argumentsRaw), name),
-    "not-an-object" => prompts.refusalResultArguments(refusal.reason, previewRaw(refusal.argumentsRaw), name),
-    _ => prompts.refusalResultOther(refusal.reason),
+  const pair = match (refusal.code) {
+    "schema" => providerResultWords.REFUSAL_RESULT_SCHEMA,
+    "invalid-json" => providerResultWords.REFUSAL_RESULT_ARGUMENTS,
+    "not-an-object" => providerResultWords.REFUSAL_RESULT_ARGUMENTS,
+    _ => providerResultWords.REFUSAL_RESULT_OTHER,
   }
+  return resultText.fill(pair.text, [["reason", refusal.modelReason ?? refusal.reason], ["name", shownName(refusal, "the tool")], ["preview", previewRaw(refusal.argumentsRaw)]])
 }
 
-function correctionHeadline(refusal: RefusedToolCall): string {
+function correctionHeadline(refusal: RefusedToolCall, model: bool): string {
   const name = shownName(refusal, "(no tool name)")
-  return match (refusal.code) {
-    "unknown-tool" => prompts.refusalHeadlineUnknownTool(name, refusal.reason),
-    "duplicate-id" => prompts.refusalHeadlineDuplicateId(name, refusal.reason),
-    "provider-malformed" => prompts.refusalHeadlineProviderMalformed(name == "(no tool name)" ? "" : ` for ${name}`, refusal.reason),
-    _ => prompts.refusalHeadlineArguments(name, refusal.reason),
+  const pair = match (refusal.code) {
+    "unknown-tool" => providerResultWords.REFUSAL_HEADLINE_UNKNOWN_TOOL,
+    "duplicate-id" => providerResultWords.REFUSAL_HEADLINE_DUPLICATE_ID,
+    "provider-malformed" => providerResultWords.REFUSAL_HEADLINE_PROVIDER_MALFORMED,
+    _ => providerResultWords.REFUSAL_HEADLINE_ARGUMENTS,
   }
+  return resultText.render(pair, [["name", name], ["forName", name == "(no tool name)" ? "" : ` for ${name}`], ["reason", model ? refusal.modelReason ?? refusal.reason : refusal.reason]], model)
 }
 
 function isMemoryWriteTool(name: string): bool {
@@ -174,10 +176,16 @@ function distinctNames(refusals: RefusedToolCall[]): string[] {
   return names
 }
 
-function toolCallRefusalCorrection(refusals: RefusedToolCall[]): string {
-  const items = refusals.map(refusal => prompts.refusalCorrectionItem(refusal.id == "" ? "(no id)" : refusal.id, correctionHeadline(refusal), previewRaw(refusal.argumentsRaw)))
-  const memoryLine = distinctNames(memoryWriteRefusals(refusals)).map(name => ` ${prompts.refusalMemoryLine(name)}`).join("")
-  return `${prompts.TOOL_CALL_REFUSAL_CORRECTION_HEAD}\n${items.join("\n")}\n${prompts.refusalCorrectionTail(memoryLine)}`
+function correction(refusals: RefusedToolCall[], model: bool): string {
+  const items = refusals.map(refusal => resultText.render(providerResultWords.REFUSAL_CORRECTION_ITEM, [["id", refusal.id == "" ? "(no id)" : refusal.id], ["headline", correctionHeadline(refusal, model)], ["preview", previewRaw(refusal.argumentsRaw)]], model))
+  const memoryLine = distinctNames(memoryWriteRefusals(refusals)).map(name => ` ${resultText.render(providerResultWords.REFUSAL_MEMORY_LINE, [["name", name]], model)}`).join("")
+  const head = resultText.select(providerResultWords.TOOL_CALL_REFUSAL_CORRECTION_HEAD, model)
+  const tail = resultText.render(providerResultWords.REFUSAL_CORRECTION_TAIL, [["memoryLine", memoryLine]], model)
+  return `${head}\n${items.join("\n")}\n${tail}`
+}
+
+function toolCallRefusalCorrection(refusals: RefusedToolCall[]): resultText.Pair {
+  return { today: correction(refusals, false), text: correction(refusals, true) }
 }
 
 function memoryWriteLostLine(name: string): string {

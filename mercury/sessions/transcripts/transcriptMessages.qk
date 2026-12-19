@@ -25,10 +25,11 @@ function annotated(mut chain: Chain, at: int | null, uuid: string, extra: Map<st
   return entry
 }
 
-function textBlock(text: string): json.Value {
+function textBlock(text: string, modelText?: string): json.Value {
   let block: Map<string, json.Value> = new Map()
   block.set("type", "text")
   block.set("text", text)
+  if (modelText != null) block.set("modelText", modelText)
   return value(block)
 }
 
@@ -168,7 +169,7 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   for (const part of turn.parts) {
     switch (part.kind) {
       case "text":
-        content.push(textBlock(part.text))
+        content.push(textBlock(part.text, part.modelText))
         ids.push(part.id)
         bindings.push("")
         marked = marked || part.id != ""
@@ -310,13 +311,14 @@ function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: s
   return entry
 }
 
-function metaEntry(mut chain: Chain, at: int | null, text: string, kind: string, row: string | null): Map<string, json.Value> uses random {
+function metaEntry(mut chain: Chain, at: int | null, text: string, kind: string, row: string | null, modelText?: string): Map<string, json.Value> uses random {
   let extra: Map<string, json.Value> = new Map()
   extra.set("isMeta", true)
   let entry = userEntry(chain, at, text, extra, row)
-  if (kind != "") {
+  if (kind != "" || modelText != null) {
     let own: Map<string, json.Value> = new Map()
-    own.set("attachment", kind)
+    if (kind != "") own.set("attachment", kind)
+    if (modelText != null) own.set("modelText", modelText)
     entry.set("quicksilver", value(own))
   }
   return entry
@@ -394,7 +396,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       } else if (kind != "" || (part.meta ?? false)) {
         said(chain, at, blocks, out, turn.origin, id, row)
         blocks = []
-        out.push(metaEntry(chain, at, part.text, kind, part.row ?? null))
+        out.push(metaEntry(chain, at, part.text, kind, part.row ?? null, part.modelText))
       } else {
         if (blocks.length > 0 && part.row != null && part.row != row) {
           said(chain, at, blocks, out, turn.origin, id, row)
@@ -598,9 +600,9 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
     if (kind == "text") {
       const noted = qk == null ? null : qk.get("roadNotes")
       if (assistant && noted != null && noted.kind == "list" && noted.list.some(at => at != null && at.kind == "int" && at.int == i)) {
-        parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")), roadNote: true })
+        parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")), modelText: entryCodec.string(b.get("modelText")), roadNote: true })
       } else {
-        parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")) })
+        parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")), modelText: entryCodec.string(b.get("modelText")) })
       }
     } else if (assistant && (kind == "thinking" || kind == "redacted_thinking" || kind == "reasoning" || listed(qk, "bindings", i) != "")) {
       const binding = listed(qk, "bindings", i)
@@ -762,6 +764,7 @@ function marked(parts: dialog.Part[], row: Map<string, json.Value>): dialog.Part
     }
     if (each.kind == "text" && meta) {
       each.meta = true
+      if (own != null && own.has("modelText")) each.modelText = entryCodec.string(own.get("modelText"))
       if (kind != "") {
         each.attachment = kind
       }

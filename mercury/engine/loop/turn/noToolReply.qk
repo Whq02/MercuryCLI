@@ -71,8 +71,8 @@ function outputLimitWords(ceiling: int): string {
   return ceiling % 1000 == 0 ? `${ceiling / 1000}k` : `${ceiling}`
 }
 
-function meta(words: string): dialog.Part {
-  return { kind: "text", id: "", text: words, meta: true }
+function recovery(words: resultText.Pair): dialog.Part {
+  return { kind: "text", id: "", text: words.today, modelText: words.text, meta: true }
 }
 
 function noted(session: chat.Session, level: "info" | "warning" | "suggestion", words: string) uses screen {
@@ -95,7 +95,7 @@ function lastIsEmptyReplyNudge(history: dialog.Turn[]): bool {
     return false
   }
   const tail = last.parts[last.parts.length - 1]
-  return tail.kind == "text" && tail.text == apiErrorRows.EMPTY_REPLY_RECOVERY_NUDGE
+  return tail.kind == "text" && tail.text == providerResultWords.EMPTY_REPLY_RECOVERY_NUDGE.today
 }
 
 function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut state: turnState.TurnState, reply: dialog.Reply, turnId: string, refused: toolCallGate.RefusedToolCall[]): Settled uses files, shell, screen, network, clock, random, secrets {
@@ -128,7 +128,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       const fewerWords = capped && decision.attempt == judgements.REASONING_CUT_RECOVERY_LIMIT
       const action = !capped ? "asked it once to say its reply or call the tool it meant" : fewerWords ? "continuing, asking for fewer words" : "continuing"
       noted(session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, decision.attempt > 1, action))
-      pushed(request, session, [meta(apiErrorRows.reasoningOnlyRecoveryNudge(fewerWords))])
+      pushed(request, session, [recovery(apiErrorRows.reasoningOnlyRecoveryNudge(fewerWords))])
       state.reasoningOnlyRecoveryCount = recoveryCount + 1
       state.stopHookActive = false
       return AGAIN
@@ -142,7 +142,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     } else if (crew.halted(seat)) {
       noted(session, "warning", OUTPUT_LIMIT_STOP_BUDGET)
     } else {
-      pushed(request, session, [meta(prompts.OUTPUT_LIMIT_RECOVERY_TEXT)])
+      pushed(request, session, [recovery(providerResultWords.OUTPUT_LIMIT_RECOVERY_TEXT)])
       state.maxOutputTokensRecoveryCount += 1
       state.lastOutputLimitReply = said
       state.stopHookActive = false
@@ -158,7 +158,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       if (lastIsEmptyReplyNudge(request.history)) {
         crew.spoken(session.crew, request.history)
       } else {
-        pushed(request, session, [meta(apiErrorRows.EMPTY_REPLY_RECOVERY_NUDGE)])
+        pushed(request, session, [recovery(providerResultWords.EMPTY_REPLY_RECOVERY_NUDGE)])
       }
       state.emptyReplyRecoveryCount += 1
       state.stopHookActive = false
@@ -172,7 +172,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     const decision = judgements.decideToolCallRefusalRecovery(refused.length, state.toolCallRefusalRecoveryCount)
     if (decision.kind == "continue") {
       noted(session, "warning", `Tool call refused before execution (${names}) \u{2014} asking the model to correct it (${decision.attempt}/${judgements.TOOL_CALL_REFUSAL_RECOVERY_LIMIT}).`)
-      pushed(request, session, [meta(toolCallGate.toolCallRefusalCorrection(refused))])
+      pushed(request, session, [recovery(toolCallGate.toolCallRefusalCorrection(refused))])
       state.toolCallRefusalRecoveryCount += 1
       state.stopHookActive = false
       return AGAIN
@@ -191,7 +191,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     request.history[last] = { ...request.history[last], parts: chantGuard.trimChantedReplyParts(request.history[last].parts, chant) }
     if (chanted.kind == "continue") {
       noted(session, "warning", chantGuard.chantNoticeLine(chant, `asked the model to continue past it (continuation ${chanted.attempt} of ${chantGuard.CHANT_RECOVERY_LIMIT})`))
-      pushed(request, session, [meta(chantGuard.chantNudgeText(chant))])
+      pushed(request, session, [recovery(chantGuard.chantNudgeText(chant))])
       state.chantRecoveryCount += 1
       state.stopHookActive = false
       return AGAIN
@@ -218,7 +218,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     if (state.announcedStepNudges < ANNOUNCED_STEP_NUDGE_LIMIT) {
       state.announcedStepNudges += 1
       noted(session, "warning", ANNOUNCED_STEP_NOTICE)
-      pushed(request, session, [meta(prompts.ANNOUNCED_STEP_NUDGE)])
+      pushed(request, session, [recovery(providerResultWords.ANNOUNCED_STEP_NUDGE)])
       state.stopHookActive = false
       return AGAIN
     }
