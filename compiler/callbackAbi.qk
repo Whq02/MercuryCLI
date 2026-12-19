@@ -1,4 +1,13 @@
 const PREFIX = "@callback:"
+const SYNC = "@callback:rt_job.flushWorker"
+
+function syncEntry(): schema.Piece {
+  let p = lower.piece(SYNC, 1, 1)
+  ilist.load(p, 0)
+  ilist.call(p, "rt_job.flushWorker", 1)
+  ilist.finish(p)
+  return p
+}
 const ROOT = "@callbackContext"
 const EPOCH = "@callback:@epoch"
 const CONSOLE = "@callback:@console"
@@ -63,7 +72,7 @@ function lowerEntries(mut functions: schema.Piece[]) {
 
 function present(program: schema.Program): bool {
   for (const f of program.functions) {
-    if (f.name.startsWith(PREFIX)) { return true }
+    if (f.name != SYNC && f.name.startsWith(PREFIX)) { return true }
   }
   return false
 }
@@ -107,6 +116,16 @@ function armBind(mut a: schema.Code, target: schema.Target) {
 }
 
 function armEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
+  if (p.name == SYNC) {
+    arm64.word(a, 0xa9be7bfd)
+    arm64.word(a, 0xf9000bfc)
+    arm64.word(a, 0xf940281c)
+    arm64.call(a, destination(p))
+    arm64.word(a, 0xf9400bfc)
+    arm64.word(a, 0xa8c27bfd)
+    arm64.word(a, 0xd65f03c0)
+    return
+  }
   if (observer(p.name)) {
     arm64.locate(a, assembly.named(a, ROOT), 17)
     if (p.name == EPOCH) {
@@ -156,7 +175,6 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
     }
     return
   }
-  const other = assembly.fresh(a, 2)
   const windows = target.system == "windows"
   const params = windows ? [1, 2, 8, 9] : [7, 6, 2, 1, 8, 9]
   const saved = [3, 5, 6, 7, 12, 13, 14, 15]
@@ -170,16 +188,22 @@ function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
       x64.out(a, 0x150)
     }
   }
-  xThread(a, target)
-  x64.out(a, 0x108433949)
-  x64.rel(a, 0x1850f, other)
-  x64.out(a, 0x13b8b4d)
-  x64call.direct(a, destination(p))
-  x64.rel(a, 0x1e9, other + 1)
-  assembly.place(a, other)
-  x64.stack(a, p.argc * 8)
-  x64.out(a, 0x1c031)
-  assembly.place(a, other + 1)
+  if (p.name == SYNC) {
+    x64.move(a, 0x18b, 15, params[0], 80)
+    x64call.direct(a, destination(p))
+  } else {
+    const other = assembly.fresh(a, 2)
+    xThread(a, target)
+    x64.out(a, 0x108433949)
+    x64.rel(a, 0x1850f, other)
+    x64.out(a, 0x13b8b4d)
+    x64call.direct(a, destination(p))
+    x64.rel(a, 0x1e9, other + 1)
+    assembly.place(a, other)
+    x64.stack(a, p.argc * 8)
+    x64.out(a, 0x1c031)
+    assembly.place(a, other + 1)
+  }
   for (let k = saved.length - 1; k >= 0; k -= 1) {
     const reg = saved[k]
     x64.out(a, reg >= 8 ? 0x15841 + ((reg - 8) << 8) : 0x158 + reg)

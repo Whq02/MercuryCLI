@@ -1384,13 +1384,18 @@ function unmap(h: int, address: int, size: int): int {
   return unreserve(address, size)
 }
 
-function matrixCores(h: int, group: int): int {
+function threadApi(h: int, group: int): bool {
   const scope = 0
   const start = symbol(h, scope, literal("pthread_create") + layout.TEXT)
   const join = symbol(h, scope, literal("pthread_join") + layout.TEXT)
-  if (start == 0 || join == 0) { return 1 }
+  if (start == 0 || join == 0) { return false }
   store(group, start)
   store(group + 8, join)
+  return true
+}
+
+function matrixCores(h: int, group: int): int {
+  if (!threadApi(h, group)) { return 1 }
   const mask = rt_heap.alloc(h, 128)
   const bytes = syscall(0x7b00cc, 0, 128, mask, 0, 0, 0)
   let cores = 0
@@ -2088,4 +2093,33 @@ function watchClose(h: int, state: int): int {
   rt_heap.free(h, load(state + 40))
   rt_heap.free(h, state)
   return 0
+}
+
+function startSync(h: int, data: int, entry: int): int {
+  if (!threadApi(h, data)) { return -1 }
+  const slot = data + rt_job.WAKE
+  const writer = pipe(h, slot, 0)
+  const reader = load(slot)
+  if (writer < 0) {
+    if (reader >= 0) { close(reader) }
+    return -1
+  }
+  store(data + rt_job.WAKE, writer)
+  const thread = matrixStart(h, data, entry, data)
+  if (thread == 0) {
+    close(writer)
+    close(reader)
+    return -1
+  }
+  store(data + rt_job.WORKER, thread)
+  return reader
+}
+
+function notifySync(data: int): int {
+  return close(load(data + rt_job.WAKE))
+}
+
+function finishSync(h: int, data: int, handle: int): int {
+  matrixJoin(h, data, load(data + rt_job.WORKER))
+  return close(handle)
 }
