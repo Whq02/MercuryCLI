@@ -97,7 +97,7 @@ door function tap(_proxy: int, kind: int, event: int, _context: int): int uses s
   } catch (e: system.Missing) {
     pilotInput.lost(s)
   }
-  pilotInput.hold(s)
+  pilotInput.received(s)
   return taken ? 0 : event
 }
 

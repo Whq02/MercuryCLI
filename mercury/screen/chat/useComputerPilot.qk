@@ -17,7 +17,7 @@ function useComputerPilot() uses files, shell, network, clock, random, screen, s
   }
   computerPilot.keepPilot({ id, session: "", held: false, driving: false, open: false, pointsSeen: [], version: -1 })
   desktopClaim.armDesktopClaimPoll(true)
-  keepHooked({ switchToken: companionData.subscribeCompanionSwitch(() => switchedHere()), shortcutToken: companionData.subscribeCompanionShortcut(() => companionHost.companionRestart()), version: settingsVersion() })
+  keepHooked({ switchToken: companionData.subscribeCompanionSwitch(() => switchedHere()), shortcutToken: companionData.subscribeCompanionShortcut(() => companionHost.companionRestart()), version: changeDetector.currentGeneration() })
 }
 
 function switchedHere() uses files, shell, network, clock, random, screen, secrets {
@@ -26,10 +26,6 @@ function switchedHere() uses files, shell, network, clock, random, screen, secre
   } catch (e: files.Denied) {
     debugLog.logForDebugging(`computer pilot: the switch could not be followed (${e})`, "warn")
   }
-}
-
-function settingsVersion(): int uses files, shell {
-  return json.stringify(settings.getInitialSettings()).length
 }
 
 function left() uses files, shell, network, clock, random, screen {
@@ -58,7 +54,7 @@ function tick() uses files, shell, network, clock, random, screen, secrets {
   if (session != "") {
     computerPilot.claimed(desktopClaim.desktopClaimFileSnapshot().phase == "driving")
     const h = hookedNow()
-    const version = settingsVersion()
+    const version = changeDetector.currentGeneration()
     if (h != null && h.version != version) {
       keepHooked({ ...h, version })
       switchedHere()

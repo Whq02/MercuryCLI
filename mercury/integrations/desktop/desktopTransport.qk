@@ -3,9 +3,13 @@ const INTERRUPT_MS = 16
 const TREE_SUBPROCESS_BUFFER = 16 * 1024 * 1024
 const CAPTURE_CHILD_BUFFER = 64 * 1024 * 1024
 
-function pause(ms: int): bool uses clock {
+function interrupted(): bool uses shell {
+  return chat.stopped() || pilotSignal.stopRequested()
+}
+
+function pause(ms: int): bool uses shell, clock {
   const end = clock.now() + ms
-  while (!chat.stopped()) {
+  while (!interrupted()) {
     const left = end - clock.now()
     if (left <= 0) {
       return true
@@ -45,7 +49,7 @@ function stopped(): nativeDriver.HostCall {
 
 door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriver.HostCall uses shell, clock {
   const ending = ask.method == "releaseAll"
-  if (!ending && chat.stopped()) {
+  if (!ending && interrupted()) {
     return stopped()
   }
   let child = take()
@@ -62,7 +66,7 @@ door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriv
   try {
     shell.write(child, `${json.stringify(ask)}\n`)
     while (true) {
-      if (!ending && !stopping && chat.stopped()) {
+      if (!ending && !stopping && interrupted()) {
         if (nativeHost.gateOf(ask.method) != "input" || ["tree", "readElement", "focusedText"].includes(ask.method)) {
           shell.stop(child)
           return stopped()
