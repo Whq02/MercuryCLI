@@ -11,6 +11,8 @@ Agents write Quicksilver. The compiler reads it. A tree of `.qk` files is one pr
 
 Read a reference when the task needs it. Do not guess a rule that a reference gives.
 
+To get the references, run `./build` (`build.cmd` on Windows) one time in the Quicksilver repository. The build writes them into `references/`.
+
 - [references/LANGUAGE.md](references/LANGUAGE.md) is the language: the syntax, the types, the statements, the built-in operations, the doors, the vows and the refusals.
 - [references/LIBRARY.md](references/LIBRARY.md) gives the operations of each door and the files in `library/` and `secure/`. Read it before you write a new function. The library can have that function.
 - [references/MEMORY.md](references/MEMORY.md) tells how a program holds memory and how the memory limit stops a program.
