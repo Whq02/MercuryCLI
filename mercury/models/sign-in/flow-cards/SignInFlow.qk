@@ -933,7 +933,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
       if (flow.field.trim() == "" || flow.running) {
         return { position: 0 }
       }
-      const guard = keyPasteGuards.keyPasteGuardNote(flow.field, storesOf(flow.name, flow.way), loginFamilyRows.cardOf(flow.name)?.looksLike ?? null)
+      const guard = flow.name == "anthropic" ? null : keyPasteGuards.keyPasteGuardNote(flow.field, storesOf(flow.name, flow.way), loginFamilyRows.cardOf(flow.name)?.looksLike ?? null)
       if (guard != null) {
         flow.note = guard
         return { position: 0 }
