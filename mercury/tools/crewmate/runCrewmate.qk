@@ -1,5 +1,6 @@
-function seatTurn(name: string, prompt: string): int uses files, shell, screen, network, clock, random, secrets {
-  let text = prompt
+function seatTurn(name: string, first: crew.SeatTurn): int uses files, shell, screen, network, clock, random, secrets {
+  let input = first
+  const prompt = first.kind == "message" ? first.text : first.notices.map(notice => notice.text).join("\n")
   let status = 0
   const agent = crew.agentNamed(name)
   const kept = crew.current(name)
@@ -8,7 +9,7 @@ function seatTurn(name: string, prompt: string): int uses files, shell, screen, 
   }
   let opening: dialog.Part[] = agent == null || kept == null ? [] : crewmateStart.fireCrewmateStart(name, agent, prompt, kept.on.selector, filesCwd.getCwd(name)).concat(crewmateStart.preloadSkills(name, { id: "", seat: name, allowed: kept.allowed, target: kept.on.target, model: kept.on.selector, offered: [], history: [] }))
   while (true) {
-    const turn = spawn oneTurn(name, text, opening)
+    const turn = spawn oneTurn(name, input, opening)
     opening = []
     try {
       status = await turn
@@ -16,11 +17,11 @@ function seatTurn(name: string, prompt: string): int uses files, shell, screen, 
       status = faulted(name, `${e.what} at ${e.at}`)
     }
     const next = crew.nextOrEnd(name)
-    if (next == "") {
+    if (next == null) {
       boardSeam.dispatchWakes()
       return status
     }
-    text = next
+    input = next
   }
   return status
 }
@@ -137,7 +138,7 @@ function faulted(name: string, what: string): int uses files, shell, screen, net
   return 1
 }
 
-function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses files, shell, screen, network, clock, random, secrets {
+function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): int uses files, shell, screen, network, clock, random, secrets {
   const first = crew.current(name)
   const agent = crew.agentNamed(name)
   if (first == null || agent == null) {
@@ -161,7 +162,8 @@ function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses f
   let request = crew.asked(first.on.selector, name, first.on.effort)
   request.history = first.history
   let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
-  request.history.push({ role: "user", parts: [dialog.text(text)].concat(crew.openingNotices(name).map(notice => dialog.text(notice))).concat(opening), at: clock.now() })
+  const initial = input.kind == "message" ? [dialog.text(input.text)] : attachmentDrain.noticeParts(input.notices, clock.now())
+  request.history.push({ role: "user", parts: initial.concat(crew.openingNotices(name).map(notice => dialog.text(notice))).concat(opening), at: clock.now() })
   makeRequest.opened(session, request.history)
   crew.spoken(session.crew, request.history)
   chat.crewed(crew.change(name, { state: "running", doing: crew.THINKING, since: began, ended: 0, reason: "", model: crew.brief(engineModel.renderModelName(first.on.selector)), effort: first.on.label, selector: first.on.selector, next: "" }))

@@ -3,7 +3,6 @@ function call(args: string): processSlashCommand.Answer uses files, shell, scree
     chat.note("usage: /swarm")
     return "done"
   }
-  boardSeam.opened()
   chat.modal({ kind: "workbench", workbench: PromptsPanel.opened(workbenchCommand.gathered(), "crew") })
   return "done"
 }

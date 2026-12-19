@@ -23,17 +23,6 @@ function boardFile(): string {
   return boardFileOf(crew.attached())
 }
 
-function launchedIn(record: string): int uses files {
-  const path = boardFileOf(record)
-  if (path == "") {
-    return 0
-  }
-  const text = files.read(path) catch {
-    return 0
-  }
-  return boardStore.launchedAtOf(text)
-}
-
 function select(view: boardStore.Selection) uses files {
   const record = focusedConnector.hasFocusedSession() ? daemonConnector.recordPathOf(focusedConnector.focusedSessionId()) : crew.attached()
   const selected = boardStore.setChat(view)
@@ -152,14 +141,14 @@ function notice(agent: string, name: string, kind: "launched" | "joined" | "park
   crew.boardChanged()
 }
 
-function boundaryParts(seat: string): string[] uses files, shell, network, clock {
+function boundaryParts(seat: string): systemNotice.Notice[] uses files, shell, network, clock {
   if (seat == "" && relayBoard.cloudSeat() != null) {
     const told = relayBoard.remoteBoardBoundary([])
     if (told == null) {
       return []
     }
     relayBoard.remoteBoardAcknowledge(told.eventIds)
-    return [wrap(told.text)]
+    return [systemNotice.wake(wrap(told.text))]
   }
   if (boardStore.wave() == "") {
     return []
@@ -170,7 +159,7 @@ function boundaryParts(seat: string): string[] uses files, shell, network, clock
     return []
   }
   boardStore.presented(agent, packet.eventIds)
-  return [wrap(packet.text)]
+  return [systemNotice.wake(wrap(packet.text))]
 }
 
 function brief(agent: string, name: string, short: bool): string uses random {
@@ -244,7 +233,7 @@ function dispatchWakes() uses files, shell, screen, network, clock, random, secr
       continue
     }
     boardStore.presented(wake.agent, packet.eventIds)
-    crew.wake(seat, wrap(packet.text))
+    crew.wake(seat, systemNotice.wake(wrap(packet.text)))
   }
 }
 
@@ -264,8 +253,8 @@ function settled(agent: string, name: string, status: string, report: string) us
   notice(agent, name, "parked", report, status, report)
 }
 
-function leadWakeFree(): string[] {
-  if (focusedConnector.hasFocusedSession() || boardStore.wave() == "" || !boardStore.leadWakeDue()) {
+function leadWakeFree(): systemNotice.Notice[] {
+  if (boardStore.wave() == "" || !boardStore.leadWakeDue()) {
     return []
   }
   const packet = boardStore.boundary(LEAD, [])
@@ -274,7 +263,7 @@ function leadWakeFree(): string[] {
   }
   boardStore.presented(LEAD, packet.eventIds)
   crew.messagedBy(packet.from)
-  return [wrap(packet.text), wrap(prompts.BOARD_WAKE_ADVICE)]
+  return [systemNotice.wake(wrap(packet.text)), systemNotice.wake(wrap(prompts.BOARD_WAKE_ADVICE))]
 }
 
 function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses random, clock {
