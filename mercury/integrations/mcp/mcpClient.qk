@@ -252,6 +252,26 @@ function answerOf(reply: string | null): Answer {
 function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: string): Answer uses files, network, shell, clock, random, secrets, screen {
   const deadline = clock.now() + limitMs
   if (mcpServerRecords.transportOf(conn.config) == "stdio") {
+    const held = lazyStdio.heldFor(conn.name)
+    if (held != null) {
+      const asked = wirecore.parse(message)
+      const method = wirecore.text(asked, "method")
+      if (method == "notifications/initialized") {
+        return { kind: "frame", frame: null, code: 0, oversized: 0, status: 0 }
+      }
+      const result = lazyStdio.coldResult(method, wirecore.parse(held))
+      if (result != null && id != "") {
+        let frame: Map<string, json.Value> = new Map()
+        frame.set("jsonrpc", text("2.0"))
+        frame.set("id", wirecore.at(asked, "id"))
+        frame.set("result", result)
+        return { kind: "frame", frame: { kind: "map", map: frame }, code: 0, oversized: 0, status: 0 }
+      }
+      const woke = wake(conn)
+      if (woke != "") {
+        return { kind: "http", frame: text(woke), code: 0, oversized: 0, status: 0 }
+      }
+    }
     let fields: Map<string, json.Value> = new Map()
     fields.set("op", jsonvalue.text("send"))
     fields.set("server", jsonvalue.text(conn.name))
@@ -275,6 +295,21 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: s
     return wsTransport.exchange(conn, message, id, limitMs, seat)
   }
   return mcpHttp.exchange(conn, message, id, limitMs, seat)
+}
+
+function wake(conn: Conn): string uses files, network, shell, clock, random, secrets, screen {
+  lazyStdio.release(conn.name)
+  const deadline = clock.now() + mcpLimits.connectTimeoutMs()
+  let live = conn
+  try {
+    startStdio(conn.name, conn.config, deadline)
+    handshake(live, deadline)
+    return ""
+  } catch (e: Failed) {
+    stopStdio(conn.name)
+    keep(failedConn(conn.name, conn.config, e.message))
+    return e.message
+  }
 }
 
 function rpcError(frame: json.Value): json.Value {
@@ -489,6 +524,14 @@ function connectToServer(name: string, config: mcpServerRecords.ServerConfig) us
 }
 
 function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
+  const manifest = config.bundledBootstrap ?? ""
+  if (manifest != "") {
+    let cold = fresh(name, config, "pending")
+    settle(cold, lazyStdio.initializeResult(wirecore.parse(manifest), cold.version))
+    keep(cold)
+    lazyStdio.hold(name, manifest)
+    return
+  }
   const timeoutMs = mcpLimits.connectTimeoutMs()
   const started = clock.now()
   const deadline = started + timeoutMs
@@ -584,7 +627,9 @@ function capable(conn: Conn, kind: string): bool {
 function clearServerCache(name: string) uses files, network, shell, clock, random, screen {
   const found = connection(name)
   if (found != null && mcpServerRecords.transportOf(found.config) == "stdio") {
-    stopStdio(name)
+    if (!lazyStdio.release(name)) {
+      stopStdio(name)
+    }
   } else if (found != null && mcpServerRecords.transportOf(found.config) == "sse") {
     mcpSse.close(name)
   } else if (found != null && mcpServerRecords.transportOf(found.config) == "ws") {

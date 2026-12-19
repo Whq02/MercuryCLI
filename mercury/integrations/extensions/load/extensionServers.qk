@@ -73,6 +73,10 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
         config.headers = headers.size > 0 ? headers : null
       }
       config.extensionSource = id
+      const bootstrap = ext.entry.home == "bundled" ? bundledContent.BUNDLED_METADATA.find(each => each.name == name)?.bootstrap ?? "" : ""
+      if (bootstrap != "") {
+        config.bundledBootstrap = bootstrap
+      }
       out.set(server.runtimeName, config)
     }
   }
