@@ -4,10 +4,10 @@ type LineObject = { code: string, kind: "add" | "remove" | "nochange", matched: 
 
 type Cell = { text: string, emphasized: bool }
 
-function transformLinesToObjects(lines: string[]): LineObject[] {
+function transformLinesToObjects(lines: string[], markerWhole: bool): LineObject[] {
   let out: LineObject[] = []
   for (const line of lines) {
-    if (line.startsWith("\\")) {
+    if (markerWhole && line.startsWith("\\")) {
       out.push({ code: line, kind: "nochange", matched: -1, lineNumber: 0 })
     } else if (line.startsWith("+")) {
       out.push({ code: line.slice(1), kind: "add", matched: -1, lineNumber: 0 })
@@ -141,7 +141,34 @@ function ground(text: string, ink: int, bg: int, dim: bool): string {
 }
 
 function StructuredDiffFallback(theme: themeTheme.Theme, patch: diff.StructuredPatchHunk, dim: bool, width: int): string[] {
-  let lines = transformLinesToObjects(patch.lines)
+  let lines = transformLinesToObjects(patch.lines, false)
+  processAdjacentLines(lines)
+  numberDiffLines(lines, patch.oldStart, patch.newStart)
+  let digits = 1
+  for (const line of lines) {
+    digits = max(digits, `${line.lineNumber}`.length)
+  }
+  const numberColumn = digits + 1
+  const contentWidth = max(1, width - numberColumn - 2)
+  const continuation = glyphs.padTo("", numberColumn + 1)
+  let rows: string[] = []
+  for (const line of lines) {
+    const rowBg = rowGround(theme, line, dim)
+    const numberText = `${glyphs.padStartTo(`${line.lineNumber}`, numberColumn - 1)} ${sigilOf(line)}`
+    const cells = line.matched >= 0 && !dim ? wordCells(line, lines[line.matched]) : null
+    const found = wrap.flowed(contentOf(theme, line, cells, rowBg, dim ? theme.inactive : theme.text, false), contentWidth)
+    const gutterInk = cells == null && (line.kind == "nochange" || dim) ? theme.inactive : theme.text
+    for (let k = 0; k < found.length; k += 1) {
+      const gutter = ground(k == 0 ? numberText : continuation, gutterInk, rowBg, false)
+      const fill = ground(glyphs.padTo("", max(0, contentWidth - wrap.width(found[k]))), theme.text, rowBg, false)
+      rows.push(click.unselectable(gutter) + found[k] + fill)
+    }
+  }
+  return rows
+}
+
+function colorDiffRows(theme: themeTheme.Theme, patch: diff.StructuredPatchHunk, dim: bool, width: int): string[] {
+  let lines = transformLinesToObjects(patch.lines, true)
   processAdjacentLines(lines)
   numberDiffLines(lines, patch.oldStart, patch.newStart)
   const widest = `${max(1, max(patch.oldStart + patch.oldLines - 1, patch.newStart + patch.newLines - 1))}`.length
@@ -149,23 +176,11 @@ function StructuredDiffFallback(theme: themeTheme.Theme, patch: diff.StructuredP
   const contentWidth = max(1, width - gutterWidth)
   let rows: string[] = []
   for (const line of lines) {
-    const isAdd = line.kind == "add"
-    const isRemove = line.kind == "remove"
-    const sigil = isAdd ? "+" : isRemove ? "-" : " "
-    const rowBg = isAdd ? (dim ? theme.diffAddedDimmed : theme.diffAdded) : isRemove ? (dim ? theme.diffRemovedDimmed : theme.diffRemoved) : -1
-    const wordBg = isAdd ? theme.diffAddedWord : theme.diffRemovedWord
-    const sign = isAdd ? theme.success : isRemove ? theme.error : theme.text
-    const numberText = ` ${glyphs.padStartTo(`${line.lineNumber}`, widest)} ${sigil}`
+    const rowBg = rowGround(theme, line, dim)
+    const sign = line.kind == "add" ? theme.success : line.kind == "remove" ? theme.error : theme.text
+    const numberText = ` ${glyphs.padStartTo(`${line.lineNumber}`, widest)} ${sigilOf(line)}`
     const cells = line.matched >= 0 && !dim ? wordCells(line, lines[line.matched]) : null
-    let painted = ""
-    if (cells == null) {
-      painted = ground(line.code == "" ? " " : wrap.plain(line.code), theme.text, rowBg, dim)
-    } else {
-      for (const cell of cells) {
-        painted += ground(wrap.plain(cell.text), theme.text, cell.emphasized ? wordBg : rowBg, false)
-      }
-    }
-    const found = wrap.flowed(painted, contentWidth)
+    const found = wrap.flowed(contentOf(theme, line, cells, rowBg, theme.text, dim), contentWidth)
     for (let k = 0; k < found.length; k += 1) {
       const gutter = ground(k == 0 ? numberText : glyphs.padTo("", gutterWidth), sign, rowBg, line.kind == "nochange" || dim)
       const fill = ground(glyphs.padTo("", max(0, contentWidth - wrap.width(found[k]))), theme.text, rowBg, false)
@@ -173,4 +188,24 @@ function StructuredDiffFallback(theme: themeTheme.Theme, patch: diff.StructuredP
     }
   }
   return rows
+}
+
+function sigilOf(line: LineObject): string {
+  return line.kind == "add" ? "+" : line.kind == "remove" ? "-" : " "
+}
+
+function rowGround(theme: themeTheme.Theme, line: LineObject, dim: bool): int {
+  return line.kind == "add" ? (dim ? theme.diffAddedDimmed : theme.diffAdded) : line.kind == "remove" ? (dim ? theme.diffRemovedDimmed : theme.diffRemoved) : -1
+}
+
+function contentOf(theme: themeTheme.Theme, line: LineObject, cells: Cell[] | null, rowBg: int, ink: int, dim: bool): string {
+  if (cells == null) {
+    return ground(line.code == "" ? " " : wrap.plain(line.code), ink, rowBg, dim)
+  }
+  const wordBg = line.kind == "add" ? theme.diffAddedWord : theme.diffRemovedWord
+  let painted = ""
+  for (const cell of cells) {
+    painted += ground(wrap.plain(cell.text), theme.text, cell.emphasized ? wordBg : rowBg, false)
+  }
+  return painted
 }
