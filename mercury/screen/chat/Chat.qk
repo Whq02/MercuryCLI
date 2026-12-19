@@ -122,6 +122,12 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   useChatBoot.useChatBootStart()
   useChatBoot.useChatBootLines()
   chat.queue(first)
+  if (!focusedConnector.landingInFlight()) {
+    for (const held of sessionSend.takeLanded()) {
+      chat.queueWith(held.text, held.pastes)
+    }
+    chat.untoast("landing-hold", clock.now())
+  }
   chat.entitled(transcriptReader.past(chatting.kept.record).title)
   watch()
   follow()
@@ -173,6 +179,10 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       if (!focusedConnector.hasFocusedSession()) {
         images = imageParts(resolved.pastedContents)
       }
+    }
+    if (act.kind == "submit" && sessionSend.holdForLanding(act.text, pastes ?? new Map(), words, clock.now())) {
+      chat.repaint(clock.now())
+      continue
     }
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : focusedConnector.hasFocusedSession() && submitLine.runsInSession(words) ? "raw" : submitLine.commanded(chatting, words)
     if (ran == "close") {
@@ -445,8 +455,10 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
 
 function crewOrder(order: string) uses files, shell, screen, network, clock, random, secrets {
   const id = order.slice(order.indexOf(" ") + 1)
-  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say "))) {
+  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say ") || order == "kill all")) {
     crew.obey(order)
+  } else if (order == "kill all") {
+    focusedConnector.stopAgent("", operatorStop.CREWMATE_KILL_ALL)
   } else if (order.startsWith("say ")) {
     const cut = id.indexOf("\n")
     const name = cut < 0 ? id : id.slice(0, cut)

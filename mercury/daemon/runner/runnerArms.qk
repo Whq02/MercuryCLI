@@ -180,6 +180,10 @@ function stopAgent(params: json.Value): json.Value uses files, shell, screen, ne
     const refusal = wireErrors.invalidParams("agent/stop", { kind: "list", list: [] })
     fail refusal
   }
+  if (params.note == operatorStop.CREWMATE_KILL_ALL) {
+    operatorStop.killAll()
+    return { kind: "map", map: { receipt: jsonvalue.text("applied"), kind: jsonvalue.text("agent"), status: jsonvalue.text("killed") } }
+  }
   const receipt = operatorStop.stopCrewmateByOperator(params.agent_id, params.note == operatorStop.CREWMATE_INTERRUPT_BY_OPERATOR ? operatorStop.CREWMATE_INTERRUPT_BY_OPERATOR : operatorStop.CREWMATE_STOP_BY_OPERATOR)
   if (receipt.outcome != "applied") {
     const refusal = wireErrors.refused(receipt.reason, "agent", new Map())
