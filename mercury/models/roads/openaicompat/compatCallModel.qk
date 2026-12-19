@@ -193,7 +193,8 @@ function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string, idSl
     }
     const asked = args.effortValue ?? "max"
     const vocabulary = compatEffort.compatModelEfforts(model)
-    const effort = vocabulary.includes(asked) ? asked : kimiPins.kimiWireEffort(modelIds.KIMI_K3.value, asked) ?? gptPins.nearestSupportedWireEffort(asked, kimiPins.kimiEffortsFor(modelIds.KIMI_K3.value))
+    const stepped = kimiPins.kimiWireEffort(modelIds.KIMI_K3.value, asked)
+    const effort = vocabulary.includes(asked) ? asked : stepped != null && vocabulary.includes(stepped) ? stepped : gptPins.nearestSupportedWireEffort(asked, vocabulary)
     if (effort != null) {
       kimi.set("reasoning_effort", effort)
     }
