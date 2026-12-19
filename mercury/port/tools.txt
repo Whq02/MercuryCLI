@@ -290,9 +290,6 @@ src/tools/engines/web-search/brave.ts -> mercury/tools/engines/web-search/brave.
 src/tools/engines/web-search/tavily.ts -> mercury/tools/engines/web-search/tavily.qk
 src/tools/engines/web-search/officialSearch.ts -> mercury/tools/engines/web-search/officialSearch.qk
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google and Bing in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
-src/tools/engines/web-search/nativeSearchFamily.ts -> mercury/tools/engines/web-search/nativeSearchFamily.qk
-src/tools/engines/web-search/nativeSearchRequest.ts -> mercury/tools/engines/web-search/nativeSearchRequest.qk
-src/tools/engines/web-search/nativeSearch.ts -> mercury/tools/engines/web-search/nativeSearch.qk (no live progress rows: the reply is read whole)
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
 src/tools/engines/web-search/nativeSearchFamily.ts -> not in this port: the provider's own search does not come back
 src/tools/engines/web-search/nativeSearchRequest.ts -> not in this port: the provider's own search does not come back
@@ -304,8 +301,6 @@ src/tools/web-search/WebSearchTool.ts -> mercury/tools/web-search/WebSearchTool.
 src/tools/web-search/webSearchCall.ts -> mercury/tools/web-search/webSearchCall.qk
 src/tools/web-search/searchOutput.ts -> mercury/tools/web-search/searchOutput.qk
 src/tools/web-search/prompt.ts -> mercury/prompts.qk (folded)
-src/tools/web-search/ProviderSearchTool.ts -> mercury/tools/web-search/ProviderSearchTool.qk
-src/tools/web-search/providerSearchCall.ts -> mercury/tools/web-search/providerSearchCall.qk
 src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk, officeText.mjs and sqliteRead.mjs
 src/tools/read/officeText.ts -> mercury/tools/read/officeText.mjs and richZip.mjs
 src/tools/read/officeText.ts -> mercury/tools/read/officeText.mjs (the document reader), officeText.qk (XML for Document)
