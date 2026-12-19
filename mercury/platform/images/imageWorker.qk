@@ -2,7 +2,20 @@ const FLAG = "--fit-chat-image"
 
 type Finished = { image?: imagePaste.ImageWithDimensions, error?: string }
 
+function ready(path: string, ext: string, model: string): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError {
+  const info = files.stat(path) catch { return null }
+  const caps = imageResizer.resolveCaps({ model, role: "input", imagesInRequest: 0 })
+  if (info.kind != "file" || info.size <= 0 || info.size > caps.rawBytes) return null
+  const raw = files.read(path) catch { return null }
+  if (raw.length == 0 || raw.length > caps.rawBytes || raw.startsWith("BM")) return null
+  const size = imageResizer.readDimensions(raw)
+  if (size != null && imageResizer.fitDimensions(size.width, size.height, caps) != null) return null
+  return imagePaste.fitted(raw, ext, model)
+}
+
 function fit(path: string, ext: string, model: string): imagePaste.ImageWithDimensions | null uses files, shell fails imageResizer.ImageResizeError {
+  const original = ready(path, ext, model)
+  if (original != null) return original
   const reply = shell.run([shell.program(), FLAG, path, ext, model]) catch {
     return null
   }

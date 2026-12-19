@@ -77,14 +77,24 @@ function sessionIdOf(file: string): string {
   return name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name
 }
 
+function provisionalHeader(text: string): bool {
+  const line = text.trim()
+  if (line == "") return true
+  if (line.includes("\n")) return false
+  const record = wirecore.parse(line)
+  const payload = wirecore.at(record, "payload")
+  return wirecore.text(wirecore.at(record, "source"), "channel") == "sdk" && wirecore.text(payload, "kind") == "session-meta" && wirecore.text(payload, "metaKind") == "mercury-transcript-header"
+}
+
 function readHuskCheck(file: string, size: int): HuskCheck uses files {
   if (size > HUSK_MAX_BYTES || historyParts.historyHead(file).before > 0) {
     return { husk: false, fullText: null }
   }
+  if (size == 0) return { husk: true, fullText: "" }
   const text = readHead(file, HUSK_MAX_BYTES) catch {
     return { husk: false, fullText: null }
   }
-  return { husk: sessionIndex.isAuthFailureHuskText(text), fullText: text }
+  return { husk: provisionalHeader(text) || sessionIndex.isAuthFailureHuskText(text), fullText: text }
 }
 
 function isAuthFailureHusk(file: string, size: int): bool uses files {

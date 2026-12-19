@@ -71,6 +71,9 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
 }
 
 function joinedRecord(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, clock, random {
+  if (bornSession.firstBirthPending()) {
+    return { record, setting, status: 0, last: "", effort: "" }
+  }
   const found = transcriptReader.read(record)
   return found == null ? null : { record, setting, status: found.status, last: found.last, effort: "" }
 }
