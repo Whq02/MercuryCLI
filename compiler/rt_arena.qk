@@ -21,7 +21,7 @@ const ENTRIES = 16
 function region(h: int, total: int): int {
   const c = load(h + layout.ARENA)
   const r = c == 0 ? 0 : load(c + CURRENT)
-  if (c == 0 || r == 0 && load(c + SPARE) == 0) {
+  if (c == 0 || r == 0 && (total >= rt_heap.MAPS || load(c + SPARE) == 0)) {
     return rt_heap.region(h, total)
   }
   const chunk = take(c, total)
