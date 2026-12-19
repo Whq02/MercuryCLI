@@ -1961,6 +1961,14 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
 }
 
-function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed {
+function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool, now: int): settingsPopup.Pressed {
+  if (outside && key.name == "escape") {
+    return dismissed()
+  }
   return pressed(key, listed(geometry), geometry.compact ? 0 : 4, now)
+}
+
+door function dismissed(): settingsPopup.Pressed {
+  flow.cancel = flow.running
+  return { position: 0, close: true, run: CLOSE_LINE }
 }
