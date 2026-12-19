@@ -102,12 +102,13 @@ function replyPrice(requested: string, reply: dialog.Reply, startedAtMs: int): m
   return price.ok ? price.value : null
 }
 
-function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null, credential: string | null): string | null uses files, shell, screen, clock, random, secrets {
+function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null): string | null uses files, shell, screen, clock, random, secrets {
   const told = reply.usage
   const usage = replyUsage(told, startedAtMs)
   if (!replyCounted(usage)) {
     return null
   }
+  const credential = reply.sentOn ?? null
   const pricedAs = pricingModel(requested, reply.served)
   const model = routeLaw.declaredRouteOf(pricedAs) == routeLaw.declaredRouteOf(requested) ? pricedAs : requested
   const price = catch billedPrice(credential, pricedAs, usage, statedCostUSD(told.statedCost ?? ""))

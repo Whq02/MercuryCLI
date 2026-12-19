@@ -31,10 +31,12 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   }
   let headed = crewmate == ""
   const dumpDir = dumpPrompts.wireDumpDir()
-  let stream = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
+  const first = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
     runnerRows.waited(clock.now())
     return withRetry.problem("auth", e.why)
   }
+  let stream = first.stream
+  let sentOn = first.sentOn
   crewmateWatch.opened(crewmate, false)
   let usage: dialog.Usage | null = null
   let newline = false
@@ -52,11 +54,13 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       debugLog.logForDebugging(`runAgent: ${crew.agentOf(crewmate)} stalled request \u{2014} retrying the same request once on ${request.model}`, "warn")
       driver.close(stream)
       crewmateWatch.opened(crewmate, true)
-      stream = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
+      const reopened = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
         runnerRows.waited(clock.now())
         crewmateWatch.closed(crewmate)
         return withRetry.problem("auth", e.why)
       }
+      stream = reopened.stream
+      sentOn = reopened.sentOn
       continue
     }
     if (probeUntil > 0 && clock.now() >= probeUntil) {
@@ -113,7 +117,8 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   runnerRows.waited(clock.now())
   crewmateWatch.closed(crewmate)
   providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
-  const reply = driver.finish(stream)
+  const settled = driver.finish(stream)
+  const reply = { ...settled, sentOn: sentOn ?? settled.sentOn }
   driver.close(stream)
   const tapped = stream.dump
   if (dumpDir != null && tapped != null) {
