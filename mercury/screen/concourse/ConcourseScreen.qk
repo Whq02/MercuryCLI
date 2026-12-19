@@ -355,7 +355,11 @@ function glyphsOf(b: Board, now: int): LiveGlyphs.Glyphs {
   return { level: motionGovernor.idleMotionLevel(b.motion, "glyphs", true), reducedMotion: b.motion.reducedMotionSetting, typing: false, now }
 }
 
-function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: contracts.ConcourseRowV1[], paneRows: int, paneWidth: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock, random, screen {
+type MirrorSource = { face: SessionMirror.Mirror, fold: SessionMirror.Fold, receipts: sessionReceipts.SessionReceiptEntry[] }
+
+type BoardPane = { rows: string[], scroll: int, source?: MirrorSource }
+
+function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: contracts.ConcourseRowV1[], paneRows: int, paneWidth: int, now: int, t: mercuryTokens.Tokens): BoardPane uses files, shell, clock, random, screen {
   const anySessions = rows.length > 0 || b.snapshot.counts.live > 0
   if (!anySessions) {
     let art: string[] = []
@@ -383,7 +387,7 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
         out.push("")
       }
     }
-    return out
+    return { rows: out, scroll: 0 }
   }
   const workspace = sel?.workspaceDir ?? ""
   if (sel == null || sel.sessionId.startsWith("dispatch:") || workspace == "") {
@@ -399,16 +403,16 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
       const at = i - top
       out.push(at >= 0 && at < lines.length ? " " + glyphs.truncateToWidth(lines[at], max(0, paneWidth - 2)) : "")
     }
-    return out
+    return { rows: out, scroll: 0 }
   }
   const fold = SessionMirror.readFold(sel.sessionId, workspace, b.fold)
   b.fold = fold
   const drawn = mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0, now, t)
   b.mirrorScroll = drawn.scroll
-  return drawn.rows
+  return drawn
 }
 
-function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fold: SessionMirror.Fold, paneRows: int, paneWidth: int, focused: bool, hover: bool, note: contracts.ControlNote | null, scroll: int, newSince: int, now: int, t: mercuryTokens.Tokens): SessionMirror.Drawn uses files, shell, clock, random, screen {
+function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fold: SessionMirror.Fold, paneRows: int, paneWidth: int, focused: bool, hover: bool, note: contracts.ControlNote | null, scroll: int, newSince: int, now: int, t: mercuryTokens.Tokens): BoardPane uses files, shell, clock, random, screen {
   const store = sessionStoragePortable.getProjectDir(workspace)
   let receipts: sessionReceipts.SessionReceiptEntry[] = []
   if (store != null) {
@@ -444,7 +448,8 @@ function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fo
     scroll,
     newSince
   }
-  return SessionMirror.SessionMirror(mirror, fold, receipts, appStateOf(b, now), glyphsOf(b, now), t)
+  const drawn = SessionMirror.SessionMirror(mirror, fold, receipts, appStateOf(b, now), glyphsOf(b, now), t)
+  return { ...drawn, source: { face: mirror, fold, receipts } }
 }
 
 function splitPaneRows(mut b: Board, chatCols: int, termRows: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock, random, screen {
@@ -510,7 +515,7 @@ function olderPeekRows(older: OlderList, rows: int, width: int, now: int, t: mer
   return out
 }
 
-function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, rows: int, width: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock {
+function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, source: MirrorSource | null, rows: int, width: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock {
   if (sel == null || rows <= 0) {
     return []
   }
@@ -538,7 +543,28 @@ function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, rows: int, wid
     const words = sel.state == "queued" ? `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)} \u{2014} no live view until it starts` : sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) ? "older chats \u{2014} \u{21b5} unfolds the list right here" : door != null ? (door.kind == "switch-project" ? `\u{21b5} switches the board to ${sel.projectLabel} \u{2014} its sessions show as live rows there` : "\u{21b5} opens the repo picker") : sel.state == "parked" ? "parked \u{2014} \u{21b5} brings it back" : "no live view for this row yet"
     return [glyphs.truncateToWidth(color.paint(words, t.textMuted), width)]
   }
-  return []
+  if (source == null) {
+    return []
+  }
+  let out: string[] = []
+  if (line != null && rows > 2) {
+    out.push(glyphs.truncateToWidth(color.paint(`${line.glyph} ${line.words}`, rowLineInk(line, t)), width))
+  }
+  const ask = b.snapshot.needsYou.find(o => o.sessionId == sel.sessionId)
+  if (ask != null) {
+    out.push(glyphs.truncateToWidth(color.paint(`${liveTiles.ASK_TILE_WAIT_WORDS} \u{b7} ${liveTiles.askTileCopy(sel.title, ask.question)}`, t.warning), width))
+  }
+  if (out.length >= rows) {
+    return out
+  }
+  const live = sel.state == "working" || sel.state == "needs-you" || sel.state == "starting"
+  const tile = liveTiles.useLiveTile(sel.sessionId, sel.workspaceDir, live, now)
+  const face: SessionMirror.Mirror = {
+    ...source.face, bare: true, focused: false, hover: false, paneRows: rows - out.length, paneWidth: width,
+    scroll: 0, newSince: 0, liveTailLine: tile.kind == "streaming" ? tile.line : null
+  }
+  const drawn = SessionMirror.SessionMirror(face, source.fold, source.receipts, appStateOf(b, now), glyphsOf(b, now), t)
+  return out.concat(drawn.rows)
 }
 
 function liveComposerRows(b: Board, sel: contracts.ConcourseRowV1 | null, geo: ConcourseLayout.Geometry, termRows: int, now: int, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] {
@@ -615,7 +641,7 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
   }
   const composer: ConcourseStrips.Composer = { width: max(0, geo.live.inner - 2), bandRows: geo.composerBand, focused: b.region == "live", draft: b.liveDraft, pending: false, note: null, restHint: door ? compactBoard.COMPACT_DOOR_REST_HINT : gate == "" && sel != null ? `message ${sel.title}` : "", contextLine: null, composerNote: null, keysHint: "", minimal: false, foot: false, termRows, caretOn: ((now / 530) % 2) == 0 }
   const doorShown = b.doorNoteAt > 0 && now - b.doorNoteAt < compactBoard.COMPACT_DOOR_NOTE_MS && b.doorCtx == doorContext(b)
-  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: false, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: true, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme) : [] }
+  const view: CompactConcourse.Compact = { cols, rows: termRows, region: b.region, sessionRows: rows, selectedId: b.boardSel, filtering: b.filtering, filter: b.filter, reduced: false, liveDraftHeld: b.liveDraft.text.trim().length > 0, verbsFire: b.region != "live" || b.liveDraft.text.length == 0, note, composerNote: doorShown ? compactBoard.COMPACT_DOOR_NOTE : null, newSession: true, hover: b.hover, glyphs: glyphsOf(b, now), geo, mirror: drawn.ok ? drawn.value.rows : [], composer: geo.composerRows > 0 ? ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme) : [] }
   return CompactConcourse.CompactConcourse(view, t)
 }
 
@@ -654,7 +680,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
   const mirrorWidth = geo.constrained ? geo.interior : ConcourseLayout.liveWidthOf(geo) - 4
   const mirrorHeight = geo.constrained ? ConcourseLayout.bandRows(geo.mirrorBand) : ConcourseLayout.mirrorInnerOf(geo)
   const drawn = catch mirrorRows(b, sel, rows, mirrorHeight, mirrorWidth, now, t)
-  const mirror = drawn.ok ? drawn.value : [color.paint("Could not read receipts \u{2014} check permissions.", t.failureText)]
+  const mirror = drawn.ok ? drawn.value.rows : [color.paint("Could not read receipts \u{2014} check permissions.", t.failureText)]
   const view: ConcourseLayout.View = {
     snapshot: b.snapshot,
     groups,
@@ -685,7 +711,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     geo,
     mirror,
     composer: liveComposerRows(b, sel, geo, termRows, now, t, theme),
-    peek: peekRows(b, sel, geo.peekRows, max(16, ConcourseLayout.rightWidthOf(geo) - 7), now, t),
+    peek: peekRows(b, sel, drawn.ok ? drawn.value.source : null, geo.peekRows, max(16, ConcourseLayout.rightWidthOf(geo) - 7), now, t),
     third: []
   }
   present(b, ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t), cols, termRows, now)
