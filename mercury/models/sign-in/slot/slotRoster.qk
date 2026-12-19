@@ -18,7 +18,7 @@ function flowsOf(id: string): Flows {
     case "cursor":
       return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire, list: cursorModels.list, route: cursorSignIn.route }
     case "azure":
-      return { hosts: azureSignIn.hosts, start: azureSignIn.start, wire: azureSignIn.wire, ambient: azureSignIn.ambient }
+      return { hosts: azureSignIn.hosts, start: azureSignIn.start, wire: azureSignIn.wire, ambient: azureSignIn.ambient, shape: azureSignIn.shape }
     case "cloudflare-ai-gateway":
       return { hosts: cloudflareAiGatewaySignIn.hosts, start: cloudflareAiGatewaySignIn.start, wire: cloudflareAiGatewaySignIn.wire, ambient: cloudflareAiGatewaySignIn.ambient }
     case "cloudflare-workers-ai":
