@@ -139,17 +139,13 @@ function parseCharset(contentType: string): string {
   return "utf-8"
 }
 
-function decodeText(bytes: string, contentType: string): string {
-  const charset = parseCharset(contentType)
-  if (["iso-8859-1", "latin1", "latin-1", "l1", "ascii", "us-ascii", "windows-1252", "cp1252", "iso8859-1", "iso_8859-1", "cp819", "ibm819", "x-cp1252"].includes(charset)) {
-    let out = ""
-    for (let i = 0; i < bytes.length; i += 1) {
-      const c = bytes.charCodeAt(i)
-      out += c < 0x80 ? bytes[i] : c >= 0x80 && c <= 0x9f ? htmlDom.codePoint(c) : String.fromCodePoint(c)
-    }
-    return out
+function decodeText(bytes: string, contentType: string): string fails fetchTransport.Egress {
+  const label = parseCharset(contentType)
+  const name = encodingIndexes.encoding(label)
+  if (name == "" || name == "replacement") {
+    fail fetchTransport.Egress { message: resultText.format(webFetchResultWords.UNSUPPORTED_ENCODING, [["label", label]]) }
   }
-  return utf8.repair(bytes.startsWith("\u{feff}") ? bytes.slice(3) : bytes)
+  return webEncoding.decode(bytes, name)
 }
 
 function binary(bytes: string, contentType: string, response: fetchTransport.Fetched): FetchedContent uses files, shell, clock, random, network fails fetchErrors.FetchRefused {

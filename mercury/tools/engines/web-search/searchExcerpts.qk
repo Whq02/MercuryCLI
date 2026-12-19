@@ -63,7 +63,9 @@ function readPage(url: string, query: string, until: int): string uses files, sh
   if (!html && !contentType.startsWith("text/plain") && !contentType.startsWith("text/markdown")) {
     return ""
   }
-  const body = fetchContent.decodeText(page.body, contentType)
+  const body = fetchContent.decodeText(page.body, contentType) catch {
+    return ""
+  }
   if (!html) {
     return passage(jsSpace.collapse(body), query)
   }
