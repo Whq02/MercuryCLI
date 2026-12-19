@@ -123,13 +123,15 @@ function line(state: AppStateStore.AppState): string {
       subscriptions += 1
     }
   }
+  const session: usageLine.UsageSession = { model: state.model, effort: state.effort, localServer: live.find(family => family.id == "local")?.localServer ?? null }
   const sessionFamily = routeLaw.declaredRouteOf(state.model)
   for (const family of live) {
     if (family.id == sessionFamily) {
-      return usageLine.usagePopupLine(family.usage, subscriptions, state.model, state.now)
+      return usageLine.usagePopupLine(family.usage, subscriptions, session, state.now)
     }
   }
-  return usageLine.usagePopupLine(providerUsage.absent("unrecognised"), subscriptions, state.model, state.now)
+  const usage = state.usage
+  return usageLine.usagePopupLine(usage != null && usage.provider == "unrecognised" ? usage : providerUsage.absent("unrecognised"), subscriptions, session, state.now)
 }
 
 const USAGE_HINT = "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} esc or click outside closes"
