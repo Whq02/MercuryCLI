@@ -3539,6 +3539,42 @@ function sqliteSqlRows(call: string): string { return `SQL rows: Read(file_path:
 function containerTooLarge(size: string, most: string, path: string): string { return `Container file (${size}) exceeds the maximum allowed container size (${most}): ${path}` }
 function zipCorrupt(path: string): string { return `${path}: corrupt ZIP central directory.` }
 function zipMissingDirectory(path: string): string { return `Invalid or corrupt zip archive (missing central directory and local file headers): ${path}` }
+function containerWithoutEntry(rawPath: string): string { return `${rawPath} names a container but no entry or row inside it: write archive.zip:path/inside.txt or db.sqlite:table/key.` }
+function archiveNotWritable(ext: string): string { return `Writing inside a .${ext} archive is not supported: entries can be written inside .zip archives (archive.zip:path/inside.txt) and rows inside SQLite databases (db.sqlite:table/key).` }
+function sqliteWriteNeedsRow(container: string, table: string): string { return `Writes inside a SQLite database address one row: name it as ${container}:${table}/<key> (or ${table}/<column>=<value>). Read ${container}:${table} for the table's rows.` }
+function zipNameControl(name: string): string { return `The zip entry name "${name}" carries a control character.` }
+function zipNameBackslash(name: string): string { return `The zip entry name "${name}" uses a backslash: entry paths inside an archive are separated by "/".` }
+function zipNameAbsolute(name: string): string { return `The zip entry name "${name}" is absolute: an entry path is relative to the archive root.` }
+function zipNameDrive(name: string): string { return `The zip entry name "${name}" starts with a drive letter: an entry path is relative to the archive root.` }
+function zipNameDirectory(name: string): string { return `The zip entry name "${name}" names a directory: write a file entry (${name}<file>).` }
+function zipNameClimbs(name: string): string { return `The zip entry name "${name}" climbs out of the archive with "..".` }
+function zipNameEmptySegment(name: string): string { return `The zip entry name "${name}" has an empty or "." segment.` }
+const ZIP_NAME_TOO_LONG = "The zip entry name is longer than an archive can store (65535 bytes)."
+const STRUCTURED_EDIT_MODES_NOTE = "Edit inside a zip archive or a SQLite database takes old_string and new_string only: hunks, append and section apply to plain files."
+const SQLITE_DELETE_USES_WRITE = "A SQLite row deletion uses Write with content \"DELETE\"."
+function containerNotRegular(path: string, zip: bool): string { return `${path} is not a regular file, so it holds no ${zip ? "zip entries" : "SQLite rows"}.` }
+function noSqliteDatabase(path: string): string { return `There is no SQLite database at ${path}: a row write never creates a database.` }
+function noArchiveToEdit(path: string): string { return `There is no archive at ${path}: Write creates an archive with its first entry; Edit needs an existing one.` }
+function statDenied(path: string): string { return `EACCES: permission denied, stat '${path}'` }
+function zipNoCentralDirectory(path: string): string { return `${path} has no zip central directory, so it cannot be rewritten safely.` }
+function zipZip64(path: string): string { return `${path} is a Zip64 archive, which the entry writer does not rewrite.` }
+function zipSpansDisks(path: string): string { return `${path} spans more than one disk, which the entry writer does not rewrite.` }
+function zipEntriesUnread(path: string, listed: int, read: int): string { return `${path} lists ${listed} entries in its central directory but only ${read} could be read, so it cannot be rewritten safely.` }
+function zipOutsideCentral(path: string, name: string): string { return `${path} lists "${name}" outside its central directory, so it cannot be rewritten safely.` }
+function zipNoLocalHeader(path: string, name: string): string { return `${path} has no local header for "${name}", so it cannot be rewritten safely.` }
+function zipNameTwice(path: string, name: string): string { return `"${name}" appears more than once in ${path}, so the entry writer cannot tell which to replace.` }
+function zipNameTimes(path: string, name: string, times: int): string { return `"${name}" appears ${times} times in ${path}, so the entry writer cannot tell which to replace.` }
+function zipBytesPastEnd(name: string): string { return `The compressed bytes of "${name}" run past the end of the archive, so it cannot be rewritten safely.` }
+function zipDescriptorPastEnd(name: string): string { return `The data descriptor of "${name}" runs past the end of the archive, so it cannot be rewritten safely.` }
+function zipSymlinkEntry(path: string, name: string): string { return `"${name}" in ${path} is a symbolic link entry; the entry writer never writes through a symlink.` }
+function zipDirectoryEntry(path: string, name: string): string { return `"${name}" is a directory entry of ${path}, not a file.` }
+function zipEncryptedEntry(path: string, name: string): string { return `"${name}" in ${path} is encrypted; the entry writer does not rewrite encrypted entries.` }
+function zipSpecialEntry(path: string, name: string, kind: string, ext: string): string { return `"${name}" in ${path} is a ${kind} (.${ext}); the text road does not overwrite it.` }
+function zipBinaryEntry(path: string, name: string): string { return `"${name}" in ${path} holds binary content; the text road does not overwrite it.` }
+function entryContentTooLarge(size: string, most: string): string { return `The entry content (${size}) exceeds the maximum allowed entry size (${most}).` }
+function noEntryOrRow(rawPath: string, zip: bool): string { return `There is no ${zip ? "entry" : "row"} at ${rawPath}.` }
+function unreadStructuredEdit(path: string): string { return `Read the file before editing it \u{2014} ${UNREAD_EXISTING_FILE_NOTE}; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). No lines of ${path} were read this session \u{2014} a Read of the file shows what stands.` }
+function sqliteRowWriteNotYet(path: string): string { return `Writing a row at ${path}: not built yet \u{2014} waits for a SQLite page writer (positioned writes and SQLite's byte-range locks)` }
 function archiveEntryTooLargeUncompressed(name: string, size: string, most: string): string { return `Archive entry "${name}" (${size} uncompressed) exceeds the maximum allowed entry size (${most}).` }
 function archiveEntryTooLarge(name: string, size: string, most: string): string { return `Archive entry "${name}" (${size}) exceeds the maximum allowed entry size (${most}).` }
 function zipBadLocalHeader(name: string): string { return `Invalid local file header for zip entry "${name}".` }

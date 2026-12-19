@@ -75,10 +75,18 @@ function details(produced: string): json.Value {
   return { kind: "map", map }
 }
 
-function write(filePath: string, given: string, use: tool.Use): Written uses files, network, clock, shell, screen, random fails Refusal {
+function write(filePath: string, given: string, use: tool.Use, input: json.Value): Written uses files, network, clock, shell, screen, random fails Refusal {
   const startedAt = clock.now()
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
+  const structured = target.isRemotePath(filePath) ? null : sqliteTargetPreview.parseStructuredWriteTarget(filePath, cwd)
+  if (structured != null) {
+    try {
+      return structuredTargets.write(filePath, structured, given, input, use, startedAt)
+    } catch (e: structuredTargets.Refusal) {
+      fail Refusal { message: e.message }
+    }
+  }
   const expandedPath = filesPath.expandPath(filePath, cwd)
   validatePath(filePath, expandedPath)
   tools.parents(paths.dirname(filesPath.style(), expandedPath))
@@ -151,19 +159,25 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random fails tools.Refused {
   try {
-    const written = write(text(given, "file_path"), text(given, "content"), use)
+    const written = write(text(given, "file_path"), text(given, "content"), use, given)
     return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result, effect: written.effect }
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }
   }
 }
 
-function validateInput(given: json.Value, use: tool.Use): string uses files, shell {
+function validateInput(given: json.Value, use: tool.Use): string uses files, shell, random, clock, screen {
   const filePath = text(given, "file_path")
+  const cwd = filesCwd.getCwd(use.seat)
   try {
-    validatePath(filePath, filesPath.expandPath(filePath, filesCwd.getCwd(use.seat)))
+    const structured = target.isRemotePath(filePath) ? null : sqliteTargetPreview.parseStructuredWriteTarget(filePath, cwd)
+    if (structured != null) {
+      structuredTargets.validateWrite(filePath, structured, given, use.seat)
+      return ""
+    }
+    validatePath(filePath, filesPath.expandPath(filePath, cwd))
     return ""
-  } catch (e: Refusal) {
+  } catch (e: Refusal | structuredTargets.Refusal) {
     return e.message
   }
 }
@@ -184,9 +198,10 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (target.isRemotePath(filePath)) {
     return bridge.remotePermission(namesWrite.WRITE_TOOL_NAME, filePath, null, given, context, "edit")
   }
-  const editDeny = filesystem.matchingRuleForInput(filesPath.expandPath(filePath, filesCwd.getCwd(seat)), context, "edit", "deny")
+  const hostPart = sqliteTargetPreview.hostPartOfWriteTarget(filePath)
+  const editDeny = filesystem.matchingRuleForInput(filesPath.expandPath(hostPart, filesCwd.getCwd(seat)), context, "edit", "deny")
   if (editDeny != null) {
     return { behavior: "deny", message: ruleReason.ruleSentence(`Writing to ${filePath}`, "deny", editDeny), decisionReason: { type: "rule", rule: editDeny } }
   }
-  return filesystem.checkWritePermissionForTool({ name: namesWrite.WRITE_TOOL_NAME, path: filesystem.seatPath(filePath, seat), seat }, given, context, null)
+  return filesystem.checkWritePermissionForTool({ name: namesWrite.WRITE_TOOL_NAME, path: filesystem.seatPath(hostPart, seat), seat }, given, context, null)
 }

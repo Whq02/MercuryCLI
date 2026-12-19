@@ -622,7 +622,7 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): string uses fil
     if (pathRefusal != null) {
       return pathRefusal
     }
-    if (target.isRemotePath(path)) {
+    if (target.isRemotePath(path) || sqliteTargetPreview.isStructuredWriteTarget(path)) {
       return `${path}: ChangeSet takes local text files only; use Write for remote or structured targets.`
     }
     const memory = memoryFileDetection.memoryWriteRefusal(filesPath.expandPath(path, cwd))

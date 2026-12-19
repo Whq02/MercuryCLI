@@ -45,7 +45,7 @@ function stringAt(given: json.Value, name: string): string | null {
 function writtenPathsOf(name: string, given: json.Value): string[] {
   if (name == "Write" || name == "Edit") {
     const path = stringAt(given, "file_path")
-    return path == null ? [] : [path]
+    return path == null ? [] : [sqliteTargetPreview.hostPartOfWriteTarget(path)]
   }
   if (name == "NotebookEdit") {
     const path = stringAt(given, "notebook_path")

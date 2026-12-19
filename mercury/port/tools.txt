@@ -645,6 +645,7 @@ src/tools/glob/prompt.ts -> mercury/prompts.qk (GLOB_DESCRIPTION; the name is to
 src/tools/grep/prompt.ts -> mercury/tools/grep/grepPrompt.qk
 src/tools/task-stop/stopSettlement.ts -> mercury/tools/task-stop/stopSettlement.qk
 src/tools/write/rowRewind.ts -> mercury/tools/write/rowRewind.qk
+src/tools/write/structuredTargets.ts -> mercury/tools/write/structuredTargets.qk (a zip entry is written and edited whole, deflated by library/zlib; a SQLite row's write, insert and deletion fail NotYet after today's refusals: they wait for a SQLite page writer, which needs positioned writes and SQLite's byte-range locks from the runtime)
 src/tools/glob/call.ts -> mercury/tools/glob/globCall.qk
 src/tools/glob/glob.ts -> mercury/tools/glob/globSearch.qk
 src/tools/grep/call.ts -> mercury/tools/grep/grepCall.qk (output_mode "ranked" waits on rankedSearch.qk, NotYet inside)
