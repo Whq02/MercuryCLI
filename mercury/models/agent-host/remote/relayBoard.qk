@@ -31,6 +31,16 @@ const TOOL: tool.Tool = {
   isConcurrencySafe: never
 }
 
+let seated: RemoteCloudSeatInfo | null = null
+
+door function noteCloudSeat(info: RemoteCloudSeatInfo | null) {
+  seated = info
+}
+
+door function cloudSeat(): RemoteCloudSeatInfo | null {
+  return seated
+}
+
 function remotePrompt(): string {
   return "Read or post on the session crew board. You receive only posts naming you, naming your team, or replying to your own posts. Address recipients in mentions (main, your captain, your team, or the author of a post sent to you; never @all). Plain output reaches no other seat."
 }

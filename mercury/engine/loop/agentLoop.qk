@@ -305,7 +305,7 @@ function boundGauge(target: route.Target, request: dialog.Request): requestGauge
   return requestGauge.bindRequestGauge(request.history, key, epoch, requestGauge.requestGaugeFixed(fixed.join("\n")), false)
 }
 
-function boarded(mut request: dialog.Request) {
+function boarded(mut request: dialog.Request) uses files, shell, network, clock {
   const last = request.history.length - 1
   if (last < 0 || request.history[last].role != "user") {
     return

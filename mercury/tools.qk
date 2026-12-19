@@ -99,7 +99,7 @@ function all(): tool.Tool[] {
     if (t.name == ReadMcpResourceTool.TOOL.name) {
       join(pool, taken, servers)
     }
-    join(pool, taken, [t])
+    join(pool, taken, [t.name == CrewBoardTool.TOOL.name && relayBoard.cloudSeat() != null ? relayBoard.TOOL : t])
   }
   join(pool, taken, servers)
   return pool

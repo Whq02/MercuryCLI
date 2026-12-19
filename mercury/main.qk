@@ -172,6 +172,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   memoryLimit.apply()
   try {
     relayArm.armRelay(flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_FD"))
+    relayBoard.noteCloudSeat(relayBoard.remoteCloudSeatInfo())
   } catch (e: relayArm.RelayArmRefusal) {
     screen.error(e.message)
     return 1
