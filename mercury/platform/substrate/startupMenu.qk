@@ -321,11 +321,12 @@ function bootEnvReadPath(): string | null uses files, shell {
   if (own != null && folders.exists(own)) {
     return own
   }
-  const todays = envUtils.getMercuryHome()
-  if (todays == null) {
+  const user = filesPath.homedir()
+  if (user == "") {
     return own
   }
-  const theirs = paths.join(gitRoot.style(), todays, "boot-env.json")
+  const style = gitRoot.style()
+  const theirs = paths.join(style, paths.join(style, user, ".mercury"), "boot-env.json")
   return folders.exists(theirs) ? theirs : own
 }
 
