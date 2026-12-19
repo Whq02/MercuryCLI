@@ -112,7 +112,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     runnerPorts.landed()
     return
   }
-  let opened = conversationRecovery.open(target, live.selector, live.allowed, live.record, modelCommand.setting(target, live.selector, live.allowed))
+  let opened = conversationRecovery.open(live.record, modelCommand.setting(target, live.selector, live.allowed))
   if (opened == null) {
     runnerRows.settled("failed", project.outcomeError("the session's record could not be opened", "load"), clock.now(), crew.working())
     runnerPorts.landed()

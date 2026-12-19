@@ -175,7 +175,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   for (const withheld of tools.toolsWithheldByDeny(permissionDoor.toolPermissionContext())) {
     screen.error(`${glyphs.GLYPH.warn} ${ruleReason.withheldByRuleWords(withheld.tool, withheld.rule)}`)
   }
-  const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
+  const opened = conversationRecovery.open(record, setting)
   if (opened == null) {
     return 70
   }

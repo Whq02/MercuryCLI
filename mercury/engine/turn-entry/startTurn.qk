@@ -28,26 +28,31 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   if (!transcriptsWriter.keep(kept.record, begun)) {
     return null
   }
-  return pick(target, selector, allowed, kept, found.text, begun, turn, line)
+  return pick(target, selector, allowed, kept, found.text, begun, line)
 }
 
-function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, before: string, begun: string, turn: int, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+door function keptTurn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn useChatSession.turn(target, selector, allowed, before, begun))
+}
+
+door function turned(token: int): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
+  const job: Job<string fails json.BadJson | json.Mismatch> | null = jobs.taken(token)
+  if (job == null) {
+    return ""
+  }
+  return await job
+}
+
+function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, before: string, begun: string, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
-    const job = spawn useChatSession.turn(target, selector, allowed, before, begun) record `${kept.record}.turn`
-    const ended = await job
+    const ended = turned(keptTurn(target, selector, allowed, before, begun))
     const note: transcriptEntries.Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
-    if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended) || !transcriptsWriter.clear(kept.record)) {
+    if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended)) {
       return null
     }
     kept.status = note.status
     kept.last = line
     return kept
-  } catch (e: Interrupted) {
-    const moved = transcriptsWriter.aside(`${kept.record}.turn`, `${turn}`) catch (f) {
-      chat.say("cannot open the record")
-      return null
-    }
-    return transcriptsWriter.lose(kept, turn, line, `Turn ${turn} was interrupted at ${e.door}.${e.call}: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
   } catch (e: json.BadJson | json.Mismatch) {
     chat.say(`record: ${kept.record} is damaged`)
     return null

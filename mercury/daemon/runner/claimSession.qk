@@ -177,7 +177,7 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
   const now = runnerPorts.state()
   const titleTarget = now.target
   if (claimed.title != "" && titleTarget != null) {
-    const kept = conversationRecovery.open(titleTarget, now.selector, now.allowed, claimed.record, modelCommand.setting(titleTarget, now.selector, now.allowed))
+    const kept = conversationRecovery.open(claimed.record, modelCommand.setting(titleTarget, now.selector, now.allowed))
     if (kept != null) {
       transcriptsWriter.titled(kept, clock.now(), claimed.title)
     }

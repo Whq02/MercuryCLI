@@ -1,4 +1,4 @@
-function open(target: route.Target | null, selector: string, allowed: bool, record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function open(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   let found = transcriptReader.read(record)
   if (found == null) {
     return null
@@ -24,13 +24,11 @@ function open(target: route.Target | null, selector: string, allowed: bool, reco
   if (found.begun == "" && !exists) {
     return kept
   }
-  let job = false
   if (exists) {
     const other = files.notes(path) catch (e) {
       chat.say("cannot open the record")
       return null
     }
-    job = other == null
     if (other != null && (found.begun == "" || (other != "" && other != "{\"kind\":\"acp\"}\n"))) {
       chat.say(`cannot open the record: ${path} is not a turn journal`)
       return null
@@ -50,12 +48,6 @@ function open(target: route.Target | null, selector: string, allowed: bool, reco
   }
   if (note.kind != "begin") {
     return null
-  }
-  if (job && note.build == files.build() && note.setting == setting) {
-    if (target == null) {
-      return kept
-    }
-    return startTurn.pick(target, selector, allowed, kept, found.text.slice(0, found.start), found.begun, note.turn, note.line)
   }
   let moved = ""
   try {

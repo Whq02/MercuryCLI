@@ -533,17 +533,6 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   tail.source = chain.source
 }
 
-function clear(record: string): bool uses files, screen {
-  try {
-    files.remove(`${record}.turn`)
-  } catch (e: NotFound) {
-    return true
-  } catch (e: Denied) {
-    chat.say("cannot write the record")
-    return false
-  }
-  return true
-}
 
 function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null uses files, screen, shell, clock, random {
   let out: string[] = [`{"kind":"lost","turn":${turn}`]

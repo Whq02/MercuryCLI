@@ -10,7 +10,7 @@ type Asked = { act: chat.Act, released: bool }
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   const hosted = focusedConnector.hasFocusedSession()
-  const opened = hosted ? joinedRecord(record, setting) : conversationRecovery.open(target, selector, allowCommands, record, setting)
+  const opened = hosted ? joinedRecord(record, setting) : conversationRecovery.open(record, setting)
   if (opened == null) {
     return 70
   }
