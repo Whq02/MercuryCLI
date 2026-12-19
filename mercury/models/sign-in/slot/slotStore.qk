@@ -148,9 +148,15 @@ function forgetSignIn(id: string): bool uses files, shell, secrets fails slotSig
   return true
 }
 
-function declaredEnv(signIn: signInList.SignIn): Map<string, string> uses shell {
+door function declaredEnv(signIn: signInList.SignIn): Map<string, string> uses shell, secrets {
   let declared: Map<string, string> = new Map()
-  for (const name of (signIn.env ?? []).concat(signIn.sharedEnv ?? []).concat(signIn.plainEnv ?? [])) {
+  for (const name of (signIn.env ?? []).concat(signIn.sharedEnv ?? [])) {
+    const value = secrets.env(name)
+    if (value != null) {
+      declared.set(name, value)
+    }
+  }
+  for (const name of signIn.plainEnv ?? []) {
     const value = shell.env(name)
     if (value != null) {
       declared.set(name, value)
@@ -159,11 +165,16 @@ function declaredEnv(signIn: signInList.SignIn): Map<string, string> uses shell 
   return declared
 }
 
-function tokenNamed(signIn: signInList.SignIn): bool uses shell {
-  return (signIn.env ?? []).concat(signIn.sharedEnv ?? []).some(name => (shell.env(name) ?? "") != "")
+door function tokenNamed(signIn: signInList.SignIn): bool uses secrets {
+  for (const name of (signIn.env ?? []).concat(signIn.sharedEnv ?? [])) {
+    if ((secrets.env(name) ?? "") != "") {
+      return true
+    }
+  }
+  return false
 }
 
-function ambientSignIn(signIn: signInList.SignIn): Ambient | null uses shell {
+function ambientSignIn(signIn: signInList.SignIn): Ambient | null uses shell, secrets {
   if (!tokenNamed(signIn)) {
     return null
   }
