@@ -141,7 +141,9 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
     }
   }
   if (target.isRemotePath(request.file_path)) {
-    const lane = remoteRead.read(request, seat, model, granted ?? fileReadLimits.reserve(seat, id), remoteRead.remoteAsk(given, use))
+    const lane = remoteRead.read(request, seat, model, granted ?? fileReadLimits.reserve(seat, id), remoteRead.remoteAsk(given, use)) catch (e: textLane.Failed) {
+      fail queryHinted(e, request.file_path)
+    }
     return settle(lane, history, model, request.calledByProgram == true ? id : null)
   }
   if (origin == "mention" && imagePath.isImageFilePath(request.file_path, files.system() == "windows")) {
@@ -223,7 +225,18 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     }
     const missing = readCallTarget.missingFile(fullFilePath, cwd)
     fail textLane.Failed { message: missing.today, modelMessage: missing.text }
+  } catch (e: textLane.Failed) {
+    fail queryHinted(e, fullFilePath)
   }
+}
+
+function queryHinted(e: textLane.Failed, path: string): textLane.Failed {
+  if (e.oversize != true || !readQueryTarget.jsonQueryName(path)) {
+    return e
+  }
+  const hint = readQueryTarget.jsonQueryDiscovery(path)
+  const model = e.modelMessage
+  return { message: `${e.message}\n${hint}`, modelMessage: model == null ? null : `${model}\n${hint}`, oversize: true }
 }
 
 function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: string, image: bool) {

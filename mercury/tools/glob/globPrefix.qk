@@ -1,12 +1,6 @@
-failure NotYet { asked: string }
-
 type Prefixed = { searchDir: string, pattern: string }
 
-function realpath(path: string): string fails NotYet {
-  fail NotYet { asked: `the real path of ${path}` }
-}
-
-function resolveRelativePatternPrefix(searchDir: string, pattern: string): Prefixed {
+function resolveRelativePatternPrefix(searchDir: string, pattern: string): Prefixed uses files {
   let meta = -1
   for (let i = 0; i < pattern.length && meta < 0; i += 1) {
     const c = pattern[i]
@@ -20,13 +14,11 @@ function resolveRelativePatternPrefix(searchDir: string, pattern: string): Prefi
     return { searchDir, pattern }
   }
   const prefixDir = globPattern.join(searchDir, staticPrefix.slice(0, lastSep))
-  try {
-    const real = realpath(prefixDir)
-    if (real != prefixDir) {
-      return { searchDir: real, pattern: pattern.slice(lastSep + 1) }
-    }
-  } catch (e: NotYet) {
+  const real = files.realpath(prefixDir) catch {
     return { searchDir, pattern }
+  }
+  if (real != paths.normalize(filesPath.style(), prefixDir)) {
+    return { searchDir: real, pattern: pattern.slice(lastSep + 1) }
   }
   return { searchDir, pattern }
 }

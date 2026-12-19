@@ -36,7 +36,7 @@ function range(path: string, offset: int, limit: int, maxBytes: int): readFileIn
     const { content, lineCount, totalLines, totalBytes, readBytes, mtimeMs, endsWithNewline } = result
     return { content, lineCount, totalLines, totalBytes, readBytes, mtimeMs, endsWithNewline }
   } catch (e: ops.FileTooLarge) {
-    fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e) }
+    fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e), oversize: true }
   } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
     fail textLane.Failed { message: e.message }
   }

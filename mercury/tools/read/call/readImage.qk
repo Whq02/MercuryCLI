@@ -96,6 +96,11 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
     return { output: { type: "image", base64: compressed.base64, media: compressed.mediaType, originalSize, caption: "", dimensions: null }, bytes: textOf(wirebase64.decode(compressed.base64) ?? []), dimensions: null, cropped }
   } catch (e: imageResizer.ImageResizeError) {
   }
+  try {
+    const fallback = imageProcessor.encodeJpeg(imageProcessor.resizeInside(imageProcessor.decodeImage(buffer), 400, 400), 20)
+    return { output: { type: "image", base64: wirebase64.encode(fallback.bytes()), media: imageResizer.detectImageFormatFromBuffer(fallback), originalSize, caption: "", dimensions: null }, bytes: fallback, dimensions: null, cropped }
+  } catch (e: imageProcessor.ProcessorFault) {
+  }
   return { output: { type: "image", base64, media: resizedMime, originalSize, caption: "", dimensions: null }, bytes: resized.buffer, dimensions: null, cropped }
 }
 
