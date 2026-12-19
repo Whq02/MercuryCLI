@@ -256,7 +256,7 @@ src/models/roads/deepseek/deepseekUsageState.ts -> mercury/models/roads/deepseek
 src/models/roads/zen/zenLogin.ts -> mercury/models/roads/zen/zenLogin.qk
 src/models/roads/zen/zenUsageState.ts -> mercury/models/roads/zen/zenUsageState.qk
 src/models/roads/minimax/minimaxLogin.ts -> mercury/models/roads/minimax/minimaxLogin.qk
-src/models/roads/minimax/minimaxUsageState.ts -> mercury/models/roads/minimax/minimaxUsageState.qk (the plan url too)
+src/models/roads/minimax/minimaxUsageState.ts -> mercury/models/roads/minimax/minimaxUsageState.qk (M Plan used percentages, status and reset times: https://platform.minimax.io/docs/m-plan/usage-rules, 2026-12-19)
 src/models/catalogue/retainedModel.ts -> mercury/models/catalogue/retainedModel.qk
 src/models/roads/moonshot/moonshotCatalogue.ts -> mercury/models/roads/moonshot/moonshotCatalogue.qk
 src/models/roads/moonshot/moonshotCallModel.ts -> mercury/models/roads/moonshot/moonshotCallModel.qk
