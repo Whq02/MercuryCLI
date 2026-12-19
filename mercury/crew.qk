@@ -773,29 +773,51 @@ door function stopping(name: string, reason: string) {
 
 door function settled(agentId: string, outcome: Outcome) {
   outcomes.set(agentId, outcome)
+  foregroundExecution.finished(agentId)
 }
 
 door function outcomeOf(agentId: string): Outcome | null {
   return outcomes.get(agentId)
 }
 
-door function background(agentId: string): bool {
-  const name = ids.get(agentId) ?? ""
-  const agent = agents.get(name)
-  if (agent == null || !agent.foreground) {
-    return false
+door function returnToCaller(agentId: string, outcome: Outcome, paused: Outcome | null): bool {
+  const agent = agents.get(ids.get(agentId) ?? "")
+  const foreground = agent != null && agent.id == agentId && agent.foreground
+  settled(agentId, foreground && paused != null ? paused : outcome)
+  return foreground
+}
+
+function handOver(mut active: Map<string, Agent>, agent: Agent, reason: string) {
+  active.set(agent.name, { ...agent, foreground: false, background: true, handoverReason: reason })
+  foregroundExecution.finished(agent.id)
+}
+
+door function foregroundState(agentId: string): foregroundExecution.State {
+  const agent = agents.get(ids.get(agentId) ?? "")
+  if (agent != null && !agent.foreground) {
+    return { kind: "handed", reason: agent.handoverReason ?? "backgrounded" }
   }
-  agents.set(agent.name, { ...agent, foreground: false, background: true })
-  return true
+  const outcome = outcomes.get(agentId)
+  if (outcome != null) {
+    return { kind: "landed", outcome }
+  }
+  if (agent == null || agent.id != agentId) {
+    return { kind: "lost" }
+  }
+  if (chat.stopped()) {
+    handOver(agents, agent, "turn-interrupted")
+    return { kind: "handed", reason: "turn-interrupted" }
+  }
+  return { kind: "waiting", ticket: foregroundExecution.waiting(agentId) }
 }
 
 door function handOverForegroundCrewmatesToQueuedMessage(): int {
   let moved = 0
   for (const agent of agents.values()) {
-    if (!agent.foreground || agent.status != "running") {
+    if (!agent.foreground || agent.status != "running" || agent.fork == true || agent.bare == true) {
       continue
     }
-    agents.set(agent.name, { ...agent, foreground: false, background: true, handoverReason: "message-queued" })
+    handOver(agents, agent, "message-queued")
     moved += 1
   }
   return moved

@@ -86,6 +86,9 @@ door function left(callId: string) {
 }
 
 door function interrupt(seat: string) {
+  if (seat == "") {
+    foregroundExecution.interrupted()
+  }
   const prefix = `${seat == "" ? "main" : seat}:c`
   for (const waiter of waiters) {
     if (waiter.req.callId.startsWith(prefix)) {
