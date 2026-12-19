@@ -319,6 +319,10 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   if (router) {
     out.push(',"stream":true')
   } else if (proxy) {
+    const cacheKey = family == "openai-compat" ? wirecore.text(wirecore.parse(r.extra ?? ""), "prompt_cache_key") : ""
+    if (cacheKey != "") {
+      put(out, ',"prompt_cache_key":', cacheKey)
+    }
     out.push(',"include":["reasoning.encrypted_content"],"store":false,"stream":true')
   } else if (!first) {
     out.push(',"store":false,"stream":true,"include":["reasoning.encrypted_content"]')
