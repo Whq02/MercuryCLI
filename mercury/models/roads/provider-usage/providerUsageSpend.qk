@@ -8,8 +8,13 @@ function providerSessionSpend(route: string): providerUsage.ProviderSessionSpend
   return spendForRoute(route)
 }
 
+function focusedSessionRows(): modelSpendFacts.ModelSpendRowV1[] | null {
+  const id = focusedConnector.focusedSessionId()
+  return id == "" ? null : daemonConnector.usage(id).modelSpend
+}
+
 function sessionRows(): modelSpendFacts.ModelSpendRowV1[] {
-  return modelSpendFacts.sessionModelSpendRows()
+  return focusedSessionRows() ?? modelSpendFacts.sessionModelSpendRows()
 }
 
 function routeCredential(route: string): string | null {

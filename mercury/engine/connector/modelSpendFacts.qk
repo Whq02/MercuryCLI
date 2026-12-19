@@ -1,4 +1,4 @@
-type ModelSpendRowV1 = { model: string, workload?: string, sentOn?: string, inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, costUSD: float, unpricedTurns: int, lastUsedAtMs?: int }
+type ModelSpendRowV1 = connectorTypes.ModelSpendRowV1
 
 function modelSpendRowsOf(usage: Map<string, processState.ModelUsage>, unpriced: Map<string, int>, workload: string | null, sentOn: string | null): ModelSpendRowV1[] {
   let rows: ModelSpendRowV1[] = []
