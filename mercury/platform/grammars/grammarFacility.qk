@@ -241,9 +241,9 @@ function collectParseErrors(tree: treesitter.Tree): string[] {
   return errors
 }
 
-function parsePolyglot(mut engine: LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, text: string, errorRegions: bool): PolyglotParse uses files, shell, network, clock fails Unavailable {
+function parsePolyglot(mut engine: LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, text: string, errorRegions: bool, candidates?: string[]): PolyglotParse uses files, shell, network, clock fails Unavailable {
   const source = (lang.finalNewline ?? false) && !text.endsWith("\n") ? `${text}\n` : text
-  const tree = grammarHost.parse(engine, lang, source) catch (e: FileError | NetError | ShellError) {
+  const tree = grammarHost.parse(engine, lang, source, candidates ?? []) catch (e: FileError | NetError | ShellError) {
     fail Unavailable { note: `the ${lang.name} grammar failed at parse time (runtime/ABI mismatch): ${e}` }
   }
   let made: PolyglotParse = { tree, parseErrors: [], errorRegions: [] }

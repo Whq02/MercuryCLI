@@ -160,7 +160,7 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     filesParsed += 1
     let parsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
     try {
-      parsed = grammarFacility.parsePolyglot(engine, file.lang, source, opts.recover)
+      parsed = grammarFacility.parsePolyglot(engine, file.lang, source, opts.recover, structurePattern.candidateTypes(pattern))
     } catch (e: grammarFacility.Unavailable) {
       parseFailures.push({ rel: file.rel, message: e.note })
       continue

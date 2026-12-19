@@ -50,7 +50,7 @@ function decode(text: string, data: string, at: int, table: Language): treesitte
   return { text, nodes }
 }
 
-function parse(mut session: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, source: string): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
+function parse(mut session: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, source: string, candidates: string[]): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
   if (session.channel.ended) {
     session = open()
   }
@@ -60,7 +60,7 @@ function parse(mut session: grammarFacility.LoadedEngine, lang: grammarRegistry.
   if (grammar == null) {
     fail grammarFacility.Unavailable { note: `grammar '${name}' missing (${lang.wasm} not in vendor/treesitter)` }
   }
-  const header = `[${json.stringify(name)},${runtime.length},${grammar.length}]\n`
+  const header = `[${json.stringify(name)},${runtime.length},${grammar.length},${json.stringify(candidates)}]\n`
   if (rpcChild.send(session.channel, `${header}${runtime}${grammar}${source}`)) {
     while (!session.channel.ended) {
       const read = rpcChild.pump(session.channel, 1000)

@@ -712,9 +712,18 @@ function isSpace(c: string): bool {
   return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\u{b}" || c == "\u{c}"
 }
 
+function candidateTypes(pattern: CompiledPattern): string[] {
+  const root = pattern.tree.nodes[pattern.root]
+  if (!root.named || metavarOf(pattern.tree, pattern.root, pattern.tagMetavars, pattern.standIn) != null) {
+    return []
+  }
+  return [root.type, ...pattern.also]
+}
+
 function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int): Found {
   let matches: PatternMatch[] = []
   let capped = false
+  const kinds = candidateTypes(pattern)
   let stack = [0]
   while (stack.length > 0) {
     if (matches.length >= cap) {
@@ -723,6 +732,11 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
     }
     const node = stack[stack.length - 1]
     stack.pop()
+    const kids = namedChildren(ct, node)
+    for (let i = kids.length - 1; i >= 0; i -= 1) {
+      stack.push(kids[i])
+    }
+    if (kinds.length > 0 && !kinds.includes(ct.nodes[node].type)) continue
     let state: MatchState = { captures: new Map(), tagMetavars: pattern.tagMetavars, standIn: pattern.standIn }
     if (matchNodePair(pattern.tree, pattern.root, ct, node, state) || (pattern.also.includes(ct.nodes[node].type) && matchChildren(pattern.tree, pattern.root, ct, node, state))) {
       let captures: CaptureSpan[] = []
@@ -745,10 +759,6 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
         captures.push({ ...c, endIndex, text: sourceText.slice(c.startIndex, endIndex) })
       }
       matches.push({ node, captures })
-    }
-    const kids = namedChildren(ct, node)
-    for (let i = kids.length - 1; i >= 0; i -= 1) {
-      stack.push(kids[i])
     }
   }
   return { matches, capped }

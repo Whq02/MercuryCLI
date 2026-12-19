@@ -5,7 +5,7 @@
   const languages = new Map()
   let parser
 
-  function encode(tree, text, language, fresh) {
+  function encode(tree, text, language, fresh, types) {
     const root = tree.rootNode
     const check = root.hasError
     const words = new Uint32Array(root.descendantCount * 8)
@@ -21,35 +21,48 @@
       }
       offsets[text.length] = at
     }
-    const cursor = tree.walk()
-    let parent = 0
     let p = 0
-    try {
-      walk: for (;;) {
-        const field = cursor.currentFieldId
-        const node = cursor.currentNode
-        const start = node.startIndex
-        const end = node.endIndex
-        const finish = node.endPosition
-        words[p++] = node.typeId | (field << 16)
-        words[p++] = (parent << 4) | node.isNamed | (node.isExtra << 1) | (start === end && node.isMissing ? 4 : 0) | (check && node.hasError ? 8 : 0)
-        words[p++] = offsets ? offsets[start] : start
-        words[p++] = offsets ? offsets[end] : end
-        words[p++] = node.startPosition.row
-        words[p++] = node.startPosition.column
-        words[p++] = finish.row
-        words[p++] = finish.column
-        if (cursor.gotoFirstChild()) {
-          parent = p / 8
-          continue
+    function write(node, field, parent) {
+      const start = node.startIndex
+      const end = node.endIndex
+      const finish = node.endPosition
+      words[p++] = node.typeId | (field << 16)
+      words[p++] = (parent << 4) | node.isNamed | (node.isExtra << 1) | (start === end && node.isMissing ? 4 : 0) | (check && node.hasError ? 8 : 0)
+      words[p++] = offsets ? offsets[start] : start
+      words[p++] = offsets ? offsets[end] : end
+      words[p++] = node.startPosition.row
+      words[p++] = node.startPosition.column
+      words[p++] = finish.row
+      words[p++] = finish.column
+    }
+    function subtree(top, parent) {
+      const cursor = top.walk()
+      try {
+        walk: for (;;) {
+          write(cursor.currentNode, cursor.currentFieldId, parent)
+          if (cursor.gotoFirstChild()) {
+            parent = p / 8
+            continue
+          }
+          while (!cursor.gotoNextSibling()) {
+            if (!cursor.gotoParent()) break walk
+            parent = words[(parent - 1) * 8 + 1] >>> 4
+          }
         }
-        while (!cursor.gotoNextSibling()) {
-          if (!cursor.gotoParent()) break walk
-          parent = words[(parent - 1) * 8 + 1] >>> 4
-        }
+      } finally {
+        cursor.delete()
       }
-    } finally {
-      cursor.delete()
+    }
+    if (check || !types.length || types.includes(root.type)) {
+      subtree(root, 0)
+    } else {
+      write(root, 0, 0)
+      let end = -1
+      for (const node of root.descendantsOfType(types)) {
+        if (node.startIndex < end || !node.isNamed) continue
+        end = node.endIndex
+        subtree(node, 1)
+      }
     }
     const table = fresh ? { name: language.name || '', types: Array.from(language.types, t => t || 'ERROR'), fields: language.fields.map(f => f || '') } : {}
     return [Buffer.from(JSON.stringify(table) + '\n'), Buffer.from(words.buffer, 0, p * 4)]
@@ -57,7 +70,7 @@
 
   async function parse(packet) {
     const eol = packet.indexOf(10)
-    const [name, runtime, grammar] = JSON.parse(packet.toString('utf8', 0, eol))
+    const [name, runtime, grammar, types] = JSON.parse(packet.toString('utf8', 0, eol))
     const start = eol + 1
     if (!parser) {
       await Parser.init({ wasmBinary: packet.subarray(start, start + runtime) })
@@ -73,7 +86,7 @@
     parser.setLanguage(lang)
     const tree = parser.parse(text)
     try {
-      return encode(tree, text, lang, grammar !== 0)
+      return encode(tree, text, lang, grammar !== 0, types)
     } finally {
       tree.delete()
     }
