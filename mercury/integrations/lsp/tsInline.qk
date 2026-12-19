@@ -38,8 +38,13 @@ function replacement(t: tsNative.Source, i: int, value: int): tsEdits.Edit {
   const kind = t.nodes[value].kind
   let expression = tsEdits.rendered(t, value, value)
   if (expression.includes("\n")) {
-    const from = tsEdits.indent(t, t.nodes[value].start)
-    const to = tsEdits.indent(t, n.start)
+    let from = tsEdits.indent(t, t.nodes[value].start)
+    let to = tsEdits.indent(t, n.start)
+    if (t.nodes[value].kind == "ConditionalExpression" && expression.split("\n").length > 1) {
+      const question = tsNative.child(t, value, "questionToken")
+      if (question != 0) from = tsEdits.indent(t, t.nodes[question].start)
+      to += "  "
+    }
     if (from != to) expression = expression.split(`\n${from}`).join(`\n${to}`)
   }
   if (k == "ShorthandPropertyAssignment") return tsEdits.replace(t, i, `${tsNative.code(t, i)}: ${expression}`)

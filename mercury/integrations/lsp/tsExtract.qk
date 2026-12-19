@@ -347,9 +347,9 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
       const returnType = tsNative.child(t, parent, "type")
       if (returnType != 0) {
         let value = tsNative.code(t, returnType)
-        if (tsEdits.modified(t, parent, "AsyncKeyword") && value.startsWith("Promise<") && value.endsWith(">")) {
-          const inner = value.slice(8, value.length - 1)
-          value = `${inner} | PromiseLike<${inner}>`
+        if (!t.nodes[returnType].kind.endsWith("Keyword")) {
+          const context = tsNative.contextualType(t, target.first)
+          if (context != "") value = context
         }
         if (value != "void" && !value.startsWith("asserts ") && !value.includes(" is ")) annotation = `: ${value}`
       }
