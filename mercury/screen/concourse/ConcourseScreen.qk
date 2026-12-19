@@ -48,6 +48,7 @@ type Board = {
   controlNotesAt: Map<string, int>,
   hover: string,
   zones: click.Zone[],
+  plain: string[],
   fold: SessionMirror.Fold | null,
   mirrorScroll: int,
   mirrorSeen: int,
@@ -785,6 +786,7 @@ function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: i
   }
   const read = click.read(lines)
   b.zones = read.zones
+  b.plain = read.rows
   const next = compositor.frame(click.lit(read.rows, read.zones, b.hover, celltint.ground(useMercuryTokens.tokens().surface2)), width, termRows, -1, 0, b.ground, b.depth)
   const changed = compositor.draw(b.previous, next)
   if (changed != "") {
@@ -2037,6 +2039,7 @@ function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses
     controlNotesAt: new Map(),
     hover: "",
     zones: [],
+    plain: [],
     fold: null,
     mirrorScroll: 0,
     mirrorSeen: 0,
@@ -2131,6 +2134,44 @@ function warm() uses files, shell, clock, random, screen, secrets {
   }
 }
 
+function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
+  if (events.length == 0 || b.plain.length == 0 || b.previous.width != screen.columns() || b.previous.height != screen.rows()) {
+    return false
+  }
+  for (const key of events) {
+    const motion = key.mouse
+    if (motion == null || motion.action != "move" || motion.button != "none") {
+      return false
+    }
+  }
+  const last = events[events.length - 1].mouse
+  if (last == null) {
+    return false
+  }
+  const was = b.hover
+  const next = click.hit(b.zones, last.row, last.column)
+  if (was == next) {
+    return true
+  }
+  if (was == "mirror-enter" || next == "mirror-enter") {
+    return false
+  }
+  b.hover = next
+  const shown = click.lit(b.plain, b.zones, next, celltint.ground(useMercuryTokens.tokens().surface2))
+  let frame = b.previous
+  for (const zone of b.zones) {
+    if (zone.fill && (zone.action == was || zone.action == next) && zone.row < frame.height && zone.row < shown.length) {
+      frame.rows[zone.row] = compositor.frame([shown[zone.row]], frame.width, 1, -1, 0, b.ground, b.depth).rows[0]
+    }
+  }
+  const changed = compositor.draw(b.previous, frame)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  b.previous = frame
+  return true
+}
+
 function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
   let b = start(clock.now(), takeSnapshot())
   b.chatPresent = chatPresent
@@ -2162,6 +2203,9 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
       b.previous = compositor.start()
       paint(b, clock.now())
+    }
+    if (motionOnly(b, found)) {
+      continue
     }
     for (let i = 0; i < found.length; i += 1) {
       const draftBefore = b.liveDraft.text
