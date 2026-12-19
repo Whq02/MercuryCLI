@@ -117,15 +117,16 @@ function attempt(mut w: sessionShapes.World, engine: Engine, request: searchCont
     return searchContract.searchFailure("rate-limited", engine, `cooling down ${searchPacing.secondsLeftLabel(left)}`)
   }
   try {
-    const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: "search", births: false, downloads: null })
+    const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: engine, births: true, downloads: null })
     if (session.tab < 0) {
       return searchContract.searchFailure("no-backend", engine, session.state)
     }
+    sessionNavigation.bringTabToFront(w, session.tab)
     return readResults(w, session.tab, engine, request)
   } catch (e: cdp.Halted) {
     return searchContract.searchFailure("aborted", engine, "")
   } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout) {
-    return searchContract.searchFailure("network", engine, "Chromium could not read the results")
+    return searchContract.searchFailure("network", engine, e.message)
   }
 }
 
