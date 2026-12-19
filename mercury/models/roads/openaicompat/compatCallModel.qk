@@ -149,9 +149,6 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   if (preservedReasoning(road)) {
     words.push("replay")
   }
-  if (gemini) {
-    words.push(...(compatCatalogue.cachedCompatCatalogue(road.endpoint)?.efforts.get(road.wireId) ?? []))
-  }
   let idSlot: int | null = null
   if (road.dialect == "llamacpp") {
     const total = compatProbe.resolveLlamacppTotalSlots(road.endpoint, key.key, road.wireId)
@@ -223,7 +220,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const cacheDomainKey = compatChatCallModel.cacheDomainKeyOf(target, request)
   const asked = request.maxOutput > 0 ? request.maxOutput : outputCeiling(road, model)
-  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: null }, model, turnedOf(`${road.endpoint.name}|${road.wireId}`)?.idSlot)
+  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: null }, model, turnedOf(`${road.endpoint.name}|${road.wireId}`)?.idSlot)
   built.set("prompt_cache_key", cacheDomainKey)
   for (const name of hostRequest.hostRequestFacts(road.endpoint)?.neverSend ?? []) {
     built.delete(name)
@@ -236,8 +233,9 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (affinity != null) {
     headers.set(affinity, processState.getSessionId())
   }
-  const spoken = road.dialect != "generatecontent" || (compatCatalogue.cachedCompatCatalogue(road.endpoint)?.efforts.get(road.wireId) ?? []).includes(request.effort)
-  return { ...request, effort: spoken ? request.effort : "", extra: json.stringify(built), extraHeaders: headers.size == 0 ? null : headers }
+  const selected = built.get("reasoning_effort")
+  const effort = road.dialect == "responses" ? selected != null && selected.kind == "string" ? selected.string : "" : road.dialect == "generatecontent" && !(compatCatalogue.cachedCompatCatalogue(road.endpoint)?.efforts.get(road.wireId) ?? []).includes(request.effort) ? "" : request.effort
+  return { ...request, effort, extra: json.stringify(built), extraHeaders: headers.size == 0 ? null : headers }
 }
 
 function credential(target: route.Target): string | null uses files, shell, network, clock, random, screen, secrets {

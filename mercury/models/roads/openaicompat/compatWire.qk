@@ -180,7 +180,7 @@ function buildLocalExtras(args: LaneExtrasArgs, server: string, acceptsEffort: b
 function buildHostedExtras(args: LaneExtrasArgs, dialect: string, vocabulary: string[], idSlot: int | null): Map<string, json.Value> {
   let base = dialect == "chat-completions" || dialect == "responses" ? buildCompatSlotExtras(args) : buildLocalExtras({ ...args, effortValue: null }, dialect, true, idSlot, vocabulary)
   const asked = args.effortValue
-  const effort = !base.has("reasoning_effort") && asked != null && vocabulary.length > 0 ? gptPins.nearestSupportedWireEffort(asked, vocabulary) : null
+  const effort = !base.has("reasoning_effort") && asked != null && vocabulary.length > 0 ? vocabulary.includes(asked) ? asked : gptPins.nearestSupportedWireEffort(asked, vocabulary) : null
   if (effort == null) {
     return base
   }

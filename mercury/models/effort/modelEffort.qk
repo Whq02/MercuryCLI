@@ -325,7 +325,11 @@ function resolveEffortTruth(target: route.Target, appStateEffortValue: string): 
 
 function requestEffort(target: route.Target, appStateEffortValue: string): string {
   const truth = resolveEffortTruth(target, appStateEffortValue)
-  return target.family == "openai" ? truth.requested : truth.wire
+  return forRequest(target, truth)
+}
+
+function forRequest(target: route.Target, truth: EffortResolution): string {
+  return target.family == "openai" || target.family == "openai-compat" ? truth.requested : truth.wire
 }
 
 function resolveStampedEffortTruth(target: route.Target, stamped: string, context: EffortTruthContext): EffortResolution {
