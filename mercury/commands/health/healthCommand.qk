@@ -17,17 +17,19 @@ door function kept(): Run {
 door function settled(turn: int, cert: healthCertCore.HealthCertificate | null, why: string) {
   if (turn == held.turn) {
     held = { cert, failed: cert == null, why, turn }
+    healthReport.beginProgress(0)
   }
 }
 
 door function began(depth: string) uses files, clock, shell, screen, random, secrets, network {
   held = { cert: null, failed: false, why: "", turn: held.turn + 1 }
+  healthReport.beginProgress(held.turn)
   jobs.kept(spawn checked(depth, held.turn))
 }
 
 function checked(depth: string, turn: int): int uses files, clock, shell, screen, random, secrets, network {
   try {
-    settled(turn, await spawn healthReport.runAndRecordHealthReport(depth, false), "")
+    settled(turn, await spawn healthReport.runAndRecordHealthReport(depth, false, turn), "")
     healthCertSnapshot.refreshHealthCertSnapshot()
   } catch (e: Fault) {
     settled(turn, null, e.what)
@@ -71,9 +73,9 @@ function wrapped(text: string, width: int, ink: int, lead: string): string[] {
   return wrap.lines(text, max(1, width - wrap.width(lead))).map(row => `${lead}${color.paint(row, ink)}`)
 }
 
-function lines(cert: healthCertCore.HealthCertificate, cursor: int, open: string, width: int, t: mercuryTokens.Tokens): Line[] {
+function lines(sections: healthCertCore.HealthSection[], cursor: int, open: string, width: int, t: mercuryTokens.Tokens): Line[] {
   let out: Line[] = []
-  const checks = healthCertCore.flattenChecks(cert.sections)
+  const checks = healthCertCore.flattenChecks(sections)
   const actions = healthCertCore.nextActions(checks, 3)
   if (actions.length > 0) {
     out.push({ text: widgetsComponents.SectionHeader("NEXT", -1, width, t), check: -1 })
@@ -86,8 +88,8 @@ function lines(cert: healthCertCore.HealthCertificate, cursor: int, open: string
     out.push({ text: "", check: -1 })
   }
   let index = 0
-  for (let s = 0; s < cert.sections.length; s += 1) {
-    const section = cert.sections[s]
+  for (let s = 0; s < sections.length; s += 1) {
+    const section = sections[s]
     if (s > 0) {
       out.push({ text: "", check: -1 })
     }
@@ -138,15 +140,19 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
   const t = useMercuryTokens.tokens()
   const run = kept()
   const cert = run.cert
-  if (cert == null) {
+  const progress = healthReport.liveProgress()
+  const sections = cert != null ? cert.sections : run.failed || run.turn != progress.turn ? [] : progress.sections
+  const suffix = progress.done == 0 ? "" : ` ${progress.done}/${progress.total} \u{b7} ${progress.current}`
+  const status = color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}${suffix}`, mercuryPalette.FAINT)
+  if (cert == null && sections.length == 0) {
     const why = run.why == "" ? "" : ` \u{b7} ${run.why}`
-    return { rows: [], status: run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}`, mercuryPalette.FAINT), line: "", hint: footer(0, 0) }
+    return { rows: [], status: run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : status, line: "", hint: footer(0, 0) }
   }
-  const checks = healthCertCore.flattenChecks(cert.sections)
+  const checks = healthCertCore.flattenChecks(sections)
   const cursor = max(0, min(request.position, checks.length - 1))
   const budget = max(1, geometry.rowBudget)
-  const whole = lines(cert, cursor, request.note, geometry.inner, t)
-  const all = whole.length > budget ? lines(cert, cursor, request.note, geometry.inner - 1, t) : whole
+  const whole = lines(sections, cursor, request.note, geometry.inner, t)
+  const all = whole.length > budget ? lines(sections, cursor, request.note, geometry.inner - 1, t) : whole
   let first = 0
   let last = 0
   for (let i = 0; i < all.length; i += 1) {
@@ -159,12 +165,14 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
   }
   const from = cursor == 0 ? 0 : max(0, min(max(0, first - 2), all.length - budget))
   const shown = all.slice(from, from + budget).map(line => line.text)
-  return { rows: popupList.PopupListViewport(shown, geometry.inner, from, all.length - from - shown.length), status: "", line: countsLine(checks), subtitle: badge(cert.verdict), hint: footer(checks.length, cursor) }
+  return { rows: popupList.PopupListViewport(shown, geometry.inner, from, all.length - from - shown.length), status: cert == null ? status : "", line: cert == null ? "" : countsLine(checks), subtitle: cert == null ? "" : badge(cert.verdict), hint: footer(checks.length, cursor) }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
-  const cert = kept().cert
-  const total = cert == null ? 0 : healthCertCore.flattenChecks(cert.sections).length
+  const run = kept()
+  const progress = healthReport.liveProgress()
+  const sections = run.cert?.sections ?? (run.failed || progress.turn != run.turn ? [] : progress.sections)
+  const total = healthCertCore.flattenChecks(sections).length
   const at = max(0, min(request.position, total - 1))
   if (key.name == "escape") {
     return { position: at, close: true }
@@ -179,8 +187,8 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   if (key.name == "home" || key.name == "end") {
     return { position: key.name == "home" ? 0 : max(0, total - 1), note: request.note }
   }
-  if ((key.name == "enter" || key.name == "right" || key.name == "left") && cert != null && total > 0) {
-    const id = healthCertCore.flattenChecks(cert.sections)[at].id
+  if ((key.name == "enter" || key.name == "right" || key.name == "left") && total > 0) {
+    const id = healthCertCore.flattenChecks(sections)[at].id
     return { position: at, note: request.note == id ? "" : id }
   }
   if (key.name == "text" && (key.text == "r" || key.text == "d")) {

@@ -5,7 +5,7 @@ function cardLines(cert: healthCertCore.HealthCertificate, card: Card, columns: 
   const width = max(40, min(columns, modelPickerGroups.MODEL_PICKER_PANEL_CAP))
   const inner = width - 4
   const checks = healthCertCore.flattenChecks(cert.sections)
-  const all = healthCommand.lines(cert, card.cursor, card.open, inner, t)
+  const all = healthCommand.lines(cert.sections, card.cursor, card.open, inner, t)
   let first = 0
   let last = 0
   for (let i = 0; i < all.length; i += 1) {

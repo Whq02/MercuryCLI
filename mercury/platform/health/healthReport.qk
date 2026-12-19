@@ -111,14 +111,48 @@ function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses fil
   }
 }
 
-function runHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
+type Progress = { turn: int, sections: healthCertCore.HealthSection[], done: int, total: int, current: string }
+
+let pending: Progress = { turn: 0, sections: [], done: 0, total: 0, current: "" }
+
+door function beginProgress(turn: int) {
+  pending = { turn, sections: [], done: 0, total: 0, current: "" }
+}
+
+door function liveProgress(): Progress {
+  return pending
+}
+
+door function noteProgress(turn: int, id: string, title: string, check: healthCertCore.HealthCheck, done: int, total: int) {
+  if (pending.turn != turn) {
+    return
+  }
+  const i = pending.sections.findIndex(s => s.id == id)
+  if (i < 0) {
+    pending.sections.push({ id, title, checks: [check] })
+  } else {
+    pending.sections[i].checks.push(check)
+  }
+  pending.done = done
+  pending.total = total
+  pending.current = check.label
+}
+
+function runHealthReport(depth: string, report: bool, turn: int = 0): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
   const t0 = clock.now()
   const context = healthContext()
   let specs: HealthSectionRows[] = []
   let lists: CheckSpec[][] = []
+  let homes: Map<string, int> = new Map()
   for (const section of healthSections.HEALTH_SECTIONS) {
     specs.push(section)
-    lists.push(section.checks())
+    const checks = section.checks()
+    if (turn != 0) {
+      for (const spec of checks) {
+        homes.set(spec.id, lists.length)
+      }
+    }
+    lists.push(checks)
   }
   let order: CheckSpec[] = []
   for (const rowsDepth of ["fast", "deep"]) {
@@ -145,6 +179,10 @@ function runHealthReport(depth: string, report: bool): healthCertCore.HealthCert
     const check = ran(spec, clock.now())
     results.set(check.id, check)
     done += 1
+    const home = homes.get(spec.id)
+    if (home != null) {
+      noteProgress(turn, specs[home].id, specs[home].title, check, done, order.length)
+    }
     if (report) {
       screen.error(`[health] ${done}/${order.length} ${check.id}: ${check.status}`)
     }
@@ -173,8 +211,8 @@ function runHealthReport(depth: string, report: bool): healthCertCore.HealthCert
   }
 }
 
-function runAndRecordHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
-  const cert = runHealthReport(depth, report)
+function runAndRecordHealthReport(depth: string, report: bool, turn: int = 0): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
+  const cert = runHealthReport(depth, report, turn)
   if (!healthCertEnabled()) {
     return cert
   }
