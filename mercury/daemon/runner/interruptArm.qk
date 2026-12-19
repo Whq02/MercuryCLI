@@ -25,6 +25,7 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
   runnerRows.releaseHold()
   if (interrupted) {
     shellTaskState.interruptLead()
+    kernelManager.interruptLead()
   }
   const hard = wirecore.at(params, "hard")
   if (hard.kind == "bool" && hard.bool) {
