@@ -243,10 +243,10 @@ function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: str
   const kind = ext == "" ? "a file with no extension" : `.${ext}`
   let notes: dialog.Part[] = []
   if (readSchema.selectedCrop(request.crop).length > 0 && !image) {
-    notes.push(dialog.text(readResultText.cropIgnored(kind, true)))
+    notes.push({ kind: "text", id: "", text: readResultText.cropIgnored(kind), modelText: readResultText.cropIgnored(kind, true) })
   }
   if (readSchema.selectedPages(request.pages) != "" && ext != "pdf") {
-    notes.push(dialog.text(readResultText.pagesIgnored(kind, true)))
+    notes.push({ kind: "text", id: "", text: readResultText.pagesIgnored(kind), modelText: readResultText.pagesIgnored(kind, true) })
   }
   if (notes.length > 0) {
     toolExecution.newMessages(seat, notes)
