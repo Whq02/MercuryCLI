@@ -324,6 +324,12 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
       return { record: "", refusal: `${product.binaryName()} run --resume needs a session id (a UUID) or a .jsonl transcript path: ${json.stringify(given)} is neither`, status: 2 }
     }
     const file = parsed.jsonlFile
+    if (file != null) {
+      const kind = files.stat(file).kind catch { "" }
+      if (kind != "file") {
+        return { record: "", refusal: `No conversation could be loaded from: ${given}`, status: 1 }
+      }
+    }
     const record = file != null ? file : sessionListings.findSessionRecord(parsed.sessionId)
     if (record == null || (file == null && paths.dirname(gitRoot.style(), record) != transcriptsPaths.activeProjectDir())) {
       return { record: "", refusal: file != null ? `No conversation could be loaded from: ${given}` : resumeMiss.resumeMissMessage(parsed.sessionId, null), status: 1 }
