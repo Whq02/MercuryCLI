@@ -85,7 +85,7 @@ function nousList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalo
     }
   }
   if (data.list.length > 0 && models.length == 0) {
-    return { models: [], tally: 0, error: "the models endpoint answered a non-catalogue view (no listed row carries a model id)", status: got.status }
+    return { models: [], tally: 0, error: catalogueBody.NON_CATALOGUE_VIEW, status: got.status }
   }
   if (models.length > 0 && !models.some(model => routeLaw.canonicalWireModelId(`${NOUS_MODEL_PREFIX}${model.id}`).ok)) {
     return { models: [], tally: 0, error: `the models endpoint answered a non-catalogue view (0/${models.length} listed ids are dispatchable) \u{2014} a compatibility surface, not the live catalogue`, status: got.status }
