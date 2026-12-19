@@ -1,0 +1,109 @@
+type Program = { file: int, graph: int, queue: int, input: int, targets: int, outputs: int[] }
+
+let compiled: Program | null = null
+
+door function affine(m: tensor.Model, g: int, x: int, key: string): int uses shell fails tensor.ModelFault {
+  const w = m.tensors.get(key + ".weight")
+  if (w == null) { fail tensor.ModelFault { reason: "missing " + key + ".weight" } }
+  const matrix = graphMac.weight(g, w.data, [w.rows, w.cols])
+  const y = graphMac.times(g, x, graphMac.transpose(g, matrix, 0, 1))
+  if (key.endsWith(".key")) { return y }
+  const bias = graphMac.weight(g, tensor.weight(m, key + ".bias"), [w.rows])
+  return graphMac.add(g, y, bias)
+}
+
+door function norm(m: tensor.Model, g: int, x: int, key: string): int uses shell fails tensor.ModelFault {
+  const gamma = graphMac.weight(g, tensor.weight(m, key + ".weight"), [m.dim])
+  const beta = graphMac.weight(g, tensor.weight(m, key + ".bias"), [m.dim])
+  return graphMac.normalize(g, x, gamma, beta)
+}
+
+door function heads(m: tensor.Model, g: int, x: int): int uses shell {
+  const parts = graphMac.reshape(g, x, [1, m.frames, m.heads, m.dim / m.heads])
+  return graphMac.transpose(g, parts, 1, 2)
+}
+
+door function network(m: tensor.Model, g: int, queue: int): Program uses shell fails tensor.ModelFault {
+  const dims = [m.frames, m.dim]
+  const input = graphMac.msg(g, "placeholderWithShape:dataType:name:", [graphMac.shape(dims), graphMac.TYPE, 0])
+  const positions = graphMac.weight(g, tensor.weight(m, "encoder.positional_embedding"), dims)
+  let x = graphMac.add(g, input, positions)
+  for (let i = 0; i < m.layers; i += 1) {
+    const prefix = "encoder.blocks." + String(i) + "."
+    const ln = norm(m, g, x, prefix + "attn_ln")
+    const q = heads(m, g, affine(m, g, ln, prefix + "attn.query"))
+    const k = heads(m, g, affine(m, g, ln, prefix + "attn.key"))
+    const v = heads(m, g, affine(m, g, ln, prefix + "attn.value"))
+    const mixed = graphMac.attention(g, q, k, v, 0.125)
+    const joined = graphMac.reshape(g, graphMac.transpose(g, mixed, 1, 2), dims)
+    const next = graphMac.add(g, x, affine(m, g, joined, prefix + "attn.out"))
+    const hidden = norm(m, g, next, prefix + "mlp_ln")
+    const up = graphMac.gelu(g, affine(m, g, hidden, prefix + "mlp.0"))
+    x = graphMac.add(g, next, affine(m, g, up, prefix + "mlp.2"))
+  }
+  x = norm(m, g, x, "encoder.ln_post")
+  const outputs: int[] = []
+  for (let i = 0; i < m.layers; i += 1) {
+    const key = "decoder.blocks." + String(i) + ".cross_attn."
+    outputs.push(affine(m, g, x, key + "key"), affine(m, g, x, key + "value"))
+  }
+  const targets = graphMac.msg(graphMac.array(outputs), "retain", [])
+  return { file: m.file, graph: g, queue, input, targets, outputs }
+}
+
+door function build(m: tensor.Model): Program | null uses shell fails tensor.ModelFault {
+  const device = graphMac.device()
+  if (device == 0) { return null }
+  const queue = graphMac.msg(device, "newCommandQueue", [])
+  graphMac.release(device)
+  const g = graphMac.msg(graphMac.cls("MPSGraph"), "new", [])
+  const attention = graphMac.sel("scaledDotProductAttentionWithQueryTensor:keyTensor:valueTensor:scale:name:")
+  if (queue == 0 || g == 0 || (graphMac.msg(g, "respondsToSelector:", [attention]) & 255) == 0) {
+    graphMac.release(queue)
+    graphMac.release(g)
+    return null
+  }
+  return network(m, g, queue) catch (e: tensor.ModelFault) {
+    graphMac.release(queue)
+    graphMac.release(g)
+    fail e
+  }
+}
+
+door function discard(p: Program) uses shell {
+  graphMac.release(p.targets)
+  graphMac.release(p.graph)
+  graphMac.release(p.queue)
+}
+
+door function release() uses shell {
+  const p = compiled
+  if (p != null) { discard(p) }
+  compiled = null
+}
+
+door function encode(m: tensor.Model, s: speechnet.State): bool uses shell fails tensor.ModelFault {
+  let program = compiled
+  if (program == null || program.file != m.file) {
+    graphMac.open() catch (e: system.Missing) { return false }
+    const token = graphMac.pool()
+    const next = build(m) catch (e: tensor.ModelFault) {
+      graphMac.close(token)
+      fail e
+    }
+    graphMac.close(token)
+    if (next == null) { return false }
+    if (program != null) { discard(program) }
+    compiled = next
+    program = next
+  }
+  const token = graphMac.pool()
+  const results = graphMac.run(program.graph, program.queue, program.input, program.targets, s.enc, [m.frames, m.dim])
+  let ok = results != 0
+  for (let i = 0; i < m.layers && ok; i += 1) {
+    const offset = i * m.frames * m.dim * 4
+    ok = graphMac.read(results, program.outputs[2 * i], s.crossK + offset) && graphMac.read(results, program.outputs[2 * i + 1], s.crossV + offset)
+  }
+  graphMac.close(token)
+  return ok
+}

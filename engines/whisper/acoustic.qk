@@ -16,6 +16,8 @@ door function plan(): Plan uses shell {
 }
 
 door function release(p: Plan) uses shell {
+  metalEncoder.release()
+  metalProjection.release()
   system.release(p.dft)
   system.release(p.window)
 }
@@ -92,5 +94,10 @@ door function encode(m: tensor.Model, s: speechnet.State, mel: int, offset: int)
   const matrix = s.block + 2 * m.frames * m.dim * 4
   convolve(m, mel + offset * 80 * 4, s.block, matrix, "encoder.conv1", 2 * m.frames, 80, 1)
   convolve(m, s.block, s.enc, matrix, "encoder.conv2", m.frames, m.dim, 2)
-  speechnet.encode(m, s)
+  const began = clock.ticks()
+  if (files.system() == "macos" && metalEncoder.encode(m, s)) {
+    listen.note("net:metal", clock.ticks() - began)
+  } else {
+    speechnet.encode(m, s)
+  }
 }
