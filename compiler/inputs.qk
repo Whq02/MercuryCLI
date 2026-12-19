@@ -1,6 +1,5 @@
 type Unit = { at: int, end: int }
 
-const LIST = ".mercury/models.list"
 
 function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>, target: schema.Target, data: string, from: int, to: int, door: string, pack: int) uses files fails NotFound | Denied {
   let spaces: Map<string, string> = new Map()
@@ -308,8 +307,132 @@ function library(): string[] {
   return ["library/network.qk", "library/linecut.qk", "library/contentCoding.qk", "library/brotli.qk", "library/zstd.qk", "library/zlib.qk", "library/wirebase64.qk", "mercury/transport/loophttp.qk", "secure/aesblock.qk", "secure/aesgcm.qk", "secure/bigfield.qk", "secure/certchain.qk", "secure/certnames.qk", "secure/certpolicy.qk", "secure/certtime.qk", "secure/chacha.qk", "secure/chachapoly.qk", "secure/clientcert.qk", "secure/der.qk", "secure/events.qk", "secure/ghash.qk", "secure/httpwire.qk", "secure/keccak.qk", "secure/mlkem768.qk", "secure/p256.qk", "secure/p256sign.qk", "secure/p256verify.qk", "secure/p384verify.qk", "secure/poly1305.qk", "secure/rsapkcs.qk", "secure/rsapss.qk", "secure/secureio.qk", "secure/shash256.qk", "secure/shash384.qk", "secure/shkdf.qk", "secure/shmac.qk", "secure/sysroots.qk", "secure/tlsalerts.qk", "secure/tlshandshake.qk", "secure/tlshello.qk", "secure/tlsrecord.qk", "secure/tlsschedule.qk", "secure/tunnel.qk", "secure/x25519.qk", "secure/x509.qk"]
 }
 
-function models(): string[] uses files fails NotFound | Denied {
-  return lines(files.read(LIST))
+function models(): string[] {
+  return [
+    "library/models.qk",
+    "mercury/dialog.qk",
+    "mercury/wires/wirecore.qk",
+    "mercury/route.qk",
+    "mercury/modelaccess.qk",
+    "mercury/transport/driver.qk",
+    "mercury/wires/connectwire.qk",
+    "mercury/models/roads/anthropic/anthropicClient.qk",
+    "mercury/engine/request-parts/mediaRefusal.qk",
+    "mercury/routetable.qk",
+    "mercury/models/roads/lane.qk",
+    "mercury/models/roads/laneList.qk",
+    "mercury/models/facts/pins/modelIds.qk",
+    "mercury/transport/percent.qk",
+    "mercury/models/facts/pins/familyPins.qk",
+    "mercury/prompts.qk",
+    "mercury/transport/websocket.qk",
+    "mercury/transport/jsonlines.qk",
+    "mercury/transport/awsevents.qk",
+    "mercury/wires/anthropic.qk",
+    "mercury/wires/responses.qk",
+    "mercury/wires/completions.qk",
+    "mercury/wires/generatecontent.qk",
+    "mercury/wires/interactions.qk",
+    "mercury/wires/ollamachat.qk",
+    "mercury/wires/kirowire.qk",
+    "mercury/wires/duowire.qk",
+    "mercury/models/sign-in/slot/cursor/cursorTurn.qk",
+    "mercury/engine/requests/wireDumpReader.qk",
+    "mercury/models/roads/openai/streamCutForensics.qk",
+    "mercury/models/roads/openai/openaiSocketTransport.qk",
+    "mercury/transport/relayStream.qk",
+    "mercury/models/agent-host/remote/relayArm.qk",
+    "mercury/models/roads/openai/openaiClient.qk",
+    "mercury/models/roads/openrouter/openrouterCache.qk",
+    "mercury/engine/messages/apiPlan.qk",
+    "mercury/models/roads/requestHeaders.qk",
+    "mercury/models/roads/openaicompat/compatRefusalText.qk",
+    "mercury/models/roads/openaicompat/compatRedirect.qk",
+    "mercury/transport/wirefault.qk",
+    "mercury/models/roads/openaicompat/compatRefusals.qk",
+    "mercury/transport/protobuf.qk",
+    "mercury/models/roads/gemini/geminiCodec.qk",
+    "library/regex.qk",
+    "mercury/families/anthropicfamily.qk",
+    "mercury/families/openaifamily.qk",
+    "mercury/families/openaicompatfamily.qk",
+    "mercury/families/geminifamily.qk",
+    "mercury/families/localfamily.qk",
+    "mercury/families/qwenfamily.qk",
+    "mercury/families/devinfamily.qk",
+    "mercury/families/bedrockfamily.qk",
+    "mercury/models/facts/pins/gptPins.qk",
+    "mercury/model-text/skillScheduleWords.qk",
+    "mercury/model-text/skillUpdateConfigWords.qk",
+    "mercury/model-text/skillKeybindingsHelpWords.qk",
+    "mercury/model-text/skillDebugWords.qk",
+    "mercury/model-text/skillSkillifyWords.qk",
+    "mercury/model-text/skillMercuryDocsWords.qk",
+    "mercury/model-text/skillLoopWords.qk",
+    "mercury/transport/shaone.qk",
+    "mercury/transport/wirecrc.qk",
+    "mercury/platform/primitives/hash.qk",
+    "mercury/models/roads/anthropic/messageEffort.qk",
+    "mercury/engine/context-window/fingerprint.qk",
+    "mercury/models/roads/attributionHeader.qk",
+    "mercury/engine/context-window/roughTokenEstimation.qk",
+    "mercury/wires/pdfBlock.qk",
+    "mercury/engine/message-shapes/toolSchemaDialect.qk",
+    "mercury/engine/message-shapes/structuredOutputDialect.qk",
+    "mercury/models/roads/temporaryStreamError.qk",
+    "mercury/models/roads/gemini/geminiImplicitCache.qk",
+    "mercury/models/roads/gemini/geminiInteractionsUsage.qk",
+    "mercury/models/sign-in/slot/cursor/cursorHistory.qk",
+    "mercury/models/sign-in/slot/cursor/cursorDispatch.qk",
+    "mercury/models/sign-in/slot/cursor/cursorFrames.qk",
+    "mercury/models/sign-in/slot/slotKeeper.qk",
+    "mercury/models/roads/fetchDeadline.qk",
+    "mercury/models/sign-in/slot/cursor/cursorProto.qk",
+    "mercury/platform/primitives/uuid.qk",
+    "mercury/models/sign-in/slot/cursor/cursorIdentity.qk",
+    "library/jsonvalue.qk",
+    "mercury/models/agent-host/relayWire.qk",
+    "mercury/engine/requests/apiErrorPrefix.qk",
+    "mercury/models/facts/pins/routePins.qk",
+    "mercury/engine/messages/apiFilters.qk",
+    "mercury/engine/message-shapes/resultPairing.qk",
+    "mercury/engine/message-shapes/turnCut.qk",
+    "mercury/engine/message-shapes/imageRequestFit.qk",
+    "library/utf8.qk",
+    "mercury/models/roads/zai/zaiClient.qk",
+    "library/regexprog.qk",
+    "library/regexback.qk",
+    "library/regexparse.qk",
+    "library/regexscan.qk",
+    "mercury/models/facts/builtInModelTable.qk",
+    "mercury/models/hosts/keyHost.qk",
+    "mercury/models/facts/pins/devinPins.qk",
+    "secure/shash512.qk",
+    "library/dates.qk",
+    "mercury/engine/message-shapes/messageTags.qk",
+    "mercury/engine/requests/retryAfter.qk",
+    "library/regexunicode.qk",
+    "mercury/models/facts/pins/keyHostPins.qk",
+    "library/webdate.qk",
+    "mercury/models/facts/pins/fallbackPins.qk",
+    "mercury/model-text/bashWords.qk",
+    "mercury/model-text/changeSetWords.qk",
+    "mercury/model-text/crewBoardWords.qk",
+    "mercury/model-text/editWords.qk",
+    "mercury/model-text/globWords.qk",
+    "mercury/model-text/grepWords.qk",
+    "mercury/model-text/readWords.qk",
+    "mercury/model-text/toolSearchWords.qk",
+    "mercury/model-text/writeWords.qk"
+  ]
+}
+
+function component(path: string): string {
+  const name = stem(path)
+  for (const source of models()) {
+    if (stem(source) == name && (path == source || path == "./" + source || path.endsWith("/" + source))) { return "models. " }
+  }
+  return ""
 }
 
 function lines(text: string): string[] {
