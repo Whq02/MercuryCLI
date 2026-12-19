@@ -1,9 +1,42 @@
 
+type Draw = { text: string, suffix: string, renderNs: int, diffNs: int, changedRows: int, full: bool, initial: bool }
+
 function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
+  const draw = prepare(s, now)
+  if (draw != null) {
+    present(draw, now)
+  }
+}
+
+function present(draw: Draw, now: int) uses screen, clock {
+  const changed = draw.text
+  const diffed = clock.ticks()
+  const composed = diffed - draw.diffNs
+  const began = composed - draw.renderNs
+  const patches = draw.changedRows
+  const whole = draw.full
+  if (changed != "") {
+    screen.write(changed)
+  }
+  const written = clock.ticks()
+  motionGovernor.noteFrameCost((written - began) / 1000000, (written - diffed) / 1000000)
+  const total: float = written - began
+  const composing: float = composed - began
+  const diffing: float = diffed - composed
+  const writing: float = written - diffed
+  const at: float = written
+  fpsTracker.record(total / 1000000.0, at / 1000000.0)
+  frameTrace.recordFrameTrace({ durationMs: total / 1000000.0, phases: { renderer: composing / 1000000.0, diff: diffing / 1000000.0, optimize: 0.0, write: writing / 1000000.0, patches, yoga: 0.0, commit: 0.0 }, flickers: whole && changed != "" ? [draw.initial ? "clear" : "resize"] : [], wireBytes: changed.length }, now)
+  if (draw.suffix != "") {
+    screen.write(draw.suffix)
+  }
+}
+
+function prepare(mut s: chat.Screen, now: int): Draw | null uses screen, clock, files, shell {
   const columns = screen.columns()
   const rows = screen.rows()
   if (columns < 1 || rows < 1 || s.away) {
-    return
+    return null
   }
   s.state.now = now
   if (s.state.busy) {
@@ -56,21 +89,11 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   const after = terminalBidiFrame.terminalBidiFrame(shown.frame)
   const changed = terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), shown.frame)
   const diffed = clock.ticks()
-  if (changed != "") {
-    screen.write(changed)
-  }
-  const written = clock.ticks()
-  motionGovernor.noteFrameCost((written - began) / 1000000, (written - diffed) / 1000000)
-  const total: float = written - began
-  const composing: float = composed - began
-  const diffing: float = diffed - composed
-  const writing: float = written - diffed
-  const at: float = written
-  fpsTracker.record(total / 1000000.0, at / 1000000.0)
-  frameTrace.recordFrameTrace({ durationMs: total / 1000000.0, phases: { renderer: composing / 1000000.0, diff: diffing / 1000000.0, optimize: 0.0, write: writing / 1000000.0, patches, yoga: 0.0, commit: 0.0 }, flickers: whole && changed != "" ? [s.previous.width == 0 ? "clear" : "resize"] : [], wireBytes: changed.length }, now)
+  const initial = s.previous.width == 0
+  let suffix = ""
   const shape = s.capture && s.pointerShape && s.state.pointer.row >= 0 ? pointer.shape(s.state.pointer, shown.zones, composer.covered(s.state.composer) ? pane.idle() : shown.pane) : ""
   if (shape != s.shape) {
-    screen.write(shape == "" ? pointer.POINTER_SHAPE_RESET : pointer.pointerShapeSeq(shape))
+    suffix = suffix + (shape == "" ? pointer.POINTER_SHAPE_RESET : pointer.pointerShapeSeq(shape))
     s.shape = shape
   }
   s.previous = shown.frame
@@ -87,10 +110,11 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   const mark = useChatTitle.titleMark(useChatTitle.titleAnimating(s.state.busy, useChatTitle.focusedInputDialogOf(s.state)), s.state.pointer.focused, now)
   if (mark != s.mark && terminalExperience.titles()) {
     s.mark = mark
-    screen.write(osc.setTitle(mark, s.title))
+    suffix = suffix + (osc.setTitle(mark, s.title))
   }
   const ring = terminalWrite.tabRing(s.state.busy)
   if (ring != "") {
-    screen.write(ring)
+    suffix = suffix + (ring)
   }
+  return { text: changed, suffix, renderNs: composed - began, diffNs: diffed - composed, changedRows: patches, full: whole, initial }
 }

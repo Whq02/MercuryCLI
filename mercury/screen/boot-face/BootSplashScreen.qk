@@ -42,7 +42,7 @@ type Face = {
   warnSeq: int,
   warnInitial: bool,
   overChat: bool,
-  root: AppStateStore.AppState | null,
+  root: chat.RootWindow | null,
   chatBoot: bool,
   plainWhy: string,
   landing: Landing | null
@@ -512,6 +512,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
     let window = f.root
     if (landing.kind == "new" && window != null) {
       Chat.presentRoot(window)
+      Chat.watch()
     }
   }
   return landing
@@ -586,7 +587,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
         visitConcourse(f)
       }
     }
-    if (changed && !f.overChat && (f.landing == null || f.landing?.kind == "new")) {
+    if (!f.overChat && (changed || !chat.rootFits(f.root)) && (f.landing == null || f.landing?.kind == "new")) {
       f.root = Chat.prepareRoot()
     }
     if (f.landing == null) {

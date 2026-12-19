@@ -53,6 +53,38 @@ type WindowHandoff = { kind: "closed" } | { kind: "switch" } | { kind: "bind", w
 
 let handoff: WindowHandoff = { kind: "closed" }
 
+type RootWindow = { window: Screen, draw: renderer.Draw | null, modes: string }
+
+function makeWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): Screen {
+  return { state, previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
+}
+
+function prepareRootWindow(state: AppStateStore.AppState, capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): RootWindow uses screen, shell, files, clock {
+  let window = makeWindow(state, capture, pointerShape, system, xtermJs, keyboard)
+  const now = clock.now()
+  const print = pendingInput.fingerprint(state.composer)
+  window.draft = { seen: print, changedAt: now, saved: print }
+  const draw = renderer.prepare(window, now)
+  return { window, draw, modes: entered(keyboard, capture, system, false) }
+}
+
+function rootFits(root: RootWindow | null): bool uses screen {
+  return root != null && root.window.columns == screen.columns() && root.window.rows == screen.rows()
+}
+
+door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
+  handoff = { kind: "closed" }
+  fromSplash = false
+  app = root.window
+  born += 1
+  inputStage = "root"
+  screen.write(root.modes)
+  const draw = root.draw
+  if (draw != null) {
+    renderer.present(draw, now)
+  }
+}
+
 door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell {
   const prior = handoff
   handoff = { kind: "closed" }
@@ -69,7 +101,7 @@ door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: 
     screen.write(entered(keyboard, capture, system, !fromSplash))
   }
   fromSplash = false
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
+  app = makeWindow(AppStateStore.getDefaultAppState(), capture, pointerShape, system, xtermJs, keyboard)
   born += 1
   inputStage = "unmounted"
   return true
@@ -79,7 +111,7 @@ door function generation(): int {
   return born
 }
 
-door function dressed(state: AppStateStore.AppState, now: int, stage: "root" | "session"): bool uses screen, clock, files, shell {
+door function dressed(state: AppStateStore.AppState, now: int): bool uses screen, clock, files, shell {
   if (app == null) {
     return false
   }
@@ -91,7 +123,7 @@ door function dressed(state: AppStateStore.AppState, now: int, stage: "root" | "
   } else {
     app.state = state
   }
-  inputStage = stage
+  inputStage = "session"
   const print = pendingInput.fingerprint(state.composer)
   app.draft = { seen: print, changedAt: now, saved: print }
   renderer.paint(app, now)
