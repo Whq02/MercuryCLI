@@ -74,7 +74,8 @@ function verdict(sources: string[], given: Map<string, string>, target: schema.T
     return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing, doors: [] }
   }
   t.whole = true
-  const answer = freshcheck.review(t, prior, timing)
+  t.reviewing = true
+  const answer = arena freshcheck.review(t, prior, timing)
   if (answer.lacks != "") {
     return program(sources, given, target, runtime, true, false, false, false, timing)
   }

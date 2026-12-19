@@ -7,6 +7,7 @@ function file(mut t: schema.Tree, mut b: schema.Table, unit: int) {
     const id = declaration(t)
     syntax.end(t)
     if (t.error == "") {
+      if (t.reviewing) { freshcheck.signature(t, id, from) }
       bindings.root(t, b, id, unit)
     }
   }

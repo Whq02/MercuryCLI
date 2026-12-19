@@ -1,4 +1,4 @@
-type Receipt = { files: schema.Source[], starts: int[], links: string[], faces: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
+type Receipt = { files: schema.Source[], starts: int[], links: string[], faces: Map<string, string>[], observed: string[], bodies: int[], changing: Map<int, bool>, shared: Map<int, bool>, changed: Map<int, bool>, waits: Map<int, bool>, floated: Map<int, int>, inferred: Map<int, string> }
 
 type Sources = { before: schema.Source[], now: schema.Source[] }
 
@@ -56,50 +56,94 @@ function part(text: string, from: int, to: int): string {
   return text.slice(from, to)
 }
 
-function surface(t: schema.Tree, parsed: int, count: int, spans: int[]): string[] {
-  let faces: string[] = []
-  let pos = 0
-  for (let unit = 0; unit < count; unit += 1) {
-    const text = t.files[unit].text
-    let at = 0
-    let parts: string[] = []
-    while (pos < spans.length && spans[pos] == unit) {
-      const head = part(text, at, spans[pos + 1])
-      parts.push(`${head.length}:${head}`)
-      at = spans[pos + 2] + 1
-      pos += 3
-    }
-    const last = part(text, at, text.length)
-    parts.push(`${last.length}:${last}`)
-    faces.push(parts.join(""))
+function signature(mut t: schema.Tree, id: int, first: int) {
+  if (t.nodes[id].tag == tag.FN && t.nodes[id].kids[3] >= 0) {
+    const end = (t.nodes[t.nodes[id].kids[3]].tok >> 3) - t.start
+    t.signatures.set(id, part(t.src, (t.tokens[first] >> 27) - t.start, end))
+  } else if (t.cursor < t.ready) {
+    t.signatures.set(id, part(t.src, (t.tokens[first] >> 27) - t.start, (t.tokens[t.cursor] >> 27) - t.start))
+  } else {
+    t.signatures.set(id, t.src.slice((t.tokens[first] >> 27) - t.start, t.src.length))
   }
-  let previous = -1
-  let signatures: string[] = []
+}
+
+function contract(t: schema.Tree, id: int, head: string, unit: int, mut features: Map<string, string>[]): string {
+  if (t.nodes[id].tag != tag.TYPE_DECL || ast.typeDeclNullable(t, id)) { return head }
+  const arms = ast.typeDeclArms(t, id)
+  if (arms.length != 1 || t.nodes[arms[0]].tag != tag.ARM || t.nodes[arms[0]].target != "") { return head }
+  let required: string[] = []
+  for (const field of t.nodes[arms[0]].kids) {
+    const ty = t.nodes[field].ty
+    const key = t.nodes[field].text
+    const value = t.types[ty]
+    if (t.nodes[field].target == typekey.OMITTED) {
+      features[unit].set(syntax.named(t.nodes[id].text, key), value)
+    } else {
+      required.push(`${key}:${value.length}:${value}`)
+    }
+  }
+  return `record:${required.join(";")}`
+}
+
+function observes(text: string, types: string, module: string, name: string): bool {
+  const dot = name.indexOf(".")
+  if (dot < 0) { return mentioned(types, syntax.named(module, name)) }
+  return mentioned(types, syntax.named(module, name.slice(0, dot))) && mentioned(text, name.slice(dot + 1, name.length))
+}
+
+function surface(t: schema.Tree, parsed: int, count: int): Map<string, string>[] {
+  let faces: Map<string, string>[] = []
+  for (let unit = 0; unit < count; unit += 1) { faces.push(new Map()) }
   for (const id of t.roots) {
-    if (id < parsed && t.nodes[id].tag == tag.FN) {
+    if (id < parsed && t.signatures.has(id)) {
       const unit = syntax.unit(t, t.nodes[id].tok)
       if (unit < count) {
-        if (previous != unit) {
-          if (previous >= 0) { faces[previous] = faces[previous] + signatures.join("") }
-          signatures = []
-          previous = unit
+        let head = contract(t, id, t.signatures[id], unit, faces)
+        if (t.nodes[id].tag == tag.FN) {
+          let flags = ""
+          for (const parameter of t.nodes[t.nodes[id].kids[0]].kids) {
+            flags = flags + (t.nodes[parameter].tag == tag.MUT_PARAM ? "m" : "v") + (closures.shared(t, parameter) ? "c" : "-")
+          }
+          head += `;${flags}:${needs.failures(t, id).join("|")}`
         }
-        let flags = ""
-        for (const parameter of t.nodes[t.nodes[id].kids[0]].kids) {
-          flags = flags + (t.nodes[parameter].tag == tag.MUT_PARAM ? "m" : "v") + (closures.shared(t, parameter) ? "c" : "-")
-        }
-        const failures = needs.failures(t, id).join("|")
-        signatures.push(`;${flags}:${failures.length}:${failures}`)
+        const name = t.nodes[id].text
+        const old = faces[unit].get(name)
+        faces[unit].set(name, (old == null ? "" : old) + `${head.length}:${head}`)
       }
     }
   }
-  if (previous >= 0) { faces[previous] = faces[previous] + signatures.join("") }
   return faces
+}
+
+function observed(t: schema.Tree, parsed: int, count: int): string[] {
+  let types: Map<int, bool>[] = []
+  for (let i = 0; i < count; i += 1) { types.push(new Map()) }
+  let unit = 0
+  for (let id = 0; id < parsed; id += 1) {
+    const ty = t.nodes[id].ty
+    if (ty > 0 && ty < t.types.length && t.nodes[id].tok >= 0) {
+      const at = t.nodes[id].tok >> 3
+      while (unit + 1 < count && t.starts[unit + 1] <= at) { unit += 1 }
+      if (t.starts[unit] > at) { unit = syntax.unit(t, t.nodes[id].tok) }
+      if (!t.currentFiles.has(unit) && !types[unit].has(ty)) { types[unit].set(ty, true) }
+    }
+  }
+  let result: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    if (t.currentFiles.has(i)) {
+      result.push(t.priorUses[i])
+    } else {
+      let names: string[] = []
+      for (const ty of types[i].keys()) { names.push(t.types[ty]) }
+      result.push(names.join("\n"))
+    }
+  }
+  return result
 }
 
 function record(t: schema.Tree, parsed: int, sourceCount: int): Receipt {
   const spans = bodies(t, parsed, sourceCount)
-  return { files: t.files.slice(0, sourceCount), starts: t.starts, links: dependencies(t, parsed, sourceCount), faces: surface(t, parsed, sourceCount, spans), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
+  return { files: t.files.slice(0, sourceCount), starts: t.starts, links: dependencies(t, parsed, sourceCount), faces: surface(t, parsed, sourceCount), observed: observed(t, parsed, sourceCount), bodies: spans, changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
 }
 
 function batch(tree: Sources, job: Job): int[] {
@@ -135,11 +179,27 @@ function edits(tree: Sources): Map<int, bool> uses clock {
   return dirty
 }
 
+function mentioned(text: string, wanted: string): bool {
+  if (wanted == "") { return true }
+  let at = text.indexOf(wanted)
+  while (at >= 0) {
+    const end = at + wanted.length
+    if ((at == 0 || !probe.word(text.charCodeAt(at - 1))) && (end == text.length || !probe.word(text.charCodeAt(end)))) { return true }
+    const next = text.slice(end, text.length).indexOf(wanted)
+    at = next < 0 ? -1 : end + next
+  }
+  return false
+}
+
 function invalidated(old: Receipt, fresh: Receipt, mut dirty: Map<int, bool>): bool {
-  if (old.files.length != fresh.files.length) { return false }
-  let changed: Map<int, bool> = new Map()
+  let changed: Map<int, string[]> = new Map()
   for (const unit of dirty.keys()) {
-    if (old.faces[unit] != fresh.faces[unit]) { changed.set(unit, true) }
+    let names: string[] = []
+    for (const name of old.faces[unit].keys()) {
+      const head = fresh.faces[unit].get(name)
+      if (head == null || head != old.faces[unit][name]) { names.push(name) }
+    }
+    if (names.length > 0) { changed.set(unit, names) }
   }
   if (changed.size == 0) { return false }
   const before = dirty.size
@@ -147,8 +207,19 @@ function invalidated(old: Receipt, fresh: Receipt, mut dirty: Map<int, bool>): b
     const pieces = line.split("\t")
     const user = parseInt(pieces[0])
     const used = parseInt(pieces[2])
-    if (user != null && used != null && user < old.files.length && changed.has(used)) {
-      dirty.set(user, true)
+    if (user != null && used != null && user < old.files.length && !dirty.has(user) && changed.has(used)) {
+      for (const name of changed[used]) {
+        const dot = name.indexOf(".")
+        const sought = dot < 0 ? name : name.slice(dot + 1, name.length)
+        if (mentioned(old.files[user].text, sought)) { dirty.set(user, true) }
+      }
+    }
+  }
+  for (const unit of changed.keys()) {
+    for (const name of changed[unit]) {
+      for (let i = 0; i < old.files.length; i += 1) {
+        if (!dirty.has(i) && observes(old.files[i].text, old.observed[i], old.files[unit].name, name)) { dirty.set(i, true) }
+      }
     }
   }
   return dirty.size > before
@@ -175,6 +246,7 @@ function translated(facts: Map<int, bool>, previous: int[], offsets: int[]): Map
 }
 
 function apply(mut t: schema.Tree, old: Receipt, dirty: Map<int, bool>) {
+  t.priorUses = old.observed
   let offsets: int[] = []
   let start = 0
   for (let i = 0; i < t.files.length; i += 1) {
