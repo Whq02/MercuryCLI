@@ -10,6 +10,26 @@ function builtinCommands(): Command[] {
   return commandList.COMMANDS
 }
 
+function isCommandEnabled(command: Command): bool uses files, shell {
+  if ((command.needsConcourse ?? false) && surfaceRoute.chatOnlyBoot()) {
+    return false
+  }
+  switch (command.name) {
+    case "compact": return flagRegistry.flagEnabled("MERCURY_COMPACT")
+    case "health": return flagRegistry.flagEnabled("MERCURY_HEALTH_COMMAND")
+    case "crew": return crewIdentity.crewDirectoryEnabled()
+    case "logout": return flagRegistry.flagEnabled("MERCURY_LOGOUT_COMMAND")
+    case "feedback": return flagRegistry.flagEnabled("MERCURY_FEEDBACK_COMMAND") && flagRegistry.flagEnabled("MERCURY_BUG_COMMAND") && !privacyLevel.isEssentialTrafficOnly()
+    case "samples": return sampleContracts.samplesEnabled()
+    case "browser": return flagRegistry.flagEnabled("MERCURY_BROWSER")
+    case "daemon": return flagRegistry.flagEnabled("MERCURY_DAEMON_UI")
+    case "workbench": return workbenchContracts.workbenchEnabled()
+    case "computerpilot": return companionData.computerCompanionId() != null && companionScreen.companionScreen().state == "ok"
+    case "logins": return flagRegistry.flagEnabled("MERCURY_LOGIN_COMMAND")
+  }
+  return true
+}
+
 function commandSeat(command: Command): CommandSeat {
   if (command.type == "local-jsx") {
     return "screen"
@@ -96,7 +116,7 @@ function getCommands(cwd: string): Command[] uses files, shell {
   const ready = (skills: loadSkillsDir.Skill[]): Command[] => skills.filter(skill => !kitGovernance.kitDropsCommand(kit, skill)).map(skill => skillCommand(kitGovernance.withKitSkillMark(kit, skill)))
   let base: Command[] = []
   let names: string[] = []
-  for (const command of ready(prompt).concat(commandList.COMMANDS)) {
+  for (const command of ready(prompt).concat(commandList.COMMANDS.filter(command => isCommandEnabled(command)))) {
     if (!names.includes(command.name)) {
       names.push(command.name)
       base.push(command)

@@ -1,25 +1,25 @@
 const TAB_IDS = ["general", "commands", "custom-commands", "shortcuts"]
 
-type State = { tab: int, headerFocused: bool, nav: useSelectNavigation.NavigationState, scroll: int }
+type State = { tab: int, headerFocused: bool, nav: useSelectNavigation.NavigationState, scroll: int, commands: commands.Command[] }
 
 type Pressed = { state: State | null, stage: string }
 
 type Laid = { body: string[], focusRow: int, listed: useSelectNavigation.Option[], nav: useSelectNavigation.NavigationState, visibleCount: int }
 
-function selected(tab: int): State {
-  return { tab: Tabs.wrapped(tab, TAB_IDS.length), headerFocused: true, nav: { focused: -1, visibleFromIndex: 0, visibleToIndex: 0 }, scroll: 0 }
+function selected(listed: commands.Command[], tab: int): State {
+  return { tab: Tabs.wrapped(tab, TAB_IDS.length), headerFocused: true, nav: { focused: -1, visibleFromIndex: 0, visibleToIndex: 0 }, scroll: 0, commands: listed }
 }
 
-function open(): State {
-  return selected(0)
+function open(listed: commands.Command[]): State {
+  return selected(listed, 0)
 }
 
 function budgetOf(rows: int): int {
   return min(max(rows / 2, min(rows - 6, 30)), max(rows - 6, 1))
 }
 
-function listedOf(tab: int, columns: int): useSelectNavigation.Option[] {
-  return tab == 1 ? helpCommands.options(commands.builtinCommands().filter(command => !command.isHidden), columns) : []
+function listedOf(s: State, columns: int): useSelectNavigation.Option[] {
+  return s.tab == 1 ? helpCommands.options(s.commands, columns) : []
 }
 
 function innerOf(facts: useComposerState.Facts, columns: int): int {
@@ -29,7 +29,7 @@ function innerOf(facts: useComposerState.Facts, columns: int): int {
 function laid(s: State, facts: useComposerState.Facts, columns: int, termRows: int): Laid {
   const inner = innerOf(facts, columns)
   const visibleCount = helpCommands.visibleCountOf(budgetOf(termRows))
-  const listed = listedOf(s.tab, columns)
+  const listed = listedOf(s, columns)
   const nav = s.nav.visibleToIndex == 0 ? useSelectNavigation.createNavigationState(listed, visibleCount, -1) : s.nav
   let body = [Tabs.header(TAB_IDS, s.tab, s.headerFocused, "helptab"), ""]
   let focusRow = -1
@@ -110,17 +110,17 @@ function press(s: State, key: keys.Key, facts: useComposerState.Facts, columns: 
     return { state: null, stage: "" }
   }
   if ((key.name == "tab" && !key.shift) || key.name == "right") {
-    return { state: selected(s.tab + 1), stage: "" }
+    return { state: selected(s.commands, s.tab + 1), stage: "" }
   }
   if ((key.name == "tab" && key.shift) || key.name == "left") {
-    return { state: selected(s.tab - 1), stage: "" }
+    return { state: selected(s.commands, s.tab - 1), stage: "" }
   }
   const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
   if (s.tab == 0 || s.tab == 3) {
     const bodyCap = bodyCapOf(centerOf(s, facts, false, ""), facts, columns, slotRows)
     if (l.body.length <= bodyCap) {
       const delta = key.name == "down" || key.name == "pagedown" ? 1 : (key.name == "up" || key.name == "pageup" ? -1 : 0)
-      return { state: delta == 0 ? s : selected(s.tab + delta), stage: "" }
+      return { state: delta == 0 ? s : selected(s.commands, s.tab + delta), stage: "" }
     }
     const capped = bodyCapOf(centerOf(s, facts, true, ""), facts, columns, slotRows)
     if (action == null) {
@@ -170,9 +170,9 @@ function press(s: State, key: keys.Key, facts: useComposerState.Facts, columns: 
 
 function clicked(s: State, verb: string, index: int): State {
   if (verb == "helptab") {
-    return selected(index)
+    return selected(s.commands, index)
   }
-  const listed = listedOf(s.tab, 80)
+  const listed = listedOf(s, 80)
   if (s.headerFocused || index < 0 || index >= listed.length || listed[index].disabled) {
     return s
   }

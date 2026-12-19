@@ -59,7 +59,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 ## Slash commands (seen with `drive NAME '/cmd\r' --ours=--chat`, beside today's --chat)
 
-- /help · /help · screen/help, screen/composer/ComposerHelpMenu · equal (d15759b1): strip hint, ctrl+t, ctrl+x s, ctrl+z, deck chips
+- /help · /help, tab ↑↓ → esc · screen/help, screen/composer/ComposerHelpMenu · equal (d15759b1): strip hint, ctrl+t, ctrl+x s, ctrl+z, deck chips; the commands tab and the slash menu list only the commands enabled here, as today's isEnabled (/samples hidden without MERCURY_SAMPLES)
 - /diff · /diff · commands/diff, screen/diff · equal (d15759b1)
 - /runs · /runs · commands/runs · equal (cbc21932)
 - /memory, /agents, /mcp, /palette, /browse, /sessions, /copy, /title · each typed alone · commands/* · equal (405c0012)
