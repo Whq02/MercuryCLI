@@ -130,6 +130,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     return 0
   }
   startupProfiler.profileCheckpoint("cli_entry")
+  wrap.joinWith(terminalTextCells.terminalTextCells().joinerCells)
   if (given.at(0) == localEngineIdentity.ENGINE_FLAG) {
     return localEngineMain.runLocalEngine(given.slice(1))
   }

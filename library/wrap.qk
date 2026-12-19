@@ -2,6 +2,8 @@ type Flow = { source: string, room: int, rows: string[], parts: string[], used: 
 
 type Continued = { kind: "" | "word" | "cut", column: int }
 
+let joining = 0
+
 const RESET = "\x1b[0m"
 const UNLINK = "\x1b]8;;\x1b\\"
 const BLANKS = "        "
@@ -299,7 +301,24 @@ function measure(text: string, at: int, end: int): int {
   if (c < 128 && end == at + 1) {
     return c < 32 || c == 127 ? 0 : 1
   }
-  return cells.cluster(text, at, end)
+  return cells.cluster(text, at, end, joined(text, at, end) ? joinerCells() : 0)
+}
+
+function joined(text: string, at: int, end: int): bool {
+  for (let i = at; i + 3 <= end && i + 3 <= text.length; i += 1) {
+    if (text.charCodeAt(i) == 0xE2 && text.charCodeAt(i + 1) == 0x80 && (text.charCodeAt(i + 2) == 0x8C || text.charCodeAt(i + 2) == 0x8D)) {
+      return true
+    }
+  }
+  return false
+}
+
+door function joinerCells(): int {
+  return joining
+}
+
+door function joinWith(cells: int) {
+  joining = cells
 }
 
 function blank(text: string, at: int): bool {

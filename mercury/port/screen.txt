@@ -1069,7 +1069,7 @@ src/screen/chat/useComputerPilot.ts -> mercury/screen/chat/useComputerPilot.qk (
 src/screen/app-state/vitalsBus.ts -> mercury/screen/app-state/vitalsBus.qk (refreshed by one job: every 15 s, or half a second after a poke; the compact work count reads its sessions glance)
 src/screen/copyedit/CopyeditPanel.tsx -> mercury/screen/copyedit/CopyeditPanel.qk (a settings popup with its own frame; its download runs in a job of its own, esc stops it; /copyedit opens it with CopyeditPanel.open)
 src/screen/model-picker/ModelPicker.tsx -> mercury/screen/model-picker/ModelPicker.qk (meta+p's picker, a modal over the composer; the choice goes through /model's select with its transition card)
-src/screen/renderer/terminal-session/terminalTextCells.ts -> mercury/screen/renderer/terminal-session/terminalTextCells.qk (joinerCells is read by nobody yet: library/cells.qk counts a lone joiner 0 cells on every terminal)
+src/screen/renderer/terminal-session/terminalTextCells.ts -> mercury/screen/renderer/terminal-session/terminalTextCells.qk (joinerCells is given to library/wrap.qk at start; a cluster holding a joiner is measured with it, and the compositor writes a joined cluster wider than 2 part by part)
 src/screen/renderer/bidi.ts -> mercury/screen/renderer/bidi.qk (on library/unicodeBidi.qk and library/arabic.qk)
 src/screen/renderer/arabicPresentationForms.json -> library/arabic.qk
 src/screen/renderer/terminalBidiFrame.ts -> mercury/screen/renderer/terminalBidiFrame.qk (a frame row is cut into cells by its styles and links and written again in visual order)

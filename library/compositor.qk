@@ -175,7 +175,10 @@ function anchored(row: string, width: int, measured: Measured): string {
     }
     const end = wrap.step(row, at)
     const cells = wrap.measure(row, at, end)
-    if (cells == 2 && column + 2 < width && widthMayDisagree(row.slice(at, end), cells, measured)) {
+    if (cells > 2 && wrap.joined(row, at, end) && wrap.joinerCells() > 0) {
+      out += `${row.slice(from, at)}${parted(row, at, end, column)}\x1b[${column + cells + 1}G`
+      from = end
+    } else if (cells == 2 && column + 2 < width && widthMayDisagree(row.slice(at, end), cells, measured)) {
       out += `${row.slice(from, at)}\x1b[${column + 2}G \x1b[${column + 1}G${row.slice(at, end)}\x1b[${column + 3}G`
       from = end
     }
@@ -183,6 +186,32 @@ function anchored(row: string, width: int, measured: Measured): string {
     at = end
   }
   return from == 0 ? row : out + row.slice(from)
+}
+
+function parted(row: string, at: int, end: int, column: int): string {
+  let out = ""
+  let col = column
+  let from = at
+  let i = at
+  while (i <= end) {
+    const joiner = wrap.joined(row, i, i + 3)
+    if (i == end || joiner) {
+      if (i > from) {
+        out += `\x1b[${col + 1}G${row.slice(from, i)}`
+        col += cells.columns(row, from, i)
+      }
+      if (i == end) {
+        break
+      }
+      out += `\x1b[${col + 1}G${row.slice(i, i + 3)}`
+      col += wrap.joinerCells()
+      i += 3
+      from = i
+      continue
+    }
+    i = utf8.next(row, i)
+  }
+  return out
 }
 
 function textWidthClass(cluster: string, cells: int): string {
