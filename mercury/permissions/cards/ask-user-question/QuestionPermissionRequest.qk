@@ -1,7 +1,7 @@
 const ASK_USER_QUESTION = "AskUserQuestion"
 const MIN_CONTENT_HEIGHT = 12
 
-type Op = { kind: "draft" | "commit" | "note" | "navigate" | "submit" | "discuss" | "cancel", questionId: string, value?: interviewContracts.InterviewAnswerValue, note?: string }
+type Op = { kind: "draft" | "commit" | "note" | "navigate" | "submit" | "discuss" | "cancel" | "attach" | "detach", questionId: string, value?: interviewContracts.InterviewAnswerValue, note?: string, ref?: interviewContracts.InterviewContextRef, refId?: string, paste?: string }
 
 type State = { session: interviewContracts.InterviewSessionState, ops: Op[], seq: int, inTextInput: bool, reviewFocus: string, editReturn: string, shown: string, view: QuestionView.State, review: Select.State }
 
@@ -96,7 +96,7 @@ function context(s: State, questions: interviewContracts.InterviewQuestion[], in
   const q = questions[index]
   const qs = s.session.questions.get(q.id)
   const size = contentSize(questions, rows)
-  return { question: q, questions, index, answers: answersOf(s.session, questions), state: qs == null ? questionState.empty() : questionState.projectQuestionState(qs), hideSubmitTab: hideSubmitTab(questions), contentHeight: size[0], contentWidth: size[1], inTextInput: s.inTextInput, editor, columns, rows }
+  return { question: q, questions, index, images: imageIds(s.session, q.id), answers: answersOf(s.session, questions), state: qs == null ? questionState.empty() : questionState.projectQuestionState(qs), hideSubmitTab: hideSubmitTab(questions), contentHeight: size[0], contentWidth: size[1], inTextInput: s.inTextInput, editor, columns, rows }
 }
 
 function reviewOptions(s: State, questions: interviewContracts.InterviewQuestion[]): optionMap.SelectOption[] {
@@ -130,6 +130,12 @@ function start(): State {
 
 function eventOf(op: Op, eventId: string): interviewContracts.InterviewEvent {
   const base: interviewContracts.InterviewEvent = { kind: "navigated", eventId, atMs: 0 }
+  if (op.kind == "attach") {
+    return { ...base, kind: "context-attached", questionId: op.questionId, ref: op.ref }
+  }
+  if (op.kind == "detach") {
+    return { ...base, kind: "context-detached", refId: op.refId }
+  }
   if (op.kind == "draft") {
     return { ...base, kind: "answer-drafted", questionId: op.questionId, value: op.value }
   }
@@ -154,6 +160,65 @@ function eventOf(op: Op, eventId: string): interviewContracts.InterviewEvent {
 function applied(s: State, op: Op): State {
   const seq = s.seq + 1
   return { ...s, seq, ops: [...s.ops, op], session: interviewContracts.foldInterviewShared(s.session, eventOf(op, `ie_card_${seq}`)) }
+}
+
+function imageIds(session: interviewContracts.InterviewSessionState, questionId: string): int[] {
+  let ids: int[] = []
+  for (const ref of session.context) {
+    if (ref.kind != "image" || (session.contextScope.get(ref.refId) ?? questionId) != questionId) continue
+    const id = interviewController.imageRefNumericId(ref.refId)
+    if (id != null) ids.push(id)
+  }
+  return ids
+}
+
+function editingOther(s: State): bool {
+  return !isReview(s) && s.inTextInput && s.view.other && !s.view.footer && !s.view.submitFocused && !s.view.preview.inNotes
+}
+
+function attached(s: State, questionId: string, id: int, label: string): State {
+  const ref: interviewContracts.InterviewContextRef = { refId: `image:${id}`, kind: "image", label }
+  const next = applied(s, { kind: "attach", questionId, ref })
+  return { ...next, view: { ...next.view, emptyOtherHint: false, imageError: "" } }
+}
+
+function largeNote(s: State, text: string): State {
+  const id = s.session.focus ?? ""
+  const hash = pasteStore.hashPastedText(text)
+  const lines = promptHistory.getPastedTextRefNumLines(text)
+  const ref: interviewContracts.InterviewContextRef = { refId: `paste:${hash}`, kind: "large-paste", label: `Pasted text · ${lines} lines` }
+  const next = applied(s, { kind: "attach", questionId: id, ref, paste: text })
+  const existing = s.view.preview.notes.text
+  const marker = `[Pasted context: ${lines} lines]`
+  return edited(next, existing == "" ? marker : `${existing} ${marker}`)
+}
+
+function imageKey(s: State, key: keys.Key, action: string, system: string): State | null {
+  const questionId = s.session.focus ?? ""
+  const ids = imageIds(s.session, questionId)
+  if (ids.length == 0) return null
+  const index = s.view.imageIndex ?? -1
+  const other = questionState.OTHER_OPTION_VALUE
+  const value = s.session.questions.get(questionId)?.question?.multiSelect == true ? SelectMulti.textOf(s.view.multi, other) : Select.textOf(s.view.single, other)
+  let selected = index
+  let next = s
+  if (action == "attachments:remove" && (index >= 0 || value == "")) {
+    const remove = index >= 0 ? index : ids.length - 1
+    next = applied(s, { kind: "detach", questionId, refId: `image:${ids[remove]}` })
+    selected = min(index, ids.length - 2)
+  } else if (index < 0) {
+    if (key.name != "down" || key.ctrl || key.shift || key.alt) return null
+    selected = ids.length - 1
+  } else if (action == "attachments:exit" || key.name == "up") {
+    selected = -1
+  } else if (action == "attachments:next" || action == "attachments:previous") {
+    selected = (index + ids.length + (action == "attachments:next" ? 1 : -1)) % ids.length
+  } else if (key.name == "tab") {
+    return null
+  } else {
+    return s
+  }
+  return { ...next, view: { ...next.view, imageIndex: selected, imageSystem: system } }
 }
 
 function navigated(s: State, target: string): State {
@@ -308,6 +373,11 @@ function press(s: State, key: keys.Key, columns: int): Pressed {
     return pressReview(s, questions, key, columns)
   }
   const index = currentIndex(s, questions)
+  if (s.view.preview.inNotes && key.name == "paste") {
+    const text = composerDocument.normalizePastedInput(key.text)
+    if (text.length > imagePaste.PASTE_THRESHOLD) return { state: largeNote(s, text), answer: null, edit: null }
+    key = { ...key, text }
+  }
   const out = QuestionView.press(s.view, context(s, questions, index, "", columns, 0), key)
   return intended({ ...s, view: out.state }, questions[index], questions, out.intents, columns)
 }
@@ -367,7 +437,16 @@ function settle(answer: PermissionRequest.Answer, given: json.Value): Permission
   let out: interviewController.UpdatedInput | null = null
   for (const op of ops) {
     const value = op.value ?? { optionIds: [] }
-    if (op.kind == "draft") {
+    if (op.kind == "attach") {
+      const ref = op.ref
+      const paste = op.paste
+      if (ref != null) {
+        if (paste != null) pasteStore.storePastedText(promptHistory.historyHome(), pasteStore.hashPastedText(paste), paste)
+        interviewController.attachContext(ref, op.questionId)
+      }
+    } else if (op.kind == "detach") {
+      interviewController.detachContext(op.refId ?? "")
+    } else if (op.kind == "draft") {
       interviewController.draftAnswer(op.questionId, value)
     } else if (op.kind == "commit") {
       interviewController.commitAnswer(op.questionId, value)
@@ -384,5 +463,14 @@ function settle(answer: PermissionRequest.Answer, given: json.Value): Permission
     }
   }
   const settled = out
-  return settled == null ? answer : { ...answer, input: inputOf(given, settled) }
+  if (settled == null) return answer
+  let blocks: json.Value[] = []
+  for (const block of interviewController.buildContextBlocks(interviewStore.interviewSnapshot(), promptHistory.historyHome())) {
+    if (block.kind == "text") {
+      blocks.push(entryCodec.value({ type: "text", text: block.text }))
+    } else {
+      blocks.push(entryCodec.value({ type: "image", source: { type: "base64", media_type: block.media, data: block.data } }))
+    }
+  }
+  return { ...answer, input: inputOf(given, settled), contentBlocks: blocks }
 }

@@ -1,8 +1,8 @@
 type Intent = { kind: "update", labels: string[] | null, text: string | null } | { kind: "answer", labels: string[], multi: bool, text: string | null, advance: bool } | { kind: "tabNext" } | { kind: "tabPrevious" } | { kind: "cancel" } | { kind: "discuss" } | { kind: "textFocus", on: bool } | { kind: "editor", text: string }
 
-type Ctx = { question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, inTextInput: bool, editor: string, columns: int, rows: int }
+type Ctx = { images: int[], question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, inTextInput: bool, editor: string, columns: int, rows: int }
 
-type State = { key: string, footer: bool, other: bool, submitFocused: bool, emptyOtherHint: bool, wasSubmitFocused: bool, single: Select.State, multi: SelectMulti.State, preview: PreviewQuestionView.State }
+type State = { imageIndex?: int, imageError?: string, imageSystem?: string, key: string, footer: bool, other: bool, submitFocused: bool, emptyOtherHint: bool, wasSubmitFocused: bool, single: Select.State, multi: SelectMulti.State, preview: PreviewQuestionView.State }
 
 type Pressed = { state: State, intents: Intent[] }
 
@@ -17,7 +17,7 @@ function optionsOf(ctx: Ctx): optionMap.SelectOption[] {
     const option = q.options[i]
     out.push({ ...optionMap.textOption(option.label, option.label, option.description), indexLabel: "" })
   }
-  out.push({ ...optionMap.inputOption(questionState.OTHER_OPTION_VALUE, "Other", q.multiSelect ? "Type something" : "Type something.", ctx.state.textInputValue), indexLabel: "" })
+  out.push({ ...optionMap.inputOption(questionState.OTHER_OPTION_VALUE, "Other", q.multiSelect ? "Type something" : "Type something.", ctx.state.textInputValue), indexLabel: "", allowEmptySubmitToCancel: ctx.images.length > 0 })
   return out
 }
 
@@ -119,7 +119,7 @@ function pressSingle(s: State, ctx: Ctx, key: keys.Key): Pressed {
   } else if (out.event == "emptyInputSubmit") {
     next = { ...next, emptyOtherHint: true }
   } else if (out.event == "typed") {
-    next = { ...next, emptyOtherHint: false }
+    next = { ...next, emptyOtherHint: false, imageError: "" }
     intents.push({ kind: "update", labels: null, text: Select.textOf(out.state, out.value) })
   }
   return { state: next, intents }
@@ -134,7 +134,7 @@ function pressMulti(s: State, ctx: Ctx, key: keys.Key): Pressed {
   let intents: Intent[] = []
   const typed = out.typed
   if (typed != null) {
-    next = { ...next, emptyOtherHint: false }
+    next = { ...next, emptyOtherHint: false, imageError: "" }
     intents.push({ kind: "update", labels: null, text: typed })
   }
   const after = SelectMulti.focusedValue(out.state, p.options)
@@ -216,6 +216,36 @@ function discussFooter(number: int, focused: bool, width: int): string[] {
   return [Divider.Divider(width, theme.inactive, "\u{2500}", 0, ""), focused ? `${color.paint("\u{276f}", theme.suggestion)} ${color.paint(words, theme.suggestion)}` : `  ${words}`]
 }
 
+function imageRows(s: State, ctx: Ctx): string[] {
+  if (!s.other || s.footer || s.submitFocused) return []
+  const indent = compositor.spaces(`${ctx.question.options.length + 1}`.length + 4)
+  const index = s.imageIndex ?? -1
+  let rows: string[] = []
+  if (ctx.images.length > 0) {
+    let chips: string[] = []
+    for (let i = 0; i < ctx.images.length; i += 1) {
+      chips.push(style.paint(promptHistory.formatImageRef(ctx.images[i]), { ...ThemedText.dim(), inverse: i == index }))
+    }
+    rows.push(indent + chips.join(" "))
+    let hint = "(press ↓ to select images)"
+    if (index >= 0) {
+      const system = s.imageSystem ?? ""
+      let actions: string[] = []
+      if (ctx.images.length > 1) {
+        actions.push(shortcutFormat.getShortcutDisplay("attachments:next", "Attachments", "→", system) + " next")
+        actions.push(shortcutFormat.getShortcutDisplay("attachments:previous", "Attachments", "←", system) + " previous")
+      }
+      actions.push(shortcutFormat.getShortcutDisplay("attachments:remove", "Attachments", "backspace", system) + " remove")
+      actions.push(shortcutFormat.getShortcutDisplay("attachments:exit", "Attachments", "esc", system) + " cancel")
+      hint = actions.join(" · ")
+    }
+    rows.push(indent + ThemedText.dimColor(hint))
+  }
+  const error = s.imageError ?? ""
+  if (error != "") rows.push(indent + color.paint(error, useMercuryTokens.tokens().failure))
+  return rows
+}
+
 function QuestionView(s: State, ctx: Ctx): string[] {
   if (hasPreview(ctx.question)) {
     return PreviewQuestionView.PreviewQuestionView(s.preview, ctx)
@@ -223,6 +253,6 @@ function QuestionView(s: State, ctx: Ctx): string[] {
   const theme = useMercuryTokens.theme()
   const width = ctx.columns
   const listed = ctx.question.multiSelect ? SelectMulti.view(s.multi, multiProps(s, ctx), ctx.columns, width) : Select.view(s.single, singleProps(s, ctx), ctx.columns, width)
-  const content = ["", ...listed, ...discussFooter(ctx.question.options.length + 2, s.footer, width), "", color.paint(helpLine(s, ctx), theme.inactive)]
+  const content = ["", ...listed, ...imageRows(s, ctx), ...discussFooter(ctx.question.options.length + 2, s.footer, width), "", color.paint(helpLine(s, ctx), theme.inactive)]
   return [Divider.Divider(width, theme.inactive, "\u{2500}", 0, ""), QuestionNavigationBar.QuestionNavigationBar(ctx.questions, ctx.index, ctx.answers, ctx.hideSubmitTab, width), "", ...title(ctx.question.text, width), ...filled(content, ctx.contentHeight)]
 }

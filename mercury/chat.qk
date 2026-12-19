@@ -12,7 +12,7 @@ type Completing = { input: string, at: int }
 
 type Drafted = { seen: string, changedAt: int, saved: string }
 
-type Imaging = { kind: "chord" | "empty" | "paths", text: string, at: int, prefix: string }
+type Imaging = { kind: "chord" | "empty" | "paths", text: string, at: int, prefix: string, ask?: string, questionId?: string }
 
 type TypedLine = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent>, landingId?: string }
 
@@ -288,7 +288,13 @@ door function imaging(): Imaging | null {
   }
   const wanted = app.imaging
   app.imaging = null
-  if (wanted != null) app.processingImage = wanted
+  const asking = app.state.composer.permission
+  const question = asking?.question
+  if (wanted != null && wanted.kind == "chord" && asking != null && question != null && QuestionPermissionRequest.editingOther(question)) {
+    app.processingImage = { ...wanted, ask: asking.ask.id, questionId: question.session.focus }
+  } else if (wanted != null) {
+    app.processingImage = wanted
+  }
   return wanted
 }
 
@@ -298,6 +304,23 @@ door function imagePasted(image: imagePaste.ImageWithDimensions, filename: strin
   }
   let before = app.state.composer
   const pending = app.processingImage
+  const askId = pending?.ask
+  if (askId != null) {
+    const asking = before.permission
+    const question = asking?.question
+    const questionId = pending?.questionId
+    if (asking == null || question == null || asking.ask.id != askId || questionId == null) return null
+    let nextId = before.nextPasteId
+    for (const ref of question.session.context) {
+      const prior = interviewController.imageRefNumericId(ref.refId)
+      if (prior != null) nextId = max(nextId, prior + 1)
+    }
+    const allocated = useComposerAttachments.allocatePasteId({ ...before, nextPasteId: nextId })
+    const id = allocated.id
+    const attached = QuestionPermissionRequest.attached(question, questionId, id, filename ?? "Pasted image")
+    app.state.composer = { ...allocated.composer, permission: { ...asking, question: attached } }
+    return { id, type: "image", content: image.base64, mediaType: image.mediaType, filename: filename ?? `image-${id}.png`, dimensions: image.dimensions, sourcePath }
+  }
   const caret = before.input.at
   if (pending != null && before.input.text.startsWith(pending.prefix)) {
     before.input.at = pending.at
@@ -326,12 +349,23 @@ door function imageSettled() {
 
 door function imageFailed(message: string, now: int) {
   if (app != null) {
+    const id = app.processingImage?.ask
+    if (id != null) {
+      const asking = app.state.composer.permission
+      const question = asking?.question
+      if (asking != null && asking.ask.id == id && question != null) {
+        const error = `Could not paste image from clipboard (${message}) — copy the image again and retry`
+        app.state.composer.permission = { ...asking, question: { ...question, view: { ...question.view, imageError: error } } }
+      }
+      return
+    }
     app.state.composer = useComposerAttachments.handleImageError(app.state.composer, message, now)
   }
 }
 
 door function noImage(told: bool, overSsh: bool, now: int) {
   if (app != null) {
+    if (app.processingImage?.ask != null) return
     app.state.composer = told ? useComposerAttachments.noImage(app.state.composer, overSsh, now) : { ...app.state.composer, pasting: false }
   }
 }
