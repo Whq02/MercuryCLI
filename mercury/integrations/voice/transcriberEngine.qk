@@ -1,17 +1,87 @@
-failure NotYet { asked: string }
-
 type TranscriptSegment = { text: string, startMs: int, endMs: int }
 
-type TranscriptAnswer = { text: string, ms: int, language: string, timedSegments: TranscriptSegment[] }
+type TranscriptAnswer = { text: string, ms: int, language: string, engine: "whisper" | "parakeet", timedSegments: TranscriptSegment[] }
 
-type Decode = { path: string, pcm: string, language: string, useGpu: bool }
+type Probe = { met: bool, missing: string[] }
 
-const ENGINE = "an on-device speech engine written in quicksilver that decodes ggml whisper and parakeet models, as today's whisper.cpp does from its native pack"
+const WORKER = carried("mercury/integrations/voice/transcriberEngine.cjs")
+const PROBE = "process.stdout.write(JSON.stringify(addon.cpuFloor()))"
+const CPU_FLOOR_HELPER_TIMEOUT_MS = 10000
+const WORKER_ANSWER_BYTES = 65536
 
-function engineAbsence(): string uses files {
-  return `this build carries no on-device transcriber for ${files.target()}`
+let loaded = ""
+
+door function probe(file: string) uses files, shell fails nativeLoader.NativeRefusal {
+  if (file == loaded) {
+    return
+  }
+  const answer = nativeLoader.exchange("whisper", PROBE, [], "", CPU_FLOOR_HELPER_TIMEOUT_MS)
+  const floor = json.parse<Probe>(answer) catch {
+    fail nativeLoader.NativeRefusal { note: "the on-device transcriber is held back: the helper process gave no answer" }
+  }
+  if (!floor.met) {
+    const missing = floor.missing.map(feature => feature.toUpperCase()).join(", ")
+    fail nativeLoader.NativeRefusal { note: `this CPU lacks ${missing} \u{2014} the on-device transcriber needs x86-64 with AVX2, FMA and F16C` }
+  }
+  loaded = file
 }
 
-function decode(asked: Decode): TranscriptAnswer fails NotYet {
-  fail NotYet { asked: `${ENGINE} (asked for ${asked.pcm.length / 32} ms of speech with ${asked.path})` }
+function launch(path: string, language: string, mode: string): int uses files, shell fails transcribe.TranscribeError {
+  return nativeLoader.open("whisper", WORKER, [path, language, "true", mode]) catch (e: nativeLoader.NativeRefusal) {
+    fail transcribe.TranscribeError { message: e.note }
+  }
+}
+
+function send(child: int, pcm: string) uses shell fails transcribe.TranscribeError {
+  shell.write(child, pcm) catch (e: shell.Closed) {
+    shell.stop(child)
+    fail transcribe.TranscribeError { message: "the on-device transcriber stopped" }
+  }
+}
+
+function receive(child: int, deadlineMs: int, late: string, cancelled: () => bool): string uses shell, clock fails transcribe.TranscribeError {
+  const until = clock.now() + deadlineMs
+  for (;;) {
+    const left = until - clock.now()
+    if (left <= 0 || cancelled()) {
+      shell.stop(child)
+      fail transcribe.TranscribeError { message: left <= 0 ? late : transcribe.CANCELLED }
+    }
+    try {
+      const result = shell.wait(child, Math.min(left, transcribe.DECODE_NAP))
+      if (result.code != 0) {
+        const note = result.stderr.trim()
+        fail transcribe.TranscribeError { message: note == "" ? "the on-device transcriber stopped" : note }
+      }
+      return result.stdout
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      fail transcribe.TranscribeError { message: "the on-device transcriber stopped" }
+    }
+  }
+}
+
+function finish(child: int, deadlineMs: int, late: string, cancelled: () => bool): TranscriptAnswer uses shell, clock fails transcribe.TranscribeError {
+  transcribe.held(1)
+  const result = receive(child, deadlineMs, late, cancelled) catch (e: transcribe.TranscribeError) {
+    transcribe.held(-1)
+    fail e
+  }
+  transcribe.held(-1)
+  return json.parse<TranscriptAnswer>(result) catch {
+    fail transcribe.TranscribeError { message: "the on-device transcriber did not return a transcript" }
+  }
+}
+
+function clip(path: string, language: string, pcm: string, deadlineMs: int, cancelled: () => bool): string uses files, shell, clock fails transcribe.TranscribeError {
+  const child = launch(path, language, "clip")
+  send(child, pcm)
+  const result = receive(child, deadlineMs, "its transcriber did not answer in time", cancelled)
+  if (result.length > WORKER_ANSWER_BYTES) {
+    fail transcribe.TranscribeError { message: "its transcriber answered with more than a transcript" }
+  }
+  const answer = json.parse<{ text: string }>(result) catch {
+    fail transcribe.TranscribeError { message: "its transcriber did not return a transcript" }
+  }
+  return answer.text
 }

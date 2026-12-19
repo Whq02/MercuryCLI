@@ -50,8 +50,11 @@ function findOnPath(name: string, env: Map<string, string>): string | null uses 
   return programs.resolveProgramInPath(name, env.get("PATH") ?? "", files.system())
 }
 
-function vendoredResolution(): CaptureBackendResolution uses files {
-  return { state: "none", note: `this build carries no voice pack for ${files.target()}`, tried: ["vendored"] }
+function vendoredResolution(): CaptureBackendResolution uses files, shell {
+  const pack = nativeLoader.resolve("voice") catch (e: nativeLoader.NativeRefusal) {
+    return { state: "none", note: e.note, tried: ["vendored"] }
+  }
+  return { state: "ok", kind: "vendored", detail: `vendored pack ${pack.record.version} ${optionalAdapters.hostPlatform()} (${pack.where})`, pinned: false }
 }
 
 function pathToolResolution(kind: CaptureBackendKind, env: Map<string, string>): CaptureBackendResolution uses files {
@@ -65,7 +68,7 @@ function pathToolResolution(kind: CaptureBackendKind, env: Map<string, string>):
   return { state: "ok", kind, detail: `${kind} on PATH (${found})`, pinned: false }
 }
 
-function resolutionOf(kind: CaptureBackendKind, env: Map<string, string>): CaptureBackendResolution uses files {
+function resolutionOf(kind: CaptureBackendKind, env: Map<string, string>): CaptureBackendResolution uses files, shell {
   return kind == "vendored" ? vendoredResolution() : pathToolResolution(kind, env)
 }
 
@@ -220,7 +223,7 @@ function wholeSamples(half: string, chunk: string): string[] {
   return [bytes.slice(0, whole), bytes.slice(whole)]
 }
 
-function recording(id: int, child: int, sink: (pcm: string) => void): int uses files, shell, clock {
+function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => void uses shell): int uses files, shell, clock {
   let half = ""
   while (!endAsked(id)) {
     let seen: shell.Output | null = null
@@ -248,11 +251,12 @@ function recording(id: int, child: int, sink: (pcm: string) => void): int uses f
     }
   }
   try {
-    shell.write(child, "q\n")
+    const r = look(id)
+    shell.write(child, vendored && (r == null || r.cancelled) ? "x\n" : "q\n")
   } catch (e: shell.Closed) {
   }
   const signal = processes.killSignalForChild("INT")
-  if (signal != null) {
+  if (!vendored && signal != null) {
     shell.signal(shell.pid(child), signal)
   }
   let rest: shell.Output | null = null
@@ -264,35 +268,48 @@ function recording(id: int, child: int, sink: (pcm: string) => void): int uses f
     shell.stop(child)
   } else {
     heard(id, rest.stdout, rest.stderr)
+    if (rest.stdout != "") {
+      const split = wholeSamples(half, rest.stdout)
+      if (split[0] != "") {
+        sink(split[0])
+      }
+    }
   }
   closed(id, "")
   return 0
 }
 
-door function watch(id: int, child: int, sink: (pcm: string) => void) uses files, shell, clock {
-  jobs.kept(spawn recording(id, child, sink))
+door function watch(id: int, child: int, vendored: bool, sink: (pcm: string) => void uses shell) uses files, shell, clock {
+  jobs.kept(spawn recording(id, child, vendored, sink))
 }
 
-function startCapture(env: Map<string, string>, backend: CaptureBackendResolution, sink: (pcm: string) => void): CaptureHandle uses files, shell, clock fails CaptureError {
+const CAPTURE = carried("mercury/integrations/voice/capture.cjs")
+
+function recorder(kind: CaptureBackendKind, env: Map<string, string>): int uses files, shell fails CaptureError {
+  if (kind == "vendored") {
+    return nativeLoader.open("voice", CAPTURE, []) catch (e: nativeLoader.NativeRefusal) {
+      fail CaptureError { kind, message: e.note }
+    }
+  }
+  const exe = findOnPath(kind, env)
+  if (exe == null) {
+    fail CaptureError { kind, message: `${kind} left PATH between the resolution and the capture` }
+  }
+  return shell.start([exe, ...recorderArgv(kind, exe, env)], { env }) catch (e: shell.NotStarted) {
+    fail CaptureError { kind, message: `${kind} could not be started: ${e.command} (code ${e.code})` }
+  }
+}
+
+function startCapture(env: Map<string, string>, backend: CaptureBackendResolution, sink: (pcm: string) => void uses shell): CaptureHandle uses files, shell, clock fails CaptureError {
   match (backend) {
     { state: "none", note } => {
       fail CaptureError { kind: "none", message: note }
     },
     { state: "ok", kind } => {
-      if (kind == "vendored") {
-        const vendored = vendoredResolution()
-        fail CaptureError { kind, message: vendored.state == "none" ? vendored.note : vendored.detail }
-      }
-      const exe = findOnPath(kind, env)
-      if (exe == null) {
-        fail CaptureError { kind, message: `${kind} left PATH between the resolution and the capture` }
-      }
-      const child = shell.start([exe, ...recorderArgv(kind, exe, env)], { env }) catch (e: shell.NotStarted) {
-        fail CaptureError { kind, message: `${kind} could not be started: ${e.command} (code ${e.code})` }
-      }
+      const child = recorder(kind, env)
       const now = clock.now()
       const id = opened(kind, now)
-      watch(id, child, sink)
+      watch(id, child, kind == "vendored", sink)
       return { id, backend: kind, startedAt: now }
     }
   }
@@ -320,6 +337,13 @@ function stop(handle: CaptureHandle): CaptureResult uses files, clock fails Capt
   if (r == null) {
     fail CaptureError { kind, message: "the take was cancelled \u{2014} nothing to stop" }
   }
+  if (kind == "vendored" && !r.stderr.startsWith("ready\n") && r.stderr.trim() != "") {
+    fail CaptureError { kind, message: `the microphone could not be opened (${r.stderr.trim()}) \u{2014} ${microphonePermissionHint()}` }
+  }
+  let errors = NO_STREAM_ERRORS
+  if (kind == "vendored" && r.stderr.startsWith("ready\n")) {
+    errors = json.parse<CaptureStreamErrors>(r.stderr.slice(6)) catch { NO_STREAM_ERRORS }
+  }
   const pcm = r.chunks.join("")
   if (pcm == "") {
     const said = r.stderr.trim()
@@ -327,7 +351,7 @@ function stop(handle: CaptureHandle): CaptureResult uses files, clock fails Capt
     fail CaptureError { kind, message: `${kind} produced no audio${last} \u{2014} ${microphonePermissionHint()}` }
   }
   const even = pcm.slice(0, pcm.length - (pcm.length % 2))
-  return { wav: wav.encodeWav(even, 16000, 1), durationMs: wav.pcmDurationMs(even, 16000, 1), silent: wav.pcmIsSilent(even, 8), autoStopped: r.autoStopped, backend: kind, streamErrors: NO_STREAM_ERRORS }
+  return { wav: wav.encodeWav(even, 16000, 1), durationMs: wav.pcmDurationMs(even, 16000, 1), silent: wav.pcmIsSilent(even, 8), autoStopped: r.autoStopped, backend: kind, streamErrors: errors }
 }
 
 function cancel(handle: CaptureHandle) uses clock {

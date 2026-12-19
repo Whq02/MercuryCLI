@@ -304,7 +304,7 @@ function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shel
   if (transcribe.localDecodesInFlight() > 0) {
     return refuse(ENGINE_BUSY_RECEIPT)
   }
-  const stream = transcribe.openLocalStream(choice)
+  const stream = transcribe.openLocalStream(choice) catch (e: transcribe.TranscribeError) { return refuse(e.message) }
   const handle = capture.startCapture(env, backend, pcm => transcribe.feed(stream, pcm)) catch (e: capture.CaptureError) {
     transcribe.cancelStream(stream)
     return refuse(e.message)
@@ -361,7 +361,7 @@ function transcriberWords(transcriber: transcribe.TranscriberResolution): string
     { state: "ok", local } => {
       match (local) {
         { state: "ok", model, pack } => {
-          return `on-device \u{2014} ${pack.engine.split(" ")[0]} ${model} (${pack.where})`
+          return `on-device \u{2014} ${pack.engine.split(" ")[0]} ${model} (pack ${pack.version} ${pack.platform}, ${pack.where})`
         },
         _ => {
           return ""

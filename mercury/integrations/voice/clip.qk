@@ -87,10 +87,19 @@ function transcribeClip(clip: VoiceClip, cancelled: () => bool): VoiceClipAnswer
     return { kind: "refused", refused: "busy", words: "This computer is transcribing another recording. Try again in a moment." }
   }
   const limit = transcribe.localTranscribeDeadlineMs(wav.pcmDurationMs(read.pcm, 16000, 1))
-  const heard = transcribe.transcribeWav(clip.bytes, limit, cancelled) catch (e: transcribe.TranscribeError) {
-    done()
-    return e.message == transcribe.CANCELLED ? CANCELLED : failed(e.message.split("\n")[0].slice(0, 200))
+  let heard = ""
+  match (transcriber.local) {
+    { state: "absent", note } => {
+      done()
+      return failed(note)
+    },
+    { state: "ok", path, language } => {
+      heard = transcriberEngine.clip(path, language == "en" ? "en" : "auto", read.pcm, limit, cancelled) catch (e: transcribe.TranscribeError) {
+        done()
+        return e.message == transcribe.CANCELLED ? CANCELLED : failed(e.message.split("\n")[0].slice(0, 200))
+      }
+    }
   }
   done()
-  return { kind: "heard", text: wordsHeard(heard.text) }
+  return { kind: "heard", text: wordsHeard(heard) }
 }
