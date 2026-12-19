@@ -227,7 +227,7 @@ function check(): bool uses files, shell, clock {
     return false
   }
   const since = desktopClaim.claimState().claimedSince
-  if (since != null && meter.system != "linux") {
+  if (since != null) {
     if (!pilotConsumed(since, sample, windows)) {
       clock.sleep(desktopTransport.INTERRUPT_MS)
     }
