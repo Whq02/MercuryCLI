@@ -45,14 +45,22 @@ door function turned(token: int): string uses files, shell, screen, network, clo
 
 function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, before: string, begun: string, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
-    const ended = turned(keptTurn(target, selector, allowed, kept.record, before, begun))
-    const note: transcriptEntries.Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
-    if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended)) {
-      return null
+    const began: Begin = json.parse(begun)
+    try {
+      const ended = turned(keptTurn(target, selector, allowed, kept.record, before, begun))
+      const note: transcriptEntries.Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
+      if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended)) {
+        return null
+      }
+      kept.status = note.status
+      kept.last = line
+      return kept
+    } catch (e: Fault) {
+      const words = `${e.what} at ${e.at}`
+      chat.noticed("warning", words)
+      runnerRows.noticed("error", words, "", clock.now())
+      return transcriptsWriter.lose(kept, began.turn, line, words)
     }
-    kept.status = note.status
-    kept.last = line
-    return kept
   } catch (e: json.BadJson | json.Mismatch) {
     chat.say(`record: ${kept.record} is damaged`)
     return null
