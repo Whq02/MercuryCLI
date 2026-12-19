@@ -838,6 +838,10 @@ door function notify(notice: systemNotice.Notice, at: int) {
   notes.push({ notice, at })
 }
 
+door function notifyBatch(batch: Note[]) {
+  notes = notes.concat(batch)
+}
+
 door function pendingNotes(): string[] {
   return notes.map(note => note.notice.text)
 }
