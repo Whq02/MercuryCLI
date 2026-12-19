@@ -2,7 +2,7 @@ const ELAPSED_VISIBLE_MS = 10000
 const INLINE_SUMMARY_MAX_CELLS = 32
 const HEAD_RESERVATION_CELLS = 38
 
-type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string, crewmate: crewFacts.CrewmateFacts | null, backgroundChord: string | null }
+type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string, crewmate: crewFacts.CrewmateFacts | null, backgroundChord: string | null, waitingFor?: string[] }
 
 function RunningShellBackgroundHint(chord: string | null, startedAt: int, now: int): string | null {
   if (chord == null || startedAt <= 0 || now - startedAt < interruptKeys.BACKGROUND_HINT_AFTER_MS) {
@@ -55,7 +55,8 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       editMeta = ThemedText.dimColor(" \u{b7} ") + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)
     }
   }
-  const summary = showCompactMeta ? toolResultSummary.summarizeToolResult(call.name, rawResult, input) : ""
+  const invalidInput = errored && !verbose && result != null && toolErrors.isSchemaValidationRefusal(call.name, dialog.textOf(result))
+  const summary = invalidInput ? "\u{b7} invalid input" : showCompactMeta ? toolResultSummary.summarizeToolResult(call.name, rawResult, input) : ""
   const summaryWidth = wrap.width(summary)
   const showInlineSummary = summary != "" && summaryWidth <= INLINE_SUMMARY_MAX_CELLS && HEAD_RESERVATION_CELLS + 1 + summaryWidth <= width
   const tag = toolViewsRegistry.renderToolUseTag(call.name, input, use.sessionModel)
@@ -100,10 +101,20 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       }
     }
   }
-  if (use.queued) {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor("waiting for your answer"), max(1, width - 2), 1)) {
+  const waiting = use.queued ? "waiting for your answer" : waitingForWords(use.waitingFor ?? [])
+  if (waiting != "") {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(waiting), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   }
   return rows
+}
+
+function waitingForWords(names: string[]): string {
+  return match (names.length) {
+    0 => "",
+    1 => `waiting for ${names[0]} to finish`,
+    2 => `waiting for ${names[0]} and ${names[1]} to finish`,
+    _ => `waiting for ${names[0]} and ${names.length - 1} more to finish`
+  }
 }
