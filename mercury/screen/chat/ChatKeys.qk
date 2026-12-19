@@ -305,8 +305,12 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
     }
     const exitBefore = s.state.composer.exit
     const entryMode = s.state.composer.mode
+    const empty = s.state.composer.input.text == ""
     const pressed = composer.press(s.state.composer, key, useComposerState.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
+    if (!covered && !viewing && !s.state.busy && entryMode == "prompt" && pressed.composer.mode == "prompt" && ((key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste") && pressed.composer.input.text != "" && !pressed.composer.input.text.startsWith("/")) {
+      typingNotice.edited(empty, now)
+    }
     if (pressed.composer.exit.key != "" && pressed.composer.exit.until != exitBefore.until) {
       ExitChordNotice.countWorking(concourseWindowHold.workingWhereNoWindowStays(shell.self(), pressed.act == "interrupt" ? focusedConnector.focusedSessionId() : ""))
     }

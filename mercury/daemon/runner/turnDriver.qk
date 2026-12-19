@@ -146,8 +146,11 @@ function noticed(): systemNotice.Notice[] uses files, clock {
 
 function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {
   const turnId = oauthLifecycle.uuid(random.bytes(16))
-  idleRefresh.cancel()
   runnerPorts.flying(turnId)
+  if (item.kind == "input" && item.input.mode == "prompt") {
+    while (idleRefresh.preparing() && !runnerPorts.interrupted() && !runnerPorts.state().inputClosed && ownSignals.signalled() == 0) clock.sleep(IDLE_NAP)
+  }
+  idleRefresh.cancel()
   localWarm.cancelInFlight("a real turn takes the server")
   memorySwitchTurn.declareMemorySwitchMove()
   const live = runnerPorts.state()

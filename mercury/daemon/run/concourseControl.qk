@@ -34,7 +34,11 @@ function unknownControlActionError(): string {
     }
   }
   for (const action of all) {
+<<<<<<< Updated upstream
     if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("slackChannels")) {
+=======
+    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("typing")) {
+>>>>>>> Stashed changes
       advertised.push(action)
     }
   }
@@ -152,6 +156,10 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   if (rec == null) {
     return { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
+  }
+  if (action == sessionVerbs.daemonAction("typing")) {
+    runnerConnection.notify(rec.runnerId, sessionVerbs.runnerName("typing"), { kind: "map", map: { session_id: jsonvalue.text(sessionId) } })
+    return { outcome: "applied", detail: "" }
   }
   if (action == sessionVerbs.daemonAction("park")) {
     return parked(action, sessionId, by, protocol.text(raw, "reason"), rec)

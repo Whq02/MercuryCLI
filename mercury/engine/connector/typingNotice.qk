@@ -1,0 +1,22 @@
+let lastEdit = 0
+let lastSession = ""
+
+door function edited(empty: bool, now: int) uses files, shell, network, clock from ChatKeys {
+  const session = focusedConnector.focusedSessionId()
+  if (session == "") return
+  const start = empty || session != lastSession || now - lastEdit >= 300000
+  lastEdit = now
+  lastSession = session
+  if (start) jobs.kept(spawn notify(session))
+}
+
+function notify(session: string): int uses files, shell, network, clock {
+  if (session != focusedConnector.focusedSessionId()) return 0
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", sessionVerbs.daemonOp("sessionControl"))
+  frame.set("action", sessionVerbs.daemonAction("typing"))
+  frame.set("sessionId", session)
+  frame.set("by", `operator:${shell.self()}`)
+  controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
+  return 0
+}
