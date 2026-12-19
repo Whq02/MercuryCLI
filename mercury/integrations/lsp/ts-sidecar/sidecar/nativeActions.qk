@@ -1,0 +1,22 @@
+const TITLES: Map<string, string> = { "source.organizeImports": "Organize imports", "source.removeUnusedImports": "Remove unused imports", "source.addMissingImports": "Add all missing imports", "source.removeUnused": "Remove all unused declarations" }
+
+function list(response: json.Value): json.Value {
+  if (response == null || response.kind != "list") {
+    return response
+  }
+  let actions: json.Value[] = []
+  for (const action of response.list) {
+    const kind = wirecore.text(action, "kind")
+    const key = kind.endsWith(".ts") ? kind.slice(0, -3) : kind
+    const title = TITLES.get(key)
+    if (title == null || action == null || action.kind != "map") {
+      actions.push(action)
+      continue
+    }
+    let row = action.map
+    row.set("title", title)
+    row.set("kind", key)
+    actions.push(row)
+  }
+  return actions
+}

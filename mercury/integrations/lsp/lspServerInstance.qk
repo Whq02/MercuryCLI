@@ -223,7 +223,7 @@ function sourced(source: string, report: json.Value): json.Value {
     return report
   }
   let rows: json.Value[] = []
-  for (const item of items.list) {
+  for (const item of source == builtinServers.MERCURY_TS_SERVER_NAME ? items.list.slice(0, publishedDiagnostics.DIAGNOSTIC_CAP_PER_FILE) : items.list) {
     if (item != null && item.kind == "map") {
       let row: Map<string, json.Value> = new Map()
       for (const [key, value] of item.map) {
@@ -307,7 +307,11 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
       }
     }
     if (message == "" && code == 0) {
-      return method == "textDocument/diagnostic" ? sourced(w.servers[lspServerManager.find(w, name)].config.diagnosticSource, result) : result
+      const config = w.servers[lspServerManager.find(w, name)].config
+      if (config.pullIsPush && method == "textDocument/codeAction") {
+        return nativeActions.list(result)
+      }
+      return method == "textDocument/diagnostic" ? sourced(config.diagnosticSource, result) : result
     }
     lastFailure = message
     if (code == CONTENT_MODIFIED_CODE && attempt < TRANSIENT_RETRIES) {

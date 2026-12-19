@@ -31,6 +31,8 @@ function startClient(mut w: lspServerManager.World, i: int, command: string, arg
   w.servers[i].crashNotified = false
   w.servers[i].stderrTail = []
   w.servers[i].replies = new Map()
+  w.servers[i].publications = new Map()
+  w.servers[i].pullsInFlight = new Map()
   w.servers[i].initialized = false
   if (!spawnable(command, env)) {
     const message = prompts.lspSpawnFailed(command, "ENOENT")
@@ -168,7 +170,9 @@ function dispatch(mut w: lspServerManager.World, i: int, m: json.Value) uses fil
   const id = wirecore.at(m, "id")
   if (method == "") {
     if (id != null && id.kind == "int") {
-      w.servers[i].replies.set(String(id), m)
+      if (!publishedDiagnostics.received(w, i, id, wirecore.at(m, "result"))) {
+        w.servers[i].replies.set(String(id), m)
+      }
     } else if (id != null && id.kind == "string") {
       w.servers[i].replies.set(id, m)
     }
@@ -195,6 +199,10 @@ function answerServer(mut w: lspServerManager.World, i: int, m: json.Value, meth
     const params = wirecore.at(m, "params")
     let rows: string[] = []
     for (const item of wirecore.list(params, "items")) {
+      if (w.servers[i].config.pullIsPush && wirecore.text(item, "section") == "js/ts") {
+        rows.push(builtinServers.TS_SETTINGS)
+        continue
+      }
       rows.push(w.servers[i].name == pyrightLane.MERCURY_PYRIGHT_SERVER_NAME || w.servers[i].name == confinedCodeAction.sessionName(pyrightLane.MERCURY_PYRIGHT_SERVER_NAME) ? json.stringify(pyrightLane.pyrightWorkspaceConfiguration(wirecore.text(item, "section"))) : "null")
     }
     send(w, i, `{"jsonrpc":"2.0","id":${ref},"result":[${rows.join(",")}]}`)

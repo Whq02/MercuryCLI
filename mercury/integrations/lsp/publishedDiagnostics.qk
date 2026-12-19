@@ -1,3 +1,54 @@
+const DIAGNOSTIC_CAP_PER_FILE = 200
+const PUBLISH_DELAY_MS = 150
+
+type Pull = { uri: string, version: int, generation: int }
+
+function changed(mut w: lspServerManager.World, i: int, uri: string) uses clock {
+  if (w.servers[i].config.pullIsPush && !w.servers[i].confined) {
+    w.servers[i].publications.set(uri, clock.now() + PUBLISH_DELAY_MS)
+  }
+}
+
+function sendDue(mut w: lspServerManager.World, i: int) uses shell, network, clock {
+  if (w.servers[i].publications.size == 0) {
+    return
+  }
+  const now = clock.now()
+  const name = w.servers[i].name
+  for (const [uri, due] of w.servers[i].publications) {
+    if (due > now) {
+      continue
+    }
+    w.servers[i].publications.delete(uri)
+    const doc = lspServerManager.tracking(w, uri, name)
+    if (doc != null && doc.openGeneration == w.servers[i].generation && wirecore.at(w.servers[i].capabilities, "diagnosticProvider") != null) {
+      const id = lspClient.post(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+      w.servers[i].pullsInFlight.set(id, { uri, version: doc.version, generation: doc.openGeneration })
+    }
+  }
+}
+
+function publish(mut w: lspServerManager.World, i: int, uri: string, version: int, items: json.Value[]) uses files, shell, clock {
+  const name = w.servers[i].name
+  const file: diagnosticTracking.DiagnosticFile = { uri: hostPaths.documentPath(uri), diagnostics: convertDiagnostics(items) }
+  lspDiagnosticRegistry.recordPublishedReport(w, name, file, version)
+  lspDiagnosticRegistry.registerPendingLSPDiagnostic(w, name, [file], version)
+}
+
+function received(mut w: lspServerManager.World, i: int, id: int, result: json.Value): bool uses files, shell, clock {
+  const pull = w.servers[i].pullsInFlight.get(id)
+  if (pull == null) {
+    return false
+  }
+  w.servers[i].pullsInFlight.delete(id)
+  const doc = lspServerManager.tracking(w, pull.uri, w.servers[i].name)
+  if (doc != null && doc.openGeneration == pull.generation && doc.version == pull.version && wirecore.text(result, "kind") == "full") {
+    const report = lspServerInstance.sourced(w.servers[i].config.diagnosticSource, result)
+    publish(w, i, pull.uri, pull.version, wirecore.list(report, "items"))
+  }
+  return true
+}
+
 function formatDiagnosticMessage(raw: json.Value): string {
   if (raw != null && raw.kind == "string") {
     return raw

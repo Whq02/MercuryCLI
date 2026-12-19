@@ -29,6 +29,8 @@ type Server = {
   lastActivityAt: int,
   nextId: int,
   replies: Map<string, json.Value>,
+  publications: Map<string, int>,
+  pullsInFlight: Map<int, publishedDiagnostics.Pull>,
   stderrTail: string[],
   rust: bool,
   quiescent: bool,
@@ -114,6 +116,8 @@ function fresh(name: string, config: lspTypes.ServerConfig): Server {
     lastActivityAt: 0,
     nextId: 0,
     replies: new Map(),
+    publications: new Map(),
+    pullsInFlight: new Map(),
     stderrTail: [],
     rust: name == "catalogue:rust-analyzer",
     quiescent: false,
@@ -331,12 +335,14 @@ function act(mut w: World, i: int, filePath: string, action: string, text: strin
     entry.openGeneration = w.servers[i].generation
     entry.version = nextVersion
     setTracking(w, uri, w.servers[i].name, entry)
+    publishedDiagnostics.changed(w, i, uri)
   } else if (action == "save") {
     if (w.servers[i].state != "running" || !isTrackedCurrent(w, uri, i)) {
       return
     }
     lspServerInstance.sendNotification(w, i, "textDocument/didSave", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
   } else if (action == "close") {
+    w.servers[i].publications.delete(uri)
     const name = w.servers[i].name
     try {
       if (w.servers[i].state == "running" && isTrackedCurrent(w, uri, i)) {
@@ -367,6 +373,7 @@ function openOnServer(mut w: World, i: int, filePath: string, text: string) uses
   entry.openGeneration = w.servers[k].generation
   entry.version = 1
   setTracking(w, uri, name, entry)
+  publishedDiagnostics.changed(w, k, uri)
 }
 
 function openFile(mut w: World, filePath: string, text: string) uses files, shell, network, clock fails LspError {

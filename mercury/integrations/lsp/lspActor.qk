@@ -48,6 +48,7 @@ function step(mut w: lspServerManager.World) uses files, shell, network, clock {
     for (const name of live) {
       const i = lspServerManager.find(w, name)
       if (i >= 0) {
+        publishedDiagnostics.sendDue(w, i)
         lspClient.pump(w, i, share)
       }
     }
