@@ -8,10 +8,10 @@ function otherLiveSessionsClause(): string uses files, shell, random {
   return prompts.otherLiveSessions(others.map(session => session.sessionId.slice(0, 8) + " since " + session.startedAt))
 }
 
-function modifiedSinceReadMessage(): string {
-  return prompts.FILE_UNEXPECTEDLY_MODIFIED_ERROR
+function modifiedSinceReadMessage(): string uses files, shell, random {
+  return prompts.FILE_UNEXPECTEDLY_MODIFIED_ERROR + otherLiveSessionsClause()
 }
 
-function unreadExistingWriteMessage(): string {
-  return prompts.unreadExistingWrite("")
+function unreadExistingWriteMessage(): string uses files, shell, random {
+  return prompts.unreadExistingWrite(otherLiveSessionsClause())
 }

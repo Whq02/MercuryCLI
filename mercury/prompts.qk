@@ -3868,6 +3868,7 @@ function droppedImageMention(filename: string, reason: string): string { return 
 function droppedUnreadMention(filename: string, reason: string, retry: bool, read: string): string { return `${filename} was mentioned, but it could not be read and was dropped from this turn: ${reason}${retry ? ` Read it with ${read} when you need it.` : ""}` }
 function mentionTooLarge(kind: string, size: string, limit: string): string { return `The ${kind} is ${size}, over the ${limit} limit for a mentioned file.` }
 function mentionReadFailed(line: string): string { return `Reading it failed: ${line}.` }
+function mentionPastCeiling(seconds: int): string { return `Reading it took longer than ${seconds} seconds.` }
 function directoryMore(count: int): string { return `… and ${count} more entries` }
 function listsFilesIn(path: string): string { return `Lists files in ${path}` }
 const NAME_SYSTEM_PROMPT = "Generate a short kebab-case name for this coding session: 2-4 words, lower-cased, joined by hyphens, capturing the main topic or goal.\nGood examples: \"fix-auth-tests\", \"billing-webhook-retries\", \"csv-export-reports\".\nBad examples: \"Coding Session\" (not kebab-case), \"fix-the-bug-where-the-login-page-throws\" (too long).\nRespond with JSON containing a single \"name\" field."

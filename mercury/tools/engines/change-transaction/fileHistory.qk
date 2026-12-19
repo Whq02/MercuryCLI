@@ -10,6 +10,8 @@ type RewindUndo = { messageId: string, trackedFileBackups: Map<string, FileHisto
 
 type FileHistoryState = { snapshots: FileHistorySnapshot[], trackedFiles: string[], snapshotSequence: int, rewindUndo: RewindUndo | null }
 
+failure RestoreThrew { message: string }
+
 type RestoreOptions = { dryRun: bool, ownerKey: string, seat: string, filePath: string | null, undo: bool }
 
 type RestoreResult = { ok: bool, changed: string[], insertions: int, deletions: int, dryRun: bool, kind: "" | "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", paths: string[], detail: string }
@@ -345,7 +347,7 @@ function driftedSinceLastTouch(seat: string, filePath: string, current: string) 
   return true
 }
 
-function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreResult uses files, shell, clock, random {
+function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreResult uses files, shell, clock, random fails RestoreThrew {
   const state = fileHistoryState()
   let backupsOf: Map<string, FileHistoryBackup> | null = null
   const undo = state.rewindUndo
@@ -390,7 +392,14 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
       missing.push(key)
       continue
     }
-    const current = readOrNull(filePath)
+    let current: string | null = null
+    try {
+      current = files.read(filePath)
+    } catch (e: files.NotFound) {
+      current = null
+    } catch (e: files.Denied) {
+      return restoreRefused("restore-failed", [key], `${key}: EACCES: permission denied, open '${e.path}' \u{2014} nothing was restored`)
+    }
     if (opts.undo && undo != null && (undo.restoredDigests.get(key) ?? "") != (current == null ? "" : hash.sha256Hex(current))) {
       drifted.push(key)
       continue
@@ -446,11 +455,13 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
       let name: string | null = null
       if (t.kind != "create") {
         name = `${backupFileName(t.canonicalPath, 0)}-${hex}`
+        tools.parents(backupDirectory(processState.getSessionId()))
         try {
-          tools.parents(backupDirectory(processState.getSessionId()))
           files.write(backupPath(name), t.originalBytes)
-        } catch (e: files.NotFound | files.Denied) {
-          return restoreRefused("restore-failed", [changed[i]], "the pre-rewind snapshot could not be verified — nothing was restored")
+        } catch (e: files.NotFound) {
+          fail RestoreThrew { message: `ENOENT: no such file or directory, open '${e.path}'` }
+        } catch (e: files.Denied) {
+          fail RestoreThrew { message: `EACCES: permission denied, open '${e.path}'` }
         }
         if (readOrNull(backupPath(name)) != t.originalBytes) {
           return restoreRefused("restore-failed", [changed[i]], "the pre-rewind snapshot could not be verified — nothing was restored")
