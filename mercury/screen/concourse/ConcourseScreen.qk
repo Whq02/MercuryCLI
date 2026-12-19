@@ -1954,8 +1954,17 @@ door function takeCapsule(): concourseCapsule.ConcourseCapsuleV2 | null {
   return held
 }
 
+let lastSnapshot: contracts.ConcourseSnapshotV1 | null = null
+
+door function takeSnapshot(): contracts.ConcourseSnapshotV1 | null {
+  const held = lastSnapshot
+  lastSnapshot = null
+  return held
+}
+
 door function keepCapsule(b: Board) {
   presentationCapsule = { region: b.region, filtering: b.filtering, filter: b.filter, boardSel: b.boardSel, railSel: b.railSel, boardScroll: b.boardScroll }
+  lastSnapshot = b.snapshot
 }
 
 function carriedRegion(carried: concourseCapsule.ConcourseCapsuleV2 | null): string uses screen {
@@ -1966,12 +1975,12 @@ function carriedRegion(carried: concourseCapsule.ConcourseCapsuleV2 | null): str
   return region ?? "list"
 }
 
-function start(now: int): Board uses files, shell, clock, random, secrets, screen {
+function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses files, shell, clock, random, secrets, screen {
   const zone = localtime.load()
   const system = files.system()
   const depth = compositor.depth()
   const hostSessionId = processState.getSessionId()
-  const snapshot = concourseSnapshot.buildConcourseSnapshot("", hostSessionId, zone, system, now)
+  const snapshot = held ?? concourseSnapshot.buildConcourseSnapshot("", hostSessionId, zone, system, now)
   let first: string | null = null
   for (const g of snapshot.groups) {
     for (const r of g.rows) {
@@ -2090,10 +2099,17 @@ function assembling(chatPresent: bool) uses files, shell, screen, clock, random 
 }
 
 function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
-  assembling(chatPresent)
-  let b = start(clock.now())
+  const held = takeSnapshot()
+  if (held == null) {
+    assembling(chatPresent)
+  }
+  let b = start(clock.now(), held)
   b.chatPresent = chatPresent
   reopenedPicker(b)
+  if (held != null) {
+    paint(b, clock.now())
+    rebuild(b, clock.now())
+  }
   pumped(b, clock.now())
   paint(b, clock.now())
   while (b.landing == null) {
