@@ -1,7 +1,7 @@
 type SkillListing = { content: string, skillCount: int, isInitial: bool, removedNames: string[], truncated: bool, budgetChars: int, nameOnly: int, withheld: int, sentNames: string[], text: string }
 
-function getSkillListingAttachments(sentNames: string[], seat: string, contextWindowTokens: int, suppress: bool): SkillListing | null uses files, shell {
-  let skills = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd())
+function getSkillListingAttachments(commands: loadSkillsDir.Skill[], sentNames: string[], seat: string, contextWindowTokens: int, suppress: bool, refresh: bool): SkillListing | null uses shell {
+  let skills = commands
   if (seat != "") {
     skills = skills.filter(skill => skill.context != "fork")
   }
@@ -14,7 +14,7 @@ function getSkillListingAttachments(sentNames: string[], seat: string, contextWi
     }
     return { content: "", skillCount: 0, isInitial: false, removedNames: [], truncated: false, budgetChars: 0, nameOnly: 0, withheld: 0, sentNames: all, text: "" }
   }
-  const added = skills.filter(skill => !sentNames.includes(skill.name))
+  const added = refresh ? skills : skills.filter(skill => !sentNames.includes(skill.name))
   let names: string[] = []
   for (const skill of skills) {
     names.push(skill.name)
@@ -23,7 +23,7 @@ function getSkillListingAttachments(sentNames: string[], seat: string, contextWi
   if (added.length == 0 && removedNames.length == 0) {
     return null
   }
-  let kept = sentNames.filter(name => names.includes(name))
+  let kept: string[] = refresh ? [] : sentNames.filter(name => names.includes(name))
   const isInitial = kept.length == 0
   for (const skill of added) {
     kept.push(skill.name)
