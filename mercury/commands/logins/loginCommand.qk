@@ -191,8 +191,14 @@ function keySavedReceipt(): string uses files, shell, secrets {
 
 function closed(mut chatting: chat.Chatting, receipt: string) uses files, shell, screen, network, random, clock, secrets {
   mouseHandedBack()
-  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
-  chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+  const seat = focusedConnector.focusedSessionId()
+  if (seat != "") {
+    const facts = daemonConnector.modelFacts(seat)
+    chat.switched(facts.effective, facts.effort ?? "", providerUsage.activeSourceUsage(facts.effective))
+  } else {
+    const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+    chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+  }
   if (receipt != "") {
     anthropicUsageState.want("sign-in")
     useApiKeyVerification.startReverify(true)
