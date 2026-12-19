@@ -23,7 +23,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "seats", label: "Seats", run: () => seatsRow() },
     { id: "swarm", label: "Swarm", run: () => swarmRow() },
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
-    healthReport.waitsFor("spawn-switches", "Crewmates", "tools/crewmate/spawnSwitches.ts"),
+    { id: "spawn-switches", label: "Crewmates", run: () => crewmatesSwitch() },
   ]
 }
 
@@ -408,6 +408,25 @@ function swarmRow(): healthReport.CheckResult uses files, shell {
     detail: "swarm.enabled in user settings.json shows or hides crew board messages in the chat; /swarm off hides them for one session. The crew board itself is always on.",
     link: "/config",
   }
+}
+
+function crewmatesSwitch(): healthReport.CheckResult uses files, shell {
+  const focused = focusedConnector.hasFocusedSession()
+  const subagents = focused ? focusedSpawnSwitch() : spawnSwitches.spawnSwitchFacts().subagents
+  const scope = focused ? "the focused session" : "this process \u{2014} the next session is born with it"
+  const backgrounded = backgroundLaunch.backgroundSessionsLaunchCrewmates() ? ` \u{b7} backgrounded sessions launch too (${backgroundLaunch.BACKGROUND_LAUNCH_LABEL} on)` : ""
+  return {
+    status: subagents.on ? "ok" : "info",
+    evidence: `${spawnSwitches.spawnSwitchLine("subagents", subagents)} \u{2014} ${scope}${backgrounded}`,
+    detail: "Flip a running session with /crewmates on|off (at its next turn boundary); the boot menu's Agents section sets the next session's default. Off: the Crewmate tool is absent from the roster and every spawn road answers one receipt.",
+    link: "/bootmenu",
+  }
+}
+
+function focusedSpawnSwitch(): spawnSwitches.SpawnSwitchState uses files, shell {
+  const held = daemonConnector.spawnSwitches(focusedConnector.focusedSessionId()).subagents
+  const source: spawnSwitches.SpawnSwitchSource = held.source == "boot-menu" ? "boot-menu" : held.source == "env" ? "env" : held.source == "in-session" ? "in-session" : "default"
+  return { on: held.on, source }
 }
 
 function configFields(): healthReport.CheckResult uses files, shell {
