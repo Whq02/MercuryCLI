@@ -1,5 +1,3 @@
-type Displayed = { start: int, content: string }
-
 function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const remote = target.isRemotePath(resolvedPath)
   if (!remote && readSource.utf16be(resolvedPath)) {
@@ -38,11 +36,10 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
   const anchored = lineAnchors.lineAnchorsEnabled() && input.line_anchors
   let blocks: string[] = []
   let modelBlocks: string[] = []
-  let rawPieces: string[] = []
+  let pieces: readWindow.RangePiece[] = []
   let totalShownLines = 0
   let firstStartLine = 1
   const generation = seenLines.fileGeneration(resolvedPath)
-  let displayed: Displayed[] = []
   for (let i = 0; i < parsedRanges.length; i += 1) {
     const sel = parsedRanges[i]
     let slice: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs, endsWithNewline: false }
@@ -77,7 +74,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
       firstStartLine = startLine
     }
     totalShownLines += shown.count
-    rawPieces.push(shown.content)
+    pieces.push({ start: startLine, count: shown.count, content: shown.content })
     let sliceFile = readSchema.textFile(resolvedPath, slice.content, shown.count, startLine, totalLines)
     sliceFile.lossless = input.lossless
     if (slice.content == "" && (totalLines == 0 || shown.count == 0)) {
@@ -89,12 +86,8 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
       const modelMark = startLine <= 1 && startLine + shown.count - 1 >= totalLines && parsedRanges.length > 1 ? readResultText.cutMarkEnd(windowText.windowSpan(sliceFile), totalLines, true) : windowText.cutMark(sliceFile, false, true)
       blocks.push(`${numbered}${mark}`)
       modelBlocks.push(`${numbered}${modelMark}`)
-      if (shown.count > 0) {
-        displayed.push({ start: startLine, content: shown.content })
-      }
     }
   }
-  const joinedContent = rawPieces.join("\n")
   let overCap: readSchema.OverCapNote | null = null
   let combinedRendered = blocks.join("\n\n")
   let modelRendered = modelBlocks.join("\n\n")
@@ -103,20 +96,21 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     if (input.lossless) {
       fail textLane.Failed { message: readResultText.losslessOverBudget(declared.maxTokens), modelMessage: readResultText.losslessOverBudget(declared.maxTokens, true) }
     }
-    const synth: readFileInRange.ReadFileRangeResult = { content: joinedContent, lineCount: totalShownLines, totalLines, totalBytes: stats.size, readBytes: joinedContent.length, mtimeMs, endsWithNewline: false }
-    const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, resolvedPath, ext, declared, tokens, null)
+    const window = readWindow.firstRangesUnderCap(pieces, totalShownLines, totalLines, combinedRendered, resolvedPath, ext, declared, tokens, anchored)
     if (window == null) {
       fail textLane.Failed { message: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, firstStartLine, 1), false)), modelMessage: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, firstStartLine, 1, true), false, true), true), oversize: true }
     }
     overCap = window.note
-    let capped = readSchema.textFile(resolvedPath, window.shown.content, window.shown.lineCount, firstStartLine, totalLines)
-    const numbered = windowText.numberedReadContent(window.shown.content, firstStartLine, anchored, input.lossless, "")
-    combinedRendered = `${windowText.overCapWords(capped, window.note, false)}\n${numbered}`
-    modelRendered = `${windowText.overCapWords(capped, window.note, false, true)}\n${numbered}`
-    totalShownLines = window.shown.lineCount
+    pieces = window.pieces
+    firstStartLine = pieces[0].start
+    combinedRendered = window.rendered
+    modelRendered = window.modelRendered
+    totalShownLines = window.count
   }
-  if (overCap == null && generation != null) {
-    for (const piece of displayed) {
+  const joinedContent = pieces.map(piece => piece.content).join("\n")
+  if (generation != null) {
+    for (const piece of pieces) {
+      if (piece.count == 0) continue
       seenLines.recordDisplayedLines(seat, resolvedPath, generation, piece.start, piece.content, input.lossless ? textLane.LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS)
     }
   }
