@@ -1,7 +1,7 @@
 function authChecks(): healthReport.CheckSpec[] {
   return [
     healthReport.waitsFor("auth-sign-in", "Sign-in", "models/sign-in/signInState.ts"),
-    healthReport.waitsFor("local-engine", "Mercury's engine", "models/roads/local/helperModel.ts"),
+    { id: "local-engine", label: helperModel.ENGINE_HEALTH_LABEL, run: () => localEngineRow() },
     { id: "provider-slots", label: "Provider slots", run: () => providerSlots() },
     { id: "model-lists", label: "Model lists", run: () => modelLists() },
     { id: "web-search-door", label: "Web search", run: () => webSearchDoor() },
@@ -88,4 +88,9 @@ function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, sec
     return { status: "info", evidence: `no door opens for ${model} \u{2014} ${plan.closed.join("; ")}`, fix: "BRAVE_API_KEY (or TAVILY_API_KEY) sets a search key; /config turns DuckDuckGo page scraping back on." }
   }
   return { status: "ok", evidence: `${model}: ${searchDoor.searchDoorFact(model)}` }
+}
+
+function localEngineRow(): healthReport.CheckResult uses files, shell, clock, random, screen, network {
+  const row = helperModel.readEngineHealth()
+  return { status: row.status, evidence: row.evidence, fix: row.fix }
 }

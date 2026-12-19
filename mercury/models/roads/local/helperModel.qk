@@ -284,6 +284,73 @@ function readHelperHealth(): HelperHealth | null fails NotYet {
   fail NotYet { asked: "the helper model's health row: the engine read (local-engine/engine findLocalEngine) and its failure file (local-engine/serve)" }
 }
 
-function readEngineHealth(): HelperHealth fails NotYet {
-  fail NotYet { asked: "the engine's health row: the engine's served records (local-engine/serve) and the engine read (local-engine/engine findLocalEngine)" }
+type RunningEngineHealth = { backend: string | null, device: string | null, words: string | null }
+
+const ENGINE_HEALTH_LABEL = localEngineIdentity.ENGINE_WORDS
+
+function readRunningEngineHealth(port: int): RunningEngineHealth | null uses network {
+  let text = ""
+  try {
+    const reply = network.request({ method: "GET", url: `http://127.0.0.1:${port}/health`, timeoutMs: 1500 })
+    if (reply.status < 200 || reply.status > 299) {
+      return null
+    }
+    text = reply.body
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+    return null
+  }
+  const body = json.parse(text) catch {
+    return null
+  }
+  if (body == null || body.kind != "map") {
+    return null
+  }
+  const backend = wirecore.text(body, "backend")
+  const device = wirecore.text(body, "device").trim()
+  const words = wirecore.text(wirecore.at(body, "engine"), "words").trim()
+  return { backend: localEngineModels.ENGINE_BACKEND_WORDS.has(backend) ? backend : null, device: device != "" ? device : null, words: words != "" ? words : null }
+}
+
+function backendWords(backend: string): string {
+  return localEngineModels.ENGINE_BACKEND_WORDS.get(backend) ?? backend
+}
+
+function readEngineHealth(): HelperHealth uses files, shell, clock, random, screen, network {
+  const served = engineServe.servedByEngine("session").concat(engineServe.servedByEngine("helper"))
+  if (served.length > 0) {
+    let words: string[] = []
+    let runsOn: string[] = []
+    for (const row of served) {
+      const live = readRunningEngineHealth(row.port)
+      const said = live?.words
+      if (said != null && !words.includes(said)) {
+        words.push(said)
+      }
+      const backend = backendWords(live?.backend ?? row.backend ?? "cpu")
+      const device = live?.device
+      const on = device != null ? `${backend} (${device})` : backend
+      if (!runsOn.includes(on)) {
+        runsOn.push(on)
+      }
+    }
+    return { status: "ok", evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port} \u{b7} ${localServerMemory.tokensWords(row.window)}`).join(" \u{b7} ")} \u{b7} ${words.length > 0 ? words.join(" and ") : "llama.cpp"} \u{b7} ${runsOn.join(" and ")}` }
+  }
+  const engine = localEngine.findLocalEngine(null)
+  if (!engine.llamacpp.found) {
+    const evidence = engine.llamacpp.refused ?? "llama.cpp is not installed"
+    const root = hfCache.hfCacheRoot()
+    if (!localEngineModels.ENGINE_CHECKPOINTS.some(point => hfCache.ggufOnDisk(root, point.gguf).complete)) {
+      return { status: "info", evidence, fix: "/model" }
+    }
+    const plan = engineInstall.llamaCppInstallPlan(engine)
+    if (plan == null) {
+      return { status: "warn", evidence }
+    }
+    return match (plan) {
+      { kind: "fetch" } => { status: "warn", evidence, fix: `/model installs release ${localEngineIdentity.LLAMACPP_RELEASE.build}` },
+      { kind: "needs-llamacpp", needs } => { status: "warn", evidence, fix: `needs ${needs}` },
+    }
+  }
+  const gpu = engine.llamacpp.gpu
+  return { status: "info", evidence: `${engine.words} \u{b7} ${backendWords(gpu != null ? gpu.backend : "cpu")} \u{b7} nothing served`, fix: "/model" }
 }
