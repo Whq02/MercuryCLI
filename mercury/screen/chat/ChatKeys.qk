@@ -5,7 +5,7 @@ const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
-function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, shell, screen, clock {
+function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, shell, screen, clock, network, random {
   press(s, bytes, now)
   terminalQuerier.settleTerminalProbe(s, now)
   useTurnEndPing.fire(s, now)
@@ -66,7 +66,7 @@ function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, c
   }
 }
 
-function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, clock {
+function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, clock, network, random {
   s.state.now = now
   let reader = s.reader
   let found: keys.Key[] = []
@@ -246,7 +246,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
     }
     if (viewing && key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
       let state = s.state
-      interruptKeys.interrupt(state)
+      crewmateInterrupt.interruptCrewmate(state, state.viewingCrewmateTaskId ?? "")
       s.state = state
     }
     if (!covered && !viewing && s.state.busy && interruptKeys.shellRunning(s.state) && composer.emptyPlainPrompt(s.state.composer) && interruptKeys.backgroundShellKey(key, s.system) && s.state.backgroundKey) {
@@ -292,12 +292,15 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
         }
       case "interrupt":
         if (!viewing) {
-          if (!s.stopping) {
+          if (focusedConnector.hasFocusedSession()) {
+            interruptKeys.interruptFocusedTurn(now)
+          } else if (!s.stopping) {
+            s.stopping = true
+            governor.interrupt("")
             let state = s.state
-            interruptKeys.interruptTurnOf(state)
+            interruptKeys.localReceipt(state)
             s.state = state
           }
-          s.stopping = true
         }
       case "redraw":
         s.previous = compositor.start()

@@ -813,7 +813,7 @@ door function metered(mine: int, model: string, usage: providerUsage.ActiveSourc
   renderer.paint(app, now)
 }
 
-door function pass(bytes: string | null, now: int): int uses files, shell, screen, clock {
+door function pass(bytes: string | null, now: int): int uses files, shell, screen, clock, network, random {
   if (app == null) {
     return -1
   }
@@ -907,9 +907,9 @@ door function seatSeen(live: seatLive.SessionLiveV1, status: seatLive.SeatStatus
   }
 }
 
-door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], fold: foldResult.Fold | null, tail: string, seat: seatLive.SessionLiveV1, queued: string[], facts: seatLive.LiveTurnFactsV1, now: int): bool uses screen, clock, files, shell {
+door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], fold: foldResult.Fold | null, tail: string, seat: seatLive.SessionLiveV1, queued: string[], facts: seatLive.LiveTurnFactsV1, now: int) uses screen, clock, files, shell {
   if (app == null) {
-    return false
+    return
   }
   app.state.history = history
   app.state.shown = shown
@@ -949,10 +949,7 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
     app.state.live = streamToScreen.ended(app.state.live)
     app.state.busy = false
   }
-  const stop = app.stopping
-  app.stopping = false
   renderer.paint(app, now)
-  return stop
 }
 
 door function sendNowAsked(): bool {

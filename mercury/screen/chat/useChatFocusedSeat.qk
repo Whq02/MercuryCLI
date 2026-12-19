@@ -4,19 +4,9 @@ type SeatView = { agent: string, file: string, stamp: string }
 
 const NO_SEAT_VIEW: SeatView = { agent: "", file: "", stamp: "" }
 
-let delivering: string | null = null
-
-door function posting(id: string | null) {
-  delivering = id
-}
-
-door function waitingForReceipt(id: string): bool {
-  return id == delivering
-}
-
 function displayedLive(id: string): seatLive.SessionLiveV1 {
   const live = daemonConnector.sessionLive(id)
-  if (live.inFlight || !waitingForReceipt(id)) {
+  if (live.inFlight || !focusedConnector.waitingForReceipt(id)) {
     return live
   }
   return { ...live, inFlight: true, phase: "thinking" }
@@ -132,7 +122,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       boardStamp = boardSeam.follow(daemonConnector.recordPathOf(id), boardStamp, boardFor != id)
       boardFor = id
     }
-    if (version != shown || chat.stopped()) {
+    if (version != shown) {
       shown = version
       const facts = daemonConnector.modelFacts(id)
       const seatedMode = chat.seated(facts.effective, useDisplayedSessionModel.focusedEffortLabelOf(facts, effortCommand.session()), daemonConnector.permissionMode(id), chosen)
@@ -140,9 +130,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
         chosen = seatedMode
       }
       chat.rostered(crewFacts.hostedSeats(daemonConnector.workRoster(id).rows))
-      if (chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)) {
-        daemonConnector.interrupt(id, now)
-      }
+      chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)
       useAuthWallHold.observed(daemonConnector.records(id))
       if (displayedLive(id).inFlight) {
         prepared = ""
@@ -188,10 +176,10 @@ function dispatched(id: string, words: string, pastes: Map<int, configSchema.Pas
 
 function send(words: string, pastes: Map<int, configSchema.PastedContent>): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedConnector.focusedSessionId()
-  posting(id)
+  focusedConnector.posting(id)
   chat.repaint(clock.now())
   const receipt = dispatched(id, words, pastes)
-  posting(null)
+  focusedConnector.posted(id, receipt, clock.now())
   chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.sessionLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), clock.now())
   return receipt
 }

@@ -1278,13 +1278,15 @@ function queuedWords(id: string): string[] {
   return seat == null ? [] : sends.queuedWords(seat.sends)
 }
 
-function interrupt(id: string, now: int): bool uses files, shell, network, clock, random, screen {
+type InterruptPress = "idle" | "first" | "repeat"
+
+function interrupt(id: string, now: int): InterruptPress uses files, shell, network, clock, random {
   const pressed = interruptPressed(id, now)
   if (!pressed.sent) {
-    return pressed.pressed
+    return pressed.pressed ? "repeat" : "idle"
   }
   sendInterrupt(id, pressed.hard, pressed.at ?? now)
-  return true
+  return pressed.hard ? "repeat" : "first"
 }
 
 door function sendInterrupt(id: string, hard: bool, at: int) uses files, shell, network, clock, random {

@@ -4,20 +4,26 @@ const BACKGROUND_MOVED_WORDS = "Running in the background \u{2014} see /runs"
 const KILL_CONFIRM_WINDOW_MS = 3000
 const NONE_RUNNING_TIMEOUT_MS = 2000
 
-function interruptTurnOf(mut state: AppStateStore.AppState) {
+function localReceipt(mut state: AppStateStore.AppState) {
   const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length)
   if (line != null) {
     state.notices.push({ at: state.history.length + 2 * state.live.round, level: "warning", text: line })
   }
 }
 
-function interrupt(mut state: AppStateStore.AppState): bool {
-  const viewedId = state.viewingCrewmateTaskId
-  if (viewedId == null) {
+function interruptFocusedTurn(now: int): bool uses files, shell, network, clock, random {
+  const id = focusedConnector.focusedSessionId()
+  if (id == "") {
     return false
   }
-  crewmateInterrupt.interruptCrewmate(state, viewedId)
-  return true
+  const press = focusedConnector.interrupt(id, now)
+  if (press == "first") {
+    const line = crewFacts.crewStillRunningLine(workCounts.workCounts(daemonConnector.workRoster(id).rows).agents)
+    if (line != null) {
+      daemonConnector.addDisplayRow(id, { kind: "seat_receipt", content: `\u{25b2} ${line}`, level: "warning", previous: "", applied: "", atMs: now })
+    }
+  }
+  return press != "idle"
 }
 
 function shellRunning(state: AppStateStore.AppState): bool {
