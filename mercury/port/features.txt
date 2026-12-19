@@ -154,10 +154,10 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Computer · ToolSearch select:Computer · tools/computer · equal, 6f7477268 (the built-in desktop driver resolves; a headless run refuses to take the desktop)
 - Meta sign-in (Muse Code) · /logins meta · models/roads/meta · equal (b6842afd: card, code, receipt; its /usage card 78ca39e4)
 - OrcaRouter sign-in · /logins orcarouter · models/roads/orcarouter · equal (649cc291: card, receipt, /usage card)
-- ChatGPT sign-in, browser and device code · /logins openai, d for the code · models/roads/openai/openaiLogin · equal (2dc92219)
+- ChatGPT sign-in, browser and device code · /logins openai, d for the code · models/roads/openai/openaiLogin · equal (2dc92219; connected and failed browser results 8f454ec4a)
 - Grok sign-in · /logins xai · models/roads/xai/xaiLogin · equal (000dab54)
 - Kimi, Nous Portal, Hugging Face sign-ins · /logins moonshot, nous, huggingface · models/roads/* · equal (0f4ef00f, 00c59e70, 30942809)
-- OpenRouter sign-in, headless and browser · /logins openrouter · models/roads/openrouter · equal (05b0bb17: headless card, receipt); the browser leg not seen
+- OpenRouter sign-in, headless and browser · /logins openrouter · models/roads/openrouter · equal (05b0bb17 headless; 8f454ec4a browser, connected and failed)
 - DeepSeek · --model deepseek-v4-pro · models/roads/deepseek · both stream a tool call and send the same image in its result when the live catalogue allows it (48ab2ef86, B7-images-live/001)
 - Moonshot/Kimi · --model kimi-k3 · models/roads/moonshot · both stream a tool call and accept its result (4be6e146e, B7-families/002)
 - Z.AI · --model glm-5.4 · models/roads/zai · both stream a tool call and accept its result (4be6e146e, B7-families/003) · 9a44459cb: honor the stated reset, use Retry-After first, retry overload, stop at an empty balance
@@ -188,7 +188,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Sign in with Google (Gemini), Devin, and the other sign-ins in the list (Azure, Perplexity) · /logins · models/sign-in · missing
 - the usage card per provider · /usage · screen/settings/usage · differs: Anthropic, OpenAI, xAI, Meta, OrcaRouter, Moonshot, Z.AI, OpenCode Zen, MiniMax, OpenRouter, Hugging Face, DeepSeek, Mistral cards as today's (seen with keys, the readers failing); Gemini's footer and OpenRouter's key-endpoint words wait on their readers; the Local models and rented-machine cards are missing; signed-in cards come in another order
 - Sign in with Google (Gemini): plan, API key, Google account in six steps · /logins gemini · models/roads/gemini/geminiAccounts · differs: rows and the plan's card as today's (6d94f831, drive signin-gemini3); the agy row and AI Ultra missing
-- Devin sign-in, browser, headless and API key · /logins devin · models/roads/devin/devinAccounts · not seen
+- Devin sign-in, browser, headless and API key · /logins devin · models/roads/devin/devinAccounts · connected in the browser; a tool round trip on the API key (4cb3f3196); headless not seen
 - Add an OpenAI-compatible endpoint · /logins, Add an OpenAI-compatible endpoint · models/sign-in/flow-cards/compatCardWords · equal (screens, the probe and the settings block beside today's on a loopback server)
 - GitHub Copilot sign-in · /logins compat/github-copilot · models/sign-in/slot/github-copilot · equal (screens and requests beside today's on a stand-in, rig/copilot.py)
 - Azure, Devin CLI and Perplexity · /logins, then the row · models/sign-in/slot · not seen
@@ -429,3 +429,7 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Inspect a rejected Responses request · run a turn the provider rejects with HTTP 400 · engine/requests/dumpPrompts, transport/driver · equal for a terminal invalid request: the error names a private, redacted capture. Seen with an OpenAI key and ChatGPT, OpenRouter, OpenCode Zen, Abliteration and Sakana. 18c04ec9b.
 - Computer · an act settles on native changes and a wait wakes on its condition · tools/computer/fastRoad · f2e9e28f5
 - Computer inside Eval · the cell returns the last screenshot and keeps its frame for the next call · tools/engines/eval-kernels/evalBridge · 52d4e200e
+- A switch that would lose earlier thinking asks first · /model gpt-5.5 after a thinking turn · commands/model/modelCommand · equal on preview and cancel (1860f1f99)
+- A reply cut mid-stream continues from the part already shown · Ctrl+O shows the fault · engine/loop/agentLoop · equal on Messages and Responses (1860f1f99)
+- A busy provider answers after retries · Ctrl+O shows the provider’s words and the waits · models/roads/busyRetry · equal on Responses (eee05c576)
+- A foreground crewmate pauses on overload and resumes when the provider answers · engine/tasks/local-agent/crewmateOverload · equal for pause, one-token probe and automatic resume (581800b7e)

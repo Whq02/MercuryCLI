@@ -130,7 +130,7 @@ src/engine/message-shapes/imageRequestFit.ts -> mercury/engine/message-shapes/im
 src/engine/attachments/nestedInstructions.ts -> mercury/engine/attachments/nestedInstructions.qk
 src/engine/loop/turn/judgements.ts -> mercury/engine/loop/turn/judgements.qk
 src/engine/tool-dispatch/chantGuard.ts -> mercury/engine/tool-dispatch/chantGuard.qk
-src/engine/loop/turn/noToolReply.ts -> mercury/engine/loop/turn/noToolReply.qk (overflow, stream-fault and api-error replies are agentLoop's fault branch; tool-call refusal, max turns and queued swarm messages wait for refused-call collection, a turn cap and attachments.getSwarmAttachments)
+src/engine/loop/turn/noToolReply.ts -> mercury/engine/loop/turn/noToolReply.qk (overflow, stream-fault and api-error replies are agentLoop's fault branch; tool-call refusal, max turns and queued swarm messages wait for refused-call collection, a turn cap and attachments.getSwarmAttachments) (stream continuation and fault detail: mercury/engine/loop/agentLoop.qk, 1860f1f99)
 src/engine/loop/turn/turnState.ts -> mercury/engine/loop/turn/turnState.qk (the counters a turn carries between rounds; the rest of IterationState is agentLoop's request and reply)
 src/engine/run/completionEvaluator.ts -> mercury/engine/run/completionEvaluator.qk
 src/engine/tool-dispatch/loopGuard.ts -> mercury/engine/tool-dispatch/loopGuard.qk (a round's calls run in order here, so openRoundCall and ambientRound have no order to keep)
@@ -214,7 +214,7 @@ src/engine/attachments/reminders.ts -> mercury/engine/attachments/reminders.qk
 src/engine/attachments/agentRoster.ts -> mercury/engine/attachments/agentRoster.qk (the agents in flight at a context turnover, with their words from engine/messages/attachmentText.ts; kept in the fold note so a reopened session reads them back)
 src/engine/compaction/foldLedger.ts -> mercury/engine/compaction/foldLedger.qk (the ledger under a fold's summary and whole in the boundary record; a turn's parts carry their record ids as `row`, kept by sessions/transcripts/transcriptMessages.qk)
 src/engine/messages/apiView.ts -> mercury/engine/messages/apiView.qk (normalizeMessagesForAPI is apiPlan.qk's plan; a call part carries no caller field to strip; normalizeToolInput from apiSystemAndToolSchema.ts lives here)
-src/engine/requests/withRetry.ts -> mercury/engine/requests/withRetry.qk
+src/engine/requests/withRetry.ts -> mercury/engine/requests/withRetry.qk (provider-specific recovery, waits and billing: mercury/models/roads/retryRoad.qk, 8f454ec4a)
 src/engine/requests/outputFit.ts -> mercury/engine/requests/outputFit.qk
 src/engine/requests/bedrockThrottle.ts -> mercury/engine/requests/overflowSignal.qk (folded)
 src/engine/requests/querySource.ts -> mercury/engine/requests/withRetry.qk (folded: a request's source is a plain label)
@@ -293,7 +293,7 @@ src/engine/tasks/mainSessionTask.ts -> mercury/engine/connector/workRoster.qk (f
 src/engine/tasks/taskState.ts -> not needed: a shell task is shellTaskState's and a crewmate's lives in crew.qk; isBackgroundTask comes with its readers (screen/tasks/taskStatus.isManageableTask, task-framework/taskRegistry)
 src/engine/tasks/tasks.ts -> mercury/engine/tasks/stopTask.qk (folded: a stop picks the shell or the crewmate by the task's kind)
 src/engine/tasks/local-agent/crewmateOverload.ts -> mercury/engine/tasks/local-agent/crewmateOverload.qk
-src/engine/tasks/local-agent/crewmatePause.ts -> mercury/engine/tasks/local-agent/crewmatePause.qk
+src/engine/tasks/local-agent/crewmatePause.ts -> mercury/engine/tasks/local-agent/crewmatePause.qk (foreground pause and resume: eee05c576, 581800b7e)
 src/engine/tasks/local-agent/pauseCarry.ts -> mercury/engine/tasks/local-agent/pauseCarry.qk
 src/engine/message-shapes/replyAddress.ts -> mercury/engine/message-shapes/replyAddress.qk (formatClock is screen/messages/TranscriptNameplate.qk's)
 src/engine/message-shapes/wireEdits.ts -> mercury/engine/message-shapes/wireEdits.qk (a turn's record id is its row; integrations/desktop/screenshotRetention's retiring of older screenshots reads it)

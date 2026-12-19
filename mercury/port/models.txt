@@ -76,7 +76,7 @@ src/models/roads/minimax/minimaxAccounts.ts -> mercury/models/roads/laneList.qk 
 src/models/roads/minimax/minimaxCatalogue.ts -> mercury/models/roads/minimax/minimaxCatalogue.qk
 src/models/roads/mistral/mistralAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line) + mercury/models/roads/mistral/mistralAccounts.qk (admin key, key headers)
 src/models/roads/mistral/mistralCatalogue.ts -> mercury/models/roads/mistral/mistralCatalogue.qk
-src/models/roads/openai/openaiAccounts.ts -> mercury/models/roads/openai/openaiAccounts.qk
+src/models/roads/openai/openaiAccounts.ts -> mercury/models/roads/openai/openaiAccounts.qk (browser exchange and result: mercury/models/roads/openai/openaiLogin.qk, 8f454ec4a)
 src/models/roads/openai/openaiCatalogue.ts -> mercury/models/roads/openai/openaiCatalogue.qk
 src/models/roads/openai/openaiClient.ts -> mercury/models/roads/openai/openaiClient.qk
 src/models/roads/openai/openaiConversation.ts -> mercury/models/roads/openai/openaiConversation.qk
@@ -223,7 +223,7 @@ src/models/facts/pins/qwenPins.ts -> mercury/models/facts/pins/qwenPins.qk
 src/models/facts/pins/qwenTemplate.ts -> mercury/models/facts/pins/qwenTemplate.qk
 src/models/facts/pins/geminiPins.ts -> mercury/models/facts/pins/geminiPins.qk
 src/models/roads/betas.ts -> mercury/models/roads/betas.qk
-src/models/roads/busyRetry.ts -> mercury/models/roads/busyRetry.qk
+src/models/roads/busyRetry.ts -> mercury/models/roads/busyRetry.qk (recovery detail and retry count: eee05c576; shared road policy: mercury/models/roads/retryRoad.qk)
 src/models/roads/anthropic/thinkingPolicy.ts -> mercury/models/roads/anthropic/thinkingPolicy.qk
 src/models/roads/anthropic/cacheDiagnostics.ts -> mercury/models/roads/anthropic/cacheDiagnostics.qk
 src/models/roads/anthropic/anthropicClientFactory.ts -> mercury/models/roads/anthropic/anthropicClientFactory.qk
@@ -270,7 +270,7 @@ src/models/roads/credentialWall.ts -> mercury/models/roads/credentialWall.qk
 src/models/roads/anthropicRefusal.ts -> mercury/models/roads/anthropicRefusal.qk
 src/models/roads/usageTiers.ts -> mercury/models/roads/usageTiers.qk
 src/models/roads/laneBillingState.ts -> mercury/models/roads/laneBillingState.qk
-src/models/roads/capFailover.ts -> mercury/models/roads/capFailover.qk
+src/models/roads/capFailover.ts -> mercury/models/roads/capFailover.qk (hosted usage observations: 282ebd9d7; reset and return by active account: 3bf574c23)
 src/models/roads/slotSwitch.ts -> mercury/models/roads/slotSwitch.qk
 src/models/roads/anthropic/rateLimitMessages.ts -> mercury/models/roads/anthropic/rateLimitMessages.qk
 src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/modelRefusal.qk
@@ -292,7 +292,7 @@ src/models/roads/emptyReply.ts -> mercury/models/roads/emptyReply.qk (markEmptyR
 src/models/facts/seatReceipts.ts -> mercury/models/facts/seatReceipts.qk
 src/models/facts/defaultProviderRung.ts -> mercury/models/facts/defaultProviderRung.qk
 src/models/roads/privacyLevel.ts -> mercury/models/roads/privacyLevel.qk
-src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.qk (NotYet inside: a family whose catalogue is not a laneRoads line yet)
+src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.qk (NotYet inside: a family whose catalogue is not a laneRoads line yet) (Qwen, Devin and configured endpoint readers: 1860f1f99)
 src/models/roads/modelRegistry.ts -> mercury/models/roads/modelRegistry.qk (the providers half; resolve/listAvailable ride modelOptions)
 src/models/roads/providerAdapter.ts -> skipped (26 adapters folded into laneRoads.qk and modelRegistry.qk)
 src/models/roads/signInRefusal.ts -> mercury/models/roads/signInRefusal.qk
@@ -367,7 +367,7 @@ src/models/roads/account-slots/meta.ts -> mercury/signin.qk (slots) and mercury/
 src/models/sign-in/flow-cards/MetaConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card, the rows that follow what is stored, ↵ makes a stored source active; folded)
 src/models/roads/orcarouter/OrcarouterConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
 src/models/roads/orcarouter/orcarouterUsageState.ts -> mercury/models/roads/orcarouter/orcarouterUsageState.qk
-src/models/roads/openrouter/openrouterAccounts.ts -> mercury/models/roads/openrouter/openrouterAccounts.qk (the minted key lives in the secrets store, its facts in .openrouter-auth.json)
+src/models/roads/openrouter/openrouterAccounts.ts -> mercury/models/roads/openrouter/openrouterAccounts.qk (the minted key lives in the secrets store, its facts in .openrouter-auth.json) (browser exchange and result: mercury/models/roads/openrouter/openrouterLogin.qk, 8f454ec4a)
 src/models/sign-in/flow-cards/OpenrouterConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the browser and headless cards; folded) and mercury/models/roads/openrouter/openrouterLogin.qk (the connect run)
 src/models/roads/account-slots/openrouter.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
 src/models/roads/groq/groqAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
