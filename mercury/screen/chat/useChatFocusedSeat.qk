@@ -74,7 +74,8 @@ function seatViewed(id: string, viewing: string | null, was: SeatView): SeatView
   if (was.agent == viewing && was.stamp == stamp) {
     return was
   }
-  chat.talked(viewing, crewmateTranscriptReader.readCrewmateTranscriptFile(file))
+  const window = crewmateTranscriptReader.transcriptWindow(file)
+  chat.talked(viewing, window == null ? [] : window.turns)
   return { agent: viewing, file, stamp }
 }
 

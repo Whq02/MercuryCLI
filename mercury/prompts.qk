@@ -3671,7 +3671,7 @@ function resourceAgentUnreadable(id: string, path: string): string { return `tra
 
 function resourceAgentReportTitle(id: string): string { return `${id} \u{2014} final report` }
 
-function resourceAgentReportSummary(status: string, running: bool, toolCalls: int, entries: int): string { return `${status}${running ? " \u{b7} REPORT NOT FINAL" : ""} \u{b7} ${toolCalls} tool call(s) \u{b7} ${entries} entries` }
+function resourceAgentReportSummary(status: string, running: bool, toolCalls: int, entries: int, truncated: bool): string { return `${status}${running ? " \u{b7} REPORT NOT FINAL" : ""} \u{b7} ${toolCalls}${truncated ? "+" : ""} tool call(s) \u{b7} ${entries}${truncated ? "+" : ""} entries` }
 
 const RESOURCE_AGENT_STILL_RUNNING = "[crewmate still RUNNING \u{2014} this is the latest text, not a final report]"
 

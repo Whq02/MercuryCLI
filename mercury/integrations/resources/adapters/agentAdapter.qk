@@ -73,6 +73,9 @@ function reportText(view: crewmateTranscriptReader.CrewmateTranscriptView, runni
       lines.push(`  ${call.name}(${call.inputSummary})${call.isError ? " [ERROR]" : ""}`)
     }
   }
+  if (view.truncatedRead) {
+    lines.push("", "[transcript exceeded the full-read ceiling — head+tail windows were read]")
+  }
   return lines.join("\n")
 }
 
@@ -156,14 +159,14 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
     structured.set("status", jsonvalue.text(status))
     structured.set("running", { kind: "bool", bool: running })
     structured.set("hasFinalText", { kind: "bool", bool: view.finalText != null })
-    structured.set("truncatedRead", { kind: "bool", bool: false })
+    structured.set("truncatedRead", { kind: "bool", bool: view.truncatedRead })
     structured.set("toolCallsTotal", { kind: "int", int: view.toolCallsTotal })
     const model = view.model
     if (model != null) {
       structured.set("model", jsonvalue.text(model))
     }
     return resourceContracts.found({
-      ref: `${ref.canonical}?child=report`, kind: "agent", title: prompts.resourceAgentReportTitle(agentId), summary: prompts.resourceAgentReportSummary(status, running, view.toolCallsTotal, view.entryCount),
+      ref: `${ref.canonical}?child=report`, kind: "agent", title: prompts.resourceAgentReportTitle(agentId), summary: prompts.resourceAgentReportSummary(status, running, view.toolCallsTotal, view.entryCount, view.truncatedRead),
       version: `${status}-${view.entryCount}`, mutable: false, text: reportText(view, running), structured: { kind: "map", map: structured }
     })
   }
