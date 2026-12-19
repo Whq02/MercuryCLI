@@ -12,7 +12,7 @@ type Scene = {
   newest: int, latest: int, until: float, outbox: Submission[], retry: canvas.Rect | null,
   lines: companionWire.CompanionLine[], events: companionWire.FromBar[],
   press: Press | null, pointer: canvas.Point | null, shortcut: Shortcut, keys: Map<int, bool>,
-  changed: bool, valid: bool, lastTick: float
+  changed: bool, consumed: bool, lastTick: float
 }
 
 const BLANK: Field = { text: "", caret: 0, anchor: 0, intent: "draft", id: 0, over: false }
@@ -59,7 +59,7 @@ function begin(pane: window.Pane, edge: companionWire.CompanionEdge, fraction: f
   const windows = pane.platform == "windows"
   const trigger = choice ?? (windows ? "ctrl" : "option")
   const hint = trigger == "ctrl" ? (windows ? "Ctrl Ctrl" : "⌃⌃") : trigger == "option" && !windows ? "⌥⌥" : ""
-  return { display: pane.display, trigger, hint, home, above: home.y > 316.0, x: at(home.x), y: at(home.y), fold: at(0.0), glow: at(0.0), sent: at(0.0), notice: at(0.0), stopInk: at(0.0), active: true, access, open: false, field: BLANK, drafts: [], newest: 0, latest: 0, until: 0.0, outbox: [], retry: null, lines: [], events: [], press: null, pointer: null, shortcut: RESET, keys: new Map(), changed: true, valid: true, lastTick: 0.0 }
+  return { display: pane.display, trigger, hint, home, above: home.y > 316.0, x: at(home.x), y: at(home.y), fold: at(0.0), glow: at(0.0), sent: at(0.0), notice: at(0.0), stopInk: at(0.0), active: true, access, open: false, field: BLANK, drafts: [], newest: 0, latest: 0, until: 0.0, outbox: [], retry: null, lines: [], events: [], press: null, pointer: null, shortcut: RESET, keys: new Map(), changed: true, consumed: false, lastTick: 0.0 }
 }
 
 function adjacent(text: string, pos: int, direction: int): int {
@@ -226,8 +226,9 @@ function leave(mut s: Scene) {
 }
 
 function key(mut s: Scene, code: int, down: bool, repeated: bool, modifier: string | null, input: Input, now: float): bool {
-  if (!s.active || !s.access || !s.valid) { return false }
+  if (!s.active || !s.access) { return false }
   const owner = s.keys.get(code)
+  if (modifier == s.trigger && modifier != "none" || owner == true) { s.consumed = true }
   if (!down) {
     s.keys.delete(code)
     if (modifier != null && owner != null) { shortcut(s, modifier, code, false, now) }
@@ -237,6 +238,7 @@ function key(mut s: Scene, code: int, down: bool, repeated: bool, modifier: stri
   if (repeat && modifier != null) { s.shortcut = RESET }
   if (repeat && owner != true) { return false }
   const taken = repeat || (s.open && input.key != "leave")
+  if (taken) { s.consumed = true }
   if (!repeat) { s.keys.set(code, taken) }
   if (modifier != null) {
     if (!repeat) { shortcut(s, modifier, code, true, now) }
@@ -310,7 +312,7 @@ function near(s: Scene, p: canvas.Point): bool {
 }
 
 function pointer(mut s: Scene, kind: string, x: float, y: float, now: float): bool {
-  if (!s.active || !s.access || !s.valid) { return false }
+  if (!s.active || !s.access) { return false }
   const d = s.display
   const p: canvas.Point = { x: (x - d.x) / d.unit, y: (y - d.y) / d.unit }
   if (kind != "move") { s.shortcut = RESET }
@@ -318,6 +320,7 @@ function pointer(mut s: Scene, kind: string, x: float, y: float, now: float): bo
   if (kind == "down") {
     const target = hit(s, p)
     if (target == null) { leave(s); return false }
+    s.consumed = true
     if (target == "stop") {
       s.events.push({ type: "stop" })
       s.stopInk.target = 1.0
@@ -330,6 +333,7 @@ function pointer(mut s: Scene, kind: string, x: float, y: float, now: float): bo
   s.pointer = p
   s.changed = s.changed || press != null || near(s, p) != (s.glow.target == 1.0)
   if (press == null) { return false }
+  s.consumed = true
   if (kind == "up") {
     s.press = null
     if (press.target != "off" || hit(s, p) == "off") { release(s, press, now) }

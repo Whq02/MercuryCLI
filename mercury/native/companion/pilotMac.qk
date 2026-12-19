@@ -61,7 +61,7 @@ door function field(event: int, code: int): int uses shell fails system.Missing 
 
 function handle(mut s: pilotUi.Scene, kind: int, event: int): bool uses shell, clock fails system.Missing {
   if (kind >= 0xfffffffe) { pilotInput.lost(s); return false }
-  if (!s.valid || !s.access || !s.active || event == 0 || field(event, 41) != 0 || field(event, 45) != 1) { return false }
+  if (!s.access || !s.active || event == 0 || field(event, 41) != 0 || field(event, 45) != 1) { return false }
   const now = pilotInput.now()
   if (kind == 1 || kind == 2 || kind == 5 || kind == 6) {
     const xy = location(event)

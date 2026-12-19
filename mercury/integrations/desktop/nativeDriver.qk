@@ -936,6 +936,7 @@ function act(kind: desktopDriver.DesktopActKind, at: desktopDriver.DesktopPoint 
   }
   let sent = ask
   sent.held = heldState()
+  if (at != null) { pilotSignal.point(at.x, at.y) }
   const reply = answered(hostCall(sent, null), ask.method, NO_HOST_ANSWER)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
