@@ -266,6 +266,8 @@ const JSON_QUERY_BAD_RANGE: resultText.Pair = { today: "Invalid generated-output
 
 const JSON_QUERY_BOOL: resultText.Pair = { today: "JSON query {name} must be true or false (1 or 0).", text: "Set JSON query {name} to true or false (1 or 0)." }
 
+const JSON_QUERY_CHANGED_ON_REMOTE: resultText.Pair = { today: "{source} changed on the remote machine while its query was running; Read it again.", text: "{source} changed on the remote machine during the query. Read it again." }
+
 const JSON_QUERY_CHANGED_WHILE_RUNNING: resultText.Pair = { today: "{source} changed while its query was running; Read it again.", text: "{source} changed during the query. Read it again." }
 
 const JSON_QUERY_CONTINUE: resultText.Pair = { today: "[values {span} — Read(file_path: {next}) continues from there]", text: "[values {span} — Continue: Read(file_path: {next})]" }
