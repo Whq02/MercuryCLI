@@ -289,16 +289,16 @@ door function waited(now: int) {
 door function running(parent: string, call: dialog.Part, now: int) {
   const f = flight
   if (armed && f != null && parent == "") {
-    rows.push(project.stamp(project.toolStartRow(scopeOf(session, f.turn), call.id), now))
+    rows.push(project.stamp(project.toolStartRow(scopeOf(session, f.turn), dialog.idOf(call)), now))
   }
 }
 
 door function finished(parent: string, result: dialog.Part, now: int) {
   const f = flight
   if (armed && parent != "") {
-    rows.push(project.stamp(project.toolResultRow(crewScope(session, flight, parent), result.id, result.failed ? "error" : "ok", result.text), now))
+    rows.push(project.stamp(project.toolResultRow(crewScope(session, flight, parent), dialog.idOf(result), result.failed ? "error" : "ok", dialog.textOf(result)), now))
   } else if (armed && f != null) {
-    rows.push(project.stamp(project.toolResultRow(scopeOf(session, f.turn), result.id, result.failed ? "error" : "ok", result.text), now))
+    rows.push(project.stamp(project.toolResultRow(scopeOf(session, f.turn), dialog.idOf(result), result.failed ? "error" : "ok", dialog.textOf(result)), now))
   }
 }
 
