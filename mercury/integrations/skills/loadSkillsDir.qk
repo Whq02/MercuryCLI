@@ -466,8 +466,18 @@ function getSkillDirCommands(cwd: string): Skill[] uses files, shell {
   preparingReload()
   let unique: LoadedSkill[] = []
   let copies: string[] = []
+  let reals: string[] = []
   for (const target of targets) {
     for (const item of loadSkillsFromDir(target.dir, target.source, target.label)) {
+      const real = files.realpath(item.filePath) catch {
+        ""
+      }
+      if (real != "" && reals.includes(real)) {
+        continue
+      }
+      if (real != "") {
+        reals.push(real)
+      }
       const copy = `${item.skill.name}\u{0}${item.digest}`
       if (copies.includes(copy)) {
         continue

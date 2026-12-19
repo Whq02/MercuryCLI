@@ -193,6 +193,11 @@ function single(target: route.Target, selector: string, allowCommands: bool, inp
     }
   }
   factsCapabilities.noteStatedContextWindow(selector)
+  for (const line of [hooksConfigSnapshot.hooksSkippedForTrustLine(), serverConfigs.mcpServersSkippedForTrustLine()]) {
+    if (line != null) {
+      warnAtBoot.warn(line)
+    }
+  }
   for (const withheld of tools.toolsWithheldByDeny(permissionDoor.toolPermissionContext())) {
     screen.error(`${glyphs.GLYPH.warn} ${ruleReason.withheldByRuleWords(withheld.tool, withheld.rule)}`)
   }
