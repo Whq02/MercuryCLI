@@ -4,7 +4,7 @@ type Block = { kind: string, id: string, name: string, pieces: string[], done: b
 
 type Stream = { blocks: Block[], signature: string[], hidden: string[], usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string | null {
+function body(r: dialog.Request): string fails dialog.Fault {
   let named: Map<string, bool> = new Map()
   let specs: string[] = []
   for (const tool of r.tools) {
@@ -28,22 +28,16 @@ function body(r: dialog.Request): string | null {
     current = r.history[tail].parts
   }
   let out: string[] = ["{\"conversationState\":{\"chatTriggerType\":\"MANUAL\",\"agentTaskType\":\"vibe\",\"currentMessage\":{\"userInputMessage\":"]
-  if (!user(r, current, tail == 0, specs, out)) {
-    return null
-  }
+  user(r, current, tail == 0, specs, out)
   out.push("}")
   for (let i = 0; i < tail; i += 1) {
     out.push(i == 0 ? ",\"history\":[" : ",")
     if (r.history[i].role == "assistant") {
       out.push("{\"assistantResponseMessage\":")
-      if (!assistant(r.history[i].parts, out)) {
-        return null
-      }
+      assistant(r.history[i].parts, out)
     } else {
       out.push("{\"userInputMessage\":")
-      if (!user(r, r.history[i].parts, i == 0, [], out)) {
-        return null
-      }
+      user(r, r.history[i].parts, i == 0, [], out)
     }
     out.push("}")
   }
@@ -53,7 +47,7 @@ function body(r: dialog.Request): string | null {
   return out.join("")
 }
 
-function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: string[], mut out: string[]): bool {
+function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: string[], mut out: string[]) fails dialog.Fault {
   let texts: string[] = []
   if (first && dialog.instructions(r) != "") {
     texts.push(dialog.instructions(r))
@@ -68,7 +62,7 @@ function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: strin
         }
       case "image":
         if (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp") {
-          return false
+          fail wirecore.fault("bad_request", `Kiro: invalid image type ${part.media}`)
         }
         images.push(`${images.length == 0 ? "" : ","}{"format":"${part.media.slice(6)}","source":{"bytes":`)
         json.quote(part.data, images)
@@ -80,7 +74,7 @@ function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: strin
         json.quote(part.text, results)
         results.push(part.failed ? "}],\"status\":\"error\"}" : "}],\"status\":\"success\"}")
       default:
-        return false
+        fail wirecore.fault("bad_request", `Kiro: ${part.kind} in a user message`)
     }
   }
   out.push("{\"content\":")
@@ -114,10 +108,9 @@ function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: strin
     out.push("}")
   }
   out.push("}")
-  return true
 }
 
-function assistant(parts: dialog.Part[], mut out: string[]): bool {
+function assistant(parts: dialog.Part[], mut out: string[]) fails dialog.Fault {
   let texts: string[] = []
   let calls: string[] = []
   let reasoning = ""
@@ -135,11 +128,11 @@ function assistant(parts: dialog.Part[], mut out: string[]): bool {
         calls.push("}")
       case "thinking":
         if (reasoning != "" || !part.binding.startsWith("kirowire/")) {
-          return false
+          fail wirecore.fault("bad_request", `Kiro: invalid reasoning replay`)
         }
         reasoning = part.text
       default:
-        return false
+        fail wirecore.fault("bad_request", `Kiro: ${part.kind} in an assistant message`)
     }
   }
   out.push("{\"content\":")
@@ -155,7 +148,6 @@ function assistant(parts: dialog.Part[], mut out: string[]): bool {
     out.push(reasoning)
   }
   out.push("}")
-  return true
 }
 
 function ident(id: string): string {

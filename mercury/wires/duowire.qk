@@ -2,15 +2,9 @@ type Entry = { kind: string, said: string, slot: int }
 
 type Stream = { log: Entry[], next: int, call: dialog.Part | null, stop: string, done: bool, fault: dialog.Fault | null }
 
-function body(r: dialog.Request, workflow: string): string | null {
-  if (r.effort != "") {
-    return null
-  }
+function body(r: dialog.Request, workflow: string): string fails dialog.Fault {
   const lone = alone(r.history)
   const goal = lone == null ? transcript(r.history) : lone
-  if (goal == null) {
-    return null
-  }
   let offered: string[] = []
   let names: string[] = []
   for (const tool of r.tools) {
@@ -39,7 +33,7 @@ function alone(past: dialog.Turn[]): string | null {
   return null
 }
 
-function transcript(past: dialog.Turn[]): string | null {
+function transcript(past: dialog.Turn[]): string fails dialog.Fault {
   let turns: string[] = []
   for (const turn of past) {
     const role = `{"role":${wirecore.quote(turn.role)}`
@@ -49,7 +43,7 @@ function transcript(past: dialog.Turn[]): string | null {
           turns.push(`${role},"text":${wirecore.quote(part.text)}}`)
         case "thinking":
           if (!part.binding.startsWith("duowire/")) {
-            return null
+            fail wirecore.fault("bad_request", `GitLab Duo: invalid reasoning replay`)
           }
           turns.push(`${role},"thinking":${wirecore.quote(part.text)}}`)
         case "call":
@@ -57,7 +51,7 @@ function transcript(past: dialog.Turn[]): string | null {
         case "result":
           turns.push(`${role},"tool_result":{"id":${wirecore.quote(part.id)},"content":${wirecore.quote(part.text)},"is_error":${part.failed}}}`)
         case "image":
-          return null
+          fail wirecore.fault("bad_request", `GitLab Duo: image in a text transcript`)
       }
     }
   }

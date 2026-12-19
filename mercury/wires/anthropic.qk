@@ -45,7 +45,7 @@ function normalizeAnthropicToolIds(history: dialog.Turn[]): dialog.Turn[] {
   return history.map(turn => ({ ...turn, parts: turn.parts.map(part => part.kind == "call" || part.kind == "result" ? { ...part, id: replacements.get(part.id) ?? part.id } : part) }))
 }
 
-function body(r: dialog.Request, road: anthropicClient.Road): string | null {
+function body(r: dialog.Request, road: anthropicClient.Road): string fails dialog.Fault {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
   out.push(",\"messages\":[")
@@ -64,7 +64,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
         out.push(i == 0 ? "" : ",")
         const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : ""
         if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark, r.deferral ?? "", out)) {
-          return null
+          fail wirecore.fault("bad_request", `${r.model}: invalid ${turn.parts[i].kind} at message ${at + 1}, block ${i + 1}`)
         }
       }
       out.push("]}")
@@ -100,7 +100,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   }
   out.push("],\"tools\":[")
   if (!toolList(r, out)) {
-    return null
+    fail wirecore.fault("bad_request", `invalid input schema for a tool`)
   }
   out.push("]")
   const forced = r.toolChoiceWire ?? ""

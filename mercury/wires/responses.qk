@@ -1,12 +1,11 @@
 const MALFORMED = "The provider sent a stream this client cannot follow."
-const MEDIA = "+image/png+image/jpeg+image/gif+image/webp+"
 const USER = "{\"type\":\"message\",\"role\":\"user\",\"content\":["
 
 type Item = { kind: string, id: string, call: string, name: string, pieces: string[], seal: string, done: bool }
 
 type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, cited: string[], citedUrls: string[], refused: bool, incomplete: string, unknown: string[], bare: dialog.Fault | null }
 
-function encode(r: dialog.Request, variant: string, family: string): string | null {
+function encode(r: dialog.Request, variant: string, family: string): string {
   const first = family == "openai"
   const system = first || family == "zen" || family == "openrouter" || family == "openai-compat" ? r.systemText : null
   const router = family == "openrouter"
@@ -78,11 +77,12 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
           phase = ""
           gap = part.text != "" || turn.role == "assistant" ? "," : gap
         case "image":
-          if (blind || turn.role != "user" || part.data == "" || MEDIA.indexOf(`+${part.media}+`) < 0) {
-            return null
-          }
           out.push(held > 0 ? "," : gap + USER)
-          put(out, "{\"type\":\"input_image\",\"image_url\":", `data:${part.media};base64,${part.data}`)
+          if (blind || part.data == "") {
+            put(out, '{"type":"input_text","text":', "[image]")
+          } else {
+            put(out, '{"type":"input_image","image_url":', `data:${part.media};base64,${part.data}`)
+          }
           out.push("}")
           held = held == 0 ? 1 : held
           gap = ","
@@ -105,61 +105,38 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
           if (references.length > 0) {
             const deferral = r.deferral ?? ""
             put(out, ",\"output\":", deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append"))
-          } else if (grok && (blocks.length > 0 || images.length > 0)) {
+          } else {
             let words: string[] = blocks.length > 0 ? [] : [part.text]
             let pictures: string[] = []
             for (const block of blocks) {
               if (block.kind == "text") {
                 words.push(block.text)
-              } else if (block.kind == "image") {
-                pictures.push(`{"type":"input_image","image_url":${wirecore.quote(`data:${block.media};base64,${block.data}`)}}`)
+              } else if (blind || block.data == "") {
+                words.push("[image]")
+              } else {
+                pictures.push(inputImage(block.media, block.data))
               }
             }
-            for (const image of images) {
-              pictures.push(`{"type":"input_image","image_url":${wirecore.quote(`data:${image.media};base64,${image.data}`)}}`)
+            if (blocks.length == 0) {
+              for (const image of images) {
+                if (blind || image.data == "") {
+                  words.push("[image]")
+                } else {
+                  pictures.push(inputImage(image.media, image.data))
+                }
+              }
             }
-            if (blind && pictures.length > 0) {
-              return null
-            }
-            const said = words.join("")
-            put(out, ",\"output\":", said != "" || pictures.length == 0 ? said : "(see attached image)")
-            if (pictures.length > 0) {
+            const said = (part.failed ? "[tool error] " : "") + words.join("")
+            if (pictures.length == 0) {
+              put(out, ',"output":', said)
+            } else if (grok) {
+              put(out, ',"output":', said != "" ? said : "(see attached image)")
               carrier.push(`{"type":"input_text","text":${wirecore.quote(`Image(s) from tool result ${part.id}:`)}}`)
-              for (const picture of pictures) {
-                carrier.push(picture)
-              }
+              carrier.push(...pictures)
+            } else {
+              put(out, ',"output":[{"type":"input_text","text":', said)
+              out.push(`},${pictures.join(",")}]`)
             }
-          } else if (blocks.length > 0) {
-            out.push(",\"output\":[")
-            for (let i = 0; i < blocks.length; i += 1) {
-              out.push(i == 0 ? "" : ",")
-              const block = blocks[i]
-              switch (block.kind) {
-                case "text":
-                  put(out, "{\"type\":\"input_text\",\"text\":", block.text)
-                  out.push("}")
-                case "image":
-                  if (blind) {
-                    return null
-                  }
-                  put(out, "{\"type\":\"input_image\",\"image_url\":", `data:${block.media};base64,${block.data}`)
-                  out.push("}")
-              }
-            }
-            out.push("]")
-          } else if (images.length == 0) {
-            put(out, ",\"output\":", part.text)
-          } else {
-            if (blind) {
-              return null
-            }
-            put(out, ",\"output\":[{\"type\":\"input_text\",\"text\":", part.text)
-            out.push("}")
-            for (const image of images) {
-              put(out, ",{\"type\":\"input_image\",\"image_url\":", `data:${image.media};base64,${image.data}`)
-              out.push("}")
-            }
-            out.push("]")
           }
           out.push("}")
           held = 0
@@ -310,6 +287,10 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   }
   out.push("}")
   return out.join("")
+}
+
+function inputImage(media: string, data: string): string {
+  return `{"type":"input_image","image_url":${wirecore.quote(`data:${media};base64,${data}`)}}`
 }
 
 function domains(values: string[] | null, most: int): string[] {

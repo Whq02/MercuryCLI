@@ -1,4 +1,3 @@
-const MEDIA = "+image/png+image/jpeg+image/gif+image/webp+"
 const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
 const FAILED = "the provider reported an error during the reply"
@@ -28,7 +27,7 @@ function appendTools(tools: dialog.Tool[], mut out: string[]) {
   }
 }
 
-function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string | null {
+function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string fails dialog.Fault {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
   out.push(",\"messages\":[")
@@ -82,10 +81,10 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
               }
             }
             if (has(variant, "replay") && listed.length == 0 && !recall(part.text, thought, reasoned, mused)) {
-              return null
+              fail wirecore.fault("bad_request", `${family}: invalid reasoning replay`)
             }
           default:
-            return null
+            fail wirecore.fault("bad_request", `${family}: ${part.kind} in an assistant message`)
         }
       }
       out.push(`${gap}{"role":"assistant","content":`)
@@ -130,10 +129,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
             said.push(part.text)
           }
         case "image":
-          if (part.data == "" || !known(MEDIA, part.media)) {
-            return null
-          }
-          if (pictured) {
+          if (pictured && part.data != "") {
             shown.push(`data:${part.media};base64,${part.data}`)
           } else {
             said.push("[image]")
@@ -143,7 +139,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
           const deferral = r.deferral ?? ""
           let answer = references.length == 0 ? part.text : deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append")
           for (const picture of part.images ?? []) {
-            if (pictured && known(MEDIA, picture.media) && picture.data != "") {
+            if (pictured && picture.data != "") {
               shown.push(`data:${picture.media};base64,${picture.data}`)
             } else {
               answer += "[image]"
@@ -156,7 +152,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
           out.push("}")
           gap = ","
         default:
-          return null
+          fail wirecore.fault("bad_request", `${family}: ${part.kind} in a user message`)
       }
     }
     if (said.length + shown.length > 0) {

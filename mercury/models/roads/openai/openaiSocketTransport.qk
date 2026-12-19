@@ -168,12 +168,9 @@ function resend(mut socket: websocket.Socket, riding: Riding) uses clock, networ
   websocket.send(socket, socketCreateFrame(riding.body, "", inputItems(wirecore.parse(riding.body))))
 }
 
-function replayItems(riding: Riding, parts: dialog.Part[]): string[] | null {
+function replayItems(riding: Riding, parts: dialog.Part[]): string[] {
   const bare = responses.encode({ ...riding.request, history: [] }, riding.variant, "openai")
   const replayed = responses.encode({ ...riding.request, history: [{ role: "assistant", parts }] }, riding.variant, "openai")
-  if (bare == null || replayed == null) {
-    return null
-  }
   const before = inputItems(wirecore.parse(bare)).length
   return inputItems(wirecore.parse(replayed)).slice(before).map(item => json.stringify(item))
 }
