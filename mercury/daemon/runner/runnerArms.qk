@@ -18,11 +18,14 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
   if (checkpoints != null) {
     fileHistory.requestFileCheckpoints(checkpoints)
   }
-  runnerRows.arm(runnerPorts.state().sessionId, params.capabilities.partial_rows)
-  runnerRows.armHookRows()
   const live = runnerPorts.state()
-  if (!live.awaitingClaim && live.resumeOf != "" && watchBuildBehind.concourseWorker()) {
+  const resuming = !live.awaitingClaim && live.resumeOf != "" && watchBuildBehind.concourseWorker()
+  if (resuming) runnerPorts.settlingAs(true)
+  runnerRows.arm(live.sessionId, params.capabilities.partial_rows)
+  runnerRows.armHookRows()
+  if (resuming) {
     resumeHydration.hydrateRunner(live)
+    runnerPorts.settlingAs(false)
   }
   const answer = runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: fileHistory.fileHistoryEnabled(), source: fileHistory.fileCheckpointSource() }, product.MERCURY_VERSION, shell.self())
   if (offer == null || offer.kind != "bool" || !offer.bool || answer == null || answer.kind != "map") {
