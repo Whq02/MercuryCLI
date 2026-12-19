@@ -377,6 +377,10 @@ function screen(fd: int, saved: int, how: int): int {
   return retry(54, fd, how == 0 ? 0x40487413 : 0x80487415, saved)
 }
 
+function reclaim(h: int): int {
+  return rt_screen.handback(h, false)
+}
+
 function window(h: int): int {
   const cell = rt_heap.alloc(h, 8)
   return rt_heap.freed(h, cell, retry(54, 1, 0x40087468, cell) < 0 ? 0 : load(cell))

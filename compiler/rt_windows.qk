@@ -1738,6 +1738,10 @@ function waiting(h: int): int {
   return 0
 }
 
+function reclaim(h: int): int {
+  return -2
+}
+
 function window(h: int): int {
   const info = console(h) + SCRATCH + 8
   if ((syscall(SCREEN_BUFFER, handle(1), info, 0, 0, 0, 0) & 0xffffffff) == 0) {

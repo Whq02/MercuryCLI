@@ -397,6 +397,10 @@ function screen(fd: int, saved: int, how: int): int {
   return retrying(IOCTL, fd, how == 0 ? 0x5401 : 0x5403, saved, 0)
 }
 
+function reclaim(h: int): int {
+  return rt_screen.handback(h, true)
+}
+
 function window(h: int): int {
   const cell = rt_heap.alloc(h, 8)
   return retrying(IOCTL, 1, 0x5413, cell, 0) < 0 ? 0 : load(cell)
