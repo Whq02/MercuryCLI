@@ -112,7 +112,9 @@ function intern(mut ids: Map<string, int>, mut sides: int[], line: string, side:
   return known
 }
 
-function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], mut came: bool[]) {
+function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], mut came: bool[])
+  requires pa.length == xa.length && pb.length == xb.length
+{
   const n = xa.length
   const m = xb.length
   const off = m + 1
@@ -241,7 +243,11 @@ function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], m
   }
 }
 
-function shift(text: string[], mut changed: bool[], other: bool[]) {
+function shift(text: string[], mut changed: bool[], other: bool[])
+  requires changed.length == text.length
+  requires changed.filter(c => !c).length == other.filter(c => !c).length
+  ensures changed.filter(c => !c).length == other.filter(c => !c).length
+{
   const total = text.length
   const far = other.length
   let i = 0
