@@ -193,7 +193,7 @@ door function preferred(): bool uses secrets {
 
 door function subscribed(): bool uses secrets {
   try {
-    return secrets.env("OPENAI_API_KEY") == null && secrets.get(ACCESS) != null && secrets.get(REFRESH) != null && !(secrets.marked(PREFERS_KEY) && secrets.get("openai") != null)
+    return secrets.get(REFRESH) != null && !(preferred() && (secrets.env("OPENAI_API_KEY") != null || secrets.get("openai") != null))
   } catch {
     return false
   }

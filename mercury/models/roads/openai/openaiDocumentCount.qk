@@ -9,7 +9,7 @@ function countOpenaiDocuments(model: string, documents: dialog.Part[]): document
   if (files.length < documents.length) {
     return documentCount.uncounted("Mercury asks OpenAI to count a PDF alone")
   }
-  if (openaiAccounts.subscribed() && !openaiAccounts.preferred()) {
+  if (openaiAccounts.subscribed()) {
     return documentCount.uncounted("OpenAI has no call that counts one for a ChatGPT sign-in")
   }
   const key = signin.credential("openai") catch {

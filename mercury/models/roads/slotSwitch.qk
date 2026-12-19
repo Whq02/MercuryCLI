@@ -194,6 +194,7 @@ function switchActiveSlot(family: string, to: SlotKind | null): SlotSwitchOutcom
   try {
     if (family == "openai") {
       openaiAccounts.preferKey(target == "api-key")
+      signin.unselect("openai")
     } else {
       if (target == "api-key" && active == "subscription") {
         const wall = anthropicWall(nowMs)
