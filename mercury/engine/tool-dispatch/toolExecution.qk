@@ -1,6 +1,12 @@
 const DIGITS = "0123456789abcdef"
 
-type Messages = { seat: string, parts: dialog.Part[] }
+type Supplement =
+  | { kind: "note", words: resultText.Pair }
+  | { kind: "caption", text: string }
+  | { kind: "image", media: string, data: string }
+  | { kind: "document", media: string, data: string }
+
+type Messages = { seat: string, parts: Supplement[] }
 
 let confining = false
 let messages: Messages[] = []
@@ -35,7 +41,7 @@ door function recoveredFromUnansweredAsk(): bool {
   return recoveredUnansweredAsk
 }
 
-door function newMessages(seat: string, parts: dialog.Part[]) {
+door function newMessages(seat: string, parts: Supplement[]) {
   let kept: Messages[] = []
   let added = false
   for (const had of messages) {
@@ -52,12 +58,21 @@ door function newMessages(seat: string, parts: dialog.Part[]) {
   messages = kept
 }
 
+function supplementalPart(item: Supplement): dialog.Part {
+  switch (item.kind) {
+    case "note": return { kind: "text", id: "", text: item.words.today, modelText: item.words.text, meta: true }
+    case "caption": return { kind: "text", id: "", text: item.text, meta: true }
+    case "image": return { kind: "image", media: item.media, data: item.data }
+    case "document": return { kind: "document", media: item.media, data: item.data }
+  }
+}
+
 door function takenMessages(seat: string): dialog.Part[] {
   let out: dialog.Part[] = []
   let kept: Messages[] = []
   for (const had of messages) {
     if (had.seat == seat) {
-      out = had.parts
+      out = had.parts.map(supplementalPart)
     } else {
       kept.push(had)
     }

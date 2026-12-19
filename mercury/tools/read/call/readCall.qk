@@ -240,12 +240,12 @@ function queryHinted(e: textLane.Failed, path: string): textLane.Failed {
 
 function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: string, image: bool) {
   const kind = ext == "" ? "a file with no extension" : `.${ext}`
-  let notes: dialog.Part[] = []
+  let notes: toolExecution.Supplement[] = []
   if (readSchema.selectedCrop(request.crop).length > 0 && !image) {
-    notes.push({ kind: "text", id: "", text: readResultText.cropIgnored(kind), modelText: readResultText.cropIgnored(kind, true) })
+    notes.push({ kind: "note", words: { today: readResultText.cropIgnored(kind), text: readResultText.cropIgnored(kind, true) } })
   }
   if (readSchema.selectedPages(request.pages) != "" && ext != "pdf") {
-    notes.push({ kind: "text", id: "", text: readResultText.pagesIgnored(kind), modelText: readResultText.pagesIgnored(kind, true) })
+    notes.push({ kind: "note", words: { today: readResultText.pagesIgnored(kind), text: readResultText.pagesIgnored(kind, true) } })
   }
   if (notes.length > 0) {
     toolExecution.newMessages(seat, notes)
