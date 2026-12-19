@@ -1943,6 +1943,7 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
       return
     }
     b.exitUntil = now + useDoublePress.EXIT_CHORD_WINDOW_MS
+    ExitChordNotice.armed("")
     return
   }
   const m = key.mouse

@@ -313,7 +313,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       typingNotice.edited(empty, now)
     }
     if (pressed.composer.exit.key != "" && pressed.composer.exit.until != exitBefore.until) {
-      ExitChordNotice.countWorking(concourseWindowHold.workingWhereNoWindowStays(shell.self(), pressed.act == "interrupt" ? focusedConnector.focusedSessionId() : ""))
+      ExitChordNotice.armed(pressed.act == "interrupt" ? focusedConnector.focusedSessionId() : "")
     }
     switch (pressed.act) {
       case "submit":
