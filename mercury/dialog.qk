@@ -157,6 +157,7 @@ type Fault = {
   wire?: string,
   headers?: Map<string, string>,
   retryable?: bool,
+  statedReset?: bool,
   inStream?: bool,
   body?: string,
   failover?: string,

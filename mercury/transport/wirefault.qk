@@ -276,7 +276,7 @@ function openai(fault: dialog.Fault, body: string): dialog.Fault {
   return { ...fault, code: named != "" ? `openai-${named}` : `http-${status}`, said: wireMessage, retryable: temporaryStreamError.isTemporaryStreamError([code, errType, kind], wireMessage, status) }
 }
 
-function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fault {
+function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fault uses clock {
   const parsed = wirecore.parse(body)
   const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null) : parsed
   const error = wirecore.at(envelope, "error")
@@ -288,7 +288,8 @@ function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fau
   const number = stated == null ? null : stated.kind == "int" ? stated.int : stated.kind == "string" ? parseInt(stated.string.trim()) : null
   const code = numbered != "" ? (number != null && number > 0 ? `${numbered}-${number}` : `http-${status}`) : word != "" ? `api-${word}` : `http-${status}`
   const retryable = !billing && (status == 429 || status == 408 || status == 409 || status >= 500)
-  return { retryable, kind: billing ? "billing" : fault.kind, message: fault.message, retryMs: billing ? -1 : fault.retryMs, status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers, body: fault.body }
+  const mapped: dialog.Fault = { retryable, kind: billing ? "billing" : fault.kind, message: fault.message, retryMs: billing ? -1 : fault.retryMs, status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers, body: fault.body }
+  return numbered == "zai" ? zaiClient.mapZaiHttpFailure(mapped, number, clock.now()) : mapped
 }
 
 const BILLING = ["insufficient_quota", "exceeded_current_quota_error", "billing_hard_limit_reached", "billing_error", "payment_required", "insufficient_credit", "insufficient_credits", "insufficient_balance", "insufficient_funds"]
