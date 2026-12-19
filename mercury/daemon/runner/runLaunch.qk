@@ -80,7 +80,11 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
     }
   }
   sessionStart.runSessionStartHooks(resumeOf != null ? "resumed" : "new", sid, runnerPorts.state().selector)
-  runnerPorts.seated(sid, record, (commandLine.text(given, "title") ?? "").trim())
+  const title = (commandLine.text(given, "title") ?? "").trim()
+  if (title != "" && !sessionListings.saveCustomTitle(record, title, clock.now())) {
+    return 1
+  }
+  runnerPorts.seated(sid, record, title)
   startSessionServices()
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
