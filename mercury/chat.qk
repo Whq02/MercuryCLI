@@ -22,7 +22,7 @@ let hop = ""
 
 let born = 0
 
-let dressedUp = false
+let inputStage: "unmounted" | "root" | "session" = "unmounted"
 
 let chatTarget: route.Target | null = null
 
@@ -49,7 +49,7 @@ door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: 
   staying = false
   app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
   born += 1
-  dressedUp = false
+  inputStage = "unmounted"
   return true
 }
 
@@ -57,14 +57,27 @@ door function generation(): int {
   return born
 }
 
-door function dressed(state: AppStateStore.AppState, now: int) uses screen, clock, files, shell {
-  if (app != null) {
-    app.state = state
-    dressedUp = true
-    const print = pendingInput.fingerprint(state.composer)
-    app.draft = { seen: print, changedAt: now, saved: print }
-    renderer.paint(app, now)
+door function dressed(state: AppStateStore.AppState, now: int, stage: "root" | "session"): bool uses screen, clock, files, shell {
+  if (app == null) {
+    return false
   }
+  const start = inputStage == "unmounted"
+  if (inputStage == "root" && app.interacted != 0) {
+    const current = app.state
+    const composer = { ...current.composer, nextPasteId: max(current.composer.nextPasteId, state.composer.nextPasteId) }
+    app.state = { ...state, composer, order: current.order, permissionMode: current.permissionMode, expandedView: current.expandedView, pointer: current.pointer, messages: current.messages, helm: current.helm, chrome: current.chrome }
+  } else {
+    app.state = state
+  }
+  inputStage = stage
+  const print = pendingInput.fingerprint(state.composer)
+  app.draft = { seen: print, changedAt: now, saved: print }
+  renderer.paint(app, now)
+  return start
+}
+
+door function readingRoot(): bool {
+  return inputStage == "root"
 }
 
 door function pick(p: picker.Picker): bool {
@@ -823,7 +836,7 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
     governor.interrupt("")
     return -1
   }
-  if (hop != "" || !dressedUp) {
+  if (hop != "" || inputStage == "unmounted") {
     return ChatKeys.leaving(app, bytes)
   }
   const wait = ChatKeys.advance(app, bytes, now)

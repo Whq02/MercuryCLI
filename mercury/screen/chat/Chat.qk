@@ -114,7 +114,9 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   const landing = bornSession.firstBirthPending()
   const made = fresh(chatting, landing)
   chat.hold(false)
-  chat.dressed(made, clock.now())
+  if (chat.dressed(made, clock.now(), "session")) {
+    watch()
+  }
   if (landing) {
     main.armInteractiveWindow()
     registerInteractiveWindow()
@@ -147,7 +149,6 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     chat.untoast("landing-hold", clock.now())
   }
   chat.entitled(transcriptReader.past(chatting.kept.record).title)
-  watch()
   follow()
   index()
   pullRequests()
@@ -330,13 +331,12 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
   return { act, released }
 }
 
-function looking(): int uses files, shell, screen, network, clock, random, secrets {
+function looking(mine: int): int uses files, shell, screen, network, clock, random, secrets {
   let wait = 0
   let frameAt = clock.now()
   let missionSeen = -1
   let viewSaved = chat.expandedView()
-  const mine = chat.generation()
-  while (wait >= 0) {
+  while (wait >= 0 && chat.generation() == mine) {
     if (chat.held()) {
       clock.sleep(NAP)
       continue
@@ -346,6 +346,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     wait = chat.pass(input, frameAt)
     if (chat.generation() != mine) {
       break
+    }
+    if (chat.readingRoot()) {
+      continue
     }
     terminalQuerier.applyGroundReply()
     holdToTalk.tick(clock.now())
@@ -625,6 +628,9 @@ function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clo
   state.system = files.system()
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.shiftEnter = composerConfig.supportsShiftEnter()
+  state.composer.hasUsedStash = globalConfig.hasUsedStash()
+  state.composer.hasUsedBackslashReturn = globalConfig.getGlobalConfig().hasUsedBackslashReturn == true
+  state.composer.vim = useVimInput.start(globalConfig.getGlobalConfig().editorMode == "vim")
   state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
   state.backgroundKey = interruptKeys.backgroundKeyOn()
   state.advise = adviseWords()
@@ -654,7 +660,9 @@ function presentRoot(mut state: AppStateStore.AppState) uses files, shell, scree
   state.deck = fullscreen.isDeckPaneActive()
   state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
   chat.hold(false)
-  chat.dressed(state, clock.now())
+  if (chat.dressed(state, clock.now(), "root")) {
+    watch()
+  }
 }
 
 function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState uses files, shell, secrets, clock, random, screen, network {
@@ -697,10 +705,7 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   state.fold = past.fold
   state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
-  state.composer.hasUsedStash = globalConfig.hasUsedStash()
-  state.composer.hasUsedBackslashReturn = globalConfig.getGlobalConfig().hasUsedBackslashReturn == true
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), earlyInput.consumeEarlyInput())
-  state.composer.vim = useVimInput.start(globalConfig.getGlobalConfig().editorMode == "vim")
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
@@ -737,8 +742,8 @@ function headed(head: string): string {
   return at.startsWith("ref: refs/heads/") ? at.slice(16) : at.slice(0, 7)
 }
 
-door function watch(): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn looking())
+door function watch() uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn looking(chat.generation()))
 }
 
 door function follow(): int uses files, screen, shell, network, clock, random, secrets {
