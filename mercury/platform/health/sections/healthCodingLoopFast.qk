@@ -2,7 +2,7 @@ function codingLoopFastChecks(): healthReport.CheckSpec[] {
   return [
     { id: "change-receipts-fast", label: "Change receipts", run: () => changeReceipts() },
     { id: "resource-plane-fast", label: "Resource plane", run: () => resourcePlane() },
-    healthReport.waitsFor("ide-plane-fast", "IDE plane", "integrations/ide/idePlane.ts"),
+    { id: "ide-plane-fast", label: "IDE plane", run: () => idePlane() },
     healthReport.waitsFor("anvil-workbench-fast", "Utility workbench", "tools/engines/workbench/workbench.ts"),
     { id: "services-fast", label: "Project services", run: () => projectServices() },
   ]
@@ -34,4 +34,47 @@ function resourcePlane(): healthReport.CheckResult uses shell {
     return { status: "warn", evidence, fix: "Built-in resource adapters failed to register \u{2014} rebuild; report it if it persists." }
   }
   return { status: "ok", evidence }
+}
+
+function idePlane(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd("")
+  const py = pythonProject.selectPythonInterpreter(cwd)
+  const debugpy = pythonProject.projectPythonDebuggerProvenance(cwd)
+  const debugAuth = dapAdapters.darwinDebuggerAuthorisationHint()
+  const pyright = pyrightLane.probeBuiltinPyright(cwd)
+  const ruff = ruffLane.probeRuff(cwd)
+  const clangd = clangdLane.probeBuiltinClangd()
+  const db = clangdLane.probeCompileDb(cwd)
+  let tx: ideTransaction.TxRecord | null = null
+  try {
+    tx = ideTransaction.latestTransaction(cwd)
+  } catch {
+  }
+  let test: pythonTests.TestRunRecord | null = null
+  try {
+    test = pythonTests.latestRun(cwd)
+  } catch {
+  }
+  let pyLine = ""
+  match (py) {
+    { state: "ok", version, envKind } => {
+      pyLine = `python ${version} (${envKind}) \u{b7} pyright ${pyright.available ? `${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}` : "ABSENT"} \u{b7} ruff ${ruff.available ? (ruff.version != "" ? ruff.version : "ok") : "ABSENT"} \u{b7} debugpy ${debugpy.adapterSource}`
+    },
+    { state: "unavailable", detail } => {
+      pyLine = `python UNAVAILABLE (${detail.slice(0, 80)})`
+    }
+  }
+  const compileDb = db.compileDb
+  const cppLine = (clangd.available ? `clangd ${clangd.clangdPath} \u{b7} compile DB ${compileDb ?? "ABSENT"}` : `clangd ABSENT (${clangd.reason.slice(0, 60)})`) + (debugAuth != null ? ` \u{b7} native debug: ${debugAuth}` : "")
+  const planeLine = `latest transaction ${tx != null ? `${tx.id} [${tx.verdict}]` : "\u{2014}"} \u{b7} latest test run ${test != null ? `${test.id} (${test.counts.failed == 0 ? "green" : `${test.counts.failed} failing`})` : "\u{2014}"}`
+  const healthy = py.state == "ok" || clangd.available
+  const result: healthReport.CheckResult = {
+    status: healthy && debugAuth == null ? "ok" : "info",
+    evidence: debugAuth != null ? `${pyLine} \u{b7} native debug authorisation OFF` : pyLine,
+    detail: [cppLine, planeLine].join("\n"),
+  }
+  if (py.state != "ok") {
+    return { ...result, fix: "Install Python 3, or point MERCURY_PYTHON at one." }
+  }
+  return debugAuth != null ? { ...result, fix: "sudo DevToolsSecurity -enable (macOS debugger authorisation; durable across reboots)." } : result
 }

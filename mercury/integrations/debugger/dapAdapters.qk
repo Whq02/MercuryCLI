@@ -752,11 +752,16 @@ door function devToolsSecurity(): string uses files, shell {
   }
 }
 
+function darwinDebuggerAuthorisationHint(): string | null uses files, shell {
+  return devToolsSecurity().toLowerCase().includes("disabled") ? prompts.DAP_DEVTOOLS_SECURITY_OFF : null
+}
+
 function adapterSilenceMessage(base: string, adapterKey: string): string uses files, shell {
   if (adapterKey != "lldb" && adapterKey != "gdb" && adapterKey != "codelldb") {
     return base
   }
-  return devToolsSecurity().toLowerCase().includes("disabled") ? `${base} — ${prompts.DAP_DEVTOOLS_SECURITY_OFF}` : base
+  const hint = darwinDebuggerAuthorisationHint()
+  return hint == null ? base : `${base} — ${hint}`
 }
 
 function codelldbInstallHint(): string uses files, shell {
