@@ -366,7 +366,7 @@ src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeD
 src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
 src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
 src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
-src/integrations/desktop/companionHost.ts -> mercury/integrations/desktop/companionHost.qk (the chat pumps it between frames: companionPump reads the bar's lines and settles the receipts; the bar itself, today's native/companion, is not drawn yet, so the driver offers no companion and the host is never started)
+src/integrations/desktop/companionHost.ts -> mercury/integrations/desktop/companionHost.qk (desktop-host pilot)
 src/integrations/voice/wav.ts -> mercury/integrations/voice/wav.qk (a take's PCM is a byte string)
 src/integrations/voice/whisperModels.ts -> mercury/integrations/voice/whisperModels.qk (vendor/whisper-models.lock.json's rows folded in as a typed list; models go under ~/.quicksilver/models/whisper)
 src/integrations/voice/transcriberEngine.ts -> mercury/integrations/voice/transcriberEngine.qk (Whisper and Parakeet on the carried Node-API driver, transcriberEngine.cjs)
@@ -409,3 +409,14 @@ src/integrations/skills/inheritSkills.ts -> mercury/integrations/skills/inheritS
 src/integrations/mcp/lazyStdio.ts -> mercury/integrations/mcp/lazyStdio.qk (a stdio server whose bundled extension carries a bootstrap manifest is connected from it and spawned on its first other request, in mcpClient.connectStdio and exchange; no bundled extension of this port carries a manifest yet)
 src/integrations/extensions/bundled/mercury-media/server, src/integrations/media/setup.ts -> mercury/integrations/extensions/bundled/mercury-media/server, mercury/integrations/media/mediaSetup.qk · the packaged Node server and setup program run directly, including remote client and server payloads.
 src/integrations/media/host.ts -> mercury/integrations/media/mediaHost.qk, mediaRemote.cjs · SSH host setup with pinned Node, manifest check, live catalogue, fit and progress, remote defaults, client tunnel and activity.
+native/companion/src/lib.rs -> mercury/native/companion/pilotBar.qk
+native/companion/src/paint.rs -> mercury/native/companion/pilotPaint.qk
+native/companion/src/mark.rs -> mercury/native/companion/pilotMark.qk
+native/companion/src/ui.rs -> mercury/native/companion/pilotUi.qk
+native/companion/src/mac.rs -> library/windowMac.qk
+native/companion/src/mac/input.rs -> mercury/native/companion/pilotMac.qk
+native/companion/src/mac/monitor.rs -> mercury/native/companion/pilotMonitor.qk
+native/companion/src/mac/letters.rs -> library/windowTextMac.qk
+native/companion/src/win.rs -> library/windowWin.qk
+native/companion/src/win/input.rs -> mercury/native/companion/pilotWin.qk
+native/companion/src/win/letters.rs -> library/windowTextWin.qk
