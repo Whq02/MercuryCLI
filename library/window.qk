@@ -1,0 +1,39 @@
+type Options = { above?: bool, input?: bool, private?: bool, work?: canvas.Point | null }
+type Display = { x: float, y: float, width: float, height: float, scale: float, unit: float, primaryHeight: float }
+type Mac = { platform: "macos", handle: int, display: Display, view: int, space: int }
+type Win = { platform: "windows", handle: int, display: Display }
+type X11 = { platform: "linux", handle: int, display: Display, server: int, visual: int, depth: int, gc: int, colormap: int }
+type Pane = Mac | Win | X11
+
+door function open(options: Options): Pane uses files, shell fails system.Missing {
+  const os = files.system()
+  if (os == "macos") { return windowMac.open(options) }
+  if (os == "windows") { return windowWin.open(options) }
+  return windowX11.open(options)
+}
+
+door function present(pane: Pane, frame: canvas.Frame, x: float, y: float) uses shell fails system.Missing {
+  const left = pane.display.x + x * pane.display.unit
+  const top = pane.display.y + y * pane.display.unit
+  switch (pane.platform) {
+    case "macos": windowMac.show(pane, frame, left, top)
+    case "windows": windowWin.show(pane, frame, left, top)
+    case "linux": windowX11.show(pane, frame, left, top)
+  }
+}
+
+door function wait(pane: Pane, ms: int) uses shell fails system.Missing {
+  switch (pane.platform) {
+    case "macos": windowMac.wait(ms)
+    case "windows": windowWin.wait(ms)
+    case "linux": windowX11.wait(pane, ms)
+  }
+}
+
+door function close(pane: Pane) uses shell fails system.Missing {
+  switch (pane.platform) {
+    case "macos": windowMac.close(pane)
+    case "windows": windowWin.close(pane)
+    case "linux": windowX11.close(pane)
+  }
+}
