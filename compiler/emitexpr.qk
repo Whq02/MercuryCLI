@@ -149,9 +149,9 @@ function transform(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
     holds.made(p)
   }
   if (convert == builtin.COPY) {
-    copy(t, b, p, ty, ast.home(t, id))
+    copy(t, b, p, id, ty, ast.home(t, id))
   } else if (convert == builtin.COPIES) {
-    copyEach(t, b, p, typekey.element(t, ty), ast.home(t, id))
+    copyEach(t, b, p, id, typekey.element(t, ty), ast.home(t, id))
     holds.made(p)
   } else if (convert == builtin.TESTED) {
     tested(t, p, ty)
@@ -197,7 +197,7 @@ function wrap(t: schema.Tree, mut p: schema.Piece, arm: int) {
   ilist.binary(p, "+")
 }
 
-function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int, arm: int) {
+function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, site: int, actual: int, arm: int) {
   const source = ilist.temp(p)
   ilist.save(p, source)
   ilist.heap(p)
@@ -222,7 +222,7 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int,
       const want = t.nodes[field].ty
       const direct = have == want || tagged.fits(t, b, have, typekey.base(t, want))
       const held = direct ? -1 : records.held(t, b, want, have)
-      const into = direct || held >= 0 ? -1 : records.copied(t, b, want, have, [])
+      const into = direct || held >= 0 ? -1 : records.copied(t, b, site, want, have, [])
       ilist.dup(p)
       ilist.number(p, key)
       if (held >= 0) {
@@ -236,7 +236,7 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int,
         ilist.put(p)
         holds.taken(p)
       } else if (into >= 0) {
-        copy(t, b, p, have, into)
+        copy(t, b, p, site, have, into)
         holds.taken(p)
       } else if (typekey.scalar(have) && t.nulls[have] == want) {
         box(p)
@@ -249,7 +249,7 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int,
   }
 }
 
-function copyEach(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int, arm: int) {
+function copyEach(t: schema.Tree, b: schema.Table, mut p: schema.Piece, site: int, actual: int, arm: int) {
   const list = ilist.temp(p)
   const index = ilist.temp(p)
   const out = ilist.temp(p)
@@ -267,7 +267,7 @@ function copyEach(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: 
   ilist.load(p, list)
   ilist.load(p, index)
   ilist.call(p, "rt_list.get", 2)
-  copy(t, b, p, actual, arm)
+  copy(t, b, p, site, actual, arm)
   holds.taken(p)
   ilist.call(p, "rt_list.push", 3)
   ilist.drop(p)
