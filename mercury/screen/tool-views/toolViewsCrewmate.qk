@@ -161,7 +161,9 @@ function renderGroupedCrewmateToolUse(theme: themeTheme.Theme, members: GroupedM
     const input = toolViewsRegistry.parsed(dialog.textOf(member.call))
     const output: json.Value = member.result.kind == "result" ? member.result.toolUseResult ?? null : null
     const background = wirecore.at(input, "run_in_background")
-    if (!((background != null && background.kind == "bool" && background.bool) || wirecore.text(output, "status") == "async_launched")) {
+    const requested = background != null && background.kind == "bool" && background.bool
+    const started = wirecore.text(output, "status") == "async_launched" && wirecore.text(output, "backgroundReason") != "turn-interrupted"
+    if (!requested && !started) {
       allBackground = false
     }
     names.push(metaCrewmate.userFacingName(input))

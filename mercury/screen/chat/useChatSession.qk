@@ -229,7 +229,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, inp
     if (lines.length == 0) {
       break
     }
-    kept = startTurn.run(target, selector, allowCommands, kept, null, attachmentDrain.noticeParts(lines, clock.now()), "")
+    kept = startTurn.run(target, selector, allowCommands, kept, null, attachmentDrain.wakingNotices(lines, clock.now()), "")
   }
   crew.close()
   left(record, kept == null ? 70 : kept.status)

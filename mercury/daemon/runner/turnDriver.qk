@@ -20,12 +20,12 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   for (const note of pending) {
     const value = note.value
     if (value.kind == "notice") notices.push(value)
-    parts = parts.concat(attachmentDrain.queuedParts(note, now))
+    parts = parts.concat(attachmentDrain.wakingParts(note, now))
   }
   commandQueue.remove(pending, now)
   for (const note of noticed()) {
     notices.push(note)
-    parts = parts.concat(attachmentDrain.queuedParts({ value: note, sentAt: now }, now))
+    parts = parts.concat(attachmentDrain.wakingParts({ value: note, sentAt: now }, now))
   }
   if (parts.length == 0) return null
   queueRows()

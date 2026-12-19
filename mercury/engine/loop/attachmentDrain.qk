@@ -132,6 +132,26 @@ function atToolBoundary(seat: string, sleepRan: bool, mut awaitingReply: json.Va
   return seat == "" ? drained.concat(modeNoticeParts()) : drained
 }
 
+function wakingParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
+  const value = cmd.value
+  const parts = queuedParts(cmd, now)
+  if (value.kind == "notice" && value.source == "task" && value.text.startsWith("<task-notification>") && parts.length > 0) {
+    const first = parts[0]
+    if (first.kind == "text") {
+      return [{ ...first, text: value.text }, ...parts.slice(1)]
+    }
+  }
+  return parts
+}
+
+function wakingNotices(notices: systemNotice.Notice[], now: int): dialog.Part[] {
+  let parts: dialog.Part[] = []
+  for (const notice of notices) {
+    parts = parts.concat(wakingParts({ value: notice, sentAt: now }, now))
+  }
+  return parts
+}
+
 function noticeParts(notices: systemNotice.Notice[], now: int): dialog.Part[] {
   let parts: dialog.Part[] = []
   for (const notice of notices) {
