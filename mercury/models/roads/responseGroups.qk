@@ -14,6 +14,12 @@ const GROUPS: Group[] = [
   { name: "resources", description: responseGroupWords.RESOURCES.text, tools: ["ListMcpResources", "ReadMcpResource"] },
 ]
 
+const EAGER = ["Bash", "Glob", "Grep", "Read", "Edit", "Write", "Eval", "ChangeSet", "CrewBoard", "ToolSearch", "StructuredOutput"]
+
+function eager(toolName: string): bool {
+  return EAGER.includes(toolName)
+}
+
 function name(toolName: string): string {
   if (toolName.startsWith("mcp__")) {
     const end = toolName.indexOf("__", 5)
@@ -33,4 +39,10 @@ function description(groupName: string): string {
     if (group.name == groupName) return group.description
   }
   return responseGroupWords.EXTENSIONS.text
+}
+
+function entry(t: dialog.Tool): dialog.Tool {
+  if (t.deferred != true) return t
+  const group = name(t.name)
+  return { ...t, searchGroup: group, searchGroupDescription: description(group) }
 }

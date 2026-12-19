@@ -52,6 +52,9 @@ function deferredAtStart(t: tool.Tool, model: string, form: string): bool uses s
   if (form == "text-late") {
     return false
   }
+  if (form == "openai-native") {
+    return !responseGroups.eager(t.name) && t.alwaysLoad != true
+  }
   return (isDeferredTool(t) && !loadsInFullFor(t, model)) || defersOnCloudFor(t, model) || defersOnLocalFor(t, model)
 }
 
@@ -102,6 +105,7 @@ function trimmedTail(text: string): string {
 }
 
 function getPrompt(form: string, unattended: bool): string {
+  if (form == "openai-native") return responseGroupWords.SEARCH.text
   if (form == "text-late") {
     return prompts.TOOL_SEARCH_LATE_PROMPT
   }
