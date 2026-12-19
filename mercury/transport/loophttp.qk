@@ -47,6 +47,7 @@ function reach(host: string, port: int, method: string, path: string, headers: M
     error: "",
     code: ""
   }
+  c.http.wanted = httpwire.wanted(headers)
   const message = httpwire.frame(c.host, method, path, headers, body)
   if (limitMs < 0) {
     stop(c, "unreachable", "the idle limit must not be negative")

@@ -46,7 +46,9 @@ function requestAt(host: string, port: int, method: string, path: string, header
       message = built
     }
   }
-  return connectBytes(host, port, message, limitMs)
+  let c = connectBytes(host, port, message, limitMs)
+  c.http.wanted = httpwire.wanted(headers)
+  return c
 }
 
 function persistent(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
@@ -63,6 +65,7 @@ function persistentAt(host: string, port: int, method: string, path: string, hea
     }
   }
   let c = connectBytes(host, port, message, limitMs)
+  c.http.wanted = httpwire.wanted(headers)
   if (name != null) {
     c.origin = `${name}:${port}`
   }
@@ -91,6 +94,7 @@ function againAt(mut c: Connection, host: string, port: int, method: string, pat
     return false
   }
   c.http = httpwire.start()
+  c.http.wanted = httpwire.wanted(headers)
   c.stream = events.start()
   c.status = ""
   c.sse = false

@@ -18,6 +18,7 @@ type Response = {
   declared: int,
   chunked: int,
   media: string,
+  wanted: string,
   left: int,
   closing: bool,
   encodings: string[],
@@ -254,8 +255,13 @@ function bytes(text: string): int[] {
   return out
 }
 
+function wanted(headers: Map<string, string>): string {
+  const accept = headers.get("accept") ?? headers.get("Accept") ?? ""
+  return accept.includes(",") || accept.includes("*") || accept.includes(";") ? "" : accept.trim().toLowerCase()
+}
+
 function start(): Response {
-  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", left: 0, closing: false, encodings: [], packed: [], bare: false }
+  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", wanted: "", left: 0, closing: false, encodings: [], packed: [], bare: false }
 }
 
 function feed(mut r: Response, data: int[]): int[] {
@@ -539,6 +545,9 @@ function headed(mut r: Response) {
     r.room = LIMIT
     r.left = r.declared
     r.status = r.heading
+    if (r.code == 200 && r.media == "" && r.stage != END) {
+      r.media = r.wanted
+    }
     r.sse = r.code == 200 && r.media == "text/event-stream"
     r.done = r.stage == END
   }

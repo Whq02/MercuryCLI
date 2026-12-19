@@ -535,7 +535,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     if (p.code == 200 && p.media == "application/json" && p.framed && (s.target.wire == "completions" || s.target.wire == "anthropic")) {
       s.collectWhole = true
     } else if (p.code != 200 || (s.target.wire != "ollamachat" && p.media != media(s.target.wire))) {
-      return stop(s, { kind: "protocol", message: "the provider answered in a format this wire does not read", retryMs: -1 })
+      return stop(s, { kind: "protocol", message: `the provider answered ${p.code} ${p.media == "" ? "with no content type" : p.media}, which this wire does not read`, retryMs: -1 })
     }
     if (!s.collectWhole) {
       quieten(s, s.quietMs > 0 ? s.quietMs : s.idleMs)
