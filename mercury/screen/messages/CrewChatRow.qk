@@ -31,7 +31,7 @@ function SeatStartRow(tok: mercuryTokens.Tokens, zone: localtime.Zone, message: 
   const words = wrap.plain(message.content)
   const plate = glyphs.truncateToWidth(message.name, crewSeatSide.SEAT_PLATE_COLUMNS)
   const lead = `${clockOf(zone, message.at)}[${plate}] ${words}`
-  const side = crewSeatSide.fitSeatSide(crewSeatSide.seatSideOf(facts, now), columns - wrap.width(lead + crewSeatSide.SEAT_SIDE_JOIN))
+  const side = crewSeatSide.fitSeatSide(crewSeatSide.seatSideOf(facts, boardStore.seats().find(one => one.name == facts.seat || one.agent == facts.id), now), columns - wrap.width(lead + crewSeatSide.SEAT_SIDE_JOIN))
   if (side == null) {
     return ChatLine(tok, zone, message, width)
   }
