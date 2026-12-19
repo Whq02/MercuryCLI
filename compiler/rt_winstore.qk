@@ -94,10 +94,7 @@ function unit(wide: int, at: int): int {
 
 function env(h: int, name: int): int {
   const known = kept(h, name)
-  if (known != 0) {
-    return rt_share.gain(known)
-  }
-  return variable(h, name, true)
+  return known != 0 ? known : variable(h, name, true)
 }
 
 function variable(h: int, name: int, take: bool): int {
@@ -134,14 +131,14 @@ function names(h: int): int {
   const list = load(h + layout.ENVIRONMENT)
   for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
     const name = rt_list.get(list, i)
-    rt_list.push(h, found, rt_text.from(h, name + layout.TEXT, load(name + layout.LENGTH)))
+    rt_list.push(h, found, copyText(h, name))
   }
   return found
 }
 
 function handed(h: int, name: int): int {
   const known = kept(h, name)
-  return known != 0 ? rt_text.from(h, known + layout.TEXT, load(known + layout.LENGTH)) : variable(h, name, false)
+  return known != 0 ? known : variable(h, name, false)
 }
 
 function asked(h: int): int {
@@ -172,18 +169,22 @@ function kept(h: int, name: int): int {
   const list = load(h + layout.ENVIRONMENT)
   for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
     if (rt_text.compare(rt_list.get(list, i), name) == 0) {
-      return rt_list.get(list, i + 1)
+      return copyText(h, rt_list.get(list, i + 1))
     }
   }
   return 0
+}
+
+function copyText(h: int, text: int): int {
+  return rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
 function remember(h: int, name: int, text: int): int {
   if (load(h + layout.ENVIRONMENT) == 0) {
     store(h + layout.ENVIRONMENT, rt_list.make(h, 1, 2))
   }
-  rt_list.push(h, load(h + layout.ENVIRONMENT), name)
-  return rt_list.push(h, load(h + layout.ENVIRONMENT), rt_share.gain(text))
+  rt_list.push(h, load(h + layout.ENVIRONMENT), copyText(h, name))
+  return rt_list.push(h, load(h + layout.ENVIRONMENT), copyText(h, text))
 }
 
 function read(h: int, dir: int, name: int): int {
