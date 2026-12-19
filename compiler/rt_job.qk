@@ -810,17 +810,57 @@ function reader(state: int): int {
   return first
 }
 
+function batched(record: int): bool {
+  const kind = load(record + KIND)
+  return (kind == SOCKET || kind == DISK) && load(record + HANDLE) > 0
+}
+
+function pollGroup(h: int, first: int, count: int): int {
+  const group = rt_heap.alloc(h, count * 8 + 16)
+  let used = 0
+  let task = first
+  while (task != 0) {
+    const record = load(task + PARK)
+    if (batched(record)) {
+      store(group + used * 8, rt_os.waitEntry(load(record + HANDLE), false))
+      used += 1
+    }
+    task = load(task + NEXT)
+  }
+  return rt_os.readyGroup(h, group, used) ? group : rt_heap.freed(h, group, 0)
+}
+
 function rouse(h: int, state: int): int {
   let woke = 0
   let before = 0
   let task = load(state + PARKED)
-  const first = load(state + READING) != 0 ? 0 : reader(state)
+  let first = 0
+  let count = 0
+  while (task != 0) {
+    if (reads(task)) { first = task }
+    if (batched(load(task + PARK))) { count += 1 }
+    task = load(task + NEXT)
+  }
+  if (load(state + READING) != 0) { first = 0 }
+  task = load(state + PARKED)
+  const group = count > 1 ? pollGroup(h, task, count) : 0
+  const observed = group == 0 ? 0 : rt_os.steady(h)
+  let index = 0
   while (task != 0) {
     const rest = load(task + NEXT)
     const record = load(task + PARK)
     const key = load(record + KIND) == INPUT && !reads(task)
     const pressed = key && rt_screen.inputReady(h, record + SCRATCH, load(record + HANDLE), 0)
-    if (pressed || (key ? rt_os.steady(h) >= load(record + END) : (!reads(task) || task == first) && check(h, record, 0))) {
+    let ready = false
+    if (group != 0 && batched(record)) {
+      ready = load(group + index * 8) != 0 || (load(record + KIND) == SOCKET && observed >= load(record + END))
+      index += 1
+    } else if (group != 0 && load(record + KIND) == TIMER) {
+      ready = observed >= load(record + END)
+    } else {
+      ready = pressed || (key ? rt_os.steady(h) >= load(record + END) : (!reads(task) || task == first) && check(h, record, 0))
+    }
+    if (ready) {
       if (before == 0) {
         store(state + PARKED, rest)
       } else {
@@ -836,6 +876,7 @@ function rouse(h: int, state: int): int {
     }
     task = rest
   }
+  if (group != 0) { rt_heap.free(h, group) }
   return woke
 }
 

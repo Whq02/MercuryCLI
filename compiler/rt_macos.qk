@@ -513,6 +513,15 @@ function waitMany(_h: int, cells: int, count: int, ms: int): int {
   return retry(230, cells, count, ms)
 }
 
+function readyGroup(h: int, cells: int, count: int): bool {
+  if (waitMany(h, cells, count, 0) < 0) { return false }
+  for (let i = 0; i < count; i += 1) {
+    const at = cells + i * 8
+    store(at, load(at) >> 48)
+  }
+  return true
+}
+
 function arrived(h: int, cell: int, fd: int, ms: int): int {
   store(cell, fd | 1 << 32)
   return retry(230, cell, 1, ms) != 0 ? 1 : 0

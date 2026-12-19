@@ -454,9 +454,9 @@ function unguard(h: int, held: int): int {
 }
 
 function awaited(h: int, ms: int): int {
-  const cell = rt_heap.alloc(h, 8)
+  const cell = rt_heap.alloc(h, 24)
   store(cell, 1 << 32)
-  return retrying(POLL, cell, 1, span(h, ms, 1000000), 0) > 0 ? 1 : 0
+  return rt_heap.freed(h, cell, waitMany(h, cell, 1, ms) > 0 ? 1 : 0)
 }
 
 function waitEntry(fd: int, _pipe: bool): int {
@@ -468,6 +468,15 @@ function waitMany(_h: int, cells: int, count: int, ms: int): int {
   store(timeout, ms / 1000)
   store(timeout + 8, ms % 1000 * 1000000)
   return retrying(POLL, cells, count, timeout, 0)
+}
+
+function readyGroup(h: int, cells: int, count: int): bool {
+  if (waitMany(h, cells, count, 0) < 0) { return false }
+  for (let i = 0; i < count; i += 1) {
+    const at = cells + i * 8
+    store(at, load(at) >> 48)
+  }
+  return true
 }
 
 function arrived(h: int, cell: int, fd: int, ms: int): int {
@@ -557,11 +566,13 @@ function steady(h: int): int {
 function nanos(h: int, source: int): int {
   const time = rt_heap.alloc(h, 16)
   syscall(TIME, source, time, 0, 0, 0, 0)
-  return load(time) * 1000000000 + load(time + 8)
+  return rt_heap.freed(h, time, load(time) * 1000000000 + load(time + 8))
 }
 
 function pause(h: int, ms: int): int {
-  syscall(NAP, span(h, ms, 1000000), 0, 0, 0, 0, 0)
+  const time = span(h, ms, 1000000)
+  syscall(NAP, time, 0, 0, 0, 0, 0)
+  rt_heap.free(h, time)
   return steady(h) / 1000000
 }
 
@@ -713,16 +724,18 @@ function datagram(h: int, address: int, port: int): int {
 }
 
 function limited(h: int, fd: int, option: int, limit: int): int {
-  return limit <= 0 ? EXPIRED : syscall(SET_OPTION, fd, SOCKET_LEVEL, option, span(h, limit, 1000), 16, 0)
+  if (limit <= 0) { return EXPIRED }
+  const time = span(h, limit, 1000)
+  return rt_heap.freed(h, time, syscall(SET_OPTION, fd, SOCKET_LEVEL, option, time, 16, 0))
 }
 
 function waited(h: int, fd: int, events: int, limit: int): int {
   if (limit <= 0) {
     return EXPIRED
   }
-  const cell = rt_heap.alloc(h, 16)
+  const cell = rt_heap.alloc(h, 24)
   store(cell, fd | events)
-  const ready = retrying(POLL, cell, 1, span(h, limit, 1000000), 0)
+  const ready = rt_heap.freed(h, cell, waitMany(h, cell, 1, limit))
   return ready == 0 ? EXPIRED : ready < 0 ? ready : 0
 }
 
@@ -748,13 +761,13 @@ function resolve(h: int, host: int, end: int, six: int): int {
 }
 
 function first(h: int, a: int, b: int, left: int, reading: bool): int {
-  const cell = rt_heap.alloc(h, 16)
+  const cell = rt_heap.alloc(h, 32)
   store(cell, a | 4 << 32)
   store(cell + 8, b | (reading ? 1 : 4) << 32)
-  const ready = retrying(POLL, cell, 2, span(h, left, 1000000), 0)
-  if (ready <= 0) return ready == 0 ? -110 : ready
-  if (reading && load(cell + 8) >> 48 != 0) return b
-  return load(cell) >> 48 != 0 ? a : b
+  const ready = waitMany(h, cell, 2, left)
+  const second = reading && load(cell + 8) >> 48 != 0
+  const selected = !second && load(cell) >> 48 != 0 ? a : b
+  return rt_heap.freed(h, cell, ready <= 0 ? (ready == 0 ? -110 : ready) : selected)
 }
 
 function stream(h: int, address: int, port: int, six: int): int {
@@ -1292,18 +1305,20 @@ function output(h: int, process: int, limit: int): int {
   if (load(process) < 0 && load(process + 8) < 0) {
     return 0
   }
-  const cells = rt_heap.alloc(h, 16)
+  const cells = rt_heap.alloc(h, 32)
   store(cells, load(process) & 0xffffffff | READABLE)
   store(cells + 8, load(process + 8) & 0xffffffff | READABLE)
-  const ready = retrying(POLL, cells, 2, span(h, limit, 1000000), 0)
+  const ready = waitMany(h, cells, 2, limit)
   if (ready <= 0) {
-    return ready == 0 ? EXPIRED : ready
+    return rt_heap.freed(h, cells, ready == 0 ? EXPIRED : ready)
   }
   const slot = load(cells) >> 48 == 0 ? 8 : 0
   const fd = load(process + slot)
-  const asked = rt_heap.alloc(h, 16)
+  const asked = cells
+  store(asked, 0)
   syscall(ASK, fd, 0x541b, asked, 0, 0, 0)
   const size = load(asked) < 65536 ? load(asked) : 65536
+  rt_heap.free(h, cells)
   const text = rt_text.make(h, size)
   store(process + 24, slot / 8 + 1)
   if (size == 0) {
@@ -1316,9 +1331,9 @@ function output(h: int, process: int, limit: int): int {
 }
 
 function ended(h: int, process: int, limit: int): int {
-  const cell = rt_heap.alloc(h, 16)
+  const cell = rt_heap.alloc(h, 24)
   store(cell, load(process + 32) | READABLE)
-  return retrying(POLL, cell, 1, span(h, limit, 1000000), 0)
+  return rt_heap.freed(h, cell, waitMany(h, cell, 1, limit))
 }
 
 function finish(h: int, process: int): int {
@@ -1634,9 +1649,7 @@ function shed(h: int, first: int) {
 }
 
 function waiting(h: int): int {
-  const cell = rt_heap.alloc(h, 8)
-  store(cell, 1 << 32)
-  return retrying(POLL, cell, 1, span(h, 0, 1), 0) > 0 ? 1 : 0
+  return awaited(h, 0)
 }
 
 function scheduler(h: int, startRunner: int): int {
@@ -1945,14 +1958,15 @@ function unwatch(h: int) {
 }
 
 function room(h: int, process: int, ms: int): int {
-  const cell = rt_heap.alloc(h, 24)
+  const cell = rt_heap.alloc(h, 40)
   store(cell, load(process + 40) & 0xffffffff | 4 << 32)
   store(cell + 8, load(process) & 0xffffffff | 1 << 32)
   store(cell + 16, load(process + 8) & 0xffffffff | 1 << 32)
-  if (retrying(POLL, cell, 3, span(h, ms, 1000000), 0) <= 0) {
-    return 0
+  if (waitMany(h, cell, 3, ms) <= 0) {
+    return rt_heap.freed(h, cell, 0)
   }
-  return (load(cell) >> 48 != 0 ? 1 : 0) | ((load(cell + 8) >> 48 | load(cell + 16) >> 48) != 0 ? 2 : 0)
+  const mask = (load(cell) >> 48 != 0 ? 1 : 0) | ((load(cell + 8) >> 48 | load(cell + 16) >> 48) != 0 ? 2 : 0)
+  return rt_heap.freed(h, cell, mask)
 }
 
 const WATCH_START = 0x1a0126

@@ -413,13 +413,14 @@ function done(ok: int): int {
 function now(h: int): int {
   const cell = rt_heap.alloc(h, 8)
   syscall(GET_SYSTEM_TIME, cell, 0, 0, 0, 0, 0)
-  return load(cell) / 10000 - 11644473600000
+  return rt_heap.freed(h, cell, load(cell) / 10000 - 11644473600000)
 }
 
 function steady(h: int): int {
   const cell = rt_heap.alloc(h, 8)
   const bias = load(0x7ffe03b0)
   const time = syscall(INTERRUPT_TIME, cell, 0, 0, 0, 0, 0)
+  rt_heap.free(h, cell)
   return bias == load(0x7ffe03b0) ? (time - bias) * 100 : steady(h)
 }
 
@@ -1933,6 +1934,49 @@ function waitMany(h: int, cells: int, count: int, ms: int): int {
     syscall(CLOSE_HANDLE, sockets, 0, 0, 0, 0, 0)
   }
   return rt_heap.freed(h, handles, 0)
+}
+
+function readyGroup(h: int, cells: int, count: int): bool {
+  const group = rt_heap.alloc(h, 64 * 8 + 24)
+  for (let first = 0; first < count; first += 64) {
+    const stop = count - first < 64 ? count : first + 64
+    let sockets = 0
+    let threads = 0
+    for (let i = first; i < stop; i += 1) {
+      const fd = load(cells + i * 8)
+      if ((fd & EVENT) != 0) {
+        store(group + (64 - threads) * 8, fd - EVENT)
+        threads += 1
+      } else {
+        sockets += 1
+        store(group + sockets * 8, fd)
+      }
+    }
+    const timeout = group + 65 * 8
+    store(timeout, 0)
+    store(timeout + 8, 0)
+    store(group, sockets)
+    if (sockets > 0 && moved(syscall(SELECT, 0, group, 0, 0, timeout, 0)) < 0) {
+      rt_heap.free(h, group)
+      return false
+    }
+    const notified = threads > 0 && (syscall(WAIT_MULTIPLE, threads, group + (65 - threads) * 8, 0, 0, 0, 0) & 0xffffffff) != 258
+    const found = load(group) & 0xffffffff
+    for (let i = first; i < stop; i += 1) {
+      const fd = load(cells + i * 8)
+      let ready = false
+      if ((fd & EVENT) != 0) {
+        ready = notified && arrived(h, group, fd, 0) != 0
+      } else {
+        for (let s = 1; s <= found && !ready; s += 1) {
+          ready = load(group + s * 8) == fd
+        }
+      }
+      store(cells + i * 8, ready ? 1 : 0)
+    }
+  }
+  rt_heap.free(h, group)
+  return true
 }
 
 function arrived(h: int, cell: int, fd: int, ms: int): int {
