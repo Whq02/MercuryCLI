@@ -335,7 +335,7 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
 door function forgot(id: string, kind: string): Outcome uses files, shell, clock, secrets {
   try {
     if (kind == "api-key") {
-      if (secrets.get(id) != null) {
+      if (secrets.marked(id)) {
         secrets.remove(id)
       }
       if (selected == id) {
@@ -440,7 +440,7 @@ door function remove(name: string): int uses files, shell, screen, clock, secret
     if (secrets.get(id) == null && !plan) {
       screen.error(`No saved sign-in for ${name}.`)
     } else {
-      if (secrets.get(id) != null) {
+      if (secrets.marked(id)) {
         secrets.remove(id)
       }
       if (anthropic) {
