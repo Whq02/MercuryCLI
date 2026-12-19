@@ -48,6 +48,12 @@ function appendSystemContext(systemPrompt: string[], context: string[][]): strin
   if (recordedComposition.isWholeRecordedComposition(systemPrompt)) {
     return systemPrompt
   }
+  if (context.length > 0) {
+    const base = behaviourContract.resolveBehaviourContract(systemPrompt)
+    if (base.sections.some(section => section.group == "context")) {
+      behaviourContract.registerComposedContract(base)
+    }
+  }
   let projectLines: string[] = []
   let sessionLines: string[] = []
   for (const [name, value] of context) {
