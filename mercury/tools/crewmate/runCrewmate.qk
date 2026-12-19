@@ -166,7 +166,7 @@ function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses f
     if (owed == null) {
       break
     }
-    request.history.push({ role: "user", parts: [dialog.text(structuredResult.repairRow(owed, contract, structuredResult.reportStands(request.history)))], at: clock.now() })
+    request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: structuredResult.repairRow(owed, contract, structuredResult.reportStands(request.history)), meta: true }], at: clock.now() })
     crew.spoken(session.crew, request.history)
     status = answered(name, first.on.target, request, session)
   }
