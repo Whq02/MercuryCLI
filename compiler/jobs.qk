@@ -435,36 +435,62 @@ function shift(word: int): int {
 }
 
 function depths(p: schema.Piece): int[] {
-  let before: int[] = []
   let known: Map<int, int> = new Map()
-  let depth = 0
-  let peak = 0
-  let live = true
-  for (const word of p.ops) {
-    const code = word & 127
-    const n = word >> 32
-    if (code == opcode.LABEL) {
-      const joined = known.get(n)
-      if (joined != null) {
-        depth = joined
-        live = true
+  return survey(p, known, true)
+}
+
+function landings(p: schema.Piece): int[] {
+  let known: Map<int, int> = new Map()
+  survey(p, known, false)
+  let held: int[] = []
+  for (let k = 0; k < p.labels; k += 1) {
+    const found = known.get(k)
+    held.push(found == null ? -1 : found)
+  }
+  return held
+}
+
+function survey(p: schema.Piece, mut known: Map<int, int>, keep: bool): int[] {
+  let before: int[] = []
+  let settled = -1
+  while (known.size != settled) {
+    settled = known.size
+    before = []
+    let depth = 0
+    let peak = 0
+    let live = true
+    for (const word of p.ops) {
+      const code = word & 127
+      const n = word >> 32
+      if (code == opcode.LABEL) {
+        const joined = known.get(n)
+        if (joined != null) {
+          depth = joined
+          live = true
+        } else if (live) {
+          known.set(n, depth)
+        }
+      }
+      if (keep) {
+        before.push(depth)
+      }
+      if (live) {
+        depth += shift(word)
+        const high = code == opcode.READ && n != 0 ? depth + 1 : depth
+        peak = high > peak ? high : peak
+        if ((code == opcode.JUMP || code == opcode.ZERO) && !known.has(n)) {
+          known.set(n, depth)
+        }
+        if (code == opcode.CHECK && n >= 0 && !known.has(n)) {
+          known.set(n, 1)
+        }
+        if (code == opcode.JUMP || code == opcode.RETURN || code == opcode.RAISE) {
+          live = false
+        }
       }
     }
-    before.push(depth)
-    depth += shift(word)
-    const high = code == opcode.READ && n != 0 ? depth + 1 : depth
-    peak = high > peak ? high : peak
-    if (live && (code == opcode.JUMP || code == opcode.ZERO)) {
-      known.set(n, depth)
-    }
-    if (live && code == opcode.CHECK && n >= 0) {
-      known.set(n, 1)
-    }
-    if (code == opcode.JUMP || code == opcode.RETURN || code == opcode.RAISE) {
-      live = false
-    }
+    before.push(peak)
   }
-  before.push(peak)
   return before
 }
 
