@@ -73,7 +73,7 @@ type CheckpointFactsV1 = { capture: "on" | "off" | "unknown", restorable: string
 
 type RewindRequestV1 = { userMessageId: string, mode: string, instructions?: string, dryRun?: bool, filePath?: string, undo?: bool }
 
-type RewindReceiptV1 = { outcome: string, mode: string, refusal?: string, detail?: string, dryRun?: bool, code?: string, conversation?: json.Value }
+type RewindReceiptV1 = { outcome: string, mode: string, refusal?: string, detail?: string, dryRun?: bool, code?: rewindStats.CodeStats, conversation?: json.Value }
 
 type CrewmateControlReceiptV1 = { outcome: "applied" | "refused", detail?: string }
 

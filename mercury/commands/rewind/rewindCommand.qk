@@ -7,9 +7,8 @@ function rewindReceiptLine(receipt: connectorTypes.RewindReceiptV1): string {
     return receipt.detail ?? "nothing to restore \u{2014} the files already match this point"
   }
   let parts: string[] = []
-  const code = receipt.code
-  if (code != null) {
-    const stats = statsOf(code)
+  const stats = receipt.code
+  if (stats != null) {
     const n = stats.filesChanged.length
     parts.push(n == 0 ? "files already matched" : `${n} file${n == 1 ? "" : "s"} restored (+${stats.insertions} -${stats.deletions})`)
   }
@@ -19,22 +18,6 @@ function rewindReceiptLine(receipt: connectorTypes.RewindReceiptV1): string {
     parts.push(`conversation wound back \u{2014} ${removed} message${removed == 1 ? "" : "s"} left the model's view (the transcript keeps them)`)
   }
   return `rewound: ${parts.join(" \u{b7} ")}`
-}
-
-function statsOf(code: string): rewindStats.CodeStats {
-  const read = json.parse(code) catch {
-    return { filesChanged: [], insertions: 0, deletions: 0 }
-  }
-  const files = wirecore.at(read, "filesChanged")
-  let filesChanged: string[] = []
-  if (files != null && files.kind == "list") {
-    for (const file of files.list) {
-      if (file != null && file.kind == "string") {
-        filesChanged.push(file.string)
-      }
-    }
-  }
-  return { filesChanged, insertions: transcriptMessages.number(wirecore.at(read, "insertions")), deletions: transcriptMessages.number(wirecore.at(read, "deletions")) }
 }
 
 function asked(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceiptV1 uses files, shell, network, clock, random, screen {
@@ -128,9 +111,9 @@ function obey(order: string, chatting: chat.Chatting): processSlashCommand.Answe
     return "done"
   }
   if (order.startsWith(RewindPicker.DRY)) {
-    const receipt = asked({ userMessageId: order.slice(RewindPicker.DRY.length), mode: "code", dryRun: true })
-    const code = receipt.code
-    chat.rewindStats(code == null ? { filesChanged: [], insertions: 0, deletions: 0 } : statsOf(code))
+    const userMessageId = order.slice(RewindPicker.DRY.length)
+    const receipt = asked({ userMessageId, mode: "code", dryRun: true })
+    chat.rewindStats(userMessageId, receipt.code)
     return "done"
   }
   if (!order.startsWith(RewindPicker.RESTORE)) {

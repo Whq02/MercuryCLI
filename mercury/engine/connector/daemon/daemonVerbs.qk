@@ -1,3 +1,10 @@
+function restoreStats(code: json.Value): rewindStats.CodeStats | null {
+  const stats: rewindStats.CodeStats = json.parse(json.stringify(code)) catch (e: json.BadJson | json.Mismatch) {
+    return null
+  }
+  return stats
+}
+
 function rewind(id: string, req: connectorTypes.RewindRequestV1, now: int): connectorTypes.RewindReceiptV1 uses files, shell, network, clock, random, screen {
   let frame: Map<string, json.Value> = new Map()
   const restore = req.undo == true || req.filePath != null
@@ -42,7 +49,7 @@ function rewind(id: string, req: connectorTypes.RewindRequestV1, now: int): conn
   receipt.refusal = refusal != "" ? refusal : null
   receipt.detail = detail != "" ? detail : null
   receipt.dryRun = controlCarrier.yes(reply, "dryRun") ? true : null
-  receipt.code = code == null ? null : json.stringify(code)
+  receipt.code = code == null || outcome == "refused" ? null : restoreStats(code)
   receipt.conversation = reply.fields.get("conversation")
   if (outcome == "applied" && receipt.conversation != null && receipt.dryRun != true) {
     daemonConnector.beat(id, now)
