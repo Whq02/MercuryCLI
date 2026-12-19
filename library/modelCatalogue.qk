@@ -80,11 +80,11 @@ function check(given: Map<string, string>, host: schema.Target): string {
     if (issue != "") return issue
   }
   for (const [path, text] of given) {
-    if (path.startsWith(FOLDER)) {
-      if (path.endsWith("Terms.qk") || path.startsWith(FOLDER + "skill")) continue
+    if (path.startsWith(FOLDER) && path.endsWith("Words.qk")) {
+      if (path.startsWith(FOLDER + "skill")) continue
       const issue = records(unit(path, text, host), names)
       if (issue != "") return issue
-    } else if (path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk") {
+    } else if (path.startsWith(FOLDER) || path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk") {
       if (!text.includes(": tool.Tool =") && !text.includes("modelText:") && !text.includes("modelWhy:") && !text.includes("_SEARCH_HINT") && !text.includes("_SKILL_")) continue
       const issue = arena outside(unit(path, text, host))
       if (issue != "") return issue
