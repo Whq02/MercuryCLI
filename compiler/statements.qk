@@ -519,9 +519,30 @@ function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, co
   return out
 }
 
+function failureCases(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, decl: int, tests: int[], every: int[]) {
+  const rest = tests.indexOf(-1) >= 0
+  let labels: string[] = []
+  for (const test of rest ? every : tests) {
+    if (rest && tests.indexOf(test) >= 0) { continue }
+    if (t.nodes[test].tag != tag.STRING_LIT) {
+      if (rest) { continue }
+      return
+    }
+    labels.push(t.nodes[test].text)
+  }
+  const known = s.narrow.get(decl)
+  let kept: string[] = []
+  for (const key of syntax.members(t.types[known == null ? t.nodes[decl].ty : known])) {
+    if ((labels.indexOf(expressions.short(key)) >= 0) != rest) { kept.push(key) }
+  }
+  if (kept.length > 0) { s.narrow.set(decl, typekey.id(t, b, kept.join(" or "))) }
+}
+
 function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
   const subject = t.nodes[id].kids[0]
+  const receiver = t.nodes[subject].tag == tag.MEMBER && t.nodes[subject].text == "kind" ? t.nodes[subject].kids[0] : -1
   const ty = expressions.infer(t, b, s, subject, 0)
+  const caught = receiver >= 0 && t.nodes[receiver].tag == tag.NAME && t.nodes[subject].tag != tag.MEMBER ? scopes.local(t, s, ast.key(t, receiver)) : -1
   const plain = t.plains[ty]
   if (!typekey.scalar(plain) && plain != typekey.STRING) {
     diag.reject(t, b, subject, "switch on an int, a bool or a string")
@@ -557,7 +578,9 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     const narrow = s.narrow
     if (!shared) { tests = [] }
     tests.push(match)
-    if (plain == typekey.STRING && t.nodes[subject].tag == tag.NAME) {
+    if (caught >= 0 && outcomes.captured(t, caught)) {
+      failureCases(t, b, s, caught, tests, every)
+    } else if (plain == typekey.STRING && t.nodes[subject].tag == tag.NAME) {
       matching.selected(t, b, s, subject, tests)
     } else if (tests.indexOf(-1) >= 0) {
       let others: int[] = []
