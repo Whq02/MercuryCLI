@@ -872,6 +872,7 @@ function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: 
   ask.scope = scope
   ask.web = requestWeb
   ask.observation = observation
+  ask.withLayout = limits.withLayout
   const onMac = files.system() == "macos"
   const reply = answered(hostCall(ask, onMac ? TREE_SUBPROCESS_TIMEOUT_MS : null), "tree", `the accessibility tree of ${app.name} could not be read within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds (the application may not be responding)`)
   if (reply.state != "ok") {
@@ -907,6 +908,10 @@ function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: 
   }
   const shownPage = pageShown(requestKey, windowKey, raw.scope == "app")
   let tree: desktopDriver.DesktopTree = { elements: raw.elements, truncated: raw.truncated, reason: raw.reason == "" ? null : raw.reason }
+  const displays = raw.displays
+  if (displays != null && displays.length > 0) {
+    tree.layout = { displays, spanning: displaysSpan() }
+  }
   const focused = raw.focused
   if (focused != null) {
     tree.focused = focused

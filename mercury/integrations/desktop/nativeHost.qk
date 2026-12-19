@@ -2,7 +2,7 @@ type HostImage = { width: int, height: int, rgba: string }
 
 type HostApp = { identity: string, name: string | null, pid: int | null, title: string | null, bounds: desktopDriver.DesktopBounds | null, windowId: string | null, tty: string | null, bundlePath: string | null }
 
-type HostTree = { elements: desktopDriver.DesktopTreeElement[], focused: desktopDriver.DesktopTreeElement | null, truncated: bool, reason: string | null, scope: string | null, webContent: string | null, webAccessibility: bool | null, webSurface: bool | null, windowId: string | null }
+type HostTree = { displays?: desktopDriver.DesktopDisplay[], elements: desktopDriver.DesktopTreeElement[], focused: desktopDriver.DesktopTreeElement | null, truncated: bool, reason: string | null, scope: string | null, webContent: string | null, webAccessibility: bool | null, webSurface: bool | null, windowId: string | null }
 
 type ElementText = { text: string, role: string, title: string | null, truncated: bool }
 
@@ -22,7 +22,7 @@ type Hidden = { x: int, y: int }
 
 type Gate = "none" | "session" | "capture" | "input"
 
-type HostAsk = { method: string, waitMs?: int, held: desktopDriver.DesktopHeld, request: bool, display: int, region: desktopDriver.DesktopBounds | null, pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, element: desktopDriver.DesktopTreeElement | null, text: string, name: string, identity: string, tty: string, front: int | null, from: desktopDriver.DesktopPoint | null, to: desktopDriver.DesktopPoint | null, button: string, clicks: int, key: string, modifiers: string[], gapMs: int | null, deltaX: int, deltaY: int, wheel: bool }
+type HostAsk = { method: string, waitMs?: int, withLayout?: bool, held: desktopDriver.DesktopHeld, request: bool, display: int, region: desktopDriver.DesktopBounds | null, pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, element: desktopDriver.DesktopTreeElement | null, text: string, name: string, identity: string, tty: string, front: int | null, from: desktopDriver.DesktopPoint | null, to: desktopDriver.DesktopPoint | null, button: string, clicks: int, key: string, modifiers: string[], gapMs: int | null, deltaX: int, deltaY: int, wheel: bool }
 
 type HostHead = { reason: string | null, error: string | null, refused: desktopDriver.DesktopPermissions | null, held: desktopDriver.DesktopHeld | null }
 
@@ -972,7 +972,17 @@ function answer(ask: HostAsk): string uses files, shell, network, clock, screen 
       return appReply(() => backendOwnTerminal(ask.identity, ask.tty, ask.front))
     }
     case "findApplication": return appReply(() => macOnly(() => macDesktop.findApplication(ask.name)))
-    case "tree": return replied(json.stringify(desktopObserver.tree(ask)))
+    case "tree": {
+      const tree = desktopObserver.tree(ask)
+      if (ask.withLayout == true && tree.elements.length > 0) {
+        const displays = backendDisplays() catch (e: HostFault) {
+          return replied(json.stringify(tree))
+        }
+        const located: HostTree = { ...tree, displays }
+        return replied(json.stringify(located))
+      }
+      return replied(json.stringify(tree))
+    }
     case "waitForChange": return replied(json.stringify(desktopObserver.changed(ask.pid, ask.waitMs ?? 0)))
     case "cursor": return cursorReply()
     case "held": return replied(json.stringify(ask.held))

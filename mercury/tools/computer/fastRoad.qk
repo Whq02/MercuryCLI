@@ -8,7 +8,7 @@ type TargetPick = { kind: "element", element: desktopDriver.DesktopTreeElement, 
 
 type TargetPointPick = { kind: "point", point: desktopDriver.DesktopPoint, element: desktopDriver.DesktopTreeElement } | { kind: "refusal", refusal: resultText.Pair, held: HeldTarget | null }
 
-type ScreenFacts = { displays: desktopDriver.DesktopDisplay[], spanning: bool }
+type ScreenFacts = desktopDriver.DesktopScreenLayout
 
 type Viewport = { frame: desktopDriver.DesktopBounds, name: string }
 

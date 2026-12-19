@@ -28,9 +28,11 @@ type DesktopClickablePoint = { point: DesktopPoint | null, road: "native" | "hit
 
 type DesktopValueReceipt = { set: bool, value: string | null, note: string | null }
 
-type DesktopTree = { elements: DesktopTreeElement[], focused?: DesktopTreeElement | null, truncated: bool, reason: string | null, scope?: "window" | "app", webContent?: "available" | "absent" | "pending", webSurface?: bool }
+type DesktopScreenLayout = { displays: DesktopDisplay[], spanning: bool }
 
-type DesktopTreeLimits = { depth: int, count: int, scope?: "window" | "app", observation?: bool }
+type DesktopTree = { layout?: DesktopScreenLayout, elements: DesktopTreeElement[], focused?: DesktopTreeElement | null, truncated: bool, reason: string | null, scope?: "window" | "app", webContent?: "available" | "absent" | "pending", webSurface?: bool }
+
+type DesktopTreeLimits = { withLayout?: bool, depth: int, count: int, scope?: "window" | "app", observation?: bool }
 
 type DesktopGrant = "granted" | "denied" | "not-required" | "unknown"
 
