@@ -11,7 +11,7 @@ function readsOnly(name: string, given: json.Value): bool {
   return metaLsp.isReadOnly(name, input.operation ?? "", input.apply)
 }
 
-function validated(name: string, given: json.Value, use: tool.Use): string uses files, shell {
+function validated(name: string, given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   return lspSchemas.validateInput(name, lspSchemas.read(given), filesCwd.getCwd(use.seat))
 }
 
@@ -118,7 +118,7 @@ function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part use
   if (answer.details != null) {
     effect = { ...effect, details: answer.details }
   }
-  return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: answer.output, effect }
+  return { kind: "result", id: use.id, text: answer.result, modelText: ideResult.emptyMessage(answer.output, answer.result), failed: answer.outcome == "failed", toolUseResult: answer.output, effect }
 }
 
 

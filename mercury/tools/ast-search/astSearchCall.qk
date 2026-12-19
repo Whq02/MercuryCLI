@@ -54,13 +54,13 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
     fail tools.Refused { why: pathRefusal }
   }
   if (input.pattern.trim() == "") {
-    fail tools.Refused { why: prompts.AST_PATTERN_EMPTY }
+    fail ideResult.refusal(ideResultWords.AST_PATTERN_EMPTY)
   }
   const lang = input.lang
   if (lang != null && lang.trim() != "") {
     const resolved = astLanguages.resolveAstLanguage(lang)
     if (resolved == null) {
-      fail tools.Refused { why: prompts.astUnknownLanguage(lang, astLanguages.astLanguageNames().join(", ")) }
+      fail ideResult.refusal(ideResult.fill(ideResultWords.astUnknownLanguage, { lang: lang, names: astLanguages.astLanguageNames().join(", ") }))
     }
     if (!astLanguages.isCarried(resolved)) {
       fail tools.Refused { why: astLanguages.uncarriedRefusal(resolved, `lang "${lang}"`) }
@@ -68,7 +68,7 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   }
   const offset = input.offset
   if (offset != null && (offset != offset || offset < 0.0)) {
-    fail tools.Refused { why: prompts.AST_OFFSET_NEGATIVE }
+    fail ideResult.refusal(ideResultWords.AST_OFFSET_NEGATIVE)
   }
   const path = input.path
   if (path != null) {
@@ -136,20 +136,20 @@ function holdShownRows(use: tool.Use, window: astPatternSearch.AstMatch[]) uses 
   }
 }
 
-function result(use: tool.Use, base: Map<string, json.Value>, text: string, shown: int, truncated: bool): dialog.Part {
+function result(use: tool.Use, base: Map<string, json.Value>, text: string, shown: int, truncated: bool, model?: string): dialog.Part {
   const cut = tools.cut(text)
   let fields = base
   fields.set("text", { kind: "string", string: text })
   fields.set("shown", { kind: "int", int: shown })
   fields.set("truncated", { kind: "bool", bool: truncated })
-  return { kind: "result", id: use.id, text: cut, failed: false, toolUseResult: { kind: "map", map: fields } }
+  return { kind: "result", id: use.id, text: cut, modelText: model == null ? null : tools.cut(model), failed: false, toolUseResult: { kind: "map", map: fields } }
 }
 
-function validated(given: json.Value, use: tool.Use): string uses files, shell {
+function validated(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   try {
     validateInput(read(given), filesCwd.getCwd(use.seat))
   } catch (e: tools.Refused) {
-    return e.why
+    return ideResult.validation(e)
   }
   return ""
 }
@@ -190,10 +190,12 @@ function astSearchCall(given: json.Value, use: tool.Use): dialog.Part uses files
     const glob = scope.glob ?? ""
     const lang = scope.lang
     const where = `${scope.singleFile ? scope.display : `under ${scope.display}`}${glob != "" ? ` matching ${glob}` : ""}${lang != null ? ` in ${lang.name}` : ""}`
-    return result(use, base, [prompts.astNothingSearched(where)].concat(trailer.slice(1)).join("\n"), 0, false)
+    const note = ideResult.fill(ideResultWords.astNothingSearched, { where: where })
+    const tail = trailer.slice(1)
+    return result(use, base, [note.today].concat(tail).join("\n"), 0, false, [note.text].concat(tail).join("\n"))
   }
   if (found.total == 0) {
-    return result(use, base, [prompts.astNoMatches(json.stringify(input.pattern))].concat(trailer).join("\n"), 0, false)
+    return result(use, base, [resultText.render(ideResultWords.astNoMatches, [["shown", json.stringify(input.pattern)]])].concat(trailer).join("\n"), 0, false)
   }
   const total = found.total
   if (mode == "count") {

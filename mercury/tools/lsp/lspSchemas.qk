@@ -146,7 +146,7 @@ function missing(v: string | null): bool {
   return v == null || v == ""
 }
 
-function readArgumentError(input: Input): string {
+function readArgumentError(input: Input): ideResult.Note | null {
   const op = input.operation ?? ""
   if (POSITION_OPERATIONS.includes(op)) {
     let absent: string[] = []
@@ -160,23 +160,23 @@ function readArgumentError(input: Input): string {
       absent.push("character")
     }
     if (absent.length > 0) {
-      return prompts.lspPositionArgumentsMissing(op, absent.join(", "))
+      return ideResult.fill(ideResultWords.lspPositionArgumentsMissing, { op: op, missing: absent.join(", ") })
     }
   } else if (op == "documentSymbol") {
     if (missing(input.filePath)) {
-      return prompts.LSP_DOCUMENT_SYMBOL_NEEDS_FILE
+      return ideResultWords.LSP_DOCUMENT_SYMBOL_NEEDS_FILE
     }
   } else if (op == "workspaceSymbol") {
     if ((input.query ?? "").trim() == "") {
-      return prompts.LSP_WORKSPACE_SYMBOL_NEEDS_QUERY
+      return ideResultWords.LSP_WORKSPACE_SYMBOL_NEEDS_QUERY
     }
   } else if (op == "diagnostics") {
     const paths = input.paths ?? []
     if (!missing(input.cursor) && paths.length == 0) {
-      return prompts.LSP_DIAGNOSTICS_CURSOR_NEEDS_PATHS
+      return ideResultWords.LSP_DIAGNOSTICS_CURSOR_NEEDS_PATHS
     }
     if (paths.length == 0 && missing(input.filePath)) {
-      return prompts.LSP_DIAGNOSTICS_NEEDS_PATHS
+      return ideResultWords.LSP_DIAGNOSTICS_NEEDS_PATHS
     }
   } else if (op == "impact") {
     const paths = input.paths
@@ -186,11 +186,11 @@ function readArgumentError(input: Input): string {
     }
     const filePath = input.filePath
     if (filePath != null && filePath.trim() == "" || paths != null && paths.length == 0 || blankPath) {
-      return prompts.LSP_IMPACT_NEEDS_PATHS
+      return ideResultWords.LSP_IMPACT_NEEDS_PATHS
     }
     if (input.line != null || input.character != null) {
       if (missing(input.filePath) || (input.line ?? 0) == 0 || (input.character ?? 0) == 0 || paths != null && paths.length > 0) {
-        return prompts.LSP_IMPACT_ONE_SYMBOL
+        return ideResultWords.LSP_IMPACT_ONE_SYMBOL
       }
     }
   } else if (op == "check") {
@@ -201,20 +201,20 @@ function readArgumentError(input: Input): string {
         blankPath = blankPath || p.trim() == ""
       }
       if (blankPath) {
-        return prompts.LSP_CHECK_NEEDS_PATH
+        return ideResultWords.LSP_CHECK_NEEDS_PATH
       }
     }
   } else if (op != "serverStatus") {
-    return prompts.lspNotReadOperation(op)
+    return ideResult.fill(ideResultWords.lspNotReadOperation, { op: op })
   }
-  return ""
+  return null
 }
 
 function scoped(name: string, input: Input): Input {
   return name == "LspRead" ? readArguments(input) : input
 }
 
-function validateInput(name: string, given: Input, cwd: string): string uses files, shell {
+function validateInput(name: string, given: Input, cwd: string): tool.Validation uses files, shell {
   const input = scoped(name, given)
   let candidates: string[] = []
   const filePath = input.filePath
@@ -240,27 +240,27 @@ function validateInput(name: string, given: Input, cwd: string): string uses fil
   }
   if (name == "LspRead") {
     const error = readArgumentError(input)
-    if (error != "") {
-      return error
+    if (error != null) {
+      return ideResult.report(error)
     }
   }
   if (name == "LspFormat") {
     if ((input.line == null) != (input.endLine == null)) {
-      return prompts.LSP_FORMAT_NEEDS_BOTH
+      return ideResult.report(ideResultWords.LSP_FORMAT_NEEDS_BOTH)
     }
     const line = input.line ?? 0
     const endLine = input.endLine ?? 0
     if (input.line != null && endLine < line) {
-      return prompts.lspFormatEndBeforeStart(endLine, line)
+      return ideResult.report(ideResult.fill(ideResultWords.lspFormatEndBeforeStart, { endLine: `${endLine}`, line: `${line}` }))
     }
     if (input.organizeImports == true && input.line != null) {
-      return prompts.LSP_FORMAT_ORGANIZE_WHOLE_FILE
+      return ideResult.report(ideResultWords.LSP_FORMAT_ORGANIZE_WHOLE_FILE)
     }
   }
   if (filePath != null && filePath != "") {
     const expanded = filesPath.expandPath(filePath, cwd)
     if (name == "LspMoveFile" && expanded == filesPath.expandPath(input.newPath ?? "", cwd)) {
-      return prompts.LSP_MOVE_FILE_SAME_PATH
+      return ideResult.report(ideResultWords.LSP_MOVE_FILE_SAME_PATH)
     }
     if (!filePath.startsWith("\\\\") && !filePath.startsWith("//")) {
       const operation = input.operation ?? ""
@@ -268,18 +268,18 @@ function validateInput(name: string, given: Input, cwd: string): string uses fil
         const stats = files.stat(expanded)
         const directoryAllowed = name == "LspMoveFile" || name == "LspRead" && operation == "diagnostics"
         if (stats.kind == "folder" && !directoryAllowed) {
-          return prompts.lspIsDirectory(filePath, name == "LspRead" ? operation : name)
+          return ideResult.report(ideResult.fill(ideResultWords.lspIsDirectory, { filePath: filePath, what: name == "LspRead" ? operation : name }))
         }
         if (stats.kind != "file" && stats.kind != "folder") {
-          return prompts.lspNotRegularFile(filePath)
+          return ideResult.report(ideResult.fill(ideResultWords.lspNotRegularFile, { filePath: filePath }))
         }
       } catch (e: NotFound) {
         if (name == "LspMoveFile") {
-          return prompts.lspMoveFileMissing(filePath)
+          return ideResult.report(ideResult.fill(ideResultWords.lspMoveFileMissing, { filePath: filePath }))
         }
-        return name == "LspRead" ? prompts.lspReadFileMissing(filePath, operation) : prompts.lspToolFileMissing(filePath, name)
+        return ideResult.report(name == "LspRead" ? ideResult.fill(ideResultWords.lspReadFileMissing, { filePath: filePath, operation: operation }) : ideResult.fill(ideResultWords.lspToolFileMissing, { filePath: filePath, tool: name }))
       } catch (e: Denied) {
-        return prompts.lspCannotAccess(filePath, "EACCES: permission denied")
+        return ideResult.report(ideResult.fill(ideResultWords.lspCannotAccess, { filePath: filePath, why: "EACCES: permission denied" }))
       }
     }
   }
