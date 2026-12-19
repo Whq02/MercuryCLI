@@ -496,6 +496,55 @@ function readHelperHealth(): HelperHealth | null uses files, shell, secrets, clo
 type RunningEngineHealth = { backend: string | null, device: string | null, words: string | null }
 
 const ENGINE_HEALTH_LABEL = localEngineIdentity.ENGINE_WORDS
+const ENGINE_HEALTH_WAIT_MS = 8000
+
+let engineAsked = "llama.cpp"
+
+door function engineAskedNow(): string {
+  return engineAsked
+}
+
+door function noteEngineAsked(words: string) {
+  engineAsked = words
+}
+
+door function engineLookStarted(): int uses files, shell, clock, screen {
+  return jobs.kept(spawn localEngine.findLocalEngine((asked) => noteEngineAsked(asked)))
+}
+
+door function engineLookEnded(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function engineLookTaken(token: int): localEngine.LocalEngine | null uses files, shell, clock, screen fails Error {
+  const job: Job<localEngine.LocalEngine> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    fail Error { message: `${e.what} at ${e.at}` }
+  }
+}
+
+door function engineLookDropped(token: int) {
+  jobs.cancel(token)
+}
+
+function engineWithin(limitMs: int): localEngine.LocalEngine | null uses files, shell, clock, screen fails Error {
+  noteEngineAsked("llama.cpp")
+  const token = engineLookStarted()
+  const until = clock.now() + limitMs
+  while (!engineLookEnded(token)) {
+    if (clock.now() >= until) {
+      engineLookDropped(token)
+      return null
+    }
+    clock.sleep(20)
+  }
+  return engineLookTaken(token)
+}
 
 function readRunningEngineHealth(port: int): RunningEngineHealth | null uses network {
   let text = ""
@@ -524,7 +573,7 @@ function backendWords(backend: string): string {
   return localEngineModels.ENGINE_BACKEND_WORDS.get(backend) ?? backend
 }
 
-function readEngineHealth(): HelperHealth uses files, shell, clock, random, screen, network {
+function readEngineHealth(): HelperHealth uses files, shell, clock, random, screen, network fails Error {
   const served = engineServe.servedByEngine("session").concat(engineServe.servedByEngine("helper"))
   if (served.length > 0) {
     let words: string[] = []
@@ -544,7 +593,10 @@ function readEngineHealth(): HelperHealth uses files, shell, clock, random, scre
     }
     return { status: "ok", evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port} \u{b7} ${localServerMemory.tokensWords(row.window)}`).join(" \u{b7} ")} \u{b7} ${words.length > 0 ? words.join(" and ") : "llama.cpp"} \u{b7} ${runsOn.join(" and ")}` }
   }
-  const engine = localEngine.findLocalEngine(null)
+  const engine = engineWithin(ENGINE_HEALTH_WAIT_MS)
+  if (engine == null) {
+    return { status: "info", evidence: `no answer from ${engineAskedNow()} in ${ENGINE_HEALTH_WAIT_MS / 1000} s, which the system's own check of a program on its first run can cause \u{b7} nothing served`, fix: "/model" }
+  }
   if (!engine.llamacpp.found) {
     const evidence = engine.llamacpp.refused ?? "llama.cpp is not installed"
     const root = hfCache.hfCacheRoot()

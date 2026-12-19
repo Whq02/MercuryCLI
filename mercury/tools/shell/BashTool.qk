@@ -3,7 +3,7 @@ const TOOL: tool.Tool = { validateInput: validated, name: "Bash", maxResultSizeC
 type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 
 type Out = {
-  stdout: string, stderr: string, interrupted: bool, code: int, returnCodeInterpretation: string, noOutputExpected: bool, scrubbedSessionEnv: string[],
+  stdout: string, stderr: string, interrupted: bool, code: int, isImage: bool, returnCodeInterpretation: string, noOutputExpected: bool, scrubbedSessionEnv: string[],
   backgroundTaskId: string, backgroundOutputPath: string, backgroundPid: int, backgroundLifetime: string,
   stopOffered: bool, serviceOffered: bool, sleepOffered: bool,
   backgroundOutputIsTail: bool, backgroundedByUser: bool, timeoutAutoBackgroundedAfterMs: int,
@@ -53,7 +53,7 @@ function read(given: json.Value): Input fails tools.Refused {
 
 function blank(): Out {
   return {
-    stdout: "", stderr: "", interrupted: false, code: 0, returnCodeInterpretation: "", noOutputExpected: false, scrubbedSessionEnv: [], backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
+    stdout: "", stderr: "", interrupted: false, code: 0, isImage: false, returnCodeInterpretation: "", noOutputExpected: false, scrubbedSessionEnv: [], backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
     stopOffered: false, serviceOffered: false, sleepOffered: false, backgroundOutputIsTail: false, backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0,
     exitNote: "", timeoutClampNotice: "", outputBudgetNotice: "", outputCopyNotice: "", persistedOutputPath: "", persistedOutputSize: 0, sessionEnvNotice: ""
   }
@@ -63,7 +63,7 @@ function outValue(out: Out): json.Value {
   let o: Map<string, json.Value> = { stdout: out.stdout, stderr: out.stderr, interrupted: out.interrupted }
   if (out.backgroundTaskId == "") {
     o.set("code", out.code)
-    o.set("isImage", false)
+    o.set("isImage", out.isImage)
     if (out.returnCodeInterpretation != "") {
       o.set("returnCodeInterpretation", out.returnCodeInterpretation)
     }
@@ -179,7 +179,7 @@ function commandOf(given: json.Value): string | null {
 
 door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random, network, secrets {
   try {
-    return shellCall.bashCall(use.id, read(given), toolExecution.confined(), use.seat, use.offered)
+    return shellCall.bashCall(use.id, read(given), toolExecution.confined(), use.seat, use.offered, use.model)
   } catch (e: tools.Refused) {
     return dialog.result(use.id, prompts.toolUseError(e.why), true)
   }
