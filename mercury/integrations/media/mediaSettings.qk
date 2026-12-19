@@ -73,7 +73,7 @@ function mediaEnvironment(given: MediaSettings): Map<string, string> uses files,
   return env
 }
 
-function readMediaConfigFor(given: MediaSettings): mediaConfig.MediaConfig uses files, shell fails MediaFailed | mediaHost.NotYet {
+function readMediaConfigFor(given: MediaSettings): mediaConfig.MediaConfig uses files, shell fails MediaFailed {
   const config = mediaConfig.readMediaConfig(mediaRoot(given))
   if ((given.host ?? "") == "") {
     return config
@@ -82,7 +82,7 @@ function readMediaConfigFor(given: MediaSettings): mediaConfig.MediaConfig uses 
   return { ...config, imageModel: slots.imageModel, videoModel: slots.videoModel }
 }
 
-function writeMediaConfigFor(given: MediaSettings, imageModel: string | null, videoModel: string | null) uses files, shell, clock, random fails MediaFailed | mediaHost.NotYet {
+function writeMediaConfigFor(given: MediaSettings, imageModel: string | null, videoModel: string | null) uses files, shell, clock, random fails MediaFailed {
   if ((given.host ?? "") != "" && (imageModel != null || videoModel != null)) {
     mediaHost.setMediaHostDefaults(given, imageModel, videoModel)
   }
@@ -102,7 +102,7 @@ function chosenFits(catalogue: mediaCatalogue.MediaCatalogue, kind: MediaKind, i
   }
 }
 
-function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, random fails MediaFailed | mediaHost.NotYet {
+function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, random fails MediaFailed {
   const before = readMediaSettings()
   const next: MediaSettings = {
     enabled: patch.enabled ?? before.enabled,
