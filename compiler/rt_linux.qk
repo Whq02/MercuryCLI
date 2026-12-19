@@ -1597,6 +1597,25 @@ function unlock(fd: int): int {
   return close(fd)
 }
 
+function lockRange(h: int, path: int, at: int, size: int, exclusive: int): int {
+  const fd = high(retrying(OPEN, HERE, path, exclusive != 0 ? 0x80002 : 0x80000, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const span = rt_heap.alloc(h, 32)
+  store(span, exclusive != 0 ? 1 : 0)
+  store(span + 8, at)
+  store(span + 16, size)
+  store(span + 24, 0)
+  const held = syscall(CONTROL, fd, 37, span, 0, 0, 0)
+  rt_heap.free(h, span)
+  return settle(fd, held)
+}
+
+function openPlace(h: int, path: int): int {
+  return retrying(OPEN, HERE, path, 0x80001, 0)
+}
+
 function self(h: int): int {
   return syscall(SELF, 0, 0, 0, 0, 0, 0)
 }

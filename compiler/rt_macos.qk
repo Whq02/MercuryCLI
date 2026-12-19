@@ -1625,6 +1625,28 @@ function unlock(fd: int): int {
   return close(fd)
 }
 
+function lockRange(h: int, path: int, at: int, size: int, exclusive: int): int {
+  const fd = lift(linux(retry(5, path, exclusive != 0 ? 0x1000002 : 0x1000000, 0)))
+  if (fd < 0) {
+    return fd
+  }
+  const span = rt_heap.alloc(h, 24)
+  store(span, at)
+  store(span + 8, size)
+  store(span + 16, (exclusive != 0 ? 3 : 1) << 32)
+  const held = syscall(92, fd, 90, span, 0, 0, 0)
+  rt_heap.free(h, span)
+  if (held == 0) {
+    return fd
+  }
+  close(fd)
+  return held == -35 ? -11 : linux(held)
+}
+
+function openPlace(h: int, path: int): int {
+  return linux(retry(5, path, 0x1000001, 0))
+}
+
 function self(h: int): int {
   return syscall(20, 0, 0, 0, 0, 0, 0)
 }

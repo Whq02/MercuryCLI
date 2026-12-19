@@ -169,6 +169,10 @@ function lock(h: int, path: int): int {
   if (fd < 0) {
     return fd
   }
+  return kept(h, fd, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
+}
+
+function kept(h: int, fd: int, named: int): int {
   let cell = load(h + layout.LOCKS)
   while (cell != 0 && load(cell) >= 0) {
     cell = load(cell + 8)
@@ -179,8 +183,24 @@ function lock(h: int, path: int): int {
     store(h + layout.LOCKS, cell)
   }
   store(cell, fd)
-  store(cell + 16, rt_text.from(h, path + layout.TEXT, load(path + layout.LENGTH)))
+  store(cell + 16, named)
   return fd
+}
+
+function lockRange(h: int, path: int, at: int, size: int, exclusive: int): int {
+  const fd = !plain(path) ? -2 : at < 0 || size <= 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lockRange(h, path + layout.TEXT, at, size, exclusive)
+  return fd < 0 ? fd : kept(h, fd, rt_text.from(h, path + layout.TEXT, 0))
+}
+
+function writeAt(h: int, path: int, at: int, text: int): int {
+  const fd = !plain(path) ? -2 : at < 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openPlace(h, path + layout.TEXT)
+  if (fd < 0) {
+    return fd
+  }
+  const placed = rt_os.seek(fd, at)
+  const sent = placed < 0 ? placed : rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  const closed = rt_os.close(fd)
+  return sent < 0 ? sent : closed
 }
 
 function held(h: int, path: int): int {
