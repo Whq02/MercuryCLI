@@ -2027,7 +2027,6 @@ function lspNotificationFailed(method: string, name: string, message: string): s
 function lspNotificationUnhealthy(method: string, name: string): string { return `Cannot send notification ${method}: LSP server ${name} is not healthy` }
 function lspNotInitialized(name: string): string { return `LSP server ${name} not initialized` }
 function lspNotStarted(name: string): string { return `LSP server ${name} not started` }
-function lspTsRefactorNotYet(what: string): string { return `${what} on TypeScript and JavaScript is not built yet \u{2014} waits for extract, inline and move-to-file refactors in TypeScript 7's native language server (7.1.2 offers none)` }
 const LSP_NO_SIDECAR_HOME = "no home folder to lay the language sidecars out in"
 function lspSidecarNotWritten(path: string): string { return `${path} could not be written` }
 function lspNoRuntimePack(platform: string): string { return `no Node.js pack exists for ${platform}` }

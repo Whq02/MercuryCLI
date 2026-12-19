@@ -263,9 +263,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   if (intent == "" && (input.newName != null || input.value != null)) {
     return refuse(prompts.LSP_REFACTOR_NEEDS_NAMED)
   }
-  if (intent != "" && primary >= 0 && w.servers[primary].name == builtinServers.MERCURY_TS_SERVER_NAME) {
-    return refuse(prompts.lspTsRefactorNotYet(intent))
-  }
+  const native = tsRefactors.native(w, primary)
   const clang = language == "cpp" || language == "c"
   const newName = input.newName ?? ""
   if (intent != "") {
@@ -278,7 +276,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     if (clang && !["extractFunction", "extractVariable", "moveSymbol"].includes(intent)) {
       return refuse(prompts.LSP_REFACTOR_CLANGD_LIMITS)
     }
-    if (!clang && language != "rust" && language != "go" && language != "python") {
+    if (!clang && !native && language != "rust" && language != "go" && language != "python") {
       return refuse(prompts.LSP_REFACTOR_NOT_HERE)
     }
     const adding = language == "python" && intent == "addParameter"
@@ -349,14 +347,23 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   }
   const uri = hostPaths.documentUri(env.absolutePath)
   const params = actionParams(uri, range, contextDiagnostics, kind)
-  const actions = fetchCodeActions(w, env, params, "")
+  let actions: json.Value[] = []
+  if (!native || kind != "refactor" && !kind.startsWith("refactor.")) {
+    actions = fetchCodeActions(w, env, params, "")
+  }
+  let choices: tsRefactors.Choices | null = null
+  if (native && (kind == "" || kind == "refactor" || kind.startsWith("refactor."))) {
+    choices = tsRefactors.list(w, env.absolutePath, source, range, kind)
+    actions = actions.concat(choices.actions)
+  }
   let named: json.Value = null
   if (intent != "") {
     let matches: json.Value[] = []
     for (const action of actions) {
-      const accepted = clang ? clangSelection(action, intent) : language == "go" ? goSelection(action, intent) : rustSelection(action, intent)
+      const accepted = native ? tsRefactors.selected(action, intent) : clang ? clangSelection(action, intent) : language == "go" ? goSelection(action, intent) : rustSelection(action, intent)
       if (accepted) {
         matches.push(action)
+        if (native) break
       }
     }
     if (matches.length != 1) {
@@ -408,25 +415,29 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   }
   const title = wirecore.text(selected, "title")
   const identity = actionIdentity(selected)
-  const resolution = resolveActionEdit(w, env, selected, "")
-  if (resolution.resolveFailure != "") {
-    return failedApply(prompts.lspActionResolveFailed(title, resolution.resolveFailure), "edit resolution failed \u{2014} nothing written")
-  }
   let prepared = opsPrepare.refusedPrepare("")
-  const disabled = wirecore.at(selected, "disabled")
-  if (disabled != null) {
-    prepared = opsPrepare.refusedPrepare(wirecore.text(disabled, "reason"))
-  } else if (resolution.edit == null) {
-    const server = primary >= 0 ? w.servers[primary].name : ""
-    if (resolution.command == null || server == "") {
-      prepared = opsPrepare.refusedPrepare(prompts.LSP_ACTION_NEITHER)
-    } else {
-      const req: opsPrepare.EditRequest = { kind: "confined", server, method: clang ? "clang" : "", params, uri: target, title: identity, actionKind: "", command: json.stringify(resolution.command) }
-      prepared = opsPrepare.prepareApply(w, env, req, false, source)
-    }
+  if (choices != null && wirecore.at(selected, "nativeScope") != null) {
+    prepared = tsRefactors.prepare(w, choices, selected, newName)
   } else {
-    const req: opsPrepare.EditRequest = { kind: "action", server: "", method: "", params, uri: "", title, actionKind: wirecore.text(selected, "kind"), command: "" }
-    prepared = opsPrepare.prepareApply(w, env, req, false, named != null ? source : "")
+    const resolution = resolveActionEdit(w, env, selected, "")
+    if (resolution.resolveFailure != "") {
+      return failedApply(prompts.lspActionResolveFailed(title, resolution.resolveFailure), "edit resolution failed \u{2014} nothing written")
+    }
+    const disabled = wirecore.at(selected, "disabled")
+    if (disabled != null) {
+      prepared = opsPrepare.refusedPrepare(wirecore.text(disabled, "reason"))
+    } else if (resolution.edit == null) {
+      const server = primary >= 0 ? w.servers[primary].name : ""
+      if (resolution.command == null || server == "") {
+        prepared = opsPrepare.refusedPrepare(prompts.LSP_ACTION_NEITHER)
+      } else {
+        const req: opsPrepare.EditRequest = { kind: "confined", server, method: clang ? "clang" : "", params, uri: target, title: identity, actionKind: "", command: json.stringify(resolution.command) }
+        prepared = opsPrepare.prepareApply(w, env, req, false, source)
+      }
+    } else {
+      const req: opsPrepare.EditRequest = { kind: "action", server: "", method: "", params, uri: "", title, actionKind: wirecore.text(selected, "kind"), command: "" }
+      prepared = opsPrepare.prepareApply(w, env, req, false, named != null ? source : "")
+    }
   }
   if (!prepared.ok) {
     return failedApply(prompts.lspActionPrepareFailed(input.apply == true, title, prepared.reason), "code-action preparation failed \u{2014} nothing written")
@@ -442,7 +453,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   }
   const operation = target != "" ? "moveSymbol" : "codeActions"
   const newName = input.newName
-  if (named != null && newName != null) {
+  if (!native && named != null && newName != null) {
     if (prepared.files.length != 1 || opsShared.uriToFilePath(prepared.files[0].uri) != env.absolutePath) {
       return refuse(prompts.LSP_EXTRACTION_ONLY_SOURCE)
     }
