@@ -5,7 +5,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "shell", label: "Bash tool shell", run: () => shellCheck() },
     healthReport.waitsFor("eval-kernels", "Eval languages", "tools/engines/eval-kernels/kernelHealth.ts"),
     { id: "color", label: "Terminal color", run: () => terminalColor() },
-    healthReport.waitsFor("mcp", "MCP policy", "integrations/mcp/mcpPolicy.ts"),
+    { id: "mcp", label: "MCP policy", run: () => mcpPolicy() },
     { id: "extensions", label: "Extensions", run: () => extensionsCheck() },
     { id: "media", label: "Local media", run: () => localMedia() },
     { id: "lsp", label: "IDE-hands (LspRead)", run: () => ideHands() },
@@ -234,4 +234,37 @@ function substrateTrace(): healthReport.CheckResult uses files, shell, network, 
     return { status: "unknown", evidence: s.reason ?? "substrate gates unreadable" }
   }
   return { status: "info", evidence: `${data.active}/${data.total} capabilities on \u{b7} trace ${trace ? "recording" : "off"}`, link: trace ? "/trace" : "/capabilities" }
+}
+
+function mcpPolicy(): healthReport.CheckResult uses files, shell, clock, secrets {
+  const mcp = mcpGauge.mcpGauge()
+  const policyDesc = mcp.data.mcpPolicyHint
+  const policyRejects = toolPolicy.getMcpPolicyRejects()
+  const policyRejectFix = "MERCURY_MCP_MAX_RISK carries token(s) the parser cannot read (named in the evidence); the unread part keeps the permissive default. Grammar: low|medium|high, plus srv:low per server, comma-separated."
+  if (mcp.state == "off") {
+    const evidence = `no MCP servers configured \u{b7} policy ${policyDesc} \u{b7} ${toolPolicy.describeUntrustedMcpHardening()}`
+    return policyRejects.length > 0 ? { status: "warn", evidence, fix: policyRejectFix } : { status: "off", evidence }
+  }
+  if (mcp.state != "live") {
+    return { status: "unknown", evidence: mcp.reason ?? "mcp config unreadable" }
+  }
+  const currency = protocolRevision.describeMcpProtocolCurrency()
+  const auth = mcpOAuth.summarizeMcpAuthCurrency()
+  const authLine = auth == null ? "auth unknown" : auth.tokens == 0 ? "no oauth tokens" : `auth ${auth.tokens} token(s)${auth.expired > 0 ? ` \u{b7} ${auth.expired} EXPIRED` : ""}${auth.expiringSoon > 0 ? ` \u{b7} ${auth.expiringSoon} expiring <30m` : ""}`
+  const servers = mcp.data.servers
+  const serverList = servers.slice(0, 3).map(s => `${s.name} (${s.state})`).join(", ")
+  const evidence = `${servers.length} server(s): ${serverList}${servers.length > 3 ? "\u{2026}" : ""} \u{b7} policy ${policyDesc} \u{b7} ${toolPolicy.describeUntrustedMcpHardening()} \u{b7} ${currency.line} \u{b7} ${authLine}`
+  if (policyRejects.length > 0) {
+    return { status: "warn", evidence, fix: policyRejectFix }
+  }
+  if (auth != null && auth.expired > 0) {
+    return { status: "warn", evidence, fix: "Re-authenticate the expired server(s) via /mcp (tokens refresh on next use; this makes the stale ones visible)." }
+  }
+  if (currency.behind) {
+    return currency.fix != "" ? { status: "warn", evidence, fix: currency.fix } : { status: "warn", evidence }
+  }
+  if (!mcp.data.mcpPolicyActive) {
+    return { status: "info", evidence, fix: "Tighten if desired: MERCURY_MCP_MAX_RISK=low|medium (or srv:low per server)." }
+  }
+  return { status: "ok", evidence }
 }
