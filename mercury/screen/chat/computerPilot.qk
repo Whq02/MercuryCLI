@@ -151,7 +151,7 @@ function dropHost() uses files, shell, network, clock, random, screen {
   companionHost.disposeCompanionHost()
 }
 
-function open() uses files, shell, network, clock, random, screen, secrets {
+function connect() uses files, shell, network, clock, random, screen, secrets {
   const p = pilotNow()
   if (p == null) {
     return
@@ -182,7 +182,24 @@ function open() uses files, shell, network, clock, random, screen, secrets {
     actPoints(rows, seen)
     keepPilot({ ...p, open: true, pointsSeen: seen })
   }
+}
+
+function open() uses files, shell, network, clock, random, screen, secrets {
+  connect()
   companionHost.companionHold(true)
+}
+
+function prepare(p: Pilot) uses files, shell, network, clock, random, screen, secrets {
+  if (p.held || p.driving) { return }
+  const live = daemonConnector.sessionLive(p.session)
+  if (!live.inFlight) {
+    companionHost.cancelPreparation()
+    return
+  }
+  if (!live.inProgressToolUseIDs.some(id => live.calls.get(id)?.tool == namesComputer.COMPUTER_TOOL_NAME)) { return }
+  if (!turnStartedHere(daemonConnector.records(p.session), p.session) || !companionData.companionOn(p.id)) { return }
+  connect()
+  companionHost.prepareCompanion()
 }
 
 function settle() uses files, shell, network, clock, random, screen, secrets {
@@ -229,6 +246,8 @@ function switched() uses files, shell, network, clock, random, screen, secrets {
 
 function saw() uses files, shell, network, clock, random, screen, secrets {
   settle()
+  const before = pilotNow()
+  if (before != null) { prepare(before) }
   const p = pilotNow()
   if (p == null || !p.open) {
     return

@@ -109,8 +109,8 @@ door function attach(pane: window.X11): Watch | null uses shell fails system.Mis
   const extension = feed.extension
   const root = feed.root
   const list = feed.devices
-  if (!buttons(server, root, list.masters, true)) {
-    buttons(server, root, list.masters, false)
+  if (!buttons(server, root, list.pointers, true)) {
+    buttons(server, root, list.pointers, false)
     return null
   }
   system.call(windowX11.x("XSelectInput"), "ppp>i", [server, root, 0x20000])
@@ -136,7 +136,7 @@ door function keyboards(server: int, root: int, deviceIds: int[], capture: bool)
 
 door function detach(server: int, watch: Watch) uses shell fails system.Missing {
   if (watch.editing) { keyboards(server, watch.root, watch.devices.keyboards, false) }
-  buttons(server, watch.root, watch.devices.masters, false)
+  buttons(server, watch.root, watch.devices.pointers, false)
   system.call(windowX11.x("XFlush"), "p>i", [server])
 }
 
