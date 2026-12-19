@@ -972,6 +972,16 @@ function flushWorker(data: int): int {
   return rt_os.notifySync(data)
 }
 
+function startWorker(h: int, state: int, data: int, workerHeap: int): int {
+  store(data + PRIVATE_HEAP, workerHeap)
+  return rt_os.startSync(h, data, load(state + SYNC_ENTRY))
+}
+
+function finishWorker(h: int, data: int, handle: int): int {
+  if (handle >= 0) { rt_os.finishSync(h, data, handle) }
+  return rt_os.unreserve(load(data + PRIVATE_HEAP), rt_heap.BIG)
+}
+
 function note(h: int, state: int, operation: int, path: int, line: int): bool {
   const data = rt_heap.alloc(h, FENCE_BYTES)
   store(data + FILE_INPUT, 0)
@@ -982,8 +992,7 @@ function note(h: int, state: int, operation: int, path: int, line: int): bool {
   store(data + NOTE_PATH, path)
   store(data + LINE_TEXT, line)
   store(data + LOST_INTENT, 0)
-  store(data + PRIVATE_HEAP, rt_heap.begin())
-  const handle = rt_os.startSync(h, data, load(state + SYNC_ENTRY))
+  const handle = startWorker(h, state, data, rt_heap.begin())
   if (handle < 0) { flush(data) }
   park(h, state, DISK, handle, handle < 0 ? 0 : LONGEST, operation, path, line)
   store(load(load(state + CURRENT) + PARK) + FENCE, data)
@@ -993,15 +1002,14 @@ function note(h: int, state: int, operation: int, path: int, line: int): bool {
 function finishNote(h: int, record: int): int {
   const data = load(record + FENCE)
   const handle = load(record + HANDLE)
-  if (handle >= 0) { rt_os.finishSync(h, data, handle) }
-  rt_os.unreserve(load(data + PRIVATE_HEAP), rt_heap.BIG)
+  finishWorker(h, data, handle)
   if (load(data + LOST_INTENT) != 0) { rt_journal.unwritten() }
   store(record + FENCE, 0)
   return rt_heap.freed(h, data, load(data + OUTCOME))
 }
 
 function startWrite(h: int, state: int, data: int): int {
-  const handle = rt_os.startSync(h, data, load(state + SYNC_ENTRY))
+  const handle = startWorker(h, state, data, rt_heap.begin())
   if (handle < 0) { store(data + OUTCOME, -1) }
   store(data + WRITE_HANDLE, handle)
   store(load(data + WRITE_RECORD) + HANDLE, handle)
@@ -1039,7 +1047,7 @@ function writeStream(h: int, state: int, operation: int, text: int): bool {
 function finishWrite(h: int, state: int, queue: int): int {
   const data = load(queue)
   const handle = load(data + WRITE_HANDLE)
-  if (handle >= 0) { rt_os.finishSync(h, data, handle) }
+  finishWorker(h, data, handle)
   const result = load(data + OUTCOME)
   let next = load(data + WRITE_NEXT)
   rt_heap.free(h, data)
@@ -1072,9 +1080,8 @@ function readFile(h: int, state: int, operation: int, path: int): bool {
   const heap = rt_heap.begin()
   store(heap + layout.COUNTED, 1)
   const data = rt_heap.alloc(heap, READ_BYTES)
-  store(data + PRIVATE_HEAP, heap)
   store(data + FILE_INPUT, rt_text.from(heap, path + layout.TEXT, load(path + layout.LENGTH)))
-  const handle = rt_os.startSync(h, data, load(state + SYNC_ENTRY))
+  const handle = startWorker(h, state, data, heap)
   if (handle < 0) { store(data + OUTCOME, -11) }
   store(data + READ_HANDLE, handle)
   park(h, state, DISK, handle, handle < 0 ? 0 : LONGEST, operation, path, 0)
