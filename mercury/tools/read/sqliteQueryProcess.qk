@@ -12,7 +12,14 @@ function runSqliteQuery(job: SqliteQueryJob, seat: string): SqliteQueryPage uses
     completed = true
     return page
   } catch (e: documentHost.Failed) {
-    fail readJson.QueryFailed { message: e.timedOut == true ? readResultWords.SQLITE_QUERY_TIMEOUT.today : e.cancelled == true ? readResultWords.SQLITE_QUERY_CANCELLED.today : e.message == "" ? readResultWords.SQLITE_QUERY_NO_RESULT.today : e.message, modelMessage: e.timedOut == true ? readResultWords.SQLITE_QUERY_TIMEOUT.text : e.cancelled == true ? readResultWords.SQLITE_QUERY_CANCELLED.text : e.message == "" ? readResultWords.SQLITE_QUERY_NO_RESULT.text : e.message }
+    if (e.cancelled == true) {
+      fail readJson.QueryFailed { message: turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(seat)), namesRead.READ_TOOL_NAME) }
+    }
+    if (e.timedOut == true) {
+      fail readJson.QueryFailed { message: readResultWords.SQLITE_QUERY_TIMEOUT.today, modelMessage: readResultWords.SQLITE_QUERY_TIMEOUT.text }
+    }
+    if (e.message != "") fail readJson.QueryFailed { message: e.message }
+    fail readJson.QueryFailed { message: readResultWords.SQLITE_QUERY_NO_RESULT.today, modelMessage: readResultWords.SQLITE_QUERY_NO_RESULT.text }
   } catch (e: JsonError) {
     fail readJson.QueryFailed { message: readResultWords.SQLITE_QUERY_NO_RESULT.today, modelMessage: readResultWords.SQLITE_QUERY_NO_RESULT.text }
   } finally {

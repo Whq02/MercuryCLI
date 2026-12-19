@@ -256,8 +256,6 @@ const READ_VIEW_WINDOW: resultText.Pair = { today: "Result offset is a nonnegati
 
 const SQLITE_LIVE_RESULT: resultText.Pair = { today: "This is a live result, run again on continuation, not a snapshot.", text: "Live result, not a snapshot. Continuation runs the query again." }
 
-const SQLITE_QUERY_CANCELLED: resultText.Pair = { today: "SQLite query cancelled.", text: "SQLite query cancelled." }
-
 const SQLITE_QUERY_NO_RESULT: resultText.Pair = { today: "SQLite query ended without a result.", text: "SQLite query returned no result." }
 
 const SQLITE_QUERY_TIMEOUT: resultText.Pair = { today: "The query did not finish within 10 minutes and was ended. Narrow the statement, or run sqlite3 in Bash with a timeout of its own.", text: "Query stopped after 10 minutes without completion. Narrow the statement. Or run \`sqlite3\` in Bash with its own timeout." }
