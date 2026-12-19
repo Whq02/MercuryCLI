@@ -25,6 +25,7 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
   if (seat == null) {
     return row
   }
+  row.pause = seat.pause
   if (seat.ended > 0) {
     row.endTime = seat.ended
   }

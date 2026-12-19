@@ -1,0 +1,45 @@
+type Record = { description: string, armedAt: int, toolUseId: string, pause: crewmatePause.Pause, model: string, episode?: crewmateOverload.Episode }
+
+function path(record: string, name: string): string {
+  return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.pause.json`
+}
+
+function write(name: string, saved: Record) uses files, shell, clock, random, screen {
+  const record = crew.attached()
+  if (record != "") {
+    files.write(path(record, name), json.stringify(saved)) catch (e) {
+      debugLog.logForDebugging(`agent lifecycle: the pause record of ${name} could not be saved: ${e}`, "warn")
+    }
+  }
+}
+
+function clear(name: string) uses files, clock {
+  const record = crew.attached()
+  if (record != "") {
+    try {
+      files.remove(path(record, name))
+    } catch (e: NotFound) {
+      return
+    } catch (e: Denied) {
+      crew.notify(`Crewmate "${name}": its pause record ${path(record, name)} could not be removed (${e}) — it will resume on its own after a restart`, clock.now())
+    }
+  }
+}
+
+function restore(record: string, allowed: bool) uses files, shell, screen, network, clock, random, secrets {
+  for (const meta of crew.seatMetas(record)) {
+    if (meta.running || crew.held(meta.name)) {
+      continue
+    }
+    const bytes = files.read(path(record, meta.name)) catch {
+      continue
+    }
+    const saved = json.parse<Record>(bytes) catch {
+      continue
+    }
+    const name = resumeCrewmateCall.restored(meta.agentId, allowed)
+    if (name != null) {
+      crewmateLifecycle.arm(name, saved, true)
+    }
+  }
+}

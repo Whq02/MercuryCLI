@@ -11,7 +11,7 @@ const VIA_MESSAGE = "message"
 
 type Line = { from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
-type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
+type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
 type Review = { receipt: string, worktree: string }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
@@ -639,7 +639,7 @@ door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
     if (roster[i].name == name) {
       const was = roster[i]
       roster[i] = {
-        ...was, state: to.state ?? was.state, doing: to.doing ?? was.doing, tokens: to.tokens ?? was.tokens, last: to.last ?? was.last, since: to.since ?? was.since, ended: to.ended ?? was.ended,
+        ...was, pause: to.state == null ? was.pause : to.pause, state: to.state ?? was.state, doing: to.doing ?? was.doing, tokens: to.tokens ?? was.tokens, last: to.last ?? was.last, since: to.since ?? was.since, ended: to.ended ?? was.ended,
         input: to.input ?? was.input, output: to.output ?? was.output, spent: to.spent ?? was.spent, phase: to.state == "running" ? null : was.phase, reason: to.reason ?? was.reason,
         wait: to.wait ?? was.wait, model: to.model ?? was.model, effort: to.effort ?? was.effort, selector: to.selector ?? was.selector, next: to.next ?? was.next,
         cleared: was.cleared && to.state != "running", recent: to.state == "running" ? [] : was.recent
@@ -971,6 +971,7 @@ function begin(name: string, prompt: string) uses files, shell, screen, network,
     enqueue(name, prompt)
     return
   }
+  crewmateLifecycle.disarm(name)
   hold(name, start(name, prompt))
 }
 

@@ -293,9 +293,9 @@ src/engine/connector/types.ts -> mercury/engine/connector/connectorTypes.qk
 src/engine/tasks/mainSessionTask.ts -> mercury/engine/connector/workRoster.qk (folded: the main-session agent type is left out of the roster)
 src/engine/tasks/taskState.ts -> not needed: a shell task is shellTaskState's and a crewmate's lives in crew.qk; isBackgroundTask comes with its readers (screen/tasks/taskStatus.isManageableTask, task-framework/taskRegistry)
 src/engine/tasks/tasks.ts -> mercury/engine/tasks/stopTask.qk (folded: a stop picks the shell or the crewmate by the task's kind)
-src/engine/tasks/local-agent/crewmateOverload.ts -> missing: the overload episode of a crewmate (probe, pause, notice), with tools/crewmate's lifecycle
-src/engine/tasks/local-agent/crewmatePause.ts -> missing: a crewmate's pause words and record, with tools/crewmate's lifecycle and the status row
-src/engine/tasks/local-agent/pauseCarry.ts -> missing: paused crewmates carried across a resume, with tools/crewmate's lifecycle and daemon/runner/resumeHydration
+src/engine/tasks/local-agent/crewmateOverload.ts -> mercury/engine/tasks/local-agent/crewmateOverload.qk
+src/engine/tasks/local-agent/crewmatePause.ts -> mercury/engine/tasks/local-agent/crewmatePause.qk
+src/engine/tasks/local-agent/pauseCarry.ts -> mercury/engine/tasks/local-agent/pauseCarry.qk
 src/engine/message-shapes/replyAddress.ts -> mercury/engine/message-shapes/replyAddress.qk (formatClock is screen/messages/TranscriptNameplate.qk's)
 src/engine/message-shapes/wireEdits.ts -> mercury/engine/message-shapes/wireEdits.qk (a turn's record id is its row; integrations/desktop/screenshotRetention's retiring of older screenshots reads it)
 src/engine/system-prompt/composer.ts -> mercury/engine/system-prompt/systemPromptComposer.qk (composeSystemPrompt and its parts, under the name the folder's other files use)

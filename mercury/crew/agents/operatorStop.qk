@@ -41,6 +41,10 @@ function signalled(taskId: string, reason: string): OperatorStopReceipt | null u
     return applied("task", after == null ? "killed" : after.status)
   }
   const shown = agent.description != "" ? agent.description : agent.id
+  if (crew.seatFacts(name)?.pause != null) {
+    crewmateLifecycle.stop(name)
+    return applied("agent", "killed")
+  }
   if (!crew.held(name)) {
     return refused(notRunningWords(shown, statusOf(agent)))
   }

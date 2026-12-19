@@ -515,6 +515,12 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (fault == null || fault.kind == "time_limit" || reply.parts.length > 0 || stopped(request)) {
       return reply
     }
+    if (request.querySource == "overload_probe") {
+      return reply
+    }
+    if ((request.seat ?? "") != "" && ((fault.status ?? 0) == 529 || (fault.status ?? 0) == 429 && (recoveryBudget.isSpentUsageWindowAnswer(fault) || recoveryBudget.providerWaitIsWindow(recoveryBudget.providerAskedWaitMs(fault, clock.now()), recoveryBudget.recoveryBudgetMs())))) {
+      return reply
+    }
     const outage = maxRetries != 0 ? reconnectLadder.outageCauseOf(fault) : null
     if (outage != null) {
       const now = clock.now()

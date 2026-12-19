@@ -165,7 +165,7 @@ function CrewmateRow(facts: crewFacts.CrewmateFacts, on: bool, now: int, width: 
   }
   let out = [wrap.clip(line, width, "\u{2026}")]
   if (paused) {
-    for (const row of wrap.lines(shown.status, max(1, width - 4))) {
+    for (const row of wrap.lines(crewFacts.crewStatusWords(facts, now), max(1, width - 4))) {
       out.push(`    ${color.paint(row, tone)}`)
     }
   }

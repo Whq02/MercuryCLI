@@ -4,6 +4,7 @@ const CREWMATE_RESULT_HEAD_SHARE = 0.8
 type Usage = { totalTokens: int, toolUses: int, durationMs: int }
 
 type Notification = {
+  pauseSummary?: string,
   taskId: string,
   description: string,
   status: "completed" | "failed" | "stopped",
@@ -23,6 +24,9 @@ type Notification = {
 }
 
 function summaryOf(n: Notification): string {
+  if (n.pauseSummary != null) {
+    return n.pauseSummary
+  }
   const written = n.landedWrites
   const landed = written == null ? "" : ` \u{2014} ${prompts.landedWritesWords(written)}`
   const summary = n.status == "completed" ? prompts.crewmateCompleted(n.description) : n.status == "failed" ? prompts.crewmateFailed(n.description, n.error == "" ? prompts.UNKNOWN_ERROR : n.error, landed) : n.statusWord == "interrupted" ? prompts.crewmateInterrupted(n.description, n.stopReason, landed) : prompts.crewmateStopped(n.description, n.stopReason == "" ? prompts.STOPPED_WORD : n.stopReason, landed)

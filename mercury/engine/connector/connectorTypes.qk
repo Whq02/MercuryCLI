@@ -228,6 +228,7 @@ type WorkPhaseV1 = { title: string, planned: bool, agents: WorkAgentV1[] }
 type WorkflowPulseV1 = { phaseTitle?: string, running: int, settled: int, maxAttempt: int, lastEventAt: int }
 
 type WorkRowV1 = {
+  pause?: crewmatePause.Pause,
   id: string,
   agentId?: string,
   kind: "workflow" | "agent" | "shell" | "monitor",

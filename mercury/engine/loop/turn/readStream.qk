@@ -22,7 +22,8 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
     runnerRows.waiting(cold, promptTokens, engineModel.getPublicModelDisplayName(request.model) ?? request.model, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), tries, clock.now())
   }
-  const crewmate = show ? "" : request.seat ?? ""
+  const probeUntil = request.querySource == "overload_probe" ? clock.now() + crewmateOverload.OVERLOAD_PROBE_REQUEST_MS : 0
+  const crewmate = show || probeUntil > 0 ? "" : request.seat ?? ""
   if (crewmate != "" && request.oneShot != true) {
     const promptTokens = streamIdleBudget.estimateRequestTokens(request)
     const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
@@ -58,7 +59,15 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       }
       continue
     }
+    if (probeUntil > 0 && clock.now() >= probeUntil) {
+      driver.close(stream)
+      return withRetry.problem("timeout", "timeout")
+    }
     const batch = driver.within(stream, GLANCE)
+    if (probeUntil > 0 && stream.heard && stream.fault == null) {
+      driver.close(stream)
+      return { parts: [], stop: "end_turn", usage: wirecore.unknown(), fault: null }
+    }
     const relayed = request.relayCall
     if (relayed != null && batch.length > 0) {
       relayServer.forward(relayed, batch)

@@ -7,6 +7,7 @@ function hydrateRunner(live: runnerPorts.Live) uses files, shell, clock, random,
   restartCarry.requeueUndeliveredLines(rows, restartCarry.carries(reason), clock.now())
   if (restartCarry.carries(reason)) restartCarry.carryCrew(live, rows, reason, clock.now())
   hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
+  pauseCarry.restore(live.record, live.allowed)
   turnDriver.queueRows()
 }
 

@@ -39,6 +39,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       clock.sleep(IDLE_NAP)
       continue
     }
+    crewmateLifecycle.accountChanged()
     const next = nextUp()
     queueRows()
     if (next == null) {

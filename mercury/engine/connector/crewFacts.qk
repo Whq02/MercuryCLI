@@ -3,6 +3,7 @@ type CrewmateState = "running" | "idle" | "paused" | "landed" | "stopped" | "int
 type CrewmateTokens = { total: int, context: int | null, input: int | null, output: int | null }
 
 type CrewmateFacts = {
+  pause?: crewmatePause.Pause,
   id: string,
   name: string,
   seat: string,
@@ -51,7 +52,7 @@ function word(value: string): string | null {
 
 
 function evicted(seat: helmLanesModelTypes.CrewSeat, nowMs: int): bool {
-  return seat.state != "running" && seat.ended > 0 && nowMs >= seat.ended + taskRegistry.PANEL_GRACE_MS
+  return seat.pause == null && seat.state != "running" && seat.ended > 0 && nowMs >= seat.ended + taskRegistry.PANEL_GRACE_MS
 }
 
 function tokensOf(seat: helmLanesModelTypes.CrewSeat): CrewmateTokens | null {
@@ -62,6 +63,9 @@ function tokensOf(seat: helmLanesModelTypes.CrewSeat): CrewmateTokens | null {
 }
 
 function crewStateOf(seat: helmLanesModelTypes.CrewSeat): CrewmateState {
+  if (seat.pause != null) {
+    return "paused"
+  }
   switch (seat.state) {
     case "running":
       return "running"
@@ -100,7 +104,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
     name: seat.description == "" ? seat.name : seat.description,
     seat: seat.name,
     status: statusOf(seat),
-    state: crewStateOf(seat),
+    state: crewStateOf(seat), pause: seat.pause,
     running,
     model: word(seat.selector),
     selector: seat.selector,
@@ -125,7 +129,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
 
 function hostedSeatOf(row: connectorTypes.WorkRowV1): helmLanesModelTypes.CrewSeat {
   const state: "running" | "idle" | "stopped" | "ended" | "failed" = row.status == "running" ? "running" : row.status == "failed" ? "failed" : row.status == "stopped" || row.status == "killed" ? "stopped" : "idle"
-  return { name: row.id, model: row.model ?? "", effort: row.effort ?? "", state, doing: row.activity ?? "", tokens: row.contextTokens ?? 0, tools: row.toolUses ?? 0, task: row.description ?? "", last: row.error ?? "", began: row.startTime, since: row.startTime, ended: row.endTime ?? 0, selector: row.model ?? "", input: row.inputTokens ?? 0, output: row.outputTokens ?? 0, spent: row.totalTokens ?? 0, costUSD: row.costUSD ?? 0.0, unpriced: row.unpricedTurns ?? 0, phase: null, reason: row.stopReason ?? "", wait: row.wait ?? "", next: "", description: row.name, cleared: false, toolUseId: row.toolUseId }
+  return { name: row.id, pause: row.pause, model: row.model ?? "", effort: row.effort ?? "", state, doing: row.activity ?? "", tokens: row.contextTokens ?? 0, tools: row.toolUses ?? 0, task: row.description ?? "", last: row.error ?? "", began: row.startTime, since: row.startTime, ended: row.endTime ?? 0, selector: row.model ?? "", input: row.inputTokens ?? 0, output: row.outputTokens ?? 0, spent: row.totalTokens ?? 0, costUSD: row.costUSD ?? 0.0, unpriced: row.unpricedTurns ?? 0, phase: null, reason: row.stopReason ?? "", wait: row.wait ?? "", next: "", description: row.name, cleared: false, toolUseId: row.toolUseId }
 }
 
 function hostedSeats(rows: connectorTypes.WorkRowV1[]): helmLanesModelTypes.CrewSeat[] {
@@ -172,7 +176,10 @@ function crewPhaseWords(facts: CrewmateFacts, nowMs: int): string | null {
   return facts.wait ?? crewmateWait.crewmateWaitWords(facts.phase, nowMs) ?? facts.activity
 }
 
-function crewStatusWords(facts: CrewmateFacts): string {
+function crewStatusWords(facts: CrewmateFacts, now?: int): string {
+  if (facts.pause != null) {
+    return crewmatePause.pauseStatusWords(facts.pause, now ?? facts.endedAt ?? facts.startedAt)
+  }
   if (facts.running && facts.pendingAsks > 0) {
     return CREW_ASK_WAIT_WORDS
   }
