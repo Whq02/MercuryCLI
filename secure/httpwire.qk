@@ -20,6 +20,8 @@ type Response = {
   media: string,
   left: int,
   closing: bool,
+  encodings: string[],
+  packed: string[],
   bare: bool
 }
 
@@ -94,10 +96,14 @@ function compose(authority: string, method: string, path: string, headers: Map<s
   }
   let seen: Map<string, bool> = new Map()
   let out = bytes(`${method} ${path} HTTP/1.1\r\nHost: ${authority}\r\n`)
+  let encoding = ""
   for (const key of headers.keys()) {
     const value = headers.get(key) ?? ""
     const name = bytes(key)
     const folded = spell(name, 0, name.length, true)
+    if (folded == "accept-encoding") {
+      encoding = value
+    }
     if (!wired(folded, value, authority)) {
       seen.set(folded, true)
       header(out, key, value)
@@ -106,7 +112,7 @@ function compose(authority: string, method: string, path: string, headers: Map<s
   if (!seen.has("user-agent")) {
     header(out, "User-Agent", "quicksilver")
   }
-  header(out, "Accept-Encoding", "identity")
+  header(out, "Accept-Encoding", encoding != "" ? encoding : seen.has("range") ? "identity" : "gzip, deflate, br, zstd")
   if (close) {
     header(out, "Connection", "close")
   }
@@ -249,7 +255,7 @@ function bytes(text: string): int[] {
 }
 
 function start(): Response {
-  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", left: 0, closing: false, bare: false }
+  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", left: 0, closing: false, encodings: [], packed: [], bare: false }
 }
 
 function feed(mut r: Response, data: int[]): int[] {
@@ -293,13 +299,33 @@ function feed(mut r: Response, data: int[]): int[] {
     r.done = false
     return []
   }
-  return out
+  return decoded(r, out)
 }
 
-function finish(mut r: Response) {
+function decoded(mut r: Response, data: int[]): int[] {
+  if (r.encodings.length == 0 || r.error != "") {
+    return data
+  }
+  if (data.length != 0) {
+    r.packed.push(String.fromCharCode(...data))
+  }
+  if (!r.done || r.packed.length == 0) {
+    return []
+  }
+  const bytes = contentCoding.decoded(r.encodings, r.packed)
+  r.packed = []
+  if (bytes == null) {
+    r.error = "the response body does not match its content encoding"
+    r.done = false
+    return []
+  }
+  return bytes
+}
+
+function finish(mut r: Response): int[] {
   r.closing = true
   if (r.error != "" || r.done) {
-    return
+    return []
   }
   if (r.stage == CLOSE) {
     r.stage = END
@@ -311,6 +337,7 @@ function finish(mut r: Response) {
   } else {
     r.error = "the connection closed inside the chunked body"
   }
+  return decoded(r, [])
 }
 
 function streaming(r: Response): bool {
@@ -464,8 +491,14 @@ function settle(mut r: Response) {
     case "content-type":
       contentType(r, value)
     case "content-encoding":
-      if (codings(value, "identity") < 0) {
-        r.error = "the response uses a content coding this client cannot decode"
+      const names = spell(value, 0, value.length, true).split(",")
+      for (const item of names) {
+        const coding = item.trim()
+        if (!contentCoding.known(coding)) {
+          r.error = "the response uses a content coding this client cannot decode"
+        } else if (coding != "identity") {
+          r.encodings.push(coding)
+        }
       }
   }
 }

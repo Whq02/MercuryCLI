@@ -252,7 +252,7 @@ function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pr
   return { open: true, order }
 }
 
-function obey(order: string) uses files, shell, screen, clock {
+function obey(order: string) uses files, shell, screen, clock, random {
   const model = kept()
   if (model == null) {
     return

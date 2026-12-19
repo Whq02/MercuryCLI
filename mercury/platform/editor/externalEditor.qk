@@ -249,7 +249,7 @@ function commandOf(spec: hostSpawn.ExternalEditorSpawnSpec): string {
   return parts.join(" ")
 }
 
-function openFileInExternalEditor(filePath: string, line: int | null): bool uses files, shell, screen, clock {
+function openFileInExternalEditor(filePath: string, line: int | null): bool uses files, shell, screen, clock, random {
   const resolution = resolveExternalEditor()
   if (!resolution.ok) {
     return false
