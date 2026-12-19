@@ -138,14 +138,16 @@ door function compile(source: string, plan: computePlan.Plan): Pipeline | null u
   return null
 }
 
-door function submit(p: Pipeline, writes: computePlan.Span[], reads: computePlan.Span[]): bool uses shell {
+door function submit(p: Pipeline, writes: computePlan.Span[], reads: computePlan.Span[], repeats: int): bool uses shell {
   if (!transfer(p, 3, 0, 16, p.control)) { return false }
   for (const span of writes) {
     if (!transfer(p, 1, span.offset, span.length, p.state + span.offset)) { return false }
   }
-  for (let i = 0; i < p.kernels.length; i += 1) {
-    const dims = p.sizes + i * 16
-    if (system.call(p.api.enqueue, "ppppppppp>i", [p.queue, p.kernels[i], 1, 0, dims, dims + 8, 0, 0, 0]) != 0) { return false }
+  for (let step = 0; step < repeats; step += 1) {
+    for (let i = 0; i < p.kernels.length; i += 1) {
+      const dims = p.sizes + i * 16
+      if (system.call(p.api.enqueue, "ppppppppp>i", [p.queue, p.kernels[i], 1, 0, dims, dims + 8, 0, 0, 0]) != 0) { return false }
+    }
   }
   for (const span of reads) { if (!read(p, span.offset, span.length)) { return false } }
   return system.call(p.api.finish, "p>i", [p.queue]) == 0
