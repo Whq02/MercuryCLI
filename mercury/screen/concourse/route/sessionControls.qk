@@ -54,7 +54,7 @@ function stopSession(sessionId: string, system: string): contracts.ControlNote u
     }
     return { state: "failed", reason: "the daemon that hosts sessions is not reachable and the runner is alive", next: `${chord(system)} retries once the daemon is back` }
   }
-  const reply = controlSocket.daemonControlRpc({ op: "concourseControl", action: "stop", sessionId, by: "operator" }, { timeoutMs: 15000 })
+  const reply = rowControls.requestControl("stop", sessionId, { op: "concourseControl", action: "stop", sessionId, by: "operator" })
   const outcome = field(reply, "outcome") ?? "applied"
   const detail = field(reply, "detail")
   if (!reply.ok || outcome == "refused") {
@@ -68,7 +68,7 @@ function archiveSession(sessionId: string, rows: contracts.ConcourseRowV1[], sys
   if (!ensureDaemon.ensureOwnedDaemon()) {
     return { state: "failed", reason: "the daemon that hosts sessions is not reachable", next: `${chord(system)} retries once the daemon is back` }
   }
-  const reply = controlSocket.daemonControlRpc({ op: "sessionControl", action: "park", sessionId, by: "operator", reason: "archived" }, { timeoutMs: 15000 })
+  const reply = rowControls.requestControl("park", sessionId, { op: "sessionControl", action: "park", sessionId, by: "operator", reason: "archived" })
   const parkApplied = reply.ok && field(reply, "outcome") != "refused"
   if (!parkApplied) {
     return { state: "refused", reason: (reply.ok ? field(reply, "detail") : reply.error != "" ? reply.error : null) ?? `archive refused${reply.ok ? "" : ` (${reply.code})`}` }
@@ -85,7 +85,7 @@ function archiveSession(sessionId: string, rows: contracts.ConcourseRowV1[], sys
 function removeSession(sessionId: string, rows: contracts.ConcourseRowV1[], system: string, now: int): contracts.ControlNote uses files, shell, network, clock, random, screen, secrets {
   if (sessionId.startsWith("dispatch:")) {
     const clientMessageId = sessionId.slice(9)
-    const reply = controlSocket.daemonControlRpc({ op: "concourseWithdraw", clientMessageId }, { timeoutMs: 10000 })
+    const reply = rowControls.requestControl("withdraw", sessionId, { op: "concourseWithdraw", clientMessageId }, 10000)
     let gone = false
     if (reply.ok) {
       const v = reply.fields.get("withdrawn")
@@ -115,7 +115,7 @@ function removeSession(sessionId: string, rows: contracts.ConcourseRowV1[], syst
   let settled = true
   let error = ""
   if (daemonUp) {
-    const reply = controlSocket.daemonControlRpc({ op: "sessionRelease", runnerId: rec.runnerId }, { timeoutMs: 15000 })
+    const reply = rowControls.requestControl("release", sessionId, { op: "sessionRelease", runnerId: rec.runnerId })
     ok = reply.ok
     const v = reply.fields.get("settled")
     settled = !(v != null && v.kind == "bool" && !v.bool)

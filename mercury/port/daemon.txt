@@ -97,7 +97,7 @@ src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; caller
 src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
 src/daemon/switchboard/spawnSwitches.ts -> mercury/daemon/switchboard/spawnSwitches.qk
 src/daemon/switchboard/launchAuthority.ts -> mercury/daemon/switchboard/launchAuthority.qk
-src/daemon/run/control.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow; missing: the applied-ops ledger; controlServerDeps folded: the control server calls each door itself)
+src/daemon/run/control.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow; applied-ops ledger in control/controlOps.qk; controlServerDeps folded: the control server calls each door itself)
 src/daemon/control/directoryIdentity.ts -> mercury/daemon/control/directoryIdentity.qk
 src/daemon/session-seat/state.ts -> mercury/daemon/session-seat/seatState.qk
 src/daemon/session-seat/door.ts -> mercury/daemon/session-seat/seatDoor.qk
@@ -112,7 +112,7 @@ src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSe
 src/daemon/session-seat/stream.ts -> mercury/daemon/session-seat/seatStream.qk
 src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
 src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded)
-src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (staged and stored pictures; missing: the control-ops ledger, preflight)
+src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (staged and stored pictures; control-ops ledger; missing: preflight)
 src/daemon/concourse-workers/spec.ts -> mercury/daemon/concourse-workers/spec.qk
 src/daemon/concourse-workers/admit.ts -> mercury/daemon/concourse-workers/admit.qk (missing: a vacated session's model and code mode carried, a local model not served admitted for the screen, the neutral default when a resumed session's model lost its sign-in)
 src/daemon/concourse-workers/admitCold.ts -> mercury/daemon/concourse-workers/admit.qk (folded)
