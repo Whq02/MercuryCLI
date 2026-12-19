@@ -130,7 +130,7 @@ function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, out
   }
   rows = rows.concat(MessageResponse.MessageResponse(status == "failed" ? color.paint(`Failed (${statsText}) \u{2014} ${wirecore.text(output, "error")}`, theme.error) : `Done (${statsText})`, width, 1))
   if (status == "completed" && !isTranscriptMode && !verbose && isResultTruncated(output)) {
-    rows.push(`  ${CtrlOToExpand.CtrlOToExpand(true, false)}`)
+    rows.push(`  ${CtrlOToExpand.CtrlOToExpand(true)}`)
   }
   return rows
 }
@@ -169,7 +169,7 @@ function renderGroupedCrewmateToolUse(theme: themeTheme.Theme, members: GroupedM
   const firstName = names.length > 0 ? names[0] : ""
   const commonType = firstName != "" && firstName != metaCrewmate.GENERIC_CREWMATE_LABEL && names.every(name => name == firstName) ? firstName : ""
   const headerText = commonType != "" ? `${members.length} ${commonType} crewmates finished` : `${members.length} crewmates finished`
-  const header = allBackground ? style.paint(`${members.length} background crewmates launched`, { ...style.plain(), bold: true }) : `${style.paint(headerText, { ...style.plain(), bold: true })} ${CtrlOToExpand.CtrlOToExpand(true, false)}`
+  const header = allBackground ? style.paint(`${members.length} background crewmates launched`, { ...style.plain(), bold: true }) : `${style.paint(headerText, { ...style.plain(), bold: true })} ${CtrlOToExpand.CtrlOToExpand(true)}`
   return [header, ...CrewmateRows(theme, members, now, width)]
 }
 

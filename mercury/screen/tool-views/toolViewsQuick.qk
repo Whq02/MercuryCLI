@@ -65,7 +65,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, 
     rows.push(ThemedText.dimColor(glyphs.truncateToWidth(line, max(1, width - 4))))
   }
   if (lines.length > shown.length) {
-    rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - shown.length} more line(s) `) + CtrlOToExpand.CtrlOToExpand(false, false))
+    rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - shown.length} more line(s) `) + CtrlOToExpand.CtrlOToExpand(false))
   }
   if (verbose) {
     for (const note of wirecore.list(output, "annotations")) {

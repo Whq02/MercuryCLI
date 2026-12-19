@@ -119,7 +119,7 @@ function HookOutputBlock(output: string, hookName: string, hookEvent: string, ve
   } else {
     rows.push(ThemedText.dimColor(lines[0]))
     if (lines.length > 1) {
-      rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - 1} ${lines.length == 2 ? "line" : "lines"} `) + CtrlOToExpand.CtrlOToExpand(true, false))
+      rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - 1} ${lines.length == 2 ? "line" : "lines"} `) + CtrlOToExpand.CtrlOToExpand(true))
     }
   }
   return rows.concat(AttachmentLine(`hook ${hookName} \u{b7} ${hookEvent} \u{b7} /hooks`, width))
