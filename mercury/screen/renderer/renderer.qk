@@ -1,4 +1,3 @@
-const NOTICE = 4000
 
 function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   const columns = screen.columns()
@@ -25,7 +24,7 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
   s.state.columns = columns
   s.state.rows = rows
   if (s.noted != "") {
-    s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "command", text: s.noted, priority: "immediate", timeoutMs: NOTICE }, now)
+    s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "command", text: s.noted, priority: "immediate" }, now)
     s.noted = ""
   }
   s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
