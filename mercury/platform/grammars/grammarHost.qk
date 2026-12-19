@@ -27,11 +27,15 @@ door function release(worker: Worker) uses shell, network {
   }
 }
 
+function installedEntry(): respawnEntry.Entry uses files, shell {
+  return respawnEntry.laidOut("grammar-host.cjs", HOST, HOST_HASH)
+}
+
 function open(): grammarFacility.LoadedEngine uses files, shell, network, clock fails grammarFacility.Unavailable {
   const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
     fail grammarFacility.Unavailable { note: prompts.lspPackNotFetched("node", e.message) }
   }
-  const entry = respawnEntry.laidOut("grammar-host.cjs", HOST, HOST_HASH)
+  const entry = installedEntry()
   if (entry.script == "") {
     fail grammarFacility.Unavailable { note: entry.reason }
   }

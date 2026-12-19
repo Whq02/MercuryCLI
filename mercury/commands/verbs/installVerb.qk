@@ -145,6 +145,14 @@ function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, scr
 function packsAction(from: string): int uses files, shell, network, clock, screen, random, memory {
   let failed = false
   for (const row of optionalAdapters.layOut(from)) {
+    if (row.key == "node" && row.state != "failed") {
+      const entry = grammarHost.installedEntry()
+      if (entry.script == "") {
+        screen.error(prompts.packLaid(row.title, row.version, "failed", entry.reason))
+        failed = true
+        continue
+      }
+    }
     screen.print(prompts.packLaid(row.title, row.version, row.state, row.note))
     failed = failed || row.state == "failed"
   }
