@@ -281,7 +281,13 @@ function confirmView(s: State, turn: dialog.Turn, columns: int, now: int, t: mer
     listed.push({ value: option.value, label: option.label, feedback: "" })
   }
   const below = max(0, options.length - top - VISIBLE_OPTIONS)
-  const drawn = popupList.PopupListViewport(PermissionPrompt.rows({ ...PermissionPrompt.start(), focused }, listed, top > 0 || below > 0 ? inner - 1 : inner, t).slice(top, top + VISIBLE_OPTIONS), inner, top, below)
+  let shown: string[] = []
+  for (let i = top; i < min(listed.length, top + VISIBLE_OPTIONS); i += 1) {
+    for (const row of PermissionPrompt.optionRows({ ...PermissionPrompt.start(), focused }, listed, i, top > 0 || below > 0 ? inner - 1 : inner, t, false)) {
+      shown.push(row)
+    }
+  }
+  const drawn = popupList.PopupListViewport(shown, inner, top, below)
   let body = [style.paint(preview.text, { ...style.plain(), bold: true }) + " " + style.paint(`(${age})`, dim), "", ...drawn, ""]
   for (const row of wrap.lines(options[focused].description, inner)) {
     body.push(style.paint(row, dim))

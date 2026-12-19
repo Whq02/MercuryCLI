@@ -124,29 +124,48 @@ function rows(s: State, options: Option[], width: int, t: mercuryTokens.Tokens):
 function drawn(s: State, options: Option[], width: int, t: mercuryTokens.Tokens, labelled: bool): string[] {
   let out: string[] = []
   for (let i = 0; i < options.length; i += 1) {
-    const option = options[i]
-    const focused = i == s.focused
-    const mark = `${focused ? glyphs.GLYPH.prompt : " "} `
-    const ordinal = `${i + 1}. `
-    const label = wrap.plain(option.label)
-    if (edits(option)) {
-      const room = max(1, width - mark.length - ordinal.length - glyphs.displayWidth(label) - 2)
-      const field = focused
-        ? BaseTextInput.BaseTextInput(s.edited.text, s.edited.at, room, 1, option.placeholder ?? "", "", BaseTextInput.OWN_INK, true, null, [], null).rows
-        : [wrap.clip(s.edited.text, room, "\u{2026}")]
-      const value = field.length > 0 ? field[0] : ""
-      const drawn = color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + (focused ? color.paint(`${label}:`, t.accent) : `${label}:`) + ` ${value}`
+    for (const line of optionRows(s, options, i, width, t, labelled)) {
+      out.push(line)
+    }
+  }
+  return out
+}
+
+function optionRows(s: State, options: Option[], i: int, width: int, t: mercuryTokens.Tokens, labelled: bool): string[]
+  requires i >= 0 && i < options.length
+{
+  const option = options[i]
+  const focused = i == s.focused
+  const mark = `${focused ? glyphs.GLYPH.prompt : " "} `
+  const ordinal = `${i + 1}. `
+  const indent = repeat(" ", glyphs.displayWidth(mark) + glyphs.displayWidth(ordinal)).join("")
+  const room = max(1, width - glyphs.displayWidth(mark) - glyphs.displayWidth(ordinal))
+  const label = wrap.plain(option.label)
+  let out: string[] = []
+  if (edits(option)) {
+    const head = focused || s.edited.text != "" ? `${label}:` : label
+    const together = glyphs.displayWidth(head) + 1 + glyphs.displayWidth(s.edited.text) <= room
+    const fieldRoom = together ? max(1, room - glyphs.displayWidth(head) - 1) : room
+    const field = focused
+      ? BaseTextInput.BaseTextInput(s.edited.text, s.edited.at, fieldRoom, 1, option.placeholder ?? "", "", BaseTextInput.OWN_INK, true, null, [], null).rows
+      : [wrap.clip(s.edited.text, fieldRoom, "\u{2026}")]
+    const value = field.length > 0 ? field[0] : ""
+    const heads = (together ? [head] : wrap.lines(head, room)).map(line => focused ? color.paint(line, t.accent) : line)
+    const lines = together ? [`${heads[0]} ${value}`] : value == "" ? heads : [...heads, value]
+    for (let k = 0; k < lines.length; k += 1) {
+      const drawn = k == 0 ? color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + lines[k] : indent + lines[k]
       out.push(focused ? color.ground(glyphs.padTo(drawn, width), t.selectionBand) : drawn)
-    } else if (focused && inInput(s, option)) {
-      const field = option.feedback == "accept" ? s.accept : s.reject
-      const head = labelled ? color.paint(`${label},`, t.accent) + " " : ""
-      const room = max(1, width - mark.length - ordinal.length - wrap.width(head))
-      const typed = BaseTextInput.BaseTextInput(field.text, field.at, room, 1, labelled ? "" : option.placeholder ?? (option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER), "", BaseTextInput.OWN_INK, true, null, [], null)
-      out.push(color.ground(glyphs.padTo(color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + head + (typed.rows.length > 0 ? typed.rows[0] : ""), width), t.selectionBand))
-    } else if (focused) {
-      out.push(color.ground(glyphs.padTo(color.paint(mark + ordinal + label, t.accent), width), t.selectionBand))
-    } else {
-      out.push(mark + ordinal + option.label)
+    }
+  } else if (focused && inInput(s, option)) {
+    const field = option.feedback == "accept" ? s.accept : s.reject
+    const head = labelled ? color.paint(`${label},`, t.accent) + " " : ""
+    const typed = BaseTextInput.BaseTextInput(field.text, field.at, max(1, room - wrap.width(head)), 1, labelled ? "" : option.placeholder ?? (option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER), "", BaseTextInput.OWN_INK, true, null, [], null)
+    out.push(color.ground(glyphs.padTo(color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + head + (typed.rows.length > 0 ? typed.rows[0] : ""), width), t.selectionBand))
+  } else {
+    const lines = wrap.lines(ordinal + (focused ? label : option.label), max(1, width - glyphs.displayWidth(mark)))
+    for (let k = 0; k < lines.length; k += 1) {
+      const lead = k == 0 ? mark : repeat(" ", glyphs.displayWidth(mark)).join("")
+      out.push(focused ? color.ground(glyphs.padTo(color.paint(lead + lines[k], t.accent), width), t.selectionBand) : lead + lines[k])
     }
   }
   return out
