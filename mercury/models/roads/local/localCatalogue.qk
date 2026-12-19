@@ -145,6 +145,12 @@ function localServerName(server: compatWire.LocalServerKind): string {
   return serverName(server) ?? server
 }
 
+const LOCAL_WINDOW_REMEDY = "Raise the served window (/config \u{2192} Local model window, or /model \u{2192} the model's row \u{2192} context window; at the server OLLAMA_CONTEXT_LENGTH or num_ctx), restrict the tool catalog (--block-tools / --only-mcp), or pick a larger-window local model."
+
+function localFitRefusalSentence(servedModel: string, estimate: int, toolCount: int, window: int, sourceWords: string, remedy: string): string {
+  return `the composed request (\u{2248}${(estimate + 500) / 1000}k tokens, ${toolCount} tool schemas included) cannot fit '${servedModel}'s served context window (${window} tokens \u{2014} ${sourceWords}) and the server would silently truncate it. ${remedy}`
+}
+
 function localContextSourceWords(source: localDiscovery.LocalContextSource): string {
   switch (source) {
     case "served":

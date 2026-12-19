@@ -119,13 +119,78 @@ function settleOllamaWindow(record: localDiscovery.LocalModelRecord, decided: lo
   return hold.window == null || resident != hold.window
 }
 
+type LocalFit = { fits: bool, refusal?: string }
+
+const LOCAL_UNRENDERED_DESCRIPTION_BYTES = 2048
+
+function localToolTokens(tools: dialog.Tool[]): int {
+  if (tools.length == 0) {
+    return 0
+  }
+  let wire: string[] = []
+  completions.appendTools(tools, wire)
+  const missing = tools.filter(t => t.description == "").length * LOCAL_UNRENDERED_DESCRIPTION_BYTES
+  return Math.ceil(roughTokenEstimation.textTokenWeight(wire.join(""), 3.9) + missing / 3.9)
+}
+
+function localPreComposeEstimate(request: dialog.Request, tools: dialog.Tool[]): int {
+  return streamIdleBudget.estimateRequestTokens({ ...request, tools: [] }) + localToolTokens(tools)
+}
+
+function localCompositionFits(held: bool, window: int, estimate: int): bool {
+  return held ? localWindow.localWindowFits(window, estimate) : estimate * 3 <= window * 4
+}
+
+function localPromptFit(record: localDiscovery.LocalModelRecord, request: dialog.Request, beforeFoldBlock: bool): LocalFit uses files, shell, clock, random, screen {
+  const guard = localWindow.localPlannedWindow(record)
+  if (guard == null || guard.source == "model-max") {
+    return { fits: false }
+  }
+  const plan = toolEconomy.planToolPayloadUnseeded(request, request.model)
+  const tools = toolEconomy.toolsOnTheWire(plan)
+  const held = localDiscovery.lmStudioInstanceIsAnothers(record)
+  const estimate = localPreComposeEstimate(request, tools)
+  let checked = estimate
+  if (beforeFoldBlock) {
+    let start = request.history.length
+    if (held) {
+      while (start > 0) {
+        start -= 1
+        if (request.history[start].role == "user") {
+          break
+        }
+      }
+    }
+    checked = localPreComposeEstimate({ ...request, history: request.history.slice(start) }, tools)
+  }
+  if (localCompositionFits(held, guard.tokens, checked)) {
+    return { fits: localWindow.localWindowFits(guard.tokens, estimate) }
+  }
+  let remedy = localCatalogue.LOCAL_WINDOW_REMEDY
+  if (held) {
+    const own = localWindow.chooseLocalWindow(record, estimate, localWindow.localWindowSettingOf(record), localWindow.localWindowTruth()).window
+    const after = own == null ? "" : `; once it is ejected, Mercury loads it itself at a ${own}-token window`
+    remedy = `Mercury did not load this instance and leaves it as it is: in LM Studio, eject the model or load it there with a larger window${after}.`
+  }
+  return { fits: false, refusal: localCatalogue.localFitRefusalSentence(record.id, estimate, tools.length, guard.tokens, held ? localDiscovery.LMSTUDIO_HELD_WINDOW_WORDS : guard.sourceWords, remedy) }
+}
+
+function localPromptFitBeforeBlock(request: dialog.Request): LocalFit uses files, shell, clock, random, screen {
+  const record = localCatalogue.localRecordFor(request.model)
+  if (record == null) {
+    return { fits: false }
+  }
+  localWindow.readLocalWindowSettings()
+  return localPromptFit(record, request, true)
+}
+
 function settleWindow(record: localDiscovery.LocalModelRecord, request: dialog.Request, now: int): Settled uses files, shell, network, clock, random, screen {
   const application = localWindow.localWindowApplication(record)
   if (application != "request" && application != "load") {
     return { refusal: "", record: localDiscovery.ensureServedWindow(record, null, null, false, now) }
   }
   const setting = localWindow.localWindowSettingOf(record)
-  const current = streamIdleBudget.estimateRequestTokens(request)
+  const current = localPreComposeEstimate(request, toolEconomy.toolsOnTheWire(toolEconomy.planToolPayloadUnseeded(request, request.model)))
   localWindow.releaseOutgrownLocalWindow(record, current)
   const held = localWindow.heldLocalWindow(record)
   const estimate = held != null && held.setting == setting ? held.estTokens : current
@@ -170,6 +235,10 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
     return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${settled.refusal}`, kind: "server_error", target }
   }
   record = settled.record
+  const refusal = localPromptFit(record, request, false).refusal
+  if (refusal != null) {
+    return { refusal, kind: "invalid_request", target }
+  }
   if (request.querySource != "warm") {
     localWarm.noteLocalTurn(record)
   }
