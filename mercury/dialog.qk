@@ -218,3 +218,15 @@ function result(id: string, value: string, failed: bool): Part {
 function rowOf(part: Part): string | null {
   return part.kind == "text" || part.kind == "result" || part.kind == "image" || part.kind == "document" ? part.row ?? null : null
 }
+
+function idOf(part: Part): string {
+  return part.kind == "image" || part.kind == "document" ? "" : part.id
+}
+
+function nameOf(part: Part): string {
+  return part.kind == "call" || part.kind == "server" ? part.name : ""
+}
+
+function textOf(part: Part): string {
+  return part.kind == "server" || part.kind == "image" || part.kind == "document" ? "" : part.text
+}
