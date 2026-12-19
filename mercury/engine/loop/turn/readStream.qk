@@ -126,5 +126,14 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     budgetGuard.reach(expired.status, expired.sentence)
     return { ...reply, fault: { kind: "time_limit", message: expired.sentence, retryMs: -1, retryable: false } }
   }
+  const rejection = stream.rejection
+  const fault = reply.fault
+  if (rejection != null && fault != null) {
+    const path = dumpPrompts.captureRejectedOpenaiRequest(rejection, fault, clock.now())
+    if (path != null) {
+      const said = `${fault.said ?? fault.message} (request captured: ${path})`
+      return { ...reply, fault: { ...fault, said } }
+    }
+  }
   return reply
 }

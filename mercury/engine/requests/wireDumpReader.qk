@@ -1,5 +1,21 @@
 const REPLY_TEXT_KEEP = 200
 
+type Rejected = { sent: string, url: string, headers: Map<string, json.Value>, response?: string }
+
+function rejection(sent: string, at: route.Origin, headers: Map<string, string>): Rejected {
+  let safe: Map<string, json.Value> = new Map()
+  for (const [name, value] of headers) {
+    const key = name.toLowerCase()
+    if (key == "authorization" || key == "proxy-authorization") {
+      safe.set(key, jsonvalue.text(value.toLowerCase().startsWith("bearer ") ? "Bearer ***" : value.toLowerCase().startsWith("basic ") ? "Basic ***" : "[redacted]"))
+    } else if (key == "chatgpt-account-id" || key == "x-api-key" || key == "cookie") {
+      safe.set(key, jsonvalue.text("[redacted]"))
+    }
+  }
+  const port = at.port == (at.plain ? 80 : 443) ? "" : `:${at.port}`
+  return { sent, headers: safe, url: `${at.plain ? "http" : "https"}://${at.host}${port}${at.path.split("?")[0]}` }
+}
+
 type WireReader = {
   at: int,
   path: string,
