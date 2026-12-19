@@ -131,11 +131,7 @@ function write(fd: int, ptr: int, size: int): int {
 }
 
 function console(h: int): int {
-  const state = rt_screen.state(h)
-  if (load(state + 64) == 0) {
-    store(state + 64, rt_heap.alloc(h, SCRATCH + 64))
-  }
-  return load(state + 64)
+  return rt_screen.consoleBuffer(h, SCRATCH + 64)
 }
 
 function shown(out: int, scratch: int, ptr: int, size: int): int {
