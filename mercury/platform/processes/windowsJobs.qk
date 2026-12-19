@@ -706,6 +706,16 @@ function jobGiveBack() uses files, shell {
   }
 }
 
+function processStartMs(pid: int): int | null uses shell {
+  const handle = processHandle(pid, PROCESS_QUERY_LIMITED_INFORMATION) catch { return null }
+  const began = created(handle.process) catch {
+    if (handle.opened) { close(handle.process) catch {} }
+    return null
+  }
+  if (handle.opened) { close(handle.process) catch {} }
+  return Math.floor(began)
+}
+
 function parentPid(): int | null uses files, shell {
   if (files.system() != "windows") {
     return null

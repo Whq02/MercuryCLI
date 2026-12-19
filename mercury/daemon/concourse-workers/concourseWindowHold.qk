@@ -4,9 +4,9 @@ type WorkNow = "runs" | "nothing" | "unanswered"
 
 const START_CLOCK_SLACK_MS = 2000
 
-function startedBy(pid: int, recordedAtMs: int): bool uses shell {
+function startedBy(pid: int, recordedAtMs: int): bool uses files, shell {
   const startedAtMs = ownerWatch.processStartMs(pid)
-  return startedAtMs == null || startedAtMs <= recordedAtMs + START_CLOCK_SLACK_MS
+  return startedAtMs == null ? files.system() != "windows" : startedAtMs <= recordedAtMs + START_CLOCK_SLACK_MS
 }
 
 function openWindows(gone: int | null): OpenWindow[] uses files, shell {
