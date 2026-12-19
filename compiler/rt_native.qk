@@ -11,6 +11,14 @@ function image(): int {
   return 0
 }
 
+function sysv(): int {
+  return 0
+}
+
+function indirect(count: int): bool {
+  return count > 1 && (positional() != 0 || (sysv() != 0 && count > 2))
+}
+
 function positional(): int {
   return 0
 }
@@ -52,7 +60,7 @@ function reals(h: int, fn: int, shape: int, args: int, given: int): int {
   const block = made(h, fn, shape, args, given)
   const kind = result(shape)
   const count = kind == 50 ? 2 : kind == 52 ? 4 : kind == 102 || kind == 100 ? 1 : 0
-  const from = positional() != 0 && count > 1 ? load(block + COPIES) : block + 168
+  const from = indirect(count) ? load(block + COPIES) : block + 168
   const found = rt_list.make(h, 0, count)
   for (let i = 0; i < count; i += 1) {
     rt_list.push(h, found, kind == 102 ? widen(load(from) & 0xffffffff) : load(from + 8 * i))
@@ -84,7 +92,7 @@ function made(h: int, fn: int, shape: int, args: int, given: int): int {
   let bad = kind != 118 && kind != 112 && kind != 105 && kind != 117 && kind != 104 && kind != 98 && kind != 102 && kind != 100 && kind != 50 && kind != 52
   store(block + 144, block + STACK)
   store(block + COPIES, copies)
-  if (windows && (kind == 50 || kind == 52)) {
+  if ((kind == 50 || kind == 52) && indirect(kind - 48)) {
     general(block, copies)
     copies += 32
   }
@@ -100,6 +108,8 @@ function made(h: int, fn: int, shape: int, args: int, given: int): int {
         rt_bytes.copy(copies, from, 8 * wide)
         general(block, copies)
         copies += 8 * wide
+      } else if (sysv() != 0 && (wide > 2 || (wide == 2 && load(block + FLOATS) > 6))) {
+        for (let k = 0; k < wide; k += 1) { spill(block, load(from + 8 * k)) }
       } else {
         if (wide > 1 && load(block + FLOATS) + wide > 8) {
           store(block + FLOATS, 8)
@@ -123,7 +133,7 @@ function made(h: int, fn: int, shape: int, args: int, given: int): int {
 
 function general(block: int, value: int) {
   const at = load(block + GENERAL)
-  if (at < (positional() != 0 ? 4 : 8)) {
+  if (at < (positional() != 0 ? 4 : sysv() != 0 ? 6 : 8)) {
     store(block + 8 * at, value)
   } else {
     spill(block, value)

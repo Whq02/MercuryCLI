@@ -341,7 +341,7 @@ src/platform/processes/findExecutable.ts -> mercury/platform/processes/which.qk 
 src/platform/files/bufferedWriter.ts -> not needed: node's write batching; a file append is one door call
 src/platform/files/tempFilePath.ts -> mercury/platform/files/filesPath.qk (folded: tmpdir)
 src/platform/observability/stats.tsx -> not needed: the React context that carried the frame-rate store
-src/platform/update-channel/releaseTarget.ts -> mercury/platform/update-channel/releaseTarget.qk (ours' five targets, named as ./build ready names them, each release asset the binary it writes: mercury-<target>)
+src/platform/update-channel/releaseTarget.ts -> mercury/platform/update-channel/releaseTarget.qk (six targets, named as ./build ready names them; x64 is x86-64, each release asset the binary it writes: mercury-<target>)
 src/platform/update-channel/channelCore.ts -> mercury/platform/update-channel/channelCore.qk (the checksum manifest is ./build ready's SHA256SUMS; the payload descriptors of a node bundle are not needed, a release asset being the binary itself)
 src/platform/update-channel/channelTransport.ts -> mercury/platform/update-channel/channelTransport.qk (no release channel unless MERCURY_UPDATE_CHANNEL_REPO names one, read as today's reads a pinned channel)
 src/platform/update-channel/ghRelease.ts -> mercury/platform/update-channel/ghRelease.qk
