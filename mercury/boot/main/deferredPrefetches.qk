@@ -3,9 +3,7 @@ function prefetched(): int uses files, shell, clock, random, screen {
   if (processState.getIsNonInteractiveSession() || trust.checkHasTrustDialogAccepted()) {
     requestContext.getSystemContext()
   }
-  if (flagRegistry.flagEnabled("MERCURY_DAP")) {
-    dapAdapters.reachableDapAdapterKeys(filesCwd.getOriginalCwd())
-  }
+  dapAdapters.isDapToolCatalogEnabled(filesCwd.getOriginalCwd())
   changeDetector.initialize()
   if (trust.checkHasTrustDialogAccepted()) {
     githubRepoPathMapping.updateGithubRepoPathMapping()
