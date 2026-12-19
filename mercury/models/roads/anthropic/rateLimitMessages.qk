@@ -18,12 +18,12 @@ function isRateLimitErrorMessage(text: string): bool {
   return RATE_LIMIT_ERROR_PREFIXES.some(prefix => text.startsWith(prefix))
 }
 
-function sonnetWindowName(): string uses secrets {
+function sonnetWindowName(): string uses files, shell, secrets {
   const subscription = oauthLifecycle.subscriptionType()
   return subscription == "pro" || subscription == "enterprise" ? "weekly limit" : "Sonnet limit"
 }
 
-function limitReachedName(claim: string | null): string uses secrets {
+function limitReachedName(claim: string | null): string uses files, shell, secrets {
   switch (claim ?? "") {
     case "seven_day_opus":
       return "Opus limit"
@@ -39,15 +39,15 @@ function limitReachedName(claim: string | null): string uses secrets {
   return "usage limit"
 }
 
-function earlyWarningName(claim: string): string uses secrets {
+function earlyWarningName(claim: string): string uses files, shell, secrets {
   return claim == "overage" ? "extra usage" : limitReachedName(claim)
 }
 
-function rateLimitWindowName(claim: string): string uses secrets {
+function rateLimitWindowName(claim: string): string uses files, shell, secrets {
   return earlyWarningName(claim)
 }
 
-function warningUpsell(claim: string | null): string | null uses secrets {
+function warningUpsell(claim: string | null): string | null uses files, shell, secrets {
   if (claim != "five_hour") {
     return null
   }

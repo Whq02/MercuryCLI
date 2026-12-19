@@ -332,7 +332,7 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
   return found
 }
 
-door function forgot(id: string, kind: string): Outcome uses files, shell, secrets {
+door function forgot(id: string, kind: string): Outcome uses files, shell, clock, secrets {
   try {
     if (kind == "api-key") {
       if (secrets.get(id) != null) {
@@ -428,7 +428,7 @@ door function list(): int uses screen, secrets {
   return 0
 }
 
-door function remove(name: string): int uses files, shell, screen, secrets {
+door function remove(name: string): int uses files, shell, screen, clock, secrets {
   const id = identify(name)
   if (id == null) {
     return 2

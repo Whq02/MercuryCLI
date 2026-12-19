@@ -54,7 +54,7 @@ door function openaiKeySource(): string | null uses secrets {
   }
 }
 
-function anthropicSubscriptionLabel(): string uses secrets {
+function anthropicSubscriptionLabel(): string uses files, shell, secrets {
   const plan = oauthLifecycle.subscriptionType()
   return plan != null && plan != "" ? `Claude subscription (${plan})` : "Claude subscription"
 }

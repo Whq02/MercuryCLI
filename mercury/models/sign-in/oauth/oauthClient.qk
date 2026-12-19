@@ -143,7 +143,7 @@ door function populateOAuthAccountInfoIfNeeded(now: int) uses files, shell, cloc
   }
   oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded(now)
   const account = globalConfig.getGlobalConfig().oauthAccount
-  if (wirecore.text(account, "billingType") != "" && wirecore.text(account, "accountCreatedAt") != "" && wirecore.text(account, "subscriptionCreatedAt") != "") {
+  if (wirecore.text(account, "billingType") != "" && wirecore.text(account, "accountCreatedAt") != "" && wirecore.text(account, "subscriptionCreatedAt") != "" && oauthLifecycle.storedPlan() != null) {
     return
   }
   if (!oauthLifecycle.subscribed() || !oauthLifecycle.grantedScopes().includes(oauth.PROFILE_SCOPE)) {
@@ -164,6 +164,9 @@ door function populateOAuthAccountInfoIfNeeded(now: int) uses files, shell, cloc
     }
   }
   oauthRefresh.storeOAuthAccountInfo(info)
+  if (normalized.subscriptionType != "") {
+    oauthLifecycle.keepPlan(normalized.subscriptionType)
+  }
   if (usedEnvironment) {
     debugLog.logForDebugging("OAuth account info: the fetched profile overrode the environment-supplied account fields", "debug")
   }

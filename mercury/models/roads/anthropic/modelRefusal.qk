@@ -34,7 +34,7 @@ function modelRefusalErrorType(fault: dialog.Fault): string | null {
   return own == "" ? null : own
 }
 
-function activeModelRefusalDoor(): string | null uses secrets {
+function activeModelRefusalDoor(): string | null uses files, shell, secrets {
   if (oauthLifecycle.subscribed()) {
     const plan = oauthLifecycle.subscriptionType()
     return `Claude subscription${plan != null && plan != "" ? ` (${plan})` : ""}`
