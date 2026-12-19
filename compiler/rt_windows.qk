@@ -2503,7 +2503,8 @@ function watchRead(h: int, state: int, limit: int): int {
   if (load(state + 64) == 0) {
     watchArm(state)
   }
-  if (load(state + 80) == 0 && load(state + 64) != 0 && (syscall(WAIT, load(state + 16), limit, 0, 0, 0, 0) & 0xffffffff) == 0) {
+  let wait = load(state + 80) == 0 ? limit : 0
+  while (load(state + 64) != 0 && (syscall(WAIT, load(state + 16), wait, 0, 0, 0, 0) & 0xffffffff) == 0) {
     store(state + 96, 0)
     const read = syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 0, 0, 0) & 0xffffffff
     const size = read == 0 ? 0 : load(state + 96) & 0xffffffff
@@ -2533,6 +2534,8 @@ function watchRead(h: int, state: int, limit: int): int {
       at = next == 0 ? size : at + next
     }
     watchArm(state)
+    if (size == 0) { break }
+    wait = 0
   }
   const packed = rt_text.from(h, load(state + 72), load(state + 80))
   store(state + 80, 0)
