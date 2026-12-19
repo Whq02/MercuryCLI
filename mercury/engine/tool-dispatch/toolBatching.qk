@@ -21,7 +21,7 @@ function canonicalPath(raw: string, seat: string): string uses files, shell {
   for (const name of tail) {
     resolved = paths.join(style, resolved, name)
   }
-  return hostPaths.foldCaseInsensitivePath(resolved)
+  return hostPaths.foldHostCaseInsensitivePath(resolved)
 }
 
 function pathsOverlap(a: string, b: string): bool {

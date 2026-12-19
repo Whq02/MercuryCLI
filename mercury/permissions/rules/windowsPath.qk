@@ -39,7 +39,8 @@ function dotRunSegment(path: string): bool {
 }
 
 function suspiciousWindowsPattern(path: string): string | null uses files {
-  if (windows()) {
+  const host = platform.getPlatform()
+  if (host == "windows" || host == "wsl") {
     for (let i = 2; i < path.length; i += 1) {
       if (path[i] == ":") {
         return "NTFS alternate data stream"

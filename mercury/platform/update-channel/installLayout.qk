@@ -76,13 +76,56 @@ function readPreviousVersion(roots: LayoutRoots): string | null uses files {
   return readPointerFile(join(roots.versionsDir, "previous.txt"))
 }
 
-function writePointerFile(path: string, value: string) uses files, shell fails files.NotFound | files.Denied {
-  const tmp = `${path}.tmp.${shell.self()}`
-  files.write(tmp, `${value}\n`)
-  files.rename(tmp, path)
+failure PointerHeld { path: string }
+
+const POINTER_SWAP_RETRY_DELAYS_MS = [500, 1000, 2000, 4000]
+
+function pointerHeldWords(path: string): string {
+  return `the version file ${path} is held open by another program (often the PowerShell window this ran from)`
 }
 
-function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses files, shell fails files.NotFound | files.Denied {
+function pointerHeldRemedy(rerun: string): string {
+  return `the active installation is unchanged; close the program that holds the version file open (often the PowerShell window this ran from), or run \`${rerun}\` once from Command Prompt`
+}
+
+function writePointerFile(path: string, value: string) uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
+  const tmp = `${path}.tmp.${shell.self()}`
+  const line = `${value}\n`
+  files.write(tmp, line)
+  try {
+    swapPointer(tmp, path, line)
+  } catch (e) {
+    files.remove(tmp) catch {}
+    fail e
+  }
+}
+
+function swapPointer(tmp: string, path: string, line: string) uses files, clock fails files.NotFound | files.Denied | PointerHeld {
+  let round = 0
+  while (true) {
+    try {
+      files.rename(tmp, path)
+      return
+    } catch (e: files.Denied) {
+      if (files.system() != "windows") {
+        fail e
+      }
+    }
+    try {
+      files.write(path, line)
+      files.remove(tmp) catch {}
+      return
+    } catch (e: files.Denied) {
+      if (round >= POINTER_SWAP_RETRY_DELAYS_MS.length) {
+        fail PointerHeld { path }
+      }
+      clock.sleep(POINTER_SWAP_RETRY_DELAYS_MS[round])
+      round += 1
+    }
+  }
+}
+
+function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
   folders.make(roots.versionsDir) catch {}
   const previous = readCurrentVersion(roots)
   const priorPrevious = readPreviousVersion(roots)
@@ -92,7 +135,7 @@ function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses 
   }
   try {
     writePointerFile(join(roots.versionsDir, "current.txt"), version)
-  } catch (e: files.NotFound | files.Denied) {
+  } catch (e: files.NotFound | files.Denied | PointerHeld) {
     if (movesPrevious) {
       try {
         writePreviousPointer(roots, priorPrevious)
@@ -104,7 +147,7 @@ function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses 
   return { previous, priorPrevious }
 }
 
-function writePreviousPointer(roots: LayoutRoots, version: string | null) uses files, shell fails files.NotFound | files.Denied {
+function writePreviousPointer(roots: LayoutRoots, version: string | null) uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
   if (version == null) {
     try {
       files.remove(join(roots.versionsDir, "previous.txt"))
@@ -115,7 +158,7 @@ function writePreviousPointer(roots: LayoutRoots, version: string | null) uses f
   writePointerFile(join(roots.versionsDir, "previous.txt"), version)
 }
 
-function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files, shell fails files.NotFound | files.Denied {
+function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
   const previous = switched.previous
   if (previous == null) {
     return

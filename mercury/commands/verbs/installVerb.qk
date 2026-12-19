@@ -101,6 +101,8 @@ function installTransaction(roots: installLayout.LayoutRoots, progress: updateSe
   let switched: installLayout.PointerSwitch = { previous: null, priorPrevious: null }
   try {
     switched = installLayout.switchCurrent(roots, version)
+  } catch (e: installLayout.PointerHeld) {
+    return refusedInstall("pointer", `pointer selection failed: ${installLayout.pointerHeldWords(e.path)}`, installLayout.pointerHeldRemedy(`${product.binaryName()} install`))
   } catch (e: files.NotFound | files.Denied) {
     return refusedInstall("pointer", `pointer selection failed: ${e.path} could not be written`, `the active installation is unchanged; rerun \`${product.binaryName()} install\``)
   }

@@ -3,11 +3,16 @@ const OMITTED_MATCHING_LINE = "[Omitted long matching line]"
 const OMITTED_CONTEXT_LINE = "[Omitted long context line]"
 
 const DEFAULT_TIMEOUT_S = 20
+const WSL_TIMEOUT_S = 60
 const BUFFER = 65536
 const PIECE = 8388608
 const EVERY = 1152921504606846976
 
 type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null, modelReason?: string }
+
+function timeoutSeconds(): int uses files {
+  return platform.getPlatform() == "wsl" ? WSL_TIMEOUT_S : DEFAULT_TIMEOUT_S
+}
 
 type RipgrepUsageError = { diagnostic: string }
 
@@ -38,7 +43,7 @@ type Run = {
 type Stream = { line: int, at: int, last: int, next: int, until: int, found: int, done: bool }
 
 function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, text?: string, cap: int = 20971520): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
-  const limit = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_S * 1000
+  const limit = timeoutMs > 0 ? timeoutMs : timeoutSeconds() * 1000
   let run: Run = { opts: blank(), out: [], bytes: 0, cap, deadline: clock.now() + limit, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0 }
   try {
     run.opts = parse(args)
