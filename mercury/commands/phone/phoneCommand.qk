@@ -59,7 +59,7 @@ function doorAsk(what: string): Map<string, json.Value> {
 }
 
 function asking(what: Map<string, json.Value>): protocol.DaemonReply uses files, shell, network, clock {
-  return controlSocket.daemonControlRpc(what, { timeoutMs: ANSWER_WITHIN_MS })
+  return keeper.ask(what, ANSWER_WITHIN_MS)
 }
 
 function askTheDoor(what: Map<string, json.Value>, start: bool): protocol.DaemonReply uses files, shell, network, clock, random, secrets, screen {

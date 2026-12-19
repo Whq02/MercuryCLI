@@ -82,6 +82,10 @@ function getProjectDir(projectDir: string): string | null uses files, shell {
   if (home == null) {
     return null
   }
+  return projectDirIn(home, projectDir)
+}
+
+function projectDirIn(home: string, projectDir: string): string uses files, shell {
   const projects = getProjectsDir(home)
   const identity = projectStoreIdentity.projectDirectoryIdentity(projectDir, foldProjectConfigHomeTail)
   return projectStoreIdentity.resolveProjectStore(projects, identity, projectSlug(identity.canonical), { fold: foldProjectConfigHomeTail, slugMatches: projectSlugMatches, ownBody: false })

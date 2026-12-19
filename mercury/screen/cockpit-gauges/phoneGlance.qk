@@ -25,7 +25,7 @@ failure Unchanged {}
 function readPhoneGlance(): phoneDoorGlance.PhoneGlance | null uses files, shell, network, clock fails Unchanged {
   let request = phoneCommand.doorAsk("act")
   request.set("name", jsonvalue.text("serve-glance"))
-  const answer = controlSocket.daemonControlRpc(request, { timeoutMs: 3000 })
+  const answer = keeper.ask(request, 3000)
   if (!answer.ok) {
     if (["EUNKNOWN", "ENOTSUP", "EREFUSED"].includes(answer.code)) return null
     fail Unchanged {}

@@ -4,7 +4,7 @@ const SUMMARY_CHARS = 80
 const TITLE_CHARS = 48
 const PROJECT_CONFIG_FOLDER = ".mercury"
 
-type Profile = { id: int, name: string, home: string, daemonDir: string }
+type Profile = { id: int, name: string, home: string, own: bool, daemonDir: string }
 
 type Place = { transcript: string, workspace: string, daemonDir: string }
 
@@ -65,8 +65,9 @@ door function place(chat: string): Place | null {
 
 door function workspaceOf(folder: string): { profile: int, workspace: string } | null {
   for (const listed of sent.values()) {
-    if (folderIdOf(1, listed.place.workspace) == folder) {
-      return { profile: 1, workspace: listed.place.workspace }
+    const name = chatWatch.chatNameOf(listed.chat)
+    if (name != null && folderIdOf(name.profile, listed.place.workspace) == folder) {
+      return { profile: name.profile, workspace: listed.place.workspace }
     }
   }
   return null
@@ -175,21 +176,22 @@ function clipped(text: string): string {
   return text.length > SUMMARY_CHARS ? `${text.slice(0, SUMMARY_CHARS)}\u{2026}` : text
 }
 
-function own(): Profile uses files, shell {
-  const id = profiles.currentProfileId()
-  let labels: profiles.Label[] = []
-  try {
-    labels = profiles.labelsOf(profiles.firstProfileHome())
-  } catch (e: profiles.ProfileRefused) {
-    labels = []
+function served(): Profile[] uses files, shell {
+  let served: Profile[] = []
+  for (const member of profiles.familyHomes()) {
+    if (!member.offTheList) served.push({ id: member.id, name: member.name, home: member.home, own: member.own, daemonDir: record.joined(member.home, "daemon") })
   }
-  const home = settings.home() ?? ""
-  return { id, name: profiles.labelOf(labels, id), home, daemonDir: controlSocket.daemonDir() }
+  return served
 }
 
 function profileOf(id: int): Profile | null uses files, shell {
-  const mine = own()
-  return id == mine.id ? mine : null
+  return served().find(profile => profile.id == id) ?? null
+}
+
+function workersOf(profile: Profile): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell {
+  if (profile.own) return concourseStore.readSessionWorkers()
+  const snapshot = concourseStore.readSessionWorkersSnapshotIn(profile.daemonDir)
+  return snapshot.state == "known" ? snapshot.workers : new Map()
 }
 
 function deityOf(face: string | null): string | null {
@@ -235,8 +237,18 @@ function faced(listed: concourseRecord.ConcourseWorkerRecordV1[]): [concourseRec
   return out
 }
 
-function facedRecords(): [concourseRecord.ConcourseWorkerRecordV1, string][] uses files, shell, clock, screen {
-  const seen = faced(listedOf(concourseStore.readSessionWorkers()))
+function facedRecords(profile: Profile, previous: json.Value): [concourseRecord.ConcourseWorkerRecordV1, string][] uses files, shell, clock, screen {
+  let listed = listedOf(workersOf(profile))
+  if (!profile.own) {
+    for (let i = 0; i < listed.length; i += 1) {
+      const rec = listed[i]
+      if (deityOf(rec.phoneFace ?? null) != null) continue
+      const face = deityOf(wirecore.text(previous, `${profile.id}.${rec.sessionId}`))
+      if (face != null) listed[i] = { ...rec, phoneFace: face }
+    }
+    return faced(listed)
+  }
+  const seen = faced(listed)
   if (seen.every(pair => pair[0].phoneFace == pair[1])) {
     return seen
   }
@@ -259,16 +271,16 @@ function asksKeyOf(sessionId: string, daemonDir: string): string uses files, she
   return found == null ? "absent" : `${found.mtime}:${found.size}:${found.ino}`
 }
 
-function listedChats(profile: Profile): Listed[] uses files, shell, clock, screen {
+function listedChats(profile: Profile, previous: json.Value): Listed[] uses files, shell, clock, screen {
   let chats: Listed[] = []
-  for (const [rec, face] of facedRecords()) {
+  for (const [rec, face] of facedRecords(profile, previous)) {
     const chat = `${profile.id}.${rec.sessionId}`
     const asksRead = seatProjections.readSessionAsks(rec.sessionId, profile.daemonDir)
     let asks: chatLog.LiveAsk[] = []
     for (const ask of asksRead?.asks ?? []) {
       asks.push(chatLog.liveAskOf(chat, ask))
     }
-    chats.push({ chat, session: rec.sessionId, record: rec, face, facts: seatProjections.readSessionFacts(rec.sessionId, profile.daemonDir), asksRead, asksKey: asksKeyOf(rec.sessionId, profile.daemonDir), asks, place: { transcript: workerTranscript.workerTranscriptPath(rec.sessionId, rec.workspaceId), workspace: rec.workspaceId, daemonDir: profile.daemonDir } })
+    chats.push({ chat, session: rec.sessionId, record: rec, face, facts: seatProjections.readSessionFacts(rec.sessionId, profile.daemonDir), asksRead, asksKey: asksKeyOf(rec.sessionId, profile.daemonDir), asks, place: { transcript: workerTranscript.workerTranscriptPathIn(profile.home, rec.sessionId, rec.workspaceId), workspace: rec.workspaceId, daemonDir: profile.daemonDir } })
   }
   return chats
 }
@@ -396,20 +408,37 @@ function directoryOf(profile: Profile, chats: Listed[], now: int): json.Value us
   p.set("name", jsonvalue.text(profile.name))
   p.set("logins", { kind: "list", list: offered.logins })
   p.set("folders", { kind: "list", list: folderRows })
-  return { kind: "map", map: { profiles: { kind: "list", list: [{ kind: "map", map: p }] } } }
+  return { kind: "map", map: p }
 }
 
 function settle(now: int) uses files, shell, screen, network, clock, random, secrets {
-  const profile = own()
-  const chats = listedChats(profile)
+  let chats: Listed[] = []
+  let rows: json.Value[] = []
   let placed: Placed[] = []
-  for (const chat of chats) {
-    placed.push({ profile: profile.id, session: chat.session, transcript: chat.place.transcript, daemonDir: chat.place.daemonDir })
+  const path = record.joined(record.joined(door.folderOf(), "chat"), "faces.json")
+  const previous = profiles.storedJson(path)
+  let faces: Map<string, json.Value> = new Map()
+  for (const profile of served()) {
+    const group = listedChats(profile, previous)
+    for (const chat of group) {
+      if (!profile.own) faces.set(chat.chat, jsonvalue.text(chat.face))
+      placed.push({ profile: profile.id, session: chat.session, transcript: chat.place.transcript, daemonDir: chat.place.daemonDir })
+      chats.push(chat)
+    }
+    rows.push(directoryOf(profile, group, now))
+  }
+  if (faces.size > 0 || previous != null) {
+    const text = json.stringify({ kind: "map", map: faces })
+    if (text != json.stringify(previous)) {
+      fileStore.publishAtomicSync(path, text, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+        debugLog.logForDebugging(`[phone-door] the faces of other profiles’ chats could not be kept in ${path}: ${e.message}`, "warn")
+      }
+    }
   }
   chatWatch.listed(placed)
   let next: Map<string, Listed> = new Map()
   for (const chat of chats) next.set(chat.chat, chat)
-  const built = json.stringify(sound.soundDirectory(directoryOf(profile, chats, now)))
+  const built = json.stringify(sound.soundDirectory({ kind: "map", map: { profiles: { kind: "list", list: rows } } }))
   const revs = revsNow()
   if (max(now, revs.rev + 1) > revs.through || revs.through - max(now, revs.rev + 1) < record.REVS_RESERVED_AHEAD / 2) {
     const through = record.reserveUnderLock(door.folderOf(), max(now, revs.rev))

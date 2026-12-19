@@ -1,5 +1,25 @@
 type PortKeeper = { by: "nobody" | "another program" | "a program not named" | "this version", profile: int }
 
+function keeperMember(): profiles.Member | null uses files, shell {
+  const read = record.readDoorRecord(record.familyDoorFolder()) catch {
+    return null
+  }
+  const host = read?.host ?? null
+  if (host == null || !shell.alive(host.pid)) return null
+  return profiles.familyHomes().find(row => !row.offTheList && !row.own && row.home == host.home) ?? null
+}
+
+function ask(what: Map<string, json.Value>, timeoutMs: int): protocol.DaemonReply uses files, shell, network, clock {
+  const kept = keeperMember()
+  const answer = kept == null ? controlSocket.daemonControlRpc(what, { timeoutMs }) : controlSocket.forMember(kept, what, timeoutMs)
+  if (!answer.ok && answer.code == "EELSEWHERE") {
+    const next = keeperMember()
+    return next == null ? controlSocket.daemonControlRpc(what, { timeoutMs }) : controlSocket.forMember(next, what, timeoutMs)
+  }
+  if (!answer.ok && kept != null && answer.code == "ENOCONN") return controlSocket.daemonControlRpc(what, { timeoutMs })
+  return answer
+}
+
 function whoKeepsThePort(port: int): PortKeeper uses files, shell, network {
   if (!doorPlace.listensAt(port)) {
     return { by: "nobody", profile: 0 }
@@ -11,7 +31,14 @@ function whoKeepsThePort(port: int): PortKeeper uses files, shell, network {
   if (pid == 0) {
     return { by: "nobody", profile: 0 }
   }
-  return pid == shell.self() ? { by: "this version", profile: profiles.currentProfileId() } : { by: "another program", profile: 0 }
+  if (pid == shell.self()) return { by: "this version", profile: profiles.currentProfileId() }
+  for (const member of profiles.familyHomes()) {
+    if (member.offTheList) continue
+    const dir = record.joined(member.home, "daemon")
+    const state = profiles.storedJson(record.joined(dir, "daemon.json"))
+    if (wirecore.number(state, "pid") == pid) return { by: "this version", profile: member.id }
+  }
+  return { by: "another program", profile: 0 }
 }
 
 function stillOpenWords(keeper: PortKeeper, port: int): string | null {
