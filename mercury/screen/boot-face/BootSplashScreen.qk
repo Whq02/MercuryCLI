@@ -232,7 +232,9 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
       if (!grounded(f, outcome.dir)) {
         return
       }
-      pending(f, "opening\u{2026}")
+      if (!Chat.showOpening(outcome.record)) {
+        pending(f, "opening\u{2026}")
+      }
       const resumedId = transcriptsPaths.sessionIdOf(outcome.record)
       if (f.overChat || resumedId == null) {
         f.landing = { kind: "open", record: outcome.record, dir: "" }
@@ -531,6 +533,10 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
   paint(f, clock.now())
   if (!f.overChat) {
     f.root = Chat.prepareRoot()
+  }
+  const resume = f.facts.cwdProject ?? f.facts.recentLast
+  if (resume != null) {
+    Chat.warmOpening(resume.transcriptPath ?? "", resume.dir, "", "")
   }
   ConcourseScreen.warm()
   while (f.landing == null) {

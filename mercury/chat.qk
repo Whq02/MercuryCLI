@@ -72,6 +72,29 @@ function rootFits(root: RootWindow | null): bool uses screen {
   return root != null && root.window.columns == screen.columns() && root.window.rows == screen.rows()
 }
 
+let openingFrame: compositor.Frame | null = null
+let openingRecord = ""
+
+door function presentOpening(record: string, root: RootWindow, now: int): bool uses screen, clock {
+  const draw = root.draw
+  if (draw == null) {
+    return false
+  }
+  renderer.present(draw, now)
+  openingFrame = root.window.previous
+  openingRecord = record
+  return true
+}
+
+door function adoptOpening(record: string) {
+  const frame = openingFrame
+  if (app != null && frame != null && openingRecord == record) {
+    app.previous = frame
+  }
+  openingFrame = null
+  openingRecord = ""
+}
+
 door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
   handoff = { kind: "closed" }
   fromSplash = false

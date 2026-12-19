@@ -74,7 +74,15 @@ function renderModelName(model: string): string {
 }
 
 function renderModelChip(model: string): string {
-  const base = getPublicModelDisplayName(normalizeModelStringForAPI(model))
+  let id = model
+  if (model.startsWith("local/")) {
+    const rest = model.slice(6)
+    const slash = rest.indexOf("/")
+    if (slash > 0 && rest.slice(0, slash).includes("@")) {
+      id = rest.slice(slash + 1)
+    }
+  }
+  const base = getPublicModelDisplayName(normalizeModelStringForAPI(id))
   if (base == null) {
     return model
   }

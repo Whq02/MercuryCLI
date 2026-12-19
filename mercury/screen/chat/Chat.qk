@@ -119,6 +119,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   const landing = bornSession.firstBirthPending()
   const made = fresh(chatting, landing)
   chat.hold(false)
+  chat.adoptOpening(chatting.kept.record)
   if (chat.dressed(made, clock.now())) {
     watch()
   }
@@ -651,15 +652,70 @@ function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clo
   return state
 }
 
-function prepareRoot(): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
+type Opening = { version: int, record: string, view: chat.RootWindow | null }
+
+let opening: Opening = { version: 0, record: "", view: null }
+
+door function readyOpening(version: int, view: chat.RootWindow) {
+  if (opening.version == version) {
+    opening.view = view
+  }
+}
+
+function prepareOpening(version: int, record: string, dir: string, model: string, effort: string): int uses files, shell, screen, clock, random, network, secrets {
+  const past = transcriptReader.past(record)
+  if (past.history.length > 0) {
+    const view = prepareRoot(past, dir, model, effort)
+    readyOpening(version, view)
+  }
+  return 0
+}
+
+door function warmOpening(record: string, dir: string, model: string, effort: string) uses files, shell, screen, clock, random, network, secrets {
+  if (record == opening.record) {
+    return
+  }
+  const version = opening.version + 1
+  opening = { version, record, view: null }
+  if (record != "") {
+    jobs.kept(spawn prepareOpening(version, record, dir, model, effort))
+  }
+}
+
+door function takeOpening(record: string): chat.RootWindow | null {
+  const hit = record == opening.record ? opening.view : null
+  opening = { version: opening.version + 1, record: "", view: null }
+  return hit
+}
+
+function showOpening(record: string): bool uses screen, clock {
+  const hit = takeOpening(record)
+  if (hit == null || !chat.rootFits(hit)) {
+    return false
+  }
+  return chat.presentOpening(record, hit, clock.now())
+}
+
+function showHistory(mut state: AppStateStore.AppState, past: transcriptReader.Past, selector: string) uses files, shell, clock, screen, random, secrets {
+  state.history = past.history
+  state.fold = past.fold
+  state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
+  state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
+}
+
+function prepareRoot(past: transcriptReader.Past | null = null, dir: string = "", model: string = "", effort: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
   let state = windowDefaults()
-  const selector = engineModel.getEngineModel()
+  const selector = model == "" ? engineModel.getEngineModel() : model
   state.model = selector
-  state.effort = bootBirthFacts.bootBirthFacts().effort ?? ""
-  const cwd = filesCwd.getCwd("")
+  state.effort = past == null ? (bootBirthFacts.bootBirthFacts().effort ?? "") : effort
+  const cwd = dir == "" ? filesCwd.getCwd("") : dir
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
-  state.branch = branch()
-  state.homeFacts = MercuryHome.firstFacts(selector, cwd)
+  state.branch = dir == "" || dir == filesCwd.getCwd("") ? branch() : ""
+  if (past == null) {
+    state.homeFacts = MercuryHome.firstFacts(selector, cwd)
+  } else {
+    showHistory(state, past, selector)
+  }
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = permissionContext.mode
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
@@ -712,11 +768,7 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = permissionContext.mode
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
-  const past = transcriptReader.past(record)
-  state.history = past.history
-  state.fold = past.fold
-  state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
-  state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
+  showHistory(state, transcriptReader.past(record), selector)
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), earlyInput.consumeEarlyInput())
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }

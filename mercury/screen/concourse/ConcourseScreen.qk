@@ -1003,11 +1003,16 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
   if (row != null && parked) {
     const record = row.transcriptPath
     if (record != null) {
+      Chat.showOpening(record)
       openRecord(b, record, row.workspaceDir ?? "")
       return
     }
   }
   noteControl(b, "board:open", { state: "pending", reason: "opening\u{2026}" })
+  const held = row?.transcriptPath ?? ""
+  if (held != "") {
+    Chat.showOpening(held)
+  }
   const hop = hopIntoSession.hopIntoBoardSession(sessionId)
   if (!hop.ok) {
     noteControl(b, "board:open", { state: "refused", reason: hop.reason })
@@ -2246,7 +2251,14 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     pumped(b, clock.now())
   }
   paint(b, clock.now())
+  let warming = ""
   while (b.landing == null) {
+    const selected = selectedRow(b, sessionRowsOf(boardGroups(b)))
+    const warm = selected?.transcriptPath ?? ""
+    if (warm != warming) {
+      warming = warm
+      Chat.warmOpening(warm, selected?.workspaceDir ?? "", selected?.modelId ?? "", selected?.effortLabel ?? "")
+    }
     const now = clock.now()
     const ahead = keyCarry.take()
     const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
