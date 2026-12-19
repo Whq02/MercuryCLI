@@ -453,7 +453,7 @@ function catalogueDeclaresImages(model: string, road: string): bool {
   const id = routeLaw.qualifiedWireId(model)
   switch (road) {
     case "deepseek":
-      return deepseekPins.deepseekDisplayPin(normalizeForEnginePins(model))?.images ?? false
+      return deepseekCatalogue.deepseekImages(normalizeForEnginePins(model))
     case "xai":
       return xaiPins.xaiDisplayPin(id)?.images ?? false
     case "meta":
@@ -482,7 +482,9 @@ function catalogueDeclaresImages(model: string, road: string): bool {
       return qwenPins.qwenDisplayPin(id)?.images ?? false
     case "local":
       return localCatalogue.localRecordFor(model)?.visionDeclared ?? false
-    case "melious", "devin":
+    case "melious":
+      return meliousCatalogue.meliousImages(id)
+    case "devin":
       return false
     case "openai":
       return modalitiesAdmitImages(gptPins.gptDisplayPin(normalizeForEnginePins(model))?.inputModalities)
