@@ -114,13 +114,18 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
   if (active) {
     let parts: string[] = [`${totalOps} ${totalOps == 1 ? "operation" : "operations"}`]
     let slowest = 0
+    let lines = 0
     for (const member of group.members) {
-      if (member.running && member.started > 0 && member.call.kind == "call" && dialog.nameOf(member.call) == "Bash") {
-        slowest = max(slowest, now - member.started)
+      if (member.running && member.started > 0 && member.call.kind == "call" && dialog.nameOf(member.call) == "Bash" && now - member.started > slowest) {
+        slowest = now - member.started
+        lines = ShellProgressMessage.runningLines(dialog.idOf(member.call))
       }
     }
     if (slowest / 1000 > 2) {
       parts.push(`${slowest / 1000}s`)
+      if (lines > 0) {
+        parts.push(`${lines} ${lines == 1 ? "line" : "lines"}`)
+      }
     }
     tail = ThemedText.dimColor(` \u{b7} ${parts.join(" \u{b7} ")}`)
   }

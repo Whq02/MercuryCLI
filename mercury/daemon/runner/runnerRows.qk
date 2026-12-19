@@ -16,6 +16,13 @@ let foldOpen = ""
 let foldTrigger: foldStatus.FoldTrigger = "auto"
 let foldStampedAt = 0
 let hookRowsArmed = false
+let updates: Map<string, Update> = new Map()
+
+const TOOL_UPDATE_BEAT_MS = 250
+const TOOL_UPDATE_MAP_CAP = 100
+const TOOL_UPDATE_LINE_MAX = 300
+
+type Update = { lastEmitMs: int, tick: int }
 
 door function arm(sessionId: string, partialRows: bool) {
   armed = true
@@ -111,6 +118,35 @@ door function taskStarted(taskId: string, callId: string, description: string, p
   fields.set("description", jsonvalue.text(description))
   fields.set("prompt", jsonvalue.text(prompt))
   rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
+}
+
+function latestLineOf(text: string): string | null {
+  const lines = text.split("\n")
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim()
+    if (line != "") {
+      const head = textSegments.sliceHeadAtGrapheme(line, TOOL_UPDATE_LINE_MAX)
+      return head == line ? line : `${head}\u{2026}`
+    }
+  }
+  return null
+}
+
+door function toolUpdate(callId: string, source: "shell" | "powershell", output: string, elapsedS: int, lines: int, bytes: int | null, budgetMs: int, now: int) {
+  if (!armed) {
+    return
+  }
+  const key = `${session} ${callId}`
+  const state = updates.get(key)
+  if (state != null && now - state.lastEmitMs < TOOL_UPDATE_BEAT_MS) {
+    return
+  }
+  while (updates.size >= TOOL_UPDATE_MAP_CAP) {
+    updates.delete([...updates.keys()][0])
+  }
+  const tick = (state == null ? 0 : state.tick) + 1
+  updates.set(key, { lastEmitMs: now, tick })
+  rows.push(project.stamp(project.toolUpdateRow(crewScope(session, flight, ""), { callId, tick, source, line: latestLineOf(output), elapsedS, lines, bytes, budgetMs }), now))
 }
 
 door function taskProgress(taskId: string, callId: string, description: string, tokens: int, toolUses: int, durationMs: int, lastTool: string, now: int) {

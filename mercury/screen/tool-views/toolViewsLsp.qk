@@ -159,7 +159,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const badge = outcomeBadge(tok, output)
   if (count == null || count.kind != "int" || outcome == "failed" || outcome == "indeterminate") {
     const firstLine = strings.collapseAndClip(result.split("\n")[0], failureWords.LSP_ONE_LINE_MAX)
-    const more = !revealed && whole != firstLine ? color.paint(` ${CtrlOToExpand.CtrlOToExpand(true, false)}`, tok.textMuted) : ""
+    const more = !revealed && whole != firstLine ? color.paint(` ${CtrlOToExpand.CtrlOToExpand(true)}`, tok.textMuted) : ""
     return MessageResponse.MessageResponse(badge + color.paint(revealed ? result : firstLine, tok.textMuted) + more, width, 0)
   }
   const operation = wirecore.text(output, "operation")
@@ -167,7 +167,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const found = operation == "hover" && count.int > 0
     ? "hover information available"
     : `Found ${color.paint(`${count.int}`, tok.accent)} ${resultLabel(operation, count.int)}${fileCount > 1 ? ` across ${color.paint(`${fileCount}`, tok.accent)} files` : ""}`
-  const more = whole != "" && !revealed ? color.paint(` ${CtrlOToExpand.CtrlOToExpand(true, false)}`, tok.textMuted) : ""
+  const more = whole != "" && !revealed ? color.paint(` ${CtrlOToExpand.CtrlOToExpand(true)}`, tok.textMuted) : ""
   let rows = [badge + found + more]
   if (revealed && result != "") {
     for (const line of result.split("\n")) {

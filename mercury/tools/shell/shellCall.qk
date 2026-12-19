@@ -1,13 +1,18 @@
 const MAX_OUTPUT_BYTES = 67108864
 const COPY_PIECE_BYTES = 1048576
+const QUIET_WINDOW_MS = 2000
+const SOFT_TIMEOUT_MS = 30000
+const PROGRESS_BEAT_MS = 1000
 
 type Plan = {
-  id: string, command: string, output: string, folder: string, effective: int, clamp: string, auto: bool, lifetime: string,
+  id: string, command: string, output: string, folder: string, effective: int, requested: bool, clamp: string, auto: bool, lifetime: string,
   stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: int, seat: string, windows: bool,
   prepared: shellExec.Prepared | null, budget: outputLimits.OutputBudget, scrubbed: string[], web: string
 }
 
 type Seen = { stdout: string, isTail: bool }
+
+type Beat = { at: int, lines: int, bytes: int }
 
 function quote(text: string): string {
   return `'${text.split("'").join("'\\''")}'`
@@ -56,7 +61,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
     scrubbed = ready.scrubbed
   }
   const p: Plan = {
-    id, command: input.command, output, folder, effective: wanted < cap ? wanted : cap, clamp,
+    id, command: input.command, output, folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, clamp,
     auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(),
     stopOffered: offered.includes("TaskStop"), serviceOffered: offered.includes("Service"), sleepOffered: offered.includes("Sleep"),
     launched: clock.now(), seat, windows, prepared,
@@ -114,7 +119,26 @@ function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
   return part
 }
 
+function progressed(toolUseId: string, p: Plan, now: int, mut last: Beat) {
+  const elapsed = now - p.launched
+  if (p.seat != "" || elapsed < QUIET_WINDOW_MS || !runnerRows.isArmed()) {
+    return
+  }
+  const view = shellTaskState.viewOf(p.id)
+  const lines = view == null ? 0 : view.lines
+  const bytes = view == null ? 0 : view.bytes
+  if (lines == last.lines && bytes == last.bytes && now - last.at < PROGRESS_BEAT_MS) {
+    return
+  }
+  last = { at: now, lines, bytes }
+  const seconds = elapsed / 1000
+  const recent = view == null ? "" : view.recent
+  const output = elapsed >= SOFT_TIMEOUT_MS ? `[still running after ${seconds}s${p.requested ? `, timing out at ${textFormat.formatTimeLimit(p.effective)}` : ""}]\n${recent}` : recent
+  runnerRows.toolUpdate(toolUseId, "shell", output, seconds, lines, view != null && view.incomplete ? bytes : null, p.effective, now)
+}
+
 function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
+  let last: Beat = { at: 0, lines: -1, bytes: -1 }
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
@@ -136,6 +160,7 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
     } else if (crew.halted(p.seat)) {
       shellTaskState.stopping(p.id, "interrupt")
     }
+    progressed(toolUseId, p, now, last)
     clock.sleep(elapsed < 100 ? 1 : elapsed < 2000 ? 5 : 25)
   }
 }

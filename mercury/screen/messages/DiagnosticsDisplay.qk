@@ -29,7 +29,7 @@ function DiagnosticsDisplay(tok: mercuryTokens.Tokens, files: json.Value[], verb
     total += wirecore.list(file, "diagnostics").length
   }
   if (!verbose) {
-    return MessageResponse.MessageResponse(ThemedText.dimColor(`Found ${style.bold(`${total}`)} new ${AttachmentMessage.plural(total, "diagnostic")} in ${files.length} ${AttachmentMessage.plural(files.length, "file")} ${CtrlOToExpand.CtrlOToExpand(false, false)}`), width, 1)
+    return MessageResponse.MessageResponse(ThemedText.dimColor(`Found ${style.bold(`${total}`)} new ${AttachmentMessage.plural(total, "diagnostic")} in ${files.length} ${AttachmentMessage.plural(files.length, "file")} ${CtrlOToExpand.CtrlOToExpand(false)}`), width, 1)
   }
   const cwd = filesCwd.known()
   let rows: string[] = []

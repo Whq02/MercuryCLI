@@ -37,7 +37,7 @@ function SystemAPIErrorMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Them
     : `Retrying in ${remainingSeconds} ${remainingSeconds == 1 ? "second" : "seconds"}\u{2026} (attempt ${retry.attempt}/${retry.total})`
   let lines = [color.paint(`${glyphs.GLYPH.failed} ${body}`, tok.failure)]
   if (truncated) {
-    lines.push(CtrlOToExpand.CtrlOToExpand(false, false))
+    lines.push(CtrlOToExpand.CtrlOToExpand(false))
   }
   lines.push(color.paint(`${statusLine}${timeoutHint}`, theme.subtle))
   lines.push(ThemedText.dimColor("Reporting this? /export <name> writes the whole conversation to a file."))

@@ -15,7 +15,7 @@ function SearchResultSummary(theme: themeTheme.Theme, count: int, label: string,
   }
   summary += ToolCardMeta(theme, trailer)
   if (count > 0 && body != "" && !verbose) {
-    summary += ` ${CtrlOToExpand.CtrlOToExpand(true, false)}`
+    summary += ` ${CtrlOToExpand.CtrlOToExpand(true)}`
   }
   let rows = MessageResponse.MessageResponse(summary, width, 0)
   if (verbose && body != "") {

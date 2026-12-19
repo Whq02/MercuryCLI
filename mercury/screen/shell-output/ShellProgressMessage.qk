@@ -49,6 +49,15 @@ function shellProgressOf(callId: string, name: string, input: json.Value, now: i
   }
 }
 
+function runningLines(callId: string): int {
+  const task = shellTaskState.runningFor(callId)
+  if (task != null) {
+    return shellTaskState.viewOf(task.id)?.lines ?? 0
+  }
+  const session = focusedConnector.focusedSessionId()
+  return session == "" ? 0 : daemonConnector.progress(session).get(callId)?.totalLines ?? 0
+}
+
 function gap(parts: string[]): string {
   return parts.filter(part => part != "").join(" ")
 }
