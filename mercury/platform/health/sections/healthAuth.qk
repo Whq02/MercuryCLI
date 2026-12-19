@@ -41,6 +41,14 @@ function authChecks(): healthReport.CheckSpec[] uses files, shell, clock, random
     const meta = PROVIDER_AUTH_PRESENTATION.get(provider.id) ?? { label: provider.id, signIn: "Connect an account for this provider (see /capabilities)" }
     checks.push({ id: `auth-${provider.id}`, label: meta.label, run: () => provider.id == "anthropic" ? anthropicAuth(meta, routed) : providerAuth(provider, meta, routed, served) })
   }
+  let presences: providerUsage.FamilyPresence[] = []
+  try {
+    presences = providerUsage.familyPresences()
+  } catch (e: files.Denied) {
+  }
+  for (const presence of presences.filter(p => p.credentialed)) {
+    checks.push({ id: `usage-${presence.id}`, label: `${routeLaw.providerDisplayName(presence.id)} usage`, run: () => providerUsageRow(presence.id) })
+  }
   return checks.concat([
     { id: "local-engine", label: helperModel.ENGINE_HEALTH_LABEL, run: () => localEngineRow() },
     { id: "provider-slots", label: "Provider slots", run: () => providerSlots() },
@@ -201,4 +209,11 @@ function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, sec
 function localEngineRow(): healthReport.CheckResult uses files, shell, clock, random, screen, network {
   const row = helperModel.readEngineHealth()
   return { status: row.status, evidence: row.evidence, fix: row.fix }
+}
+
+function providerUsageRow(family: string): healthReport.CheckResult uses files, shell, clock, random, screen, secrets {
+  const now = clock.now()
+  const words = providerUsage.usageSummaryWords(providerUsage.usageForProvider(family, engineModel.getEngineModel()), now)
+  const standing = family == "anthropic" ? anthropicRefusal.standingAnthropicRefusal(now) : null
+  return { status: "info", evidence: `${words}${standing != null && standing.kind == "window" ? ` \u{b7} ${standing.words}` : ""}` }
 }

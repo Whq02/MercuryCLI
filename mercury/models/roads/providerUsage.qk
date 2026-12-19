@@ -71,6 +71,8 @@ type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLi
 
 const NO_ACCOUNT_WORDS = "no account"
 
+const API_BILLING_TIER = "API billing"
+
 const API_KEY_USAGE_ABSENCE_NOTE = "no usage endpoint is read for an API key on this lane \u{2014} the provider console is the view"
 
 const EXTRA_USAGE_NOT_READ_WORDS = "not read yet \u{2014} /usage samples the usage endpoint"
@@ -379,6 +381,7 @@ function keyUsage(provider: string): ActiveSourceUsage {
       : { state: "unreported", reason: CREDITS_UNREPORTED_WORDS, compact: "not reported" },
     carry: { state: "unstated", display: CARRY_UNSTATED_WORDS, compact: CARRY_UNSTATED_COMPACT },
     spend: noSpend(),
+    tier: API_BILLING_TIER,
     absence: API_KEY_USAGE_ABSENCE_NOTE
   }
 }
@@ -900,6 +903,97 @@ function usageCreditsWords(credits: UsageCreditsView | null, now: int): string |
 function usageCreditsLine(credits: UsageCreditsView | null, now: int): string | null {
   const words = usageCreditsWords(credits, now)
   return words == null ? null : `credits ${words}`
+}
+
+function usageResetWords(zone: localtime.Zone, resetsAtMs: int | null, now: int): string | null {
+  if (resetsAtMs == null) {
+    return null
+  }
+  return `resets ${quota.formatClock(zone, resetsAtMs, now)} (in ${quota.formatCountdown(resetsAtMs - now)})`
+}
+
+function usageReachedWords(zone: localtime.Zone, view: ActiveSourceUsage, now: int): string | null {
+  const reached = usageWindowReached(view, now)
+  if (reached == null) {
+    return null
+  }
+  const carry = usageCarryProse(view.carry, now)
+  if (reached == "wall") {
+    const limited = view.limited
+    let parts = ["limit reached"]
+    const reset = limited != null ? usageResetWords(zone, limited.resetsAtMs, now) : null
+    if (reset != null) {
+      parts.push(reset)
+    }
+    if (carry != null) {
+      parts.push(carry)
+    }
+    return parts.join(" \u{b7} ")
+  }
+  return carry != null ? `100% \u{b7} ${carry}` : "100%"
+}
+
+function usageCreditsProseLine(credits: UsageCreditsView | null, now: int): string | null {
+  if (credits == null) {
+    return null
+  }
+  if (credits.state == "unreported") {
+    return `credits: ${credits.reason ?? CREDITS_UNREPORTED_WORDS}`
+  }
+  const words = usageFreshness.usageSourceWords({ source: credits.source, observedAtMs: credits.observedAtMs, freshForMs: credits.freshForMs }, now)
+  return `credits: ${credits.display ?? ""}${words != null ? ` \u{b7} ${words}` : ""}`
+}
+
+function freshestUsageView(views: UsageWindowView[]): UsageWindowView | null {
+  let best: UsageWindowView | null = null
+  for (const v of views) {
+    if (v.state == "live" && (best == null || (v.observedAtMs ?? -1) > (best?.observedAtMs ?? -1))) {
+      best = v
+    }
+  }
+  return best
+}
+
+function usageSummaryWords(view: ActiveSourceUsage, now: int): string uses files, shell {
+  if (view.sourceKind == "none") {
+    return view.whyNot ?? "not connected"
+  }
+  const zone = localtime.load()
+  let parts: string[] = []
+  const tier = view.tier
+  if (tier != null) {
+    parts.push(tier)
+  }
+  const metered = view.windows.concat(view.pools).filter(w => w.state == "live" && w.usedPct != null)
+  for (const w of metered) {
+    const reset = usageResetWords(zone, w.resetsAtMs, now)
+    parts.push(`${w.label} ${Math.round(w.usedPct ?? 0.0)}%${reset != null ? ` \u{b7} ${reset}` : ""}`)
+  }
+  const stamped = freshestUsageView(metered)
+  const source = stamped != null ? usageFreshness.usageSourceWords(windowFacts(stamped), now) : null
+  if (source != null) {
+    parts.push(source)
+  }
+  const absence = view.absence
+  if (metered.length == 0 && view.shape == "subscription-windows" && absence == null) {
+    parts.push(`${usageFreshness.NO_USAGE_READ_WORDS} yet \u{2014} fills after the first reply, or /usage samples it`)
+  }
+  if (absence != null) {
+    parts.push(absence)
+  }
+  const credits = usageCreditsProseLine(view.credits, now)
+  if (credits != null) {
+    parts.push(credits)
+  }
+  const note = view.readerNote
+  if (note != null) {
+    parts.push(note)
+  }
+  const reached = usageReachedWords(zone, view, now)
+  if (reached != null) {
+    parts.push(reached)
+  }
+  return parts.join(" \u{b7} ")
 }
 
 
