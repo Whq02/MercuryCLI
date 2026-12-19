@@ -26,7 +26,7 @@ src/daemon/control/protocol.ts -> mercury/daemon/control/protocol.qk
 src/daemon/control/controlSocket.ts -> mercury/daemon/control/controlSocket.qk
 src/daemon/control/daemonHome.ts -> mercury/daemon/control/daemonHome.qk
 src/daemon/control/daemonState.ts -> mercury/daemon/control/daemonHome.qk (folded)
-src/daemon/control/controlServer.ts -> mercury/daemon/control/controlServer.qk (NotYet inside: every session op, in controlOps.qk)
+src/daemon/control/controlServer.ts -> mercury/daemon/control/controlServer.qk and mercury/daemon/control/controlOps.qk (session, roster and settings calls)
 src/daemon/control/controlGate.ts -> mercury/daemon/control/controlGate.qk (missing: a session's own report admitted to its session, waits for sessionDispatch carrying the report's origin; the phone keeper's passage, waits for daemon/phone-door/keeperDispatch)
 src/daemon/control/planeBoot.ts -> mercury/daemon/control/planeBoot.qk
 src/daemon/control/planeRecords.ts -> mercury/daemon/control/planeRecords.qk
@@ -72,10 +72,10 @@ src/daemon/runner/model.ts -> mercury/daemon/runner/runnerModel.qk
 src/daemon/runner/interruptArm.ts -> mercury/daemon/runner/interruptArm.qk (missing: releasing the driver's hold on notices, which turnDriver.qk does not keep)
 src/daemon/runner/structuredIO.ts -> mercury/daemon/runner/structuredIO.qk (missing: schema refusals of input rows, the broken-pipe exit)
 src/daemon/runner/inputDoor.ts -> mercury/daemon/runner/inputDoor.qk (missing: local wake, task notification frames)
-src/daemon/runner/turnDriver.ts -> mercury/daemon/runner/turnDriver.qk (missing: notification folding and batching, waits on background work)
+src/daemon/runner/turnDriver.ts -> mercury/daemon/runner/turnDriver.qk (notification batches, held work and prompt order)
 src/daemon/runner/runnerDriver.ts -> mercury/daemon/runner/turnDriver.qk (folded)
 src/daemon/runner/runnerTurn.ts -> mercury/daemon/runner/turnDriver.qk (folded; missing: per-turn MCP handlers, withheld-tool notices)
-src/daemon/runner-link/headlessRun.ts -> mercury/daemon/runner-link/headlessRun.qk (missing: runTaskHeadless, identity argv)
+src/daemon/runner-link/headlessRun.ts -> mercury/daemon/runner-link/headlessRun.qk (runTaskHeadless, argv and process stamps; missing: identity argv)
 src/daemon/runner-link/runnerConnection.ts -> mercury/daemon/runner-link/runnerConnection.qk
 src/daemon/run/restart.ts -> mercury/daemon/run/restart.qk (a build put in place over the daemon's own file is the deployed build a restart runs: the screen's heal ask is refused only when the daemon already runs the installed build's mark)
 src/daemon/switchboard/backgroundLaunch.ts -> mercury/daemon/switchboard/backgroundLaunch.qk
@@ -105,7 +105,7 @@ src/daemon/control/daemonStanddown.ts -> mercury/daemon/control/daemonStanddown.
 src/daemon/control/haltDecide.ts -> mercury/daemon/control/haltDecide.qk
 src/daemon/control/haltAll.ts -> mercury/daemon/control/haltAll.qk (the daemon's half; stopping in-process tasks is its caller's)
 src/daemon/control/reconcileRecords.ts -> mercury/daemon/control/reconcileRecords.qk
-src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (missing: a session's pending dispatches, waits for concourseDispatch)
+src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (undelivered session work keeps a live row)
 src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk
 src/daemon/session-seat/facts.ts -> mercury/daemon/session-seat/seatFacts.qk
 src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSession.qk (the admit is answered before the chat is pointed at the session, where today's paints first; missing: launch words on a live hop and the recap's rows for them, the retained-schedules warning on a reactivation, /clear into a fresh session; the recap counts the work the chat shows, not a fold's carried work)
@@ -130,7 +130,7 @@ src/daemon/switchboard/bootBirthFacts.ts -> mercury/daemon/switchboard/bootBirth
 src/daemon/switchboard/bornSession.ts -> mercury/daemon/switchboard/bornSession.qk (missing: the settled refusals of the gemini, openrouter and huggingface catalogues)
 src/daemon/switchboard/harnessGround.ts -> mercury/daemon/switchboard/harnessGround.qk (the caches today's clears that ours keeps: settings, instruction files, request context; the rest hold none here)
 src/daemon/process-sweep/processSweep.ts -> mercury/daemon/process-sweep/processSweep.qk (our own executable stands where today's names node and mercury.mjs; the runtime's warden, a child with its parent's command line, is counted with its parent)
-src/daemon/runner/resumeHydration.ts -> mercury/daemon/runner/resumeHydration.qk (the background tasks' reconcile, run when a chat opens once its session is joined, with no restart reason since no runner restarts here; the run's resume is runCoordinator.foldResumedRunForBoot; boot recovery, the restart carry, background crewmate launches and paused crewmates wait for their files)
+src/daemon/runner/resumeHydration.ts -> mercury/daemon/runner/resumeHydration.qk (a hosted restart restores waiting inputs and background tasks at claim or initialize)
 src/daemon/runner/mcpArms.ts -> mercury/daemon/runner/mcpArms.qk
 src/daemon/concourse-workers/reactivate.ts -> mercury/daemon/concourse-workers/reactivate.qk (missing: the warm claim; a parked session always comes back on a cold runner)
 src/daemon/concourse-workers/revive.ts -> mercury/daemon/concourse-workers/revive.qk
@@ -249,7 +249,7 @@ src/daemon/runner/boot/watchRateLimits.ts -> missing: the rate-limit row
 src/daemon/runner/boot/watchMission.ts -> missing: the mission_updated and samples_updated rows (project.missionUpdatedRow and samplesUpdatedRow are on main)
 src/daemon/runner/boot/watchSkills.ts -> mercury/daemon/runner/boot/watchSkills.qk
 src/daemon/runner/boot/watchQueue.ts -> mercury/daemon/runner/turnDriver.qk (folded: the driver takes queued words between turns; missing: a `now` send aborting the turn in flight)
-src/daemon/runner/boot/kickHeldNotices.ts -> missing: held notices starting a turn before the session is initialized
+src/daemon/runner/boot/kickHeldNotices.ts -> mercury/daemon/runner/turnDriver.qk (folded: a resumed seat takes held notices and queued words without waiting for input)
 src/daemon/runner/boot/bindNotificationFrames.ts -> missing: task_notification frames on the wire
 src/daemon/runner/boot/watchDrainedFrames.ts -> missing: task_notification frames for notices drained into a turn
 src/daemon/runner/boot/armLocalWake.ts -> missing: the runner's local wake sink (sessionScheduleBridge.registerLocalWakeSink is on main, the window registers it)
@@ -274,16 +274,16 @@ src/daemon/runner/boot/registerBootCleanup.ts -> not needed: every watch it stop
 src/daemon/runner/boot/watchLiveMcp.ts -> missing: an MCP server's list_changed read again in the runner
 src/daemon/runner/runnerRunEnd.ts -> mercury/daemon/runner/structuredIO.qk (folded: the outcome written last; missing: the unwritten-record notice and the broken-pipe exit)
 src/daemon/runner/resume.ts -> mercury/daemon/runner/runLaunch.qk (folded: the record read for --resume and --continue)
-src/daemon/runner/restartCarry.ts -> missing: words queued across a runner restart carried into the next runner
+src/daemon/runner/restartCarry.ts -> mercury/daemon/runner/restartCarry.qk (queue ids across transcript parts, held completions and crewmate relaunch)
 src/daemon/runner/messageQueueManager.ts -> mercury/engine/command-queue/commandQueue.qk (folded)
-src/daemon/runner/turn-driver/queue.ts -> mercury/daemon/runner/turnDriver.qk (folded: operator lines first, a report rides the next words; missing: notification folding and the settle window)
+src/daemon/runner/turn-driver/queue.ts -> mercury/daemon/runner/turnDriver.qk (folded: queued prompts batch, outside reports ride the next words, notices settle in a one-second window)
 src/daemon/runner/runArgs.ts -> not needed: it names boot/sessionArgs' inspectSessionArgs again
 src/daemon/runner/ndjsonSafeStringify.ts -> mercury/daemon/runner/ndjsonSafeStringify.qk (the rows on stdout and every frame of the runner wire)
 src/daemon/runner/caretEscape.ts -> missing: control characters written as ^X in the runner's words
 src/daemon/runner/refusalEnvelope.ts -> missing: the refused outcome row of the rows door
 src/daemon/runner/hostAskLiveness.ts -> missing: the turn kept live while the host answers an ask
 src/daemon/runner/provisionalSessionReconcile.ts -> missing: the provisional session-env of an abandoned boot id removed
-src/daemon/roster/dispatch.ts -> mercury/daemon/roster/roster.qk (folded: a dispatch's parts are its reply)
+src/daemon/roster/dispatch.ts -> mercury/daemon/roster/roster.qk (named one-shot runs with the roster slot, process and outcome)
 src/daemon/concourse-workers/workerParentWatch.ts -> mercury/daemon/control/hostedCaller.qk (folded: parseWorkerParentPid; missing: the worker ending itself when its parent goes)
 src/daemon/session-seat/signInView.ts -> mercury/daemon/session-seat/signInView.qk (the store named is the secrets door's folder; no read is memoized here, so a refresh only stamps the view; no family carries a process presence, which ours' presences do not read)
 src/daemon/control/otherBuilds.ts -> missing: another build alive read from the process table (the sealed store's start asks it)

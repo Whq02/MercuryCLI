@@ -1,6 +1,34 @@
 const IDLE_NAP = 10
+const SETTLE_WINDOW_MS = 1000
+
+function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null uses files, clock, shell, screen, random {
+  const live = runnerPorts.state()
+  if (live.awaitingClaim || live.settling || live.wire && (live.inputClosed || !runnerRows.isArmed())) return null
+  const pending = commandQueue.getCommandQueue().filter(cmd => cmd.mode == "task-notification" && cmd.agentId == null && cmd.origin != "outside-report")
+  if (pending.length == 0 && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardStore.leadWakeDue()) {
+    settleAt = 0
+    return null
+  }
+  if (settleAt == 0) settleAt = now + SETTLE_WINDOW_MS
+  if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0)) return null
+  settleAt = 0
+  let parts: dialog.Part[] = []
+  let lines: string[] = []
+  for (const note of pending) {
+    lines.push(note.value)
+    parts = parts.concat(attachmentDrain.queuedParts(note, now))
+  }
+  commandQueue.remove(pending, now)
+  const other = noticed()
+  lines = lines.concat(other)
+  parts = parts.concat(seamed(other))
+  if (lines.length == 0) return null
+  queueRows()
+  return { id: "", kind: "notification", text: lines.join("\n"), parts, priority: "", at: now }
+}
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let settleAt = 0
   while (true) {
     const signalled = ownSignals.signalled()
     if (signalled != 0) {
@@ -20,13 +48,10 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
         structuredIO.flush(p)
         return live.exitCode
       }
-      let lines: string[] = []
-      if (!live.awaitingClaim) {
-        lines = noticed()
-      }
-      if (lines.length > 0) {
+      const batch = kickHeldNotices(clock.now(), settleAt)
+      if (batch != null) {
         runnerRows.agentsWaiting(0, crew.working() == 0, clock.now())
-        runTurn({ id: "", kind: "notification", text: lines.join("\n"), parts: seamed(lines), priority: "", at: clock.now() })
+        runTurn(batch)
         structuredIO.flush(p)
         continue
       }
@@ -42,6 +67,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       continue
     }
     runnerRows.agentsWaiting(0, false, clock.now())
+    settleAt = 0
     runTurn(next)
     structuredIO.flush(p)
   }
@@ -97,11 +123,7 @@ function seamed(lines: string[]): dialog.Part[] {
 }
 
 function noticed(): string[] uses files {
-  const lines = crew.news()
-  if (lines.length > 0) {
-    return lines
-  }
-  return shellTaskState.drain("")
+  return crew.news().concat(shellTaskState.drain(""))
 }
 
 function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {

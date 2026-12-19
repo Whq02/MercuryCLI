@@ -1023,3 +1023,56 @@ function patchSeatClaim(short: string, patch: rosterTypes.SeatClaimPatch): headl
 function onDispatchTick(short: string, delivered: int) uses files, shell, screen, network, clock, random, secrets {
   retarget.onDispatchTick(short, delivered)
 }
+
+function dispatch(d: rosterTypes.DispatchBody): rosterTypes.DispatchOutcome uses files, shell, screen, clock, random, secrets {
+  const short = d.short != null && d.short != "" ? d.short : `w-${uuid.randomUUID().slice(0, 8)}`
+  const opts = rosterOptions()
+  const slot = dispatchSlot(short)
+  if (slot == "EALIVE") return { ok: false, short, code: "EALIVE", error: "a live worker already holds this id" }
+  if (slot == "ENOCONN") return { ok: false, short, code: "ENOCONN", error: `at max in-flight (${opts.maxInflight}) — retry shortly` }
+  const cwd = d.cwd != null && d.cwd != "" ? d.cwd : opts.dir
+  let entry: rosterTypes.RosterEntry = { short, prompt: d.prompt, source: d.source ?? "dispatch", sessionId: uuid.randomUUID(), startedAt: clock.now(), cliVersion: controlSocket.currentVersion(), via: "headless", state: "spawning" }
+  const gate = spawnedBy.assertSpawnCwd(cwd)
+  let child = -1
+  if (gate.kind == "no") {
+    debugLog.logForDebugging(`[daemon] REFUSED headless fire for ${short}: ${gate.reason}`, "debug")
+  } else {
+    const prompt = headlessRun.buildHeadlessPrompt(d.prompt, d.workflow ?? "")
+    const started = catch headlessRun.runTaskHeadless(short, prompt, cwd, workerRecon.resolveWorkerReconAllow())
+    if (started.ok) {
+      child = started.value
+      entry.pid = shell.pid(child)
+      entry.state = "running"
+    } else {
+      debugLog.logForDebugging(`[daemon] spawn failed for ${short}: ${started.failure.code}`, "debug")
+    }
+  }
+  dispatchStarted(short, entry, child)
+  if (child >= 0) {
+    awaitDispatch(short, child, headlessRun.getRunTimeoutMs())
+  } else {
+    dispatchEnded(short, "failed", "crashed")
+    reapSettled(32)
+  }
+  return { ok: true, short, pid: entry.pid, via: "headless" }
+}
+
+door function awaitDispatch(short: string, child: int, limit: int) uses shell, clock {
+  jobs.kept(spawn finishDispatch(short, child, limit))
+}
+
+function finishDispatch(short: string, child: int, limit: int) uses shell, clock {
+  const done = shell.wait(child, limit)
+  const killed = done == null || shell.signal(child) != null
+  if (done == null) {
+    shell.stop(child)
+  }
+  if (killed) {
+    dispatchEnded(short, "killed", "retiring")
+  } else if (done != null && done.code == 0) {
+    dispatchEnded(short, "ok", "settled")
+  } else {
+    dispatchEnded(short, "failed", "crashed")
+  }
+  reapSettled(32)
+}

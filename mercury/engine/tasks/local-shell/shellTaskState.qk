@@ -134,6 +134,10 @@ door function queue(seat: string, text: string) {
   notices.push(text)
 }
 
+door function waitingFor(seat: string): bool {
+  return owners.includes(seat)
+}
+
 door function drain(seat: string): string[] {
   let taken: string[] = []
   let keptOwners: string[] = []
