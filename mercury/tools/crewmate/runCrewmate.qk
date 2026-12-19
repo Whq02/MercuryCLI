@@ -41,7 +41,8 @@ function forkedTurn(name: string, text: string): string uses files, shell, scree
   const opening = crewmateStart.fireCrewmateStart(name, agent, text, first.on.selector, filesCwd.getCwd(name)).concat(crewmateStart.preloadSkills(name, { id: "", seat: name, allowed: first.allowed, target: first.on.target, model: first.on.selector, offered: [], history: [] }))
   crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs(), began))
   boardSeam.running(agent.id, agent.agentType)
-  let request = crew.asked(first.on.selector, name, first.on.effort)
+  const parent = agent.toolUseId == "" ? forkedAgent.getLastCacheSafeParams(forkedAgent.ownerKey("")) : null
+  let request = parent == null ? crew.asked(first.on.selector, name, first.on.effort) : forkedAgent.requestForFork(parent, name, first.on.selector, first.on.effort)
   let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
   request.history.push({ role: "user", parts: [dialog.text(text)].concat(opening), at: clock.now() })
   makeRequest.opened(session, request.history)

@@ -78,7 +78,7 @@ function executeFork(command: loadSkillsDir.Skill, name: string, commandName: st
   }
   const leadModel = use.model
   const own = base.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
-  const asked = command.model ?? ""
+  const asked = command.model ?? (use.id == "" && use.target.family != "local" ? use.model : "")
   const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : use.target.family == "local" ? localfamily.name(use.target) : leadModel, command.effort ?? base.effort ?? crewmateDefaults.defaultCrewmateEffort()) catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
