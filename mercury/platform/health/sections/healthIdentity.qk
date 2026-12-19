@@ -6,7 +6,7 @@ function identityChecks(): healthReport.CheckSpec[] {
     { id: "install-provenance", label: "Install provenance", run: () => installProvenanceRow() },
     { id: "command-on-path", label: "Command on PATH", run: () => commandOnPathRow() },
     { id: "artifact-signature", label: "Artifact signature", run: () => signatureRow("fast") },
-    { id: "artifact-signature-payload", label: "Payload signature", depth: "deep", probe: "functional", run: () => signatureRow("deep") },
+    { id: "artifact-signature-payload", label: "Payload signature", depth: "deep", timeoutMs: 30000, probe: "functional", run: () => signatureRow("deep") },
     { id: "wrapper", label: "Mercury constitution", run: () => constitution() },
     { id: "build-fresh", label: "Running build", run: () => buildFresh() },
     { id: "deployed-assets", label: "Deployed assets", run: () => deployedAssets() },
