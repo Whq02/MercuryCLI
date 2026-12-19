@@ -79,22 +79,24 @@ function rowReader(): int uses files, shell, screen, network, clock, random, sec
   return 0
 }
 
+function printLines(lines: string[]) uses screen {
+  if (lines.length > 0) {
+    screen.print(lines.length == 1 ? lines[0] : lines.join("\n"))
+  }
+}
+
 function flush(p: int) uses screen, clock {
   if (plainRows()) {
     const rows = runnerRows.take()
     if (!kept(rows)) {
-      for (const row of rows) {
-        screen.print(ndjsonSafeStringify.ndjsonSafeStringify(row))
-      }
+      printLines(rows.map(row => ndjsonSafeStringify.ndjsonSafeStringify(row)))
     }
     return
   }
   for (const row of runnerRows.take()) {
     peer.notify(p, "row", row)
   }
-  for (const line of peer.takeOut(p)) {
-    screen.print(line)
-  }
+  printLines(peer.takeOut(p))
 }
 
 function writer(p: int): int uses screen, clock {
