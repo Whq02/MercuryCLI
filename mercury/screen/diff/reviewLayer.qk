@@ -226,6 +226,6 @@ function sendComments(artifactId: string, scope: SendScope, now: int): Sent uses
   if (pool.length == 0) {
     return { ok: false, sent: 0, reason: "no open comments to send" }
   }
-  commandQueue.enqueue({ value: buildReviewTurnMessage(state, pool), mode: "prompt", priority: "later", uuid: oauthLifecycle.uuid(random.bytes(16)) }, now)
+  commandQueue.enqueue({ value: operatorInput.prompt(buildReviewTurnMessage(state, pool)), priority: "later", uuid: oauthLifecycle.uuid(random.bytes(16)) }, now)
   return { ok: true, sent: pool.length, reason: "" }
 }

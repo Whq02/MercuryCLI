@@ -7,7 +7,7 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   if (runnerRows.noticesAwaitOperator() && !live.inputClosed) {
     return null
   }
-  const pending = commandQueue.getCommandQueue().filter(cmd => cmd.mode == "task-notification" && cmd.agentId == null && cmd.origin != "outside-report")
+  const pending = commandQueue.getCommandQueue().filter(cmd => cmd.value.kind == "notice" && cmd.agentId == null && cmd.origin != "outside-report")
   if (pending.length == 0 && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardStore.leadWakeDue()) {
     settleAt = 0
     return null
@@ -21,7 +21,7 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   }
   commandQueue.remove(pending, now)
   for (const note of noticed()) {
-    parts = parts.concat(attachmentDrain.queuedParts({ mode: "task-notification", value: note.text, sentAt: now }, now))
+    parts = parts.concat(attachmentDrain.queuedParts({ value: note, sentAt: now }, now))
   }
   if (parts.length == 0) return null
   queueRows()
@@ -95,12 +95,12 @@ function nextUp(): runnerPorts.Queued | null uses clock {
     const line = commandQueue.dequeueOperatorLine(clock.now())
     if (line != null) {
       let item = inputDoor.queuedWords(line)
-      if (line.mode == "prompt" && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
+      if (line.value.mode == "prompt" && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
         let ids: string[] = item.id == "" ? [] : [item.id]
         let inputs: json.Value[] = [entryCodec.value({ id: item.id, text: item.text })]
         for (let i = 1; i < words.length; i += 1) {
           const after = words[i]
-          if (after.mode != "prompt" || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
+          if (after.value.mode != "prompt" || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
           const taken = commandQueue.dequeueOperatorLine(clock.now())
           if (taken == null) break
           const joined = inputDoor.queuedWords(taken)

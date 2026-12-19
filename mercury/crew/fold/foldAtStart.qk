@@ -40,8 +40,7 @@ function settleWhatEndedLeft(cwd: string) uses files, shell, clock, random, scre
       return
     }
     commandQueue.enqueuePendingNotification({
-      value: `An earlier Mercury process ended in the middle of folding ${settled.length == 1 ? "a lane" : `${settled.length} lanes`} in this repository. This session settled what it left before its first turn:\n${settled.map(verdict => settledLine(verdict)).join("\n")}`,
-      mode: "task-notification",
+      value: systemNotice.reminder(`An earlier Mercury process ended in the middle of folding ${settled.length == 1 ? "a lane" : `${settled.length} lanes`} in this repository. This session settled what it left before its first turn:\n${settled.map(verdict => settledLine(verdict)).join("\n")}`),
       priority: "next"
     }, clock.now())
   } catch (e: foldContracts.Stopped) {
