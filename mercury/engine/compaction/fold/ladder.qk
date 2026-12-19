@@ -101,7 +101,7 @@ function messageAsText(turn: dialog.Turn): string {
       case "result":
         parts.push(`[tool result] ${part.text}`)
       case "image":
-        parts.push("[image omitted]")
+        parts.push(attachmentWords.OMITTED.text)
       case "thinking":
         continue
     }

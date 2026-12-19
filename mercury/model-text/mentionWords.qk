@@ -1,0 +1,33 @@
+const RAN = { today: "Mercury ran {tool} with {input}", text: "Mercury ran {tool} with {input}" }
+
+const RESULT = { today: "{tool} returned:\n{payload}", text: "{tool} result:\n{payload}" }
+
+const EDITED = { today: "{filename} changed on disk since your last read or edit. Use it as it is now; don't revert the change unless asked. The relevant changes (with line numbers):\n{snippet}", text: "{filename} changed on disk since your last read or edit. Use the current file. Undo only on request. Relevant changes by line number:\n{snippet}" }
+
+const COMPACT = { today: "{filename} was read before the conversation was summarized, and its contents are too large to carry across. Re-read it with {read} when you need it.", text: "You read {filename} before the summary. The file exceeded the size limit. If necessary, use {read} again." }
+
+const CLIPPED = { today: "{filename} was too large — only {shown} are shown above. Read further with {read} when you need more; do not mention the truncation to the user.", text: "{filename} exceeded the size limit. See only {shown} above. If necessary, use {read} for more. Do not tell the user about the cut." }
+
+const FIRST_LINES = { today: "its first {count} lines", text: "the first {count} lines" }
+
+const LINE_RANGE = { today: "lines {start}-{end}", text: "lines {start}-{end}" }
+
+const DROP_IMAGE = { today: "{filename} was mentioned, but its image could not be attached and was dropped from this turn: {reason} Attach a smaller copy, or Read it with a crop.", text: "Mention: {filename}. Mercury left the image out of this turn because the attachment failed. {reason} Attach a smaller copy or use Read with crop." }
+
+const DROP_FILE = { today: "{filename} was mentioned, but it could not be read and was dropped from this turn: {reason}{retry}", text: "Mention: {filename}. Mercury left the file out of this turn because the read failed. {reason}{retry}" }
+
+const RETRY = { today: " Read it with {read} when you need it.", text: " If necessary, use {read}." }
+
+const PDF = { today: "PDF: {path} ({pages} pages, {size}) — too large to read in one pass. Read it through {tool} with the pages parameter, in ranges (e.g. pages: \"1-5\"); a call WITHOUT pages will fail on this file. Start with the first few pages to learn the structure, then pull more as needed — at most 20 pages per request.", text: "PDF: {path} ({pages} pages, {size}) exceeds the size limit for one read. Without \`pages\`, {tool} gives text. For pictures, use page ranges, for example \`pages: \"1-5\"\`. Read the first few pages for the document structure. Then read more as necessary, at most 20 pages per request." }
+
+const TOO_LARGE: resultText.Pair = { today: "The {kind} is {size}, over the {limit} limit for a mentioned file.", text: "The {kind} size ({size}) exceeds the file mention limit ({limit})." }
+
+const FAILED: resultText.Pair = { today: "Reading it failed: {line}.", text: "Read failed: {line}." }
+
+const TIMEOUT: resultText.Pair = { today: "Reading it took longer than {seconds} seconds.", text: "The read took more than {seconds} seconds." }
+
+const MORE_ENTRIES = { today: "… and {count} more entries", text: "… {count} more entries" }
+
+const LIST = { today: "Lists files in {path}", text: "List files in {path}" }
+
+const NO_OUTPUT = { today: "(The {tool} tool completed successfully with no output)", text: "({tool} completed with no error or output)" }

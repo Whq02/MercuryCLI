@@ -49,9 +49,9 @@ function fitInputImages(parts: dialog.Part[], model: string): dialog.Part[] uses
     const width = dimensions?.displayWidth ?? dimensions?.originalWidth
     const height = dimensions?.displayHeight ?? dimensions?.originalHeight
     if (width != null && height != null) {
-      notes.push(prompts.inputImageDimensions(part.pasteId, width, height))
+      notes.push(attachmentNotes.inputImageDimensions(part.pasteId, width, height))
     } else if (part.pasteId != null && part.sourcePath != null) {
-      notes.push(prompts.inputImageSource(part.pasteId, part.sourcePath))
+      notes.push(attachmentNotes.inputImageSource(part.pasteId, part.sourcePath))
     }
   }
   if (notes.length > 0) {

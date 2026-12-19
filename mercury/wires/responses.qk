@@ -142,7 +142,7 @@ function encode(r: dialog.Request, variant: string, family: string): string {
             if (pictures.length == 0) {
               put(out, ',"output":', said)
             } else if (grok) {
-              put(out, ',"output":', said != "" ? said : "(see attached image)")
+              put(out, ',"output":', said != "" ? said : attachmentWords.ATTACHED.text)
               carrier.push(`{"type":"input_text","text":${wirecore.quote(`Image(s) from tool result ${part.id}:`)}}`)
               carrier.push(...pictures)
             } else {

@@ -6,8 +6,6 @@ type FittedWire = { request: json.Value, removed: int }
 
 type Slot = { path: string[], marker: json.Value, bytes: int }
 
-const IMAGE_ELIDED_TEXT = prompts.IMAGE_ELIDED_TEXT
-
 const CARRIERS = ["messages", "input", "contents", "content", "output", "parts", "request", "functionResponse"]
 
 function isImageBlock(block: json.Value): bool {
@@ -20,9 +18,9 @@ function isImageBlock(block: json.Value): bool {
 
 function markerFor(block: json.Value, key: string): json.Value {
   if (key == "parts") {
-    return wirecore.parse(json.stringify({ text: IMAGE_ELIDED_TEXT }))
+    return wirecore.parse(json.stringify({ text: attachmentWords.ELIDED.text }))
   }
-  return wirecore.parse(json.stringify({ type: wirecore.text(block, "type") == "input_image" ? "input_text" : "text", text: IMAGE_ELIDED_TEXT }))
+  return wirecore.parse(json.stringify({ type: wirecore.text(block, "type") == "input_image" ? "input_text" : "text", text: attachmentWords.ELIDED.text }))
 }
 
 function collect(value: json.Value, key: string, path: string[], mut slots: Slot[]) {
@@ -113,7 +111,7 @@ function fitToolResultImages(turns: dialog.Turn[], fits: (rows: dialog.Turn[]) =
           const current = projected[row].parts[index]
           if (blocks[at].kind == "image" && current.kind == "result") {
             let next = (current.blocks ?? blocks).slice()
-            next[at] = { kind: "text", text: IMAGE_ELIDED_TEXT }
+            next[at] = { kind: "text", text: attachmentWords.ELIDED.text }
             let parts = projected[row].parts.slice()
             parts[index] = { ...current, blocks: next }
             projected = [...projected.slice(0, row), { ...projected[row], parts }, ...projected.slice(row + 1)]
@@ -130,7 +128,7 @@ function fitToolResultImages(turns: dialog.Turn[], fits: (rows: dialog.Turn[]) =
       while (images.length > 0) {
         images = images.slice(1)
         elided += 1
-        const note = repeat(IMAGE_ELIDED_TEXT, elided).join("\n")
+        const note = repeat(attachmentWords.ELIDED.text, elided).join("\n")
         let parts = projected[row].parts.slice()
         parts[index] = { ...part, images, text: part.text == "" ? note : `${part.text}\n${note}` }
         projected = [...projected.slice(0, row), { ...projected[row], parts }, ...projected.slice(row + 1)]

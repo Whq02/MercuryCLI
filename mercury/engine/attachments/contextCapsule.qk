@@ -32,7 +32,7 @@ function capsuleContinuationLine(ownerKey: string, maxRefs: int): string | null 
     return null
   }
   const shown = last.refs.map(ref => withoutScheme(ref)).slice(0, maxRefs)
-  return prompts.capsuleContinuationLine(last.digest, shown.join(", "), last.refs.length - shown.length)
+  return attachmentNotes.capsuleContinuationLine(last.digest, shown.join(", "), last.refs.length - shown.length)
 }
 
 const DIGEST_MARK = "\n\ncapsule-digest:"

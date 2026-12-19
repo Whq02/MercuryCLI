@@ -115,7 +115,7 @@ function sizeImage(ctx: Context, image: dialog.Picture, tool: bool): Edit | null
   const dims = dimensions(data)
   if (dims == null) {
     if (side == null || ctx.limits.manyImages == null || ctx.images <= ctx.limits.manyImages.threshold) return null
-    return { block: { kind: "text", text: prompts.unreadableRequestImage(image.media, side, ctx.images) }, side }
+    return { block: { kind: "text", text: attachmentNotes.unreadableRequestImage(image.media, side, ctx.images) }, side }
   }
   if (imageResizer.fitDimensions(dims.width, dims.height, caps) == null && data.length <= (caps.rawBytes / 3) * 4) return null
   if (digest == "") digest = hash.sha256Hex(data)
@@ -143,7 +143,7 @@ function sizeImage(ctx: Context, image: dialog.Picture, tool: bool): Edit | null
   }
   if (side == null || max(dims.width, dims.height) <= side) return null
   remember(ctx.owner, digest, data.length, side)
-  return { block: { kind: "text", text: prompts.unsizedRequestImage(dims.width, dims.height, image.media, side) }, side }
+  return { block: { kind: "text", text: attachmentNotes.unsizedRequestImage(dims.width, dims.height, image.media, side) }, side }
 }
 
 function recordEdit(mut fit: Fit, edit: Edit) {

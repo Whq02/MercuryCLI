@@ -130,7 +130,7 @@ function storedImageState(imageId: int): StoredImageState | null uses files, she
 }
 
 function missingStoredImageWords(imageId: int, path: string): string {
-  return `[Image #${imageId}] file missing: ${path} — paste the image again`
+  return resultText.fill(attachmentWords.MISSING.text, [["id", `${imageId}`], ["path", path]])
 }
 
 function storedImageRefBlock(content: configSchema.PastedContent): json.Value uses files, shell, random, clock, screen {
@@ -169,7 +169,7 @@ function readStoredImageRef(block: json.Value): StoredImageRead uses files, shel
   const id = field(source, "imageId")
   const imageId = id != null && id.kind == "int" ? id.int : 0
   if (!paths.isAbsolute(filesPath.style(), path) || !paths.within(filesPath.style(), imageCacheDir(cacheHome()), path)) {
-    return { kind: "missing", block: null, words: `[Image #${imageId}] refused: ${path} is not in the image store` }
+    return { kind: "missing", block: null, words: resultText.fill(attachmentWords.OUTSIDE.text, [["id", `${imageId}`], ["path", path]]) }
   }
   const canonical = files.realpath(path) catch {
     return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
@@ -178,13 +178,13 @@ function readStoredImageRef(block: json.Value): StoredImageRead uses files, shel
     return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
   }
   if (!paths.within(filesPath.style(), root, canonical)) {
-    return { kind: "missing", block: null, words: `[Image #${imageId}] refused: ${path} is not in the image store` }
+    return { kind: "missing", block: null, words: resultText.fill(attachmentWords.OUTSIDE.text, [["id", `${imageId}`], ["path", path]]) }
   }
   const bytes = files.read(canonical) catch {
     return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
   }
   if (hash.sha256Hex(bytes) != jsonvalue.textOf(field(source, "sha256"))) {
-    return { kind: "missing", block: null, words: `[Image #${imageId}] file changed since it was pasted: ${path} — paste the image again` }
+    return { kind: "missing", block: null, words: resultText.fill(attachmentWords.CHANGED.text, [["id", `${imageId}`], ["path", path]]) }
   }
   let base64: Map<string, json.Value> = new Map()
   base64.set("type", "base64")

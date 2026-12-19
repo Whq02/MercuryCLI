@@ -326,10 +326,10 @@ function holdsImage(turn: dialog.Turn): bool {
 
 function withoutImages(part: dialog.Part): dialog.Part {
   if (part.kind == "image") {
-    return dialog.text(imageRequestFit.IMAGE_ELIDED_TEXT)
+    return dialog.text(attachmentWords.ELIDED.text)
   }
   if (part.kind == "result" && (part.images ?? []).length > 0) {
-    return { ...part, images: null, text: part.text == "" ? imageRequestFit.IMAGE_ELIDED_TEXT : `${part.text}\n${imageRequestFit.IMAGE_ELIDED_TEXT}` }
+    return { ...part, images: null, text: part.text == "" ? attachmentWords.ELIDED.text : `${part.text}\n${attachmentWords.ELIDED.text}` }
   }
   return part
 }

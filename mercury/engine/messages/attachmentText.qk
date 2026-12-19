@@ -33,7 +33,7 @@ function capsuleBlocks(markdown: string, digest: string, delta: string, workingS
   let blocks: dialog.Block[] = []
   let out = `<system-reminder>\n${text.withoutReminderEdges(markdown == "" ? prompts.WORKING_SET_HEADING : markdown)}`
   if (markdown != "") {
-    out += `\n\n${prompts.WORKING_SET_GUIDANCE}`
+    out += `\n\n${attachmentWords.WORKING_SET.text}`
   }
   if (workingSet.length > 0) {
     let lines: string[] = []
@@ -56,7 +56,7 @@ function capsuleBlocks(markdown: string, digest: string, delta: string, workingS
   }
   out += `\n\n${prompts.capsuleDigestLine(text.withoutReminderEdges(digest))}`
   if (delta != "") {
-    out += `\n${prompts.workingSetDeltaLine(text.withoutReminderEdges(delta))}`
+    out += `\n${attachmentNotes.workingSetDeltaLine(text.withoutReminderEdges(delta))}`
   }
   blocks.push({ kind: "text", text: `${out}\n</system-reminder>` })
   return blocks
@@ -82,8 +82,16 @@ function expandCapsule(part: dialog.Part): dialog.Part[] {
   return parts
 }
 
+function droppedMention(fields: json.Value): string {
+  const filename = wirecore.text(fields, "filename")
+  const unread = wirecore.text(fields, "unread")
+  const modelReason = wirecore.text(fields, "modelReason")
+  const reason = modelReason == "" ? wirecore.text(fields, "reason") : modelReason
+  return reminder(unread == "" ? attachmentNotes.droppedImageMention(filename, reason) : attachmentNotes.droppedUnreadMention(filename, reason, unread == "retry", namesRead.READ_TOOL_NAME))
+}
+
 function pdfReference(fields: json.Value): string {
-  return reminder(prompts.mentionedPdf(wirecore.text(fields, "filename"), wirecore.number(fields, "pageCount"), textFormat.formatFileSize(wirecore.number(fields, "fileSize")), namesRead.READ_TOOL_NAME))
+  return reminder(attachmentNotes.mentionedPdf(wirecore.text(fields, "filename"), wirecore.number(fields, "pageCount"), textFormat.formatFileSize(wirecore.number(fields, "fileSize")), namesRead.READ_TOOL_NAME))
 }
 
 function workingSetOf(value: json.Value): WorkingRef[] {
@@ -131,7 +139,7 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
     case "context_capsule":
       if (wirecore.at(fields, "sections") == null) {
         const delta = wirecore.text(fields, "delta")
-        return reminder(`${wirecore.text(fields, "markdown")}\n\n${prompts.WORKING_SET_GUIDANCE}\n${prompts.capsuleDigestLine(wirecore.text(fields, "digest"))}${delta == "" ? "" : `\n${prompts.workingSetDeltaLine(delta)}`}`)
+        return reminder(`${wirecore.text(fields, "markdown")}\n\n${attachmentWords.WORKING_SET.text}\n${prompts.capsuleDigestLine(wirecore.text(fields, "digest"))}${delta == "" ? "" : `\n${attachmentNotes.workingSetDeltaLine(delta)}`}`)
       }
       return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sectionsOf(fields))
     case "critical_system_reminder":
@@ -159,8 +167,7 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
     case "pdf_reference":
       return pdfReference(fields)
     case "dropped_image_file":
-      const unread = wirecore.text(fields, "unread")
-      return reminder(unread == "" ? prompts.droppedImageMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason")) : prompts.droppedUnreadMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason"), unread == "retry", namesRead.READ_TOOL_NAME))
+      return droppedMention(fields)
     case "samples_road":
       const on = wirecore.at(fields, "on")
       return reminder(on != null && on.kind == "bool" && on.bool ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF)
@@ -184,7 +191,7 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       const ended = wirecore.text(fields, "reason")
       return wirecore.text(fields, "mode") == "apollo" ? reminder(prompts.exitedApollo(ended == "" ? null : ended)) : null
     case "edited_text_file":
-      return reminder(prompts.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
+      return reminder(attachmentNotes.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
     case "nested_memory":
       const guide: instructionContracts.InstructionSourceEntry = json.parse(json.stringify(wirecore.at(fields, "content"))) catch (e) {
         return null

@@ -116,7 +116,7 @@ function user(r: dialog.Request, parts: dialog.Part[], first: bool, current: boo
         for (const image of attached) {
           picture(image.media, image.data, images)
         }
-        json.quote(capped(part.text == "" && attached.length > 0 ? "(see attached image)" : part.text), results)
+        json.quote(capped(part.text == "" && attached.length > 0 ? attachmentWords.ATTACHED.text : part.text), results)
         results.push(part.failed ? "}],\"status\":\"error\"}" : "}],\"status\":\"success\"}")
       default:
         fail wirecore.fault("bad_request", `Kiro: ${part.kind} in a user message`)
@@ -124,7 +124,7 @@ function user(r: dialog.Request, parts: dialog.Part[], first: bool, current: boo
   }
   out.push("{\"content\":")
   if (!current && images.length > 0 && (texts.length == 0 || (first && texts.length == 1 && texts[0] == dialog.instructions(r)))) {
-    texts.push("(image omitted from history)")
+    texts.push(attachmentWords.HISTORY.text)
   }
   const content = texts.join("\n\n")
   json.quote(content.trim() == "" && results.length == 0 ? "Please proceed with the task." : content, out)

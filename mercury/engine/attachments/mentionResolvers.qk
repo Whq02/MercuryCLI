@@ -24,11 +24,11 @@ function directoryMention(seat: string, path: string): contextCapsule.Raw[] uses
     lines.push(entries[i].name)
   }
   if (entries.length > lines.length) {
-    lines.push(prompts.directoryMore(entries.length - lines.length))
+    lines.push(attachmentNotes.directoryMore(entries.length - lines.length))
   }
   const content = lines.join("\n")
-  const input = `{"command":${json.stringify(`ls ${shellQuote.quoteOne(path)}`)},"description":${json.stringify(prompts.listsFilesIn(path))}}`
-  const blocks = [attachmentText.reminder(prompts.mercuryRan(bash.BASH_TOOL_NAME, input)), attachmentText.reminder(prompts.toolReturned(bash.BASH_TOOL_NAME, content == "" ? prompts.noOutput("Bash") : content))]
+  const input = `{"command":${json.stringify(`ls ${shellQuote.quoteOne(path)}`)},"description":${json.stringify(attachmentNotes.listsFilesIn(path))}}`
+  const blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(bash.BASH_TOOL_NAME, input)), attachmentText.reminder(attachmentNotes.toolReturned(bash.BASH_TOOL_NAME, content == "" ? mentionWords.NO_OUTPUT.text.replace("{tool}", bash.BASH_TOOL_NAME) : content))]
   return [{ type: "directory", text: blocks.join(""), fields: wirecore.parse(json.stringify({ path, content, displayPath: fileAttachments.displayOf(seat, path) })), blocks }]
 }
 

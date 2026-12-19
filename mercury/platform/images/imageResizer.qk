@@ -360,7 +360,7 @@ function createImageMetadataText(dims: ImageDimensions, sourcePath: string, ordi
   const displayHeight = dims.displayHeight ?? 0
   const complete = originalWidth > 0 && originalHeight > 0 && displayWidth > 0 && displayHeight > 0
   if (!complete) {
-    return sourcePath != "" ? prompts.imageSourceOnly(sourcePath) : ""
+    return sourcePath != "" ? attachmentNotes.imageSourceOnly(sourcePath) : ""
   }
   const resized = originalWidth != displayWidth || originalHeight != displayHeight
   if (!resized && sourcePath == "") {
@@ -368,7 +368,7 @@ function createImageMetadataText(dims: ImageDimensions, sourcePath: string, ordi
   }
   let parts: string[] = []
   if (sourcePath != "") {
-    parts.push(prompts.imageSourcePart(sourcePath))
+    parts.push(attachmentNotes.imageSourcePart(sourcePath))
   }
   if (resized) {
     const ow: float = originalWidth
@@ -377,11 +377,11 @@ function createImageMetadataText(dims: ImageDimensions, sourcePath: string, ordi
     const dh: float = displayHeight
     const x = fixed2(ow / dw)
     const y = fixed2(oh / dh)
-    parts.push(prompts.imageOriginalDimensions(originalWidth, originalHeight))
-    parts.push(prompts.imageDisplayedAt(displayWidth, displayHeight))
-    parts.push(x == y ? prompts.imageMultiplyBoth(x) : prompts.imageMultiplyEach(x, y))
+    parts.push(attachmentNotes.imageOriginalDimensions(originalWidth, originalHeight))
+    parts.push(attachmentNotes.imageDisplayedAt(displayWidth, displayHeight))
+    parts.push(x == y ? attachmentNotes.imageMultiplyBoth(x) : attachmentNotes.imageMultiplyEach(x, y))
   }
-  const head = ordinal == null ? prompts.IMAGE_HEAD : prompts.imageHeadOf(ordinal.index, ordinal.count)
+  const head = ordinal == null ? prompts.IMAGE_HEAD : attachmentNotes.imageHeadOf(ordinal.index, ordinal.count)
   return `[${head}: ${parts.join(", ")}]`
 }
 

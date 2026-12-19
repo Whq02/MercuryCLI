@@ -415,6 +415,7 @@ function models(): string[] {
     "mercury/models/facts/pins/keyHostPins.qk",
     "library/webdate.qk",
     "mercury/models/facts/pins/fallbackPins.qk",
+    "mercury/model-text/attachmentWords.qk",
     "mercury/model-text/bashWords.qk",
     "mercury/model-text/changeSetWords.qk",
     "mercury/model-text/crewBoardWords.qk",

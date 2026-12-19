@@ -77,7 +77,7 @@ function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, 
     if (read != null && read.type == "text") {
       const snippet = editMatching.getSnippetForTwoFileDiff(previous.content, read.file.content, max(1, previous.offset ?? 1))
       if (snippet != "") {
-        notes.push({ type: "edited_text_file", text: attachmentText.reminder(prompts.editedTextFile(moved.path, snippet)), fields: wirecore.parse(json.stringify({ filename: moved.path, snippet })) })
+        notes.push({ type: "edited_text_file", text: attachmentText.reminder(attachmentNotes.editedTextFile(moved.path, snippet)), fields: wirecore.parse(json.stringify({ filename: moved.path, snippet })) })
       }
     }
   }
@@ -88,12 +88,9 @@ function displayOf(seat: string, filename: string): string uses files, shell {
   return paths.relative(filesPath.style(), filesCwd.getCwd(seat), filename) ?? filename
 }
 
-function droppedImage(seat: string, filename: string, reason: string): contextCapsule.Raw uses files, shell {
-  return { type: "dropped_image_file", text: attachmentText.reminder(prompts.droppedImageMention(filename, reason)), fields: wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename), reason })) }
-}
-
-function droppedUnread(seat: string, filename: string, reason: string, retry: bool): contextCapsule.Raw uses files, shell {
-  return { type: "dropped_image_file", text: attachmentText.reminder(prompts.droppedUnreadMention(filename, reason, retry, namesRead.READ_TOOL_NAME)), fields: wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename), reason, unread: retry ? "retry" : "refused" })) }
+function droppedMention(seat: string, filename: string, reason: resultText.Pair, unread: string): contextCapsule.Raw uses files, shell {
+  const fields = wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename), reason: reason.today, modelReason: reason.text, unread }))
+  return { type: "dropped_image_file", text: attachmentText.droppedMention(fields), fields }
 }
 
 function isImagePath(filename: string): bool uses files {
@@ -105,12 +102,12 @@ function mentionReadFailed(seat: string, filename: string, message: string): con
   while (line.endsWith(".")) {
     line = line.slice(0, line.length - 1)
   }
-  return droppedUnread(seat, filename, prompts.mentionReadFailed(line), false)
+  return droppedMention(seat, filename, attachmentNotes.mentionReadFailed(line), "refused")
 }
 
 function mentionPastCeiling(seat: string, filename: string, seconds: int): contextCapsule.Raw uses files, shell {
-  const reason = prompts.mentionPastCeiling(seconds)
-  return isImagePath(filename) ? droppedImage(seat, filename, reason) : droppedUnread(seat, filename, reason, true)
+  const reason = attachmentNotes.mentionPastCeiling(seconds)
+  return droppedMention(seat, filename, reason, isImagePath(filename) ? "" : "retry")
 }
 
 function mentionDeniedByRule(seat: string, filename: string, context: permissions.ToolPermissionContext): contextCapsule.Raw | null uses files, shell {
@@ -118,7 +115,8 @@ function mentionDeniedByRule(seat: string, filename: string, context: permission
   if (rule == null) {
     return null
   }
-  return droppedUnread(seat, filename, ruleReason.ruleSentence(`Reading ${filename}`, "deny", rule), false)
+  const reason = ruleReason.ruleSentence(`Reading ${filename}`, "deny", rule)
+  return droppedMention(seat, filename, { today: reason, text: reason }, "refused")
 }
 
 function tooLargeToMention(seat: string, filename: string): contextCapsule.Raw | null uses files, shell {
@@ -132,7 +130,7 @@ function tooLargeToMention(seat: string, filename: string): contextCapsule.Raw |
   if (size <= limit) {
     return null
   }
-  return droppedUnread(seat, filename, prompts.mentionTooLarge("file", textFormat.formatFileSize(size), textFormat.formatFileSize(limit)), true)
+  return droppedMention(seat, filename, attachmentNotes.mentionTooLarge("file", textFormat.formatFileSize(size), textFormat.formatFileSize(limit)), "retry")
 }
 
 function reusableRead(seat: string, filename: string, offset: int | null): contextCapsule.Raw | null uses files, shell {
@@ -165,7 +163,7 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   }
   let read = readCall.readCall(asked, seat, model, [], null, "mention")
   if (read.type == "image") {
-    let captions = [prompts.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)]
+    let captions = [attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)]
     if (read.caption != "") {
       captions.push(read.caption)
     }
@@ -180,14 +178,14 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
     read = cut != null && cut < lines.length ? { ...read, file: { ...read.file, content: lines.slice(0, cut).join("\n"), numLines: cut, reminder: "" } } : { ...read, file: { ...read.file, reminder: "" } }
   }
   const answered = readCall.answer(read)
-  let blocks = [attachmentText.reminder(prompts.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(prompts.toolReturned(namesRead.READ_TOOL_NAME, answered.text))]
+  let blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(attachmentNotes.toolReturned(namesRead.READ_TOOL_NAME, answered.text))]
   let content = `{"type":${json.stringify(read.type)}}`
   if (read.type == "text") {
     const file = read.file
     content = `{"type":"text","file":{"filePath":${json.stringify(file.filePath)},"content":${json.stringify(file.content)},"numLines":${file.numLines},"startLine":${file.startLine},"totalLines":${file.totalLines}}}`
     if (clipped) {
-      const shown = file.startLine > 1 ? `lines ${file.startLine}-${file.startLine + file.numLines - 1}` : `its first ${file.numLines} lines`
-      blocks.push(attachmentText.reminder(prompts.fileTooLargeShown(filename, shown, namesRead.READ_TOOL_NAME)))
+      const shown = file.startLine > 1 ? resultText.fill(mentionWords.LINE_RANGE.text, [["start", `${file.startLine}`], ["end", `${file.startLine + file.numLines - 1}`]]) : mentionWords.FIRST_LINES.text.replace("{count}", `${file.numLines}`)
+      blocks.push(attachmentText.reminder(attachmentNotes.fileTooLargeShown(filename, shown, namesRead.READ_TOOL_NAME)))
     }
   }
   return { type: "file", text: blocks.join(""), fields: wirecore.parse(`{"filename":${json.stringify(filename)},"content":${content},"displayPath":${json.stringify(displayOf(seat, filename))}${clipped ? ",\"truncated\":true" : ""}}`), blocks }
@@ -234,7 +232,7 @@ function generateFileAttachment(seat: string, filename: string, offset: int | nu
   try {
     return fileRow(seat, filename, offset, limit, false, null, model)
   } catch (e: textLane.Failed) {
-    if (isImagePath(filename)) return droppedImage(seat, filename, e.message)
+    if (isImagePath(filename)) return droppedMention(seat, filename, { today: e.message, text: e.message }, "")
     return clippedRow(seat, filename, offset, e.message)
   } catch (e: readFileInRange.IsDirectory | regularFile.NotARegularFile) {
     return null
@@ -268,7 +266,7 @@ function linesWithinTokenCeiling(lines: string[], maxTokens: int): int {
 }
 
 function foldFileReference(seat: string, filename: string): contextCapsule.Raw uses files, shell {
-  return { type: "compact_file_reference", text: attachmentText.reminder(prompts.compactFileReference(filename, namesRead.READ_TOOL_NAME)), fields: wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename) })) }
+  return { type: "compact_file_reference", text: attachmentText.reminder(attachmentNotes.compactFileReference(filename, namesRead.READ_TOOL_NAME)), fields: wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename) })) }
 }
 
 function generateFoldFileAttachment(seat: string, filename: string, maxTokens: int): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets {

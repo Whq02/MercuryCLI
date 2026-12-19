@@ -1,0 +1,11 @@
+const TERMS = [
+  "noun:attachment",
+  "noun:capsule",
+  "noun:dimensions",
+  "noun:document structure",
+  "noun:import adjacency",
+  "noun:working set",
+  "noun:x",
+  "noun:y",
+  "verb:multiply"
+]
