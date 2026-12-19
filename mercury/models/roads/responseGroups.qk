@@ -25,7 +25,10 @@ function eager(toolName: string): bool {
 function name(toolName: string): string {
   if (toolName.startsWith("mcp__")) {
     const end = toolName.indexOf("__", 5)
-    if (end > 5) return "mcp_" + toolName.slice(5, end)
+    if (end > 5 && end - 5 <= mcpToolNames.WIRE_TOOL_NAME_MAX - 4) {
+      const server = toolName.slice(5, end)
+      return (server.startsWith("_") ? "mcp-" : "mcp_") + server
+    }
   }
   for (const group of GROUPS) {
     if (group.tools.includes(toolName)) return group.name
@@ -34,7 +37,7 @@ function name(toolName: string): string {
 }
 
 function description(groupName: string): string {
-  if (groupName.startsWith("mcp_")) {
+  if (groupName.startsWith("mcp_") || groupName.startsWith("mcp-")) {
     return resultText.fill(responseGroupWords.SERVER.text, [["server", groupName.slice(4)]])
   }
   for (const group of GROUPS) {
