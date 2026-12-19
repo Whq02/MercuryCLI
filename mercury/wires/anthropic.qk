@@ -15,27 +15,28 @@ function safeToolId(id: string): bool {
 }
 
 function normalizeAnthropicToolIds(history: dialog.Turn[]): dialog.Turn[] {
-  let ids: string[] = []
+  let ids: Set<string> = new Set()
+  let unsafe: string[] = []
   for (const turn of history) {
     for (const part of turn.parts) {
-      if ((part.kind == "call" || part.kind == "result") && !ids.includes(part.id)) {
-        ids.push(part.id)
+      if ((part.kind == "call" || part.kind == "result") && !ids.has(part.id)) {
+        ids.add(part.id)
+        if (part.id != "" && !safeToolId(part.id)) {
+          unsafe.push(part.id)
+        }
       }
     }
   }
   let replacements: Map<string, string> = new Map()
-  for (const id of ids.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0)) {
-    if (id == "" || safeToolId(id)) {
-      continue
-    }
+  for (const id of unsafe.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0)) {
     const base = `toolu_${hash.sha256Hex(id)}`
     let safe = base
     let suffix = 0
-    while (ids.includes(safe)) {
+    while (ids.has(safe)) {
       suffix += 1
       safe = `${base}_${suffix}`
     }
-    ids.push(safe)
+    ids.add(safe)
     replacements.set(id, safe)
   }
   if (replacements.size == 0) {
@@ -228,21 +229,15 @@ function blockKind(part: dialog.Part): string {
   return "block"
 }
 
-function wireMessages(r: dialog.Request): WireMessage[] {
-  let messages: WireMessage[] = []
-  for (const turn of normalizeAnthropicToolIds(r.history)) {
-    if (turn.parts.length > 0) {
-      let blocks: WireBlock[] = []
-      for (let i = 0; i < turn.parts.length; i += 1) {
-        const part = turn.parts[i]
-        let out: string[] = []
-        wire(part, turn.role, i == 0 || turn.parts[i - 1].kind == "result", "", r.deferral ?? "", out)
-        blocks.push({ kind: blockKind(part), json: out.join(""), dead: part.kind == "text" && part.text == prompts.DEAD_THINKING_PLACEHOLDER })
-      }
-      messages.push({ role: turn.role, blocks, fields: "", id: turn.role == "assistant" ? turn.id ?? null : null })
-    }
+function wireMessage(turn: dialog.Turn, deferral: string): WireMessage {
+  let blocks: WireBlock[] = []
+  for (let i = 0; i < turn.parts.length; i += 1) {
+    const part = turn.parts[i]
+    let out: string[] = []
+    wire(part, turn.role, i == 0 || turn.parts[i - 1].kind == "result", "", deferral, out)
+    blocks.push({ kind: blockKind(part), json: out.join(""), dead: part.kind == "text" && part.text == prompts.DEAD_THINKING_PLACEHOLDER })
   }
-  return messages
+  return { role: turn.role, blocks, fields: "", id: turn.role == "assistant" ? turn.id ?? null : null }
 }
 
 function fixedJson(system: dialog.TextBlockParam[], r: dialog.Request): string {

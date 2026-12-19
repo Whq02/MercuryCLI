@@ -37,15 +37,20 @@ type PendingRecordWrite = { owner: string, sessionId: string }
 
 type SentThinking = { digest: string, index: int, messageIndex: int }
 
-type Described = { messages: anthropic.WireMessage[], described: prefixMessages.MessageRecord[] }
+type Described = { turns: dialog.Turn[], deferral: string, ends: int[], messages: prefixMessages.MessageRecord[], ids: (string | null)[], sent: string[] }
+
+type Fixed = { system: dialog.TextBlockParam[], tools: dialog.Tool[], deferral: string, search: dialog.NativeWebSearch | null, head: string, blocks: SystemBlockRecord[], entries: ToolRecord[], wire: FixedWire }
 
 const DESCRIBED_HELD = 8
+
+const FIXED_HELD = 8
 
 let records: Map<string, PrefixRecord> = new Map()
 let verdicts: Map<string, PrefixVerdict> = new Map()
 let sideVerdicts: Map<string, PrefixVerdict> = new Map()
 let consultedOwners: Set<string> = new Set()
 let describedHeld: Described[] = []
+let fixedHeld: Fixed[] = []
 let persistedDrops: json.Value = null
 let pendingWrite: PendingRecordWrite | null = null
 let heldForWire = false
@@ -70,47 +75,98 @@ function referencedToolNames(history: dialog.Turn[], deferral: string): Set<stri
   return names
 }
 
-door function describedMessages(messages: anthropic.WireMessage[]): prefixMessages.MessageRecord[] {
-  let known: prefixMessages.MessageRecord[] = []
+function sameOnWire(a: dialog.Turn, b: dialog.Turn): bool {
+  return a.role == b.role && a.id == b.id && a.parts == b.parts
+}
+
+door function describedTurns(turns: dialog.Turn[], deferral: string): Described {
+  let lead: Described | null = null
+  let same = 0
   let stepped = -1
   for (let at = 0; at < describedHeld.length && stepped < 0; at += 1) {
     const held = describedHeld[at]
-    let same = 0
-    while (same < held.messages.length && same < messages.length && held.messages[same] == messages[same]) {
-      same += 1
+    let run = 0
+    while (held.deferral == deferral && run < held.turns.length && run < turns.length && sameOnWire(held.turns[run], turns[run])) {
+      run += 1
     }
-    if (same > known.length) {
-      known = held.described.slice(0, same)
-      stepped = same == held.messages.length ? at : -1
+    if (run > same) {
+      lead = held
+      same = run
+      stepped = run == held.turns.length ? at : -1
     }
   }
-  const described = [...known, ...messages.slice(known.length).map(prefixMessages.prefixMessage)]
+  const known = lead == null ? 0 : lead.ends[same - 1]
+  let ends: int[] = lead == null ? [] : lead.ends.slice(0, same)
+  let messages: prefixMessages.MessageRecord[] = lead == null ? [] : lead.messages.slice(0, known)
+  let ids: (string | null)[] = lead == null ? [] : lead.ids.slice(0, known)
+  let sent: string[] = lead == null ? [] : lead.sent.slice(0, known)
+  for (let at = same; at < turns.length; at += 1) {
+    if (turns[at].parts.length > 0) {
+      const message = anthropic.wireMessage(turns[at], deferral)
+      const record = prefixMessages.prefixMessage(message)
+      messages.push(record)
+      ids.push(message.id)
+      sent.push(`[${json.stringify(record.digest)},${json.stringify(record.thinking)}]`)
+    }
+    ends.push(messages.length)
+  }
+  const described: Described = { turns, deferral, ends, messages, ids, sent }
   const others = stepped < 0 ? describedHeld : [...describedHeld.slice(0, stepped), ...describedHeld.slice(stepped + 1)]
-  describedHeld = [{ messages, described }, ...others.slice(0, DESCRIBED_HELD - 1)]
+  describedHeld = [described, ...others.slice(0, DESCRIBED_HELD - 1)]
   return described
 }
 
-function recordOf(key: string, system: dialog.TextBlockParam[], r: dialog.Request, messages: anthropic.WireMessage[]): PrefixRecord {
-  const referenced = referencedToolNames(r.history, r.deferral ?? "")
+door function fixedPart(system: dialog.TextBlockParam[], r: dialog.Request): Fixed {
+  const deferral = r.deferral ?? ""
+  const search = r.nativeWebSearch ?? null
+  for (const held of fixedHeld) {
+    if (held.deferral == deferral && held.search == search && held.tools == r.tools && held.system == system) {
+      return held
+    }
+  }
   const blocks = system.map(block => ({ digest: prefixMessages.prefixHash(`{"type":"text","text":${json.stringify(block.text)}}`), text: block.text, sections: sectionsOf(block.text) }))
-  const tools = anthropic.toolEntries(r).map(tool => ({
+  const entries = anthropic.toolEntries(r).map(tool => ({
     name: tool.name,
     deferred: tool.deferred,
     description: prefixMessages.prefixHash(tool.description),
     schema: prefixMessages.prefixHash(tool.schema),
     definition: prefixMessages.prefixHash(tool.json),
-    bound: !tool.deferred || referenced.has(tool.name)
+    bound: !tool.deferred
   }))
-  const described = describedMessages(messages)
-  const sent = described.map(m => `[${json.stringify(m.digest)},${json.stringify(m.thinking)}]`)
-  const whole = prefixMessages.prefixHash(`{"system":${json.stringify(blocks.map(b => b.digest))},"tools":${json.stringify(tools.map(t => t.definition))},"messages":[${sent.join(",")}]}`)
-  const fixedText = anthropic.fixedJson(system, r)
-  return { key, whole, fixedWire: { digest: hash.sha256Hex(fixedText), bytes: fixedText.bytes().length }, system: blocks, tools, messages: described, wireMessageIds: messages.map(m => m.id), dropped: [] }
+  const text = anthropic.fixedJson(system, r)
+  const fixed: Fixed = {
+    system,
+    tools: r.tools,
+    deferral,
+    search,
+    head: `{"system":${json.stringify(blocks.map(b => b.digest))},"tools":${json.stringify(entries.map(t => t.definition))},"messages":[`,
+    blocks,
+    entries,
+    wire: { digest: hash.sha256Hex(text), bytes: text.bytes().length }
+  }
+  fixedHeld = [fixed, ...fixedHeld.slice(0, FIXED_HELD - 1)]
+  return fixed
 }
 
-function lastThinkingMessageIndex(messages: anthropic.WireMessage[]): int {
+function recordOf(key: string, system: dialog.TextBlockParam[], r: dialog.Request): PrefixRecord {
+  const referenced = referencedToolNames(r.history, r.deferral ?? "")
+  const fixed = fixedPart(system, r)
+  const described = describedTurns(anthropic.normalizeAnthropicToolIds(r.history), r.deferral ?? "")
+  return {
+    key,
+    whole: prefixMessages.prefixHash(`${fixed.head}${described.sent.join(",")}]}`),
+    fixedWire: fixed.wire,
+    system: fixed.blocks,
+    tools: fixed.entries.map(tool => ({ ...tool, bound: !tool.deferred || referenced.has(tool.name) })),
+    messages: described.messages,
+    wireMessageIds: described.ids,
+    dropped: []
+  }
+}
+
+function lastThinkingMessageIndex(messages: prefixMessages.MessageRecord[]): int {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index].blocks.some(block => prefixMessages.isThinkingBlock(block.kind))) {
+    if (messages[index].thinking.length > 0) {
       return index
     }
   }
@@ -430,6 +486,7 @@ function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, 
     return
   }
   const path = prefixRecordStore.prefixLedgerPath(take.sessionId)
+  const staging = `${path}.${shell.self()}.tmp`
   const transcript = transcriptsPaths.getTranscriptPath()
   const body: PersistedPrefixLedger = {
     version: 1,
@@ -440,14 +497,14 @@ function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, 
     record,
     drops: drops()
   }
-  folders.make(paths.dirname(filesPath.style(), path)) catch { }
-  files.write(path, json.stringify(body)) catch {
-    e => {
-      debugLog.logForDebugging(`preserved thinking: the prefix ledger's record could not be written beside the session (${e})`, "warn")
-      return
-    }
+  try {
+    folders.make(paths.dirname(filesPath.style(), path)) catch { }
+    files.remove(staging) catch { }
+    files.writeNew(staging, json.stringify(body), 0o600)
+    durablePublish.renameWithWin32RetrySync(staging, path)
+  } catch (e) {
+    debugLog.logForDebugging(`preserved thinking: the prefix ledger's record could not be written beside the session (${e})`, "warn")
   }
-  files.chmod(path, 0o600) catch { }
 }
 
 function requestsBehind(recorded: (string | null)[], sent: (string | null)[]): int {
@@ -502,14 +559,13 @@ function rememberDropState(owner: string, state: json.Value) uses files, shell, 
 }
 
 function judgeAndRecordPrefix(owner: string, key: string, system: dialog.TextBlockParam[], r: dialog.Request, replaceRecord: bool): PrefixVerdict uses files, shell, clock, random, screen {
-  const messages = anthropic.wireMessages(r)
-  const current = recordOf(key, system, r, messages)
+  const current = recordOf(key, system, r)
   readSessionRecord(owner)
   const previous = recordFor(owner)
   const previousFixed = previous?.fixedWire?.digest ?? null
   const currentFixed = current.fixedWire?.digest ?? ""
   const fixedPrefix: FixedPrefix = { previous: previousFixed, current: currentFixed, unchanged: previousFixed == currentFixed, bytes: current.fixedWire?.bytes ?? 0 }
-  const lastThinkingIndex = lastThinkingMessageIndex(messages)
+  const lastThinkingIndex = lastThinkingMessageIndex(current.messages)
   if (previous != null && previous.key == key && previous.whole == current.whole) {
     if (replaceRecord) {
       keepRecord(owner, { ...current, dropped: previous.dropped })
