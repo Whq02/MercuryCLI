@@ -45,9 +45,7 @@ function why(reason: int): int {
 }
 
 function unwritten(): int {
-  rt_screen.cooked(heap())
-  rt_stream.send(2, literal("cannot write standard output\n") + layout.TEXT, 29)
-  return rt_os.leave(1)
+  return rt_fault.raise(heap(), literal("cannot write standard output"), 0, rt_fault.sp())
 }
 
 function unread(text: int): int {
