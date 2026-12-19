@@ -127,7 +127,7 @@ function press(mut p: Profiles, key: keys.Key) uses files, shell, screen, clock,
     if (key.name == "escape" || (plain && key.text == "n")) {
       p.face = { kind: "list", profile: null, name: "" }
     } else if (asks(face) && ((plain && key.text == "y") || key.name == "enter")) {
-      settle(p, { where: "pane", text: profiles.removeProfile() })
+      settle(p, { where: "pane", text: profiles.removeProfile(profile) })
     }
     return
   }
@@ -159,7 +159,13 @@ function press(mut p: Profiles, key: keys.Key) uses files, shell, screen, clock,
   }
   const plain = key.name == "text" && !key.ctrl && !key.alt
   if (plain && key.text == "n" && !splashCore.bootMenuMicro(screen.columns(), screen.rows())) {
-    settle(p, { where: "pane", text: profiles.createProfile() })
+    const made = profiles.createProfile()
+    const row = made.profile
+    if (row == null) {
+      settle(p, { where: "pane", text: made.reason })
+    } else {
+      settle(p, { where: "status", text: `${row.name} ${row.current ? "is in the list again" : "created"} \u{2014} ${commandWords(row)}` })
+    }
   } else if (plain && key.text == "r" && selected != null) {
     open(p, { kind: "rename", profile: selected, name: "" })
   } else if ((key.name == "backspace" || key.name == "delete") && selected != null && removable(selected) && asks({ kind: "remove", profile: selected, name: "" })) {
