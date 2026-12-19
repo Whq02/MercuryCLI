@@ -12,7 +12,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     first += 1
   }
   if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] OUTPUT|--check PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] [--proved] OUTPUT|--check|--effects PROGRAM.qk ...")
     return 1
   }
   let meter = times.start(flags.indexOf("--times") >= 0)
@@ -39,6 +39,16 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     screen.error(built.error)
     times.report(meter)
     return 1
+  }
+  if (output == "--effects") {
+    let doors: string[] = []
+    for (const door of syntax.sorted(built.doors)) {
+      if (door != "record") { doors.push(syntax.quote(door)) }
+    }
+    const scheduled = built.program.scheduled ? "true" : "false"
+    screen.print("{\"entrypoint\":\"main\",\"declaredDoors\":[" + doors.join(",") + "],\"usesJobRuntime\":" + scheduled + "}")
+    times.report(meter)
+    return 0
   }
   if (check) {
     times.report(meter)
