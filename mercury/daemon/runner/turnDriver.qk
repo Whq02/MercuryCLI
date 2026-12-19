@@ -124,9 +124,13 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   if (live.resumeOf != "" && crew.firstTurnOf(live.record)) {
     resumeHydration.hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
   }
-  const briefWarning = useChatSession.joined(live.record, live.selector)
-  if (briefWarning != "") {
-    runnerRows.noticed("warning", briefWarning, "", clock.now())
+  const joining = `${live.record}\n${live.selector}`
+  if (live.joinedFor != joining) {
+    runnerPorts.joinedSession(joining)
+    const briefWarning = useChatSession.joined(live.record, live.selector)
+    if (briefWarning != "") {
+      runnerRows.noticed("warning", briefWarning, "", clock.now())
+    }
   }
   if (item.kind == "prompt") {
     fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)

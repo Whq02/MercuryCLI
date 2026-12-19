@@ -28,6 +28,7 @@ type Live = {
   bypassAvailable: bool,
   resumeOf: string,
   sessionRowFor: string,
+  joinedFor: string,
   exitCode: int,
   wire: bool,
 }
@@ -60,6 +61,7 @@ let live: Live = {
   bypassAvailable: false,
   resumeOf: "",
   sessionRowFor: "",
+  joinedFor: "",
   exitCode: -1,
   wire: false,
 }
@@ -111,6 +113,10 @@ door function resumed(resumeOf: string) {
 
 door function sessionRowSent(sessionId: string) {
   live.sessionRowFor = sessionId
+}
+
+door function joinedSession(key: string) {
+  live.joinedFor = key
 }
 
 door function endWith(code: int) {
