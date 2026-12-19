@@ -883,6 +883,13 @@ door function suspendAsked(): bool {
   return true
 }
 
+door function idled() {
+  if (app != null && app.state.busy) {
+    app.state.live = streamToScreen.ended(app.state.live)
+    app.state.busy = false
+  }
+}
+
 door function stopped(): bool {
   return app != null && app.stopping || interruptArm.cut()
 }

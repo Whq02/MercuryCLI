@@ -77,6 +77,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /submodels · /submodels · commands/submodels · differs: the picker, its keys, the effort strip and the sign-in route as today's; its catalogue rows differ (ours has no agy family, adds deepseek-flash and Amazon Bedrock, and names the key's variable)
 - /caching · /caching, ↑↓ pgup/pgdn ↵ ←→ esc · commands/caching · equal (e1b9b5126): the bottom pane under the ▔ line, the dial turned and its receipt, the page keys scrolling the card at 30 rows
 - /clear · /clear after a turn · commands/clear · equal: the transcript and the workbench card empty again, the next request carries only the new prompt
+- /handoff · /handoff in a chat, before and after a prompt · commands/handoff · equal: the window sends it to the session, which answers in the conversation (nothing asked yet, the note refused or kept), and a kept note starts a fresh session
 - /keys, /export · /keys, /export · commands/keys, export · equal (4456212d7): the bottom pane under the ▔ line, the cursor in the field
 - /config · /config · screen/settings/Config, settings/config · differs: engine, crewmate, language, crewmate-model, local model window and helper rows equal (572d6619e); the memory rows are held; the local server rows and the media rows missing
 

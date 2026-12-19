@@ -129,9 +129,6 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   if (briefWarning != "") {
     runnerRows.noticed("warning", briefWarning, "", clock.now())
   }
-  if (item.kind != "notification") {
-    lineage.asked(item.text, clock.now())
-  }
   if (item.kind == "prompt") {
     fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
@@ -153,6 +150,9 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     if (chatting.prompted.length > 0) {
       asked = processSlashCommand.promptParts(chatting.prompted, [])
     }
+  }
+  if (item.kind != "notification") {
+    lineage.asked(item.text, clock.now())
   }
   const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, asked, item.kind == "prompt" ? item.id : "")
   const status = ran == null ? 70 : ran.status
