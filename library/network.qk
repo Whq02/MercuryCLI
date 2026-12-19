@@ -73,7 +73,7 @@ function download(url: string, path: string, deadlineMs: int, maxBytes: int): Do
   fail Unreachable { host: url, code: "ERR_TOO_MANY_REDIRECTS" }
 }
 
-function resume(r: Request, path: string, deadlineMs: int, maxBytes: int): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
+function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stopped?: () => bool): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
   const until = network.now() + deadlineMs
   const first = target(r.url)
   let from = r.url
@@ -102,7 +102,11 @@ function resume(r: Request, path: string, deadlineMs: int, maxBytes: int): Downl
     let bytes = had
     let begun = false
     while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
-      const got = head(h, at.host)
+      if (stopped != null && stopped()) {
+        release(h)
+        fail Closed { fd: h.fd }
+      }
+      const got = head(h, at.host, stopped == null ? 0 : 100)
       if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
         if (!begun && code(h) != 206) {
           files.write(path, "")
@@ -518,8 +522,8 @@ function pull(mut h: Held): int[] uses network fails TimedOut | Closed {
   return got
 }
 
-function head(mut h: Held, host: string): int[] uses network fails TimedOut | Untrusted | Closed {
-  const got = step(h)
+function head(mut h: Held, host: string, sliceMs?: int): int[] uses network fails TimedOut | Untrusted | Closed {
+  const got = step(h, sliceMs)
   if (fault(h) == "untrusted" && code(h) == 0) {
     fail Untrusted { host, reason: h.kind == "plain" ? h.loop.error : h.tls.error }
   }
@@ -527,16 +531,16 @@ function head(mut h: Held, host: string): int[] uses network fails TimedOut | Un
   return got
 }
 
-function step(mut h: Held): int[] uses network {
+function step(mut h: Held, sliceMs?: int): int[] uses network {
   let got: int[] = []
   if (h.kind == "plain") {
     let c = h.loop
-    got = loophttp.next(c)
+    got = loophttp.within(c, sliceMs ?? 0)
     h.loop = c
     h.ended = c.done
   } else {
     let c = h.tls
-    got = secureio.next(c)
+    got = secureio.within(c, sliceMs ?? 0)
     h.tls = c
     h.ended = c.done
   }

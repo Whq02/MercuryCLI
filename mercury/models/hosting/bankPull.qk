@@ -8,21 +8,25 @@ const PART_SUFFIX = ".incomplete"
 const PULL_CHUNK_BYTES = 134217728
 const PULL_CHUNK_DEADLINE_MS = 1800000
 const PULL_PROGRESS_MS = 1000
+const PULL_DEADLINE_MS = 12 * 3600000
 const PULL_STOPPED = "The pull was stopped."
 const GLOB_SPECIALS = "\\^$.|+(){}"
 
-let pulling: string[] = []
+let pulling: Set<int> = new Set()
+let serial = 0
 
-door function pullBegan(path: string) {
-  pulling.push(path)
+door function pullBegan(): int {
+  serial += 1
+  pulling.add(serial)
+  return serial
 }
 
-door function pullEnded(path: string) {
-  pulling = pulling.filter(row => row != path)
+door function pullEnded(id: int) {
+  pulling.delete(id)
 }
 
-door function stillPulling(path: string): bool {
-  return pulling.includes(path)
+door function stillPulling(id: int): bool {
+  return pulling.has(id)
 }
 
 function bankDownloadPlan(recipe: recipes.HostRecipe): DownloadPlan uses files, shell {
@@ -110,14 +114,18 @@ function redacted(words: string, token: string | null): string {
   return token == null || token == "" ? words : words.split(token).join("[redacted]")
 }
 
-function watchProgress(path: string, wantBytes: int, progress: hostBank.BankProgress) uses files, shell, clock, random {
-  while (stillPulling(path)) {
-    progress(`downloading ${hostBank.bytesWords(hostBank.folderBytes(path))} of ${hostBank.bytesWords(wantBytes)}`)
+function watchProgress(id: int, targets: string[], wantBytes: int, progress: hostBank.BankProgress) uses files, shell, clock, random {
+  while (stillPulling(id)) {
+    let bytes = 0
+    for (const target of targets) {
+      bytes += sizeOf(target) ?? sizeOf(target + PART_SUFFIX) ?? 0
+    }
+    progress(`downloading ${hostBank.bytesWords(bytes)} of ${hostBank.bytesWords(wantBytes)}`)
     clock.sleep(PULL_PROGRESS_MS)
   }
 }
 
-function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, path: string, token: string | null, stopped: () => bool, mut made: string[]) uses files, shell, network, clock fails hostStore.HostFailed {
+function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, path: string, token: string | null, stopped: () => bool, until: int, mut made: string[]) uses files, shell, network, clock fails hostStore.HostFailed {
   const target = paths.join(filesPath.style(), path, nativePath(file.path))
   const size = file.size
   if (size != null && sizeOf(target) == size) {
@@ -141,10 +149,14 @@ function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, 
     if (stopped()) {
       fail hostStore.HostFailed { message: PULL_STOPPED }
     }
+    const left = until - clock.now()
+    if (left <= 0) {
+      fail hostStore.HostFailed { message: "The download timed out." }
+    }
     const have = sizeOf(part) ?? 0
     let done: network.Downloaded | null = null
     try {
-      done = network.resume({ method: "GET", url, headers }, part, PULL_CHUNK_DEADLINE_MS, have + PULL_CHUNK_BYTES)
+      done = network.resume({ method: "GET", url, headers }, part, min(left, PULL_CHUNK_DEADLINE_MS), have + PULL_CHUNK_BYTES, stopped)
     } catch (e: network.TimedOut | network.Closed) {
       continue
     } catch (e) {
@@ -158,6 +170,9 @@ function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, 
     }
     if (done.status != 200 && done.status != 206 && done.status != 416) {
       fail hostStore.HostFailed { message: `${file.path}: Hugging Face answered HTTP ${done.status}` }
+    }
+    if (stopped()) {
+      fail hostStore.HostFailed { message: PULL_STOPPED }
     }
     if (done.whole) {
       break
@@ -187,18 +202,20 @@ function pullIntoBank(recipe: recipes.HostRecipe, folder: string, token: string 
     for (const file of list.files) {
       want += file.size ?? 0
     }
-    pullBegan(path)
-    const watcher = spawn watchProgress(path, want > 0 ? want : Math.trunc(recipe.weightsGb * 1000000000), progress)
+    const targets = list.files.map(file => paths.join(filesPath.style(), path, nativePath(file.path)))
+    const until = clock.now() + PULL_DEADLINE_MS
+    const id = pullBegan()
+    const watcher = spawn watchProgress(id, targets, want > 0 ? want : Math.trunc(recipe.weightsGb * 1000000000), progress)
     try {
       for (const file of list.files) {
-        pullFile(recipe, list.revision, file, path, token, stopped, made)
+        pullFile(recipe, list.revision, file, path, token, stopped, until, made)
       }
     } catch (e: hostStore.HostFailed) {
-      pullEnded(path)
+      pullEnded(id)
       await watcher
       fail e
     }
-    pullEnded(path)
+    pullEnded(id)
     await watcher
     return hostBank.sealBank(recipe, folder, progress, stopped)
   } catch (e: hostStore.HostFailed) {

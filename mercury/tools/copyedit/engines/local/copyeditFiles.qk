@@ -16,8 +16,20 @@ function copyeditBank(): string uses files, shell {
 }
 
 function partsOf(row: copyeditEngine.CopyeditEngineRow, folder: string): string[] uses files, shell {
-  const part = `${copyeditFilePath(row, folder)}.incomplete`
-  return present(part) ? [part] : []
+  const target = copyeditFilePath(row, folder)
+  const part = target + bankPull.PART_SUFFIX
+  let found: string[] = present(part) ? [part] : []
+  const style = filesPath.style()
+  const cache = paths.join(style, paths.dirname(style, target), ".cache/huggingface/download")
+  const entries = files.list(cache) catch {
+    return found
+  }
+  for (const entry of entries) {
+    if (entry.name.endsWith(bankPull.PART_SUFFIX) && entry.name.includes(`.${row.sha256}.`)) {
+      found.push(paths.join(style, cache, entry.name))
+    }
+  }
+  return found
 }
 
 function removeStaleParts(parts: string[], now: int) uses files {
@@ -28,14 +40,6 @@ function removeStaleParts(parts: string[], now: int) uses files {
       }
     } catch (e: files.NotFound | files.Denied) {
     }
-  }
-}
-
-function bytesAt(path: string): int uses files {
-  try {
-    return files.stat(path).size
-  } catch (e: files.NotFound | files.Denied) {
-    return 0
   }
 }
 
