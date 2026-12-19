@@ -157,11 +157,11 @@ function forPhone(socket: Socket, out: json.Value): json.Value uses files, shell
     return out
   }
   let profiles: json.Value[] = []
-  for (const profile of wirecore.at(directory, "profiles")?.list ?? []) {
+  for (const profile of wirecore.list(directory, "profiles")) {
     let folders: json.Value[] = []
-    for (const folder of wirecore.at(profile, "folders")?.list ?? []) {
+    for (const folder of wirecore.list(profile, "folders")) {
       let chats: json.Value[] = []
-      for (const chat of wirecore.at(folder, "chats")?.list ?? []) {
+      for (const chat of wirecore.list(folder, "chats")) {
         if (chat != null && chat.kind == "map" && ids.includes(wirecore.text(chat, "id"))) {
           let m = chat.map
           m.set("muted", { kind: "bool", bool: true })

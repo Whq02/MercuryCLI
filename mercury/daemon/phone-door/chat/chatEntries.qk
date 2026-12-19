@@ -137,7 +137,7 @@ function wordsAloneOf(prompt: json.Value): string {
     return content.string
   }
   let words: string[] = []
-  for (const block of content?.list ?? []) {
+  for (const block of wireSession.blocksOf(content)) {
     if (wirecore.text(block, "type") == "text") words.push(wirecore.text(block, "text"))
   }
   return words.join("\n")
@@ -292,7 +292,7 @@ function toolResultText(content: json.Value): string {
 
 function toolResultRowsOf(scope: project.RowScope, content: json.Value): json.Value[] {
   let rows: json.Value[] = []
-  for (const block of content?.list ?? []) {
+  for (const block of wireSession.blocksOf(content)) {
     const callId = wirecore.at(block, "tool_use_id")
     if (wirecore.text(block, "type") != "tool_result" || callId == null || callId.kind != "string") {
       continue
@@ -510,9 +510,9 @@ function assistant(mut p: Projection, stored: Map<string, json.Value>, fresh: bo
     }
     cursor.block += content != null && content.kind == "list" ? content.list.length : 1
     let refused: json.Value[] = []
-    for (const refusal of field(stored, "refusedToolCalls")?.list ?? []) {
+    for (const refusal of wireSession.blocksOf(field(stored, "refusedToolCalls"))) {
       const refusalId = wirecore.text(refusal, "id")
-      if (!(content?.list ?? []).some(block => wirecore.text(block, "type") == "tool_use" && wirecore.text(block, "id") == refusalId)) {
+      if (!(wireSession.blocksOf(content)).some(block => wirecore.text(block, "type") == "tool_use" && wirecore.text(block, "id") == refusalId)) {
         refused.push(refusal)
       }
     }

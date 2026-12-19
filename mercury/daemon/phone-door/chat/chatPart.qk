@@ -123,7 +123,7 @@ function weightOf(prompt: json.Value): Weight {
   }
   let words = 0
   let pictures = 0
-  for (const block of content?.list ?? []) {
+  for (const block of wireSession.blocksOf(content)) {
     if (wirecore.text(block, "type") == "text") {
       words += wirecore.text(block, "text").length
     } else {
