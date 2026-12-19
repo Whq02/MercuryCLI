@@ -1,3 +1,4 @@
+const BUSY = -11
 const WIDE_CHAR_TO_MULTI_BYTE = 8
 const GET_LAST_ERROR = 9
 const MULTI_BYTE_TO_WIDE_CHAR = 35
@@ -672,7 +673,7 @@ function word(status: int): int {
   if (status == 0xc0000033 || status == 0xc0000034 || status == 0xc0000039 || status == 0xc000003a || status == 0xc000003b || status == 0xc0000056 || status == 0xc0000106) {
     return MISSING
   }
-  return status == 0xc0000035 ? -17 : REFUSED
+  return status == 0xc0000035 ? -17 : status == 0xc0000043 ? BUSY : REFUSED
 }
 
 function shut(fd: int, result: int): int {

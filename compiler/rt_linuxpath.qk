@@ -1,3 +1,5 @@
+const BUSY = -11
+
 function readIn(h: int, root: int, relative: int): int {
   return rt_safeopen.read(h, 1, root, relative)
 }

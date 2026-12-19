@@ -1,6 +1,8 @@
 const CHUNK = 65536
 const LAID = 0x40000
 const REFUSED = -13
+const BUSY_WAIT_MS = 5000
+const TAKEN = -17
 
 function unwatched(word: int, watch: int): int fails NotFound {
   fail NotFound { path: `watch ${watch}` }
@@ -85,8 +87,22 @@ function unrecorded(h: int, fd: int): int {
   return got < 0 ? rt_heap.freed(h, text, got) : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? rt_heap.freed(h, text, -13) : fill(h, fd, text, size, -1, CHUNK)
 }
 
+function held(h: int, path: int): int {
+  const end = rt_clock.deadline(h, BUSY_WAIT_MS)
+  let nap = 1
+  let fd = rt_ospath.record(h, path)
+  while ((fd == rt_ospath.BUSY || fd == TAKEN) && rt_clock.remaining(h, end) > 0) {
+    if (fd == rt_ospath.BUSY) {
+      rt_os.pause(h, nap)
+      nap = nap < 32 ? nap * 2 : 32
+    }
+    fd = rt_ospath.record(h, path)
+  }
+  return fd
+}
+
 function note(h: int, path: int, line: int): int {
-  const fd = rt_ospath.record(h, path)
+  const fd = held(h, path)
   const had = fd < 0 ? fd : take(h, fd)
   if (had < 0) {
     return fd < 0 ? fd : closed(h, fd, had)
@@ -104,7 +120,7 @@ function note(h: int, path: int, line: int): int {
 }
 
 function notes(h: int, path: int): int {
-  const fd = rt_ospath.record(h, path)
+  const fd = held(h, path)
   const text = fd < 0 ? fd : closed(h, fd, take(h, fd))
   if (text < 0) {
     return text
