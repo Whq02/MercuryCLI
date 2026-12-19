@@ -1072,3 +1072,4 @@ src/screen/model-picker/ModelPicker.tsx -> mercury/screen/model-picker/ModelPick
 src/screen/renderer/terminal-session/terminalTextCells.ts -> mercury/screen/renderer/terminal-session/terminalTextCells.qk (joinerCells is read by nobody yet: library/cells.qk counts a lone joiner 0 cells on every terminal)
 src/screen/renderer/bidi.ts -> mercury/screen/renderer/bidi.qk (on library/unicodeBidi.qk and library/arabic.qk)
 src/screen/renderer/arabicPresentationForms.json -> library/arabic.qk
+src/screen/renderer/terminalBidiFrame.ts -> mercury/screen/renderer/terminalBidiFrame.qk (a frame row is cut into cells by its styles and links and written again in visual order)

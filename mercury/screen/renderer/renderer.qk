@@ -48,7 +48,9 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
     }
   }
   const measured = widthProbe.readTerminalWidthMeasurements()
-  const changed = capabilities.syncDeliveryNow() ? compositor.draw(s.previous, shown.frame, measured) : compositor.compose(s.previous, shown.frame, measured)
+  const before = terminalBidiFrame.terminalBidiFrame(s.previous)
+  const after = terminalBidiFrame.terminalBidiFrame(shown.frame)
+  const changed = terminalBidiFrame.unorderedByTerminal(capabilities.syncDeliveryNow() ? compositor.draw(before, after, measured) : compositor.compose(before, after, measured), shown.frame)
   const diffed = clock.ticks()
   if (changed != "") {
     screen.write(changed)
