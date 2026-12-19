@@ -9,10 +9,12 @@ type Call = { id: string, name: string, pieces: string[] }
 
 type Detail = { kind: string, index: string, id: string, order: string[], texts: Map<string, string>, raws: Map<string, string> }
 
-type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string, details: Detail[], keeps: bool }
+type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string, details: Detail[], keeps: bool, mode: string, pending: string }
 
 const GROWING_FIELDS = ["text", "summary", "data"]
 const PROVIDER_TERMINATIONS = ["content_filter", "insufficient_system_resource", "network_error"]
+const THINK_OPEN = "<think>"
+const THINK_CLOSE = "</think>"
 
 function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string | null {
   let ladder = false
@@ -337,7 +339,7 @@ function recall(raw: string, mut thought: string[], mut reasoned: string[], mut 
 }
 
 function start(): Stream {
-  return { text: [], thinking: [], field: "", calls: [], slots: new Map(), stop: "", usage: wirecore.unknown(), fault: null, done: false, requireDone: false, served: "", details: [], keeps: false }
+  return { text: [], thinking: [], field: "", calls: [], slots: new Map(), stop: "", usage: wirecore.unknown(), fault: null, done: false, requireDone: false, served: "", details: [], keeps: false, mode: "prefix", pending: "" }
 }
 
 function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
@@ -517,8 +519,53 @@ function detailJson(detail: Detail): string {
 
 function say(mut state: Stream, mut out: dialog.Event[], piece: string) {
   if (piece != "") {
-    state.text.push(piece)
-    out.push(wirecore.event("text", -1, "", "", piece))
+    split(state, out, piece, false)
+  }
+}
+
+function split(mut state: Stream, mut out: dialog.Event[], piece: string, final: bool) {
+  state.pending += piece
+  if (state.mode == "prefix") {
+    const opening = state.pending.trimStart()
+    if (opening.startsWith(THINK_OPEN)) {
+      state.pending = opening.slice(THINK_OPEN.length)
+      state.mode = "thinking"
+    } else if (!final && THINK_OPEN.startsWith(opening)) {
+      return
+    } else {
+      state.mode = "answer"
+    }
+  }
+  if (state.mode == "thinking") {
+    const close = state.pending.indexOf(THINK_CLOSE)
+    if (close < 0) {
+      let held = 0
+      if (!final) {
+        for (let n = 1; n < THINK_CLOSE.length && n <= state.pending.length; n += 1) {
+          if (THINK_CLOSE.startsWith(state.pending.slice(state.pending.length - n))) {
+            held = n
+          }
+        }
+      }
+      const ready = state.pending.slice(0, state.pending.length - held)
+      state.pending = held > 0 ? state.pending.slice(state.pending.length - held) : ""
+      hear(state, out, "reasoning_content", ready)
+      return
+    }
+    hear(state, out, "reasoning_content", state.pending.slice(0, close))
+    state.pending = state.pending.slice(close + THINK_CLOSE.length)
+    state.mode = "answer"
+  }
+  if (state.pending != "") {
+    state.text.push(state.pending)
+    out.push(wirecore.event("text", -1, "", "", state.pending))
+  }
+  state.pending = ""
+}
+
+function flush(mut state: Stream, mut out: dialog.Event[]) {
+  if (state.mode != "answer" || state.pending != "") {
+    split(state, out, "", true)
   }
 }
 
@@ -533,6 +580,7 @@ function hear(mut state: Stream, mut out: dialog.Event[], field: string, piece: 
 }
 
 function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value): bool {
+  flush(state, out)
   const named = wirecore.at(piece, "id")
   const id = named != null && named.kind == "int" ? `${named.int}` : wirecore.text(piece, "id")
   const called = wirecore.at(piece, "function")
@@ -724,6 +772,7 @@ function sort(error: json.Value): string {
 }
 
 function failed(mut state: Stream, mut out: dialog.Event[], kind: string): dialog.Event[] {
+  flush(state, out)
   const fault = wirecore.fault(kind, kind == "protocol" ? BROKEN : kind == "cut_off" ? CUT : FAILED)
   state.fault = fault
   state.done = true
@@ -732,6 +781,7 @@ function failed(mut state: Stream, mut out: dialog.Event[], kind: string): dialo
 }
 
 function end(mut state: Stream, mut out: dialog.Event[]): dialog.Event[] {
+  flush(state, out)
   if (state.stop == "") {
     return failed(state, out, "cut_off")
   }
