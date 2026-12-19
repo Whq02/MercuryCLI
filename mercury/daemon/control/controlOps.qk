@@ -525,6 +525,51 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
   if (op == "processSweep") {
     return sweep.processSweepAnswer(raw)
   }
+  if (op == "dispatch") {
+    const body = raw.get("d")
+    if (!(body is rosterTypes.DispatchBody)) return protocol.refusal("EUNKNOWN", "dispatch requires { d: { prompt } }")
+    const sent = roster.dispatch(body)
+    if (!sent.ok) return protocol.refusal(sent.code == null ? "EUNKNOWN" : sent.code, sent.error ?? "dispatch failed")
+    let fields = controlSocket.request(op)
+    fields.set("ok", true)
+    fields.set("short", sent.short)
+    if (sent.pid != null) fields.set("pid", sent.pid)
+    if (sent.via != null) fields.set("via", sent.via)
+    return json.stringify(entryCodec.value(fields))
+  }
+  if (op == "reply") {
+    const short = protocol.text(raw, "short")
+    if (!roster.has(short).present) return protocol.refusal("ENOJOB", "job not found — it may have already exited")
+    const reply = roster.reply(short, { kind: "map", map: { type: jsonvalue.text("prompt"), content: jsonvalue.text(protocol.text(raw, "text")) } }, "bounded")
+    if (!reply.accepted) return protocol.refusal("ENOREPLY", reply.reason)
+    return json.stringify({ ok: true, op })
+  }
+  if (op == "reconfigure") {
+    const short = protocol.text(raw, "short")
+    const needsWorker = "not a long-lived worker — reconfigure only retargets a supervised seat"
+    if (!roster.has(short).present) return protocol.refusal("ENOJOB", needsWorker)
+    const model = protocol.text(raw, "model")
+    let seatModel: string | null = null
+    if (model.trim() != "") {
+      const validated = workerModels.validateWorkerModelChoice(model.trim(), "session")
+      const entry = validated.entry
+      if (!validated.ok || entry == null) return protocol.refusal("EUNKNOWN", `${admit.modelRefusalWords(validated)} (got ${json.stringify(model)})`)
+      seatModel = entry.modelId
+    }
+    const effort = raw.get("effort")
+    const result = roster.reconfigureLongLived(short, seatModel, effort != null && effort.kind == "string" ? effort.string : null)
+    if (!result.ok) return protocol.refusal("ENOJOB", result.error ?? needsWorker)
+    let fields = controlSocket.request(op)
+    fields.set("ok", true)
+    fields.set("respawned", result.respawned)
+    fields.set("pending", result.pending)
+    if (result.note != null) fields.set("note", result.note)
+    return json.stringify(entryCodec.value(fields))
+  }
+  if (op == "extensionsChanged") {
+    const told = seatDoor.relayToLongLivedRunners(sessionVerbs.runnerName("extensionsChanged"))
+    return json.stringify({ ok: true, op, told: told.length })
+  }
   if (op == "kill") {
     if (!roster.kill(protocol.text(raw, "short"), protocol.text(raw, "signal") == "" ? "SIGTERM" : protocol.text(raw, "signal"))) {
       return protocol.refusal("ENOJOB", "job not found \u{2014} it may have already exited")

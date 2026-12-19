@@ -5,6 +5,7 @@ function hydrateRunner(live: runnerPorts.Live) uses files, shell, clock, random,
   const reason = launchReceipts.coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
   const rows = restartCarry.queueLogRows(live.record)
   restartCarry.requeueUndeliveredLines(rows, restartCarry.carries(reason), clock.now())
+  if (restartCarry.carries(reason)) restartCarry.carryCrew(live, rows, reason, clock.now())
   hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
   turnDriver.queueRows()
 }
@@ -26,6 +27,15 @@ function hydrateResumedRun(record: string, history: dialog.Turn[]) uses files, s
   const reason = launchReceipts.coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
   const deadWatches = watchReceipts.reconcileWatchesOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)
   const deadShells = watchReceipts.reconcileBackgroundShellsOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)
+  if (reason == "update" || reason == "ended") {
+    const build = artifactIdentity.runningBuildTree() ?? `v${product.MERCURY_VERSION}`
+    const line = watchReceipts.composeRestartLine(reason == "update" ? "update" : "ended", build, deadWatches, deadShells)
+    const now = clock.now()
+    const home = paths.dirname(filesPath.style(), record)
+    sessionReceipts.appendSessionReceipt(home, processState.getSessionId(), { at: dates.iso(now), by: "runner", kind: "runner-restart", summary: line, details: wirecore.parse(json.stringify({ reason, build, watches: deadWatches.length, shells: deadShells.length })) })
+    commandQueue.enqueuePendingNotification({ mode: "task-notification", value: text.wrapInSystemReminder(line), priority: "next", ridesNextWords: true }, now)
+    runnerRows.noticed("warning", line, "", now)
+  }
   if (deadWatches.length > 0 || deadShells.length > 0) {
     debugLog.logForDebugging(`[session-runner] resume: ${deadWatches.length} watch(es) and ${deadShells.length} background shell(s) without a live process \u{2014} dead notices written`, "debug")
   }

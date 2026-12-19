@@ -71,3 +71,76 @@ function requeueUndeliveredLines(rows: Queued[], carry: bool, now: int): string[
   }
   return recovered
 }
+
+const LANDED_WRITES = regex.compile("[0-9]+ file writes? landed: [^—]+", "")
+const CREWMATE_RELAUNCH_NOTE = "The session's runner restarted while you were working, and you were relaunched from your transcript. Continue from where your transcript ends — the work before the restart stands on disk; do not redo it. Read your own diff (git diff) and read a file again before you edit it: the restart emptied the record of what you had read, so an edit without a fresh read is refused."
+
+function rememberCompletion(value: string, at: int) uses files, shell, screen, clock, random {
+  if (!runnerPorts.state().wire || !watchBuildBehind.concourseWorker()) {
+    crew.notify(value, at)
+    return
+  }
+  commandQueue.enqueuePendingNotification({ mode: "task-notification", value, uuid: uuid.randomUUID(), priority: "next", sentAt: at, ridesNextWords: true }, at)
+  turnDriver.queueRows()
+}
+
+function relaunch(meta: crew.SeatMeta, allowed: bool, held: Queued | null): bool uses files, shell, screen, network, clock, random, secrets {
+  if (meta.worktreePath != "") {
+    const folder = files.stat(meta.worktreePath) catch {
+      return false
+    }
+    if (folder.kind != "folder") return false
+  }
+  const name = resumeCrewmateCall.restored(meta.agentId, allowed)
+  if (name == null) return false
+  let words = CREWMATE_RELAUNCH_NOTE
+  if (held != null) {
+    const summary = text.extractTag(held.value, "summary") ?? ""
+    const writes = regex.find(LANDED_WRITES, summary, 0)
+    if (writes != null) words += ` Before the restart, ${summary.slice(writes.start, writes.end).trim()}.`
+  }
+  crew.resumedBy(name, meta.toolUseId)
+  return crew.resume(name, words) == ""
+}
+
+function carryCrew(live: runnerPorts.Live, rows: Queued[], reason: launchReceipts.RunnerRestartReason | null, now: int) uses files, shell, screen, network, clock, random, secrets {
+  let held: Map<string, Queued> = new Map()
+  for (const row of pendingQueueLogRows(rows)) {
+    if (row.mode != "task-notification") continue
+    const id = text.extractTag(row.value, "task-id") ?? ""
+    const status = text.extractTag(row.value, "status") ?? ""
+    if (id == "" || !["completed", "failed", "killed", "paused", "stopped"].includes(status)) continue
+    if (!held.has(id) || status != "killed") held.set(id, row)
+  }
+  let relaunched = 0
+  let delivered = 0
+  let stopped = 0
+  let deliveries: Queued[] = []
+  for (const meta of crew.seatMetas(live.record)) {
+    const notice = held.get(meta.agentId)
+    if ((!meta.running && notice == null) || crew.agentNamed(meta.name) != null) continue
+    const status = notice == null ? "" : text.extractTag(notice.value, "status") ?? ""
+    const killed = status == "killed" || status == "stopped"
+    const ended = notice != null && (!killed || notice.value.includes(crewFacts.CREW_STOPPED_FROM_VIEW_WORDS))
+    if (!ended && relaunch(meta, live.allowed, notice)) {
+      relaunched += 1
+      continue
+    }
+    if (notice != null) {
+      if (ended) resumeCrewmateCall.restored(meta.agentId, live.allowed)
+      deliveries.push(notice)
+    }
+    if (notice == null || killed) {
+      stopped += 1
+    } else {
+      delivered += 1
+      runnerRows.taskEnded(meta.agentId, meta.toolUseId, 0, 0, 0, meta.description, status == "paused" ? "failed" : status, crew.outputFile(meta.name), now)
+    }
+  }
+  if (relaunched + delivered + stopped == 0) return
+  const row = `runner restarted${launchReceipts.restartBecause(reason)}: ${relaunched} background crewmates relaunched, ${delivered} delivered from their receipts, ${stopped} stopped`
+  commandQueue.enqueuePendingNotification({ mode: "task-notification", value: text.wrapInSystemReminder(row), uuid: uuid.randomUUID(), priority: "next", ridesNextWords: true }, now)
+  for (const notice of deliveries) {
+    commandQueue.enqueueCarried({ mode: "task-notification", value: notice.value, priority: "next", ridesNextWords: true, sentAt: notice.sentAt, uuid: notice.id == "" ? null : notice.id }, now)
+  }
+}

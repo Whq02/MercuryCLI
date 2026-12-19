@@ -163,3 +163,14 @@ function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild use
   const child = shell.start(commandLine(invocation.argv, spec.cwd), { env: invocation.env, secrets: shell.secrets().filter(name => !spec.stripEnv.includes(name)) })
   return { child, pid: shell.pid(child), argv: invocation.argv, env: invocation.env, capabilities: invocation.capabilities }
 }
+
+function runTaskHeadless(short: string, prompt: string, cwd: string, allowedTools: string[]): int uses files, shell, secrets fails shell.NotStarted {
+  let env = shell.environ()
+  for (const name of sweptRoleSpellings()) env.delete(name)
+  env.set(WORKER_PARENT_PID_ENV, `${shell.self()}`)
+  env.set(SPAWNED_BY_ENV, `daemon-fire:${short}#${shell.self()}`)
+  envStamps.stampSpawnReceipt(env, [WORKER_PARENT_PID_ENV, SPAWNED_BY_ENV])
+  let argv = selfStart().concat(["run"]).concat(headlessPermissionArgv(getHeadlessPermissionMode(""), false, false))
+  if (allowedTools.length > 0) argv = argv.concat(["--allowed-tools"]).concat(allowedTools)
+  return shell.start(argv.concat(["--", prompt]), { cwd, env, secrets: shell.secrets() })
+}

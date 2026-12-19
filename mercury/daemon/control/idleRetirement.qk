@@ -107,6 +107,14 @@ function transcriptHasConversation(rec: concourseRecord.ConcourseWorkerRecordV1)
   return historyParts.historyRange(extent, 0, extent.end).split("\n").some(lineIsConversation)
 }
 
+function sessionHasPendingWork(sessionId: string): bool uses files, shell {
+  for (const row of concourseDispatch.readConcourseDispatches().values()) {
+    if (row.sessionId != sessionId || row.deliveredAt != null) continue
+    if (row.state == "queued" || row.state == "starting" || row.state == "draft" || row.heldOp != null || row.heldReason != null) return true
+  }
+  return false
+}
+
 function sweepIdleEmptyConcourseSessions(): RetiredSession[] uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const thresholdMs = concourseIdleRetireMs()
   let retired: RetiredSession[] = []
@@ -120,7 +128,7 @@ function sweepIdleEmptyConcourseSessions(): RetiredSession[] uses files, shell, 
       continue
     }
     const alive = workerIdentity.workerPidAlive(rec)
-    const decision = decideIdleRetirement({ rec, alive, hasConversation: alive && transcriptHasConversation(rec), hasPendingWork: false, nowMs, thresholdMs, newbornGraceMs })
+    const decision = decideIdleRetirement({ rec, alive, hasConversation: alive && transcriptHasConversation(rec), hasPendingWork: alive && sessionHasPendingWork(rec.sessionId), nowMs, thresholdMs, newbornGraceMs })
     if (!decision.retire) {
       if (decision.reason == "not-idle-long-enough") {
         debugLog.logForDebugging(`[daemon] idle retirement: ${rec.runnerId} empty but idle only ${deadline.formatLimit(nowMs - rec.spawnedAt)}`, "debug")
