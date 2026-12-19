@@ -1,7 +1,8 @@
-type Socket = { tls: secureio.Connection | null, fd: int, wait: int, host: string, done: bool, error: string, status: int, headers: Map<string, string>, input: int[], message: int[], opcode: int, pongs: int[][], sent: bool, fault: int, code: int }
+type Socket = { tls: secureio.Connection | null, fd: int, wait: int, maxPayloadMiB: int, host: string, done: bool, error: string, status: int, headers: Map<string, string>, input: int[], message: int[], opcode: int, pongs: int[][], sent: bool, fault: int, code: int }
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-const LIMIT = 16777216
+const SIGN_IN_MAX_MIB = 16
+const WS_DEFAULT_MAX_MIB = 100
 const LOOPBACK = "127.0.0.1"
 const CAP = 30000
 const STEP = 16384
@@ -12,7 +13,7 @@ let minted = 0
 function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool): Socket uses clock, network, secrets {
   const began = clock.now()
   const name = certnames.host(host)
-  let s: Socket = { tls: null, fd: -1, wait: limitMs == 0 ? 300000 : limitMs, host: local ? LOOPBACK : name == null ? "" : name, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, pongs: [], sent: false, fault: 0, code: 1006 }
+  let s: Socket = { tls: null, fd: -1, maxPayloadMiB: SIGN_IN_MAX_MIB, wait: limitMs == 0 ? 300000 : limitMs, host: local ? LOOPBACK : name == null ? "" : name, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, pongs: [], sent: false, fault: 0, code: 1006 }
   const budget = s.wait < CAP ? s.wait : CAP
   const fit = httpwire.target(path) && fields(headers) && (local ? host == LOOPBACK && path == "/" && port > 0 && port < 65536 && headers.size == 0 && limitMs >= 0 : name != null)
   const key = fit ? wirebase64.encode(nonce()) : ""
@@ -34,10 +35,10 @@ function open(host: string, port: int, path: string, headers: Map<string, string
   return s
 }
 
-function dial(secure: bool, host: string, port: int, path: string, headers: Map<string, string>, protocol: string, limitMs: int): Socket uses clock, network, secrets {
+function dial(secure: bool, host: string, port: int, path: string, headers: Map<string, string>, protocol: string, limitMs: int, maxPayloadMiB?: int): Socket uses clock, network, secrets {
   const began = clock.now()
   const name = certnames.host(host)
-  let s: Socket = { tls: null, fd: -1, wait: limitMs == 0 ? 300000 : limitMs, host: secure && name != null ? name : host, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, pongs: [], sent: false, fault: 0, code: 1006 }
+  let s: Socket = { tls: null, fd: -1, maxPayloadMiB: maxPayloadMiB ?? SIGN_IN_MAX_MIB, wait: limitMs == 0 ? 300000 : limitMs, host: secure && name != null ? name : host, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, pongs: [], sent: false, fault: 0, code: 1006 }
   const budget = s.wait < CAP ? s.wait : CAP
   const fit = httpwire.target(path) && fields(headers) && port > 0 && port < 65536 && limitMs >= 0 && (!secure || name != null) && (protocol == "" || httpwire.token(httpwire.bytes(protocol), 0) == protocol.length)
   const key = fit ? wirebase64.encode(nonce()) : ""
@@ -300,7 +301,7 @@ function step(mut s: Socket): string[] uses clock, network, random {
   const found = decode(s)
   if (s.fault != 0 || s.code != 1006) {
     const code = s.fault != 0 ? s.fault : s.code
-    const why = s.fault == 1007 ? "sent WebSocket text that is not UTF-8" : s.fault == 1009 ? "sent a WebSocket message over 16 MiB" : "broke the WebSocket framing rules"
+    const why = s.fault == 1007 ? "sent WebSocket text that is not UTF-8" : s.fault == 1009 ? `sent a WebSocket message over ${s.maxPayloadMiB} MiB` : "broke the WebSocket framing rules"
     const until = due(s)
     if (!s.sent) write(s, until, frame(8, code == 1005 ? [] : [code >> 8, code & 255], random.bytes(4)))
     halt(s, s.fault == 0 ? "" : `${s.host} ${why}`)
@@ -433,7 +434,7 @@ function decode(mut s: Socket): string[] {
 function rule(s: Socket, first: int, second: int, wide: int, size: int): int {
   const op = first & 15
   if ((first & 112) != 0 || second > 127 || op > 10 || op > 2 && op < 8 || op > 7 && (first < 128 || size > 125) || op < 3 && (op == 0) == (s.opcode == 0) || wide == 126 && size < 126 || wide == 127 && size < 65536) return 1002
-  return op < 8 && s.message.length + size > LIMIT ? 1009 : 0
+  return op < 8 && size > s.maxPayloadMiB * 1024 * 1024 - s.message.length ? 1009 : 0
 }
 
 function closing(mut s: Socket, payload: int[]) {

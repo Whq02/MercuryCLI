@@ -142,7 +142,7 @@ function ride(request: dialog.Request, variant: string, at: route.Origin, header
         joined.set(name, value)
       }
     }
-    const dialed = websocket.dial(!at.plain, at.host, at.port, at.path, joined, "", SOCKET_CONNECT_TIMEOUT_MS)
+    const dialed = websocket.dial(!at.plain, at.host, at.port, at.path, joined, "", SOCKET_CONNECT_TIMEOUT_MS, websocket.WS_DEFAULT_MAX_MIB)
     if (dialed.done || dialed.status != 101) {
       faulted(key, now)
       return { socket: null, riding: null, why: `connect: ${dialed.error != "" ? dialed.error : `the socket answered ${dialed.status}`}` }

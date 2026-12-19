@@ -114,7 +114,7 @@ function failure(s: websocket.Socket): string {
 }
 
 function pump(name: string, serial: int, at: network.Target, headers: Map<string, string>, limitMs: int): int uses files, shell, network, clock, random, secrets {
-  let s = websocket.dial(at.secure, at.host, at.port, at.path, headers, SUBPROTOCOL, limitMs)
+  let s = websocket.dial(at.secure, at.host, at.port, at.path, headers, SUBPROTOCOL, limitMs, websocket.WS_DEFAULT_MAX_MIB)
   if (s.done) {
     ended(name, serial, failure(s))
     return 0
