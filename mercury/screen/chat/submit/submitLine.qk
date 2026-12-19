@@ -37,8 +37,9 @@ function commanded(mut chatting: chat.Chatting, line: string): processSlashComma
   return processSlashCommand.processSlashCommand(line, chatting)
 }
 
-function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: chat.Chatting, line: string, images: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
+function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: chat.Chatting, input: operatorInput.Input, images: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
   let parts: dialog.Part[] = []
+  const line = input.text
   let sending = false
   if (line == "/image" || line.startsWith("/image ")) {
     chatting.pending = null
@@ -83,13 +84,13 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
     return true
   }
   lineage.asked(line, clock.now())
-  return sent(target, selector, allowCommands, chatting, line, parts)
+  return sent(target, selector, allowCommands, chatting, input, parts)
 }
 
-function sent(target: route.Target, selector: string, allowCommands: bool, mut chatting: chat.Chatting, line: string, parts: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
+function sent(target: route.Target, selector: string, allowCommands: bool, mut chatting: chat.Chatting, input: operatorInput.Input | null, parts: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
   let kept = chatting.kept
   kept.effort = modelEffort.requestEffort(target, chatting.effort)
-  const next = startTurn.run(target, selector, allowCommands, kept, line, parts, "")
+  const next = startTurn.run(target, selector, allowCommands, kept, input, parts, "")
   if (next == null) {
     return false
   }

@@ -210,7 +210,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     lineage.asked(line, clock.now())
   }
   const id = input?.mode == "prompt" ? item.id : input?.mode == "bash" ? (item.id != "" ? item.id : uuid.randomUUID()) : ""
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, line, asked, id)
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id)
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   const cutWords = runnerPorts.cutWords()

@@ -428,7 +428,7 @@ function converse(target: route.Target, selector: string, record: string, settin
     if (request.account != null) {
       screen.planHidden(signin.notice())
     }
-    const delivered = useChatSession.single(target, selector, processState.getSessionSovereign(), message, record, setting)
+    const delivered = useChatSession.single(target, selector, processState.getSessionSovereign(), operatorInput.cli(message), record, setting)
     ownerLifecycle.disposeAllOwnersForShutdown()
     dapActor.reap()
     lspActor.reap()

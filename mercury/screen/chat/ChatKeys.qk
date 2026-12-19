@@ -37,23 +37,24 @@ function leaving(mut s: chat.Screen, bytes: string): int {
   return HELD
 }
 
-function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) uses files, shell {
+function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) uses files, shell from chat {
   queuedWith(s, line, fromKeybinding, new Map())
 }
 
-function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>) uses files, shell {
+function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>) uses files, shell from chat {
   let state = s.state
   const forward = useComposerSubmit.submit(state, line, fromKeybinding, pastedContents)
   s.state = state
   if (forward != null) {
+    const input = operatorInput.prompt(forward)
     if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
-      commandQueue.enqueue({ value: operatorInput.prompt(forward), sentAt: s.state.now, pastedContents }, s.state.now)
-      s.state.queued.push(forward)
+      commandQueue.enqueue({ value: input, sentAt: s.state.now, pastedContents }, s.state.now)
+      s.state.queued.push(input.text)
       if (!commandQueue.queuedWordsWaitForTurnEnd()) {
         crew.handOverForegroundCrewmatesToQueuedMessage()
       }
     } else {
-      s.lines.push({ text: forward, pastedContents })
+      s.lines.push({ input, pastedContents })
     }
     if (useComposerSubmit.seatedInSession(forward)) {
       s.state.composer.submits += 1
@@ -280,7 +281,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
       if (s.lines.length > 0) {
         const line = s.lines[s.lines.length - 1]
         s.lines = s.lines.slice(0, s.lines.length - 1)
-        s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, line)
+        s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, { text: line.input.text, pastedContents: line.pastedContents })
         continue
       }
     }

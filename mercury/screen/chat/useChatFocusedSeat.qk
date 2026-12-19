@@ -166,19 +166,19 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
   return 0
 }
 
-function dispatched(id: string, words: string, pastes: Map<int, configSchema.PastedContent>): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+function dispatched(id: string, input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   try {
-    return await spawn daemonConnector.sendWords(id, words, { pastedContents: pastes }, clock.now())
+    return await spawn daemonConnector.sendWords(id, input.text, { pastedContents: pastes }, clock.now())
   } catch (fault: Fault) {
     return { state: "refused", detail: `${fault.at}: ${fault.what}` }
   }
 }
 
-function send(words: string, pastes: Map<int, configSchema.PastedContent>): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+function send(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedConnector.focusedSessionId()
   focusedConnector.posting(id)
   chat.repaint(clock.now())
-  const receipt = dispatched(id, words, pastes)
+  const receipt = dispatched(id, input, pastes)
   focusedConnector.posted(id, receipt, clock.now())
   chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", daemonConnector.sessionLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), clock.now())
   return receipt

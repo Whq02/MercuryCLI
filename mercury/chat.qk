@@ -6,7 +6,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: TypedLine[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, processingImage?: Imaging, imageKeys: keys.Key[], clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string }
 
 type Completing = { input: string, at: int }
 
@@ -14,7 +14,14 @@ type Drafted = { seen: string, changedAt: int, saved: string }
 
 type Imaging = { kind: "chord" | "empty" | "paths", text: string, at: int, prefix: string }
 
-type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string, pastedContents?: Map<int, configSchema.PastedContent>, notices?: systemNotice.Notice[] }
+type TypedLine = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent> }
+
+type Act =
+  | { kind: "none" }
+  | { kind: "close" }
+  | { kind: "order", text: string }
+  | { kind: "submit", input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent> }
+  | { kind: "board", notices: systemNotice.Notice[] }
 
 let app: Screen | null = null
 
@@ -855,21 +862,21 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
   return wait
 }
 
-door function queue(line: string) uses files, shell {
+door function queue(line: string) uses files, shell from Chat, useAuthWallHold {
   if (app != null && line != "") {
     ChatKeys.queued(app, line, false)
   }
 }
 
-door function queueWith(line: string, pastes: Map<int, configSchema.PastedContent>) uses files, shell {
-  if (app != null && line != "") {
-    ChatKeys.queuedWith(app, line, false, pastes)
+door function queueWith(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>) uses files, shell {
+  if (app != null && input.text != "") {
+    ChatKeys.queuedWith(app, input.text, false, pastes)
   }
 }
 
 door function taken(): Act {
   if (app == null || app.closing) {
-    return { kind: "close", text: "" }
+    return { kind: "close" }
   }
   const order = app.state.order
   if (order != "") {
@@ -877,11 +884,11 @@ door function taken(): Act {
     return { kind: "order", text: order }
   }
   if (app.lines.length == 0) {
-    return { kind: "none", text: "" }
+    return { kind: "none" }
   }
   const line = app.lines[0]
   app.lines = app.lines.slice(1)
-  return { kind: "submit", text: line.text, pastedContents: line.pastedContents }
+  return { kind: "submit", input: line.input, pastedContents: line.pastedContents }
 }
 
 door function handedBack(text: string, pastedContents: Map<int, configSchema.PastedContent>, notice: notificationQueue.Notification, now: int) {
@@ -1400,11 +1407,11 @@ door function finished(result: dialog.Part) {
   }
 }
 
-door function began(line: string, woke: bool, now: int) {
+door function began(input: operatorInput.Input | null, now: int) {
   if (app != null) {
-    if (!woke) app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })
+    if (input != null) app.state.history.push({ role: "user", parts: [dialog.text(input.text)], at: now })
     const held = app.state.live
-    app.state.live = woke && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, thinking: held.thinking, outputTokens: held.outputTokens, spentTokens: held.outputTokens, tip: held.tip } : streamToScreen.start(now)
+    app.state.live = input == null && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, thinking: held.thinking, outputTokens: held.outputTokens, spentTokens: held.outputTokens, tip: held.tip } : streamToScreen.start(now)
     app.state.status = ""
     app.state.busy = true
     app.stopping = false
@@ -1452,16 +1459,16 @@ door function sovereign(): bool | null {
   return app.state.permissionMode == "sovereign"
 }
 
-type Drained = { text: string, at: int }
+type Drained = { input: operatorInput.Input, at: int }
 
-door function drained(words: Drained[], queued: string[]) {
+door function drained(words: Drained[], queued: operatorInput.Input[]) {
   if (app != null) {
     let live = app.state.live
     for (const said of words) {
-      streamToScreen.drained(live, said.text, said.at)
+      streamToScreen.drained(live, said.input.text, said.at)
     }
     app.state.live = live
-    app.state.queued = queued
+    app.state.queued = queued.map(input => input.text)
   }
 }
 

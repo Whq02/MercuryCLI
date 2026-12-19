@@ -1,6 +1,6 @@
 const RECEIPT_TIMEOUT_MS = 8000
 
-type Held = { text: string, pastes: Map<int, configSchema.PastedContent> }
+type Held = { input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent> }
 
 let landingHeld: Held[] = []
 
@@ -12,7 +12,8 @@ function sessionCommandName(text: string): string | null {
   return commands.findCommand(space < 0 ? text.slice(1) : text.slice(1, space), commands.builtinCommands())?.name
 }
 
-function sendToSession(text: string, pastes: Map<int, configSchema.PastedContent>, now: int) uses files, shell, network, clock, random, screen, secrets {
+function sendToSession(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, now: int) uses files, shell, network, clock, random, screen, secrets {
+  const text = input.text
   const name = sessionCommandName(text)
   if (name != null && focusedConnector.turnActive()) {
     chat.toast({ key: "session-command-queued", text: `/${name} queued \u{2014} runs ${name == "compact" ? "at the next step or when the turn ends" : "when the current turn ends"} (esc interrupts the turn)`, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
@@ -20,7 +21,7 @@ function sendToSession(text: string, pastes: Map<int, configSchema.PastedContent
   if (useChatFocusedSeat.getFocusedSeatLive().phase == "compacting") {
     chat.toast({ key: "held-for-compaction", text: TranscriptNameplate.HELD_FOR_FOLD_LINE, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
   }
-  const receipt = useChatFocusedSeat.send(text, pastes)
+  const receipt = useChatFocusedSeat.send(input, pastes)
   match (receipt) {
     { state: "refused", detail } => chat.handedBack(text, pastes, { key: "focused-session-send", text: detail, priority: "high", color: "error", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now()),
     { state: "pending", detail } => sendNote(detail),
@@ -34,8 +35,8 @@ function sendNote(note: string) uses clock {
   }
 }
 
-door function hold(text: string, pastes: Map<int, configSchema.PastedContent>) {
-  landingHeld.push({ text, pastes })
+door function hold(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>) {
+  landingHeld.push({ input, pastes })
 }
 
 door function takeLanded(): Held[] {
@@ -44,7 +45,7 @@ door function takeLanded(): Held[] {
   return had
 }
 
-function holdForLanding(text: string, pastes: Map<int, configSchema.PastedContent>, words: string, now: int): bool uses files, shell {
+function holdForLanding(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, words: string, now: int): bool uses files, shell {
   if (!focusedConnector.landingInFlight() || (focusedConnector.hasFocusedSession() && !bornSession.firstBirthPending())) {
     return false
   }
@@ -52,7 +53,7 @@ function holdForLanding(text: string, pastes: Map<int, configSchema.PastedConten
   if (words.startsWith("/") && (name == null || !screenCommand.HELD_FOR_LANDING.includes(name)) && !submitLine.runsInSession(words)) {
     return false
   }
-  hold(text, pastes)
+  hold(input, pastes)
   chat.toast({ key: "landing-hold", text: name != null ? `the session is landing \u{2014} /${name} sends when it lands` : "the session is landing \u{2014} your line sends when it lands", priority: "immediate", timeoutMs: notificationQueue.STANDS }, now)
   return true
 }

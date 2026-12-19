@@ -10,6 +10,14 @@ function row(text: string, mode: Mode): Input from inputDoor, restartCarry {
   return { kind: "operator", mode, text }
 }
 
+function cli(text: string): Input from main, Chat {
+  return prompt(text)
+}
+
+function expanded(input: Input, pasted: Map<int, configSchema.PastedContent>): Input from Chat {
+  return row(promptHistory.expandPastedTextRefs(input.text, pasted), input.mode)
+}
+
 function joined(first: Input, next: Input): Input {
   return prompt(`${first.text}\n${next.text}`)
 }
