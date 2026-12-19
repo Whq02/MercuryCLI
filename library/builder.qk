@@ -30,12 +30,14 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
     return said(shell.run(again))
   }
+  const paths = sources()
+  const given = contents(paths)
   if (!stands(runtime, host)) {
     return 1
   }
   if (!ready) {
     const app = `.mercury/bin/quicksilver${end}`
-    if (!made(app, sources(), runtime, host, false) || !made(`.mercury/bin/quickls${end}`, server(), runtime, host, false)) {
+    if (!written(app, compiled(paths, given, runtime, host, false)) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
     folders("quicksilver/references")
@@ -74,22 +76,76 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   return code
 }
 
+function contents(paths: string[]): Map<string, string> uses files fails NotFound | Denied {
+  let given: Map<string, string> = new Map()
+  for (const path of paths) {
+    given.set(path, files.read(path))
+  }
+  return given
+}
+
+function identity(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target): string {
+  let parts: string[] = [target.name, runtime]
+  for (const path of paths) {
+    const text = given[path]
+    if (text.includes("carried(\"")) {
+      return ""
+    }
+    parts.push(path, text)
+  }
+  let packed: string[] = []
+  for (const part of parts) {
+    packed.push(`${part.length}:`, part)
+  }
+  return packed.join("")
+}
+
+function fresh(path: string, key: string, image: string): bool uses files {
+  return key != "" && image != "" && kept(path + ".built") == key + image
+}
+
+function remember(path: string, key: string, image: string) uses files fails NotFound | Denied {
+  if (key != "") {
+    files.write(path + ".built", key + image)
+  }
+}
+
+function languageServer(path: string, runtime: string, host: schema.Target, quick: string): bool uses files, screen, clock fails NotFound | Denied {
+  const paths = server()
+  const given = contents(paths)
+  const basis = identity(paths, given, runtime, host)
+  const key = basis == "" ? "" : basis + files.read(quick)
+  if (fresh(path, key, kept(path))) {
+    return true
+  }
+  if (!written(path, compiled(paths, given, runtime, host, false))) {
+    return false
+  }
+  remember(path, key, files.read(path))
+  return true
+}
+
 function current(runtime: string, host: schema.Target, quick: string): bool uses files, clock fails NotFound | Denied {
-  const image = compiled(compiler(), new Map(), runtime, host, false)
-  if (image.error != "") {
+  const saved = kept(quick)
+  if (saved == "") {
     return false
   }
-  const kept = files.read(quick) catch {
-    return false
+  const paths = compiler()
+  const given = contents(paths)
+  const key = identity(paths, given, runtime, host)
+  if (fresh(quick, key, saved)) {
+    return true
   }
-  if (kept.length != image.size) {
+  const image = compiled(paths, given, runtime, host, false)
+  if (image.error != "" || saved.length != image.size) {
     return false
   }
   for (let i = 0; i < image.size; i += 1) {
-    if (kept.charCodeAt(i) != (image.words[i >> 2] >> ((i & 3) * 8) & 255)) {
+    if (saved.charCodeAt(i) != (image.words[i >> 2] >> ((i & 3) * 8) & 255)) {
       return false
     }
   }
+  remember(quick, key, saved)
   return true
 }
 
