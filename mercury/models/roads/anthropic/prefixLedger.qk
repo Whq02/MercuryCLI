@@ -39,7 +39,7 @@ type SentThinking = { digest: string, index: int, messageIndex: int }
 
 type Described = { turns: dialog.Turn[], deferral: string, ends: int[], messages: prefixMessages.MessageRecord[], ids: (string | null)[], sent: string[] }
 
-type Fixed = { system: dialog.TextBlockParam[], tools: dialog.Tool[], deferral: string, search: dialog.NativeWebSearch | null, head: string, blocks: SystemBlockRecord[], entries: ToolRecord[], wire: FixedWire }
+type Fixed = { system: dialog.TextBlockParam[], tools: dialog.Tool[], deferral: string, head: string, blocks: SystemBlockRecord[], entries: ToolRecord[], wire: FixedWire }
 
 const DESCRIBED_HELD = 8
 
@@ -118,9 +118,8 @@ door function describedTurns(turns: dialog.Turn[], deferral: string): Described 
 
 door function fixedPart(system: dialog.TextBlockParam[], r: dialog.Request): Fixed {
   const deferral = r.deferral ?? ""
-  const search = r.nativeWebSearch ?? null
   for (const held of fixedHeld) {
-    if (held.deferral == deferral && held.search == search && held.tools == r.tools && held.system == system) {
+    if (held.deferral == deferral && held.tools == r.tools && held.system == system) {
       return held
     }
   }
@@ -138,7 +137,6 @@ door function fixedPart(system: dialog.TextBlockParam[], r: dialog.Request): Fix
     system,
     tools: r.tools,
     deferral,
-    search,
     head: `{"system":${json.stringify(blocks.map(b => b.digest))},"tools":${json.stringify(entries.map(t => t.definition))},"messages":[`,
     blocks,
     entries,

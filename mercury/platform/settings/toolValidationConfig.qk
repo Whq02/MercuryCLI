@@ -29,7 +29,7 @@ function isBashPrefixTool(name: string): bool {
 }
 
 function hasCustomValidation(name: string): bool {
-  return name == "WebSearch" || name == "ProviderSearch" || name == "WebFetch"
+  return name == "WebSearch" || name == "WebFetch"
 }
 
 function customValidation(name: string, content: string): CustomValidationResult {

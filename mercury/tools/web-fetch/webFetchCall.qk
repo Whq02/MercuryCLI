@@ -18,7 +18,7 @@ function redirectPhrase(status: int): string {
   return "Found"
 }
 
-function fetchSingle(input: Single, maxPageBytes: int, target: route.Target): FetchResult uses files, shell, screen, network, clock, random, secrets fails fetchErrors.FetchRefused | fetchTransport.Egress | pageBudget.PageRange {
+function fetchSingle(input: Single, maxPageBytes: int): FetchResult uses files, shell, screen, network, clock, random, secrets fails fetchErrors.FetchRefused | fetchTransport.Egress | pageBudget.PageRange {
   const startTime = clock.now()
   const got = fetchContent.getURLMarkdownContent(input.url)
   const moved = got.redirect
@@ -42,7 +42,7 @@ function fetchSingle(input: Single, maxPageBytes: int, target: route.Target): Fe
   }
   const normalized = normaliseForMatch.normaliseForMatch(page.content)
   const slice = pageBudget.pageSlice(normalized, input.from, maxPageBytes)
-  const body = input.prompt == "" ? slice.text : fetchContent.applyPromptToMarkdown(input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url), target)
+  const body = input.prompt == "" ? slice.text : fetchContent.applyPromptToMarkdown(input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
   let head = [prompts.webFetchSource(input.url), prompts.WEB_CONTENT_NOTICE]
   if (page.notice != "") {
     head.push(`[${page.notice}]`)
@@ -153,7 +153,7 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
     if (single != null) {
       const url = text(single)
       try {
-        return answered(use, fetchSingle({ url, from, prompt }, 0, use.target), [])
+        return answered(use, fetchSingle({ url, from, prompt }, 0), [])
       } catch (e: fetchErrors.FetchRefused) {
         return answered(use, refusedRow(url, e.code, e.message, clock.now() - callStart), [])
       }
@@ -184,7 +184,7 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       const approvedUrl = wirecore.text(approved, "url")
       let row = refusedRow(approvedUrl, 0, "", 0)
       try {
-        row = fetchSingle({ url: approvedUrl, from: whole(wirecore.at(approved, "from")), prompt: wirecore.text(approved, "prompt") }, BATCH_PAGE_BYTES, use.target)
+        row = fetchSingle({ url: approvedUrl, from: whole(wirecore.at(approved, "from")), prompt: wirecore.text(approved, "prompt") }, BATCH_PAGE_BYTES)
       } catch (e: fetchErrors.FetchRefused) {
         row = refusedRow(approvedUrl, e.code, e.message, clock.now() - callStart)
       } catch (e: fetchTransport.Egress) {

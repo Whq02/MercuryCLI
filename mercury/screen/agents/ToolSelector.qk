@@ -1,4 +1,4 @@
-const READ_ONLY_BUCKET = ["Glob", "Grep", "Read", "WebFetch", "WebSearch", "ProviderSearch", "TaskStop", "ContextLeft", "ListMcpResources", "ReadMcpResource"]
+const READ_ONLY_BUCKET = ["Glob", "Grep", "Read", "WebFetch", "WebSearch", "TaskStop", "ContextLeft", "ListMcpResources", "ReadMcpResource"]
 const EDIT_BUCKET = ["Edit", "Write", "NotebookEdit"]
 const EXECUTION_BUCKET = ["Bash"]
 const CHECKBOX_ON = "\u{2612}"

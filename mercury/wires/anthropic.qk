@@ -161,30 +161,12 @@ function toolJson(r: dialog.Request, tool: dialog.Tool, mut out: string[]): bool
   return true
 }
 
-function searchJson(search: dialog.NativeWebSearch, mut out: string[]) {
-  out.push("{\"type\":\"web_search_20250305\",\"name\":\"web_search\"")
-  const allowed = search.allowedDomains ?? []
-  if (allowed.length > 0) {
-    out.push(`,"allowed_domains":${json.stringify(allowed)}`)
-  }
-  const blocked = search.blockedDomains ?? []
-  if (blocked.length > 0) {
-    out.push(`,"blocked_domains":${json.stringify(blocked)}`)
-  }
-  out.push(`,"max_uses":${search.maxUses}}`)
-}
-
 function toolList(r: dialog.Request, mut out: string[]): bool {
   for (let i = 0; i < r.tools.length; i += 1) {
     out.push(i == 0 ? "" : ",")
     if (!toolJson(r, r.tools[i], out)) {
       return false
     }
-  }
-  const search = r.nativeWebSearch
-  if (search != null) {
-    out.push(r.tools.length > 0 ? "," : "")
-    searchJson(search, out)
   }
   return true
 }
@@ -195,12 +177,6 @@ function toolEntries(r: dialog.Request): ToolEntry[] {
     let out: string[] = []
     toolJson(r, tool, out)
     entries.push({ name: tool.name, deferred: r.deferral == "block" && tool.deferred == true, description: tool.description, schema: tool.schema, json: out.join("") })
-  }
-  const search = r.nativeWebSearch
-  if (search != null) {
-    let out: string[] = []
-    searchJson(search, out)
-    entries.push({ name: "web_search", deferred: false, description: "", schema: "null", json: out.join("") })
   }
   return entries
 }

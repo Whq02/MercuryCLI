@@ -175,8 +175,7 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     out.push(`${gap}${USER}${carrier.join(",")}]}`)
   }
   out.push("]")
-  const webSearch = first ? r.nativeWebSearch : null
-  if (router || proxy || grok || r.tools.length > 0 || webSearch != null) {
+  if (router || proxy || grok || r.tools.length > 0) {
     out.push(',"tools":[')
     if (search) {
       out.push('{"type":"openrouter:tool_search"}')
@@ -202,10 +201,6 @@ function encode(r: dialog.Request, variant: string, family: string): string {
         }
       }
       out.push("}")
-    }
-    if (webSearch != null) {
-      out.push(r.tools.length > 0 ? "," : "")
-      out.push(webSearchTool(webSearch))
     }
     out.push("]")
     if (first) {
@@ -272,9 +267,6 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     if (r.maxOutput > 0) {
       out.push(',"max_output_tokens":' + String(r.maxOutput))
     }
-    if (webSearch != null && webSearch.apiKey == true) {
-      out.push(`,"max_tool_calls":${webSearch.maxUses}`)
-    }
     const cacheKey = r.cacheKey ?? ""
     if (cacheKey != "") {
       put(out, ',"prompt_cache_key":', cacheKey)
@@ -303,27 +295,6 @@ function encode(r: dialog.Request, variant: string, family: string): string {
 
 function inputImage(media: string, data: string): string {
   return `{"type":"input_image","image_url":${wirecore.quote(`data:${media};base64,${data}`)}}`
-}
-
-function domains(values: string[] | null, most: int): string[] {
-  let kept: string[] = []
-  for (const value of values ?? []) {
-    const trimmed = value.trim()
-    if (trimmed != "" && kept.length < most) {
-      kept.push(trimmed)
-    }
-  }
-  return kept
-}
-
-function webSearchTool(search: dialog.NativeWebSearch): string {
-  const native = search.nativeKey == true
-  const allowed = domains(search.allowedDomains, native ? 100 : 20)
-  if (allowed.length > 0) {
-    return `{"type":"web_search","filters":{"allowed_domains":${json.stringify(allowed)}}}`
-  }
-  const blocked = native ? domains(search.blockedDomains, 100) : []
-  return blocked.length > 0 ? `{"type":"web_search","filters":{"blocked_domains":${json.stringify(blocked)}}}` : '{"type":"web_search"}'
 }
 
 function put(mut out: string[], before: string, value: string) {

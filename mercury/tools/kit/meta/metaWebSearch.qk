@@ -66,14 +66,6 @@ function webSearchActivityDescription(query: string | null): string {
   return query != null && query != "" ? `Searching for ${truncate.truncate(query, TOOL_SUMMARY_MAX_LENGTH, false)}` : "Searching the web"
 }
 
-function providerSearchActivityDescription(query: string | null): string {
-  return query != null && query != "" ? `Searching for ${truncate.truncate(query, TOOL_SUMMARY_MAX_LENGTH, false)}` : "Searching the web (provider's own search)"
-}
-
 function webSearchUserFacingName(): string {
   return "Web Search"
-}
-
-function providerSearchUserFacingName(): string {
-  return "Provider Search"
 }

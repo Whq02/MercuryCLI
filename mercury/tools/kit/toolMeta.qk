@@ -23,8 +23,6 @@ function userFacingName(name: string, input: json.Value): string {
       return "Fetch"
     case "WebSearch":
       return metaWebSearch.webSearchUserFacingName()
-    case "ProviderSearch":
-      return metaWebSearch.providerSearchUserFacingName()
     case "NotebookEdit":
       return "Edit Notebook"
     case "EnterWorktree":
@@ -66,7 +64,7 @@ function getToolUseSummary(name: string, input: json.Value): string | null uses 
       const url = wirecore.text(input, "url")
       return url == "" ? null : truncate.truncate(url, toolLimits.TOOL_SUMMARY_MAX_LENGTH, false)
     }
-    case "WebSearch", "ProviderSearch":
+    case "WebSearch":
       return metaWebSearch.getToolUseSummary(wirecore.text(input, "query"))
     case "Inspect": {
       const ref = wirecore.at(input, "ref")
@@ -148,8 +146,6 @@ function getActivityDescription(name: string, input: json.Value): string | null 
     }
     case "WebSearch":
       return metaWebSearch.webSearchActivityDescription(wirecore.text(input, "query"))
-    case "ProviderSearch":
-      return metaWebSearch.providerSearchActivityDescription(wirecore.text(input, "query"))
     case "Sleep": {
       const wait = toolViewsSleep.paintedSleepWait(input)
       return wait == null ? "Sleeping" : `Sleeping for ${wait}`

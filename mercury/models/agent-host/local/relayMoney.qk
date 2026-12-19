@@ -5,8 +5,6 @@ type CallQuote = {
   document: DocumentHold | null,
   inputUsd: float,
   unreportedInputUsd: float,
-  searchUsd: float,
-  searches: int,
   outputUsdPerToken: float,
   askedTokens: int,
   floorTokens: int,
@@ -51,7 +49,7 @@ function mostInputTokens(model: string): int | null uses files, shell, screen, c
   return window.effectiveWindow
 }
 
-function quoteCall(model: string, bodyBytes: int, document: DocumentHold | null, askedOutput: int, searching: bool): CallQuote uses files, shell, screen, clock, random, secrets {
+function quoteCall(model: string, bodyBytes: int, document: DocumentHold | null, askedOutput: int): CallQuote uses files, shell, screen, clock, random, secrets {
   const textBytes = Math.max(0, bodyBytes - (document?.bytes ?? 0))
   const weighed = document?.tokens ?? 0
   const whole = document != null && document.wholeWindow != null
@@ -59,14 +57,11 @@ function quoteCall(model: string, bodyBytes: int, document: DocumentHold | null,
   const most = factsCapabilities.getModelMaxOutputTokens(model).upperLimit
   const asked = askedOutput >= 1 ? Math.min(askedOutput, most) : most
   const prompt = usd(model, plain(estimated))
-  const searches = searching ? nativeSearchRequest.MAX_SEARCH_USES : 0
   return {
     inputTokens: estimated,
     document,
     inputUsd: dearestInputUsd(model, estimated),
     unreportedInputUsd: dearestInputUsd(model, whole ? Math.max(textBytes, weighed) : textBytes + weighed),
-    searchUsd: usd(model, { input_tokens: 0, output_tokens: 0, server_tool_use: { web_search_requests: searches } }),
-    searches,
     outputUsdPerToken: (usd(model, { input_tokens: estimated, output_tokens: 1000000 }) - prompt) / 1000000.0,
     askedTokens: asked,
     floorTokens: Math.min(ALLOWANCE_FLOOR_TOKENS, asked),
@@ -75,11 +70,11 @@ function quoteCall(model: string, bodyBytes: int, document: DocumentHold | null,
 }
 
 function leastUsd(quote: CallQuote): float {
-  return quote.inputUsd + quote.searchUsd + quote.floorTokens * quote.outputUsdPerToken
+  return quote.inputUsd + quote.floorTokens * quote.outputUsdPerToken
 }
 
 function holdWithin(quote: CallQuote, roomUsd: float, now: int): Hold | null {
-  const fixed = quote.inputUsd + quote.searchUsd
+  const fixed = quote.inputUsd
   if (fixed > roomUsd) {
     return null
   }
@@ -92,5 +87,5 @@ function unreportedUsd(quote: CallQuote, hold: Hold, now: int): float {
     return hold.usd
   }
   const tokens = Math.min(hold.allowance * 1.0, quote.tokensPerSecond * (now - hold.openedAt + OPEN_GRACE_MS) / MS_PER_SECOND)
-  return Math.min(hold.usd, quote.unreportedInputUsd + quote.searchUsd + tokens * quote.outputUsdPerToken)
+  return Math.min(hold.usd, quote.unreportedInputUsd + tokens * quote.outputUsdPerToken)
 }
