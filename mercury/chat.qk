@@ -816,6 +816,12 @@ door function queue(line: string) uses files, shell {
   }
 }
 
+door function queueWith(line: string, pastes: Map<int, configSchema.PastedContent>) uses files, shell {
+  if (app != null && line != "") {
+    ChatKeys.queuedWith(app, line, false, pastes)
+  }
+}
+
 door function taken(): Act {
   if (app == null || app.closing) {
     return { kind: "close", text: "" }
