@@ -1,8 +1,8 @@
 const MAX_FETCH_PAGE_CHARS = 38000
 
-type Slice = { text: string, notice: string, end: int }
+type Slice = { text: string, notice: resultText.Pair, end: int }
 
-failure PageRange { message: string }
+failure PageRange { message: resultText.Pair }
 
 type At = { byte: int, split: bool }
 
@@ -54,11 +54,11 @@ function headEnd(text: string, maxBytes: int): int {
 function pageSlice(markdown: string, from: int, maxBytes: int): Slice fails PageRange {
   const total = extractHtml.units(markdown)
   if (from < 0 || from > total) {
-    fail PageRange { message: prompts.webFetchFromRange(total) }
+    fail PageRange { message: fetchResultText.webFetchFromRange(total) }
   }
   const start = byteAt(markdown, from)
   if (start.split) {
-    fail PageRange { message: prompts.webFetchFromSplits(from - 1) }
+    fail PageRange { message: fetchResultText.webFetchFromSplits(from - 1) }
   }
   const remainder = markdown.slice(start.byte)
   let endByte = remainder.length
@@ -74,6 +74,6 @@ function pageSlice(markdown: string, from: int, maxBytes: int): Slice fails Page
   const shown = extractHtml.units(text)
   const end = from + shown
   const estimate = (shown + 3) / 4
-  const continuation = end < total ? prompts.webFetchPageContinues(end, total) : prompts.WEB_FETCH_END_OF_PAGE
-  return { text, end, notice: prompts.webFetchPageSlice(from, end, shown, total, estimate, continuation) }
+  const continuation = end < total ? fetchResultText.webFetchPageContinues(end, total) : webFetchResultWords.END_OF_PAGE
+  return { text, end, notice: fetchResultText.webFetchPageSlice(from, end, shown, total, estimate, continuation) }
 }

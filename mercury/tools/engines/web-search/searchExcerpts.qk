@@ -67,7 +67,7 @@ function readPage(url: string, query: string, until: int): string uses files, sh
   if (!html) {
     return passage(jsSpace.collapse(body), query)
   }
-  if (pageAccess.pageAccessNotice(body) != "") {
+  if (pageAccess.pageAccessNotice(body) != null) {
     return ""
   }
   const main = extractHtml.extractBody(body, true)

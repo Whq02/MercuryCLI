@@ -31,13 +31,22 @@ function label(source: string): string {
   return source
 }
 
-function terms(source: string): string {
-  for (const pair of prompts.STRUCTURED_TERMS) {
-    if (pair[0] == source) {
-      return pair[1]
-    }
+function terms(source: string): resultText.Pair {
+  switch (source) {
+    case "github":
+      return webFetchResultWords.TERMS_GITHUB
+    case "npm":
+      return webFetchResultWords.TERMS_NPM
+    case "pypi":
+      return webFetchResultWords.TERMS_PYPI
+    case "crates":
+      return webFetchResultWords.TERMS_CRATES
+    case "arxiv":
+      return webFetchResultWords.TERMS_ARXIV
+    case "stackoverflow":
+      return webFetchResultWords.TERMS_STACKOVERFLOW
   }
-  return ""
+  return webResultText.raw("")
 }
 
 function interval(source: string): int {
@@ -297,7 +306,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
   const key = `structured:${source}`
   const wait = fetchPacing.turn(key, interval(source))
   if (wait > 0) {
-    fail fetchErrors.FetchRefused { code: 429, message: prompts.structuredCooling(label(source), (wait + 999) / 1000) }
+    fail fetchErrors.FetchRefused { code: 429, message: fetchResultText.structuredCooling(label(source), (wait + 999) / 1000) }
   }
   let headers: Map<string, string> = { Accept: accept, "User-Agent": webUserAgent.webUserAgent() }
   if (source == "github") {
@@ -323,11 +332,11 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
     }
     if (next != "" && fetchTransport.permittedFetchRedirect(apiUrl, next)) {
       if (redirects >= MAX_API_REDIRECTS) {
-        fail fetchErrors.FetchRefused { code: status, message: prompts.structuredTooManyRedirects(label(source), MAX_API_REDIRECTS) }
+        fail fetchErrors.FetchRefused { code: status, message: fetchResultText.structuredTooManyRedirects(label(source), MAX_API_REDIRECTS) }
       }
       return fetchApiEndpoint(source, next, accept, mode, redirects + 1)
     }
-    fail fetchErrors.FetchRefused { code: status, message: prompts.structuredRedirected(label(source), status, nextHost) }
+    fail fetchErrors.FetchRefused { code: status, message: fetchResultText.structuredRedirected(label(source), status, nextHost) }
   }
   if (status == 429 || status == 503 || status == 403) {
     let retry = fetchTransport.header(response.headers, "retry-after")
@@ -337,7 +346,7 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
       retry = `${left > 1 ? left : 1}`
     }
     const delay = fetchPacing.refuse(key, retry, clock.now())
-    fail fetchErrors.FetchRefused { code: status, message: prompts.structuredLimited(label(source), status, (delay + 999) / 1000) }
+    fail fetchErrors.FetchRefused { code: status, message: fetchResultText.structuredLimited(label(source), status, (delay + 999) / 1000) }
   }
   if (status == 404 && mode != "optional") {
     return fallThrough(false)
@@ -346,13 +355,13 @@ function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: 
     if (mode == "optional") {
       return fallThrough(false)
     }
-    fail fetchErrors.FetchRefused { code: status, message: prompts.structuredCannotServe(label(source), status) }
+    fail fetchErrors.FetchRefused { code: status, message: fetchResultText.structuredCannotServe(label(source), status) }
   }
   if (response.body.length > MAX_API_BYTES) {
     if (mode != "required") {
       return fallThrough(true)
     }
-    fail fetchErrors.FetchRefused { code: 413, message: prompts.structuredOversize(label(source), MAX_API_BYTES) }
+    fail fetchErrors.FetchRefused { code: 413, message: fetchResultText.structuredOversize(label(source), MAX_API_BYTES) }
   }
   if (fetchPacing.remaining(key, clock.now()) == 0) {
     fetchPacing.answered(key)
@@ -368,19 +377,19 @@ function startsWithTag(text: string): bool {
 function parseJsonBody(source: string, res: ApiRead): Map<string, json.Value> fails fetchErrors.FetchRefused {
   const value = parseJsonArrayOrObject(source, res)
   if (value == null || value.kind != "map") {
-    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredShape(label(source)) }
+    fail fetchErrors.FetchRefused { code: 502, message: fetchResultText.structuredShape(label(source)) }
   }
   return value.map
 }
 
 function parseJsonArrayOrObject(source: string, res: ApiRead): json.Value fails fetchErrors.FetchRefused {
   if (res.contentType.includes("text/html") || startsWithTag(res.text)) {
-    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredHtml(label(source)) }
+    fail fetchErrors.FetchRefused { code: 502, message: fetchResultText.structuredHtml(label(source)) }
   }
   try {
     return json.parse(res.text)
   } catch (e: json.BadJson | json.Mismatch) {
-    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredBadJson(label(source)) }
+    fail fetchErrors.FetchRefused { code: 502, message: fetchResultText.structuredBadJson(label(source)) }
   }
 }
 
@@ -811,7 +820,7 @@ function arxiv(target: Target): fetchContent.FetchedContent | null uses files, s
     return null
   }
   if (tagBody(res.text, "feed", 0) == null && !res.text.toLowerCase().includes("<feed")) {
-    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredNoFeed(label("arxiv")) }
+    fail fetchErrors.FetchRefused { code: 502, message: fetchResultText.structuredNoFeed(label("arxiv")) }
   }
   const entry = tagBody(res.text, "entry", 0)
   if (entry == null) {
@@ -966,7 +975,7 @@ function stackoverflow(target: Target): fetchContent.FetchedContent | null uses 
   const errorId = at(qBody, "error_id")
   if (errorId != null) {
     const why = str(at(qBody, "error_message")) == "" ? (num(errorId) == "" ? str(errorId) : num(errorId)) : str(at(qBody, "error_message"))
-    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredRefused(label("stackoverflow"), why) }
+    fail fetchErrors.FetchRefused { code: 502, message: fetchResultText.structuredRefused(label("stackoverflow"), why) }
   }
   const items = maps(at(qBody, "items"))
   if (items.length == 0) {

@@ -35,7 +35,7 @@ function metadataHost(hostname: string): bool {
 function metadataSafeAddresses(url: webUrl.Url) fails fetchErrors.FetchRefused {
   const host = bare(url.hostname)
   if (metadataHost(host)) {
-    fail fetchErrors.FetchRefused { code: 403, message: prompts.webFetchMetadataRefused(host) }
+    fail fetchErrors.FetchRefused { code: 403, message: fetchResultText.webFetchMetadataRefused(host) }
   }
 }
 
@@ -44,5 +44,5 @@ function metadataRefusal(raw: string): string {
   if (url == null) {
     return ""
   }
-  return metadataHost(url.hostname) ? prompts.webFetchMetadataRefused(bare(url.hostname)) : ""
+  return metadataHost(url.hostname) ? fetchResultText.webFetchMetadataRefused(bare(url.hostname)).today : ""
 }

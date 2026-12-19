@@ -39,7 +39,7 @@ function safe(address: string) fails Failed {
     fail Failed { message: "Invalid URL", refusal: false }
   }
   privateHost.metadataSafeAddresses(url) catch (e: fetchErrors.FetchRefused) {
-    fail Failed { message: e.message, refusal: false }
+    fail Failed { message: e.message.today, refusal: false }
   }
 }
 

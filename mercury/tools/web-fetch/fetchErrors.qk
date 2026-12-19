@@ -1,4 +1,4 @@
-failure FetchRefused { code: int, message: string }
+failure FetchRefused { code: int, message: resultText.Pair }
 
 const DNS_CODES = regex.compile("ENOTFOUND|EAI_AGAIN", "")
 const RESET_CODES = regex.compile("ECONNRESET|EPIPE|UND_ERR_SOCKET", "")
@@ -18,10 +18,15 @@ function reasonCode(reason: string): string {
   return regex.test(REASON_CODE, reason) ? reason.slice(0, reason.indexOf(":")) : ""
 }
 
-function egress(domain: string): string {
+function egress(domain: string): resultText.Pair {
+  const message = fetchResultText.webFetchEgressBlocked(domain)
+  return { today: blocked(domain, message.today), text: blocked(domain, message.text) }
+}
+
+function blocked(domain: string, message: string): string {
   let out: Map<string, json.Value> = new Map()
   out.set("error_type", { kind: "string", string: "EGRESS_BLOCKED" })
   out.set("domain", { kind: "string", string: domain })
-  out.set("message", { kind: "string", string: prompts.webFetchEgressBlocked(domain) })
+  out.set("message", { kind: "string", string: message })
   return json.stringify({ kind: "map", map: out })
 }

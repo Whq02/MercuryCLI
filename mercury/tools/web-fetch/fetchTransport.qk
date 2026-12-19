@@ -17,7 +17,7 @@ type Fetched = {
 
 type Robots = { rules: string, at: int }
 
-failure Egress { message: string }
+failure Egress { message: resultText.Pair }
 
 let robotsCache: Map<string, Robots> = new Map()
 
@@ -38,8 +38,8 @@ door function robotsKeep(origin: string, rules: string, now: int) {
   robotsCache.set(origin, { rules, at: now })
 }
 
-function readerDecision(url: webUrl.Url): string {
-  return privateHost.isPrivateReaderHost(url.hostname) ? prompts.webFetchReaderPrivate(prompts.WEB_FETCH_PRIVATE_ADDRESS_RULE.toLowerCase()) : prompts.WEB_FETCH_READER_NOT_FAILURES
+function readerDecision(url: webUrl.Url): resultText.Pair {
+  return privateHost.isPrivateReaderHost(url.hostname) ? webFetchResultWords.PRIVATE : webFetchResultWords.READER_NOT_FAILURES
 }
 
 function hostKey(url: webUrl.Url): string {
@@ -50,8 +50,8 @@ function seconds(ms: int): int {
   return (ms + 999) / 1000
 }
 
-function cooling(url: webUrl.Url, wait: int): string {
-  return prompts.webFetchCooling(seconds(wait), readerDecision(url))
+function cooling(url: webUrl.Url, wait: int): resultText.Pair {
+  return fetchResultText.webFetchCooling(seconds(wait), readerDecision(url))
 }
 
 function withoutWww(host: string): string {
@@ -94,24 +94,24 @@ function checkRobots(url: webUrl.Url, until: int) uses files, shell, network, cl
     try {
       response = fetchPageUntil(`${origin}/robots.txt`, true, 0, until)
     } catch (e: fetchErrors.FetchRefused) {
-      fail fetchErrors.FetchRefused { code: e.code, message: prompts.webFetchRobotsUnverified(e.message) }
+      fail fetchErrors.FetchRefused { code: e.code, message: fetchResultText.webFetchRobotsUnverified(e.message) }
     }
     if (response.redirect) {
-      fail fetchErrors.FetchRefused { code: response.status, message: prompts.webFetchRobotsRedirect(readerDecision(url)) }
+      fail fetchErrors.FetchRefused { code: response.status, message: fetchResultText.webFetchRobotsRedirect(readerDecision(url)) }
     }
     if (response.status == 404 || response.status == 410) {
       rules = ""
     } else {
       const text = utf8.repair(response.body)
       if (looksLikePage(text)) {
-        fail fetchErrors.FetchRefused { code: 503, message: prompts.webFetchRobotsPage(readerDecision(url)) }
+        fail fetchErrors.FetchRefused { code: 503, message: fetchResultText.webFetchRobotsPage(readerDecision(url)) }
       }
       rules = text
     }
     robotsKeep(origin, rules, clock.now())
   }
   if (!robots.robotsAllows(rules, url)) {
-    fail fetchErrors.FetchRefused { code: 403, message: prompts.WEB_FETCH_ROBOTS_DISALLOWS }
+    fail fetchErrors.FetchRefused { code: 403, message: webFetchResultWords.ROBOTS_DISALLOWS }
   }
 }
 
@@ -135,10 +135,10 @@ function fetchPage(raw: string, robots: bool, depth: int): Fetched uses files, s
 function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetched uses files, shell, network, clock, random fails fetchErrors.FetchRefused | Egress {
   const url = webUrl.parse(raw)
   if (url == null) {
-    fail Egress { message: prompts.WEB_FETCH_INVALID_URL }
+    fail Egress { message: webFetchResultWords.INVALID_URL }
   }
   if (depth > 10) {
-    fail fetchErrors.FetchRefused { code: 508, message: prompts.webFetchTooManyRedirects(readerDecision(url)) }
+    fail fetchErrors.FetchRefused { code: 508, message: fetchResultText.webFetchTooManyRedirects(readerDecision(url)) }
   }
   const key = hostKey(url)
   const left = fetchPacing.remaining(key, clock.now())
@@ -156,7 +156,7 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
   const href = webUrl.href(url)
   const timeoutMs = until == 0 ? 60000 : until - clock.now()
   if (timeoutMs <= 0) {
-    fail fetchErrors.FetchRefused { code: 0, message: fetchErrors.networkFailureClass("ETIMEDOUT") }
+    fail fetchErrors.FetchRefused { code: 0, message: webResultText.raw(fetchErrors.networkFailureClass("ETIMEDOUT")) }
   }
   let response: network.Response = { status: 0, headers: new Map(), body: "" }
   let cause = ""
@@ -167,7 +167,7 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
     }
   } catch (e: network.TimedOut) {
     if (until != 0) {
-      fail fetchErrors.FetchRefused { code: 0, message: fetchErrors.networkFailureClass("ETIMEDOUT") }
+      fail fetchErrors.FetchRefused { code: 0, message: webResultText.raw(fetchErrors.networkFailureClass("ETIMEDOUT")) }
     }
     cause = fetchErrors.networkFailureClass("ETIMEDOUT")
   } catch (e: network.Closed) {
@@ -179,31 +179,31 @@ function fetchPageUntil(raw: string, robots: bool, depth: int, until: int): Fetc
   }
   if (cause != "") {
     const delay = fetchPacing.refuse(key, "", clock.now())
-    fail fetchErrors.FetchRefused { code: 0, message: prompts.webFetchCouldNotFetch(robots, cause, readerDecision(url), seconds(delay)) }
+    fail fetchErrors.FetchRefused { code: 0, message: fetchResultText.webFetchCouldNotFetch(robots, cause, readerDecision(url), seconds(delay)) }
   }
   const status = response.status
   if (status == 403 && header(response.headers, "x-proxy-error") == "blocked-by-allowlist") {
     fail Egress { message: fetchErrors.egress(url.hostname) }
   }
   if (status == 402) {
-    fail fetchErrors.FetchRefused { code: status, message: prompts.webFetchPaywalled(readerDecision(url)) }
+    fail fetchErrors.FetchRefused { code: status, message: fetchResultText.webFetchPaywalled(readerDecision(url)) }
   }
   if (status == 403 || status == 406 || status == 429 || status >= 500) {
     const delay = fetchPacing.refuse(key, header(response.headers, "retry-after"), clock.now())
-    fail fetchErrors.FetchRefused { code: status, message: prompts.webFetchBackoff(status, seconds(delay), readerDecision(url)) }
+    fail fetchErrors.FetchRefused { code: status, message: fetchResultText.webFetchBackoff(status, seconds(delay), readerDecision(url)) }
   }
   if ((status < 200 || status >= 300) && !REDIRECT_STATUSES.includes(status) && !(robots && (status == 404 || status == 410))) {
-    fail fetchErrors.FetchRefused { code: status, message: prompts.webFetchCannotServe(status, readerDecision(url)) }
+    fail fetchErrors.FetchRefused { code: status, message: fetchResultText.webFetchCannotServe(status, readerDecision(url)) }
   }
   fetchPacing.answered(key)
   if (REDIRECT_STATUSES.includes(status)) {
     const location = header(response.headers, "location")
     if (location == "") {
-      fail fetchErrors.FetchRefused { code: status, message: prompts.webFetchNoDestination(readerDecision(url)) }
+      fail fetchErrors.FetchRefused { code: status, message: fetchResultText.webFetchNoDestination(readerDecision(url)) }
     }
     const target = webUrl.resolve(location, url)
     if (target == null) {
-      fail fetchErrors.FetchRefused { code: status, message: prompts.webFetchBadDestination(readerDecision(url)) }
+      fail fetchErrors.FetchRefused { code: status, message: fetchResultText.webFetchBadDestination(readerDecision(url)) }
     }
     privateHost.metadataSafeAddresses(target)
     const next = webUrl.href(target)

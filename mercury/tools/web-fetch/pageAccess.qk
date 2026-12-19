@@ -1,14 +1,14 @@
-function pageAccessNotice(html: string): string {
+function pageAccessNotice(html: string): resultText.Pair | null {
   if (paywalled(html)) {
-    return prompts.PAYWALL_MESSAGE
+    return webFetchResultWords.PAYWALL_MESSAGE
   }
   if (freeNo(html)) {
-    return prompts.PAYWALL_MESSAGE
+    return webFetchResultWords.PAYWALL_MESSAGE
   }
   if (challenged(html)) {
-    return prompts.WEB_FETCH_BROWSER_CHALLENGE
+    return webFetchResultWords.BROWSER_CHALLENGE
   }
-  return ""
+  return null
 }
 
 function paywalled(html: string): bool {

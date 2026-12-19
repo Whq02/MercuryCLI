@@ -2,7 +2,7 @@ const BATCH_PAGE_BYTES = 38000
 const BATCH_ROW_LIMIT_BYTES = 43900
 const BATCH_ROW_SLICE_BYTES = 43700
 
-type FetchResult = { bytes: int, code: int, codeText: string, result: string, durationMs: int, url: string }
+type FetchResult = { bytes: int, code: int, codeText: string, result: resultText.Pair, durationMs: int, url: string }
 
 type Single = { url: string, from: int, prompt: string }
 
@@ -24,31 +24,31 @@ function fetchSingle(input: Single, maxPageBytes: int): FetchResult uses files, 
   const moved = got.redirect
   if (moved != null) {
     const phrase = redirectPhrase(moved.status)
-    const clause = prompts.webFetchRedirectClause(input.prompt == "" ? "" : json.stringify({ kind: "string", string: input.prompt }))
-    const result = prompts.webFetchRedirect(moved.originalUrl, moved.redirectUrl, moved.status, phrase, clause)
-    return { bytes: result.length, code: moved.status, codeText: phrase, result, durationMs: clock.now() - startTime, url: input.url }
+    const clause = fetchResultText.webFetchRedirectClause(input.prompt == "" ? "" : json.stringify({ kind: "string", string: input.prompt }))
+    const result = fetchResultText.webFetchRedirect(moved.originalUrl, moved.redirectUrl, moved.status, phrase, clause)
+    return { bytes: result.today.length, code: moved.status, codeText: phrase, result, durationMs: clock.now() - startTime, url: input.url }
   }
   const page = got.page
   if (page.persistedPath != "") {
-    const kind = page.contentType.includes("application/pdf") ? "PDF" : prompts.webFetchBinaryKind(page.contentType)
-    let lines = [prompts.webFetchSource(input.url), prompts.webFetchSaved(kind, textFormat.formatFileSize(page.persistedSize), page.persistedPath)]
+    const kind = page.contentType.includes("application/pdf") ? webResultText.raw("PDF") : fetchResultText.webFetchBinaryKind(page.contentType)
+    let lines = [fetchResultText.webFetchSource(input.url), fetchResultText.webFetchSaved(kind, textFormat.formatFileSize(page.persistedSize), page.persistedPath)]
     if (page.content != "") {
-      lines.push(prompts.WEB_CONTENT_NOTICE)
-      lines.push(normaliseForMatch.normaliseForMatch(page.content))
+      lines.push(webResultWords.WEB_CONTENT_NOTICE)
+      lines.push(webResultText.raw(normaliseForMatch.normaliseForMatch(page.content)))
     } else {
-      lines.push(page.notice == "" ? prompts.WEB_FETCH_TEXT_NOT_EXTRACTED : page.notice)
+      lines.push(page.notice.today == "" ? webFetchResultWords.TEXT_NOT_EXTRACTED : page.notice)
     }
-    return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: lines.join("\n"), durationMs: clock.now() - startTime, url: input.url }
+    return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: webResultText.join(lines, "\n"), durationMs: clock.now() - startTime, url: input.url }
   }
   const normalized = normaliseForMatch.normaliseForMatch(page.content)
   const slice = pageBudget.pageSlice(normalized, input.from, maxPageBytes)
-  const body = input.prompt == "" ? slice.text : fetchContent.applyPromptToMarkdown(input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
-  let head = [prompts.webFetchSource(input.url), prompts.WEB_CONTENT_NOTICE]
-  if (page.notice != "") {
-    head.push(`[${page.notice}]`)
+  const body = input.prompt == "" ? webResultText.raw(slice.text) : fetchContent.applyPromptToMarkdown(input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url))
+  let head = [fetchResultText.webFetchSource(input.url), webResultWords.WEB_CONTENT_NOTICE]
+  if (page.notice.today != "") {
+    head.push({ today: `[${page.notice.today}]`, text: `[${page.notice.text}]` })
   }
   head.push(slice.notice)
-  return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: `${head.join("\n")}\n\n${body}`, durationMs: clock.now() - startTime, url: input.url }
+  return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: webResultText.join([webResultText.join(head, "\n"), body], "\n\n"), durationMs: clock.now() - startTime, url: input.url }
 }
 
 function text(value: json.Value): string {
@@ -59,8 +59,8 @@ function whole(value: json.Value): int {
   return value != null && value.kind == "int" ? value.int : 0
 }
 
-function refusedRow(url: string, code: int, message: string, durationMs: int): FetchResult {
-  return { bytes: 0, code, codeText: prompts.WEB_FETCH_NOT_FETCHED, result: `${prompts.webFetchSource(url)}\n${message}`, durationMs, url }
+function refusedRow(url: string, code: int, message: resultText.Pair, durationMs: int): FetchResult {
+  return { bytes: 0, code, codeText: prompts.WEB_FETCH_NOT_FETCHED, result: webResultText.join([fetchResultText.webFetchSource(url), message], "\n"), durationMs, url }
 }
 
 function shaped(r: FetchResult): json.Value {
@@ -68,7 +68,7 @@ function shaped(r: FetchResult): json.Value {
   out.set("bytes", { kind: "int", int: r.bytes })
   out.set("code", { kind: "int", int: r.code })
   out.set("codeText", { kind: "string", string: r.codeText })
-  out.set("result", { kind: "string", string: r.result })
+  out.set("result", { kind: "string", string: r.result.today })
   out.set("durationMs", { kind: "int", int: r.durationMs })
   out.set("url", { kind: "string", string: r.url })
   return { kind: "map", map: out }
@@ -83,13 +83,13 @@ function answered(use: tool.Use, r: FetchResult, rows: FetchResult[]): dialog.Pa
     }
     output.map.set("results", { kind: "list", list })
   }
-  return { ...dialog.result(use.id, r.result, false), toolUseResult: output }
+  return { ...dialog.result(use.id, r.result.today, false, resultText.changed(r.result.today, r.result.text)), toolUseResult: output }
 }
 
-function validateInput(given: json.Value, _use: tool.Use): string {
+function validateInput(given: json.Value, _use: tool.Use): tool.Validation {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   if ((args.get("url") == null) == (args.get("urls") == null)) {
-    return prompts.toolErrorIssues(WebFetchTool.WEB_FETCH_TOOL_NAME, [prompts.WEB_FETCH_URL_OR_URLS])
+    return webResultText.validation(webFetchResultWords.URL_OR_URLS)
   }
   return ""
 }
@@ -177,12 +177,12 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       }
       const decision = toolExecution.canUseTool(WebFetchTool.TOOL, { kind: "map", map: item }, { ...use, id: `${use.id == "" ? "webfetch" : use.id}-${index + 1}` })
       if (decision.behavior != "allow") {
-        rows.push(refusedRow(url, 0, decision.message != "" ? decision.message : prompts.WEB_FETCH_BATCH_NEEDS_PERMISSION, 0))
+        rows.push(refusedRow(url, 0, decision.message != "" ? webResultText.raw(decision.message) : webFetchResultWords.BATCH_NEEDS_PERMISSION, 0))
         continue
       }
       const approved = decision.updatedInput ?? { kind: "map", map: item }
       const approvedUrl = wirecore.text(approved, "url")
-      let row = refusedRow(approvedUrl, 0, "", 0)
+      let row = refusedRow(approvedUrl, 0, webResultText.raw(""), 0)
       try {
         row = fetchSingle({ url: approvedUrl, from: whole(wirecore.at(approved, "from")), prompt: wirecore.text(approved, "prompt") }, BATCH_PAGE_BYTES)
       } catch (e: fetchErrors.FetchRefused) {
@@ -192,9 +192,11 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       } catch (e: pageBudget.PageRange) {
         row = refusedRow(approvedUrl, 0, e.message, clock.now() - callStart)
       }
-      if (row.result.length > BATCH_ROW_LIMIT_BYTES) {
+      if (row.result.today.length > BATCH_ROW_LIMIT_BYTES) {
         try {
-          row = { ...row, result: `${pageBudget.pageSlice(row.result, 0, BATCH_ROW_SLICE_BYTES).text}\n${prompts.WEB_FETCH_BATCH_TRUNCATION_LINE}` }
+          const today = pageBudget.pageSlice(row.result.today, 0, BATCH_ROW_SLICE_BYTES).text
+          const text = pageBudget.pageSlice(row.result.text, 0, BATCH_ROW_SLICE_BYTES).text
+          row = { ...row, result: webResultText.join([{ today, text }, webFetchResultWords.BATCH_TRUNCATION_LINE], "\n") }
         } catch (e: pageBudget.PageRange) {
         }
       }
@@ -208,15 +210,15 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       }
     }
     let bytes = 0
-    let results: string[] = []
+    let results: resultText.Pair[] = []
     for (const row of rows) {
       bytes += row.bytes
       results.push(row.result)
     }
-    return answered(use, { bytes, code: summary.code, codeText: summary.codeText, result: results.join("\n\n"), durationMs: clock.now() - callStart, url: summary.url }, rows)
+    return answered(use, { bytes, code: summary.code, codeText: summary.codeText, result: webResultText.join(results, "\n\n"), durationMs: clock.now() - callStart, url: summary.url }, rows)
   } catch (e: fetchTransport.Egress) {
-    fail tools.Refused { why: e.message }
+    fail tools.Refused { why: e.message.today, modelWhy: e.message.text }
   } catch (e: pageBudget.PageRange) {
-    fail tools.Refused { why: e.message }
+    fail tools.Refused { why: e.message.today, modelWhy: e.message.text }
   }
 }
