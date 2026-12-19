@@ -920,7 +920,9 @@ function encode(code: int): string {
   return String.fromCharCode(0xf0 | (code >> 18)) + String.fromCharCode(0x80 | ((code >> 12) & 0x3f)) + middle + tail
 }
 
-function runeSize(text: string, at: int): int {
+function runeSize(text: string, at: int): int
+  requires at >= 0 && at < text.length
+{
   const c = text.charCodeAt(at)
   if (c < 0x80) return 1
   const size = c < 0xc2 || c > 0xf4 ? 0 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4
@@ -935,7 +937,9 @@ function runeSize(text: string, at: int): int {
   return i == size ? size : 0
 }
 
-function runeAt(text: string, at: int, size: int): int {
+function runeAt(text: string, at: int, size: int): int
+  requires at >= 0 && at + size <= text.length
+{
   let n = size == 1 ? text.charCodeAt(at) : text.charCodeAt(at) & (0x7f >> size)
   for (let i = 1; i < size; i += 1) n = (n << 6) | (text.charCodeAt(at + i) & 0x3f)
   return n
