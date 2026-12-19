@@ -146,6 +146,9 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road, domain: P
 }
 
 door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
+  if (request.history.some(turn => turn.parts.some(part => part.kind == "document"))) {
+    request = { ...request, pdfSupported: target.family != "local" && factsCapabilities.modelSupportsPDF(request.model) }
+  }
   const relay = relayArm.armedRelay()
   if (relay != null) {
     return driver.relayed(request, target, relay, files.build(), streamWindows(target, request))

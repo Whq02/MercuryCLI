@@ -87,7 +87,7 @@ function body(r: dialog.Request): string fails dialog.Fault {
           json.quote(part.text, out)
           out.push("}}}")
         case "document": {
-          const data = pdfBlock.pdfBlockData(part)
+          const data = r.pdfSupported == true ? pdfBlock.pdfBlockData(part) : null
           if (data == null) {
             out.push(comma + '{"text":"[document]"}')
           } else {

@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, readSync, rmSync, writeFileSync, 
 import { dirname, extname, join, resolve, posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { execFile } from 'node:child_process'
-import { strFromU8, strToU8, zipSync } from 'fflate'
-import { marked } from 'marked'
+import * as engines from './engines.bundle.mjs'
+const { strFromU8, strToU8, zipSync, marked } = engines
 
 function receive() {
   const one = Buffer.alloc(1)
@@ -266,7 +266,7 @@ function readEntries(bytes) {
 }
 async function openDocumentArchive(bytes) {
     const entries = readEntries(bytes);
-    const { DOMParser, XMLSerializer } = await import('@xmldom/xmldom');
+    const { DOMParser, XMLSerializer } = await engines.xml();
     function parseXml(xml) {
         if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('Document XML must not contain a document type or entity declaration');
         const errors = [];
@@ -327,7 +327,7 @@ async function openDocumentArchive(bytes) {
     };
 }
 async function createWorkbook() {
-    const { default: excel } = await import('exceljs/lib/exceljs.bare.js');
+    const { default: excel } = await engines.excel();
     return new excel.Workbook();
 }
 async function loadImages(blocks, io) {
@@ -373,7 +373,7 @@ async function documentHtml(input, blocks, io) {
 }
 async function buildDocxBody(blocks, io) {
     const images = await loadImages(blocks, io);
-    const { FootnoteReferenceRun, HeadingLevel, ImageRun, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun } = await import('docx');
+    const { FootnoteReferenceRun, HeadingLevel, ImageRun, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun } = await engines.docx();
     const notes = new Map();
     function docxRuns(text) {
         const runs = [];
@@ -480,7 +480,7 @@ async function buildDocxBody(blocks, io) {
     };
 }
 async function createDocx(input, blocks, io) {
-    const { Document, Footer, Header, Packer, PageNumber, Paragraph, PatchType, TextRun, patchDocument } = await import('docx');
+    const { Document, Footer, Header, Packer, PageNumber, Paragraph, PatchType, TextRun, patchDocument } = await engines.docx();
     if (input.template) {
         if (blocks.length || input.header || input.footer || input.titlePage) throw new Error('Template creation uses replacements; append a section in a separate call');
         const patches = Object.fromEntries(Object.entries(input.replacements ?? {}).map(([key, text])=>[
@@ -583,7 +583,7 @@ function wrap(text, font, size, width) {
     return lines;
 }
 async function plainPdf(input, blocks, io) {
-    const { PDFDocument, StandardFonts } = await import('pdf-lib');
+    const { PDFDocument, StandardFonts } = await engines.pdf();
     const pdf = await PDFDocument.create();
     if (input.metadata?.title) pdf.setTitle(input.metadata.title);
     if (input.metadata?.author) pdf.setAuthor(input.metadata.author);
@@ -694,7 +694,7 @@ async function createDocument(input, io) {
         const printed = await printDocument(await documentHtml(input, blocks, io), input, io.owner, io.signal);
         bytes = printed ?? await plainPdf(input, blocks, io);
         if (printed && input.metadata) {
-            const { PDFDocument } = await import('pdf-lib');
+            const { PDFDocument } = await engines.pdf();
             const pdf = await PDFDocument.load(printed);
             if (input.metadata.title !== undefined) pdf.setTitle(input.metadata.title);
             if (input.metadata.author !== undefined) pdf.setAuthor(input.metadata.author);
@@ -762,7 +762,7 @@ async function createDocument(input, io) {
         bytes = new Uint8Array(await book.xlsx.writeBuffer());
         road = 'exceljs';
     } else if (format === '.pptx') {
-        const { default: Presentation } = await import('pptxgenjs');
+        const { default: Presentation } = await engines.pptx();
         const deck = new Presentation();
         deck.layout = 'LAYOUT_WIDE';
         deck.author = input.metadata?.author ?? '';
@@ -885,7 +885,7 @@ async function createDocument(input, io) {
     };
 }
 async function pdfStructure(bytes) {
-    const { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } = await import('pdf-lib');
+    const { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } = await engines.pdf();
     const pdf = await PDFDocument.load(bytes);
     const outline = [];
     const visited = new Set();
@@ -955,7 +955,7 @@ function pdfMetadata(pdf, input) {
     if (input.metadata?.keywords !== undefined) pdf.setKeywords(input.metadata.keywords);
 }
 async function handlePdf(input, io) {
-    const { PDFDocument, degrees } = await import('pdf-lib');
+    const { PDFDocument, degrees } = await engines.pdf();
     if (input.op === 'merge') {
         if (!input.sources?.length || !input.output) throw new Error('merge requires sources and output');
         const merged = await PDFDocument.create();
@@ -1006,7 +1006,7 @@ async function handlePdf(input, io) {
     };
 }
 async function htmlMarkdown(html) {
-    const { default: TurndownService } = await import('turndown');
+    const { default: TurndownService } = await engines.turndown();
     const turndown = new TurndownService({
         headingStyle: 'atx',
         codeBlockStyle: 'fenced'
@@ -1076,7 +1076,7 @@ async function sourceBlocks(source, bytes, io) {
     }
     let markdown, road, warnings;
     if (ext === '.docx') {
-        const { default: mammoth } = await import('mammoth');
+        const { default: mammoth } = await engines.mammoth();
         const converted = await mammoth.convertToHtml({
             buffer: bytes
         }, {
@@ -1213,7 +1213,7 @@ async function appendDocx(input, bytes, io) {
     body.insertBefore(paragraph, section ?? null);
     archive.setXmlPart('word/document.xml', doc);
     const { children, footnotes } = await buildDocxBody(contentBlocks(input), io);
-    const { patchDocument, PatchType } = await import('docx');
+    const { patchDocument, PatchType } = await engines.docx();
     const result = await patchDocument({
         data: archive.pack(),
         outputType: 'uint8array',

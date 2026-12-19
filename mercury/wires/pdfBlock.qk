@@ -1,0 +1,6 @@
+function pdfBlockData(part: dialog.Part): string | null {
+  if (part.kind != "document" || part.media != "application/pdf" || part.data == "") {
+    return null
+  }
+  return part.data
+}

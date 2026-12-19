@@ -130,7 +130,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
             said.push(part.text)
           }
         case "document": {
-          const data = family == "mistral" && pictured ? pdfBlock.pdfBlockData(part) : null
+          const data = family == "mistral" && r.pdfSupported == true ? pdfBlock.pdfBlockData(part) : null
           if (data == null) said.push("[document]")
           else documents.push(`data:application/pdf;base64,${data}`)
         }

@@ -77,7 +77,7 @@ function encode(r: dialog.Request, variant: string, family: string): string {
           phase = ""
           gap = part.text != "" || turn.role == "assistant" ? "," : gap
         case "document": {
-          const data = first && !blind ? pdfBlock.pdfBlockData(part) : null
+          const data = first && r.pdfSupported == true ? pdfBlock.pdfBlockData(part) : null
           out.push(held > 0 ? "," : gap + USER)
           if (data == null) {
             put(out, '{"type":"input_text","text":', "[document]")
