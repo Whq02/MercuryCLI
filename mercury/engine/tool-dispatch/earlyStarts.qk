@@ -77,7 +77,7 @@ function take(seat: string, id: string): dialog.Part | null uses files, shell, s
 }
 
 function offerCall(seat: string, event: dialog.Event, usage: dialog.Usage | null) uses files, shell, screen, network, clock, random, secrets {
-  if (event.kind != "call_stop" || event.id == "") {
+  if (event.kind != "call_stop" || event.id == "" || worktreeReadiness.waiting(seat)) {
     return
   }
   const part = dialog.call(event.id, event.name, event.text == "" ? "{}" : event.text)

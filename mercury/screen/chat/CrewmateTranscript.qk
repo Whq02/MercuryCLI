@@ -51,6 +51,7 @@ function TranscriptSwap(state: AppStateStore.AppState): AppStateStore.AppState {
     live: streamToScreen.idle(),
     fold: null,
     notices: [],
+    shown: [],
     messages: { ...state.messages, expanded: true },
     crewmatePlate: { agent: crewmate.name, user: crewmateWords.operatorPlateName(crewmate.name) },
     queued: transcript.queued,

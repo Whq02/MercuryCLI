@@ -1,9 +1,16 @@
 function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target, halted: bool, turnId: string, roundID: string): dialog.Part[] uses files, shell, screen, network, clock, random, secrets {
   let results: dialog.Part[] = []
+  const seat = request.seat ?? ""
+  if (!halted && seat != "" && reply.parts.some(part => part.kind == "call")) {
+    const agent = crew.agentNamed(seat)
+    if (agent != null && agent.worktreePath != "") {
+      worktreeReadiness.worktreeReadyOf(agent.worktreePath)
+      halted = crew.halted(seat)
+    }
+  }
   if (!halted) {
     crew.launching(reply.parts, session.crew)
   }
-  const seat = request.seat ?? ""
   resultRoom.openResultRoomForRound(seat, request.model, request.history)
   const offeredNames = request.tools.map(t => t.name)
   let claimed: toolOrchestration.ClaimedCall[] = []

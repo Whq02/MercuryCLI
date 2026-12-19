@@ -1209,11 +1209,7 @@ function createCrewmateWorktree(slug: string, options: CrewmateWorktreeOptions):
     log(`worktree lock failed for ${created.worktreePath}: ${lock.stderr.trim()}`, "warn")
   }
   if (behindLaunch) {
-    const links = placeCheckoutFolders(root, created.worktreePath, baseFrom, false, rules, at == null)
-    if (links != null) {
-      setWorktreeHooksPath(root, created.worktreePath)
-      baseline.writeWorktreeSpawnTree(created.worktreePath, { prepared: false, placed: links }, true)
-    }
+    worktreeReadiness.holdToolsUntil({ root, path: created.worktreePath, base: baseFrom, rules, carry: at == null })
   }
   const prepareFailure = setUp.prepareFailure
   if (prepareFailure != null) {
