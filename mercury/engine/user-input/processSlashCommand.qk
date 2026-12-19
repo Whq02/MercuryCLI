@@ -69,7 +69,6 @@ function noticed(name: string, text: string): bool uses screen {
 }
 
 function painted(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
-  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: true }, text, chatting)
   return "done"
 }
@@ -78,24 +77,16 @@ function said(name: string, args: string, text: string, markdown: bool, mut chat
   if (noticed(name, text)) {
     return "done"
   }
-  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: !markdown }, text, chatting)
   return "done"
 }
 
 function answered(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
-  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "user", caveat: true, asWritten: true }, text, chatting)
   return "done"
 }
 
-function typedLine(name: string, args: string): string {
-  const said = args.trim()
-  return said == "" ? `/${name}` : `/${name} ${said}`
-}
-
 function failed(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
-  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stderrWrapped(text), answered: "system", caveat: true, asWritten: true }, text, chatting)
   return "done"
 }
@@ -110,11 +101,9 @@ function closed(name: string, args: string, text: string, display: "user" | "sys
     if (chat.screened() && dismissal) {
       return "done"
     }
-    chat.sentCommand(typedLine(name, args))
     kept({ kind: "command", at: clock.now(), echo, echoed: "system", said: stdoutWrapped(text), answered: "system", caveat: false, asWritten: !markdown }, text, chatting)
     return "done"
   }
-  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo, echoed: "user", said: stdoutWrapped(text), answered: "user", caveat: true, asWritten: !markdown }, text, chatting)
   return "done"
 }
