@@ -130,12 +130,12 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
   return status
 }
 
-function turn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
+function turn(target: route.Target, selector: string, allowed: bool, record: string, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   const note: startTurn.Begin = json.parse(begun)
   const modeNotice = attachmentDrain.modeNoticeParts()
   let request = briefed(selector, note.line)
   const past = transcriptsFold.recall(before)
-  let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn) }
+  let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn, record) }
   request.history = past.history
   filesReadInMessages.seedReadFileCache("", past.history)
   request.effort = note.effort ?? ""
@@ -146,7 +146,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     const started = promptHooks(note.parts, `${note.turn}`)
     if (started == null) {
       const nothing: dialog.Turn[] = []
-      return [...session.fold.notes, transcriptsWriter.ended(note.turn, 0, nothing, session.user, session.model)].join("\n")
+      return transcriptsWriter.ended(note.turn, 0, nothing, session.user, session.model)
     }
     const ended = shellTaskState.drain("")
     let parts: dialog.Part[] = []
@@ -167,7 +167,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
       }
     }
   }
-  return [...session.fold.notes, transcriptsWriter.ended(note.turn, status, request.history.slice(session.fold.recorded), session.user, session.model)].join("\n")
+  return transcriptsWriter.ended(note.turn, status, request.history.slice(session.fold.recorded), session.user, session.model)
 }
 
 function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {

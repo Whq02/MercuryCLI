@@ -59,6 +59,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (step == "end") {
         return 1
       }
+      makeRequest.flush(request, session, request.history.length)
       const planned = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
       const tailed = operatorRules.tailed({ ...request, history: planned }, session.rules)
       const override = state.maxOutputTokensOverride
@@ -142,6 +143,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
       }
       request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix })
+      makeRequest.flush(request, session, request.history.length)
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)
@@ -236,6 +238,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
+      makeRequest.flush(request, session, request.history.length)
       crew.spoken(session.crew, request.history)
       if (seat == "") {
         advisorRoads.advisorMainRound(request.history)

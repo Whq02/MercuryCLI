@@ -31,8 +31,8 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   return pick(target, selector, allowed, kept, found.text, begun, line)
 }
 
-door function keptTurn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn useChatSession.turn(target, selector, allowed, before, begun))
+door function keptTurn(target: route.Target, selector: string, allowed: bool, record: string, before: string, begun: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn useChatSession.turn(target, selector, allowed, record, before, begun))
 }
 
 door function turned(token: int): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
@@ -45,7 +45,7 @@ door function turned(token: int): string uses files, shell, screen, network, clo
 
 function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, before: string, begun: string, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
-    const ended = turned(keptTurn(target, selector, allowed, before, begun))
+    const ended = turned(keptTurn(target, selector, allowed, kept.record, before, begun))
     const note: transcriptEntries.Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
     if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended)) {
       return null

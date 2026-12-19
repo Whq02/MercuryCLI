@@ -13,17 +13,17 @@ type Turning = {
   ledger: foldLedger.FoldLedger | null,
   recorded: int,
   turn: int,
-  notes: string[]
+  record: string
 }
 
 type Decision = "go" | "again" | "end"
 
 function unrecorded(): Turning {
-  return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, ledger: null, recorded: 0, turn: 0, notes: [] }
+  return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, ledger: null, recorded: 0, turn: 0, record: "" }
 }
 
-function recalled(past: transcriptReader.Past, turn: int): Turning {
-  return { ...unrecorded(), entries: past.entries, now: past.now, rules: past.rules, asked: past.asked, ledger: past.ledger, recorded: past.history.length, turn }
+function recalled(past: transcriptReader.Past, turn: int, record: string): Turning {
+  return { ...unrecorded(), entries: past.entries, now: past.now, rules: past.rules, asked: past.asked, ledger: past.ledger, recorded: past.history.length, turn, record }
 }
 
 function opened(mut session: chat.Session, history: dialog.Turn[]) {
@@ -38,11 +38,17 @@ function opened(mut session: chat.Session, history: dialog.Turn[]) {
   }
 }
 
-function flush(request: dialog.Request, mut session: chat.Session, upTo: int) {
-  if (session.fold.turn > 0 && upTo > session.fold.recorded) {
-    session.fold.notes.push(transcriptsWriter.partNote(session.fold.turn, request.history.slice(session.fold.recorded, upTo), session.user, session.model))
+function flush(request: dialog.Request, mut session: chat.Session, upTo: int) uses files, shell, screen, clock, random {
+  if (upTo > session.fold.recorded && session.fold.record != "" && !transcriptsWriter.keep(session.fold.record, transcriptsWriter.partNote(session.fold.turn, request.history.slice(session.fold.recorded, upTo), session.user, session.model))) {
+    return
   }
   session.fold.recorded = max(session.fold.recorded, upTo)
+}
+
+function noted(session: chat.Session, note: string) uses files, shell, screen, clock, random {
+  if (session.fold.record != "") {
+    transcriptsWriter.keep(session.fold.record, note)
+  }
 }
 
 function notice(seat: string, text: string, at: int) uses screen {
@@ -71,7 +77,7 @@ function pruneSaving(history: dialog.Turn[], seat: string, now: int): int uses s
   return projected == null ? 0 : projected.tokensSaved
 }
 
-function planContext(mut request: dialog.Request, mut session: chat.Session, head: int, now: int): int uses shell, screen {
+function planContext(mut request: dialog.Request, mut session: chat.Session, head: int, now: int): int uses files, shell, screen, clock, random {
   const seat = request.seat ?? ""
   const pending = session.fold.pending
   const pressure = pending != null && pending.rung == "prune"
@@ -80,9 +86,7 @@ function planContext(mut request: dialog.Request, mut session: chat.Session, hea
   let cleared = 0
   if (projected != null) {
     flush(request, session, head)
-    if (session.fold.turn > 0) {
-      session.fold.notes.push(pruneToolResults.pruneNote(now, projected.replacements))
-    }
+    noted(session, pruneToolResults.pruneNote(now, projected.replacements))
     request.history = projected.messages
     freed = projected.tokensSaved
     cleared = projected.cleared
@@ -99,12 +103,7 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
   postFoldCleanup.runPostFoldCleanup(seat, result.history)
   const history = result.history
   const entries = result.entries
-  const lines = [foldResult.foldNote(now, result)]
-  if (session.fold.turn > 0) {
-    for (const line of lines) {
-      session.fold.notes.push(line)
-    }
-  }
+  noted(session, foldResult.foldNote(now, result))
   const openerAt = session.fold.openerAt
   session.fold.openerAt = carry.length > 0 ? history.length : openerAt >= result.folded ? openerAt - result.folded + 1 : result.ask.length > 0 ? 0 : -1
   session.fold.entries = entries

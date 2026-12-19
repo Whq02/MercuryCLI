@@ -37,9 +37,16 @@ function fault(record: string, line: string): string uses files, shell, clock, r
     const written = recordsOf(record, text, note) catch {
       return "the record is damaged"
     }
+    let batch: string[] = []
     for (const each of written) {
       const boundary = sealPart.isFoldBoundary(each)
       if (boundary != null) {
+        const refused = appended(record, batch)
+        if (refused != "") {
+          return refused
+        }
+        text += batch.map(row => `${row}\n`).join("")
+        batch = []
         const sealed = sealPart.sealHistoryPart(record, text, each, boundary) catch (e) {
           return e.message
         }
@@ -48,12 +55,24 @@ function fault(record: string, line: string): string uses files, shell, clock, r
           continue
         }
       }
-      files.note(record, each) catch {
-        files.NotFound => return "no such file or directory"
-        files.Denied => return "permission denied"
-      }
-      text += `${each}\n`
+      batch.push(each)
     }
+    const refused = appended(record, batch)
+    if (refused != "") {
+      return refused
+    }
+    text += batch.map(row => `${row}\n`).join("")
+  }
+  return ""
+}
+
+function appended(record: string, rows: string[]): string uses files {
+  if (rows.length == 0) {
+    return ""
+  }
+  files.note(record, rows.join("\n")) catch {
+    files.NotFound => return "no such file or directory"
+    files.Denied => return "permission denied"
   }
   return ""
 }
