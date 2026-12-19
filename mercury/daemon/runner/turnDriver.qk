@@ -85,6 +85,7 @@ function noticed(): string[] uses files {
 function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   runnerPorts.flying(turnId)
+  localWarm.cancelInFlight("a real turn takes the server")
   memorySwitchTurn.declareMemorySwitchMove()
   const live = runnerPorts.state()
   const target = live.target
