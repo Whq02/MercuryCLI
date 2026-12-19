@@ -35,7 +35,7 @@ function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLand
 
 const HOP = "route:hop"
 
-function hopInto(record: string) uses files, shell, screen, network, clock, random, secrets {
+function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files, shell, screen, network, clock, random, secrets {
   const opened = transcriptsPaths.sessionIdOf(record)
   if (opened != null) {
     if (focusedConnector.hasFocusedSession() && focusedConnector.focusedSessionId() != opened) {
@@ -47,7 +47,7 @@ function hopInto(record: string) uses files, shell, screen, network, clock, rand
     }
     processState.switchSession(opened)
   }
-  chat.hopTo(record)
+  chat.hopTo(record, kind)
   chat.hopDue(HOP)
 }
 
@@ -58,7 +58,7 @@ function seatWaitTick() uses files, shell, screen, network, clock, random, secre
     return
   }
   if (born.ok) {
-    hopInto(daemonConnector.recordPathOf(born.sessionId))
+    hopInto(daemonConnector.recordPathOf(born.sessionId), flips ? "bind" : "switch")
   } else if (flips) {
     couldNotStart(born.reason)
   }

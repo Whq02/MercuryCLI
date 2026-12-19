@@ -46,7 +46,7 @@ type Seed = { facts: seatProjections.SessionFactsV1 | null, completion: completi
 
 type Begun = { clientMessageId: string, provisionalId: string, sentAtMs: int }
 
-type Interrupted = { pressed: bool, hard: bool, sent: bool, at?: int }
+type InterruptPress = "idle" | "first" | "repeat"
 
 type AnswerSent = { id: string, askId: string, answer: connectorTypes.AskAnswerV1 }
 
@@ -1193,14 +1193,14 @@ door function withdrawLanded(id: string, clientMessageId: string, outcome: strin
   seats.set(id, seat)
 }
 
-door function interruptPressed(id: string, now: int): Interrupted {
+door function interrupt(id: string, now: int): InterruptPress uses files, shell, network, clock, random {
   let seat = seats.get(id)
   if (seat == null) {
-    return { pressed: false, hard: false, sent: false }
+    return "idle"
   }
   const running = seat.live.effective.inFlight || seat.asks.entries.length > 0
   if (!running) {
-    return { pressed: false, hard: false, sent: false }
+    return "idle"
   }
   let asksPart969 = seat.asks
   daemonAsks.dropAll(asksPart969)
@@ -1211,7 +1211,7 @@ door function interruptPressed(id: string, now: int): Interrupted {
   if (press == null) {
     seat.version += 1
     seats.set(id, seat)
-    return { pressed: true, hard: false, sent: false }
+    return "repeat"
   }
   if (!press.hard) {
     let tailPart977 = seat.tail
@@ -1221,7 +1221,8 @@ door function interruptPressed(id: string, now: int): Interrupted {
   }
   seat.version += 1
   seats.set(id, seat)
-  return { pressed: true, hard: press.hard, sent: true, at: seat.live.interruptPressedAtMs }
+  jobs.kept(spawn interruptDelivery(id, press.hard, seat.live.interruptPressedAtMs ?? now))
+  return press.hard ? "repeat" : "first"
 }
 
 door function interruptUndone(id: string, hard: bool, at: int) {
@@ -1280,21 +1281,6 @@ function resumeAgent(id: string, agentId: string, note: string | null): connecto
 function queuedWords(id: string): string[] {
   const seat = seatOf(id)
   return seat == null ? [] : sends.queuedWords(seat.sends)
-}
-
-type InterruptPress = "idle" | "first" | "repeat"
-
-function interrupt(id: string, now: int): InterruptPress uses files, shell, network, clock, random {
-  const pressed = interruptPressed(id, now)
-  if (!pressed.sent) {
-    return pressed.pressed ? "repeat" : "idle"
-  }
-  sendInterrupt(id, pressed.hard, pressed.at ?? now)
-  return pressed.hard ? "repeat" : "first"
-}
-
-door function sendInterrupt(id: string, hard: bool, at: int) uses files, shell, network, clock, random {
-  jobs.kept(spawn interruptDelivery(id, hard, at))
 }
 
 function interruptDelivery(id: string, hard: bool, at: int): int uses files, shell, network, clock, random {

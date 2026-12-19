@@ -25,11 +25,13 @@ type Act =
 
 let app: Screen | null = null
 
-let hop = ""
+type Hop = { record: string, kind: "bind" | "switch" }
+
+let hop: Hop | null = null
 
 let born = 0
 
-let inputStage: "unmounted" | "root" | "session" = "unmounted"
+let inputStage: "unmounted" | "root" | "binding" | "session" = "unmounted"
 
 let chatTarget: route.Target | null = null
 
@@ -47,17 +49,26 @@ door function inheritSurface() {
   fromSplash = true
 }
 
-let staying = false
+type WindowHandoff = { kind: "closed" } | { kind: "switch" } | { kind: "bind", window: Screen }
+
+let handoff: WindowHandoff = { kind: "closed" }
 
 door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell {
-  if (!staying && (!screen.isTerminal() || !oasisBg.takeTerminal(terminalLeave(keyboard)))) {
+  const prior = handoff
+  handoff = { kind: "closed" }
+  if (prior.kind == "bind") {
+    app = prior.window
+    born += 1
+    inputStage = "binding"
+    return true
+  }
+  if (prior.kind == "closed" && (!screen.isTerminal() || !oasisBg.takeTerminal(terminalLeave(keyboard)))) {
     return false
   }
-  if (!staying) {
+  if (prior.kind == "closed") {
     screen.write(entered(keyboard, capture, system, !fromSplash))
   }
   fromSplash = false
-  staying = false
   app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
   born += 1
   inputStage = "unmounted"
@@ -72,8 +83,8 @@ door function dressed(state: AppStateStore.AppState, now: int, stage: "root" | "
   if (app == null) {
     return false
   }
-  const start = inputStage == "unmounted"
-  if (inputStage == "root" && app.interacted != 0) {
+  const start = inputStage == "unmounted" || inputStage == "binding"
+  if ((inputStage == "root" || inputStage == "binding") && app.interacted != 0) {
     const current = app.state
     const composer = { ...current.composer, nextPasteId: max(current.composer.nextPasteId, state.composer.nextPasteId) }
     app.state = { ...state, composer, order: current.order, permissionMode: current.permissionMode, expandedView: current.expandedView, pointer: current.pointer, messages: current.messages, helm: current.helm, chrome: current.chrome }
@@ -127,9 +138,13 @@ door function repaint(now: int) uses screen, clock, files, shell {
 
 door function end(): string uses screen {
   const last = app == null ? "" : app.state.status
-  staying = app != null && hop != ""
-  if (!staying) {
+  if (app == null || hop == null) {
+    handoff = { kind: "closed" }
     oasisBg.finishTerminal()
+  } else if (hop.kind == "bind") {
+    handoff = { kind: "bind", window: app }
+  } else {
+    handoff = { kind: "switch" }
   }
   app = null
   return last
@@ -282,7 +297,7 @@ door function textPasted(text: string) {
 }
 
 door function draftDue(now: int, force: bool): promptDraft.PromptDraft | null {
-  if (app == null) {
+  if (app == null || hop?.kind == "bind") {
     return null
   }
   const print = pendingInput.fingerprint(app.state.composer)
@@ -711,17 +726,17 @@ door function hopDue(order: string) {
   }
 }
 
-door function hopTo(record: string) {
-  hop = record
+door function hopTo(record: string, kind: "bind" | "switch" = "switch") {
+  hop = record == "" ? null : { record, kind }
 }
 
 door function hopping(): bool {
-  return hop != ""
+  return hop != null
 }
 
 door function takeHop(): string {
-  const record = hop
-  hop = ""
+  const record = hop?.record ?? ""
+  hop = null
   return record
 }
 
@@ -786,7 +801,7 @@ door function popupOpen(view: string): bool {
 }
 
 door function held(): bool {
-  return app != null && app.away && hop == ""
+  return app != null && app.away && hop == null
 }
 
 door function untoast(key: string, now: int) {
@@ -846,7 +861,7 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
     governor.interrupt("")
     return -1
   }
-  if (hop != "" || inputStage == "unmounted") {
+  if (hop != null || inputStage == "unmounted" || inputStage == "binding") {
     return ChatKeys.leaving(app, bytes)
   }
   const wait = ChatKeys.advance(app, bytes, now)
