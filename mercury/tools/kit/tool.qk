@@ -10,6 +10,7 @@ type Tool = {
   name: string,
   aliases?: string[],
   description: string,
+  modelDescription?: string,
   schema: string,
   call: ((given: json.Value, use: Use) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError),
   validateInput?: ((given: json.Value, use: Use) => Validation uses files, shell, screen, network, clock, random, secrets fails FileError | ShellError | NetError),
@@ -60,7 +61,7 @@ function describe(t: Tool, model: string): string uses files, shell, clock fails
     return promptFor(model)
   }
   const prompt = t.prompt
-  return prompt == null ? t.description : prompt()
+  return prompt == null ? t.modelDescription ?? t.description : prompt()
 }
 
 function shape(t: Tool): string uses files, shell fails FileError | ShellError {
