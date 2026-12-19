@@ -125,7 +125,7 @@ function selfHosted(endpoint: compatEndpoints.CompatEndpoint, dialect: string, m
   const server = "the " + (dialect == "sglang" ? "SGLang" : localCatalogue.serverName(dialect) ?? "self-hosted") + " server at " + root
   const plan: ServerRead = { server, path, slot }
   return {
-    server, root, path, headers: headersOf(endpoint, null, false), slot, fenceMs, probeMs: SLOT_PROBE_MS,
+    server, root, path, headers: fetchDeadline.withFetchDefaults(headersOf(endpoint, null, false)), slot, fenceMs, probeMs: SLOT_PROBE_MS,
     stale: code => transportEvidence.isStaleSocketCode(code),
     failed: (code, error, timedOut) => unanswered(plan, code, error, timedOut),
     answer: (status, slots) => readSelfHostedLiveness(plan, status, slots),
