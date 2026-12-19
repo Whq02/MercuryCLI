@@ -48,7 +48,7 @@ function effortPopupOpeningLevel(target: route.Target | null, sessionEffort: str
     return modelEffort.FIRST_PARTY_DEFAULT_LEVEL
   }
   const applied = modelEffort.resolveEffortTruth(target, sessionEffort).wire
-  return effortLadder.isEffortLevel(applied) ? applied : modelEffort.FIRST_PARTY_DEFAULT_LEVEL
+  return applied == "" ? modelEffort.FIRST_PARTY_DEFAULT_LEVEL : applied
 }
 
 function effortPopupOpeningRow(rows: EffortPopupRow[], level: string): int {

@@ -72,7 +72,7 @@ function focusedEffortLabelOf(facts: connectorTypes.ModelFactsV1, effortValue: s
     return ""
   }
   const seat = facts.effort ?? ""
-  const stamped = effortLadder.isEffortLevel(seat) ? seat : ""
+  const stamped = effortLadder.requestedLevel(seat) ?? ""
   const sent = facts.effortSent
   if (facts.effectiveSource == "live" && sent != null) {
     return sent

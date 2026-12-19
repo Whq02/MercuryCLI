@@ -11,7 +11,7 @@ function notBuilt(what: string, waits: string): string {
 }
 
 function effortInvalid(value: string): string {
-  return effortLadder.normalizeEffortLevelString(value) == null ? effortLadder.parseCliEffortRefusal(value) : ""
+  return effortLadder.requestedLevel(value) == null ? effortLadder.parseCliEffortRefusal(value) : ""
 }
 
 function projectInvalid(value: string): string {

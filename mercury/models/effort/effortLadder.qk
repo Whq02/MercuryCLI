@@ -17,6 +17,11 @@ function normalizeEffortLevelString(input: string): string | null {
   return isEffortLevel(level) ? level : null
 }
 
+function requestedLevel(input: string): string | null {
+  const word = input.trim()
+  return word == "" ? null : normalizeEffortLevelString(word) ?? word
+}
+
 function parseCliEffortRefusal(input: string): string {
   return `Unrecognised effort level "${input}". Valid values: ${EFFORT_LEVELS.join(", ")}.`
 }

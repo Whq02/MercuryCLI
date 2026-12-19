@@ -70,7 +70,7 @@ function forwardEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: str
 }
 
 function setSessionEffort(sessionId: string, asked: string): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
-  const effort = effortLadder.normalizeEffortLevelString(asked)
+  const effort = effortLadder.requestedLevel(asked)
   if (effort == null) {
     return { outcome: "refused", detail: `unknown effort '${asked}' \u{2014} the levels are ${effortLadder.EFFORT_LEVELS.join(" | ")}`, respawned: false }
   }
