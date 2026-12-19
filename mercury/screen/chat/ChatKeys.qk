@@ -41,14 +41,15 @@ function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) uses fil
   queuedWith(s, line, fromKeybinding, new Map())
 }
 
-function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>, entryMode?: operatorInput.Mode, landingId?: string) uses files, shell from chat {
+function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>, entryMode?: operatorInput.Mode, landingId?: string, submittedAt?: int) uses files, shell from chat {
   let state = s.state
   const forward = useComposerSubmit.submit(state, line, fromKeybinding, pastedContents)
   s.state = state
   if (forward != null) {
-    const input = operatorInput.submitted(forward, entryMode ?? "prompt")
+    const sentAt = submittedAt ?? s.state.now
+    const input = operatorInput.submitted(forward, entryMode ?? "prompt", sentAt)
     if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
-      commandQueue.enqueue({ value: input, sentAt: s.state.now, pastedContents }, s.state.now)
+      commandQueue.enqueue({ value: input, sentAt, pastedContents }, s.state.now)
       s.state.queued.push(input.text)
       if (!commandQueue.queuedWordsWaitForTurnEnd()) {
         crew.handOverForegroundCrewmatesToQueuedMessage()

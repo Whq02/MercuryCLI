@@ -160,7 +160,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
     }
     parts = parts.concat(modeNotice)
     const beforeInput = parts.concat(turnAttachments.getAttachmentParts(request, "", note.line))
-    request.history.push({ role: "user", parts: [...beforeInput, ...note.parts, ...started], at: clock.now(), id: note.id })
+    request.history.push({ role: "user", parts: [...beforeInput, ...note.parts, ...started], at: note.sentAt ?? clock.now(), id: note.id })
     const submitted = note.id
     if (submitted != null && transcriptsWriter.savesInput(submitted, note.parts)) {
       session.fold.submitted = { id: submitted, extra: beforeInput.concat(started) }

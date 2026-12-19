@@ -973,7 +973,7 @@ door function queue(line: string) uses files, shell from Chat, useAuthWallHold {
 
 door function queueWith(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>) uses files, shell {
   if (app != null && input.text != "") {
-    ChatKeys.queuedWith(app, input.text, false, pastes)
+    ChatKeys.queuedWith(app, input.text, false, pastes, input.mode, null, input.sentAt)
   }
 }
 
@@ -1515,7 +1515,7 @@ door function finished(result: dialog.Part) {
 
 door function began(input: operatorInput.Input | null, now: int) {
   if (app != null) {
-    if (input != null) app.state.history.push({ role: "user", parts: [dialog.text(input.text)], at: now })
+    if (input != null) app.state.history.push({ role: "user", parts: [dialog.text(input.text)], at: input.sentAt ?? now })
     const held = app.state.live
     app.state.live = input == null && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, thinking: held.thinking, outputTokens: held.outputTokens, spentTokens: held.outputTokens, tip: held.tip } : streamToScreen.start(now)
     app.state.status = ""

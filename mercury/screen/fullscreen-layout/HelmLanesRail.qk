@@ -65,7 +65,7 @@ const WORK_TICK_MS = 160
 
 type RailSpec = {
   glyph: string, glyphColor: int, glyphLive?: bool, name: string, nameColor: int, nameBold?: bool,
-  verb?: string, verbColor?: int, marked?: bool, tint?: int, selected: bool
+  verb?: string, verbColor?: int, marked?: bool, tint?: int, selected: bool, flush: bool
 }
 
 function workGlyphForTime(time: int): string {
@@ -84,10 +84,10 @@ function railRow(spec: RailSpec, width: int, now: int, tok: mercuryTokens.Tokens
   const live = spec.glyphLive ?? false
   const verb = spec.verb ?? ""
   const hasGlyph = live || spec.glyph != ""
-  const budgets = railRowBudgets(width - 2 - (hasGlyph ? 2 : 0), glyphs.displayWidth(spec.name), verb != "" ? glyphs.displayWidth(verb) : 0)
+  const budgets = railRowBudgets(width - (spec.flush ? 0 : 2) - (hasGlyph ? 2 : 0), glyphs.displayWidth(spec.name), verb != "" ? glyphs.displayWidth(verb) : 0)
   const verbT = verb != "" && budgets.verb > 0 ? fitRailVerb(verb, budgets.verb) : ""
   const nameT = fitRailName(spec.name, budgets.name)
-  let row = spec.selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : color.paint(spec.marked ? `${glyphs.GLYPH.chevronRight} ` : "  ", tok.textSecondary)
+  let row = spec.flush ? "" : spec.selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : color.paint(spec.marked ? `${glyphs.GLYPH.chevronRight} ` : "  ", tok.textSecondary)
   if (hasGlyph) {
     row += `${color.paint(live ? workGlyphForTime(now) : spec.glyph, spec.glyphColor)} `
   }
@@ -131,7 +131,7 @@ function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, 
       const pulse = run && spec.glyphLive == true
       return [railRow({
         glyph: run ? "\u{28ff}" : spec.glyph, glyphColor: pulse ? runColor(now, reduced, tok) : spec.glyphColor, glyphLive: !run && spec.glyphLive == true, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold,
-        verb: spec.verb, verbColor: spec.verbColor, marked: spec.marked, tint: spec.tint, selected
+        verb: spec.verb, verbColor: spec.verbColor, marked: spec.marked, tint: spec.tint, selected, flush: run
       }, width, now, tok)]
   }
 }
@@ -252,7 +252,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     roster: held.roster,
     workRunSnap: held.workRunSnap,
     ledger: held.ledger,
-    lastSentPrompt: promptsPanelRows.lastPromptText(state.history),
+    lastSentPrompt: promptsPanelRows.lastPromptText(state.history, state.queued),
     recent: state.recent,
     filesOff: false,
     filesFolder: state.folder,
