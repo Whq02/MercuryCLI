@@ -1,15 +1,11 @@
 function buildMeliousExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
-  const vocabulary = meliousCatalogue.meliousEfforts(args.wireModel)
   const asked = args.effortValue
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", compatWire.includeUsage())
   if (!args.thinkingEnabled) {
     extras.set("reasoning_effort", "none")
-  } else if (asked != null && vocabulary.length > 0) {
-    const effort = gptPins.nearestSupportedWireEffort(asked, vocabulary)
-    if (effort != null) {
-      extras.set("reasoning_effort", effort)
-    }
+  } else if (asked != null) {
+    extras.set("reasoning_effort", asked)
   }
   const output = args.maxOutputTokensOverride
   if (output != null) {
