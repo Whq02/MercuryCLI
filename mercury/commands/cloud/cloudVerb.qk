@@ -1,4 +1,4 @@
-type CloudOptions = { cwd: string | null, mode: string | null, stopped: (() => bool) | null, print: ((text: string) => void uses files, shell, clock, screen) | null, write: ((line: string) => void uses files, shell, clock, screen) | null, confirm: ((question: string) => bool uses files, shell, clock, screen) | null, out: presentation.CloudStream | null, tell: presentation.Tell | null }
+type CloudOptions = { cwd: string | null, mode: string | null, stopped: (() => bool) | null, print: ((text: string) => void uses files, shell, network, clock, random, secrets, screen) | null, write: ((line: string) => void uses files, shell, network, clock, random, secrets, screen) | null, confirm: ((question: string) => bool uses files, shell, network, clock, random, secrets, screen) | null, out: presentation.CloudStream | null, tell: presentation.Tell | null }
 
 failure CloudRefused { message: string }
 
@@ -62,7 +62,7 @@ function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, 
   return code
 }
 
-function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession | null, say: (text: string) => void uses files, shell, clock, screen, put: (line: string) => void uses files, shell, clock, screen): int uses files, shell, network, clock, random, secrets, screen fails CloudRefused {
+function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession | null, say: (text: string) => void uses files, shell, network, clock, random, secrets, screen, put: (line: string) => void uses files, shell, network, clock, random, secrets, screen): int uses files, shell, network, clock, random, secrets, screen fails CloudRefused {
   const action = args[0] ?? ""
   const rest = args.slice(1)
   if (action == "" || action == "--help" || action == "-h") {
