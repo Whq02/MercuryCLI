@@ -39,10 +39,6 @@ function isSyntheticOrMeta(turn: dialog.Turn): bool {
   return isSyntheticResumeAssistant(turn) || turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true)
 }
 
-function plural(n: int, word: string): string {
-  return `${n} ${word}${n == 1 ? "" : "s"}`
-}
-
 function buildAwayRecap(history: dialog.Turn[], prior: foldEntries.FoldWork | null, nowMs: int, gitDelta: GitDelta | null): AwayRecap | null {
   if (history.length == 0) {
     return null
@@ -69,12 +65,12 @@ function buildAwayRecap(history: dialog.Turn[], prior: foldEntries.FoldWork | nu
   if (work.turns == 0 && totalToolUse == 0) {
     return null
   }
-  let parts = [plural(work.turns, "turn")]
+  let parts = [numerals.plural(work.turns, "turn")]
   if (work.files.length > 0) {
-    parts.push(`${plural(work.files.length, "file")} touched`)
+    parts.push(`${numerals.plural(work.files.length, "file")} touched`)
   }
   if (work.toolFailures > 0) {
-    parts.push(`${plural(work.toolFailures, "tool call")} failed`)
+    parts.push(`${numerals.plural(work.toolFailures, "tool call")} failed`)
   }
   const gap = lastTs > 0 ? humanGap(nowMs - lastTs) : ""
   if (gap != "") {

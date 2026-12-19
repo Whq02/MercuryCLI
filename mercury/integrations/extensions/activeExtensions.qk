@@ -45,7 +45,7 @@ function computeActiveSet(cwd: string): ActiveSet uses files, shell, clock, rand
       health: computed.health,
       resolution,
       switches,
-      options: extensionOptions.loadOptionValues(entry.id, extensionManifest.entries(extensionManifest.needsOf(entry.manifest).get("options"))),
+      options: extensionOptions.loadOptionValues(entry.id, jsonvalue.mapOf(extensionManifest.needsOf(entry.manifest).get("options"))),
     })
   }
   return { roster, healthById, active, servers: extensionServers.loadExtensionMcpServers(active), computedAt: clock.now() }

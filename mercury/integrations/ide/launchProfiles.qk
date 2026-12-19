@@ -68,10 +68,6 @@ function shown(v: json.Value): string {
   return json.stringify(v)
 }
 
-function stringOf(v: json.Value): string | null {
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function fieldsOf(config: json.Value): Map<string, json.Value> {
   return config != null && config.kind == "map" ? config.map : new Map()
 }
@@ -107,7 +103,7 @@ function configEnvironment(fields: Map<string, json.Value>, root: string): Envir
   let merged: Map<string, string> = new Map()
   let sources: string[] = []
   if (fields.has("envFile")) {
-    const given = stringOf(fields.get("envFile") ?? null)
+    const given = jsonvalue.textOf(fields.get("envFile") ?? null)
     if (given == null || given == "") {
       return { skip: prompts.LAUNCH_ENVFILE_NOT_PATH }
     }
@@ -180,7 +176,7 @@ function attachTarget(adapter: string, fields: Map<string, json.Value>): AttachR
     if (port == null) {
       return { target: null, skip: prompts.LAUNCH_CONNECT_NO_PORT }
     }
-    const host = stringOf(connect.host)
+    const host = jsonvalue.textOf(connect.host)
     return { target: { adapter, port, host: host != null && host != "" ? host : null }, skip: "" }
   }
   if (fields.has("listen")) {
@@ -189,7 +185,7 @@ function attachTarget(adapter: string, fields: Map<string, json.Value>): AttachR
   const processId = fields.get("processId") ?? null
   if (processId != null || fields.has("pid")) {
     const rawPid = processId != null ? processId : fields.get("pid") ?? null
-    const spelled = stringOf(rawPid)
+    const spelled = jsonvalue.textOf(rawPid)
     if (spelled != null && spelled.includes("${")) {
       return { target: null, skip: prompts.launchPidMacro(spelled) }
     }
@@ -205,7 +201,7 @@ function attachTarget(adapter: string, fields: Map<string, json.Value>): AttachR
       return { target: null, skip: prompts.LAUNCH_PORT_NOT_PORT }
     }
     const hostField = fields.get("host") ?? null
-    const host = stringOf(hostField != null ? hostField : fields.get("address") ?? null)
+    const host = jsonvalue.textOf(hostField != null ? hostField : fields.get("address") ?? null)
     return { target: { adapter, port, host: host != null && host != "" ? host : null }, skip: "" }
   }
   return { target: null, skip: prompts.LAUNCH_ATTACH_NEEDS }
@@ -250,7 +246,7 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
     const name = nameField != null ? shown(nameField) : "(unnamed)"
     const typeField = fields.get("type") ?? null
     const type = typeField != null ? shown(typeField) : ""
-    const typeName = stringOf(typeField) ?? ""
+    const typeName = jsonvalue.textOf(typeField) ?? ""
     let family: TypeFamily | null = null
     for (const f of VSCODE_TYPE_FAMILIES) {
       if (family == null && f.types.includes(typeName)) {
@@ -262,7 +258,7 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
       continue
     }
     const request = fields.get("request") ?? null
-    if (stringOf(request) == "attach") {
+    if (jsonvalue.textOf(request) == "attach") {
       const read = attachTarget(family.adapter, fields)
       const target = read.target
       if (target == null) {
@@ -272,14 +268,14 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
       profiles.push({ id: profileId("vscode", "attach", json.stringify(target)), source: "vscode", kind: "debug", label: name, language: family.language, attach: target, provenance: prompts.launchVsCodeAttachProvenance(name, type), droppedFields: dropped(fields, ATTACH_FIELDS) })
       continue
     }
-    if (stringOf(request) != "launch") {
+    if (jsonvalue.textOf(request) != "launch") {
       skipped.push({ name, reason: prompts.launchRequestNeither(request != null ? shown(request) : "(none)") })
       continue
     }
     const isPy = VSCODE_PY_TYPES.includes(typeName)
-    const moduleText = stringOf(fields.get("module") ?? null)
+    const moduleText = jsonvalue.textOf(fields.get("module") ?? null)
     const module = isPy && moduleText != null && moduleText != "" ? moduleText : null
-    const programText = stringOf(fields.get("program") ?? null)
+    const programText = jsonvalue.textOf(fields.get("program") ?? null)
     if (module == null && (programText == null || programText == "")) {
       skipped.push({ name, reason: isPy ? prompts.LAUNCH_NO_PROGRAM_OR_MODULE : prompts.LAUNCH_NO_PROGRAM })
       continue
@@ -300,7 +296,7 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
       }
       args = strings.length == argsField.list.length ? strings : null
     }
-    const cwdText = stringOf(fields.get("cwd") ?? null)
+    const cwdText = jsonvalue.textOf(fields.get("cwd") ?? null)
     const cwd = cwdText != null ? vscodeText.expandVsCodeVar(cwdText, root) : root
     if (cwd == null) {
       skipped.push({ name, reason: prompts.launchCwdMacro(cwdText ?? "") })
@@ -316,7 +312,7 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
     let preLaunchTask: launchTasks.PreLaunchTask | null = null
     if (fields.has("preLaunchTask")) {
       const given = fields.get("preLaunchTask") ?? null
-      const label = stringOf(given)
+      const label = jsonvalue.textOf(given)
       preLaunchTask = label != null && label != "" ? launchTasks.resolvePreLaunchTask(label, root) : { label: shown(given), refused: prompts.LAUNCH_PRE_TASK_NOT_LABEL }
     }
     let idPayload = json.stringify(payload)

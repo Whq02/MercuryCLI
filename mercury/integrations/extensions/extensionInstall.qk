@@ -181,7 +181,7 @@ function installFromSource(label: string, name: string, progress: (line: string)
     return refusedInstall(`${name}: version ${json.stringify({ kind: "string", string: entry.version })} cannot name an install folder \u{2014} refused`)
   }
   extensionRecords.makeFolder(extensionPaths.getInstalledDir())
-  const staging = extensionPaths.joined(extensionPaths.getInstalledDir(), `.installing-${extensionPaths.idFolderName(id)}-${shell.self()}-${clock.now()}`)
+  const staging = paths.join(filesPath.style(), extensionPaths.getInstalledDir(), `.installing-${extensionPaths.idFolderName(id)}-${shell.self()}-${clock.now()}`)
   let commit: string | null = null
   const git = entry.git
   if (git != null) {
@@ -567,7 +567,7 @@ function update(id: string, progress: (line: string) => void uses screen): Updat
   const destination = extensionPaths.getInstalledVersionDir(id, entry.version) catch (e) {
     return refusedUpdate(`${name}: version ${json.stringify({ kind: "string", string: entry.version })} cannot name an install folder \u{2014} refused`)
   }
-  const staging = extensionPaths.joined(extensionPaths.getInstalledDir(), `.updating-${extensionPaths.idFolderName(id)}-${shell.self()}-${clock.now()}`)
+  const staging = paths.join(filesPath.style(), extensionPaths.getInstalledDir(), `.updating-${extensionPaths.idFolderName(id)}-${shell.self()}-${clock.now()}`)
   let commit: string | null = null
   const git = entry.git
   if (git != null) {

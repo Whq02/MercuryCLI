@@ -43,7 +43,7 @@ function buildAgent(ext: activeExtensions.ActiveExtension, resolved: extensionCo
   if (contract.problems.length > 0) {
     return { agent: null, error: `${resolved.file}: ${contract.problems.map(problem => problem.message).join("; ")}` }
   }
-  const schema = extensionManifest.entries(extensionManifest.needsOf(ext.manifest).get("options"))
+  const schema = jsonvalue.mapOf(extensionManifest.needsOf(ext.manifest).get("options"))
   const prompt = extensionOptions.substituteOptionsInContent(extensionOptions.substituteRootAndData(resolved.body.trim(), ext.root, ext.entry.id), ext.options, schema)
   let agent: agentDefinition.AgentDefinition = { agentType, whenToUse, source: "extension", prompt, extensionName: owner, filename: fileNameOf(resolved.file) == "" ? agentType : fileNameOf(resolved.file) }
   const effectiveTools = agentMemory.withMemoryVerbs(tools, memory)

@@ -109,7 +109,7 @@ function listDir(content: Content, dir: string): DirListing uses files {
     for (const entry of files.list(dir)) {
       let isDir = entry.kind == "folder"
       if (entry.kind == "link") {
-        const target = catch files.stat(extensionPaths.joined(dir, entry.name))
+        const target = catch files.stat(paths.join(filesPath.style(), dir, entry.name))
         isDir = target.ok && target.value.kind == "folder"
       }
       entries.push({ name: entry.name, isDir })
@@ -344,7 +344,7 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     }
   }
 
-  for (const [event, list] of extensionManifest.entries(given.get("hooks"))) {
+  for (const [event, list] of jsonvalue.mapOf(given.get("hooks"))) {
     if (!contract.isHookEvent(event)) {
       result.defects.push(`hook ${event}: not a hook event Mercury fires \u{2014} skipped`)
       continue
@@ -378,7 +378,7 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     }
   }
 
-  for (const [key, raw] of extensionManifest.entries(given.get("servers"))) {
+  for (const [key, raw] of jsonvalue.mapOf(given.get("servers"))) {
     if (raw == null || raw.kind != "map") {
       continue
     }
@@ -402,7 +402,7 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     result.servers.push({ key, runtimeName: extensionManifest.serverRuntimeName(name, key), config: raw.map, transport })
   }
 
-  for (const [key, raw] of extensionManifest.entries(given.get("language"))) {
+  for (const [key, raw] of jsonvalue.mapOf(given.get("language"))) {
     if (raw == null || raw.kind != "map") {
       continue
     }
@@ -438,7 +438,7 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
   for (const command of result.commands) {
     ownTargets.push(`/${command.name}`)
   }
-  for (const [chord, raw] of extensionManifest.entries(given.get("keybindings"))) {
+  for (const [chord, raw] of jsonvalue.mapOf(given.get("keybindings"))) {
     const target = raw != null && raw.kind == "string" ? raw.string : ""
     if (!target.startsWith(`/${name}:`)) {
       result.defects.push(`keybinding ${chord}: ${target} is not this extension's command`)

@@ -14,12 +14,8 @@ type ReloadCounts = {
 
 type ReloadResult = { set: activeExtensions.ActiveSet, counts: ReloadCounts, line: string, warnings: string[] }
 
-function plural(n: int, word: string): string {
-  return `${n} ${word}${n == 1 ? "" : "s"}`
-}
-
 function reloadLine(counts: ReloadCounts): string {
-  return `extensions: ${[`${counts.on} on`, `${counts.partial} partial`, `${counts.broken} broken`, plural(counts.skills, "skill"), plural(counts.agents, "agent"), plural(counts.hooks, "hook"), plural(counts.servers, "server")].join(" \u{b7} ")}`
+  return `extensions: ${[`${counts.on} on`, `${counts.partial} partial`, `${counts.broken} broken`, numerals.plural(counts.skills, "skill"), numerals.plural(counts.agents, "agent"), numerals.plural(counts.hooks, "hook"), numerals.plural(counts.servers, "server")].join(" \u{b7} ")}`
 }
 
 function sameServer(a: mcpServerRecords.ServerConfig, b: mcpServerRecords.ServerConfig): bool {

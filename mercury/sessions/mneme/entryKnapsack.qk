@@ -26,10 +26,6 @@ door function keepStatus(status: MemoryAtStartStatus) {
   lastStatus = status
 }
 
-function plural(n: int, word: string): string {
-  return `${n} ${word}${n == 1 ? "" : "s"}`
-}
-
 function joinWords(parts: string[]): string {
   if (parts.length <= 1) {
     return parts.join("")
@@ -210,31 +206,31 @@ function rodeWords(status: MemoryAtStartStatus, noteWord: string): string {
   const pointers = status.pointers
   let parts: string[] = []
   if (status.facts > 0) {
-    parts.push(`${status.rodeFacts} of ${plural(status.facts, "fact")}${pointers > 0 ? ` (${pointers} as ${pointers == 1 ? "a pointer" : "pointers"})` : ""}`)
+    parts.push(`${status.rodeFacts} of ${numerals.plural(status.facts, "fact")}${pointers > 0 ? ` (${pointers} as ${pointers == 1 ? "a pointer" : "pointers"})` : ""}`)
   }
   if (status.rodePending > 0) {
-    parts.push(`${status.rodePending} of ${plural(status.pending, "pending fact")}`)
+    parts.push(`${status.rodePending} of ${numerals.plural(status.pending, "pending fact")}`)
   }
   if (status.notes > 0) {
-    parts.push(`${status.rodeNotes} of ${plural(status.notes, noteWord)}`)
+    parts.push(`${status.rodeNotes} of ${numerals.plural(status.notes, noteWord)}`)
   }
   return joinWords(parts)
 }
 
 function memoryAtStartLine(prompt: string, choice: StartChoice, status: MemoryAtStartStatus, state: entryState.ProjectState): string {
-  const pins = status.pinnedCount == 0 ? "no pinned rule" : `${plural(status.pinnedCount, "pinned rule")} (${mnemeBuffer.withThousands(choice.pinnedChars)} characters)`
+  const pins = status.pinnedCount == 0 ? "no pinned rule" : `${numerals.plural(status.pinnedCount, "pinned rule")} (${mnemeBuffer.withThousands(choice.pinnedChars)} characters)`
   if (status.facts + status.notes == 0 && status.rodePending == 0) {
-    return `Memory at start: ${pins}; nothing rode (${plural(status.pending, "fact")} pending); Recall finds them.`
+    return `Memory at start: ${pins}; nothing rode (${numerals.plural(status.pending, "fact")} pending); Recall finds them.`
   }
   let pool: string[] = []
   if (status.facts > 0) {
-    pool.push(plural(status.facts, "fact"))
+    pool.push(numerals.plural(status.facts, "fact"))
   }
   if (status.pending > 0) {
-    pool.push(plural(status.pending, "pending fact"))
+    pool.push(numerals.plural(status.pending, "pending fact"))
   }
   if (status.notes > 0) {
-    pool.push(plural(status.notes, "earlier note"))
+    pool.push(numerals.plural(status.notes, "earlier note"))
   }
   let target: string[] = []
   if (prompt.trim() != "") {
@@ -257,8 +253,8 @@ function memoryAtStartLine(prompt: string, choice: StartChoice, status: MemoryAt
 }
 
 function memoryAtStartRowWords(status: MemoryAtStartStatus): string {
-  const pins: string | null = status.pinnedCount > 0 ? plural(status.pinnedCount, "pinned rule") : null
-  const pending = status.pending > 0 && status.rodePending == 0 ? ` (${plural(status.pending, "fact")} pending)` : ""
+  const pins: string | null = status.pinnedCount > 0 ? numerals.plural(status.pinnedCount, "pinned rule") : null
+  const pending = status.pending > 0 && status.rodePending == 0 ? ` (${numerals.plural(status.pending, "fact")} pending)` : ""
   if (status.facts + status.notes == 0 && status.rodePending == 0) {
     if (pins == null && status.pending == 0) {
       return "nothing on record yet"

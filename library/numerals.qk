@@ -23,3 +23,7 @@ function hex(bytes: int[]): string {
   }
   return out
 }
+
+function plural(n: int, word: string): string {
+  return `${n} ${word}${n == 1 ? "" : "s"}`
+}

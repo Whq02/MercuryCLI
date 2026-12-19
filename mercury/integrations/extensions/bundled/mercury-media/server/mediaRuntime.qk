@@ -31,10 +31,6 @@ function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function stageOf(stage: string): Stage uses clock {
   return { stage, step: null, total: null, secondsPerStep: null, updatedAt: dates.iso(clock.now()) }
 }
@@ -176,11 +172,11 @@ function engineBatchedCfg(model: json.Value): bool | null uses files {
 }
 
 function engineArgs(root: string, port: int, model: json.Value): string[] uses files {
-  const models = joined(root, "models")
-  let args = ["--model-dir", models, "--listen-ip", "127.0.0.1", "--listen-port", `${port}`, "--hires-upscalers-dir", joined(models, "upscalers")]
+  const models = paths.join(filesPath.style(), root, "models")
+  let args = ["--model-dir", models, "--listen-ip", "127.0.0.1", "--listen-port", `${port}`, "--hires-upscalers-dir", paths.join(filesPath.style(), models, "upscalers")]
   const embeddingSet = text(model, "embeddingSet")
   if (embeddingSet != null && embeddingSet != "") {
-    args.push("--embd-dir", joined(joined(joined(root, "run"), "embedding-sets"), embeddingSet))
+    args.push("--embd-dir", paths.join(filesPath.style(), paths.join(filesPath.style(), paths.join(filesPath.style(), root, "run"), "embedding-sets"), embeddingSet))
   }
   const offload = wirecore.at(model, "offloadToCpu")
   if (!(offload != null && offload.kind == "bool" && !offload.bool)) {
@@ -402,7 +398,7 @@ function leave(root: string, kind: string, lease: mediaConfig.Lease | null) uses
 }
 
 function legacyInUse(root: string) uses files, shell fails mediaSettings.MediaFailed {
-  for (const path of [joined(root, ".runtime.lock"), joined(joined(root, "run"), "engine.json")]) {
+  for (const path of [paths.join(filesPath.style(), root, ".runtime.lock"), paths.join(filesPath.style(), paths.join(filesPath.style(), root, "run"), "engine.json")]) {
     const legacy = mediaConfig.readJson(path)
     if (mediaConfig.alive(intAt(legacy, "pid")) || mediaConfig.alive(intAt(legacy, "ownerPid"))) {
       fail failed(prompts.MEDIA_OLDER_ENGINE)
@@ -430,21 +426,21 @@ function start(root: string, kind: string, model: json.Value, config: mediaConfi
   if (record != null) {
     state.pid = intAt(record, "pid") ?? 0
     state.baseUrl = `http://127.0.0.1:${intAt(record, "port") ?? 0}`
-    state.logPath = text(record, "logPath") ?? (state.logPath != "" ? state.logPath : joined(joined(root, "logs"), `sd-${kind}.log`))
+    state.logPath = text(record, "logPath") ?? (state.logPath != "" ? state.logPath : paths.join(filesPath.style(), paths.join(filesPath.style(), root, "logs"), `sd-${kind}.log`))
     keepState(kind, state)
     return
   }
-  state.logPath = joined(config.logs, `sd-${kind}.log`)
+  state.logPath = paths.join(filesPath.style(), config.logs, `sd-${kind}.log`)
   folders.make(config.logs) catch {
     e => fail failed(prompts.mediaDenied("mkdir", config.logs))
   }
-  const runtime = mediaConfig.readJson(joined(root, "runtime.json"))
+  const runtime = mediaConfig.readJson(paths.join(filesPath.style(), root, "runtime.json"))
   if (runtime == null) {
     fail failed(prompts.MEDIA_RUNTIME_MISSING)
   }
   const binary = mediaStorage.realOf(text(runtime, "binary") ?? "")
   const style = filesPath.style()
-  const rel = paths.relative(style, mediaStorage.realOf(joined(root, "runtime")), binary) ?? ".."
+  const rel = paths.relative(style, mediaStorage.realOf(paths.join(filesPath.style(), root, "runtime")), binary) ?? ".."
   if (rel.startsWith("..") || paths.isAbsolute(style, rel)) {
     fail failed(prompts.MEDIA_RUNTIME_INSIDE)
   }
@@ -506,7 +502,7 @@ function awaitStart(root: string, kind: string, host: int) uses files, shell, ne
 }
 
 function otherHasQueue(root: string, kind: string): bool uses files, shell fails mediaSettings.MediaFailed {
-  const dir = joined(joined(root, "run"), "jobs")
+  const dir = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "run"), "jobs")
   const names = files.list(dir) catch {
     return false
   }
@@ -514,7 +510,7 @@ function otherHasQueue(root: string, kind: string): bool uses files, shell fails
     if (!entry.name.endsWith(".json")) {
       continue
     }
-    const job = mediaConfig.readJson(joined(dir, entry.name))
+    const job = mediaConfig.readJson(paths.join(filesPath.style(), dir, entry.name))
     const status = text(job, "status")
     if (text(job, "kind") == kind && (status == "queued" || status == "running") && mediaConfig.alive(intAt(job, "ownerPid"))) {
       return true
@@ -631,10 +627,10 @@ function recipeFile(recipe: json.Value): string {
 }
 
 function writeRecipes(root: string, data: mediaCatalogue.MediaCatalogue): string[] uses files, shell, clock, random fails mediaSettings.MediaFailed {
-  const dir = joined(joined(root, "models"), "recipes")
+  const dir = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), "recipes")
   let changed: string[] = []
   for (const recipe of data.recipes) {
-    const path = joined(dir, `${recipe.id}.json`)
+    const path = paths.join(filesPath.style(), dir, `${recipe.id}.json`)
     const body = recipeFile(recipe.row)
     const before = catch files.read(path)
     if (before.ok && before.value == body) {
@@ -680,7 +676,7 @@ function load(root: string, kind: string, model: mediaCatalogue.MediaModel, engi
   const userFile = wirecore.at(model.row, "userFile")
   const isUserFile = userFile != null && userFile.kind == "bool" && userFile.bool
   for (const weight of plan.files) {
-    const full = joined(joined(root, "models"), weight.path)
+    const full = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), weight.path)
     const found = catch files.stat(full)
     if (!found.ok || found.value.kind != "file" || (weight.bytes == null ? found.value.size == 0 : found.value.size != weight.bytes)) {
       fail failed(prompts.mediaMissingWeight(weight.path, model.id))
@@ -789,7 +785,7 @@ function readProgress(kind: string): Progress uses files, clock {
 
 function recordJob(root: string, kind: string, id: string, fields: Map<string, json.Value>) uses files, shell, clock, random fails mediaSettings.MediaFailed {
   const config = mediaConfig.readMediaConfig(root)
-  const file = joined(config.logs, "jobs.json")
+  const file = paths.join(filesPath.style(), config.logs, "jobs.json")
   const lease = mediaConfig.takeLease(root, "history", true)
   const outcome = catch recordedJob(file, kind, id, fields)
   mediaConfig.releaseLease(lease)

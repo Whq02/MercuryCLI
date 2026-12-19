@@ -156,7 +156,7 @@ function optionSchemaFor(id: string): Map<string, json.Value> uses files, shell 
   if (held != null) {
     for (const ext of held.active) {
       if (ext.entry.id == id) {
-        return extensionManifest.entries(extensionManifest.needsOf(ext.manifest).get("options"))
+        return jsonvalue.mapOf(extensionManifest.needsOf(ext.manifest).get("options"))
       }
     }
   }
@@ -165,7 +165,7 @@ function optionSchemaFor(id: string): Map<string, json.Value> uses files, shell 
     return new Map()
   }
   const read = extensionManifest.readManifest(extensionRecords.textOr(record, "path"), false)
-  return read.status == "ok" ? extensionManifest.entries(extensionManifest.needsOf(read.manifest).get("options")) : new Map()
+  return read.status == "ok" ? jsonvalue.mapOf(extensionManifest.needsOf(read.manifest).get("options")) : new Map()
 }
 
 function saveOptionValues(id: string, schema: Map<string, json.Value>, values: Map<string, json.Value>): string uses files, shell, secrets {

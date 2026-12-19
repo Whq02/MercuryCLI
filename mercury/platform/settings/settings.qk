@@ -23,12 +23,8 @@ function settingsPath(): string | null uses files, shell {
   return getSettingsFilePathForSource("userSettings")
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function projectFile(name: string): string uses files, shell {
-  return joined(joined(processState.getOriginalCwd(), projectConfig.MERCURY_PROJECT_DIR), name)
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), processState.getOriginalCwd(), projectConfig.MERCURY_PROJECT_DIR), name)
 }
 
 function projectFileRead(name: string): string uses files, shell {
@@ -39,14 +35,14 @@ function getSettingsFilePathForSource(source: settingSources.SettingSource): str
   switch (source) {
     case "userSettings": {
       const folder = home()
-      return folder == null ? null : joined(folder, FILE)
+      return folder == null ? null : paths.join(filesPath.style(), folder, FILE)
     }
     case "projectSettings":
       return projectFileRead("settings.json")
     case "localSettings":
       return projectFileRead("settings.local.json")
     case "policySettings":
-      return joined(managedPath.getManagedFilePath(), "managed-settings.json")
+      return paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json")
     case "flagSettings":
       return processState.getFlagSettingsPath()
   }
@@ -155,7 +151,7 @@ function mergedInto(base: json.Value, more: json.Value): json.Value {
 function loadManagedFileSettings(): Parsed uses files, shell {
   let errors: validation.ValidationError[] = []
   let merged: json.Value = null
-  const base = parseSettingsFile(joined(managedPath.getManagedFilePath(), "managed-settings.json"))
+  const base = parseSettingsFile(paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json"))
   errors = errors.concat(base.errors)
   if (hasKeys(base.settings)) {
     merged = base.settings
@@ -173,7 +169,7 @@ function loadManagedFileSettings(): Parsed uses files, shell {
     errors.push(validation.fault(dropIns, "", `settings file unreadable: EACCES: permission denied, scandir '${dropIns}'`))
   }
   for (const name of names.sorted()) {
-    const dropIn = parseSettingsFile(joined(dropIns, name))
+    const dropIn = parseSettingsFile(paths.join(filesPath.style(), dropIns, name))
     errors = errors.concat(dropIn.errors)
     if (hasKeys(dropIn.settings)) {
       merged = merged == null ? dropIn.settings : mergedInto(merged, dropIn.settings)

@@ -173,7 +173,7 @@ function optionsOpened(s: State, entry: extensionRoster.RosterEntry): State {
   if (entry.root == null || entry.manifest == null) {
     return noted(s, `${entry.name}: no manifest to read options from`)
   }
-  const schema = extensionManifest.entries(extensionManifest.needsOf(entry.manifest).get("options"))
+  const schema = jsonvalue.mapOf(extensionManifest.needsOf(entry.manifest).get("options"))
   if (schema.size == 0) {
     return noted(s, `${entry.name} declares no options`)
   }

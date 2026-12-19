@@ -18,7 +18,7 @@ function walk(root: string, dir: string, rel: string, mut out: WalkEntry[], best
     if (SKIP.includes(entry.name)) {
       continue
     }
-    const path = extensionPaths.joined(dir, entry.name)
+    const path = paths.join(filesPath.style(), dir, entry.name)
     const childRel = rel == "" ? entry.name : `${rel}/${entry.name}`
     if (entry.kind == "folder") {
       walk(root, path, childRel, out, bestEffort)

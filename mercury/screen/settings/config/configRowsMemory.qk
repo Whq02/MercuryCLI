@@ -14,10 +14,6 @@ function memoryFacts(): MemoryFacts uses files, shell {
   }
 }
 
-function plural(n: int, word: string): string {
-  return `${n} ${word}${n == 1 ? "" : "s"}`
-}
-
 function memoryOn(config: Map<string, json.Value>, inForce: memorySwitch.MemoryInForce): bool {
   return inForce.yours && configItems.isSet(config, ["memory", "enabled"]) ? !configItems.isFalse(config, ["memory", "enabled"]) : inForce.on
 }
@@ -43,12 +39,12 @@ function memoryRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
   const over = shelf != null && (limit == shelf.limit ? shelf.over : shelf.used > limit)
   const fillText = `${fill}${over ? " \u{b7} over, all still loaded" : ""}`
   const shelfCount = shelf?.pinned ?? 0
-  items.push({ ...configItems.item("memory.pinnedLimit", "Pinned memory limit", "pinned memory limit rules shelf text size", "enum", over || known.shelfUnread != null ? color.paint(fillText, tokens.warning) : fillText), setByYou: configItems.isSet(config, ["memory", "pinnedLimit"]), warning: known.shelfUnread ?? `how much pinned memory text loads into every session before Mercury says the shelf is full (${plural(shelfCount, "rule")} pinned) \u{b7} every pinned rule still loads past it \u{b7} \u{2190}/\u{2192} move the limit by ${mnemeUsage.formatTextSize(PINNED_TEXT_LIMIT_STEP)} \u{b7} pin and unpin in /memory` })
+  items.push({ ...configItems.item("memory.pinnedLimit", "Pinned memory limit", "pinned memory limit rules shelf text size", "enum", over || known.shelfUnread != null ? color.paint(fillText, tokens.warning) : fillText), setByYou: configItems.isSet(config, ["memory", "pinnedLimit"]), warning: known.shelfUnread ?? `how much pinned memory text loads into every session before Mercury says the shelf is full (${numerals.plural(shelfCount, "rule")} pinned) \u{b7} every pinned rule still loads past it \u{b7} \u{2190}/\u{2192} move the limit by ${mnemeUsage.formatTextSize(PINNED_TEXT_LIMIT_STEP)} \u{b7} pin and unpin in /memory` })
   const riding = known.riding
   let rodeWords = ""
   if (riding != null) {
-    const notes = riding.notes > 0 ? ` and ${riding.rodeNotes} of ${plural(riding.notes, "earlier note")}` : ""
-    rodeWords = ` \u{b7} this session: ${riding.rodeFacts} of ${plural(riding.facts, "fact")}${notes} rode beside the ${plural(riding.pinnedCount, "pinned rule")}`
+    const notes = riding.notes > 0 ? ` and ${riding.rodeNotes} of ${numerals.plural(riding.notes, "earlier note")}` : ""
+    rodeWords = ` \u{b7} this session: ${riding.rodeFacts} of ${numerals.plural(riding.facts, "fact")}${notes} rode beside the ${numerals.plural(riding.pinnedCount, "pinned rule")}`
   }
   items.push({ ...configItems.item("memory.startLimit", "Memory at start, beyond the pins", "memory at start beyond the pins allowance relevant facts branch files text size", "enum", `${mnemeUsage.formatTextSize(riding?.used ?? 0)} of ${mnemeUsage.formatTextSize(startLimit(config))}`), setByYou: configItems.isSet(config, ["memory", "startLimit"]), warning: `how much memory text rides at the start of a session beyond the pinned rules, which always ride whole: the facts and earlier notes most relevant to the branch, the files touched lately and the last note${rodeWords} \u{b7} what is left out is a Recall away \u{b7} \u{2190}/\u{2192} move the allowance by ${mnemeUsage.formatTextSize(START_TEXT_LIMIT_STEP)} \u{b7} the next session reads it` })
   const journalOn = journal.journalSettingOn(config)

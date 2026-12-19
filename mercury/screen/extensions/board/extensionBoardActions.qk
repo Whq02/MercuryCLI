@@ -232,7 +232,7 @@ function startOptionsWalk(s: ExtensionsBoard.State, id: string, root: string): E
   if (read.status != "ok") {
     return null
   }
-  const schema = extensionManifest.entries(extensionManifest.needsOf(read.manifest).get("options"))
+  const schema = jsonvalue.mapOf(extensionManifest.needsOf(read.manifest).get("options"))
   if (schema.size == 0) {
     return null
   }

@@ -76,7 +76,7 @@ function extensionPrompt(skill: loadSkillsDir.Skill, args: string, use: tool.Use
   const ext = activeById(skill.extensionName)
   if (ext != null) {
     text = extensionOptions.substituteRootAndData(text, ext.root, ext.entry.id)
-    text = extensionOptions.substituteOptionsInContent(text, ext.options, extensionManifest.entries(extensionManifest.needsOf(ext.manifest).get("options")))
+    text = extensionOptions.substituteOptionsInContent(text, ext.options, jsonvalue.mapOf(extensionManifest.needsOf(ext.manifest).get("options")))
   }
   if (skill.skillRoot != "") {
     text = text.split("${MERCURY_SKILL_DIR}").join(skill.skillRoot.split("\\").join("/"))

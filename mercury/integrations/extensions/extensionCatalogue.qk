@@ -95,7 +95,7 @@ function parseCatalogueValue(raw: json.Value, strict: bool): SourceRootRead {
 }
 
 function readSourceRoot(root: string, strict: bool): SourceRootRead uses files {
-  const cataloguePath = extensionPaths.joined(root, extensionPaths.CATALOGUE_FILE)
+  const cataloguePath = paths.join(filesPath.style(), root, extensionPaths.CATALOGUE_FILE)
   const read = catch files.read(cataloguePath)
   const present = catch files.stat(cataloguePath)
   if (present.ok && !read.ok) {

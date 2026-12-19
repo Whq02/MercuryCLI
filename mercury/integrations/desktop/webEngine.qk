@@ -23,21 +23,17 @@ function holdsEngine(names: string[]): bool {
   return lower.some(name => ENGINE_LIBRARIES.includes(name)) || (lower.includes("icudtl.dat") && lower.some(name => name.endsWith(".pak")))
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function engineIn(bundlePath: string): bool uses files fails files.NotFound | files.Denied {
   const names = files.list(bundlePath).map(entry => entry.name)
   if (!names.includes("Contents")) {
-    return holdsEngine(names) || names.filter(name => regex.test(VERSION_FOLDER, name)).some(name => holdsEngine(namesWithin(joined(bundlePath, name))))
+    return holdsEngine(names) || names.filter(name => regex.test(VERSION_FOLDER, name)).some(name => holdsEngine(namesWithin(paths.join(filesPath.style(), bundlePath, name))))
   }
-  const contents = joined(bundlePath, "Contents")
-  if (holdsEngine(namesWithin(joined(contents, "MacOS")))) {
+  const contents = paths.join(filesPath.style(), bundlePath, "Contents")
+  if (holdsEngine(namesWithin(paths.join(filesPath.style(), contents, "MacOS")))) {
     return true
   }
-  const frameworks = joined(contents, "Frameworks")
-  return namesWithin(frameworks).some(name => name.endsWith(".framework") && holdsEngine(namesWithin(joined(joined(frameworks, name), "Resources"))))
+  const frameworks = paths.join(filesPath.style(), contents, "Frameworks")
+  return namesWithin(frameworks).some(name => name.endsWith(".framework") && holdsEngine(namesWithin(paths.join(filesPath.style(), paths.join(filesPath.style(), frameworks, name), "Resources"))))
 }
 
 function bundleWebEngine(bundlePath: string): bool | null uses files {

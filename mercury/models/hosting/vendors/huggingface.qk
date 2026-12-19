@@ -515,7 +515,7 @@ function resume(client: HfClient, id: string): runpod.HostPod uses clock, networ
 
 function emptyRead(text: string): json.Value | null fails json.BadJson | json.Mismatch {
   const value = wirecore.parse(text)
-  return value != null && hostHttp.isMap(value) ? value : null
+  return value != null && jsonvalue.isMap(value) ? value : null
 }
 
 function listedPods(client: HfClient, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {

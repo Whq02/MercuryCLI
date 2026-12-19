@@ -23,10 +23,6 @@ function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function at(row: json.Value, key: string): json.Value {
   return wirecore.at(row, key)
 }
@@ -428,7 +424,7 @@ function prepareControl(where: string, model: mediaCatalogue.MediaModel, input: 
   const row = controlModel(model, kind, data)
   const path = row.checkpoint != null ? mediaStorage.checkpointPath(row) : row.slots.get("control_net") ?? ""
   const expected = row.checkpoint?.bytes ?? data.files.find(file => file.path == path)?.bytes ?? -1
-  const found = catch files.stat(joined(joined(where, "models"), path))
+  const found = catch files.stat(paths.join(filesPath.style(), paths.join(filesPath.style(), where, "models"), path))
   if (!found.ok || found.value.kind != "file" || found.value.size != expected) {
     fail failed(prompts.mediaMissingControl(row.id))
   }
@@ -505,7 +501,7 @@ function prepareUpscale(where: string, factor: int, id: string | null, width: in
   for (const candidate of candidates) {
     const path = candidate.row.slots.get("upscale_model") ?? ""
     const file = data.files.find(each => each.path == path)
-    if (file != null && file.sha256 != null && mediaWeights.valid(joined(joined(where, "models"), path), file.bytes, file.sha256 ?? "")) {
+    if (file != null && file.sha256 != null && mediaWeights.valid(paths.join(filesPath.style(), paths.join(filesPath.style(), where, "models"), path), file.bytes, file.sha256 ?? "")) {
       const name = paths.basename(filesPath.style(), path)
       return { model: candidate.row.id, name: name.slice(0, name.length - paths.extname(filesPath.style(), name).length), repeats: candidate.repeats, factor, nativeFactor: candidate.value }
     }
@@ -655,7 +651,7 @@ function runGeneration(where: string, given: json.Value, kind: string, cwd: stri
     return dryRequest(given, s)
   }
   const plan = planned(where, given, kind, s, null, false)
-  const plannedPath = joined(plan.dir, `${plan.model.id}-${plan.outputId}.${kind == "image" ? "png" : "webm"}`)
+  const plannedPath = paths.join(filesPath.style(), plan.dir, `${plan.model.id}-${plan.outputId}.${kind == "image" ? "png" : "webm"}`)
   let fields: Map<string, json.Value> = new Map()
   fields.set("model", plan.model.id)
   fields.set("kind", kind)
@@ -878,7 +874,7 @@ function renderedImages(plan: Generation, jobId: string, d: mediaRuntime.Deadlin
     mediaRuntime.checkAborted(d)
     body.set("seed", plan.seed + index)
     const frameId = plan.count == 1 ? plan.outputId : `${plan.outputId}-${index + 1}`
-    const outputPath = joined(plan.dir, `${model.id}-${frameId}.${extension}`)
+    const outputPath = paths.join(filesPath.style(), plan.dir, `${model.id}-${frameId}.${extension}`)
     let pathField: Map<string, json.Value> = new Map()
     pathField.set("outputPath", outputPath)
     mediaJobs.update(plan.root, jobId, pathField, [])

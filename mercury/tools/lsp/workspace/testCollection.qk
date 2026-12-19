@@ -319,10 +319,6 @@ function iniValue(text: string, section: string, key: string): { found: bool, va
   return { found, value }
 }
 
-function record(value: json.Value): Map<string, json.Value> {
-  return value != null && value.kind == "map" ? value.map : new Map()
-}
-
 function collection(graph: workspaceGraph.Graph): Collection {
   return { known: new Set(graph.files), texts: new Map(), declared: new Map(), homes: new Map() }
 }
@@ -444,7 +440,7 @@ function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: wor
     }
   }
   let scripts: [string, json.Value][] = []
-  for (const [name, line] of record(data.get("scripts") ?? null)) {
+  for (const [name, line] of jsonvalue.mapOf(data.get("scripts") ?? null)) {
     scripts.push([name, line])
   }
   scripts.sort((a, b) => (b[0] == "test" ? 1 : 0) - (a[0] == "test" ? 1 : 0))
@@ -455,7 +451,7 @@ function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: wor
       calls = calls.concat(scriptCalls(line.string))
     }
   }
-  const inline = record(data.get("jest") ?? null)
+  const inline = jsonvalue.mapOf(data.get("jest") ?? null)
   let made: Collecting[] = []
   for (const call of calls) {
     if (call.runner == "jest") {

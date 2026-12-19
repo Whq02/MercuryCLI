@@ -9,10 +9,6 @@ function said(outcome: "applied" | "queued" | "noop" | "refused", detail: string
   return { outcome, detail, more: new Map() }
 }
 
-function str(words: string): json.Value {
-  return { kind: "string", string: words }
-}
-
 function crewVerbRefusal(failure: seatDoor.DoorFailure, older: string): SeatVerbReply {
   if (failure.kind == "older") {
     return said("refused", older)
@@ -53,10 +49,10 @@ function asked(rec: concourseRecord.ConcourseWorkerRecordV1, params: Map<string,
 
 function refusedRewind(mode: string, refusal: string, detail: string): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("outcome", str("refused"))
-  out.set("mode", str(mode))
-  out.set("refusal", str(refusal))
-  out.set("detail", str(detail))
+  out.set("outcome", jsonvalue.text("refused"))
+  out.set("mode", jsonvalue.text(mode))
+  out.set("refusal", jsonvalue.text(refusal))
+  out.set("detail", jsonvalue.text(detail))
   return { kind: "map", map: out }
 }
 
@@ -72,19 +68,19 @@ function rewindSession(sessionId: string, mode: string, userMessageId: string, d
   let method = sessionVerbs.runnerName("rewind")
   if (fileRestore != null && fileRestore.kind == "map") {
     method = sessionVerbs.runnerName("fileRestore")
-    params.set("user_message_id", str(protocol.text(fileRestore.map, "userMessageId")))
+    params.set("user_message_id", jsonvalue.text(protocol.text(fileRestore.map, "userMessageId")))
     if (protocol.text(fileRestore.map, "action") == "restore") {
-      params.set("action", str("restore"))
-      params.set("file_path", str(protocol.text(fileRestore.map, "filePath")))
+      params.set("action", jsonvalue.text("restore"))
+      params.set("file_path", jsonvalue.text(protocol.text(fileRestore.map, "filePath")))
     } else {
-      params.set("action", str("undo"))
+      params.set("action", jsonvalue.text("undo"))
     }
     if (protocol.flag(fileRestore.map, "dryRun")) {
       params.set("dry_run", { kind: "bool", bool: true })
     }
   } else {
-    params.set("user_message_id", str(userMessageId))
-    params.set("mode", str(mode))
+    params.set("user_message_id", jsonvalue.text(userMessageId))
+    params.set("mode", jsonvalue.text(mode))
     if (dryRun) {
       params.set("dry_run", { kind: "bool", bool: true })
     }
@@ -118,9 +114,9 @@ function controlSessionCrewmate(sessionId: string, agentId: string, verb: string
     return said("refused", `${verb} requires agentId`)
   }
   let params: Map<string, json.Value> = new Map()
-  params.set("agent_id", str(agentId))
+  params.set("agent_id", jsonvalue.text(agentId))
   if (note != null) {
-    params.set("note", str(note))
+    params.set("note", jsonvalue.text(note))
   }
   const reply = asked(rec, params, { verb: verb == sessionVerbs.daemonAction("stopAgent") ? "stopAgent" : "resumeAgent", label: verb, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: true, olderDetail: null })
   if (reply.ok) {
@@ -207,12 +203,12 @@ function postSessionBoard(sessionId: string, clientOpId: string, channel: string
     return said("refused", UNKNOWN_SESSION_DETAIL)
   }
   let params: Map<string, json.Value> = new Map()
-  params.set("client_op_id", str(clientOpId))
-  params.set("channel", str(channel))
+  params.set("client_op_id", jsonvalue.text(clientOpId))
+  params.set("channel", jsonvalue.text(channel))
   if (target != null) {
-    params.set("target", str(target))
+    params.set("target", jsonvalue.text(target))
   }
-  params.set("text", str(text))
+  params.set("text", jsonvalue.text(text))
   const reply = asked(rec, params, { verb: "postBoard", label: null, deadlineMs: CREWMATE_VERB_ANSWER_DEADLINE_MS, refreshFacts: false, olderDetail: null })
   if (reply.ok) {
     const posted = wirecore.at(reply.result, "ok")
@@ -230,7 +226,7 @@ function withdrawSessionSend(sessionId: string, clientMessageId: string): SeatVe
     return said("refused", `${sessionVerbs.daemonAction("withdrawSend")} requires clientMessageId`)
   }
   let params: Map<string, json.Value> = new Map()
-  params.set("id", str(clientMessageId))
+  params.set("id", jsonvalue.text(clientMessageId))
   const reply = asked(rec, params, { verb: "withdrawSend", label: "withdraw", deadlineMs: null, refreshFacts: true, olderDetail: null })
   if (!reply.ok) {
     return crewVerbRefusal(reply.failure, "the session's runner predates the recall \u{2014} /daemon restart when ready, then reopen the session")
@@ -239,13 +235,13 @@ function withdrawSessionSend(sessionId: string, clientMessageId: string): SeatVe
   if (withdrawn != null && withdrawn.kind == "bool" && withdrawn.bool) {
     let out = said("applied", "")
     out.more.set("withdrawn", { kind: "bool", bool: true })
-    out.more.set("text", str(wirecore.text(reply.result, "text")))
+    out.more.set("text", jsonvalue.text(wirecore.text(reply.result, "text")))
     return out
   }
   const reason = wirecore.text(reply.result, "reason")
   let out = said("refused", reason == "taken" ? "the runner already took the line" : "the runner's queue never held the line")
   out.more.set("withdrawn", { kind: "bool", bool: false })
-  out.more.set("reason", str(reason))
+  out.more.set("reason", jsonvalue.text(reason))
   return out
 }
 
@@ -255,8 +251,8 @@ function actOnSessionMcp(sessionId: string, name: string, action: string): SeatV
     return said("refused", "the session has no live runner")
   }
   let params: Map<string, json.Value> = new Map()
-  params.set("name", str(name))
-  params.set("action", str(action))
+  params.set("name", jsonvalue.text(name))
+  params.set("action", jsonvalue.text(action))
   try {
     const result = runnerConnection.request(rec.runnerId, sessionVerbs.runnerName("mcpAction"), { kind: "map", map: params }, deadlineOf("mcpAction"))
     seatFacts.requestSessionFacts(rec.runnerId, true)
@@ -277,7 +273,7 @@ function listSessionMcpTools(sessionId: string, name: string): SeatVerbReply use
     return said("refused", UNKNOWN_SESSION_DETAIL)
   }
   let params: Map<string, json.Value> = new Map()
-  params.set("name", str(name))
+  params.set("name", jsonvalue.text(name))
   const reply = asked(rec, params, { verb: "mcpTools", label: "MCP tools list", deadlineMs: null, refreshFacts: false, olderDetail: null })
   if (!reply.ok) {
     return crewVerbRefusal(reply.failure, "the session's runner predates the MCP tools list \u{2014} /daemon restart when ready, then reopen the session")
@@ -293,7 +289,7 @@ function setSessionPermissionMode(sessionId: string, mode: string): SeatVerbRepl
     return said("refused", UNKNOWN_SESSION_DETAIL)
   }
   let params: Map<string, json.Value> = new Map()
-  params.set("mode", str(mode))
+  params.set("mode", jsonvalue.text(mode))
   const reply = asked(rec, params, { verb: "setPermissionMode", label: "mode change", deadlineMs: null, refreshFacts: true, olderDetail: null })
   if (reply.ok) {
     return said("applied", `${rec.runnerId} mode \u{2192} ${wirecore.text(reply.result, "mode")}`)

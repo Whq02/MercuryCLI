@@ -436,7 +436,7 @@ function parseManifestText(text: string, strict: bool): ManifestParse {
 }
 
 function readManifest(dir: string, strict: bool): ManifestRead uses files {
-  const path = extensionPaths.joined(dir, extensionPaths.MANIFEST_FILE)
+  const path = paths.join(filesPath.style(), dir, extensionPaths.MANIFEST_FILE)
   const text = files.read(path) catch {
     NotFound => return { status: "missing", manifest: null, errors: [], warnings: [], path }
     e => return { status: "invalid", manifest: null, errors: [`manifest unreadable: EACCES: permission denied, open '${path}'`], warnings: [], path }
@@ -498,10 +498,6 @@ function strings(value: json.Value): string[] {
     }
   }
   return out
-}
-
-function entries(value: json.Value): Map<string, json.Value> {
-  return value != null && value.kind == "map" ? value.map : new Map()
 }
 
 function manifestPathErrors(manifest: json.Value, root: string): string[] uses files {
@@ -597,7 +593,7 @@ function contributionCounts(manifest: json.Value): Map<string, int> {
     }
   }
   let hooks = 0
-  for (const [_, list] of entries(given.get("hooks"))) {
+  for (const [_, list] of jsonvalue.mapOf(given.get("hooks"))) {
     if (list != null && list.kind == "list") {
       hooks += list.list.length
     }
@@ -606,7 +602,7 @@ function contributionCounts(manifest: json.Value): Map<string, int> {
     counts.set("hooks", hooks)
   }
   for (const kind of ["servers", "language", "keybindings"]) {
-    const count = entries(given.get(kind)).size
+    const count = jsonvalue.mapOf(given.get(kind)).size
     if (count > 0) {
       counts.set(kind, count)
     }

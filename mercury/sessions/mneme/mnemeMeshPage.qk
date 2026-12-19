@@ -99,20 +99,16 @@ function memoryMesh(dir: string, sessions: ledger.Entry[], projectRoot: string |
   return { nodes, edges: drawn, outside: edges.length - drawn.length, library: dir, at: dates.iso(now) }
 }
 
-function plural(n: int, word: string): string {
-  return `${n} ${word}${n == 1 ? "" : "s"}`
-}
-
 function meshSummary(mesh: MemoryMesh): string {
   const count = (kind: MeshNodeKind): int => mesh.nodes.filter(node => node.kind == kind).length
   const links = (kind: MeshEdgeKind): int => mesh.edges.filter(edge => edge.kind == kind).length
   return [
-    plural(count("fact"), "fact"),
-    plural(count("ruling"), "pinned rule"),
+    numerals.plural(count("fact"), "fact"),
+    numerals.plural(count("ruling"), "pinned rule"),
     `${count("pending")} pending`,
     `${count("history")} in history`,
-    plural(count("session"), "session"),
-    `${plural(links("supersedes") + links("ruling") + links("session"), "link")} (${links("supersedes")} supersedes \u{b7} ${links("ruling")} ruling \u{b7} ${links("session")} session)`
+    numerals.plural(count("session"), "session"),
+    `${numerals.plural(links("supersedes") + links("ruling") + links("session"), "link")} (${links("supersedes")} supersedes \u{b7} ${links("ruling")} ruling \u{b7} ${links("session")} session)`
   ].join(" \u{b7} ")
 }
 

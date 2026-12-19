@@ -24,10 +24,6 @@ function retentionCutoffMs(): int | null uses files, shell, clock {
   return clock.now() - retentionWindowDays() * DAY_MS
 }
 
-function join(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function modifiedMs(path: string): int | null uses files {
   const facts = files.stat(path) catch {
     return null
@@ -103,7 +99,7 @@ function sweepResults(resultsDir: string, entries: files.Entry[], referenced: Se
     if (referenced != null && referenced.has(entry.name)) {
       continue
     }
-    const path = join(resultsDir, entry.name)
+    const path = paths.join(filesPath.style(), resultsDir, entry.name)
     if (entry.kind == "folder") {
       const blobsStale = olderThan(path, cutoffMs)
       const blobs = files.list(path) catch {
@@ -111,7 +107,7 @@ function sweepResults(resultsDir: string, entries: files.Entry[], referenced: Se
       }
       for (const blob of blobs) {
         if (blob.kind == "file") {
-          unlinkIfOld(join(path, blob.name), cutoffMs, result)
+          unlinkIfOld(paths.join(filesPath.style(), path, blob.name), cutoffMs, result)
         }
       }
       if (blobsStale) {
@@ -136,7 +132,7 @@ function sweepOldSessionFiles(cutoffMs: int): SweepResult uses files, shell, clo
     if (project.kind != "folder") {
       continue
     }
-    const projectPath = join(projectsDir, project.name)
+    const projectPath = paths.join(filesPath.style(), projectsDir, project.name)
     const projectStale = olderThan(projectPath, cutoffMs)
     const entries = files.list(projectPath) catch (e) {
       debugLog.logForDebugging(`cleanup: ${projectPath} could not be read: ${e}`, "error")
@@ -145,8 +141,8 @@ function sweepOldSessionFiles(cutoffMs: int): SweepResult uses files, shell, clo
     }
     for (const entry of entries) {
       if (entry.kind == "folder") {
-        const sessionDir = join(projectPath, entry.name)
-        const resultsDir = join(sessionDir, toolResultStorage.TOOL_RESULTS_SUBDIR)
+        const sessionDir = paths.join(filesPath.style(), projectPath, entry.name)
+        const resultsDir = paths.join(filesPath.style(), sessionDir, toolResultStorage.TOOL_RESULTS_SUBDIR)
         const sessionStale = olderThan(sessionDir, cutoffMs)
         const resultsStale = olderThan(resultsDir, cutoffMs)
         const listed = files.list(resultsDir) catch {
@@ -155,7 +151,7 @@ function sweepOldSessionFiles(cutoffMs: int): SweepResult uses files, shell, clo
           }
           continue
         }
-        const referenced = referencedBlobDirs(join(projectPath, `${entry.name}.jsonl`), cutoffMs) catch (e) {
+        const referenced = referencedBlobDirs(paths.join(filesPath.style(), projectPath, `${entry.name}.jsonl`), cutoffMs) catch (e) {
           debugLog.logForDebugging(`cleanup: the record of ${sessionDir} could not be read: ${e}`, "error")
           result.errors += 1
           continue
@@ -168,7 +164,7 @@ function sweepOldSessionFiles(cutoffMs: int): SweepResult uses files, shell, clo
           removeEmpty(sessionDir)
         }
       } else if (entry.kind == "file" && entry.name.endsWith(".cast")) {
-        unlinkIfOld(join(projectPath, entry.name), cutoffMs, result)
+        unlinkIfOld(paths.join(filesPath.style(), projectPath, entry.name), cutoffMs, result)
       }
     }
     if (projectStale) {
@@ -187,7 +183,7 @@ function sweepAgedDirectories(root: string, cutoffMs: int): SweepResult uses fil
     if (entry.kind != "folder") {
       continue
     }
-    const path = join(root, entry.name)
+    const path = paths.join(filesPath.style(), root, entry.name)
     if (olderThan(path, cutoffMs)) {
       folders.remove(path)
       result.messages += 1
@@ -199,7 +195,7 @@ function sweepAgedDirectories(root: string, cutoffMs: int): SweepResult uses fil
 
 function sweepOldDebugFiles(home: string, cutoffMs: int): SweepResult uses files, shell, clock, random, screen {
   let result: SweepResult = { messages: 0, errors: 0 }
-  const debugDir = join(home, "debug")
+  const debugDir = paths.join(filesPath.style(), home, "debug")
   const entries = files.list(debugDir) catch {
     return result
   }
@@ -207,13 +203,13 @@ function sweepOldDebugFiles(home: string, cutoffMs: int): SweepResult uses files
     if (entry.kind != "file" || !entry.name.endsWith(".txt") || entry.name == "latest") {
       continue
     }
-    unlinkIfOld(join(debugDir, entry.name), cutoffMs, result)
+    unlinkIfOld(paths.join(filesPath.style(), debugDir, entry.name), cutoffMs, result)
   }
   return result
 }
 
 function fileHistoryDirectories(home: string): HistoryDirectory[] uses files {
-  const root = join(home, "file-history")
+  const root = paths.join(filesPath.style(), home, "file-history")
   const entries = files.list(root) catch {
     return []
   }
@@ -222,7 +218,7 @@ function fileHistoryDirectories(home: string): HistoryDirectory[] uses files {
     if (entry.kind != "folder") {
       continue
     }
-    const path = join(root, entry.name)
+    const path = paths.join(filesPath.style(), root, entry.name)
     try {
       let bytes = 0
       let modified = files.stat(path).modified
@@ -230,7 +226,7 @@ function fileHistoryDirectories(home: string): HistoryDirectory[] uses files {
         if (blob.kind != "file") {
           continue
         }
-        const facts = files.stat(join(path, blob.name))
+        const facts = files.stat(paths.join(filesPath.style(), path, blob.name))
         bytes += facts.size
         modified = max(modified, facts.modified)
       }
@@ -252,7 +248,7 @@ function fileHistoryStorage(): FileHistoryStorage uses files, shell {
 }
 
 function sweepOldFileHistoryBackups(home: string, cutoffMs: int): SweepResult uses files, shell, clock, random, screen {
-  let result = sweepAgedDirectories(join(home, "file-history"), cutoffMs)
+  let result = sweepAgedDirectories(paths.join(filesPath.style(), home, "file-history"), cutoffMs)
   const directories = fileHistoryDirectories(home)
   let totalBytes = 0
   for (const dir of directories) {
@@ -285,7 +281,7 @@ function sweepOldMessageFilesInBackground(): SweepResult uses files, shell, cloc
   }
   let total = sweepOldSessionFiles(cutoffMs)
   total = added(total, sweepOldFileHistoryBackups(home, cutoffMs))
-  total = added(total, sweepAgedDirectories(join(home, "session-env"), cutoffMs))
+  total = added(total, sweepAgedDirectories(paths.join(filesPath.style(), home, "session-env"), cutoffMs))
   total = added(total, sweepOldDebugFiles(home, cutoffMs))
   imageStore.cleanupOldImageCaches(cutoffMs)
   pasteStore.sweepOldPastes(home, cutoffMs, promptHistory.historyPasteHashes())

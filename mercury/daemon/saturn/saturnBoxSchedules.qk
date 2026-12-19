@@ -34,7 +34,7 @@ function boxScheduleProblem(row: json.Value): string | null {
   if (schema == null || schema.kind != "int" || schema.int != 1) {
     return "schema must be 1"
   }
-  const id = saturn.text(saturn.member(row, "id"))
+  const id = jsonvalue.textOf(saturn.member(row, "id"))
   if (id == null || !secretRefusal.saturnIdValid(id)) {
     return "id must be eight hex characters"
   }
@@ -55,12 +55,12 @@ function boxScheduleProblem(row: json.Value): string | null {
   if (account == null || account.kind != "map") {
     return "every schedule row requires an account object (family + source)"
   }
-  const source = saturn.text(saturn.member(account, "source"))
-  if (saturn.text(saturn.member(account, "family")) == null || (source != "oauth" && source != "api-key" && source != "keyless")) {
+  const source = jsonvalue.textOf(saturn.member(account, "source"))
+  if (jsonvalue.textOf(saturn.member(account, "family")) == null || (source != "oauth" && source != "api-key" && source != "keyless")) {
     return "account must carry family + source (oauth | api-key | keyless)"
   }
   const createdAt = saturn.member(row, "createdAt")
-  if (createdAt == null || createdAt.kind != "int" || saturn.text(saturn.member(row, "createdBy")) == null) {
+  if (createdAt == null || createdAt.kind != "int" || jsonvalue.textOf(saturn.member(row, "createdBy")) == null) {
     return "createdAt/createdBy stamps are required"
   }
   return null
@@ -70,7 +70,7 @@ function boxHeldFireProblem(row: json.Value): string | null {
   if (row == null || row.kind != "map") {
     return "not an object"
   }
-  const scheduleId = saturn.text(saturn.member(row, "scheduleId"))
+  const scheduleId = jsonvalue.textOf(saturn.member(row, "scheduleId"))
   if (scheduleId == null || !secretRefusal.saturnIdValid(scheduleId)) {
     return "scheduleId must be eight hex characters"
   }
@@ -78,7 +78,7 @@ function boxHeldFireProblem(row: json.Value): string | null {
   if (dueAt == null || dueAt.kind != "int") {
     return "dueAt must be a finite epoch-ms number"
   }
-  const reason = saturn.text(saturn.member(row, "reason"))
+  const reason = jsonvalue.textOf(saturn.member(row, "reason"))
   if (reason == null || !HELD_REASONS.includes(reason)) {
     return "reason is not a typed hold reason"
   }
@@ -90,7 +90,7 @@ function boxHeldFireProblem(row: json.Value): string | null {
   if (envelope == null || envelope.kind != "map") {
     return "the frozen envelope is required"
   }
-  if (saturn.text(saturn.member(envelope, "kind")) != "birth") {
+  if (jsonvalue.textOf(saturn.member(envelope, "kind")) != "birth") {
     return "a box envelope replays 'birth' only (the tier's own constraint)"
   }
   const birth = saturn.member(envelope, "birth")
@@ -125,7 +125,7 @@ function readBoxSchedules(forWrite: bool): SaturnBoxFileV1 uses files, shell, sc
     if (problem == null && row is saturn.SaturnScheduleV1) {
       file.schedules.push(row)
     } else {
-      screen.error(`[saturn] box schedule skipped — ${saturn.text(saturn.member(row, "id")) ?? "?"}: ${problem ?? "not a schedule row"}`)
+      screen.error(`[saturn] box schedule skipped — ${jsonvalue.textOf(saturn.member(row, "id")) ?? "?"}: ${problem ?? "not a schedule row"}`)
     }
   }
   const holds = saturn.member(raw, "heldFires")
@@ -134,7 +134,7 @@ function readBoxSchedules(forWrite: bool): SaturnBoxFileV1 uses files, shell, sc
     if (problem == null && row is saturn.HeldFireV1) {
       file.heldFires.push(row)
     } else {
-      screen.error(`[saturn] box held fire skipped — ${saturn.text(saturn.member(row, "scheduleId")) ?? "?"}: ${problem ?? "not a held fire"}`)
+      screen.error(`[saturn] box held fire skipped — ${jsonvalue.textOf(saturn.member(row, "scheduleId")) ?? "?"}: ${problem ?? "not a held fire"}`)
     }
   }
   return file

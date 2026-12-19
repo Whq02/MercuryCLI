@@ -2,10 +2,6 @@ type SessionOption = { label: string, rules: permissions.PermissionUpdate[] }
 
 const WINDOWS_ABS = regex.compile("^(?:[A-Za-z]:[\\\\/]|\\\\\\\\)", "")
 
-function strong(text: string): string {
-  return style.paint(text, { ...style.plain(), bold: true })
-}
-
 function strictlyInside(candidatePath: string, folder: string): bool uses files, shell {
   const candidate = filesystem.normalizeCaseForComparison(filesPath.expandPath(candidatePath, filesCwd.getCwd("")))
   const target = filesystem.normalizeCaseForComparison(folder)
@@ -46,7 +42,7 @@ function containingDirectoryName(filePath: string): string uses files, shell {
 }
 
 function ownSettings(rules: permissions.PermissionUpdate[]): SessionOption {
-  return { label: `Yes, and allow Mercury to edit ${strong("its own settings")} for the rest of this session`, rules }
+  return { label: `Yes, and allow Mercury to edit ${style.bold("its own settings")} for the rest of this session`, rules }
 }
 
 function editGrant(pattern: string): permissions.PermissionUpdate[] {
@@ -73,14 +69,14 @@ function buildSessionOption(filePath: string, operation: string): SessionOption 
   if (rules.length == 0) {
     return null
   }
-  const shortcut = strong("(shift+tab)")
+  const shortcut = style.bold("(shift+tab)")
   if (remote && remoteHost != null) {
-    return { label: operation == "read" ? `Yes, allow reading from ${strong(remoteHost)} for this session` : `Yes, allow all edits on ${strong(remoteHost)} for this session ${shortcut}`, rules }
+    return { label: operation == "read" ? `Yes, allow reading from ${style.bold(remoteHost)} for this session` : `Yes, allow all edits on ${style.bold(remoteHost)} for this session ${shortcut}`, rules }
   }
   const windowsOnOther = regex.test(WINDOWS_ABS, filePath) && !regex.test(WINDOWS_ABS, filesCwd.getOriginalCwd())
   if (!windowsOnOther && filesystem.pathInAllowedWorkingPath(filePath, null)) {
     return { label: operation == "read" ? "Yes, for this session" : `Yes, switch to Flow ${shortcut}`, rules }
   }
   const directory = containingDirectoryName(filePath)
-  return { label: operation == "read" ? `Yes, allow reading from ${strong(directory)} for this session` : `Yes, allow all edits in ${strong(directory)} for this session ${shortcut}`, rules }
+  return { label: operation == "read" ? `Yes, allow reading from ${style.bold(directory)} for this session` : `Yes, allow all edits in ${style.bold(directory)} for this session ${shortcut}`, rules }
 }

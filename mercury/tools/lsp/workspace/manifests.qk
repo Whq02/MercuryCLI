@@ -48,10 +48,6 @@ function pyName(name: string): string {
   return regex.replace(PY_SEPARATORS, name.toLowerCase(), "-")
 }
 
-function record(value: json.Value): Map<string, json.Value> {
-  return value != null && value.kind == "map" ? value.map : new Map()
-}
-
 function jsonManifest(source: string): Map<string, json.Value> fails InvalidManifest {
   const parsed = json.parse(jsonc.withoutComments(source)) catch {
     fail InvalidManifest { message: prompts.IMPACT_INVALID_JSON_MANIFEST }
@@ -74,7 +70,7 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
     const references = data.get("references") ?? null
     if (references != null && references.kind == "list") {
       for (const reference of references.list) {
-        const path = jsonvalue.textOf(record(reference).get("path") ?? null)
+        const path = jsonvalue.textOf(jsonvalue.mapOf(reference).get("path") ?? null)
         if (path != null) {
           target.deps.push(placed(resolve(target.dir, path.endsWith(".json") ? paths.dirname(style, path) : path)))
         }
@@ -87,13 +83,13 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
     target.name = name
   }
   const workspaces = data.get("workspaces") ?? null
-  const members = jsonvalue.strings(workspaces != null && workspaces.kind == "list" ? workspaces : record(workspaces).get("packages") ?? null)
+  const members = jsonvalue.strings(workspaces != null && workspaces.kind == "list" ? workspaces : jsonvalue.mapOf(workspaces).get("packages") ?? null)
   if (members.length > 0) {
     target.members = members
   }
   let dependencies: Map<string, json.Value> = new Map()
   for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
-    for (const [dep, version] of record(data.get(field) ?? null)) {
+    for (const [dep, version] of jsonvalue.mapOf(data.get(field) ?? null)) {
       dependencies.set(dep, version)
     }
   }
@@ -106,7 +102,7 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
     const alias = spec != null ? regex.find(ALIAS_VERSION, spec, 0) : null
     target.deps.push(named(alias != null && spec != null ? regex.group(alias, spec, 1) ?? dep : dep))
   }
-  const test = jsonvalue.textOf(record(data.get("scripts") ?? null).get("test") ?? null) ?? ""
+  const test = jsonvalue.textOf(jsonvalue.mapOf(data.get("scripts") ?? null).get("test") ?? null) ?? ""
   if (regex.test(VITEST_WORD, test) || dependencies.has("vitest")) {
     target.runner = "vitest"
   } else if (regex.test(JEST_WORD, test) || dependencies.has("jest")) {

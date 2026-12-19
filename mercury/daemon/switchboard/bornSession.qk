@@ -100,37 +100,33 @@ function birthModelForSignedInFamily(resolved: string | null, screenRoad: bool):
   return swap == null ? { setting: resolved, receipt: null } : { setting: swap.setting, receipt: swap.receipt }
 }
 
-function str(words: string): json.Value {
-  return { kind: "string", string: words }
-}
-
 function admitFields(req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, waitForSeatMs: int): Map<string, json.Value> {
   let asked: Map<string, json.Value> = new Map()
-  asked.set("op", str("sessionAdmit"))
-  asked.set("workspaceDir", str(req.workspaceDir))
-  asked.set("birthKey", str(birthKey))
-  asked.set("by", str("operator"))
+  asked.set("op", jsonvalue.text("sessionAdmit"))
+  asked.set("workspaceDir", jsonvalue.text(req.workspaceDir))
+  asked.set("birthKey", jsonvalue.text(birthKey))
+  asked.set("by", jsonvalue.text("operator"))
   if (waitForSeatMs > 0) {
     asked.set("waitForSeatMs", { kind: "int", int: waitForSeatMs })
   }
-  asked.set("isolation", str("shared"))
+  asked.set("isolation", jsonvalue.text("shared"))
   if (model != null) {
-    asked.set("model", str(model))
+    asked.set("model", jsonvalue.text(model))
   }
   asked.set("bornBlank", { kind: "bool", bool: true })
   if (title != null) {
-    asked.set("title", str(title))
+    asked.set("title", jsonvalue.text(title))
   }
   if (effort != null) {
-    asked.set("effort", str(effort))
+    asked.set("effort", jsonvalue.text(effort))
   }
   const typed = req.permissionMode
   const carried = facts.permissionMode
   if (typed != null) {
-    asked.set("permissionMode", str(typed))
+    asked.set("permissionMode", jsonvalue.text(typed))
     asked.set("permissionModeTyped", { kind: "bool", bool: true })
   } else if (carried != null) {
-    asked.set("permissionMode", str(carried))
+    asked.set("permissionMode", jsonvalue.text(carried))
     if (facts.permissionModeTyped) {
       asked.set("permissionModeTyped", { kind: "bool", bool: true })
     }
@@ -139,7 +135,7 @@ function admitFields(req: BirthRequest, birthKey: string, model: string | null, 
     asked.set("bypassConsent", { kind: "bool", bool: true })
   }
   if (facts.runnerArgv.length > 0) {
-    asked.set("runnerArgv", { kind: "list", list: facts.runnerArgv.map(token => str(token)) })
+    asked.set("runnerArgv", { kind: "list", list: facts.runnerArgv.map(token => jsonvalue.text(token)) })
   }
   const kit = worn != null ? worn.kit : facts.kit
   if (kit != null) {
@@ -147,7 +143,7 @@ function admitFields(req: BirthRequest, birthKey: string, model: string | null, 
   }
   const vacating = req.vacatingSessionId
   if (vacating != null) {
-    asked.set("vacatingSessionId", str(vacating))
+    asked.set("vacatingSessionId", jsonvalue.text(vacating))
   }
   return asked
 }

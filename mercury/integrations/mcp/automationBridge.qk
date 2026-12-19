@@ -27,10 +27,6 @@ let resuming: Map<string, bool> = new Map()
 let closed = false
 let minted = 0
 
-function object(fields: Map<string, json.Value>): json.Value {
-  return { kind: "map", map: fields }
-}
-
 door function childOf(key: string): Child | null {
   return children.get(key)
 }
@@ -138,7 +134,7 @@ function capabilities(asks: bool): json.Value {
   caps.set("fs_read_text_file", { kind: "bool", bool: false })
   caps.set("fs_write_text_file", { kind: "bool", bool: false })
   caps.set("terminal", { kind: "bool", bool: false })
-  return object(caps)
+  return jsonvalue.map(caps)
 }
 
 function failedOf(message: string): Failed {
@@ -175,11 +171,11 @@ function open(o: Options, opening: Opening) : string uses files, shell, screen, 
   host.set("version", jsonvalue.text("1"))
   let params: Map<string, json.Value> = new Map()
   params.set("protocol", { kind: "int", int: 1 })
-  params.set("host", object(host))
+  params.set("host", jsonvalue.map(host))
   params.set("capabilities", capabilities(opening.asks))
   params.set("file_checkpoints", { kind: "bool", bool: true })
   try {
-    const result = peer.request(p, "initialize", object(params), INITIALIZE_DEADLINE_MS)
+    const result = peer.request(p, "initialize", jsonvalue.map(params), INITIALIZE_DEADLINE_MS)
     const found = childOf(key)
     if (found != null) {
       let c: Child = found
@@ -200,7 +196,7 @@ function denied(): json.Value {
   let out: Map<string, json.Value> = new Map()
   out.set("outcome", jsonvalue.text("deny"))
   out.set("message", jsonvalue.text("An outside client cannot answer permission requests as the operator"))
-  return object(out)
+  return jsonvalue.map(out)
 }
 
 function exitWords(key: string, fallback: string): string {
@@ -434,7 +430,7 @@ function prompt(key: string, text: string, call: string): json.Value uses clock,
   row.set("type", jsonvalue.text("prompt"))
   row.set("id", jsonvalue.text(id))
   row.set("content", jsonvalue.text(text))
-  const receipt = request(key, "queue/add", object(row)) catch (e: Failed) {
+  const receipt = request(key, "queue/add", jsonvalue.map(row)) catch (e: Failed) {
     forgetPrompt(key, id)
     fail e
   }
@@ -446,7 +442,7 @@ function prompt(key: string, text: string, call: string): json.Value uses clock,
   while (true) {
     if (isCancelled(call)) {
       if (interruptOnce(call)) {
-        request(key, "turn/interrupt", object(new Map())) catch {
+        request(key, "turn/interrupt", jsonvalue.map(new Map())) catch {
         }
       }
       forgetPrompt(key, id)
@@ -571,11 +567,11 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
       if (text(input, "message_id") != "") {
         report.set("id", jsonvalue.text(text(input, "message_id")))
       }
-      const accepted = request(held.key, "queue/add", object(report))
+      const accepted = request(held.key, "queue/add", jsonvalue.map(report))
       let out: Map<string, json.Value> = accepted != null && accepted.kind == "map" ? accepted.map : new Map()
       out.set("session_id", jsonvalue.text(sid))
       out.set("kind", jsonvalue.text("outside-report"))
-      return object(out)
+      return jsonvalue.map(out)
     }
   }
   if (op == "rows" && sid != "") {
@@ -591,7 +587,7 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
         out.set(k, v)
       }
       out.set("source", jsonvalue.text("stream"))
-      return object(out)
+      return jsonvalue.map(out)
     }
   }
   const ref = text(input, "ref")
@@ -601,7 +597,7 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
       fail automationAccess.Refusal { message: "Permission denied: this transcript is outside the client\u{2019}s reach" }
     }
   }
-  const result = request(reader(o, reach), "project/query", object(input))
+  const result = request(reader(o, reach), "project/query", jsonvalue.map(input))
   const rows = wirecore.at(result, "rows")
   if (op == "rows" && rows != null && rows.kind == "list" && result.kind == "map") {
     const page = boundedRows(rows.list, number(input, "limit", 50), rows.list.length)
@@ -620,7 +616,7 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
       out.delete("next_before")
     }
     out.set("source", jsonvalue.text("transcript"))
-    return object(out)
+    return jsonvalue.map(out)
   }
   const listed = wirecore.at(result, "sessions")
   if (op == "sessions" && listed != null && listed.kind == "list") {
@@ -639,11 +635,11 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
         fields.set("live", { kind: "bool", bool: true })
         fields.set("mode", jsonvalue.text(held.mode))
       }
-      kept.push(object(fields))
+      kept.push(jsonvalue.map(fields))
     }
     let out: Map<string, json.Value> = new Map()
     out.set("sessions", { kind: "list", list: kept })
-    return object(out)
+    return jsonvalue.map(out)
   }
   return result
 }
@@ -733,14 +729,14 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
       if (text(input, "model") != "") {
         let change: Map<string, json.Value> = new Map()
         change.set("model", jsonvalue.text(text(input, "model")))
-        request(key, "session/set_model", object(change))
+        request(key, "session/set_model", jsonvalue.map(change))
       }
     }
     let report: Map<string, json.Value> = new Map()
     report.set("type", jsonvalue.text("outside-report"))
     report.set("sender", jsonvalue.text(reach.name))
     report.set("content", jsonvalue.text(text(input, "prompt")))
-    request(key, "queue/add", object(report))
+    request(key, "queue/add", jsonvalue.map(report))
     const outcome = prompt(key, ACKNOWLEDGE, call)
     const rows = rowsOf(key)
     let out: Map<string, json.Value> = new Map()
@@ -752,7 +748,7 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
     out.set("status", jsonvalue.text(wirecore.text(outcome, "status")))
     out.set("source", jsonvalue.text("stream"))
     settled(sid, id)
-    return object(out)
+    return jsonvalue.map(out)
   } catch (e: Failed | automationAccess.Refusal) {
     settled(sid, id)
     fail e

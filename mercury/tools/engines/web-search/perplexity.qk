@@ -7,10 +7,6 @@ const SEARCH_DEADLINE_MS = 15000
 const ASK_DEADLINE_MS = 90000
 const PACING: searchPacing.SearchRatePolicy = { intervalMs: 20, why: "https://docs.perplexity.ai/docs/search/overview \u{2014} \"The rate limit is 50 query units per second at every usage tier\"; the signed-in ask publishes no rate, so it keeps the same pace." }
 
-function mapOf(value: json.Value): Map<string, json.Value> {
-  return value != null && value.kind == "map" ? value.map : new Map()
-}
-
 function listOf(value: json.Value): json.Value[] {
   return value != null && value.kind == "list" ? value.list : []
 }
@@ -22,13 +18,13 @@ function doorWords(): string {
 function mergeBlocks(existing: json.Value[], incoming: json.Value[]): json.Value[] {
   let byUse: Map<string, Map<string, json.Value>> = new Map()
   for (const block of existing) {
-    const use = jsonvalue.textOf(mapOf(block).get("intended_usage"))
+    const use = jsonvalue.textOf(jsonvalue.mapOf(block).get("intended_usage"))
     if (use != null && use != "") {
-      byUse.set(use, mapOf(block))
+      byUse.set(use, jsonvalue.mapOf(block))
     }
   }
   for (const block of incoming) {
-    const given = mapOf(block)
+    const given = jsonvalue.mapOf(block)
     const use = jsonvalue.textOf(given.get("intended_usage"))
     if (use == null || use == "") {
       continue
@@ -39,14 +35,14 @@ function mergeBlocks(existing: json.Value[], incoming: json.Value[]): json.Value
     }
     const markdown = given.get("markdown_block")
     if (markdown != null) {
-      const before = mapOf(byUse.get(use)?.get("markdown_block"))
+      const before = jsonvalue.mapOf(byUse.get(use)?.get("markdown_block"))
       let joined = before
-      for (const [name, value] of mapOf(markdown)) {
+      for (const [name, value] of jsonvalue.mapOf(markdown)) {
         joined.set(name, value)
       }
-      const chunks = listOf(mapOf(markdown).get("chunks"))
+      const chunks = listOf(jsonvalue.mapOf(markdown).get("chunks"))
       if (chunks.length > 0) {
-        const at = mapOf(markdown).get("chunk_starting_offset")
+        const at = jsonvalue.mapOf(markdown).get("chunk_starting_offset")
         const offset = at != null && at.kind == "int" ? at.int : 0
         joined.set("chunks", { kind: "list", list: offset == 0 ? chunks : listOf(before.get("chunks")).slice(0, offset).concat(chunks) })
       }
@@ -78,14 +74,14 @@ function answerOf(snapshot: Map<string, json.Value>): string {
   const blocks = listOf(snapshot.get("blocks"))
   let markdown: Map<string, json.Value> | null = null
   for (const block of blocks) {
-    const use = jsonvalue.textOf(mapOf(block).get("intended_usage")) ?? ""
-    if (markdown == null && use.includes("markdown") && mapOf(block).get("markdown_block") != null) {
-      markdown = mapOf(mapOf(block).get("markdown_block"))
+    const use = jsonvalue.textOf(jsonvalue.mapOf(block).get("intended_usage")) ?? ""
+    if (markdown == null && use.includes("markdown") && jsonvalue.mapOf(block).get("markdown_block") != null) {
+      markdown = jsonvalue.mapOf(jsonvalue.mapOf(block).get("markdown_block"))
     }
   }
   for (const block of blocks) {
-    if (markdown == null && jsonvalue.textOf(mapOf(block).get("intended_usage")) == "ask_text" && mapOf(block).get("markdown_block") != null) {
-      markdown = mapOf(mapOf(block).get("markdown_block"))
+    if (markdown == null && jsonvalue.textOf(jsonvalue.mapOf(block).get("intended_usage")) == "ask_text" && jsonvalue.mapOf(block).get("markdown_block") != null) {
+      markdown = jsonvalue.mapOf(jsonvalue.mapOf(block).get("markdown_block"))
     }
   }
   if (markdown == null) {
@@ -101,17 +97,17 @@ function answerOf(snapshot: Map<string, json.Value>): string {
 function hitsOf(snapshot: Map<string, json.Value>): searchContract.SearchHit[] {
   let results: json.Value[] = []
   for (const block of listOf(snapshot.get("blocks"))) {
-    if (results.length == 0 && jsonvalue.textOf(mapOf(block).get("intended_usage")) == "web_results") {
-      results = listOf(mapOf(mapOf(block).get("web_result_block")).get("web_results"))
+    if (results.length == 0 && jsonvalue.textOf(jsonvalue.mapOf(block).get("intended_usage")) == "web_results") {
+      results = listOf(jsonvalue.mapOf(jsonvalue.mapOf(block).get("web_result_block")).get("web_results"))
     }
   }
   let hits: searchContract.SearchHit[] = []
   for (const result of results) {
-    hits.push({ title: jsonvalue.textOf(mapOf(result).get("name")) ?? "", url: jsonvalue.textOf(mapOf(result).get("url")) ?? "", snippet: jsonvalue.textOf(mapOf(result).get("snippet")) ?? "", source_type: "perplexity" })
+    hits.push({ title: jsonvalue.textOf(jsonvalue.mapOf(result).get("name")) ?? "", url: jsonvalue.textOf(jsonvalue.mapOf(result).get("url")) ?? "", snippet: jsonvalue.textOf(jsonvalue.mapOf(result).get("snippet")) ?? "", source_type: "perplexity" })
   }
   if (results.length == 0) {
     for (const source of listOf(snapshot.get("sources_list"))) {
-      hits.push({ title: jsonvalue.textOf(mapOf(source).get("title")) ?? "", url: jsonvalue.textOf(mapOf(source).get("url")) ?? "", snippet: jsonvalue.textOf(mapOf(source).get("snippet")) ?? "", source_type: "perplexity" })
+      hits.push({ title: jsonvalue.textOf(jsonvalue.mapOf(source).get("title")) ?? "", url: jsonvalue.textOf(jsonvalue.mapOf(source).get("url")) ?? "", snippet: jsonvalue.textOf(jsonvalue.mapOf(source).get("snippet")) ?? "", source_type: "perplexity" })
     }
   }
   return hits.filter(hit => hit.url != "")
@@ -183,19 +179,19 @@ function searchWithKey(request: searchContract.SearchRequest, feed: slotFeed.Fee
     return searchContract.searchFailure("parse-failed", "perplexity", `the body is not JSON (${e.at})`)
   }
   if (response.status != 200) {
-    const message = jsonvalue.textOf(mapOf(mapOf(parsed).get("error")).get("message"))
+    const message = jsonvalue.textOf(jsonvalue.mapOf(jsonvalue.mapOf(parsed).get("error")).get("message"))
     return searchContract.searchFailure("provider-refused", "perplexity", slotScrub.clean(`HTTP ${response.status}${message != null ? ` \u{2014} ${message}` : ""}`))
   }
-  const results = mapOf(parsed).get("results")
+  const results = jsonvalue.mapOf(parsed).get("results")
   if (results == null || results.kind != "list") {
     return searchContract.searchFailure("parse-failed", "perplexity", "no results array in the body")
   }
   let hits: searchContract.SearchHit[] = []
   for (const row of results.list) {
-    const url = jsonvalue.textOf(mapOf(row).get("url"))
-    const title = jsonvalue.textOf(mapOf(row).get("title"))
+    const url = jsonvalue.textOf(jsonvalue.mapOf(row).get("url"))
+    const title = jsonvalue.textOf(jsonvalue.mapOf(row).get("title"))
     if (url != null && title != null) {
-      hits.push({ title, url, snippet: jsonvalue.textOf(mapOf(row).get("snippet")) ?? "", source_type: "perplexity" })
+      hits.push({ title, url, snippet: jsonvalue.textOf(jsonvalue.mapOf(row).get("snippet")) ?? "", source_type: "perplexity" })
     }
   }
   return searchContract.searchSuccess("perplexity", "keyed", searchContract.normaliseHits(searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)

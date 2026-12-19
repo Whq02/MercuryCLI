@@ -21,3 +21,15 @@ function strings(value: json.Value): string[] {
   }
   return out
 }
+
+function map(fields: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: fields }
+}
+
+function isMap(value: json.Value): bool {
+  return value != null && value.kind == "map"
+}
+
+function mapOf(value: json.Value): Map<string, json.Value> {
+  return value != null && value.kind == "map" ? value.map : new Map()
+}

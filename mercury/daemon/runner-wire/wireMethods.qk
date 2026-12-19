@@ -169,10 +169,6 @@ function given(params: json.Value): json.Value {
   return params == null ? { kind: "map", map: new Map() } : params
 }
 
-function object(value: json.Value): bool {
-  return value != null && value.kind == "map"
-}
-
 function positive(value: json.Value, key: string): bool {
   const found = wirecore.at(value, key)
   return found != null && found.kind == "int" && found.int > 0
@@ -184,7 +180,7 @@ function nonEmpty(value: json.Value, key: string, most: int): bool {
 }
 
 function rowShaped(value: json.Value): bool {
-  return object(value) && wirecore.at(value, "type") != null && wirecore.at(value, "type")?.kind == "string"
+  return jsonvalue.isMap(value) && wirecore.at(value, "type") != null && wirecore.at(value, "type")?.kind == "string"
 }
 
 function paramsFit(name: string, params: json.Value): bool {
@@ -193,7 +189,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "initialize": return v is InitializeParams
     case "session/claim": return v is ClaimParams
     case "project/query": return v is ProjectQueryParams
-    case "session/facts": return object(v)
+    case "session/facts": return jsonvalue.isMap(v)
     case "session/set_model": return v is SetModelParams
     case "session/set_effort": return v is SetEffortParams
     case "session/set_mode": return v is SetModeParams
@@ -207,18 +203,18 @@ function paramsFit(name: string, params: json.Value): bool {
     case "session/screen_companion": return v is ScreenCompanionParams
     case "session/board_post": return nonEmpty(v, "client_op_id", 160) && nonEmpty(v, "text", 1073741824) && v is BoardPostParams
     case "session/quiesce": return v is QuiesceParams
-    case "session/leave": return object(v)
+    case "session/leave": return jsonvalue.isMap(v)
     case "queue/add": return rowShaped(v)
     case "queue/withdraw": return v is WithdrawParams
     case "turn/interrupt": return v is InterruptParams
     case "agent/stop": return v is AgentParams
     case "agent/resume": return v is AgentParams
-    case "shell/background": return object(v)
-    case "session/send_now": return object(v)
+    case "shell/background": return jsonvalue.isMap(v)
+    case "session/send_now": return jsonvalue.isMap(v)
     case "schedule/edit": return v is ScheduleEditParams
     case "schedule/roster": return v is ScheduleRosterParams
-    case "credentials/changed": return object(v)
-    case "extensions/changed": return object(v)
+    case "credentials/changed": return jsonvalue.isMap(v)
+    case "extensions/changed": return jsonvalue.isMap(v)
     case "$/cancel_request": return positive(v, "request_id") && v is CancelRequestParams
     case "permission/request": return v is PermissionRequestParams
     case "elicitation/request": return v is ElicitationRequestParams
@@ -266,7 +262,7 @@ function resultFits(name: string, result: json.Value): bool {
     case "terminal/output": return v is TerminalOutputResult
     case "terminal/wait_for_exit": return v is ExitStatus
   }
-  return object(v)
+  return jsonvalue.isMap(v)
 }
 
 function spawnSwitch(value: json.Value, optional: bool): bool {

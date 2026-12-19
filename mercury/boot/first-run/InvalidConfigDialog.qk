@@ -12,22 +12,18 @@ function choices(backupPath: string | null): Choice[] uses files {
   return out
 }
 
-function bold(text: string): string {
-  return style.paint(text, { ...style.plain(), bold: true })
-}
-
 function body(failure: globalConfig.ConfigParseFailure, backupPath: string | null, selected: int, width: int): string[] uses files {
   const t = useMercuryTokens.tokens()
   const inner = width - 4
   let content = [color.bold("Configuration file is corrupted", t.failure), ""]
-  for (const line of wrap.lines(`The configuration file at ${bold(failure.filePath)} could not be parsed:`, inner)) {
+  for (const line of wrap.lines(`The configuration file at ${style.bold(failure.filePath)} could not be parsed:`, inner)) {
     content.push(line)
   }
   for (const line of wrap.lines(failure.message, inner)) {
     content.push(ThemedText.dimColor(line))
   }
   if (backupPath != null) {
-    for (const line of wrap.lines(`The newest good copy is at ${bold(backupPath)} \u{2014} restoring it keeps your account, trust grants and project records.`, inner)) {
+    for (const line of wrap.lines(`The newest good copy is at ${style.bold(backupPath)} \u{2014} restoring it keeps your account, trust grants and project records.`, inner)) {
       content.push(line)
     }
   }

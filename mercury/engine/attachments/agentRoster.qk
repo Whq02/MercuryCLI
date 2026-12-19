@@ -19,10 +19,6 @@ function queuedNoticeTaskIds(notices: string[]): string[] {
   return ids
 }
 
-function plural(n: int, word: string): string {
-  return `${n} ${word}${n == 1 ? "" : "s"}`
-}
-
 function owedLine(parts: (string | null)[]): string | null {
   let kept: string[] = []
   for (const part of parts) {
@@ -38,7 +34,7 @@ function rowFor(row: connectorTypes.WorkRowV1, queued: string[]): AgentRosterRow
   const running = workCounts.workRowRuns(row)
   const owedNotice = running ? OWED_NOTICE_PENDING : noticeQueued ? OWED_NOTICE_QUEUED : null
   const asks = row.pendingAsks ?? 0
-  const parked = asks > 0 ? `${plural(asks, "permission ask")} parked` : null
+  const parked = asks > 0 ? `${numerals.plural(asks, "permission ask")} parked` : null
   const outputFilePath = diskOutput.getTaskOutputPath(row.id)
   if (row.kind == "agent") {
     const name = crew.seatOf(row.id)
@@ -50,7 +46,7 @@ function rowFor(row: connectorTypes.WorkRowV1, queued: string[]): AgentRosterRow
     const posts = boardStore.waiting().get(row.id) ?? 0
     return {
       taskId: row.id, taskType: "local_agent", name: row.name, address: name != "" ? name : row.id, status: crewFacts.crewStateLabel(facts), wait: crewFacts.crewWaitLine(facts), description: row.description ?? row.name,
-      owed: owedLine([owedNotice, posts > 0 ? `${plural(posts, "message")} queued for its next tool round` : null, parked]), error: row.error ?? null, outputFilePath
+      owed: owedLine([owedNotice, posts > 0 ? `${numerals.plural(posts, "message")} queued for its next tool round` : null, parked]), error: row.error ?? null, outputFilePath
     }
   }
   return {

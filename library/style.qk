@@ -42,6 +42,10 @@ function hue(index: int): Style {
   return { ...plain(), fg: { kind: "palette", value: index } }
 }
 
+function bold(text: string): string {
+  return paint(text, { ...plain(), bold: true })
+}
+
 function paint(text: string, s: Style): string {
   const fg = colour(s.fg, 30)
   const bg = colour(s.bg, 40)

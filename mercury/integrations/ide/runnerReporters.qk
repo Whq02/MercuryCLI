@@ -55,10 +55,6 @@ function bounded(rows: pythonTests.TestCaseResult[]): ReporterRead {
   return rows.length > REPORTER_CASE_CAP ? { counts: { passed: 0, failed: 0, skipped: 0, errored: 0 }, failures: [], passedIds: [], failedIds: [], cases: rows.slice(0, REPORTER_CASE_CAP), casesTruncated: rows.length - REPORTER_CASE_CAP } : { counts: { passed: 0, failed: 0, skipped: 0, errored: 0 }, failures: [], passedIds: [], failedIds: [], cases: rows, casesTruncated: 0 }
 }
 
-function textOf(v: json.Value): string | null {
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function intOf(v: json.Value): int | null {
   return v != null && v.kind == "int" ? v.int : null
 }
@@ -98,7 +94,7 @@ function parseJsonReporter(text: string, root: string): ReporterRead | null uses
     if (file == null || file.kind != "map") {
       continue
     }
-    const rawName = textOf(file.map.get("name"))
+    const rawName = jsonvalue.textOf(file.map.get("name"))
     const fileName = rawName != null ? relativeTo(root, rawName) : null
     const assertions = file.map.get("assertionResults")
     let failedHere = 0
@@ -107,11 +103,11 @@ function parseJsonReporter(text: string, root: string): ReporterRead | null uses
         if (a == null || a.kind != "map") {
           continue
         }
-        const title = textOf(a.map.get("title"))
+        const title = jsonvalue.textOf(a.map.get("title"))
         const ancestors = stringsOf(a.map.get("ancestorTitles"))
-        const id = (textOf(a.map.get("fullName")) ?? [...(ancestors ?? []), title ?? ""].join(" ")).trim()
+        const id = (jsonvalue.textOf(a.map.get("fullName")) ?? [...(ancestors ?? []), title ?? ""].join(" ")).trim()
         const identity = fileName != null && fileName != "" ? `${fileName}::${id}` : id
-        const status = textOf(a.map.get("status")) ?? ""
+        const status = jsonvalue.textOf(a.map.get("status")) ?? ""
         if (status == "passed") {
           passedIds.push(identity)
           passed += 1
@@ -139,11 +135,11 @@ function parseJsonReporter(text: string, root: string): ReporterRead | null uses
         }
       }
     }
-    if (textOf(file.map.get("status")) == "failed" && failedHere == 0) {
+    if (jsonvalue.textOf(file.map.get("status")) == "failed" && failedHere == 0) {
       errored += 1
       const id = fileName != null && fileName != "" ? fileName : "(unnamed file)"
       failures.push(id)
-      const message = textOf(file.map.get("message"))
+      const message = jsonvalue.textOf(file.map.get("message"))
       rows.push({ id, outcome: "errored", file: fileName != null && fileName != "" ? fileName : null, message: message != null && message != "" ? firstLines(message) : null })
     }
   }

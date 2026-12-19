@@ -56,10 +56,6 @@ function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function valid(path: string, bytes: int, sha256: string): bool uses files {
   const found = catch files.stat(path)
   if (!found.ok || found.value.size != bytes) {
@@ -611,7 +607,7 @@ function freeBytes(path: string): int uses files {
 }
 
 function installSource(root: string, info: SourceInfo, bytes: int, path: string, expected: json.Value, emit: Progress): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
-  const target = joined(joined(root, "models"), path)
+  const target = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), path)
   folders.make(paths.dirname(filesPath.style(), target)) catch {
     e => fail failed(prompts.mediaDenied("mkdir", target))
   }
@@ -716,7 +712,7 @@ function registerModel(root: string, source: string, emit: Progress, allowLoopba
 
 function registered(root: string, info: Inspected, emit: Progress, allowLoopback: bool): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const style = filesPath.style()
-  const file = joined(root, "catalog.json")
+  const file = paths.join(filesPath.style(), root, "catalog.json")
   const custom = optionalJson(file)
   const existing = listAt(custom, "files").find(row => text(row, "origin") == info.source)
   const inside = info.remote ? "" : paths.relative(style, paths.join(style, root, "models"), info.source) ?? ""
@@ -724,7 +720,7 @@ function registered(root: string, info: Inspected, emit: Progress, allowLoopback
   const path = text(existing, "path") ?? (local != "" ? local : `checkpoints/user-${sourceId(info.source)}${info.format}`)
   const sourceInfo = sourceHeader(info.source, allowLoopback)
   const weight = installSource(root, sourceInfo, info.bytes, path, existing, emit)
-  if (inspectModelFile(joined(joined(root, "models"), path)).recipe != info.recipe) {
+  if (inspectModelFile(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), path)).recipe != info.recipe) {
     fail failed(prompts.MEDIA_HEADER_CHANGED)
   }
   const id = text(listAt(custom, "models").find(row => text(wirecore.at(row, "slots"), "model") == path), "id") ?? `user-${slug(info.name)}-${sourceId(info.source)}`
@@ -798,7 +794,7 @@ function cachedHeader(root: string, stored: json.Value, url: webUrl.Url | null):
   if (url == null || path == null) {
     return null
   }
-  const full = joined(joined(root, "models"), path)
+  const full = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), path)
   const found = catch files.stat(full)
   if (!found.ok) {
     return null
@@ -819,7 +815,7 @@ function prepareLoras(root: string, inputs: json.Value[], model: mediaCatalogue.
     }
     const given = text(input, "path") ?? ""
     const url = sourceUrl(given, false)
-    const stored = url == null ? null : wirecore.at(optionalJson(joined(root, "loras.json")), sourceId(webUrl.href(url)))
+    const stored = url == null ? null : wirecore.at(optionalJson(paths.join(filesPath.style(), root, "loras.json")), sourceId(webUrl.href(url)))
     const cached = cachedHeader(root, stored, url)
     if (cached != null && cached.header.dataStart < 0) {
       fail failed(prompts.MEDIA_CACHED_LORA)
@@ -841,12 +837,12 @@ function prepareLoras(root: string, inputs: json.Value[], model: mediaCatalogue.
 }
 
 function installedLora(root: string, info: SourceInfo, lora: string, weight: float): Lora uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
-  const file = joined(root, "loras.json")
+  const file = paths.join(filesPath.style(), root, "loras.json")
   const registry = optionalJson(file)
   const key = sourceId(info.source)
   const path = `loras/user-${key}${info.format}`
   const installed = installSource(root, info, info.header.size, path, wirecore.at(registry, key), quiet)
-  if (loraFamily(localWeightHeader(joined(joined(root, "models"), path), info.format)) != lora) {
+  if (loraFamily(localWeightHeader(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), path), info.format)) != lora) {
     fail failed(prompts.MEDIA_LORA_CHANGED)
   }
   let entry: Map<string, json.Value> = new Map()
@@ -917,7 +913,7 @@ function prepareEmbeddings(root: string, inputs: json.Value[], model: mediaCatal
 type Prepared = { embedding: Embedding, path: string, bytes: int, format: string }
 
 function preparedEmbeddings(root: string, inputs: json.Value[], family: string, allowLoopback: bool): EmbeddingSet uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
-  const file = joined(root, "embeddings.json")
+  const file = paths.join(filesPath.style(), root, "embeddings.json")
   let registry: Map<string, json.Value> = new Map()
   const stored = optionalJson(file)
   if (stored != null && stored.kind == "map") {
@@ -953,7 +949,7 @@ function preparedEmbeddings(root: string, inputs: json.Value[], family: string, 
     const key = sourceId(info.source)
     const path = `embeddings/user-${key}${info.format}`
     const weight = installSource(root, info, info.header.size, path, registry.get(key), quiet)
-    if (embeddingFamily(localWeightHeader(joined(joined(root, "models"), path), info.format)) != actual) {
+    if (embeddingFamily(localWeightHeader(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), path), info.format)) != actual) {
       fail failed(prompts.MEDIA_EMBEDDING_CHANGED)
     }
     let entry: Map<string, json.Value> = new Map()
@@ -970,15 +966,15 @@ function preparedEmbeddings(root: string, inputs: json.Value[], family: string, 
   let ordered = prepared.slice()
   ordered.sort((a, b) => a.embedding.token.localeCompare(b.embedding.token))
   const key = hash.sha256Hex(json.stringify({ kind: "list", list: ordered.map(item => ({ kind: "list", list: [item.embedding.token, item.embedding.sha256, item.format] })) }))
-  const directory = joined(joined(joined(root, "run"), "embedding-sets"), key)
+  const directory = paths.join(filesPath.style(), paths.join(filesPath.style(), paths.join(filesPath.style(), root, "run"), "embedding-sets"), key)
   folders.make(directory) catch {
     e => fail failed(prompts.mediaDenied("mkdir", directory))
   }
   for (const item of prepared) {
-    const path = joined(directory, `${item.embedding.token}${item.format}`)
+    const path = paths.join(filesPath.style(), directory, `${item.embedding.token}${item.format}`)
     const present = catch files.stat(path)
     if (!present.ok) {
-      files.copy(joined(joined(root, "models"), item.path), path) catch {
+      files.copy(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), item.path), path) catch {
         e => fail failed(prompts.mediaDenied("copyfile", path))
       }
     }

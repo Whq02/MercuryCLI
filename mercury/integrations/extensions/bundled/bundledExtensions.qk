@@ -54,7 +54,7 @@ function declaredManifest(metadata: bundledContent.BundledMetadata): json.Value 
 }
 
 function payloadRoot(name: string, digest: string): string uses files, shell {
-  return extensionPaths.joined(extensionPaths.joined(extensionPaths.getBundledDir(), name), `${product.MERCURY_VERSION}-${digest}`)
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), extensionPaths.getBundledDir(), name), `${product.MERCURY_VERSION}-${digest}`)
 }
 
 function shippedFilesOf(name: string): [string, string][] | null {
@@ -98,7 +98,7 @@ function isBundledNoReleaseDefect(reason: string): bool {
 }
 
 function bundledReleaseMissingFor(content: extensionContributions.Content, root: string, name: string): string | null uses files {
-  const lock = extensionPaths.joined(extensionPaths.joined(root, "server"), `${name}.lock.json`)
+  const lock = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "server"), `${name}.lock.json`)
   if (!extensionContributions.exists(content, lock)) {
     return null
   }
@@ -122,7 +122,7 @@ function materialize(def: BundledExtension): string uses files, shell, random {
   const stage = `${def.root}.stage-${loadSkillsDir.hex(random.bytes(16))}`
   try {
     for (const [path, text] of shipped) {
-      const target = extensionPaths.joined(stage, path)
+      const target = paths.join(filesPath.style(), stage, path)
       extensionRecords.makeFolder(paths.dirname(filesPath.style(), target))
       files.write(target, text)
       files.chmod(target, def.metadata.executables.includes(path) ? 0o755 : 0o644)
@@ -142,7 +142,7 @@ function materialize(def: BundledExtension): string uses files, shell, random {
 
 function verify(name: string, root: string, shipped: [string, string][]): string uses files {
   for (const [path, text] of shipped) {
-    const onDisk = files.read(extensionPaths.joined(root, path)) catch {
+    const onDisk = files.read(paths.join(filesPath.style(), root, path)) catch {
       return `Bundled extension file changed: ${name}/${path}`
     }
     if (onDisk != text) {

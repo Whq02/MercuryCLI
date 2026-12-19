@@ -143,10 +143,6 @@ function reasonOf(words: string): string {
   return reason
 }
 
-function frame(fields: Map<string, json.Value>): json.Value {
-  return { kind: "map", map: fields }
-}
-
 function forPhone(socket: Socket, out: json.Value): json.Value uses files, shell {
   const paired = socket.paired
   if (wirecore.text(out, "kind") != "directory" || paired == null) {
@@ -188,7 +184,7 @@ function forPhone(socket: Socket, out: json.Value): json.Value uses files, shell
   }
   let d = directory.map
   d.set("profiles", { kind: "list", list: profiles })
-  return frame({ kind: jsonvalue.text("directory"), directory: { kind: "map", map: d } })
+  return jsonvalue.map({ kind: jsonvalue.text("directory"), directory: { kind: "map", map: d } })
 }
 
 function inItsOwnName(socket: Socket, out: json.Value): json.Value {
@@ -302,7 +298,7 @@ function welcome(id: int, plain: bool) uses files, shell {
   if (!plain && socket != null) {
     m.set("features", features(socket.paired))
   }
-  tell(id, frame(m))
+  tell(id, jsonvalue.map(m))
 }
 
 function greeted(id: int, device: string, life: string) uses files, shell, clock, random, network {
@@ -340,7 +336,7 @@ function connOf(id: int): Conn | null {
 }
 
 function receipt(id: int, op: string, receipt: json.Value) uses files, shell {
-  tell(id, frame({ kind: jsonvalue.text("receipt"), op: jsonvalue.text(op), receipt }))
+  tell(id, jsonvalue.map({ kind: jsonvalue.text("receipt"), op: jsonvalue.text(op), receipt }))
 }
 
 function heard(id: int, data: string) uses files, shell, screen, network, clock, random, secrets {
@@ -368,7 +364,7 @@ function heard(id: int, data: string) uses files, shell, screen, network, clock,
     return
   }
   if (kind == "ping") {
-    tell(id, frame({ kind: jsonvalue.text("pong"), n: wirecore.at(got, "n"), at: jsonvalue.text(dates.format(clock.now()) ?? "") }))
+    tell(id, jsonvalue.map({ kind: jsonvalue.text("pong"), n: wirecore.at(got, "n"), at: jsonvalue.text(dates.format(clock.now()) ?? "") }))
     return
   }
   const conn = connOf(id)
@@ -386,10 +382,10 @@ function heard(id: int, data: string) uses files, shell, screen, network, clock,
 
 function unheard(conn: Conn, kind: string, got: json.Value) uses files, shell, clock {
   if (kind == "watch" || kind == "earlier") {
-    tell(conn.id, frame({ kind: jsonvalue.text("gone"), chat: wirecore.at(got, "chat") }))
+    tell(conn.id, jsonvalue.map({ kind: jsonvalue.text("gone"), chat: wirecore.at(got, "chat") }))
   } else if (phoneVoice.heard(conn, kind, got)) {
   } else if (kind != "unwatch") {
-    receipt(conn.id, wirecore.text(got, "op"), frame({ to: jsonvalue.text("refused"), why: jsonvalue.text(kind == "start" ? "no_such_folder" : "no_such_chat") }))
+    receipt(conn.id, wirecore.text(got, "op"), jsonvalue.map({ to: jsonvalue.text("refused"), why: jsonvalue.text(kind == "start" ? "no_such_folder" : "no_such_chat") }))
   }
 }
 

@@ -77,12 +77,8 @@ door function hiddenCharacterScanCounts(): Counts {
   return counts
 }
 
-function plural(n: int, word: string): string {
-  return `${n} ${word}${n == 1 ? "" : "s"}`
-}
-
 function hiddenCharacterLine(record: HiddenCharacterRecord): string {
-  const count = plural(record.findings.length, "hidden character")
+  const count = numerals.plural(record.findings.length, "hidden character")
   const path = hiddenCodePoints.escapeControlCharacters(record.path, false)
   if (record.source == "mcp") {
     const where = record.removed ? "removed before the model read it" : "the model reads the description as sent"

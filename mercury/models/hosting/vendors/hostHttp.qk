@@ -458,10 +458,6 @@ function items(value: json.Value, key: string): json.Value[] | null {
   return found != null && found.kind == "list" ? found.list : null
 }
 
-function isMap(value: json.Value): bool {
-  return value != null && value.kind == "map"
-}
-
 function nullish(value: json.Value, key: string): bool {
   return wirecore.at(value, key) == null
 }

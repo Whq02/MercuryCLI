@@ -6,10 +6,6 @@ function same(a: json.Value, b: json.Value): bool {
   return json.stringify(a) == json.stringify(b)
 }
 
-function configObject(value: json.Value): bool {
-  return value != null && value.kind == "map"
-}
-
 function keysOf(value: json.Value): string[] {
   return value != null && value.kind == "map" ? Object.keys(value.map) : []
 }
@@ -22,7 +18,7 @@ function configUndoLeaves(source: ConfigUndoSource, before: json.Value, after: j
   if (same(before, after)) {
     return []
   }
-  if ((configObject(before) || before == null) && (configObject(after) || after == null)) {
+  if ((jsonvalue.isMap(before) || before == null) && (jsonvalue.isMap(after) || after == null)) {
     let keys: string[] = []
     if (partial && after != null) {
       keys = keysOf(after)

@@ -195,7 +195,7 @@ function cloneGit(url: string, ref: string | null, into: string): Materialised u
 function cloneRepository(url: string, ref: string | null, into: string): Materialised uses files, shell {
   const made = cloneGit(url, ref, into)
   if (made.ok) {
-    folders.remove(extensionPaths.joined(into, ".git")) catch {}
+    folders.remove(paths.join(filesPath.style(), into, ".git")) catch {}
   }
   return made
 }
@@ -231,7 +231,7 @@ function unzipInto(bytes: string, into: string) uses files fails zlib.BadData | 
     if (name.includes("..") || name.startsWith("/")) {
       continue
     }
-    const target = extensionPaths.joined(into, name)
+    const target = paths.join(filesPath.style(), into, name)
     if (name.endsWith("/")) {
       extensionRecords.makeFolder(target)
       continue
@@ -297,7 +297,7 @@ function descendOnce(dir: string): string uses files {
   }
   const entries = listed.value.filter(e => !e.name.startsWith(".") && !e.name.startsWith("__MACOSX"))
   if (entries.length == 1 && entries[0].kind == "folder") {
-    return extensionPaths.joined(dir, entries[0].name)
+    return paths.join(filesPath.style(), dir, entries[0].name)
   }
   return dir
 }
@@ -369,7 +369,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
     }
   }
   extensionRecords.makeFolder(extensionPaths.getSourcesDir())
-  const staging = extensionPaths.joined(extensionPaths.getSourcesDir(), `.adding-${shell.self()}-${clock.now()}`)
+  const staging = paths.join(filesPath.style(), extensionPaths.getSourcesDir(), `.adding-${shell.self()}-${clock.now()}`)
   progress(input.kind == "git" ? "cloning\u{2026}" : input.kind == "archive" ? (input.remote ? "downloading\u{2026}" : "extracting\u{2026}") : "reading\u{2026}")
   const made = materialise(input, staging)
   if (!made.ok) {
@@ -509,7 +509,7 @@ function copyTree(from: string, to: string) uses files fails files.NotFound | fi
     extensionRecords.makeFolder(to)
     for (const entry of files.list(from)) {
       if (entry.name != ".git") {
-        copyTree(extensionPaths.joined(from, entry.name), extensionPaths.joined(to, entry.name))
+        copyTree(paths.join(filesPath.style(), from, entry.name), paths.join(filesPath.style(), to, entry.name))
       }
     }
     return
@@ -553,7 +553,7 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
   } else {
     const format = archiveFormat(where)
     const input: SourceInput = kind == "git" ? { kind: "git", where, ref: extensionRecords.text(record, "ref"), remote: true, format: "", reason: "" } : { kind: "archive", where, ref: null, remote: regex.test(REMOTE, where), format: format != "" ? format : "zip", reason: "" }
-    const staging = extensionPaths.joined(extensionPaths.getSourcesDir(), `.refreshing-${shell.self()}-${clock.now()}`)
+    const staging = paths.join(filesPath.style(), extensionPaths.getSourcesDir(), `.refreshing-${shell.self()}-${clock.now()}`)
     progress(kind == "git" ? "fetching\u{2026}" : "downloading\u{2026}")
     const made = materialise(input, staging)
     if (!made.ok) {

@@ -15,7 +15,7 @@ function plain(text: string): Line {
 function runsLines(manifest: json.Value, root: string, resolution: extensionContributions.Resolution): Line[] {
   let lines: Line[] = []
   const given = extensionManifest.contributes(manifest)
-  for (const [event, hooks] of extensionManifest.entries(given.get("hooks"))) {
+  for (const [event, hooks] of jsonvalue.mapOf(given.get("hooks"))) {
     if (hooks == null || hooks.kind != "list") {
       continue
     }
@@ -31,7 +31,7 @@ function runsLines(manifest: json.Value, root: string, resolution: extensionCont
       lines.push(plain(`hook      ${event}${matcher != "" ? `  ${matcher}` : ""}  \u{2192}  ${command}${timeout != null ? `  (${json.stringify(timeout)}s)` : ""}`))
     }
   }
-  for (const [key, raw] of extensionManifest.entries(given.get("servers"))) {
+  for (const [key, raw] of jsonvalue.mapOf(given.get("servers"))) {
     if (raw == null || raw.kind != "map") {
       continue
     }
@@ -43,12 +43,12 @@ function runsLines(manifest: json.Value, root: string, resolution: extensionCont
       lines.push(plain(`server    ${key}  \u{2192}  ${extensionRecords.textOr(server, "type")} ${extensionRecords.textOr(server, "url")}`))
     }
   }
-  for (const [key, raw] of extensionManifest.entries(given.get("language"))) {
+  for (const [key, raw] of jsonvalue.mapOf(given.get("language"))) {
     if (raw == null || raw.kind != "map") {
       continue
     }
     const args = extensionManifest.strings(raw.map.get("args")).join(" ")
-    lines.push(plain(`language  ${key}  \u{2192}  ${extensionRecords.textOr(raw.map, "command")}${args != "" ? ` ${args}` : ""}  \u{b7}  ${extensionManifest.entries(raw.map.get("extensionToLanguage")).keys().join(" ")}`))
+    lines.push(plain(`language  ${key}  \u{2192}  ${extensionRecords.textOr(raw.map, "command")}${args != "" ? ` ${args}` : ""}  \u{b7}  ${jsonvalue.mapOf(raw.map.get("extensionToLanguage")).keys().join(" ")}`))
   }
   return lines
 }
@@ -63,10 +63,10 @@ function reachLines(manifest: json.Value, resolution: extensionContributions.Res
   if (resolution.agents.length > 0) {
     lines.push(plain(`agents    ${resolution.agents.map(a => a.agentType).join(" \u{b7} ")}`))
   }
-  for (const key of extensionManifest.entries(given.get("servers")).keys()) {
+  for (const key of jsonvalue.mapOf(given.get("servers")).keys()) {
     lines.push(plain(`tools     the ${key} server's tools, asking by your permission mode like any MCP tool`))
   }
-  for (const [chord, target] of extensionManifest.entries(given.get("keybindings"))) {
+  for (const [chord, target] of jsonvalue.mapOf(given.get("keybindings"))) {
     lines.push(plain(`key       ${chord}  \u{2192}  ${target != null && target.kind == "string" ? target.string : ""} (only when the chord is free)`))
   }
   return lines
@@ -87,7 +87,7 @@ function needsLines(manifest: json.Value, id: string): Line[] uses files, shell,
   if (network.length > 0) {
     lines.push(plain(`network   ${network.join(" \u{b7} ")}`))
   }
-  const options = extensionManifest.entries(wanted.get("options"))
+  const options = jsonvalue.mapOf(wanted.get("options"))
   for (const [key, raw] of options) {
     const option = raw != null && raw.kind == "map" ? raw.map : new Map()
     lines.push(plain(`option    ${key}${extensionRecords.flag(option, "sensitive") ? " (sensitive)" : ""}${extensionRecords.flag(option, "required") ? " required" : ""} ${extensionOptions.isOptionSet(id, options, key) ? "\u{2713} set" : "\u{b7} unset"}`))
@@ -127,7 +127,7 @@ function approvalCardLines(manifest: json.Value, root: string, kind: string, lab
   const name = extensionManifest.textOf(manifest, "name")
   const version = extensionManifest.textOf(manifest, "version")
   const id = `${name}@${label}`
-  const options = extensionManifest.entries(extensionManifest.needsOf(manifest).get("options"))
+  const options = jsonvalue.mapOf(extensionManifest.needsOf(manifest).get("options"))
   const resolution = extensionContributions.resolveContributions(manifest, root, id, options, null)
   let out: string[] = [kind == "update" && previous != null ? `approve ${name} ${previous.version} \u{2192} ${version}  (${kind})` : `approve ${name} ${version}  (${kind})`]
   out.push(`from      ${label}${where != null ? ` \u{b7} ${where}` : ""}${commit != null ? ` \u{b7} commit ${commit.slice(0, 7)}` : ""}`)
@@ -139,7 +139,7 @@ function approvalCardLines(manifest: json.Value, root: string, kind: string, lab
   let reach = reachLines(manifest, resolution)
   let needed = needsLines(manifest, id)
   if (kind == "update" && previous != null) {
-    const prevOptions = extensionManifest.entries(extensionManifest.needsOf(previous.manifest).get("options"))
+    const prevOptions = jsonvalue.mapOf(extensionManifest.needsOf(previous.manifest).get("options"))
     const prevResolution = extensionContributions.resolveContributions(previous.manifest, previous.root, id, prevOptions, null)
     runs = diff(runsLines(previous.manifest, previous.root, prevResolution), runs)
     reach = diff(reachLines(previous.manifest, prevResolution), reach)

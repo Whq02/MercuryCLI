@@ -56,10 +56,6 @@ function obj(pairs: [string, json.Value][]): json.Value {
   return { kind: "map", map }
 }
 
-function isRecord(value: json.Value): bool {
-  return value != null && value.kind == "map"
-}
-
 function note(words: string) uses files, shell, clock, random, screen {
   debugLog.logForDebugging(words, "debug")
 }
@@ -166,12 +162,12 @@ function agyClientInfo(): json.Value {
 }
 
 function choicesOf(option: json.Value): Choices {
-  if (option == null || !isRecord(option) || !option.map.has("options")) {
+  if (option == null || !jsonvalue.isMap(option) || !option.map.has("options")) {
     return { choices: [], current: null }
   }
   let choices: AgyChoice[] = []
   for (const entry of wirecore.list(option, "options")) {
-    if (isRecord(entry) && entry.map.has("group")) {
+    if (jsonvalue.isMap(entry) && entry.map.has("group")) {
       for (const inner of wirecore.list(entry, "options")) {
         choices.push({ value: wirecore.text(inner, "value"), name: wirecore.text(inner, "name") })
       }
@@ -346,16 +342,16 @@ function startAgy(opts: AgyStartOptions): AgyClient uses files, shell, screen, n
     stop(aid)
     fail AgyError { message: checked.reason }
   }
-  const info = isRecord(wirecore.at(init, "agentInfo")) ? wirecore.at(init, "agentInfo") : obj([])
-  const caps = isRecord(wirecore.at(init, "agentCapabilities")) ? wirecore.at(init, "agentCapabilities") : obj([])
-  const sessionCaps = isRecord(wirecore.at(caps, "sessionCapabilities")) ? wirecore.at(caps, "sessionCapabilities") : obj([])
+  const info = jsonvalue.isMap(wirecore.at(init, "agentInfo")) ? wirecore.at(init, "agentInfo") : obj([])
+  const caps = jsonvalue.isMap(wirecore.at(init, "agentCapabilities")) ? wirecore.at(init, "agentCapabilities") : obj([])
+  const sessionCaps = jsonvalue.isMap(wirecore.at(caps, "sessionCapabilities")) ? wirecore.at(caps, "sessionCapabilities") : obj([])
   const loads = wirecore.at(caps, "loadSession")
   return {
     id: aid,
     agent: { name: jsonvalue.textOf(wirecore.at(info, "name")) ?? "agy", version: jsonvalue.textOf(wirecore.at(info, "version")) ?? "unknown" },
     init,
     canLoad: loads != null && loads.kind == "bool" && loads.bool,
-    canResume: isRecord(wirecore.at(sessionCaps, "resume"))
+    canResume: jsonvalue.isMap(wirecore.at(sessionCaps, "resume"))
   }
 }
 
@@ -375,12 +371,12 @@ function open(client: AgyClient, sessionId: string | null, method: string, param
     failureOf(e)
     return { sessionId: "", config: { models: [], thoughtLevels: [] } }
   }
-  const sid = sessionId ?? (isRecord(res) ? (jsonvalue.textOf(wirecore.at(res, "sessionId")) ?? "").trim() : "")
+  const sid = sessionId ?? (jsonvalue.isMap(res) ? (jsonvalue.textOf(wirecore.at(res, "sessionId")) ?? "").trim() : "")
   if (sid == "") {
     fail AgyError { message: "agy returned no sessionId from session/new" }
   }
   sessionAdded(client.id, sid)
-  return { sessionId: sid, config: agyConfigOf(isRecord(res) ? wirecore.at(res, "configOptions") : null) }
+  return { sessionId: sid, config: agyConfigOf(jsonvalue.isMap(res) ? wirecore.at(res, "configOptions") : null) }
 }
 
 function sessionParams(client: AgyClient, sessionId: string | null): json.Value {
@@ -438,7 +434,7 @@ function prompt(client: AgyClient, sessionId: string, blocks: json.Value[]): Agy
   const text = stateOf(client.id)?.turnText.get(sessionId) ?? ""
   turnTextSet(client.id, sessionId, null)
   abortAsks(client.id, sessionId)
-  const stopReason = isRecord(res) && acpProfile.isValidStopReason(wirecore.at(res, "stopReason")) ? jsonvalue.textOf(wirecore.at(res, "stopReason")) : null
+  const stopReason = jsonvalue.isMap(res) && acpProfile.isValidStopReason(wirecore.at(res, "stopReason")) ? jsonvalue.textOf(wirecore.at(res, "stopReason")) : null
   if (stopReason == null) {
     fail AgyError { message: "agy returned no stopReason from session/prompt" }
   }

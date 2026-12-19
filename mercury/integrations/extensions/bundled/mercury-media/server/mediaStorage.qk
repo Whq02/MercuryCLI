@@ -21,10 +21,6 @@ type Checkpoint = { recipe: string, layout: string }
 
 type Reference = { path: string, mime: string, bytes: string }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
@@ -403,7 +399,7 @@ function loadCatalog(root: string): mediaCatalogue.MediaCatalogue uses files, sh
   const bundled = mediaCatalogue.bundledCatalogue()
   const bundledRuntime = runtimeTable(at(bundled, "runtime"))
   const named = shell.env("MEDIA_CATALOG")
-  const path = named ?? joined(root, "catalog.json")
+  const path = named ?? paths.join(filesPath.style(), root, "catalog.json")
   let local = mediaConfig.readJson(path)
   if (local == null) {
     if (named != null) {
@@ -518,7 +514,7 @@ function checkpointInstalled(path: string, bytes: int | null): bool uses files {
 }
 
 function checkpointPresent(root: string, model: mediaCatalogue.MediaModel): bool uses files {
-  return checkpointInstalled(joined(joined(root, "models"), checkpointPath(model)), model.checkpoint?.bytes)
+  return checkpointInstalled(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), checkpointPath(model)), model.checkpoint?.bytes)
 }
 
 function platformKey(): string uses files {
@@ -566,7 +562,7 @@ function loadPlan(root: string, model: mediaCatalogue.MediaModel, data: mediaCat
 }
 
 function fileEntry(root: string, file: mediaCatalogue.MediaFile): json.Value uses files {
-  const path = joined(joined(root, "models"), file.path)
+  const path = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), file.path)
   const found = catch files.stat(path)
   const bytes = found.ok ? found.value.size : 0
   let entry: Map<string, json.Value> = new Map()
@@ -583,7 +579,7 @@ function fileEntry(root: string, file: mediaCatalogue.MediaFile): json.Value use
 
 function checkpointEntry(root: string, model: mediaCatalogue.MediaModel): json.Value uses files {
   const relative = checkpointPath(model)
-  const path = joined(joined(root, "models"), relative)
+  const path = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), relative)
   const found = catch files.stat(path)
   let entry: Map<string, json.Value> = new Map()
   entry.set("path", path)
@@ -711,8 +707,8 @@ function outputDirectory(cwd: string | null, configured: string | null): string 
   if (cwd != null && cwd != "" && !paths.isAbsolute(style, cwd)) {
     fail failed(prompts.MEDIA_CWD_ABSOLUTE)
   }
-  const fallback = shell.env("MEDIA_OUTPUT_DIR") ?? joined(joined(filesPath.homedir(), "Desktop"), "mercury-media")
-  const dir = configured != null ? paths.join(style, filesCwd.getOriginalCwd(), configured) : cwd != null && cwd != "" ? joined(realOf(cwd), "media") : paths.join(style, filesCwd.getOriginalCwd(), fallback)
+  const fallback = shell.env("MEDIA_OUTPUT_DIR") ?? paths.join(filesPath.style(), paths.join(filesPath.style(), filesPath.homedir(), "Desktop"), "mercury-media")
+  const dir = configured != null ? paths.join(style, filesCwd.getOriginalCwd(), configured) : cwd != null && cwd != "" ? paths.join(filesPath.style(), realOf(cwd), "media") : paths.join(style, filesCwd.getOriginalCwd(), fallback)
   folders.make(dir) catch {
     e => fail failed(prompts.mediaDenied("mkdir", dir))
   }
@@ -726,7 +722,7 @@ function outputDirectory(cwd: string | null, configured: string | null): string 
 }
 
 function saveOutput(dir: string, model: string, bytes: string, extension: string, outputId: string): string uses files fails mediaSettings.MediaFailed {
-  const path = joined(dir, `${model}-${outputId}.${extension}`)
+  const path = paths.join(filesPath.style(), dir, `${model}-${outputId}.${extension}`)
   files.writeNew(path, bytes, 384) catch {
     files.Exists => fail failed(`EEXIST: file already exists, open '${path}'`)
     e => fail failed(prompts.mediaDenied("open", path))

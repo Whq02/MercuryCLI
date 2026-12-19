@@ -51,7 +51,7 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
         for (const [key, value] of extensionOptions.optionEnv(ext.options)) {
           env.set(key, value)
         }
-        for (const [key, value] of extensionManifest.entries(server.config.get("env"))) {
+        for (const [key, value] of jsonvalue.mapOf(server.config.get("env"))) {
           if (value != null && value.kind == "string") {
             env.set(key, substitute(ext, value.string))
           }
@@ -63,7 +63,7 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
         config.env = env
       } else {
         let headers: Map<string, string> = new Map()
-        for (const [key, value] of extensionManifest.entries(server.config.get("headers"))) {
+        for (const [key, value] of jsonvalue.mapOf(server.config.get("headers"))) {
           if (value != null && value.kind == "string") {
             headers.set(key, substitute(ext, value.string))
           }

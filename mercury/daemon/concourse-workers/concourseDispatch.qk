@@ -191,10 +191,6 @@ function digestOf(words: string): string {
   return numerals.hex(shash256.digest(words.bytes()))
 }
 
-function str(words: string): json.Value {
-  return { kind: "string", string: words }
-}
-
 function inputBlocksOf(raw: json.Value): json.Value[] fails NotYet {
   if (raw == null || raw.kind != "map") {
     return []
@@ -202,8 +198,8 @@ function inputBlocksOf(raw: json.Value): json.Value[] fails NotYet {
   const kind = protocol.text(raw.map, "type")
   let block: Map<string, json.Value> = new Map()
   if (kind == "text" && raw.map.has("text")) {
-    block.set("type", str("text"))
-    block.set("text", str(protocol.text(raw.map, "text")))
+    block.set("type", jsonvalue.text("text"))
+    block.set("text", jsonvalue.text(protocol.text(raw.map, "text")))
     return [{ kind: "map", map: block }]
   }
   if (kind != "image") {
@@ -216,9 +212,9 @@ function inputBlocksOf(raw: json.Value): json.Value[] fails NotYet {
   if (protocol.text(source.map, "type") != "base64") {
     fail NotYet { asked: "a staged or stored picture in a message (waits for platform/images/stagedImages)" }
   }
-  block.set("type", str("image"))
-  block.set("media_type", str(protocol.text(source.map, "media_type")))
-  block.set("data", str(protocol.text(source.map, "data")))
+  block.set("type", jsonvalue.text("image"))
+  block.set("media_type", jsonvalue.text(protocol.text(source.map, "media_type")))
+  block.set("data", jsonvalue.text(protocol.text(source.map, "data")))
   return [{ kind: "map", map: block }]
 }
 
@@ -229,30 +225,30 @@ function buildConcoursePromptRow(prompt: string, req: ConcourseDispatchRequest |
   const mode = req?.mode
   const agentId = req?.agentId
   if (origin != null && origin.kind == "map" && origin.map.has("sender")) {
-    row.set("type", str("outside-report"))
-    row.set("sender", str(protocol.text(origin.map, "sender")))
+    row.set("type", jsonvalue.text("outside-report"))
+    row.set("sender", jsonvalue.text(protocol.text(origin.map, "sender")))
     if (origin.map.has("sentBy")) {
-      row.set("sent_by", str(protocol.text(origin.map, "sentBy")))
+      row.set("sent_by", jsonvalue.text(protocol.text(origin.map, "sentBy")))
     }
-    row.set("content", str(prompt))
-    row.set("id", str(id))
+    row.set("content", jsonvalue.text(prompt))
+    row.set("id", jsonvalue.text(id))
     return { kind: "map", map: row }
   }
   if (mode == "task-notification" && agentId != null) {
-    row.set("type", str("note"))
-    row.set("to", str(agentId))
-    row.set("content", str(prompt))
-    row.set("id", str(id))
+    row.set("type", jsonvalue.text("note"))
+    row.set("to", jsonvalue.text(agentId))
+    row.set("content", jsonvalue.text(prompt))
+    row.set("id", jsonvalue.text(id))
     return { kind: "map", map: row }
   }
   const note = groundNote != "" && mode != "bash" ? groundNote : ""
   const content = req?.content
   if (mode == "bash") {
-    row.set("type", str("shell"))
-    row.set("command", str(prompt))
+    row.set("type", jsonvalue.text("shell"))
+    row.set("command", jsonvalue.text(prompt))
   } else if (content == null) {
-    row.set("type", str("prompt"))
-    row.set("content", str(note == "" ? prompt : `${note}\n\n${prompt}`))
+    row.set("type", jsonvalue.text("prompt"))
+    row.set("content", jsonvalue.text(note == "" ? prompt : `${note}\n\n${prompt}`))
   } else {
     let blocks: json.Value[] = []
     if (note != "") {
@@ -261,17 +257,17 @@ function buildConcoursePromptRow(prompt: string, req: ConcourseDispatchRequest |
     for (const raw of content) {
       blocks = blocks.concat(inputBlocksOf(raw))
     }
-    row.set("type", str("prompt"))
+    row.set("type", jsonvalue.text("prompt"))
     row.set("content", { kind: "list", list: blocks })
   }
-  row.set("id", str(id))
+  row.set("id", jsonvalue.text(id))
   const priority = req?.priority
   if (priority != null) {
-    row.set("priority", str(priority))
+    row.set("priority", jsonvalue.text(priority))
   }
   const sentAt = req?.sentAt
   if (sentAt != null) {
-    row.set("sent_at", str(sentAt))
+    row.set("sent_at", jsonvalue.text(sentAt))
   }
   if (origin != null) {
     row.set("origin", origin)
@@ -281,8 +277,8 @@ function buildConcoursePromptRow(prompt: string, req: ConcourseDispatchRequest |
 
 function jsonText(words: string): json.Value {
   let block: Map<string, json.Value> = new Map()
-  block.set("type", str("text"))
-  block.set("text", str(words))
+  block.set("type", jsonvalue.text("text"))
+  block.set("text", jsonvalue.text(words))
   return { kind: "map", map: block }
 }
 
@@ -373,7 +369,7 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
 }
 
 function word(value: string | null): json.Value {
-  return value == null ? null : str(value)
+  return value == null ? null : jsonvalue.text(value)
 }
 
 function envelopeOf(req: ConcourseDispatchRequest): string uses files {
@@ -383,9 +379,9 @@ function envelopeOf(req: ConcourseDispatchRequest): string uses files {
   const content = req.content
   const kit = launch.kit
   const fields: json.Value[] = [
-    str(req.prompt), str(concourseAdmission.canonicalWorkspaceId(req.workspaceDir)), word(req.targetSessionId), word(isolation == null ? null : `${isolation}`), word(launch.modelKey), word(launch.effort),
+    jsonvalue.text(req.prompt), jsonvalue.text(concourseAdmission.canonicalWorkspaceId(req.workspaceDir)), word(req.targetSessionId), word(isolation == null ? null : `${isolation}`), word(launch.modelKey), word(launch.effort),
     word(launch.title), word(launch.agentName), seatsMax == null ? null : { kind: "int", int: seatsMax }, word(launch.resumeSessionId), word(req.mode), word(req.agentId), word(req.priority),
-    content == null ? null : { kind: "list", list: content }, word(launch.permissionMode), { kind: "list", list: launch.runnerArgv.map(token => str(token)) }, kit == null ? null : sessionKit.kitStampOf(kit),
+    content == null ? null : { kind: "list", list: content }, word(launch.permissionMode), { kind: "list", list: launch.runnerArgv.map(token => jsonvalue.text(token)) }, kit == null ? null : sessionKit.kitStampOf(kit),
     word(launch.kitPreset), word(launch.birthKey), { kind: "bool", bool: launch.bornBlank }, word(req.sentAt), req.origin
   ]
   return json.stringify({ kind: "list", list: fields })
@@ -394,8 +390,8 @@ function envelopeOf(req: ConcourseDispatchRequest): string uses files {
 function heldOpOf(req: ConcourseDispatchRequest): json.Value {
   const launch = req.launch
   let op: Map<string, json.Value> = new Map()
-  op.set("prompt", str(req.prompt))
-  op.set("workspaceDir", str(req.workspaceDir))
+  op.set("prompt", jsonvalue.text(req.prompt))
+  op.set("workspaceDir", jsonvalue.text(req.workspaceDir))
   const words: Map<string, string | null> = new Map()
   const isolation = launch.isolation
   words.set("isolation", isolation == null ? null : `${isolation}`)
@@ -414,7 +410,7 @@ function heldOpOf(req: ConcourseDispatchRequest): json.Value {
   words.set("sentAt", req.sentAt)
   for (const [key, value] of words) {
     if (value != null) {
-      op.set(key, str(value))
+      op.set(key, jsonvalue.text(value))
     }
   }
   const seatsMax = launch.seatsMax
@@ -422,7 +418,7 @@ function heldOpOf(req: ConcourseDispatchRequest): json.Value {
     op.set("seatsMax", { kind: "int", int: seatsMax })
   }
   if (launch.runnerArgv.length > 0) {
-    op.set("runnerArgv", { kind: "list", list: launch.runnerArgv.map(token => str(token)) })
+    op.set("runnerArgv", { kind: "list", list: launch.runnerArgv.map(token => jsonvalue.text(token)) })
   }
   const kit = launch.kit
   if (kit != null) {

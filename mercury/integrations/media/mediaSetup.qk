@@ -27,10 +27,6 @@ function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function runtimeWords(variant: string): string {
   switch (variant) {
     case "metal": return "Metal"
@@ -182,7 +178,7 @@ function freeDisk(root: string): int uses files {
 }
 
 function runtimeRecord(root: string): RuntimeRecord | null uses files fails mediaSettings.MediaFailed {
-  const record = mediaConfig.readJson(joined(root, "runtime.json"))
+  const record = mediaConfig.readJson(paths.join(filesPath.style(), root, "runtime.json"))
   if (record == null) {
     return null
   }

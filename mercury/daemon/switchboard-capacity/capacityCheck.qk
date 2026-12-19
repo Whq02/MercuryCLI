@@ -254,12 +254,8 @@ function gbWords(bytes: int): string {
   return `${tenths / 10}.${tenths % 10}`
 }
 
-function plural(n: int, word: string): string {
-  return `${n} ${word}${n == 1 ? "" : "s"}`
-}
-
 function seatReadingInputsWords(sample: SeatReadingSample): string {
-  return `${plural(sample.cores, "core")}, ${gbWords(sample.availableBytes)} GB available, ${SEAT_COST_BYTES.runner / MB} MB a seat`
+  return `${numerals.plural(sample.cores, "core")}, ${gbWords(sample.availableBytes)} GB available, ${SEAT_COST_BYTES.runner / MB} MB a seat`
 }
 
 function capacityBlock(): json.Value uses files, shell {
@@ -300,13 +296,13 @@ function describeSeatReading(ceiling: int): string uses files, shell, clock {
   const block = capacityBlock()
   const operator = operatorSeatsOf(block)
   if (operator != null && operator == ceiling) {
-    return `the ceiling you set: ${plural(ceiling, "seat")}`
+    return `the ceiling you set: ${numerals.plural(ceiling, "seat")}`
   }
   const consented = consentedOf(block)
   if (consented != null && consented == ceiling) {
     const askedAt = intField(block, "askedAt")
     const when = askedAt != null && askedAt > 0 ? ` from ${(dates.format(askedAt) ?? "").slice(0, 10)}` : ""
-    return `the consented capacity reading${when}: ${plural(ceiling, "seat")} (stored at the first-boot ask)`
+    return `the consented capacity reading${when}: ${numerals.plural(ceiling, "seat")} (stored at the first-boot ask)`
   }
   return machineReadingSentence(ceiling)
 }
@@ -451,7 +447,7 @@ function seatCeilingFacts(): SeatCeilingFacts uses files, shell, clock {
 }
 
 function machineReadingSentence(reading: int): string uses files, shell, clock {
-  const head = `this machine's reading: ${plural(reading, "seat")}`
+  const head = `this machine's reading: ${numerals.plural(reading, "seat")}`
   if (stampedSeats() != null) {
     return `${head} (the daemon's reading, stamped on this session at its spawn)`
   }
@@ -480,15 +476,15 @@ function seatCostWarning(facts: SeatCeilingFacts): string | null {
 
 function seatCeilingDetailLines(facts: SeatCeilingFacts): string[] uses shell {
   const stamped = stampedSeats() != null
-  let lines: string[] = [`reading: ${plural(facts.reading, "seat")} (${stamped ? "the daemon's, at spawn" : "this machine"})`]
+  let lines: string[] = [`reading: ${numerals.plural(facts.reading, "seat")} (${stamped ? "the daemon's, at spawn" : "this machine"})`]
   const sample = facts.sample
   if (sample != null) {
-    lines.push(`${plural(sample.cores, "core")} \u{b7} ${gbWords(sample.availableBytes)} GB available`)
+    lines.push(`${numerals.plural(sample.cores, "core")} \u{b7} ${gbWords(sample.availableBytes)} GB available`)
   }
   lines.push(`${SEAT_COST_BYTES.runner / MB} MB a seat (a session runner)`)
   const consented = facts.consented
   if (consented != null) {
-    lines.push(`first-boot probe: ${plural(consented, "seat")}`)
+    lines.push(`first-boot probe: ${numerals.plural(consented, "seat")}`)
   }
   if (seatCostWarning(facts) != null) {
     lines.push("above the reading \u{2014} the machine may swap")

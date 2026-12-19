@@ -95,7 +95,7 @@ function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation us
   if (floor != null) {
     return broken(floor, notes)
   }
-  const schema = extensionManifest.entries(extensionManifest.needsOf(manifest).get("options"))
+  const schema = jsonvalue.mapOf(extensionManifest.needsOf(manifest).get("options"))
   const resolution = extensionContributions.resolveContributions(manifest, root, entry.id, schema, entry.home == "bundled" ? bundledExtensions.shippedFilesOf(entry.name) : null)
   reasons = reasons.concat(resolution.defects)
   notes = notes.concat(resolution.notes)

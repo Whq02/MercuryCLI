@@ -142,7 +142,7 @@ function declaredTests(root: string, changed: string[], mut scope: workspaceScop
     faults.push(prompts.testMapFirstAreas(AREAS))
   }
   for (const row of rows.slice(0, AREAS)) {
-    const area = manifests.record(row)
+    const area = jsonvalue.mapOf(row)
     let hit: string[] = []
     for (const source of patterns(area.get("sources") ?? null, notes)) {
       let any = false

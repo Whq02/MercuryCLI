@@ -23,10 +23,6 @@ function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function at(row: json.Value, key: string): json.Value {
   return wirecore.at(row, key)
 }
@@ -449,7 +445,7 @@ function started(where: string, input: json.Value, cwd: string): json.Value uses
   }
   const dir = mediaStorage.outputDirectory(ready.loaded.project, null)
   const runId = uuid.randomUUID()
-  const recordPath = joined(dir, `pipeline-${runId}.json`)
+  const recordPath = paths.join(filesPath.style(), dir, `pipeline-${runId}.json`)
   let metadata: Map<string, json.Value> = new Map()
   metadata.set("name", text(ready.loaded.document, "name") ?? "")
   metadata.set("hash", hashed)
@@ -654,7 +650,7 @@ function previousRecord(dir: string, loaded: Loaded, resume: string | null): Pre
     if (!regex.test(RUN_RECORD, entry.name)) {
       continue
     }
-    const path = joined(dir, entry.name)
+    const path = paths.join(filesPath.style(), dir, entry.name)
     const record = mediaConfig.readJson(path)
     if (record == null || !compatible(record, loaded)) {
       continue
@@ -674,7 +670,7 @@ function seconds(started: int): json.Value uses clock {
 function executePipeline(run: Run, metadata: Map<string, json.Value>): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const from = indexOf(run.expanded, run.step)
   const hashed = pipelineHash(run.loaded.document)
-  const recordPath = joined(run.dir, `pipeline-${run.runId}.json`)
+  const recordPath = paths.join(filesPath.style(), run.dir, `pipeline-${run.runId}.json`)
   const previous = run.step != null ? previousRecord(run.dir, run.loaded, run.resume) : null
   const config = mediaConfig.readMediaConfig(run.root)
   let pipeline: Map<string, json.Value> = new Map()

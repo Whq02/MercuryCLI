@@ -1,7 +1,3 @@
-function strong(text: string): string {
-  return style.paint(text, { ...style.plain(), bold: true })
-}
-
 function skillCard(given: json.Value): PermissionRequest.CardFacts uses files, shell {
   const raw = wirecore.text(given, "skill").trim()
   const named = raw.startsWith("/") ? raw.slice(1) : raw
@@ -10,9 +6,9 @@ function skillCard(given: json.Value): PermissionRequest.CardFacts uses files, s
   const cwd = filesCwd.getOriginalCwd()
   let choices: PermissionRequest.CardChoice[] = [{ value: "yes", label: "Yes", outcome: "allow", rules: [], feedback: "accept" }]
   if (named != "" && permissionsLoader.shouldShowAlwaysAllowOptions()) {
-    choices.push({ value: "yes-exact", label: "Yes, and don't ask again for " + strong(named) + " in " + strong(cwd), outcome: "allow", rules: [{ type: "addRules", rules: [{ toolName: "Skill", ruleContent: named }], behavior: "allow", destination: "localSettings" }], feedback: "" })
+    choices.push({ value: "yes-exact", label: "Yes, and don't ask again for " + style.bold(named) + " in " + style.bold(cwd), outcome: "allow", rules: [{ type: "addRules", rules: [{ toolName: "Skill", ruleContent: named }], behavior: "allow", destination: "localSettings" }], feedback: "" })
     if (prefix != "") {
-      choices.push({ value: "yes-prefix", label: "Yes, and don't ask again for skills starting with " + strong(prefix) + " in " + strong(cwd), outcome: "allow", rules: [{ type: "addRules", rules: [{ toolName: "Skill", ruleContent: prefix + "*" }], behavior: "allow", destination: "localSettings" }], feedback: "" })
+      choices.push({ value: "yes-prefix", label: "Yes, and don't ask again for skills starting with " + style.bold(prefix) + " in " + style.bold(cwd), outcome: "allow", rules: [{ type: "addRules", rules: [{ toolName: "Skill", ruleContent: prefix + "*" }], behavior: "allow", destination: "localSettings" }], feedback: "" })
     }
   }
   choices.push({ value: "no", label: PermissionRequest.NO_LABEL, outcome: "deny", rules: [], feedback: "reject" })

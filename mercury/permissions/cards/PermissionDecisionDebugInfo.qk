@@ -42,10 +42,6 @@ function behaviorStatus(behavior: "allow" | "deny" | "ask" | "passthrough"): Sta
   }
 }
 
-function bold(text: string): string {
-  return style.paint(text, { ...style.plain(), bold: true })
-}
-
 function leaseJson(reason: string, refusal: permissions.LeaseRefusal): string {
   let fields: Map<string, json.Value> = new Map()
   fields.set("kind", { kind: "string", string: refusal.kind })
@@ -81,7 +77,7 @@ function DecisionReasonView(reason: permissions.PermissionDecisionReason | null,
   }
   switch (reason.type) {
     case "rule":
-      return [glyphs.truncateMiddleToWidth(`the rule ${bold(permissionRuleParser.permissionRuleValueToString(reason.rule.ruleValue))} ${prompts.ruleSourceWords(reason.rule.source)}`, width)]
+      return [glyphs.truncateMiddleToWidth(`the rule ${style.bold(permissionRuleParser.permissionRuleValueToString(reason.rule.ruleValue))} ${prompts.ruleSourceWords(reason.rule.source)}`, width)]
     case "mode":
       return [permissionMode.permissionModeTitle(reason.mode)]
     case "workingDir":
@@ -97,9 +93,9 @@ function DecisionReasonView(reason: permissions.PermissionDecisionReason | null,
     case "bypassedAsk":
       return [glyphs.truncateMiddleToWidth(`${permissionMode.permissionModeTitle(reason.mode)} allowed it; ${permissions.bypassedAskRoadWords(reason.road)} would have asked:`, width), ...indented(DecisionReasonView(reason.cause, true, max(1, width - 2)))]
     case "permissionPromptTool":
-      return [glyphs.truncateMiddleToWidth(`${bold(reason.permissionPromptToolName ?? "unknown")} permission prompt tool`, width)]
+      return [glyphs.truncateMiddleToWidth(`${style.bold(reason.permissionPromptToolName ?? "unknown")} permission prompt tool`, width)]
     case "hook":
-      return [glyphs.truncateMiddleToWidth(`${bold(reason.hookName)} hook${reason.reason != "" ? `: ${reason.reason}` : ""}`, width)]
+      return [glyphs.truncateMiddleToWidth(`${style.bold(reason.hookName)} hook${reason.reason != "" ? `: ${reason.reason}` : ""}`, width)]
     case "subcommandResults": {
       const theme = useMercuryTokens.theme()
       let rows: string[] = []
@@ -110,7 +106,7 @@ function DecisionReasonView(reason: permissions.PermissionDecisionReason | null,
           rows.push(`  ${row}`)
         }
         if (!nested && subRules.length > 0) {
-          rows.push(`  ${ThemedText.dimColor(glyphs.truncateToWidth(`suggested rules: ${bold(subRules.map(permissionRuleParser.permissionRuleValueToString).join(", "))}`, max(1, width - 2)))}`)
+          rows.push(`  ${ThemedText.dimColor(glyphs.truncateToWidth(`suggested rules: ${style.bold(subRules.map(permissionRuleParser.permissionRuleValueToString).join(", "))}`, max(1, width - 2)))}`)
         }
       }
       return rows
@@ -151,7 +147,7 @@ function PermissionDecisionDebugInfo(decided: permissions.PermissionResult, tool
     rows.push("")
     rows.push(color.paint(`${widgetsTheme.stateStyleOf(t, "gated").glyph} Unreachable rules (${unreachableRules.length})`, useMercuryTokens.theme().warning))
     for (const item of unreachableRules) {
-      rows.push(`  ${bold(permissionRuleParser.permissionRuleValueToString(item.rule.ruleValue))}`)
+      rows.push(`  ${style.bold(permissionRuleParser.permissionRuleValueToString(item.rule.ruleValue))}`)
       for (const line of wrap.lines(item.reason, max(1, width - 2))) {
         rows.push(`  ${ThemedText.dimColor(line)}`)
       }

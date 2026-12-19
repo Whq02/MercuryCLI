@@ -161,31 +161,27 @@ function field(v: json.Value, key: string): json.Value {
   return v.map.get(key)
 }
 
-function stringOf(v: json.Value): string | null {
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function truthy(v: json.Value): bool {
   return v != null && v.kind == "bool" && v.bool
 }
 
 function entryOfLine(row: json.Value): json.Value {
-  if (row != null && row.kind == "map" && stringOf(field(row, "recordId")) != null && field(row, "payload") != null) {
+  if (row != null && row.kind == "map" && jsonvalue.textOf(field(row, "recordId")) != null && field(row, "payload") != null) {
     return { kind: "map", map: entryCodec.recordToEntry(row.map) }
   }
   return row
 }
 
 function settlementOf(row: json.Value): ToolCall | null {
-  if (stringOf(field(row, "recordId")) == null) {
+  if (jsonvalue.textOf(field(row, "recordId")) == null) {
     return null
   }
   const payload = field(row, "payload")
-  if (stringOf(field(payload, "kind")) != "tool-settlement") {
+  if (jsonvalue.textOf(field(payload, "kind")) != "tool-settlement") {
     return null
   }
-  const callId = stringOf(field(payload, "callId")) ?? ""
-  return { id: callId, name: stringOf(field(payload, "outcome")) ?? "", input: null }
+  const callId = jsonvalue.textOf(field(payload, "callId")) ?? ""
+  return { id: callId, name: jsonvalue.textOf(field(payload, "outcome")) ?? "", input: null }
 }
 
 function readTranscriptWindow(path: string): string[] uses files {
@@ -219,7 +215,7 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
   let lastAtMs: int | null = null
   let finalAssistant: FinalAssistant | null = null
   function noteTimestamp(ts: json.Value) {
-    const text = stringOf(ts)
+    const text = jsonvalue.textOf(ts)
     if (text == null) {
       return
     }
@@ -248,7 +244,7 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
       continue
     }
     const entry = entryOfLine(row)
-    const entryType = stringOf(field(entry, "type"))
+    const entryType = jsonvalue.textOf(field(entry, "type"))
     if (entryType == "assistant") {
       if (truthy(field(entry, "isMeta")) || truthy(field(entry, "isApiErrorMessage")) || truthy(field(entry, "isVirtual"))) {
         continue
@@ -257,10 +253,10 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
       let texts: string[] = []
       if (content != null && content.kind == "list") {
         for (const block of content.list) {
-          const blockType = stringOf(field(block, "type"))
-          const id = stringOf(field(block, "id"))
-          const name = stringOf(field(block, "name"))
-          const said = stringOf(field(block, "text"))
+          const blockType = jsonvalue.textOf(field(block, "type"))
+          const id = jsonvalue.textOf(field(block, "id"))
+          const name = jsonvalue.textOf(field(block, "name"))
+          const said = jsonvalue.textOf(field(block, "text"))
           if (blockType == "tool_use" && id != null && name != null) {
             toolCalls.push({ id, name, input: field(block, "input") })
             if (EDIT_TOOL_NAMES.includes(name)) {
@@ -281,7 +277,7 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
       noteTimestamp(field(entry, "timestamp"))
       if (texts.length > 0) {
         const c = clipped(texts.join("\n").trim(), AGENT_CLOSE_MAX_CHARS)
-        finalAssistant = { text: c.text, at: stringOf(field(entry, "timestamp")), clippedFromChars: c.clippedFromChars }
+        finalAssistant = { text: c.text, at: jsonvalue.textOf(field(entry, "timestamp")), clippedFromChars: c.clippedFromChars }
       }
       continue
     }
@@ -293,8 +289,8 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
       let carriedResult = false
       if (content != null && content.kind == "list") {
         for (const block of content.list) {
-          const resultOf = stringOf(field(block, "tool_use_id"))
-          if (stringOf(field(block, "type")) == "tool_result" && resultOf != null) {
+          const resultOf = jsonvalue.textOf(field(block, "tool_use_id"))
+          if (jsonvalue.textOf(field(block, "type")) == "tool_result" && resultOf != null) {
             carriedResult = true
             settlements.set(resultOf, !truthy(field(block, "is_error")))
           }
@@ -318,9 +314,9 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
   for (const call of toolCalls) {
     const settledOk = settlements.get(call.id) == true
     if (settledOk && (EDIT_TOOL_NAMES.includes(call.name) || WRITE_TOOL_NAMES.includes(call.name))) {
-      let p = stringOf(field(call.input, "file_path"))
+      let p = jsonvalue.textOf(field(call.input, "file_path"))
       if (p == null) {
-        p = stringOf(field(call.input, "notebook_path"))
+        p = jsonvalue.textOf(field(call.input, "notebook_path"))
       }
       if (p != null && !seenFiles.includes(p)) {
         seenFiles.push(p)
@@ -332,7 +328,7 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
       }
     }
     if (SHELL_TOOL_NAMES.includes(call.name) && settlements.has(call.id)) {
-      const command = stringOf(field(call.input, "command"))
+      const command = jsonvalue.textOf(field(call.input, "command"))
       if (command != null && settledOk && regex.test(GIT_COMMIT_PATTERN, command)) {
         gitCommitCalls += 1
       }

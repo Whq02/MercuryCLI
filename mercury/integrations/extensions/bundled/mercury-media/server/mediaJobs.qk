@@ -11,10 +11,6 @@ function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 door function cancelled(id: string): bool {
   return id != "" && (stopped.get(id) ?? false)
 }
@@ -53,7 +49,7 @@ function jobPath(root: string, id: string): string uses files fails mediaSetting
   if (!regex.test(JOB_ID, id)) {
     fail failed(prompts.MEDIA_UNKNOWN_JOB)
   }
-  return joined(joined(joined(root, "run"), "jobs"), `${id}.json`)
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), paths.join(filesPath.style(), root, "run"), "jobs"), `${id}.json`)
 }
 
 function text(row: json.Value, key: string): string | null {
@@ -107,7 +103,7 @@ function get(root: string, id: string): json.Value uses files, shell, clock, ran
 }
 
 function list(root: string): json.Value[] uses files, shell, clock, random fails mediaSettings.MediaFailed {
-  const dir = joined(joined(root, "run"), "jobs")
+  const dir = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "run"), "jobs")
   const names = files.list(dir) catch {
     NotFound => return []
     e => fail failed(prompts.mediaDenied("scandir", dir))
@@ -134,7 +130,7 @@ function seconds(value: json.Value): float | null {
 
 function eta(root: string, model: string): int | null uses files, shell, clock, random fails mediaSettings.MediaFailed {
   const config = mediaConfig.readMediaConfig(root)
-  const stored = mediaConfig.readJson(joined(config.logs, "jobs.json"))
+  const stored = mediaConfig.readJson(paths.join(filesPath.style(), config.logs, "jobs.json"))
   let history: json.Value[] = stored != null && stored.kind == "list" ? stored.list : []
   for (const job of list(root)) {
     let row: Map<string, json.Value> = new Map()

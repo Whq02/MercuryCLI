@@ -7,10 +7,6 @@ type MediaPorts = { image: int, video: int }
 
 type MediaConfig = { imageModel: string, videoModel: string, outputs?: string, logs: string, jobCap: int, deadlines: Map<string, int>, ports: MediaPorts, nice: int }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function readJson(path: string): json.Value uses files fails mediaSettings.MediaFailed {
   const text = files.read(path) catch {
     NotFound => return null
@@ -37,11 +33,11 @@ function takeLease(root: string, name: string, wait: bool): Lease | null uses fi
   if (!regex.test(LOCK_NAME, name)) {
     fail mediaSettings.MediaFailed { message: "Invalid media lock name." }
   }
-  const folder = joined(root, "run")
+  const folder = paths.join(filesPath.style(), root, "run")
   folders.make(folder) catch {
     e => fail mediaSettings.MediaFailed { message: `EACCES: permission denied, mkdir '${folder}'` }
   }
-  const path = joined(folder, `${name}.lock`)
+  const path = paths.join(filesPath.style(), folder, `${name}.lock`)
   const token = uuid.randomUUID()
   let owner: Map<string, json.Value> = new Map()
   owner.set("ownerPid", shell.self())
@@ -195,7 +191,7 @@ function variable(name: string): string | null uses shell {
 }
 
 function readMediaConfig(root: string): MediaConfig uses files, shell fails mediaSettings.MediaFailed {
-  const stored = readJson(joined(root, "config.json"))
+  const stored = readJson(paths.join(filesPath.style(), root, "config.json"))
   const config = checked(stored ?? { kind: "map", map: new Map() })
   let deadlines: Map<string, int> = new Map()
   const limits = config.get("deadlines")
@@ -233,7 +229,7 @@ function writeMediaConfig(root: string, patch: Map<string, json.Value>): Map<str
 }
 
 function mergedConfig(root: string, patch: Map<string, json.Value>): Map<string, json.Value> uses files, shell, clock, random fails mediaSettings.MediaFailed {
-  const previous = readJson(joined(root, "config.json"))
+  const previous = readJson(paths.join(filesPath.style(), root, "config.json"))
   let merged: Map<string, json.Value> = previous != null && previous.kind == "map" ? previous.map : new Map()
   for (const [key, value] of patch) {
     if (key == "ports" || key == "deadlines") {
@@ -250,7 +246,7 @@ function mergedConfig(root: string, patch: Map<string, json.Value>): Map<string,
     }
   }
   const next = checked({ kind: "map", map: merged })
-  writeJson(joined(root, "config.json"), { kind: "map", map: next })
+  writeJson(paths.join(filesPath.style(), root, "config.json"), { kind: "map", map: next })
   return next
 }
 
@@ -259,7 +255,7 @@ function alive(pid: int | null): bool uses shell {
 }
 
 function enginePath(root: string): string uses files {
-  return joined(joined(root, "run"), "engines.json")
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), root, "run"), "engines.json")
 }
 
 function pidOf(record: json.Value, key: string): int | null {

@@ -74,12 +74,8 @@ function obj(pairs: [string, json.Value][]): json.Value {
   return { kind: "map", map }
 }
 
-function isRecord(value: json.Value): bool {
-  return value != null && value.kind == "map"
-}
-
 function has(value: json.Value, key: string): bool {
-  return isRecord(value) && value.map.has(key)
+  return jsonvalue.isMap(value) && value.map.has(key)
 }
 
 function shownLikeJs(value: json.Value): string {
@@ -285,8 +281,8 @@ function isTrue(value: json.Value): bool {
 }
 
 function acpDeclaredCapabilities(init: json.Value): Map<string, crewCapabilities.Declared> {
-  const caps = isRecord(wirecore.at(init, "agentCapabilities")) ? wirecore.at(init, "agentCapabilities") : obj([])
-  const prompt = isRecord(wirecore.at(caps, "promptCapabilities")) ? wirecore.at(caps, "promptCapabilities") : obj([])
+  const caps = jsonvalue.isMap(wirecore.at(init, "agentCapabilities")) ? wirecore.at(init, "agentCapabilities") : obj([])
+  const prompt = jsonvalue.isMap(wirecore.at(caps, "promptCapabilities")) ? wirecore.at(caps, "promptCapabilities") : obj([])
   let out: Map<string, crewCapabilities.Declared> = new Map()
   out.set("start-turn", { state: "supported", source: "acp:session/prompt (v1)" })
   out.set("hold-next", { state: "unknown", source: "acp:no queued-delivery vocabulary \u{2014} Mercury-local holds are a separate fact" })
@@ -367,7 +363,7 @@ function extractConcretePaths(toolCall: json.Value): string[] {
     }
   }
   const rawInput = wirecore.at(toolCall, "rawInput")
-  if (isRecord(rawInput)) {
+  if (jsonvalue.isMap(rawInput)) {
     for (const key of PATH_KEYS) {
       pushPath(out, wirecore.at(rawInput, key))
     }
@@ -469,7 +465,7 @@ function buildPromptBlocks(req: seatBridge.SeatDeliveryRequest, seatCwd: string)
 }
 
 function validateInitialize(displayName: string, result: json.Value): Validated {
-  if (!isRecord(result)) {
+  if (!jsonvalue.isMap(result)) {
     return { ok: false, init: null, revision: "", reason: `${displayName} ACP handshake refused: malformed initialize result (Mercury requires numeric ACP v1)` }
   }
   const version = wirecore.at(result, "protocolVersion")
@@ -479,8 +475,8 @@ function validateInitialize(displayName: string, result: json.Value): Validated 
     return { ok: false, init: null, revision: "", reason: `${displayName} ACP handshake refused: unsupported protocolVersion ${got} (Mercury requires numeric ACP v1)` }
   }
   const info = wirecore.at(result, "agentInfo")
-  const named = isRecord(info) ? jsonvalue.textOf(wirecore.at(info, "name")) : null
-  const versioned = isRecord(info) ? jsonvalue.textOf(wirecore.at(info, "version")) : null
+  const named = jsonvalue.isMap(info) ? jsonvalue.textOf(wirecore.at(info, "name")) : null
+  const versioned = jsonvalue.isMap(info) ? jsonvalue.textOf(wirecore.at(info, "version")) : null
   const name = named != null && named.trim() != "" ? named.trim() : displayName
   const ver = versioned != null && versioned.trim() != "" ? versioned.trim() : "unknown"
   return { ok: true, init: result, revision: `${name}/${ver}`, reason: "" }
@@ -926,7 +922,7 @@ function ensureSession(tid: int, child: int, conn: int, gen: int): SessionOpened
   const res = request(conn, "session/new", obj([["cwd", jsonvalue.text(state.seatCwd)], ["mcpServers", listOf([])]]), SESSION_NEW_TIMEOUT_MS, `no response to session/new within ${SESSION_NEW_TIMEOUT_MS}ms`, null) catch (e: AcpFailed) {
     return { ok: false, sessionId: "", reason: e.message }
   }
-  const sid = isRecord(res) ? (jsonvalue.textOf(wirecore.at(res, "sessionId")) ?? "").trim() : ""
+  const sid = jsonvalue.isMap(res) ? (jsonvalue.textOf(wirecore.at(res, "sessionId")) ?? "").trim() : ""
   if (sid == "") {
     return { ok: false, sessionId: "", reason: `${state.displayName} returned no sessionId from session/new` }
   }
@@ -984,7 +980,7 @@ function promptRun(tid: int, turnId: int, conn: int, sessionId: string, prompt: 
     settleTurn(tid, turnId, "failed", null, e.message)
     return 0
   }
-  const stopReason = isRecord(result) ? wirecore.at(result, "stopReason") : null
+  const stopReason = jsonvalue.isMap(result) ? wirecore.at(result, "stopReason") : null
   if (!isValidStopReason(stopReason)) {
     settleTurn(tid, turnId, "failed", null, `${displayName} returned missing or invalid stopReason from session/prompt`)
     return 0

@@ -6,15 +6,11 @@ function parseJson(text: string): json.Value | null {
   return wirecore.parse(text)
 }
 
-function isRecord(value: json.Value): bool {
-  return value != null && value.kind == "map"
-}
-
 function declaredArms(property: json.Value): json.Value[] {
   const anyOf = wirecore.at(property, "anyOf")
   const oneOf = wirecore.at(property, "oneOf")
   const arms = anyOf != null && anyOf.kind == "list" ? anyOf.list : oneOf != null && oneOf.kind == "list" ? oneOf.list : []
-  return arms.filter(isRecord)
+  return arms.filter(jsonvalue.isMap)
 }
 
 function primaryDeclaration(property: json.Value): Declared {
@@ -87,7 +83,7 @@ function admitsAsItem(value: json.Value, items: json.Value): bool {
   if (items != null && items.kind == "list") {
     return false
   }
-  if (!isRecord(items)) {
+  if (!jsonvalue.isMap(items)) {
     return true
   }
   const admitted = admittedTypes(items).filter(kind => kind != "null")
@@ -100,7 +96,7 @@ function admitsAsItem(value: json.Value, items: json.Value): bool {
 
 function schemaPropertyType(schema: json.Value, key: string): string | null {
   const property = wirecore.at(wirecore.at(schema, "properties"), key)
-  return isRecord(property) ? primaryDeclaration(property).kind : null
+  return jsonvalue.isMap(property) ? primaryDeclaration(property).kind : null
 }
 
 function numberText(text: string): bool {
@@ -164,7 +160,7 @@ function typeTextBySchema(text: string, kind: string | null): json.Value {
       return trimmed == "true" ? true : trimmed == "false" ? false : text
     case "object": {
       const parsed = parseJson(trimmed)
-      return isRecord(parsed) ? parsed : text
+      return jsonvalue.isMap(parsed) ? parsed : text
     }
     case "array": {
       const parsed = parseJson(trimmed)
@@ -193,7 +189,7 @@ function repairValue(value: json.Value, property: json.Value, depth: int): json.
   if (current != null && current.kind == "string" && kind != "string") {
     current = typeTextBySchema(current.string, kind)
   }
-  if (kind == "object" && isRecord(current)) {
+  if (kind == "object" && jsonvalue.isMap(current)) {
     return repairObject(current, declared.node, depth)
   }
   return current
@@ -214,7 +210,7 @@ function repairArray(value: json.Value, node: json.Value, depth: int): json.Valu
   } else if (current != null && current.kind != "list" && admitsAsItem(current, items)) {
     current = [current]
   }
-  if (current == null || current.kind != "list" || !isRecord(items)) {
+  if (current == null || current.kind != "list" || !jsonvalue.isMap(items)) {
     return current
   }
   let mapped: json.Value[] = []
@@ -232,13 +228,13 @@ function repairObject(value: json.Value, node: json.Value, depth: int): json.Val
   let out: Map<string, json.Value> = new Map()
   for (const [key, held] of value.map) {
     const property = properties.map.get(key) ?? null
-    out.set(key, key == "__proto__" || !isRecord(property) ? held : repairValue(held, property, depth + 1))
+    out.set(key, key == "__proto__" || !jsonvalue.isMap(property) ? held : repairValue(held, property, depth + 1))
   }
   return out
 }
 
 function repairArgumentsBySchema(args: json.Value, schema: json.Value): json.Value {
-  return isRecord(schema) ? repairObject(args, schema, 0) : args
+  return jsonvalue.isMap(schema) ? repairObject(args, schema, 0) : args
 }
 
 function declaredInputSchema(tool: dialog.Tool): json.Value {

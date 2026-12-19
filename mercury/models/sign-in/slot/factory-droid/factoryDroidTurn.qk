@@ -16,10 +16,6 @@ function textAt(row: json.Value, key: string): string | null {
   return value != null && value.kind == "string" ? value.string : null
 }
 
-function mapOf(value: json.Value): Map<string, json.Value> {
-  return value != null && value.kind == "map" ? value.map : new Map()
-}
-
 function upstreamOf(model: string, region: string): string fails slotSignIn.Failed {
   for (const seat of factoryDroidSignIn.SEATS) {
     if (seat.model.id == model) {
@@ -84,7 +80,7 @@ function chatBody(body: Map<string, json.Value>, upstream: string): Map<string, 
     const called = textAt(message, "tool_call_id")
     const name = called == null ? null : named.get(called)
     if (kimi && textAt(message, "role") == "tool" && wirecore.at(message, "name") == null && name != null) {
-      let row = mapOf(message)
+      let row = jsonvalue.mapOf(message)
       row.set("name", name)
       shaped.push({ kind: "map", map: row })
     } else {
@@ -95,7 +91,7 @@ function chatBody(body: Map<string, json.Value>, upstream: string): Map<string, 
   const first = shaped.length > 0 ? shaped[0] : null
   const content = textAt(first, "content")
   if (first != null && textAt(first, "role") == "system" && content != null) {
-    let row = mapOf(first)
+    let row = jsonvalue.mapOf(first)
     row.set("content", withDroid(content))
     system.push({ kind: "map", map: row })
     system.push(...shaped.slice(1))
@@ -119,7 +115,7 @@ function responsesBody(body: Map<string, json.Value>, upstream: string, session:
   const listed = body.get("tools")
   let tools: json.Value[] = []
   for (const tool of listed != null && listed.kind == "list" ? listed.list : []) {
-    let row = mapOf(tool)
+    let row = jsonvalue.mapOf(tool)
     row.set("strict", false)
     tools.push({ kind: "map", map: row })
   }
@@ -136,14 +132,14 @@ function responsesBody(body: Map<string, json.Value>, upstream: string, session:
       out.set("tool_choice", "auto")
     }
   }
-  let reasoning = mapOf(body.get("reasoning"))
+  let reasoning = jsonvalue.mapOf(body.get("reasoning"))
   const effort = reasoning.get("effort")
   if (effort != null && effort.kind == "string" && !model.startsWith("grok-")) {
     reasoning.set("summary", "auto")
     out.set("reasoning", { kind: "map", map: reasoning })
   }
   if (gpt) {
-    let text = mapOf(body.get("text"))
+    let text = jsonvalue.mapOf(body.get("text"))
     text.set("verbosity", "low")
     out.set("text", { kind: "map", map: text })
     out.set("safety_identifier", session)

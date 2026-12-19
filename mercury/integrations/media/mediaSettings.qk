@@ -147,10 +147,6 @@ function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, rando
   }
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function hostHealth(root: string, id: string): MediaHealth uses files, shell {
   const host = hostStore.readHostRecord(id) catch {
     return { status: "warn", evidence: `Media runtime state could not be read (${UNREADABLE}) \u{b7} /imagesetup`, fix: "/imagesetup" }
@@ -161,9 +157,9 @@ function hostHealth(root: string, id: string): MediaHealth uses files, shell {
   if (host.status == "EXITED" || host.jobState == "stopped") {
     return { status: "warn", evidence: llmhostWords.LLM_HOST_WORDS.stoppedDisk, fix: "/llmhost" }
   }
-  const text = files.read(joined(root, "host.json")) catch {
+  const text = files.read(paths.join(filesPath.style(), root, "host.json")) catch {
     NotFound => return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
-    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${joined(root, "host.json")}') \u{b7} /imagesetup`, fix: "/imagesetup" }
+    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${paths.join(filesPath.style(), root, "host.json")}') \u{b7} /imagesetup`, fix: "/imagesetup" }
   }
   const saved = wirecore.parse(text)
   if (saved == null) {
@@ -178,7 +174,7 @@ function mediaHealth(given: MediaSettings): MediaHealth uses files, shell {
     const root = mediaRoot(given) catch (e: MediaFailed) {
       return { status: "warn", evidence: `Media runtime state could not be read (${e.message}) \u{b7} /imagesetup`, fix: "/imagesetup" }
     }
-    return { status: "warn", evidence: `Default media models live in ${joined(root, "config.json")} \u{b7} /config`, fix: "Remove media.imageModel and media.videoModel from Mercury settings; choose the slots in /config." }
+    return { status: "warn", evidence: `Default media models live in ${paths.join(filesPath.style(), root, "config.json")} \u{b7} /config`, fix: "Remove media.imageModel and media.videoModel from Mercury settings; choose the slots in /config." }
   }
   if (!(given.enabled ?? false)) {
     return { status: "off", evidence: "off" }
@@ -193,9 +189,9 @@ function mediaHealth(given: MediaSettings): MediaHealth uses files, shell {
   if (!folder.ok) {
     return { status: "warn", evidence: "Media folder missing \u{b7} /imagesetup", fix: "/imagesetup" }
   }
-  const text = files.read(joined(root, "runtime.json")) catch {
+  const text = files.read(paths.join(filesPath.style(), root, "runtime.json")) catch {
     NotFound => return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
-    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${joined(root, "runtime.json")}') \u{b7} /imagesetup`, fix: "/imagesetup" }
+    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${paths.join(filesPath.style(), root, "runtime.json")}') \u{b7} /imagesetup`, fix: "/imagesetup" }
   }
   const record = wirecore.parse(text)
   if (record == null) {
@@ -206,7 +202,7 @@ function mediaHealth(given: MediaSettings): MediaHealth uses files, shell {
     return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
   }
   const style = filesPath.style()
-  const found = catch files.stat(paths.isAbsolute(style, binary) ? binary : joined(root, binary))
+  const found = catch files.stat(paths.isAbsolute(style, binary) ? binary : paths.join(filesPath.style(), root, binary))
   if (!found.ok) {
     return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
   }

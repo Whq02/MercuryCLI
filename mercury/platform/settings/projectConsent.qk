@@ -308,14 +308,10 @@ function parsedOf(text: string | null): json.Value {
   return parsed ?? text
 }
 
-function isRecord(value: json.Value): bool {
-  return value != null && value.kind == "map"
-}
-
 function objectAt(value: json.Value, path: string[]): Map<string, json.Value> {
   let node = value
   for (const key of path) {
-    node = isRecord(node) ? wirecore.at(node, key) : null
+    node = jsonvalue.isMap(node) ? wirecore.at(node, key) : null
   }
   if (node != null && node.kind == "map") {
     return node.map
@@ -875,7 +871,7 @@ function listOf(value: json.Value): string[] {
 function changeRows(file: string, root: string, approvedText: string | null, currentText: string | null): string[] uses files {
   const before = parsedOf(approvedText)
   const after = parsedOf(currentText)
-  if (!isRecord(before) || !isRecord(after)) {
+  if (!jsonvalue.isMap(before) || !jsonvalue.isMap(after)) {
     return [`OTHER SETTINGS \u{b7} ${fileName(file)} \u{b7} not readable as JSON`]
   }
   if (file == "mcp") {

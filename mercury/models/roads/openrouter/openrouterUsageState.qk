@@ -28,10 +28,6 @@ function num(v: json.Value): float | null {
   return v != null && (v.kind == "int" || v.kind == "decimal") ? catalogueBody.amount(v) : null
 }
 
-function text(v: json.Value): string | null {
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function openrouterLowBalanceNote(usage: OpenrouterKeyUsage | null): string | null {
   const remaining = usage?.limitRemaining
   if (usage == null || usage.limit == null || remaining == null || remaining >= 10.0) {
@@ -41,7 +37,7 @@ function openrouterLowBalanceNote(usage: OpenrouterKeyUsage | null): string | nu
 }
 
 function decodeBudget(row: json.Value): OpenrouterBudget | null {
-  const scope = text(wirecore.at(row, "scope"))
+  const scope = jsonvalue.textOf(wirecore.at(row, "scope"))
   if (scope == null || !BUDGET_SCOPES.includes(scope)) {
     return null
   }
@@ -52,7 +48,7 @@ function decodeBudget(row: json.Value): OpenrouterBudget | null {
     return null
   }
   const byok = wirecore.at(row, "include_byok")
-  return { scope, limitUsd, spendUsd, remainingUsd, guardrailId: text(wirecore.at(row, "guardrail_id")), budgetId: text(wirecore.at(row, "budget_id")), resetInterval: text(wirecore.at(row, "reset_interval")), resetsAt: text(wirecore.at(row, "resets_at")), includeByok: byok != null && byok.kind == "bool" ? byok.bool : null }
+  return { scope, limitUsd, spendUsd, remainingUsd, guardrailId: jsonvalue.textOf(wirecore.at(row, "guardrail_id")), budgetId: jsonvalue.textOf(wirecore.at(row, "budget_id")), resetInterval: jsonvalue.textOf(wirecore.at(row, "reset_interval")), resetsAt: jsonvalue.textOf(wirecore.at(row, "resets_at")), includeByok: byok != null && byok.kind == "bool" ? byok.bool : null }
 }
 
 function decodeFreeRequests(row: json.Value): OpenrouterFreeRequests | null {
@@ -77,7 +73,7 @@ function decodeKeyPayload(parsed: json.Value, now: int): OpenrouterKeyUsage | nu
     }
     budgets = read
   }
-  const label = text(wirecore.at(d, "label"))
+  const label = jsonvalue.textOf(wirecore.at(d, "label"))
   const free = wirecore.at(d, "is_free_tier")
   return {
     label: label != null && label != "" ? label : null,
@@ -87,7 +83,7 @@ function decodeKeyPayload(parsed: json.Value, now: int): OpenrouterKeyUsage | nu
     usageMonthly: num(wirecore.at(d, "usage_monthly")),
     limit: num(wirecore.at(d, "limit")),
     limitRemaining: num(wirecore.at(d, "limit_remaining")),
-    limitReset: text(wirecore.at(d, "limit_reset")),
+    limitReset: jsonvalue.textOf(wirecore.at(d, "limit_reset")),
     budgets,
     effectiveBudget: decodeBudget(wirecore.at(d, "effective_budget")),
     freeModelDailyRequests: decodeFreeRequests(wirecore.at(d, "free_model_daily_requests")),

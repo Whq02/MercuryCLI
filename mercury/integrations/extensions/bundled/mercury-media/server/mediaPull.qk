@@ -18,10 +18,6 @@ function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
 
-function joined(base: string, name: string): string uses files {
-  return paths.join(filesPath.style(), base, name)
-}
-
 function map(entries: Map<string, json.Value>): json.Value {
   return { kind: "map", map: entries }
 }
@@ -56,7 +52,7 @@ function freeDisk(root: string): int uses files fails mediaSettings.MediaFailed 
 
 function readSums(root: string): Map<string, string> uses files {
   let out: Map<string, string> = new Map()
-  const body = catch files.read(joined(joined(root, "models"), "SHA256SUMS"))
+  const body = catch files.read(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), "SHA256SUMS"))
   if (!body.ok) {
     return out
   }
@@ -69,7 +65,7 @@ function readSums(root: string): Map<string, string> uses files {
 }
 
 function writeSums(root: string, sums: Map<string, string>) uses files fails mediaSettings.MediaFailed {
-  const models = joined(root, "models")
+  const models = paths.join(filesPath.style(), root, "models")
   folders.make(models) catch {
     e => fail failed(prompts.mediaDenied("mkdir", models))
   }
@@ -77,7 +73,7 @@ function writeSums(root: string, sums: Map<string, string>) uses files fails med
   for (const [path, hash] of sums) {
     lines.push(`${hash}  ${path}`)
   }
-  const path = joined(models, "SHA256SUMS")
+  const path = paths.join(filesPath.style(), models, "SHA256SUMS")
   files.write(path, `${lines.join("\n")}\n`) catch {
     e => fail failed(prompts.mediaDenied("open", path))
   }
@@ -89,7 +85,7 @@ function joinModel(root: string, model: mediaCatalogue.MediaModel, data: mediaCa
   if (checkpoint == null) {
     return
   }
-  const output = joined(joined(root, "models"), mediaStorage.checkpointPath(model))
+  const output = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), mediaStorage.checkpointPath(model))
   let componentBytes = 0
   for (const path of model.slots.values()) {
     componentBytes += data.files.find(file => file.path == path)?.bytes ?? 0
@@ -102,7 +98,7 @@ function joinModel(root: string, model: mediaCatalogue.MediaModel, data: mediaCa
   let components: Map<string, string> = new Map()
   let metadata: Map<string, string> = new Map()
   for (const [slot, path] of model.slots) {
-    components.set(slot, joined(joined(root, "models"), path))
+    components.set(slot, paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), path))
     metadata.set(`mercury.${slot}`, data.files.find(file => file.path == path)?.sha256 ?? "")
   }
   const made = mediaJoin.joinCheckpoint(checkpoint.layout, components, output, metadata, emit)
@@ -117,7 +113,7 @@ function joinModel(root: string, model: mediaCatalogue.MediaModel, data: mediaCa
   }
   writeSums(root, sums)
   for (const path of model.slots.values()) {
-    files.remove(joined(joined(root, "models"), path)) catch {}
+    files.remove(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), path)) catch {}
   }
 }
 
@@ -183,14 +179,14 @@ function runBuild(command: string[], cwd: string, log: string) uses files, shell
 
 function sourceRuntime(root: string, variant: mediaCatalogue.RuntimeVariant) : Built uses files, shell fails mediaSettings.MediaFailed {
   const revision = variant.source?.revision ?? ""
-  const dir = joined(joined(root, "runtime"), revision)
-  const checkout = joined(dir, "source")
-  const build = joined(dir, "build")
-  const log = joined(dir, "build.log")
+  const dir = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "runtime"), revision)
+  const checkout = paths.join(filesPath.style(), dir, "source")
+  const build = paths.join(filesPath.style(), dir, "build")
+  const log = paths.join(filesPath.style(), dir, "build.log")
   folders.make(dir) catch {
     e => fail failed(prompts.mediaDenied("mkdir", dir))
   }
-  const git = catch files.stat(joined(checkout, ".git"))
+  const git = catch files.stat(paths.join(filesPath.style(), checkout, ".git"))
   if (!git.ok) {
     runBuild(["git", "clone", "--no-checkout", SD_REPO, checkout], dir, log)
   }
@@ -198,7 +194,7 @@ function sourceRuntime(root: string, variant: mediaCatalogue.RuntimeVariant) : B
   runBuild(["git", "submodule", "update", "--init", "--recursive"], checkout, log)
   runBuild(["cmake", "-S", checkout, "-B", build, "-DSD_CUDA=ON", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF"], dir, log)
   runBuild(["cmake", "--build", build, "--config", "Release", "--parallel", "--target", "sd-server"], dir, log)
-  const binary = joined(joined(build, "bin"), "sd-server")
+  const binary = paths.join(filesPath.style(), paths.join(filesPath.style(), build, "bin"), "sd-server")
   runBuild([binary, "--help"], dir, log)
   return { binary, binarySha256: mediaWeights.sha256Of(binary), sourceRevision: revision, buildLog: log }
 }
@@ -241,7 +237,7 @@ function statusOf(command: string, root: string, data: mediaCatalogue.MediaCatal
     }
   }
   for (const file of wanted) {
-    const path = joined(joined(root, "models"), file.path)
+    const path = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), file.path)
     const info = catch files.stat(path)
     const size = info.ok ? info.value.size : 0
     const installed = info.ok && info.value.kind == "file" && (file.bytes == null ? size > 0 : size == file.bytes)
@@ -262,7 +258,7 @@ function statusOf(command: string, root: string, data: mediaCatalogue.MediaCatal
     }
     rows.push(map(row))
   }
-  const record = mediaConfig.readJson(joined(root, "runtime.json"))
+  const record = mediaConfig.readJson(paths.join(filesPath.style(), root, "runtime.json"))
   const variant = installedVariant(data, record, options)
   let verified = variant != null
   if (command == "verify" && variant != null) {
@@ -271,7 +267,7 @@ function statusOf(command: string, root: string, data: mediaCatalogue.MediaCatal
       verified = text(record, "sourceRevision") == source.revision && text(record, "binarySha256") != null && text(record, "binarySha256") == digestOrNull(text(record, "binary"))
     }
     for (const file of variant.files) {
-      verified = verified && mediaWeights.valid(joined(joined(root, "runtime"), file.asset), file.bytes, file.sha256)
+      verified = verified && mediaWeights.valid(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "runtime"), file.asset), file.bytes, file.sha256)
     }
   }
   let runtime: Map<string, json.Value> = new Map()
@@ -383,7 +379,7 @@ function pulled(command: string, modelId: string | null, root: string, emit: med
     }
     let missing = isJoined ? (model.checkpoint?.bytes ?? componentBytes) + JOIN_MARGIN : 0
     for (const file of wanted) {
-      const path = joined(joined(root, "models"), file.path)
+      const path = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), file.path)
       if (file.sha256 == null || (file.url == null && (file.repo == null || file.source == null))) {
         fail failed(prompts.MEDIA_NO_VERIFIED_SOURCE)
       }
@@ -398,7 +394,7 @@ function pulled(command: string, modelId: string | null, root: string, emit: med
     }
     for (const file of wanted) {
       const url = file.url ?? `https://huggingface.co/${file.repo ?? ""}/resolve/${file.revision ?? "main"}/${file.source ?? ""}?download=true`
-      mediaWeights.download(url, joined(joined(root, "models"), file.path), file.bytes, file.sha256 ?? "", emit, false)
+      mediaWeights.download(url, paths.join(filesPath.style(), paths.join(filesPath.style(), root, "models"), file.path), file.bytes, file.sha256 ?? "", emit, false)
     }
     let sums = readSums(root)
     for (const file of wanted) {
@@ -418,7 +414,7 @@ function pulled(command: string, modelId: string | null, root: string, emit: med
   tagged.set("tag", runtime.tag)
   const source = variant.source
   if (source != null) {
-    const record = mediaConfig.readJson(joined(root, "runtime.json"))
+    const record = mediaConfig.readJson(paths.join(filesPath.style(), root, "runtime.json"))
     if (text(record, "tag") == runtime.tag && text(record, "variant") == variant.variant && text(record, "sourceRevision") == source.revision && text(record, "binarySha256") != null && text(record, "binarySha256") == digestOrNull(text(record, "binary"))) {
       tagged.set("variant", variant.variant)
       done(emit, command, tagged)
@@ -436,7 +432,7 @@ function pulled(command: string, modelId: string | null, root: string, emit: med
       fields.set("binarySha256", built.value.binarySha256)
       fields.set("sourceRevision", built.value.sourceRevision)
       fields.set("buildLog", built.value.buildLog)
-      mediaConfig.writeJson(joined(root, "runtime.json"), map(fields))
+      mediaConfig.writeJson(paths.join(filesPath.style(), root, "runtime.json"), map(fields))
       tagged.set("variant", variant.variant)
       done(emit, command, tagged)
       return
@@ -446,24 +442,24 @@ function pulled(command: string, modelId: string | null, root: string, emit: med
   }
   let archives: string[] = []
   for (const file of variant.files) {
-    const archive = joined(joined(root, "runtime"), file.asset)
+    const archive = paths.join(filesPath.style(), paths.join(filesPath.style(), root, "runtime"), file.asset)
     archives.push(archive)
     mediaWeights.download(`https://github.com/leejet/stable-diffusion.cpp/releases/download/${runtime.tag}/${file.asset}`, archive, file.bytes, file.sha256, emit, false)
   }
   tagged.set("variant", variant.variant)
-  const record = mediaConfig.readJson(joined(root, "runtime.json"))
+  const record = mediaConfig.readJson(paths.join(filesPath.style(), root, "runtime.json"))
   const first = mediaStorage.runtimeVariants(runtime)
   const installedName = text(record, "variant") ?? (first.length > 0 ? first[0].variant : "")
   if (text(record, "tag") == runtime.tag && installedName == variant.variant && binaryPresent(record)) {
     done(emit, command, tagged)
     return
   }
-  const legacy = mediaConfig.readJson(joined(root, ".runtime.lock"))
-  const shared = mediaConfig.readJson(joined(joined(root, "run"), "engine.json"))
+  const legacy = mediaConfig.readJson(paths.join(filesPath.style(), root, ".runtime.lock"))
+  const shared = mediaConfig.readJson(paths.join(filesPath.style(), paths.join(filesPath.style(), root, "run"), "engine.json"))
   if (mediaConfig.engineRecords(root).size > 0 || mediaConfig.alive(intAt(legacy, "pid")) || mediaConfig.alive(intAt(legacy, "ownerPid")) || mediaConfig.alive(intAt(shared, "pid")) || mediaConfig.alive(intAt(shared, "ownerPid"))) {
     fail failed(prompts.MEDIA_ENGINE_RUNNING)
   }
-  const runtimeDir = joined(joined(joined(root, "runtime"), runtime.tag), variant.variant)
+  const runtimeDir = paths.join(filesPath.style(), paths.join(filesPath.style(), paths.join(filesPath.style(), root, "runtime"), runtime.tag), variant.variant)
   folders.make(runtimeDir) catch {
     e => fail failed(prompts.mediaDenied("mkdir", runtimeDir))
   }
@@ -488,7 +484,7 @@ function pulled(command: string, modelId: string | null, root: string, emit: med
     fields.set("buildFailure", buildFailure)
     fields.set("requestedVariant", options.variant == null ? null : options.variant ?? "")
   }
-  mediaConfig.writeJson(joined(root, "runtime.json"), map(fields))
+  mediaConfig.writeJson(paths.join(filesPath.style(), root, "runtime.json"), map(fields))
   done(emit, command, tagged)
 }
 
@@ -498,14 +494,14 @@ function found(dir: string, name: string): string | null uses files {
     return null
   }
   for (const entry of entries.value) {
-    const path = joined(dir, entry.name)
+    const path = paths.join(filesPath.style(), dir, entry.name)
     if (entry.name == name && entry.kind != "folder") {
       return path
     }
   }
   for (const entry of entries.value) {
     if (entry.kind == "folder") {
-      const inner = found(joined(dir, entry.name), name)
+      const inner = found(paths.join(filesPath.style(), dir, entry.name), name)
       if (inner != null) {
         return inner
       }
@@ -589,7 +585,7 @@ function cli(argv: string[]): int uses files, shell, network, clock, random, scr
       installation.set("verifiedAt", dates.iso(clock.now()))
       installation.set("runtimeTag", data.runtime.tag)
       installation.set("models", { kind: "list", list: supported })
-      mediaConfig.writeJson(joined(root, "installation.json"), map(installation))
+      mediaConfig.writeJson(paths.join(filesPath.style(), root, "installation.json"), map(installation))
       return 0
     }
     return setup(args.command, args.modelId, root, printed, args.options) ? 0 : 1

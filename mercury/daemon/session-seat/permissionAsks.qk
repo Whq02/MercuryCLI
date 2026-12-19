@@ -153,26 +153,22 @@ door function allCloudSeat(): PendingCloudSeatAsk[] {
   return pendingCloudSeat.values()
 }
 
-function str(words: string): json.Value {
-  return { kind: "string", string: words }
-}
-
 function denial(message: string, by: string, stop: bool): json.Value {
   let answer: Map<string, json.Value> = new Map()
-  answer.set("outcome", str("deny"))
-  answer.set("message", str(message))
+  answer.set("outcome", jsonvalue.text("deny"))
+  answer.set("message", jsonvalue.text(message))
   if (stop) {
     answer.set("stop", { kind: "bool", bool: true })
   }
-  answer.set("by", str(by))
+  answer.set("by", jsonvalue.text(by))
   return { kind: "map", map: answer }
 }
 
 function cloudSeatAnswer(outcome: string, reason: string | null): json.Value {
   let answer: Map<string, json.Value> = new Map()
-  answer.set("outcome", str(outcome))
+  answer.set("outcome", jsonvalue.text(outcome))
   if (reason != null) {
-    answer.set("reason", str(reason))
+    answer.set("reason", jsonvalue.text(reason))
   }
   return { kind: "map", map: answer }
 }
@@ -641,14 +637,14 @@ function answerPermissionAsk(requestId: string, sessionId: string, allow: bool, 
   const interrupt = wirecore.at(answer, "interrupt")
   let said: Map<string, json.Value> = new Map()
   if (allow) {
-    said.set("outcome", str("allow"))
+    said.set("outcome", jsonvalue.text("allow"))
     if (updatedInput != null && updatedInput.kind == "map") {
       said.set("input", updatedInput)
     }
     if (updates.length > 0) {
       said.set("rules", { kind: "list", list: updates })
     }
-    said.set("by", str(by))
+    said.set("by", jsonvalue.text(by))
   }
   const reply: json.Value = allow ? { kind: "map", map: said } : denial(feedback == "" ? prompts.REJECT_MESSAGE : `${prompts.REJECT_MESSAGE_WITH_REASON_PREFIX}${feedback}`, by, interrupt != null && interrupt.kind == "bool" && interrupt.bool)
   const answered = settled(requestId, reply)

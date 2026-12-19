@@ -119,7 +119,7 @@ function declaredOf(r: extensionContributions.Resolution): string[] {
 
 function gathered(entry: extensionRoster.RosterEntry): Facts uses files, shell, secrets {
   const needs = extensionManifest.needsOf(entry.manifest)
-  const schema = extensionManifest.entries(needs.get("options"))
+  const schema = jsonvalue.mapOf(needs.get("options"))
   const root = entry.root
   let adds: AddLine[] = []
   let declared: string[] = []
@@ -149,7 +149,7 @@ function gathered(entry: extensionRoster.RosterEntry): Facts uses files, shell, 
 }
 
 function hasOptions(entry: extensionRoster.RosterEntry): bool {
-  return extensionManifest.entries(extensionManifest.needsOf(entry.manifest).get("options")).size > 0
+  return jsonvalue.mapOf(extensionManifest.needsOf(entry.manifest).get("options")).size > 0
 }
 
 function switchOn(entry: extensionRoster.RosterEntry, kind: string): bool {

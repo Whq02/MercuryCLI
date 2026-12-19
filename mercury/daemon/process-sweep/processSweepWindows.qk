@@ -117,10 +117,6 @@ function resolvedObservation(raw: WindowsRawRow): processSweep.ProcessSweepObser
   return windowsObservation({ ...raw, exe: processSweep.resolvePath(exe) ?? exe })
 }
 
-function request(fields: Map<string, json.Value>): json.Value {
-  return { kind: "map", map: fields }
-}
-
 function collectWindowsProcesses(recordedPids: int[]): processSweep.ProcessSweepTable uses files, shell, clock {
   let pids: json.Value[] = [{ kind: "int", int: shell.self() }]
   for (const pid of recordedPids) {
@@ -133,7 +129,7 @@ function collectWindowsProcesses(recordedPids: int[]): processSweep.ProcessSweep
   fields.set("pids", { kind: "list", list: pids })
   try {
     let host = openHost()
-    const line = ask(host, request(fields), 60000) catch {
+    const line = ask(host, jsonvalue.map(fields), 60000) catch {
       e => {
         close(host)
         fail e
@@ -154,7 +150,7 @@ function signalAsked(mut host: WindowsHost, expected: processSweep.ProcessSweepE
   first.set("op", { kind: "string", string: "signal" })
   first.set("pid", { kind: "int", int: expected.process.pid })
   first.set("force", { kind: "bool", bool: force })
-  const answer = json.parse<WindowsFirst>(ask(host, request(first), 30000)) catch {
+  const answer = json.parse<WindowsFirst>(ask(host, jsonvalue.map(first), 30000)) catch {
     fail HostFailed { why: "Malformed Windows process response" }
   }
   const row = answer.row
@@ -165,11 +161,11 @@ function signalAsked(mut host: WindowsHost, expected: processSweep.ProcessSweepE
   let decision: Map<string, json.Value> = new Map()
   if (refusal != null) {
     decision.set("go", { kind: "bool", bool: false })
-    shell.write(host.child, `${wirebase64.encode(json.stringify(request(decision)).bytes())}\n`) catch { }
+    shell.write(host.child, `${wirebase64.encode(json.stringify(jsonvalue.map(decision)).bytes())}\n`) catch { }
     return { sent: false, reason: refusal }
   }
   decision.set("go", { kind: "bool", bool: true })
-  const line = ask(host, request(decision), 20000) catch {
+  const line = ask(host, jsonvalue.map(decision), 20000) catch {
     e => return { sent: false, reason: `The stop gave no receipt (${e.why}); its outcome is unknown, so re-read the process before deciding` }
   }
   const receipt = json.parse<WindowsReceipt>(line) catch {

@@ -153,10 +153,6 @@ const SATURN_EDIT_BURST_CAP = 20
 const EVERY_SPELLING = regex.compile("^every\\s+\\d", "iu")
 const CRLF = regex.compile("\\r\\n", "")
 
-function text(v: json.Value): string | null {
-  return v != null && v.kind == "string" ? v.string : null
-}
-
 function member(raw: json.Value, key: string): json.Value {
   if (raw == null || raw.kind != "map") {
     return null
@@ -177,7 +173,7 @@ function validateWhen(raw: json.Value): WhenCheck {
     return { kind: "no", reason: "when must be an object" }
   }
   const spelling = present(raw, "spelling") ? secretRefusal.cleanSaturnString(member(raw, "spelling"), SATURN_SPELLING_CAP) : null
-  const kind = text(member(raw, "kind"))
+  const kind = jsonvalue.textOf(member(raw, "kind"))
   if (kind == "at") {
     const atMs = member(raw, "atMs")
     if (atMs == null || atMs.kind != "int" || atMs.int <= 0) {
@@ -186,7 +182,7 @@ function validateWhen(raw: json.Value): WhenCheck {
     return { kind: "ok", when: { kind: "at", atMs: atMs.int, spelling } }
   }
   if (kind == "every") {
-    const cronText = (text(member(raw, "cron")) ?? "").trim()
+    const cronText = (jsonvalue.textOf(member(raw, "cron")) ?? "").trim()
     const fields = cron.parseCronExpression(cronText)
     if (fields == null) {
       return { kind: "no", reason: "when.cron is not a valid 5-field cron expression" }
@@ -200,7 +196,7 @@ function validateWhen(raw: json.Value): WhenCheck {
 }
 
 function cleanOpening(v: json.Value): string | null {
-  const given = text(v)
+  const given = jsonvalue.textOf(v)
   if (given == null) {
     return null
   }
@@ -224,7 +220,7 @@ function validateBirth(raw: json.Value): BirthCheck {
   if (modelKey == null) {
     return { kind: "no", reason: "birth.modelKey must be a non-empty model id" }
   }
-  const presenceText = text(member(raw, "presence"))
+  const presenceText = jsonvalue.textOf(member(raw, "presence"))
   if (presenceText != "headless" && presenceText != "screen-present") {
     return { kind: "no", reason: "birth.presence must be 'headless' or 'screen-present'" }
   }
@@ -238,7 +234,7 @@ function validateBirth(raw: json.Value): BirthCheck {
     birth.effort = effort
   }
   if (present(raw, "kitPreset")) {
-    const name = text(member(raw, "kitPreset")) ?? ""
+    const name = jsonvalue.textOf(member(raw, "kitPreset")) ?? ""
     const problem = presetStore.presetNameProblem(name)
     if (problem != null) {
       return { kind: "no", reason: `birth.kitPreset ${problem}` }
@@ -270,7 +266,7 @@ function validateAction(raw: json.Value): ActionCheck {
   if (!isRecord(raw)) {
     return { kind: "no", reason: "action must be an object" }
   }
-  const kind = text(member(raw, "kind"))
+  const kind = jsonvalue.textOf(member(raw, "kind"))
   if (kind == "fire") {
     const prompt = cleanOpening(member(raw, "prompt"))
     if (prompt == null) {
@@ -283,7 +279,7 @@ function validateAction(raw: json.Value): ActionCheck {
     if (!present(raw, "onParked")) {
       return { kind: "ok", action: { kind: "fire", prompt } }
     }
-    const onParked = text(member(raw, "onParked"))
+    const onParked = jsonvalue.textOf(member(raw, "onParked"))
     if (onParked == "wake") {
       return { kind: "ok", action: { kind: "fire", prompt, onParked: "wake" } }
     }

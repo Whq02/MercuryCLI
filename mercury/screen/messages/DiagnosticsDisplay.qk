@@ -29,7 +29,7 @@ function DiagnosticsDisplay(tok: mercuryTokens.Tokens, files: json.Value[], verb
     total += wirecore.list(file, "diagnostics").length
   }
   if (!verbose) {
-    return MessageResponse.MessageResponse(ThemedText.dimColor(`Found ${AttachmentMessage.bold(`${total}`)} new ${AttachmentMessage.plural(total, "diagnostic")} in ${files.length} ${AttachmentMessage.plural(files.length, "file")} ${CtrlOToExpand.CtrlOToExpand(false, false)}`), width, 1)
+    return MessageResponse.MessageResponse(ThemedText.dimColor(`Found ${style.bold(`${total}`)} new ${AttachmentMessage.plural(total, "diagnostic")} in ${files.length} ${AttachmentMessage.plural(files.length, "file")} ${CtrlOToExpand.CtrlOToExpand(false, false)}`), width, 1)
   }
   const cwd = filesCwd.known()
   let rows: string[] = []
@@ -37,7 +37,7 @@ function DiagnosticsDisplay(tok: mercuryTokens.Tokens, files: json.Value[], verb
     const split = splitUri(wirecore.text(file, "uri"))
     const rel = cwd == "" ? null : paths.relative("posix", cwd, split.path)
     const display = rel == null || rel.startsWith("..") ? split.path : rel
-    rows = rows.concat(MessageResponse.MessageResponse(AttachmentMessage.bold(wrap.plain(display)) + ThemedText.dimColor(` (${split.scheme})`), width, 1))
+    rows = rows.concat(MessageResponse.MessageResponse(style.bold(wrap.plain(display)) + ThemedText.dimColor(` (${split.scheme})`), width, 1))
     for (const diagnostic of wirecore.list(file, "diagnostics")) {
       const severity = severityOf(tok, wirecore.text(diagnostic, "severity"))
       const start = wirecore.at(wirecore.at(diagnostic, "range"), "start")
