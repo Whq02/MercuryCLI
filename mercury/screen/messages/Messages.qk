@@ -437,7 +437,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   }
   let liveCalls: dialog.Part[] = []
   for (const block of live.blocks) {
-    if (block.kind == "call") {
+    if (block.kind == "call" && !calls.has(block.id)) {
       liveCalls.push(dialog.call(block.id, block.name, block.text))
     }
   }
@@ -466,7 +466,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       w.rows.push({ kind: "reply", at: streaming ? null : liveAt, text: block.text, live: streaming, withheld: false, model: "", replyTo: null })
     } else if (block.kind == "queued") {
       w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
-    } else {
+    } else if (!calls.has(block.id)) {
       const result = results.get(block.id)
       const called = dialog.call(block.id, block.name, block.text)
       turnReceipt.countToolUse(tally, block.id, block.name)
