@@ -7,7 +7,7 @@ function turnAskOf(history: dialog.Turn[], openerAt: int): verbatimTail.Ask | nu
     return null
   }
   const opener = history[openerAt]
-  if (openerAt == 0 && opener.parts.length > 1 && opener.parts[0].kind == "text" && opener.parts[0].text.startsWith(prompts.TURNOVER_INTRO)) {
+  if (openerAt == 0 && opener.parts.length > 1 && opener.parts[0].kind == "text" && dialog.textOf(opener.parts[0]).startsWith(prompts.TURNOVER_INTRO)) {
     return { at: 0, parts: opener.parts.slice(1) }
   }
   return { at: openerAt, parts: turnAskParts(opener) }
