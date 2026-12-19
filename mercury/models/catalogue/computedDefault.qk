@@ -267,9 +267,7 @@ function readComputedDefaultCatalogue() uses files, screen, shell, network, cloc
   if (family == null || !catalogueOnDemand.isKeyedCatalogueFamily(family)) {
     return
   }
-  const read = catalogueOnDemand.readCatalogueIfPending(family, true) catch {
-    return
-  }
+  const read = catalogueOnDemand.readCatalogueIfPending(family, true)
   if (read) {
     resetComputedDefaultMemo()
   }

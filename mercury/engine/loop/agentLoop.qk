@@ -150,7 +150,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const inReplyTo: json.Value = awaitingReply.length > 0 && attachmentDrain.isReplyText(said) ? { kind: "list", list: awaitingReply } : null
       awaitingReply = []
       const prefixRow = boundPrefixRow(request)
-      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix, sentOn: reply.sentOn })
+      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix, sentOn: reply.sentOn, recoveryLine: reply.recoveryLine, recoveryDetail: reply.recoveryDetail })
       if (prefixRow != null) {
         request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
       }
@@ -295,7 +295,8 @@ function streamFaultRecovered(mut request: dialog.Request, session: chat.Session
   const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : said.trim().length > 0 ? 0 : state.streamFaultNoProgressCount + 1
   const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, max(0, now - startedAt), recoveryBudget.recoveryBudgetMs())
   if (decision.kind == "continue") {
-    noToolReply.noted(session, "warning", apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`))
+    const cut = request.history.length - 1
+    request.history[cut] = { ...request.history[cut], recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"} \u{b7} context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
     let parts: dialog.Part[] = []
     for (const words of apiErrorRows.streamFaultRecoveryContent(said)) {
       parts.push({ kind: "text", id: "", text: words, meta: true })

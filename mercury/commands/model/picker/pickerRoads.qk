@@ -7,13 +7,11 @@ function landedWords(account: openaiCatalogue.OpenaiAccount): string {
   return `GPT catalogue unavailable \u{2014} \u{21b5} retries \u{b7} /logins shows readiness${failed != null && failed != "" ? ` (${failed})` : ""}`
 }
 
-const KEY_ROADS = [["huggingface", "Hugging Face"], ["nous", "Nous Portal"], ["moonshot", "Moonshot"], ["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"], ["mistral", "Mistral"], ["meta", "Meta"], ["together", "Together AI"], ["melious", "Melious AI"], ["xai", "xAI"], ["deepseek", "DeepSeek"], ["zai", "Z.AI"], ["zen", "OpenCode Zen"]]
+const KEY_ROADS = [["huggingface", "Hugging Face"], ["orcarouter", "OrcaRouter"], ["nous", "Nous Portal"], ["moonshot", "Moonshot"], ["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"], ["mistral", "Mistral"], ["meta", "Meta"], ["together", "Together AI"], ["melious", "Melious AI"], ["xai", "xAI"], ["deepseek", "DeepSeek"], ["zai", "Z.AI"], ["zen", "OpenCode Zen"]]
 
 function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
   if (compatChatCallModel.road(lane) != null) {
     return compatRoadCatalogue.refresh(lane, true, now)
-  }
-  switch (lane) {
   }
   return "idle"
 }
@@ -38,6 +36,11 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
     if (moved || announce) {
       mercuryModel.refit(announce ? landedWords(account) : changed ? "GPT \u{2014} the live list changed; rows updated" : null)
       chat.repaint(clock.now())
+    }
+  }
+  for (const road of ["qwen", "devin"]) {
+    if (catalogueOnDemand.readCatalogueIfPending(road, true)) {
+      mercuryModel.refit(null)
     }
   }
   const google = geminiCatalogue.held()

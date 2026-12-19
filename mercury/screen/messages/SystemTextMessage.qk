@@ -22,6 +22,13 @@ function SystemTextMessage(tok: mercuryTokens.Tokens, note: SystemNote, level: "
   return wrap.flowed(level == "warning" ? color.paint(content, tok.warning) : content, width)
 }
 
+function recoveryRow(line: string, detail: string, verbose: bool, width: int): string[] {
+  const dim = useMercuryTokens.theme().inactive
+  const marker = verbose ? "" : ` ${CtrlOToExpand.CtrlOToExpand(true)}`
+  const head = wrap.flowed(color.paint(line, dim) + marker, width)
+  return verbose ? head.concat(wrap.flowed(color.paint(detail, dim), width)) : head
+}
+
 function renderFallbackSystemRow(tok: mercuryTokens.Tokens, level: "info" | "warning" | "error" | "suggestion", content: string, verbose: bool, columns: int): string[] {
   if (level == "info" && !verbose) {
     return []

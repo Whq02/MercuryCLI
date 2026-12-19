@@ -842,6 +842,14 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (thinkingPrefix != null) {
       text("thinkingPrefix", thinkingPrefix, out)
     }
+    const recoveryLine = turns[i].recoveryLine
+    if (recoveryLine != null) {
+      text("recoveryLine", recoveryLine, out)
+    }
+    const recoveryDetail = turns[i].recoveryDetail
+    if (recoveryDetail != null) {
+      text("recoveryDetail", recoveryDetail, out)
+    }
     const sentOn = turns[i].sentOn
     if (sentOn != null) {
       text("sentOn", sentOn, out)

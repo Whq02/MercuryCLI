@@ -156,7 +156,7 @@ function keyLogin(raw: string, family: string, key: string, coding: bool): int u
     return 1
   }
   if (outcome.ok) {
-    catalogueOnDemand.readCatalogueIfPending(compat ? "openai-compat" : family, true) catch {}
+    catalogueOnDemand.readCatalogueIfPending(compat ? "openai-compat" : family, true)
   }
   return finish(outcome)
 }

@@ -28,7 +28,7 @@ type Row =
   | { kind: "channel", text: string }
   | { kind: "resource-update", text: string }
   | { kind: "image" }
-  | { kind: "notice", level: "info" | "warning" | "error" | "suggestion", text: string }
+  | { kind: "notice", detail?: string, level: "info" | "warning" | "error" | "suggestion", text: string }
   | { kind: "system", level: "info" | "warning" | "error" | "suggestion", text: string, note: SystemTextMessage.SystemNote }
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
@@ -304,6 +304,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     while (noticed < notices.length && notices[noticed].at <= at) {
       placeNotice(w, tally, notices[noticed])
       noticed += 1
+    }
+    const recoveryLine = turn.recoveryLine
+    if (recoveryLine != null) {
+      w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
     }
     if (turn.role == "user") {
       let settled = turnReceipt.isTurnBoundary(turn)
@@ -1090,7 +1094,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "retry":
       body = SystemAPIErrorMessage.SystemAPIErrorMessage(tok, theme, row.retry, now, verbose, width)
     case "notice":
-      body = SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width)
+      const detail = row.detail
+      body = detail == null ? SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width) : SystemTextMessage.recoveryRow(row.text, detail, state.messages.expanded, width)
     case "system":
       body = SystemTextMessage.SystemTextMessage(tok, row.note, row.level, row.text, width)
     case "folding":
