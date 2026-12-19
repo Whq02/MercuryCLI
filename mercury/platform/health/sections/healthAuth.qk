@@ -211,7 +211,7 @@ function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, sec
   const model = unresolvedDefaultRow() ?? engineModel.getEngineModel()
   const plan = searchDoor.resolveSearchDoorPlan(searchDoor.liveSearchDoorReads(), "")
   if (plan.doors.length == 0) {
-    return { status: "info", evidence: `no door opens for ${model} \u{2014} ${plan.closed.join("; ")}`, fix: "BRAVE_API_KEY (or TAVILY_API_KEY) sets a search key; /config turns DuckDuckGo page scraping back on." }
+    return { status: "info", evidence: `no door opens for ${model} \u{2014} ${webResultText.lines(plan.closed).join("; ")}`, fix: "BRAVE_API_KEY (or TAVILY_API_KEY) sets a search key; /config turns DuckDuckGo page scraping back on." }
   }
   return { status: "ok", evidence: `${model}: ${searchDoor.searchDoorFact(plan)}` }
 }

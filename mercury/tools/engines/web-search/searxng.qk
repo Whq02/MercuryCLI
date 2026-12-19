@@ -1,11 +1,11 @@
-let failed: Map<string, string> = new Map()
+let failed: Map<string, resultText.Pair> = new Map()
 let cursor = 0
 
-door function failedWhy(url: string): string | null {
+door function failedWhy(url: string): resultText.Pair | null {
   return failed.get(url)
 }
 
-door function markFailed(url: string, why: string) {
+door function markFailed(url: string, why: resultText.Pair) {
   failed.set(url, why)
 }
 
@@ -39,35 +39,35 @@ door function searxngAnswered(url: string, agent: string): fetchDeadline.Answere
   return fetchDeadline.fetchWithProviderDeadline("SearXNG", 12000, "GET", url, { accept: "application/json", "user-agent": agent }, "")
 }
 
-function askInstance(instance: searxngInstances.SearxngInstance, request: searchContract.SearchRequest, notes: string[]): searchContract.SearchOutcome uses network, clock, random {
+function askInstance(instance: searxngInstances.SearxngInstance, request: searchContract.SearchRequest, notes: resultText.Pair[]): searchContract.SearchOutcome uses network, clock, random {
   const waitMs = searchPacing.searchTurn("searxng", searxngInstances.SEARXNG_RATE_POLICY)
   if (waitMs > 0) {
-    return searchContract.searchFailure("rate-limited", "searxng", `wait ${searchPacing.secondsLeftLabel(waitMs)}; no instance was contacted`)
+    return searchContract.searchFailure("rate-limited", "searxng", resultText.format(webSearchResultWords.SEARX_WAIT, [["time", searchPacing.secondsLeftLabel(waitMs)]]))
   }
   if (failedWhy(instance.url) != null) {
-    return searchContract.searchFailure("network", "searxng", "instance already failed this session")
+    return searchContract.searchFailure("network", "searxng", webSearchResultWords.SEARX_FAILED)
   }
   const url = searchContract.withQuery(`${instance.url}search`, [["q", request.query], ["format", "json"]])
   const response = searxngAnswered(url, searchContract.searchUserAgent())
   if (response.status == 0) {
-    markFailed(instance.url, "request did not complete")
-    return searchContract.searchFailure("network", "searxng", `${instance.url}: request did not complete`)
+    markFailed(instance.url, webSearchResultWords.UNFINISHED)
+    return searchContract.searchFailure("network", "searxng", resultText.format(webSearchResultWords.SEARX_REQUEST, [["url", instance.url]]))
   }
   if ([403, 429, 503].includes(response.status)) {
     const delay = searchPacing.noteRateLimited("searxng", searchPacing.serverSearchWaitMs(response.headers, clock.now()))
-    markFailed(instance.url, "refused automated API access")
-    return searchContract.searchFailure("rate-limited", "searxng", `${instance.url} refused this request; wait ${searchPacing.secondsLeftLabel(delay)}; no other instance was tried to evade the refusal`)
+    markFailed(instance.url, webSearchResultWords.API_DENIED)
+    return searchContract.searchFailure("rate-limited", "searxng", resultText.format(webSearchResultWords.SEARX_REFUSED, [["url", instance.url], ["time", searchPacing.secondsLeftLabel(delay)]]))
   }
   if (response.status < 200 || response.status > 299) {
-    markFailed(instance.url, "API unavailable")
-    return searchContract.searchFailure("network", "searxng", `${instance.url}: API unavailable`)
+    markFailed(instance.url, webSearchResultWords.API_UNAVAILABLE)
+    return searchContract.searchFailure("network", "searxng", resultText.format(webSearchResultWords.SEARX_UNAVAILABLE, [["url", instance.url]]))
   }
   const hits = decodeSearxng(wirecore.parse(response.body))
   if (hits == null) {
-    markFailed(instance.url, "JSON API did not answer; no HTML was scraped")
-    return searchContract.searchFailure("parse-failed", "searxng", `${instance.url}: JSON API did not answer; no HTML was scraped`)
+    markFailed(instance.url, webSearchResultWords.API_NO_JSON)
+    return searchContract.searchFailure("parse-failed", "searxng", resultText.format(webSearchResultWords.SEARX_JSON, [["url", instance.url]]))
   }
-  return searchContract.searchSuccess("searxng", "keyless", searchContract.normaliseHits(searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), [`SearXNG instance: ${instance.url}; its policy applies: ${instance.terms}`, ...notes])
+  return searchContract.searchSuccess("searxng", "keyless", searchContract.normaliseHits(searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), [resultText.format(webSearchResultWords.SEARX_TERMS, [["url", instance.url], ["terms", instance.terms]]), ...notes])
 }
 
 function searxngSearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses shell, network, clock, random {
@@ -78,23 +78,23 @@ function searxngSearch(request: searchContract.SearchRequest): searchContract.Se
     return searchContract.searchFailure("no-backend", "searxng", error)
   }
   if (instances.length == 0) {
-    return searchContract.searchFailure("no-backend", "searxng", "no metasearch instance configured; MERCURY_SEARCH_SEARXNG_INSTANCES adds instances whose API-use policy you verified")
+    return searchContract.searchFailure("no-backend", "searxng", webSearchResultWords.SEARX_CONFIG)
   }
   const wait = searchPacing.coolDownRemainingMs("searxng", clock.now())
   if (wait > 0) {
-    return searchContract.searchFailure("rate-limited", "searxng", `wait ${searchPacing.secondsLeftLabel(wait)}; no instance was contacted`)
+    return searchContract.searchFailure("rate-limited", "searxng", resultText.format(webSearchResultWords.SEARX_WAIT, [["time", searchPacing.secondsLeftLabel(wait)]]))
   }
   const start = nextCursor() % math.max(1, instances.length)
-  let notes: string[] = []
+  let notes: resultText.Pair[] = []
   for (let i = 0; i < instances.length; i += 1) {
     const instance = instances[(start + i) % instances.length]
     if (!instance.apiAllowed) {
-      notes.push(`${instance.url}: API-use policy not verified; not contacted`)
+      notes.push(resultText.format(webSearchResultWords.SEARX_POLICY, [["url", instance.url]]))
       continue
     }
     const why = failedWhy(instance.url)
     if (why != null) {
-      notes.push(`${instance.url}: ${why}; skipped for this session`)
+      notes.push(webResultText.compose(webSearchResultWords.SKIP, [["url", webResultText.raw(instance.url)], ["reason", why]]))
       continue
     }
     const outcome = askInstance(instance, request, notes)
@@ -106,7 +106,7 @@ function searxngSearch(request: searchContract.SearchRequest): searchContract.Se
     if (failure != null && (failure.kind == "rate-limited" || failure.kind == "aborted")) {
       return outcome
     }
-    notes.push(failure == null ? `${instance.url}: no matching results` : failure.message)
+    notes.push(failure == null ? resultText.format(webSearchResultWords.SEARX_NONE, [["url", instance.url]]) : failure.message)
   }
-  return searchContract.searchFailure("no-backend", "searxng", notes.length > 0 ? notes.join("; ") : "no metasearch instance configured")
+  return searchContract.searchFailure("no-backend", "searxng", notes.length > 0 ? webResultText.join(notes, "; ") : webSearchResultWords.SEARX_EMPTY)
 }

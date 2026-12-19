@@ -66,7 +66,7 @@ function available(): bool uses files, shell {
 
 function refused(engine: Engine): searchContract.SearchOutcome uses clock, random {
   const pause = searchPacing.noteRateLimited(engine, 0)
-  return searchContract.searchFailure("rate-limited", engine, `cooling down ${searchPacing.secondsLeftLabel(pause)}`)
+  return searchContract.searchFailure("rate-limited", engine, resultText.format(webSearchResultWords.COOLING, [["time", searchPacing.secondsLeftLabel(pause)]]))
 }
 
 function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout {
@@ -83,11 +83,11 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
     if (response.status == 403 || response.status == 429 || response.status == 503) {
       return refused(engine)
     }
-    return searchContract.searchFailure("network", engine, `HTTP ${response.status}`)
+    return searchContract.searchFailure("network", engine, webResultText.raw(`HTTP ${response.status}`))
   }
   const at = page.where(w, tab)
   if (at.p < 0) {
-    return searchContract.searchFailure("network", engine, "the results page closed")
+    return searchContract.searchFailure("network", engine, webSearchResultWords.CLOSED)
   }
   if (!w.holds[at.h].pages[at.p].url.startsWith(`${base}?`)) {
     return refused(engine)
@@ -111,7 +111,7 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
     hits.push({ title: jsSpace.collapse(cdp.text(row, "title")), url: link, snippet: htmlText.htmlToText(snippet.html), source_type: engine })
   }
   if (hits.length == 0) {
-    return searchContract.searchFailure("parse-failed", engine, "no result links on the page")
+    return searchContract.searchFailure("parse-failed", engine, webSearchResultWords.NO_RESULTS)
   }
   searchPacing.noteAnswered(engine)
   const filtered = searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? [])
@@ -121,19 +121,19 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
 function attempt(mut w: sessionShapes.World, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
   const left = searchPacing.searchTurn(engine, SEARCH_RATE)
   if (left > 0) {
-    return searchContract.searchFailure("rate-limited", engine, `cooling down ${searchPacing.secondsLeftLabel(left)}`)
+    return searchContract.searchFailure("rate-limited", engine, resultText.format(webSearchResultWords.COOLING, [["time", searchPacing.secondsLeftLabel(left)]]))
   }
   try {
     const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: engine, births: true, downloads: null })
     if (session.tab < 0) {
-      return searchContract.searchFailure("no-backend", engine, session.state)
+      return searchContract.searchFailure("no-backend", engine, webResultText.raw(session.state))
     }
     sessionNavigation.bringTabToFront(w, session.tab)
     return readResults(w, session.tab, engine, request)
   } catch (e: cdp.Halted) {
-    return searchContract.searchFailure("aborted", engine, "")
+    return searchContract.searchFailure("aborted", engine, webResultText.raw(""))
   } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout) {
-    return searchContract.searchFailure("network", engine, e.message)
+    return searchContract.searchFailure("network", engine, webResultText.raw(e.message))
   }
 }
 
@@ -155,6 +155,6 @@ function search(request: searchContract.SearchRequest, use: tool.Use): searchCon
   const lane = BrowserTool.owner(use.seat)
   const reply = browserActor.ask(ownerFor(lane), lane, json.stringify(request), use.seat)
   return json.parse<searchContract.SearchOutcome>(reply) catch {
-    return searchContract.searchFailure("network", "google", "Chromium could not read the results")
+    return searchContract.searchFailure("network", "google", webSearchResultWords.UNREAD)
   }
 }

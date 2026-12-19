@@ -1,0 +1,29 @@
+function raw(value: string): resultText.Pair {
+  return { today: value, text: value }
+}
+
+function lines(values: resultText.Pair[], model?: bool): string[] {
+  let out: string[] = []
+  for (const value of values) {
+    out.push(resultText.select(value, model))
+  }
+  return out
+}
+
+function join(values: resultText.Pair[], separator: string): resultText.Pair {
+  return { today: lines(values).join(separator), text: lines(values, true).join(separator) }
+}
+
+function compose(template: resultText.Pair, slots: [string, resultText.Pair][]): resultText.Pair {
+  let original: resultText.Slots = []
+  let model: resultText.Slots = []
+  for (const [key, value] of slots) {
+    original.push([key, value.today])
+    model.push([key, value.text])
+  }
+  return { today: resultText.fill(template.today, original), text: resultText.fill(template.text, model) }
+}
+
+function validation(value: resultText.Pair): tool.Validation {
+  return { today: value.today, text: value.text }
+}

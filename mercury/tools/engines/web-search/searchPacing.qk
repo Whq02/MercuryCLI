@@ -19,9 +19,9 @@ const ATTEMPTS_KEPT = 128
 
 type CoolDown = { until: int, refusals: int, lastRefusalAt: int }
 
-type CachedSearch = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], landedAt: int, notes: string[] | null, commentary: string[] | null }
+type CachedSearch = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], landedAt: int, notes: resultText.Pair[] | null, commentary: string[] | null }
 
-type SearchAnswer = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], notes: string[] | null, commentary: string[] | null }
+type SearchAnswer = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], notes: resultText.Pair[] | null, commentary: string[] | null }
 
 type SearchRatePolicy = { intervalMs: int, coolDownWaitMs?: int, windowMs?: int, maxRequests?: int, why: string }
 
@@ -185,12 +185,12 @@ function rememberSearch(request: searchContract.SearchRequest, answer: SearchAns
   putCachedEntry(searchCacheKey(request), { via: answer.via, tier: answer.tier, hits: answer.hits, queries: answer.queries, landedAt: now, notes: answer.notes, commentary: commentary != null && commentary.length > 0 ? commentary : null })
 }
 
-function cachedAnswerNote(doorLabel: string): string {
-  return `answered from this session's search cache — the same query landed via ${doorLabel} within the last ${SEARCH_CACHE_TTL_MS / 60000} minutes; no door was knocked`
+function cachedAnswerNote(doorLabel: string): resultText.Pair {
+  return resultText.format(webSearchResultWords.CACHE, [["source", doorLabel], ["minutes", `${SEARCH_CACHE_TTL_MS / 60000}`]])
 }
 
-function takeKeyedDoorHint(): string | null {
-  return spendKeyedDoorHint() ? searchContract.KEYED_DOOR_REMEDY : null
+function takeKeyedDoorHint(): resultText.Pair | null {
+  return spendKeyedDoorHint() ? webSearchResultWords.HINT : null
 }
 
 function nextSearchGroupId(via: metaWebSearch.SearchBackendId): string {
@@ -264,6 +264,6 @@ function reserveSearchAttempt(door: string, words: string, now: int, intervalMs:
   return 0
 }
 
-function takeSearchNotice(key: string, text: string): string | null {
+function takeSearchNotice(key: string, text: resultText.Pair): resultText.Pair | null {
   return noticeTaken(key) ? null : text
 }

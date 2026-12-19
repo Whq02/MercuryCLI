@@ -19,12 +19,12 @@ function resultsOf(sequence: searchContract.SequenceEntry[]): json.Value[] {
   return results
 }
 
-function mapSearchResult(run: searchDoor.WebSearchRun) : string {
-  let reserved = [metaWebSearch.viaLine(run.via, run.tier)]
+function mapSearchResult(run: searchDoor.WebSearchRun): resultText.Pair {
+  let reserved = [webResultText.raw(metaWebSearch.viaLine(run.via, run.tier))]
   if (run.hits.length == 0) {
-    reserved.push("No source answered; try another wording or another source.")
+    reserved.push(webSearchResultWords.NO_SOURCE)
   }
-  reserved.push("Unverified web text; cite relevant URLs as markdown links.")
+  reserved.push(webSearchResultWords.CITE)
   let notes = run.notes
   const hint = run.hint
   if (hint != null) {
@@ -36,11 +36,11 @@ function mapSearchResult(run: searchDoor.WebSearchRun) : string {
 function outputOf(query: string, run: searchDoor.WebSearchRun, durationSeconds: float): json.Value {
   let output: Output = { query, results: resultsOf(run.sequence), durationSeconds, via: run.via, tier: run.tier }
   if (run.notes.length > 0) {
-    output = { ...output, notes: run.notes }
+    output = { ...output, notes: webResultText.lines(run.notes) }
   }
   const hint = run.hint
   if (hint != null) {
-    output = { ...output, hint }
+    output = { ...output, hint: hint.today }
   }
   if (run.cached) {
     output = { ...output, cached: true }

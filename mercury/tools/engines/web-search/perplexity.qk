@@ -160,31 +160,31 @@ function searchWithKey(request: searchContract.SearchRequest, feed: slotFeed.Fee
   }
   const response = slotFeed.feedFetch(feed, "POST", SEARCH_URL, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${feed.login.accessToken}` }, json.stringify({ kind: "map", map: body }), SEARCH_DEADLINE_MS)
   if (response.status == 0) {
-    return searchContract.searchFailure("network", "perplexity", slotScrub.clean(response.error))
+    return searchContract.searchFailure("network", "perplexity", webResultText.raw(slotScrub.clean(response.error)))
   }
   const wait = searchPacing.serverSearchWaitMs(response.headers, clock.now())
   if (wait > 0 || response.status == 429) {
     searchPacing.noteRateLimited("perplexity", wait)
   }
   if (response.status == 401 || response.status == 403) {
-    return searchContract.searchFailure("key-refused", "perplexity", `HTTP ${response.status} \u{2014} Perplexity refused PERPLEXITY_API_KEY; make a key in Perplexity's API Console and set it again`)
+    return searchContract.searchFailure("key-refused", "perplexity", resultText.format(webSearchResultWords.PERPLEXITY_KEY, [["status", `${response.status}`]]))
   }
   if (response.status == 429) {
-    return searchContract.searchFailure("rate-limited", "perplexity", "HTTP 429 \u{2014} Perplexity's Search API is past its rate")
+    return searchContract.searchFailure("rate-limited", "perplexity", webSearchResultWords.PERPLEXITY_RATE)
   }
   if (response.status >= 500) {
-    return searchContract.searchFailure("network", "perplexity", `HTTP ${response.status}`)
+    return searchContract.searchFailure("network", "perplexity", webResultText.raw(`HTTP ${response.status}`))
   }
   const parsed = json.parse(response.body) catch (e: json.BadJson) {
-    return searchContract.searchFailure("parse-failed", "perplexity", `the body is not JSON (${e.at})`)
+    return searchContract.searchFailure("parse-failed", "perplexity", resultText.format(webSearchResultWords.JSON_AT, [["at", `${e.at}`]]))
   }
   if (response.status != 200) {
     const message = jsonvalue.textOf(jsonvalue.mapOf(jsonvalue.mapOf(parsed).get("error")).get("message"))
-    return searchContract.searchFailure("provider-refused", "perplexity", slotScrub.clean(`HTTP ${response.status}${message != null ? ` \u{2014} ${message}` : ""}`))
+    return searchContract.searchFailure("provider-refused", "perplexity", webResultText.raw(slotScrub.clean(`HTTP ${response.status}${message != null ? ` \u{2014} ${message}` : ""}`)))
   }
   const results = jsonvalue.mapOf(parsed).get("results")
   if (results == null || results.kind != "list") {
-    return searchContract.searchFailure("parse-failed", "perplexity", "no results array in the body")
+    return searchContract.searchFailure("parse-failed", "perplexity", webSearchResultWords.RESULTS)
   }
   let hits: searchContract.SearchHit[] = []
   for (const row of results.list) {
@@ -271,29 +271,29 @@ function askSignedIn(request: searchContract.SearchRequest, feed: slotFeed.Feed)
     response = asked(feed, query, filter, zone)
   }
   if (response.status == 0) {
-    return searchContract.searchFailure("network", "perplexity", slotScrub.clean(response.error))
+    return searchContract.searchFailure("network", "perplexity", webResultText.raw(slotScrub.clean(response.error)))
   }
   const wait = searchPacing.serverSearchWaitMs(response.headers, clock.now())
   if (wait > 0 || response.status == 429) {
     searchPacing.noteRateLimited("perplexity", wait)
   }
   if (response.status == 401 || response.status == 403) {
-    return searchContract.searchFailure("key-refused", "perplexity", `HTTP ${response.status} \u{2014} Perplexity refused the stored sign-in; ${doorWords()} signs in again`)
+    return searchContract.searchFailure("key-refused", "perplexity", resultText.format(webSearchResultWords.PERPLEXITY_AUTH, [["status", `${response.status}`], ["command", doorWords()]]))
   }
   if (response.status == 429) {
-    return searchContract.searchFailure("rate-limited", "perplexity", "HTTP 429 \u{2014} Perplexity asked for a pause")
+    return searchContract.searchFailure("rate-limited", "perplexity", webSearchResultWords.PERPLEXITY_PAUSE)
   }
   if (response.status >= 500) {
-    return searchContract.searchFailure("network", "perplexity", `HTTP ${response.status}`)
+    return searchContract.searchFailure("network", "perplexity", webResultText.raw(`HTTP ${response.status}`))
   }
   if (response.status != 200) {
-    return searchContract.searchFailure("provider-refused", "perplexity", `HTTP ${response.status}`)
+    return searchContract.searchFailure("provider-refused", "perplexity", webResultText.raw(`HTTP ${response.status}`))
   }
   let snapshot: Map<string, json.Value> = { blocks: listed([]) }
   for (const event of events(response.body)) {
     const code = event.get("error_code")
     if (code != null) {
-      return searchContract.searchFailure("provider-refused", "perplexity", slotScrub.clean(`Perplexity answered ${jsonvalue.textOf(event.get("error_message")) ?? jsonvalue.textOf(code) ?? ""}`))
+      return searchContract.searchFailure("provider-refused", "perplexity", webResultText.raw(slotScrub.clean(`Perplexity answered ${jsonvalue.textOf(event.get("error_message")) ?? jsonvalue.textOf(code) ?? ""}`)))
     }
     snapshot = merged(snapshot, event)
     const final = snapshot.get("final")
@@ -303,7 +303,7 @@ function askSignedIn(request: searchContract.SearchRequest, feed: slotFeed.Feed)
   }
   const hits = hitsOf(snapshot)
   if (hits.length == 0) {
-    return searchContract.searchFailure("key-refused", "perplexity", `Perplexity answered with no sources, as it does for a signed-out session; ${doorWords()} signs in again`)
+    return searchContract.searchFailure("key-refused", "perplexity", resultText.format(webSearchResultWords.PERPLEXITY_EMPTY, [["command", doorWords()]]))
   }
   const answer = answerOf(snapshot).trim()
   const found = searchContract.searchSuccess("perplexity", "keyed", searchContract.normaliseHits(searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
@@ -314,11 +314,11 @@ function askSignedIn(request: searchContract.SearchRequest, feed: slotFeed.Feed)
 function perplexitySearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, shell, network, clock, random, secrets, screen {
   const wait = searchPacing.searchTurn("perplexity", PACING)
   if (wait > 0) {
-    return searchContract.searchFailure("rate-limited", "perplexity", `wait ${searchPacing.secondsLeftLabel(wait)}; no request made`)
+    return searchContract.searchFailure("rate-limited", "perplexity", resultText.format(webSearchResultWords.WAIT, [["time", searchPacing.secondsLeftLabel(wait)]]))
   }
   const feed = slotFeed.signInFeed("perplexity")
   if (feed == null) {
-    return searchContract.searchFailure("no-backend", "perplexity", `not signed in to Perplexity (${doorWords()}, or set PERPLEXITY_API_KEY)`)
+    return searchContract.searchFailure("no-backend", "perplexity", resultText.format(webSearchResultWords.PERPLEXITY_SIGN_IN, [["command", doorWords()]]))
   }
   return feed.source == "env" ? searchWithKey(request, feed) : askSignedIn(request, feed)
 }

@@ -1,7 +1,6 @@
 const DUCKDUCKGO_SETTING_KEY = "duckduckgoScraping"
 const DUCKDUCKGO_SETTING_LABEL = "DuckDuckGo page scraping"
-const DUCKDUCKGO_OFF_DOORS = "turned off in /config or by MERCURY_SEARCH_KEYLESS=0"
-const DUCKDUCKGO_TERMS = "DuckDuckGo page scraping is on; its terms and acceptable-use policy apply, and automated requests may be refused; /config or MERCURY_SEARCH_KEYLESS=0 turns it off. https://duckduckgo.com/terms · https://duckduckgo.com/acceptable-use"
+const DUCKDUCKGO_TERMS = webSearchResultWords.TERMS.today
 
 function duckduckgoScrapingEnabled(): bool uses files, shell {
   if (duckduckgoScrapingPinned()) {
