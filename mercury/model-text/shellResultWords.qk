@@ -10,7 +10,7 @@ const NOT_STARTED: resultText.Pair = { today: "the shell did not start", text: "
 
 const TIMEOUT: resultText.Pair = { today: "The timeout asked for ({asked}) is above the cap ({cap}), so {cap} applied; a command that needs longer runs with run_in_background.", text: "The requested timeout ({asked}) is above the maximum. The system used {cap}. For more time use `run_in_background`." }
 
-const SLEEP: resultText.Pair = { today: "A command whose first word is `sleep` is killed at its timeout instead of moving to the background; to wait longer, pass a larger `timeout`.", text: "A command that starts with `sleep` stops at the timeout. It does not move to the background. For more time set a higher `timeout`." }
+const SLEEP: resultText.Pair = { today: "A command whose first word is `sleep` is killed at its timeout instead of moving to the background; to wait longer, pass a larger `timeout` or use the Sleep tool.", text: "A command that starts with `sleep` stops at the timeout. It does not move to the background. For more time set a higher `timeout` or use `Sleep`." }
 
 const USER_MOVED: resultText.Pair = { today: "The operator moved this command to the background as task {id}; it is still running, and its output arrives as a notification when it completes. Output: {path}.", text: "The operator moved this command to background task {id}. It still runs. A message gives the output when it ends. Output: {path}." }
 
