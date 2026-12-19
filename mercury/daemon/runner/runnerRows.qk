@@ -315,6 +315,22 @@ door function relay(event: dialog.Event, now: int): bool {
   return true
 }
 
+door function continuing(parts: dialog.Part[], now: int) {
+  const f = flight
+  if (!armed || f == null) {
+    return
+  }
+  const scope = scopeOf(session, f.turn)
+  const message = messageIdOf(f)
+  if (partial) {
+    rows.push(project.stamp(project.retractedRow(scope, message), now))
+  }
+  for (const row of project.itemRowsOf(scope, message, parts, 0)) {
+    rows.push(project.stamp(row, now))
+  }
+  flight = { ...f, message: f.message + 1, named: "", block: 0, open: "" }
+}
+
 door function replied(parent: string, named: string, model: string, parts: dialog.Part[], usage: dialog.Usage, stop: string, now: int) {
   if (armed && parent != "") {
     const scope = crewScope(session, flight, parent)

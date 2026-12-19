@@ -308,7 +308,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       noticed += 1
     }
     const recoveryLine = turn.recoveryLine
-    if (recoveryLine != null) {
+    if (recoveryLine != null && turn.stop != "stream_cut") {
       w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
     }
     if (turn.role == "user") {
@@ -440,6 +440,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           enlisted(w, enlist.text, enlist.at, enlist.launching, enlist.agent)
         }
       }
+    }
+    if (recoveryLine != null && turn.stop == "stream_cut") {
+      w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
     }
   }
   const liveAt: int | null = live.began > 0 ? live.began : null
