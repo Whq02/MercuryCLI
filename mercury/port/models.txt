@@ -424,7 +424,7 @@ src/models/roads/openai/openaiAdapter.ts -> mercury/models/roads/openai/openaiAd
 src/models/roads/anthropic/prefixRecordStore.ts -> mercury/models/roads/anthropic/prefixRecordStore.qk (sweepPrefixRecords takes the live session ids and the clock's now)
 src/models/sign-in/slot/github-copilot/signIn.ts -> mercury/models/sign-in/slot/github-copilot/githubCopilotSignIn.qk (the surface retry, another integration id on a refusal, is not built)
 src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidSignIn.qk
-src/models/sign-in/slot/xiaomi/signIn.ts -> mercury/models/sign-in/slot/xiaomi/xiaomiSignIn.qk
+src/models/sign-in/slot/xiaomi/signIn.ts -> mercury/models/sign-in/slot/xiaomi/xiaomiSignIn.qk (Token Plan credits: mercury/models/roads/provider-usage/providerUsageMimo.qk uses the active plan base and key. https://mimo.mi.com/docs/en-US/api/asset/credits-get, 2026-12-19)
 src/models/sign-in/slot/otari/signIn.ts -> mercury/models/sign-in/slot/otari/otariSignIn.qk
 src/models/sign-in/slot/azure/signIn.ts -> mercury/models/sign-in/slot/azure/azureSignIn.qk (a deployment named for a model with extended prompt-cache retention sends prompt_cache_retention 24h, as Azure's prompt-caching page asks, updated 2026-11-06, read 2026-12-19; today's sends none, so on gpt-5.4 and older the cache lived minutes)
 src/models/roads/pdfBlock.ts -> mercury/wires/pdfBlock.qk (data only; the caller supplies PDF support)
