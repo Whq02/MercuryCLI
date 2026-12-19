@@ -53,6 +53,7 @@ type Stream = {
   cursor: cursorTurn.Turn | null,
   dump: wireDumpReader.WireReader | null,
   again: Again | null,
+  replay: { at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int } | null,
   via: int,
   tally: streamCutForensics.Tally,
   follow: Follow | null,
@@ -124,6 +125,7 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     cursor: null,
     dump: null,
     again: null,
+    replay: null,
     via: 0,
     tally: streamCutForensics.opened(clock.now(), 0),
     follow: null,
@@ -319,6 +321,9 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       openaiSocketTransport.note(`[openai-socket] ${ridden.why} \u{2014} the request rides HTTP`)
     }
     send(s, at, joined, payload, limitMs)
+    if (target.wire == "responses" && target.family == "openrouter" && payload.includes('"encrypted_content"')) {
+      s.replay = { at, headers: joined, payload, limitMs }
+    }
     const opening = s.cursor
     if (opening != null) {
       let turn = opening
@@ -500,7 +505,22 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
       return []
     }
     if (fault != null) {
-      return stop(s, refusal(s, p, fault))
+      const refused = refusal(s, p, fault)
+      const replay = s.replay
+      if (replay != null) {
+        const next = openrouterReplay.mixedUpstreamRetry(replay.payload, refused)
+        if (next != null) {
+          shut(s)
+          s.replay = null
+          s.http.tls = null
+          s.http.loop = null
+          s.head = false
+          s.tally = streamCutForensics.opened(clock.now(), next.payload.bytes().length)
+          send(s, replay.at, replay.headers, next.payload, replay.limitMs)
+          return [{ kind: "retry", index: 1, id: "", name: "", text: "", usage: null, fault: { ...refused, message: next.words, said: next.words }, retry: { attempt: 1, total: 1, waitMs: 0 } }]
+        }
+      }
+      return stop(s, refused)
     }
     if (p.code == 200 && p.media == "application/json" && p.framed && (s.target.wire == "completions" || s.target.wire == "anthropic")) {
       s.size = 0
