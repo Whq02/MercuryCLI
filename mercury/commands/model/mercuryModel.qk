@@ -156,6 +156,12 @@ door function shown(effort: string, words: string) {
   }
 }
 
+door function leveled(effort: string) {
+  if (held != null) {
+    held.props.effort = effort
+  }
+}
+
 door function confirming(confirm: Confirm | null) {
   if (held != null) {
     held.confirm = confirm
@@ -372,15 +378,35 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   return "done"
 }
 
-function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses files, shell, screen, secrets {
+function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses files, shell, screen, secrets, network, clock, random {
   if (now.seat != "") {
     shown(mode, crewmateCommands.setEffort(now.seat, mode))
     return
   }
   const kept = persistModelChoice.persistEffortChoice(mode)
+  const session = focusedConnector.focusedSessionId()
+  if (session != "") {
+    leveled(mode)
+    effortOnSeat(session, mode, kept.sentence, now.props.effort)
+    return
+  }
   chatting.effort = mode
   switched(chatting)
   shown(mode, `Effort set to ${mode}${kept.sentence}`)
+}
+
+door function effortOnSeat(session: string, level: string, standing: string, before: string): int uses files, shell, screen, network, clock, secrets, random {
+  return jobs.kept(spawn settlingEffort(session, level, standing, before))
+}
+
+function settlingEffort(session: string, level: string, standing: string, before: string): int uses files, shell, screen, network, clock, secrets, random {
+  const receipt = dials.setEffort(session, level, clock.now())
+  if (receipt.state == "refused") {
+    shown(before, `The effort switch was refused: ${receipt.detail}`)
+    return 0
+  }
+  say(receipt.state == "queued" ? `Effort switch queued: ${level} applies when this session's turn settles` : receipt.state == "no-op" ? `Already on ${level}` : `Effort set to ${level} \u{2014} this session's next request runs it${standing}`)
+  return 0
 }
 
 function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
