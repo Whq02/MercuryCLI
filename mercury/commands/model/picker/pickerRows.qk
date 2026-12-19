@@ -101,11 +101,58 @@ function pickLabelOf(options: modelOptions.ModelOption[], id: string): string {
   return id
 }
 
-function slotSwitchOf(group: string): string | null fails NotYet {
-  if (group != modelOptions.ANTHROPIC_MODEL_GROUP && group != modelOptions.OPENAI_MODEL_GROUP) {
+function slotSwitchOf(group: string): string | null uses files, shell, screen, clock, secrets {
+  const family = group == modelOptions.ANTHROPIC_MODEL_GROUP ? "anthropic" : group == modelOptions.OPENAI_MODEL_GROUP ? "openai" : ""
+  if (family == "" || slotSwitch.slotSeatView(family, clock.now()).other == null) {
     return null
   }
-  fail NotYet { asked: "the switch between two signed-in accounts of one provider" }
+  const outcome = slotSwitch.switchActiveSlot(family, null)
+  slotSwitchReceipt.paintSlotSwitchReceipt(outcome)
+  return outcome.receipt
+}
+
+function anthropicDoorRows(models: modelPickerChoice.ModelChoice[]): modelPickerChoice.ModelChoice[] {
+  const slots = accountSlots.familySlotGroup("anthropic")?.slots ?? []
+  let doors: anthropicCatalogue.AnthropicDoor[] = []
+  for (const slot of slots) {
+    const door: anthropicCatalogue.AnthropicDoor = slot.kind == "api-key" ? "api-key" : "subscription"
+    if (slot.signedIn && slot.expired != true && !doors.includes(door)) {
+      doors.push(door)
+    }
+  }
+  if (doors.length < 2) {
+    return models
+  }
+  const active: anthropicCatalogue.AnthropicDoor = slots.some(slot => slot.active && slot.kind == "api-key") ? "api-key" : "subscription"
+  const ordered = [...doors.filter(door => door == active), ...doors.filter(door => door != active)]
+  let out: modelPickerChoice.ModelChoice[] = []
+  let byDoor: Map<string, modelPickerChoice.ModelChoice[]> = new Map()
+  for (const door of ordered) {
+    byDoor.set(door, [])
+  }
+  for (const model of models) {
+    if (model.group != modelOptions.ANTHROPIC_MODEL_GROUP || (model.action ?? false) || model.expand != null) {
+      out.push(model)
+      continue
+    }
+    const listing = anthropicCatalogue.anthropicListedModel(engineModel.parseUserSpecifiedModel(modelOptions.stripContext1m(model.id)))
+    let own: anthropicCatalogue.AnthropicDoor[] = []
+    if (listing != null) {
+      own = ordered.filter(door => listing.doors.includes(anthropicCatalogue.doorLabel(door)))
+    }
+    for (const door of own.length > 0 ? own : ordered.slice(0, 1)) {
+      byDoor.set(door, [...(byDoor.get(door) ?? []), { ...model, door: pickerHeadings.anthropicDoorLabel(door) }])
+    }
+  }
+  let doorRows: modelPickerChoice.ModelChoice[] = []
+  for (const door of ordered) {
+    doorRows = doorRows.concat(byDoor.get(door) ?? [])
+  }
+  const first = out.findIndex(model => model.group == modelOptions.ANTHROPIC_MODEL_GROUP)
+  if (first < 0) {
+    return out.concat(doorRows)
+  }
+  return [...out.slice(0, first), ...doorRows, ...out.slice(first)]
 }
 
 function seatGroupOf(models: modelPickerChoice.ModelChoice[], currentRowId: string): string | null {
@@ -129,7 +176,7 @@ function recentOf(ledger: Map<string, modelUseLedger.ModelUseRecord>): Map<strin
 }
 
 function orderedModelChoices(models: modelPickerChoice.ModelChoice[], currentRowId: string, ledger: Map<string, modelUseLedger.ModelUseRecord>): modelPickerChoice.ModelChoice[] {
-  return liveModelName.normalizePickerRows(modelPickerGroups.orderPickerRows(models, { top: seatGroupOf(models, currentRowId), recentAt: recentOf(ledger) }), id => modelOptions.namedByTheUser(id))
+  return liveModelName.normalizePickerRows(modelPickerGroups.orderPickerRows(anthropicDoorRows(models), { top: seatGroupOf(models, currentRowId), recentAt: recentOf(ledger) }), id => modelOptions.namedByTheUser(id))
 }
 
 function pickerNames(options: modelOptions.ModelOption[]): Map<string, string> uses files, shell {

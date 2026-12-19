@@ -385,13 +385,14 @@ function switched(chatting: chat.Chatting) uses files, shell, secrets, screen, c
 }
 
 function applySelection(now: Held, mut chatting: chat.Chatting, value: string, id: string, door: string | null) uses files, shell, screen, network, clock, secrets, random {
+  const flip = door != null && !modelOptions.isProviderActionRow(id) && ((now.props.headings ?? new Map()).get(modelOptions.ANTHROPIC_MODEL_GROUP)?.doors ?? []).some(candidate => candidate.door == door && candidate.active != true)
   const session = focusedConnector.focusedSessionId()
   if (session != "") {
     closed()
-    seat(session, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, now.handoff ?? null)
+    seat(session, value, pickerRows.pickLabelOf(now.options, id), { flip, door }, now.handoff ?? null)
     return
   }
-  const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, transcriptReader.history(chatting.kept.record), clock.now())
+  const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip, door }, transcriptReader.history(chatting.kept.record), clock.now())
   if (applied.refused) {
     say(applied.words)
     return
