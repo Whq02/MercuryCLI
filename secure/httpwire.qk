@@ -283,7 +283,7 @@ function feed(mut r: Response, data: int[]): int[] {
     if (r.stage == FIXED || r.stage == CLOSE || r.stage == DATA) {
       const n = r.stage == CLOSE || r.left > data.length - i ? data.length - i : r.left
       if (out.length == 0) {
-        out = data.slice(i, i + n)
+        out = i == 0 && n == data.length ? data : data.slice(i, i + n)
       } else {
         for (let k = i; k < i + n; k += 1) {
           out.push(data[k])
