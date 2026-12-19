@@ -163,9 +163,7 @@ type PackageManagerLock = { file: string, pm: string }
 
 const PROFILE_USAGE = "Usage: mercury cloud profile [--save] [--regenerate] [--json]"
 
-function under(root: string, relPath: string): string uses files {
-  return paths.normalize(filesPath.style(), `${root}/${relPath}`)
-}
+function under(root: string, relPath: string): string uses files { return paths.normalize(filesPath.style(), `${root}/${relPath}`) }
 
 function exists(path: string): bool uses files {
   try {
@@ -198,17 +196,11 @@ function readBytes(path: string): string uses files fails CloudCiFailed {
   return text
 }
 
-function sha256File(path: string): string uses files fails CloudCiFailed {
-  return hash.sha256Hex(readBytes(path))
-}
+function sha256File(path: string): string uses files fails CloudCiFailed { return hash.sha256Hex(readBytes(path)) }
 
-function jsonText(text: string): json.Value {
-  return { kind: "string", string: text }
-}
+function jsonText(text: string): json.Value { return { kind: "string", string: text } }
 
-function jsonTexts(items: string[]): json.Value {
-  return { kind: "list", list: items.map(item => jsonText(item)) }
-}
+function jsonTexts(items: string[]): json.Value { return { kind: "list", list: items.map(item => jsonText(item)) } }
 
 function jsonTextMap(items: Map<string, string>): json.Value {
   let out: Map<string, json.Value> = new Map()
@@ -216,9 +208,7 @@ function jsonTextMap(items: Map<string, string>): json.Value {
   return { kind: "map", map: out }
 }
 
-function jsonInt(n: int): json.Value {
-  return { kind: "int", int: n }
-}
+function jsonInt(n: int): json.Value { return { kind: "int", int: n } }
 
 function jsonNumber(n: float): json.Value {
   if (Number.isInteger(n) && Math.abs(n) < SAFE_FLOAT) return jsonInt(Math.trunc(n))
@@ -276,22 +266,16 @@ function profileJson(profile: CloudCiProfile): json.Value {
   return { kind: "map", map: out }
 }
 
-function serializeProfile(profile: CloudCiProfile): string {
-  return `${jsonPretty.pretty(profileJson(profile))}\n`
-}
+function serializeProfile(profile: CloudCiProfile): string { return `${jsonPretty.pretty(profileJson(profile))}\n` }
 
-function keysOf(value: json.Value): string[] {
-  return value != null && value.kind == "map" ? Object.keys(value.map) : []
-}
+function keysOf(value: json.Value): string[] { return value != null && value.kind == "map" ? Object.keys(value.map) : [] }
 
 function stringAt(value: json.Value, key: string): string | null {
   const found = wirecore.at(value, key)
   return found != null && found.kind == "string" ? found.string : null
 }
 
-function filled(text: string | null): string | null {
-  return text != null && text.trim() != "" ? text.trim() : null
-}
+function filled(text: string | null): string | null { return text != null && text.trim() != "" ? text.trim() : null }
 
 function jsString(value: json.Value): string {
   if (value == null) return "null"
@@ -303,9 +287,7 @@ function jsString(value: json.Value): string {
   return "[object Object]"
 }
 
-function isNumber(value: json.Value): bool {
-  return value != null && (value.kind == "int" || value.kind == "decimal")
-}
+function isNumber(value: json.Value): bool { return value != null && (value.kind == "int" || value.kind == "decimal") }
 
 function numberOf(value: json.Value): float | null {
   if (value != null && value.kind == "int") return parseNumber(`${value.int}`)
@@ -319,9 +301,7 @@ function wholeOf(value: json.Value): int | null {
   return read != null && Number.isFinite(read) && Math.abs(read) < SAFE_FLOAT ? Math.round(read) : null
 }
 
-function wholeIn(value: json.Value, low: int, high: int): int | null {
-  return value != null && value.kind == "int" && value.int >= low && value.int <= high ? value.int : null
-}
+function wholeIn(value: json.Value, low: int, high: int): int | null { return value != null && value.kind == "int" && value.int >= low && value.int <= high ? value.int : null }
 
 function stringList(value: json.Value): string[] | null {
   if (value == null || value.kind != "list") return null
@@ -376,9 +356,7 @@ function findDevcontainerFile(root: string): string | null uses files {
   return null
 }
 
-function findDockerfile(root: string): string | null uses files {
-  return isFile(under(root, "Dockerfile")) ? "Dockerfile" : null
-}
+function findDockerfile(root: string): string | null uses files { return isFile(under(root, "Dockerfile")) ? "Dockerfile" : null }
 
 function parseRunLines(script: string): string[] {
   let joined: string[] = []
@@ -387,11 +365,8 @@ function parseRunLines(script: string): string[] {
     const trimmed = raw.trim()
     if (buffer == "") {
       if (trimmed == "" || trimmed.startsWith("#")) continue
-      if (trimmed.endsWith("\\")) {
-        buffer = trimmed.slice(0, -1).trimEnd()
-      } else {
-        joined.push(trimmed)
-      }
+      if (trimmed.endsWith("\\")) buffer = trimmed.slice(0, -1).trimEnd()
+      else joined.push(trimmed)
     } else if (trimmed.endsWith("\\")) {
       buffer += ` ${trimmed.slice(0, -1).trimEnd()}`
     } else {
@@ -452,9 +427,7 @@ function parseFractionValues(values: json.Value[]): ShardRange | null {
   return range != null && range.total == expectedTotal ? range : null
 }
 
-function shardAxis(shardKey: string, totalKey: string | null, range: ShardRange, format: "index" | "fraction", maxParallel: int | null): ShardAxis {
-  return { shardKey, totalKey, total: range.total, indexBase: range.indexBase, format, maxParallel }
-}
+function shardAxis(shardKey: string, totalKey: string | null, range: ShardRange, format: "index" | "fraction", maxParallel: int | null): ShardAxis { return { shardKey, totalKey, total: range.total, indexBase: range.indexBase, format, maxParallel } }
 
 function matrixAxis(matrix: Map<string, json.Value>, maxParallel: int | null): ShardAxis | null {
   for (const key of Object.keys(matrix)) {
@@ -649,9 +622,7 @@ function versioned(withBlock: json.Value, key: string, tool: string): string {
   return truthy(ver) ? `${tool} ${jsString(ver).trim()}` : tool
 }
 
-function stepLabel(stepName: string, line: string): string {
-  return stepName != "" ? stepName : utf8.slice(line, 0, 40)
-}
+function stepLabel(stepName: string, line: string): string { return stepName != "" ? stepName : utf8.slice(line, 0, 40) }
 
 function toolRequirement(root: string, uses: string, withBlock: json.Value, mut requirements: string[], mut extraSources: Map<string, string>) uses files {
   if (regex.test(SETUP_NODE, uses)) {
@@ -828,9 +799,7 @@ function installCommandFor(pm: string, hasLockfile: bool): string {
   return hasLockfile ? `${pm} install --frozen-lockfile` : `${pm} install`
 }
 
-function packageCi(unknown: string[], read: bool, digest: string): PackageCi {
-  return { setup: [], build: [], command: null, extraChecks: [], requirements: [], unknown, read, digest }
-}
+function packageCi(unknown: string[], read: bool, digest: string): PackageCi { return { setup: [], build: [], command: null, extraChecks: [], requirements: [], unknown, read, digest } }
 
 function parsePackageJsonCi(root: string): PackageCi uses files {
   const raw = readOptionalText(under(root, "package.json"))
@@ -1003,9 +972,7 @@ function deriveCloudCiProfile(root: string): CloudCiProfile uses files fails Clo
   return { version: 1, setup, build, command, shards, runtime, env, limits: { timeoutMinutes: timeoutMinutes != null ? parseNumber(`${timeoutMinutes}`) : null, maxSeconds }, extraChecks, requirements, sources, checked, unknown: [...new Set(unknown)] }
 }
 
-function invalid(filePath: string, detail: string): CloudCiFailed {
-  return { message: `Invalid CI profile in ${filePath}: ${detail}` }
-}
+function invalid(filePath: string, detail: string): CloudCiFailed { return { message: `Invalid CI profile in ${filePath}: ${detail}` } }
 
 function validateRuntime(rawRuntime: json.Value, filePath: string): CloudCiRuntimeSpec | null fails CloudCiFailed {
   if (rawRuntime == null) return null
@@ -1044,13 +1011,9 @@ function validateShards(rawShards: json.Value, filePath: string): CloudCiShardSp
   return { total, parallel, indexBase }
 }
 
-function listOrEmpty(value: json.Value): string[] | null {
-  return value == null ? [] : stringList(value)
-}
+function listOrEmpty(value: json.Value): string[] | null { return value == null ? [] : stringList(value) }
 
-function mapOrEmpty(value: json.Value): Map<string, string> | null {
-  return value == null ? new Map() : stringMap(value)
-}
+function mapOrEmpty(value: json.Value): Map<string, string> | null { return value == null ? new Map() : stringMap(value) }
 
 function validateCloudCiProfile(raw: json.Value, filePath: string): CloudCiProfile fails CloudCiFailed {
   if (raw == null || raw.kind != "map") fail invalid(filePath, "expected a JSON object.")
@@ -1119,9 +1082,7 @@ function detectChangedSources(root: string, saved: CloudCiProfile): string[] use
   return [...new Set(changed)].sorted()
 }
 
-function shortImageName(image: string): string {
-  return regex.replace(IMAGE_DIGEST, image, "")
-}
+function shortImageName(image: string): string { return regex.replace(IMAGE_DIGEST, image, "") }
 
 function runtimeLabel(runtime: CloudCiRuntimeSpec | null, compact: bool): string {
   if (runtime == null) return "no runtime"
@@ -1192,9 +1153,7 @@ function prepareProjectCiSkill(cwd: string, regenerate: bool = false, save: bool
   return finishedSkill(filePath, existing != null || hadExistingFile ? "stale" : "generated", profile, hash.sha256Hex(rawText), rawText, changedSources, save)
 }
 
-function shSingleQuote(value: string): string {
-  return `'${value.split("'").join("'\\''")}'`
-}
+function shSingleQuote(value: string): string { return `'${value.split("'").join("'\\''")}'` }
 
 function formatEnvExport(key: string, value: string): string fails CloudCiFailed {
   if (!regex.test(ENV_NAME, key)) fail CloudCiFailed { message: `Invalid environment variable name "${key}" in ${CLOUD_CI_PROFILE_REL}.` }
@@ -1306,9 +1265,7 @@ function formatUsd(usd: float): string {
   return `$${usd.toFixed(2)}`
 }
 
-function clipLine(line: string, maxChars: int): string {
-  return utf8.count(line) <= maxChars ? line : `${utf8.slice(line, 0, maxChars - 1)}\u{2026}`
-}
+function clipLine(line: string, maxChars: int): string { return utf8.count(line) <= maxChars ? line : `${utf8.slice(line, 0, maxChars - 1)}\u{2026}` }
 
 function cleanLines(text: string): string[] {
   let out: string[] = []
@@ -1334,9 +1291,7 @@ function failingTests(found: string[], text: string): string[] {
   return out
 }
 
-function freshShard(): ShardAcc {
-  return { code: null, wallMs: 0, failedTests: [], tail: [] }
-}
+function freshShard(): ShardAcc { return { code: null, wallMs: 0, failedTests: [], tail: [] } }
 
 function summarizeCloudCiRun(rows: json.Value[], logPath: string): string {
   let runnerId: string | null = null
