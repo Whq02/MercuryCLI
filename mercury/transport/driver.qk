@@ -298,7 +298,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     s.rejection = wireDumpReader.rejection(body, at, headers)
   }
   if (target.wire == "duowire") {
-    let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
+    let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local, true)
     if (!socket.done) {
       websocket.send(socket, body)
     }
@@ -625,7 +625,7 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
 
 function dialWorkflow(live: duowire.Live, packet: string): websocket.Socket uses clock, network, random, secrets {
   const at = live.at
-  let socket = websocket.dial(true, at.host, at.port, at.path, live.headers, "", live.timeout)
+  let socket = websocket.dial(true, at.host, at.port, at.path, live.headers, "", live.timeout, null, true)
   if (!socket.done && socket.status == 101) {
     websocket.send(socket, packet)
   }

@@ -1,6 +1,6 @@
 type BadData = { at: int }
 
-type Reader = { data: string, at: int, bits: int, count: int, bad: bool, window: int[], made: int, parts: string[] }
+type Reader = { data: string, at: int, bits: int, count: int, bad: bool, window: int[], made: int, reach: int, ceiling: int, oversize: bool, parts: string[] }
 
 type Table = { fast: int[], counts: int[], symbols: int[] }
 
@@ -85,6 +85,23 @@ function inflateRaw(data: string): string fails BadData {
   return out
 }
 
+function inflateMessage(data: string, history: string, window: int, limit: int): string | null fails BadData {
+  let r = reader(data + String.fromCharCode(...[0, 0, 255, 255, 1, 0, 0, 255, 255]), 0)
+  r.reach = window
+  r.ceiling = history.length + limit
+  for (let i = 0; i < history.length; i += 1) give(r, history.charCodeAt(i))
+  const plain = expand(r)
+  if (r.oversize) return null
+  if (r.bad) fail BadData { at: r.at }
+  return plain.slice(history.length)
+}
+
+function deflateMessage(data: string, window: int): string {
+  let w = writer()
+  squeeze(w, data, window)
+  return text(w)
+}
+
 function gunzip(data: string): string fails BadData {
   let out = ""
   let at = 0
@@ -125,10 +142,15 @@ function gunzip(data: string): string fails BadData {
 }
 
 function reader(data: string, at: int): Reader {
-  return { data, at, bits: 0, count: 0, bad: false, window: repeat(0, WINDOW), made: 0, parts: [] }
+  return { data, at, bits: 0, count: 0, bad: false, window: repeat(0, WINDOW), made: 0, reach: WINDOW, ceiling: -1, oversize: false, parts: [] }
 }
 
 function give(mut r: Reader, value: int) {
+  if (r.ceiling >= 0 && r.made >= r.ceiling) {
+    r.oversize = true
+    r.bad = true
+    return
+  }
   r.window[r.made & (WINDOW - 1)] = value
   r.made += 1
   if ((r.made & (WINDOW - 1)) == 0) {
@@ -329,7 +351,7 @@ function codes(mut r: Reader, literal: Table, distance: Table) {
         return
       }
       const back = DISTANCE_BASE[d] + take(r, DISTANCE_EXTRA[d])
-      if (back > r.made) {
+      if (back > r.made || back > r.reach) {
         r.bad = true
         return
       }
@@ -409,7 +431,8 @@ function put(mut w: Writer, value: int, n: int) {
   }
 }
 
-function squeeze(mut w: Writer, data: string) {
+function squeeze(mut w: Writer, data: string, window?: int) {
+  const reach = min(WINDOW - 262, window ?? WINDOW)
   const size = data.length
   let head = repeat(-1, 32768)
   let prev = repeat(-1, WINDOW)
@@ -427,7 +450,7 @@ function squeeze(mut w: Writer, data: string) {
       let from = head[key]
       const most = size - at < 258 ? size - at : 258
       let tries = held >= 0 && (held & 511) >= 32 ? CHAIN >> 2 : CHAIN
-      while (from >= 0 && at - from <= WINDOW - 262 && tries > 0) {
+      while (from >= 0 && at - from <= reach && tries > 0) {
         if (data.charCodeAt(from + best) == data.charCodeAt(at + best)) {
           let same = 0
           while (same < most && data.charCodeAt(from + same) == data.charCodeAt(at + same)) {
@@ -492,7 +515,8 @@ function squeeze(mut w: Writer, data: string) {
     tokens[n] = held | 1 << 30
     n += 1
   }
-  block(w, data, start, size, tokens, n, true)
+  block(w, data, start, size, tokens, n, window == null)
+  if (window != null) put(w, 0, 3)
   if (w.count > 0) {
     put(w, 0, 8 - w.count)
   }
