@@ -652,11 +652,11 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     w.rows.push({ kind: "cut", why: turnCut.turnCutWhy(cut) })
   } else if (said.startsWith(prompts.TURNOVER_INTRO)) {
     return true
-  } else if (said.startsWith(prompts.BACKGROUND_FINISHED_HEAD)) {
+  } else if (said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) || (said.startsWith(`<${messageTags.TASK_NOTIFICATION_TAG}>`) && noticeRows.tagged(said, "summary").startsWith(text.BACKGROUND_COMMAND_SUMMARY))) {
     for (const block of noticeRows.backgroundNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
-  } else if (said.startsWith(`<system-reminder>\n${prompts.MONITOR_EVENT_HEAD}`)) {
+  } else if (said.startsWith(`<system-reminder>\n${prompts.MONITOR_EVENT_HEAD}`) || said.startsWith(messageTags.MONITOR_BLOCK_OPENING)) {
     for (const block of noticeRows.monitorNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }

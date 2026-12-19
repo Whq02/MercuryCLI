@@ -78,8 +78,7 @@ function noticed(): string[] uses files {
   if (lines.length > 0) {
     return lines
   }
-  const ended = shellTask.taken("")
-  return ended.length == 0 ? [] : [ended.join("\n")]
+  return shellTaskState.drain("")
 }
 
 function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {
