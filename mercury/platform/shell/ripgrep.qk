@@ -458,7 +458,7 @@ function watch(mut run: Run) uses clock {
 function enter(mut run: Run, mut stack: Frame[], path: string, rel: string, depth: int) uses files {
   let entries: files.Entry[] = []
   try {
-    entries = files.list(path)
+    entries = files.listUnsorted(path)
   } catch (e: NotFound | Denied) {
     entries = []
   }
