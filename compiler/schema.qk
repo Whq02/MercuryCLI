@@ -108,6 +108,7 @@ type Table = {
   divided: int,
   escaping: Map<int, bool>,
   needed: int[],
+  sharing: int[],
   callbacks: Map<int, int>,
   forwards: Map<int, int[]>,
   collected: Map<string, bool>,
