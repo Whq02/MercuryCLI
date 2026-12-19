@@ -1119,8 +1119,9 @@ function finishTurn() uses files, shell, clock, screen {
 }
 
 function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
+  const facts = nativeHost.packFacts()
   const base: desktopDriver.DesktopDriver = {
-    describe: nativeDescribeFacts,
+    describe: () => facts,
     permissions: nativePermissions,
     permissionsNow: nativePermissions,
     requestPermissions: nativeRequestPermissions,
@@ -1159,22 +1160,15 @@ function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
   return base
 }
 
-let platformSeen: Map<string, string> = new Map()
-
-door function keepPlatform(name: string) {
-  platformSeen.set("platform", name)
-}
-
-door function seenPlatform(): string {
-  return platformSeen.get("platform") ?? ""
-}
-
-function nativeDescribeFacts(): desktopDriver.DesktopDriverFacts {
-  return { kind: "native", version: product.MERCURY_VERSION, platform: seenPlatform(), source: "vendored" }
+function packSourceWords(facts: desktopDriver.DesktopDriverFacts): string {
+  return match (facts.source) {
+    "vendored" => "beside the bundle",
+    "workspace" => "the checkout",
+    "override" => nativeLoader.PACK_DIR
+  }
 }
 
 function resolveNativeDesktopDriver(): DesktopDriverLoad uses files {
-  keepPlatform(platformName())
   markClosed(false)
   return { state: "ok", driver: nativeDriverRecord() }
 }
@@ -1197,10 +1191,13 @@ function drivingWords(): string uses files, shell, clock, random, screen {
 function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, random, screen {
   const onWords = `computer use ${computerUseSwitchOn() ? `on \u{b7} ${computerAccess.computerAccessWords()}` : "off"}`
   const driving = drivingWords()
-  const packWords = `${product.MERCURY_VERSION} ${platformName()} (built in)`
   const load = resolveNativeDesktopDriver()
+  const facts = load.state == "ok" ? load.driver.describe() : nativeHost.packFacts()
+  const source = packSourceWords(facts)
+  const packWords = `${facts.version} ${facts.platform} (${source})`
+  const location = `pack: ${paths.dirname(filesPath.style(), shell.program())} (${source})`
   if (load.state == "unavailable") {
-    return { ready: false, line: `pack: ${packWords} \u{b7} ${load.note} \u{b7} ${onWords}`, detail: [load.note, desktopGrantWords(), driving].join("\n"), fix: null }
+    return { ready: false, line: `pack: ${packWords} \u{b7} ${load.note} \u{b7} ${onWords}`, detail: [location, load.note, desktopGrantWords(), driving].join("\n"), fix: null }
   }
   const driver = load.driver
   const permissions = driver.permissions()
@@ -1217,7 +1214,7 @@ function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, r
   }
   const frontmostWords = frontmost.state == "ok" ? `frontmost: ${frontmost.value.name} (${frontmost.value.identity})` : `frontmost: ${frontmost.error.note}`
   const permissionWords = p != null ? `screen capture ${p.screenCapture} \u{b7} input ${p.input} \u{b7} session ${p.session}${reasonTail(p)}` : `permissions: ${permissions.state == "ok" ? "unknown" : permissions.error.note}`
-  const detail = [`pack: ${shell.program()} (built in)`, displayWords, frontmostWords, permissionWords, desktopGrantWords(), driving].join("\n")
+  const detail = [location, displayWords, frontmostWords, permissionWords, desktopGrantWords(), driving].join("\n")
   const ready = p != null && p.session == "desktop" && granted(p.screenCapture) && granted(p.input) && computerUseSwitchOn()
   const denied = p != null && (p.screenCapture == "denied" || p.input == "denied" || p.session != "desktop")
   return { ready, line, detail, fix: denied ? desktopGrantWords() : null }
