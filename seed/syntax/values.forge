@@ -2,7 +2,7 @@
  !a @a #0 = [ #0 R ]
  @a #1 & [ @a R ]
  @a q #3 - #3 L #0 = [ @a R ]
- #30 rtalloc !b @a @b #28 rtcopy
+ #30 rtalloc !b @a q @b s @a #8 + q @b #8 + s @a #10 + q @b #10 + s @a #18 + q @b #18 + s @a #20 + q @b #20 + s
  #1 @a #28 + s #1 @b #28 + s @b
 ;
 
