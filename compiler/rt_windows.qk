@@ -1695,6 +1695,22 @@ function shaFinish(h: int, state: int, out: int): bool {
   return (result & 0xffffffff) == 0
 }
 
+const CREATE_MAPPING = 169
+const MAP_VIEW = 170
+const UNMAP_VIEW = 171
+
+function mapFile(h: int, fd: int, size: int): int {
+  const mapping = syscall(CREATE_MAPPING, fd, 0, 2, 0, 0, 0)
+  if (mapping == 0) { return 0 }
+  const address = syscall(MAP_VIEW, mapping, 4, 0, 0, size, 0)
+  close(mapping)
+  return address
+}
+
+function unmap(h: int, address: int, size: int): int {
+  return syscall(UNMAP_VIEW, address, 0, 0, 0, 0, 0) == 0 ? -1 : 0
+}
+
 function borrow(h: int, size: int): int {
   const kernel = library(h, literal("kernel32.dll") + layout.TEXT)
   const make = kernel == 0 ? 0 : symbol(h, kernel, literal("LocalAlloc") + layout.TEXT)

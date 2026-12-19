@@ -240,6 +240,8 @@ function direct(): string[] {
     "0 system.addf32(int, int, int, int): void call rt_vector.add",
     "0 system.norm(int, int, int, int, int, int, float): void call rt_vector.norm",
     "0 system.gelu(int, int): void call rt_vector.gelu",
+    "0 system.mapFile(string, int): int call rt_native.mapFile",
+    "0 system.unmap(int, int): void call rt_native.unmap",
     "0 system.memory(int): int call rt_native.memory",
     "0 system.release(int): void call rt_native.release",
     "0 system.read(int, int): string call rt_native.read",
