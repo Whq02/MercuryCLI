@@ -15,6 +15,7 @@ type CheckSpec = {
   label: string,
   depth?: string,
   probe?: string,
+  timeoutMs?: int,
   run: () => CheckResult uses files, shell, clock, secrets, random, screen, network fails Waits | ShellError | FileError | Error | JsonError
 }
 
@@ -83,7 +84,7 @@ function healthContext(): HealthContext uses files, shell, clock, random, screen
   return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: repo.commitHash, branch: repo.branchName, dirty: !repo.isClean } }
 }
 
-function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses files, clock, shell, screen, random, secrets, network {
+function probe(spec: CheckSpec): CheckResult uses files, clock, shell, screen, random, secrets, network {
   let result: CheckResult = { status: "unknown", evidence: "" }
   try {
     result = spec.run()
@@ -94,6 +95,50 @@ function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses fil
   } catch {
     result = { status: "unknown", evidence: "probe threw: error \u{2014} no evidence either way" }
   }
+  return result
+}
+
+door function beginProbe(spec: CheckSpec): int uses files, clock, shell, screen, random, secrets, network {
+  return jobs.kept(spawn probe(spec))
+}
+
+door function probeReady(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function expireProbe(token: int) {
+  jobs.cancel(token)
+}
+
+door function finishedProbe(token: int): CheckResult uses files, clock, shell, screen, random, secrets, network {
+  const job: Job<CheckResult> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      return await job
+    } catch (fault: Fault) {
+      return { status: "unknown", evidence: `probe threw: ${fault.at}: ${fault.what} \u{2014} no evidence either way` }
+    }
+  }
+  return { status: "unknown", evidence: "probe threw: health run cancelled \u{2014} no evidence either way" }
+}
+
+function boundedProbe(spec: CheckSpec): CheckResult uses files, clock, shell, screen, random, secrets, network {
+  const timeoutMs = spec.timeoutMs ?? (spec.depth == "deep" ? 60000 : 10000)
+  const end = clock.ticks() + timeoutMs * 1000000
+  const token = beginProbe(spec)
+  while (!probeReady(token)) {
+    const left = end - clock.ticks()
+    if (left <= 0) {
+      expireProbe(token)
+      return { status: "unknown", evidence: `probe threw: check timed out after ${timeoutMs}ms \u{2014} no evidence either way` }
+    }
+    clock.sleep(min(5, (left + 999999) / 1000000))
+  }
+  return finishedProbe(token)
+}
+
+function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses files, clock, shell, screen, random, secrets, network {
+  const result = boundedProbe(spec)
   const now = clock.now()
   return {
     id: spec.id,
