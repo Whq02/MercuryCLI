@@ -1,10 +1,15 @@
 function arity(name: string): int {
+  if (name == "rt_vector.softmax") { return 4 }
   if (name == "rt_vector.gemm") { return 12 }
   if (name == "rt_vector.dot32") { return 4 }
   return 0
 }
 
 function arm(mut a: schema.Code, name: string): bool {
+  if (name == "rt_vector.softmax") {
+    packedSoftmax.arm(a)
+    return true
+  }
   if (name == "rt_vector.gemm") {
     for (const step of [
       0xf94053e0, 0xf9404be1, 0xf94043e2, 0xf9403be3, 0xf94033e4, 0xf9402be5, 0xf94023e6, 0xf9401be7,
@@ -43,6 +48,10 @@ function arm(mut a: schema.Code, name: string): bool {
 }
 
 function intel(mut a: schema.Code, name: string): bool {
+  if (name == "rt_vector.softmax") {
+    packedSoftmax.intel(a)
+    return true
+  }
   if (name == "rt_vector.gemm") {
     for (const step of [
       0x108246c8d4855, 0x1415441575653, 0x1485741564155, 0x17d8b4858758b, 0x14c48558b4850, 0x14d8b4c40458b, 0x14c30558b4c38, 0x1658b4c285d8b,
