@@ -1,0 +1,207 @@
+type ModalClient = { id: int, token: string, base: string | null }
+
+type SandboxOpened = { id: string, host: string, port: int, pub: string }
+
+type Builder = { python: string, debian: string, tools: string, requirements: string, install: string, removes: bool }
+
+const SANDBOX_APP = "mercury-cloud-runners"
+
+const SANDBOX_SETUP = "set -eu\numask 077\ninstall -d -m 700 /root/.ssh\nprintf '%s\n' \"$1\" > /root/.ssh/authorized_keys\nmkdir -p /run/sshd\nssh-keygen -q -t ed25519 -N '' -f /run/mercury_host\nexec /usr/sbin/sshd -D -e -f /dev/null -h /run/mercury_host -o PermitRootLogin=prohibit-password -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitUserEnvironment=no -o GatewayPorts=no -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177 -o ClientAliveInterval=15 -o ClientAliveCountMax=4"
+
+const SANDBOX_PACKAGES = "git openssh-server ca-certificates procps libatomic1 curl"
+
+const REQUIREMENTS_PATH = "/modal_requirements.txt"
+
+const REQUIREMENTS_2024_10 = "aiohappyeyeballs==2.4.3\naiohttp==3.10.8\naiosignal==1.3.1\nasync-timeout==4.0.3 ; python_version < \"3.11\"\nattrs==24.2.0\ncertifi==2024.8.30\nfrozenlist==1.4.1\ngrpclib==0.4.7\nh2==4.1.0\nhpack==4.0.0\nhyperframe==6.0.1\nidna==3.10\nmultidict==6.1.0\nprotobuf>=3.20,<6\ntyping_extensions==4.12.2\nyarl==1.13.1\n"
+
+const REQUIREMENTS_2024_04 = "aiohttp==3.9.3\naiosignal==1.3.1\naiostream==0.5.2\nannotated-types==0.6.0\nanyio==4.3.0\nasync-timeout==4.0.3 ; python_version < \"3.11\"\nattrs==23.2.0\ncertifi==2024.2.2\nexceptiongroup==1.2.0 ; python_version < \"3.11\"\nfastapi==0.110.0\nfrozenlist==1.4.1\ngrpclib==0.4.7\nh2==4.1.0\nhpack==4.0.0\nhyperframe==6.0.1\nidna==3.6\nmarkdown-it-py==3.0.0\nmdurl==0.1.2\nmultidict==6.0.5\nprotobuf==4.25.3\npydantic==2.6.4\npydantic_core==2.16.3\nPygments==2.17.2\npython-multipart==0.0.9\nrich==13.7.1\nsniffio==1.3.1\nstarlette==0.36.3\ntyping_extensions==4.10.0\nyarl==1.9.4"
+
+const REQUIREMENTS_2023_12 = "# Pins Modal dependencies installed within the container runtime.\naiohttp==3.9.1\naiostream==0.4.4\nasgiref==3.5.2\ncertifi>=2022.12.07\ncloudpickle==2.2.0\nfastapi==0.88.0\nfastprogress==1.0.0\ngrpclib==0.4.7\nimportlib_metadata==4.8.1\nipython>=7.34.0\nprotobuf>=3.19.0\npython-multipart>=0.0.5\nrich==12.3.0\ntblib==1.7.0\ntoml==0.10.2\ntyper==0.6.1\ntypes-certifi==2021.10.8.3\ntypes-toml==0.10.4\ntypeguard>=3.0.0"
+
+const BUILDERS: Map<string, Builder> = {
+  "2023.12": { python: "3.12.1", debian: "bullseye", tools: "pip", requirements: REQUIREMENTS_2023_12, install: "pip install", removes: false },
+  "2024.04": { python: "3.12.2", debian: "bookworm", tools: "pip wheel uv", requirements: REQUIREMENTS_2024_04, install: "pip install --no-cache --no-deps", removes: true },
+  "2024.10": { python: "3.12.6", debian: "bookworm", tools: "pip wheel uv", requirements: REQUIREMENTS_2024_10, install: "uv pip install --system --compile-bytecode --no-cache --no-deps", removes: true },
+  "2025.06": { python: "3.12.10", debian: "bookworm", tools: "pip wheel uv", requirements: "", install: "", removes: false }
+}
+
+const LATEST: Builder = { python: "3.12", debian: "trixie", tools: "pip wheel uv", requirements: "", install: "", removes: false }
+
+const V1_SANDBOX = regex.compile("^sb-[0-9A-Za-z]{22}$", "")
+
+const HOST_KEY = regex.compile("^ssh-ed25519 [A-Za-z0-9+/=]+(?: [^\\r\\n]+)?$", "")
+
+const SUCCESS = 1
+
+const TIMED_OUT = 4
+
+let clients = 0
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+function modalClient(key: string, base: string | null): ModalClient fails hostStore.HostFailed {
+  modalWire.tokenParts(key)
+  return { id: nextClient(), token: key, base }
+}
+
+function failed(message: string): hostStore.HostFailed {
+  return { message }
+}
+
+function names(field: int, values: string[]): string {
+  return values.map(value => protobuf.message(field, value)).join("")
+}
+
+function sandboxApp(mut s: modalWire.Session, limitMs: int): string uses clock, network, random fails modalWire.ModalFailure {
+  return modalWire.text(modalWire.read(modalWire.unary(s, "AppGetOrCreate", protobuf.text(1, SANDBOX_APP) + protobuf.varint(3, 1), "sandbox control", limitMs)), 1)
+}
+
+function authorized(mut s: modalWire.Session, limitMs: int): string[][] uses clock, network, random fails modalWire.ModalFailure {
+  const token = modalWire.text(modalWire.read(modalWire.unary(s, "AuthTokenGet", "", "sandbox control", limitMs)), 1)
+  if (token == "") {
+    fail failed("Modal could not sandbox control: Internal error: Did not receive auth token from server. Please contact Modal support.")
+  }
+  return [["x-modal-auth-token", token]]
+}
+
+function builtLayer(mut s: modalWire.Session, image: string, app: string, namespace: int, builder: string, limitMs: int, stopped: () => bool): string uses clock, network, random fails modalWire.ModalFailure {
+  const until = clock.now() + limitMs
+  const made = modalWire.read(modalWire.unary(s, "ImageGetOrCreate", protobuf.message(2, image + protobuf.message(16, "") + protobuf.message(17, "")) + protobuf.text(4, app) + protobuf.varint(8, namespace) + protobuf.text(9, builder), "sandbox control", limitMs))
+  const id = modalWire.text(made, 1)
+  let result = modalWire.read(modalWire.text(made, 2))
+  let last = ""
+  while (modalWire.whole(result, 1) == 0) {
+    const left = until - clock.now()
+    if (left <= 0 || stopped()) {
+      fail hostHttp.HostVendorNetworkError { message: `Modal did not answer sandbox control in ${Math.round(limitMs / 1000.0)} s \u{b7} check the connection`, reason: "no answer" }
+    }
+    for (const piece of modalWire.streamed(s, "ImageJoinStreaming", protobuf.text(1, id) + modalWire.float32(2, 55.0) + protobuf.text(3, last), "sandbox control", Math.min(left, 60000), stopped)) {
+      const event = modalWire.read(piece)
+      last = modalWire.text(event, 3) != "" ? modalWire.text(event, 3) : last
+      if (modalWire.text(event, 1) != "") {
+        result = modalWire.read(modalWire.text(event, 1))
+      }
+    }
+  }
+  const status = modalWire.whole(result, 1)
+  if (status != SUCCESS) {
+    fail failed(`Modal could not sandbox control: ${status == TIMED_OUT ? `Image build for ${id} timed out. Please try again with a larger \`timeout\` parameter.` : status == 3 ? `Image build for ${id} terminated due to external shut-down. Please try again.` : `Image build for ${id} failed with the exception:\n${modalWire.text(result, 2)}`}`.slice(0, 280))
+  }
+  return id
+}
+
+function ensureImage(client: ModalClient, limitMs: int, stopped: () => bool): string uses files, shell, clock, network, random fails modalWire.ModalFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const app = sandboxApp(s, limitMs)
+    const settings = modalWire.read(modalWire.text(modalWire.read(modalWire.text(modalWire.read(modalWire.unary(s, "EnvironmentGetOrCreate", "", "sandbox control", limitMs)), 2)), 2))
+    const version = modalWire.text(settings, 1)
+    const builder = BUILDERS.get(version) ?? LATEST
+    const old = builder.requirements != ""
+    const commands = [`FROM python:${builder.python}-slim-${builder.debian}`, ...(old ? [`COPY ${REQUIREMENTS_PATH} ${REQUIREMENTS_PATH}`] : []), "RUN apt-get update", "RUN apt-get install -y gcc gfortran build-essential", `RUN pip install --upgrade ${builder.tools}`, ...(old ? [`RUN ${builder.install} -r ${REQUIREMENTS_PATH}`] : []), "RUN echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections", ...(builder.removes ? [`RUN rm ${REQUIREMENTS_PATH}`] : []), ...(old ? [] : ["CMD [\"sleep\", \"172800\"]"])]
+    const base = builtLayer(s, names(6, commands) + (old ? protobuf.message(7, protobuf.text(1, REQUIREMENTS_PATH) + protobuf.text(2, builder.requirements)) : ""), app, 3, version, limitMs, stopped)
+    const image = builtLayer(s, protobuf.message(5, protobuf.text(1, base) + protobuf.text(2, "base")) + names(6, ["FROM base", "RUN apt-get update", `RUN apt-get install -y ${SANDBOX_PACKAGES}`]), app, 1, version, limitMs, stopped)
+    if (image == "") {
+      fail failed("Modal could not sandbox control: Modal did not return an image id")
+    }
+    return image
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function resultOf(mut s: modalWire.Session, id: string, extra: string[][], waitSeconds: float, limitMs: int): int uses clock, network, random fails modalWire.ModalFailure {
+  const v1 = regex.test(V1_SANDBOX, id)
+  const answer = modalWire.read(modalWire.unary(s, v1 ? "SandboxWait" : "SandboxWaitV2", protobuf.text(1, id) + modalWire.float32(2, waitSeconds), "sandbox control", limitMs, v1 ? [] : extra))
+  return modalWire.whole(modalWire.read(modalWire.text(answer, 1)), 1)
+}
+
+function terminated(mut s: modalWire.Session, id: string, extra: string[][], limitMs: int): bool uses clock, network, random fails modalWire.ModalFailure {
+  const v1 = regex.test(V1_SANDBOX, id)
+  const until = clock.now() + limitMs
+  modalWire.unary(s, v1 ? "SandboxTerminate" : "SandboxTerminateV2", protobuf.text(1, id), "sandbox control", limitMs, v1 ? [] : extra)
+  while (clock.now() < until) {
+    if (resultOf(s, id, extra, 10.0, Math.max(1000, Math.min(15000, until - clock.now()))) != 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function hostKeyRead(mut router: modalWire.Session, task: string, limitMs: int): string uses clock, network, random fails modalWire.ModalFailure {
+  const exec = protobuf.text(1, task) + protobuf.text(2, uuid.randomUUID())
+  modalWire.unary(router, "TaskExecStart", exec + names(3, ["cat", "/run/mercury_host.pub"]) + protobuf.varint(4, 1) + protobuf.varint(5, 1), "sandbox control", limitMs)
+  const pub = modalWire.streamed(router, "TaskExecStdioRead", exec, "sandbox control", limitMs, null).map(piece => modalWire.text(modalWire.read(piece), 1)).join("").trim()
+  const ended = modalWire.read(modalWire.unary(router, "TaskExecWait", exec, "sandbox control", limitMs))
+  if (modalWire.whole(ended, 1) != 0 || modalWire.whole(ended, 2) != 0 || !regex.test(HOST_KEY, pub)) {
+    fail failed("Modal could not sandbox control: Could not verify the sandbox SSH host key")
+  }
+  return pub
+}
+
+function reached(mut s: modalWire.Session, id: string, task: string, access: protobuf.Field[], extra: string[][], seconds: int, limitMs: int): SandboxOpened uses clock, network, random fails modalWire.ModalFailure {
+  const granted = access.length > 0 ? access : modalWire.read(modalWire.unary(s, "SandboxGetCommandRouterAccess", protobuf.text(1, id), "sandbox control", limitMs, extra))
+  let router = modalWire.router(modalWire.text(granted, 2), modalWire.text(granted, 1))
+  try {
+    const ready = Math.min(seconds, 90)
+    modalWire.unary(router, "SandboxWaitUntilReady", protobuf.text(1, task) + modalWire.float32(2, ready * 1.0), "sandbox control", ready * 1000 + 5000)
+    const tunnels = modalWire.read(modalWire.unary(s, "SandboxGetTunnelsV2", protobuf.text(1, id) + modalWire.float32(2, 50.0), "sandbox control", limitMs, extra))
+    const tunnel = modalWire.parts(tunnels, 2).map(each => modalWire.read(each)).find(each => modalWire.whole(each, 5) == 22)
+    if (tunnel == null || modalWire.text(tunnel, 3) == "" || modalWire.whole(tunnel, 4) == 0) {
+      fail failed(`Modal could not sandbox control: ${modalWire.whole(modalWire.read(modalWire.text(tunnels, 1)), 1) == TIMED_OUT ? "Sandbox operation timed out" : "This tunnel is not configured for unencrypted TCP."}`)
+    }
+    return { id, host: modalWire.text(tunnel, 3), port: modalWire.whole(tunnel, 4), pub: hostKeyRead(router, task, limitMs) }
+  } finally {
+    modalWire.close(router)
+  }
+}
+
+function sandboxOpen(client: ModalClient, name: string, image: string, publicKey: string, seconds: int, idle: int, volume: string, limitMs: int = 120000): SandboxOpened uses files, shell, clock, network, random fails modalWire.ModalFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const app = sandboxApp(s, limitMs)
+    modalWire.unary(s, "ImageFromId", protobuf.text(1, image), "sandbox control", limitMs)
+    const cache = volume == "" ? "" : protobuf.message(13, protobuf.text(1, modalWire.text(modalWire.read(modalWire.unary(s, "VolumeGetOrCreate", protobuf.text(1, volume) + protobuf.message(7, ""), "sandbox control", limitMs)), 1)) + protobuf.text(2, "/mercury-cache") + protobuf.varint(3, 1))
+    const extra = authorized(s, limitMs)
+    const definition = names(1, ["sh", "-ec", SANDBOX_SETUP, "sh", publicKey]) + protobuf.text(3, image) + protobuf.message(5, protobuf.varint(2, 4096) + protobuf.varint(3, 2000) + protobuf.message(4, "") + protobuf.varint(5, 4096) + protobuf.varint(7, 2000)) + protobuf.varint(7, seconds) + cache + protobuf.message(20, protobuf.message(1, protobuf.varint(1, 22) + protobuf.varint(2, 1))) + protobuf.message(22, protobuf.varint(1, 1)) + protobuf.text(30, name) + protobuf.varint(33, idle) + protobuf.message(38, protobuf.varint(1, 22) + protobuf.varint(3, 100)) + protobuf.varint(45, 2)
+    const created = modalWire.read(modalWire.unary(s, "SandboxCreateV2", protobuf.text(1, app) + protobuf.message(2, definition), "sandbox control", limitMs, extra))
+    const id = modalWire.text(created, 1)
+    try {
+      let task = modalWire.text(created, 3)
+      const until = clock.now() + limitMs
+      while (task == "") {
+        const placed = modalWire.read(modalWire.unary(s, "SandboxGetTaskIdV2", protobuf.text(1, id), "sandbox control", limitMs, extra))
+        task = modalWire.text(placed, 1)
+        if (task == "" && (modalWire.text(placed, 2) != "" || clock.now() >= until)) {
+          fail failed("Modal could not sandbox control: the sandbox ended before it was placed on a machine")
+        }
+      }
+      return reached(s, id, task, modalWire.read(modalWire.text(created, 5)), extra, seconds, limitMs)
+    } catch (e: modalWire.ModalFailure) {
+      terminated(s, id, extra, limitMs) catch {
+      }
+      fail e
+    }
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function sandboxEnd(client: ModalClient, key: string, limitMs: int = 120000) uses files, shell, clock, network, random fails modalWire.ModalFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const named = !key.startsWith("sb-")
+    const extra = named || !regex.test(V1_SANDBOX, key) ? authorized(s, limitMs) : []
+    const found = named ? modalWire.read(modalWire.unary(s, "SandboxGetFromNameV2", protobuf.text(1, key) + protobuf.text(3, SANDBOX_APP) + protobuf.varint(4, 1), "sandbox control", limitMs, extra)) : []
+    const id = named ? modalWire.text(found, 1) : key
+    const known = named ? modalWire.whole(modalWire.read(modalWire.text(modalWire.read(modalWire.text(found, 2)), 1)), 1) : 0
+    if (known == 0 && resultOf(s, id, extra, 0.0, limitMs) == 0 && !terminated(s, id, extra, limitMs)) {
+      fail failed("Modal could not sandbox control: Modal did not confirm sandbox termination")
+    }
+  } finally {
+    modalWire.close(s)
+  }
+}

@@ -1,10 +1,12 @@
-type Session = { conn: http2.Conn, secure: bool, authority: string, port: int, metadata: string[][], secrets: string[] }
+type Session = { conn: http2.Conn, secure: bool, authority: string, port: int, service: string, metadata: string[][], secrets: string[] }
 
 type ModalFailure = hostHttp.HostVendorHttpError | hostHttp.HostVendorNetworkError | hostStore.HostFailed
 
 const SERVERS = ["api.modal.com", "api.modal2.com"]
 
 const SERVICE = "/modal.client.ModalClient/"
+
+const ROUTER_SERVICE = "/modal.task_command_router.TaskCommandRouter/"
 
 const CLIENT_VERSION = "1.7.0"
 
@@ -77,7 +79,7 @@ function open(token: string, base: string | null): Session uses files, shell, cl
   const metadata = [["x-modal-client-version", CLIENT_VERSION], ["x-modal-client-type", "1"], ["x-modal-python-version", PYTHON_VERSION], ["x-modal-node", webUrl.encodeURIComponent(said(["hostname"]))], ["x-modal-platform", webUrl.encodeURIComponent(platformWords())], ["x-modal-token-id", parts[0]], ["x-modal-token-secret", parts[1]]]
   const host = local == null ? SERVERS[0] : local.hostname == "[::1]" ? "::1" : local.hostname
   const port = local == null ? 443 : int(local.port) ?? 80
-  let s: Session = { conn: reached(host, port, local == null), secure: local == null, authority: host, port, metadata, secrets: parts }
+  let s: Session = { conn: reached(host, port, local == null), secure: local == null, authority: host, port, service: SERVICE, metadata, secrets: parts }
   connected(s)
   return s
 }
@@ -89,7 +91,7 @@ function router(url: string, jwt: string): Session uses clock, network fails hos
   }
   const secure = at.protocol == "https:"
   const port = int(at.port) ?? (secure ? 443 : 80)
-  return { conn: reached(at.hostname, port, secure), secure, authority: at.hostname, port, metadata: [["authorization", `Bearer ${jwt}`]], secrets: [jwt] }
+  return { conn: reached(at.hostname == "[::1]" ? "::1" : at.hostname, port, secure), secure, authority: at.hostname, port, service: ROUTER_SERVICE, metadata: [["authorization", `Bearer ${jwt}`]], secrets: [jwt] }
 }
 
 function close(mut s: Session) uses clock, network {
@@ -110,18 +112,18 @@ function stamp(now: int): string {
   return `${now / 1000}.${`${1000 + now % 1000}`.slice(1)}000`
 }
 
-function asked(mut s: Session, path: string, body: string, limitMs: int, stopped: (() => bool) | null, once: bool): grpc.Answer uses clock, network, random {
+function asked(mut s: Session, method: string, body: string, limitMs: int, stopped: (() => bool) | null, once: bool, extra: string[][] = []): grpc.Answer uses clock, network, random {
   const key = uuid.randomUUID()
   const started = clock.now()
   const until = started + limitMs
   let delay = 100
   for (let attempt = 0; ; attempt += 1) {
     connected(s)
-    let metadata = [["x-idempotency-key", key], ["x-retry-attempt", `${attempt}`], ["x-throttle-retry-attempt", "0"], ["x-modal-timestamp", stamp(started)], ...s.metadata, ["x-modal-host", s.authority]]
+    let metadata = [["x-idempotency-key", key], ["x-retry-attempt", `${attempt}`], ["x-throttle-retry-attempt", "0"], ["x-modal-timestamp", stamp(started)], ...s.metadata, ...extra, ["x-modal-host", s.authority]]
     if (attempt > 0) {
       metadata.push(["x-retry-delay", `${(clock.now() - started) / 1000}.${`${1000 + (clock.now() - started) % 1000}`.slice(1)}`])
     }
-    const answer = s.conn.done ? grpc.lost(s.conn, [], `${s.authority} could not be reached`) : grpc.call(s.conn, s.secure, s.authority, path, metadata, body, Math.max(1, until - clock.now()), stopped)
+    const answer = s.conn.done ? grpc.lost(s.conn, [], `${s.authority} could not be reached`) : grpc.call(s.conn, s.secure, s.authority, `${s.service}${method}`, metadata, body, Math.max(1, until - clock.now()), stopped)
     const transient = answer.status == grpc.NO_ANSWER ? answer.lost != "timed out" && answer.lost != "stopped" : grpc.TRANSIENT.includes(answer.status)
     if (once || !transient || attempt >= RETRIES || clock.now() + delay >= until) {
       return answer
@@ -151,14 +153,45 @@ function refused(s: Session, answer: grpc.Answer, what: string, limitMs: int) fa
   }
 }
 
-function unary(mut s: Session, method: string, body: string, what: string, limitMs: int = 60000): string uses clock, network, random fails ModalFailure {
-  const answer = asked(s, `${SERVICE}${method}`, body, limitMs, null, false)
+function unary(mut s: Session, method: string, body: string, what: string, limitMs: int = 60000, extra: string[][] = []): string uses clock, network, random fails ModalFailure {
+  const answer = asked(s, method, body, limitMs, null, false, extra)
   refused(s, answer, what, limitMs)
   return answer.messages.at(0) ?? ""
 }
 
 function streamed(mut s: Session, method: string, body: string, what: string, limitMs: int, stopped: (() => bool) | null): string[] uses clock, network, random fails ModalFailure {
-  const answer = asked(s, `${SERVICE}${method}`, body, limitMs, stopped, true)
+  const answer = asked(s, method, body, limitMs, stopped, true)
   refused(s, answer, what, limitMs)
   return answer.messages
+}
+
+function read(data: string): protobuf.Field[] {
+  return protobuf.fields(data) ?? []
+}
+
+function text(found: protobuf.Field[], field: int): string {
+  return found.find(each => each.field == field && each.wire == 2)?.data ?? ""
+}
+
+function whole(found: protobuf.Field[], field: int): int {
+  return found.find(each => each.field == field && each.wire != 2)?.value ?? 0
+}
+
+function parts(found: protobuf.Field[], field: int): string[] {
+  return found.filter(each => each.field == field && each.wire == 2).map(each => each.data)
+}
+
+function seconds(found: protobuf.Field[], field: int): float {
+  return float.of(whole(found, field))
+}
+
+function float32(field: int, value: float): string {
+  const bits = float.bits(value)
+  const exponent = (bits >> 52 & 2047) - 1023 + 127
+  const narrow = value == 0.0 ? 0 : (bits >> 63 & 1) << 31 | exponent << 23 | bits >> 29 & 8388607
+  return value == 0.0 ? "" : protobuf.base128(field << 3 | 5) + String.fromCharCode(...[narrow & 255, narrow >> 8 & 255, narrow >> 16 & 255, narrow >> 24 & 255])
+}
+
+function stampOf(field: int, ms: int): string {
+  return protobuf.message(field, protobuf.varint(1, ms / 1000) + protobuf.varint(2, ms % 1000 * 1000000))
 }
