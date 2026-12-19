@@ -81,7 +81,7 @@ function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts 
       const content = wirecore.at(entry.get("message") ?? null, "content")
       const text = textOf(content)
       if (kind == "assistant") {
-        assistantTurns += content != null && content.kind == "list" ? max(1, content.list.length) : 1
+        assistantTurns += 1
       }
       if (text.trim().length > 0 && parts.length < 4) {
         parts.push(collapsed(text).trim().slice(0, 300))

@@ -80,7 +80,7 @@ type Windows = { firstByteMs: int, quietMs: int, idleMs: int, liveness?: Livenes
 
 const LIVENESS_CAP_SLACK_MS = 60000
 
-type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, fault: string, error: string, code: int, retry: string, framed: bool, headers: Map<string, string>, system: string }
+type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, fault: string, error: string, code: int, retry: string, headers: Map<string, string>, system: string }
 
 function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
   return begin(r, target, headers, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs }, sender, road, bases, null)
@@ -503,7 +503,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     s.tally.headersAtMs = clock.now()
     let tapped = s.dump
     if (tapped != null) {
-      wireDumpReader.headed(tapped, p.code, p.headers.get("content-type") ?? p.media, clock.now())
+      wireDumpReader.headed(tapped, p.code, p.headers.get("content-type") ?? "", clock.now())
       s.dump = tapped
     }
     if (redirected(s, p)) {
@@ -532,9 +532,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
       }
       return stop(s, refused)
     }
-    if (p.code == 200 && p.media == "application/json" && p.framed && (s.target.wire == "completions" || s.target.wire == "anthropic")) {
-      s.collectWhole = true
-    } else if (p.code != 200 || (s.target.wire != "ollamachat" && p.media != media(s.target.wire))) {
+    if (p.code != 200) {
       return stop(s, { kind: "protocol", message: `the provider answered ${p.code} ${p.media == "" ? "with no content type" : p.media}, which this wire does not read`, retryMs: -1 })
     }
     if (!s.collectWhole) {
@@ -903,15 +901,25 @@ function closeHttp(mut s: Http) uses network {
 }
 
 function pull(mut s: Stream, cap: int): Pull uses clock, network {
-  return pullHttp(s.http, cap)
+  const wire = s.target.wire
+  const mayReturnObject = wire == "completions" || wire == "anthropic"
+  const p = pullHttp(s.http, cap, media(wire), mayReturnObject)
+  if (p.code == 200 && mayReturnObject && p.media == "application/json") {
+    s.collectWhole = true
+  }
+  return p
 }
 
-function pullHttp(mut s: Http, cap: int): Pull uses clock, network {
+function pullHttp(mut s: Http, cap: int, expected: string = "", mayReturnObject: bool = false): Pull uses clock, network {
   const tls = s.tls
   if (tls != null) {
     let c = tls
     if (s.deadline != 0) {
       c.deadline = s.deadline
+    }
+    if (c.http.code == 0 && expected != "") {
+      c.http.expected = expected
+      c.http.mayReturnObject = mayReturnObject
     }
     const body = secureio.within(c, cap)
     s.tls = c
@@ -923,11 +931,15 @@ function pullHttp(mut s: Http, cap: int): Pull uses clock, network {
     if (s.deadline != 0) {
       c.deadline = s.deadline
     }
+    if (c.http.code == 0 && expected != "") {
+      c.http.expected = expected
+      c.http.mayReturnObject = mayReturnObject
+    }
     const body = loophttp.within(c, cap)
     s.loop = c
     return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http, c.code)
   }
-  return { body: [], messages: [], status: "", media: "", done: true, fault: "", error: "", code: 0, retry: "", framed: false, headers: new Map(), system: "" }
+  return { body: [], messages: [], status: "", media: "", done: true, fault: "", error: "", code: 0, retry: "", headers: new Map(), system: "" }
 }
 
 function silenceWatch(plan: SelfHosted, firstMs: int, now: int): Silence {
@@ -1128,7 +1140,7 @@ function quieten(mut s: Stream, given: int) {
 
 function view(body: int[], messages: events.Event[], status: string, done: bool, fault: string, error: string, http: httpwire.Response, system: string): Pull {
   const retry = http.headers.get("retry-after")
-  return { body: body, messages: messages, status: status, media: http.media, done: done, fault: fault, error: error, code: http.code, retry: retry == null ? "" : retry, framed: http.declared >= 0 || http.chunked == 1, headers: http.headers, system }
+  return { body: body, messages: messages, status: status, media: http.media, done: done, fault: fault, error: error, code: http.code, retry: retry == null ? "" : retry, headers: http.headers, system }
 }
 
 function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses clock, network, random {

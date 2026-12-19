@@ -19,6 +19,8 @@ type Response = {
   chunked: int,
   media: string,
   wanted: string,
+  expected?: string,
+  mayReturnObject?: bool,
   left: int,
   closing: bool,
   encodings: string[],
@@ -308,9 +310,26 @@ function feed(mut r: Response, data: int[]): int[] {
   return decoded(r, out)
 }
 
+function bodyForm(mut r: Response, data: int[]): int[] {
+  if (r.code == 200 && r.mayReturnObject == true) {
+    for (const byte of data) {
+      if (byte == 9 || byte == 10 || byte == 13 || byte == 32) {
+        continue
+      }
+      r.mayReturnObject = false
+      if (byte == 123) {
+        r.media = "application/json"
+        r.sse = false
+      }
+      break
+    }
+  }
+  return data
+}
+
 function decoded(mut r: Response, data: int[]): int[] {
   if (r.encodings.length == 0 || r.error != "") {
-    return data
+    return bodyForm(r, data)
   }
   if (data.length != 0) {
     r.packed.push(String.fromCharCode(...data))
@@ -325,7 +344,7 @@ function decoded(mut r: Response, data: int[]): int[] {
     r.done = false
     return []
   }
-  return bytes
+  return bodyForm(r, bytes)
 }
 
 function finish(mut r: Response): int[] {
@@ -545,8 +564,8 @@ function headed(mut r: Response) {
     r.room = LIMIT
     r.left = r.declared
     r.status = r.heading
-    if (r.code == 200 && r.media == "" && r.stage != END) {
-      r.media = r.wanted
+    if (r.code == 200 && r.stage != END) {
+      r.media = r.expected ?? (r.media == "" ? r.wanted : r.media)
     }
     r.sse = r.code == 200 && r.media == "text/event-stream"
     r.done = r.stage == END
@@ -634,11 +653,9 @@ function contentType(mut r: Response, value: int[]) {
       i = stop
     }
   }
-  if (!ok) {
-    r.error = r.media != "" ? "the response carries more than one Content-Type" : "the Content-Type is malformed"
-    return
+  if (ok) {
+    r.media = spell(value, 0, end, true)
   }
-  r.media = spell(value, 0, end, true)
 }
 
 function mentions(value: int[], word: string): bool {
