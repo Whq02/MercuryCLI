@@ -1,5 +1,6 @@
 const HOOK_LAYERS = ["user", "project", "local", "flag", "managed"]
 const CHECKOUT_LAYERS = ["project", "local"]
+const UNREADABLE = regex.compile("^settings file unreadable:\\s*", "")
 
 type LayeredHook = { event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource }
 
@@ -7,99 +8,134 @@ type HookSettingsReadError = { path: string, error: string }
 
 type Layer = { layer: string, path: string, map: json.Value, disabled: bool, managedOnly: bool, readError: HookSettingsReadError | null }
 
-type HooksSnapshot = { hooks: LayeredHook[], disabled: bool, managedOnly: bool, unreadErrors: HookSettingsReadError[], faults: string[] }
+type HooksSnapshot = { hooks: LayeredHook[], disabled: bool, managedOnly: bool, extensionsOnly: bool, untrustedCheckout: bool, skippedForTrust: int, unreadErrors: HookSettingsReadError[], faults: string[] }
 
 let snapshot: HooksSnapshot | null = null
 let stamp = ""
 
-function layerPaths(cwd: string): [string, string][] uses files, shell {
-  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
-  let out: [string, string][] = []
-  const user = settings.settingsPath()
-  if (user != null) {
-    out.push(["user", user])
+function layerOfSource(source: settingSources.SettingSource): string {
+  return match (source) {
+    "userSettings" => "user",
+    "projectSettings" => "project",
+    "localSettings" => "local",
+    "flagSettings" => "flag",
+    "policySettings" => "managed",
   }
-  out.push(["project", paths.join(style, cwd, ".quicksilver/settings.json")])
-  out.push(["local", paths.join(style, cwd, ".quicksilver/settings.local.json")])
-  return out
 }
 
-function stampOf(cwd: string): string uses files, shell {
+function stampNow(): string uses files, shell {
   let parts: string[] = []
-  for (const pair of layerPaths(cwd)) {
-    try {
-      const info = files.stat(pair[1])
-      parts.push(`${pair[1]}\u{0}${info.modified}\u{0}${info.size}`)
-    } catch (e: NotFound | Denied) {
-      parts.push(pair[1])
+  let watched: string[] = [managedPath.getManagedSettingsDropInDir()]
+  for (const source of settingSources.getLaunchSettingSources()) {
+    const path = settings.getSettingsFilePathForSource(source)
+    if (path != null) {
+      watched.push(path)
     }
   }
+  for (const path of watched) {
+    try {
+      const info = files.stat(path)
+      parts.push(`${path}\u{0}${info.modified}\u{0}${info.size}`)
+    } catch (e: NotFound | Denied) {
+      parts.push(path)
+    }
+  }
+  parts.push(trust.untrustedWorkspaceHeadless() ? "untrusted" : "trusted")
   return parts.join("\n")
 }
 
-function readLayer(layer: string, path: string): Layer uses files {
-  let text = ""
-  try {
-    text = files.read(path)
-  } catch (e: NotFound) {
-    return { layer, path, map: null, disabled: false, managedOnly: false, readError: null }
-  } catch (e: Denied) {
-    return { layer, path, map: null, disabled: false, managedOnly: false, readError: { path, error: `EACCES: permission denied, open '${path}'` } }
+function readErrorOf(errors: validation.ValidationError[], fallbackPath: string): HookSettingsReadError | null {
+  if (errors.length == 0) {
+    return null
   }
-  if (text.trim() == "") {
-    return { layer, path, map: null, disabled: false, managedOnly: false, readError: null }
+  let first = errors[0]
+  for (const error of errors) {
+    if (error.path == "") {
+      first = error
+      break
+    }
   }
-  const value = json.parse(text) catch (e) {
-    return { layer, path, map: null, disabled: false, managedOnly: false, readError: { path, error: "Invalid JSON" } }
-  }
-  if (value == null || value.kind != "map") {
-    return { layer, path, map: null, disabled: false, managedOnly: false, readError: { path, error: "Invalid JSON" } }
-  }
-  const events = value.map.get("events")
-  if (events == null || events.kind != "map") {
-    return { layer, path, map: null, disabled: false, managedOnly: false, readError: null }
-  }
-  const disabled = events.map.get("disabled")
-  const managedOnly = events.map.get("managedOnly")
-  const hooks = events.map.get("hooks")
-  return {
-    layer,
-    path,
-    map: hooks == null ? null : hooks,
-    disabled: disabled != null && disabled.kind == "bool" && disabled.bool,
-    managedOnly: managedOnly != null && managedOnly.kind == "bool" && managedOnly.bool,
-    readError: null,
-  }
+  return { path: first.file ?? fallbackPath, error: regex.replace(UNREADABLE, first.message, "") }
 }
 
-function computeSnapshot(cwd: string): HooksSnapshot uses files, shell {
+function flagOf(events: json.Value, key: string): bool {
+  const value = wirecore.at(events, key)
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function readLayers(): Layer[] uses files, shell {
   let layers: Layer[] = []
-  for (const pair of layerPaths(cwd)) {
-    layers.push(readLayer(pair[0], pair[1]))
+  for (const source of settingSources.getLaunchSettingSources()) {
+    const value = settings.getSettingsForSource(source)
+    const events = wirecore.at(value, "events")
+    const held = settingSources.isCheckoutSourceHeldForTrust(source)
+    const filePath = settings.getSettingsFilePathForSource(source)
+    let readError: HookSettingsReadError | null = null
+    if (value == null) {
+      if (source == "policySettings") {
+        readError = readErrorOf(settings.loadManagedFileSettings().errors, filePath ?? "managed-settings.json")
+      } else if (filePath != null) {
+        readError = readErrorOf(settings.parseSettingsFile(filePath).errors, filePath)
+      }
+    }
+    const layer = layerOfSource(source)
+    layers.push({ layer, path: filePath ?? layer, map: wirecore.at(events, "hooks"), disabled: flagOf(events, "disabled") && !held, managedOnly: flagOf(events, "managedOnly") && !held, readError })
   }
-  const disabledBelow = layers.some(layer => layer.disabled)
+  return layers
+}
+
+function entriesOf(reading: hookSchema.HooksMapReading, layer: string): LayeredHook[] {
+  let out: LayeredHook[] = []
+  for (const event of contract.hookEvents()) {
+    for (const entry of reading.hooks.get(event) ?? []) {
+      out.push({ event, entry, source: { kind: "settings", layer, name: "", id: "", root: "" } })
+    }
+  }
+  return out
+}
+
+function computeSnapshot(): HooksSnapshot uses files, shell {
+  const layers = readLayers()
+  let disabledByManaged = false
+  let managedOnly = false
+  let disabledBelow = false
+  for (const layer of layers) {
+    if (layer.layer == "managed") {
+      disabledByManaged = layer.disabled
+      managedOnly = layer.managedOnly
+    } else if (layer.disabled) {
+      disabledBelow = true
+    }
+  }
+  const extensionsOnly = extensionOnlyPolicy.isRestrictedToExtensionsOnly("hooks")
+  const untrustedCheckout = trust.untrustedWorkspaceHeadless()
   let hooks: LayeredHook[] = []
   let unreadErrors: HookSettingsReadError[] = []
   let faults: string[] = []
-  if (disabledBelow) {
-    return { hooks, disabled: false, managedOnly: true, unreadErrors, faults }
+  if (disabledByManaged) {
+    return { hooks, disabled: true, managedOnly: false, extensionsOnly, untrustedCheckout, skippedForTrust: 0, unreadErrors, faults }
   }
+  const keepOnlyManaged = managedOnly || disabledBelow || extensionsOnly
+  let skippedForTrust = 0
   for (const layer of layers) {
+    if (keepOnlyManaged && layer.layer != "managed") {
+      continue
+    }
+    const reading = hookSchema.readHooksMap(layer.map)
+    if (untrustedCheckout && CHECKOUT_LAYERS.includes(layer.layer)) {
+      skippedForTrust += entriesOf(reading, layer.layer).length
+      continue
+    }
     const readError = layer.readError
     if (readError != null && !unreadErrors.some(e => e.path == readError.path)) {
       unreadErrors.push(readError)
     }
-    const reading = hookSchema.readHooksMap(layer.map)
     for (const fault of reading.faults) {
       faults.push(`${layer.path}: ${fault}`)
     }
-    for (const event of contract.hookEvents()) {
-      for (const entry of reading.hooks.get(event) ?? []) {
-        hooks.push({ event, entry, source: { kind: "settings", layer: layer.layer, name: "", id: "", root: "" } })
-      }
-    }
+    hooks = hooks.concat(entriesOf(reading, layer.layer))
   }
-  return { hooks, disabled: false, managedOnly: false, unreadErrors, faults }
+  return { hooks, disabled: false, managedOnly: keepOnlyManaged, extensionsOnly, untrustedCheckout, skippedForTrust, unreadErrors, faults }
 }
 
 door function held(at: string): HooksSnapshot | null {
@@ -112,23 +148,22 @@ door function keep(at: string, fresh: HooksSnapshot) {
 }
 
 function hooksSnapshot(): HooksSnapshot uses files, shell {
-  const cwd = filesCwd.getOriginalCwd()
-  const at = stampOf(cwd)
+  const at = stampNow()
   const had = held(at)
   if (had != null) {
     return had
   }
-  const fresh = computeSnapshot(cwd)
+  const fresh = computeSnapshot()
   keep(at, fresh)
   return fresh
 }
 
 function captureHooksSnapshot() uses files, shell {
-  const cwd = filesCwd.getOriginalCwd()
-  keep(stampOf(cwd), computeSnapshot(cwd))
+  keep(stampNow(), computeSnapshot())
 }
 
 function refreshHooksSnapshot() uses files, shell {
+  settings.resetSettingsCache()
   captureHooksSnapshot()
 }
 
@@ -146,6 +181,14 @@ function hooksSettingsFaults(): string[] uses files, shell {
 
 function hooksDisabled(): bool uses files, shell {
   return hooksSnapshot().disabled
+}
+
+function hooksSkippedForTrustLine(): string | null uses files, shell {
+  const count = hooksSnapshot().skippedForTrust
+  if (count == 0) {
+    return null
+  }
+  return `hooks: this folder is not trusted, so ${count == 1 ? "its 1 project or local hook was" : `its ${count} project and local hooks were`} not loaded \u{2014} start Mercury here once and accept the trust card, and they run`
 }
 
 function managedHooksOnly(): bool uses files, shell {
