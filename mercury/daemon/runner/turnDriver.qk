@@ -157,7 +157,8 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   if (item.kind != "notification") {
     lineage.asked(item.text, clock.now())
   }
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, asked, item.kind == "prompt" ? item.id : "")
+  const id = item.kind == "prompt" ? item.id : item.kind == "shell" ? (item.id != "" ? item.id : uuid.randomUUID()) : ""
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, asked, id)
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   const cutWords = runnerPorts.cutWords()
@@ -169,6 +170,8 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     runnerRows.settled("failed", project.outcomeError(`The turn was cut: ${cutWords}`, "cut"), clock.now(), crew.working())
   } else if (status == 130 || runnerPorts.interrupted()) {
     runnerRows.settled("interrupted", null, clock.now(), crew.working())
+  } else if (item.kind == "shell" && ran != null) {
+    runnerRows.settled("completed", null, clock.now(), crew.working())
   } else {
     runnerRows.settled("failed", project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
   }

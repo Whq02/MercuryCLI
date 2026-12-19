@@ -76,6 +76,9 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
     timeout: p.effective, capAt: 0, stop: "", killedBy: "", pid: 0,
     verifyCwd: folder, verificationStart: verificationState.captureVerificationStart(input.command, folder, resolveOwner.processOwnerForLane(seat))
   })
+  if (processBashCommand.isOperatorCall(toolUseId)) {
+    runnerRows.shellTaskStarted(id, toolUseId, input.description == "" ? input.command : input.description, p.launched)
+  }
   shellProcess.begin(id)
   if (input.run_in_background) {
     let state = shellTaskState.glance(id)
