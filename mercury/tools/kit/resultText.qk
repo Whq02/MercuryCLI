@@ -47,3 +47,13 @@ function join(rows: Pair[], separator: string): Pair {
 function append(left: Pair, right: Pair): Pair {
   return { today: left.today + right.today, text: left.text + right.text }
 }
+
+type Words = string | Pair
+
+function pair(value: Words): Pair {
+  return typeof value == "string" ? data(value) : value
+}
+
+function compose(values: Words[], separator: string = ""): Pair {
+  return join(values.map(pair), separator)
+}

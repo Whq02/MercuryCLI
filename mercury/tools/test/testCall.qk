@@ -1,10 +1,10 @@
 type Anchor = { from: string, root: string, selection: string | null, outside: bool }
 
-type Operation = { result: string, outcome: dialog.ToolEffectOutcome, record: pythonTests.TestRunRecord | null, comparison: runComparison.RunComparison | null }
+type Operation = { result: string, modelResult?: string, outcome: dialog.ToolEffectOutcome, record: pythonTests.TestRunRecord | null, comparison: runComparison.RunComparison | null }
 
 type Cases = (passed: string[], failed: string[]) => void uses files, shell, clock, random, screen
 
-type TestOperation = { result: string, outcome: dialog.ToolEffectOutcome, record: pythonTests.TestRunRecord | null, check: json.Value }
+type TestOperation = { result: string, modelResult?: string, outcome: dialog.ToolEffectOutcome, record: pythonTests.TestRunRecord | null, check: json.Value }
 
 type Input = { op: string, framework?: string, path?: string, node?: string, changed?: bool, profile?: string, session?: string, file?: string, lines?: int[], runId?: string, baseline?: string, name?: string, example?: reproducers.BehaviourExample }
 
@@ -55,13 +55,19 @@ function ranIn(record: pythonTests.TestRunRecord, here: string): string uses fil
   return rel == null || rel.startsWith("..") || paths.isAbsolute(filesPath.style(), rel) ? ` (in ${there})` : ` (in ${rel.split("\\").join("/")}/)`
 }
 
-function summarize(record: pythonTests.TestRunRecord, here: string): string uses files {
+function summarize(record: pythonTests.TestRunRecord, here: string): resultText.Pair uses files {
   const c = record.counts
-  const counts = `${c.passed} passed \u{b7} ${c.failed} failed \u{b7} ${c.skipped} skipped \u{b7} ${c.errored} errored (${record.durationMs}ms, exit ${record.exitCode == null ? "null" : `${record.exitCode}`})`
+  const counts = resultText.format(testResultWords.COUNTS, [["passed", `${c.passed}`], ["failed", `${c.failed}`], ["skipped", `${c.skipped}`], ["errored", `${c.errored}`], ["ms", `${record.durationMs}`], ["exit", record.exitCode == null ? "null" : `${record.exitCode}`]])
   const verdict = record.verdict
   const noMatch = verdict == "no-match" || verdict == "zero-run"
   const note = record.verdictNote
-  const head = verdict == "zero-run" ? note ?? `test files found, the ${record.framework} lane ran 0` : noMatch ? `${record.framework} ${note ?? `no test matched ${record.selection}`}` : `${record.framework} ${record.selection} \u{2014} ${counts}`
+  let head = resultText.compose([`${record.framework} ${record.selection} — `, counts])
+  if (verdict == "zero-run") {
+    head = note == null ? resultText.format(testResultWords.ZERO, [["framework", `${record.framework}`]]) : resultText.data(note)
+  } else if (noMatch) {
+    const reason = note == null ? resultText.format(testResultWords.NO_MATCH, [["selection", record.selection]]) : resultText.data(note)
+    head = resultText.compose([`${record.framework} `, reason])
+  }
   let failures: string[] = []
   for (const x of record.cases) {
     if (failures.length >= 10) {
@@ -74,24 +80,19 @@ function summarize(record: pythonTests.TestRunRecord, here: string): string uses
     const said = (x.message ?? "").split("\n").filter(l => l.trim() != "")
     failures.push(`  ${x.id}${where}\n    ${said.slice(max(0, said.length - 2), said.length).join(" \u{b7} ").slice(0, 200)}`)
   }
-  let lines = [`ran: ${record.command.join(" ")}${ranIn(record, here)}`, head]
-  if (noMatch) {
-    lines.push(`counts: ${counts}`)
-  }
+  let lines: resultText.Pair[] = [resultText.format(testResultWords.RAN, [["command", record.command.join(" ")], ["where", ranIn(record, here)]]), head]
+  if (noMatch) lines.push(resultText.append(testResultWords.COUNT_LINE, counts))
   if (failures.length > 0) {
-    lines.push("failures:")
-    lines = lines.concat(failures)
+    lines.push(testResultWords.FAILURES)
+    lines = lines.concat(failures.map(resultText.data))
   }
-  if (note != null && note != "" && !noMatch) {
-    lines.push(`NOTE: ${note}`)
-  }
+  if (note != null && note != "" && !noMatch) lines.push(resultText.format(testResultWords.NOTE, [["note", note]]))
   const diagnostics = record.diagnosticsNote
-  if (diagnostics != null && diagnostics != "") {
-    lines.push(`diagnostics: ${diagnostics}`)
-  }
+  if (diagnostics != null && diagnostics != "") lines.push(resultText.format(testResultWords.DIAGNOSTICS, [["note", diagnostics]]))
   const artifact = record.outputArtifactRef
-  lines.push(`record: mercury://test/run/${record.id}${artifact != null && artifact != "" ? ` \u{b7} full output: ${artifact}` : ""}`)
-  return lines.join("\n")
+  const ref = resultText.format(testResultWords.RECORD, [["id", record.id]])
+  lines.push(artifact != null && artifact != "" ? resultText.append(ref, resultText.format(testResultWords.OUTPUT, [["ref", artifact]])) : ref)
+  return resultText.join(lines, "\n")
 }
 
 function outcomeOf(record: pythonTests.TestRunRecord, ran: dialog.ToolEffectOutcome): dialog.ToolEffectOutcome {
@@ -116,21 +117,23 @@ function subPackageList(packages: projectRunners.SubPackage[]): string {
   }).join(", ")
 }
 
-function subPackageWords(packages: projectRunners.SubPackage[], runner: string | null, anchor: Anchor): string {
-  return runner != null ? `${runner} is declared in more than one package below ${anchor.outside ? anchor.root : "this root"} \u{2014} ${subPackageList(packages)} \u{2014} run from the package` : `${projectNoun(anchor)} declares its manifests one level down \u{2014} ${subPackageList(packages)} \u{2014} pass framework: to pick one, or run from the package`
+function subPackageWords(packages: projectRunners.SubPackage[], runner: string | null, anchor: Anchor): resultText.Pair {
+  const names = subPackageList(packages)
+  if (runner == null) return resultText.format(testResultWords.SUBDIRECTORY, [["root", projectNoun(anchor)], ["list", names]])
+  return resultText.format(testResultWords.SUBPACKAGES, [["root", anchor.outside ? anchor.root : "this root"], ["runner", runner], ["list", names]])
 }
 
-function runnerMissingWords(runner: string, below: projectRunners.SubPackage[] | null, anchor: Anchor): string uses files, shell {
+function runnerMissingWords(runner: string, below: projectRunners.SubPackage[] | null, anchor: Anchor): resultText.Pair uses files, shell {
   const found = projectRunners.discoverRunnerProfiles(anchor.from)
   const manifestError = found.manifestError
   const note = manifestError != null ? ` \u{2014} ${manifestError}` : ""
   const here = found.profiles.length > 0 ? ` \u{2014} discovered: ${found.profiles.map(p => `${p.runner}/${p.kind}`).join(", ")}` : ""
   const under = below != null ? ` \u{2014} one level down: ${subPackageList(below)}` : ""
-  return `no ${runner} test profile in ${projectNoun(anchor)}'s manifests${note}${here}${under}`
+  return resultText.format(testResultWords.MISSING_PROFILE, [["runner", runner], ["root", projectNoun(anchor)], ["note", note], ["here", here], ["under", under]])
 }
 
-function ambiguousWords(options: string[], anchor: Anchor): string {
-  return `${projectNoun(anchor)} declares multiple test runners: ${options.join(", ")} \u{2014} pass framework: to pick one`
+function ambiguousWords(options: string[], anchor: Anchor): resultText.Pair {
+  return resultText.format(testResultWords.AMBIGUOUS, [["root", projectNoun(anchor)], ["options", options.join(", ")]])
 }
 
 function latestRunHere(from: string): pythonTests.TestRunRecord | null uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
@@ -162,9 +165,9 @@ function runHere(id: string, from: string): pythonTests.TestRunRecord | null use
   return null
 }
 
-function noRunWords(from: string): string uses files, shell, clock, random, screen {
+function noRunWords(from: string): resultText.Pair uses files, shell, clock, random, screen {
   const runs = pythonTests.listRuns(from)
-  return runs.length > 0 ? `no such run. recent: ${runs.map(r => r.id).slice(0, 8).join(", ")}` : "no recorded test runs yet \u{2014} op:\"run\" first"
+  return runs.length > 0 ? resultText.format(testResultWords.RECENT, [["ids", runs.map(r => r.id).slice(0, 8).join(", ")]]) : testResultWords.NO_RUN
 }
 
 function pinned(input: Input, anchor: Anchor, root: string): Map<string, string> uses files, shell, clock, random, screen {
@@ -210,24 +213,30 @@ function provenanceOf(input: Input, anchor: Anchor, seat: string, cases: Cases):
   }
 }
 
-function failedOp(result: string): Operation {
-  return { result, outcome: "failed", record: null, comparison: null }
+function failedOp(words: resultText.Words): Operation {
+  return said(words, "failed")
 }
 
-function said(result: string, outcome: dialog.ToolEffectOutcome): Operation {
-  return { result, outcome, record: null, comparison: null }
+function said(value: resultText.Words, outcome: dialog.ToolEffectOutcome): Operation {
+  const words = resultText.pair(value)
+  return { result: words.today, modelResult: resultText.changed(words.today, words.text), outcome, record: null, comparison: null }
 }
 
 function recorded(record: pythonTests.TestRunRecord, here: string, outcome: dialog.ToolEffectOutcome, suffix: string): Operation uses files {
-  return { result: `${summarize(record, here)}${suffix}`, outcome, record, comparison: null }
+  const body = summarize(record, here)
+  return { ...said(resultText.append(body, resultText.data(suffix)), outcome), record }
+}
+
+function unavailable(label: string, reason: string, remedy: string): Operation {
+  return failedOp(resultText.format(testResultWords.UNAVAILABLE, [["label", label], ["reason", reason], ["remedy", remedy]]))
 }
 
 function runnerOutcome(out: projectRunners.RunnerRunOutcome, here: string, label: string): Operation uses files {
   switch (out.state) {
     case "unavailable":
-      return failedOp(`${label} unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+      return unavailable(label, out.reason, out.remedy)
     case "stale-profile":
-      return failedOp(label == "rerun" ? `rerun unavailable: ${out.reason}` : `stale profile: ${out.reason}`)
+      return failedOp(resultText.format(label == "rerun" ? testResultWords.RERUN : testResultWords.STALE, [["reason", out.reason]]))
     case "ok":
       return recorded(out.record, here, outcomeOf(out.record, runnerRan(out.record)), "")
   }
@@ -246,15 +255,15 @@ function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.Runne
     })
     const manifestError = found.manifestError
     if (lines.length == 0) {
-      return said(manifestError ?? `no runner profiles discovered from ${projectNoun(anchor)}'s manifests`, "no-change")
+      return said(manifestError == null ? resultText.format(testResultWords.NONE, [["root", projectNoun(anchor)]]) : resultText.data(manifestError), "no-change")
     }
     const heading = where == null ? "manifest-driven" : below != null && !anchor.outside ? `one level down, in ${where}` : `in ${where}`
-    return said(`runner profiles (${heading}):\n${lines.join("\n")}${manifestError != null ? `\n${manifestError}` : ""}`, "no-change")
+      return said(resultText.compose([resultText.format(testResultWords.PROFILES, [["heading", heading]]), lines.join("\n"), manifestError != null ? `\n${manifestError}` : ""]), "no-change")
   }
   if (input.changed == true) {
     const sel = projectRunners.changedRunnerSelection(profile)
     if (sel.state == "unavailable") {
-      return failedOp(`changed-file selection unavailable: ${sel.reason}\nremedy: ${sel.remedy}`)
+      return unavailable("changed-file selection", sel.reason, sel.remedy)
     }
     return runnerOutcome(projectRunners.runRunnerProfile("", profile, { from: anchor.from, argvOverride: sel.argv, selectionLabel: sel.label, provenance, seat }), here, "test run")
   }
@@ -273,7 +282,7 @@ function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.Runne
 function pythonOutcome(out: pythonTests.TestRunOutcome, here: string, explicit: string | null, from: string): Operation uses files, shell, clock {
   switch (out.state) {
     case "unavailable":
-      return failedOp(`test run unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+      return unavailable("test run", out.reason, out.remedy)
     case "ok":
       return recorded(out.record, here, outcomeOf(out.record, pythonRan(out.record)), fallbackNoteSuffix(explicit, out.record.framework, from, out.record.verdict == null ? "" : `${out.record.verdict}`, null))
   }
@@ -300,10 +309,12 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
     const manifestError = found.manifestError
     const profile = found.profiles.find(p => p.id == profileId)
     if (profile == null) {
-      return failedOp(`no runner profile '${profileId}' in the current discovery${manifestError != null ? ` \u{2014} ${manifestError}` : ""}${found.profiles.length > 0 ? ` \u{2014} discovered: ${found.profiles.map(p => `${p.id} [${p.runner}/${p.kind}]`).join(", ")}` : ""}`)
+      const missing = resultText.format(testResultWords.UNKNOWN, [["id", profileId]])
+      const known = found.profiles.length > 0 ? resultText.format(testResultWords.DISCOVERED, [["profiles", found.profiles.map(p => `${p.id} [${p.runner}/${p.kind}]`).join(", ")]]) : resultText.data("")
+      return failedOp(resultText.compose([missing, manifestError != null ? ` — ${manifestError}` : "", known]))
     }
     if (profile.kind != "test") {
-      return failedOp(`profile '${profileId}' is a ${profile.kind} profile \u{2014} run builds/checks with the Launch tool`)
+      return failedOp(resultText.format(testResultWords.BUILD, [["id", profileId], ["kind", `${profile.kind}`]]))
     }
     return runRunnerOp(input, anchor, profile, provenance, here, seat)
   }
@@ -338,9 +349,9 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       const out = projectRunners.rerunRunnerFailures(latest, anchor.from, provenance, seat)
       switch (out.state) {
         case "unavailable":
-          return failedOp(`rerun unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+          return unavailable("rerun", out.reason, out.remedy)
         case "stale-profile":
-          return failedOp(`rerun unavailable: ${out.reason}`)
+          return failedOp(resultText.format(testResultWords.RERUN, [["reason", out.reason]]))
         case "ok":
           return recorded(out.record, here, outcomeOf(out.record, out.record.counts.failed == 0 && out.record.exitCode == 0 ? "succeeded" : "failed"), "")
       }
@@ -351,18 +362,23 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
     case "discover": {
       const out = pythonTests.discoverPythonTests(anchor.from, explicit, seat)
       if (out.state != "ok") {
-        return failedOp(`test discovery unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+        return unavailable("test discovery", out.reason, out.remedy)
       }
       const shown = out.tests.slice(0, 100)
       const truncated = out.truncated ?? 0
-      let text = `${out.framework}: ${out.tests.length} test(s)${truncated > 0 ? ` (+${truncated} truncated)` : ""}${anchor.outside ? ` \u{2014} in ${pythonProject.findPythonProjectRoot(anchor.from).root}` : ""}`
-      text += fallbackNoteSuffix(input.framework ?? null, out.framework, anchor.from, "", out.uncollected ?? [])
+      let lines: resultText.Words[] = [resultText.format(testResultWords.DISCOVERY, [["framework", `${out.framework}`], ["count", `${out.tests.length}`]])]
+      if (truncated > 0) lines.push(resultText.format(testResultWords.TRUNCATED, [["count", `${truncated}`]]))
+      if (anchor.outside) lines.push(` — in ${pythonProject.findPythonProjectRoot(anchor.from).root}`)
+      lines.push(fallbackNoteSuffix(input.framework ?? null, out.framework, anchor.from, "", out.uncollected ?? []))
       if (out.collectErrors.length > 0) {
-        text += `\ncollect errors:\n${out.collectErrors.map(e => `  ${e}`).join("\n")}`
+        lines.push(testResultWords.ERRORS)
+        lines.push(out.collectErrors.map(e => `  ${e}`).join("\n"))
       }
       if (shown.length > 0) {
-        text += `\n${shown.join("\n")}${out.tests.length > shown.length ? `\n(+${out.tests.length - shown.length} more)` : ""}`
+        lines.push(`\n${shown.join("\n")}`)
+        if (out.tests.length > shown.length) lines.push(resultText.format(testResultWords.MORE, [["count", `${out.tests.length - shown.length}`]]))
       }
+      const text = resultText.compose(lines)
       return said(text, "no-change")
     }
     case "run": {
@@ -370,11 +386,11 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
         const read = observe.gitStatus(anchor.from)
         const status = read.status
         if (status == null) {
-          return failedOp(`changed-file selection unavailable: ${read.unavailable?.note ?? ""}`)
+          return failedOp(resultText.format(testResultWords.CHANGED, [["reason", read.unavailable?.note ?? ""]]))
         }
         const testFiles = status.files.map(f => f.path).filter(p => regex.test(PYTHON_TEST_FILE, p))
         if (testFiles.length == 0) {
-          return said(prompts.TEST_NO_CHANGED_PYTHON, "no-change")
+          return said(testResultWords.NO_CHANGED, "no-change")
         }
         let opts: pythonTests.RunOptions = { from: anchor.from, selection: testFiles, selectionLabel: `changed (${testFiles.length} file(s))`, provenance, seat }
         if (explicit != null) {
@@ -397,7 +413,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
         case "nothing-to-rerun":
           return said(out.note, "no-change")
         case "unavailable":
-          return failedOp(`rerun unavailable: ${out.reason}\nremedy: ${out.remedy}`)
+          return unavailable("rerun", out.reason, out.remedy)
         case "ok":
           return recorded(out.record, here, outcomeOf(out.record, pythonRan(out.record)), "")
       }
@@ -410,7 +426,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
       if (record == null) {
         return said(noRunWords(anchor.from), "no-change")
       }
-      return { result: summarize(record, here), outcome: "no-change", record, comparison: null }
+      return recorded(record, here, "no-change", "")
     }
   }
 }
@@ -423,8 +439,8 @@ const DEBUGGER_WORDS: Map<string, string> = { python: "Python debugger (debugpy)
 
 const DEBUG_SPLIT = " \u{2014} "
 
-function debuggerMissingLine(debuggerMissing: string, remedy: string): string {
-  return `no ${debuggerMissing} on this machine \u{2014} ${remedy}; the test ran without a stop`
+function debuggerMissingLine(debuggerMissing: string, remedy: string): resultText.Pair {
+  return resultText.format(testResultWords.NO_DEBUG, [["debugger", debuggerMissing], ["remedy", remedy]])
 }
 
 function adapterUnavailable(message: string): Missing | null {
@@ -457,23 +473,24 @@ function lineSpecs(lines: int[]): dapClient.BreakSpec[] {
   return lines.map(line => ({ line, condition: null, hitCondition: null, logMessage: null }))
 }
 
-function stopState(stop: dapSessions.StopOutcome, labelled: bool): string {
+function stopState(stop: dapSessions.StopOutcome, labelled: bool): resultText.Pair {
   if (stop.state == "stopped") {
-    return `stopped${labelled ? ` in '${stop.label}'` : ""} \u{2014} reason ${stop.reason}${stop.threadId >= 0 ? `, threadId ${stop.threadId}` : ""}`
+    return resultText.format(testResultWords.PAUSE, [["label", labelled ? ` in '${stop.label}'` : ""], ["reason", stop.reason], ["thread", stop.threadId >= 0 ? `, threadId ${stop.threadId}` : ""]])
   }
   if (stop.state == "terminated") {
-    return `debuggee terminated before any stop (${stop.ended}) \u{2014} the test may have run to completion`
+    return resultText.format(testResultWords.TERMINATED, [["ended", `${stop.ended}`]])
   }
-  return "still running (no stop within 20s) \u{2014} inspect with the Debug tool"
+  return testResultWords.RUNNING
 }
 
-function continueWords(session: string): string {
-  return `continue with the Debug tool (op:"stack"/"scopes"/"variables"/"continue"; finish with op:"disconnect", session "${session}")`
+function continueWords(session: string): resultText.Pair {
+  return resultText.format(testResultWords.CONTINUE, [["session", session]])
 }
 
 function ranWithoutStop(input: Input, here: string, seat: string, missing: Missing): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
   const ran = runOp({ ...input, op: "run" }, here, seat, (_passed, _failed) => {})
-  return { ...ran, result: `${debuggerMissingLine(missing.debuggerMissing, missing.remedy)}\n${ran.result}` }
+  const before = debuggerMissingLine(missing.debuggerMissing, missing.remedy)
+  return { ...ran, result: `${before.today}\n${ran.result}`, modelResult: `${before.text}\n${ran.modelResult ?? ran.result}` }
 }
 
 function launchRunnerDebug(plan: RunnerDebugPlan, input: Input, here: string, seat: string): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
@@ -495,10 +512,11 @@ function launchRunnerDebug(plan: RunnerDebugPlan, input: Input, here: string, se
   const created = dapActor.createSession(spec, seat)
   if (!created.ok) {
     const missing = adapterUnavailable(created.error)
-    return missing != null ? ranWithoutStop(input, here, seat, missing) : failedOp(`debug unavailable: ${created.error}`)
+    return missing != null ? ranWithoutStop(input, here, seat, missing) : failedOp(resultText.format(testResultWords.DEBUG_ERROR, [["error", created.error]]))
   }
   const stopped = dapActor.waitForStopOutcome(debugOwner(seat), session, 20000, seat)
-  return { result: `debugging ${input.node ?? ""} (${plan.runner}) in Debug session '${session}': ${stopState(stopped, true)}${stopped.state == "stopped" ? `\n${plan.note}` : ""}\n${continueWords(session)}`, outcome: stopped.state == "terminated" ? "failed" : "succeeded", record: null, comparison: null }
+  const head = resultText.format(testResultWords.DEBUG, [["node", input.node ?? ""], ["framework", plan.runner], ["session", session]])
+  return said(resultText.compose([head, stopState(stopped, true), stopped.state == "stopped" ? `\n${plan.note}` : "", "\n", continueWords(session)]), stopped.state == "terminated" ? "failed" : "succeeded")
 }
 
 function sessionDebug(input: Input, here: string, seat: string, adapterKey: string, program: string, runtimeArgs: string[] | null, cwd: string, framework: string, labelled: bool): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
@@ -516,16 +534,17 @@ function sessionDebug(input: Input, here: string, seat: string, adapterKey: stri
   const created = dapActor.createSession(spec, seat)
   if (!created.ok) {
     const missing = adapterUnavailable(created.error)
-    return missing != null ? ranWithoutStop(input, here, seat, missing) : failedOp(`debug unavailable: ${created.error}`)
+    return missing != null ? ranWithoutStop(input, here, seat, missing) : failedOp(resultText.format(testResultWords.DEBUG_ERROR, [["error", created.error]]))
   }
   const stopped = dapActor.waitForStopOutcome(debugOwner(seat), session, 20000, seat)
-  return { result: `debugging ${input.node ?? ""} (${framework}) in Debug session '${session}': ${stopState(stopped, labelled)}\n${continueWords(session)}`, outcome: "succeeded", record: null, comparison: null }
+  const head = resultText.format(testResultWords.DEBUG, [["node", input.node ?? ""], ["framework", framework], ["session", session]])
+  return said(resultText.compose([head, stopState(stopped, labelled), "\n", continueWords(session)]), "succeeded")
 }
 
 function debugOp(input: Input, anchor: Anchor, here: string, seat: string, framework: string): Operation uses files, shell, clock, random, screen, network fails pythonTests.TestRecordFault {
   const node = input.node ?? ""
   if (node == "") {
-    return failedOp("debug needs node (the test id to debug)")
+    return failedOp(testResultWords.DEBUG_NODE)
   }
   const lane = projectRunners.resolveTestLane(anchor.from, framework)
   switch (lane.lane) {
@@ -543,7 +562,7 @@ function debugOp(input: Input, anchor: Anchor, here: string, seat: string, frame
         const shim = testDebugPlans.buildNodeRunnerDebugShim(runner, node, anchor.from)
         switch (shim.state) {
           case "unavailable":
-            return failedOp(`debug unavailable: ${shim.reason}\nremedy: ${shim.remedy}`)
+            return unavailable("debug", shim.reason, shim.remedy)
           case "ok":
             return launchRunnerDebug({ runner, adapterKey: "js", program: shim.program, args: shim.args, cwd: shim.cwd, stop: shim.stop ?? null, note: shim.note, launchExtras: null }, input, here, seat)
         }
@@ -553,7 +572,7 @@ function debugOp(input: Input, anchor: Anchor, here: string, seat: string, frame
         switch (plan.state) {
           case "unavailable": {
             const missing = plan.debuggerMissing
-            return missing != null ? ranWithoutStop(input, here, seat, { debuggerMissing: missing, remedy: plan.remedy }) : failedOp(`debug unavailable: ${plan.reason}\nremedy: ${plan.remedy}`)
+            return missing != null ? ranWithoutStop(input, here, seat, { debuggerMissing: missing, remedy: plan.remedy }) : unavailable("debug", plan.reason, plan.remedy)
           }
           case "ok": {
             let extras: Map<string, json.Value> = new Map()
@@ -567,7 +586,7 @@ function debugOp(input: Input, anchor: Anchor, here: string, seat: string, frame
         switch (plan.state) {
           case "unavailable": {
             const missing = plan.debuggerMissing
-            return missing != null ? ranWithoutStop(input, here, seat, { debuggerMissing: missing, remedy: plan.remedy }) : failedOp(`debug unavailable: ${plan.reason}\nremedy: ${plan.remedy}`)
+            return missing != null ? ranWithoutStop(input, here, seat, { debuggerMissing: missing, remedy: plan.remedy }) : unavailable("debug", plan.reason, plan.remedy)
           }
           case "ok":
             return launchRunnerDebug({ runner: "cargo", adapterKey: plan.adapterKey, program: plan.program, args: plan.args, cwd: plan.cwd, stop: plan.stop ?? null, note: plan.note, launchExtras: null }, input, here, seat)
@@ -576,7 +595,7 @@ function debugOp(input: Input, anchor: Anchor, here: string, seat: string, frame
       const shim = projectRunners.buildNodeTestDebugShim(node, anchor.from)
       switch (shim.state) {
         case "unavailable":
-          return failedOp(`debug unavailable: ${shim.reason}\nremedy: ${shim.remedy}`)
+          return unavailable("debug", shim.reason, shim.remedy)
         case "ok":
           return sessionDebug(input, here, seat, "js", shim.program, shim.runtimeArgs, shim.cwd, "node-test", true)
       }
@@ -585,7 +604,7 @@ function debugOp(input: Input, anchor: Anchor, here: string, seat: string, frame
       const shim = pythonTests.buildDebugTestShim(node, anchor.from, pythonFramework(input.framework ?? null))
       switch (shim.state) {
         case "unavailable":
-          return failedOp(`debug unavailable: ${shim.reason}\nremedy: ${shim.remedy}`)
+          return unavailable("debug", shim.reason, shim.remedy)
         case "ok":
           return sessionDebug(input, here, seat, "python", shim.program, null, shim.cwd, `${shim.framework}`, false)
       }
@@ -593,14 +612,14 @@ function debugOp(input: Input, anchor: Anchor, here: string, seat: string, frame
   }
 }
 
-const NO_EXAMPLE = "reproduce requires example (module, call, expected)"
+
 
 const FRAMEWORK_TEST_FILE = regex.compile("\\.(?:test|spec)\\.[cm]?[jt]sx?\\z", "")
 const PACKAGE_LINE = regex.compile("^\\s*\\[package\\]", "m")
 
-type Road = { kind: "writer", writer: reproducers.ReproducerWriter } | { kind: "native", runner: nativeReproducers.NativeRunner, root: string } | { kind: "refused", words: string }
+type Road = { kind: "writer", writer: reproducers.ReproducerWriter } | { kind: "native", runner: nativeReproducers.NativeRunner, root: string } | { kind: "refused", words: resultText.Words }
 
-type Draft = { file: string, lane: string, writer: reproducers.ReproducerWriter | null, runner: nativeReproducers.NativeRunner | null, root: string, roadRoot: string, test: string, manifest: string, refused: string }
+type Draft = { file: string, lane: string, writer: reproducers.ReproducerWriter | null, runner: nativeReproducers.NativeRunner | null, root: string, roadRoot: string, test: string, manifest: string, refused: string, modelRefused?: string }
 
 function sourceNoun(kind: reproducers.SourceKind): string {
   switch (kind) {
@@ -669,7 +688,7 @@ function shownPath(file: string, here: string): string uses files {
 
 function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework: string | null, here: string): Road uses files, shell {
   const lane = projectRunners.resolveTestLane(anchor.from, framework ?? "")
-  const under = (runner: string) => `tests of ${projectNoun(anchor)} run under ${runner}: ${sourceNoun(kind)} needs ${sourceWanted(kind)} here and on its runs`
+  const under = (runner: string) => resultText.format(testResultWords.UNDER, [["root", projectNoun(anchor)], ["runner", runner], ["source", sourceNoun(kind)], ["wanted", sourceWanted(kind)]])
   switch (lane.lane) {
     case "manifest-error":
       return { kind: "refused", words: lane.error }
@@ -712,7 +731,7 @@ function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework:
   const manifest = manifestOf(kind)
   const root = projectRunners.findRunnerRoot(anchor.from)
   if (root == null || !folders.exists(paths.join(filesPath.style(), root, manifest))) {
-    return { kind: "refused", words: `no ${manifest} at or above ${shownPath(anchor.from, here)}: the Test tool runs ${manifestRuns(kind)}` }
+    return { kind: "refused", words: resultText.format(testResultWords.MANIFEST, [["manifest", manifest], ["dir", shownPath(anchor.from, here)], ["command", manifestRuns(kind)]]) }
   }
   if (lane.lane == "runner") {
     return { kind: "refused", words: under(lane.profile.runner) }
@@ -752,8 +771,8 @@ function jestSpec(spec: reproducers.ReproducerSpec, module: string): reproducers
   return { ...spec, esm: wirecore.text(pkg, "type") == "module", jestGlobals: named(deps) || named(dev) }
 }
 
-function namelessWords(title: string): string {
-  return `name '${title}' has no letter or digit to name a test by`
+function namelessWords(title: string): resultText.Pair {
+  return resultText.format(testResultWords.NO_NAME, [["title", title]])
 }
 
 function folderAt(path: string): bool uses files {
@@ -774,8 +793,9 @@ function keptFolder(root: string, dirs: string[]): string | null uses files {
   return null
 }
 
-function refusedDraft(words: string): Draft {
-  return { file: "", lane: "", writer: null, runner: null, root: "", roadRoot: "", test: "", manifest: "", refused: words }
+function refusedDraft(value: resultText.Words): Draft {
+  const words = resultText.pair(value)
+  return { file: "", lane: "", writer: null, runner: null, root: "", roadRoot: "", test: "", manifest: "", refused: words.today, modelRefused: words.text }
 }
 
 function writerDraft(writer: reproducers.ReproducerWriter, input: Input, module: string, title: string, here: string): Draft uses files, shell {
@@ -803,7 +823,7 @@ function writerDraft(writer: reproducers.ReproducerWriter, input: Input, module:
   const file = path != null ? filesPath.expandPath(path, here) : paths.join(filesPath.style(), home, fileName)
   const extension = reproducers.reproducerExtension(writer, module)
   if (!file.endsWith(extension)) {
-    return refusedDraft(`${shownPath(file, here)} cannot hold it: reproduce writes ${writerHolds(writer)}${framed ? ` of ${paths.basename(filesPath.style(), module)}` : ""}, a ${extension} file`)
+    return refusedDraft(resultText.format(testResultWords.WRITER, [["file", shownPath(file, here)], ["what", writerHolds(writer)], ["module", framed ? ` of ${paths.basename(filesPath.style(), module)}` : ""], ["extension", extension]]))
   }
   return { file, lane: writerLane(writer), writer, runner: null, root: "", roadRoot: "", test: "", manifest: "", refused: "" }
 }
@@ -814,17 +834,17 @@ function nativeDraft(runner: nativeReproducers.NativeRunner, roadRoot: string, i
   const holder = runner == "go" ? "module" : "package"
   const root = nearestHolding(paths.dirname(filesPath.style(), module), manifest)
   if (root == null) {
-    return refusedDraft(`no ${manifest} at or above ${shownPath(module, here)}: ${command} runs from a ${holder}`)
+    return refusedDraft(resultText.format(testResultWords.NATIVE, [["manifest", manifest], ["dir", shownPath(module, here)], ["command", command], ["holder", holder]]))
   }
   let workspace = false
   if (runner == "cargo" && isUnder(root, roadRoot)) {
     const text = files.read(paths.join(filesPath.style(), roadRoot, manifest)) catch (e: files.NotFound | files.Denied) {
-      return refusedDraft(`no ${manifest} at or above ${shownPath(module, here)}: ${command} runs from a ${holder}`)
+      return refusedDraft(resultText.format(testResultWords.NATIVE, [["manifest", manifest], ["dir", shownPath(module, here)], ["command", command], ["holder", holder]]))
     }
     workspace = !regex.test(PACKAGE_LINE, text)
   }
   if (paths.normalize(filesPath.style(), root) != paths.normalize(filesPath.style(), roadRoot) && !workspace) {
-    return refusedDraft(`${shownPath(module, here)} is in the ${holder} at ${shownPath(root, here)}, which ${command} from ${shownPath(roadRoot, here)} does not reach: run from that ${holder}`)
+    return refusedDraft(resultText.format(testResultWords.HOLDER, [["file", shownPath(module, here)], ["holder", holder], ["root", shownPath(root, here)], ["command", command], ["dir", shownPath(roadRoot, here)]]))
   }
   const test = nativeReproducers.nativeTestName(runner, title)
   const path = input.path
@@ -835,27 +855,28 @@ function nativeDraft(runner: nativeReproducers.NativeRunner, roadRoot: string, i
   return { file, lane: command, writer: null, runner, root, roadRoot, test, manifest, refused: "" }
 }
 
-function unwritten(words: string, use: tool.Use, startedAt: int): dialog.Part uses clock {
-  const result = `${words} \u{2014} nothing was written`
+function unwritten(words: resultText.Words, use: tool.Use, startedAt: int): dialog.Part uses clock {
+  const answer = resultText.compose([words, testResultWords.UNWRITTEN])
+  const result = answer.today
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", "reproduce")
   fields.set("result", result)
   fields.set("outcome", "failed")
-  return { ...tool.answer(use, result), toolUseResult: { kind: "map", map: fields }, effect: { outcome: "failed", operation: "test.reproduce", changedPaths: [], evidence: result.slice(0, 160), startedAt, completedAt: clock.now() } }
+  return { ...dialog.result(use.id, result, false, resultText.changed(result, answer.text)), toolUseResult: { kind: "map", map: fields }, effect: { outcome: "failed", operation: "test.reproduce", changedPaths: [], evidence: result.slice(0, 160), startedAt, completedAt: clock.now() } }
 }
 
 function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const example = input.example
   if (example == null) {
-    return unwritten(NO_EXAMPLE, use, startedAt)
+    return unwritten(testResultWords.NO_EXAMPLE, use, startedAt)
   }
   const module = filesPath.expandPath(example.module, here)
   if (!folders.exists(module) || folderAt(module)) {
-    return unwritten(`no source file at ${example.module}`, use, startedAt)
+    return unwritten(resultText.format(testResultWords.MISSING_MODULE, [["module", example.module]]), use, startedAt)
   }
   const kind = reproducers.sourceKind(module)
   if (kind == null) {
-    return unwritten(`reproduce writes tests of Python, JavaScript, TypeScript, Go and Rust sources, and ${example.module} is not a .py, .js/.mjs/.cjs/.ts/.mts/.cts, .go or .rs file`, use, startedAt)
+    return unwritten(resultText.format(testResultWords.WRONG_SOURCE, [["module", example.module]]), use, startedAt)
   }
   const named = (input.name ?? "").trim()
   const title = named != "" ? named : reproducers.defaultReproducerName(example)
@@ -871,10 +892,10 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
       draft = nativeDraft(road.runner, road.root, input, module, title, here)
   }
   if (draft.refused != "") {
-    return unwritten(draft.refused, use, startedAt)
+    return unwritten({ today: draft.refused, text: draft.modelRefused ?? draft.refused }, use, startedAt)
   }
   if (folders.exists(draft.file)) {
-    return unwritten(`${shownPath(draft.file, here)} exists and reproduce only creates a file: pass path or name for another one`, use, startedAt)
+    return unwritten(resultText.format(testResultWords.EXISTS, [["file", shownPath(draft.file, here)]]), use, startedAt)
   }
   let proposal: reproducers.Proposal = { content: "", refused: "" }
   const writer = draft.writer
@@ -940,28 +961,29 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
   for (const pair of selector) {
     callFields.set(pair[0], pair[1])
   }
-  let pending = ""
+  let pending = resultText.data("")
   if (writer == "node-test" && (profile == null || profile.runner != "node-test")) {
-    pending = " once the package has a node --test profile (a \"test\": \"node --test\" script, or *.test.* files under test/, tests/, src/ or the root)"
+    pending = testResultWords.PROFILE
   } else if (profile != null) {
     const availability = profile.availability
     if (availability.state == "unavailable") {
-      pending = ` once it can run: ${availability.reason} (${availability.remedy})`
+      pending = resultText.format(testResultWords.PENDING, [["reason", availability.reason], ["remedy", availability.remedy]])
     }
   }
   const observed = example.observed
-  const result = [
-    `reproducer ${outcomeOfWrite != null && wirecore.text(outcomeOfWrite, "type") == "create" ? "written" : "in place"}: ${path} (${draft.lane})`,
-    `exercises: ${reproducers.exerciseWords(example)} from ${shownPath(module, here)}; expected: it ${reproducers.behaviourWords(example.expected)}${observed != null ? `; reported: it ${reproducers.behaviourWords(observed)}` : ""}`,
-    `run: Test ${json.stringify({ kind: "map", map: callFields })}${pending}`,
-    "two recorded runs of it on different trees: Test {\"op\":\"compare\"}"
-  ].join("\n")
+  const created = outcomeOfWrite != null && wirecore.text(outcomeOfWrite, "type") == "create"
+  const head = resultText.format(created ? testResultWords.CREATED : testResultWords.IN_PLACE, [["path", path], ["lane", draft.lane]])
+  const exercise = resultText.format(testResultWords.EXERCISE, [["exercise", reproducers.exerciseWords(example)], ["source", shownPath(module, here)], ["expected", reproducers.behaviourWords(example.expected)]])
+  const reported = observed != null ? resultText.format(testResultWords.OBSERVED, [["observed", reproducers.behaviourWords(observed)]]) : resultText.data("")
+  const command = resultText.format(testResultWords.COMMAND, [["args", json.stringify({ kind: "map", map: callFields })]])
+  const answer = resultText.join([head, resultText.append(exercise, reported), resultText.append(command, pending), testResultWords.TWO], "\n")
+  const result = answer.today
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", "reproduce")
   fields.set("result", result)
   fields.set("outcome", "succeeded")
   fields.set("written", filePath)
-  return { ...tool.answer(use, result), toolUseResult: { kind: "map", map: fields }, effect: written.kind == "result" ? written.effect ?? null : null }
+  return { ...dialog.result(use.id, result, false, resultText.changed(result, answer.text)), toolUseResult: { kind: "map", map: fields }, effect: written.kind == "result" ? written.effect ?? null : null }
 }
 
 function stringList(items: string[]): json.Value {
@@ -1098,7 +1120,7 @@ function compareCall(input: Input, here: string): Operation uses files, shell, c
     }
     const picked = runComparison.pickBaseline(later, recordedRuns)
     if (picked.none != "") {
-      return said(`nothing to compare: ${picked.none}`, "no-change")
+      return said(resultText.format(testResultWords.COMPARE, [["reason", picked.none]]), "no-change")
     }
     baseline = picked.baseline
   } else {
@@ -1135,23 +1157,24 @@ function parsed(given: json.Value): Input fails tools.Refused {
   }
 }
 
-function validateInput(given: json.Value, use: tool.Use): string uses files, shell {
+function validateInput(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   const input = parsed(given) catch (e: tools.Refused) {
     return e.why
   }
   if (input.op == "debug" && (input.node ?? "") == "") {
-    return "debug requires node (the test id)"
+    return tool.validation(testResultWords.NODE)
   }
   if (input.op == "reproduce") {
     const example = input.example
-    const fault = example == null ? NO_EXAMPLE : reproducers.exampleFault(example)
+    if (example == null) return tool.validation(testResultWords.NO_EXAMPLE)
+    const fault = reproducers.exampleFault(example)
     if (fault != null) {
       return fault
     }
   }
   const node = input.node
   if (input.op == "run" && node != null && isPathShapedNode(node, filesCwd.getCwd(use.seat))) {
-    return `node is a test id from discover (file::name, or a bare test name), not a path \u{2014} '${node}' names a file or folder: drop node to run the whole profile, or pass it as path`
+    return tool.validation(resultText.format(testResultWords.NOT_PATH, [["node", node]]))
   }
   return ""
 }
@@ -1202,9 +1225,10 @@ function runTestOperation(input: Input, here: string, seat: string): TestOperati
     const op = runOp(input, here, seat, (passed, failed) => {
       names = { passed, failed }
     })
-    return { result: op.result, outcome: op.outcome, record: op.record, check: checkOf(input, op, names, here) }
+    return { result: op.result, modelResult: op.modelResult, outcome: op.outcome, record: op.record, check: checkOf(input, op, names, here) }
   } catch (e: pythonTests.TestRecordFault) {
-    return { result: `${input.op} failed: ${e.message}`, outcome: "failed", record: null, check: null }
+    const words = resultText.format(testResultWords.FAULT, [["op", input.op], ["error", e.message]])
+    return { result: words.today, modelResult: words.text, outcome: "failed", record: null, check: null }
   }
 }
 
@@ -1218,7 +1242,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     try {
       op = compareCall(input, here)
     } catch (e: pythonTests.TestRecordFault) {
-      op = failedOp(`${input.op} failed: ${e.message}`)
+      op = failedOp(resultText.format(testResultWords.FAULT, [["op", input.op], ["error", e.message]]))
     }
   } else if (input.op == "reproduce") {
     return reproduceCall(input, use, here, startedAt)
@@ -1228,7 +1252,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     if (taken != null && input.op != "report") {
       observedLedger.noteObservedTestRun(use.seat, taken)
     }
-    op = { result: ran.result, outcome: ran.outcome, record: ran.record, comparison: null }
+    op = { result: ran.result, modelResult: ran.modelResult, outcome: ran.outcome, record: ran.record, comparison: null }
     check = ran.check
   }
   const record = op.record
@@ -1263,5 +1287,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     details.set("testRun", { kind: "map", map: run })
     effect = { ...effect, details: { kind: "map", map: details } }
   }
-  return { ...tool.answer(use, op.result), toolUseResult: { kind: "map", map: fields }, effect }
+  return { ...dialog.result(use.id, op.result, false, op.modelResult), toolUseResult: { kind: "map", map: fields }, effect }
 }

@@ -1,6 +1,6 @@
 type Route = { tool: string, input: json.Value, owners: string[], cwd: string | null, env: Map<string, string> | null, module: string | null }
 
-type OpResult = { result: string, outcome: dialog.ToolEffectOutcome, route: Route | null, details: Map<string, json.Value> | null, check: json.Value }
+type OpResult = { result: string, modelResult?: string, outcome: dialog.ToolEffectOutcome, route: Route | null, details: Map<string, json.Value> | null, check: json.Value }
 
 type Resolution = { kind: "refuse", result: string, outcome: dialog.ToolEffectOutcome } | { kind: "own", own: string } | { kind: "route", route: Route }
 
@@ -296,6 +296,7 @@ function runRoute(p: launchProfiles.LaunchProfile, route: Route, use: tool.Use, 
   const debugging = route.tool == "Debug" || wirecore.text(route.input, "op") == "debug"
   const replaced = debugging && dapActor.hasSession(who, session, use.seat)
   let result = ""
+  let modelResult: string | null = null
   let outcome: dialog.ToolEffectOutcome = "failed"
   let debuggee = ""
   let record: pythonTests.TestRunRecord | null = null
@@ -311,6 +312,7 @@ function runRoute(p: launchProfiles.LaunchProfile, route: Route, use: tool.Use, 
     }
     const ran = testCall.runTestOperation(input, here, use.seat)
     result = ran.result
+    modelResult = ran.modelResult ?? null
     outcome = ran.outcome
     record = ran.record
     check = ran.check
@@ -339,7 +341,8 @@ function runRoute(p: launchProfiles.LaunchProfile, route: Route, use: tool.Use, 
     counts.set("errored", record.counts.errored)
     details.set("testRun", fields([["id", record.id], ["framework", `${record.framework}`], ["counts", { kind: "map", map: counts }], ["failures", words(record.failures.slice(0, 20))]]))
   }
-  return { result: `${result}\n${routeLine(p, route, replaced, use, here)}`, outcome, route, details, check }
+  const line = routeLine(p, route, replaced, use, here)
+  return { result: `${result}\n${line}`, modelResult: modelResult == null ? null : `${modelResult}\n${line}`, outcome, route, details, check }
 }
 
 function runOwn(p: launchProfiles.LaunchProfile, input: LaunchTool.Input, use: tool.Use, here: string, ranLine: string): OpResult uses files, shell, screen, network, clock, random {
@@ -468,7 +471,7 @@ function runOp(input: LaunchTool.Input, use: tool.Use): OpResult uses files, she
   }
   if (request.kind == "route") {
     const routed = runRoute(p, request.route, use, here)
-    return ranLine != "" ? { ...routed, result: `${ranLine}${routed.result}` } : routed
+    return ranLine != "" ? { ...routed, result: `${ranLine}${routed.result}`, modelResult: routed.modelResult == null ? null : `${ranLine}${routed.modelResult}` } : routed
   }
   if (request.kind == "own" && request.own == "run") {
     return runOwn(p, input, use, here, ranLine)
@@ -563,5 +566,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (details != null) {
     effect = { ...effect, details: { kind: "map", map: details } }
   }
-  return { ...tool.answer(use, op.result), toolUseResult: { kind: "map", map: output }, effect }
+  return { ...dialog.result(use.id, op.result, false, op.modelResult), toolUseResult: { kind: "map", map: output }, effect }
 }
