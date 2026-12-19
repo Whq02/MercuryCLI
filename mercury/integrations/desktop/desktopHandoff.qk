@@ -24,6 +24,53 @@ door function postingInput(value: bool) {
   posting = value
 }
 
+door function hardware(_proxy: int, kind: int, event: int, context: int): int uses shell {
+  if ((kind & 0xffffffff) >= 0xfffffffe) {
+    system.setWord(context + 32, 8, 1)
+  } else if (event != 0) {
+    const get = system.word(context, 8)
+    if (system.call(get, "pp>p", [event, 41]) == 0 && system.call(get, "pp>p", [event, 45]) == 1) {
+      const at = system.call(system.word(context + 8, 8), "p>p", [event])
+      system.setWord(context + 16, 8, at / 1000000)
+    }
+  }
+  return event
+}
+
+door function physicalMeter(): Monitor | null uses shell fails system.Missing {
+  if (system.call(macDesktop.cg("CGPreflightListenEventAccess"), ">b", []) == 0) {
+    return null
+  }
+  const get = macDesktop.cg("CGEventGetIntegerValueField")
+  const timestamp = macDesktop.cg("CGEventGetTimestamp")
+  const create = macDesktop.cg("CGEventTapCreate")
+  const sourceOf = macDesktop.cf("CFMachPortCreateRunLoopSource")
+  const add = macDesktop.cf("CFRunLoopAddSource")
+  const enable = macDesktop.cg("CGEventTapEnable")
+  let mask = 0
+  for (const kind of [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 22, 25, 26, 27]) {
+    mask |= 1 << kind
+  }
+  const context = system.memory(40)
+  system.setWord(context, 8, get)
+  system.setWord(context + 8, 8, timestamp)
+  const port = system.call(create, "pppppp>p", [1, 1, 1, mask, system.callback(hardware), context])
+  if (port == 0) {
+    system.release(context)
+    return null
+  }
+  const source = system.call(sourceOf, "ppp>p", [0, port, 0])
+  if (source == 0) {
+    macDesktop.release(port)
+    system.release(context)
+    return null
+  }
+  system.setWord(context + 24, 8, source)
+  system.call(add, "ppp>v", [desktopObserver.runLoop(), source, desktopObserver.runMode()])
+  system.call(enable, "pp>v", [port, 1])
+  return { system: "macos", device: port, property: context, sample: 0 }
+}
+
 door function openMeter(platform: string): Monitor | null uses shell fails system.Missing {
   if (platform == "macos") {
     const match = macDesktop.symbol(IOKIT, "IOServiceMatching")
@@ -35,7 +82,7 @@ door function openMeter(platform: string): Monitor | null uses shell fails syste
     if (device == 0) {
       return null
     }
-    return { system: platform, device, property: macDesktop.cfString("HIDIdleTime"), sample: 0 }
+    return { system: "hid", device, property: macDesktop.cfString("HIDIdleTime"), sample: 0 }
   }
   if (platform == "windows") {
     return { system: platform, device: winDesktop.fn(winDesktop.USER32, "GetLastInputInfo"), property: 0, sample: 0 }
@@ -50,6 +97,14 @@ door function openMeter(platform: string): Monitor | null uses shell fails syste
 
 door function release(meter: Monitor) uses shell fails system.Missing {
   if (meter.system == "macos") {
+    const source = system.word(meter.property + 24, 8)
+    system.call(macDesktop.cg("CGEventTapEnable"), "pp>v", [meter.device, 0])
+    system.call(macDesktop.cf("CFRunLoopRemoveSource"), "ppp>v", [desktopObserver.runLoop(), source, desktopObserver.runMode()])
+    system.call(macDesktop.cf("CFMachPortInvalidate"), "p>v", [meter.device])
+    macDesktop.release(source)
+    macDesktop.release(meter.device)
+    system.release(meter.property)
+  } else if (meter.system == "hid") {
     system.call(macDesktop.symbol(IOKIT, "IOObjectRelease"), "p>i", [meter.device])
     macDesktop.release(meter.property)
   } else if (meter.system == "linux") {
@@ -59,6 +114,14 @@ door function release(meter: Monitor) uses shell fails system.Missing {
 
 door function stamp(meter: Monitor): int | null uses shell fails system.Missing {
   if (meter.system == "macos") {
+    system.call(macDesktop.cf("CFRunLoopRunInMode"), "pdp>i", [desktopObserver.runMode(), 0], [0.0])
+    if (system.word(meter.property + 32, 8) != 0) {
+      system.setWord(meter.property + 32, 8, 0)
+      system.call(macDesktop.cg("CGEventTapEnable"), "pp>v", [meter.device, 1])
+    }
+    return system.word(meter.property + 16, 8)
+  }
+  if (meter.system == "hid") {
     const value = system.call(macDesktop.symbol(IOKIT, "IORegistryEntryCreateCFProperty"), "pppp>p", [meter.device, meter.property, 0, 0])
     if (value == 0) {
       return null
@@ -92,7 +155,17 @@ function reading(meter: Monitor): int | null uses shell {
 }
 
 function arm() uses files, shell {
-  const meter = openMeter(files.system()) catch { return }
+  let meter: Monitor | null = null
+  if (files.system() == "macos") {
+    try {
+      meter = physicalMeter()
+    } catch (e: system.Missing) {
+      meter = null
+    }
+  }
+  if (meter == null) {
+    meter = openMeter(files.system()) catch { return }
+  }
   if (meter != null) {
     const sample = reading(meter)
     if (sample == null) {
