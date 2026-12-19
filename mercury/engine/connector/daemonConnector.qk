@@ -293,14 +293,54 @@ function attach(sessionId: string, now: int) uses files, shell, network, clock, 
   beat(sessionId, now)
 }
 
-function announce(sessionId: string) uses files, shell, network, clock, random, screen {
+type SeatNotice = { action: string, sessionId: string }
+
+let seatNotices: SeatNotice[] = []
+let sendingSeatNotices = false
+
+door function nextSeatNotice(): SeatNotice | null {
+  if (seatNotices.length == 0) {
+    sendingSeatNotices = false
+    return null
+  }
+  const notice = seatNotices[0]
+  seatNotices = seatNotices.slice(1)
+  return notice
+}
+
+function sendSeatNotices(): int uses files, shell, network, clock, random, screen {
+  while (true) {
+    const notice = nextSeatNotice()
+    if (notice == null) {
+      return 0
+    }
+    if (notice.action == "focus") {
+      requestSeatFacts(notice.sessionId)
+    }
+    seatVerb(notice.action, notice.sessionId)
+  }
+  return 0
+}
+
+door function postSeatNotice(action: string, sessionId: string) uses files, shell, network, clock, random, screen {
+  seatNotices.push({ action, sessionId })
+  if (!sendingSeatNotices) {
+    sendingSeatNotices = true
+    jobs.kept(spawn sendSeatNotices())
+  }
+}
+
+function requestSeatFacts(sessionId: string) uses files, shell, network, clock, random, screen {
   let frame: Map<string, json.Value> = new Map()
   frame.set("op", sessionVerbs.daemonOp("sessionControl"))
   frame.set("action", sessionVerbs.daemonAction("sessionFacts"))
   frame.set("sessionId", sessionId)
   frame.set("by", "operator")
   controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
-  seatVerb("focus", sessionId)
+}
+
+function announce(sessionId: string) uses files, shell, network, clock, random, screen {
+  postSeatNotice("focus", sessionId)
 }
 
 function detach(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
@@ -311,7 +351,7 @@ function detach(sessionId: string, now: int) uses files, shell, network, clock, 
     projectionFeed.stop(path)
   }
   daemonTranscript.forget(recordPathOf(sessionId))
-  seatVerb("blur", sessionId)
+  postSeatNotice("blur", sessionId)
 }
 
 door function recordPathOf(sessionId: string): string {
