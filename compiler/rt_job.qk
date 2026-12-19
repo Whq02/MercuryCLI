@@ -1132,6 +1132,11 @@ function cancel(h: int, task: int): int {
       if (record != 0) {
         if (load(record + KIND) == SOCKET) {
           rt_handles.shut(h + 80, load(record + HANDLE))
+        } else if (load(record + KIND) == PROCESS) {
+          const operation = load(record + CALL) & layout.OPERATION
+          if (operation == 13 || operation == 48) {
+            rt_heldprocess.end(h, load(record + HANDLE))
+          }
         }
         store(record + KIND, 0)
       }

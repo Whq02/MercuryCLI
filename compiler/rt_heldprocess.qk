@@ -43,7 +43,7 @@ function conclude(h: int, child: int, limit: int, keep: bool): int {
   if (result < 0) {
     rt_os.finish(h, load(child))
   }
-  return keep && result == EXPIRED ? take(h, child, EXPIRED) : result
+  return release(h, child, keep && result == EXPIRED ? take(h, child, EXPIRED) : result)
 }
 
 function start(h: int, command: int, vars: int, confined: int): int {
@@ -113,8 +113,15 @@ function stop(h: int, id: int): int {
   return 0
 }
 
+function release(h: int, child: int, result: int): int {
+  rt_share.lose(h, load(child + 8))
+  rt_share.lose(h, load(child + 16))
+  rt_heap.free(h, load(child))
+  return rt_heap.freed(h, child, result)
+}
+
 function end(h: int, child: int): int {
-  return rt_os.finish(h, load(child))
+  return child < 0 ? child : release(h, child, rt_os.finish(h, load(child)))
 }
 
 function output(packed: string): shell.Output {
