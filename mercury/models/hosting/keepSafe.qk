@@ -153,3 +153,117 @@ function uploadBankForRental(recipe: recipes.HostRecipe, vendor: string, target:
   }
   return remote
 }
+
+function bankCopyEstimate(bytes: int): string {
+  const fast = minutes(bytes * 3 / 500000000.0)
+  const slow = minutes(bytes * 3 / 100000000.0)
+  return (fast == slow ? fast : fast + "–" + slow) + " including full checks, assuming 100–500 MB/s on both drives"
+}
+
+function copyBankToFolder(recipe: recipes.HostRecipe, folder: string, chosen: string, progress: (words: string) => void uses files, shell, screen, clock) uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  const source = bankSource(recipe, folder, () => false)
+  folders.make(chosen) catch (e) {
+    fail hostStore.HostFailed { message: `Could not create ${chosen}: ${e.path}` }
+  }
+  const root = files.realpath(chosen) catch {
+    fail hostStore.HostFailed { message: "That path is not a folder." }
+  }
+  const destination = hostBank.bankModelFolder(root, recipe)
+  const inside = paths.relative(filesPath.style(), source.path, destination)
+  if (inside != null && (inside == "" || (inside != ".." && !inside.startsWith("../") && !inside.startsWith("..\\") && !paths.isAbsolute(filesPath.style(), inside)))) {
+    fail hostStore.HostFailed { message: "Choose another folder outside this model’s bank." }
+  }
+  if (hostBank.isDirectory(destination) || hostBank.fileSize(destination) != null) {
+    fail hostStore.HostFailed { message: "That destination already holds this model. Nothing was overwritten; verify it from the Bank instead." }
+  }
+  const free = hostBank.bankFree(root)
+  if (free != null && free < source.bytes) {
+    fail hostStore.HostFailed { message: "The destination needs " + hostBank.bytesWords(source.bytes) + " free." }
+  }
+  hostBank.verifyBank(recipe, folder, progress, () => false)
+  const partial = hostBank.join(root, ".mercury-copy-" + uuid.randomUUID())
+  try {
+    files.mkdir(partial)
+    let copied = 0
+    for (const [file, expected] of source.sums) {
+      const target = hostBank.join(partial, file)
+      folders.make(paths.dirname(filesPath.style(), target))
+      progress("copying to the other drive \u{b7} " + hostBank.bytesWords(copied) + " of " + hostBank.bytesWords(source.bytes))
+      files.copy(hostBank.join(source.path, file), target)
+      const hashed = hostBank.hashFile(target, false)
+      if (hashed.sha256 != expected) {
+        fail hostStore.HostFailed { message: "The copied file differs from SHA256SUMS: " + file }
+      }
+      copied += hashed.size
+    }
+    files.write(hostBank.join(partial, "SHA256SUMS"), source.text)
+    files.rename(partial, destination)
+  } catch (e: files.NotFound | files.Denied) {
+    folders.remove(partial) catch {}
+    fail hostStore.HostFailed { message: e.path }
+  } catch (e: hostStore.HostFailed) {
+    folders.remove(partial) catch {}
+    fail e
+  }
+  progress("Copied and verified every file on " + hostBank.shortFolder(destination) + ". The original bank is untouched.")
+}
+
+function keepSafeDoor(recipe: recipes.HostRecipe, folder: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, screen, clock, random fails hostStore.HostFailed {
+  const state = hostBank.bankState(recipe, folder)
+  const title = "Keep safe"
+  if (!state.banked) {
+    emit({ title, words: "Bank this model first; no copy was made." })
+    return false
+  }
+  const preference = bankUploadPreference(recipe)
+  const estimate = bankCopyEstimate(state.bytes)
+  let rows: llmHost.LlmHostRow[] = [{ value: "copy", label: "Copy to another drive \u{b7} verify every file \u{b7} " + estimate }, { value: "mirror", label: "Mirror to a Runpod volume \u{b7} price and preparation time before confirmation" }, { value: "upload", label: "Upload on first boot \u{b7} Vast.ai / Lambda \u{b7} slow on a home connection \u{b7} " + bankUploadEstimate(recipe) }]
+  if (preference != null) {
+    rows.push({ value: "disable", label: "Use Hugging Face downloads for future rentals instead" })
+  }
+  rows.push({ value: "back", label: "Back" })
+  const choice = ask({ step: "bank-keep-safe", title: title + " \u{b7} " + fastLoad.modelTitle(recipe), found: hostBank.bytesWords(state.bytes) + " banked on " + hostBank.shortFolder(folder), willRun: "Choose another copy or how to use your bank. Nothing is rented here.", rows })
+  if (choice == "mirror") {
+    return true
+  }
+  if (choice == "disable") {
+    rememberBankUpload(recipe, null)
+    emit({ title, words: "Future rentals download from Hugging Face. Your bank is untouched." })
+  }
+  if (choice == "copy") {
+    const candidates = hostBank.bankCandidates().filter(path => hostBank.resolved(path) != hostBank.resolved(folder))
+    let drives: llmHost.LlmHostRow[] = candidates.map(path => ({ value: path, label: hostBank.shortFolder(path) }))
+    drives.push({ value: "back", label: "Back" })
+    const chosen = ask({ step: "bank-copy-folder", title: "Copy to which drive?", found: "Your current bank is kept. Choose a different mounted drive for protection from a drive failure.", willRun: estimate, rows: drives })
+    if (chosen == null || !candidates.includes(chosen)) {
+      return false
+    }
+    const confirm = ask({ step: "bank-copy-confirm", title: "Confirm bank copy", found: hostBank.bytesWords(state.bytes) + " \u{2192} " + hostBank.shortFolder(chosen), willRun: estimate + ". Existing files are never overwritten.", rows: [{ value: "copy", label: "Copy and verify" }, { value: "cancel", label: "Cancel" }] })
+    if (confirm == "copy") {
+      copyBankToFolder(recipe, folder, chosen, text => emit({ title, words: text }))
+    }
+  }
+  if (choice == "upload") {
+    let question: llmHost.LlmHostQuestion = { step: "bank-upload-speed", title: "Measured upload speed (Mbps)", found: "Use the upload result from your connection’s speed test, not its download speed. This is slow for large models.", willRun: "The rented machine bills while your bank uploads. Nothing is rented now." }
+    if (preference != null) {
+      question = { ...question, initial: String(preference.bytesPerSecond * 8 / 1000000.0) }
+    }
+    const speed = ask(question)
+    if (speed == null) {
+      return false
+    }
+    const mbps = parseNumber(speed.trim())
+    if (mbps == null || mbps <= 0.0 || !Number.isFinite(mbps)) {
+      emit({ title, words: "Enter a positive measured upload speed in Mbps. No upload preference was saved." })
+      return false
+    }
+    const bytesPerSecond = mbps * 1000000.0 / 8
+    const found = hostBank.bytesWords(state.bytes) + " \u{b7} " + minutes(state.bytes / bytesPerSecond) + ` at your measured ${mbps} Mbps; verification and engine loading are additional.`
+    const confirm = ask({ step: "bank-upload-confirm", title: "Upload this bank on first boot?", found, willRun: "Applies to future Vast.ai and Lambda rentals of this model. The machine bills throughout the upload; keep this computer and drive connected. This does not keep a second copy after the rental is deleted.", rows: [{ value: "upload", label: "Use my bank on first boot" }, { value: "cancel", label: "Cancel" }] })
+    if (confirm == "upload") {
+      rememberBankUpload(recipe, { folder, bytesPerSecond, measuredAt: dates.iso(clock.now()), source: "reported" })
+      emit({ title, words: "Future Vast.ai and Lambda rentals upload from your bank on first boot \u{b7} " + bankUploadEstimate(recipe) + ". Nothing was rented." })
+    }
+  }
+  return false
+}
