@@ -16,7 +16,7 @@ type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history
 type Review = { receipt: string, worktree: string }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
 type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
-type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
+type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { text: string, at: int }
 
@@ -212,16 +212,19 @@ door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat | nul
 function replied(crew: Crew, reply: dialog.Reply, requested: string) uses files, shell, screen, clock, random, secrets {
   const usage = reply.usage
   if (crew.name != LEAD && usage.input >= 0 && usage.input + max(0, usage.output) > 0) {
-    chat.crewed(spent(crew.name, usage.input, max(0, usage.output), sessionCost.replyPrice(requested, reply, clock.now())))
+    const source = crewBilling.reply(requested, reply, sessionCost.replyPrice(requested, reply, clock.now()))
+    chat.crewed(spent(crew.name, usage.input, max(0, usage.output), source))
   }
 }
 
-door function spent(name: string, input: int, output: int, price: modelCost.Priced | null): helmLanesModelTypes.CrewSeat | null {
+door function spent(name: string, input: int, output: int, source: crewBilling.Source): helmLanesModelTypes.CrewSeat | null {
   let seat = roster.get(name)
   if (seat == null) {
     return null
   }
-  seat = { ...seat, tokens: input + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + input + output, costUSD: seat.costUSD + (price?.costUSD ?? 0.0), unpriced: seat.unpriced + (price == null || price.basis == "unpriced" ? 1 : 0) }
+  let sources: crewBilling.Source[] = seat.billingSources ?? []
+  crewBilling.add(sources, source)
+  seat = { ...seat, tokens: input + output, input: seat.input + input, output: seat.output + output, spent: seat.spent + source.totalTokens, costUSD: seat.costUSD + source.costUSD, unpriced: seat.unpriced + source.unpricedTurns, sentOn: source.sentOn, billingSources: sources }
   roster.set(name, seat)
   return seat
 }
@@ -634,6 +637,7 @@ door function busy(name: string): bool {
 
 door function cut(name: string) {
   cuts.set(name, true)
+  governor.interrupt(name)
 }
 
 door function uncut(name: string): bool {
@@ -888,6 +892,7 @@ door function halting(seat: string): bool {
 
 door function halt(seat: string) {
   halts.set(seat, true)
+  governor.interrupt(seat)
 }
 
 door function hush(name: string) {

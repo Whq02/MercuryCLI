@@ -813,6 +813,7 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
   if (bytes == null) {
     app.closing = true
     app.stopping = true
+    governor.interrupt("")
     return -1
   }
   if (hop != "" || !dressedUp) {
@@ -981,6 +982,7 @@ door function idled() {
 door function stopDriving() {
   if (app != null) {
     app.stopping = true
+    governor.interrupt("")
   }
 }
 

@@ -14,13 +14,14 @@ type TurnReceiptCounts = {
   agents: int,
   delegatedTokens: int,
   delegatedCostUSD: float,
+  bySource: crewBilling.Source[],
   delegatedUnpriced: int,
   tools: Map<string, int>,
   pending: Map<string, string>
 }
 
 function emptyCounts(): TurnReceiptCounts {
-  return { scratchpadEdits: 0, fileEdits: 0, adds: 0, dels: 0, reads: 0, searches: 0, fetches: 0, commands: 0, browser: 0, agents: 0, delegatedTokens: 0, delegatedCostUSD: 0.0, delegatedUnpriced: 0, tools: new Map(), pending: new Map() }
+  return { scratchpadEdits: 0, fileEdits: 0, adds: 0, dels: 0, reads: 0, searches: 0, fetches: 0, commands: 0, browser: 0, agents: 0, delegatedTokens: 0, delegatedCostUSD: 0.0, bySource: [], delegatedUnpriced: 0, tools: new Map(), pending: new Map() }
 }
 
 function otherToolCalls(tools: Map<string, int>): int {
@@ -78,6 +79,12 @@ function delegatedSpendLine(c: TurnReceiptCounts): string {
   }
   if (c.delegatedCostUSD > 0.0) {
     parts.push(formatDelegatedCost(c.delegatedCostUSD))
+  }
+  for (const source of c.bySource) {
+    if (source.costUSD > 0.0 && source.sentOn.startsWith("key:")) {
+      const dollars = formatDelegatedCost(source.costUSD)
+      parts.push(c.bySource.length == 1 ? dollars : `${routeLaw.providerDisplayName(source.provider)} ${dollars}`)
+    }
   }
   const unpriced = c.delegatedUnpriced > 0 ? ` (${c.delegatedUnpriced} unpriced)` : ""
   return `${parts.join(" \u{b7} ")}${unpriced}`
@@ -169,6 +176,9 @@ function addCounts(mut into: TurnReceiptCounts, from: TurnReceiptCounts) {
   into.agents += from.agents
   into.delegatedTokens += from.delegatedTokens
   into.delegatedCostUSD += from.delegatedCostUSD
+  for (const source of from.bySource) {
+    crewBilling.add(into.bySource, source)
+  }
   into.delegatedUnpriced += from.delegatedUnpriced
   for (const [name, n] of from.tools) {
     into.tools.set(name, (into.tools.get(name) ?? 0) + n)
@@ -251,6 +261,17 @@ function countDelegatedResult(mut c: TurnReceiptCounts, call: dialog.Part, resul
     return true
   }
   c.delegatedTokens += wirecore.number(r, "totalTokens")
+  const raw = wirecore.at(r, "billingSources")
+  if (raw != null && raw.kind == "list") {
+    for (const row of raw.list) {
+      const sentOn = wirecore.text(row, "sentOn")
+      const cost = catalogueBody.amount(wirecore.at(row, "costUSD")) ?? 0.0
+      const unpriced = wirecore.number(row, "unpricedTurns")
+      crewBilling.add(c.bySource, { provider: wirecore.text(row, "provider"), sentOn, costUSD: cost, totalTokens: wirecore.number(row, "totalTokens"), unpricedTurns: unpriced })
+      c.delegatedUnpriced += unpriced
+    }
+    return true
+  }
   const cost = catalogueBody.amount(wirecore.at(r, "costUSD"))
   if (cost != null) {
     c.delegatedCostUSD += cost

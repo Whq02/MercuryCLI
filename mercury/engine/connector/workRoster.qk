@@ -37,6 +37,10 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
     row.effort = effort
   }
   row.toolUses = seat.tools
+  row.sentOn = seat.sentOn
+  row.billingSources = seat.billingSources
+  row.costUSD = seat.costUSD
+  row.unpricedTurns = seat.unpriced
   const doing = seat.doing != "" ? seat.doing : seat.lastDoing ?? ""
   if (doing != "") {
     row.activity = strings.clipWithEllipsis(doing, MAX_NAME)

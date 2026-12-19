@@ -202,6 +202,7 @@ door function interrupt(words: string | null): bool {
   }
   if (!live.interrupted) {
     live.interrupted = true
+    governor.interrupt("")
     live.cutWords = words
   }
   return true
