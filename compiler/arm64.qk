@@ -111,7 +111,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
     call(a, "rt_os.faulty")
     word(a, 0xaa1c03e0)
   }
-  if (target.system == "windows") { call(a, "rt_os.begin") }
+  call(a, "rt_os.begin")
   const arguments = reachable.arguments(program)
   if (arguments) {
     word(a, 0xaa1303e1)

@@ -23,7 +23,6 @@ const LONGEST = 255
 const PAGE = 0x10000
 const LINKS = 1024
 const SPELLING = 8
-const RECORDS = 16
 const SERIAL = 24
 const INDEX = 32
 const MARKS = 40
@@ -100,7 +99,6 @@ function opened(h: int, path: int, reading: bool): int {
   }
   rt_os.close(dir)
   if (!reading) {
-    rt_list.push(h, load(kept + RECORDS), path)
     rt_list.push(h, load(kept + MARKS), serial(block))
     rt_list.push(h, load(kept + MARKS), index(block))
   }
@@ -346,7 +344,6 @@ function held(h: int, block: int, root: int, access: int): int {
 function guard(h: int): int {
   if (load(h + layout.WORKSPACE) == 0) {
     const kept = rt_heap.alloc(h, HELD)
-    store(kept + RECORDS, rt_list.make(h, 1, 2))
     store(kept + MARKS, rt_list.make(h, 0, 4))
     store(h + layout.WORKSPACE, kept)
   }
