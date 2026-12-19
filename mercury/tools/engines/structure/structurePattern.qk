@@ -38,7 +38,9 @@ type Split = { says: string | null }
 
 type CaptureSpan = { key: string, startIndex: int, endIndex: int, text: string }
 
-type MatchState = { captures: Map<string, CaptureSpan>, tagMetavars: bool, standIn: regex.Regex | null }
+type MatchTerm = { capture: MetavarInfo | null, kids: int[], tokens: Map<int, string[]> | null }
+
+type MatchState = { captures: Map<string, CaptureSpan>, terms: MatchTerm[] }
 
 type PatternMatch = { node: int, captures: CaptureSpan[] }
 
@@ -648,7 +650,7 @@ function step(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, codes: int[
   if (pi == pats.length) {
     return ci == codes.length
   }
-  const mv = metavarOf(pt, pats[pi], state.tagMetavars, state.standIn)
+  const mv = state.terms[pats[pi]].capture
   if (mv != null && mv.kind == "multi") {
     for (let take = 0; ci + take <= codes.length; take += 1) {
       const snapshot = state.captures
@@ -681,12 +683,12 @@ function matchSequence(pt: treesitter.Tree, pats: int[], ct: treesitter.Tree, co
 }
 
 function matchChildren(pt: treesitter.Tree, pat: int, ct: treesitter.Tree, code: int, mut state: MatchState): bool {
-  const written = writtenTokens(pt, pat)
-  return matchSequence(pt, significantChildren(pt, pat), ct, significantChildren(ct, code), state, written, written == null ? null : writtenTokens(ct, code))
+  const written = state.terms[pat].tokens
+  return matchSequence(pt, state.terms[pat].kids, ct, significantChildren(ct, code), state, written, written == null ? null : writtenTokens(ct, code))
 }
 
 function matchNodePair(pt: treesitter.Tree, pat: int, ct: treesitter.Tree, code: int, mut state: MatchState): bool {
-  const mv = metavarOf(pt, pat, state.tagMetavars, state.standIn)
+  const mv = state.terms[pat].capture
   if (mv != null) {
     if (mv.name == "") {
       return true
@@ -696,7 +698,7 @@ function matchNodePair(pt: treesitter.Tree, pat: int, ct: treesitter.Tree, code:
   if (pt.nodes[pat].type != ct.nodes[code].type) {
     return false
   }
-  const patKids = significantChildren(pt, pat)
+  const patKids = state.terms[pat].kids
   const codeKids = significantChildren(ct, code)
   if (patKids.length == 0 && codeKids.length == 0) {
     if (pt.nodes[pat].children.length == 0 && ct.nodes[code].children.length == 0) {
@@ -704,7 +706,7 @@ function matchNodePair(pt: treesitter.Tree, pat: int, ct: treesitter.Tree, code:
     }
     return regex.replace(WHITESPACE, nodeText(pt, pat), "") == regex.replace(WHITESPACE, nodeText(ct, code), "")
   }
-  const written = writtenTokens(pt, pat)
+  const written = state.terms[pat].tokens
   return matchSequence(pt, patKids, ct, codeKids, state, written, written == null ? null : writtenTokens(ct, code))
 }
 
@@ -724,6 +726,11 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
   let matches: PatternMatch[] = []
   let capped = false
   const kinds = candidateTypes(pattern)
+  let terms: MatchTerm[] = []
+  for (let i = 0; i < pattern.tree.nodes.length; i += 1) {
+    const capture = metavarOf(pattern.tree, i, pattern.tagMetavars, pattern.standIn)
+    terms.push({ capture, kids: significantChildren(pattern.tree, i), tokens: writtenTokens(pattern.tree, i) })
+  }
   let stack = [0]
   while (stack.length > 0) {
     if (matches.length >= cap) {
@@ -732,12 +739,12 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
     }
     const node = stack[stack.length - 1]
     stack.pop()
-    const kids = namedChildren(ct, node)
+    const kids = ct.nodes[node].children
     for (let i = kids.length - 1; i >= 0; i -= 1) {
-      stack.push(kids[i])
+      if (ct.nodes[kids[i]].named) stack.push(kids[i])
     }
     if (kinds.length > 0 && !kinds.includes(ct.nodes[node].type)) continue
-    let state: MatchState = { captures: new Map(), tagMetavars: pattern.tagMetavars, standIn: pattern.standIn }
+    let state: MatchState = { captures: new Map(), terms }
     if (matchNodePair(pattern.tree, pattern.root, ct, node, state) || (pattern.also.includes(ct.nodes[node].type) && matchChildren(pattern.tree, pattern.root, ct, node, state))) {
       let captures: CaptureSpan[] = []
       for (const c of state.captures.values()) {
