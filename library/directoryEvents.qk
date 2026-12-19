@@ -5,7 +5,6 @@ const CORE_FOUNDATION = "/System/Library/Frameworks/CoreFoundation.framework/Cor
 const CORE_SERVICES = "/System/Library/Frameworks/CoreServices.framework/CoreServices"
 const UTF8 = 0x08000100
 const NO_DEFER = 2
-const WATCH_ROOT = 4
 const FILE_EVENTS = 16
 
 let cached: MacApi | null = null
@@ -64,7 +63,7 @@ door function streamFor(native: MacApi, dirs: string[], context: int): int uses 
   let stream = 0
   if (paths != 0) {
     const entry = system.callback(changed)
-    stream = system.call(native.create, "pppppdp>p", [0, entry, context, paths, -1, NO_DEFER | WATCH_ROOT | FILE_EVENTS], [0.05])
+    stream = system.call(native.create, "pppppdp>p", [0, entry, context, paths, -1, NO_DEFER | FILE_EVENTS], [0.05])
     system.call(native.release, "p>v", [paths])
   }
   for (let i = 0; i < count; i += 1) {
