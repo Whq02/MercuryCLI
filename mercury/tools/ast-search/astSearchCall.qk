@@ -40,20 +40,12 @@ function clampLimit(limit: float | null): int {
   return limit < 1.0 ? 1 : whole(limit, astLanguages.AST_BOUNDS.maxLimit)
 }
 
-function countText(matches: astPatternSearch.AstMatch[], capped: bool): Rows {
-  let order: string[] = []
-  let perFile: Map<string, int> = new Map()
-  for (const m of matches) {
-    if (!perFile.has(m.rel)) {
-      order.push(m.rel)
-    }
-    perFile.set(m.rel, (perFile.get(m.rel) ?? 0) + 1)
-  }
+function countText(perFile: Map<string, int>, capped: bool): Rows {
   let rows: string[] = []
-  for (const rel of order) {
-    rows.push(`${rel}: ${perFile.get(rel) ?? 0}${capped ? "+" : ""}`)
+  for (const [rel, count] of perFile) {
+    rows.push(`${rel}: ${count}${capped ? "+" : ""}`)
   }
-  return { rows, files: order.length }
+  return { rows, files: rows.length }
 }
 
 function validateInput(input: Input, cwd: string) uses files, shell fails tools.Refused {
@@ -177,7 +169,7 @@ function astSearchCall(given: json.Value, use: tool.Use): dialog.Part uses files
   const asked = input.offset
   const offset = asked == null ? 0 : whole(asked, 1000000000)
   const bounds = astLanguages.AST_BOUNDS
-  const found = astPatternSearch.searchAstPattern(scope, { pattern: input.pattern, matchCap: mode == "count" ? bounds.matchCap : math.min(bounds.matchCap, math.max(offset + limit + 1, bounds.maxLimit * 2)), recover: true, retainSource: false, recoveredApart: false }) catch (e: astScope.AstRefused) {
+  const found = astPatternSearch.searchAstPattern(scope, { pattern: input.pattern, countOnly: mode == "count", matchCap: mode == "count" ? bounds.matchCap : math.min(bounds.matchCap, math.max(offset + limit + 1, bounds.maxLimit * 2)), recover: true, retainSource: false, recoveredApart: false }) catch (e: astScope.AstRefused) {
     fail tools.Refused { why: e.refused }
   }
   if (astPatternSearch.patternRefusedEverywhere(scope, found)) {
@@ -188,7 +180,7 @@ function astSearchCall(given: json.Value, use: tool.Use): dialog.Part uses files
   base.set("mode", { kind: "string", string: mode })
   base.set("pattern", { kind: "string", string: input.pattern })
   base.set("scope", { kind: "string", string: scope.display })
-  base.set("matchCount", { kind: "int", int: found.matches.length })
+  base.set("matchCount", { kind: "int", int: found.total })
   base.set("fileCount", { kind: "int", int: found.filesWithMatches })
   base.set("filesSearched", { kind: "int", int: found.filesParsed })
   base.set("offset", { kind: "int", int: offset })
@@ -200,12 +192,12 @@ function astSearchCall(given: json.Value, use: tool.Use): dialog.Part uses files
     const where = `${scope.singleFile ? scope.display : `under ${scope.display}`}${glob != "" ? ` matching ${glob}` : ""}${lang != null ? ` in ${lang.name}` : ""}`
     return result(use, base, [prompts.astNothingSearched(where)].concat(trailer.slice(1)).join("\n"), 0, false)
   }
-  if (found.matches.length == 0) {
+  if (found.total == 0) {
     return result(use, base, [prompts.astNoMatches(json.stringify(input.pattern))].concat(trailer).join("\n"), 0, false)
   }
-  const total = found.matches.length
+  const total = found.total
   if (mode == "count") {
-    const counted = countText(found.matches, found.capped)
+    const counted = countText(found.counts, found.capped)
     return result(use, base, counted.rows.concat([prompts.astCountTotal(total, found.capped, counted.files, bounds.matchCap)]).concat(trailer).join("\n"), counted.rows.length, found.capped)
   }
   const window = found.matches.slice(offset, offset + limit)

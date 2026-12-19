@@ -404,7 +404,7 @@ function refusalRows(r: RuleState, attributed: bool): astPatternSearch.PatternRe
 }
 
 function emptySearch(): astPatternSearch.AstSearchResult {
-  return { matches: [], capped: false, filesParsed: 0, filesWithMatches: 0, parseFailures: [], recovered: [], patternRefusals: [], captureNamesByLang: new Map(), skippedLarge: 0, truncatedParse: false, languagesSearched: [], compiledSomewhere: false }
+  return { matches: [], total: 0, counts: new Map(), capped: false, filesParsed: 0, filesWithMatches: 0, parseFailures: [], recovered: [], patternRefusals: [], captureNamesByLang: new Map(), skippedLarge: 0, truncatedParse: false, languagesSearched: [], compiledSomewhere: false }
 }
 
 function refused(words: string): astPatterns.Planned {

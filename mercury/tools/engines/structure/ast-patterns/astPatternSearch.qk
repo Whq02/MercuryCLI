@@ -13,9 +13,9 @@ type Recovered = { rel: string, lang: string, source: string | null, errors: gra
 
 type PatternRefusal = { lang: string, files: int, note: string, textOnly: bool }
 
-type AstSearchResult = { matches: AstMatch[], capped: bool, filesParsed: int, filesWithMatches: int, parseFailures: ParseFailure[], recovered: Recovered[], patternRefusals: PatternRefusal[], captureNamesByLang: Map<string, string[]>, skippedLarge: int, truncatedParse: bool, languagesSearched: astScope.Count[], compiledSomewhere: bool }
+type AstSearchResult = { matches: AstMatch[], total: int, counts: Map<string, int>, capped: bool, filesParsed: int, filesWithMatches: int, parseFailures: ParseFailure[], recovered: Recovered[], patternRefusals: PatternRefusal[], captureNamesByLang: Map<string, string[]>, skippedLarge: int, truncatedParse: bool, languagesSearched: astScope.Count[], compiledSomewhere: bool }
 
-type SearchOptions = { pattern: string, matchCap: int, recover: bool, retainSource: bool, recoveredApart: bool }
+type SearchOptions = { pattern: string, matchCap: int, recover: bool, retainSource: bool, recoveredApart: bool, countOnly?: bool }
 
 let grammarEngine: grammarFacility.LoadedEngine | null = null
 
@@ -81,6 +81,8 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
   let captureNamesByLang: Map<string, string[]> = new Map()
   let langFiles: Map<string, int> = new Map()
   let matches: AstMatch[] = []
+  let counts: Map<string, int> = new Map()
+  let total = 0
   let parseFailures: ParseFailure[] = []
   let recovered: Recovered[] = []
   let filesParsed = 0
@@ -91,7 +93,7 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
   let compiledSomewhere = false
   let apart = 0
   for (const file of scope.files) {
-    if (matches.length - apart >= cap) {
+    if (total - apart >= cap) {
       capped = true
       break
     }
@@ -174,9 +176,11 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
       recovered.push({ rel: file.rel, lang: file.lang.name, source: null, errors: [], diagnostics: parsed.errorRegions.length, notes: parsed.parseErrors })
     }
     const own = opts.recoveredApart && broken
-    const spent = own && matches.length >= cap
-    const found = structurePattern.findPatternMatches(pattern, parsed.tree, source, own ? math.max(1, cap - matches.length) : cap - (matches.length - apart))
-    if (found.matches.length > 0) {
+    const spent = own && total >= cap
+    const found = structurePattern.findPatternMatches(pattern, parsed.tree, source, own ? math.max(1, cap - total) : cap - (total - apart), opts.countOnly == true)
+    total += found.count
+    if (found.count > 0) {
+      if (opts.countOnly == true) counts.set(file.rel, (counts.get(file.rel) ?? 0) + found.count)
       filesWithMatches += 1
       if (broken && opts.retainSource && !spent) {
         recovered[recovered.length - 1].source = source
@@ -184,7 +188,7 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
       }
     }
     if (own) {
-      apart += found.matches.length
+      apart += found.count
     }
     for (const m of found.matches) {
       let match = materialise(file.rel, file.abs, file.lang.name, parsed.tree, m.node, m.captures)
@@ -208,7 +212,7 @@ function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     searched.push({ key: lang, count: langFiles.get(lang) ?? 0 })
   }
   searched.sort((a, b) => b.count != a.count ? b.count - a.count : polyglotQuery.localeCompare(a.key, b.key))
-  return { matches, capped, filesParsed, filesWithMatches, parseFailures, recovered, patternRefusals: refusals, captureNamesByLang, skippedLarge, truncatedParse, languagesSearched: searched, compiledSomewhere }
+  return { matches, total, counts, capped, filesParsed, filesWithMatches, parseFailures, recovered, patternRefusals: refusals, captureNamesByLang, skippedLarge, truncatedParse, languagesSearched: searched, compiledSomewhere }
 }
 
 function patternRefusedEverywhere(scope: astScope.AstScope, result: AstSearchResult): bool {

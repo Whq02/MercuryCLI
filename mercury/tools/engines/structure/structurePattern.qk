@@ -44,7 +44,7 @@ type MatchState = { captures: Map<string, CaptureSpan>, terms: MatchTerm[] }
 
 type PatternMatch = { node: int, captures: CaptureSpan[] }
 
-type Found = { matches: PatternMatch[], capped: bool }
+type Found = { matches: PatternMatch[], count: int, capped: bool }
 
 type Substituted = { text: string, refuse: string | null }
 
@@ -722,8 +722,9 @@ function candidateTypes(pattern: CompiledPattern): string[] {
   return [root.type, ...pattern.also]
 }
 
-function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int): Found {
+function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourceText: string, cap: int, countOnly: bool = false): Found {
   let matches: PatternMatch[] = []
+  let count = 0
   let capped = false
   const kinds = candidateTypes(pattern)
   let terms: MatchTerm[] = []
@@ -733,7 +734,7 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
   }
   let stack = [0]
   while (stack.length > 0) {
-    if (matches.length >= cap) {
+    if (count >= cap) {
       capped = true
       break
     }
@@ -746,6 +747,8 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
     if (kinds.length > 0 && !kinds.includes(ct.nodes[node].type)) continue
     let state: MatchState = { captures: new Map(), terms }
     if (matchNodePair(pattern.tree, pattern.root, ct, node, state) || (pattern.also.includes(ct.nodes[node].type) && matchChildren(pattern.tree, pattern.root, ct, node, state))) {
+      count += 1
+      if (countOnly) continue
       let captures: CaptureSpan[] = []
       for (const c of state.captures.values()) {
         if (c.endIndex <= c.startIndex) {
@@ -768,7 +771,7 @@ function findPatternMatches(pattern: CompiledPattern, ct: treesitter.Tree, sourc
       matches.push({ node, captures })
     }
   }
-  return { matches, capped }
+  return { matches, count, capped }
 }
 
 function substituteRewrite(out: string, captures: CaptureSpan[], captureNames: string[]): Substituted {
