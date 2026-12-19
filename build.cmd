@@ -12,7 +12,7 @@ set list=
 for %%f in (!from!\*.qk) do if /i not "%%~nxf"=="main.qk" set list=!list! %%f
 set changed=0
 if exist .mercury\bin\builder.exe if /i not "!from!"=="compiler" (
-    for %%f in (compiler\*.qk) do fc /b "%%f" "!from!\%%~nxf" >/dev/null 2>/dev/null || set changed=1
+    for %%f in (compiler\*.qk) do fc /b "%%f" "!from!\%%~nxf" >nul 2>nul || set changed=1
     for %%f in (!from!\*.qk) do if not exist "compiler\%%~nxf" set changed=1
 )
 if "!changed!"=="0" (
