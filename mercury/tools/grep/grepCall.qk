@@ -442,14 +442,14 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
   if (!documentText.isSearchableDocument(searchRoot)) {
     native = answerWithPcre2Fallback(input.pattern, nativeArgs, searchRoot, seat)
   }
-  let docs: documentSearch.Found = { lines: [], paths: [], note: "" }
+  let docs: documentSearch.Found = { lines: [], paths: [], note: "", engine: "" }
   try {
     docs = documentSearch.searchDocuments(searchRoot, args, searchPattern, isDirectory, seat, mode, rules)
   } catch (e: ripgrep.RipgrepUsageError) {
     fail tools.Refused { why: prompts.ripgrepRejected(e.diagnostic) }
   }
   let out = GrepTool.blank(mode)
-  out.engine = native.engine
+  out.engine = native.engine == "" ? docs.engine : native.engine
   out.incomplete = native.answer.complete ? "" : native.answer.reason ?? prompts.SEARCH_DID_NOT_FINISH
   const readable = withoutDeniedFiles([...native.answer.lines, ...docs.lines], mode, searchRoot, rules)
   const numbered = input.numbered

@@ -1,6 +1,6 @@
 const MAX_DOCUMENTS = 20
 
-type Found = { lines: string[], paths: string[], note: string }
+type Found = { lines: string[], paths: string[], note: string, engine: string }
 
 function documentTypeArgs(): string[] {
   let args: string[] = []
@@ -122,7 +122,7 @@ function discover(listed: string[], root: string, directory: bool, rules: permis
 function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string, mode: string, rules: permissions.ToolPermissionContext): Found uses files, shell, clock, random, network fails ripgrep.RipgrepUsageError | tools.Refused {
   const discovery = discoveryArgs(args, pattern)
   if (directory ? !listsDocuments(discovery) : !documentText.isSearchableDocument(root)) {
-    return { lines: [], paths: [], note: "" }
+    return { lines: [], paths: [], note: "", engine: "" }
   }
   let listed: ripgrep.RipgrepAnswer = { lines: [], complete: false, reason: null }
   try {
@@ -134,6 +134,7 @@ function searchDocuments(root: string, args: string[], pattern: string, director
   const search = textArgs(args, pattern)
   let lines: string[] = []
   let skipped = 0
+  let engine = ""
   for (const path of candidates.slice(0, MAX_DOCUMENTS)) {
     if (crew.halted(seat)) {
       fail tools.Refused { why: prompts.SEARCH_INTERRUPTED }
@@ -148,6 +149,7 @@ function searchDocuments(root: string, args: string[], pattern: string, director
     }
     const text = normaliseForMatch.normaliseForMatch(extracted)
     const result = grepCall.answerWithPcre2Fallback(pattern, search, path, seat, text)
+    if (engine == "") engine = result.engine
     if (!result.answer.complete) {
       skipped += 1
     } else if (mode == "content") {
@@ -170,5 +172,5 @@ function searchDocuments(root: string, args: string[], pattern: string, director
   if (skipped > 0) {
     notes.push(prompts.documentsSkipped(skipped))
   }
-  return { lines, paths: candidates, note: notes.join(" ") }
+  return { lines, paths: candidates, note: notes.join(" "), engine }
 }
