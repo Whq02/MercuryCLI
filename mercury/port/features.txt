@@ -139,7 +139,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Devin sign-in, browser, headless and API key · /logins devin · models/roads/devin/devinAccounts · not seen
 - Add an OpenAI-compatible endpoint · /logins, Add an OpenAI-compatible endpoint · models/sign-in/flow-cards/compatCardWords · equal (screens, the probe and the settings block beside today's on a loopback server)
 - GitHub Copilot sign-in · /logins compat/github-copilot · models/sign-in/slot/github-copilot · equal (screens and requests beside today's on a stand-in, rig/copilot.py)
-- the other sign-ins in the list (Factory Droid, Xiaomi, Otari, Azure, Cloudflare x2, Z.AI Coding Plan, Devin CLI, Perplexity, Snowflake, GitLab Duo, Vertex) · /logins, then the row · models/sign-in/slot · not seen; Kiro, Cursor, Bedrock Mantle, GitLab Duo Agent missing
+- the other sign-ins in the list (Factory Droid, Xiaomi, Otari, Azure, Cloudflare x2, Z.AI Coding Plan, Devin CLI, Perplexity, Snowflake, GitLab Duo, Vertex) · /logins, then the row · models/sign-in/slot · not seen; Kiro, Bedrock Mantle, GitLab Duo Agent missing
 - the usage card per provider · /usage · screen/settings/usage · differs: Anthropic, OpenAI, xAI, Meta, OrcaRouter as today's; OpenRouter, Gemini, Hugging Face, Local, Moonshot, MiniMax, Zen, Z.AI cards missing
 - JevEval · ToolSearch "select:JevEval" with JEV on in /jev and a TypeSafe or OpenRouter key · tools/jev-eval · equal (d1e2feb6, 8 calls, the requests byte for byte)
 - Journal · memory.journal on in settings, then a model's call · tools/journal, sessions/mneme/journal · equal (3 calls, and the entry written to the journal at session end); the handoff ask's journal line not seen
@@ -280,3 +280,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - run this project's CI on a machine you rent or own · /cloud, then CI; mercury cloud ci, cloud ci attach, cloud profile · models/hosting/compute/cloudCi, integrations/skills/cloudCiSkill · not seen (the cloud verb is not wired here yet)
 - cloud runners: run this project's CI or an agent on a machine you rent or own · /cloud · commands/cloud/panel + panelRoad · differs: every row of the panel equal beside today's (drive o-cloud-panel, 0b9805ad9), the popup one row higher above the flow line; a CI grant is refused until the daemon names its own process; Agent waits for the cloud agent
 - the cloud verb · quicksilver cloud mode, ls, logs, down, ci, attach, profile · commands/cloud/cloudVerb · not seen; agent missing
+- a turn on a Cursor model · /logins cursor, then /model and a prompt · models/sign-in/slot/cursor · not seen

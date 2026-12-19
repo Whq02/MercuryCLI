@@ -136,8 +136,9 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   }
   const responses = road.dialect == "responses"
   const kiro = road.dialect == "kiro"
+  const cursor = road.dialect == "cursor"
   const gemini = road.dialect == "generatecontent"
-  const at = route.address(`${road.baseUrl}${gemini ? "" : kiro ? "/" : responses ? "/responses" : "/chat/completions"}`)
+  const at = route.address(`${road.baseUrl}${gemini ? "" : kiro ? "/" : cursor ? cursorIdentity.RUN_ROUTE : responses ? "/responses" : "/chat/completions"}`)
   if (at == null) {
     return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)
   }
@@ -157,8 +158,16 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
     const seat = seatOf(request)
     idSlot = total == null ? null : compatSlots.assignLlamacppSlot(road.endpoint.baseUrl, resolveOwner.processOwnerForLane(seat), total, seat != null)
   }
+  const token = key.key
+  if (cursor && token != null && cursorTurn.keptModels() == null) {
+    const run: slotSignIn.Run = { id: "cursor", label: "Cursor", card: false, fields: new Map() }
+    try {
+      cursorTurn.keepModels(cursorModels.usableModels(run, token).map(usable => ({ id: usable.id, name: usable.name, maxMode: usable.maxMode })))
+    } catch (e: slotSignIn.Failed | slotSignIn.Stopped) {
+    }
+  }
   keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect })
-  return { refusal: "", kind: "", target: { family: "openai-compat", wire: kiro ? "kirowire" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name, guarded: road.signIn == null } }
+  return { refusal: "", kind: "", target: { family: "openai-compat", wire: kiro ? "kirowire" : cursor ? "cursor" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name, guarded: road.signIn == null } }
 }
 
 function outputCeiling(road: Road, modelId: string): int | null uses files, shell, secrets {

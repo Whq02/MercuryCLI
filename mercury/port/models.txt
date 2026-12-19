@@ -529,7 +529,7 @@ src/models/advisor/advisorQuiet.ts -> mercury/models/advisor/advisorQuiet.qk (th
 src/models/advisor/advisorRoads.ts -> mercury/models/advisor/advisorRoads.qk (a due note is written by a kept job; notes reach the main chat with the turn's attachments)
 src/models/advisor/advisorSummarizer.ts -> mercury/models/advisor/advisorSummarizer.qk (no 60 s wall: a model request here carries no deadline)
 src/models/advisor/askAdvisor.ts -> mercury/models/advisor/askAdvisor.qk
-src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/cursorSignIn.qk (Cursor's own turn waits for cursor/turn.ts, dispatch.ts and history.ts)
+src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/cursorSignIn.qk
 src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor/cursorIdentity.qk
 src/models/roads/qwen/qwenLogin.ts -> mercury/models/roads/qwen/qwenLogin.qk
 src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageState.qk (the key command is not run for the view; a key it gives shows when a turn has bound it)
@@ -818,3 +818,4 @@ src/models/roads/local/localWarm.ts -> mercury/models/roads/local/localWarm.qk (
 src/models/roads/local/localTurn.ts -> mercury/models/roads/local/localWarm.qk (folded: localCallModel's admission tells the warm that a real turn takes the server)
 src/models/agent-host/local/cloudAgent.ts -> mercury/models/agent-host/local/cloudAgent.qk (the lease's signal is a stop function asked of runnerLease; the record and the warnings of a run live in door memory so a hook kept by the relay shares nothing that changes; commits are pulled back in the row that asks for them, before the next rows are read; not run yet: commands/cloud, its one caller, is not ported)
 src/models/hosting/compute/ci.ts -> mercury/models/hosting/compute/cloudCi.qk (a stop function in place of the signal; the CI record and the shard queue sit in door memory, so the shard workers run as jobs side by side; a network-watch warning is written before the next event, as the watch cannot write the log; attachCloudCi takes the stop and the write in place of io)
+src/models/sign-in/slot/cursor/turn.ts -> mercury/models/sign-in/slot/cursor/cursorTurn.qk (the stream is the driver's cursor wire; an HTTP refusal of the run is worded by the driver, not as Cursor answered HTTP …; the idle cut is the driver's)

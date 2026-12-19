@@ -16,7 +16,7 @@ function flowsOf(id: string): Flows {
     case "bedrock-mantle":
       return { hosts: bedrockMantleSignIn.hosts, start: bedrockMantleSignIn.start, refresh: bedrockMantleSignIn.refresh, wire: bedrockMantleSignIn.wire, list: bedrockMantleSignIn.list, ambient: bedrockMantleSignIn.ambient, paths: bedrockMantleSignIn.paths, shape: bedrockMantleSignIn.shape }
     case "cursor":
-      return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire, list: cursorModels.list, shape: cursorSignIn.shape }
+      return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire, list: cursorModels.list, route: cursorSignIn.route }
     case "azure":
       return { hosts: azureSignIn.hosts, start: azureSignIn.start, wire: azureSignIn.wire, ambient: azureSignIn.ambient }
     case "cloudflare-ai-gateway":
