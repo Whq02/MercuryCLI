@@ -40,7 +40,14 @@ function ownTilde(word: string): string uses files, shell {
   return swapLead(word, `~${user}`, false, slashed(home)) ?? word
 }
 
+function homeNamed(word: string): bool {
+  return word.startsWith("~") || word.startsWith("\$") || word.startsWith("%")
+}
+
 function homed(word: string): string uses files, shell {
+  if (!homeNamed(word)) {
+    return word
+  }
   const home = slashed(homeOf())
   const profileEnv = shell.env("USERPROFILE") ?? ""
   const profile = profileEnv != "" ? slashed(profileEnv) : home

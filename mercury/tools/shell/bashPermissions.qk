@@ -277,10 +277,13 @@ function bashToolHasPermission(given: json.Value, context: permissions.ToolPermi
 
 function shellTextVerdict(input: BashInput, context: permissions.ToolPermissionContext, knownForCommand: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
   bashAst.openParseScope()
+  fsOperations.openPathDecision()
   const verdict = scopedVerdict(input, context, knownForCommand) catch (e: shell.NotStarted) {
+    fsOperations.closePathDecision()
     bashAst.closeParseScope()
     fail e
   }
+  fsOperations.closePathDecision()
   bashAst.closeParseScope()
   return verdict
 }

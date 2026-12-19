@@ -1,4 +1,5 @@
 const MAX_SYMLINK_HOPS = 40
+const PATH_DECISION_MS = 1000
 
 type Resolved = { resolvedPath: string, isSymlink: bool, isCanonical: bool }
 
@@ -70,7 +71,44 @@ function deepestExistingAncestor(absolutePath: string): string | null uses files
   return null
 }
 
+let resolvedInDecision: Map<string, string[]> = new Map()
+let pathDecisions = 0
+let pathDecisionOpened = 0
+
+door function openPathDecision() {
+  if (pathDecisions == 0) {
+    resolvedInDecision = new Map()
+    pathDecisionOpened = clock.ticks()
+  }
+  pathDecisions += 1
+}
+
+door function closePathDecision() {
+  pathDecisions -= 1
+}
+
+door function resolvedInPathDecision(key: string): string[] | null {
+  return pathDecisions > 0 && clock.ticks() - pathDecisionOpened < PATH_DECISION_MS * 1000000 ? resolvedInDecision.get(key) : null
+}
+
+door function keepResolvedInPathDecision(key: string, found: string[]) {
+  if (pathDecisions > 0 && clock.ticks() - pathDecisionOpened < PATH_DECISION_MS * 1000000) {
+    resolvedInDecision.set(key, found)
+  }
+}
+
 function getPathsForPermissionCheck(inputPath: string, baseDir: string | null): string[] uses files, shell {
+  const key = `${baseDir ?? ""}\0${inputPath}`
+  const known = resolvedInPathDecision(key)
+  if (known != null) {
+    return known
+  }
+  const found = pathsForPermissionCheck(inputPath, baseDir)
+  keepResolvedInPathDecision(key, found)
+  return found
+}
+
+function pathsForPermissionCheck(inputPath: string, baseDir: string | null): string[] uses files, shell {
   const system = style()
   const home = shell.env("HOME") ?? ""
   let start = inputPath
