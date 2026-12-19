@@ -50,17 +50,10 @@ function width(tag: int): int fails Malformed {
   fail Malformed { note: "unknown GGUF value type" }
 }
 
-function half(h: int): float {
-  const exponent = (h >> 10) & 31
-  const fraction = h & 1023
-  const value = exponent == 0 ? fraction * 0.000000059604644775390625 : (1.0 + fraction / 1024.0) * Math.pow(2.0, exponent - 15)
-  return h >= 32768 ? -value : value
-}
-
 door function unpackHalf(src: int, dst: int, count: int, stride: int, convert: int) uses shell {
   if (convert == 0) {
     for (let i = 0; i < count; i += 1) {
-      system.setReal(dst + i * 4, 4, half(system.word(src + i * stride, 2)))
+      system.setReal(dst + i * 4, 4, system.real(src + i * stride, 2))
     }
     return
   }
@@ -109,7 +102,7 @@ door function unpack(src: int, dst: int, n: int, quant: int) uses files, shell {
   }
   for (let b = 0; b < blocks; b += 1) {
     const pos = src + 34 * b
-    const factor = half(system.word(pos, 2))
+    const factor = system.real(pos, 2)
     for (let j = 0; j < 32; j += 1) {
       const x = system.word(pos + 2 + j, 1)
       system.setReal(dst + b * 128 + j * 4, 4, (x > 127 ? x - 256 : x) * factor)
