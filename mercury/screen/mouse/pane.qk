@@ -13,12 +13,12 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
   if (width < 1 || whole < 1) {
     return { rows: [], pane: idle() }
   }
-  const band = Messages.working(state, width).slice(0, whole)
+  const band = state.chrome.cockpit ? Messages.working(state, width).slice(0, whole) : []
   const height = whole - band.length
   if (state.transcriptNote != "") {
     const note = ["", " " + color.paint(wrap.clip(state.transcriptNote, max(0, width - 1), "\u{2026}"), useMercuryTokens.tokens().textMuted)]
     const blank: Pane = { ...idle(), width, height }
-    return state.chrome.cockpit ? { rows: [...band, ...note], pane: { ...blank, lead: band.length } } : { rows: [...compositor.block(note, width, height), ...band], pane: blank }
+    return state.chrome.cockpit ? { rows: [...band, ...note], pane: { ...blank, lead: band.length } } : { rows: compositor.block(note, width, height), pane: blank }
   }
   const asked = max(0, state.messages.scroll)
   const pill = asked > 0 && height >= 2
@@ -87,13 +87,7 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
     const label = click.bare(style.paint(words, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
     shown = [...compositor.block(shown, width, room), compositor.fit("", max(0, (width - wrap.width(words) + 1) / 2)) + label]
   }
-  if (band.length == 0) {
-    return { rows: shown, pane: seen }
-  }
-  if (state.chrome.cockpit) {
-    return { rows: [...band, ...shown], pane: { ...seen, lead: band.length } }
-  }
-  return { rows: [...compositor.block(shown, width, height), ...band], pane: seen }
+  return band.length == 0 ? { rows: shown, pane: seen } : { rows: [...band, ...shown], pane: { ...seen, lead: band.length } }
 }
 
 function after(found: Messages.Piece[], item: int, line: int): int {
