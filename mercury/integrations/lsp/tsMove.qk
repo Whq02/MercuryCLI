@@ -314,6 +314,28 @@ function consumer(t: tsNative.Source, links: json.Value[], target: string, moved
   return edits
 }
 
+function originalRadix(mut session: tsNative.Session, t: tsNative.Source, i: int, target: string, printed: string): string uses shell, network, clock fails lspServerManager.LspError {
+  let numbers: string[] = []
+  let changed = false
+  for (let j = i; j < t.nodes[i].after; j += 1) {
+    if (t.nodes[j].kind != "NumericLiteral") continue
+    const number = tsNative.code(t, j)
+    const explicit = ["0x", "0o", "0b"].includes(number.slice(0, 2).toLowerCase())
+    numbers.push(explicit ? number.split("_").join("") : "")
+    changed = changed || explicit
+  }
+  if (!changed) return printed
+  const output = tsNative.parse(session, target, printed)
+  const literals = output.nodes.filter(n => n.kind == "NumericLiteral")
+  if (literals.length != numbers.length) return printed
+  let result = printed
+  for (let j = literals.length - 1; j >= 0; j -= 1) {
+    if (numbers[j] == "") continue
+    result = result.slice(0, literals[j].start) + numbers[j] + result.slice(literals[j].end)
+  }
+  return result
+}
+
 function body(mut session: tsNative.Session, t: tsNative.Source, i: int, mustExport: bool, fresh: bool, target: string): string uses shell, network, clock fails lspServerManager.LspError {
   const n = t.nodes[i]
   const prefix = mustExport && !tsEdits.modified(t, i, "ExportKeyword") ? "export " : ""
@@ -332,7 +354,7 @@ function body(mut session: tsNative.Session, t: tsNative.Source, i: int, mustExp
         while (line.startsWith("    ", at)) at += 4
         lines.push(line.slice(at / 2))
       }
-      raw = lines.join("\n")
+      raw = originalRadix(session, t, i, target, lines.join("\n"))
     }
   } else if (fresh) {
     for (let j = n.after - 1; j >= i; j -= 1) {

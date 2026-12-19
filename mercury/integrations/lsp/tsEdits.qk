@@ -126,6 +126,14 @@ function rendered(t: tsNative.Source, first: int, last: int): string {
   let text = t.text.slice(start, t.nodes[last].end)
   for (let j = t.nodes[last].after - 1; j >= first; j -= 1) {
     const node = t.nodes[j]
+    if (t.nodes[node.parent].kind == "TypeLiteral" && ["PropertySignature", "MethodSignature", "IndexSignature", "CallSignature", "ConstructSignature"].includes(node.kind)) {
+      const end = node.end - start
+      const tail = text.slice(end - 1, end)
+      const members = t.nodes[node.parent].children
+      if (tail != ";" && tail != "," && members[members.length - 1] == j && lineStart(t, node.end) == lineStart(t, t.nodes[node.parent].end)) {
+        text = text.slice(0, end) + ";" + text.slice(end)
+      }
+    }
     if (node.kind != "NumericLiteral") continue
     const number = tsNative.code(t, j)
     if (number.includes("_")) text = text.slice(0, node.start - start) + number.split("_").join("") + text.slice(node.end - start)
