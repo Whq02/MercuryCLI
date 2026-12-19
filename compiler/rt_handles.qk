@@ -171,6 +171,33 @@ function endedJob(h: int, token: int, tag: int): int {
   return 1
 }
 
+function cancelJob(h: int, token: int, tag: int): int {
+  const place = rt_job.tokens(h)
+  const table = place == 0 ? 0 : load(place)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+      if (load(data + i * 8) == token) {
+        return rt_job.cancel(h, load(data + i * 8 + 16))
+      }
+    }
+  }
+  return 0
+}
+
+function shut(place: int, native: int): int {
+  const table = load(place)
+  if (table != 0) {
+    const data = load(table + layout.DATA)
+    for (let i = 0; i < load(table + layout.LENGTH); i += 1) {
+      if (load(data + i * 8) == native) {
+        store(data + i * 8, CLOSED)
+      }
+    }
+  }
+  return rt_network.shut(native)
+}
+
 function takeJob(h: int, token: int, tag: int): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)

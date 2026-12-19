@@ -966,6 +966,41 @@ function fell(h: int, state: int, task: int, what: int, at: int): int {
   return settle(h, state, task, 0)
 }
 
+function cancel(h: int, task: int): int {
+  const state = load(h + STATE)
+  if (state == 0 || load(task + FRAME) == 0 || load(task + KEPT) == 0) {
+    return 0
+  }
+  const g = load(task + GROUP)
+  if (load(load(state + CURRENT) + GROUP) == g) {
+    return 0
+  }
+  let each = load(state + ALL)
+  while (each != 0) {
+    const rest = load(each + AHEAD)
+    if (load(each + GROUP) == g && load(each + FRAME) != 0) {
+      const record = load(each + PARK)
+      if (record != 0) {
+        if (load(record + KIND) == SOCKET) {
+          rt_handles.shut(h + 80, load(record + HANDLE))
+        }
+        store(record + KIND, 0)
+      }
+      const awaited = load(each + AWAITS)
+      if (awaited != 0) {
+        unqueue(awaited + WAITING, each)
+        store(each + AWAITS, 0)
+      }
+      unqueue(state, each)
+      unlist(state + PARKED, each)
+      store(each + SEEN, 1)
+      fell(h, state, each, literal("cancelled"), literal(""))
+    }
+    each = rest
+  }
+  return 1
+}
+
 function drop(state: int, task: int, failure: int): int {
   let f = load(task + FRAME)
   while (f != 0) {
