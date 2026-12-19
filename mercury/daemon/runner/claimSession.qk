@@ -176,6 +176,7 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
   runnerPorts.seated(claimed.sid, claimed.record, claimed.title)
   runLaunch.startSessionServices()
   const now = runnerPorts.state()
+  if (claimed.resume && watchBuildBehind.concourseWorker()) resumeHydration.hydrateRunner(now)
   const titleTarget = now.target
   if (claimed.title != "" && titleTarget != null) {
     const kept = conversationRecovery.open(claimed.record, modelCommand.setting(titleTarget, now.selector, now.allowed))

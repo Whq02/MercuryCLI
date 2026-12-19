@@ -133,6 +133,8 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     startSessionServices()
     const history = transcriptReader.past(record).history
     if (commandLine.text(given, "resume") != null) {
+      runnerPorts.resumed(pinned)
+      runnerRows.resumedAt(claimSession.priorTurnCount(history))
       restoreRecordedModel.restoreRecordedModel(history, true)
     }
     sessionStart.runSessionStartHooks(history.length > 0 ? "resumed" : "new", pinned, runnerPorts.state().selector)

@@ -250,7 +250,7 @@ door function rekeyCommandQueueToSession(sessionId: string | null, landing: bool
   }
 }
 
-door function logOperation(operation: messageQueueTypes.QueueOperation, value: string | null, cmd: QueuedCommand, now: int) {
+door function logOperation(operation: messageQueueTypes.QueueOperation, value: string | null, cmd: QueuedCommand, now: int, reason?: "lost") {
   let entry: messageQueueTypes.QueueOperationMessage = { operation, timestamp: dates.iso(now), sessionId: processState.sessionIdSoFar() }
   if (value != null) {
     entry.content = value
@@ -271,6 +271,7 @@ door function logOperation(operation: messageQueueTypes.QueueOperation, value: s
   if (origin != null) {
     entry.origin = origin
   }
+  if (reason != null) entry.reason = reason
   operations.push(entry)
 }
 

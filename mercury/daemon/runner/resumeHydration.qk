@@ -1,3 +1,14 @@
+function hydrateRunner(live: runnerPorts.Live) uses files, shell, clock, random, screen, network, secrets {
+  if (!crew.firstTurnOf(live.record)) return
+  crew.attach(live.record)
+  crew.leads(live.selector)
+  const reason = launchReceipts.coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
+  const rows = restartCarry.queueLogRows(live.record)
+  restartCarry.requeueUndeliveredLines(rows, restartCarry.carries(reason), clock.now())
+  hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
+  turnDriver.queueRows()
+}
+
 function hydrateResumedRun(record: string, history: dialog.Turn[]) uses files, shell, clock, random, screen {
   if (crew.attached() != "") {
     boardSeam.kept()
@@ -12,7 +23,7 @@ function hydrateResumedRun(record: string, history: dialog.Turn[]) uses files, s
   if (closed > 0) {
     debugLog.logForDebugging(`[session-runner] resume: ${closed} ask(s) the session's log showed standing died with their runner and are written as withdrawn`, "debug")
   }
-  const reason = launchReceipts.coerceRestartReason(null)
+  const reason = launchReceipts.coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
   const deadWatches = watchReceipts.reconcileWatchesOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)
   const deadShells = watchReceipts.reconcileBackgroundShellsOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)
   if (deadWatches.length > 0 || deadShells.length > 0) {
