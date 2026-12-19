@@ -822,3 +822,6 @@ src/models/sign-in/slot/cursor/turn.ts -> mercury/models/sign-in/slot/cursor/cur
 src/models/hosting/vendors/modal.ts -> mercury/models/hosting/vendors/modal.qk (whole, on Modal's own wire in place of its command-line tool: each call opens a session of vendors/modalWire.qk over transport/grpc.qk; the deploy's fourteen requests and the sandbox's are byte for byte what modal 1.7.0 sends; no modalSetup, no Python and no venv, so MODAL_KEY_NOTICE and rateLimitPolicy name Modal's API where today's name its tool; an image build is joined ten seconds at a time so the app's heartbeat goes between; controlWords is a flat record)
 src/models/hosting/compute/modalSandbox.py -> mercury/models/hosting/vendors/modal.qk (folded: no python; the three operations speak Modal's gRPC and its task command router)
 src/models/hosting/modalVolumes.ts -> mercury/models/hosting/modalVolumes.qk
+src/models/roads/openai/openaiClient.ts -> mercury/wires/responses.qk and mercury/transport/driver.qk (the prepared effort goes to the wire without a second admission)
+src/models/roads/local/ollamaChatTransport.ts -> mercury/wires/ollamachat.qk (one projection of chat content, tool calls and data URLs for both paths)
+src/models/roads/devin/devinCallModel.ts -> mercury/families/devinfamily.qk (bind a named UID to Devin before model-list admission)
