@@ -234,6 +234,8 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use, keeps: ((given: 
   if (keeps != null && !keeps(final)) {
     return dialog.result(use.id, cut(prompts.toolUseError(changed)), true)
   }
+  effectObserver.observeToolStart({ owner: resolveOwner.processOwnerForLane(use.seat), toolName: t.name, toolUseId: use.id })
+  runnerRows.running(crew.parentCall(use.seat), use.id, clock.now())
   crewmateWatch.toolBegan(use.seat, t.name, clock.now())
   try {
     const answer = review == null ? t.call(final, use) : reviewerPolicy.call(t, final, use, review.receipt, review.worktree)

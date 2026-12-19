@@ -26,9 +26,6 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
       crew.running(session.crew, part)
       crew.rowed(seat, part, clock.now())
       const early = earlyStarts.wasStarted(seat, dialog.idOf(part)) ? earlyStarts.take(seat, dialog.idOf(part)) : null
-      if (early == null) {
-        runnerRows.running(crew.parentCall(seat), part, clock.now())
-      }
       const result = early ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
       crew.finished(session.crew, result)
       runnerRows.finished(crew.parentCall(seat), result, clock.now())
@@ -41,9 +38,6 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
         crew.running(session.crew, call.part)
         crew.rowed(seat, call.part, clock.now())
         const early = earlyStarts.wasStarted(seat, dialog.idOf(call.part))
-        if (!early) {
-          runnerRows.running(crew.parentCall(seat), call.part, clock.now())
-        }
         jobs.push(spawn settled(call.part, request.tools, allowed, target, request.model, seat, request.history, session.crew, early))
       }
       for (let i = 0; i < batch.calls.length; i += 1) {
