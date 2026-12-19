@@ -128,7 +128,8 @@ function textAppendAccepted(family: string, model: string): bool uses shell {
     return deepseekPins.deepseekCurrentModelId(model.trim().toLowerCase()) == "deepseek-flash"
   }
   if (family == "moonshot") {
-    return kimiPins.KIMI_DYNAMIC_TOOL_MODELS.includes(model.trim().toLowerCase())
+    const id = model.trim().toLowerCase()
+    return moonshotCatalogue.moonshotListedModel(id)?.supportsDynamicTools ?? kimiPins.KIMI_DYNAMIC_TOOL_MODELS.includes(id)
   }
   return true
 }

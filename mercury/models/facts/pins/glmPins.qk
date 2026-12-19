@@ -111,6 +111,13 @@ function glmAcceptsEffort(model: string, effort: string): bool {
   return (glmEffortsFor(model) ?? []).includes(effort)
 }
 
+const PRESERVED_THINKING: { models: string[], source: string, observedAt: string } = { models: ["glm-4.7", "glm-5", "glm-5.1", "glm-5.2", "glm-5.3"], source: "https://docs.z.ai/guides/capabilities/thinking-mode", observedAt: "2026-12-19" }
+
+function preservesThinking(model: string): bool {
+  const id = model.trim().toLowerCase()
+  return PRESERVED_THINKING.models.some(base => id == base || id.startsWith(base + "-"))
+}
+
 function glmThinkingLocked(model: string): bool {
   return glmEffortsFor(model) == FORCED_EFFORTS
 }
