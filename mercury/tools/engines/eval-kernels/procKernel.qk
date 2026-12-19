@@ -69,7 +69,7 @@ function launch(language: string, interpreter: string, cwd: string, confined: bo
     listener = network.listen("127.0.0.1", 0)
     const argv = [interpreter, runner, "--protocol-port", String(network.port(listener))]
     child = shell.start(argv, { cwd, env: kernelEnv.buildKernelEnv(language), confine: confined })
-    shell.write(child, json.stringify({ t: "hello", token, cwd }) + "\n")
+    shell.write(child, json.stringify({ t: "hello", token, cwd, homes: envUtils.homesGuarded() }) + "\n")
     const conn = admit(listener, child, token)
     network.close(listener)
     if (conn >= 0) {

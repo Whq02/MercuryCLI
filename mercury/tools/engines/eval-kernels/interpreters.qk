@@ -5,16 +5,75 @@ const PYTHON_VERSION = regex.compile("Python\\s+(\\d+)\\.(\\d+)", "")
 type Availability = { language: string, available: bool, version: string, interpreterPath: string, whyNot: string }
 type Probe = { key: string, at: int, row: Availability }
 
-let recent: Map<string, Probe> = new Map()
+let recent: Probe | null = null
+let running: Map<string, int> = new Map()
 
-door function last(language: string, key: string): Availability | null {
-  const held = recent.get(language)
-  return held != null && held.key == key && clock.ticks() - held.at < PROBE_TTL_MS * 1000000 ? held.row : null
+door function last(key: string): Probe | null {
+  return recent != null && recent.key == key ? recent : null
 }
 
-door function remember(key: string, row: Availability): Availability {
-  recent.set(row.language, { key, at: clock.ticks(), row })
-  return row
+door function remember(probe: Probe) {
+  if (recent == null || recent.at <= probe.at) {
+    recent = probe
+  }
+}
+
+door function completed(key: string, settle: bool): int[] {
+  let tokens: int[] = []
+  for (const at of running.keys()) {
+    const token = running[at]
+    if ((settle && key == at) || jobs.ended(token)) {
+      tokens.push(token)
+      running.delete(at)
+    }
+  }
+  return tokens
+}
+
+door function probeResult(key: string, row: Availability): Probe {
+  return { key, row, at: clock.ticks() }
+}
+
+function search(key: string, candidates: string[], fallback: Availability): Probe uses files, shell {
+  const env = kernelEnv.buildKernelEnv("py")
+  let row = fallback
+  for (const path of candidates) {
+    row = runProbe(path, env)
+    if (row.available) {
+      return probeResult(key, row)
+    }
+  }
+  return probeResult(key, fallback.available ? fallback : row)
+}
+
+door function begin(key: string, candidates: string[], fallback: Availability) uses files, shell {
+  if (!running.has(key)) {
+    const token = jobs.kept(spawn search(key, candidates, fallback))
+    running.set(key, token)
+  }
+}
+
+door function probed(key: string, candidates: string[], fallback: Availability, settle: bool): Availability uses files, shell {
+  for (const token of completed(key, settle)) {
+    const job: Job<Probe> | null = jobs.taken(token)
+    if (job != null) {
+      remember(await job)
+    }
+  }
+  if (candidates.length == 0) {
+    return fallback
+  }
+  const held = last(key)
+  if (held != null && clock.ticks() - held.at < PROBE_TTL_MS * 1000000) {
+    return held.row
+  }
+  if (!settle) {
+    begin(key, candidates, fallback)
+    return held?.row ?? (fallback.available ? fallback : unavailable("py", `probing ${candidates[0]} (the first answer is pending)`))
+  }
+  const probe = search(key, candidates, fallback)
+  remember(probe)
+  return probe.row
 }
 
 function unavailable(language: string, whyNot: string): Availability {
@@ -77,7 +136,7 @@ function packKey(language: string): string {
   return language == "py" ? "python" : "node"
 }
 
-function choice(language: string, cwd: string): Availability uses files, shell {
+function choice(language: string, cwd: string, settle: bool): Availability uses files, shell {
   if (!flagRegistry.flagEnabled("MERCURY_EVAL")) {
     return unavailable(language, "MERCURY_EVAL is off")
   }
@@ -100,29 +159,16 @@ function choice(language: string, cwd: string): Availability uses files, shell {
     }
   }
   const key = [cwd, shell.env("PATH") ?? "", pack?.entry ?? "", ...candidates].join("\x00")
-  const held = last(language, key)
-  if (held != null) {
-    return held
-  }
-  let row = unavailable(language, "no python3 found on PATH")
-  if (candidates.length > 0) {
-    const env = kernelEnv.buildKernelEnv(language)
-    for (const candidate of candidates) {
-      row = runProbe(candidate, env)
-      if (row.available) {
-        return remember(key, row)
-      }
-    }
-  }
-  return remember(key, pack == null ? row : available(language, pack.entry, `Python ${pack.version}`))
+  const fallback = pack == null ? unavailable(language, "no python3 found on PATH") : available(language, pack.entry, `Python ${pack.version}`)
+  return probed(key, candidates, fallback, settle)
 }
 
 function evalAvailability(cwd: string): Availability[] uses files, shell {
-  return [choice("py", cwd), choice("js", cwd)]
+  return [choice("py", cwd, false), choice("js", cwd, false)]
 }
 
 function resolve(language: string, cwd: string): Availability uses files, shell, network, clock {
-  const row = choice(language, cwd)
+  const row = choice(language, cwd, true)
   const key = packKey(language)
   if (!row.available || row.interpreterPath != optionalAdapters.carriedPack(key)?.entry) {
     return row
