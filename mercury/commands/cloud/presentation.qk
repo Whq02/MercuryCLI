@@ -55,7 +55,7 @@ type CloudStream = { isTTY: bool, columns: int, write: (words: string) => void u
 
 type Tell = (words: string) => void uses screen
 
-type Ask = (question: string) => bool uses screen, files, shell, clock
+type Ask = (question: string) => bool uses screen, files, shell, clock, network, random, secrets
 
 type FreeNetworkOffer = { listed: bool, id?: int, ratePerHourUsd?: float }
 
@@ -647,7 +647,7 @@ function ciProgress(mut v: CiView, event: Progress) uses screen, clock {
   }
 }
 
-function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock fails hostCosts.Refused | hostVendors.NotYet {
+function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet {
   v.target = plan.target
   v.vendor = plan.vendor
   v.command = truncate.truncateToWidth(plan.command.map(each => arg(each)).join(" "), 60)
@@ -1134,7 +1134,7 @@ function agentProgress(mut v: AgentView, event: Progress) uses screen, files, sh
   }
 }
 
-function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet | modelOverrides.NotYet {
+function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet | modelOverrides.NotYet {
   v.target = plan.target
   v.vendor = plan.vendor
   v.budgetUsd = plan.modelBudgetUsd
@@ -1717,14 +1717,14 @@ function tick(mut s: CloudSession) uses screen, files, shell, clock {
   }
 }
 
-function confirmCi(mut s: CloudSession, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock fails hostCosts.Refused | hostVendors.NotYet {
+function confirmCi(mut s: CloudSession, plan: CiPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet {
   if (s.ci == null) {
     return true
   }
   return ciConfirm(s.ci, plan, ask)
 }
 
-function confirmAgent(mut s: CloudSession, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet | modelOverrides.NotYet {
+function confirmAgent(mut s: CloudSession, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet | modelOverrides.NotYet {
   if (s.agent == null) {
     return true
   }
