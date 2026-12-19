@@ -206,8 +206,8 @@ function variables(packed: string): Map<string, string> {
   let at = 0
   while (at < packed.length) {
     const end = packed.indexOf("\0", at)
-    const mark = packed.indexOf("=", at + 1)
-    if (mark > 0 && mark < end) {
+    const mark = packed.indexOf("=", at)
+    if (mark > at && mark < end) {
       found.set(packed.slice(at, mark), packed.slice(mark + 1, end))
     }
     at = end + 1
