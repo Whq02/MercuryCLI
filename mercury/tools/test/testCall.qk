@@ -930,7 +930,7 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
     fail tools.Refused { why: decision.message }
   }
   const written = WriteTool.TOOL.call(decision.updatedInput ?? asked, use)
-  const outcomeOfWrite = written.toolUseResult
+  const outcomeOfWrite = written.kind == "result" ? written.toolUseResult ?? null : null
   const filePath = outcomeOfWrite == null ? draft.file : wirecore.text(outcomeOfWrite, "filePath")
   const path = shownPath(filePath, here)
   const lane = projectRunners.resolveTestLane(anchorOf(filePath, here).from, input.framework ?? "")
@@ -974,7 +974,7 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
   fields.set("result", result)
   fields.set("outcome", "succeeded")
   fields.set("written", filePath)
-  return { ...tool.answer(use, result), toolUseResult: { kind: "map", map: fields }, effect: written.effect }
+  return { ...tool.answer(use, result), toolUseResult: { kind: "map", map: fields }, effect: written.kind == "result" ? written.effect ?? null : null }
 }
 
 function stringList(items: string[]): json.Value {
