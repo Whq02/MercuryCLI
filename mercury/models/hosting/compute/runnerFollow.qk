@@ -6,7 +6,7 @@ type FollowMode =
   | { kind: "lines", file: string, offset: () => int, onLines: ((lines: string[], bytes: int) => void uses files, shell, screen, clock, random) }
   | { kind: "streams", outFile: string, errFile: string, leaderPidFile: string, offsets: () => StreamOffsets, onData: ((stream: string, text: string, bytes: int) => void uses files, shell, screen, clock, random) }
 
-type FollowAttempt = { sshArgs: string[], close: (() => void uses files, shell, network) | null, ended: (() => string | null) | null }
+type FollowAttempt = { sshArgs: string[], close: (() => void uses shell, network) | null, ended: (() => string | null) | null }
 
 type FollowSpec = {
   id: string,
@@ -16,7 +16,7 @@ type FollowSpec = {
   exitFile: string,
   mode: FollowMode,
   ensureStarted: string | null,
-  prepare: ((strictTarget: hostSsh.SshTarget) => FollowAttempt uses files, shell, network, clock, random fails computeTransport.ComputeFailed) | null,
+  prepare: ((strictTarget: hostSsh.SshTarget) => FollowAttempt uses files, shell, screen, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped) | null,
   onAttemptError: ((said: string, notes: string) => void fails computeTransport.ComputeFailed) | null
 }
 

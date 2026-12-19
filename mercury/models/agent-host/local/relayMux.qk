@@ -382,8 +382,7 @@ function openRelayMux(target: hostSsh.SshTarget, socket: string, program: string
   return mux
 }
 
-function closeRelayMux(mux: int) uses files, shell, screen, network, clock, random {
+function closeRelayMux(mux: int) uses shell, network {
   finish(mux, "closed")
   forgetMux(mux)
-  reap()
 }
