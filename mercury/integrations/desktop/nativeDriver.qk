@@ -1126,6 +1126,7 @@ function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
     typeText: nativeTypeText,
     held: nativeHeld,
     releaseAll: nativeReleaseAll,
+    companion: pilotBar.launch,
     close: nativeClose,
   }
   if (files.system() == "macos") {
