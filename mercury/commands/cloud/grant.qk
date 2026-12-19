@@ -8,7 +8,7 @@ type CiIo = { budget: int | null, cwd: string, stopped: () => bool, write: (line
 
 type StartCi = (args: string[], io: CiIo) => int uses files, shell, network, clock, random, secrets, screen
 
-type Held = { session: string, repo: string, logDir: string, host: operatorCaller.PeerProcess, start: StartCi, manual: CiGrant | null, budgets: Map<string, int>, listener: int, folder: string | null, address: string }
+type Held = { session: string, repo: string, logDir: string, host: operatorCaller.PeerProcess, start: StartCi, manual: CiGrant | null, budgets: Map<string, int>, listener: int, folder: string, address: string }
 
 type Frame = { say?: string, exit?: int }
 
@@ -189,11 +189,8 @@ function close(entry: Held): int[] uses files, shell, network {
   if (file != "") {
     files.remove(file) catch { }
   }
-  const folder = entry.folder
-  if (folder != null) {
-    files.remove(`${folder}/grant.sock`) catch { }
-    files.remove(folder) catch { }
-  }
+  files.remove(entry.address) catch { }
+  files.remove(entry.folder) catch { }
   return [...entry.budgets.values()]
 }
 
@@ -252,19 +249,14 @@ function open(grant: CiWindow, start: StartCi): Held uses files, shell, network,
     }
     closeAll(prior)
   }
-  const windows = files.system() == "windows"
-  const folder: string | null = windows ? null : `${filesPath.tmpdir()}/mercury-cloud-${uuid.randomUUID()}`
-  const address = folder == null ? `\\\\.\\pipe\\mercury-cloud-${uuid.randomUUID()}` : `${folder}/grant.sock`
-  if (folder != null) {
-    files.mkdir(folder) catch (e) {
-      fail GrantFailed { message: `${e}` }
-    }
-    files.chmod(folder, 0o700) catch { }
+  const folder = paths.join(filesPath.style(), filesPath.tmpdir(), `mc-${uuid.randomUUID()}`)
+  const address = paths.join(filesPath.style(), folder, "grant.sock")
+  files.mkdir(folder) catch (e) {
+    fail GrantFailed { message: `${e}` }
   }
+  files.chmod(folder, 0o700) catch { }
   const listener = network.listen(address) catch (e) {
-    if (folder != null) {
-      files.remove(folder) catch { }
-    }
+    files.remove(folder) catch { }
     fail GrantFailed { message: `${e}` }
   }
   const entry: Held = { session: grant.session, repo: grant.repo, logDir: grant.logDir, host: grant.host, start, manual: null, budgets: new Map(), listener, folder, address }
@@ -274,10 +266,8 @@ function open(grant: CiWindow, start: StartCi): Held uses files, shell, network,
   files.chmod(parent, 0o700) catch { }
   fileStore.publishAtomicSync(file, address + "\n", { mode: 0o600 }) catch (e) {
     network.close(listener) catch { }
-    if (folder != null) {
-      files.remove(address) catch { }
-      files.remove(folder) catch { }
-    }
+    files.remove(address) catch { }
+    files.remove(folder) catch { }
     fail GrantFailed { message: `${e}` }
   }
   keep(entry)
