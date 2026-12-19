@@ -325,7 +325,7 @@ src/integrations/lsp/ts-sidecar/sidecar/needs.ts -> mercury/integrations/lsp/ts-
 src/integrations/lsp/ts-sidecar/sidecar/notifications.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
 src/integrations/lsp/ts-sidecar/sidecar/renameSafety.ts -> mercury/integrations/lsp/ts-sidecar/sidecar/renameSafety.qk (native TypeScript) and ts-sidecar/sidecar.mjs (project TypeScript 5 and 6)
 src/integrations/lsp/ts-sidecar/sidecar/requests/callHierarchy.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
-src/integrations/lsp/ts-sidecar/sidecar/requests/codeActions.ts -> mercury/integrations/lsp/tsRefactors.qk, tsExtract.qk, tsInline.qk, tsEdits.qk (native compiler and LSP); ts-sidecar/sidecar.mjs for project TypeScript 5 and 6
+src/integrations/lsp/ts-sidecar/sidecar/requests/codeActions.ts -> mercury/integrations/lsp/tsRefactors.qk, tsExtract.qk, tsInline.qk, tsRewrite.qk, tsEdits.qk (native compiler and LSP); ts-sidecar/sidecar.mjs for project TypeScript 5 and 6
 src/integrations/lsp/ts-sidecar/sidecar/requests/diagnostic.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
 src/integrations/lsp/ts-sidecar/sidecar/requests/formatting.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
 src/integrations/lsp/ts-sidecar/sidecar/requests/moveToFile.ts -> mercury/integrations/lsp/tsMove.qk (native compiler and LSP); ts-sidecar/sidecar.mjs for project TypeScript 5 and 6

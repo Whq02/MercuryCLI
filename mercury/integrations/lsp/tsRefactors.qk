@@ -20,6 +20,7 @@ function list(mut w: lspServerManager.World, path: string, source: string, range
   const token = tsNative.covering(t, a, a)
   const target = tsExtract.selection(t, a, b)
   let actions: json.Value[] = []
+  tsRewrite.choices(actions, t, token, only)
   let inline: tsEdits.Edit[] = []
   if (wanted("refactor.inline.variable", only)) {
     inline = tsInline.inlineEdits(w, t, token)
@@ -56,13 +57,22 @@ function selected(action: json.Value, intent: string): bool {
   }
 }
 
-function prepare(mut w: lspServerManager.World, choices: Choices, action: json.Value, given: string, namedAction: bool): opsPrepare.Prepared uses files, shell, network, clock fails lspServerManager.LspError {
+function prepare(mut w: lspServerManager.World, choices: Choices, action: json.Value, given: string, namedAction: bool, seat: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
   const t = choices.source
   const target = choices.target
   const scope = wirecore.number(action, "nativeScope")
   const kind = wirecore.text(action, "kind")
   let changes: tsEdits.Edit[] = []
-  if (kind == "refactor.inline.variable") {
+  if (kind.startsWith("refactor.rewrite.export.") || kind == "refactor.rewrite.parameters.toDestructured") {
+    return tsRewrite.projectEdits(w, t, scope, kind, seat)
+  }
+  if (kind == "refactor.rewrite.string") {
+    changes.push(tsEdits.replace(t, scope, tsRewrite.template(t, scope)))
+  } else if (kind == "refactor.rewrite.function.returnType") {
+    changes = tsRewrite.inferred(w, t, scope)
+  } else if (kind == "refactor.rewrite.property.generateAccessors") {
+    changes = tsRewrite.accessorEdits(t, scope)
+  } else if (kind == "refactor.inline.variable") {
     changes = choices.inline
   } else if (kind == "refactor.extract.constant") {
     changes = tsExtract.declaration(t, target, scope, given, namedAction)

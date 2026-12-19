@@ -78,7 +78,7 @@ function modulePath(from: string, dest: string, pattern: string): string uses fi
   let ending = ""
   if (pattern.endsWith(".js") || pattern.endsWith(".jsx") || pattern.endsWith(".mjs") || pattern.endsWith(".cjs") || ext == ".mts" || ext == ".cts" || ext == ".mjs" || ext == ".cjs") {
     ending = ext == ".mts" || ext == ".mjs" ? ".mjs" : ext == ".cts" || ext == ".cjs" ? ".cjs" : ".js"
-  } else if (tsFacility.isSupportedSourceFile(pattern)) ending = ext
+  } else if (tsFacility.isSupportedSourceFile(pattern)) ending = ".js"
   if (ext != "") relative = relative.slice(0, relative.length - ext.length) + ending
   return relative.startsWith("../") || relative.startsWith("./") ? relative : `./${relative}`
 }
@@ -161,14 +161,12 @@ function dependencies(mut w: lspServerManager.World, t: tsNative.Source, i: int,
   for (let j = i + 1; j < t.nodes[i].after; j += 1) {
     if (t.nodes[j].kind == "Identifier") used.add(tsNative.code(t, j))
   }
-  let pattern = ""
   for (const d of t.nodes[1].children) {
     if (d == i || t.nodes[d].field != "statements") continue
     const isImport = t.nodes[d].kind == "ImportDeclaration"
     const items = isImport ? imported(t, d) : names(t, d)
     let gone: int[] = []
     let addedExport = false
-    if (isImport && specifier(t, d).startsWith(".")) pattern = specifier(t, d)
     for (const item of items) {
       const nameAt = isImport ? tsNative.child(t, item, "name") : item
       const name = tsNative.code(t, nameAt)
@@ -185,11 +183,11 @@ function dependencies(mut w: lspServerManager.World, t: tsNative.Source, i: int,
         const from = rebase(t.path, target, specifier(t, d))
         const mode = t.nodes[item].kind == "ImportSpecifier" ? "named" : t.nodes[item].kind == "ImportClause" ? "default" : "namespace"
         const typeOnly = tsNative.code(t, tsNative.child(t, d, "importClause")).startsWith("type ")
-        const text = mode == "default" ? name : `${typeOnly && mode == "named" ? "type " : ""}${tsNative.code(t, item)}`
-        deps.imports.push({ from, mode, text })
+        const text = mode == "default" ? name : tsNative.code(t, item)
+        deps.imports.push({ from, mode: typeOnly ? "type" : mode, text })
         if (!outside) gone.push(item)
       } else {
-        deps.imports.push({ from: modulePath(target, t.path, pattern), text: name, mode: tsEdits.modified(t, d, "DefaultKeyword") ? "default" : "named" })
+        deps.imports.push({ from: modulePath(target, t.path, ""), text: name, mode: tsEdits.modified(t, d, "DefaultKeyword") ? "default" : "named" })
         if (!addedExport && !tsEdits.modified(t, d, "ExportKeyword")) {
           deps.exports.push(tsEdits.insert(t.nodes[d].start, "export "))
           addedExport = true
@@ -201,19 +199,28 @@ function dependencies(mut w: lspServerManager.World, t: tsNative.Source, i: int,
   return deps
 }
 
+function moduleOrder(a: string, b: string): int {
+  const left = a.startsWith(".")
+  const right = b.startsWith(".")
+  if (left != right) return left ? 1 : -1
+  return polyglotQuery.localeCompare(a, b)
+}
+
 function importLines(imports: Import[], quote: string, semi: string): string {
   let grouped: Map<string, string[]> = new Map()
+  let typeOnly: Set<string> = new Set()
   let defaults: Map<string, string> = new Map()
   let stars: Map<string, string> = new Map()
   for (const item of imports) {
     let names: string[] = grouped.get(item.from) ?? []
+    if (item.mode == "type" && names.length == 0) typeOnly.add(item.from)
     if (item.mode == "default") defaults.set(item.from, item.text)
     else if (item.mode == "namespace") stars.set(item.from, item.text)
     else if (!names.includes(item.text)) names.push(item.text)
     grouped.set(item.from, names)
   }
   let out = ""
-  for (const from of grouped.keys().sorted()) {
+  for (const from of grouped.keys().sorted(moduleOrder)) {
     const names: string[] = grouped.get(from) ?? []
     let bindings: string[] = []
     const first = defaults.get(from)
@@ -224,7 +231,7 @@ function importLines(imports: Import[], quote: string, semi: string): string {
       const sorted = names.sorted((a, b) => polyglotQuery.localeCompare(a.startsWith("type ") ? a.slice(5) : a, b.startsWith("type ") ? b.slice(5) : b))
       bindings.push(`{ ${sorted.join(", ")} }`)
     }
-    out += `import ${bindings.join(", ")} from ${quote}${from}${quote}${semi}\n`
+    out += `import ${typeOnly.has(from) ? "type " : ""}${bindings.join(", ")} from ${quote}${from}${quote}${semi}\n`
   }
   return out
 }
@@ -236,7 +243,8 @@ function homeImport(t: tsNative.Source, i: int, home: string[], target: string, 
   for (const d of t.nodes[1].children) {
     if (t.nodes[d].kind != "ImportDeclaration") continue
     imports.push(d)
-    if (specifier(t, d).startsWith(".")) pattern = specifier(t, d)
+    const spec = specifier(t, d)
+    if (spec.startsWith(".") && (pattern == "" || spec.endsWith(".js"))) pattern = spec
   }
   const from = modulePath(t.path, target, pattern)
   const mode = tsEdits.modified(t, i, "DefaultKeyword") ? "default" : "named"
@@ -246,11 +254,18 @@ function homeImport(t: tsNative.Source, i: int, home: string[], target: string, 
   if (imports.length == 0) {
     let at = 0
     if (t.text.startsWith("#!")) at = tsEdits.lineEnd(t.text, 0)
-    return [tsEdits.insert(at, `${value}\n`)]
+    return [tsEdits.insert(at, t.text.startsWith("\n", at) ? value : `${value}\n`)]
   }
+  let sorted = true
+  let earlier = -1
+  let previous = ""
   for (const d of imports) {
-    if (specifier(t, d) > from) return [tsEdits.insert(tsEdits.before(t, t.nodes[d].start), value)]
+    const existing = specifier(t, d)
+    if (previous != "" && moduleOrder(previous, existing) > 0) sorted = false
+    if (earlier < 0 && moduleOrder(existing, from) > 0) earlier = tsEdits.before(t, t.nodes[d].start)
+    previous = existing
   }
+  if (sorted && earlier >= 0) return [tsEdits.insert(earlier, value)]
   const pos = tsEdits.lineEnd(t.text, t.nodes[imports[imports.length - 1]].end)
   return [tsEdits.insert(pos, value)]
 }
@@ -297,16 +312,16 @@ function consumer(t: tsNative.Source, links: json.Value[], target: string, moved
   return edits
 }
 
-function body(mut session: tsNative.Session, t: tsNative.Source, i: int, mustExport: bool, fresh: bool, target: string, imports: bool): string uses shell, network, clock fails lspServerManager.LspError {
+function body(mut session: tsNative.Session, t: tsNative.Source, i: int, mustExport: bool, fresh: bool, target: string): string uses shell, network, clock fails lspServerManager.LspError {
   const n = t.nodes[i]
   const prefix = mustExport && !tsEdits.modified(t, i, "ExportKeyword") ? "export " : ""
   let raw = `${prefix}${tsNative.code(t, i)}`
   const leading = t.text.slice(commentStart(t, i), n.start).trim()
   const prior = t.text.slice(n.pos, n.start)
-  const blank = prior.split("\n").length > 2
+  const emptyLines = "\n".repeat(math.max(0, prior.split("\n").length - 2))
   if (fresh && (n.kind == "FunctionDeclaration" || n.kind == "VariableStatement" && !raw.includes("\n"))) {
     const file = tsNative.request(session, "createSourceFile", `{"fileName":${json.stringify(target)},"sourceText":${json.stringify(raw)},"options":{}}`)
-    const printed = tsNative.request(session, "printNode", `{"data":${json.stringify(wirecore.text(file, "data"))},"preserveSourceNewlines":false}`)
+    const printed = tsNative.request(session, "printNode", `{"data":${json.stringify(wirecore.text(file, "data"))},"preserveSourceNewlines":false,"neverAsciiEscape":true}`)
     if (printed != null && printed.kind == "string") {
       let lines: string[] = []
       for (const line of printed.trim().split("\n")) {
@@ -325,7 +340,7 @@ function body(mut session: tsNative.Session, t: tsNative.Source, i: int, mustExp
       raw = `${raw.slice(0, at)};${raw.slice(at)}`
     }
   }
-  const doc = leading != "" ? `${leading}\n${blank ? "\n" : ""}` : imports && blank && fresh ? "\n" : ""
+  const doc = leading != "" ? `${leading}\n${emptyLines}` : fresh ? emptyLines : ""
   return `${doc}${raw}\n`
 }
 
@@ -370,7 +385,7 @@ function plan(mut w: lspServerManager.World, mut session: tsNative.Session, env:
     }
   }
   const imports = importLines(deps.imports, quote, tsEdits.semi(dest))
-  const contents = body(session, t, i, usage.home.length > 0, fresh, target, imports != "")
+  const contents = body(session, t, i, usage.home.length > 0, fresh, target)
   if (fresh || dest.text == "") {
     destEdits.push(tsEdits.insert(0, `${imports}${imports != "" ? "\n" : ""}${contents}`))
   } else {
