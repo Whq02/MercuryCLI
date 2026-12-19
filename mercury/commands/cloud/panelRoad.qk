@@ -279,7 +279,10 @@ function turnedOn(ask: llmHost.LlmHostAsk): bool uses files, shell, network, clo
   return cloudVerb.userMode() != "off"
 }
 
-function connect(ask: llmHost.LlmHostAsk, id: hostVendors.HostVendorId): bool uses files, shell, clock, network, screen, secrets, random {
+function connect(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, id: hostVendors.HostVendorId): bool uses files, shell, clock, network, screen, secrets, random {
+  if (!vendorKeys.setupVendorTool(id, ask, emit)) {
+    return false
+  }
   if (hostVendors.vendorKey(id) != null) {
     return true
   }
@@ -425,7 +428,7 @@ function chooseMachine(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initi
       return { target: choice }
     }
     const id: hostVendors.HostVendorId = choice == "vast" ? "vast" : "modal"
-    if (!connect(ask, id)) {
+    if (!connect(ask, emit, id)) {
       continue
     }
     if (id == "vast") {
@@ -467,7 +470,7 @@ function startCi(args: string[], io: grant.CiIo): int uses files, shell, network
   return cloudVerb.cloudCommand(args, { ...cloudVerb.options(), cwd: io.cwd, mode: "auto", stopped: io.stopped, write: io.write, print: io.print })
 }
 
-function giveBudget(ask: llmHost.LlmHostAsk, session: string, current: int | null): Next uses files, shell, network, clock, random, screen, secrets {
+function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session: string, current: int | null): Next uses files, shell, network, clock, random, screen, secrets {
   const workspace = focusedConnector.workspace()
   const repo = repoOf(workspace.cwd)
   if (repo == null) {
@@ -486,7 +489,7 @@ function giveBudget(ask: llmHost.LlmHostAsk, session: string, current: int | nul
     return { result: null, note: "" }
   }
   const provider: ciBudget.CiProvider = picked == "vast" ? "vast" : "modal"
-  if (!connect(ask, provider)) {
+  if (!connect(ask, emit, provider)) {
     return { result: null, note: "" }
   }
   const name = ciBudget.ciProviderName(provider)
@@ -575,12 +578,12 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   const standing = grant.ciGrantOf(session)
   const choice = chooseCi(ask, session, standing)
   if (choice == "agent") {
-    return giveBudget(ask, session, null)
+    return giveBudget(ask, emit, session, null)
   }
   const vendorPart = choice?.split(":")[1] ?? ""
   const selected = grant.ciBudgetsOf(session).find(budget => ciBudget.vendorOf(budget) == vendorPart)
   if (selected != null && choice != null && choice.startsWith("change:")) {
-    return giveBudget(ask, session, selected)
+    return giveBudget(ask, emit, session, selected)
   }
   if (selected != null && choice != null && choice.startsWith("take:")) {
     grant.withdrawCiBudget(session, selected)
@@ -919,7 +922,7 @@ function runCloudPanel(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmH
       next = { result: null, note: openBox(ask, emit, choice.slice(4)) }
     } else if (choice.startsWith("connect:")) {
       const id: hostVendors.HostVendorId = choice.slice(8) == "vast" ? "vast" : "modal"
-      next = { result: null, note: connect(ask, id) ? cloudWords.KEY_SAVED : "" }
+      next = { result: null, note: connect(ask, emit, id) ? cloudWords.KEY_SAVED : "" }
     } else if (choice.startsWith("key:")) {
       const id: hostVendors.HostVendorId = choice.slice(4) == "vast" ? "vast" : "modal"
       next = { result: null, note: vendorKeys.manageVendorKey(id, ask, emit) ? "The saved key changed" : "" }

@@ -178,6 +178,9 @@ function connect(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit
     const listed = catch readVendor(vendor, "machines", () => hostVendors.pods(client.value))
     return listed.ok
   }
+  if (!vendorKeys.setupVendorTool(vendor, ask, emit)) {
+    return false
+  }
   const saved = hostVendors.vendorKey(vendor)
   const held = saved == null ? null : vendorKeys.checkVendorKey(vendor, saved)
   if (held != null && held.client != null) {

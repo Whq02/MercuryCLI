@@ -324,7 +324,7 @@ function builtDefaultImage(api: modal.ModalClient, leftMs: int, stopped: () => b
   }
   onProgress?.({ type: "image-build-start", estimatedSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS })
   const started = clock.now()
-  const imageId = modal.ensureImage(api, leftMs, stopped) catch (e: modalWire.ModalFailure) {
+  const imageId = modal.ensureImage(api, leftMs, stopped) catch (e: modalCli.ModalFailure) {
     halted(stopped)
     fail failed(e.message)
   }
