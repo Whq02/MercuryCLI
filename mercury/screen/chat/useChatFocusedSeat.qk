@@ -98,8 +98,10 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
     if (version != shown || chat.stopped()) {
       shown = version
       const facts = daemonConnector.modelFacts(id)
-      chat.seated(facts.effective, useDisplayedSessionModel.focusedEffortLabelOf(facts, effortCommand.session()), daemonConnector.permissionMode(id))
-      chosen = chat.shownPermissionMode()
+      const seatedMode = chat.seated(facts.effective, useDisplayedSessionModel.focusedEffortLabelOf(facts, effortCommand.session()), daemonConnector.permissionMode(id), chosen)
+      if (seatedMode != null) {
+        chosen = seatedMode
+      }
       chat.crewed(crewFacts.hostedSeats(daemonConnector.workRoster(id).rows))
       if (launchedFor != id || launched == 0) {
         launchedFor = id

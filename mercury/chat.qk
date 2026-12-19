@@ -533,16 +533,19 @@ door function moded(mode: permissionMode.PermissionMode) {
   }
 }
 
-door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null) {
-  if (app != null) {
-    if (model != "") {
-      app.state.model = model
-    }
-    app.state.effort = effort
-    if (mode != null) {
-      app.state.permissionMode = mode
-    }
+door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null, chosen: permissionMode.PermissionMode | null): permissionMode.PermissionMode | null {
+  if (app == null) {
+    return null
   }
+  if (model != "") {
+    app.state.model = model
+  }
+  app.state.effort = effort
+  if (mode == null || app.state.permissionMode != chosen) {
+    return null
+  }
+  app.state.permissionMode = mode
+  return mode
 }
 
 door function recented(rows: transcriptEntries.SessionListing[]) {
