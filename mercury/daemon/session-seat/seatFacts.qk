@@ -43,7 +43,7 @@ function runnerEntryOf(row: rosterTypes.WireRosterEntry | null): seatProjections
   if (row == null) {
     return null
   }
-  return { state: row.state, outcome: row.outcome, respawns: row.respawns }
+  return { state: row.state, outcome: row.outcome, ready: row.ready, respawns: row.respawns, maxRespawns: row.maxRespawns, spawnedAt: row.spawnedAt, crashedAt: row.crashedAt, lastError: row.lastError }
 }
 
 function publishSeatFacts(short: string) uses files, shell, screen, network, clock, random, secrets {
