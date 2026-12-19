@@ -86,6 +86,16 @@ function body(r: dialog.Request): string fails dialog.Fault {
           out.push(part.failed ? ",\"response\":{\"error\":" : ",\"response\":{\"output\":")
           json.quote(part.text, out)
           out.push("}}}")
+        case "document": {
+          const data = factsCapabilities.modelSupportsPDF(r.model) ? pdfBlock.pdfBlockData(part) : null
+          if (data == null) {
+            out.push(comma + '{"text":"[document]"}')
+          } else {
+            out.push(comma + '{"inlineData":{"mimeType":"application/pdf","data":')
+            json.quote(data, out)
+            out.push("}}")
+          }
+        }
         case "image":
           if (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp") {
             fail wirecore.fault("bad_request", `${r.model}: invalid image type ${part.media}`)
