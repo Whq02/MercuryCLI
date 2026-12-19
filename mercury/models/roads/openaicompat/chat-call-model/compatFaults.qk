@@ -25,7 +25,7 @@ function zaiCodeClass(code: int): string | null {
   if (code == 1113) {
     return "billing_error"
   }
-  if (code == 1302 || code == 1305 || (code >= 1308 && code <= 1311) || (code >= 1313 && code <= 1321)) {
+  if (code == 1302 || code == 1305 || zaiClient.planLimit(code) != null) {
     return "rate_limit"
   }
   if (code == 1211 || code == 1301) {

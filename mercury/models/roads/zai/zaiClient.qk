@@ -30,6 +30,13 @@ function zaiStatedResetWaitMs(message: string, nowMs: int): int | null {
   return wait
 }
 
+function planLimit(code: int | null): string | null {
+  if (code == null) return null
+  if (code == 1308 || code == 1310 || (code >= 1316 && code <= 1321)) return "window"
+  if (code == 1309 || code == 1311 || (code >= 1313 && code <= 1315)) return "blocked"
+  return null
+}
+
 function mapZaiHttpFailure(fault: dialog.Fault, number: int | null, nowMs: int): dialog.Fault {
   const status = fault.status ?? 0
   const beyond = retryAfter.retryBeyondClock(fault.headers, nowMs)
@@ -41,6 +48,10 @@ function mapZaiHttpFailure(fault: dialog.Fault, number: int | null, nowMs: int):
   }
   const headerMs = retryAfter.retryAfterHeaderMs(retryAfter.headerValue(fault.headers, "retry-after"), nowMs)
   const stated = headerMs == null ? zaiStatedResetWaitMs(fault.said ?? "", nowMs) : null
-  const retryable = number == 1302 || number == 1305 || number == 1234 || number == 1230 || status == 429 || status >= 500
+  const plan = planLimit(number)
+  if (plan == "blocked" || (plan == "window" && headerMs == null && stated == null)) {
+    return { ...fault, retryable: false, retryMs: -1 }
+  }
+  const retryable = plan == "window" || number == 1302 || number == 1305 || number == 1234 || number == 1230 || status == 429 || status >= 500
   return { ...fault, retryable, retryMs: headerMs ?? stated ?? -1, statedReset: stated != null }
 }
