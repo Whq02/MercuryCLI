@@ -26,6 +26,10 @@ door function budgetStateFor(seat: string): ContentReplacementState {
   return budgetStates.get(seat) ?? createContentReplacementState()
 }
 
+door function heldBudgetState(seat: string): ContentReplacementState | null {
+  return budgetStates.get(seat)
+}
+
 door function keepBudgetState(seat: string, state: ContentReplacementState) {
   budgetStates.set(seat, state)
 }

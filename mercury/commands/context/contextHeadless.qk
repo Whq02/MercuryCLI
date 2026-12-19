@@ -25,10 +25,16 @@ function buildContextInspectionPlan(seat: string, history: dialog.Turn[], offere
   if (staged.selection.excluded.length > 0) {
     reasons.push(`context selection excluded ${staged.selection.excluded.length} optional item(s) (required closure ${staged.selection.requiredCount} retained${budget.source == "flag" ? "; budget: MERCURY_SELECTION_BUDGET" : ""})`)
   }
-  let state = toolResultStorage.cloneContentReplacementState(toolResultStorage.budgetStateFor(seat))
-  state.budgetChars = toolResultStorage.UNBOUNDED
-  const unbounded = tools.records(offered).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
-  const view = toolResultStorage.applyToolResultBudget(staged.view, state, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
+  const held = toolResultStorage.heldBudgetState(seat)
+  let view = staged.view
+  if (held != null) {
+    let state = toolResultStorage.cloneContentReplacementState(held)
+    state.budgetChars = toolResultStorage.UNBOUNDED
+    const unbounded = tools.records(offered).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
+    view = toolResultStorage.applyToolResultBudget(staged.view, state, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
+  } else {
+    unknownFields.push("contentReplacementState absent \u{2014} no budget transform in this lane")
+  }
   return { mode: "inspect", epoch: contextEpochs.getContextEpoch(owner).epoch, digest: requestGauge.requestGaugeDigest(view), messages: view, reasons, unknownFields }
 }
 
