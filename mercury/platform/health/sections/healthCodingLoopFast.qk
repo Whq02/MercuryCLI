@@ -3,7 +3,7 @@ function codingLoopFastChecks(): healthReport.CheckSpec[] {
     { id: "change-receipts-fast", label: "Change receipts", run: () => changeReceipts() },
     { id: "resource-plane-fast", label: "Resource plane", run: () => resourcePlane() },
     { id: "ide-plane-fast", label: "IDE plane", run: () => idePlane() },
-    healthReport.waitsFor("anvil-workbench-fast", "Utility workbench", "tools/engines/workbench/workbench.ts"),
+    { id: "anvil-workbench-fast", label: "Utility workbench", run: () => utilityWorkbench() },
     { id: "services-fast", label: "Project services", run: () => projectServices() },
   ]
 }
@@ -77,4 +77,43 @@ function idePlane(): healthReport.CheckResult uses files, shell, clock, random, 
     return { ...result, fix: "Install Python 3, or point MERCURY_PYTHON at one." }
   }
   return debugAuth != null ? { ...result, fix: "sudo DevToolsSecurity -enable (macOS debugger authorisation; durable across reboots)." } : result
+}
+
+function utilityWorkbench(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd("")
+  const found = projectRunners.discoverRunnerProfiles(cwd)
+  const manifestError = found.manifestError
+  let runners: string[] = []
+  let ok: Map<string, int> = new Map()
+  let total: Map<string, int> = new Map()
+  for (const p of found.profiles) {
+    const runner = `${p.runner}`
+    if (!runners.includes(runner)) {
+      runners.push(runner)
+    }
+    total.set(runner, (total.get(runner) ?? 0) + 1)
+    if (p.availability.state == "ok") {
+      ok.set(runner, (ok.get(runner) ?? 0) + 1)
+    }
+  }
+  const runnersLine = found.profiles.length > 0 ? `${runners.map(r => `${r} ${ok.get(r) ?? 0}/${total.get(r) ?? 0}`).join(" \u{b7} ")}${manifestError != null ? ` \u{b7} ${manifestError}` : ""}` : manifestError ?? "no runner manifests in this project"
+  const repoLine = repoHost.repoHostEnabled() ? `repo host: ${which.whichSync("gh") != null ? "gh on PATH (mercury://repo live)" : "gh ABSENT \u{2014} context unavailable (remedy: install gh + gh auth login)"}` : `repo host: OFF (${healthReport.flagAsSet("MERCURY_REPO_HOST")})`
+  let engineLine = ""
+  if (!structureContracts.structurePolyglotEnabled()) {
+    engineLine = `AstSearch and AstEdit: OFF (${healthReport.flagAsSet(structureContracts.structureEnabled() ? "MERCURY_STRUCTURE_POLYGLOT" : "MERCURY_STRUCTURE")})`
+  } else {
+    const all = grammarFacility.POLYGLOT_LANGUAGES.length
+    const present = grammarFacility.POLYGLOT_LANGUAGES.filter(lang => grammarFacility.grammarBytes(lang.wasm) != null).length
+    engineLine = present == all ? `polyglot patterns: tree-sitter (vendored) \u{b7} ${present} languages` : `polyglot patterns: tree-sitter (vendored) \u{b7} ${present} of ${all} languages present (${all - present} missing from vendor/treesitter)`
+  }
+  let txId: string | null = null
+  try {
+    txId = ideTransaction.openTransactionIdFor(cwd)
+  } catch {
+  }
+  return {
+    status: manifestError != null ? "warn" : "ok",
+    evidence: `runners: ${runnersLine}`,
+    detail: `${repoLine}\n${engineLine}\nopen coding transaction: ${txId ?? "\u{2014}"}`,
+  }
 }
