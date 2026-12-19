@@ -3,6 +3,9 @@ function seatTurn(name: string, prompt: string): int uses files, shell, screen, 
   let status = 0
   const agent = crew.agentNamed(name)
   const kept = crew.current(name)
+  if (agent != null) {
+    worktreeReadiness.holdHooks(name, agent.worktreePath)
+  }
   let opening: dialog.Part[] = agent == null || kept == null ? [] : crewmateStart.fireCrewmateStart(name, agent, prompt, kept.on.selector, filesCwd.getCwd(name)).concat(crewmateStart.preloadSkills(name, { id: "", seat: name, allowed: kept.allowed, target: kept.on.target, model: kept.on.selector, offered: [], history: [] }))
   while (true) {
     const turn = spawn oneTurn(name, text, opening)
@@ -331,6 +334,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
     resultFile.publishCrewmateResult(crew.attached(), agent.id, agent.agentType, seated.on.selector, contract, yielded, status == 0 ? "completed" : status == 130 ? "stopped" : "failed", agentResultsObserve.observedPayloadsOf(name, agent.id, saidText))
   }
   if (agent.worktreePath != "") {
+    worktreeReadiness.worktreeReadyOf(agent.worktreePath)
     if (agent.gitRoot != "") {
       worktree.unlockCrewmateWorktree(agent.worktreePath, agent.gitRoot)
     }

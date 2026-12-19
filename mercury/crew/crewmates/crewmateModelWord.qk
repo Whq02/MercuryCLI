@@ -9,7 +9,8 @@ function crewmateModelOverride(model: string, parent: string): engineDispatch.Di
     fail ModelWordRefused { message: `${modelNameRoad.modelNameHeadlessRefusal(matched, "model")} ${modelLookup.MODEL_LOOKUP_LADDER}` }
   }
   const word = matched != null && (matched.kind == "match" || matched.kind == "exact") ? matched.id : model
-  const resolved = crewmateModel.getCrewmateModel(null, parent, word, null)
+  const family = word.trim().toLowerCase()
+  const resolved = engineDispatch.isEngineDispatchModel(family) && !crewmateModel.wordNamesParentFamily(word, parent) ? family : crewmateModel.getCrewmateModel(null, parent, word, null)
   const dispatch = engineDispatch.resolveEngineDispatch(resolved)
   if (dispatch != null) {
     return dispatch

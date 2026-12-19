@@ -137,7 +137,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   let lane: worktree.CrewmateWorktree | null = null
   let notices: string[] = []
   if (isolation == "worktree") {
-    let options: worktree.CrewmateWorktreeOptions = {}
+    let options: worktree.CrewmateWorktreeOptions = { foldersBehindLaunch: true }
     if (input.worktree_at != null) {
       options.at = input.worktree_at
     }
@@ -163,6 +163,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     try {
       reviewReceipt = reviewerPolicy.canonicalReviewerReceipt(receiptAsked, lane.worktreePath)
     } catch (e: tools.Refused) {
+      worktreeReadiness.worktreeReadyOf(lane.worktreePath)
       worktree.removeCrewmateWorktree(lane.worktreePath, lane.worktreeBranch, lane.gitRoot)
       fail e
     }

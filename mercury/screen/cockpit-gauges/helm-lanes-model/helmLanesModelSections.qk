@@ -132,9 +132,9 @@ function crewSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec 
     rows.push({
       kind: "rail",
       key: `crew:${c.id}`,
-      glyph: isMainChat ? glyphs.GLYPH.star : isViewing ? glyphs.GLYPH.circledBullet : live ? glyphs.GLYPH.busy : " ",
+      glyph: isMainChat ? glyphs.GLYPH.star : live ? glyphs.GLYPH.busy : " ",
       glyphColor: isMainChat ? tok.warning : isViewing ? facts.accent : live ? tok.success : tok.textMuted,
-      glyphLive: live && !isViewing && !isMainChat,
+      glyphLive: live && !isMainChat,
       name: c.label,
       nameColor: greyed ? tok.textMuted : tok.textPrimary,
       nameBold: isViewing || isMainChat,
