@@ -222,9 +222,9 @@ door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat | nul
 
 function replied(crew: Crew, reply: dialog.Reply, requested: string) uses files, shell, screen, clock, random, secrets {
   const usage = reply.usage
-  if (crew.name != LEAD && usage.input >= 0 && usage.input + max(0, usage.output) > 0) {
+  if (crew.name != LEAD && dialog.inputTokens(usage) >= 0 && dialog.inputTokens(usage) + max(0, usage.output) > 0) {
     const source = crewBilling.reply(requested, reply, sessionCost.replyPrice(requested, reply, clock.now()))
-    chat.crewed(spent(crew.name, usage.input, max(0, usage.output), source))
+    chat.crewed(spent(crew.name, dialog.inputTokens(usage), max(0, usage.output), source))
   }
 }
 

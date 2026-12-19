@@ -99,10 +99,10 @@ function formatContextDelta(delta: int): string {
 }
 
 function promptTokensOf(usage: dialog.Usage | null): int {
-  if (usage == null || usage.input <= 0) {
+  if (usage == null || dialog.inputTokens(usage) <= 0) {
     return -1
   }
-  return usage.input
+  return dialog.inputTokens(usage)
 }
 
 function countToolUse(mut c: TurnReceiptCounts, id: string, name: string) {

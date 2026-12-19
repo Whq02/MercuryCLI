@@ -215,7 +215,7 @@ function countTokensViaHaikuFallback(messages: CountMessages, tools: dialog.Tool
     const reply = withRetry.receive(target, request, false)
     const fault = reply.fault
     if (fault == null) {
-      return reply.usage.input
+      return dialog.inputTokens(reply.usage)
     }
     if (!stepped(`${COUNT_SOURCE} (create probe)`, fault, ladder)) {
       return null

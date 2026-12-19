@@ -171,7 +171,7 @@ function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | nu
 function observed(target: route.Target, reply: dialog.Reply, now: int, tools: dialog.Tool[]): dialog.Reply uses files, shell, network, clock, random, screen, secrets {
   const ingestMs = reply.ingestMs
   if (target.family == "local" && ingestMs != null) {
-    localLiveness.noteLocalTurn(target.model, reply.usage.input, reply.usage.cached, ingestMs, now)
+    localLiveness.noteLocalTurn(target.model, dialog.inputTokens(reply.usage), reply.usage.cached, ingestMs, now)
   }
   if (target.family == "local" && target.plain != null) {
     return localCallModel.observed(target, reply, tools, now)

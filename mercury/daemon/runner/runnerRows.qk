@@ -344,14 +344,7 @@ door function replied(parent: string, named: string, model: string, parts: dialo
   g.answer = answer.join("\n")
   g.stop = stop
   g.steps += 1
-  g.usage = {
-    input: g.usage.input + usage.input,
-    output: g.usage.output + usage.output,
-    cached: g.usage.cached + usage.cached,
-    reasoning: g.usage.reasoning + usage.reasoning,
-    total: g.usage.total + usage.total,
-    written: g.usage.written + usage.written,
-  }
+  g.usage = dialog.addUsage(g.usage, usage)
   g.message += 1
   g.named = ""
   g.block = 0

@@ -173,7 +173,7 @@ function viewOf(turns: dialog.Turn[], truncatedRead: bool = false): CrewmateTran
         seenUsage.add(mid)
       }
       usage.apiTurns += 1
-      usage.inputTokens += stated.input
+      usage.inputTokens += dialog.inputTokens(stated)
       usage.outputTokens += stated.output
       usage.cacheReadTokens += stated.cached
       usage.cacheCreationTokens += stated.written

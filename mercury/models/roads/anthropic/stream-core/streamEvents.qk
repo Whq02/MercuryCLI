@@ -25,7 +25,7 @@ function observeStreamEnd(cacheRequest: requestParams.CacheRequest | null, reply
     cacheCreationTotal: made,
     cacheCreation5m: usage.written5m,
     cacheCreation1h: usage.written1h,
-    uncachedInputTokens: max(usage.input - read - made, 0),
+    uncachedInputTokens: max(usage.fresh, 0),
     now: clock.now(),
     prefixKey: turnOwning ? prefixKey : null,
     startedAt: cacheRequest.startedAt

@@ -16,5 +16,5 @@ function calculateContextPercentages(currentUsage: dialog.Usage | null, contextW
   if (currentUsage == null) {
     return { used: null, remaining: null }
   }
-  return contextFillPercent(currentUsage.input + max(0, currentUsage.output), contextWindowSize)
+  return contextFillPercent(dialog.inputTokens(currentUsage) + max(0, currentUsage.output), contextWindowSize)
 }

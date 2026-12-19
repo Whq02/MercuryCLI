@@ -684,7 +684,7 @@ function usageOf(reply: dialog.Reply): modelCost.UsageLike {
   const reads = Math.max(told.cached, 0)
   const writes = Math.max(told.written, 0)
   return {
-    input_tokens: Math.max(told.input - reads - writes, 0),
+    input_tokens: Math.max(told.fresh, 0),
     output_tokens: Math.max(told.output, 0),
     cache_read_input_tokens: reads,
     cache_creation_input_tokens: writes,

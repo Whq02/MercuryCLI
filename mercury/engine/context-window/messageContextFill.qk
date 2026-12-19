@@ -2,10 +2,10 @@ type ContextFill = { tokens: int, source: contextUsageLive.ContextFillSource }
 
 function getTokenUsage(turn: dialog.Turn): dialog.Usage | null {
   const usage = turn.usage
-  if (turn.role != "assistant" || usage == null || usage.input < 0) {
+  if (turn.role != "assistant" || usage == null || dialog.inputTokens(usage) < 0) {
     return null
   }
-  if (usage.input + max(0, usage.output) <= 0) {
+  if (dialog.inputTokens(usage) + max(0, usage.output) <= 0) {
     return null
   }
   return usage

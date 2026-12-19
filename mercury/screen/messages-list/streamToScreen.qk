@@ -107,8 +107,8 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
   if (usage != null && usage.output > 0) {
     l.outputTokens = l.spentTokens + usage.output
   }
-  if (usage != null && usage.input > 0) {
-    l.prompt = usage.input
+  if (usage != null && dialog.inputTokens(usage) > 0) {
+    l.prompt = dialog.inputTokens(usage)
   }
   if (e.kind == "thinking" || e.kind == "text" || e.kind == "call_start") {
     l.retry = null

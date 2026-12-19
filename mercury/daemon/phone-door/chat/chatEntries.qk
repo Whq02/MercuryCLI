@@ -324,11 +324,11 @@ function usageOfMessage(usage: json.Value): dialog.Usage {
     const v = wirecore.at(usage, key)
     return v != null && v.kind == "int" && v.int > 0 ? v.int : 0
   }
-  return { input: n("input_tokens"), output: n("output_tokens"), cached: n("cache_read_input_tokens"), reasoning: 0, total: n("input_tokens") + n("output_tokens"), written: n("cache_creation_input_tokens") }
+  return { fresh: n("input_tokens"), output: n("output_tokens"), cached: n("cache_read_input_tokens"), reasoning: 0, total: n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens") + n("output_tokens"), written: n("cache_creation_input_tokens") }
 }
 
 function added(a: dialog.Usage, b: dialog.Usage): dialog.Usage {
-  return { input: a.input + b.input, output: a.output + b.output, cached: a.cached + b.cached, reasoning: a.reasoning + b.reasoning, total: a.total + b.total, written: a.written + b.written }
+  return dialog.addUsage(a, b)
 }
 
 function log(mut p: Projection, entry: json.Value, said: Said | null) {

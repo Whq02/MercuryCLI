@@ -67,7 +67,8 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     const reason = wirecore.text(line, "done_reason")
     const raw = reason == "" ? "stop" : reason
     state.stop = state.calls > 0 ? "tool_calls" : raw == "length" || raw == "stop" ? raw : "other"
-    state.usage = { input: wirecore.number(line, "prompt_eval_count"), output: wirecore.number(line, "eval_count"), cached: wirecore.number(line, "prompt_eval_cached_count"), reasoning: -1, total: -1, written: -1 }
+    const cached = wirecore.number(line, "prompt_eval_cached_count")
+      state.usage = { fresh: dialog.freshTokens(wirecore.number(line, "prompt_eval_count"), cached, 0), output: wirecore.number(line, "eval_count"), cached, reasoning: -1, total: -1, written: -1 }
     out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
     out.push(wirecore.event("stop", -1, "", raw, state.stop))
   }

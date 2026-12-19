@@ -583,7 +583,7 @@ function tally(mut state: Stream, usage: json.Value | null): dialog.Event[] {
   const cached = count(member(usage, "cache_read_input_tokens"))
   const was = state.usage
   state.usage = {
-    input: fresh < 0 ? state.usage.input : fresh + later(written, 0) + later(cached, 0),
+    fresh: later(fresh, state.usage.fresh),
     output: later(count(member(usage, "output_tokens")), state.usage.output),
     cached: later(cached, state.usage.cached),
     reasoning: later(count(member(member(usage, "output_tokens_details"), "thinking_tokens")), state.usage.reasoning),
