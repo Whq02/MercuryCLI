@@ -1,10 +1,10 @@
-function StructuredDiffList(theme: themeTheme.Theme, hunks: diff.StructuredPatchHunk[], dim: bool, width: int): string[] {
+function StructuredDiffList(theme: themeTheme.Theme, hunks: diff.StructuredPatchHunk[], dim: bool, width: int, path: string): string[] {
   let rows: string[] = []
   for (let i = 0; i < hunks.length; i += 1) {
     if (i > 0) {
       rows.push(ThemedText.dimColor("..."))
     }
-    for (const row of StructuredDiff.StructuredDiff(theme, hunks[i], dim, width)) {
+    for (const row of StructuredDiff.StructuredDiff(theme, hunks[i], dim, width, path)) {
       rows.push(row)
     }
   }

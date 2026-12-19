@@ -124,7 +124,7 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
         lines = ShellProgressMessage.runningLines(dialog.idOf(member.call))
       }
     }
-    if (slowest / 1000 > 2) {
+    if (slowest >= AssistantToolUseMessage.ELAPSED_VISIBLE_MS) {
       parts.push(`${slowest / 1000}s`)
       if (lines > 0) {
         parts.push(`${lines} ${lines == 1 ? "line" : "lines"}`)

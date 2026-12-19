@@ -89,7 +89,7 @@ function syntaxStatusLine(syntaxOff: bool, system: string): string {
   if (themeTheme.isMonochromeTheme(resolved)) {
     return `Syntax highlighting enabled \u{2014} no colour on Black and white (${chord} to disable)`
   }
-  return `Syntax theme: ${resolved == "dark" || resolved == "true-black" ? "Monokai Extended" : "GitHub"} (${chord} to disable)`
+  return `Syntax theme: ${syntaxName(resolved)} (${chord} to disable)`
 }
 
 function ThemePicker(width: int, columns: int, syntaxOff: bool, exitNotice: string, system: string): string[] {
@@ -100,7 +100,7 @@ function ThemePicker(width: int, columns: int, syntaxOff: bool, exitNotice: stri
     rows.push(row)
   }
   rows.push(Divider.Divider(width, theme.subtle, "\u{2504}", 0, ""))
-  for (const row of StructuredDiffList.StructuredDiffList(theme, [DEMO_PATCH], false, width)) {
+  for (const row of StructuredDiffList.StructuredDiffList(theme, [DEMO_PATCH], false, width, "demo.ts")) {
     rows.push(row)
   }
   rows.push(Divider.Divider(width, theme.subtle, "\u{2504}", 0, ""))
@@ -109,4 +109,8 @@ function ThemePicker(width: int, columns: int, syntaxOff: bool, exitNotice: stri
   rows.push("")
   rows.push(ThemedText.dimColor(exitNotice != "" ? exitNotice : "\u{2191}\u{2193} move \u{b7} \u{21b5} select"))
   return rows
+}
+
+function syntaxName(resolved: string): string {
+  return resolved == "dark" || resolved == "true-black" ? "Monokai Extended" : "GitHub"
 }

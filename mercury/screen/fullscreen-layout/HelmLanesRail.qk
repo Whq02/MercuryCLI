@@ -98,7 +98,18 @@ function railRow(spec: RailSpec, width: int, now: int, tok: mercuryTokens.Tokens
   return tinted(glyphs.truncateToWidth(row, width), width, spec.selected ? null : spec.tint)
 }
 
-function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, selected: bool, tok: mercuryTokens.Tokens): string[] {
+function runColor(now: int, reduced: bool, tok: mercuryTokens.Tokens): int {
+  if (reduced) {
+    return tok.success
+  }
+  const phase = now % 1600
+  const u = phase <= 800 ? phase : 1600 - phase
+  const ease = u * u * (2400 - 2 * u)
+  const green = mercuryTokens.blend(tok.canvas, tok.success, 1, 4)
+  return mercuryTokens.blend(green, tok.success, ease, 512000000)
+}
+
+function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, selected: bool, tok: mercuryTokens.Tokens, reduced: bool): string[] {
   const lead = selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : "  "
   switch (spec.kind) {
     case "text":
@@ -116,8 +127,10 @@ function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, 
     case "more":
       return [glyphs.truncateToWidth(lead + color.paint(`+${spec.n} more`, tok.textMuted), width)]
     case "rail":
+      const run = spec.key.startsWith("run:")
+      const pulse = run && spec.glyphLive == true
       return [railRow({
-        glyph: spec.glyph, glyphColor: spec.glyphColor, glyphLive: spec.glyphLive, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold,
+        glyph: run ? "\u{28ff}" : spec.glyph, glyphColor: pulse ? runColor(now, reduced, tok) : spec.glyphColor, glyphLive: !run && spec.glyphLive == true, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold,
         verb: spec.verb, verbColor: spec.verbColor, marked: spec.marked, tint: spec.tint, selected
       }, width, now, tok)]
   }
@@ -266,7 +279,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn us
     for (const spec of s.rows) {
       const row = rowOf(spec)
       const selected = row != null && helmFocus.helmRowSig(row) == cursor
-      const lines = paintRow(spec, model.rowW, state.now, selected, tok)
+      const lines = paintRow(spec, model.rowW, state.now, selected, tok, state.motion.reducedMotion)
       if (row != null) {
         published.push(row)
       }

@@ -103,7 +103,7 @@ function InlineChangeView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, da
       continue
     }
     const path = wirecore.text(file, "file")
-    const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner)
+    const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner, path)
     if (railed) {
       body = body.concat(EditUpdatedMessage.boxed(theme, ` diff \u{b7} ${EditUpdatedMessage.basename(path)} `, diff, inner))
     } else {

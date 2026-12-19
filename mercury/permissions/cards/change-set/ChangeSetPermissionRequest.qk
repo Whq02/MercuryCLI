@@ -102,7 +102,7 @@ function body(facts: ChangeSetFacts, columns: int, termRows: int, expanded: bool
     for (const shown of bounded[0]) {
       rows.push("")
       rows = rows.concat(wrap.lines(style.paint(shown.file.path, { ...style.plain(), bold: true }), room))
-      rows = rows.concat(StructuredDiffList.StructuredDiffList(theme, shown.hunks, false, innerWidth))
+      rows = rows.concat(StructuredDiffList.StructuredDiffList(theme, shown.hunks, false, innerWidth, shown.file.path))
       if (shown.cutLines > 0) {
         rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${shown.cutLines} more ${plural(shown.cutLines, "line")} in this file \u{b7} ctrl+f expands (the apply covers them exactly)`), room))
       }
