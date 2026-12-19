@@ -151,6 +151,10 @@ function inside(mut t: schema.Tree, through: int) {
         }
       }
       push(t, tokenkind.PUNCT, mark, t.start + start)
+      if (mark == lex.LC && t.verified.size > 0) {
+        const end = t.verified.get(t.start + start)
+        if (end != null) { pos = end - t.start }
+      }
       if (mark == 0 || mark == lex.LINE || mark == lex.BLOCK) {
         diag.bad(t, t.ready - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? character(c, start > 0 && src.charCodeAt(start - 1) == 47, src.slice(start, pos)) : "remove the byte " + String(c))
         return

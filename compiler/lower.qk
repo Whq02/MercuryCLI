@@ -7,7 +7,7 @@ function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
   owns.frames(t, b)
   let functions: schema.Piece[] = []
   for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.FN) {
+    if (t.nodes[root].tag == tag.FN && !freshcheck.retained(t, root)) {
       functions.push(lowered(t, b, root))
     }
   }
