@@ -14,6 +14,13 @@ function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, s
   return min(min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait), s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE)
 }
 
+function leaving(mut s: chat.Screen, bytes: string): int {
+  let reader = s.reader
+  keyCarry.keep(keys.feed(reader, bytes))
+  s.reader = reader
+  return HELD
+}
+
 function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) uses files, shell {
   queuedWith(s, line, fromKeybinding, new Map())
 }
@@ -65,6 +72,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
     }
   }
   s.reader = reader
+  found = keyCarry.take().concat(found)
   const wrapped = usePasteHandler.wrappedOnInput(s.state.composer, found, s.system == "windows", now)
   s.state.composer = useComposerVoice.heldEdits(wrapped.composer)
   found = useComposerVoice.useComposerHoldToTalk(wrapped.keys, s.state.composer.mode, now)
@@ -73,7 +81,12 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
   let dragged = 0
   let rolled = 0
   let scrolled = false
+  let rest: keys.Key[] = []
   for (const heard of found) {
+    if (s.routing != "") {
+      rest.push(heard)
+      continue
+    }
     if (heard.name == "reply") {
       terminalQuerier.terminalReply(heard.text, now)
       continue
@@ -345,6 +358,9 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
         }
       case "edit":
     }
+  }
+  if (rest.length > 0) {
+    keyCarry.keep(rest)
   }
   let hand = s.state.pointer
   dragged += pointer.drift(hand, s.pane, now)

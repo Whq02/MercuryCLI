@@ -1,0 +1,13 @@
+let ahead: keys.Key[] = []
+
+door function keep(rest: keys.Key[]) {
+  for (const key of rest) {
+    ahead.push(key)
+  }
+}
+
+door function take(): keys.Key[] {
+  const held = ahead
+  ahead = []
+  return held
+}

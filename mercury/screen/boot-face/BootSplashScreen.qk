@@ -503,7 +503,8 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       paint(f, now)
     }
     const shimmering = f.motion && !splashCore.glowSettled(now - f.began)
-    const wait = f.reader.pending != "" ? HELD : shimmering ? TICK : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
+    const ahead = keyCarry.take()
+    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" ? HELD : shimmering ? TICK : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
     const bytes = screen.keys(wait)
     if (bytes == null) {
       f.landing = { kind: "quit", record: "", dir: "" }
@@ -518,13 +519,18 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       found = keys.flush(reader)
     }
     f.reader = reader
+    found = ahead.concat(found)
     if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
       f.previous = compositor.start()
       paint(f, clock.now())
     }
-    for (const key of found) {
-      press(f, key, clock.now())
-      if (f.landing != null || f.concourse || f.menu || f.logins || f.profiles) {
+    for (let i = 0; i < found.length; i += 1) {
+      press(f, found[i], clock.now())
+      if (f.landing != null || f.concourse) {
+        keyCarry.keep(found.slice(i + 1))
+        break
+      }
+      if (f.menu || f.logins || f.profiles) {
         break
       }
     }

@@ -284,12 +284,16 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
   let wait = 0
   let missionSeen = -1
   let viewSaved = chat.expandedView()
+  const mine = chat.generation()
   while (wait >= 0) {
     if (chat.held()) {
       clock.sleep(NAP)
       continue
     }
     wait = chat.pass(screen.keys(wait), clock.now())
+    if (chat.generation() != mine) {
+      break
+    }
     terminalQuerier.applyGroundReply()
     holdToTalk.tick(clock.now())
     useComposerVoice.useComposerVoiceReceipt(clock.now())
@@ -386,8 +390,8 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       crew.obey(order)
     }
     const route = chat.routed()
-    if (route != "" && !SurfaceRouter.overChat(route, clock.now())) {
-      wait = -1
+    if (route != "") {
+      wait = SurfaceRouter.overChat(route, clock.now()) ? 0 : -1
     }
     const url = chat.followed(clock.now())
     if (url != "" && shell.env("TERM_PROGRAM") != "vscode") {
