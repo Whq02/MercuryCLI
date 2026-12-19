@@ -1,6 +1,6 @@
 type Ask = { turn: int, line: string, own: bool }
 
-type Folded = { past: transcriptReader.Past, own: bool, prefix?: string[] }
+type Folded = { past: transcriptReader.Past, own: bool, prefix?: string[], tip?: string, lastId?: string }
 
 type FoldState = {
   past: transcriptReader.Past,
@@ -183,7 +183,10 @@ function finished(st: FoldState, until?: string): Folded fails json.BadJson | js
       }
     }
   }
-  return { past, own: st.ownLast }
+  const end = chain.length == 0 ? null : chain[chain.length - 1]
+  const tip = end == null ? "" : rowGraph.uuidOf(end)
+  const lastId = end == null || rowGraph.typeOf(end) != "assistant" ? "" : rowGraph.messageIdOf(end)
+  return { past, own: st.ownLast, tip, lastId }
 }
 
 function withoutOperatorRewinds(chain: Map<string, json.Value>[]): Map<string, json.Value>[] {

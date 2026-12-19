@@ -159,7 +159,7 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     row.set("priority", jsonvalue.text(cmd.priority ?? "next"))
     queue.push({ kind: "map", map: row })
   }
-  const history: dialog.Turn[] = live.record == "" ? [] : transcriptReader.history(live.record)
+  const history: dialog.Turn[] = live.record == "" ? [] : liveHistory.history(live.record)
   const override = processState.getEngineModelOverride()
   let out: Map<string, json.Value> = new Map()
   out.set("model", { kind: "map", map: { effective: jsonvalue.text(live.selector), setting: override == null ? null : jsonvalue.text(override) } })

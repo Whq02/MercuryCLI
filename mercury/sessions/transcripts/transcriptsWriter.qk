@@ -116,9 +116,13 @@ function appended(record: string, rows: string[]): string uses files {
   if (rows.length == 0) {
     return ""
   }
+  const prior = liveHistory.watching(record) ? liveHistory.held(record, standing(record)) : null
   files.note(record, rows.join("\n")) catch {
     files.NotFound => return "no such file or directory"
     files.Denied => return "permission denied"
+  }
+  if (prior != null) {
+    liveHistory.appended(prior, standing(record), rows)
   }
   return ""
 }
