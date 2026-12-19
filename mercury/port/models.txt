@@ -596,8 +596,8 @@ src/models/roads/catalogueAdmission.ts -> mercury/models/roads/catalogueAdmissio
 src/models/sign-in/slot/cursor/proto.ts -> mercury/models/sign-in/slot/cursor/cursorProto.qk
 src/models/sign-in/slot/cursor/frames.ts -> mercury/models/sign-in/slot/cursor/cursorFrames.qk
 src/models/sign-in/slot/cursor/models.ts -> mercury/models/sign-in/slot/cursor/cursorModels.qk
-src/models/sign-in/slot/gitlab-duo-agent/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentSignIn.qk (the turn waits for workflow.ts's workflow socket)
-src/models/sign-in/slot/gitlab-duo-agent/workflow.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentWorkflow.qk (NotYet inside: the group, project and model list are read as today's; the workflow socket a turn takes is not built)
+src/models/sign-in/slot/gitlab-duo-agent/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentSignIn.qk
+src/models/sign-in/slot/gitlab-duo-agent/workflow.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentWorkflow.qk and mercury/wires/duowire.qk (workflow, checkpoint stream, approvals and tool responses on the same socket)
 src/models/roads/account-slots/compat.ts -> mercury/models/roads/account-slots/accountSlotsCompat.qk
 src/models/hosting/ggufHeader.ts -> mercury/models/hosting/ggufHeader.qk (today's assets/host/llamacpp-engine.json is carried from vendor/host/llamacpp-engine.json, without the image block that names today's registry)
 src/models/local-server/localServerKnobs.ts -> mercury/models/local-server/localServerKnobs.qk
