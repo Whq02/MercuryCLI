@@ -5,7 +5,8 @@ function armed(): bool {
   return live.peer > 0 && live.capabilities.holds_asks
 }
 
-function askPermission(toolName: string, toolUseId: string, input: json.Value, title: string, description: string, reason: string, seat: string): AskAnswer uses files, shell, clock, random {
+function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decided: permissions.PermissionResult, seat: string): AskAnswer uses files, shell, clock, random {
+  const toolName = t.name
   const live = runnerPorts.state()
   if (live.peer == 0 || !live.capabilities.holds_asks) {
     return unanswered(toolName, "this run has no host to answer it")
@@ -15,15 +16,36 @@ function askPermission(toolName: string, toolUseId: string, input: json.Value, t
   params.set("kind", { kind: "string", string: "tool" })
   params.set("tool_use_id", { kind: "string", string: toolUseId })
   params.set("tool_name", { kind: "string", string: toolName })
+  params.set("title", { kind: "string", string: describeToolAction(toolName, input) })
+  if (t.mcpInfo != null) {
+    params.set("description", { kind: "string", string: t.description })
+  }
   params.set("input", input != null && input.kind == "map" ? input : { kind: "map", map: new Map() })
-  if (title != "") {
-    params.set("title", { kind: "string", string: title })
+  const suggestions = decided.suggestions ?? []
+  if (suggestions.length > 0) {
+    const offered = json.parse(json.stringify(suggestions)) catch { null }
+    if (offered != null) {
+      params.set("suggestions", offered)
+    }
   }
-  if (description != "") {
-    params.set("description", { kind: "string", string: description })
+  const blockedPath = decided.blockedPath
+  if (blockedPath != null) {
+    params.set("blocked_path", { kind: "string", string: blockedPath })
   }
+  if (toolName == "Bash" || toolName == "PowerShell") {
+    const cwd = wirecore.at(input, "cwd")
+    params.set("cwd", { kind: "string", string: shellExec.resolveShellCwd(cwd != null && cwd.kind == "string" ? cwd.string : null, seat) })
+  }
+  const reason = serializeDecisionReason(decided.decisionReason ?? null)
   if (reason != "") {
     params.set("reason", { kind: "string", string: reason })
+  }
+  const detail = decisionReasonWire.encodeDecisionReasonForWire(decided.decisionReason ?? null)
+  if (detail != null) {
+    params.set("reason_detail", detail)
+  }
+  if (seat != "") {
+    params.set("agent_id", { kind: "string", string: crew.agentOf(seat) })
   }
   params.set("mode", { kind: "string", string: live.mode })
   params.set("request_id", { kind: "string", string: key })
@@ -33,6 +55,43 @@ function askPermission(toolName: string, toolUseId: string, input: json.Value, t
     transcriptsWriter.askLeft(live.record, key, toolUseId, leftHow(answer), answer.outcome == "allow", answer.by == "" || answer.unanswered ? null : answer.by)
   }
   return answer
+}
+
+function serializeDecisionReason(reason: permissions.PermissionDecisionReason | null): string {
+  if (reason == null) {
+    return ""
+  }
+  switch (reason.type) {
+    case "rule":
+      return ""
+    case "mode":
+      return ""
+    case "subcommandResults":
+      return ""
+    case "permissionPromptTool":
+      return ""
+    case "bypassedAsk":
+      return ""
+    case "hook":
+      return reason.reason
+    case "guard":
+      return reason.reason
+    case "asyncAgent":
+      return reason.reason
+    case "workingDir":
+      return reason.reason
+    case "safetyCheck":
+      return reason.reason
+    case "lease":
+      return reason.reason
+    case "other":
+      return reason.reason
+  }
+}
+
+function describeToolAction(toolName: string, input: json.Value): string uses files, random {
+  const described = toolMeta.getActivityDescription(toolName, input) ?? toolMeta.getToolUseSummary(toolName, input) ?? toolMeta.userFacingName(toolName, input)
+  return described == "" ? toolName : described
 }
 
 function leftHow(answer: AskAnswer): string {

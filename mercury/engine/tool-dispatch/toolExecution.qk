@@ -230,39 +230,6 @@ door function askedMs(seat: string): int {
   return askWaits.get(seat) ?? 0
 }
 
-function askReason(decided: permissions.PermissionResult): string {
-  const reason = decided.decisionReason
-  if (reason == null) {
-    return ""
-  }
-  switch (reason.type) {
-    case "rule":
-      return ""
-    case "mode":
-      return ""
-    case "subcommandResults":
-      return ""
-    case "permissionPromptTool":
-      return ""
-    case "hook":
-      return reason.reason
-    case "guard":
-      return reason.reason
-    case "asyncAgent":
-      return reason.reason
-    case "workingDir":
-      return reason.reason
-    case "safetyCheck":
-      return reason.reason
-    case "lease":
-      return reason.reason
-    case "other":
-      return reason.reason
-    case "bypassedAsk":
-      return ""
-  }
-}
-
 function granted(updates: permissions.PermissionUpdate[]) uses files, shell, clock, random, screen {
   if (updates.length == 0) {
     return
@@ -292,7 +259,7 @@ function answerWire(outcome: string, message: string): json.Value {
 }
 
 function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, clock, random, screen {
-  const answer = runnerAsks.askPermission(t.name, use.id, given, "", wirecore.text(given, "description"), askReason(decided), use.seat)
+  const answer = runnerAsks.askPermission(t, use.id, given, decided, use.seat)
   if (answer.outcome == "allow") {
     const rules = json.parse<permissions.PermissionUpdate[]>(json.stringify({ kind: "list", list: answer.rules })) catch {
       return { behavior: "deny", message: "Tool permission request failed: the host's rules could not be read", decisionReason: { type: "other", reason: "permission request failed" } }
