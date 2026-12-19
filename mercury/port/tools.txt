@@ -7,7 +7,7 @@ src/tools/glob/GlobTool.ts -> mercury/tools/glob/GlobTool.qk
 src/tools/glob/globPattern.ts -> mercury/tools/glob/globPattern.qk
 src/tools/glob/globPrefix.ts -> mercury/tools/glob/globPrefix.qk (NotYet inside)
 src/tools/grep/GrepTool.ts -> mercury/tools/grep/GrepTool.qk
-src/tools/grep/documentSearch.ts -> mercury/tools/grep/documentSearch.qk (NotYet inside)
+src/tools/grep/documentSearch.ts -> mercury/tools/grep/documentSearch.qk (Read permission, normalized extraction, page and section labels; same in-memory matcher as files)
 src/tools/grep/rankedSearch.ts -> mercury/tools/grep/rankedSearch.qk (NotYet inside)
 src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk (NotYet inside)
 src/tools/kit/gitOperationTracking.ts -> mercury/tools/kit/gitOperationTracking.qk
