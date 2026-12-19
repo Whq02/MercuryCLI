@@ -228,15 +228,15 @@ src/integrations/resources/adapters/journey.ts -> mercury/integrations/resources
 src/integrations/resources/adapters/mission.ts -> mercury/integrations/resources/adapters/missionAdapter.qk
 src/integrations/resources/adapters/models.ts -> mercury/integrations/resources/adapters/modelsAdapter.qk (mercury://models live and /known; each route's list facts are its catalogue reader's)
 src/integrations/resources/adapters/owner.ts -> mercury/integrations/resources/adapters/ownerAdapter.qk
-src/integrations/resources/adapters/project.ts -> mercury/integrations/resources/adapters/projectAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/project.ts -> mercury/integrations/resources/adapters/projectAdapter.qk (the current project and its modules, changes, knowledge, checks, context, impact and task split)
 src/integrations/resources/adapters/receipt.ts -> mercury/integrations/resources/adapters/receiptAdapter.qk
-src/integrations/resources/adapters/repo.ts -> mercury/integrations/resources/adapters/repoAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/repo.ts -> mercury/integrations/resources/adapters/repoAdapter.qk (local branch and review records, pull request and diff pages, checks, issues and workflow runs)
 src/integrations/resources/adapters/run.ts -> mercury/integrations/resources/adapters/runAdapter.qk
-src/integrations/resources/adapters/seat.ts -> mercury/integrations/resources/adapters/seatAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/seat.ts -> mercury/integrations/resources/adapters/seatAdapter.qk (the model for the current turn, effort, permission posture and local times of engine changes)
 src/integrations/resources/adapters/structure.ts -> mercury/integrations/resources/adapters/structureAdapter.qk
 src/integrations/resources/adapters/test.ts -> mercury/integrations/resources/adapters/testAdapter.qk
 src/integrations/resources/adapters/transaction.ts -> mercury/integrations/resources/adapters/transactionAdapter.qk
-src/integrations/resources/adapters/transcript.ts -> mercury/integrations/resources/adapters/transcriptAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/transcript.ts -> mercury/integrations/resources/adapters/transcriptAdapter.qk (paged session and crewmate views from recorded input and output, with effort and reply address)
 src/integrations/resources/adapters/workbench.ts -> mercury/integrations/resources/adapters/workbenchAdapter.qk (current, work, thread/<id> and lane/<id>)
 src/integrations/resources/adapters/service.ts -> mercury/integrations/resources/adapters/serviceAdapter.qk
 src/integrations/lsp/confinedCodeAction.ts -> mercury/integrations/lsp/confinedCodeAction.qk
