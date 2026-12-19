@@ -14,7 +14,7 @@ function scopeLabel(agentType: string): string {
   return agentType == capabilityGate.ALL_AGENTS ? "all agents" : `agent ${agentType}`
 }
 
-function formatKills(): string {
+function formatKills(): string uses shell {
   let lines: string[] = []
   for (const [agent, tools] of capabilityGate.listCapabilityKills()) {
     for (const tool of tools) {

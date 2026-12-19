@@ -1,6 +1,6 @@
 type PermissionsData = { mode: string, mcpMaxRisk: string, mcpPolicyActive: bool, mcpPolicyHint: string, kills: string[], trusted: string[] }
 
-function killWords(): string[] {
+function killWords(): string[] uses shell {
   let kills: string[] = []
   for (const [agent, tools] of capabilityGate.listCapabilityKills()) {
     for (const tool of tools) {

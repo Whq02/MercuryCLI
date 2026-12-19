@@ -90,7 +90,12 @@ door function killsOf(key: string): string[] {
   return killStore.get(key) ?? []
 }
 
-door function listCapabilityKills(): Map<string, string[]> {
+function listCapabilityKills(): Map<string, string[]> uses shell {
+  seedFromEnv()
+  return killStoreNow()
+}
+
+door function killStoreNow(): Map<string, string[]> {
   return killStore
 }
 
