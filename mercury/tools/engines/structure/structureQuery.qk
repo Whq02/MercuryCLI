@@ -338,6 +338,7 @@ type Parsed = { tree: tsNative.Source, parseErrors: string[] }
 
 function nativeParse(mut session: tsNative.Session, fileName: string, text: string): Parsed uses shell, network, clock fails lspServerManager.LspError {
   const tree = tsNative.parse(session, fileName, text)
+  session.recent = tree
   let parseErrors: string[] = []
   if ((tree.nodes[1].flags & 0x28000) != 0) {
     const response = tsNative.request(session, "transpileModule", `{"input":${json.stringify(text)},"options":{"fileName":${json.stringify(fileName)},"reportDiagnostics":true}}`)
@@ -352,27 +353,50 @@ function nativeParse(mut session: tsNative.Session, fileName: string, text: stri
   return { tree, parseErrors }
 }
 
-function nativeFile(fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {
-  let session = tsNative.open(paths.dirname(filesPath.style(), fileName)) catch (e: lspServerManager.LspError) {
+type Compiler = { root: string, session: tsNative.Session }
+
+let parked: Compiler | null = null
+
+door function acquire(root: string): tsNative.Session uses files, shell, network, clock fails grammarFacility.Unavailable {
+  let old = parked
+  parked = null
+  if (old != null) {
+    if (old.root == root && !old.session.channel.ended && old.session.confined == toolExecution.confined()) {
+      return old.session
+    }
+    rpcChild.close(old.session.channel)
+  }
+  let session = tsNative.open(root) catch (e: lspServerManager.LspError) {
     fail grammarFacility.Unavailable { note: e.message }
   }
+  session.retained = true
+  return session
+}
+
+door function park(root: string, session: tsNative.Session) uses shell, network {
+  let old = parked
+  parked = { root, session }
+  if (old != null) rpcChild.close(old.session.channel)
+}
+
+function nativeFile(fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const root = paths.dirname(filesPath.style(), fileName)
+  let session = acquire(root)
   const parsed = nativeParse(session, fileName, text) catch (e: lspServerManager.LspError) {
     rpcChild.close(session.channel)
     fail grammarFacility.Unavailable { note: e.message }
   }
-  rpcChild.close(session.channel)
+  park(root, session)
   return parsed
 }
 
 function scan(root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails grammarFacility.Unavailable {
-  let session = tsNative.open(root) catch (e: lspServerManager.LspError) {
-    fail grammarFacility.Unavailable { note: e.message }
-  }
+  let session = acquire(root)
   const result = scanWith(session, root, rels, query, limit) catch (e: lspServerManager.LspError) {
     rpcChild.close(session.channel)
     fail grammarFacility.Unavailable { note: e.message }
   }
-  rpcChild.close(session.channel)
+  park(root, session)
   return result
 }
 

@@ -4,7 +4,9 @@ const RUNTIME = carried("vendor/treesitter/tree-sitter.wasm")
 
 type Language = { name: string, types: string[], fields: string[] }
 
-type Worker = { engine: grammarFacility.LoadedEngine, confined: bool, channel: rpcChild.Channel, languages: Map<string, Language> }
+type Projection = { name: string, kinds: string[], tree: treesitter.Tree }
+
+type Worker = { projection: Projection | null, engine: grammarFacility.LoadedEngine, confined: bool, channel: rpcChild.Channel, languages: Map<string, Language> }
 
 let idle: Worker | null = null
 
@@ -48,7 +50,7 @@ function start(engine: grammarFacility.LoadedEngine, confined: bool): Worker use
     fail grammarFacility.Unavailable { note: prompts.lspSpawnFailed(node, `failed (${e.code})`) }
   }
   channel.ended = false
-  return { engine, confined, channel, languages: new Map() }
+  return { engine, confined, channel, languages: new Map(), projection: null }
 }
 
 function word(data: string, at: int): int {
@@ -79,7 +81,15 @@ function parse(engine: grammarFacility.LoadedEngine, lang: grammarRegistry.Gramm
   const confined = toolExecution.confined()
   let session = checkout(engine, confined) ?? start(engine, confined)
   try {
+    const prior = session.projection
+    if (prior != null && prior.name == lang.name && prior.tree.text == source && prior.kinds.length == candidates.length && candidates.every((kind, i) => kind == prior.kinds[i])) {
+      release(session)
+      return prior.tree
+    }
     const tree = request(session, lang, source, candidates)
+    if (candidates.length > 0) {
+      session.projection = { name: lang.name, kinds: candidates, tree }
+    }
     release(session)
     return tree
   } catch (e: grammarFacility.Unavailable) {
