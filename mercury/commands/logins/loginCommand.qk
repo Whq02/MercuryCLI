@@ -183,6 +183,24 @@ function mouseHandedBack() uses screen {
   }
 }
 
+function keySavedReceipt(): string uses files, shell, secrets {
+  const receipt = loginReceipt.loginSuccessReceipt(wirecore.text(globalConfig.getGlobalConfig().oauthAccount, "emailAddress"))
+  const shadow = credentialsAuth.loginShadowWarning()
+  return shadow != null ? `${receipt}\n${shadow}` : receipt
+}
+
+function closed(mut chatting: chat.Chatting, receipt: string) uses files, shell, screen, network, random, clock, secrets {
+  mouseHandedBack()
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+  if (receipt != "") {
+    anthropicUsageState.want("sign-in")
+    useApiKeyVerification.startReverify(true)
+  }
+  chat.note(receipt != "" ? receipt : CLOSED)
+  useAuthWallHold.afterDoor("logins")
+}
+
 function call(args: string, mut chatting: chat.Chatting, command: commands.Command): processSlashCommand.Answer uses files, shell, screen, network, random, clock, secrets {
   const words = args.trim().split(" ").filter(word => word != "")
   const typed = words.length > 0 && words[0].startsWith("--") ? words[0] : ""
@@ -197,8 +215,8 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     } else if (want.way == "key" && want.id == "anthropic") {
       const outcome = anthropicLogin.storeAnthropicApiKeyLogin(want.key, want.plan == "key" ? "" : want.plan)
       if (outcome.stored) {
-        SignInFlow.settled(loginReceipt.loginSuccessReceipt(null))
-        SignInFlow.ended(0, accounts())
+        chat.unpop("logins")
+        closed(chatting, keySavedReceipt())
       } else {
         SignInFlow.keyRefused(outcome.receipt, outcome.needsWorkspace, want.key)
       }
@@ -296,16 +314,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     return "done"
   }
   if (flag == "--closed") {
-    mouseHandedBack()
-    const receipt = SignInFlow.changed()
-    const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
-    chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
-    if (receipt != "") {
-      anthropicUsageState.want("sign-in")
-      useApiKeyVerification.startReverify(true)
-    }
-    chat.note(receipt != "" ? receipt : CLOSED)
-    useAuthWallHold.afterDoor("logins")
+    closed(chatting, SignInFlow.changed())
     return "done"
   }
   const named = words.filter(word => !word.startsWith("--"))
