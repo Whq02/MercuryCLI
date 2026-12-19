@@ -356,7 +356,7 @@ function ciArguments(argv: string[] | null): string[] | null uses files, shell {
   }
   const verb = argv.slice(at)
   const own = realPath(shell.program())
-  return own != null && realPath(argv[0]) == own && verb[0] == "cloud" && verb[1] == "ci" ? verb.slice(2) : null
+  return own != null && realPath(argv[0]) == own && verb.at(0) == "cloud" && verb.at(1) == "ci" ? verb.slice(2) : null
 }
 
 function grantHost(session: string): Hosted uses files, shell, network, clock {
@@ -470,7 +470,7 @@ function answered(entry: Held, conn: int, request: string[] | string): int uses 
     sendFrame(conn, { say: cloudWords.NO_GRANT })
     return 1
   }
-  if (request[0] == "status" && (request.length == 1 || (request.length == 2 && request[1] == "--json"))) {
+  if (request.at(0) == "status" && (request.length == 1 || (request.length == 2 && request[1] == "--json"))) {
     const budgets = ciBudgetsOf(entry.session)
     for (const budget of budgets) {
       ciBudget.refresh(budget)
@@ -488,7 +488,7 @@ function answered(entry: Held, conn: int, request: string[] | string): int uses 
   let args: string[] = []
   let target = ""
   let budget: int | null = null
-  if (request[0] == "run") {
+  if (request.at(0) == "run") {
     const run = budgetRequest(current, request.slice(1))
     if (run.refused != "") {
       sendFrame(conn, { say: run.refused })

@@ -580,7 +580,7 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   if (choice == "agent") {
     return giveBudget(ask, emit, session, null)
   }
-  const vendorPart = choice?.split(":")[1] ?? ""
+  const vendorPart = choice?.split(":").at(1) ?? ""
   const selected = grant.ciBudgetsOf(session).find(budget => ciBudget.vendorOf(budget) == vendorPart)
   if (selected != null && choice != null && choice.startsWith("change:")) {
     return giveBudget(ask, emit, session, selected)
