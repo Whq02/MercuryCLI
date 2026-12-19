@@ -75,7 +75,13 @@ function prepare(mut s: chat.Screen, now: int): Draw | null uses screen, clock, 
   CrewmateTranscript.placed(placing)
   s.state = placing
   const began = clock.ticks()
-  const shown = FullscreenLayout.screen(s.state, columns, rows)
+  let visible = s.state
+  for (const line of s.lines) {
+    if (line.landingId != null) {
+      visible.queued.push(operatorInput.line(line.input))
+    }
+  }
+  const shown = FullscreenLayout.screen(visible, columns, rows)
   const composed = clock.ticks()
   const whole = s.previous.width != shown.frame.width || s.previous.height != shown.frame.height
   let patches = 0

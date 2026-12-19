@@ -207,7 +207,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
         images = imageParts(resolved.pastedContents)
       }
     }
-    if (act.kind == "submit" && sessionSend.holdForLanding(act.input, act.pastedContents, words, clock.now())) {
+    if (act.kind == "submit" && act.landingId == null && sessionSend.holdForLanding(act.input, act.pastedContents, words, clock.now())) {
       chat.repaint(clock.now())
       continue
     }
@@ -245,7 +245,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       continue
     }
     if (focusedConnector.hasFocusedSession() && act.kind == "submit") {
-      sessionSend.sendToSession(act.input, act.pastedContents, clock.now())
+      sessionSend.sendToSession(act.input, act.pastedContents, clock.now(), act.landingId)
       continue
     }
     const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, null, attachmentDrain.noticeParts(act.notices, clock.now())) : input == null || submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, input, images)

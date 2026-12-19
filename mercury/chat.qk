@@ -14,13 +14,13 @@ type Drafted = { seen: string, changedAt: int, saved: string }
 
 type Imaging = { kind: "chord" | "empty" | "paths", text: string, at: int, prefix: string }
 
-type TypedLine = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent> }
+type TypedLine = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent>, landingId?: string }
 
 type Act =
   | { kind: "none" }
   | { kind: "close" }
   | { kind: "order", text: string }
-  | { kind: "submit", input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent> }
+  | { kind: "submit", input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent>, landingId?: string }
   | { kind: "board", notices: systemNotice.Notice[] }
 
 let app: Screen | null = null
@@ -919,7 +919,7 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
   if (hop != null || inputStage == "unmounted" || inputStage == "binding") {
     return ChatKeys.leaving(app, bytes)
   }
-  const wait = ChatKeys.advance(app, bytes, now)
+  const wait = ChatKeys.advance(app, bytes, now, inputStage == "root")
   const length = app.state.history.length
   if (useChatScroll.followed(length, length > 0 ? app.state.history[length - 1] : null)) {
     app.state.messages.scroll = 0
@@ -960,8 +960,11 @@ door function taken(): Act {
     return { kind: "none" }
   }
   const line = app.lines[0]
+  if (line.landingId != null && (bornSession.firstBirthPending() || !focusedConnector.hasFocusedSession())) {
+    return { kind: "none" }
+  }
   app.lines = app.lines.slice(1)
-  return { kind: "submit", input: line.input, pastedContents: line.pastedContents }
+  return { kind: "submit", input: line.input, pastedContents: line.pastedContents, landingId: line.landingId }
 }
 
 door function handedBack(text: string, pastedContents: Map<int, configSchema.PastedContent>, notice: notificationQueue.Notification, now: int) {
