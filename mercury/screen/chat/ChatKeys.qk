@@ -1,6 +1,7 @@
 const TICK = 16
 const HELD = 30
 const IDLE = 250
+const PASTE_HELD = 500
 const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
@@ -17,6 +18,9 @@ function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, s
   let wait = min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait)
   if (s.reader.pending != "") {
     wait = min(wait, HELD)
+  }
+  if (s.reader.pasting) {
+    wait = min(wait, PASTE_HELD)
   }
   if (active) {
     const frame = s.state.live.mode == "requesting" ? liveGlyphs.FOCAL_TICK_MS : liveGlyphs.WORK_TICK_MS
@@ -74,7 +78,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
     found = keys.feed(reader, bytes)
     s.fed = now
     s.rearmed = 0
-  } else if (now - s.fed >= HELD) {
+  } else if (now - s.fed >= (reader.pasting ? PASTE_HELD : HELD)) {
     if (pointer.torn(reader.pending, s.rearmed, s.moused, now)) {
       s.rearmed += 1
       s.fed = now
@@ -247,6 +251,11 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
     if (viewing && key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
       let state = s.state
       crewmateInterrupt.interruptCrewmate(state, state.viewingCrewmateTaskId ?? "")
+      s.state = state
+    }
+    if (!covered && s.system == "macos" && key.name == "text" && !key.ctrl && !key.alt && useComposerRawKeys.OPTION_META_CHARS.includes(key.text)) {
+      let state = s.state
+      useComposerRawKeys.optionMetaHint(state, key.text)
       s.state = state
     }
     if (!covered && !viewing && s.state.busy && interruptKeys.shellRunning(s.state) && composer.emptyPlainPrompt(s.state.composer) && interruptKeys.backgroundShellKey(key, s.system) && s.state.backgroundKey) {

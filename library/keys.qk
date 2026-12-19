@@ -123,6 +123,14 @@ function run(mut r: Reader, s: string, ended: bool): Key[] {
     }
   }
   r.pending = at == 0 ? s : s.slice(at)
+  if (ended && r.pasting) {
+    keep(r, r.pending, 0, r.pending.length)
+    out.push(key("paste", paste.clean(r.pasted.join(""), r.limit), false, false, false))
+    r.pasting = false
+    r.pasted = []
+    r.size = 0
+    r.pending = ""
+  }
   return out
 }
 

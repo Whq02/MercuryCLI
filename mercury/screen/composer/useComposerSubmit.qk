@@ -2,6 +2,7 @@ type Line = { text: string, pastedContents: Map<int, configSchema.PastedContent>
 
 const CREWMATE_SEND_MS = 6000
 const CREWMATE_COMMAND_RECEIPT_MS = 8000
+const CREWMATE_IMAGE_DETAIL = `a crewmate cannot read images; send the image to ${crewmateWords.LEAD_ROW_NAME}, or describe it in words`
 
 function notifyCrewmate(mut state: AppStateStore.AppState, noticeText: string, warning: bool, ms: int) {
   state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "crewmate-send", text: noticeText, priority: "medium", timeoutMs: ms, color: warning ? "warning" : null }, state.now)
@@ -83,11 +84,13 @@ function submit(mut state: AppStateStore.AppState, line: string, fromKeybinding:
       const receipt = crewmateCommands.runCrewmateCommand(intent.command, text, commandCrewmate, state.now)
       notifyCrewmate(state, receipt.text, receipt.warning, CREWMATE_COMMAND_RECEIPT_MS)
       return null
-    case "agent-literal":
-      deliverCrewmateLine(state, targetTaskId, intent.text)
-      return null
-    case "agent-guidance":
-      deliverCrewmateLine(state, targetTaskId, text)
+    case "agent-literal", "agent-guidance":
+      if (pastedContents.values().some(paste => paste.type == "image" && paste.content != "")) {
+        notifyCrewmate(state, crewmateWords.crewmateRefusedWords(targetName, CREWMATE_IMAGE_DETAIL), true, CREWMATE_SEND_MS)
+        restoreDraft(state, line)
+        return null
+      }
+      deliverCrewmateLine(state, targetTaskId, intent.kind == "agent-literal" ? intent.text : text)
       return null
   }
   return line
