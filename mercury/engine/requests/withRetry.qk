@@ -397,6 +397,10 @@ function parseMaxTokensContextOverflowError(fault: dialog.Fault): Overflow | nul
   return { inputTokens: input, maxTokens: asked, contextLimit: limit }
 }
 
+function is529Error(fault: dialog.Fault): bool {
+  return fault.status == 529 || fault.message.includes("overloaded_error")
+}
+
 function isRetryableFault(fault: dialog.Fault, nowMs: int): bool uses files, shell, secrets {
   const status = fault.status ?? 0
   const wire = fault.wire ?? fault.message

@@ -26,7 +26,7 @@ function policy(target: route.Target, fault: dialog.Fault, now: int): Policy use
   const wall = beyondClock || recoveryBudget.providerWaitIsWindow(askedMs >= 0 ? askedMs : null, recoveryBudget.recoveryBudgetMs())
   const retryable = shared ? fault.retryable == true : withRetry.isRetryableFault(fault, now)
   const disposition: Disposition = fault.kind == "billing" ? "billing" : wall ? "wall" : retryable ? "retry" : "stop"
-  return { disposition, askedMs, shared, busy: shared ? busyRetry.takesBusyLadder(fault) : busyRetry.isBusyRefusal(fault) }
+  return { disposition, askedMs, shared, busy: shared ? busyRetry.takesBusyLadder(fault) : withRetry.is529Error(fault) }
 }
 
 function busyProvider(target: route.Target): string uses files, shell, secrets {
