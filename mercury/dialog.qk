@@ -29,6 +29,7 @@ type Part =
     asWritten?: bool,
     row?: string,
     roadNote?: bool,
+    system?: bool,
   }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }

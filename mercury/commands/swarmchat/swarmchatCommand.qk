@@ -1,13 +1,16 @@
 const USAGE = "usage: /swarmchat [on|off|all|team <name>|main] \u{2014} /swarmchat alone toggles board messages in the chat"
 
 function hiddenWords(): string uses files, shell {
-  return boardSeam.swarmMasterEnabled() ? "" : " \u{2014} hidden while Swarm is off in /config (the Swarm row)."
+  if (!boardSeam.swarmMasterEnabled()) {
+    return " \u{2014} hidden while Swarm is off in /config (the Swarm row)."
+  }
+  return boardSeam.swarmSessionEnabled() ? "" : " \u{2014} hidden while Swarm is off; /swarm on shows it."
 }
 
-function call(args: string): processSlashCommand.Answer uses files, shell, screen, random {
-  chat.note(runSwarmchatCommand(args))
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const said = runSwarmchatCommand(args)
   chat.boarded(crew.boardLines())
-  return "done"
+  return processSlashCommand.answered("swarmchat", args, said, chatting)
 }
 
 function runSwarmchatCommand(raw: string): string uses files, shell, random {

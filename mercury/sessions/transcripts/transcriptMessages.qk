@@ -766,7 +766,7 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
         parts.push(said)
       }
     } else if (command) {
-      parts.push({ kind: "text", id: "", text: rowGraph.str(row.get("content")), asWritten: entryCodec.yes(row.get("asWritten")) })
+      parts.push({ kind: "text", id: "", text: rowGraph.str(row.get("content")), asWritten: entryCodec.yes(row.get("asWritten")), system: true })
     } else {
       parts = withEarlyHooks(marked(partsOf(row), row), early)
     }

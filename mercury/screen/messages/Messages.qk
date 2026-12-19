@@ -16,7 +16,7 @@ type Row =
   | { kind: "group", at: int | null, group: collapseReadSearch.CollapsedReadSearchGroup, withheld: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null, withheld: bool }
   | { kind: "output", text: string }
-  | { kind: "command", text: string, asWritten: bool }
+  | { kind: "command", text: string, asWritten: bool, system: bool }
   | { kind: "echo", text: string }
   | { kind: "view", text: string }
   | { kind: "fault", at: int | null, text: string }
@@ -356,7 +356,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
-        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at, false, part.id)) {
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at, false, part.id, part.system ?? false)) {
           w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
           break
         }
@@ -588,7 +588,7 @@ function reminderOnly(said: string): bool {
   return trimmed.startsWith("<system-reminder>") && trimmed.endsWith("</system-reminder>")
 }
 
-function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, lane: bool = false, id: string = ""): bool {
+function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, lane: bool = false, id: string = "", system: bool = false): bool {
   const cut = turnCut.turnCutOfText(said)
   const noticed = lane ? noticeRows.noticeOfText(said, true) : null
   if (said.startsWith("<bash-stdout") || said.startsWith("<bash-stderr")) {
@@ -624,7 +624,7 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
   } else if (text.operatorWordsOf(said) != null) {
     w.rows.push({ kind: "prompt", at, text: text.operatorWordsOf(said) ?? "", drained: true })
   } else if (UserLocalCommandOutputMessage.isLocalCommandOutput(said)) {
-    w.rows.push({ kind: "command", text: said, asWritten })
+    w.rows.push({ kind: "command", text: said, asWritten, system })
   } else if (UserCommandMessage.isCommand(said)) {
     if (UserCommandMessage.UserCommandMessage(said) != "") {
       w.rows.push({ kind: "echo", text: said })
@@ -827,6 +827,10 @@ function userSide(row: Row): bool {
   return row.kind == "prompt" || row.kind == "bash-input" || row.kind == "bash-output" || row.kind == "memory-input" || row.kind == "channel" || row.kind == "resource-update" || row.kind == "image" || row.kind == "queued" || row.kind == "cut" || row.kind == "output" || row.kind == "command" || row.kind == "echo" || row.kind == "view" || row.kind == "task"
 }
 
+function answeredByUser(row: Row): bool {
+  return row.kind == "command" && !row.system
+}
+
 function agentSide(row: Row): bool {
   return row.kind == "reply" || row.kind == "thinking" || row.kind == "call" || row.kind == "group" || row.kind == "crewgroup" || row.kind == "fault"
 }
@@ -891,7 +895,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" || attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && list[index - 1].kind != "command"))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && list[index - 1].kind != "command"))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
