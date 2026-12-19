@@ -108,10 +108,10 @@ function extractZipEntryBuffer(buf: string, entry: ArchiveEntryMeta): string fai
     return raw
   }
   if (entry.method == 8) {
-    const data = zlib.inflateRaw(raw) catch {
+    const data = zlib.inflateRawWithin(raw, sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) catch {
       fail RichRefusal { message: readResultText.zipBadDeflate(entry.name), modelMessage: readResultText.zipBadDeflate(entry.name, true) }
     }
-    if (data.length > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+    if (data == null) {
       fail RichRefusal { message: readResultText.archiveEntryInflatedPast(entry.name, textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)), modelMessage: readResultText.archiveEntryInflatedPast(entry.name, textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES), true) }
     }
     if (data.length != entry.uncompressedSize) {
@@ -179,68 +179,125 @@ function trimSlashes(name: string): string {
   return name.slice(i)
 }
 
-function readTarEntries(bytes: string, filePath: string, wantedSubtarget: string): ArchiveEntryMeta[] fails RichRefusal {
-  const normalizedWanted = trimSlashes(wantedSubtarget)
-  let entries: ArchiveEntryMeta[] = []
-  let pos = 0
-  let pendingLongName: string | null = null
-  while (pos < bytes.length) {
-    if (pos + 512 > bytes.length) {
-      fail RichRefusal { message: readResultText.tarTruncatedHeader(pos, filePath), modelMessage: readResultText.tarTruncatedHeader(pos, filePath, true) }
-    }
-    const header = bytes.slice(pos, pos + 512)
-    let allZero = true
-    for (let i = 0; i < 512; i += 1) {
-      if (header.charCodeAt(i) != 0) {
-        allZero = false
-        break
-      }
-    }
-    if (allZero) {
+type TarStream = {
+  path: string, wanted: string, normalized: string, entries: ArchiveEntryMeta[], selected: int,
+  offset: int, header: string, longName: string | null, meta: int, keep: int, skip: int,
+  pieces: string[], done: bool, error: RichRefusal | null
+}
+
+function tarHeader(mut stream: TarStream, header: string) {
+  let allZero = true
+  for (let i = 0; i < 512; i += 1) {
+    if (header.charCodeAt(i) != 0) {
+      allZero = false
       break
     }
-    if (!verifyTarHeaderChecksum(header)) {
-      fail RichRefusal { message: readResultText.tarBadChecksum(pos, filePath), modelMessage: readResultText.tarBadChecksum(pos, filePath, true) }
-    }
-    const namePart = cString(header, 0, 100)
-    const size = parseOctal(header, 124, 12)
-    const typeFlag = header.charCodeAt(156)
-    const magic = cString(header, 257, 6)
-    const prefix = magic.startsWith("ustar") ? cString(header, 345, 155) : ""
-    const dataStart = pos + 512
-    const paddedSize = (size + 511) / 512 * 512
-    if (typeFlag == 0x4c) {
-      pendingLongName = cString(bytes, dataStart, math.min(size, 65536))
-      pos = dataStart + paddedSize
-      continue
-    }
-    if (typeFlag == 0x78 || typeFlag == 0x67) {
-      const pax = utf8.repair(bytes.slice(dataStart, dataStart + math.min(size, 65536)))
-      const m = regex.find(PAX_PATH, pax, 0)
-      if (m != null && typeFlag == 0x78) {
-        pendingLongName = regex.group(m, pax, 1)
-      }
-      pos = dataStart + paddedSize
-      continue
-    }
-    const fullName = pendingLongName ?? (prefix != "" ? `${prefix}/${namePart}` : namePart)
-    pendingLongName = null
-    const isDir = typeFlag == 0x35 || fullName.endsWith("/")
-    const matchesTarget = wantedSubtarget != "" && (fullName == wantedSubtarget || trimSlashes(fullName) == normalizedWanted)
-    let data: string | null = null
-    if (matchesTarget && !isDir) {
-      if (size > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
-        fail RichRefusal { message: entryTooLarge(fullName, size), modelMessage: entryTooLarge(fullName, size, true) }
-      }
-      if (dataStart + size > bytes.length) {
-        fail RichRefusal { message: readResultText.tarTruncatedEntry(fullName, filePath), modelMessage: readResultText.tarTruncatedEntry(fullName, filePath, true) }
-      }
-      data = bytes.slice(dataStart, dataStart + size)
-    }
-    entries.push({ name: fullName, uncompressedSize: size, compressedSize: size, isDirectory: isDir, method: 0, localHeaderOffset: dataStart, data, central: null })
-    pos = dataStart + paddedSize
   }
-  return entries
+  if (allZero) {
+    stream.done = true
+    return
+  }
+  const pos = stream.offset
+  if (!verifyTarHeaderChecksum(header)) {
+    stream.error = { message: readResultText.tarBadChecksum(pos, stream.path), modelMessage: readResultText.tarBadChecksum(pos, stream.path, true) }
+    return
+  }
+  const size = parseOctal(header, 124, 12)
+  const flag = header.charCodeAt(156)
+  const dataStart = pos + 512
+  const padded = (size + 511) / 512 * 512
+  stream.offset = dataStart + padded
+  stream.skip = padded
+  if (flag == 0x67) return
+  if (flag == 0x4c || flag == 0x78) {
+    stream.meta = flag
+    stream.keep = math.min(size, 65536)
+    stream.skip -= stream.keep
+    if (size == 0 && flag == 0x4c) stream.longName = ""
+    return
+  }
+  const name = cString(header, 0, 100)
+  const prefix = cString(header, 257, 6).startsWith("ustar") ? cString(header, 345, 155) : ""
+  const fullName = stream.longName ?? (prefix != "" ? `${prefix}/${name}` : name)
+  stream.longName = null
+  stream.meta = 0
+  const isDir = flag == 0x35 || fullName.endsWith("/")
+  const exact = fullName == stream.wanted
+  if (!isDir && stream.wanted != "" && (exact || trimSlashes(fullName) == stream.normalized)) {
+    if (size > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+      stream.error = { message: entryTooLarge(fullName, size), modelMessage: entryTooLarge(fullName, size, true) }
+      return
+    }
+    const prior = stream.selected
+    if (prior < 0 || exact && stream.entries[prior].name != stream.wanted) {
+      if (prior >= 0) stream.entries[prior].data = null
+      stream.selected = stream.entries.length
+      stream.keep = size
+      stream.skip -= size
+    }
+  }
+  stream.entries.push({ name: fullName, uncompressedSize: size, compressedSize: size, isDirectory: isDir, method: 0, localHeaderOffset: dataStart, data: null, central: null })
+}
+
+function tarPayload(mut stream: TarStream) {
+  const bytes = stream.pieces.join("")
+  stream.pieces = []
+  if (stream.meta == 0x4c) {
+    stream.longName = cString(bytes, 0, bytes.length)
+  } else if (stream.meta == 0x78) {
+    const pax = utf8.repair(bytes)
+    const m = regex.find(PAX_PATH, pax, 0)
+    if (m != null) stream.longName = regex.group(m, pax, 1)
+  } else {
+    stream.entries[stream.selected].data = bytes
+  }
+}
+
+function tarChunk(mut stream: TarStream, bytes: string) {
+  let at = 0
+  while (at < bytes.length && !stream.done && stream.error == null) {
+    if (stream.keep > 0) {
+      const n = math.min(stream.keep, bytes.length - at)
+      stream.pieces.push(bytes.slice(at, at + n))
+      at += n
+      stream.keep -= n
+      if (stream.keep == 0) tarPayload(stream)
+    } else if (stream.skip > 0) {
+      const n = math.min(stream.skip, bytes.length - at)
+      at += n
+      stream.skip -= n
+    } else {
+      const n = math.min(512 - stream.header.length, bytes.length - at)
+      stream.header += bytes.slice(at, at + n)
+      at += n
+      if (stream.header.length == 512) {
+        const header = stream.header
+        stream.header = ""
+        tarHeader(stream, header)
+      }
+    }
+  }
+}
+
+function readTarEntries(bytes: string, filePath: string, wanted: string, compressed: bool): ArchiveEntryMeta[] fails RichRefusal {
+  let stream: TarStream = { path: filePath, wanted, normalized: trimSlashes(wanted), entries: [], selected: -1, offset: 0, header: "", longName: null, meta: 0, keep: 0, skip: 0, pieces: [], done: false, error: null }
+  if (compressed) {
+    zlib.gunzipTo(bytes, (chunk: string) => { tarChunk(stream, chunk) }) catch {
+      fail RichRefusal { message: prompts.NOT_GZIP }
+    }
+  } else {
+    tarChunk(stream, bytes)
+  }
+  const problem = stream.error
+  if (problem != null) fail problem
+  if (stream.header != "") {
+    fail RichRefusal { message: readResultText.tarTruncatedHeader(stream.offset, filePath), modelMessage: readResultText.tarTruncatedHeader(stream.offset, filePath, true) }
+  }
+  if (stream.keep > 0 && stream.meta == 0) {
+    const name = stream.entries[stream.selected].name
+    fail RichRefusal { message: readResultText.tarTruncatedEntry(name, filePath), modelMessage: readResultText.tarTruncatedEntry(name, filePath, true) }
+  }
+  return stream.entries
 }
 
 function isNestedArchiveOrBinaryEntry(entryName: string): Special | null {
@@ -285,13 +342,8 @@ function renderArchiveTarget(containerPath: string, ext: string, subtarget: stri
   }
   let zipBuf = ""
   let entries: ArchiveEntryMeta[] = []
-  if (isTgz) {
-    const unpacked = zlib.gunzip(raw) catch {
-      fail RichRefusal { message: prompts.NOT_GZIP }
-    }
-    entries = readTarEntries(unpacked, containerPath, subtarget)
-  } else if (ext == "tar") {
-    entries = readTarEntries(raw, containerPath, subtarget)
+  if (isTar) {
+    entries = readTarEntries(raw, containerPath, subtarget, isTgz)
   } else {
     zipBuf = raw
     entries = readZipEntries(zipBuf, containerPath)

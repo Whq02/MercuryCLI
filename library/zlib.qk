@@ -1,6 +1,6 @@
 type BadData = { at: int }
 
-type Reader = { data: string, at: int, bits: int, count: int, bad: bool, window: int[], made: int, reach: int, ceiling: int, oversize: bool, parts: string[] }
+type Reader = { data: string, at: int, bits: int, count: int, bad: bool, window: int[], made: int, reach: int, ceiling: int, oversize: bool, parts: string[], receive: ((piece: string) => void) | null, checksum: int }
 
 type Table = { fast: int[], counts: int[], symbols: int[] }
 
@@ -85,6 +85,15 @@ function inflateRaw(data: string): string fails BadData {
   return out
 }
 
+function inflateRawWithin(data: string, limit: int): string | null fails BadData {
+  let r = reader(data, 0)
+  r.ceiling = limit
+  const plain = expand(r)
+  if (r.oversize) return null
+  if (r.bad) fail BadData { at: r.at }
+  return plain
+}
+
 function inflateMessage(data: string, history: string, window: int, limit: int): string | null fails BadData {
   let r = reader(data + String.fromCharCode(...[0, 0, 255, 255, 1, 0, 0, 255, 255]), 0)
   r.reach = window
@@ -103,7 +112,12 @@ function deflateMessage(data: string, window: int): string {
 }
 
 function gunzip(data: string): string fails BadData {
-  let out = ""
+  let pieces: string[] = []
+  gunzipTo(data, (piece: string) => { pieces.push(piece) })
+  return pieces.join("")
+}
+
+function gunzipTo(data: string, receive: (piece: string) => void) fails BadData {
   let at = 0
   while (at < data.length) {
     if (at + 18 > data.length || data.charCodeAt(at) != 31 || data.charCodeAt(at + 1) != 139 || data.charCodeAt(at + 2) != 8) {
@@ -127,22 +141,31 @@ function gunzip(data: string): string fails BadData {
       fail BadData { at: data.length }
     }
     let r = reader(data, at)
-    const piece = expand(r)
+    r.receive = receive
+    expand(r)
     const end = r.at - (r.count >> 3)
     if (r.bad || end + 8 > data.length) {
       fail BadData { at: end }
     }
-    if (word(data, end, false) != crc32(piece) || word(data, end + 4, false) != (piece.length & 0xffffffff)) {
+    if (word(data, end, false) != r.checksum || word(data, end + 4, false) != (r.made & 0xffffffff)) {
       fail BadData { at: end }
     }
-    out += piece
     at = end + 8
   }
-  return out
 }
 
 function reader(data: string, at: int): Reader {
-  return { data, at, bits: 0, count: 0, bad: false, window: repeat(0, WINDOW), made: 0, reach: WINDOW, ceiling: -1, oversize: false, parts: [] }
+  return { data, at, bits: 0, count: 0, bad: false, window: repeat(0, WINDOW), made: 0, reach: WINDOW, ceiling: -1, oversize: false, parts: [], receive: null, checksum: 0 }
+}
+
+function output(mut r: Reader, piece: string) {
+  const receive = r.receive
+  if (receive == null) {
+    r.parts.push(piece)
+  } else {
+    r.checksum = crc32After(r.checksum, piece)
+    receive(piece)
+  }
 }
 
 function give(mut r: Reader, value: int) {
@@ -154,7 +177,7 @@ function give(mut r: Reader, value: int) {
   r.window[r.made & (WINDOW - 1)] = value
   r.made += 1
   if ((r.made & (WINDOW - 1)) == 0) {
-    r.parts.push(String.fromCharCode(...r.window))
+    output(r, String.fromCharCode(...r.window))
   }
 }
 
@@ -329,7 +352,7 @@ function expand(mut r: Reader): string {
   }
   const rest = r.made & (WINDOW - 1)
   if (rest != 0) {
-    r.parts.push(String.fromCharCode(...r.window.slice(0, rest)))
+    output(r, String.fromCharCode(...r.window.slice(0, rest)))
   }
   return r.parts.join("")
 }
