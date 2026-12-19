@@ -129,6 +129,56 @@ function localWith(r: dialog.Request, target: route.Target, wait: Windows): Stre
   return begin(r, target, new Map(), wait, sender, anthropicClient.keyRoad(), new Map(), null)
 }
 
+function requestBody(request: dialog.Request, target: route.Target, road: anthropicClient.Road, headers: Map<string, string>, mut wired: Map<string, string>, mut s: Stream): string uses network, random fails dialog.Fault {
+  switch (target.wire) {
+    case "anthropic":
+      wired.set("anthropic-version", VERSION)
+      wired.set("anthropic-dangerous-direct-browser-access", "true")
+      return anthropic.body(request, road)
+    case "responses":
+      openaiClient.headers(road, wired)
+      return responses.encode(request, target.variant, target.family)
+    case "completions":
+      const chat = completions.encode(request, target.variant, target.family, request.extra)
+      return (target.family == "openrouter" || (target.family == "orcarouter" && request.model.startsWith("anthropic/"))) ? openrouterCache.openrouterChatCache(chat, request.model, request.chatSystem?.system ?? "") : chat
+    case "generatecontent":
+      return generatecontent.body(request)
+    case "interactions":
+      return interactions.body(request)
+    case "ollamachat":
+      return ollamachat.body(request, target)
+    case "connectwire":
+      wired.set("content-type", "application/connect+proto")
+      wired.set("connect-protocol-version", "1")
+      wired.set("connect-accept-encoding", "gzip")
+      wired.set("accept", "*/*")
+      return connectwire.body(request)
+    case "kirowire":
+      wired.set("content-type", "application/x-amz-json-1.0")
+      wired.set("x-amz-target", "AmazonCodeWhispererStreamingService.GenerateAssistantResponse")
+      return kirowire.body(request)
+    case "duowire":
+      return duowire.body(request, target.model)
+    case "cursor":
+      const encoded = completions.encode(request, target.variant, target.family, request.extra)
+      const chat = wirecore.parse(encoded)
+      if (chat == null) {
+        fail wirecore.fault("bad_request", "Cursor: invalid chat request")
+      }
+      const turned = cursorTurn.opened(request, chat, headers)
+      const declined = turned.fault
+      if (declined != null) {
+        fail declined
+      }
+      s.cursor = turned.turn
+      for (const [name, value] of turned.headers) {
+        wired.set(name, value)
+      }
+      return turned.payload
+  }
+  fail wirecore.fault("bad_request", `unknown model wire: ${target.wire}`)
+}
+
 function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
   const live = wait.liveness
   const limitMs = live != null ? live.capMs + LIVENESS_CAP_SLACK_MS : wait.firstByteMs
@@ -179,60 +229,17 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   } else if (target.family == "orcarouter") {
     wired.set("X-OrcaRouter-Include-Cost", "true")
   }
-  let body: string | null = null
-  switch (target.wire) {
-    case "anthropic":
-      wired.set("anthropic-version", VERSION)
-      wired.set("anthropic-dangerous-direct-browser-access", "true")
-      body = anthropic.body(request, road)
-    case "responses":
-      openaiClient.headers(road, wired)
-      body = responses.encode(request, target.variant, target.family)
-    case "completions":
-      const chat = completions.encode(request, target.variant, target.family, request.extra)
-      body = chat != null && (target.family == "openrouter" || (target.family == "orcarouter" && request.model.startsWith("anthropic/"))) ? openrouterCache.openrouterChatCache(chat, request.model, request.chatSystem?.system ?? "") : chat
-    case "generatecontent":
-      body = generatecontent.body(request)
-    case "interactions":
-      body = interactions.body(request)
-    case "ollamachat":
-      body = target.plain == null ? ollamachat.body(request) : ollamachat.fromChat(completions.encode(request, target.variant, target.family, "{}"), request.extra ?? "{}")
-    case "connectwire":
-      wired.set("content-type", "application/connect+proto")
-      wired.set("connect-protocol-version", "1")
-      wired.set("connect-accept-encoding", "gzip")
-      wired.set("accept", "*/*")
-      body = connectwire.body(request)
-    case "kirowire":
-      wired.set("content-type", "application/x-amz-json-1.0")
-      wired.set("x-amz-target", "AmazonCodeWhispererStreamingService.GenerateAssistantResponse")
-      body = kirowire.body(request)
-    case "duowire":
-      body = duowire.body(request, target.model)
-    case "cursor":
-      const encoded = completions.encode(request, target.variant, target.family, request.extra)
-      const chat = encoded == null ? null : wirecore.parse(encoded)
-      if (chat != null) {
-        const turned = cursorTurn.opened(request, chat, headers)
-        const declined = turned.fault
-        if (declined != null) {
-          s.fault = declined
-          return s
-        }
-        s.cursor = turned.turn
-        for (const [name, value] of turned.headers) {
-          wired.set(name, value)
-        }
-        body = turned.payload
-      }
+  if (!pictured) {
+    s.fault = wirecore.fault("bad_request", "an image in the request cannot be sent to this model")
+    return s
+  }
+  let body = requestBody(request, target, road, headers, wired, s) catch (problem: dialog.Fault) {
+    s.fault = problem
+    return s
   }
   const local = target.host == "127.0.0.1" && target.endpoint == null
   const own = target.plain
   const at = own != null ? { plain: own, host: target.host, port: target.port, path: target.path } : route.endpoint(openaiClient.host(road, target.host), target.wire == "anthropic" ? anthropicClient.path(target.path) : openaiClient.path(road, target.path), bases)
-  if (body == null || !pictured) {
-    s.fault = { kind: "bad_request", message: !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
-    return s
-  }
   let slotHeaders: Map<string, string> = new Map()
   if (shaping != null) {
     const turned = shaping("POST", `https://${at.host}${at.path}`, body)
@@ -390,9 +397,8 @@ function accepts(wire: string, format: string): bool {
     case "connectwire":
     case "kirowire":
     case "cursor":
-      return format == "image/png" || format == "image/jpeg" || format == "image/gif" || format == "image/webp"
     case "ollamachat":
-      return format == "image/png"
+      return format == "image/png" || format == "image/jpeg" || format == "image/gif" || format == "image/webp"
   }
   return false
 }

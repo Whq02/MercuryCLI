@@ -2,7 +2,7 @@ type Block = { kind: string, id: string, name: string, seal: string, native: str
 
 type Stream = { blocks: Block[], response: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string | null {
+function body(r: dialog.Request): string fails dialog.Fault {
   let out: string[] = ["{\"contents\":["]
   let names: Map<string, string> = new Map()
   let natives: Map<string, bool> = new Map()
@@ -88,7 +88,7 @@ function body(r: dialog.Request): string | null {
           out.push("}}}")
         case "image":
           if (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp") {
-            return null
+            fail wirecore.fault("bad_request", `${r.model}: invalid image type ${part.media}`)
           }
           out.push(`${comma}{"inlineData":{"mimeType":`)
           json.quote(part.media, out)

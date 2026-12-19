@@ -2,172 +2,19 @@ type Block = { kind: string, id: string, name: string, pieces: string[] }
 
 type Stream = { blocks: Block[], served: string, calls: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string | null {
-  if (r.effort != "" && !thinks(r.model, r.effort)) {
-    return null
+function body(r: dialog.Request, target: route.Target): string fails dialog.Fault {
+  const chat = completions.encode(r, target.variant, target.family, "{}")
+  if (target.plain != null) {
+    return fromChat(chat, r.extra ?? "{}")
   }
-  let out: string[] = ["{\"model\":"]
-  json.quote(r.model, out)
-  out.push(",\"messages\":[")
-  let sent = 0
-  if (dialog.instructions(r) != "") {
-    begin(out, sent, "system")
-    out.push(",\"content\":")
-    json.quote(dialog.instructions(r), out)
-    out.push("}")
-  }
-  let names: Map<string, string> = new Map()
-  for (const turn of r.history) {
-    switch (turn.role) {
-      case "assistant":
-        if (!assistant(out, sent, names, turn.parts)) {
-          return null
-        }
-      case "user":
-        if (!user(out, sent, names, turn.parts)) {
-          return null
-        }
-      default:
-        return null
-    }
-  }
-  out.push("]")
-  for (let i = 0; i < r.tools.length; i += 1) {
-    out.push(i == 0 ? ",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":" : ",{\"type\":\"function\",\"function\":{\"name\":")
-    json.quote(r.tools[i].name, out)
-    out.push(",\"description\":")
-    json.quote(r.tools[i].description, out)
-    out.push(",\"parameters\":")
-    out.push(r.tools[i].schema)
-    out.push(i + 1 == r.tools.length ? "}}]" : "}}")
-  }
-  out.push(',"stream":true,"truncate":false')
+  let options: Map<string, json.Value> = new Map()
   if (r.effort != "") {
-    out.push(`,"think":"${r.effort}"`)
+    options.set("think", r.effort)
   }
   if (r.maxOutput > 0) {
-    out.push(`,"options":{"num_predict":${r.maxOutput}}`)
+    options.set("options", { num_predict: r.maxOutput })
   }
-  out.push("}")
-  return out.join("")
-}
-
-function thinks(model: string, effort: string): bool {
-  const colon = model.indexOf(":")
-  return (colon < 0 ? model : model.slice(0, colon)) == "gpt-oss" && (effort == "low" || effort == "medium" || effort == "high")
-}
-
-function begin(mut out: string[], mut sent: int, role: string) {
-  out.push(sent == 0 ? `{"role":"${role}"` : `,{"role":"${role}"`)
-  sent += 1
-}
-
-function assistant(mut out: string[], mut sent: int, mut names: Map<string, string>, parts: dialog.Part[]): bool {
-  let said: string[] = []
-  let thought: string[] = []
-  let ids: string[] = []
-  let called: string[] = []
-  let given: string[] = []
-  for (const part of parts) {
-    switch (part.kind) {
-      case "text":
-        said.push(part.text)
-      case "thinking":
-        if (!part.binding.startsWith("ollamachat/")) {
-          return false
-        }
-        thought.push(part.text)
-      case "call":
-        names.set(part.id, part.name)
-        ids.push(part.id)
-        called.push(part.name)
-        given.push(part.text)
-      case "result":
-      case "image":
-        return false
-    }
-  }
-  if (parts.length == 0) {
-    return true
-  }
-  begin(out, sent, "assistant")
-  out.push(",\"content\":")
-  json.quote(said.join(""), out)
-  if (thought.length > 0) {
-    out.push(",\"thinking\":")
-    json.quote(thought.join(""), out)
-  }
-  for (let i = 0; i < called.length; i += 1) {
-    out.push(i == 0 ? ",\"tool_calls\":[" : ",")
-    out.push('{"id":')
-    json.quote(ids[i], out)
-    out.push(',"function":{"name":')
-    json.quote(called[i], out)
-    out.push(",\"arguments\":")
-    out.push(given[i])
-    out.push("}}")
-  }
-  out.push(called.length == 0 ? "}" : "]}")
-  return true
-}
-
-function user(mut out: string[], mut sent: int, names: Map<string, string>, parts: dialog.Part[]): bool {
-  let said: string[] = []
-  let images: string[] = []
-  for (const part of parts) {
-    switch (part.kind) {
-      case "text":
-        said.push(part.text)
-      case "image":
-        if (part.media != "image/png") {
-          return false
-        }
-        images.push(part.data)
-      case "result":
-        const name = names.get(part.id)
-        if (name == null || !ask(out, sent, said, images)) {
-          return false
-        }
-        said = []
-        images = []
-        begin(out, sent, "tool")
-        out.push(',"content":')
-        json.quote(part.failed ? "[tool error] " + part.text : part.text, out)
-        out.push(',"tool_call_id":')
-        json.quote(part.id, out)
-        out.push(',"tool_name":')
-        json.quote(name, out)
-        out.push("}")
-      case "thinking":
-      case "call":
-        return false
-    }
-  }
-  return ask(out, sent, said, images)
-}
-
-function ask(mut out: string[], mut sent: int, said: string[], images: string[]): bool {
-  if (images.length == 0) {
-    for (const text of said) {
-      begin(out, sent, "user")
-      out.push(",\"content\":")
-      json.quote(text, out)
-      out.push("}")
-    }
-    return true
-  }
-  if (said.length > 1) {
-    return false
-  }
-  begin(out, sent, "user")
-  out.push(",\"content\":")
-  json.quote(said.length == 0 ? "" : said[0], out)
-  for (let i = 0; i < images.length; i += 1) {
-    out.push(i == 0 ? ",\"images\":[" : ",")
-    json.quote(images[i], out)
-  }
-  out.push("]}")
-  return true
+  return fromChat(chat, json.stringify(options))
 }
 
 function start(): Stream {
@@ -329,10 +176,10 @@ function chatMessage(row: json.Value, names: Map<string, string>): json.Value {
   return out
 }
 
-function fromChat(chat: string | null, extra: string): string | null {
-  const parsed = chat == null ? null : wirecore.parse(chat)
+function fromChat(chat: string, extra: string): string fails dialog.Fault {
+  const parsed = wirecore.parse(chat)
   if (parsed == null || parsed.kind != "map") {
-    return null
+    fail wirecore.fault("bad_request", "Ollama: invalid chat request")
   }
   const messages = wirecore.list(parsed, "messages")
   let names: Map<string, string> = new Map()

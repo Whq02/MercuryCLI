@@ -30,8 +30,7 @@ function client(system: string, key: string, draw: int[]): Client {
   return { metadata: protobuf.message(1, metadata), requestId: protobuf.message(22, digits.join("")) }
 }
 
-function body(r: dialog.Request): string | null {
-  if (r.effort != "") return null
+function body(r: dialog.Request): string fails dialog.Fault {
   const chat = r.chatSystem
   let prompts: Prompt[] = []
   if (chat != null && chat.session != "") {
@@ -40,7 +39,7 @@ function body(r: dialog.Request): string | null {
   for (const turn of r.history) {
     const speaker = turn.role == "assistant"
     if (!speaker && turn.role != "user") {
-      return null
+      fail wirecore.fault("bad_request", `Devin: invalid message role ${turn.role}`)
     }
     let words: string[] = []
     let calls: string[] = []
@@ -51,7 +50,7 @@ function body(r: dialog.Request): string | null {
           words.push(part.text)
         case "call":
           if (!speaker) {
-            return null
+            fail wirecore.fault("bad_request", `Devin: tool call in a user message`)
           }
           let encoded: string[] = []
           field(encoded, 1, named(part.id))
@@ -60,19 +59,19 @@ function body(r: dialog.Request): string | null {
           wrap(calls, 6, encoded)
         case "result":
           if (speaker) {
-            return null
+            fail wirecore.fault("bad_request", `Devin: tool result in an assistant message`)
           }
           add(prompts, { source: 4, texts: part.text == "" ? [] : [part.text], calls: [], images: [], reply: named(part.id) })
         case "image":
-          if (speaker || part.data == "" || !pictured(part.media) || r.model == "swe-1-6" || r.model == "swe-1-6-fast") {
-            return null
+          if (speaker || part.data == "" || !pictured(part.media)) {
+            fail wirecore.fault("bad_request", `Devin takes an image as inline base64 data; this one is an address`)
           }
           let picture: string[] = []
           field(picture, 1, part.data)
           field(picture, 2, part.media)
           wrap(images, 10, picture)
         case "thinking":
-          return null
+          fail wirecore.fault("bad_request", `Devin: invalid reasoning replay`)
       }
     }
     const said = words.join("\n")
