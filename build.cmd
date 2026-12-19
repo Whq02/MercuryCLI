@@ -16,6 +16,6 @@ if exist .mercury\bin\builder.exe if /i not "!from!"=="compiler" (
     for %%f in (!from!\*.qk) do if not exist "compiler\%%~nxf" set changed=1
 )
 if "!changed!"=="0" (
-    !quick! .mercury\bin\builder.exe library\builder.qk library\seedstop.qk !list! || exit /b 1
+    !quick! .mercury\bin\builder.exe library\builder.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk !list! || exit /b 1
 )
 .mercury\bin\builder.exe %*

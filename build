@@ -53,6 +53,6 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
     fi
 fi
 if [ ! -x "$d/bin/builder" ] || [ "$from" = compiler ] || diff -rq "$from" compiler > /dev/null 2>&1; then
-    "$quick" "$d/bin/builder" library/builder.qk library/seedstop.qk $(ls "$from"/*.qk | grep -v '/main\.qk$')
+    "$quick" "$d/bin/builder" library/builder.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk $(ls "$from"/*.qk | grep -v '/main\.qk$')
 fi
 "$d/bin/builder" "$@"

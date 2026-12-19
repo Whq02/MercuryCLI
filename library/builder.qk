@@ -24,7 +24,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
     const next = `.mercury/climb/builder${end}`
     folders(".mercury/climb")
-    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/seedstop.qk ${tools().join(" ")}`))
+    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk ${tools().join(" ")}`))
     if (rebuilt != 0) {
       return rebuilt
     }
@@ -38,7 +38,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   if (checking) { return checked(runtime, host, watch) }
   const paths = sources()
   const given = contents(paths)
-  const issue = arena misplacedPin(given, host)
+  const issue = sourceIssue(given, host)
   if (issue != "") {
     screen.error(issue)
     return 1
@@ -90,13 +90,19 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   return code
 }
 
+function sourceIssue(given: Map<string, string>, host: schema.Target): string {
+  const issue = arena misplacedPin(given, host)
+  if (issue != "") return issue
+  return modelCatalogue.check(given, host)
+}
+
 function checked(runtime: string, host: schema.Target, watch: bool): int uses files, screen, clock fails NotFound | Denied {
   let receipt: freshcheck.Receipt | null = null
   while (true) {
     if (watch && screen.readLine() == null) { return 0 }
     const paths = sources()
     const given = contents(paths)
-    let error = arena misplacedPin(given, host)
+    let error = sourceIssue(given, host)
     let code = 1
     if (error == "" && stands(runtime, host)) {
       const result = build.verdict(paths, given, host, runtime, receipt)
@@ -379,7 +385,7 @@ function sources(): string[] uses files fails NotFound | Denied {
   walk("secure", found)
   found.sort()
   for (const path of listed("library", "download")) {
-    if (path != "library/models.qk" && path != "library/builder.qk" && path != "library/seedstop.qk") {
+    if (path != "library/models.qk" && path != "library/builder.qk" && path != "library/seedstop.qk" && path != "library/modelCatalogue.qk") {
       found.push(path)
     }
   }
