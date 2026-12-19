@@ -8,17 +8,6 @@ const ME_ROUTE = "/aiserver.v1.DashboardService/GetMe"
 const RUN_ROUTE = "/agent.v1.AgentService/RunSSE"
 const APPEND_ROUTE = "/aiserver.v1.BidiService/BidiAppend"
 
-type Claims = { exp: int, sub: string }
-
 function clientHeaders(token: string, contentType: string): Map<string, string> {
   return { "content-type": contentType, authorization: `Bearer ${token}`, "x-cursor-client-type": "cli", "x-cursor-client-version": CLIENT_VERSION, "x-ghost-mode": "true", "connect-protocol-version": "1" }
-}
-
-function claims(token: string): Claims {
-  if (token.split(".").length != 3) {
-    return { exp: 0, sub: "" }
-  }
-  const payload = openaiAccounts.decodeJwtPayload(token)
-  const exp = wirecore.at(payload, "exp")
-  return { exp: exp != null && exp.kind == "int" ? exp.int : 0, sub: wirecore.text(payload, "sub").trim() }
 }

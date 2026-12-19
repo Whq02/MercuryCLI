@@ -30,6 +30,7 @@ type Stream = {
   connectwire: connectwire.Stream,
   kirowire: kirowire.Stream,
   duowire: duowire.Stream,
+  cursor: cursorTurn.Turn | null,
   dump: wireDumpReader.WireReader | null,
   again: Again | null,
   via: int,
@@ -100,6 +101,7 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     connectwire: connectwire.start(),
     kirowire: kirowire.start(),
     duowire: duowire.start(),
+    cursor: null,
     dump: null,
     again: null,
     via: 0,
@@ -206,6 +208,22 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       body = kirowire.body(request)
     case "duowire":
       body = duowire.body(request, target.model)
+    case "cursor":
+      const encoded = completions.encode(request, target.variant, target.family, request.extra)
+      const chat = encoded == null ? null : wirecore.parse(encoded)
+      if (chat != null) {
+        const turned = cursorTurn.opened(request, chat, headers)
+        const declined = turned.fault
+        if (declined != null) {
+          s.fault = declined
+          return s
+        }
+        s.cursor = turned.turn
+        for (const [name, value] of turned.headers) {
+          wired.set(name, value)
+        }
+        body = turned.payload
+      }
   }
   const local = target.host == "127.0.0.1" && target.endpoint == null
   const own = target.plain
@@ -257,6 +275,12 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       openaiSocketTransport.note(`[openai-socket] ${ridden.why} \u{2014} the request rides HTTP`)
     }
     send(s, at, joined, payload, limitMs)
+    const opening = s.cursor
+    if (opening != null) {
+      let turn = opening
+      cursorTurn.pump(turn, clock.now())
+      s.cursor = turn
+    }
     if (target.guarded == true) {
       s.follow = { url: `${at.plain ? "http" : "https"}://${at.host}${(at.plain && at.port == 80) || (!at.plain && at.port == 443) ? "" : `:${at.port}`}${at.path}`, method: "POST", headers: joined, payload, limitMs, hops: 0, secrets: compatRefusalText.sentSecrets(joined) }
     }
@@ -352,6 +376,8 @@ function media(wire: string): string {
       return "application/connect+proto"
     case "kirowire":
       return "application/vnd.amazon.eventstream"
+    case "cursor":
+      return "application/connect+proto"
   }
   return SSE
 }
@@ -365,6 +391,7 @@ function accepts(wire: string, format: string): bool {
     case "interactions":
     case "connectwire":
     case "kirowire":
+    case "cursor":
       return format == "image/png" || format == "image/jpeg" || format == "image/gif" || format == "image/webp"
     case "ollamachat":
       return format == "image/png"
@@ -652,6 +679,17 @@ function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, ra
     s.completions = c
     return said
   }
+  const turning = s.cursor
+  if (turning != null) {
+    let turn = turning
+    const said = cursorTurn.read(turn, String.fromCharCode(...p.body), clock.now())
+    s.cursor = turn
+    if (turn.finished && !s.done) {
+      shut(s)
+      s.done = true
+    }
+    return said
+  }
   let found: events.Event[] | null = p.messages
   switch (s.target.wire) {
     case "connectwire":
@@ -907,7 +945,12 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
   return reply
 }
 
-function settle(s: Stream): dialog.Reply {
+function settle(s: Stream): dialog.Reply uses network, random {
+  const turning = s.cursor
+  if (turning != null) {
+    let turn = turning
+    return cursorTurn.finish(turn, s.fault)
+  }
   switch (s.target.wire) {
     case "anthropic":
       return anthropic.finish(s.anthropic)

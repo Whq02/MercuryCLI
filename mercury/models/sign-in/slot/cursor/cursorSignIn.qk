@@ -12,12 +12,12 @@ function hosts(_fields: Map<string, string>): string[] {
 }
 
 function expiryOf(token: string, now: int): int {
-  const exp = cursorIdentity.claims(token).exp
+  const exp = claims(token).exp
   return exp > 0 ? exp * 1000 - EXPIRY_MARGIN_MS : now + UNSTATED_LIFETIME_MS
 }
 
 function emailOf(run: slotSignIn.Run, token: string): string | null uses network {
-  const subject = cursorIdentity.claims(token).sub
+  const subject = claims(token).sub
   if (subject == "") {
     return null
   }
@@ -120,4 +120,15 @@ function wire(_login: slotSignIn.Login): slotSignIn.SignInWire {
 
 function shape(_login: slotSignIn.Login, _sent: slotSignIn.Sent): slotSignIn.Shaped fails slotSignIn.Failed {
   fail slotSignIn.Failed { message: "Cursor's turn is not ported yet: it waits for cursor/turn.ts, dispatch.ts and history.ts." }
+}
+
+type Claims = { exp: int, sub: string }
+
+function claims(token: string): Claims {
+  if (token.split(".").length != 3) {
+    return { exp: 0, sub: "" }
+  }
+  const payload = openaiAccounts.decodeJwtPayload(token)
+  const exp = wirecore.at(payload, "exp")
+  return { exp: exp != null && exp.kind == "int" ? exp.int : 0, sub: wirecore.text(payload, "sub").trim() }
 }

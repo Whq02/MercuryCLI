@@ -161,7 +161,7 @@ function decodeValue(data: string): json.Value fails ProtoError {
         bits = bits | (field.data.charCodeAt(i) << (i * 8))
       }
       const number = float.of(bits)
-      value = Number.isInteger(number) && Math.abs(number) < 9007199254740992.0 ? Math.trunc(number) : { kind: "decimal", literal: `${number}` }
+      value = Math.abs(number) < 9007199254740992.0 && Math.trunc(number) == number ? Math.trunc(number) : { kind: "decimal", literal: `${number}` }
     } else if (field.no == 3 && field.wire == 2) {
       value = field.data
     } else if (field.no == 4 && field.wire == 0) {
