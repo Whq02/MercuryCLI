@@ -332,9 +332,13 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
     }
     const metadata = wirecore.at(row, "metadata")
     const reasoning = wirecore.at(row, "reasoning")
-    const levels = wirecore.at(row, "supported_reasoning_levels") ?? wirecore.at(row, "reasoning_efforts") ?? wirecore.at(reasoning, "supported_efforts") ?? wirecore.at(metadata, "supported_reasoning_levels")
-    const defaultLevel = wirecore.at(row, "default_reasoning_level") ?? wirecore.at(reasoning, "default_effort") ?? wirecore.at(metadata, "default_reasoning_level")
-    const values: json.Value[] | null = levels != null && levels.kind == "list" ? levels.list : defaultLevel != null && defaultLevel.kind == "string" ? [defaultLevel] : null
+    const capabilitiesOfModel = wirecore.at(wirecore.at(row, "model_spec"), "capabilities")
+    const options = wirecore.at(row, "reasoning_options")
+    const effortOption = wirecore.list(row, "reasoning_options").find(item => wirecore.text(item, "type") == "effort")
+    const levels = wirecore.at(row, "supported_reasoning_levels") ?? wirecore.at(row, "reasoning_efforts") ?? wirecore.at(reasoning, "supported_efforts") ?? wirecore.at(effortOption, "values") ?? wirecore.at(capabilitiesOfModel, "reasoningEffortOptions") ?? wirecore.at(metadata, "supported_reasoning_levels")
+    const defaultLevel = wirecore.at(row, "default_reasoning_level") ?? wirecore.at(reasoning, "default_effort") ?? wirecore.at(capabilitiesOfModel, "defaultReasoningEffort") ?? wirecore.at(metadata, "default_reasoning_level")
+    const unlisted = (options != null && options.kind == "list" && effortOption == null) || boolAt(capabilitiesOfModel, "supportsReasoningEffort") == false
+    const values: json.Value[] | null = levels != null && levels.kind == "list" ? levels.list : unlisted ? [] : defaultLevel != null && defaultLevel.kind == "string" ? [defaultLevel] : null
     if (values != null) {
       let found: string[] = []
       for (const value of values) {
