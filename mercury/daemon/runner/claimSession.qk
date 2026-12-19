@@ -186,5 +186,6 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
   debugLog.logForDebugging(`[session-runner] claimed: session ${claimed.sid}${target != null ? ` on ${selector}` : ""} — ready ${clock.now() - claimed.boundAt}ms after the claim`, "debug")
   runnerPorts.settlingAs(false)
   peer.releaseScope(live.peer, "session")
+  localWarm.switched()
   return 0
 }

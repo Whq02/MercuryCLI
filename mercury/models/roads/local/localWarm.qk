@@ -185,6 +185,11 @@ function noteLocalTurn(record: localDiscovery.LocalModelRecord) uses files, shel
   }
 }
 
+function currentModel(): string uses files, shell, secrets {
+  const selector = runnerPorts.state().selector
+  return selector != "" ? selector : engineModel.getEngineModel()
+}
+
 function live(): bool {
   const state = runnerPorts.state()
   return !state.awaitingClaim && !state.inFlight
@@ -232,7 +237,7 @@ function settleAfter(epoch: int): int uses files, shell, screen, network, clock,
 }
 
 function settle(epoch: int) uses files, shell, screen, network, clock, random, secrets {
-  const model = engineModel.getEngineModel()
+  const model = currentModel()
   const record = resolveRecord(model)
   if (!settleCurrent(epoch)) {
     return
@@ -354,7 +359,7 @@ function keepAliveTouchDue(entry: json.Value | null, knobs: localWindow.LocalRun
 }
 
 function tick(key: string) uses files, shell, screen, network, clock, random, secrets {
-  const record = localCatalogue.localRecordFor(engineModel.getEngineModel())
+  const record = localCatalogue.localRecordFor(currentModel())
   if (record == null || record.server != "ollama" || keyOf(record) != key) {
     stopClock("the model changed")
     return
