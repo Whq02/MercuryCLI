@@ -2413,6 +2413,10 @@ function watchRead(h: int, state: int, limit: int): int {
     store(state + 96, 0)
     const read = syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 0, 0, 0) & 0xffffffff
     const size = read == 0 ? 0 : load(state + 96) & 0xffffffff
+    if (size == 0) {
+      store(load(state + 72), 99)
+      store(state + 80, 2)
+    }
     let at = 0
     while (at + 12 <= size) {
       const record = load(state + 24) + at

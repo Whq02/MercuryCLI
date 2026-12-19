@@ -2068,6 +2068,20 @@ function watchNote(h: int, state: int, kind: int, lead: int, name: int, part: in
   store(state + 48, size + length + 2)
 }
 
+function watchReset(h: int, state: int, scratch: int): int {
+  const next = watchOpen(h, load(state + 32), load(state + 8))
+  if (next >= 0) {
+    rt_bytes.copy(scratch, state, 64)
+    rt_bytes.copy(state, next, 64)
+    rt_bytes.copy(next, scratch, 64)
+    watchClose(h, next)
+  }
+  rt_heap.free(h, scratch)
+  store(state + 48, 0)
+  store(load(state + 40), 99)
+  return rt_text.from(h, load(state + 40), 2)
+}
+
 function watchRead(h: int, state: int, limit: int): int {
   if (load(state + 48) == 0) {
     const events = rt_heap.alloc(h, 65536)
@@ -2079,6 +2093,7 @@ function watchRead(h: int, state: int, limit: int): int {
         const record = events + at
         const watch = load(record) & 0xffffffff
         const mask = load(record) >> 32 & 0xffffffff
+        if ((mask & 0x4000) != 0) { return watchReset(h, state, events) }
         const part = load(record + 8) >> 32 & 0xffffffff
         const named = part == 0 ? 0 : rt_bytes.strlen(record + 16)
         at += 16 + part
