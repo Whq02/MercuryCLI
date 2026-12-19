@@ -1,4 +1,6 @@
-type Group = { name: string, description: string, tools: string[] }
+type Namespace = "crew" | "language" | "syntax" | "checks" | "project" | "web_tools" | "documents" | "memory" | "jobs" | "schedule" | "resources"
+
+type Group = { name: Namespace, description: string, tools: string[] }
 
 const GROUPS: Group[] = [
   { name: "crew", description: responseGroupWords.CREW.text, tools: ["Crewmate", "ResumeCrewmate", "AskAdvisor", "AskUserQuestion", "Skill"] },
@@ -6,7 +8,7 @@ const GROUPS: Group[] = [
   { name: "syntax", description: responseGroupWords.SYNTAX.text, tools: ["AstSearch", "AstEdit", "Structure", "NotebookEdit"] },
   { name: "checks", description: responseGroupWords.CHECKS.text, tools: ["Debug", "Test", "Launch", "Journey"] },
   { name: "project", description: responseGroupWords.PROJECT.text, tools: ["Git", "EnterWorktree", "ExitWorktree", "Transaction", "Inspect", "Journal"] },
-  { name: "web", description: responseGroupWords.WEB.text, tools: ["Browser", "WebFetch", "WebSearch", "Computer"] },
+  { name: "web_tools", description: responseGroupWords.WEB.text, tools: ["Browser", "WebFetch", "WebSearch", "Computer"] },
   { name: "documents", description: responseGroupWords.DOCUMENTS.text, tools: ["Document", "Copyedit", "Paraphrase", "ParaphraseStatus", "Video", "JevEval"] },
   { name: "memory", description: responseGroupWords.MEMORY.text, tools: ["RecordConvention", "Retain", "Recall", "Reflect", "Correct", "Checkpoint", "Rewind", "ContextLeft"] },
   { name: "jobs", description: responseGroupWords.JOBS.text, tools: ["Service", "Monitor", "Sleep", "TaskStop", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "PowerShell"] },
