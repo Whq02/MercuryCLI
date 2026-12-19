@@ -35,6 +35,22 @@ function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLand
 
 const HOP = "route:hop"
 
+function hopInto(record: string) uses files {
+  const opened = transcriptsPaths.sessionIdOf(record)
+  if (opened != null) {
+    processState.switchSession(opened)
+  }
+  chat.hopTo(record)
+  chat.hopDue(HOP)
+}
+
+function seatWaitTick() uses files, shell, screen, network, clock, random, secrets {
+  const born = bornSession.seatWaitLanded()
+  if (born != null && born.ok) {
+    hopInto(daemonConnector.recordPathOf(born.sessionId))
+  }
+}
+
 function overChat(route: string, now: int): bool uses files, shell, screen, network, clock, random, secrets {
   if (!fullscreen.isFullscreenEnvEnabled()) {
     chat.warned(surfaceRoute.FULLSCREEN_NEEDED, now)
@@ -64,12 +80,7 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
       if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
         harnessGround.applyHarnessGround(landing.dir)
       }
-      const opened = transcriptsPaths.sessionIdOf(landing.record)
-      if (opened != null) {
-        processState.switchSession(opened)
-      }
-      chat.hopTo(landing.record)
-      chat.hopDue(HOP)
+      hopInto(landing.record)
     },
     "new" => {
       if (focusedConnector.hasFocusedSession()) {

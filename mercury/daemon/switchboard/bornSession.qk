@@ -1,4 +1,8 @@
-type BirthOutcome = { ok: bool, sessionId: string, title: string, reason: string, modelRefused: bool }
+type BirthOutcome = { ok: bool, sessionId: string, title: string, reason: string, modelRefused: bool, waiting: bool }
+
+type SeatWait = { req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, fallbackNote: string | null }
+
+type SeatWaitKept = { token: int, wait: SeatWait }
 
 type BirthRequest = { workspaceDir: string, model: string | null, titleGiven: bool, title: string | null, vacatingSessionId: string | null, permissionMode: string | null }
 
@@ -9,8 +13,10 @@ const SEAT_LEVERS = "stop or park a session in the Session Manager, or /seats N 
 const ASK_THE_OPERATOR = regex.compile("\\bask the operator to ", "g")
 const NEWEST_ROW = regex.compile("leave the model out for its newest row \\(([^)]+)\\), or name '[a-z-]+' to pick that family", "g")
 
+let seatWait: SeatWaitKept | null = null
+
 function refusedBirth(reason: string, modelRefused: bool): BirthOutcome {
-  return { ok: false, sessionId: "", title: "", reason, modelRefused }
+  return { ok: false, sessionId: "", title: "", reason, modelRefused, waiting: false }
 }
 
 function seatReasonHead(reply: protocol.DaemonReply): string {
@@ -148,7 +154,40 @@ function admitFields(req: BirthRequest, birthKey: string, model: string | null, 
   return asked
 }
 
-function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, fallbackNote: string | null): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+function seatWaitReply(w: SeatWait): protocol.DaemonReply uses files, shell, network, clock {
+  return controlSocket.daemonControlRpc(admitFields(w.req, w.birthKey, w.model, w.title, w.effort, w.worn, w.facts, SEAT_WAIT_MS), { timeoutMs: 60000 })
+}
+
+door function seatWaitKept(w: SeatWait) uses files, shell, network, clock {
+  seatWait = { token: jobs.kept(spawn seatWaitReply(w)), wait: w }
+}
+
+door function seatWaits(): bool {
+  return seatWait != null
+}
+
+door function seatWaitOver(): SeatWaitKept | null {
+  const kept = seatWait
+  if (kept == null || !jobs.ended(kept.token)) {
+    return null
+  }
+  seatWait = null
+  return kept
+}
+
+door function seatWaitAnswer(token: int): protocol.DaemonReply uses files, shell, network, clock {
+  const job: Job<protocol.DaemonReply> | null = jobs.taken(token)
+  if (job == null) {
+    return protocol.refused("ENOCONN", "no reply")
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    return protocol.refused("ENOCONN", `${e.what} at ${e.at}`)
+  }
+}
+
+function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, fallbackNote: string | null, stay: bool): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
   const birthKey = oauthLifecycle.uuid(random.bytes(16))
   let reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, 0), { timeoutMs: 60000 })
   if (!reply.ok && reply.code == "ENOCONN" && ensureDaemon.ensureOwnedDaemon()) {
@@ -156,8 +195,17 @@ function admitAndEnter(req: BirthRequest, model: string | null, title: string | 
   }
   if (!reply.ok && protocol.text(reply.fields, "refusal") == "runtime-ceiling") {
     seatReceipts.mintImmediateReceipt(`\u{25b2} ${seatWaitWords(reply)}`, "warning", null)
-    reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, SEAT_WAIT_MS), { timeoutMs: 60000 })
+    const waiting: SeatWait = { req, birthKey, model, title, effort, worn, facts, fallbackNote }
+    if (!stay) {
+      seatWaitKept(waiting)
+      return { ok: false, sessionId: "", title: "", reason: "", modelRefused: false, waiting: true }
+    }
+    reply = seatWaitReply(waiting)
   }
+  return entered(req, reply, fallbackNote)
+}
+
+function entered(req: BirthRequest, reply: protocol.DaemonReply, fallbackNote: string | null): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
   const sessionId = protocol.text(reply.fields, "sessionId")
   if (!reply.ok || sessionId == "") {
     if (reply.code == "ENOCONN" || reply.code == "ETIMEDOUT") {
@@ -181,10 +229,10 @@ function admitAndEnter(req: BirthRequest, model: string | null, title: string | 
   if (fallbackNote != null && fallbackNote != "" && focusedConnector.focusedSessionId() == sessionId) {
     seatReceipts.mintImmediateReceipt(fallbackNote, fallbackNote.startsWith("\u{25b2}") ? "warning" : "info", null)
   }
-  return { ok: true, sessionId, title: hop.title, reason: "", modelRefused: false }
+  return { ok: true, sessionId, title: hop.title, reason: "", modelRefused: false, waiting: false }
 }
 
-function birth(req: BirthRequest): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+function birth(req: BirthRequest, stay: bool): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
   if (req.vacatingSessionId != null) {
     settings.resetSettingsCache()
   }
@@ -207,14 +255,36 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   }
   const given = (req.title ?? "").trim()
   const title = req.titleGiven ? given == "" ? null : given : bootBirthFacts.takeBootTitle()
-  const outcome = admitAndEnter(req, born.setting, title, effort, bootBirthFacts.takeWornPresetKit(), facts, born.receipt)
-  bootBirthFacts.settleLandingWords()
+  const outcome = admitAndEnter(req, born.setting, title, effort, bootBirthFacts.takeWornPresetKit(), facts, born.receipt, stay)
+  if (!outcome.waiting) {
+    bootBirthFacts.settleLandingWords()
+  }
   return outcome
 }
 
 function bornSession(req: BirthRequest): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
   focusedConnector.landingBegan()
-  const outcome = birth(req)
+  const outcome = birth(req, true)
+  focusedConnector.landingEnded()
+  return outcome
+}
+
+function bornSessionOrWait(req: BirthRequest): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+  focusedConnector.landingBegan()
+  const outcome = birth(req, false)
+  if (!outcome.waiting) {
+    focusedConnector.landingEnded()
+  }
+  return outcome
+}
+
+function seatWaitLanded(): BirthOutcome | null uses files, shell, network, clock, random, screen, secrets {
+  const over = seatWaitOver()
+  if (over == null) {
+    return null
+  }
+  const outcome = entered(over.wait.req, seatWaitAnswer(over.token), over.wait.fallbackNote)
+  bootBirthFacts.settleLandingWords()
   focusedConnector.landingEnded()
   return outcome
 }

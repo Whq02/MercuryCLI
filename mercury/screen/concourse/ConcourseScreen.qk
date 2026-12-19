@@ -864,11 +864,25 @@ function newSession(mut b: Board, now: int) uses files, shell, network, clock, r
   paint(b, now)
   const split = splitFrameStands()
   const launched = launchControls.newSession(filesCwd.getCwd(""), split)
+  if (launched != null) {
+    birthLanded(b, launched, split, now)
+  }
+}
+
+function birthLanded(mut b: Board, launched: launchControls.Launched, split: bool, now: int) uses files, shell, network, clock, random, screen, secrets {
   noteControl(b, "board:new-session", launched.note)
   if (launched.record != "") {
     openRecord(b, launched.record, "")
   } else if (split && launched.note.state == "applied") {
     rebuild(b, now)
+  }
+}
+
+function seatWaitLanded(mut b: Board, now: int) uses files, shell, network, clock, random, screen, secrets {
+  const born = bornSession.seatWaitLanded()
+  if (born != null) {
+    const split = splitFrameStands()
+    birthLanded(b, launchControls.landed(born, split), split, now)
   }
 }
 
@@ -2105,7 +2119,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
   while (b.landing == null) {
     const now = clock.now()
     const ahead = keyCarry.take()
-    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" ? HELD : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : TICK * 6
+    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : TICK * 6
     const bytes = screen.keys(wait)
     if (bytes == null) {
       b.landing = { kind: "quit", record: "", dir: "" }
@@ -2141,6 +2155,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       break
     }
     const after = clock.now()
+    seatWaitLanded(b, after)
     settleControlNotes(b, after)
     if (after - b.stampAt >= STAMP_EVERY_MS) {
       const stamp = stampOf()
