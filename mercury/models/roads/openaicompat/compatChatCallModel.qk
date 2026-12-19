@@ -1,5 +1,9 @@
 type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[] }
 
+function onLane(target: route.Target): bool {
+  return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || road(target.family) != null
+}
+
 function road(lane: string): laneRoad.LaneRoad | null {
   return laneRoads.LANE_ROADS.find(each => each.lane == lane)
 }

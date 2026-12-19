@@ -184,7 +184,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     reply.fault = { ...fault, message: row.content, failover: row.failover, error: row.error }
     return reply
   }
-  if (fault != null && (compatChatCallModel.road(target.family) != null || target.family == "local" || target.family == "openai-compat" || target.family == "qwen")) {
+  if (fault != null && compatChatCallModel.onLane(target)) {
     const visible = reply.parts.some(part => part.kind == "text" && part.text != "")
     const worded = fault.kind == "provider-termination" && visible ? { ...fault, message: apiErrorRows.streamFaultAfterPartialText(compatChatCallModel.providerLabel(target), fault.code ?? "", fault.said ?? fault.message) } : compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy), recovery, request)
     const spent = fault.busy
@@ -733,7 +733,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
 }
 
 function sharedTurnRetries(target: route.Target): bool {
-  return target.wire != "anthropic" && (target.family == "openai" || compatChatCallModel.road(target.family) != null)
+  return target.wire != "anthropic" && (target.family == "openai" || compatChatCallModel.onLane(target))
 }
 
 function usageLimitWords(fault: dialog.Fault, label: string, model: string, source: string): string uses files, screen, shell, network, clock, random, secrets {
