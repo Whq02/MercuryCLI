@@ -2,6 +2,12 @@ const IMAGE_IO = "/System/Library/Frameworks/ImageIO.framework/ImageIO"
 const CODECS = "windowscodecs.dll"
 const OLE = "ole32.dll"
 
+function fitted(buffer: string, ext: string, options: imageResizer.ResizeOptions): imageResizer.ResizeResult uses shell fails imageResizer.ImageResizeError {
+  const resized = fit(buffer, options)
+  if (resized != null) return resized
+  return imageResizer.maybeResizeAndDownsampleImageBuffer(buffer, buffer.length, ext, options)
+}
+
 function fit(buffer: string, options: imageResizer.ResizeOptions): imageResizer.ResizeResult | null uses shell {
   const header = imageProcessorJs.imageDimensionsFromHeader(buffer)
   if (header == null || header.width <= 0 || header.height <= 0) return null

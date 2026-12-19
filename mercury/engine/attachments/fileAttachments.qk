@@ -158,7 +158,7 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   if (readCall.validated(asked, seat) != "") {
     return null
   }
-  let read = readCall.readCall(asked, seat, model, [])
+  let read = readCall.readCall(asked, seat, model, [], null, "mention")
   if (read.type == "image") {
     let captions = [prompts.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)]
     if (read.caption != "") {

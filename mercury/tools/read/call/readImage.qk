@@ -60,7 +60,7 @@ function cropImageBuffer(buffer: string, crop: int[], filePath: string, scale: f
   return { buffer: cut, full: { width: header.width, height: header.height }, box: clamped }
 }
 
-function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[], scale: float, model: string): ImageRead uses files fails textLane.Failed {
+function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[], scale: float, model: string): ImageRead uses files, shell fails textLane.Failed {
   const rawBuffer = files.read(filePath) catch {
     fail textLane.Failed { message: prompts.emptyImageFile(filePath) }
   }
@@ -79,7 +79,7 @@ function readImageWithTokenBudget(filePath: string, maxTokens: int, crop: int[],
   const ext = detected.slice(6)
   let resized: imageResizer.ResizeResult = { buffer, mediaType: ext, dimensions: null }
   try {
-    resized = imageResizer.maybeResizeAndDownsampleImageBuffer(buffer, buffer.length, ext, { model: model == "" ? null : model, imagesInRequest: 0, role: "input" })
+    resized = nativeImage.fitted(buffer, ext, { model: model == "" ? null : model, imagesInRequest: 0, role: "input" })
   } catch (e: imageResizer.ImageResizeError) {
     fail textLane.Failed { message: e.message }
   }

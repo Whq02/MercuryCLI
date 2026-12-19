@@ -143,7 +143,7 @@ function normalizeBmp(raw: string): string fails imageProcessor.ProcessorFault {
 
 function fitted(raw: string, ext: string, model: string): ImageWithDimensions uses shell fails imageResizer.ImageResizeError {
   const options: imageResizer.ResizeOptions = { model, imagesInRequest: 0, role: "input" }
-  const resized = nativeImage.fit(raw, options) ?? imageResizer.maybeResizeAndDownsampleImageBuffer(raw, raw.length, ext, options)
+  const resized = nativeImage.fitted(raw, ext, options)
   const bytes = resized.buffer
   return { base64: wirebase64.encode(bytes.bytes()), mediaType: imageResizer.detectImageFormatFromBuffer(bytes), dimensions: resized.dimensions, byteLength: bytes.length }
 }

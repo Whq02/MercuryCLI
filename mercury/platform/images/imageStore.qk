@@ -70,6 +70,10 @@ function cacheImagePath(content: configSchema.PastedContent): string | null uses
 }
 
 function storeImage(content: configSchema.PastedContent): string | null uses files, shell, random, clock, screen {
+  return storeBytes(content)?.path ?? null
+}
+
+function storeBytes(content: configSchema.PastedContent): { path: string, bytes: string } | null uses files, shell, random, clock, screen {
   if (content.type != "image") {
     return null
   }
@@ -79,9 +83,10 @@ function storeImage(content: configSchema.PastedContent): string | null uses fil
   if (bytes == null) {
     return null
   }
+  const raw = String.fromCharCode(...bytes)
   try {
     folders.make(dir) catch {}
-    files.write(path, String.fromCharCode(...bytes))
+    files.write(path, raw)
     files.chmod(path, 0o600)
   } catch (e: files.NotFound | files.Denied) {
     debugLog.logForDebugging(`imageStore: failed to store image ${content.id} at ${path}: ${e.path}`, "debug")
@@ -89,7 +94,7 @@ function storeImage(content: configSchema.PastedContent): string | null uses fil
   }
   rememberPath(storedPathKey(content.id, dir), path)
   debugLog.logForDebugging(`imageStore: stored image ${content.id} at ${path}`, "debug")
-  return path
+  return { path, bytes: raw }
 }
 
 function storeImages(pastedContents: Map<int, configSchema.PastedContent>): Map<int, string> uses files, shell, random, clock, screen {
@@ -132,13 +137,10 @@ function storedImageRefBlock(content: configSchema.PastedContent): json.Value us
   if (content.type != "image" || content.content == "") {
     return null
   }
-  const path = storeImage(content)
-  if (path == null) {
-    return null
-  }
-  const digest = files.digest(path) catch {
-    return null
-  }
+  const stored = storeBytes(content)
+  if (stored == null) return null
+  const path = stored.path
+  const digest = hash.sha256Hex(stored.bytes)
   let source: Map<string, json.Value> = new Map()
   source.set("type", STORED_IMAGE_SOURCE_TYPE)
   source.set("path", path)

@@ -103,7 +103,7 @@ function validated(given: json.Value, seat: string): string uses files, shell {
   return ""
 }
 
-function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], use?: tool.Use): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], use?: tool.Use, origin: "tool" | "mention" = "tool"): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   const id = use?.id
   let granted: fileReadLimits.FileReadingLimits | null = null
@@ -138,6 +138,11 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
   if (target.isRemotePath(request.file_path)) {
     const lane = remoteRead.read(request, seat, model, granted ?? fileReadLimits.reserve(seat, id), remoteRead.remoteAsk(given, use))
     return settle(lane, history, model, request.calledByProgram == true ? id : null)
+  }
+  if (origin == "mention" && imagePath.isImageFilePath(request.file_path, files.system() == "windows")) {
+    const available = granted ?? fileReadLimits.reserve(seat, id)
+    const caps = imageResizer.resolveCaps({ model, imagesInRequest: 0, role: "input" })
+    granted = { ...available, maxTokens: (imageResizer.base64LengthOf(caps.rawBytes) + 7) / 8 }
   }
   const out = readFile(request, cwd, seat, model, history, id, granted)
   if (summaryFoundNone && out.type == "text") {
