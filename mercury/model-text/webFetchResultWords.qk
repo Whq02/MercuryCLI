@@ -149,3 +149,5 @@ const TERMS_CRATES: resultText.Pair = { today: "structured via crates.io API (ke
 const TERMS_ARXIV: resultText.Pair = { today: "structured via arXiv export API (keyless OAI/Atom metadata; thank arXiv in derived work: https://info.arxiv.org/help/api/tou.html)", text: "Structured via arXiv export API: keyless OAI/Atom metadata. Give credit to arXiv in derived work: https://info.arxiv.org/help/api/tou.html" }
 
 const TERMS_STACKOVERFLOW: resultText.Pair = { today: "structured via Stack Exchange API (keyless public Q&A; CC BY-SA attribution required: https://stackexchange.com/legal/api-terms-of-use)", text: "Structured via Stack Exchange API: keyless public Q&A. CC BY-SA requires attribution: https://stackexchange.com/legal/api-terms-of-use" }
+
+const UNSUPPORTED_ENCODING: resultText.Pair = { today: "The \"{label}\" encoding is not supported", text: "Unsupported character set: {label}" }
