@@ -111,15 +111,61 @@ function disarm() uses shell {
   }
 }
 
-function changed(meter: Monitor): bool uses shell {
-  const stamp = reading(meter)
-  return stamp != null && (meter.system == "windows" ? stamp != meter.sample : stamp > meter.sample + 2)
+function pilotPath(): string uses files, shell {
+  return `${desktopClaim.desktopClaimPath()}.pilot`
 }
 
-function check(): bool uses shell {
-  const meter = held()
-  if (meter == null || busy() || !changed(meter)) {
+function pilotInput() uses files, shell {
+  const path = desktopClaim.desktopClaimPath()
+  const record = files.read(path) catch { return }
+  const since = desktopClaim.recordFromText(record).since
+  if (since <= 0) {
+    return
+  }
+  const meter = openMeter(files.system()) catch { return }
+  if (meter == null) {
+    return
+  }
+  const time = reading(meter)
+  release(meter) catch {}
+  if (time != null) {
+    files.write(pilotPath(), `${since}:${time}`) catch {}
+  }
+}
+
+function pilotConsumed(since: int, sample: int, windows: bool): bool uses files, shell {
+  const text = files.read(pilotPath()) catch { return false }
+  const pair = text.split(":")
+  if (pair.length != 2 || pair[0] != `${since}`) {
     return false
+  }
+  const time = parseInt(pair[1])
+  return time != null && (windows ? time == sample : time >= sample - 2 && time <= sample + 2)
+}
+
+function check(): bool uses files, shell, clock {
+  const meter = held()
+  if (meter == null || busy()) {
+    return false
+  }
+  const sample = reading(meter)
+  const windows = meter.system == "windows"
+  if (sample == null || (windows ? sample == meter.sample : sample <= meter.sample + 2)) {
+    return false
+  }
+  const since = desktopClaim.claimState().claimedSince
+  if (since != null && meter.system != "linux") {
+    if (!pilotConsumed(since, sample, windows)) {
+      clock.sleep(desktopTransport.INTERRUPT_MS)
+    }
+    if (desktopClaim.claimState().claimedSince != since || chat.stopped()) {
+      return chat.stopped()
+    }
+    const latest = reading(meter) ?? sample
+    if (pilotConsumed(since, latest, windows)) {
+      keep({ ...meter, sample: latest })
+      return false
+    }
   }
   if (!runnerPorts.interrupt(null)) {
     chat.stopDriving()

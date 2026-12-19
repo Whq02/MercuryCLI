@@ -151,7 +151,7 @@ const ENUM_CURRENT_SETTINGS = 0xffffffff
 const MONITOR_INFO_SIZE = 104
 const MONITOR_PRIMARY = 0x00000001
 const SRCCOPY_CAPTUREBLT = 0x40cc0020
-const COINIT_APARTMENTTHREADED = 2
+const COINIT_MULTITHREADED = 0
 const CLSCTX_INPROC_SERVER = 1
 const FORMAT_MESSAGE_SYSTEM = 0x1200
 
@@ -624,8 +624,17 @@ door function ownTerminalApplication(): nativeHost.HostApp uses shell fails syst
   return applicationOf(console)
 }
 
+let enteredAutomation = false
+
+door function enterAutomation() uses shell fails system.Missing {
+  if (!enteredAutomation) {
+    const init = fn(OLE32, "CoInitializeEx")
+    enteredAutomation = system.call(init, "pp>i", [0, COINIT_MULTITHREADED]) >= 0
+  }
+}
+
 door function automation(): int uses shell fails system.Missing | WinFault {
-  system.call(fn(OLE32, "CoInitializeEx"), "pp>i", [0, COINIT_APARTMENTTHREADED])
+  enterAutomation()
   const clsid = guid(CLSID_CUIAUTOMATION)
   const iid = guid(IID_IUIAUTOMATION)
   const out = system.memory(8)
