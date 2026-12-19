@@ -106,7 +106,8 @@ function called(params: json.Value, callId: string): ServedCall uses files, shel
   const validate = t.validateInput
   if (validate != null) {
     try {
-      const invalid = validate(given, use)
+      const checkedInput = validate(given, use)
+      const invalid = typeof checkedInput == "string" ? checkedInput : checkedInput.text
       if (invalid != "") {
         return textResult(`Tool ${t.name} input validation failed: ${invalid}`, true)
       }
@@ -131,11 +132,11 @@ function called(params: json.Value, callId: string): ServedCall uses files, shel
     }
     const data = part.toolUseResult
     if (part.failed) {
-      return textResult(describeToolError(part.text), true)
+      return textResult(describeToolError(part.modelText ?? part.text), true)
     }
-    return textResult(data != null ? json.stringify(data) : part.text, false)
+    return textResult(data != null ? json.stringify(data) : part.modelText ?? part.text, false)
   } catch (e: tools.Refused) {
-    return textResult(describeToolError(e.why), true)
+    return textResult(describeToolError(e.modelWhy ?? e.why), true)
   } catch (e: FileError | ShellError | NetError) {
     return textResult("Error", true)
   }
