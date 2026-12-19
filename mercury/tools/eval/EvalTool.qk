@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Eval", description: evalPrompt.DESCRIPTION, manual: evalPrompt.manual, prompt: evalPrompt.prompt, schema: evalPrompt.SCHEMA, inputSchema: evalPrompt.schema, call: evalCall.call, checkPermissions: evalCall.checkPermissions, enabled: evalPrompt.enabled, searchHint: "run python or javascript in a persistent kernel with tool re-entry and samples", maxResultSizeChars: 80000 }
+const TOOL: tool.Tool = { name: "Eval", description: evalPrompt.DESCRIPTION, manual: evalPrompt.manual, prompt: evalPrompt.prompt, schema: evalPrompt.SCHEMA, inputSchema: evalPrompt.schema, parseSchema: evalPrompt.SCHEMA, call: evalCall.call, checkPermissions: evalCall.checkPermissions, enabled: evalPrompt.enabled, searchHint: "run python or javascript in a persistent kernel with tool re-entry and samples", maxResultSizeChars: 80000 }
 
 type Failure = { name: string, value: string, traceback: string }
 type Status = "ok" | "error" | "cancelled"
@@ -25,8 +25,9 @@ function composeResultText(output: Outcome): string {
   for (const d of output.displays) {
     if (d.mime == "text/plain" || d.mime == "text/markdown" || d.mime == "application/json") {
       const most = evalContracts.EVAL_MAX_DISPLAY_CHARS
-      const cut = d.data.length > most ? `\n… [display cut: ${d.data.length} chars, the first ${most} shown]` : ""
-      parts.push(`${d.mime == "application/json" ? "[json]\n" : ""}${d.data.slice(0, outputSink.before(d.data, most))}${cut}`)
+      const size = d.data.length > most ? utf8.count(d.data) : d.data.length
+      const cut = size > most ? `\n… [display cut: ${size} chars, the first ${most} shown]` : ""
+      parts.push(`${d.mime == "application/json" ? "[json]\n" : ""}${size > most ? utf8.slice(d.data, 0, most) : d.data}${cut}`)
     }
   }
   if (output.resultRepr) {

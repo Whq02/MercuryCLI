@@ -12,7 +12,7 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string {
     parts.push(title)
   } else if (code != "") {
     const first = (code.split("\n").find(line => line.trim() != "") ?? "").trim()
-    parts.push(first.slice(0, utf8.start(first, 60)))
+    parts.push(utf8.slice(first, 0, 60))
   }
   if (truthy(input, "reset")) {
     parts.push("(reset)")

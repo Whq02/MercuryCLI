@@ -97,9 +97,9 @@ function answered(toolUseId: string, out: BashTool.Out, p: Plan): dialog.Part {
   const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat) }
   const image = data.isImage ? shellOutput.imageOfOutput(data.stdout) : null
   if (image != null) {
-    return { kind: "result", id: toolUseId, text: "", failed: false, images: [image], toolUseResult: BashTool.outValue(data) }
+    return { kind: "result", id: toolUseId, text: "", failed: false, images: [image], shellRan: !data.interrupted, toolUseResult: BashTool.outValue(data) }
   }
-  return { ...dialog.result(toolUseId, resultBlock.mapResultToBlock(data), false), statesError: true, toolUseResult: BashTool.outValue(data) }
+  return { ...dialog.result(toolUseId, resultBlock.mapResultToBlock(data), false), statesError: true, shellRan: !data.interrupted, toolUseResult: BashTool.outValue(data) }
 }
 
 function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int): BashTool.Out {
@@ -360,7 +360,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
       thrown = prompts.fullOutputSaved(persistedPath, cutOutput.readFileCall(persistedPath, { bytes: persistedSize }), cutOutput.cut(out, o).text)
     }
     const text = [p.web + thrown, clause, copyNotice].filter(part => part != "").join("\n")
-    return { ...dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : ""), true), toolUseResult: BashTool.failedValue(code, text, interrupted, persistedPath) }
+    return { ...dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : ""), true), shellRan: !interrupted, toolUseResult: BashTool.failedValue(code, text, interrupted, persistedPath) }
   }
   let result = BashTool.blank()
   result.isImage = image != null

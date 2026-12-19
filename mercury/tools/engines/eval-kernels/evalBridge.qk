@@ -80,7 +80,7 @@ function callTargetOf(name: string, input: json.Value, seat: string): string use
       blank = false
     }
   }
-  return out.slice(0, 160)
+  return utf8.slice(out, 0, 160)
 }
 
 function callId(): string uses random {
@@ -117,11 +117,11 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): 
     return { answer: { ...refused(`the ${name} call produced no result`, "error"), target }, call }
   }
   const data = result.toolUseResult
-  if ((name == "Bash" || name == "PowerShell") && data != null && data.kind == "map" && (data.map.has("code") || data.map.has("backgroundTaskId"))) {
+  if (result.shellRan == true && data != null && data.kind == "map") {
     const exit = data.map.get("code")
     const code = exit != null && exit.kind == "int" ? exit.int : null
     const path = wirecore.text(data, "persistedOutputPath")
-    let stdout = failed ? wirecore.text(data, "stderr") : text
+    let stdout = failed ? wirecore.text(data, "stderr") : (result.images ?? []).length > 0 ? IMAGE_NOTE : text
     if (path != "") {
       stdout = files.read(path) catch {
         return { answer: { ...refused(`${path} could not be read`, "error"), target }, call }
@@ -166,7 +166,7 @@ function reenterTool(mut b: Bridge, name: string, input: json.Value, raw?: bool)
 }
 
 function row(mut b: Bridge, name: string, a: Answer) {
-  b.calls.push({ seq: b.calls.length + 1, name, target: a.target, ok: a.ok, error: a.ok ? "" : (a.error == "" ? "failed" : a.error).slice(0, 160), code: a.code })
+  b.calls.push({ seq: b.calls.length + 1, name, target: a.target, ok: a.ok, error: a.ok ? "" : utf8.slice(a.error == "" ? "failed" : a.error, 0, 160), code: a.code })
 }
 
 function readFile(mut b: Bridge, p: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
@@ -219,9 +219,9 @@ function agent(mut b: Bridge, payload: Map<string, json.Value>): Answer uses fil
   }
   const options = payload
   const strict = boolOption(options, "strict", true)
-  const label = textField(options, "label") ?? prompt.slice(0, 40)
+  const label = textField(options, "label") ?? utf8.slice(prompt, 0, 40)
   let input: Map<string, json.Value> = new Map()
-  input.set("description", label.slice(0, 60))
+  input.set("description", utf8.slice(label, 0, 60))
   input.set("prompt", withSchema(prompt, options, "Your FINAL message must be exactly one JSON value matching this JSON Schema — no prose around it:"))
   const agentType = textField(options, "agentType")
   if (agentType != null && agentType != "") {
