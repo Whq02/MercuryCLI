@@ -47,7 +47,7 @@ function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, c
   }
 }
 
-function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell {
+function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, clock {
   s.state.now = now
   let reader = s.reader
   let found: keys.Key[] = []

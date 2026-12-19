@@ -191,7 +191,7 @@ function entered(mut state: AppStateStore.AppState, action: string) uses files, 
   }
 }
 
-function clicked(mut state: AppStateStore.AppState, action: string): string | null uses files, shell {
+function clicked(mut state: AppStateStore.AppState, action: string): string | null uses files, shell, clock {
   const cut = action.indexOf(" ")
   const verb = cut < 0 ? action : action.slice(0, cut)
   const rest = cut < 0 ? "" : action.slice(cut + 1)
@@ -246,7 +246,7 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
     case "samples":
       SamplesListView.clicked(rest)
     case "berth":
-      state.order = `${CritterSelect.ORDER}cycle`
+      sessionAccentState.cycleSessionCritter()
     case "toggle":
       const held = state.pointer.opened.indexOf(rest)
       if (held < 0) {
