@@ -76,7 +76,7 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, columns
     case "contentSearch":
       return grepped(MercuryContentSearch.press(open.contentSearch, key, rows, !facts.compact))
     case "rewind":
-      return rewound(RewindPicker.press(open.rewind, key))
+      return rewound(RewindPicker.press(open.rewind, key, columns))
     case "costThreshold": {
       const pressed = CostThresholdDialog.press(open.costThreshold, key, columns)
       const state = pressed[0]
