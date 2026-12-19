@@ -462,6 +462,8 @@ function describedFor(toolName: string, given: json.Value, fixed: string): strin
       return BrowserPermissionRequest.describedFor(given)
     case "Debug":
       return prompts.DEBUG_DESCRIPTION
+    case "Eval":
+      return evalWords.SHORT_DESCRIPTION.today
     default:
       return fixed
   }
