@@ -126,4 +126,3 @@ door function submit(p: Pipeline): bool uses shell {
   graphMac.command(command, "waitUntilCompleted", [])
   return graphMac.msg(command, "status", []) == 4
 }
-
