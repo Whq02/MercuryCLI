@@ -120,6 +120,7 @@ function downloadGguf(at: hfCache.GgufPaths, gguf: hfCache.GgufSource, onStart: 
     let url = ggufDownloadUrl(gguf)
     const first = originOf(url)
     let h: network.Held | null = null
+    let firstBody: int[] = []
     let host = ""
     for (let hop = 0; ; hop += 1) {
       let headers: Map<string, string> = new Map()
@@ -135,8 +136,8 @@ function downloadGguf(at: hfCache.GgufPaths, gguf: hfCache.GgufSource, onStart: 
         host = target.host
         let opened = network.dial(target, { method: "GET", url, headers }, false)
         while (!opened.ended && network.code(opened) == 0) {
-          const early = network.head(opened, host)
-          if (early.length > 0) {
+          firstBody = network.head(opened, host)
+          if (firstBody.length > 0) {
             break
           }
         }
@@ -147,6 +148,7 @@ function downloadGguf(at: hfCache.GgufPaths, gguf: hfCache.GgufSource, onStart: 
           if (hop == MAX_REDIRECTS) {
             fail GgufPullError { message: `Hugging Face did not answer: ${originOf(url)} redirected more than ${MAX_REDIRECTS} times`, stopped: false }
           }
+          firstBody = []
           url = network.toward(url, next)
           continue
         }
@@ -189,7 +191,11 @@ function downloadGguf(at: hfCache.GgufPaths, gguf: hfCache.GgufSource, onStart: 
       }
     }
     let pending: string[] = []
-    let pendingBytes = 0
+    let pendingBytes = firstBody.length
+    if (firstBody.length > 0) {
+      pending.push(String.fromCharCode(...firstBody))
+      have += firstBody.length
+    }
     let broke = ""
     let stopped = false
     try {

@@ -195,7 +195,12 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   const fit = target.family == "local" ? localCallModel.localPromptFitBeforeBlock(request) : null
   const refused = fit?.refusal
   if (refused != null) {
-    crew.failed(session.crew, `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refused}`)
+    const text = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refused}`
+    if (session.crew.name != crew.LEAD || !chat.screened()) {
+      crew.failed(session.crew, text)
+    }
+    request.history.push({ role: "assistant", parts: [dialog.text(text)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "invalid_request" })
+    crew.spoken(session.crew, request.history)
     return "end"
   }
   const headFoldFailed = (asked.consecutiveFailures ?? 0) > (prior == null ? 0 : prior.consecutiveFailures ?? 0)
