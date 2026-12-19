@@ -166,14 +166,23 @@ function extractTree(data: string, root: string, limits: ZipLimits) uses files f
 }
 
 function unzipFile(data: string, limits: ZipLimits): ZipEntry[] uses files, shell, clock, random, screen fails ZipRefused {
+  const out = unzipEntries(data, limits)
+  let sum = 0
+  for (const entry of out) {
+    sum += entry.bytes.length
+  }
+  const kib: float = 1024
+  debugLog.logForDebugging(`unzipped ${out.length} files (${Math.round(sum / kib)}KB uncompressed)`, "debug")
+  return out
+}
+
+function unzipEntries(data: string, limits: ZipLimits): ZipEntry[] uses files fails ZipRefused {
   let run: ZipRun = { count: 0, sum: 0, archiveBytes: data.length }
   let out: ZipEntry[] = []
   for (const header of centralHeaders(data)) {
     const bytes = readMember(data, header, run, limits)
     out.push({ name: header.name, bytes })
   }
-  const kib: float = 1024
-  debugLog.logForDebugging(`unzipped ${run.count} files (${Math.round(run.sum / kib)}KB uncompressed)`, "debug")
   return out
 }
 
