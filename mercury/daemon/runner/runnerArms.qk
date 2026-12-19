@@ -249,6 +249,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/set_model": return setModel(asked.params)
     case "session/set_effort": return setEffort(asked.params)
     case "session/set_mode": return setMode(asked.params)
+    case "session/set_kit": return mcpArms.setSessionKit(asked.params)
     case "shell/background": return backgroundShell()
     case "session/send_now": return sendNowArm()
     case "session/leave": return leave()
@@ -264,4 +265,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/resume"]

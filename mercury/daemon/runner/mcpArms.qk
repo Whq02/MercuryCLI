@@ -56,7 +56,7 @@ function mcpTools(name: string, model: string): wireMethods.McpToolsResult uses 
 
 function dialMcpServer(name: string, on: bool): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets, screen {
   const live = mcpClient.connection(name)
-  const config = live != null ? live.config : serverConfigs.getMcpConfigByName(name)
+  const config = !on && live != null ? live.config : permittedConfig(name)
   if (config == null) {
     return { outcome: "refused", detail: "no configuration found for this server" }
   }
@@ -75,8 +75,50 @@ function dialMcpServer(name: string, on: bool): connectorTypes.KitDialReceiptV1 
   mcpClient.connectToServer(name, config)
   mcpClient.discover(name)
   const client = mcpClient.connection(name)
-  if (client != null && client.type == "failed") {
-    return { outcome: "refused", detail: client.error ?? "connection failed" }
+  if (client == null || client.type != "connected") {
+    return { outcome: "refused", detail: client?.error ?? `server is ${client?.type ?? "absent"}` }
   }
   return { outcome: "applied" }
+}
+
+function permittedConfig(name: string): mcpServerRecords.ServerConfig | null uses files, shell {
+  return bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs().servers).survivors.get(name)
+}
+
+function setSessionKit(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const verdict = sessionKit.validateSessionKit(seatWire.sessionKitFromWire(wirecore.at(params, "kit")))
+  if (!verdict.ok) {
+    const refusal = wireErrors.refused(`kit refused \u{2014} ${verdict.reason}`, "kit", new Map())
+    fail refusal
+  }
+  const before = sessionKitPin.sessionKitOf()
+  const pinned = sessionKitPin.setProcessSessionKit(verdict.kit)
+  const kit = pinned.kit
+  if (!pinned.ok || kit == null) {
+    const refusal = wireErrors.refused(`kit refused \u{2014} ${pinned.reason}`, "kit", new Map())
+    fail refusal
+  }
+  const names = mcpClient.connections().map(row => row.name)
+  const delta = kitDial.kitEditMcpDelta(before, kit, kitDial.kitDialCandidates(before, kit, names))
+  let connected: string[] = []
+  let disconnected: string[] = []
+  let errors: Map<string, string> = new Map()
+  for (const name of delta.disconnect) {
+    const reply = dialMcpServer(name, false)
+    if (reply.outcome == "applied") disconnected.push(name)
+  }
+  for (const name of delta.connect) {
+    const reply = dialMcpServer(name, true)
+    if (reply.outcome == "applied") connected.push(name)
+    if (reply.outcome == "refused") errors.set(name, reply.detail ?? "connection failed")
+  }
+  const skills = loadSkillsDir.skillCommands(filesCwd.getCwd(""))
+  sessionHooks.pruneSkillSessionHooks(processState.getSessionId(), skills.map(skill => skill.skillRoot))
+  if (kit.resolved == false) {
+    const active = activeExtensions.held()
+    const extensions: string[] = active == null ? [] : active.active.map(ext => wirecore.text(ext.manifest, "name"))
+    sessionKitPin.completeProcessSessionKit(kitCompletion.completeSessionKitFromRoster(kit, { mcpNames: mcpClient.connections().map(row => row.name), skills, extensions }))
+  }
+  const result: wireMethods.SetKitResult = { applied: true, connected, disconnected, errors }
+  return wirecore.parse(json.stringify(result))
 }
