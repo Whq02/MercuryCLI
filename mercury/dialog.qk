@@ -14,7 +14,7 @@ type Picture = { media: string, data: string }
 
 type HookRow = { outcome: string, event: string, name: string, words: string, notice?: string, row?: string }
 
-type Block = { kind: "text", text: string } | { kind: "image", media: string, data: string }
+type Block = { kind: "text", text: string, modelText?: string } | { kind: "image", media: string, data: string }
 
 type Part =
   | {

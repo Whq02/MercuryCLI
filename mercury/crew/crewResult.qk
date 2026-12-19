@@ -1,0 +1,19 @@
+function words(today: string, model?: string): resultText.Pair {
+  return { today, text: model ?? today }
+}
+
+function refusal(pair: resultText.Pair): tools.Refused {
+  return { why: pair.today, modelWhy: resultText.changed(pair.today, pair.text) }
+}
+
+function join(parts: resultText.Pair[], separator: string): resultText.Pair {
+  return { today: parts.map(part => part.today).join(separator), text: parts.map(part => part.text).join(separator) }
+}
+
+function nested(pair: resultText.Pair, values: resultText.Slots, key: string, part: resultText.Pair): resultText.Pair {
+  return { today: resultText.fill(pair.today, [...values, [key, part.today]]), text: resultText.fill(pair.text, [...values, [key, part.text]]) }
+}
+
+function reason(pair: resultText.Pair, original: string, model?: string): resultText.Pair {
+  return nested(pair, [], "reason", words(original, model))
+}

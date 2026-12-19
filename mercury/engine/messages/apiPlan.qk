@@ -196,7 +196,9 @@ function forModel(part: dialog.Part): dialog.Part {
   if (blocks == null || blocks.length == 0) return { ...part, text, modelText: null }
   let projected: dialog.Block[] = []
   for (const block of blocks) {
-    if (block.kind == "text" && block.text == part.text) {
+    if (block.kind == "text" && block.modelText != null) {
+      projected.push({ kind: "text", text: block.modelText })
+    } else if (block.kind == "text" && block.text == part.text) {
       projected.push({ kind: "text", text })
     } else {
       projected.push(block)
