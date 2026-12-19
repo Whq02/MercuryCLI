@@ -5,7 +5,7 @@ type Hold = { id: int, phase: HoldPhase, pressedAt: int, lastAt: int, repeats: i
 type HoldEdit = { kind: "withdrawSpace" } | { kind: "insert", text: string }
 
 const FIRST_REPEAT_WINDOW_MS = 1000
-const RELEASE_GAP_FLOOR_MS = 150
+const RELEASE_GAP_FLOOR_MS = 96
 const RELEASE_GAP_CEILING_MS = 1000
 const RELEASE_GAP_FACTOR = 2
 
@@ -88,7 +88,9 @@ function noteRepeats(held: Hold, now: int, count: int): Hold uses files, shell {
   let current = held
   for (let i = 0; i < count; i += 1) {
     if (current.repeats > 0 && now > current.lastAt) {
-      current.interval = Math.max(current.interval ?? 0, now - current.lastAt)
+      const gap = now - current.lastAt
+      const prior = current.interval ?? gap
+      current.interval = Math.max(gap, (prior * 3 + gap) / 4)
     }
     current.repeats += 1
     current.lastAt = now

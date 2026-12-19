@@ -22,7 +22,7 @@ const NO_STREAM_ERRORS: CaptureStreamErrors = { transient: 0, lastTransient: nul
 
 const VOICE_SAMPLE_RATE = "16000"
 
-const READ_NAP = 50
+const READ_NAP = 8
 
 const END_GRACE_MS = 3000
 
