@@ -141,7 +141,9 @@ function device(name: string): bool {
   return c == 0xc2 && (d == 0xb9 || d == 0xb2 || d == 0xb3)
 }
 
-function three(name: string, at: int, code: int): bool {
+function three(name: string, at: int, code: int): bool
+  requires at >= 0 && at + 2 < name.length
+{
   return (name.charCodeAt(at) | 32) == code >> 16 && (name.charCodeAt(at + 1) | 32) == (code >> 8 & 0xff) && (name.charCodeAt(at + 2) | 32) == (code & 0xff)
 }
 
