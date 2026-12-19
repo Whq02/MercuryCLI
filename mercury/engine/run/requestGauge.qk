@@ -27,14 +27,13 @@ type Binding = { digest: string, key: string, epoch: int, fixed: RequestGaugeFix
 
 type Anchored = { index: int, anchor: RequestGaugeAnchor }
 
-type Digested = { turns: dialog.Turn[], mid: shash256.Mid, digest: string }
-
 type Lead = { turns: int, mid: shash256.Mid, digest: string }
 
 const DIGESTS_HELD = 16
 
 let bindings: Map<string, Binding> = new Map()
-let digested: Digested[] = []
+let digested: dialog.Turn[] = []
+let checkpoints: Lead[] = []
 
 function freshDensity(): RequestGaugeDensity {
   return { ratio: 1.0, samples: 0, residuals: [] }
@@ -90,8 +89,8 @@ function partJson(part: dialog.Part): string {
   }
 }
 
-function leads(held: dialog.Turn[], turns: dialog.Turn[]): bool {
-  for (let at = held.length - 1; at >= 0; at -= 1) {
+function matches(held: dialog.Turn[], turns: dialog.Turn[], from: int, through: int): bool {
+  for (let at = through - 1; at >= from; at -= 1) {
     if ((held[at].role == "assistant") != (turns[at].role == "assistant") || held[at].parts != turns[at].parts) {
       return false
     }
@@ -102,26 +101,31 @@ function leads(held: dialog.Turn[], turns: dialog.Turn[]): bool {
 door function heldLead(turns: dialog.Turn[]): Lead | null {
   let below = turns.length + 1
   while (true) {
-    let longest = -1
-    for (const held of digested) {
-      if (held.turns.length < below && held.turns.length > longest) {
-        longest = held.turns.length
+    let longest: Lead | null = null
+    for (const lead of checkpoints) {
+      if (lead.turns < below && (longest == null || lead.turns > longest.turns)) {
+        longest = lead
       }
     }
-    if (longest < 0) {
-      return null
+    if (longest == null || matches(digested, turns, 0, longest.turns)) {
+      return longest
     }
-    for (const held of digested) {
-      if (held.turns.length == longest && leads(held.turns, turns)) {
-        return { turns: longest, mid: held.mid, digest: held.digest }
-      }
-    }
-    below = longest
+    below = longest.turns
   }
 }
 
-door function holdDigest(turns: dialog.Turn[], mid: shash256.Mid, digest: string) {
-  digested = [{ turns, mid, digest }, ...digested.slice(0, DIGESTS_HELD - 1)]
+door function holdDigest(turns: dialog.Turn[], from: int, mid: shash256.Mid, digest: string) {
+  if (turns.length >= digested.length || !matches(digested, turns, from, turns.length)) {
+    digested = turns
+    checkpoints = checkpoints.filter(lead => lead.turns <= from)
+  }
+  const head: Lead = { turns: turns.length, mid, digest }
+  checkpoints = [head, ...checkpoints.slice(0, DIGESTS_HELD - 1)]
+}
+
+door function releaseHistory() {
+  digested = []
+  checkpoints = []
 }
 
 function requestGaugeDigest(turns: dialog.Turn[], kept: bool = true): string {
@@ -132,7 +136,7 @@ function requestGaugeDigest(turns: dialog.Turn[], kept: bool = true): string {
   const mid = shash256.absorb(lead == null ? shash256.fresh() : lead.mid, turnsFeed(turns, lead == null ? 0 : lead.turns).bytes())
   const digest = hexOf(shash256.finish(mid))
   if (kept) {
-    holdDigest(turns, mid, digest)
+    holdDigest(turns, lead == null ? 0 : lead.turns, mid, digest)
   }
   return digest
 }

@@ -16,6 +16,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   skillTurn.begin(seat, request.history)
   let status = answered(target, request, session, allowed, ended)
   skillTurn.end(seat)
+  requestGauge.releaseHistory()
   if (status == 0) {
     forkedAgent.saveCompletedTurn(forkedAgent.ownerKey(seat), request.history)
   }
