@@ -981,7 +981,7 @@ function confine(h: int, trigger: int): int {
   if (linked(h, first) || linked(h, second)) {
     return -31
   }
-  const plan = rt_heap.alloc(h, 64)
+  const plan = rt_heap.alloc(h, 56)
   store(plan, there(h, first))
   store(plan + 8, there(h, second))
   store(plan + 16, there(h, runtime(h)))
@@ -991,7 +991,6 @@ function confine(h: int, trigger: int): int {
   store(plan + 40, abi >= 6 ? scoped(h, 2) : -1)
   const ends = pipe(h, trigger, 32)
   store(plan + 48, ends)
-  store(plan + 56, syscall(SELF, 0, 0, 0, 0, 0, 0))
   if (ends < 0) {
     release(plan)
     return ends
@@ -1038,10 +1037,10 @@ function keeper(h: int, plan: int, domain: int): int {
   }
   if (domain >= 0) {
     const set = syscall(PROCESS_OPTION, NO_NEW_PRIVS, 1, 0, 0, 0, 0)
-    const done = set < 0 ? set : syscall(RESTRICT, domain, 0, 0, 0, 0, 0)
-    if (done < 0) {
-      return done
-    }
+    return set < 0 ? set : syscall(RESTRICT, domain, 0, 0, 0, 0, 0)
+  }
+  if (domain != OWN_PIDS) {
+    return UNCONFINED
   }
   const pid = syscall(CLONE, 17, 0, 0, 0, 0, 0)
   if (pid == 0) {
@@ -1051,8 +1050,9 @@ function keeper(h: int, plan: int, domain: int): int {
 }
 
 function keep(h: int, plan: int) {
-  const first = syscall(SELF, 0, 0, 0, 0, 0, 0) == 1
-  const armed = first || syscall(KILL, load(plan + 56), 0, 0, 0, 0, 0) == -1
+  if (syscall(SELF, 0, 0, 0, 0, 0, 0) != 1) {
+    syscall(EXIT, 127, 0, 0, 0, 0, 0)
+  }
   const cell = rt_heap.alloc(h, 64)
   store(cell, 1)
   let signals = 0x110f0d030201
@@ -1064,10 +1064,6 @@ function keep(h: int, plan: int) {
   syscall(MOVE, load(plan + 48), 0, 0, 0, 0, 0)
   shed(h, 1)
   while (read(0, cell + 32, 8) > 0) {
-  }
-  if (armed && !first) {
-    syscall(KILL, -1, 9, 0, 0, 0, 0)
-    syscall(KILL, -1, 9, 0, 0, 0, 0)
   }
   syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }
@@ -1338,6 +1334,12 @@ function ended(h: int, process: int, limit: int): int {
   return rt_heap.freed(h, cell, waitMany(h, cell, 1, limit))
 }
 
+function stopGroup(group: int) {
+  if (group > 1 && group <= 0x7fffffff) {
+    syscall(KILL, -group, 9, 0, 0, 0, 0)
+  }
+}
+
 function finish(h: int, process: int): int {
   const pid = load(process + 16)
   if (pid != 0) {
@@ -1345,7 +1347,7 @@ function finish(h: int, process: int): int {
       close(load(process + 48))
       store(process + 48, -1)
     }
-    syscall(KILL, -pid, 9, 0, 0, 0, 0)
+    stopGroup(pid)
     forget(h, pid)
     const status = rt_heap.alloc(h, 16)
     retrying(REAP, pid, status, 0, 0)
@@ -1609,7 +1611,7 @@ function warden(h: int, fd: int) {
   }
   while (count > 0) {
     count -= 1
-    syscall(KILL, -load(groups + count * 8), 9, 0, 0, 0, 0)
+    stopGroup(load(groups + count * 8))
   }
   syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }

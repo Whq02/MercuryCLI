@@ -895,7 +895,6 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
   const cell = rt_heap.alloc(h, 184 + 8 * (parts + 10))
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   store(cell + 176, found > 0 && found != command ? found : 0)
-  store(cell + 120, 0)
   if (found < 0) {
     return launched(h, cell, env, vars, profile, found)
   }
@@ -907,34 +906,32 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
   const out = quiet < 0 ? quiet : tty ? again(feed) : pair(h)
   const err = out < 0 ? out : pair(h)
   const report = err < 0 ? err : pair(h)
-  const keep = report < 0 ? report : profile == 0 ? 0 : pair(h)
-  if (keep < 0) {
+  if (report < 0) {
     drop(feed)
     drop(out)
     drop(err)
-    drop(report)
-    return launched(h, cell, env, vars, profile, keep)
+    return launched(h, cell, env, vars, profile, report)
   }
-  const argv = parts == 0 ? cell + 80 : cell + 184
-  if (parts > 0 && profile == 0) {
-    rt_heldprocess.vector(argv, command, parts)
-  } else if (parts > 0) {
-    launcher(h, cell, profile, found, keep >> 32, true)
-    rt_bytes.copy(argv, cell + 80, 72)
-    rt_heldprocess.vector(argv + 72, command, parts)
-  } else if (direct && profile == 0) {
-    store(cell + 80, command)
-    store(cell + 88, 0)
-  } else if (profile == 0) {
-    store(cell + 16, 0x68732f6e69622f)
-    store(cell + 24, 0x6873)
-    store(cell + 32, 0x632d)
-    store(cell + 80, cell + 24)
-    store(cell + 88, cell + 32)
-    store(cell + 96, command)
-    store(cell + 104, 0)
+  const argv = cell + 184
+  const commandArgv = profile == 0 ? argv : argv + 24
+  if (profile != 0) {
+    store(argv, literal("/usr/bin/sandbox-exec") + layout.TEXT)
+    store(argv + 8, literal("-p") + layout.TEXT)
+    store(argv + 16, profile + layout.TEXT)
+  }
+  if (parts > 0) {
+    rt_heldprocess.vector(commandArgv, command, parts)
+    if (profile != 0) {
+      store(commandArgv, found)
+    }
+  } else if (direct) {
+    store(commandArgv, command)
+    store(commandArgv + 8, 0)
   } else {
-    launcher(h, cell, profile, command, keep >> 32, false)
+    store(commandArgv, literal("/bin/sh") + layout.TEXT)
+    store(commandArgv + 8, literal("-c") + layout.TEXT)
+    store(commandArgv + 16, command)
+    store(commandArgv + 24, 0)
   }
   const me = syscall(20, 0, 0, 0, 0, 0, 0)
   const pid = syscall(2, 0, 0, 0, 0, 0, 0)
@@ -948,9 +945,6 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
       syscall(90, out >> 32, 1, 0, 0, 0, 0)
       syscall(90, (tty ? out : err) >> 32, 2, 0, 0, 0, 0)
     }
-    if (profile != 0) {
-      syscall(92, keep >> 32, 2, 0, 0, 0, 0)
-    }
     if (!tty && (confined & 8) == 0) {
       syscall((confined & 2) == 0 ? 82 : 147, 0, 0, 0, 0, 0, 0)
     }
@@ -960,7 +954,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
       store(cell + 160, syscall(12, folder, 0, 0, 0, 0, 0))
     }
     if (load(cell + 160) == 0) {
-      store(cell + 160, syscall(59, profile != 0 ? cell + 48 : parts > 0 ? found : direct ? command : cell + 16, argv, vars, 0, 0, 0))
+      store(cell + 160, syscall(59, profile == 0 && parts > 0 ? found : load(argv), argv, vars, 0, 0, 0))
     }
     syscall(4, report >> 32, cell + 160, 8, 0, 0, 0)
     syscall(1, 127, 0, 0, 0, 0, 0)
@@ -969,18 +963,12 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
   close(out >> 32)
   close(err >> 32)
   close(report >> 32)
-  if (profile != 0) {
-    close(keep >> 32)
-  }
   const got = read(report & 0xffffffff, cell + 160, 8)
   close(report & 0xffffffff)
   const failed = pid < 0 ? pid : got > 0 ? load(cell + 160) : 0
   if (failed != 0) {
-    if (profile != 0) {
-      close(keep & 0xffffffff)
-    }
     if (pid > 0) {
-      syscall(37, -pid, 9, 1, 0, 0, 0)
+      stopGroup(pid)
       forget(h, pid)
       retry(7, pid, cell, 0)
     }
@@ -994,7 +982,6 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool, fol
   store(process, out & 0xffffffff)
   store(process + 8, err & 0xffffffff)
   store(process + 16, pid)
-  store(process + 32, profile == 0 ? -1 : keep & 0xffffffff)
   store(process + 40, feed & 0xffffffff)
   syscall(92, feed & 0xffffffff, 4, 4, 0, 0, 0)
   return launched(h, cell, env, vars, profile, process)
@@ -1005,56 +992,12 @@ function launched(h: int, cell: int, env: int, vars: int, profile: int, value: i
     rt_heap.free(h, load(cell + 176))
   }
   if (profile != 0) {
-    const script = load(cell + 120)
-    if (script != 0) {
-      rt_heap.free(h, script - layout.TEXT)
-    }
     rt_heap.free(h, profile)
   }
   if (env != 0) {
     rt_args.spent(h, env, vars)
   }
   return rt_heap.freed(h, cell, value)
-}
-
-function launcher(h: int, cell: int, profile: int, command: int, keeper: int, listed: bool) {
-  const script = literal("set -m; ( ( exec 0</dev/null 1>/dev/null 2>&1; read -u$2 x; /bin/sh -c 'echo $PPID' | read me; n=0; while (( n < 100 )); do k=0; /bin/ps -A -o stat=,pid= | while read s p; do [[ $s == Z* ]] || (( p == me || p == 0 )) || { kill -9 $p && (( k++ )); }; done; (( k == 0 )) && break; (( n++ )); done ) & ); fd=$2; exec {fd}<&-; typeset +i SHLVL; SHLVL=$((SHLVL-1)); ")
-  const last = listed ? literal("p=$1; a=$3; shift 3; exec -a \"$a\" \"$p\" \"$@\"") : literal("exec /bin/sh -c \"$1\"")
-  const text = rt_text.make(h, load(script + layout.LENGTH) + load(last + layout.LENGTH))
-  store8(text + layout.TEXT + put(text + layout.TEXT, put(text + layout.TEXT, 0, script), last), 0)
-  store(cell + 16, 0x68736b2f6e69622f)
-  store(cell + 24, 0)
-  store(cell + 32, 0x632d)
-  store(cell + 40, 0x702d)
-  store(cell + 48, 0x6e69622f7273752f)
-  store(cell + 56, 0x786f62646e61732f)
-  store(cell + 64, 0x636578652d)
-  number(cell + 72, keeper)
-  store(cell + 80, cell + 57)
-  store(cell + 88, cell + 40)
-  store(cell + 96, profile + layout.TEXT)
-  store(cell + 104, cell + 16)
-  store(cell + 112, cell + 32)
-  store(cell + 120, text + layout.TEXT)
-  store(cell + 128, cell + 21)
-  store(cell + 136, command)
-  store(cell + 144, cell + 72)
-  store(cell + 152, 0)
-}
-
-function number(at: int, value: int) {
-  let digits = 1
-  let rest = value
-  while (rest >= 10) {
-    rest = rest / 10
-    digits += 1
-  }
-  rest = value
-  for (let i = digits - 1; i >= 0; i -= 1) {
-    store8(at + i, 48 + rest % 10)
-    rest = rest / 10
-  }
-  store8(at + digits, 0)
 }
 
 function confine(h: int): int {
@@ -1082,7 +1025,7 @@ function profiled(h: int, first: int, second: int): int {
 }
 
 function profile(out: int, first: int, second: int): int {
-  let at = put(out, 0, literal("(version 1)(allow default)(deny lsopen)(deny appleevent-send)(allow process-exec (literal \"/bin/ps\") (literal \"/usr/bin/top\") (with no-sandbox))(deny signal)(allow signal (target self))(allow signal (target children))(allow signal (signal-number 0))(with-filter (process-path \"/bin/ksh\") (allow signal (target same-sandbox)))(deny process-exec (require-all (literal \"/bin/ksh\") (require-not (process-path \"/usr/bin/sandbox-exec\"))))"))
+  let at = put(out, 0, literal("(version 1)(allow default)(deny lsopen)(deny appleevent-send)(allow process-exec (literal \"/bin/ps\") (literal \"/usr/bin/top\") (with no-sandbox))(deny signal)(allow signal (target self))(allow signal (target children))(allow signal (signal-number 0))(deny process-exec (literal \"/bin/ksh\"))"))
   if (first == 0 && second == 0) {
     return at
   }
@@ -1284,8 +1227,7 @@ function finish(h: int, process: int): int {
   if (pid == 0) {
     return load(process + 24)
   }
-  shut(process + 32)
-  syscall(37, -pid, 9, 1, 0, 0, 0)
+  stopGroup(pid)
   forget(h, pid)
   const cell = rt_heap.alloc(h, 8)
   const reaped = retry(7, pid, cell, 0)
@@ -1525,7 +1467,7 @@ function warden(h: int, fd: int) {
   let i = count
   while (i > 0) {
     i -= 1
-    syscall(37, -load(groups + i * 8), 9, 1, 0, 0, 0)
+    stopGroup(load(groups + i * 8))
   }
   while (count > 0) {
     count -= 1
@@ -1534,9 +1476,16 @@ function warden(h: int, fd: int) {
   syscall(1, 0, 0, 0, 0, 0, 0)
 }
 
+function stopGroup(group: int): int {
+  if (group <= 1 || group > 0x7fffffff) {
+    return -22
+  }
+  return syscall(37, -group, 9, 1, 0, 0, 0)
+}
+
 function sweep(group: int) {
   let rounds = 0
-  while (rounds < 100 && syscall(37, -group, 9, 1, 0, 0, 0) == 0) {
+  while (rounds < 100 && stopGroup(group) == 0) {
     syscall(230, 0, 0, 1, 0, 0, 0)
     rounds += 1
   }
