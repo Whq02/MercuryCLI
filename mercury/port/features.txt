@@ -370,3 +370,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Get a plot and Markdown from a Python cell. · Eval · tools/eval/EvalTool.qk · equal (9777b6e7a, A2-joined/007)
 - Stop a cell at its time limit. Python keeps its variables. JavaScript starts again. · Eval · tools/engines/eval-kernels/evalCell.qk · equal (9777b6e7a, A2-joined/005)
 - A cell that stops because its process exited does not repeat a tool call. · Eval · tools/engines/eval-kernels/kernelManager.qk · differs: one write instead of two (9777b6e7a, A2-joined/012)
+- Ten crewmates start from one reply. The limit applies to the tasks already running before that reply. · tools/crewmate/call/crewmateCall.qk · equal: 10 of 10 at the default, 2 of 2 with MERCURY_AGENT_FANOUT_CAP=1, b7e500769

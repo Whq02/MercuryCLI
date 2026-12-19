@@ -145,18 +145,21 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road, domain: P
   })
 }
 
-door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
+type Routed = { stream: driver.Stream, sentOn: string | null }
+
+door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): Routed uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
   if (request.history.some(turn => turn.parts.some(part => part.kind == "document"))) {
     request = { ...request, pdfSupported: target.family != "local" && factsCapabilities.modelSupportsPDF(request.model) }
   }
   const relay = relayArm.armedRelay()
   if (relay != null) {
-    return driver.relayed(request, target, relay, files.build(), streamWindows(target, request))
+    return { stream: driver.relayed(request, target, relay, files.build(), streamWindows(target, request)), sentOn: null }
   }
   if (target.family == "local" && target.plain == null) {
     const forced = forcedTool(request, target.wire == "anthropic" ? { ...target, family: "anthropic" } : target)
-    return driver.localWith({ ...request, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }, target, streamWindows(target, request))
+    return { stream: driver.localWith({ ...request, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }, target, streamWindows(target, request)), sentOn: null }
   }
+  let sentOn: string | null = null
   let headers: Map<string, string> = new Map()
   let sender = connectwire.empty()
   let bound = target
@@ -166,6 +169,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     headers = anthropicClientFactory.defaultHeaders(road, request.betas ?? "")
   }
   if (way != null) {
+    sentOn = "sign-in"
     for (const [name, value] of way.sign()) {
       headers.set(name, value)
     }
@@ -175,21 +179,26 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   } else if (target.family == "openai-compat" || target.family == "local" || target.family == "qwen") {
     const key = typed ?? (target.family == "local" ? localCallModel.credential() : target.family == "qwen" ? qwenCallModel.credential() : compatCallModel.credential(target))
     if (key != null) {
+      sentOn = spendCredential.keyId(key)
       headers.set("authorization", `Bearer ${key}`)
     }
     const shape = target.family == "openai-compat" ? compatCallModel.signInShape(target) : null
     if (target.wire == "duowire" && shape != null) {
-      return gitlabDuoAgentWorkflow.turn(shape, target, request, streamWindows(target, request))
+      return { stream: gitlabDuoAgentWorkflow.turn(shape, target, request, streamWindows(target, request)), sentOn: "sign-in" }
     }
     if (shape != null) {
+      sentOn = spendCredential.familySpendCredential(target.family) ?? sentOn
       slot = (method: string, url: string, body: string): driver.Shaped => slotRoad.shapedFor(shape, method, url, body)
     }
   } else if (target.family == "gemini" && typed == null) {
     for (const [name, value] of geminiCallModel.headers()) {
       headers.set(name, value)
     }
+    const geminiKey = headers.get("x-goog-api-key")
+    sentOn = geminiKey != null ? spendCredential.keyId(geminiKey) : "sign-in"
   } else {
     const key = typed == null ? signin.credential(account) : typed
+    sentOn = spendCredential.keyId(key)
     if (target.family == "openrouter") {
       bound = { ...target, account: credentialIdentity.credentialFingerprint(key) }
     }
@@ -217,21 +226,21 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     const native = openaiHost.nativeOpenaiPromptHost(bases)
     const domain = promptDomain(contract, planned.seat ?? "", target.model, apiKey, native, headers.get("authorization") ?? "")
     const systemText = openaiSystemText.openaiSystemText(domain.contract, target.model, !apiKey, native, openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model), wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl"))
-    return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road, domain), systemText }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
+    return { stream: driver.openWith({ ...planned, cacheKey: cacheKey(planned, road, domain), systemText }, target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
   }
   if (target.family == "openrouter" && target.wire == "responses") {
     let stream = driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
     stream.retryHistory = openrouterReplay.mixedUpstreamRetry
-    return stream
+    return { stream, sentOn }
   }
   if (target.family == "openai-compat" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
+    return { stream: driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
   }
   if (target.family == "zen" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
+    return { stream: driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
   }
   const chatSystem = target.wire == "completions" || target.wire == "generatecontent" || target.wire == "connectwire" || target.wire == "interactions" ? prepare.chatSystemOf(contract, target.family, geminiPrefix.geminiPrefixDiscipline(target) || (target.family == "openrouter" && openrouterCache.openrouterCachesDeveloperInput(target.model))) : null
-  return driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, planned), sender, road, bases, slot)
+  return { stream: driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
 }
 
 function spelt(wire: string, forced: toolRules.SettledChoice): string | null {

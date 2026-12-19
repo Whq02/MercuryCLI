@@ -27,8 +27,7 @@ function crewRowWidths(width: int, cells: string[]): Widths {
   return { name: width >= 94 && width < 110 ? 12 : NAME_W, status: min(STATUS_W, status) }
 }
 
-function crewRowStatus(facts: crewFacts.CrewmateFacts): RowStatus {
-  const seat = boardStore.seats().find(each => each.agent == facts.id)
+function crewRowStatus(facts: crewFacts.CrewmateFacts, seat: boardStore.Seat | null): RowStatus {
   const lost = seat != null && seat.state == "parked" && seat.wakeProblem != null
   const wait = seat?.wait
   const waitingOn = !lost && facts.status == "completed" && seat != null && seat.state == "parked" && wait != null ? `waiting on ${boardStore.waitWords(wait.predicate)}` : null
@@ -129,7 +128,7 @@ function laid(state: AppStateStore.AppState, columns: int, termRows: int): Laid 
   return { rows, sel, win, footer, armedWarning, rowRoom, sectionRows, pauseChip, width }
 }
 
-function CrewmateRow(facts: crewFacts.CrewmateFacts, on: bool, now: int, width: int, cells: Widths, tokens: mercuryTokens.Tokens): string[] {
+function CrewmateRow(facts: crewFacts.CrewmateFacts, boardSeat: boardStore.Seat | null, shown: RowStatus, on: bool, now: int, width: int, cells: Widths, tokens: mercuryTokens.Tokens): string[] {
   const failed = facts.state == "failed"
   const stopped = facts.state == "stopped" || facts.state == "interrupted"
   const paused = facts.state == "paused"
@@ -141,14 +140,12 @@ function CrewmateRow(facts: crewFacts.CrewmateFacts, on: bool, now: int, width: 
   const wait = crewFacts.crewWaitLine(facts)
   const unread = crewFacts.crewUnreadLabel(facts)
   const parkedByOperator = crewFacts.crewOperatorPauseParts(facts)
-  const shown = crewRowStatus(facts)
   const usage = crewFacts.crewTokensSummary(facts)
   const timed = crewFacts.crewElapsedLabel(facts, now)
   const waitRoom = width - (ROW_JOINS + cells.name + MODEL_W + cells.status + wrap.width(usage) + wrap.width(timed))
   const waitingOn = shown.waitingOn
   const waitWords: string | null = waitingOn == null ? null : wrap.width(waitingOn) <= waitRoom ? waitingOn : waitRoom >= WAIT_FLOOR ? glyphs.truncateToWidth(waitingOn, waitRoom) : null
   const stopReason = facts.stopReason
-  const boardSeat = boardStore.seats().find(each => each.agent == facts.id)
   const name = ` ${glyphs.padTo(glyphs.truncateToWidth(boardSeat != null ? boardStore.seatName({ name: boardSeat.name, captain: boardSeat.captain }) : facts.name, cells.name), cells.name)}`
   let line = color.paint(on ? `${glyphs.GLYPH.cursor} ` : "  ", on ? tokens.textPrimary : tokens.textMuted)
   line += facts.running && !pending && wait == null ? color.paint(HelmLanesRail.workGlyphForTime(now), tokens.success) : color.paint(wait != null ? glyphs.GLYPH.pending : glyph, wait != null ? tokens.warning : tone)
@@ -196,18 +193,23 @@ function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, bo
     body.push(color.paint(wrap.clip(`\u{b7} ${rows.length} crewmate${rows.length == 1 ? "" : "s"} cannot paint at this height \u{2014} \u{21b5} opens ${rows[l.sel].facts.name}`, columns, "\u{2026}"), tokens.textMuted))
   } else {
     const win = l.win
-    let statuses: string[] = []
-    for (let i = win.start; i < win.end; i += 1) {
-      statuses.push(crewRowStatus(rows[i].facts).cell)
+    let seats: Map<string, boardStore.Seat> = new Map()
+    for (const seat of boardStore.seats()) {
+      seats.set(seat.agent, seat)
     }
-    const cells = crewRowWidths(l.width, statuses)
+    let statuses: RowStatus[] = []
+    for (let i = win.start; i < win.end; i += 1) {
+      const facts = rows[i].facts
+      statuses.push(crewRowStatus(facts, seats.get(facts.id)))
+    }
+    const cells = crewRowWidths(l.width, statuses.map(status => status.cell))
     if (win.above > 0) {
       body.push(color.paint(`  \u{2191} ${win.above} earlier`, tokens.textMuted))
     }
     for (let gi = win.start; gi < win.end; gi += 1) {
       const on = gi == l.sel
       const spec: InteractiveRow.Spec = { ...InteractiveRow.row(on, false), selectionBand: false, hoverStyle: "chrome-ink", renders: true }
-      for (const line of InteractiveRow.InteractiveRow(CrewmateRow(rows[gi].facts, on, state.now, l.width, cells, tokens), l.width, spec, `${ROW_ACTION} ${gi}`, tokens)) {
+      for (const line of InteractiveRow.InteractiveRow(CrewmateRow(rows[gi].facts, seats.get(rows[gi].facts.id), statuses[gi - win.start], on, state.now, l.width, cells, tokens), l.width, spec, `${ROW_ACTION} ${gi}`, tokens)) {
         body.push(line)
       }
     }

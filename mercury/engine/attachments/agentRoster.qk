@@ -29,7 +29,7 @@ function owedLine(parts: (string | null)[]): string | null {
   return kept.length == 0 ? null : kept.join("; ")
 }
 
-function rowFor(row: connectorTypes.WorkRowV1, queued: string[]): AgentRosterRow | null uses files, shell, random {
+function rowFor(row: connectorTypes.WorkRowV1, queued: string[], waiting: Map<string, int>): AgentRosterRow | null uses files, shell, random {
   const noticeQueued = queued.includes(row.id)
   const running = workCounts.workRowRuns(row)
   const owedNotice = running ? OWED_NOTICE_PENDING : noticeQueued ? OWED_NOTICE_QUEUED : null
@@ -43,7 +43,7 @@ function rowFor(row: connectorTypes.WorkRowV1, queued: string[]): AgentRosterRow
       return null
     }
     const facts = crewFacts.crewmateFactsOf(seat)
-    const posts = boardStore.waiting().get(row.id) ?? 0
+    const posts = waiting.get(row.id) ?? 0
     return {
       taskId: row.id, taskType: "local_agent", name: row.name, address: name != "" ? name : row.id, status: crewFacts.crewStateLabel(facts), wait: crewFacts.crewWaitLine(facts), description: row.description ?? row.name,
       owed: owedLine([owedNotice, posts > 0 ? `${numerals.plural(posts, "message")} queued for its next tool round` : null, parked]), error: row.error ?? null, outputFilePath
@@ -62,11 +62,12 @@ function runningWord(status: string): bool {
 function getAgentRosterRows(excludeAgentId: string, queued: string[]): AgentRosterRow[] uses files, shell, random {
   let first: AgentRosterRow[] = []
   let rest: AgentRosterRow[] = []
+  const waiting = boardStore.waiting()
   for (const row of workRoster.projectWorkRoster()) {
     if (excludeAgentId != "" && row.id == excludeAgentId) {
       continue
     }
-    const built = rowFor(row, queued)
+    const built = rowFor(row, queued, waiting)
     if (built == null) {
       continue
     }
