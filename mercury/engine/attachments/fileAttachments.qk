@@ -24,10 +24,7 @@ function movedRead(seat: string, key: string, previous: fileStateCache.FileState
       fileStateCache.delete(seat, key)
       return null
     }
-  } catch (e: NotFound) {
-    fileStateCache.delete(seat, key)
-    return null
-  } catch (e: Denied) {
+  } catch (e: NotFound | Denied) {
     return null
   }
   return { key, path, previous, windowed }
