@@ -624,10 +624,11 @@ function clipped(text: string, cap: int): string {
 
 let attributeLists: Map<string, int> = new Map()
 const ELEMENT_ATTRIBUTES = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize"]
+const NODE_ATTRIBUTES = [...ELEMENT_ATTRIBUTES, "AXChildren"]
 const WINDOW_ATTRIBUTES = ["AXTitle", "AXPosition", "AXSize"]
 
-door function readAttributes(element: int, part: "window" | "element"): int uses shell fails system.Missing {
-  const attributes = part == "window" ? WINDOW_ATTRIBUTES : ELEMENT_ATTRIBUTES
+door function readAttributes(element: int, part: "window" | "element" | "node"): int uses shell fails system.Missing {
+  const attributes = part == "window" ? WINDOW_ATTRIBUTES : part == "node" ? NODE_ATTRIBUTES : ELEMENT_ATTRIBUTES
   let keys = attributeLists.get(part) ?? 0
   if (keys == 0) {
     const words = system.memory(8 * attributes.length)
@@ -662,18 +663,27 @@ door function elementAt(values: int, index: int): int uses shell fails system.Mi
   return system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [values, index])
 }
 
+type Children = { list: int[], unanswered: bool }
+const NO_CHILDREN: Children = { list: [], unanswered: false }
+
 door function treeElement(element: int, depth: int, focused: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
-  const values = readAttributes(element, "element")
+  return treeNode(element, depth, focused, false).made
+}
+
+door function treeNode(element: int, depth: int, focused: int, descend: bool): { made: desktopDriver.DesktopTreeElement, children: Children } uses shell fails system.Missing {
+  const values = readAttributes(element, descend ? "node" : "element")
   if (values != 0) {
     const role = axText(elementAt(values, 0))
     if (role != null) {
       const made = describeElement(element, depth, focused, role, axText(elementAt(values, 1)), axText(elementAt(values, 2)) ?? axText(elementAt(values, 3)), axText(elementAt(values, 4)), frameFromValues(elementAt(values, 5), elementAt(values, 6)))
+      const children = descend ? nodeChildren(element, elementAt(values, 7)) : NO_CHILDREN
       release(values)
-      return made
+      return { made, children }
     }
     release(values)
   }
-  return describeElement(element, depth, focused, axString(element, "AXRole") ?? "AXUnknown", axString(element, "AXSubrole"), axString(element, "AXTitle") ?? axString(element, "AXDescription"), axString(element, "AXValue"), axFrame(element))
+  const made = describeElement(element, depth, focused, axString(element, "AXRole") ?? "AXUnknown", axString(element, "AXSubrole"), axString(element, "AXTitle") ?? axString(element, "AXDescription"), axString(element, "AXValue"), axFrame(element))
+  return { made, children: descend ? childrenRead(element) : NO_CHILDREN }
 }
 
 door function describeElement(element: int, depth: int, focused: int, role: string, subrole: string | null, titled: string | null, valued: string | null, frame: desktopDriver.DesktopBounds | null): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
@@ -687,27 +697,39 @@ door function describeElement(element: int, depth: int, focused: int, role: stri
   return made
 }
 
-door function childrenRead(element: int): { list: int[], unanswered: bool } uses shell fails system.Missing {
+door function childrenRead(element: int): Children uses shell fails system.Missing {
   const key = cfString("AXChildren")
   const out = system.memory(8)
   const status = system.call(ax("AXUIElementCopyAttributeValue"), "ppp>i", [element, key, out])
   const children = system.word(out, 8)
   system.release(out)
   release(key)
-  let list: int[] = []
   if (status != 0 || children == 0) {
-    return { list, unanswered: status == AX_CANNOT_COMPLETE }
+    return { list: [], unanswered: status == AX_CANNOT_COMPLETE }
   }
+  const read = retainedChildren(children)
+  release(children)
+  return read
+}
+
+door function nodeChildren(element: int, children: int): Children uses shell fails system.Missing {
+  if (children == 0 || typeOf(children) != system.call(cf("CFArrayGetTypeID"), ">p", [])) {
+    return childrenRead(element)
+  }
+  return retainedChildren(children)
+}
+
+door function retainedChildren(children: int): Children uses shell fails system.Missing {
+  let list: int[] = []
   if (typeOf(children) == system.call(cf("CFArrayGetTypeID"), ">p", [])) {
     const count = system.call(cf("CFArrayGetCount"), "p>p", [children])
     for (let i = 0; i < count; i += 1) {
-      const child = system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [children, i])
+      const child = elementAt(children, i)
       if (child != 0) {
         list.push(system.call(cf("CFRetain"), "p>p", [child]))
       }
     }
   }
-  release(children)
   return { list, unanswered: false }
 }
 
@@ -795,9 +817,10 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
       depths = []
       break
     }
-    elements.push(treeElement(element, depth, focused))
+    const node = treeNode(element, depth, focused, depth < maxDepth)
+    elements.push(node.made)
     if (depth < maxDepth) {
-      const read = childrenRead(element)
+      const read = node.children
       let children = read.list
       if (read.unanswered) {
         truncated = true
@@ -811,7 +834,7 @@ door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: s
         let menuFlags: bool[] = []
         for (const child of children) {
           windowFlags.push(window != 0 && sameRef(child, window))
-          menuFlags.push(axString(child, "AXRole") == "AXMenuBar")
+          menuFlags.push(scope != "window" && axString(child, "AXRole") == "AXMenuBar")
         }
         const order = treeChildOrder(windowFlags, menuFlags, scope == "window")
         let selected: int[] = []
@@ -856,7 +879,8 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
     return refusedTree("the focused window is unavailable")
   }
   const started = clock.now()
-  let elements = [treeElement(window, 0, focused)]
+  const root = treeNode(window, 0, focused, true)
+  let elements = [root.made]
   let ancestors: int[] = []
   let cursorRef = focused == 0 ? 0 : system.call(cf("CFRetain"), "p>p", [focused])
   let inside = false
@@ -883,7 +907,7 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
   for (const ancestor of ancestors) {
     release(ancestor)
   }
-  const first = childrenRead(window)
+  const first = root.children
   let truncated = first.unanswered
   let stack: int[] = []
   let depths: int[] = []
@@ -902,9 +926,10 @@ door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell
       truncated = true
       break
     }
-    elements.push(treeElement(element, depth, focused))
+    const node = treeNode(element, depth, focused, depth < 3)
+    elements.push(node.made)
     if (depth < 3) {
-      const read = childrenRead(element)
+      const read = node.children
       truncated = truncated || read.unanswered
       for (let i = read.list.length - 1; i >= 0; i -= 1) {
         stack.push(read.list[i])
