@@ -806,7 +806,9 @@ function checksum(data: string): string {
   return String(jobemit.mix(0xcbf29ce484222325, data))
 }
 
-type UnitPart = { name: string, text: string, start: int, line: int, local: bool }
+type InvalidUnit = { message: string }
+
+type UnitPart = { name: string, text: string, start: int, line: int, local: bool, closed: bool }
 
 function localFunction(t: schema.Tree, id: int, first: int): bool {
   if (id < 0 || t.nodes[id].tag != tag.FN || t.nodes[id].text == "main" || ast.isDoor(t, id)) { return false }
@@ -817,6 +819,20 @@ function localFunction(t: schema.Tree, id: int, first: int): bool {
       if (name != "int" && name != "string" && name != "float" && name != "bool" && name != "void") { return false }
     } else if (kind == tag.DOOR || kind == tag.MUT_PARAM || kind == tag.FIELD || kind == tag.ARROW || kind == tag.GENERIC || kind == tag.CALL || kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.FAIL_STMT || kind == tag.TRY_STMT || kind == tag.CATCH || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.MATCH || kind == tag.NAMED || kind == tag.TEMPLATE) {
       return false
+    }
+  }
+  return true
+}
+
+function parametersOnly(t: schema.Tree, id: int, first: int): bool {
+  const params = t.nodes[t.nodes[id].kids[0]].kids
+  for (let i = first; i < t.nodes.length; i += 1) {
+    if (t.nodes[i].tag == tag.NAME) {
+      let found = false
+      for (const param of params) {
+        if (t.nodes[param].text == t.nodes[i].text) { found = true }
+      }
+      if (!found) { return false }
     }
   }
   return true
@@ -842,7 +858,8 @@ function partsOf(path: string, source: string, host: schema.Target): UnitPart[] 
       if (source.charCodeAt(cursor) == 10) { line += 1 }
       cursor += 1
     }
-    parts.push({ name: tree.nodes[id].text, text: source.slice(start, end).trim(), start: start, line: line, local: localFunction(tree, id, first) })
+    const local = localFunction(tree, id, first)
+    parts.push({ name: tree.nodes[id].text, text: source.slice(start, end).trim(), start: start, line: line, local: local, closed: local && parametersOnly(tree, id, first) })
   }
   if (tree.error != "") { return null }
   return parts
@@ -860,7 +877,7 @@ function localOnly(parts: UnitPart[], first: int, end: int, mut names: Map<strin
   return true
 }
 
-function independent(path: string, old: string, given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, clock {
+function independent(path: string, old: string, given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, clock fails InvalidUnit {
   const now = given[path]
   if (now.includes("carried(\"") || old.includes("carried(\"")) { return false }
   const before = partsOf(path, old, host)
@@ -888,12 +905,19 @@ function independent(path: string, old: string, given: Map<string, string>, runt
   }
   if (group == "") { return true }
   let isolated: Map<string, string> = new Map()
-  isolated.set(path, group)
+  const prefix = now.slice(0, start).split("\n")
+  isolated.set(path, "\n".repeat(prefix.length - 1) + " ".repeat(prefix[prefix.length - 1].length) + group)
   const checked = build.program([path], isolated, host, runtime, false, false, true, false, times.start(false)) catch { return false }
+  if (checked.error != "" && checked.lacks == "" && checked.error.startsWith(path + ":")) {
+    for (let i = first; i < right; i += 1) {
+      if (!after[i].closed) { return false }
+    }
+    fail InvalidUnit { message: checked.error }
+  }
   return checked.error == "" && checked.lacks == ""
 }
 
-function relinked(cache: string, path: string, paths: string[], given: Map<string, string>, basis: string, host: schema.Target, runtime: string): Rebuilt | null uses files, clock {
+function relinked(cache: string, path: string, paths: string[], given: Map<string, string>, basis: string, host: schema.Target, runtime: string): Rebuilt | null uses files, clock fails InvalidUnit {
   const receipt = kept(cache + ".key")
   if (receipt == "") { return null }
   const data = kept(cache + ".data")
@@ -963,7 +987,10 @@ function storeObject(cache: string, image: schema.Image, object: relink.ObjectFi
 function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, screen, clock fails NotFound | Denied {
   const cache = ".mercury/application"
   const basis = key(host, runtime)
-  const linked = relinked(cache, path, paths, given, basis, host, runtime)
+  const linked = relinked(cache, path, paths, given, basis, host, runtime) catch (issue: InvalidUnit) {
+    screen.error(issue.message)
+    return false
+  }
   if (linked != null && linked.image.error == "") {
     if (!written(path, linked.image)) { return false }
     files.write(cache + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
