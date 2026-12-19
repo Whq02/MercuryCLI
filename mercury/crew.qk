@@ -9,7 +9,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { eventId?: string, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool }
+type Line = { eventId?: string, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
@@ -1158,7 +1158,7 @@ function hearing(text: string): Line[] {
     const result = element(block, "result")
     const said = result != "" ? result : element(block, "message")
     const details = said != "" ? said : [summary, element(block, "command"), element(block, "output-file")].filter(part => part != "").join("\n")
-    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: element(block, "status"), text: details, at: 0, via: VIA_REPLY, described: describedIn(summary) })
+    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: element(block, "status"), text: details, at: 0, via: VIA_REPLY, described: describedIn(summary), kept: result != "" })
     at = end < 0 ? -1 : text.indexOf("<task-notification>", end)
   }
   let head = text.indexOf("crew-board-event:")
