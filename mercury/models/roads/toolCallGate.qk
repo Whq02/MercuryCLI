@@ -138,8 +138,10 @@ function refusedCallInput(refusal: RefusedToolCall): json.Value {
 }
 
 function toolCallRefusalResultText(refusal: RefusedToolCall): string {
+  if (refusal.code == "schema") {
+    return (refusal.modelReason ?? refusal.reason) + resultText.fill(providerResultWords.REFUSAL_RESULT_SCHEMA.text, [["name", shownName(refusal, "the tool")]])
+  }
   const pair = match (refusal.code) {
-    "schema" => providerResultWords.REFUSAL_RESULT_SCHEMA,
     "invalid-json" => providerResultWords.REFUSAL_RESULT_ARGUMENTS,
     "not-an-object" => providerResultWords.REFUSAL_RESULT_ARGUMENTS,
     _ => providerResultWords.REFUSAL_RESULT_OTHER,

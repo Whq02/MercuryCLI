@@ -24,9 +24,10 @@ function buildSchemaNotSentHint(t: tool.Tool, history: dialog.Turn[], offered: s
   return schemaHintSilence(t, history, offered, model) == null ? resultText.format(dispatchWords.SCHEMA_NOT_SENT, [["name", t.name]]) : null
 }
 
-function refusal(id: string, t: tool.Tool, history: dialog.Turn[], offered: string[], model: string, problem: resultText.Pair): dialog.Part uses files, shell, clock {
+function refusal(id: string, t: tool.Tool, history: dialog.Turn[], offered: string[], model: string, responses: bool, problem: resultText.Pair): dialog.Part uses files, shell, clock {
   const hint = buildSchemaNotSentHint(t, history, offered, model)
   const original = tools.cut(prompts.toolUseError(problem.today + (hint?.today ?? "")))
-  const text = tools.cut(prompts.toolUseError(problem.text + (hint?.text ?? "")))
+  const retry = responses ? problem.text + resultText.fill(providerResultWords.REFUSAL_RESULT_SCHEMA.text, [["name", toolNameDisplay.displayToolName(t.name)]]) : problem.text + (hint?.text ?? "")
+  const text = tools.cut(prompts.toolUseError(retry))
   return dialog.result(id, original, true, resultText.changed(original, text))
 }
