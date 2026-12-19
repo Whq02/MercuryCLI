@@ -110,7 +110,9 @@ function promptDomain(contract: behaviourContract.BehaviourContract, seat: strin
   if (seat == "") {
     return { contract, profileId: "" }
   }
-  if (apiKey && native && gptPins.gptDisplayPin(model)?.promptCache?.key == "accounting") {
+  const identity = gptPins.parseGptModelId(model)
+  const keyed = gptPins.gptDisplayPin(model)?.promptCache?.key == "accounting" || (identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6)))
+  if (apiKey && native && keyed) {
     const sessionId = processState.getSessionId()
     const prefix = behaviourContract.withCrewmatePrefix(contract, sessionId)
     if (prefix != null) {
