@@ -1,4 +1,10 @@
 function program(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, reach: bool, carrying: bool, check: bool, counting: bool, meter: times.Meter): front.Front uses files, clock fails NotFound | Denied {
+  if (check && sources.length == 1 && given.size == 0 && !carrying) {
+    const component = inputs.component(sources[0])
+    if (component != "") {
+      return read([], given, target, runtime, component, false, true, false, meter)
+    }
+  }
   let built = read(sources, given, target, runtime, "", carrying, check, counting, meter)
   let door = ""
   while (built.lacks != "" && (reach || !fromTree(built.lacks)) && (" " + door).indexOf(" " + built.lacks + ".") < 0) {

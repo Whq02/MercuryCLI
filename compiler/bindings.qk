@@ -337,6 +337,16 @@ function alias(door: string, name: string): string {
 }
 
 function stray(t: schema.Tree, word: string): string {
+  const surface = t.spaces.get("models")
+  if (surface != null && t.files[surface].path == "library/models.qk" && !t.files[surface].supplied) {
+    let supplied = false
+    for (const file of t.files) {
+      supplied = supplied || file.supplied
+    }
+    if (!supplied) {
+      return `library/models.qk cannot import ${word}.qk from the application; have the caller pass the value in instead`
+    }
+  }
   let near = ""
   let best = 3
   for (const file of t.files) {
