@@ -40,6 +40,7 @@ type SessionFactsV1 = {
   effortSent?: string | null,
   workspace: connectorTypes.WorkspaceFactsV1,
   queue: QueuedFactV1[],
+  pendingNotices?: { text: string, sentAt: int }[],
   recoveredCommandIds?: string[],
   work?: connectorTypes.WorkRowV1[],
   mission?: connectorTypes.MissionRowV1[],

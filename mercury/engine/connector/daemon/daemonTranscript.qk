@@ -12,7 +12,9 @@ type Reading = { history: dialog.Turn[], rows: RowFacts, fold: foldResult.Fold |
 
 type DisplayRow = { row: daemonShared.DisplayRowV1, anchor: int, parts: int }
 
-type Shown = { row: daemonShared.DisplayRowV1, at: int }
+type Shown =
+  | { kind: "display", row: daemonShared.DisplayRowV1, at: int }
+  | { kind: "notice", notice: systemNotice.Notice, at: int, sentAt: int }
 
 type State = {
   path: string,
@@ -116,7 +118,7 @@ function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
   const at = transcriptMessages.stamp(row)
   if (kind == "attachment") {
     const attachment = entryCodec.object(row.get("attachment") ?? null)
-    if (attachment != null && entryCodec.str(attachment.get("type") ?? null) == "queued_command") {
+    if (attachment != null && entryCodec.str(attachment.get("type") ?? null) == "queued_command" && entryCodec.str(attachment.get("commandMode") ?? null) != "task-notification") {
       const source = entryCodec.str(attachment.get("source_uuid") ?? null)
       if (source != "") {
         f.users.push({ uuid: rowGraph.uuidOf(row), ids: [source], text: "", at, meta: true, results: false })
@@ -339,7 +341,7 @@ function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answ
       if (d.row.kind == "command") {
         rows.push(commandTurn(d.row))
       } else {
-        shown.push({ row: d.row, at: rows.length })
+        shown.push({ kind: "display", row: d.row, at: rows.length })
       }
       i += 1
     }

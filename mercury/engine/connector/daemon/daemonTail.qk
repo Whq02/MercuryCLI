@@ -115,11 +115,6 @@ function arrivalSeqFor(mut s: State, seenAtMs: int | null): int {
   return anchored && seenAtMs != null && seenAtMs < anchorSince ? anchorSeq - 1 : s.arrivalSeq
 }
 
-function noticeSeqAt(mut s: State, atMs: int): int {
-  s.arrivalSeq += 2
-  return s.tailSeq != null && atMs <= s.tailSinceMs ? s.tailSeq - 1 : s.arrivalSeq
-}
-
 function interrupted(mut s: State, rows: daemonTranscript.RowFacts, atMs: int): bool {
   s.interruptedMessageId = s.store.currentId ?? s.tailMessageId
   if (s.interruptedMessageId == null) {

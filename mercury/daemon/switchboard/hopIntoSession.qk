@@ -235,7 +235,7 @@ door function resumeRecapTick(sessionId: string) uses files, shell, clock {
     return
   }
   const records = daemonConnector.records(sessionId)
-  const card = daemonConnector.shownRows(sessionId).find(s => s.row.kind == "away_summary")
+  const card = daemonConnector.shownRows(sessionId).find(s => s.kind == "display" && s.row.kind == "away_summary")
   if (pending.shown && (card == null || records.length > card.at)) {
     recaps.delete(sessionId)
     return

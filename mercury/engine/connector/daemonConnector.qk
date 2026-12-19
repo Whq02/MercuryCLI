@@ -115,7 +115,7 @@ function folding(seat: Seat): bool {
 function paintSeat(mut seat: Seat) {
   const tailSeq = seat.tail.tailSeq
   let sendsPart113 = seat.sends
-  let echoes = sends.echoes(sendsPart113, seat.transcript.rows, tailSeq, null)
+  let echoes = sends.echoes(sendsPart113, tailSeq)
   seat.sends = sendsPart113
   for (const committed of seat.tail.textRows) {
     let at = -1
@@ -163,10 +163,8 @@ function recomputeSeat(mut seat: Seat, now: int): bool {
     seat.tail = tailPart154
   }
   if (effects.redressQueued) {
-    let tailPart157 = seat.tail
     let sendsPart157 = seat.sends
-    painted = sends.redressQueued(sendsPart157, tailPart157, folding(seat), now) || painted
-    seat.tail = tailPart157
+    painted = sends.redressQueued(sendsPart157, folding(seat), now) || painted
     seat.sends = sendsPart157
   }
   if (effects.dropRunningFold) {
@@ -480,10 +478,8 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
     carrier.disarmBusyStall(carrierPart357)
     seat.carrier = carrierPart357
   }
-  let tailPart359 = seat.tail
   let sendsPart359 = seat.sends
-  const queued = sends.reconcileQueuedSends(sendsPart359, tailPart359, next, seat.transcript.rows, folding(seat), settledDeliveryOf(seat), lostWithRunnerLine, now)
-  seat.tail = tailPart359
+  const queued = sends.reconcileQueuedSends(sendsPart359, next, seat.transcript.rows, folding(seat), settledDeliveryOf(seat), lostWithRunnerLine, now)
   seat.sends = sendsPart359
   if (queued.retiredWithRunner) {
     let tailPart361 = seat.tail
@@ -787,7 +783,21 @@ function foldFacts(id: string): foldResult.Fold | null {
 }
 
 function shownRows(id: string): daemonTranscript.Shown[] {
-  return seatOf(id)?.transcript?.shown ?? []
+  const seat = seatOf(id)
+  if (seat == null) return []
+  const facts = seat.facts.facts
+  let shown = seat.transcript.shown
+  if (facts == null || facts.queueReady == false) return shown
+  const at = seat.transcript.painted.length
+  for (const entry of facts.pendingNotices ?? []) {
+    shown.push({ kind: "notice", at, sentAt: entry.sentAt, notice: systemNotice.task(entry.text) })
+  }
+  for (const entry of facts.queue) {
+    if (entry.mode == "task-notification" && entry.isMeta != true) {
+      shown.push({ kind: "notice", at, sentAt: facts.atMs, notice: systemNotice.task(entry.value) })
+    }
+  }
+  return shown
 }
 
 function sessionRows(id: string): dialog.Turn[] {
@@ -1089,10 +1099,8 @@ door function sendSettled(id: string, clientMessageId: string, draftKey: string,
     seat.sends = sendsPart883
   } else {
     let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
-    let tailPart886 = seat.tail
     let sendsPart886 = seat.sends
-    sends.dressSend(sendsPart886, tailPart886, clientMessageId, seat.facts.busy || folding(seat) ? "queued" : "delivered", folding(seat), now, out)
-    seat.tail = tailPart886
+    sends.dressSend(sendsPart886, clientMessageId, seat.facts.busy || folding(seat) ? "queued" : "delivered", folding(seat), now, out)
     seat.sends = sendsPart886
     if (out.demoted) {
       seat.completion.sendDemotedToQueued = true
@@ -1133,10 +1141,8 @@ door function sendUnconfirmed(id: string, clientMessageId: string, now: int) {
   }
   let seat = found
   let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
-  let tailPart920 = seat.tail
   let sendsPart920 = seat.sends
-  sends.dressSend(sendsPart920, tailPart920, clientMessageId, "unconfirmed", folding(seat), now, out)
-  seat.tail = tailPart920
+  sends.dressSend(sendsPart920, clientMessageId, "unconfirmed", folding(seat), now, out)
   seat.sends = sendsPart920
   recomputeSeat(seat, now)
   paintSeat(seat)
@@ -1174,10 +1180,8 @@ door function withdrawLanded(id: string, clientMessageId: string, outcome: strin
     sends.markWithdrawing(sendsPart949, clientMessageId, false)
     seat.sends = sendsPart949
     let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
-    let tailPart951 = seat.tail
     let sendsPart951 = seat.sends
-    sends.dressSend(sendsPart951, tailPart951, clientMessageId, "taken", folding(seat), now, out)
-    seat.tail = tailPart951
+    sends.dressSend(sendsPart951, clientMessageId, "taken", folding(seat), now, out)
     seat.sends = sendsPart951
   } else if (outcome == "unknown") {
     let sendsPart953 = seat.sends

@@ -3,7 +3,7 @@ const TOP = 1000000000
 
 type State = { scroll: int, expanded: bool, cursor: string }
 
-type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, advisor?: noticeRows.AdvisorOrigin, system?: SystemTextMessage.SystemNote }
+type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, advisor?: noticeRows.AdvisorOrigin, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int } }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool }
@@ -332,7 +332,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           } else if (part.attachment == "queued_command" && fields != null) {
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
             const from = w.rows.length
-            if (queued != null && userText(w, board, queued, false, transcriptMessages.sentAtOf(fields) ?? turn.at, wirecore.text(fields, "commandMode") == "task-notification")) {
+            const when = transcriptMessages.sentAtOf(fields) ?? turn.at
+            if (queued != null && wirecore.text(fields, "commandMode") == "task-notification") {
+              noticeText(w, board, systemNotice.task(queued), when)
+            } else if (queued != null && userText(w, board, queued, false, when)) {
               w.rows.push({ kind: "fold", text: queued })
               break
             }
@@ -354,7 +357,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
-        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at, false, part.id, part.system ?? false)) {
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at, part.id, part.system ?? false)) {
           w.rows.push({ kind: "fold", text: part.text })
           const asked = at == 0 && fold != null ? fold.asked ?? null : null
           if (asked != null) {
@@ -642,6 +645,9 @@ function foldShellNotices(list: Row[]): Row[] {
 }
 
 function shownNotice(shown: daemonTranscript.Shown): Notice {
+  if (shown.kind == "notice") {
+    return { at: shown.at, level: "info", text: "", pending: { value: shown.notice, sentAt: shown.sentAt } }
+  }
   const row = shown.row
   let level: "info" | "warning" | "error" | "suggestion" = "info"
   if (row.level == "warning") {
@@ -675,6 +681,11 @@ function noticesOf(state: AppStateStore.AppState): Notice[] {
 }
 
 function placeNotice(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts, notice: Notice) {
+  const pending = notice.pending
+  if (pending != null) {
+    noticeText(w, null, pending.value, pending.sentAt)
+    return
+  }
   if (notice.system?.subtype == "away_summary") {
     settle(w, tally)
     w.anchored = false
@@ -709,9 +720,21 @@ function reminderOnly(said: string): bool {
   return trimmed.startsWith("<system-reminder>") && trimmed.endsWith("</system-reminder>")
 }
 
-function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, lane: bool = false, id: string = "", system: bool = false): bool {
+function noticeText(mut w: Walk, board: crew.Line[] | null, notice: systemNotice.Notice, at: int | null) {
+  const said = notice.text
+  const tasks = noticeRows.taskNoticeBlocks(said)
+  if (tasks.length == 0 && crew.posted(said)) {
+    heard(w, board ?? [], said, at)
+    return
+  }
+  const blocks = tasks.length > 0 ? tasks : noticeRows.noticeOfText(said, true) ?? []
+  for (const block of blocks) {
+    w.rows.push({ kind: "task", at, delivered: null, block })
+  }
+}
+
+function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, id: string = "", system: bool = false): bool {
   const cut = turnCut.turnCutOfText(said)
-  const noticed = lane ? noticeRows.noticeOfText(said, true) : null
   if (said.startsWith("<bash-stdout") || said.startsWith("<bash-stderr")) {
     w.rows.push({ kind: "bash-output", text: said })
   } else if (said.trimStart().startsWith("<bash-input>")) {
@@ -727,19 +750,15 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
   } else if (said.startsWith(prompts.TURNOVER_INTRO)) {
     return true
   } else if (said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) || (said.startsWith(`<${messageTags.TASK_NOTIFICATION_TAG}>`) && noticeRows.tagged(said, "summary").startsWith(text.BACKGROUND_COMMAND_SUMMARY))) {
-    for (const block of noticeRows.backgroundNoticeBlocks(said)) {
+    for (const block of noticeRows.taskNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
   } else if (said.startsWith(`<system-reminder>\n${prompts.MONITOR_EVENT_HEAD}`) || said.startsWith(messageTags.MONITOR_BLOCK_OPENING)) {
     for (const block of noticeRows.monitorNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
-  } else if ((lane || board != null) && crew.posted(said)) {
+  } else if (board != null && crew.posted(said)) {
     heard(w, board ?? [], said, at)
-  } else if (noticed != null) {
-    for (const block of noticed) {
-      w.rows.push({ kind: "task", at, delivered: null, block })
-    }
   } else if (reminderOnly(said)) {
     return false
   } else if (text.operatorWordsOf(said) != null) {

@@ -50,8 +50,7 @@ function tagged(text: string, name: string): string {
   return to < 0 ? "" : text.slice(from + open.length, to).trim()
 }
 
-function backgroundNoticeBlocks(text: string): TaskNotice[] {
-  const head = "Background command \""
+function taskNoticeBlocks(text: string): TaskNotice[] {
   let found: TaskNotice[] = []
   for (const piece of text.split("<task-notification>").slice(1)) {
     const summary = tagged(piece, "summary")
@@ -59,6 +58,7 @@ function backgroundNoticeBlocks(text: string): TaskNotice[] {
       continue
     }
     const status = tagged(piece, "status")
+    const head = summary.startsWith("Crewmate \"") ? "Crewmate \"" : summary.startsWith("Agent \"") ? "Agent \"" : "Background command \""
     let named = -1
     for (let at = head.length; summary.startsWith(head) && named < 0 && at < summary.length; at += 1) {
       const rest = summary.slice(at + 1)
@@ -75,6 +75,10 @@ function backgroundNoticeBlocks(text: string): TaskNotice[] {
     }
     const said = named < 0 ? "" : summary.slice(named + 1).trim()
     const result = tagged(piece, "result") != "" ? tagged(piece, "result") : tagged(piece, "message")
+    if (named >= 0 && head != "Background command \"") {
+      found.push(taskNoticeBlock(summary.slice(head.length, named), status, result != "" ? result : details.join("\n")))
+      continue
+    }
     const lines = noticeLines(result != "" ? result : details.join("\n"))
     found.push({
       plate: named < 0 ? summary.split("\n")[0] : `[Background] ${summary.slice(head.length, named)}`,

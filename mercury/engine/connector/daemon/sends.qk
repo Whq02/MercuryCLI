@@ -1,14 +1,9 @@
-const NOTICE_KEY_PREFIX = "notice:"
-
-type DeliveredNotice = { turn: dialog.Turn, text: string, sentAtMs: int, seq: int }
-
 type Held = { seq: int, turn: dialog.Turn }
 
 type Echoes = { held: Held[], afterTail: dialog.Turn[] }
 
 type State = {
   echoRows: Map<string, daemonShared.EchoRow>,
-  deliveredNotices: Map<string, DeliveredNotice>,
   sends: daemonShared.SeatSend[],
   sendSeq: Map<string, int>,
   textRetiredRowUuids: string[],
@@ -20,19 +15,7 @@ type State = {
 type Reconciled = { painted: bool, retiredWithRunner: bool, lostWithRunner: bool, demoted: bool, taken: bool }
 
 function fresh(): State {
-  return { echoRows: {}, deliveredNotices: {}, sends: [], sendSeq: {}, textRetiredRowUuids: [], runnerGeneration: null, queueReady: false, lostLine: null }
-}
-
-function isNoticeFact(entry: seatProjections.QueuedFactV1): bool {
-  return entry.mode == "task-notification" && entry.isMeta != true
-}
-
-function noticeKeyOf(value: string): string {
-  return `${NOTICE_KEY_PREFIX}${numerals.hex(shash256.digest(value.bytes())).slice(0, 16)}`
-}
-
-function isNoticeKey(key: string): bool {
-  return key.startsWith(NOTICE_KEY_PREFIX)
+  return { echoRows: {}, sends: [], sendSeq: {}, textRetiredRowUuids: [], runnerGeneration: null, queueReady: false, lostLine: null }
 }
 
 function isUuidShape(id: string): bool {
@@ -52,33 +35,6 @@ function isUuidShape(id: string): bool {
   return true
 }
 
-function noticeTurn(value: string, atMs: int): dialog.Turn {
-  return { role: "user", parts: [{ kind: "text", id: "", text: value, attachment: "queued_command" }], at: atMs }
-}
-
-function noticeLanded(rows: daemonTranscript.RowFacts, value: string, notBeforeMs: int): bool {
-  for (const row of rows.users) {
-    const at = row.at
-    if (at != null && at + 1000 < notBeforeMs) {
-      continue
-    }
-    if (row.meta || row.text == "") {
-      continue
-    }
-    const open = value.indexOf("<task-id>")
-    const close = value.indexOf("</task-id>")
-    if (open >= 0 && close > open) {
-      const id = value.slice(open + 9, close).trim()
-      if (id != "" && row.text.includes(`<task-id>${id}</task-id>`) && row.text.includes(value)) {
-        return true
-      }
-    } else if (row.text == value) {
-      return true
-    }
-  }
-  return false
-}
-
 function stampArrival(mut s: State, mut tail: daemonTail.State, clientMessageId: string, seenAtMs: int | null) {
   s.sendSeq.set(clientMessageId, daemonTail.arrivalSeqFor(tail, seenAtMs))
 }
@@ -90,12 +46,6 @@ function queueOrderedSends(sends: daemonShared.SeatSend[], queue: seatProjection
     const uuid = entry.uuid
     if (uuid != null && !position.has(uuid)) {
       position.set(uuid, i)
-    }
-    if (isNoticeFact(entry)) {
-      const key = noticeKeyOf(entry.value)
-      if (!position.has(key)) {
-        position.set(key, i)
-      }
     }
   }
   let slots: int[] = []
@@ -115,13 +65,13 @@ function queueOrderedSends(sends: daemonShared.SeatSend[], queue: seatProjection
   return out
 }
 
-function reconcileQueuedSends(mut s: State, mut tail: daemonTail.State, facts: seatProjections.SessionFactsV1, rows: daemonTranscript.RowFacts, folding: bool, settledDeliverySince: (sentAtMs: int) => bool, lostWords: (lines: string[]) => string, now: int): Reconciled {
+function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV1, rows: daemonTranscript.RowFacts, folding: bool, settledDeliverySince: (sentAtMs: int) => bool, lostWords: (lines: string[]) => string, now: int): Reconciled {
   let out: Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
   s.queueReady = facts.queueReady != false
   if (!s.queueReady) {
     return out
   }
-  const queue = facts.queue
+  const queue = facts.queue.filter(entry => entry.mode == "prompt" || entry.mode == "bash")
   const generation = facts.runnerGeneration
   if (generation != null) {
     const moved = s.runnerGeneration != null && generation != s.runnerGeneration
@@ -137,19 +87,6 @@ function reconcileQueuedSends(mut s: State, mut tail: daemonTail.State, facts: s
       out.retiredWithRunner = true
     }
   }
-  for (const entry of queue) {
-    if (!isNoticeFact(entry)) {
-      continue
-    }
-    const key = noticeKeyOf(entry.value)
-    if (s.sends.some(send => send.clientMessageId == key)) {
-      continue
-    }
-    s.sends.push({ clientMessageId: key, text: entry.value, sentAtMs: now, state: "queued", mode: "prompt" })
-    stampArrival(s, tail, key, now)
-    s.echoRows.set(key, { turn: noticeTurn(entry.value, now), queued: true, heldFor: "" })
-    out.painted = true
-  }
   if (s.sends.length == 0) {
     return out
   }
@@ -159,9 +96,6 @@ function reconcileQueuedSends(mut s: State, mut tail: daemonTail.State, facts: s
     if (uuid != null) {
       queuedIds.push(uuid)
     }
-    if (isNoticeFact(entry)) {
-      queuedIds.push(noticeKeyOf(entry.value))
-    }
   }
   for (const send of s.sends.slice()) {
     if (send.state == "pending" || send.withdrawing == true) {
@@ -169,10 +103,10 @@ function reconcileQueuedSends(mut s: State, mut tail: daemonTail.State, facts: s
     }
     if (queuedIds.includes(send.clientMessageId)) {
       if (send.state != "queued") {
-        dressSend(s, tail, send.clientMessageId, "queued", folding, now, out)
+        dressSend(s, send.clientMessageId, "queued", folding, now, out)
       }
     } else if (send.state == "queued" || (send.state == "delivered" && facts.atMs >= send.sentAtMs)) {
-      dressSend(s, tail, send.clientMessageId, "taken", folding, facts.atMs, out)
+      dressSend(s, send.clientMessageId, "taken", folding, facts.atMs, out)
     }
   }
   const ordered = queueOrderedSends(s.sends, queue)
@@ -183,7 +117,7 @@ function reconcileQueuedSends(mut s: State, mut tail: daemonTail.State, facts: s
   return out
 }
 
-function dressSend(mut s: State, mut tail: daemonTail.State, clientMessageId: string, state: daemonShared.SendState, folding: bool, takenAtMs: int, mut out: Reconciled) {
+function dressSend(mut s: State, clientMessageId: string, state: daemonShared.SendState, folding: bool, takenAtMs: int, mut out: Reconciled) {
   let at = -1
   for (let i = 0; at < 0 && i < s.sends.length; i += 1) {
     if (s.sends[i].clientMessageId == clientMessageId) {
@@ -194,19 +128,6 @@ function dressSend(mut s: State, mut tail: daemonTail.State, clientMessageId: st
     return
   }
   const current = s.sends[at]
-  if (state == "taken" && isNoticeKey(clientMessageId)) {
-    const row = s.echoRows.get(clientMessageId)
-    if (row != null) {
-      const deliveredAt = max(current.sentAtMs, takenAtMs)
-      const seq = daemonTail.noticeSeqAt(tail, deliveredAt)
-      s.deliveredNotices.set(clientMessageId, { turn: { ...row.turn, at: deliveredAt }, text: current.text, sentAtMs: current.sentAtMs, seq })
-    }
-    s.sends = s.sends.filter(send => send.clientMessageId != clientMessageId)
-    s.echoRows.delete(clientMessageId)
-    s.sendSeq.delete(clientMessageId)
-    out.painted = true
-    return
-  }
   if (current.state == "delivered" && state == "queued") {
     out.demoted = true
   } else if (current.state == "delivered" && state == "taken") {
@@ -247,7 +168,7 @@ function retireSendsLostWithRunner(mut s: State, queue: seatProjections.QueuedFa
       s.sends[i] = { ...send, crossedRunner: true }
     }
   }
-  const lost = s.sends.filter(send => (send.state == "queued" || send.state == "unconfirmed") && send.withdrawing != true && !isNoticeKey(send.clientMessageId) && !listed.includes(send.clientMessageId))
+  const lost = s.sends.filter(send => (send.state == "queued" || send.state == "unconfirmed") && send.withdrawing != true && !listed.includes(send.clientMessageId))
   if (lost.length == 0) {
     return false
   }
@@ -316,12 +237,6 @@ function reconcileSends(mut s: State, rows: daemonTranscript.RowFacts, factsBusy
     }
     if (now - send.sentAtMs > daemonShared.ECHO_RETIRE_MS && (send.state == "delivered" || send.state == "taken")) {
       finished.push(send.clientMessageId)
-      continue
-    }
-    if (isNoticeKey(send.clientMessageId)) {
-      if (noticeLanded(rows, send.text, send.sentAtMs)) {
-        landed.push(send.clientMessageId)
-      }
       continue
     }
     if (isUuidShape(send.clientMessageId) && send.crossedRunner != true) {
@@ -460,21 +375,21 @@ function markWithdrawing(mut s: State, clientMessageId: string, on: bool) {
 function queuedSendCount(s: State): int {
   let count = 0
   for (const send of s.sends) {
-    if (send.state == "queued" && send.heldFor == null && send.withdrawing != true && !isNoticeKey(send.clientMessageId)) {
+    if (send.state == "queued" && send.heldFor == null && send.withdrawing != true) {
       count += 1
     }
   }
   return count
 }
 
-function echoes(mut s: State, rows: daemonTranscript.RowFacts, tailSeq: int | null, foldAtMs: int | null): Echoes {
+function echoes(mut s: State, tailSeq: int | null): Echoes {
   let held: Held[] = []
   let afterTail: dialog.Turn[] = []
   let live: string[] = []
   for (const send of s.sends) {
     live.push(send.clientMessageId)
     const row = s.echoRows.get(send.clientMessageId)
-    if (row == null || (row.queued && !isNoticeKey(send.clientMessageId))) {
+    if (row == null || row.queued) {
       continue
     }
     const seq = s.sendSeq.get(send.clientMessageId) ?? 0
@@ -489,17 +404,6 @@ function echoes(mut s: State, rows: daemonTranscript.RowFacts, tailSeq: int | nu
       s.sendSeq.delete(key)
     }
   }
-  for (const [key, notice] of s.deliveredNotices) {
-    if ((foldAtMs != null && (notice.turn.at ?? 0) < foldAtMs) || noticeLanded(rows, notice.text, notice.sentAtMs)) {
-      s.deliveredNotices.delete(key)
-      continue
-    }
-    if (tailSeq != null && notice.seq > tailSeq) {
-      afterTail.push(notice.turn)
-    } else {
-      held.push({ seq: notice.seq, turn: notice.turn })
-    }
-  }
   held.sort((a, b) => a.seq - b.seq)
   return { held, afterTail }
 }
@@ -507,7 +411,7 @@ function echoes(mut s: State, rows: daemonTranscript.RowFacts, tailSeq: int | nu
 function queuedWords(s: State): string[] {
   let words: string[] = []
   for (const send of s.sends) {
-    if (!isNoticeKey(send.clientMessageId) && s.echoRows.get(send.clientMessageId)?.queued == true) {
+    if (s.echoRows.get(send.clientMessageId)?.queued == true) {
       words.push(send.text)
     }
   }
@@ -544,11 +448,11 @@ function pendingSinceMs(s: State): int | null {
   return since
 }
 
-function redressQueued(mut s: State, mut tail: daemonTail.State, folding: bool, now: int): bool {
+function redressQueued(mut s: State, folding: bool, now: int): bool {
   let out: Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
   for (const send of s.sends.slice()) {
     if (send.state == "queued") {
-      dressSend(s, tail, send.clientMessageId, "queued", folding, now, out)
+      dressSend(s, send.clientMessageId, "queued", folding, now, out)
     }
   }
   return out.painted
