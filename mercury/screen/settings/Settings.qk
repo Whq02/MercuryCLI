@@ -8,7 +8,7 @@ function compactOf(geometry: SettingsPopupSlot.SettingsPopupPlacement): bool {
   return geometry.compact && geometry.rows > settingsPopupChrome.SETTINGS_POPUP_COMPACT_CHROME_ROWS
 }
 
-function chromeOf(request: settingsPopup.SettingsPopupRequest, hint: string | null, warning: string | null, status: bool, geometry: SettingsPopupSlot.SettingsPopupPlacement): Chrome {
+function chromeOf(request: settingsPopup.SettingsPopupRequest, hint: string | null, warning: string | null, status: bool, searched: bool, geometry: SettingsPopupSlot.SettingsPopupPlacement): Chrome {
   const inner = max(1, geometry.inner)
   const hintLines = settingsPopup.wrapSettingsPopupHint(settingsPopup.settingsPopupHintText(hint ?? request.hint, geometry.inner), inner)
   const hintRows = compactOf(geometry) ? 0 : min(max(1, geometry.rowBudget), hintLines.length)
@@ -17,7 +17,8 @@ function chromeOf(request: settingsPopup.SettingsPopupRequest, hint: string | nu
     warningLines = settingsPopup.wrapSettingsPopupHint(warning, inner)
   }
   const statusRows = status && !compactOf(geometry) ? 1 : 0
-  return { hintLines, hintRows, warningLines, budget: max(1, geometry.rowBudget - warningLines.length - max(0, hintRows - 1) - statusRows) }
+  const searchRows = searched && compactOf(geometry) ? 1 : 0
+  return { hintLines, hintRows, warningLines, budget: max(1, geometry.rowBudget - warningLines.length - max(0, hintRows - 1) - statusRows - searchRows) }
 }
 
 function bodyGeometry(geometry: SettingsPopupSlot.SettingsPopupPlacement, budget: int): settingsPopup.SettingsPopupGeometry {
@@ -25,9 +26,9 @@ function bodyGeometry(geometry: SettingsPopupSlot.SettingsPopupPlacement, budget
 }
 
 function laid(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: SettingsPopupSlot.SettingsPopupPlacement): Laid uses files, shell {
-  const opening = chromeOf(request, null, null, false, geometry)
+  const opening = chromeOf(request, null, null, false, false, geometry)
   const first = popupBodies.body(request, state, bodyGeometry(geometry, opening.budget))
-  const chrome = chromeOf(request, first.hint, first.warning, first.status != null, geometry)
+  const chrome = chromeOf(request, first.hint, first.warning, first.status != null, first.search != null, geometry)
   if (chrome.budget == opening.budget) {
     return { body: first, chrome }
   }
@@ -41,11 +42,28 @@ function head(request: settingsPopup.SettingsPopupRequest, body: settingsPopup.B
   }
   const marker = body.marker ?? ""
   const paged = geometry.inner >= wrap.width(`Mercury \u{b7} ${request.view} \u{b7} ${settingsPopup.SETTINGS_POPUP_COMPACT_PAGE_HINT}`) + 1 + wrap.width(marker) + 1
-  const left = lockup + color.paint(` \u{b7} ${paged ? settingsPopup.SETTINGS_POPUP_COMPACT_PAGE_HINT : settingsPopup.SETTINGS_POPUP_COMPACT_HINT}`, tok.textMuted)
-  if (marker == "") {
-    return left
+  const room = max(0, geometry.inner - (marker == "" ? 0 : wrap.width(marker) + 1))
+  const left = squeezed(lockup, paged ? settingsPopup.SETTINGS_POPUP_COMPACT_PAGE_HINT : settingsPopup.SETTINGS_POPUP_COMPACT_HINT, room, tok.textMuted)
+  return marker == "" ? left : compositor.fit(left, room) + " " + color.paint(marker, tok.textMuted)
+}
+
+function squeezed(lockup: string, words: string, room: int, muted: int): string {
+  const hint = ` \u{b7} ${words}`
+  const lockupWidth = wrap.width(lockup)
+  const hintWidth = wrap.width(hint)
+  if (lockupWidth + hintWidth <= room) {
+    return lockup + color.paint(hint, muted)
   }
-  return compositor.fit(left, max(0, geometry.inner - wrap.width(marker) - 1)) + " " + color.paint(marker, tok.textMuted)
+  const lockupEnd = lockupWidth * room / (lockupWidth + hintWidth)
+  const box = room - lockupEnd
+  if (box <= 0) {
+    return wrap.clip(lockup, room, "\u{2026}")
+  }
+  let cut = hintWidth <= box ? hint.length : box
+  while (cut < hint.length && cut > 0 && hint[cut] != " ") {
+    cut -= 1
+  }
+  return wrap.clip(lockup, lockupEnd, "\u{2026}") + compositor.fit(color.paint(hint.slice(0, cut > 0 ? cut : box), muted), box)
 }
 
 function framed(geometry: SettingsPopupSlot.SettingsPopupPlacement): settingsPopup.SettingsPopupGeometry {
@@ -75,9 +93,12 @@ function Settings(request: settingsPopup.SettingsPopupRequest, geometry: Setting
   if (!compact && status != null) {
     lines.push(padded(wrap.clip(status, inner, "\u{2026}"), inner, bleed))
   }
+  const search = found.body.search
   if (!compact) {
-    lines.push(padded(color.paint(wrap.clip(menuFold.wholeToWidth(found.body.line ?? request.line, inner), inner, "\u{2026}"), tok.textMuted), inner, bleed))
+    lines.push(padded(search ?? color.paint(wrap.clip(menuFold.wholeToWidth(found.body.line ?? request.line, inner), inner, "\u{2026}"), tok.textMuted), inner, bleed))
     lines.push(padded("", inner, bleed))
+  } else if (search != null) {
+    lines.push(padded(search, inner, bleed))
   }
   for (const row of compositor.block(found.body.rows, bleed ? inner + 2 : inner, found.chrome.budget)) {
     lines.push(row)
@@ -92,7 +113,7 @@ function Settings(request: settingsPopup.SettingsPopupRequest, geometry: Setting
     }
   }
   const spot = found.body.cursor
-  const cursor: settingsPopup.Spot | null = spot != null && spot.row < found.chrome.budget ? { row: 1 + (compact ? 1 : status != null ? 4 : 3) + spot.row, column: 1 + (bleed ? 0 : 1) + spot.column } : null
+  const cursor: settingsPopup.Spot | null = spot != null && spot.row < found.chrome.budget ? { row: 1 + (compact ? (search != null ? 2 : 1) : status != null ? 4 : 3) + spot.row, column: 1 + (bleed ? 0 : 1) + spot.column } : null
   return { rows: compositor.box(lines, geometry.width, geometry.rows, color.ink(tok.borderStrong), bleed ? 0 : 1), cursor }
 }
 

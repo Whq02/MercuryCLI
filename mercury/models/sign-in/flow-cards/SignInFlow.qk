@@ -724,14 +724,14 @@ function endpointPress(f: Flow, step: string, key: keys.Key, typed: string, eras
 }
 
 function clicked(index: int, now: int): string {
-  return pointed(index) ? pressed(ENTER, 1, 0, now).run ?? "" : ""
+  return pointed(index) ? pressed(ENTER, 1, 0, false, now).run ?? "" : ""
 }
 
 function clickable(row: string, index: int): string {
   return click.zone(row, `run ${PICK_LINE} ${index}`)
 }
 
-door function pressed(key: keys.Key, capacity: int, header: int, now: int): settingsPopup.Pressed {
+door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, now: int): settingsPopup.Pressed {
   const typed = (key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste" ? key.text.split("\n")[0] : ""
   const erase = key.name == "backspace" || key.name == "delete"
   const home = armsOf(flow.name).length > 0 ? "legs" : "idle"
@@ -781,7 +781,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
       return { position: 0 }
     }
     const cursor = stepped(flow.cursor, rows.length, key, rows.length)
-    flow = { ...flow, cursor, offset: idleTop(idleLines(rows, chips, header), cursor, flow.offset, capacity + header) }
+    flow = { ...flow, cursor, offset: idleTop(idleLines(rows, compact ? new Map() : chips, header), cursor, flow.offset, capacity + header) }
     return { position: 0 }
   }
   if (flow.level == "account") {
@@ -1670,7 +1670,7 @@ function anthropicCard(mut rows: string[], view: Shot, inner: int, compact: bool
 }
 
 function listed(geometry: settingsPopup.SettingsPopupGeometry): int {
-  return max(1, geometry.rowBudget - (geometry.compact ? 1 : LIST_CHROME))
+  return max(1, geometry.rowBudget - (geometry.compact ? 0 : LIST_CHROME))
 }
 
 function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body {
@@ -1687,7 +1687,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
       rows.push("")
     }
     const described = chipShot()
-    const lines = idleLines(all, described, rows.length)
+    const lines = idleLines(all, geometry.compact ? new Map() : described, rows.length)
     const budget = listed(geometry) + rows.length
     const scrolls = lines.length > budget
     const top = idleTop(lines, view.cursor, view.offset, budget)
@@ -1705,13 +1705,14 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
       } else if (at > 0 && lines[at - 1] == i) {
         rows.push(clickable(compositor.fit("    " + style.paint(wrap.clip(described.get(all[i].value) ?? "", max(0, room - 4), "\u{2026}"), ThemedText.dim()), room) + mark, i))
       } else {
-        rows.push(clickable(selectRow(all[i].label, i == view.cursor, room) + mark, i))
+        const chip = geometry.compact ? described.get(all[i].value) ?? "" : ""
+        rows.push(clickable(selectRow(chip == "" ? all[i].label : `${all[i].label} \u{b7} ${chip}`, i == view.cursor, room) + mark, i))
       }
     }
     const line = menuFold.MenuFilterLine(view.searching, view.filter, view.searching ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER, tok.accent, tok.textMuted, tok.textPrimary, inner, "")
     const parts = view.searching ? [SEARCH_SELECT, "pgup/pgdn page", SEARCH_TYPING, "\u{21b5} sign in", SEARCH_TO_ROWS] : [SEARCH_SELECT, "pgup/pgdn page", "\u{21b5} sign in", SEARCH_TO_SEARCH]
     parts.push(view.filter.trim() == "" ? LOGINS_EXIT : SEARCH_CLEARS)
-    const drawn: settingsPopup.Body = { rows, line, hint: parts.join(" \u{b7} ") }
+    const drawn: settingsPopup.Body = geometry.compact ? { rows, search: line, hint: parts.join(" \u{b7} "), marker: settingsPopup.settingsPopupMarker(view.cursor + 1, all.length) } : { rows, search: line, hint: parts.join(" \u{b7} ") }
     return view.filter.trim() == "" ? drawn : { ...drawn, subtitle: modelPickerGroups.matchWords(all.length, total) }
   }
   if (view.level == "account") {
@@ -1965,7 +1966,7 @@ function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, out
   if (outside && key.name == "escape") {
     return dismissed()
   }
-  return pressed(key, listed(geometry), geometry.compact ? 0 : 4, now)
+  return pressed(key, listed(geometry), geometry.compact ? 0 : 4, geometry.compact, now)
 }
 
 door function dismissed(): settingsPopup.Pressed {
