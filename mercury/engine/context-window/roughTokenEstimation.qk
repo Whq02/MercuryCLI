@@ -83,13 +83,18 @@ function estimatePartTokens(part: dialog.Part): int {
   return (partQuarterTokens(part) + 3) / 4
 }
 
-type MessageWeight = { raw: int, media: int, hasMedia: bool }
+type MessageWeight = { raw: int, quarters: int, media: int, hasMedia: bool }
 
 function messageWeight(turns: dialog.Turn[]): MessageWeight {
-  let quarters = 0
-  let media = 0
-  let hasMedia = false
-  for (const turn of turns) {
+  return extendedWeight(turns, 0, null)
+}
+
+function extendedWeight(turns: dialog.Turn[], start: int, prefix: MessageWeight | null): MessageWeight {
+  let quarters = prefix?.quarters ?? 0
+  let media = prefix?.media ?? 0
+  let hasMedia = prefix?.hasMedia ?? false
+  for (let i = start; i < turns.length; i += 1) {
+    const turn = turns[i]
     for (const part of turn.parts) {
       const weight = partQuarterTokens(part)
       quarters += weight
@@ -99,7 +104,7 @@ function messageWeight(turns: dialog.Turn[]): MessageWeight {
       }
     }
   }
-  return { raw: (quarters + 3) / 4, media, hasMedia }
+  return { raw: (quarters + 3) / 4, quarters, media, hasMedia }
 }
 
 function roughTokenCountEstimationForMessages(turns: dialog.Turn[]): int {
