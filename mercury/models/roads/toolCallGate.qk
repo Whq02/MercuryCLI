@@ -8,6 +8,83 @@ const RAW_PREVIEW_CHARS = 600
 const REFUSAL_RAW_DIAGNOSTIC_CHARS = 2000
 const ANSWERABLE_REFUSALS = ["schema", "unknown-tool", "invalid-json", "not-an-object"]
 
+const STRAIGHT_QUOTE_INPUTS: Map<string, string[]> = {
+  Write: ["file_path"],
+  Monitor: ["command"],
+  Bash: ["command"],
+  Launch: ["file"],
+  AstSearch: ["pattern", "path", "glob"],
+  Read: ["file_path"],
+  LspRead: ["filePath", "query", "paths"],
+  LspRename: ["filePath", "newName"],
+  LspMoveSymbol: ["filePath", "targetPath"],
+  LspMoveFile: ["filePath", "newPath"],
+  LspCodeAction: ["filePath"],
+  LspFormat: ["filePath"],
+  LspRequest: ["filePath"],
+  NotebookEdit: ["notebook_path"],
+  Grep: ["pattern", "path", "glob"],
+  PowerShell: ["command"],
+  Edit: ["file_path"],
+  Glob: ["pattern", "path"],
+  Service: ["command", "cwd"],
+  Structure: ["name", "callee", "module", "within", "files", "to", "newModule"],
+  AstEdit: ["pattern", "path", "glob"],
+  Git: ["paths", "files", "path", "file", "cwd"],
+  Debug: ["program", "file", "expression", "name", "value", "text", "functions"]
+}
+
+function straightenValue(value: json.Value): json.Value {
+  if (value == null) {
+    return value
+  }
+  if (value.kind == "string") {
+    return curlyQuotes.straightenQuotes(value.string)
+  }
+  if (value.kind != "list") {
+    return value
+  }
+  let items: json.Value[] = []
+  for (const item of value.list) {
+    if (item != null && item.kind == "string") {
+      items.push(curlyQuotes.straightenQuotes(item.string))
+    } else {
+      items.push(item)
+    }
+  }
+  return items
+}
+
+function straightenQuoteArgs(part: dialog.Part): dialog.Part {
+  if (part.kind != "call") {
+    return part
+  }
+  const fields = STRAIGHT_QUOTE_INPUTS.get(part.name)
+  if (fields == null) {
+    return part
+  }
+  const parsed = json.parse(part.text) catch {
+    return part
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return part
+  }
+  let input = parsed.map
+  let changed = false
+  for (const key of fields) {
+    const given = input.get(key)
+    if (given == null) {
+      continue
+    }
+    const straight = straightenValue(given)
+    if (straight != given) {
+      input.set(key, straight)
+      changed = true
+    }
+  }
+  return changed ? { ...part, text: json.stringify({ kind: "map", map: input }) } : part
+}
+
 function previewRaw(raw: string): string {
   const trimmed = raw.trim()
   if (trimmed == "") {

@@ -89,7 +89,8 @@ function admit(target: route.Target, now: int): compatChatCallModel.Admitted use
   if (qwenPins.qwenPreservesThinking(model)) {
     words.push("replay")
   }
-  return { refusal: "", kind: "", target: { family: "qwen", wire: "completions", host: at.host, port: at.port, path: at.path, model, auth: "bearer", variant: words.join("+"), plain: at.plain, endpoint: "qwen" } }
+  const notes = (snapshot?.fetchedAtMs ?? 0) > 0 ? null : [`Qwen model list unavailable \u{2014} the named id '${model}' is sent for ${qwenAccounts.qwenConsoleWords(qwenAccounts.qwenBoundConsole())} to decide.`]
+  return { refusal: "", kind: "", target: { family: "qwen", wire: "completions", host: at.host, port: at.port, path: at.path, model, auth: "bearer", variant: words.join("+"), plain: at.plain, endpoint: "qwen" }, notes }
 }
 
 function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, random {
