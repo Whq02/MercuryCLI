@@ -90,3 +90,13 @@ const DEFAULT_LEVELS: fallbackPins.Observation<string[]> = {
   observedAt: "2026-12-19",
   value: ["low", "medium", "high", "xhigh", "max"]
 }
+
+const THINKING_BUDGETS: fallbackPins.Observation<Map<string, int>> = {
+  source: "src/models/roads/gemini/geminiCallModel.ts",
+  observedAt: "2026-12-19",
+  value: { low: 1024, medium: 8192, high: 24576 }
+}
+
+function thinkingBudgets(model: string): Map<string, int> | null {
+  return model.startsWith(modelIds.GEMINI_2_5.value) ? THINKING_BUDGETS.value : null
+}

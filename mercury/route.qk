@@ -1,4 +1,4 @@
-type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string, plain?: bool, endpoint?: string, account?: string, failover?: string[], guarded?: bool }
+type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string, plain?: bool, endpoint?: string, account?: string, failover?: string[], guarded?: bool, thinkingBudgets?: Map<string, int> }
 
 type Choice = { known: bool, target: Target | null }
 
@@ -186,7 +186,7 @@ function local(wire: string, model: string, port: int): Target | null {
   if (path == "" || model == "" || port < 1 || port > 65535) {
     return null
   }
-  return { family: "local", wire: wire, host: "127.0.0.1", port: port, path: path, model: model, auth: "none", variant: "local" }
+  return { family: "local", wire: wire, host: "127.0.0.1", port: port, path: path, model: model, auth: "none", variant: "local", thinkingBudgets: wire == "generatecontent" ? familyPins.thinkingBudgets(model) : null }
 }
 
 function workflow(model: string): bool {

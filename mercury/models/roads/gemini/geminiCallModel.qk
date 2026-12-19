@@ -216,14 +216,14 @@ function headers(): Map<string, string> uses files, shell, network, clock, secre
 }
 
 function geminiThinkingConfig(model: string, effort: string): string | null {
-  const budget = effort == "low" ? 1024 : effort == "medium" ? 8192 : effort == "high" ? 24576 : 0
-  if (budget == 0) {
-    return effort == "xhigh" && !model.endsWith("-xhigh") && (geminiPins.geminiRequestPin(model)?.thinkingLevels ?? []).includes("xhigh") ? `{"thinkingLevel":"XHIGH"}` : null
-  }
+  const budget = familyPins.THINKING_BUDGETS.value.get(effort)
   if (geminiCodec.geminiPlanServesClaude(model)) {
-    return `{"includeThoughts":true,"thinkingBudget":${budget}}`
+    return budget == null ? null : `{"includeThoughts":true,"thinkingBudget":${budget}}`
   }
-  return model.startsWith(modelIds.GEMINI_2_5.value) ? `{"thinkingBudget":${budget}}` : `{"thinkingLevel":${json.stringify(effort.toUpperCase())}}`
+  if (budget != null && familyPins.thinkingBudgets(model) != null) {
+    return `{"thinkingBudget":${budget}}`
+  }
+  return effort == "" || model.endsWith(`-${effort}`) ? null : `{"thinkingLevel":${json.stringify(effort.toUpperCase())}}`
 }
 
 function geminiMaxOutput(model: string, requested: int): int {
