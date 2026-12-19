@@ -12,18 +12,6 @@ type TailAt = { at: string, tail: Tail }
 
 let tails: Map<string, TailAt> = new Map()
 
-door function tailAt(record: string): TailAt | null {
-  return tails.get(record)
-}
-
-door function tailKept(record: string, held: TailAt | null) {
-  if (held == null || held.at == "") {
-    tails.delete(record)
-  } else {
-    tails.set(record, held)
-  }
-}
-
 function keep(record: string, line: string): bool uses files, shell, screen, clock, random {
   const fault = fault(record, line)
   if (fault != "") {
@@ -40,9 +28,9 @@ function kept(record: string, line: string): bool uses files, shell, clock, rand
   return fault(record, line) == ""
 }
 
-function fault(record: string, line: string): string uses files, shell, clock, random {
+door function fault(record: string, line: string): string uses files, shell, clock, random {
   const part = !line.includes("\n") && (line.startsWith(`{"kind":"part",`) || line.startsWith(`{"kind":"queue",`) || line.startsWith(`{"kind":"fileHistory",`) || line.startsWith(`{"kind":"begin",`))
-  const held = part ? tailAt(record) : null
+  const held = part ? tails.get(record) : null
   if (held != null && held.at == standing(record)) {
     let tail = held.tail
     const written = recordsOf(tail, "", line) catch {
@@ -50,11 +38,16 @@ function fault(record: string, line: string): string uses files, shell, clock, r
     }
     if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
       const refused = appended(record, written)
-      tailKept(record, refused == "" ? { at: standing(record), tail } : null)
+      const at = refused == "" ? standing(record) : ""
+      if (at == "") {
+        tails.delete(record)
+      } else {
+        tails.set(record, { at, tail })
+      }
       return refused
     }
   }
-  tailKept(record, null)
+  tails.delete(record)
   const had = files.notes(record) catch {
     files.NotFound => return "no such file or directory"
     files.Denied => return "permission denied"
@@ -100,7 +93,10 @@ function fault(record: string, line: string): string uses files, shell, clock, r
     text += batch.map(row => `${row}\n`).join("")
   }
   if (part) {
-    tailKept(record, { at: standing(record), tail })
+    const at = standing(record)
+    if (at != "") {
+      tails.set(record, { at, tail })
+    }
   }
   return ""
 }
