@@ -345,6 +345,7 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
       ...command,
       ...(s.explaining ? [] : dimmed(ask.description, width)),
       ...dimmed(ask.folder == "" ? "" : `in ${ask.folder}`, width),
+      ...(ask.crewmate == "" ? [] : [ThemedText.dimColor(wrap.clip(ask.crewmate, width, "\u{2026}"))]),
       ...explanationRows(s, ask.description, width, now),
       ...(s.debug ? PermissionDecisionDebugInfo.PermissionDecisionDebugInfo(ask.decided, ask.toolName, width) : [
         ...(warning == "" ? [] : wrap.lines(warning, width).map(row => color.paint(row, theme.warning))),
@@ -356,7 +357,7 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
     const hints = `esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? " \u{b7} tab amend" : ""}${explainable ? ` \u{b7} ctrl+e ${s.explaining ? "hide" : "explain"}` : ""}`
     const debugHint = ask.debugHint ? "ctrl+d debug" : ""
     const gap = max(1, columns - wrap.width(hints) - wrap.width(debugHint))
-    return [...PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns), "", color.paint(debugHint == "" ? hints : `${hints}${repeat(" ", gap).join("")}${debugHint}`, theme.subtle)]
+    return [...PermissionDialog.PermissionDialog(ask.title, "", "", queue, mode, body, columns), "", color.paint(debugHint == "" ? hints : `${hints}${repeat(" ", gap).join("")}${debugHint}`, theme.subtle)]
   }
   const card = ask.card
   if (card == null) {
