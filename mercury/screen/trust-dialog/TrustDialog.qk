@@ -31,7 +31,9 @@ function TrustDialog(inner: int, rows: int, selected: int, tone: int, folder: st
   }
   content.push("")
   for (let i = 0; i < OPTIONS.length; i += 1) {
-    content.push(i == selected ? color.paint(`\u{276f} ${i + 1}. ${OPTIONS[i]}`, t.accent) : `  ${i + 1}. ${OPTIONS[i]}`)
+    const label = `${i + 1}. ${OPTIONS[i]}`
+    const chosen = color.paint("\u{276f}", t.accent) + " " + color.paint(label, t.accent)
+    content.push(i == selected ? SelectInputOption.banded(chosen, body) : `  ${label}`)
   }
   let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, tone)]
   for (const line of content) {

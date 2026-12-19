@@ -134,7 +134,7 @@ door function dressed(state: AppStateStore.AppState, now: int): bool uses screen
   const start = inputStage == "unmounted"
   if (inputStage == "root" && app.interacted != 0) {
     const current = app.state
-    const composer = { ...current.composer, nextPasteId: max(current.composer.nextPasteId, state.composer.nextPasteId) }
+    const composer = { ...current.composer, effortBaseline: null, nextPasteId: max(current.composer.nextPasteId, state.composer.nextPasteId) }
     app.state = { ...state, composer, order: current.order, permissionMode: current.permissionMode, expandedView: current.expandedView, pointer: current.pointer, messages: current.messages, helm: current.helm, chrome: current.chrome }
   } else {
     app.state = state
@@ -657,7 +657,7 @@ door function moded(mode: permissionMode.PermissionMode) {
   }
 }
 
-door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null, chosen: permissionMode.PermissionMode | null): permissionMode.PermissionMode | null {
+door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null, chosen: permissionMode.PermissionMode | null, awaitingEffort: bool): permissionMode.PermissionMode | null {
   if (app == null) {
     return null
   }
@@ -665,6 +665,9 @@ door function seated(model: string, effort: string, mode: permissionMode.Permiss
     app.state.model = model
   }
   app.state.effort = effort
+  if (awaitingEffort) {
+    app.state.composer.effortBaseline = null
+  }
   if (mode == null || app.state.permissionMode != chosen) {
     return null
   }
