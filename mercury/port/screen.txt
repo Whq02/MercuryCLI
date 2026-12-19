@@ -224,7 +224,7 @@ src/screen/widgets/menuFold.tsx -> mercury/screen/widgets/menuFold.qk
 src/screen/widgets/navSemantics.ts -> mercury/screen/widgets/navSemantics.qk
 src/screen/widgets/paneWindow.ts -> mercury/screen/widgets/paneWindow.qk
 src/screen/widgets/useMercuryTokens.ts -> mercury/screen/widgets/useMercuryTokens.qk
-src/screen/structured-diff/Fallback.tsx -> mercury/screen/structured-diff/structuredDiffFallback.qk (rows read as today's native ColorDiff draws them, which is what today's shows: a `\ No newline at end of file` row numbered like an unchanged line, and an unchanged line on the terminal's own ground)
+src/screen/structured-diff/Fallback.tsx -> mercury/screen/structured-diff/structuredDiffFallback.qk (today's Fallback rows; colorDiffRows draws the rows today's native ColorDiff draws, which is what today's shows with syntax on: a `\ No newline at end of file` row numbered like an unchanged line, and an unchanged line on the terminal's own ground)
 src/screen/structured-diff/lineBudget.ts -> mercury/screen/structured-diff/StructuredDiffList.qk (folded)
 src/screen/structured-diff/tabExpansion.ts -> mercury/screen/structured-diff/StructuredDiffList.qk (folded)
 src/screen/boot-face/BootSplashScreen.tsx -> mercury/screen/boot-face/BootSplashScreen.qk (NotYet inside)
@@ -1042,8 +1042,8 @@ src/screen/model-picker/useDisplayedSessionModel.ts -> mercury/screen/model-pick
 src/screen/highlighted-code/cliHighlight.ts -> mercury/screen/highlighted-code/cliHighlight.qk (NotYet inside: the colours wait for highlight.js's engine and grammars in the library; code shows plain meanwhile, as today's does while cli-highlight loads)
 src/screen/highlighted-code/CliHighlightedCode.tsx -> mercury/screen/highlighted-code/CliHighlightedCode.qk
 src/screen/highlighted-code/HighlightedCode.tsx -> mercury/screen/highlighted-code/HighlightedCode.qk (the window is always the fullscreen layout, so it draws numbered lines)
-src/screen/structured-diff/StructuredDiff.tsx -> mercury/screen/structured-diff/StructuredDiff.qk (a hunk's lines are bounded and their tabs expanded, then drawn as ColorDiff draws them; the syntax colours wait for highlighted-code/cliHighlight.qk)
-src/screen/structured-diff/colorDiff.ts -> mercury/screen/structured-diff/StructuredDiff.qk (folded: ColorDiff is ours, structuredDiffFallback.qk; getSyntaxTheme waits for highlighted-code/cliHighlight.qk)
+src/screen/structured-diff/StructuredDiff.tsx -> mercury/screen/structured-diff/StructuredDiff.qk (a hunk's lines are bounded and their tabs expanded, then drawn as ColorDiff draws them, or as Fallback does with syntax off, colours stripped or the Black and white theme; the syntax colours wait for highlighted-code/cliHighlight.qk)
+src/screen/structured-diff/colorDiff.ts -> mercury/screen/structured-diff/StructuredDiff.qk (folded: ColorDiff is ours, structuredDiffFallback.colorDiffRows; getSyntaxTheme waits for highlighted-code/cliHighlight.qk)
 src/screen/diff/reviewLayer.ts -> mercury/screen/diff/reviewLayer.qk (the /diff dialog's review keys, comment, resolve and send, are not drawn by screen/diff/DiffDialog.qk yet)
 src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
 src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk

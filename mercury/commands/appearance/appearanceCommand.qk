@@ -3,7 +3,6 @@ const ORDER = "appearance:"
 
 let motionNote = ""
 let motionOverride: bool | null = null
-let syntaxOff = false
 
 const ACCENT_NAMED: [string, string][] = [
   ["terra", "#DD4444"],
@@ -31,14 +30,6 @@ door function heldMotionOverride(): bool | null {
 
 door function overrideMotion(value: bool | null) {
   motionOverride = value
-}
-
-door function heldSyntaxOff(): bool {
-  return syntaxOff
-}
-
-door function holdSyntaxOff(value: bool) {
-  syntaxOff = value
 }
 
 function viewFlag(name: string): bool uses files, shell {
@@ -103,7 +94,7 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
   const note = heldMotionNote()
   const system = state.system
   let rows = [heading("THEME", t)]
-  for (const row of ThemePicker.ThemePicker(geometry.inner, state.columns, heldSyntaxOff(), composer.exitNotice(state.composer, state.now), system)) {
+  for (const row of ThemePicker.ThemePicker(geometry.inner, state.columns, CliHighlightedCode.coloringSkipped(), composer.exitNotice(state.composer, state.now), system)) {
     rows.push(row)
   }
   rows.push("")
@@ -161,10 +152,10 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
     return "done"
   }
   if (order == "syntax") {
-    const next = !heldSyntaxOff()
+    const next = !CliHighlightedCode.coloringSkipped()
     settings.updateSettingsForSource("userSettings", viewPatch("syntaxOff", next))
     settings.resetSettingsCache()
-    holdSyntaxOff(next)
+    CliHighlightedCode.holdSyntaxOff(next)
     return "done"
   }
   const next = order == "motion reduced"
@@ -189,7 +180,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   ThemePicker.open()
   noteMotion("")
   overrideMotion(null)
-  holdSyntaxOff(viewFlag("syntaxOff"))
+  CliHighlightedCode.holdSyntaxOff(viewFlag("syntaxOff"))
   if (!chat.popup(settingsPopup.inputCard(VIEW))) {
     chat.note("/appearance opens in the chat screen.")
   }

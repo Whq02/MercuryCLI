@@ -13,6 +13,14 @@ door function coloringSkipped(): bool {
   return syntaxOff
 }
 
+door function colorsStripped(): bool {
+  return stripped
+}
+
+door function holdSyntaxOff(off: bool) {
+  syntaxOff = off
+}
+
 function detect() uses files, shell {
   const view = wirecore.at(settings.getInitialSettings(), "view")
   const off = wirecore.at(view, "syntaxOff")
