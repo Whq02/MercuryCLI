@@ -2,7 +2,7 @@ const IDLE = 500
 const HELD = 30
 const PASTE = 1048576
 
-type Landing = { kind: "new" | "open" | "quit" | "chat", record: string, dir: string }
+type Landing = { kind: "new" | "open" | "quit" | "chat", record: string, dir: string, entered?: bool }
 
 type Face = {
   core: splashCore.Core,
@@ -216,16 +216,44 @@ function select(mut f: Face, target: int) {
   f.note = ""
 }
 
-function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, screen {
+function pending(mut f: Face, words: string) uses files, shell, screen, clock {
+  f.note = words
+  paint(f, clock.now())
+}
+
+function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, screen, network, clock, random, secrets {
   const outcome = rowActions.runRowOf(f.facts, row)
   switch (outcome.kind) {
-    case "chat":
-      f.landing = { kind: "new", record: "", dir: "" }
-    case "open":
+    case "chat": {
+      pending(f, "starting a session\u{2026}")
+      if (f.overChat) {
+        f.landing = { kind: "new", record: "", dir: "" }
+        return
+      }
+      const born = bornSession.bornSessionOrWait({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
+      if (!born.ok && !born.waiting) {
+        f.note = born.reason
+        return
+      }
+      f.landing = { kind: "new", record: born.ok ? daemonConnector.recordPathOf(born.sessionId) : "", dir: "", entered: true }
+    }
+    case "open": {
       if (!grounded(f, outcome.dir)) {
         return
       }
-      f.landing = { kind: "open", record: outcome.record, dir: "" }
+      pending(f, "opening\u{2026}")
+      const resumedId = transcriptsPaths.sessionIdOf(outcome.record)
+      if (f.overChat || resumedId == null) {
+        f.landing = { kind: "open", record: outcome.record, dir: "" }
+        return
+      }
+      const back = hopIntoSession.openResumedSession(resumedId, outcome.record, { title: null, permissionMode: null, model: null, effort: null, restart: false })
+      if (!back.ok) {
+        f.note = back.reason
+        return
+      }
+      f.landing = { kind: "open", record: outcome.record, dir: "", entered: true }
+    }
     case "door":
       if (outcome.door == "concourse") {
         f.concourse = true
@@ -271,7 +299,7 @@ function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: ke
   }
 }
 
-function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, clock, secrets, random {
+function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, network, clock, secrets, random {
   const picker = f.picker
   if (picker != null) {
     pressPicker(f, picker, key, now)
