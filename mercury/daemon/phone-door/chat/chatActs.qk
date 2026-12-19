@@ -440,6 +440,23 @@ function answerAct(from: machine.Conn, op: string, chat: string, ask: string, an
   receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_answered"), words: jsonvalue.text(nothingReached(reply) ?? "Mercury did not say whether it took this answer. The chat shows the request as answered once it has.") } })
 }
 
+function setEffortAct(from: machine.Conn, op: string, chat: string, effort: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = reached(chat)
+  if (name == null) {
+    receipt(from, op, refused("no_such_chat"))
+    return
+  }
+  const action = sessionVerbs.daemonAction("setEffort")
+  const reply = control(from, name.profile, action, name.session, { effort: jsonvalue.text(effort), clientOpId: jsonvalue.text(once(from, op)) })
+  if (!reply.ok || text(reply, "outcome") == "refused") {
+    const words = reply.ok ? text(reply, "detail") : reply.error
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_switched"), words: jsonvalue.text(words) } })
+    return
+  }
+  receipt(from, op, { kind: "map", map: { to: jsonvalue.text("set_effort"), effort: jsonvalue.text(effort) } })
+  directory.chatChanged()
+}
+
 function setModelAct(from: machine.Conn, op: string, chat: string, model: string) uses files, shell, screen, network, clock, random, secrets {
   const name = reached(chat)
   if (name == null) {

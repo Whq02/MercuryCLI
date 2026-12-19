@@ -25,10 +25,14 @@ function activity(): wireShape.Shape {
   ])
 }
 
+function apiSpend(): wireShape.Shape {
+  return wireShape.maybe(wireShape.listOf(wireShape.record([f("provider", wireShape.text()), f("usd", wireShape.amount())])))
+}
+
 function crewmate(): wireShape.Shape {
   return wireShape.record([
     f("id", wireShape.id()), f("name", wireShape.text()), f("model", wireShape.text()), f("login", wireShape.maybe(wireShape.id())), f("account_id", wireShape.maybe(wireShape.id())), f("binding", wireShape.maybe(wireShape.id())),
-    f("context", wireShape.maybe(context())), f("spent_usd", wireShape.maybe(wireShape.amount())), f("tokens", wireShape.maybe(wireShape.count())), f("status", wireShape.oneOf(CREW_STATUSES)), f("doing", wireShape.text()),
+    f("context", wireShape.maybe(context())), f("api_spend", apiSpend()), f("spent_usd", wireShape.maybe(wireShape.amount())), f("tokens", wireShape.maybe(wireShape.count())), f("status", wireShape.oneOf(CREW_STATUSES)), f("doing", wireShape.text()),
   ])
 }
 
@@ -57,6 +61,7 @@ function chat(): wireShape.Shape {
   return wireShape.record([
     f("id", wireShape.id()), f("title", wireShape.text()), f("face", wireShape.oneOf(DEITIES)), f("mode", wireShape.text()), f("model", wireShape.text()), f("login", wireShape.id()),
     f("account_id", wireShape.maybe(wireShape.id())), f("binding", wireShape.maybe(wireShape.id())), f("next", wireShape.orNull(runsOn)), f("context", wireShape.orNull(context())),
+    f("effort", wireShape.maybe(wireShape.text())), f("efforts", wireShape.maybe(wireShape.listOf(wireShape.text()))), f("api_spend", apiSpend()),
     f("spent_usd", wireShape.orNull(wireShape.amount())), f("main_spent_usd", wireShape.maybe(wireShape.amount())), f("activity", activity()), f("last", wireShape.orNull(lastLine)),
     f("head", wireShape.count()), f("unread", wireShape.count()), f("muted", wireShape.maybe(wireShape.flag())), f("crew", wireShape.listOf(crewmate())),
   ])

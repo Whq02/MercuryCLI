@@ -1,6 +1,6 @@
 const LOGIN_MAY_BE_ABSENT = ["account", "account_id", "billing", "local", "limited_until", "meters", "stale", "as_of"]
-const CHAT_MAY_BE_ABSENT = ["account_id", "binding", "main_spent_usd"]
-const CREWMATE_MAY_BE_ABSENT = ["login", "account_id", "binding", "context", "spent_usd", "tokens"]
+const CHAT_MAY_BE_ABSENT = ["account_id", "binding", "main_spent_usd", "api_spend", "effort", "efforts"]
+const CREWMATE_MAY_BE_ABSENT = ["login", "account_id", "binding", "context", "spent_usd", "api_spend", "tokens"]
 const FAULTY = regex.compile("\\.profiles\\[(\\d+)\\]\\.(?:logins\\[(\\d+)\\]|folders\\[(\\d+)\\]\\.chats\\[(\\d+)\\](?:\\.crew\\[(\\d+)\\])?)\\.([a-z_]+)", "")
 const MOST_CUTS = 64
 

@@ -16,6 +16,7 @@ function phoneFrame(): wireShape.Shape {
     wireShape.arm("answer", [op, chat, wireShape.field("ask", wireShape.id()), wireShape.field("answer", wireSession.permissionAnswer())]),
     wireShape.arm("archive", [op, chat]),
     wireShape.arm("set_mute", [op, chat, wireShape.field("muted", wireShape.flag())]),
+    wireShape.arm("set_effort", [op, chat, wireShape.field("effort", wireShape.text())]),
     wireShape.arm("set_model", [op, chat, wireShape.field("model", wireShape.text())]),
     wireShape.arm("transcribe", [op, wireShape.field("audio", wireShape.record([wireShape.field("media_type", wireShape.text()), wireShape.field("data", wireShape.text())]))]),
     wireShape.arm("cancel", [op]),

@@ -87,9 +87,9 @@ function asks(face: Face): bool uses screen {
 function settle(mut p: Profiles, next: Said | null) uses files, shell, clock, random {
   p.face = { kind: "list", profile: null, name: "" }
   p.said = next
-  p.saidId = selectedOf(p)?.id ?? -1
   p.read = profiles.listProfiles()
   p.sel = max(0, min(listed(p).length - 1, p.sel))
+  p.saidId = selectedOf(p)?.id ?? -1
 }
 
 function open(mut p: Profiles, next: Face) uses screen {

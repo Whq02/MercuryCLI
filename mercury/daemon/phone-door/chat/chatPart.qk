@@ -152,6 +152,8 @@ function act(ticket: int, keys: string[], weighs: Weight, from: machine.Conn, ki
       chatActs.answerAct(from, op, chat, wirecore.text(got, "ask"), wirecore.at(got, "answer"))
     } else if (kind == "archive") {
       chatArchive.archiveChat(from, op, chat)
+    } else if (kind == "set_effort") {
+      chatActs.setEffortAct(from, op, chat, wirecore.text(got, "effort"))
     } else if (kind == "set_model") {
       chatActs.setModelAct(from, op, chat, wirecore.text(got, "model"))
     }
@@ -170,7 +172,7 @@ function whenFull(kind: string): json.Value {
   if (kind == "answer") {
     return { kind: "map", map: { to: str("not_answered"), words: str(STILL_WORKING) } }
   }
-  if (kind == "set_model") {
+  if (kind == "set_model" || kind == "set_effort") {
     return { kind: "map", map: { to: str("not_switched"), words: str(STILL_WORKING) } }
   }
   return { kind: "map", map: { to: str("not_delivered"), words: str(STILL_WORKING) } }
@@ -201,7 +203,7 @@ function heard(from: machine.Conn, kind: string, got: json.Value) uses files, sh
   } else if (kind == "say") {
     const prompt = wirecore.at(got, "prompt")
     inLine(from, kind, got, [chat, wirecore.text(prompt, "id")], weightOf(prompt))
-  } else if (kind == "withdraw" || kind == "interrupt" || kind == "answer" || kind == "archive" || kind == "set_model") {
+  } else if (kind == "withdraw" || kind == "interrupt" || kind == "answer" || kind == "archive" || kind == "set_model" || kind == "set_effort") {
     inLine(from, kind, got, [chat], nothing)
   } else if (kind == "set_mute") {
     notices.setMute(from, wirecore.text(got, "op"), chat, wirecore.at(got, "muted")?.bool ?? false)

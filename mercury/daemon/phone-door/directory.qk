@@ -315,6 +315,37 @@ function chatTitleOf(rec: concourseRecord.ConcourseWorkerRecordV1): string uses 
   return sessionNaming.sessionTitleOf(rec.title ?? null, rec.workspaceId, olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, TITLE_CHARS, false))
 }
 
+function apiAmounts(rows: crewBilling.Source[]): json.Value {
+  let amounts: json.Value[] = []
+  for (const row of rows) {
+    if (!row.sentOn.startsWith("key:") || row.provider == "" || row.unpricedTurns > 0 || row.costUSD < 0.0) continue
+    amounts.push({ kind: "map", map: { provider: jsonvalue.text(row.provider), usd: sessionCost.amount(row.costUSD) } })
+  }
+  return { kind: "list", list: amounts }
+}
+
+function leadSpend(facts: seatProjections.SessionFactsV1 | null): crewBilling.Source[] {
+  let sources: crewBilling.Source[] = []
+  for (const row of facts?.usage.modelSpend ?? []) {
+    const sentOn = row.sentOn ?? ""
+    if (row.workload != null || !sentOn.startsWith("key:")) continue
+    const provider = routeLaw.declaredRouteOf(row.model)
+    if (provider == null) continue
+    crewBilling.add(sources, { provider, sentOn, costUSD: row.costUSD, totalTokens: row.inputTokens + row.outputTokens, unpricedTurns: row.unpricedTurns })
+  }
+  return sources
+}
+
+function agentEffort(mut out: Map<string, json.Value>, model: string, rec: concourseRecord.ConcourseWorkerRecordV1) uses files, shell {
+  const target = callModelRouter.declaredRouteOf(model)
+  if (target == null) return
+  const levels = modelEffort.selectableEffortLevels(target)
+  if (levels.length == 0) return
+  const current = modelEffort.getDisplayedEffortLevel(target, rec.pendingEffort ?? rec.effort ?? "")
+  out.set("effort", jsonvalue.text(current))
+  out.set("efforts", { kind: "list", list: levels.map(level => jsonvalue.text(level)) })
+}
+
 function crewOf(facts: seatProjections.SessionFactsV1 | null, offered: logins.Offered): json.Value[] uses files, shell, secrets {
   let crew: json.Value[] = []
   for (const row of facts?.work ?? []) {
@@ -336,8 +367,12 @@ function crewOf(facts: seatProjections.SessionFactsV1 | null, offered: logins.Of
     const contextTokens = row.contextTokens ?? -1
     const contextWindow = row.contextWindow ?? -1
     if (contextTokens >= 0 && contextWindow > 0) m.set("context", { kind: "map", map: { used: jsonvalue.number(contextTokens), window: jsonvalue.number(contextWindow) } })
-    const cost = row.costUSD ?? -1.0
-    if (served != null && wirecore.text(served, "billing") == "metered" && cost >= 0.0 && (row.unpricedTurns ?? 0) == 0) m.set("spent_usd", sessionCost.amount(cost))
+    const sources = row.billingSources ?? []
+    if (sources.length > 0) {
+      m.set("api_spend", apiAmounts(sources))
+    } else if (family != null && sentOn != null && sentOn.startsWith("key:") && row.costUSD != null && (row.unpricedTurns ?? 0) == 0) {
+      m.set("api_spend", apiAmounts([{ provider: family, sentOn, costUSD: row.costUSD ?? 0.0, unpricedTurns: 0, totalTokens: row.totalTokens ?? 0 }]))
+    }
     const tokens = row.totalTokens ?? -1
     if (tokens >= 0) m.set("tokens", jsonvalue.number(tokens))
     m.set("status", jsonvalue.text(status))
@@ -377,9 +412,12 @@ function chatOf(chat: Listed, offered: logins.Offered): json.Value uses files, s
   if (binding != null) m.set("binding", jsonvalue.text(binding))
   m.set("next", runs.next)
   m.set("context", context == null || used == null ? null : { kind: "map", map: { used: jsonvalue.number(max(0, used)), window: jsonvalue.number(max(0, context?.window ?? 0)) } })
-  const metered = served != null && wirecore.text(served, "billing") == "metered"
-  const unknownFree = facts != null && facts.usage.hasUnknownModelCost && facts.usage.totalCostUSD == 0.0
-  m.set("spent_usd", !metered || facts == null || unknownFree ? null : sessionCost.amount(Math.max(0.0, facts.usage.totalCostUSD)))
+  agentEffort(m, runs.model, chat.record)
+  const spend = leadSpend(facts)
+  m.set("api_spend", apiAmounts(spend))
+  const single = spend.length == 1 && spend[0].unpricedTurns == 0 && spend[0].provider == runs.login && served != null && wirecore.text(served, "billing") == "metered"
+  m.set("spent_usd", single ? sessionCost.amount(spend[0].costUSD) : null)
+  if (single) m.set("main_spent_usd", sessionCost.amount(spend[0].costUSD))
   m.set("activity", activityOf(chat))
   m.set("last", log?.last ?? null)
   m.set("head", jsonvalue.number(log?.head ?? 0))
