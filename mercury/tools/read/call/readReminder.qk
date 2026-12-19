@@ -38,9 +38,12 @@ function contextCarriesReminder(history: dialog.Turn[]): bool {
   return false
 }
 
-function takeReminder(history: dialog.Turn[]): bool {
+function takeReminder(history: dialog.Turn[], parent?: string): bool {
   if (contextCarriesReminder(history)) {
     return false
+  }
+  if (parent != null) {
+    return !takenBy(parent)
   }
   for (let at = history.length - 1; at >= 0; at -= 1) {
     if (history[at].role == "assistant") {

@@ -388,9 +388,6 @@ function onSeatToolUpdate(mut seat: seatState.SeatState, row: json.Value, now: i
       entry.set(to, value)
     }
   }
-  if (source == "eval") {
-    entry.set("evalLive", row.map.get("eval_live"))
-  }
   seat.progress.set(key, { kind: "map", map: entry })
   scheduleProgressPublish(seat, now)
 }

@@ -119,10 +119,7 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): 
     const exit = data.map.get("code")
     const code = exit != null && exit.kind == "int" ? exit.int : null
     const path = wirecore.text(data, "persistedOutputPath")
-    let stdout = wirecore.text(data, failed ? "stderr" : "stdout")
-    if (failed && code != null && path == "" && !stdout.endsWith(`Exited with code ${code}`)) {
-      stdout = `${stdout}${stdout == "" ? "" : "\n\n"}Exited with code ${code}`
-    }
+    let stdout = failed ? wirecore.text(data, "stderr") : text
     if (path != "") {
       stdout = files.read(path) catch {
         return { answer: { ...refused(`${path} could not be read`, "error"), target }, call }

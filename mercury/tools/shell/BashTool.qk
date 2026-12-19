@@ -155,8 +155,12 @@ function isSilentCommand(command: string): bool {
   return sawReal
 }
 
-function failedValue(code: int, stderr: string, interrupted: bool): json.Value {
-  return { stdout: "", stderr, code, interrupted }
+function failedValue(code: int, stderr: string, interrupted: bool, path?: string): json.Value {
+  let out: Map<string, json.Value> = { stdout: "", stderr, code, interrupted }
+  if (path != null && path != "") {
+    out.set("persistedOutputPath", path)
+  }
+  return out
 }
 
 function commandReadsOnly(given: json.Value, seat: string): bool uses files, shell, clock, random, screen {

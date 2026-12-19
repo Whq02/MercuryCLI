@@ -21,24 +21,38 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string {
   return wrap.plain(verbose && code != "" ? `${heading}\n${code}` : heading)
 }
 
+function running(seconds: int, limit: int): string {
+  const elapsed = textFormat.formatDuration(seconds * 1000, false)
+  return limit == 0 ? `running… (${elapsed})` : `running… (${elapsed} · timeout ${textFormat.formatTimeLimitWith(limit, false, "short")})`
+}
+
 function progress(id: string, now: int, width: int): string[] {
-  const live = bridgeProgress.projected(id)
-  if (live == null) {
-    return MessageResponse.MessageResponse(ThemedText.dimColor("Starting kernel…"), width, 1)
-  }
-  const elapsed = textFormat.formatDuration(max(0, now - live.start) / 1000 * 1000, false)
+  const live = bridgeProgress.current(id)
   let lines: string[] = []
-  if (live.count > live.recent.length) {
-    lines.push(`+${live.count - live.recent.length} earlier bridge call(s) ` + CtrlOToExpand.CtrlOToExpand(false))
+  if (live == null) {
+    const session = focusedConnector.focusedSessionId()
+    const entry = session == "" ? null : daemonConnector.progress(session).get(id)
+    if (entry == null || entry.dataType != "eval_progress") {
+      return MessageResponse.MessageResponse(ThemedText.dimColor("Starting kernel…"), width, 1)
+    }
+    if (entry.latestLine) {
+      lines.push(wrap.plain(entry.latestLine))
+    }
+    lines.push(running(entry.elapsedTimeSeconds ?? 0, entry.budgetMs ?? 0))
+  } else {
+    if (live.count > live.recent.length) {
+      lines.push(`+${live.count - live.recent.length} earlier bridge call(s) ` + CtrlOToExpand.CtrlOToExpand(false))
+    }
+    for (const call of live.recent) {
+      lines.push(`${call.name} ${call.target}${call.failed ? " · error" : ""}`)
+    }
+    if (live.tail.trim() != "") {
+      lines.push(...wrap.plain(live.tail).trimEnd().split("\n").slice(-5))
+    }
+    if (lines.length == 0 || live.tail.trim() != "") {
+      lines.push(running(max(0, now - live.start) / 1000, live.limit))
+    }
   }
-  for (const call of live.recent) {
-    lines.push(`${call.name} ${call.target}${call.failed ? " · error" : ""}`)
-  }
-  if (live.tail.trim() != "") {
-    lines.push(...wrap.plain(live.tail).trimEnd().split("\n").slice(-5))
-  }
-  const clockWords = live.limit == 0 ? `(${elapsed})` : `(${elapsed} · timeout ${textFormat.formatTimeLimitWith(live.limit, false, "short")})`
-  lines.push(`${lines.length == 0 ? "running… " : ""}${clockWords}`)
   return MessageResponse.MessageResponse(lines.map(line => ThemedText.dimColor(glyphs.truncateToWidth(line, max(1, width - 4)))).join("\n"), width, 0)
 }
 

@@ -150,7 +150,6 @@ type SessionTailV1 = {
 }
 
 type SessionProgressEntryV1 = {
-  evalLive?: bridgeProgress.Live,
   toolUseID: string,
   dataType: string,
   seq: int,

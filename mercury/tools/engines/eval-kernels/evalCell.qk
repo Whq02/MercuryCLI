@@ -44,7 +44,7 @@ function display(mut cell: Cell, mime: string, data: string, b64: bool) {
 
 function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cwd: string): Cell uses files, shell, screen, network, clock, random, secrets {
   const id = `cell-${kernel.count}-${clock.now()}`
-  const limit = min(600, input.timeoutSeconds ?? 30) * 1000
+  const limit = min(evalContracts.EVAL_MAX_TIMEOUT_SECONDS, input.timeoutSeconds ?? evalContracts.EVAL_DEFAULT_TIMEOUT_SECONDS) * 1000
   const mark = `\u{1f}mercury-eval-end ${id} ${kernel.token}\u{1f}`
   let cell: Cell = { id, limit, exit: -1, status: "ok", stopped: "", escalated: false, called: false, out: procKernel.stream(), err: procKernel.stream(), bridge: evalBridge.opened(use, cwd), displays: [], dropped: 0, runtimeMs: 0, bridgeMs: 0 }
   let decoder = evalProtocol.decoder()

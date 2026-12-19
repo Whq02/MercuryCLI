@@ -346,7 +346,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
       thrown = prompts.fullOutputSaved(persistedPath, cutOutput.readFileCall(persistedPath, { bytes: persistedSize }), cutOutput.cut(out, o).text)
     }
     const text = [p.web + thrown, clause, copyNotice].filter(part => part != "").join("\n")
-    return { ...dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : ""), true), toolUseResult: BashTool.failedValue(code, text, interrupted) }
+    return { ...dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : ""), true), toolUseResult: BashTool.failedValue(code, text, interrupted, persistedPath) }
   }
   let result = BashTool.blank()
   result.stdout = p.web + shellOutput.formatOutput(shellOutput.stripEmptyLines(out), spilled, p.budget.effective)

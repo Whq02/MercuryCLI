@@ -99,8 +99,12 @@ function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bo
   const held = checkout(key)
   let current = held.current
   let notes: string[] = []
-  if ((input.timeoutSeconds ?? 0) > 600) {
-    notes.push(waitCeiling.clampClause("timeoutSeconds", 600, "maximum", "s"))
+  if ((input.timeoutSeconds ?? 0) > evalContracts.EVAL_MAX_TIMEOUT_SECONDS) {
+    notes.push(waitCeiling.clampClause("timeoutSeconds", evalContracts.EVAL_MAX_TIMEOUT_SECONDS, "maximum", "s"))
+  }
+  if (current != null && shell.pid(current.child) == 0) {
+    procKernel.dispose(current)
+    current = null
   }
   if (input.reset == true) {
     if (current != null) {

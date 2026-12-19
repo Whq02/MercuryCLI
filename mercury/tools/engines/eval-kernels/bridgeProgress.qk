@@ -78,12 +78,3 @@ function tick(id: string, now: int) {
     runnerRows.evalUpdate(id, state, now)
   }
 }
-
-function projected(id: string): Live | null {
-  const local = current(id)
-  if (local != null) {
-    return local
-  }
-  const session = focusedConnector.focusedSessionId()
-  return session == "" ? null : daemonConnector.progress(session).get(id)?.evalLive
-}
