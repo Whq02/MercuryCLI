@@ -423,7 +423,7 @@ function framed(t: schema.Tree, b: schema.Table, decl: int): bool {
   const to = file + 1 < t.starts.length ? t.starts[file + 1] : 0x7fffffffffff
   for (const arrow of t.arrows) {
     const at = t.nodes[arrow].tok >> 3
-    if (at > from && at < to && !t.called.has(arrow)) {
+    if (at > from && at < to && !t.called.has(arrow) && !t.nodes[arrow].target.startsWith("#")) {
       for (const each of captures(t, b, arrow)) {
         if (each == decl) {
           return false
