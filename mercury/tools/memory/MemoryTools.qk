@@ -71,6 +71,7 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
       if (asked.length > 0) {
         verdict = ruleCard.askRuleCard(RETAIN, given, ruleCard.ruleCardText(namesMemory.RETAIN_TOOL_NAME, asked.map(a => a.change), ""), asked.map(a => a.change.rule), use)
       }
+      prepareRecall()
       outcomes = memoryVerbs.retainItems(items, { session: processState.getSessionId(), crewmate: use.seat, pinIntent: memoryPinIntent.latestPinIntent(use.history, crewmate), authority: verdict != null && verdict.ok ? verdict.via : "" }, dir)
       if (verdict != null && !verdict.ok) {
         for (const a of asked) {
@@ -114,7 +115,26 @@ function pinnedItemStored(items: memoryVerbs.RetainItemInput[], outcomes: memory
   return outcomes.some(outcome => outcome.status == "stored" && outcome.replaced == null && outcome.index < items.length && ((items[outcome.index].pin ?? false) || (items[outcome.index].replaces ?? "").trim() != ""))
 }
 
-function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {
+function prepareRecall() uses files, shell, network, clock, screen {
+  const pin = embedModels.resolveEmbedModelPin()
+  const checked = embedModels.checkEmbedModel(pin)
+  if (checked.state == "absent" && checked.row.name == embedModels.EMBED_DEFAULT_MODEL) {
+    const line = optionalAdapters.fetchLine("bge-base-en")
+    if (line != null) {
+      screen.print(line)
+    }
+    optionalAdapters.ensureCarried("bge-base-en") catch { return }
+  } else if (checked.state != "present") {
+    return
+  }
+  const line = optionalAdapters.fetchLine("node")
+  if (line != null) {
+    screen.print(line)
+  }
+  nativeLoader.prepare() catch {}
+}
+
+function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, network, screen {
   const query = wirecore.text(given, "query")
   const read = wirecore.text(given, "read")
   if ((query == "") == (read == "")) {
@@ -138,6 +158,7 @@ function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
     return tool.answer(use, `${output.renderedContent != "" ? output.renderedContent : output.content}${output.note == "" ? "" : `\n[${output.note}]`}${footnotes == "" ? "" : `\n[footnotes: ${footnotes}]`}`)
   }
   const limit = wirecore.at(given, "limit")
+  prepareRecall()
   const output = mnemePointers.searchPointers(query, limit != null && limit.kind == "int" ? limit : mnemePointers.POINTER_DEFAULT_LIMIT, dirs, sessions, clock.now())
   if (output.pointers.length == 0) {
     return tool.answer(use, `No memory matched. [elidable: this result carries no information \u{2014} safe to drop from context]${output.catalog.length > 0 ? `\nNearby topics: ${output.catalog.map(row => row.slug).join(", ")}` : ""}`)

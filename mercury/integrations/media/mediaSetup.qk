@@ -364,8 +364,15 @@ function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => voi
   for (const [key, value] of mediaSettings.mediaEnvironment(given)) {
     env.set(key, value)
   }
-  const child = shell.start([shell.program(), "media-setup"].concat(args), { env }) catch {
-    e => fail failed(prompts.mediaSpawnFailed(shell.program()))
+  const node = mediaBundle.nodeForMedia()
+  const style = filesPath.style()
+  const setup = paths.join(style, paths.dirname(style, mediaBundle.mediaServerPath(given)), "setup.js")
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    env.set("LD_LIBRARY_PATH", libraries)
+  }
+  const child = shell.start([node, setup].concat(args), { env }) catch {
+    e => fail failed(prompts.mediaSpawnFailed(node))
   }
   const token = launched(child, onProgress)
   let asked = 0

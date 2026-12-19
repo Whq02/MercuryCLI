@@ -94,7 +94,7 @@ function libraryOf(dir: string): Library uses files {
 
 type Rendered = { text: string, status: PinnedStatus }
 
-function renderFrontPage(libraries: Library[], limit: int, role: string, now: int): Rendered {
+function renderFrontPage(libraries: Library[], limit: int, role: string, now: int): Rendered uses files, shell {
   let topics: mnemeTopicDocs.MnemeTopicDoc[] = []
   let archives: mnemeTopicDocs.MnemeTopicDoc[] = []
   let view: Loaded[] = []
