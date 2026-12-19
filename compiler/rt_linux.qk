@@ -278,12 +278,15 @@ function realpath(h: int, path: int): int {
   if (fd < 0) {
     return fd
   }
-  const link = rt_text.join(h, literal("/proc/self/fd/"), rt_num.text(h, fd))
+  const number = rt_num.text(h, fd)
+  const link = rt_text.join(h, literal("/proc/self/fd/"), number)
+  rt_heap.free(h, number)
   const named = rt_text.make(h, 4096)
-  const size = syscall(READ_LINK, HERE, link + layout.TEXT, named + layout.TEXT, 4095, 0, 0)
+  const size = syscall(READ_LINK, HERE, link + layout.TEXT, named + layout.TEXT, 4096, 0, 0)
   close(fd)
-  if (size < 0) {
-    return size
+  rt_heap.free(h, link)
+  if (size < 0 || size == 4096) {
+    return rt_heap.freed(h, named, size < 0 ? size : -36)
   }
   store(named + layout.LENGTH, size)
   store8(named + layout.TEXT + size, 0)
@@ -533,7 +536,6 @@ const SYNC = 0x53004b
 const TRUNCATE = 0x2e004d
 const SEEK = 0x3e0008
 const JOURNAL = 0x80442
-const EXCLUSIVE = 6
 
 function settle(fd: int, done: int): int {
   if (done < 0) {
@@ -1755,10 +1757,11 @@ function netReach(h: int, path: int, limit: int): int {
 
 function lock(h: int, path: int): int {
   const fd = high(retrying(OPEN, HERE, path, 0x80042, PLAIN))
-  if (fd < 0) {
-    return fd
-  }
-  return settle(fd, syscall(LOCK, fd, EXCLUSIVE, 0, 0, 0, 0))
+  if (fd < 0) { return fd }
+  close(fd)
+  const slot = rt_posixstore.nameSlot(h, path)
+  if (slot < 0) { return slot }
+  return lockSpan(h, rt_posixstore.lockIndex(h, 1), slot, 1, 1)
 }
 
 function unlock(fd: int): int {
@@ -1766,10 +1769,13 @@ function unlock(fd: int): int {
 }
 
 function lockRange(h: int, path: int, at: int, size: int, exclusive: int): int {
-  const fd = high(retrying(OPEN, HERE, path, exclusive != 0 ? 0x80002 : 0x80000, 0))
-  if (fd < 0) {
-    return fd
-  }
+  const fd = retrying(OPEN, HERE, path, exclusive != 0 ? 0x80002 : 0x80000, 0)
+  return lockSpan(h, fd, at, size, exclusive)
+}
+
+function lockSpan(h: int, opened: int, at: int, size: int, exclusive: int): int {
+  const fd = high(opened)
+  if (fd < 0) { return fd }
   const span = rt_heap.alloc(h, 32)
   store(span, exclusive != 0 ? 1 : 0)
   store(span + 8, at)
