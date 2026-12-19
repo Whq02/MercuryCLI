@@ -59,7 +59,7 @@ src/daemon/switchboard/screenPresence.ts -> mercury/daemon/switchboard/screenPre
 src/daemon/switchboard/windowLeaves.ts -> mercury/daemon/switchboard/windowLeaves.qk
 src/daemon/switchboard-capacity/capacityCheck.ts -> mercury/daemon/switchboard-capacity/capacityCheck.qk
 src/daemon/control/hostedCaller.ts -> mercury/daemon/control/hostedCaller.qk
-src/daemon/runner/runLaunch.ts -> mercury/daemon/runner/runLaunch.qk (missing: most of today's boot steps: signals, relaunch, mission, crew and build-behind watches, live MCP, briefs)
+src/daemon/runner/runLaunch.ts -> mercury/daemon/runner/runLaunch.qk (a seated session starts its LSP manager and its MCP connections, as today's initializeRunLsp and initializeMcp; missing: most of today's other boot steps: signals, relaunch, mission, crew and build-behind watches, the live MCP config watch, briefs)
 src/daemon/runner/runHeadless.ts -> mercury/daemon/runner/runLaunch.qk (folded; missing: boot doors)
 src/daemon/runner/runnerPorts.ts -> mercury/daemon/runner/runnerPorts.qk
 src/daemon/runner/runnerMethods.ts -> mercury/daemon/runner/runnerMethods.qk

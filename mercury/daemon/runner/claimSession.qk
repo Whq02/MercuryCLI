@@ -174,7 +174,7 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
     sessionStart.runSessionStartHooks("new", claimed.sid, runnerPorts.state().selector)
   }
   runnerPorts.seated(claimed.sid, claimed.record, claimed.title)
-  lspActor.request()
+  runLaunch.startSessionServices()
   const now = runnerPorts.state()
   const titleTarget = now.target
   if (claimed.title != "" && titleTarget != null) {

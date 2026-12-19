@@ -81,7 +81,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   }
   sessionStart.runSessionStartHooks(resumedRun ? "resumed" : "new", sid, runnerPorts.state().selector)
   runnerPorts.seated(sid, record, (commandLine.text(given, "title") ?? "").trim())
-  lspActor.request()
+  startSessionServices()
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
   const input = commandLine.text(given, "input") == "rows"
@@ -96,6 +96,11 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   dapActor.reap()
   lspActor.reap()
   return status
+}
+
+function startSessionServices() uses files, network, shell, clock, random, secrets, screen {
+  lspActor.request()
+  mcpClient.startConnecting()
 }
 
 function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
@@ -121,7 +126,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
       crewIdentity.bootCrewIdentity(pinned, filesCwd.getCwd(""))
     }
     runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
-    lspActor.request()
+    startSessionServices()
     const history = transcriptReader.past(record).history
     if (commandLine.text(given, "resume") != null) {
       restoreRecordedModel.restoreRecordedModel(history, true)
@@ -136,7 +141,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     }
     ledger.ensured(paths.dirname(gitRoot.style(), record))
     runnerPorts.seated(born, record, commandLine.text(given, "title") ?? "")
-    lspActor.request()
+    startSessionServices()
     sessionStart.runSessionStartHooks("new", born, runnerPorts.state().selector)
   }
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
