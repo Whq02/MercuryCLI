@@ -479,7 +479,11 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     for (let i = folded ? 2 : args.length; i < 2; i += 1) {
       ilist.number(p, 0)
     }
-    runtime(p, "rt_door", "call", 4)
+    if ((t.spawning || t.remembering) && (row.name == "clock.now" || row.name == "clock.ticks" || row.name == "clock.allocated" || row.name == "random.bytes")) {
+      runtime(p, "rt_job", "door", 4)
+    } else {
+      runtime(p, "rt_door", "call", 4)
+    }
     ilist.check(p, handler)
   } else if (t.target.name == "linux-x86-64" && (row.call == "rt_vector.norm" || row.call == "rt_vector.gelu" || row.call == "rt_vector.softmax")) {
     ilist.func(p, row.call)
