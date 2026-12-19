@@ -1,3 +1,5 @@
 .mercury/*
 !.mercury/settings.json
+.quicksilver/*
+!.quicksilver/settings.json
 quicksilver/references/
