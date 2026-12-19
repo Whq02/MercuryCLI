@@ -84,7 +84,7 @@ function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch
     }
   }
   if (shellHint != null) {
-    rows.push(`    ${shellHint}`)
+    rows.push(`      ${shellHint}`)
   }
   if (group.members.some(member => member.result != null && member.result.kind == "result" && interruptKeys.movedToBackgroundByOperator(member.result.toolUseResult ?? null))) {
     for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(interruptKeys.BACKGROUND_MOVED_WORDS), room, 1)) {
