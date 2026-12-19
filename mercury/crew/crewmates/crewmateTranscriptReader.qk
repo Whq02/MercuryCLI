@@ -11,7 +11,12 @@ function row(turn: dialog.Turn): string {
   }
   out.push(",\"parts\":[")
   transcriptsWriter.parts(turn.parts, out)
-  out.push("]}")
+  out.push("]")
+  const usage = turn.usage
+  if (usage != null) {
+    out.push(`,"usage":${json.stringify(usage)}`)
+  }
+  out.push("}")
   return out.join("")
 }
 
