@@ -24,13 +24,13 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
   const pill = asked > 0 && height >= 2
   const room = pill ? height - 1 : height
   const held = asked > 0 ? state.pointer.hold : null
-  let found = Messages.pieces(state, width, room + asked, held == null ? Messages.TOP : held.item)
+  let found = Messages.pieces(state, width, height + asked, held == null ? Messages.TOP : held.item)
   let scroll = asked
   if (held != null) {
     const below = after(found, held.item, held.line)
     if (below > held.scroll) {
       scroll = asked + below - held.scroll
-      found = Messages.pieces(state, width, room + scroll, Messages.TOP)
+      found = Messages.pieces(state, width, height + scroll, Messages.TOP)
     }
   }
   let rows: string[] = []
@@ -69,11 +69,12 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
     items = [...repeat(-1, notices.length), ...items]
     lines = [...repeat(0, notices.length), ...lines]
   }
-  const bottom = max(min(room, rows.length), rows.length - scroll)
-  const from = max(0, bottom - room)
+  const bottom = max(min(height, rows.length), rows.length - scroll)
+  const from = max(0, bottom - height)
+  const last = pill ? max(from, bottom - 1) : bottom
   const newest = items.length > 0 ? items[items.length - 1] : -1
   const hold: pointer.Hold | null = bottom < rows.length && bottom > 0 ? { item: items[bottom - 1], line: lines[bottom - 1], scroll: rows.length - bottom, last: held == null ? newest : held.last } : null
-  const seen: Pane = { top: 0, left: 0, width, height, lead: 0, items: items.slice(from, bottom), lines: lines.slice(from, bottom), rows: rows.slice(from, bottom), scroll: rows.length - bottom, hold }
+  const seen: Pane = { top: 0, left: 0, width, height, lead: 0, items: items.slice(from, last), lines: lines.slice(from, last), rows: rows.slice(from, last), scroll: rows.length - bottom, hold }
   let shown = marked(state, seen)
   if (pill) {
     const theme = useMercuryTokens.theme()
@@ -81,7 +82,7 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
     const count = hold == null ? 0 : unseen
     const words = count == 0 ? BACK : `[ ${count} new ${count == 1 ? "message" : "messages"} \u{b7} alt+\u{2193} ]`
     const label = click.bare(style.paint(words, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
-    shown = [...compositor.block(shown, width, room), compositor.fit("", max(0, (width - wrap.width(words)) / 2)) + label]
+    shown = [...compositor.block(shown, width, room), compositor.fit("", max(0, (width - wrap.width(words) + 1) / 2)) + label]
   }
   if (band.length == 0) {
     return { rows: shown, pane: seen }
