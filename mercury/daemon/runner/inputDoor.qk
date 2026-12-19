@@ -135,8 +135,16 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
     return accepted(true)
   }
   if (kind == "note") {
-    const note = systemNotice.task(wirecore.text(row, "content"))
-    return accepted(runnerPorts.enqueueNotice({ id, kind: "notification", notices: [note], parts: attachmentDrain.noticeParts([note], now), priority: "next", at: now }))
+    const content = wirecore.at(row, "content")
+    let notices: systemNotice.Notice[] = []
+    if (content != null && content.kind == "list") {
+      for (const part of content.list) {
+        notices.push(systemNotice.task(wirecore.text(part, "text")))
+      }
+    } else {
+      notices.push(systemNotice.task(wirecore.text(row, "content")))
+    }
+    return accepted(runnerPorts.enqueueNotice({ id, kind: "notification", notices, parts: attachmentDrain.noticeParts(notices, now), priority: "next", at: now }))
   }
   const refusal = wireErrors.invalidParams("queue/add", { kind: "list", list: [] })
   fail refusal

@@ -70,12 +70,20 @@ function beat(now: int): bool uses files, shell, network, clock, random, screen 
 }
 
 function sendNotice(notice: systemNotice.Notice, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+  return sendNotices([notice], now)
+}
+
+function sendNotices(notices: systemNotice.Notice[], now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
   const id = focusedSessionId()
   if (id == "") return noSessionConnector.sendWords()
   let request: Map<string, json.Value> = new Map()
   request.set("op", sessionVerbs.daemonOp("sendWords"))
   request.set("clientMessageId", boardSeam.uuid())
-  request.set("prompt", notice.text)
+  request.set("prompt", notices.map(notice => notice.text).join("\n"))
+  if (notices.length > 1) {
+    const parts = notices.map(notice => entryCodec.value({ type: "text", text: notice.text }))
+    request.set("content", entryCodec.list(parts))
+  }
   request.set("workspaceDir", "")
   request.set("targetSessionId", id)
   request.set("by", "system")

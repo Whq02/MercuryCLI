@@ -289,7 +289,8 @@ function buildConcoursePromptRow(prompt: string, req: ConcourseDispatchRequest |
   if (mode == "task-notification" && agentId != null) {
     row.set("type", jsonvalue.text("note"))
     row.set("to", jsonvalue.text(agentId))
-    row.set("content", jsonvalue.text(prompt))
+    const notices = req?.content
+    row.set("content", notices == null ? jsonvalue.text(prompt) : entryCodec.list(notices))
     row.set("id", jsonvalue.text(id))
     return { kind: "map", map: row }
   }
