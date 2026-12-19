@@ -211,6 +211,9 @@ function operations(t: schema.Tree, door: string, name: string): string {
   if (meant != "") {
     near = meant
   }
+  if (door == "jobs" && name == "wait") {
+    return "call clock.wait(ticket, milliseconds) to wait for a ticket from jobs.signal()"
+  }
   if (door == "files" && name == "exists") {
     return "read the file and catch files.NotFound, or look for it in files.list(folder): files has no exists"
   }

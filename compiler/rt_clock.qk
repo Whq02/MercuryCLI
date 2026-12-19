@@ -20,8 +20,8 @@ function remaining(h: int, end: int): int {
 
 function disarm(h: int, state: int, task: int): int {
   const ticket = load(task + rt_job.TICKET)
-  if (ticket > 0) {
-    rt_map.erase(h, load(state + rt_job.SIGNALS), ticket)
+  if (ticket != 0) {
+    rt_map.erase(h, load(state + rt_job.SIGNALS), ticket < 0 ? 0 - ticket : ticket)
   }
   store(task + rt_job.TICKET, 0)
   return ticket
@@ -41,6 +41,19 @@ function signal(h: int): int {
   return ticket
 }
 
+function adopt(h: int, state: int, ticket: int) {
+  const task = load(state + rt_job.CURRENT)
+  if (task == 0 || ticket <= 0 || load(task + rt_job.TICKET) != 0) { return }
+  const signals = load(state + rt_job.SIGNALS)
+  const owner = rt_lookup.get(h, signals, ticket, 0)
+  if (owner == 0) { return }
+  const record = load(owner + rt_job.PARK)
+  if (record != 0 && load(record + rt_job.KIND) != 0 && (load(record + rt_job.CALL) & layout.OPERATION) == 104) { return }
+  store(task + rt_job.TICKET, load(owner + rt_job.TICKET))
+  store(owner + rt_job.TICKET, 0)
+  rt_map.set(h, signals, ticket, task)
+}
+
 function wake(h: int, ticket: int): int {
   const state = load(h + rt_job.STATE)
   if (state == 0 || ticket <= 0) {
@@ -48,10 +61,9 @@ function wake(h: int, ticket: int): int {
   }
   const signals = load(state + rt_job.SIGNALS)
   const task = rt_lookup.get(h, signals, ticket, 0)
-  if (task == 0) {
+  if (task == 0 || load(task + rt_job.TICKET) != ticket) {
     return 0
   }
-  rt_map.erase(h, signals, ticket)
   store(task + rt_job.TICKET, 0 - ticket)
   const record = load(task + rt_job.PARK)
   if (record != 0 && load(record + rt_job.KIND) == rt_job.TIMER && (load(record + rt_job.CALL) & layout.OPERATION) == 104 && load(record + rt_job.FIRST) == ticket) {
