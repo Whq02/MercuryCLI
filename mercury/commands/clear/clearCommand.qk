@@ -12,7 +12,11 @@ function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, s
   return true
 }
 
-function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  if (focusedConnector.hasFocusedSession()) {
+    const outcome = hopIntoSession.clearFocusedSession()
+    return outcome.ok ? "done" : processSlashCommand.said("clear", "", outcome.reason, false, chatting)
+  }
   if (!fresh(chatting, clock.now())) {
     chatting.status = 1
   }

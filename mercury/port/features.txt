@@ -79,7 +79,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /update-notes · /update-notes · commands/update-notes · differs: today's bullets show their first line only
 - /submodels · /submodels · commands/submodels · differs: the picker, its keys, the effort strip and the sign-in route as today's; its catalogue rows differ (ours has no agy family, adds deepseek-flash and Amazon Bedrock, and names the key's variable)
 - /caching · /caching, ↑↓ pgup/pgdn ↵ ←→ esc · commands/caching · equal (e1b9b5126): the bottom pane under the ▔ line, the dial turned and its receipt, the page keys scrolling the card at 30 rows
-- /clear · /clear after a turn · commands/clear · equal: the transcript and the workbench card empty again, the next request carries only the new prompt
+- /clear · /clear after a turn · commands/clear · equal: the transcript and the workbench card empty again, the next request carries only the new prompt; a hosted window's /clear starts a fresh session and /sessions' full history lists the old one as cleared
 - /handoff · /handoff in a chat, before and after a prompt · commands/handoff · equal: the window sends it to the session, which answers in the conversation (nothing asked yet, the note refused or kept), and a kept note starts a fresh session
 - /crewmates · /crewmates in a chat with crewmates, ↑↓ tab esc · screen/widgets/faces/CrewView · equal: the session's crewmates listed by name with model, state, context and tokens, the Board tab ending `project · esc close`; the lanes rail's crew card as today's
 - /keys, /export · /keys, /export · commands/keys, export · equal (4456212d7): the bottom pane under the ▔ line, the cursor in the field
