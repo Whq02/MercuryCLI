@@ -1,4 +1,4 @@
-function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
+function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, plain?: bool): settingsPopup.Body uses files, shell {
   switch (request.view) {
     case "logins": return SignInFlow.body(geometry, state.now)
     case "llmhost", "cloud": return LlmHostDialog.body(geometry, state.now)
@@ -12,7 +12,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
     case "trace": return TraceView.body(state, geometry)
     case "context": return contextCommand.body(geometry)
     case "phone": return phoneCommand.body(geometry)
-    case "health": return healthCommand.body(request, geometry)
+    case "health": return healthCommand.body(request, geometry, plain ?? false)
     case "rules": return RulesView.body(request, geometry)
     case "saturn": return saturnCommand.body(request, geometry)
     case "caching": return caching.body(request, geometry)

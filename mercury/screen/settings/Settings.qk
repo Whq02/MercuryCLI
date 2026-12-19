@@ -72,7 +72,7 @@ function framed(geometry: SettingsPopupSlot.SettingsPopupPlacement): settingsPop
 
 function Settings(request: settingsPopup.SettingsPopupRequest, geometry: SettingsPopupSlot.SettingsPopupPlacement, state: AppStateStore.AppState, plain: bool): Drawn uses files, shell {
   if (request.bodyOwnsFrame) {
-    const owned = popupBodies.body(request, state, framed(geometry))
+    const owned = popupBodies.body(request, state, framed(geometry), plain)
     const shown = min(owned.rows.length, geometry.rows)
     const spot = owned.cursor
     return { rows: compositor.block(owned.rows, geometry.width, shown), cursor: spot != null && spot.row < shown ? spot : null }

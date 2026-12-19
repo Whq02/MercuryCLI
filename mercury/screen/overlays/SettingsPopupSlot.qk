@@ -21,7 +21,8 @@ function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host
     return ModelPickerPopupSlot.modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred())
   }
   const available = PopupGutter.popupWidth(host.columns, host.columns)
-  const geometry = PopupGutter.popupGeometry(host, min(request.width, available), request.rows, null, true)
+  const requested = request.view == healthCommand.VIEW ? healthCommand.frameRows(terminalRows) : request.rows
+  const geometry = PopupGutter.popupGeometry(host, min(request.width, available), requested, null, true)
   return { ...geometry, top: PopupGutter.popupTop(host, geometry.rows, centredTop(geometry.rows, terminalRows)) }
 }
 
