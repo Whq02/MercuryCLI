@@ -25,6 +25,10 @@ function call(args: string): processSlashCommand.Answer uses files, shell, scree
 }
 
 function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock {
+  if (order == "cycle") {
+    sessionAccentState.cycleSessionCritter()
+    return "done"
+  }
   if (order == "toggle") {
     const next = !sessionAccentState.isCritterShown()
     sessionAccentState.setCritterShown(next)

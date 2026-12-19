@@ -11,7 +11,7 @@ function modeBand(mode: permissionMode.PermissionMode, width: int): string[] {
 }
 
 function compact(state: AppStateStore.AppState, columns: int, rows: int): string[] {
-  const band = geometry.compactBandRows(columns, rows, state.critterShown)
+  const band = geometry.compactBandRows(columns, rows, sessionAccentState.isCritterShown())
   if (geometry.compactFrameBudget(columns, max(0, rows - band), state.busy, 0).modelRows == 0) {
     return []
   }

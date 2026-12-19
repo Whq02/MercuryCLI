@@ -86,13 +86,15 @@ function working(state: AppStateStore.AppState, width: int): string[] {
   if (state.composer.asks.length > 0) {
     return []
   }
+  const critter = state.chrome.cockpit && sessionAccentState.isCritterShown()
+  const room = critter ? max(0, width - 3 - geometry.CR_COLS) : width
   const viewed = useCrewmateView.useViewedCrewmate(state)
   if (viewed != null && width >= 1) {
-    const row = CrewmateStatusRow.CrewmateStatusRow(viewed, !state.chrome.cockpit, state.now, width, state.chrome.cockpit)
-    return state.chrome.cockpit ? [...row, color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)] : row
+    const row = CrewmateStatusRow.CrewmateStatusRow(viewed, !state.chrome.cockpit, state.now, room, state.chrome.cockpit)
+    return state.chrome.cockpit ? banded(state, row, width, critter) : row
   }
   if (!live.busy || width < 1 || useChatStatus.onlySleepToolActive(live)) {
-    return []
+    return critter && width >= 1 ? banded(state, [], width, true) : []
   }
   const theme = useMercuryTokens.theme()
   const reduced = state.motion.reducedMotion
@@ -100,8 +102,24 @@ function working(state: AppStateStore.AppState, width: int): string[] {
   if (!state.chrome.cockpit) {
     return Spinner.SpinnerWithVerb(live, theme, state.now, width, false, reduced, tail)
   }
-  const band = Spinner.textActive(live) && !reduced ? Spinner.StreamingHoldRow(live, state.now, width) : Spinner.SpinnerWithVerb(live, theme, state.now, width, true, reduced, tail)
-  return [...band, color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)]
+  const band = Spinner.textActive(live) && !reduced ? Spinner.StreamingHoldRow(live, state.now, room) : Spinner.SpinnerWithVerb(live, theme, state.now, room, true, reduced, tail)
+  return banded(state, band, width, critter)
+}
+
+function banded(state: AppStateStore.AppState, capsule: string[], width: int, critter: bool): string[] {
+  const rule = color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)
+  if (!critter) {
+    return [...capsule, rule]
+  }
+  const berth = MercuryHome.PinnedCritterBerth(state)
+  const tall = max(berth.length, capsule.length)
+  const berthTop = (tall - berth.length) / 2
+  const capsuleTop = (tall - capsule.length) / 2
+  let rows: string[] = []
+  for (let i = 0; i < tall; i += 1) {
+    rows.push(" " + glyphs.padTo(berth[i - berthTop] ?? "", geometry.CR_COLS) + " " + (capsule[i - capsuleTop] ?? ""))
+  }
+  return [...rows, rule]
 }
 
 function keyOf(list: Row[], index: int): string {
