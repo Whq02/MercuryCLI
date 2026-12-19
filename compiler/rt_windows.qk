@@ -2392,7 +2392,7 @@ function detach(h: int, command: int, env: int, parts: int, folder: int, log: in
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
   }
-  const flags = (vars == 0 ? 0x8000200 : 0x8000600) | (log == 0 ? 0 : 0x80000)
+  const flags = 0x208 | (vars == 0 ? 0 : 0x400) | (log == 0 ? 0 : 0x80000)
   const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, log == 0 ? 0 : 1, flags, vars, folder == 0 ? 0 : widen(h, folder), cell, cell + 112)
   const failed = (made & 0xffffffff) != 0 ? 0 : failure()
   if (given != 0 && vars == 0) {
