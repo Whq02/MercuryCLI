@@ -165,6 +165,14 @@ function huggingfaceKey(ctx: JobCtx): string | null uses files, shell, secrets {
   return key
 }
 
+function modalKey(ctx: JobCtx): string | null uses files, shell {
+  const key = modal.readProxyBearer(ctx.id) catch (e: hostStore.HostFailed) {
+    noteKeyRefusal(ctx.id, e.message)
+    return null
+  }
+  return key
+}
+
 function readRentingSessionRow(record: hostStore.HostRecord): RentingRow uses files, shell {
   const sessionId = record.sessionId ?? ""
   if (sessionId == "") {
@@ -495,7 +503,7 @@ function serve(ctx: JobCtx, s: Serving) uses files, shell, network, clock, rando
   if (given == null && endpoints.some(endpoint => endpoint.name == provider)) {
     provider = `pod-${uuid.randomUUID().replaceAll("-", "").slice(0, 28)}`
   }
-  const endpointKey = ctx.vendor == "huggingface" ? huggingfaceKey(ctx) : null
+  const endpointKey = ctx.vendor == "huggingface" ? huggingfaceKey(ctx) : ctx.vendor == "modal" ? modalKey(ctx) : null
   if (endpointKey != null) {
     addSecret(ctx.id, endpointKey)
   }
@@ -505,7 +513,7 @@ function serve(ctx: JobCtx, s: Serving) uses files, shell, network, clock, rando
   const dialect: string = engine == "llamacpp" ? "llamacpp" : engine == "vllm" ? "vllm" : "sglang"
   const model = recipe.model
   const name = provider
-  const managedKey = ctx.vendor == "huggingface"
+  const managedKey = ctx.vendor == "huggingface" || ctx.vendor == "modal"
   const result = llmHost.runLlmHost(question => {
     if (question.step == "servers") {
       return given ?? "__add__"

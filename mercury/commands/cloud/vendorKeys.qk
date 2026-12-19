@@ -12,7 +12,7 @@ function vendorKeyRows(): llmHost.LlmHostRow[] uses files, shell, secrets {
   return rows
 }
 
-function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked uses files, shell, clock, network, secrets {
+function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked uses files, shell, clock, network, secrets, random {
   const client = catch hostVendors.vendorClient(vendor, key, null)
   if (!client.ok) {
     return { refusal: hostVendors.failureWords(() => {
@@ -28,7 +28,7 @@ function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked 
   return { client: client.value }
 }
 
-function askVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, replaces: bool, refused: string | null): Entered | null uses files, shell, clock, network, screen, secrets {
+function askVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, replaces: bool, refused: string | null): Entered | null uses files, shell, clock, network, screen, secrets, random {
   const info = hostVendor.vendorInfo(vendor)
   const title = cloudWords.keyTitle(hostVendors.vendorLabel(vendor), info.keyWord, replaces)
   const unsaved = replaces ? cloudWords.KEY_KEPT : cloudWords.KEY_UNSAVED
@@ -63,7 +63,7 @@ function askVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk,
   return null
 }
 
-function manageVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, clock, network, screen, secrets {
+function manageVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, clock, network, screen, secrets, random {
   const signIn = hostVendor.vendorInfo(vendor).signIn
   if (signIn != null) {
     emit({ title: hostVendors.vendorLabel(vendor), words: signIn.manage })

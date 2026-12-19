@@ -42,7 +42,7 @@ function recordCluster(id: string): bool uses files, shell {
   return record?.cluster != null
 }
 
-function createHostResource(client: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses files, shell, clock, network fails hostVendors.VendorFailure {
+function createHostResource(client: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
   if (volume != null && volume.kind != "vast") {
     runpodOnly.runpodOnly(client, "Network and global volumes")
   }
@@ -71,7 +71,7 @@ function clusterFamilies(raw: runpod.RunpodClient): runpod.HostPod[] uses files,
   return families
 }
 
-function listHostResources(client: hostVendors.HostVendor, tolerant: bool): HostResources uses files, shell, clock, network fails hostVendors.VendorFailure {
+function listHostResources(client: hostVendors.HostVendor, tolerant: bool): HostResources uses files, shell, clock, network, random fails hostVendors.VendorFailure {
   const pods = hostVendors.pods(client)
   if (client.vendor != "runpod") {
     return { pods, incomplete: null }
@@ -90,7 +90,7 @@ function listHostResources(client: hostVendors.HostVendor, tolerant: bool): Host
   return { pods: [...pods.filter(pod => !families.some(family => (family.nodes ?? []).some(node => node.id == pod.id))), ...families], incomplete: null }
 }
 
-function getHostResource(client: hostVendors.HostVendor, id: string, family: runpod.HostCluster | null): runpod.HostPod uses files, shell, clock, network fails hostVendors.VendorFailure {
+function getHostResource(client: hostVendors.HostVendor, id: string, family: runpod.HostCluster | null): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
   if (family == null && !recordCluster(id)) {
     return hostVendors.get(client, id)
   }

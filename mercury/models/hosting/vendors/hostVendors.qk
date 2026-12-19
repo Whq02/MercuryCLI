@@ -6,7 +6,7 @@ type VendorFailure = hostHttp.HostCreateError | hostHttp.HostVendorHttpError | h
 
 type HostVendorCapabilities = { stop: bool, dataCenters: bool, persistentDisk: "volume" | "root" | "filesystem" | "none", managed?: bool, vm?: bool }
 
-type HostVendor = { vendor: HostVendorId, label: string, keyHelp: string, capabilities: HostVendorCapabilities, runpod?: runpod.RunpodClient, lambda?: lambda.LambdaClient, digitalocean?: digitalocean.DoClient, hyperstack?: hyperstack.HsClient, verda?: verda.VerdaClient, huggingface?: huggingface.HfClient, vast?: vast.VastClient }
+type HostVendor = { vendor: HostVendorId, label: string, keyHelp: string, capabilities: HostVendorCapabilities, runpod?: runpod.RunpodClient, lambda?: lambda.LambdaClient, digitalocean?: digitalocean.DoClient, hyperstack?: hyperstack.HsClient, verda?: verda.VerdaClient, huggingface?: huggingface.HfClient, vast?: vast.VastClient, modal?: modal.ModalClient }
 
 const HOST_VENDORS: HostVendorId[] = ["runpod", "vast", "lambda", "huggingface", "hyperstack", "verda", "digitalocean", "modal"]
 
@@ -30,7 +30,8 @@ const KEY_NOTICES: Map<string, string> = {
   huggingface: "Uses your Hugging Face sign-in (/logins huggingface)",
   hyperstack: "Adds an SSH key to the selected Hyperstack environment; creates the environment if needed. Remove the key in the console when finished.",
   verda: "Adds an SSH key and startup script to your Verda account. Remove them in the console when finished.",
-  digitalocean: "Adds an SSH key to your DigitalOcean account for new rentals. Remove it in the console when finished."
+  digitalocean: "Adds an SSH key to your DigitalOcean account for new rentals. Remove it in the console when finished.",
+  modal: modal.MODAL_KEY_NOTICE
 }
 
 function vendorLabel(vendor: HostVendorId): string {
@@ -129,8 +130,8 @@ function vendorClient(vendor: HostVendorId, key: string | null, base: string | n
   if (vendor == "vast") {
     return { vendor, label, keyHelp, capabilities: { stop: true, dataCenters: false, persistentDisk: "root" }, vast: vast.vastClient(held, base) }
   }
-  if (vendor != "runpod") {
-    fail notYet(vendor)
+  if (vendor == "modal") {
+    return { vendor, label, keyHelp, capabilities: { managed: true, stop: false, dataCenters: false, persistentDisk: "none" }, modal: modal.modalClient(held, base) }
   }
   return { vendor, label, keyHelp: hostVendor.vendorInfo(vendor).keyHelp, capabilities: { stop: true, dataCenters: true, persistentDisk: "volume" }, runpod: runpod.runpodClient(held, base) }
 }
@@ -161,6 +162,10 @@ function offers(client: HostVendor): runpod.HostOffer[] uses files, shell, netwo
   if (endpoint != null) {
     return huggingface.offers(endpoint)
   }
+  const served = client.modal
+  if (served != null) {
+    return modal.offers(served)
+  }
   const rental = client.vast
   if (rental != null) {
     return vast.offers(rental)
@@ -188,6 +193,10 @@ function shapes(client: HostVendor): runpod.HostOffer[] {
   const endpoint = client.huggingface
   if (endpoint != null) {
     return huggingface.shapes(endpoint)
+  }
+  const served = client.modal
+  if (served != null) {
+    return modal.shapes(served)
   }
   const rental = client.vast
   if (rental != null) {
@@ -218,6 +227,10 @@ function watchOffer(client: HostVendor, recipe: recipes.HostRecipe, maxPrice: fl
   if (endpoint != null) {
     return huggingface.watchOffer(endpoint, recipe, maxPrice)
   }
+  const served = client.modal
+  if (served != null) {
+    return modal.watchOffer(served, recipe, maxPrice)
+  }
   const rental = client.vast
   if (rental != null) {
     return vast.watchOffer(rental, recipe, maxPrice)
@@ -229,7 +242,7 @@ function watchOffer(client: HostVendor, recipe: recipes.HostRecipe, maxPrice: fl
   return runpod.watchOffer(runpodOf(client), recipe, maxPrice)
 }
 
-function create(client: HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses files, shell, clock, network fails VendorFailure {
+function create(client: HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses files, shell, clock, network, random fails VendorFailure {
   const droplet = client.digitalocean
   if (droplet != null) {
     return digitalocean.create(droplet, offer, publicKey, name)
@@ -246,6 +259,10 @@ function create(client: HostVendor, offer: runpod.HostOffer, publicKey: string, 
   if (endpoint != null) {
     return huggingface.create(endpoint, offer, name)
   }
+  const served = client.modal
+  if (served != null) {
+    return modal.create(served, offer, name, clock.now())
+  }
   const rental = client.vast
   if (rental != null) {
     return vast.create(rental, offer, publicKey, name, volume)
@@ -257,7 +274,7 @@ function create(client: HostVendor, offer: runpod.HostOffer, publicKey: string, 
   return runpod.create(runpodOf(client), offer, publicKey, name, volume)
 }
 
-function pods(client: HostVendor): runpod.HostPod[] uses clock, network fails VendorFailure {
+function pods(client: HostVendor): runpod.HostPod[] uses files, shell, clock, network, random fails VendorFailure {
   const droplet = client.digitalocean
   if (droplet != null) {
     return digitalocean.pods(droplet)
@@ -274,6 +291,10 @@ function pods(client: HostVendor): runpod.HostPod[] uses clock, network fails Ve
   if (endpoint != null) {
     return huggingface.pods(endpoint)
   }
+  const served = client.modal
+  if (served != null) {
+    return modal.pods(served)
+  }
   const rental = client.vast
   if (rental != null) {
     return vast.pods(rental)
@@ -285,7 +306,7 @@ function pods(client: HostVendor): runpod.HostPod[] uses clock, network fails Ve
   return runpod.pods(runpodOf(client))
 }
 
-function get(client: HostVendor, id: string): runpod.HostPod uses clock, network fails VendorFailure {
+function get(client: HostVendor, id: string): runpod.HostPod uses files, shell, clock, network, random fails VendorFailure {
   const droplet = client.digitalocean
   if (droplet != null) {
     return digitalocean.get(droplet, id)
@@ -302,6 +323,10 @@ function get(client: HostVendor, id: string): runpod.HostPod uses clock, network
   if (endpoint != null) {
     return huggingface.get(endpoint, id)
   }
+  const served = client.modal
+  if (served != null) {
+    return modal.get(served, id)
+  }
   const rental = client.vast
   if (rental != null) {
     return vast.get(rental, id)
@@ -313,7 +338,7 @@ function get(client: HostVendor, id: string): runpod.HostPod uses clock, network
   return runpod.get(runpodOf(client), id)
 }
 
-function stop(client: HostVendor, id: string): runpod.HostPod uses clock, network fails VendorFailure {
+function stop(client: HostVendor, id: string): runpod.HostPod uses files, shell, clock, network, random fails VendorFailure {
   const droplet = client.digitalocean
   if (droplet != null) {
     return digitalocean.stop(droplet, id)
@@ -329,6 +354,10 @@ function stop(client: HostVendor, id: string): runpod.HostPod uses clock, networ
   const endpoint = client.huggingface
   if (endpoint != null) {
     return huggingface.stop(endpoint, id)
+  }
+  const served = client.modal
+  if (served != null) {
+    return modal.stop(served, id)
   }
   const rental = client.vast
   if (rental != null) {
@@ -362,6 +391,11 @@ function terminate(client: HostVendor, id: string, readOnly: hostRetry.HostReadO
     huggingface.terminate(endpoint, id, readOnly)
     return
   }
+  const served = client.modal
+  if (served != null) {
+    modal.terminate(served, id, readOnly)
+    return
+  }
   const rental = client.vast
   if (rental != null) {
     vast.terminate(rental, id, readOnly)
@@ -375,7 +409,7 @@ function terminate(client: HostVendor, id: string, readOnly: hostRetry.HostReadO
   runpod.terminate(runpodOf(client), id)
 }
 
-function logs(client: HostVendor, id: string, strict: bool): string uses clock, network fails VendorFailure {
+function logs(client: HostVendor, id: string, strict: bool): string uses files, shell, clock, network, random fails VendorFailure {
   const droplet = client.digitalocean
   if (droplet != null) {
     return digitalocean.logs(droplet, id)
@@ -391,6 +425,10 @@ function logs(client: HostVendor, id: string, strict: bool): string uses clock, 
   const endpoint = client.huggingface
   if (endpoint != null) {
     return huggingface.logs(endpoint, id)
+  }
+  const served = client.modal
+  if (served != null) {
+    return modal.logs(served, id)
   }
   const rental = client.vast
   if (rental != null) {
@@ -419,6 +457,10 @@ function rateLimitPolicy(client: HostVendor): string | null {
   const endpoint = client.huggingface
   if (endpoint != null) {
     return huggingface.rateLimitPolicy(endpoint)
+  }
+  const served = client.modal
+  if (served != null) {
+    return modal.rateLimitPolicy(served)
   }
   const rental = client.vast
   if (rental != null) {
@@ -449,6 +491,10 @@ function offersNote(client: HostVendor): string {
   if (droplet != null) {
     return digitalocean.offersNote(droplet)
   }
+  const served = client.modal
+  if (served != null) {
+    return modal.offersNote(served)
+  }
   const rental = client.vast
   if (rental != null) {
     return vast.offersNote(rental)
@@ -457,10 +503,14 @@ function offersNote(client: HostVendor): string {
   return vm != null ? lambda.offersNote(vm) : ""
 }
 
-function resume(client: HostVendor, id: string): runpod.HostPod uses clock, network fails VendorFailure {
+function resume(client: HostVendor, id: string): runpod.HostPod uses files, shell, clock, network, random fails VendorFailure {
   const endpoint = client.huggingface
   if (endpoint != null) {
     return huggingface.resume(endpoint, id)
+  }
+  const served = client.modal
+  if (served != null) {
+    return modal.resume(served, id)
   }
   fail hostStore.HostFailed { message: `${client.label} has no resume operation.` }
 }
@@ -470,7 +520,7 @@ function keptWords(client: HostVendor, pod: runpod.HostPod): string | null {
 }
 
 function stateWords(client: HostVendor, pod: runpod.HostPod): string | null {
-  return client.huggingface != null ? huggingface.stateWords(pod.status, pod.cost).words : null
+  return client.huggingface != null ? huggingface.stateWords(pod.status, pod.cost).words : client.modal != null ? modal.stateWords(pod.status, pod.cost).words : null
 }
 
 function paidRow(client: HostVendor, pod: runpod.HostPod, now: int): string | null {
@@ -502,10 +552,15 @@ function failureStatus(failed: () => void fails VendorFailure): int | null {
 
 type ManagedEndpoint = { pod: runpod.HostPod, baseUrl: string | null }
 
-function managedEndpoint(client: HostVendor, id: string): ManagedEndpoint uses clock, network fails VendorFailure {
+function managedEndpoint(client: HostVendor, id: string): ManagedEndpoint uses files, shell, clock, network, random fails VendorFailure {
   const hf = client.huggingface
   if (hf != null) {
     const read = huggingface.managedEndpoint(hf, id)
+    return { pod: read.pod, baseUrl: read.baseUrl }
+  }
+  const served = client.modal
+  if (served != null) {
+    const read = modal.managedEndpoint(served, id)
     return { pod: read.pod, baseUrl: read.baseUrl }
   }
   fail hostStore.HostFailed { message: "The managed provider has no readiness reader." }
