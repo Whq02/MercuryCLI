@@ -19,7 +19,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "permission-posture", label: "Sovereign mode", run: () => sovereignMode() },
     { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
     { id: "image-decode", label: "Inline image decode", run: () => imageDecode() },
-    healthReport.waitsFor("agent-definitions", "Agent definitions", "crew/agents/loadAgentsDir.ts"),
+    { id: "agent-definitions", label: "Agent definitions", run: () => agentDefinitions() },
     healthReport.waitsFor("seats", "Seats", "daemon/switchboard-capacity/seatCeiling.ts"),
     healthReport.waitsFor("swarm", "Swarm", "crew/board/swarmChat.ts"),
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
@@ -366,6 +366,27 @@ function archiveForeignRecords(home: string, archiveDest: string): healthCertCor
 function foreignRecordsGone(home: string): healthCertCore.RemedyOutcome uses files, shell {
   const after = knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION)
   return after.foreign.length == 0 ? { ok: true, note: "no foreign-harness artifacts remain" } : { ok: false, note: `still foreign: ${after.foreign.map(a => a.rel).join(", ")}` }
+}
+
+function agentDefinitions(): healthReport.CheckResult uses files, shell {
+  const style = filesPath.style()
+  const parts = [describeAgentDir("user", paths.join(style, envUtils.getMercuryHome() ?? "", "agents")), describeAgentDir("project", projectConfig.projectLocalPath(processState.getOriginalCwd(), "agents"))]
+  return { status: "info", evidence: `${parts.join(" \u{b7} ")} \u{2014} files on disk; a nameless .md is a reference document, so the loaded roster (${product.binaryName()} roster) can be smaller` }
+}
+
+function describeAgentDir(label: string, dir: string): string uses files {
+  try {
+    return `${label} ${files.list(dir).filter(entry => entry.name.endsWith(".md")).length} .md file(s)`
+  } catch (e: files.NotFound) {
+    return `${label} dir absent`
+  } catch (e: files.Denied) {
+    let folder = false
+    try {
+      folder = files.stat(dir).kind == "folder"
+    } catch {
+    }
+    return folder ? `${label} dir unreadable (EACCES: permission denied, scandir '${dir}')` : `${label} dir absent`
+  }
 }
 
 function configFields(): healthReport.CheckResult uses files, shell {
