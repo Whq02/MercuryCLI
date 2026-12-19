@@ -6,14 +6,6 @@
   "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
   "files": [
     {
-      "file": "mercury_native.linux-x64.node",
-      "sha256": "7516096fd280cb8751153c6c64761002c1936833758626f7540202629b3c8ae1",
-      "packs": [
-        "tty",
-        "embed"
-      ]
-    },
-    {
       "file": "mercury_native_voice.linux-x64.node",
       "sha256": "6f933c406dd922d884c5dc3c7106b2b8f5bcd279b27ff0152120439ec39d5d6a",
       "packs": [
@@ -29,18 +21,6 @@
     }
   ],
   "packs": {
-    "tty": {
-      "version": "0.1.0"
-    },
-    "embed": {
-      "version": "0.1.0",
-      "engine": {
-        "name": "gguf-bert",
-        "version": "1.0.0"
-      },
-      "cpuFloor": "x86-64 with AVX2, FMA and F16C",
-      "gpu": "none"
-    },
     "voice": {
       "version": "0.2.0"
     },
@@ -396,6 +376,6 @@
       "license": "MIT OR Apache-2.0"
     }
   ],
-  "fileCount": 123,
-  "treeDigest": "429074911de55f3a6be97f5adf004647cf420f15792811b99e756f1e1084e576"
+  "fileCount": 122,
+  "treeDigest": "833830bea3c3401a8f33b5181502db1c77b2e3ae8ca4012023087190d3cbd62d"
 }

@@ -95,7 +95,7 @@ function historicalMark(names: int, latest: int): string {
   return ` [historical \u{2014} names beta.${names}; the library's latest cycle is beta.${latest}; not a current obligation]`
 }
 
-function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int, dir: string, semantic: bool): Map<string, ChannelHit> uses files, shell {
+function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int, dir: string, semantic: bool): Map<string, ChannelHit> uses files, shell, clock {
   let scores: Map<string, ChannelHit> = new Map()
   if (text.trim() == "") {
     return scores
@@ -117,7 +117,7 @@ function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int
   return scores
 }
 
-function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], now: int, dir: string): Map<string, float> uses files, shell {
+function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], now: int, dir: string): Map<string, float> uses files, shell, clock {
   let words: Map<string, float> = new Map()
   let meaning: Map<string, float> = new Map()
   for (const chunk of [...new Set(chunks)]) {
@@ -156,7 +156,7 @@ function byScore(a: StartScored, b: StartScored): int {
   return a.candidate.lookup.id < b.candidate.lookup.id ? -1 : a.candidate.lookup.id > b.candidate.lookup.id ? 1 : 0
 }
 
-function chooseAtStart(candidates: StartCandidate[], chunks: string[], limit: int, pinnedChars: int, now: int, prompt: string): StartChoice uses files, shell {
+function chooseAtStart(candidates: StartCandidate[], chunks: string[], limit: int, pinnedChars: int, now: int, prompt: string): StartChoice uses files, shell, clock {
   const pool = candidates.map(candidate => candidate.lookup)
   const dir = mnemePaths.mnemeLibraryDir() ?? ""
   const promptHits = taskChannel(prompt, pool, now, dir, true)
@@ -278,7 +278,7 @@ function memoryAtStartRowWords(status: MemoryAtStartStatus): string {
   return `${pins == null ? "" : `${pins} and `}${rodeWords(status, "note")} loaded${pending}`
 }
 
-function composeMemoryAtStart(prompt: string, sessionId: string, root: string, now: int): string | null uses files, shell {
+function composeMemoryAtStart(prompt: string, sessionId: string, root: string, now: int): string | null uses files, shell, clock {
   if (!mnemePaths.isMnemeEnabled()) {
     return null
   }

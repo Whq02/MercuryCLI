@@ -6,14 +6,6 @@
   "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
   "files": [
     {
-      "file": "mercury_native.win32-x64.node",
-      "sha256": "2b52ac85e2f42f5d25340c738fcd5b1755d41452ceeb03593a72e67795c6454e",
-      "packs": [
-        "tty",
-        "embed"
-      ]
-    },
-    {
       "file": "mercury_native_voice.win32-x64.node",
       "sha256": "006edd42e5a1109a76f3e45a1b6d45e252a7ce3327058b82598420492ed5bb47",
       "packs": [
@@ -29,18 +21,6 @@
     }
   ],
   "packs": {
-    "tty": {
-      "version": "0.1.0"
-    },
-    "embed": {
-      "version": "0.1.0",
-      "engine": {
-        "name": "gguf-bert",
-        "version": "1.0.0"
-      },
-      "cpuFloor": "x86-64 with AVX2, FMA and F16C",
-      "gpu": "none"
-    },
     "voice": {
       "version": "0.2.0"
     },
@@ -491,6 +471,6 @@
       "license": "MIT"
     }
   ],
-  "fileCount": 158,
-  "treeDigest": "afc952b50a0817ff0f1e14de68da99c74722754bec1b0219fff1bb55d8ff9627"
+  "fileCount": 157,
+  "treeDigest": "7c1284edf268750ba310e3a4eb51439b7fc9747480a8dbda18614a56062dcbce"
 }

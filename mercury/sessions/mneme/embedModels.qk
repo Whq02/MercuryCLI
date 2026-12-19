@@ -126,15 +126,9 @@ function checkEmbedModel(pin: EmbedModelPin, dir: string | null = null, digest: 
 }
 
 function describeSemanticReadiness(): SemanticReadiness uses files, shell {
-  nativeLoader.resolve("embed") catch (e: nativeLoader.NativeRefusal) {
-    return { state: "word-only", words: WORD_MATCH_ONLY_WORDS, note: e.note }
-  }
   const checked = checkEmbedModel(resolveEmbedModelPin())
   if (checked.state != "present") {
     return { state: "word-only", words: WORD_MATCH_ONLY_WORDS, note: checked.note }
-  }
-  if (optionalAdapters.installedOptionalAdapter("node") == null) {
-    return { state: "word-only", words: WORD_MATCH_ONLY_WORDS, note: "the bundled Node.js runtime is missing" }
   }
   return { state: "ok", road: "local", model: checked.name, path: checked.path, dimension: checked.dimension }
 }

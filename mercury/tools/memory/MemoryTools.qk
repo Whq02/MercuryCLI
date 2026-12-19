@@ -124,14 +124,7 @@ function prepareRecall() uses files, shell, network, clock, screen {
       screen.print(line)
     }
     optionalAdapters.ensureCarried("bge-base-en") catch { return }
-  } else if (checked.state != "present") {
-    return
   }
-  const line = optionalAdapters.fetchLine("node")
-  if (line != null) {
-    screen.print(line)
-  }
-  nativeLoader.prepare() catch {}
 }
 
 function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, network, screen {

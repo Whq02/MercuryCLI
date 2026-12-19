@@ -59,40 +59,24 @@ function embedIndexBuilding(dir: string): bool uses files {
   return buildingNow(indexPath(dir))
 }
 
-function loadEmbedIndexEngine(): LoadedEngine | null uses files, shell {
+function loadEmbedIndexEngine(): LoadedEngine | null uses files, shell, clock {
   const ready = embedModels.describeSemanticReadiness()
   if (ready.state != "ok") {
     return null
   }
-  const result = embedWorker.encode(ready.path, { texts: [], query: false }) catch {
+  const result = embedWorker.encode(ready.path, [], false) catch {
     return null
   }
-  const dimension = wirecore.number(result, "dimension")
+  const dimension = result.dimension
   return dimension > 0 ? { path: ready.path, model: ready.model, dimension } : null
 }
 
-function embedTexts(engine: LoadedEngine, texts: string[], isQuery: bool): float[][] uses files, shell fails embedWorker.EmbedFailed {
-  const result = embedWorker.encode(engine.path, { texts, query: isQuery })
-  const rows = wirecore.list(result, "rows")
-  if (rows.length != texts.length || wirecore.number(result, "dimension") != engine.dimension) {
+function embedTexts(engine: LoadedEngine, texts: string[], isQuery: bool): float[][] uses files, shell, clock fails embedWorker.EmbedFailed {
+  const result = embedWorker.encode(engine.path, texts, isQuery)
+  if (result.dimension != engine.dimension || result.rows.length != texts.length) {
     fail embedWorker.EmbedFailed { note: "embedding dimension mismatch" }
   }
-  let output: float[][] = []
-  for (const row of rows) {
-    if (row == null || row.kind != "list" || row.list.length != engine.dimension) {
-      fail embedWorker.EmbedFailed { note: "embedding dimension mismatch" }
-    }
-    let v: float[] = []
-    for (const value of row.list) {
-      const number = numberOf(value)
-      if (number == null) {
-        fail embedWorker.EmbedFailed { note: "embedding engine returned a non-numeric value" }
-      }
-      v.push(number)
-    }
-    output.push(v)
-  }
-  return output
+  return result.rows
 }
 
 function roundVector(v: float[]): float[] {
@@ -111,7 +95,7 @@ function byKey(a: EmbeddingIndexRow, b: EmbeddingIndexRow): int {
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
 }
 
-function searchEmbedIndex(query: string, index: EmbeddingIndexFile, engineStatus: EngineStatus, limit: int): EmbedSearchRow[] uses files, shell {
+function searchEmbedIndex(query: string, index: EmbeddingIndexFile, engineStatus: EngineStatus, limit: int): EmbedSearchRow[] uses files, shell, clock {
   const load = loadEmbedIndexEngine()
   if (load == null || engineStatus.state != "ok" || index.model != load.model || index.dimension != load.dimension) {
     return []
@@ -150,7 +134,7 @@ function embedIndexOffNote(): string uses files, shell {
   return ready.state == "word-only" ? ready.note : "the model is present but the engine refused it"
 }
 
-function embedIndexEngineStatus(): EngineStatus uses files, shell {
+function embedIndexEngineStatus(): EngineStatus uses files, shell, clock {
   const load = loadEmbedIndexEngine()
   return load == null ? { state: "off", note: embedIndexOffNote() } : { state: "ok", model: load.model, dimension: load.dimension }
 }
