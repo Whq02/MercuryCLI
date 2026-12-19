@@ -943,7 +943,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
   const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && list[index - 1].kind != "command"))
-  const continuation = isAssistantContinuationRow(list, index)
+  const plated = !isAssistantContinuationRow(list, index) && state.transcript.frozen < 0
   let body: string[] = []
   let under: string[] = []
   let header = ""
@@ -978,7 +978,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       if (row.live) {
         body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
       } else {
-        const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+        const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
         body = AssistantTextMessage.AssistantTextMessage(theme, tok, row.text, plate, state.faultFacts, state.model, verbose, state.crewmatePlate != null, width)
         skip = wrap.width(plate)
         if (verbose) {
@@ -987,7 +987,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       }
     }
     case "call": {
-      const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       const asked = row.result == null && state.composer.asks.some(ask => ask.callId == dialog.idOf(row.call))
       body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null }, plate, expanded, width)
       skip = wrap.width(plate) + 2
@@ -999,11 +999,11 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       }
     }
     case "crewgroup": {
-      const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       body = GroupedToolUseContent.GroupedToolUseContent(tok, theme, row.members.map(member => ({ call: member.call, result: member.result, facts: crewmateOfCall(state, dialog.idOf(member.call)), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
     }
     case "group": {
-      const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, now, width)
       clickable = !verbose
       skip = wrap.width(plate) + 2
@@ -1022,7 +1022,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "view":
       body = MessageResponse.MessageResponse(row.text.trimEnd(), width, 0)
     case "fault": {
-      const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       body = AssistantTextMessage.AssistantTextMessage(theme, tok, row.text, plate, state.faultFacts, state.model, expanded, state.crewmatePlate != null, width)
       skip = wrap.width(plate)
     }
