@@ -121,12 +121,14 @@ function classifyPrompt(raw: string): Classified {
   return { mode: "plain", text: displayTags.stripDisplayTagsAllowEmpty(trimmed) }
 }
 
-function lastPromptText(sent: string[]): string | null {
-  if (sent.length == 0) {
-    return null
+function lastPromptText(records: dialog.Turn[]): string | null {
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const rows = turnPromptRows(records[i], i, 0)
+    if (rows.length > 0) {
+      return rows[rows.length - 1].text
+    }
   }
-  const classified = typedLine(sent[sent.length - 1])
-  return classified.text == "" ? "(no prompt text)" : classified.text
+  return null
 }
 
 type PromptRow = { kind: "prompt", key: string, n: int, at: int, mode: PromptMode, firstLine: string, text: string, lines: int, chars: int, queued: bool }
@@ -246,20 +248,27 @@ function promptRow(n: int, key: string, at: int, raw: string, queued: bool): Pro
   return { kind: "prompt", key, n, at, mode: classified.mode, firstLine: firstLineOf(body), text: body, lines: max(1, lineCount(body)), chars: body.length, queued }
 }
 
+function turnPromptRows(turn: dialog.Turn, index: int, from: int): PromptRow[] {
+  let rows: PromptRow[] = []
+  if (turn.role != "user") {
+    return rows
+  }
+  for (const m of userMessages(turn, index)) {
+    const drained = drainedPromptTextOf(m.parts)
+    if (drained != null) {
+      rows.push(promptRow(from + rows.length + 1, `prompt:${m.id}`, m.at, drained, false))
+    } else if (RewindPicker.selectableUserMessagesFilter({ role: "user", parts: m.parts, id: m.id })) {
+      rows.push(promptRow(from + rows.length + 1, `prompt:${m.id}`, m.at, joinedText(m.parts), false))
+    }
+  }
+  return rows
+}
+
 function promptRows(records: dialog.Turn[], queued: string[]): PromptRow[] {
   let rows: PromptRow[] = []
   for (let i = 0; i < records.length; i += 1) {
-    const turn = records[i]
-    if (turn.role != "user") {
-      continue
-    }
-    for (const m of userMessages(turn, i)) {
-      const drained = drainedPromptTextOf(m.parts)
-      if (drained != null) {
-        rows.push(promptRow(rows.length + 1, `prompt:${m.id}`, m.at, drained, false))
-      } else if (RewindPicker.selectableUserMessagesFilter({ role: "user", parts: m.parts, id: m.id })) {
-        rows.push(promptRow(rows.length + 1, `prompt:${m.id}`, m.at, joinedText(m.parts), false))
-      }
+    for (const row of turnPromptRows(records[i], i, rows.length)) {
+      rows.push(row)
     }
   }
   for (let i = 0; i < queued.length; i += 1) {

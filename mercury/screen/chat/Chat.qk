@@ -178,7 +178,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive())) {
       useAgentNeedsYou.turnBegan()
       const wasBusy = chat.readAppState(state => state.busy)
-      chat.began(words, act.kind == "submit", act.kind == "board", clock.now())
+      chat.began(words, act.kind == "board", clock.now())
       if (!wasBusy) {
         const tip = tipScheduler.turnTip(clock.now())
         chat.setAppState(state => ({ ...state, live: { ...state.live, tip } }))
@@ -530,7 +530,6 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.history = past.history
   state.fold = past.fold
   state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
-  state.sent = transcriptReader.sent(record).filter(line => !crew.posted(line))
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
   state.composer.hasUsedStash = globalConfig.hasUsedStash()
   state.composer.hasUsedBackslashReturn = globalConfig.getGlobalConfig().hasUsedBackslashReturn == true
