@@ -1,6 +1,6 @@
 const LIMIT = 100000
 
-type Refused = { why: string }
+type Refused = { why: string, modelWhy?: string }
 
 type Withheld = { tool: string, rule: permissions.PermissionRule }
 
@@ -152,8 +152,10 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
         const validate = t.validateInput
         if (validate != null) {
           const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history, program })
-          if (invalid != "") {
-            return dialog.result(part.id, cut(prompts.toolUseError(invalid)), true)
+          const original = typeof invalid == "string" ? invalid : invalid.today
+          if (original != "") {
+            const modelText = typeof invalid == "string" ? null : cut(prompts.toolUseError(invalid.text))
+            return dialog.result(part.id, cut(prompts.toolUseError(original)), true, modelText)
           }
         }
         const seen = observable(t.name, checked.value, seat)
@@ -248,7 +250,8 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use, keeps: ((given: 
     return answer
   } catch (e: Refused) {
     crewmateWatch.toolEnded(use.seat, t.name, clock.now())
-    return dialog.result(use.id, cut(prompts.toolUseError(e.why)), true)
+    const modelText = e.modelWhy == null ? null : cut(prompts.toolUseError(e.modelWhy))
+    return dialog.result(use.id, cut(prompts.toolUseError(e.why)), true, modelText)
   }
 }
 
