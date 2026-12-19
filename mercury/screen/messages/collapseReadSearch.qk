@@ -155,20 +155,25 @@ function flush(mut out: Messages.Row[], mut open: OpenGroup) {
   open = emptyGroup()
 }
 
-function collapseReadSearchGroups(rows: Messages.Row[]): Messages.Row[] {
+function collapseReadSearchGroups(rows: Messages.Row[], unblockedTurn: bool): Messages.Row[] {
   let out: Messages.Row[] = []
   let open = emptyGroup()
-  let activeBatches = new Set<int>()
-  for (const row of rows) {
-    if (row.kind == "call" && row.running && row.call.kind == "call" && row.call.name == "Bash") {
-      activeBatches.add(row.at ?? -1)
+  let activeFrom = rows.length
+  if (unblockedTurn) {
+    while (activeFrom > 0) {
+      const prior = rows[activeFrom - 1]
+      if (prior.kind == "prompt" && prior.drained != true) {
+        break
+      }
+      activeFrom -= 1
     }
   }
-  for (const row of rows) {
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]
     if (row.kind == "call") {
       const call = row.call
       const info = call.kind == "call" ? getToolSearchOrReadInfo(call.name, toolViewsRegistry.parsed(call.text)) : notCollapsible()
-      const activeBatch = info.isBashCommand && activeBatches.has(row.at ?? -1)
+      const activeBatch = info.isBashCommand && index >= activeFrom
       if (info.isCollapsible && row.result == null && !row.running && !activeBatch) {
         flush(out, open)
         out.push(row)
