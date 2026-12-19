@@ -757,7 +757,12 @@ door function providerFamilyPresences(families: string[], model: string): Provid
     }
     if (id == "openrouter") {
       const group = accountSlots.familySlotGroup(id)
-      presence.slots = (group?.slots ?? []).map(slot => ({ kind: slot.kind, kindLabel: slot.kindLabel, words: shownIdentityWords(id, slot.identity, shown, group?.identity ?? ""), stateNote: slot.stateNote, active: slot.active }))
+      const observed = openrouterUsageState.openrouterObservedKeyUsage()
+      presence.slots = (group?.slots ?? []).map(slot => {
+        const source = slot.kind == "oauth" ? "oauth" : slot.envPinned ? "env" : "stored"
+        const note = observed.errorSource == source ? observed.lastError : null
+        return { kind: slot.kind, kindLabel: slot.kindLabel, words: shownIdentityWords(id, slot.identity, shown, group?.identity ?? ""), stateNote: slot.stateNote ?? note, active: slot.active }
+      })
     }
     presences.push(presence)
   }
@@ -794,7 +799,9 @@ function refreshFamilyUsage(family: string | null, model: string, reason: anthro
   const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
   let lanes = false
   if (reason != "open" || family == "openrouter") {
-    lanes = openrouterUsageState.refreshOpenrouterKeyUsage(force, clock.now()) != null || lanes
+    const previous = openrouterUsageState.lastAttempt()
+    const credit = openrouterUsageState.refreshOpenrouterKeyUsage(force, clock.now())
+    lanes = credit != null || previous != openrouterUsageState.lastAttempt() || lanes
   }
   if (reason != "open" || family == "zai") {
     lanes = zaiUsageState.refreshZaiQuota(force) != null || lanes
