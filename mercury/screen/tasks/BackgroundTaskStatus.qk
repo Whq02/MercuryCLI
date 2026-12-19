@@ -1,20 +1,15 @@
-function manageable(seats: helmLanesModelTypes.CrewSeat[]): pillLabel.PillTask[] {
+function manageable(): pillLabel.PillTask[] {
   let found: pillLabel.PillTask[] = []
   for (const shell of shellTaskState.all()) {
     if ((shell.status == "running" || shell.status == "starting") && shell.backgrounded) {
       found.push({ type: "local_bash", kind: shell.pump && shell.timeout == 0 ? "monitor" : null })
     }
   }
-  for (const facts of crewFacts.crewmatesOf(seats)) {
-    if (facts.running) {
-      found.push({ type: "local_agent" })
-    }
-  }
   return found
 }
 
-function BackgroundTaskStatus(seats: helmLanesModelTypes.CrewSeat[]): string {
-  const tasks = manageable(seats)
+function BackgroundTaskStatus(): string {
+  const tasks = manageable()
   if (tasks.length == 0) {
     return ""
   }

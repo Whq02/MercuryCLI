@@ -43,7 +43,7 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   const noticeStands = !noticeYields && (noticeText != "" || noticeBlock.length > 0)
   const vimInsert = c.vim.enabled && c.vim.mode == "INSERT"
   const pr = facts.prStatus
-  const tasksPill = BackgroundTaskStatus.BackgroundTaskStatus(facts.seats)
+  const tasksPill = BackgroundTaskStatus.BackgroundTaskStatus()
   const primaryBits = (facts.permissionMode != "default" ? 1 : 0) + (tasksPill != "" ? 1 : 0)
   const prBadge = pr != null && primaryBits < 2 && (primaryBits == 0 || columns >= 80) ? footerLeftSideView.PrBadge(pr, messagesMarkdown.linksOn()) : ""
   return footerLeftSideView.footerClusterOf({
