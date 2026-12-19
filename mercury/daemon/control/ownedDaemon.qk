@@ -99,7 +99,7 @@ function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: b
     start[0] = script
   }
   try {
-    const pid = shell.detach(`cd ${shellQuote.quote([projectDir])} && exec ${shellQuote.quote(start.concat(["daemon", "run", projectDir]))} >>${shellQuote.quote([logPath])} 2>&1`, { env })
+    const pid = shell.detach(`cd ${shellQuote.quote([projectDir])} && exec ${shellQuote.quote(start.concat(["daemon", "run", projectDir]))} >>${shellQuote.quote([logPath])} 2>&1`, { env, secrets: shell.secrets().filter(name => !without.includes(name)) })
     return { ok: true, pid, logPath, logOffset, refusal: "", detail: "" }
   } catch (e: shell.NotStarted) {
     return { ok: false, pid: 0, logPath, logOffset, refusal: "spawn-error", detail: `could not start the daemon process (${shell.program()})` }

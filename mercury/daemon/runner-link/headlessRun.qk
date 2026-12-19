@@ -160,6 +160,6 @@ function spawnRunnerChild(spec: RunnerChildSpec, respawn: bool): RunnerChild use
   invocation.env.set(WORKER_PARENT_PID_ENV, `${shell.self()}`)
   invocation.env.set(SPAWNED_BY_ENV, `daemon-${spec.role.toLowerCase()}:${spec.agentId}#${shell.self()}`)
   envStamps.stampSpawnReceipt(invocation.env, [WORKER_PARENT_PID_ENV, SPAWNED_BY_ENV])
-  const child = shell.start(commandLine(invocation.argv, spec.cwd), { env: invocation.env })
+  const child = shell.start(commandLine(invocation.argv, spec.cwd), { env: invocation.env, secrets: shell.secrets().filter(name => !spec.stripEnv.includes(name)) })
   return { child, pid: shell.pid(child), argv: invocation.argv, env: invocation.env, capabilities: invocation.capabilities }
 }
