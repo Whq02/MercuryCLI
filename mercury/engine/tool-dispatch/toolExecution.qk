@@ -103,34 +103,34 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   for (const tool of offered) {
     names.push(tool.name)
   }
-  const named = tool.findToolByName(tools.records(names), part.name)
+  const named = tool.findToolByName(tools.records(names), dialog.nameOf(part))
   if (named == null) {
-    return dialog.result(part.id, prompts.toolUseError(unknownToolWords(part.name, offered, history)), true)
+    return dialog.result(dialog.idOf(part), prompts.toolUseError(unknownToolWords(dialog.nameOf(part), offered, history)), true)
   }
   const owner = resolveOwner.processOwnerForLane(seat)
   const started = clock.now()
-  effectObserver.observeToolStart({ owner, toolName: named.name, toolUseId: part.id })
-  let result = dialog.result(part.id, prompts.interrupted(part.name), true)
-  const call = spawn tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
+  effectObserver.observeToolStart({ owner, toolName: named.name, toolUseId: dialog.idOf(part) })
+  let result = dialog.result(dialog.idOf(part), prompts.interrupted(dialog.nameOf(part)), true)
+  const call = spawn tools.invoke(named.name == dialog.nameOf(part) ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
   try {
     result = await call
   } catch (e: Interrupted) {
-    result = dialog.result(part.id, prompts.interrupted(part.name), true)
+    result = dialog.result(dialog.idOf(part), prompts.interrupted(dialog.nameOf(part)), true)
   } catch (e: Fault) {
-    result = dialog.result(part.id, prompts.toolUseError(`${e.what} at ${e.at}`), true)
+    result = dialog.result(dialog.idOf(part), prompts.toolUseError(`${e.what} at ${e.at}`), true)
   }
   if (result.kind == "result" && !result.failed && result.effect?.outcome == "failed") {
     result = { ...result, failed: true }
   }
   invocationTrace.emitInvocationTrace(manifest.deriveCapabilityDescriptor(toolSearchCall.capabilityToolOf(named, model)), { durationMs: clock.now() - started, ok: result.kind == "result" && !result.failed })
-  result = toolResultStorage.processToolResult(result, named.name, named.maxResultSizeChars ?? toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS, model, resultRoom.shareFor(seat, part.id))
+  result = toolResultStorage.processToolResult(result, named.name, named.maxResultSizeChars ?? toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS, model, resultRoom.shareFor(seat, dialog.idOf(part)))
   if (result.kind == "result") {
-    resultRoom.settle(seat, part.id, resultRoom.tokensOfResultText(result.text))
+    resultRoom.settle(seat, dialog.idOf(part), resultRoom.tokensOfResultText(result.text))
   }
   const effect = result.kind == "result" ? result.effect ?? null : null
   const data = result.kind == "result" ? result.toolUseResult ?? null : null
   const shell = named.name == BashTool.TOOL.name || named.name == "PowerShell"
-  const terminal: effectObserver.ToolTerminalEvent = { owner, toolName: named.name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed, durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) }
+  const terminal: effectObserver.ToolTerminalEvent = { owner, toolName: named.name, toolUseId: dialog.idOf(part), input: wirecore.parse(dialog.textOf(part)), ok: result.kind == "result" && !result.failed, durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) }
   const outcome = shell ? shellOutcomeOf(data) : null
   if (outcome != null) {
     terminal.shellOutcome = outcome
@@ -141,7 +141,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   }
   effectObserver.observeToolTerminal(terminal)
   if (seat == "") {
-    noteCallSettled(part.id, named.name, result.kind == "result" && !result.failed)
+    noteCallSettled(dialog.idOf(part), named.name, result.kind == "result" && !result.failed)
   }
   return result
 }
