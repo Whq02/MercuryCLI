@@ -496,9 +496,9 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
     return { kind: "new", record: "", dir: "" }
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
-  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   ensureDaemon.ensureAtBoot()
   let f = start(clock.now(), false)
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   let window = Chat.windowDefaults()
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
