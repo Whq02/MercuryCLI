@@ -22,21 +22,28 @@ type DialogState = {
   props: MercuryModelPicker.Props | null,
   pickerStep: string,
   legend: string,
-  line: string
+  line: string,
+  face: HostDialogFace
 }
+
+type HostDialogFace = { reading: string, ended: string, searching: string, refresh: string }
 
 type Taken = { answered: bool, answer: string | null, stopped: bool, query: string, typedAt: int }
 
 type ListRows = { models: modelPickerChoice.ModelChoice[], headings: Map<string, modelPickerGroups.ProviderHeading>, groups: string[], folded: string[] }
 
-let hosting: DialogState = fresh()
+let hosting: DialogState = fresh(llmHostFace())
 
-function fresh(): DialogState {
-  return { question: null, history: [], result: null, value: "", chosen: null, query: "", typedAt: 0, logOffset: 0, host: null, answer: null, answered: false, stopped: false, shown: "", picker: null, props: null, pickerStep: "", legend: "", line: "" }
+function llmHostFace(): HostDialogFace {
+  return { reading: READING, ended: llmhostWords.word("ended"), searching: llmhostWords.word("listSearching"), refresh: llmhostWords.word("listRefresh") }
 }
 
-door function begin() {
-  hosting = fresh()
+function fresh(face: HostDialogFace): DialogState {
+  return { question: null, history: [], result: null, value: "", chosen: null, query: "", typedAt: 0, logOffset: 0, host: null, answer: null, answered: false, stopped: false, shown: "", picker: null, props: null, pickerStep: "", legend: "", line: "", face }
+}
+
+door function begin(face: HostDialogFace) {
+  hosting = fresh(face)
 }
 
 function rowMatches(row: llmHost.LlmHostRow, query: string): bool {
@@ -105,18 +112,18 @@ function exitWords(host: llmHost.LlmHostHost | null): string {
   return active ? host?.status == "WATCHING" ? "esc closes \u{b7} watch continues" : "esc closes \u{b7} billing continues" : "esc closes"
 }
 
-function listProps(question: llmHost.LlmHostQuestion, list: llmHost.LlmHostList, query: string, host: llmHost.LlmHostHost | null, geometry: settingsPopup.SettingsPopupGeometry): MercuryModelPicker.Props {
+function listProps(question: llmHost.LlmHostQuestion, list: llmHost.LlmHostList, query: string, host: llmHost.LlmHostHost | null, geometry: settingsPopup.SettingsPopupGeometry, face: HostDialogFace): MercuryModelPicker.Props {
   const width = max(1, geometry.inner)
   const rows = hostListRows(list, query.trim() != "")
   const note = [question.found.replaceAll("\n", " \u{b7} "), question.search?.note ?? ""].filter(part => part != "").join(" \u{b7} ")
   let frame: modelPickerChoice.PickerFrame = {
     width,
     rows: max(1, geometry.rowBudget),
-    words: { search: question.search?.placeholder ?? llmhostWords.word("listSearch"), searching: llmhostWords.word("listSearching"), open: llmhostWords.word("listOpen"), exit: exitWords(host) },
+    words: { search: question.search?.placeholder ?? llmhostWords.word("listSearch"), searching: face.searching, open: llmhostWords.word("listOpen"), exit: exitWords(host) },
     columns: hostListColumns(width - 4),
     groups: rows.groups,
     folded: rows.folded,
-    chords: { [llmhostWords.HOST_REFRESH_CHORD]: { value: "refresh", words: llmhostWords.word("listRefresh") } }
+    chords: { [llmhostWords.HOST_REFRESH_CHORD]: { value: "refresh", words: face.refresh } }
   }
   const landing = list.landing
   if (landing != null) {
@@ -224,7 +231,7 @@ door function pickerHeld(geometry: settingsPopup.SettingsPopupGeometry): bool us
     return false
   }
   const slot = slotOf(geometry)
-  const props = listProps(question, list, hosting.query, hosting.host, geometry)
+  const props = listProps(question, list, hosting.query, hosting.host, geometry, hosting.face)
   const held = hosting.picker
   const before = hosting.props
   try {
@@ -553,12 +560,12 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
       out.push(style.paint(color.paint(line, result.ok ? tok.success : tok.warning), { ...style.plain(), bold: true }))
     }
   } else {
-    out.push(color.paint(view.history.length == 0 ? READING : llmhostWords.word("running"), tok.textMuted))
+    out.push(color.paint(view.history.length == 0 ? view.face.reading : llmhostWords.word("running"), tok.textMuted))
   }
   for (const line of shape.hostLines) {
     out.push(color.paint(line, tok.warning))
   }
-  const line = result != null ? llmhostWords.word("ended") : question?.title ?? (view.history.length == 0 ? READING : llmhostWords.word("running"))
+  const line = result != null ? view.face.ended : question?.title ?? (view.history.length == 0 ? view.face.reading : llmhostWords.word("running"))
   return { rows: out, line, hint: hintOf(view, shape) }
 }
 

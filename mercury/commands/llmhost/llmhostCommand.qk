@@ -9,7 +9,7 @@ function running() uses files, shell, network, clock, random, screen, secrets {
 }
 
 function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
-  LlmHostDialog.begin()
+  LlmHostDialog.begin(LlmHostDialog.llmHostFace())
   if (!chat.popup({ ...settingsPopup.request("llmhost", llmhostWords.word("opening"), llmhostWords.word("hint"), 1000, 33), bodyOwnsEscape: true })) {
     chatting.status = 1
     chat.note(processSlashCommand.unavailableCommandLine(command))

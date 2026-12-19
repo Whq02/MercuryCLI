@@ -1,7 +1,7 @@
 function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
   switch (request.view) {
     case "logins": return SignInFlow.body(geometry, state.now)
-    case "llmhost": return LlmHostDialog.body(geometry, state.now)
+    case "llmhost", "cloud": return LlmHostDialog.body(geometry, state.now)
     case "localsetup": return localsetupCommand.body(geometry)
     case "imagesetup": return ImageSetupDialog.body(geometry)
     case "usage": return Usage.body(request, state, geometry)
@@ -28,7 +28,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed uses files, shell {
   switch (request.view) {
     case "logins": return SignInFlow.press(geometry, key, state.now)
-    case "llmhost": return LlmHostDialog.press(geometry, key, state.now)
+    case "llmhost", "cloud": return LlmHostDialog.press(geometry, key, state.now)
     case "localsetup": return localsetupCommand.press(geometry, key, outside, state.now)
     case "imagesetup": return ImageSetupDialog.press(state, key)
     case "usage": return Usage.press(request, state, geometry, key)

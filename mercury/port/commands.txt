@@ -27,7 +27,7 @@ src/commands/browser/index.ts -> mercury/commands/catalogue/commandList.qk (fold
 src/commands/capabilities/capabilities.tsx -> mercury/commands/capabilities/capabilitiesCommand.qk (NotYet inside)
 src/commands/capabilities/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/cloud/index.ts -> mercury/commands/cloud/cloudVerb.qk (missing: ci, agent, attach and profile wait for models/hosting/compute/ci and models/agent-host/local/cloudAgent; mode, ls, logs and down are whole)
-src/commands/cloud/slash.ts -> mercury/commands/cloud/cloudCommand.qk (NotYet inside)
+src/commands/cloud/slash.ts -> mercury/commands/catalogue/commandList.qk (folded: the registration; its call is commands/cloud/panel)
 src/commands/codemode/codemode.ts -> mercury/commands/codemode/codemodeCommand.qk
 src/commands/codemode/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/computerpilot/computerpilot.ts -> mercury/commands/computerpilot/computerpilotCommand.qk
@@ -275,3 +275,4 @@ src/commands/run/runInspectorModel.ts -> mercury/commands/run/runInspectorModel.
 src/commands/model/engine/road.ts -> mercury/commands/model/engine/engineRoad.qk (the acts are read by their version, not by listeners; the session's switch rides the chat's order; nothing reaches it until screen/local-engine/engineRows draws the engine's rows)
 src/commands/cloud/grant.ts -> mercury/commands/cloud/grant.qk (missing: the daemon's answer naming its own process, and an ask pinned to that daemon, which grantHost and the session check wait for in daemon/control/controlSocket; a closed asker is seen by a job reading its connection)
 src/commands/cloud/panelRoad.ts -> mercury/commands/cloud/panelRoad.qk (the live list and log re-read by waking the dialog after 3 s; the 45 s check is a stop function a timer job sets; the agent's run is a kept job the road waits on for its lease)
+src/commands/cloud/panel.tsx -> mercury/commands/cloud/panel.qk (the /llmhost dialog takes the cloud words as its face; the popup's view is cloud)
