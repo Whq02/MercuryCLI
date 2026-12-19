@@ -201,7 +201,8 @@ function baseContextWindow(model: string, disabled: bool, betas: string[]): Cont
     }
   }
   if (route == "openai-compat") {
-    const window = heldStatedLimits(model)?.contextWindow
+    const selector = model.startsWith(idSpaces.COMPAT_MODEL_PREFIX) ? model.slice(idSpaces.COMPAT_MODEL_PREFIX.length) : model
+    const window = compatCatalogue.displayedModel(selector).contextWindow ?? heldStatedLimits(model)?.contextWindow
     if (window != null) {
       return { effectiveWindow: window, source: "live-current", pinAwaitingLive: false }
     }

@@ -15,9 +15,10 @@ function unread(): LiveContextUsage {
 }
 
 function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContextUsage uses files, shell {
-  const observed = focusedConnector.usage().context
+  const context = focusedConnector.usage().context
+  const observed = context != null && context.model == model && context.window > 0 ? context : null
   const fill = messageContextFill.messageContextFill(history)
-  if (observed != null && observed.window > 0 && observed.usedPct != null && (observed.fillSource == "usage" || fill.source != "usage")) {
+  if (observed != null && observed.usedPct != null && (observed.fillSource == "usage" || fill.source != "usage")) {
     const focused = useDisplayedSessionModel.contextFillOf(observed)
     return {
       usedPct: focused.usedPct,
@@ -33,10 +34,13 @@ function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContext
     return unread()
   }
   const resolution = factsCapabilities.resolveContextWindow(model)
-  const window = resolution.effectiveWindow
+  const served = observed != null && observed.windowSource == "live-current" ? observed.window : null
+  const window = served ?? resolution.effectiveWindow
+  const source: factsCapabilities.ContextSource = served != null ? "live-current" : resolution.source
+  const pinned = source == "static-pin" && resolution.pinAwaitingLive
   const hasResponse = history.some(turn => realConversation.modelReply(turn))
   if (fill.source != "usage" && !hasResponse) {
-    return { ...unread(), window, windowSource: resolution.source, windowPinned: resolution.source == "static-pin" && resolution.pinAwaitingLive }
+    return { ...unread(), window, windowSource: source, windowPinned: pinned }
   }
   const used = min(100, max(0, (fill.tokens * 100 + window / 2) / window))
   return {
@@ -45,7 +49,7 @@ function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContext
     compactAtPct: null,
     usedTokens: fill.tokens,
     fillSource: fill.source,
-    windowSource: resolution.source,
-    windowPinned: resolution.source == "static-pin" && resolution.pinAwaitingLive
+    windowSource: source,
+    windowPinned: pinned
   }
 }

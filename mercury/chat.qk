@@ -1459,8 +1459,8 @@ door function pickerSeat(): crewmateCommands.CrewmatePickerSeat | null uses file
   return app == null ? null : crewmateCommands.crewmatePickerSeat(app.state)
 }
 
-door function gauge(): int | null {
-  return app == null ? null : app.state.contextUsedPct
+door function gauge(): int | null uses files, shell {
+  return app == null ? null : contextUsageLive.getLiveContextUsage(app.state.history, app.state.model).usedPct
 }
 
 door function modelled(on: bool): bool {

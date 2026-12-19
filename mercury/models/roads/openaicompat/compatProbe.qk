@@ -319,7 +319,7 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
   let ownedVllm = false
   for (const row of rows) {
     const id = wirecore.text(row, "id").trim()
-    const tokens = windowTokens(wirecore.at(row, "max_model_len")) ?? windowTokens(wirecore.at(row, "context_length"))
+    const tokens = windowTokens(wirecore.at(row, "max_model_len")) ?? windowTokens(wirecore.at(row, "context_length")) ?? windowTokens(wirecore.at(row, "context_window"))
     if (tokens != null) {
       contextWindows.set(id, tokens)
     }
