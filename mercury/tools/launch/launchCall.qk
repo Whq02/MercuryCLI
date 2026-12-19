@@ -233,12 +233,12 @@ function describeProfile(p: launchProfiles.LaunchProfile, here: string): string 
   return lines.join("\n")
 }
 
-function taskGate(p: launchProfiles.LaunchProfile): Gate uses files, shell, clock {
+function taskGate(p: launchProfiles.LaunchProfile, seat: string): Gate uses files, shell, clock {
   const task = p.preLaunchTask
   if (task == null) {
     return { refused: null, ranLine: "" }
   }
-  const outcome = launchTasks.runPreLaunchTask(task)
+  const outcome = launchTasks.runPreLaunchTask(task, seat)
   if (!outcome.ran) {
     return { refused: said(outcome.reason, "failed"), ranLine: "" }
   }
@@ -377,7 +377,7 @@ function buildOwn(p: launchProfiles.LaunchProfile, use: tool.Use, here: string):
   const who = owner(use.seat)
   const runnerRef = p.runnerRef
   if (runnerRef != null && p.kind == "build") {
-    const out = projectRunners.runRunnerProfile(runnerRef.profileId, null, { from: here })
+    const out = projectRunners.runRunnerProfile(runnerRef.profileId, null, { from: here, seat: use.seat })
     switch (out.state) {
       case "unavailable":
         return said(`build unavailable: ${out.reason}\nremedy: ${out.remedy}`, "failed")
@@ -459,7 +459,7 @@ function runOp(input: LaunchTool.Input, use: tool.Use): OpResult uses files, she
   }
   let ranLine = ""
   if (request.kind == "route" || (request.kind == "own" && request.own == "run")) {
-    const gate = taskGate(p)
+    const gate = taskGate(p, use.seat)
     const refused = gate.refused
     if (refused != null) {
       return refused

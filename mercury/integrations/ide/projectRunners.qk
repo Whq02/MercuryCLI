@@ -79,7 +79,7 @@ type CaseIds = { passedIds: string[], failedIds: string[] }
 
 type ChangedSelection = { state: "ok", argv: string[], label: string } | { state: "unavailable", reason: string, remedy: string }
 
-type RunnerRunOptions = { from: string, selection?: string, selectionKind?: "node" | "path", selectionLabel?: string, argvOverride?: string[], timeoutMs?: int, env?: Map<string, string>, provenance?: pythonTests.TestRunProvenance }
+type RunnerRunOptions = { from: string, selection?: string, selectionKind?: "node" | "path", selectionLabel?: string, argvOverride?: string[], timeoutMs?: int, env?: Map<string, string>, provenance?: pythonTests.TestRunProvenance, seat?: string }
 
 type RunnerRunOutcome = { state: "ok", record: pythonTests.TestRunRecord } | { state: "unavailable", reason: string, remedy: string } | { state: "stale-profile", reason: string, profiles: RunnerProfile[] }
 
@@ -773,10 +773,10 @@ function changedRunnerSelection(profile: RunnerProfile): ChangedSelection uses f
   return { state: "unavailable", reason: `runner '${profile.runner}' has no changed-file selection`, remedy: "run the full profile" }
 }
 
-function runCombined(bin: string, args: string[], root: string, env: Map<string, string>, timeoutMs: int): Combined uses files, shell, clock {
-  const run = childSettle.settleChildRun({ argv: [bin, ...args], cwd: root, env, timeoutMs, headCap: MAX_OUTPUT_BYTES / 4, tailCap: MAX_OUTPUT_BYTES - MAX_OUTPUT_BYTES / 4, apart: false })
-  const errMsg = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s \u{2014} the run was abandoned and its process tree ended` : run.signal != null ? `killed by ${run.signal}` : null
-  const code = run.timedOut ? null : run.code
+function runCombined(bin: string, args: string[], root: string, env: Map<string, string>, timeoutMs: int, seat: string | null): Combined uses files, shell, clock {
+  const run = childSettle.settleChildRun({ argv: [bin, ...args], cwd: root, env, timeoutMs, headCap: MAX_OUTPUT_BYTES / 4, tailCap: MAX_OUTPUT_BYTES - MAX_OUTPUT_BYTES / 4, apart: false, seat })
+  const errMsg = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s \u{2014} the run was abandoned and its process tree ended` : run.aborted ? "the run was interrupted \u{2014} its process tree was ended" : run.signal != null ? `killed by ${run.signal}` : null
+  const code = run.timedOut || run.aborted ? null : run.code
   const combined = run.dropped > 0 ? `${run.head}\n${cutOutput.formatCutMarker(textFormat.formatFileSize(run.dropped), "", "", "", "", "head and tail retained")}\n${run.tail}` : run.head + run.tail
   return { combined, code, errMsg: errMsg != null && code == null ? errMsg : null }
 }
@@ -863,7 +863,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
   for (const [k, v] of opts.env ?? new Map()) {
     env.set(k, v)
   }
-  const result = runCombined(bin, args, profile.root, env, timeoutMs)
+  const result = runCombined(bin, args, profile.root, env, timeoutMs, opts.seat ?? null)
   const combined = result.combined
   const reporter = readReporter(profile, nodeCases ? null : reporterFile, combined)
   const identities: CaseIds | null = nodeCases && reporterFile != null ? nodeCaseIds(profile.root, reporterFile) : reporter != null ? { passedIds: reporter.passedIds, failedIds: reporter.failedIds } : null
@@ -1027,7 +1027,7 @@ function resolveTestLane(from: string, explicit: string): TestLane uses files, s
   return { lane: "ambiguous", options: runners }
 }
 
-function rerunRunnerFailures(record: pythonTests.TestRunRecord, from: string, provenance: pythonTests.TestRunProvenance | null): RunnerRunOutcome uses files, shell, clock, random, screen, network {
+function rerunRunnerFailures(record: pythonTests.TestRunRecord, from: string, provenance: pythonTests.TestRunProvenance | null, seat: string): RunnerRunOutcome uses files, shell, clock, random, screen, network {
   if (record.failures.length == 0) {
     return { state: "unavailable", reason: `run ${record.id} has no parsed failing nodes (${record.framework})`, remedy: "run the full profile again \u{2014} rerun-failed needs parseable failures (node-test/cargo)" }
   }
@@ -1059,7 +1059,7 @@ function rerunRunnerFailures(record: pythonTests.TestRunRecord, from: string, pr
   const joined = patterns.join("|")
   switch (runner) {
     case "vitest", "jest":
-      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "-t", joined], selectionLabel: "rerun-failed", provenance })
+      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "-t", joined], selectionLabel: "rerun-failed", provenance, seat })
     case "cargo": {
       let names: string[] = []
       for (const f of record.failures) {
@@ -1067,11 +1067,11 @@ function rerunRunnerFailures(record: pythonTests.TestRunRecord, from: string, pr
           names.push(f)
         }
       }
-      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "--", "--exact", ...names], selectionLabel: "rerun-failed", provenance })
+      return runRunnerProfile(profile.id, profile, { from, argvOverride: [...profile.command, "--", "--exact", ...names], selectionLabel: "rerun-failed", provenance, seat })
     }
   }
   const selection = runner == "node-test" ? joined : runner == "go" ? runnerReporters.goRunPattern(record.failures) : record.failures[0]
-  return runRunnerProfile(profile.id, profile, { from, selection, selectionLabel: "rerun-failed", provenance })
+  return runRunnerProfile(profile.id, profile, { from, selection, selectionLabel: "rerun-failed", provenance, seat })
 }
 
 function buildNodeTestDebugShim(nodeId: string, from: string): NodeTestDebugShim uses files, shell, clock, random, screen {

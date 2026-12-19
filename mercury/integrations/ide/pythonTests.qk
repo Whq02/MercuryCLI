@@ -52,7 +52,7 @@ type Collected = { exitCode: int | null, output: string[] }
 
 type DiscoverOutcome = { state: "ok", framework: TestFramework, tests: string[], collectErrors: string[], truncated?: int, uncollected?: string[] } | { state: "unavailable", reason: string, remedy: string }
 
-type RunOptions = { from: string, framework?: TestFramework, selection?: string[], selectionLabel?: string, provenance?: TestRunProvenance }
+type RunOptions = { from: string, framework?: TestFramework, selection?: string[], selectionLabel?: string, provenance?: TestRunProvenance, seat?: string }
 
 type RerunOutcome = { state: "ok", record: TestRunRecord } | { state: "unavailable", reason: string, remedy: string } | { state: "nothing-to-rerun", note: string }
 
@@ -314,12 +314,15 @@ function runOutputLines(run: childSettle.ChildRun): string[] {
   if (run.timedOut) {
     output.push(`the run timed out after ${RUN_TIMEOUT_MS / 1000}s \u{2014} its process tree was ended`)
   }
+  if (run.aborted) {
+    output.push("the run was interrupted \u{2014} its process tree was ended")
+  }
   return output
 }
 
-function spawnCollecting(argv: string[], cwd: string, env: Map<string, string>): Collected uses files, shell, clock {
-  const run = childSettle.settleChildRun({ argv, cwd, env, timeoutMs: RUN_TIMEOUT_MS, headCap: 0, tailCap: OUTPUT_BYTE_CAP, apart: false })
-  return { exitCode: run.timedOut ? null : run.code, output: runOutputLines(run) }
+function spawnCollecting(argv: string[], cwd: string, env: Map<string, string>, seat: string | null): Collected uses files, shell, clock {
+  const run = childSettle.settleChildRun({ argv, cwd, env, timeoutMs: RUN_TIMEOUT_MS, headCap: 0, tailCap: OUTPUT_BYTE_CAP, apart: false, seat })
+  return { exitCode: run.timedOut || run.aborted ? null : run.code, output: runOutputLines(run) }
 }
 
 function pluginEnv(scratch: string): Map<string, string> uses files, shell {
@@ -332,7 +335,7 @@ function pytestUnavailable(from: string, envKind: pythonProject.PythonEnvKind): 
   return { state: "unavailable", reason: probePytest(from).detail, remedy: `${envKind == "bundled" ? PYTEST_NEEDS_PYTHON : "pip install pytest (into the selected interpreter)"}, or pass framework: "unittest"` }
 }
 
-function discoverPythonTests(from: string, framework: TestFramework | null): DiscoverOutcome uses files, shell, clock, random {
+function discoverPythonTests(from: string, framework: TestFramework | null, seat: string): DiscoverOutcome uses files, shell, clock, random {
   const root = pythonProject.findPythonProjectRoot(from).root
   const selection = pythonProject.selectPythonInterpreter(from)
   if (selection.state != "ok") {
@@ -348,14 +351,14 @@ function discoverPythonTests(from: string, framework: TestFramework | null): Dis
   if (chosen == "pytest") {
     files.write(paths.join(filesPath.style(), scratch, "mercury_report_plugin.py"), PYTEST_PLUGIN_SOURCE)
     const env = pluginEnv(scratch)
-    collected = spawnCollecting([selection.command, "-m", "pytest", "--collect-only", "-q", "-p", "mercury_report_plugin", "--mercury-report", report, "-p", "no:cacheprovider", "--rootdir", root], root, env)
+    collected = spawnCollecting([selection.command, "-m", "pytest", "--collect-only", "-q", "-p", "mercury_report_plugin", "--mercury-report", report, "-p", "no:cacheprovider", "--rootdir", root], root, env, seat)
     if (readNdjson(report).length == 0 && collected.output.some(l => l.includes("mercury_report_plugin"))) {
-      collected = spawnCollecting([selection.command, "-m", "pytest", "--collect-only", "-q", "-p", "mercury_report_plugin", "--mercury-report", report, "-p", "no:cacheprovider"], root, env)
+      collected = spawnCollecting([selection.command, "-m", "pytest", "--collect-only", "-q", "-p", "mercury_report_plugin", "--mercury-report", report, "-p", "no:cacheprovider"], root, env, seat)
     }
   } else {
     const runner = paths.join(filesPath.style(), scratch, "mercury_unittest_runner.py")
     files.write(runner, UNITTEST_RUNNER_SOURCE)
-    collected = spawnCollecting([selection.command, runner, report, "discover", root], root, subprocessEnv.subprocessEnv(false))
+    collected = spawnCollecting([selection.command, runner, report, "discover", root], root, subprocessEnv.subprocessEnv(false), seat)
   }
   const events = readNdjson(report)
   let tests: string[] = []
@@ -432,7 +435,7 @@ function runPythonTests(opts: RunOptions): TestRunOutcome uses files, shell, clo
     files.write(runner, UNITTEST_RUNNER_SOURCE)
     command = [selection.command, runner, report, "run", root, ...sel]
   }
-  const collected = spawnCollecting(command, root, pluginEnv(scratch))
+  const collected = spawnCollecting(command, root, pluginEnv(scratch), opts.seat ?? null)
   const output = collected.output
   const exitCode = collected.exitCode
   const events = readNdjson(report)
@@ -516,7 +519,7 @@ function noMatchRerunNote(latest: TestRunRecord): string {
   return `latest run ${latest.id} matched no test \u{2014} nothing to rerun; ${latest.verdictNote ?? `no test matched ${latest.selection}`}`
 }
 
-function rerunFailedTests(from: string, provenance: TestRunProvenance | null): RerunOutcome uses files, shell, clock, random, screen fails TestRecordFault {
+function rerunFailedTests(from: string, provenance: TestRunProvenance | null, seat: string): RerunOutcome uses files, shell, clock, random, screen fails TestRecordFault {
   const latest = latestRun(from)
   if (latest == null) {
     return { state: "nothing-to-rerun", note: "no recorded run yet \u{2014} run the suite first" }
@@ -535,7 +538,7 @@ function rerunFailedTests(from: string, provenance: TestRunProvenance | null): R
     return { state: "nothing-to-rerun", note: `latest run ${latest.id} had no failures${skipped} \u{2014} nothing to rerun` }
   }
   const framework: TestFramework = latest.framework == "pytest" ? "pytest" : "unittest"
-  const outcome = runPythonTests({ from, framework, selection: latest.failures, selectionLabel: "rerun-failed", provenance })
+  const outcome = runPythonTests({ from, framework, selection: latest.failures, selectionLabel: "rerun-failed", provenance, seat })
   if (outcome.state == "ok") {
     return { state: "ok", record: outcome.record }
   }

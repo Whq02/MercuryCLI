@@ -227,8 +227,8 @@ function renderToolUseRejectedMessage(name: string, input: json.Value, verbose: 
   return null
 }
 
-function progressWords(name: string): string {
-  return name == "WebFetch" ? "Fetching\u{2026}" : "Running\u{2026}"
+function progressWords(name: string): string | null {
+  return name == "WebFetch" ? "Fetching\u{2026}" : toolViewsMcp.mcpNameOf(name) != null ? "Running\u{2026}" : null
 }
 
 function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, name: string, result: string, verbose: bool, width: int): string[] {

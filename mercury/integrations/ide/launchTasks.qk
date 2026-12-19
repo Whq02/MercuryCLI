@@ -134,7 +134,7 @@ function resolvePreLaunchTask(label: string, root: string): PreLaunchTask uses f
   return { label, type: type == "shell" ? "shell" : "process", argv, cwd, env, matcherIgnored: ignored ? true : null }
 }
 
-function runPreLaunchTask(task: PreLaunchTask): PreLaunchTaskOutcome uses files, shell, clock {
+function runPreLaunchTask(task: PreLaunchTask, seat: string): PreLaunchTaskOutcome uses files, shell, clock {
   const why = task.refused
   const argv = task.argv ?? []
   if (why != null || argv.length == 0) {
@@ -145,7 +145,7 @@ function runPreLaunchTask(task: PreLaunchTask): PreLaunchTaskOutcome uses files,
   for (const [k, v] of task.env ?? new Map()) {
     env.set(k, v)
   }
-  const run = childSettle.settleChildRun({ argv, cwd: task.cwd ?? filesCwd.getCwd(""), env, timeoutMs: TASK_TIMEOUT_MS, headCap: 0, tailCap: TASK_TAIL_BYTES, apart: false })
+  const run = childSettle.settleChildRun({ argv, cwd: task.cwd ?? filesCwd.getCwd(""), env, timeoutMs: TASK_TIMEOUT_MS, headCap: 0, tailCap: TASK_TAIL_BYTES, apart: false, seat })
   const kept = run.tail.length > TASK_TAIL_BYTES ? run.tail.slice(run.tail.length - TASK_TAIL_BYTES) : run.tail
   const cut = run.dropped > 0 || run.tail.length > TASK_TAIL_BYTES
   const trimmed = (cut ? kept.slice(kept.indexOf("\n") + 1) : kept).trim().split("\n")
@@ -153,8 +153,8 @@ function runPreLaunchTask(task: PreLaunchTask): PreLaunchTaskOutcome uses files,
   if (run.spawnError != null) {
     return { ran: false, label: task.label, argv, matcherIgnored: false, reason: `preLaunchTask '${task.label}' could not start: ${run.spawnError}` }
   }
-  if (run.timedOut) {
-    return { ran: false, label: task.label, argv, matcherIgnored: false, reason: `preLaunchTask '${task.label}' timed out after ${TASK_TIMEOUT_MS / 1000}s \u{2014} the launch did not start${tail != "" ? `\n${tail}` : ""}` }
+  if (run.timedOut || run.aborted) {
+    return { ran: false, label: task.label, argv, matcherIgnored: false, reason: `preLaunchTask '${task.label}' ${run.timedOut ? `timed out after ${TASK_TIMEOUT_MS / 1000}s` : "was interrupted"} \u{2014} the launch did not start${tail != "" ? `\n${tail}` : ""}` }
   }
   if (run.code != 0) {
     return { ran: false, label: task.label, argv, matcherIgnored: false, reason: `preLaunchTask '${task.label}' failed (exit ${run.code == null ? "null" : String(run.code)}${run.signal != null ? `, ${run.signal}` : ""}) \u{2014} the launch did not start${tail != "" ? `\n${tail}` : ""}` }
