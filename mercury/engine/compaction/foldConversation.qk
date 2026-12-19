@@ -131,7 +131,8 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
     tail: { keepTail, tokenBudget, density, ask, selectTail, fitsUnder, base: priorBase, landing, ceiling, wall },
     instructed
   })
-  const answer = summarised.rawSummary
+  const answer = summarised.proseSkipped ?? summarised.rawSummary
+  const skipped = summarised.proseSkippedReceipt
   if (overflow != null && overflow.source == "provider") {
     const providerLimit = overflow.limitTokens
     if (providerLimit != null) {
@@ -204,7 +205,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_USER_ABORT, cause: "abort" }
   }
   const byItself = input.auto || overflow != null
-  contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now(), tokensBefore: preFoldTokenCount, tokensAfter, preservedTailCount: landed.keep }, answer.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { version: 1, state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : capsule != null ? { version: 1, state: "installed", reason: "summary + capsule" } : { version: 1, state: "none", reason: "no substantive run" })
+  contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now(), tokensBefore: preFoldTokenCount, tokensAfter, preservedTailCount: landed.keep }, skipped != null ? { version: 1, state: "degraded", reason: skipped } : summarised.rawSummary.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { version: 1, state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : capsule != null ? { version: 1, state: "installed", reason: "summary + capsule" } : { version: 1, state: "none", reason: "no substantive run" })
   return {
     summary: answer,
     folded: cut,
@@ -219,7 +220,8 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
       trigger,
       folded: landed.results.length,
       turnAsk: carriedAsk.length > 0,
-      who: overflow == null ? "" : overflowSignal.overflowWhoClause(overflow)
+      who: overflow == null ? "" : overflowSignal.overflowWhoClause(overflow),
+      proseSkipped: skipped != null
     },
     from,
     to,
@@ -233,6 +235,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
     ledger: kept,
     handedIn: handedIn.length,
     preFoldTokenCount,
-    truePostFoldTokenCount: landed.truePostFoldTokenCount
+    truePostFoldTokenCount: landed.truePostFoldTokenCount,
+    notes: skipped == null ? [] : [skipped]
   }
 }

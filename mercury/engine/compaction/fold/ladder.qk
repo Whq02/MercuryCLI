@@ -1,7 +1,18 @@
-type FoldLadder = { noSummaryRetries: int, instructed: bool, budgetTokens: int | null }
+type FoldLadder = { noSummaryRetries: int, instructed: bool, budgetTokens: int | null, unsectioned: string | null }
 
 function newFoldLadder(instructed: bool, budgetTokens: int | null): FoldLadder {
-  return { noSummaryRetries: 0, instructed, budgetTokens }
+  return { noSummaryRetries: 0, instructed, budgetTokens, unsectioned: null }
+}
+
+function noteUnsectioned(mut ladder: FoldLadder, reply: dialog.Reply) {
+  if (ladder.unsectioned == null) {
+    ladder.unsectioned = summaryCheck.unsectionedAnswerOf(reply, ladder.instructed)
+  }
+}
+
+function faultOn(mut ladder: FoldLadder, reply: dialog.Reply): string | null {
+  noteUnsectioned(ladder, reply)
+  return summaryCheck.summaryAnswerFault(reply, ladder.instructed)
 }
 
 function summaryRefused(s: summarise.Summariser, reply: dialog.Reply): bool {
@@ -38,12 +49,33 @@ function summariseRefusingCalls(s: summarise.Summariser, messages: dialog.Turn[]
   if (refused.length == 0 || summaryCheck.summaryAnswerFault(response, false) == null) {
     return response
   }
+  noteUnsectioned(ladder, response)
   refused.push(dialog.text(prompts.NO_TOOLS_TRAILER))
   return summarise.runSummarization({ ...s, instructed: ladder.instructed }, messages, [prompt, { role: "assistant", parts: response.parts }, { role: "user", parts: refused }], estTokens)
 }
 
 function foldLadderExhausted(message: string): bool {
   return message.startsWith(foldLimits.ERROR_MESSAGE_PROMPT_TOO_LONG) || message.startsWith(foldLimits.ERROR_MESSAGE_NO_SUMMARY)
+}
+
+function proseSkippedNote(cause: string): string {
+  const tooLong = cause.slice(foldLimits.ERROR_MESSAGE_PROMPT_TOO_LONG.length).trim()
+  const why = cause.startsWith(`${foldLimits.ERROR_MESSAGE_NO_SUMMARY}: `) ? cause.slice(foldLimits.ERROR_MESSAGE_NO_SUMMARY.length + 2) : cause.startsWith(foldLimits.ERROR_MESSAGE_PROMPT_TOO_LONG) ? `the summariser was refused as too long even for its smallest part${tooLong == "" ? "" : ` (${unwrapped(tooLong)})`}` : cause
+  return `${foldLimits.PROSE_SKIPPED_KEY}: ${why}.`
+}
+
+function unwrapped(text: string): string {
+  const opened = text.startsWith("(") ? text.slice(1) : text
+  return opened.endsWith(")") ? opened.slice(0, opened.length - 1) : opened
+}
+
+function proseSkippedLine(cause: string, unsectioned: string | null): string uses files, shell, random {
+  const note = proseSkippedNote(cause)
+  const line = `${note} The earlier stretch is preserved in the records below.`
+  if (unsectioned == null || note.includes(json.stringify({ kind: "string", string: unsectioned }))) {
+    return line
+  }
+  return `${line}\n${foldLimits.UNSECTIONED_ANSWER_LABEL}\n${contextBound.boundSeamContext(unsectioned, "fold-unsectioned-answer", foldLimits.UNSECTIONED_ANSWER_CAP_CHARS).text}`
 }
 
 function overflowExhaustedWords(gap: int | null): string {
@@ -121,7 +153,7 @@ function summarizeTextInParts(s: summarise.Summariser, text: string, chunkChars:
   for (const chunk of splitTextForFold(text, chunkChars)) {
     const response = summariseRefusingCalls(s, [userTurn(chunk)], promptText, ladder)
     const refused = summaryRefused(s, response)
-    if (!refused && summaryCheck.summaryAnswerFault(response, ladder.instructed) == null) {
+    if (!refused && faultOn(ladder, response) == null) {
       summaries.push(summaryCheck.validateSummary(response, ladder.instructed))
       continue
     }
@@ -215,7 +247,7 @@ function summarizeWithPtlRetry(s: summarise.Summariser, initialMessages: dialog.
       }
       folded = foldHeadIntoCapsule(s, messages, lastGap, promptText, ladder)
     } else {
-      fault = summaryCheck.summaryAnswerFault(response, ladder.instructed)
+      fault = faultOn(ladder, response)
       if (fault == null) {
         return response
       }

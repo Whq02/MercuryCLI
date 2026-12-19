@@ -486,6 +486,9 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   let compact: Map<string, json.Value> = new Map()
   compact.set("trigger", note.trigger ?? "manual")
   compact.set("preTokens", note.before ?? 0)
+  if (note.proseSkipped == true) {
+    compact.set("proseSkipped", true)
+  }
   let boundary: Map<string, json.Value> = new Map()
   boundary.set("parentUuid", null)
   boundary.set("logicalParentUuid", tail.parent == "" ? null : tail.parent)

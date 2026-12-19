@@ -273,6 +273,11 @@ function summaryAnswerFault(reply: dialog.Reply, instructed: bool): string | nul
   return wordsIn(body) < wordsIn(summarySkeleton()) ? `${NO_SECTION_CAUSE}: ${quoted(body)}` : null
 }
 
+function unsectionedAnswerOf(reply: dialog.Reply, instructed: bool): string | null {
+  const fault = summaryAnswerFault(reply, instructed)
+  return fault != null && fault.startsWith(NO_SECTION_CAUSE) ? summaryBody(answerText(reply)) : null
+}
+
 function summaryRefusedByModel(reply: dialog.Reply): bool {
   return reply.fault != null && reply.stop == "refusal"
 }
