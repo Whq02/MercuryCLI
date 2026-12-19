@@ -67,11 +67,6 @@ function countsLine(checks: healthCertCore.HealthCheck[]): string {
   return out
 }
 
-function sectionHead(title: string, width: int, t: mercuryTokens.Tokens): string {
-  const head = color.bold(title.toUpperCase(), t.textPrimary)
-  return `${head} ${color.paint(repeat("\u{2500}", max(0, width - wrap.width(head) - 3)).join(""), t.borderSubtle)}`
-}
-
 function wrapped(text: string, width: int, ink: int, lead: string): string[] {
   return wrap.lines(text, max(1, width - wrap.width(lead))).map(row => `${lead}${color.paint(row, ink)}`)
 }
@@ -81,7 +76,7 @@ function lines(cert: healthCertCore.HealthCertificate, cursor: int, open: string
   const checks = healthCertCore.flattenChecks(cert.sections)
   const actions = healthCertCore.nextActions(checks, 3)
   if (actions.length > 0) {
-    out.push({ text: sectionHead("NEXT", width, t), check: -1 })
+    out.push({ text: widgetsComponents.SectionHeader("NEXT", -1, width, t), check: -1 })
     for (const a of actions) {
       const lead = `${color.paint(glyphOf(a.status), statusColor(a.status))} `
       for (const row of wrapped(a.fix, width, mercuryPalette.IVORY, lead)) {
@@ -96,7 +91,7 @@ function lines(cert: healthCertCore.HealthCertificate, cursor: int, open: string
     if (s > 0) {
       out.push({ text: "", check: -1 })
     }
-    out.push({ text: sectionHead(section.title, width, t), check: -1 })
+    out.push({ text: widgetsComponents.SectionHeader(section.title.toUpperCase(), -1, width, t), check: -1 })
     for (const check of section.checks) {
       const active = index == cursor
       const opened = check.id == open
@@ -149,7 +144,9 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
   }
   const checks = healthCertCore.flattenChecks(cert.sections)
   const cursor = max(0, min(request.position, checks.length - 1))
-  const all = lines(cert, cursor, request.note, geometry.inner, t)
+  const budget = max(1, geometry.rowBudget)
+  const whole = lines(cert, cursor, request.note, geometry.inner, t)
+  const all = whole.length > budget ? lines(cert, cursor, request.note, geometry.inner - 1, t) : whole
   let first = 0
   let last = 0
   for (let i = 0; i < all.length; i += 1) {
@@ -160,10 +157,9 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
       last = i
     }
   }
-  const budget = max(1, geometry.rowBudget)
   const from = max(0, min(max(0, first - 2), all.length - budget))
   const shown = all.slice(from, from + budget).map(line => line.text)
-  return { rows: shown, line: countsLine(checks), subtitle: badge(cert.verdict), hint: footer(checks.length, cursor) }
+  return { rows: popupList.PopupListViewport(shown, geometry.inner, from, all.length - from - shown.length), status: "", line: countsLine(checks), subtitle: badge(cert.verdict), hint: footer(checks.length, cursor) }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
@@ -177,7 +173,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     return { position: max(0, min(total - 1, at + (key.name == "up" ? -1 : 1))), note: request.note }
   }
   if (key.name == "pageup" || key.name == "pagedown") {
-    const page = max(4, geometry.rowBudget - 4)
+    const page = max(4, geometry.rowBudget - 1)
     return { position: max(0, min(total - 1, at + (key.name == "pageup" ? -page : page))), note: request.note }
   }
   if (key.name == "home" || key.name == "end") {
