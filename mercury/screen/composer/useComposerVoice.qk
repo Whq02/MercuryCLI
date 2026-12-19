@@ -2,6 +2,7 @@ const VOICE_RECEIPT_MS = 8000
 const HOLD_TICK_MS = 50
 
 let receiptSeen = 0
+let phaseSeen: voiceSession.VoicePhase = "idle"
 
 door function receiptUnseen(receipt: voiceSession.VoiceReceipt | null): voiceSession.VoiceReceipt | null {
   if (receipt == null || receipt.seq == receiptSeen) {
@@ -11,9 +12,18 @@ door function receiptUnseen(receipt: voiceSession.VoiceReceipt | null): voiceSes
   return receipt
 }
 
+door function phaseChanged(phase: voiceSession.VoicePhase): bool {
+  if (phaseSeen == phase) { return false }
+  phaseSeen = phase
+  return true
+}
+
 function useComposerVoiceReceipt(now: int) uses files, shell, screen, clock {
-  const receipt = receiptUnseen(voiceSession.voiceSnapshot().receipt)
+  const voice = voiceSession.voiceSnapshot()
+  const receipt = receiptUnseen(voice.receipt)
+  const changed = phaseChanged(voice.phase)
   if (receipt == null) {
+    if (changed) { chat.repaint(now) }
     return
   }
   chat.toast(receipt.tone == "error" ? { key: "voice-receipt", text: receipt.text, priority: "immediate", color: "error", timeoutMs: VOICE_RECEIPT_MS } : { key: "voice-receipt", text: receipt.text, priority: "immediate", timeoutMs: VOICE_RECEIPT_MS }, now)
@@ -61,5 +71,5 @@ function heldEdits(c: useComposerState.Composer): useComposerState.Composer {
 }
 
 function holdWait(wait: int): int {
-  return wait > HOLD_TICK_MS && holdToTalk.standing() != null ? HOLD_TICK_MS : wait
+  return wait > HOLD_TICK_MS && (holdToTalk.standing() != null || voiceSession.current().phase != "idle") ? HOLD_TICK_MS : wait
 }
