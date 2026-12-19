@@ -17,7 +17,7 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
     if (halted) {
       for (const call of batch.calls) {
         session.model += 1
-        landed.push(dialog.result(dialog.idOf(call.part), turnCut.turnCutResultText(turnCut.turnCutOf(null), ""), true))
+        landed.push(dialog.result(dialog.idOf(call.part), turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(seat)), ""), true))
       }
     } else if (batch.calls.length == 1) {
       const part = batch.calls[0].part

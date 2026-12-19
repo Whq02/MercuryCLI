@@ -1,7 +1,42 @@
-function interruptArm(): bool {
-  return runnerPorts.interrupt()
+const INTERRUPT_DEDUPE_CAP = 200
+
+let outcomes: Map<string, bool> = new Map()
+let outcomeOrder: string[] = []
+
+door function interruptArm(params: json.Value): bool uses files, shell, random {
+  const opId = wirecore.text(params, "op_id")
+  const known = opId == "" ? null : outcomes.get(opId)
+  if (known != null) {
+    return known
+  }
+  const turnId = wirecore.text(params, "turn_id")
+  if (turnId != "" && turnId != runnerPorts.state().turnId) {
+    return false
+  }
+  const interrupted = runnerPorts.interrupt(hostCut.hostCutWords(flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1"))
+  if (opId != "") {
+    outcomes.set(opId, interrupted)
+    outcomeOrder.push(opId)
+    if (outcomeOrder.length > INTERRUPT_DEDUPE_CAP) {
+      outcomes.delete(outcomeOrder[0])
+      outcomeOrder = outcomeOrder.slice(1)
+    }
+  }
+  const hard = wirecore.at(params, "hard")
+  if (hard.kind == "bool" && hard.bool) {
+    for (const task of shellTaskState.all()) {
+      if (task.backgrounded && task.status == "running") {
+        shellTaskState.stopping(task.id, "operator")
+      }
+    }
+  }
+  return interrupted
 }
 
 function cut(): bool {
   return runnerPorts.interrupted()
+}
+
+function cutWords(): string | null {
+  return runnerPorts.cutWords()
 }

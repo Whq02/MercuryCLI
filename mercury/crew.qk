@@ -862,6 +862,10 @@ function halted(seat: string): bool {
   return seat == "" ? chat.stopped() : halting(seat)
 }
 
+function haltReason(seat: string): string | null {
+  return seat == "" ? interruptArm.cutWords() : null
+}
+
 door function halting(seat: string): bool {
   return halts.has(seat) || cuts.has(seat)
 }

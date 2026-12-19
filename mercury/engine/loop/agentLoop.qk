@@ -14,6 +14,10 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
     toolExecution.beginUnansweredAsks()
   }
   let status = answered(target, request, session, allowed, ended)
+  const aborted = status == 130
+  if (aborted && crew.haltReason(seat) != null) {
+    status = 1
+  }
   const unanswered = seat == "" && status == 0 && processState.getSessionKind() != "oculus" ? toolExecution.unansweredAsksOfTurn() : []
   if (unanswered.length > 0 && !toolExecution.recoveredFromUnansweredAsk()) {
     budgetGuard.reach("blocked", unansweredAsk.unansweredAsksBlocker(unanswered).message)
@@ -28,7 +32,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
     }
     chat.noticed("warning", `${names.join(", ")} was not approved; the run continued with other tools.`)
   }
-  runTurnObserver.observeTurnEnd(request.querySource ?? null, seat, ended.reason, status == 130)
+  runTurnObserver.observeTurnEnd(request.querySource ?? null, seat, ended.reason, aborted)
   if (seat == "") {
     advisorRoads.advisorMainTurnSettled(request.history, true)
   }
@@ -76,7 +80,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
       const permit = modelSeat.take(request, session)
       if (permit == null) {
-        request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+        request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
         crew.spoken(session.crew, request.history)
         return 130
       }
@@ -109,7 +113,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
           request.history.push({ role: "assistant", parts: partial, at: clock.now(), stop: received.stop })
         }
         if (crew.halted(request.seat ?? "")) {
-          request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+          request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
           crew.spoken(session.crew, request.history)
           return 130
         }
@@ -176,7 +180,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
       if (results.length == 0) {
         if (halted) {
-          request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+          request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), false))], at: clock.now() })
           crew.spoken(session.crew, request.history)
           return 130
         }
@@ -247,7 +251,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         return 0
       }
       if (cut) {
-        request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
+        request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), true))], at: clock.now() })
         return 130
       }
       const late = session.crew.name == crew.LEAD ? budgetGuard.overdue(clock.now()) : null

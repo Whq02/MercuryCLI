@@ -154,7 +154,7 @@ function answered(toolUseId: string, out: Out, p: Plan): dialog.Part uses files,
 }
 
 function refused(toolUseId: string, code: int, text: string): dialog.Part {
-  return { ...dialog.result(toolUseId, shellCall.failure(code, text, false, "", false), true), toolUseResult: BashTool.failedValue(code, text, false) }
+  return { ...dialog.result(toolUseId, shellCall.failure(code, text, false, "", ""), true), toolUseResult: BashTool.failedValue(code, text, false) }
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
@@ -294,7 +294,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     }
     const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
     const shown = [thrown, clause, copyNotice].filter(part => part != "").join("\n")
-    return { ...dialog.result(toolUseId, shellCall.failure(code, shown, p.budget.requested != null || persistedPath != "", notice, task.killedBy != ""), true), toolUseResult: BashTool.failedValue(code, shown, task.killedBy != "") }
+    return { ...dialog.result(toolUseId, shellCall.failure(code, shown, p.budget.requested != null || persistedPath != "", notice, task.killedBy != "" ? shellCall.cutWordsFor(p.seat) : ""), true), toolUseResult: BashTool.failedValue(code, shown, task.killedBy != "") }
   }
   out = shellOutput.stripEmptyLines(out)
   let result = blankOut()
