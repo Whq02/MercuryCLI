@@ -19,15 +19,37 @@ function release(model: tensor.Model, state: speechnet.State, plan: acoustic.Pla
   tensor.release(model)
 }
 
-function samples(): string uses screen {
+const ENDPOINT_BYTES = 6400
+
+door function recognize(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], live: bool): recognizer.Result uses files, shell, screen, clock fails tensor.ModelFault {
   let chunks: string[] = []
+  let partial: recognizer.Result | null = null
+  let half = ""
+  let speaking = false
+  let quiet = 0
   while (true) {
     const piece = screen.keys(60000)
     if (piece == null) { break }
-    if (piece != "") { chunks.push(piece) }
+    if (piece == "") { continue }
+    const joined = half + piece
+    const end = joined.length - joined.length % 2
+    const pcm = joined.slice(0, end)
+    half = joined.slice(end)
+    chunks.push(pcm)
+    if (!live) { continue }
+    if (!wav.pcmIsSilent(pcm)) {
+      speaking = true
+      partial = null
+      quiet = 0
+    } else if (speaking && partial == null) {
+      quiet += pcm.length
+      if (quiet >= ENDPOINT_BYTES) {
+        partial = recognizer.decode(model, state, plan, blocked, chunks.join(""))
+      }
+    }
   }
-  const pcm = chunks.join("")
-  return pcm.length % 2 == 0 ? pcm : pcm.slice(0, pcm.length - 1)
+  if (partial != null) { return partial }
+  return recognizer.decode(model, state, plan, blocked, chunks.join(""))
 }
 
 function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
@@ -39,9 +61,8 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
   const plan = acoustic.plan()
   const blocked = recognizer.banned(model)
   const state = speechnet.allocate(model)
-  const pcm = samples()
   const start = clock.now()
-  const result = recognizer.decode(model, state, plan, blocked, pcm) catch (e: tensor.ModelFault) {
+  const result = recognize(model, state, plan, blocked, args[1] == "stream") catch (e: tensor.ModelFault) {
     release(model, state, plan)
     screen.error(e.reason)
     return 1

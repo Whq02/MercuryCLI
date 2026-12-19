@@ -1,5 +1,5 @@
 const VOICE_RECEIPT_MS = 8000
-const HOLD_TICK_MS = 50
+const HOLD_TICK_MS = 8
 
 let receiptSeen = 0
 let phaseSeen: voiceSession.VoicePhase = "idle"
