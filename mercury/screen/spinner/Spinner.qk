@@ -15,7 +15,7 @@ const VERB_CLICK = "berth"
 
 function glyphAt(frame: int, quicksilver: bool): string {
   const index = quicksilver ? (frame / QUICKSILVER_SWING.length) * 6 + QUICKSILVER_SWING[frame % QUICKSILVER_SWING.length] : frame
-  return glyphs.WORKING[index % glyphs.WORKING.length]
+  return glyphs.ORBIT[index % glyphs.ORBIT.length]
 }
 
 function shimmerRollDurationMs(width: int): int {
@@ -173,7 +173,7 @@ function textActive(l: streamToScreen.Live): bool {
 function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): string[] {
   const tok = useMercuryTokens.tokens()
   const words = liveCounterWords.liveCounterWords(l, now)
-  let row = color.paint(glyphAt(now / (WORK_TICK_MS / 4), false), tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
+  let row = color.paint(glyphs.WORKING[(now / (WORK_TICK_MS / 4)) % glyphs.WORKING.length], tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
   if (words.count != "") {
     row += color.paint(` \u{b7} ${words.count}`, tok.textMuted)
   }
