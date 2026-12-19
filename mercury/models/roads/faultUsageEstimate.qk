@@ -3,7 +3,7 @@ function streamedChars(parts: dialog.Part[]): int {
   for (const part of parts) {
     switch (part.kind) {
       case "text", "thinking":
-        chars += part.text.length
+        chars += dialog.textOf(part).length
       case "call":
         chars += part.text == "" ? 2 : part.text.length
     }
