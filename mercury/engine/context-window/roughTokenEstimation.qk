@@ -83,14 +83,27 @@ function estimatePartTokens(part: dialog.Part): int {
   return (partQuarterTokens(part) + 3) / 4
 }
 
-function roughTokenCountEstimationForMessages(turns: dialog.Turn[]): int {
+type MessageWeight = { raw: int, media: int, hasMedia: bool }
+
+function messageWeight(turns: dialog.Turn[]): MessageWeight {
   let quarters = 0
+  let media = 0
+  let hasMedia = false
   for (const turn of turns) {
     for (const part of turn.parts) {
-      quarters += partQuarterTokens(part)
+      const weight = partQuarterTokens(part)
+      quarters += weight
+      if (part.kind == "image" || part.kind == "document") {
+        media += weight / 4
+        hasMedia = true
+      }
     }
   }
-  return (quarters + 3) / 4
+  return { raw: (quarters + 3) / 4, media, hasMedia }
+}
+
+function roughTokenCountEstimationForMessages(turns: dialog.Turn[]): int {
+  return messageWeight(turns).raw
 }
 
 function textTokenWeight(text: string, bytesPerToken: float): float {

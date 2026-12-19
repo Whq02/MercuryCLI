@@ -54,23 +54,13 @@ function hexOf(digest: int[]): string {
   return out
 }
 
-function mediaTokens(turns: dialog.Turn[]): int {
-  let tokens = 0
-  for (const turn of turns) {
-    for (const part of turn.parts) {
-      if (part.kind == "image") {
-        tokens += roughTokenEstimation.MEDIA_BLOCK_TOKENS
-      }
-    }
-  }
-  return tokens
+function calibrated(weight: roughTokenEstimation.MessageWeight, ratio: float): int {
+  const rest: float = weight.raw - weight.media
+  return Math.round(rest * ratio) + weight.media
 }
 
 function weightedEstimate(turns: dialog.Turn[], ratio: float): int {
-  const raw = roughTokenEstimation.roughTokenCountEstimationForMessages(turns)
-  const media = mediaTokens(turns)
-  const rest: float = raw - media
-  return Math.round(rest * ratio) + media
+  return calibrated(roughTokenEstimation.messageWeight(turns), ratio)
 }
 
 function estimateRequestGauge(turns: dialog.Turn[], fixed: RequestGaugeFixed, density: RequestGaugeDensity): int {
@@ -199,9 +189,10 @@ function requestGaugeView(given: dialog.Turn[], key: string, epoch: int, fixed: 
   const turns = systemMessages.getMessagesAfterFoldBoundary(given)
   const previous = lastAnchor(turns, key)
   const density = previous == null ? freshDensity() : previous.anchor.density
-  const rawTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(turns)
+  const weight = roughTokenEstimation.messageWeight(turns)
+  const rawTokens = weight.raw
   const digest = requestGaugeDigest(turns, kept)
-  const base: RequestGaugeView = { key, epoch, digest, sourceDigest: "", rebase, rawTokens, fixed, density, tokens: fixed.tokens + weightedEstimate(turns, density.ratio), source: "estimate", transition: previous == null ? "cold" : "rebased", tailTokens: 0, tailCalibratable: false, anchorTokens: 0 }
+  const base: RequestGaugeView = { key, epoch, digest, sourceDigest: "", rebase, rawTokens, fixed, density, tokens: fixed.tokens + calibrated(weight, density.ratio), source: "estimate", transition: previous == null ? "cold" : "rebased", tailTokens: 0, tailCalibratable: false, anchorTokens: 0 }
   if (rebase) {
     return { ...base, transition: "rebased" }
   }
@@ -214,12 +205,13 @@ function requestGaugeView(given: dialog.Turn[], key: string, epoch: int, fixed: 
     return base
   }
   const tail = turns.slice(previous.index + 1)
-  const tailTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(tail)
+  const tailWeight = roughTokenEstimation.messageWeight(tail)
+  const tailTokens = tailWeight.raw
   const usage = turns[previous.index].usage
   const anchorTokens = usage == null ? 0 : usage.input + max(0, usage.output)
-  const tailCalibratable = previous.anchor.fixed.digest == fixed.digest && tailTokens >= 1000 && mediaTokens(tail) == 0
+  const tailCalibratable = previous.anchor.fixed.digest == fixed.digest && tailTokens >= 1000 && !tailWeight.hasMedia
   const fixedDelta = fixed.tokens - previous.anchor.fixed.tokens
-  return { ...base, tokens: max(0, anchorTokens + fixedDelta + weightedEstimate(tail, density.ratio)), source: "usage", transition: "continued", tailTokens, tailCalibratable, anchorTokens }
+  return { ...base, tokens: max(0, anchorTokens + fixedDelta + calibrated(tailWeight, density.ratio)), source: "usage", transition: "continued", tailTokens, tailCalibratable, anchorTokens }
 }
 
 door function boundTo(digest: string): Binding | null {

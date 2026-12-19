@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { enableCompileCache } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 function pageLines(items) {
@@ -36,6 +37,7 @@ const diagnostics = []
 console.log = console.warn = (...args) => diagnostics.push(args.map(String).join(' '))
 try {
   const root = process.cwd()
+  enableCompileCache(join(root, 'compile-cache'))
   const bytes = new Uint8Array(readFileSync(0))
   const api = await import(pathToFileURL(join(root, 'legacy/build/pdf.mjs')).href)
   api.GlobalWorkerOptions.workerSrc = pathToFileURL(join(root, 'legacy/build/pdf.worker.mjs')).href
@@ -52,10 +54,12 @@ try {
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i)
       try {
-        const content = await page.getTextContent({ disableNormalization: true })
-        const text = pageLines(content.items.filter(item => typeof item.str === 'string'))
-        const operators = await page.getOperatorList()
-        const rawText = content.items.filter(item => typeof item.str === 'string').map(item => item.str).join('\n')
+        const [content, operators] = await Promise.all([
+          page.getTextContent({ disableNormalization: true }), page.getOperatorList(),
+        ])
+        const strings = content.items.filter(item => typeof item.str === 'string')
+        const text = pageLines(strings)
+        const rawText = strings.map(item => item.str).join('\n')
         pages.push({ pageNumber: i, text, rawText, hasTextLayer: text.trim().length > 0, hasImages: operators.fnArray.some(op => imageOps.has(op)) })
       } finally { page.cleanup() }
     }

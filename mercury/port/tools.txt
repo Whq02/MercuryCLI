@@ -269,7 +269,7 @@ src/tools/kit/names/lsp.ts -> mercury/prompts.qk (folded)
 src/tools/kit/meta/lsp.ts -> mercury/tools/kit/meta/metaLsp.qk
 src/tools/read/call/image.ts -> mercury/tools/read/call/readImage.qk (cropping waits on the image processor)
 src/tools/read/call/richFormatLane.ts -> mercury/tools/read/call/richFormatLane.qk
-src/tools/kit/ocr.ts -> mercury/tools/kit/ocr.qk (Tesseract road; the native road, macOS Vision and Windows OCR from the desktop pack, waits on a door to the system's text recognition; recognisePdfPage waits on kit/pdf)
+src/tools/kit/ocr.ts -> mercury/tools/kit/ocr.qk (native engines first, Tesseract with installed languages, cached image and PDF-page recognition)
 src/tools/structured-output/contract.ts -> mercury/tools/structured-output/structuredOutputContract.qk
 src/tools/structured-output/enumCase.ts -> mercury/tools/structured-output/enumCase.qk
 src/tools/structured-output/schemaBound.ts -> mercury/tools/structured-output/structuredOutputCall.qk (folded)
@@ -672,3 +672,4 @@ src/tools/copyedit/call.ts -> mercury/tools/copyedit/copyeditCall.qk
 src/tools/copyedit/CopyeditTool.ts -> mercury/tools/copyedit/CopyeditTool.qk (its input schema is copyeditPrompt.COPYEDIT_SCHEMA)
 src/tools/crewmate/cloudSeat.ts -> mercury/tools/crewmate/cloudSeat.qk (a cloud seat is a crewmate of crew.qk whose turn is the followed runner: its progress lives in door memory, its stop is the seat's halt, its end settles the same outcome, row and notice a local crewmate's does; the Crewmate schema carries cloud only when cloudRunners.mode is ask or auto)
 src/tools/computer/roads/sequence.ts -> mercury/tools/computer/roads/computerProgram.qk and mercury/tools/computer/call/computerCall.qk (repeat and if use the same checks and typed wait outcome)
+native/desktop/src/ocr_mac.rs -> vendor/ocr/src/ocr_mac.rs (Vision and PDFKit on macOS arm64 and x86-64)
