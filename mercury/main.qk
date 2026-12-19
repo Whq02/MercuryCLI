@@ -129,6 +129,9 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     holdSessionJob.keepSessionJob(given.at(1))
     return 0
   }
+  if (given.at(0) == listen.FLAG) {
+    return listen.mainOfWorker(given.slice(1))
+  }
   if (given.at(0) == imageWorker.FLAG) {
     return imageWorker.mainOfWorker(given.slice(1))
   }

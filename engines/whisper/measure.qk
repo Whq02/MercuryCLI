@@ -1,15 +1,3 @@
-let meters: Map<string, int> = new Map()
-
-door function note(name: string, elapsed: int) {
-  meters.set(name, (meters.get(name) ?? 0) + elapsed)
-}
-
-door function times(): Map<string, int> {
-  const r = meters
-  meters = new Map()
-  return r
-}
-
 function main(args: string[]): int uses files, shell, screen, clock {
   if (args.length < 2) { return 1 }
   const started = clock.now()
@@ -35,7 +23,7 @@ function main(args: string[]): int uses files, shell, screen, clock {
     const ms = clock.now() - before
     const parts = path.split("/")
     const name = parts[parts.length - 1]
-    screen.print(json.stringify({ times: times(), id: name.split(".")[0], name, loadMs, ms, wallMs: [ms], text: result.text, timedSegments: result.timedSegments }))
+    screen.print(json.stringify({ times: listen.times(), id: name.split(".")[0], name, loadMs, ms, wallMs: [ms], text: result.text, timedSegments: result.timedSegments }))
   }
   metalDecoder.release()
   speechnet.release(state)

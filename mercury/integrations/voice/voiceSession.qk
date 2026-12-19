@@ -363,7 +363,8 @@ function transcriberWords(transcriber: transcribe.TranscriberResolution): string
     { state: "ok", local } => {
       match (local) {
         { state: "ok", model, pack } => {
-          return `on-device \u{2014} ${pack.engine.split(" ")[0]} ${model} (pack ${pack.version} ${pack.platform}, ${pack.where})`
+          if (pack.version == "") { return `on-device \u{2014} ${pack.engine} ${model}` }
+      return `on-device \u{2014} ${pack.engine.split(" ")[0]} ${model} (pack ${pack.version} ${pack.platform}, ${pack.where})`
         },
         _ => {
           return ""

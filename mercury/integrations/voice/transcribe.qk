@@ -59,6 +59,16 @@ function pickTranscriber(local: LocalTranscriberRead): TranscriberResolution {
 }
 
 function localTranscriberRead(): LocalTranscriberRead uses files, shell {
+  const model = whisperModels.checkWhisperModel(whisperModels.resolveWhisperModelPin(), null, false)
+  match (model) {
+    { state: "present", path, name, language } => {
+      if (tensor.accepts(path)) {
+        const pack: LocalPack = { floor: "", engine: "Whisper", where: "", version: "", platform: optionalAdapters.hostPlatform(), gpu: files.target() == "macos-arm64" ? "metal" : "none" }
+        return { state: "ok", label: `on-device transcriber (${name})`, model: name, language, path, pack }
+      }
+    },
+    _ => {}
+  }
   const library = nativeLoader.resolve("whisper") catch (e: nativeLoader.NativeRefusal) {
     const pin = e.note.startsWith(nativeLoader.PACK_DIR)
     return { state: "absent", reason: pin ? "pin" : "pack", note: e.note, short: pin ? "on-device pack pin broken" : "no on-device pack in this build", download: null }
@@ -70,7 +80,6 @@ function localTranscriberRead(): LocalTranscriberRead uses files, shell {
       return { state: "absent", reason: cpu ? "cpu" : "load", note: e.note, short: cpu ? "CPU below the on-device floor" : "on-device pack cannot load", download: null }
     }
   }
-  const model = whisperModels.checkWhisperModel(whisperModels.resolveWhisperModelPin(), null, false)
   match (model) {
     { state: "broken", note } => { return { state: "absent", reason: "pin", note, short: "on-device model pin broken", download: null } },
     { state: "absent", note, row } => { return { state: "absent", reason: "model", note, short: "on-device model: /voice on", download: row } },

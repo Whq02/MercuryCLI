@@ -56,7 +56,8 @@ const input = readdirSync(clips).filter(s => s.endsWith('.wav')).sort().map(name
 try {
   const quick = process.env.QUICK || resolve('.mercury', 'quick' + exe)
   const path = join(scratch, 'listen' + exe)
-  const sources = readdirSync(import.meta.dirname).filter(f => f.endsWith('.qk')).sort().map(f => join(import.meta.dirname, f))
+  const engine = resolve('mercury/integrations/voice/whisper')
+  const sources = [join(import.meta.dirname, 'measure.qk'), ...readdirSync(engine).filter(f => f.endsWith('.qk')).sort().map(f => join(engine, f))]
   execFileSync(quick, [path, ...sources, 'library/graphMac.qk', 'library/computePlan.qk', 'library/computeMetal.qk', 'library/computeCL.qk', 'library/f32.qk', 'mercury/integrations/voice/wav.qk'], { stdio: 'inherit' })
   const before = performance.now()
   const output = execFileSync(path, [weights, ...input.map(f => join(clips, f.name))], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })

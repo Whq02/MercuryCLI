@@ -1,0 +1,57 @@
+const FLAG = "--transcribe-pcm"
+
+let meters: Map<string, int> = new Map()
+
+door function note(name: string, elapsed: int) {
+  meters.set(name, (meters.get(name) ?? 0) + elapsed)
+}
+
+door function times(): Map<string, int> {
+  const r = meters
+  meters = new Map()
+  return r
+}
+
+function release(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan) uses files, shell {
+  metalDecoder.release()
+  speechnet.release(state)
+  acoustic.release(plan)
+  tensor.release(model)
+}
+
+function samples(): string uses screen {
+  let chunks: string[] = []
+  while (true) {
+    const piece = screen.keys(60000)
+    if (piece == null) { break }
+    if (piece != "") { chunks.push(piece) }
+  }
+  const pcm = chunks.join("")
+  return pcm.length % 2 == 0 ? pcm : pcm.slice(0, pcm.length - 1)
+}
+
+function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
+  if (args.length != 2) { return 1 }
+  const model = tensor.load(args[0]) catch (e: tensor.ModelFault) {
+    screen.error(e.reason)
+    return 1
+  }
+  const plan = acoustic.plan()
+  const blocked = recognizer.banned(model)
+  const state = speechnet.allocate(model)
+  const pcm = samples()
+  const start = clock.now()
+  const result = recognizer.decode(model, state, plan, blocked, pcm) catch (e: tensor.ModelFault) {
+    release(model, state, plan)
+    screen.error(e.reason)
+    return 1
+  }
+  const ms = clock.now() - start
+  release(model, state, plan)
+  if (args[1] == "clip") {
+    screen.write(json.stringify({ text: result.text }))
+  } else {
+    screen.write(json.stringify({ text: result.text, timedSegments: result.timedSegments, ms, language: "en", engine: "whisper" }))
+  }
+  return 0
+}

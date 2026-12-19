@@ -1,3 +1,17 @@
+door function accepts(path: string): bool uses files, shell {
+  const info = files.stat(path) catch { return false }
+  if (info.size < 56) { return false }
+  const ptr = system.mapFile(path, 56)
+  if (ptr == 0) { return false }
+  const layers = system.word(ptr + 20, 4)
+  const width = system.word(ptr + 12, 4)
+  const english = system.word(ptr + 4, 4) == 51864
+  const known = (width == 384 && layers == 4) || (width == 512 && layers == 6) || (width == 768 && layers == 12)
+  const accepted = system.word(ptr, 4) == 1734831468 && english && known && system.word(ptr + 44, 4) % 1000 == 9
+  system.unmap(ptr, 56)
+  return accepted
+}
+
 failure ModelFault { reason: string }
 type Tensor = { data: int, rows: int, cols: int, raw: int, kind: int }
 type Model = { file: int, size: int, tensors: Map<string, Tensor>, vocabulary: string[], filters: int, dim: int, heads: int, layers: int, frames: int, text: int, classes: int, eot: int, sot: int, firstTime: int }
