@@ -7,57 +7,57 @@ type Withheld = { tool: string, rule: permissions.PermissionRule }
 const BARE_TOOLS = ["Bash", "Read", "Edit", "Write"]
 const SPECIAL_TOOL_NAMES = ["ListMcpResources", "ReadMcpResource", "StructuredOutput"]
 
+type Selection = { tools: tool.Tool[], withheld: Withheld[], deferred: string[] }
+
+function denied(t: tool.Tool, candidates: permissions.PermissionRule[]): permissions.PermissionRule | null {
+  const rule = rules.firstWholeToolRule(candidates, t.name, t.mcpInfo ?? null)
+  return rule == null || rule.ruleValue.ruleContent != null ? null : rule
+}
+
 function wholeToolDenyRuleFor(t: tool.Tool, context: permissions.ToolPermissionContext): permissions.PermissionRule | null {
-  const rule = rules.getDenyRuleForTool(context, t.name, t.mcpInfo ?? null)
-  if (rule == null) {
-    return null
-  }
-  const content = rule.ruleValue.ruleContent
-  return content != null ? null : rule
+  return denied(t, rules.getDenyRules(context))
 }
 
 function toolsWithheldByDeny(context: permissions.ToolPermissionContext): Withheld[] {
+  const candidates = rules.getDenyRules(context)
   let out: Withheld[] = []
+  if (candidates.length == 0) return out
   for (const t of all()) {
-    const rule = wholeToolDenyRuleFor(t, context)
-    if (rule != null) {
-      out.push({ tool: t.name, rule })
-    }
+    const rule = denied(t, candidates)
+    if (rule != null) out.push({ tool: t.name, rule })
   }
   return out
 }
 
-function settled(t: tool.Tool, context: permissions.ToolPermissionContext, bare: bool): bool {
+function included(t: tool.Tool, context: permissions.ToolPermissionContext, bare: bool): bool {
+  if (t.mcpInfo != null) return t.mcpInfo?.effectiveMaxPermission != "blocked"
   const selected = context.baseTools
-  if (t.mcpInfo != null) {
-    return wholeToolDenyRuleFor(t, context) == null && t.mcpInfo?.effectiveMaxPermission != "blocked"
-  }
-  if (selected == null && bare && !BARE_TOOLS.includes(t.name)) {
-    return false
-  }
-  if (selected != null && !SPECIAL_TOOL_NAMES.includes(t.name) && !selected.includes(t.name)) {
-    return false
-  }
-  return wholeToolDenyRuleFor(t, context) == null
+  if (selected == null) return !bare || BARE_TOOLS.includes(t.name)
+  return SPECIAL_TOOL_NAMES.includes(t.name) || selected.includes(t.name)
 }
 
-function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock, secrets {
+function settled(t: tool.Tool, context: permissions.ToolPermissionContext, bare: bool): bool {
+  return included(t, context, bare) && wholeToolDenyRuleFor(t, context) == null
+}
+
+function selection(model: string, seat: string): Selection uses files, shell, clock, secrets {
   let pool: tool.Tool[] = []
+  let withheld: Withheld[] = []
   const context = permissionDoor.toolPermissionContext()
+  const candidates = rules.getDenyRules(context)
   const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))
   for (const t of all()) {
-    if (seat != "" && crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(t.name)) {
+    const rule = denied(t, candidates)
+    if (rule != null) {
+      withheld.push({ tool: t.name, rule })
       continue
     }
-    if (!settled(t, context, bare)) {
-      continue
-    }
+    if (seat != "" && crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(t.name)) continue
+    if (!included(t, context, bare)) continue
     const enabled = tool.on(t, model) catch {
       continue
     }
-    if (enabled) {
-      pool.push(t)
-    }
+    if (enabled) pool.push(t)
   }
   const form = deferralWire.deferralWireFormFor(model).form
   let deferred: string[] = []
@@ -70,14 +70,16 @@ function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell
     }
     searching = deferred.length > 0 || form == "text-late"
   }
+  return { tools: searching ? pool : pool.filter(t => t.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME), withheld, deferred }
+}
+
+function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock, secrets {
+  const roster = selection(model, seat)
   let offered: dialog.Tool[] = []
-  for (const t of pool) {
-    if (!searching && t.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME) {
-      continue
-    }
+  for (const t of roster.tools) {
     try {
       const form = localPromptProfile.localToolForm(t.name, model, tool.describe(t, model), normalizeToolSchema.wireSchema(t, model))
-      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: searching && deferred.includes(t.name), searchHint: t.searchHint?.text })
+      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: roster.deferred.includes(t.name), searchHint: t.searchHint?.text })
     } catch (e: FileError | ShellError) {
     }
   }

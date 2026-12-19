@@ -106,8 +106,12 @@ function matchesWholeTool(rule: permissions.PermissionRule, name: string, mcpInf
 }
 
 function findWholeToolRule(context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior, name: string, mcpInfo: permissions.McpInfo | null): permissions.PermissionRule | null {
+  return firstWholeToolRule(byBehavior(buildRuleTable(context), behavior), name, mcpInfo)
+}
+
+function firstWholeToolRule(candidates: permissions.PermissionRule[], name: string, mcpInfo: permissions.McpInfo | null): permissions.PermissionRule | null {
   const toolName = mcpToolNames.getToolNameForPermissionCheck(name, mcpInfo)
-  for (const rule of byBehavior(buildRuleTable(context), behavior)) {
+  for (const rule of candidates) {
     if (matchesWholeTool(rule, name, mcpInfo, toolName)) {
       return rule
     }
