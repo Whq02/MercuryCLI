@@ -26,6 +26,9 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the words under the input (`esc interrupt`, a pasted picture's hint line) · mid-turn, paste a picture · screen footer · equal (lane check, 18 Dec)
 - a turn that fails before any reply shows the user row and an API Error card · a 401 or 500 from the provider · screen/messages · equal (f0819835)
 - tool rows folded (`Ran 1 bash command`) and opened on a click · any tool turn · screen/messages · equal (lane check); fold marks are ▸ ▾
+- code coloured by language in a reply, a new file, an edit and a notebook cell · ask for a TypeScript sample, write a file, edit a line · screen/highlighted-code · paired files and syntax scopes 8aa20f6b3
+- one folded row counts running bash commands in place · run three shell calls together · screen/messages · live count 8aa20f6b3
+- a running shell has a still braille mark that pulses green · run a background shell · screen/fullscreen-layout · design 6c 8aa20f6b3
 - the thinking row · a model that thinks · screen/messages · a fix for hidden notes is pinned, not decided
 - /compact's summary ends with the fold ledger (`## Fold ledger` and its index) · /compact after a few tool calls · engine/compaction/foldLedger · not seen beside today's since the bound_prefix row is written (ac620151)
 - after /compact the files read before come back, five at most, a long one cut to its first lines · read files, then /compact · engine/compaction/fold/foldAttachments · equal (625971ad)
