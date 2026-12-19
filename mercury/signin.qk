@@ -62,6 +62,10 @@ door function credential(id: string): string uses secrets fails modelaccess.Unsi
   if (id == "anthropic" && selected != id && !credentialsAuth.environmentApiKeyHonoured()) {
     return modelaccess.credential(id, true)
   }
+  if (selected != id && compatRoadAccounts.supportsKeyCommand(id) && compatRoadAccounts.envKey(id) == null) {
+    const command = compatRoadAccounts.commandKey(id)
+    if (command != null) return command
+  }
   return modelaccess.credential(id, selected == id && id != "openai")
 }
 

@@ -17,6 +17,15 @@ function chatCompletionsUrl(lane: string): string uses shell {
   return `${apiBase(lane)}/chat/completions`
 }
 
+function supportsKeyCommand(lane: string): bool {
+  return lane == "moonshot" || lane == "nous" || lane == "huggingface" || lane == "meta"
+}
+
+door function commandKey(lane: string): string | null {
+  if (!supportsKeyCommand(lane)) return null
+  return providerKeyCommand.kept(lane, signInLedger.signInLedgerEpoch())?.key
+}
+
 door function keyed(lane: string): bool uses secrets {
   try {
     for (const name of route.lane(lane)?.envKeys ?? []) {
@@ -24,7 +33,7 @@ door function keyed(lane: string): bool uses secrets {
         return true
       }
     }
-    return secrets.get(lane) != null
+    return commandKey(lane) != null || secrets.get(lane) != null
   } catch {
     return false
   }
@@ -40,7 +49,7 @@ door function accountLabel(lane: string): string uses secrets {
   return line?.storedLabel ?? lane
 }
 
-type ResolvedKey = { key: string, source: "env" | "stored" }
+type ResolvedKey = { key: string, source: "env" | "command" | "stored" }
 
 door function resolveApiKey(lane: string): ResolvedKey | null uses secrets {
   try {
@@ -50,6 +59,8 @@ door function resolveApiKey(lane: string): ResolvedKey | null uses secrets {
         return { key, source: "env" }
       }
     }
+    const command = commandKey(lane)
+    if (command != null) return { key: command, source: "command" }
     const stored = (secrets.get(lane) ?? "").trim()
     return stored == "" ? null : { key: stored, source: "stored" }
   } catch {
