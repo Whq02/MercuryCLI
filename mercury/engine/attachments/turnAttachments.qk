@@ -23,10 +23,10 @@ function told(history: dialog.Turn[], kind: string): string[] {
 function deferredToolsBody(addedLines: string[], removedNames: string[], form: string): string {
   let parts: string[] = []
   if (addedLines.length > 0) {
-    parts.push(`${deferralWire.deferralSearchIsServerSide(form) ? prompts.SERVER_SEARCH_ANNOUNCEMENT_HEAD : prompts.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD}\n${addedLines.join("\n")}`)
+    parts.push(`${deferralWire.deferralSearchIsServerSide(form) ? discoveryWords.SERVER_SEARCH_ANNOUNCEMENT_HEAD.text : discoveryWords.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD.text}\n${addedLines.join("\n")}`)
   }
   if (removedNames.length > 0) {
-    parts.push(`${prompts.DEFERRED_TOOLS_GONE_HEAD}\n${removedNames.join("\n")}`)
+    parts.push(`${discoveryWords.DEFERRED_TOOLS_GONE_HEAD.text}\n${removedNames.join("\n")}`)
   }
   return parts.join("\n\n")
 }

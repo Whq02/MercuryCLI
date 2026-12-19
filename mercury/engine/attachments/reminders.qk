@@ -54,6 +54,11 @@ function getTaskReminderAttachments(history: dialog.Turn[], offered: dialog.Tool
     lines.push(prompts.taskReminderLine(task.id, task.status, task.subject))
     items.push({ kind: "map", map: { id: { kind: "string", string: task.id }, status: { kind: "string", string: task.status }, subject: { kind: "string", string: task.subject } } })
   }
-  const body = prompts.taskReminder(namesTaskCreate.TASK_CREATE_TOOL_NAME, namesTaskUpdate.TASK_UPDATE_TOOL_NAME, lines)
+  const body = taskReminder(namesTaskCreate.TASK_CREATE_TOOL_NAME, namesTaskUpdate.TASK_UPDATE_TOOL_NAME, lines)
   return [{ type: "task_reminder", text: attachmentText.reminder(body), fields: { kind: "map", map: { content: { kind: "list", list: items }, itemCount: { kind: "int", int: items.length } } } }]
+}
+
+function taskReminder(createTool: string, updateTool: string, lines: string[]): string {
+  const head = resultText.fill(discoveryWords.TASKS.text, [["createTool", createTool], ["updateTool", updateTool]])
+  return lines.length == 0 ? head : head + discoveryWords.TASK_LIST.text + lines.join("\n")
 }
