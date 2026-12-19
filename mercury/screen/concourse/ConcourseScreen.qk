@@ -1852,8 +1852,8 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   const m = key.mouse
   const owner = modalOwner(b)
   if (owner != "") {
-    if (m == null) {
-      modalKeys(b, owner, key, now)
+    if (m == null || Messages.notch(key) != 0) {
+      modalKeys(b, owner, keysMatch.wheelArrow(key), now)
     } else {
       b.hover = click.hit(b.zones, m.row, m.column)
       if (m.action == "press" && m.button == "left" && b.hover != "") {
