@@ -31,18 +31,21 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   return waited(use.id, done)
 }
 
-function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior: int) uses files, shell, screen, network, clock, random, secrets {
+function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior: int): bool uses files, shell, screen, network, clock, random, secrets {
   if (part.kind != "call") {
-    return
+    return false
   }
   const given = json.parse(part.text) catch {
-    return
+    return false
   }
   try {
-    crew.launched(part.id, launch(part.id, given, target, allowed, prior))
+    const done = launch(part.id, given, target, allowed, prior)
+    crew.launched(part.id, done)
+    return !done.failed
   } catch (e: tools.Refused) {
     crew.launched(part.id, { text: prompts.toolUseError(e.why), failed: true, agentId: "", wait: false, prompt: "", output: null })
   }
+  return false
 }
 
 function definitionWaits(definition: agentDefinition.AgentDefinition): string {
@@ -201,7 +204,9 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     boardSeam.notice(boardStore.LEAD, boardStore.LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
   }
   crew.begin(name, prompt)
-  boardSeam.saved()
+  if (prior == null) {
+    boardSeam.saved()
+  }
   const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
   const note = [prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector) + (asked.note != null ? ` — ${asked.note}` : ""), stepped].filter(line => line != "").join("\n")
   if (foreground) {
