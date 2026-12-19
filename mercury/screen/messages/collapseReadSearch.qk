@@ -177,7 +177,9 @@ function collapseReadSearchGroups(rows: Messages.Row[]): Messages.Row[] {
         flush(out, open)
         out.push(row)
       }
-    } else if (row.kind == "thinking" || row.kind == "notice" || (row.kind == "prompt" && row.drained == true)) {
+    } else if (row.kind == "attachment" && row.attachment == "nested_memory" && open.group.members.length > 0) {
+      out.push(row)
+    } else if (row.kind == "thinking" || row.kind == "notice" || row.kind == "attachment" || row.kind == "crew" || row.kind == "task" || (row.kind == "prompt" && row.drained == true)) {
       if (open.group.members.length > 0) {
         open.deferred.push(row)
       } else {
