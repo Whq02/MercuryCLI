@@ -1,5 +1,6 @@
 type QueuedFactV1 = {
   uuid?: string,
+  sentAt?: int,
   value: string,
   mode: string,
   origin?: json.Value,

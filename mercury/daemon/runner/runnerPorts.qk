@@ -19,6 +19,7 @@ type Live = {
   capabilities: wireMethods.Capabilities,
   queue: Queued[],
   received: string[],
+  recoveredCommandIds: string[],
   inFlight: bool,
   turnId: string,
   inputClosed: bool,
@@ -52,6 +53,7 @@ let live: Live = {
   capabilities: { holds_asks: false, elicitation: false, partial_rows: false },
   queue: [],
   received: [],
+  recoveredCommandIds: [],
   inFlight: false,
   turnId: "",
   inputClosed: false,
@@ -98,6 +100,7 @@ door function moded(mode: string) {
 }
 
 door function seated(sessionId: string, record: string, title: string) {
+  if (live.sessionId != sessionId) live.recoveredCommandIds = []
   live.sessionId = sessionId
   live.record = record
   live.awaitingClaim = false
@@ -132,6 +135,10 @@ door function endWith(code: int) {
 
 door function capable(capabilities: wireMethods.Capabilities) {
   live.capabilities = capabilities
+}
+
+door function recovered(ids: string[]) from resumeHydration {
+  live.recoveredCommandIds = ids
 }
 
 door function seen(id: string): bool {

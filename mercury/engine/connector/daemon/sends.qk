@@ -87,6 +87,18 @@ function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV
       out.retiredWithRunner = true
     }
   }
+  const recovered = facts.recoveredCommandIds ?? []
+  for (const entry of queue) {
+    const id = entry.uuid
+    if (id == null || sendOf(s, id) != null || carries(rows, id)) continue
+    const input = operatorInput.recovered(entry, recovered)
+    if (input == null) continue
+    const at = entry.sentAt ?? facts.atMs
+    const source: daemonShared.SendSource = { text: input.text, mode: input.mode, pastedContents: new Map() }
+    echo(s, id, daemonShared.echoTurn(id, input, at, false), true)
+    s.sends.push({ clientMessageId: id, text: input.text, mode: input.mode, sentAtMs: at, source, state: "queued", crossedRunner: true, runnerAtEnlist: generation })
+    out.painted = true
+  }
   if (s.sends.length == 0) {
     return out
   }
