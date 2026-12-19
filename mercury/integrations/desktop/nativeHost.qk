@@ -919,9 +919,18 @@ function emptyElement(): desktopDriver.DesktopTreeElement {
   return { depth: 0, role: "", title: null, value: null, frame: null }
 }
 
+function inputGateReady(gate: Gate): bool uses files, shell {
+  if (!onMac() || gate == "capture") {
+    return false
+  }
+  return macDesktop.gateAllowed(gate) catch (e: system.Missing) {
+    return false
+  }
+}
+
 function answer(ask: HostAsk): string uses files, shell, network, clock, screen {
   const gate = gateOf(ask.method)
-  if (gate != "none") {
+  if (gate != "none" && !inputGateReady(gate)) {
     const permissions = backendPermissions(false)
     if (!gateHolds(gate, permissions)) {
       return refusedBy(permissions)

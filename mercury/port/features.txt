@@ -334,3 +334,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - crop and enlarge part of an image · Read a picture with crop and scale · platform/images/imageProcessor.qk · equal 99d1526f0 8759ade7d
 - delete a SQLite row · Read db.sqlite:table/key then Write db.sqlite:table/key#delete with DELETE · tools/write/sqliteWrite.mjs · equal: cascades, triggers, WITHOUT ROWID and restricted delete rollback (78f1d56ae)
 - edit an unread file while a second session is live · Edit the one matching string · tools/edit/call/readKnowledge · equal: names the other session before any change (a54e847ab)
+- Computer · one sequence can repeat a group of steps and branch on the same conditions as wait · tools/computer/roads/computerProgram · 120d3cce6 · find, three indexed approvals and one otherwise gave four approvals on both desktops
