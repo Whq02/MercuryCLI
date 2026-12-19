@@ -73,7 +73,7 @@ src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markd
 src/platform/product/product.ts -> mercury/platform/product/product.qk (no package URL: the repository this product is published from is not settled)
 src/platform/secrets/detectSecrets.ts -> mercury/platform/secrets/detectSecrets.qk
 src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk
-src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (an engine run is one engine process a command; the persistent engine session comes with engineSession)
+src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (an engine run is one engine process a command; the persistent engine session comes with engineSession; the per-command unread mark is a private scratch file, not a durable record)
 src/platform/shell/bashProvider.ts -> mercury/platform/shell/bashProvider.qk
 src/platform/shell/shellProvider.ts -> mercury/platform/shell/bashProvider.qk (folded)
 src/platform/shell/startingEnvironment.ts -> mercury/platform/shell/startingEnvironment.qk
