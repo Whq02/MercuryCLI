@@ -185,8 +185,8 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     if (uuid != null) {
       row.set("uuid", jsonvalue.text(uuid))
     }
-    row.set("value", jsonvalue.text(cmd.value))
-    row.set("mode", jsonvalue.text(cmd.mode))
+    row.set("value", jsonvalue.text(cmd.value.text))
+    row.set("mode", jsonvalue.text(cmd.value.mode))
     row.set("priority", jsonvalue.text(cmd.priority ?? "next"))
     queue.push({ kind: "map", map: row })
   }

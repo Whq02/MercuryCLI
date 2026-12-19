@@ -35,7 +35,7 @@ function hydrateResumedRun(record: string, history: dialog.Turn[]) uses files, s
     const now = clock.now()
     const home = paths.dirname(filesPath.style(), record)
     sessionReceipts.appendSessionReceipt(home, processState.getSessionId(), { at: dates.iso(now), by: "runner", kind: "runner-restart", summary: line, details: wirecore.parse(json.stringify({ reason, build, watches: deadWatches.length, shells: deadShells.length })) })
-    commandQueue.enqueuePendingNotification({ mode: "task-notification", value: text.wrapInSystemReminder(line), priority: "next", ridesNextWords: true }, now)
+    commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(line)), priority: "next", ridesNextWords: true }, now)
     runnerRows.noticed("warning", line, "", now)
   }
   if (deadWatches.length > 0 || deadShells.length > 0) {
