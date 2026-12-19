@@ -129,6 +129,10 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
 
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], own: bool) {
   assembly.enter(a, p.name, p.labels)
+  if (p.name == bulk.DOT) {
+    for (const step of [0x9e670060, 0xf100085f, 0x5400018b, 0xfc408401, 0xfc408422, 0x0e617821, 0x0e617842, 0x6e62dc21, 0x1e612800, 0x5e180422, 0x1e622800, 0xd1000842, 0xf100085f, 0x54fffeca, 0xf100045f, 0x540000e1, 0xbd400001, 0xbd400022, 0x1e22c021, 0x1e22c042, 0x1e620821, 0x1e612800, 0x9e660000, 0xd2800001, 0xd65f03c0]) { word(a, step) }
+    return
+  }
   if (own && target.system == "macos" && p.name == "sha256.blocks" && p.argc == 5) { sha256Blocks(a) }
   if (own && p.name == "bytebuf.words" && p.argc == 2) { packed(a) }
   if (p.name == "rt_arena.clear" && p.argc == 2) {

@@ -1,3 +1,36 @@
+const DOT = "rt_vector.dot"
+
+function lane(t: schema.Tree, id: int, init: int): int {
+  const call = t.nodes[id]
+  if (call.tag != tag.CALL || call.target != "#system.real" || call.kids.length != 3 || !integer(t, call.kids[2], "4")) { return -1 }
+  const address = t.nodes[call.kids[1]]
+  if (address.tag != tag.BINARY || address.text != "+" || !scalar(t, address.kids[0], init)) { return -1 }
+  const scaled = t.nodes[address.kids[1]]
+  if (scaled.tag != tag.BINARY || scaled.text != "*" || !named(t, scaled.kids[0], init) || !integer(t, scaled.kids[1], "4")) { return -1 }
+  return address.kids[0]
+}
+
+function dot(t: schema.Tree, mut p: schema.Piece, loop: int[], pair: int[]): bool {
+  const result = pair[0]
+  if (!plain(t, result) || t.nodes[result].ty != typekey.FLOAT) { return false }
+  const decl = t.nodes[result].ref
+  if (t.nodes[decl].tag != tag.LET_DECL || closures.shared(t, decl)) { return false }
+  const product = t.nodes[pair[1]]
+  if (product.tag != tag.BINARY || product.text != "*" || product.ty != typekey.FLOAT) { return false }
+  const bound = limit(t, loop, "0")
+  if (bound < 0 || !scalar(t, bound, loop[0]) || t.nodes[loop[0]].ty != typekey.INT) { return false }
+  const a = lane(t, product.kids[0], loop[0])
+  const b = lane(t, product.kids[1], loop[0])
+  if (a < 0 || b < 0) { return false }
+  emitwrite.current(t, p, a)
+  emitwrite.current(t, p, b)
+  emitwrite.current(t, p, bound)
+  emitwrite.current(t, p, result)
+  ilist.call(p, DOT, 4)
+  ilist.save(p, ast.home(t, decl))
+  return true
+}
+
 function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
   const each = t.nodes[id].tag == tag.FOR_OF
   const kids = t.nodes[id].kids
@@ -9,6 +42,9 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
     body = statements[0]
   }
   const act = t.nodes[body]
+  if (!each && act.tag == tag.ASSIGN && act.text == "+=") {
+    return dot(t, p, kids, act.kids)
+  }
   if (!each && act.tag == tag.ASSIGN && act.text == "=") {
     return update(t, b, p, kids, act.kids)
   }
