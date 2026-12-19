@@ -165,7 +165,7 @@ function requestBody(request: dialog.Request, target: route.Target, road: anthro
       const chat = completions.encode(request, target.variant, target.family, request.extra)
       return (target.family == "openrouter" || (target.family == "orcarouter" && request.model.startsWith("anthropic/"))) ? openrouterCache.openrouterChatCache(chat, request.model, request.chatSystem?.system ?? "") : chat
     case "generatecontent":
-      return generatecontent.body(request)
+      return generatecontent.body(request, target.thinkingBudgets?.get(request.effort))
     case "interactions":
       return interactions.body(request)
     case "ollamachat":

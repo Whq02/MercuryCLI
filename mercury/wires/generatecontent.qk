@@ -2,7 +2,7 @@ type Block = { kind: string, id: string, name: string, seal: string, native: str
 
 type Stream = { blocks: Block[], response: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string fails dialog.Fault {
+function body(r: dialog.Request, budget: int | null): string fails dialog.Fault {
   let out: string[] = ["{\"contents\":["]
   let names: Map<string, string> = new Map()
   let natives: Map<string, bool> = new Map()
@@ -149,8 +149,7 @@ function body(r: dialog.Request): string fails dialog.Fault {
     if (r.effort != "") {
       if (r.maxOutput > 0) out.push(",")
       out.push('"thinkingConfig":{')
-      if (r.model.startsWith(modelIds.GEMINI_2_5.value)) {
-        const budget = r.effort == "low" ? 1024 : r.effort == "medium" ? 8192 : 24576
+      if (budget != null) {
         out.push(`"thinkingBudget":${budget}`)
       } else {
         out.push('"thinkingLevel":')
