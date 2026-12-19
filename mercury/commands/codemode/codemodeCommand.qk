@@ -16,5 +16,5 @@ function runCodeModeCommand(rawArg: string, record: string): string uses files, 
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
-  return processSlashCommand.closed("codemode", args, runCodeModeCommand(args, chatting.kept.record), "system", false, chatting)
+  return processSlashCommand.said("codemode", args, runCodeModeCommand(args, chatting.kept.record), false, chatting)
 }
