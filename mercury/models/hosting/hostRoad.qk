@@ -732,7 +732,8 @@ function sourceFor(context: weightsSource.WeightsSourceDefaults): weightsSource.
 function rentalDecor(vendor: hostVendors.HostVendorId, row: runpod.HostOffer, source: weightsSource.WeightsSource, context: weightsSource.WeightsSourceDefaults): hostTune.RentalDecor fails hostVendors.NotYet {
   const notice = hostVendors.vendorKeyNotice(vendor)
   if (context.managed) {
-    return { willRun: `${notice}. ${CONSENT}`, lines: [hostVendors.vendorStorage(vendor)], confirmLabel: `Confirm ${price(row.price)} \u{b7} create this ${hostVendors.vendorResourceWord(vendor)}` }
+    const rates: string[] = vendor == "modal" ? modal.priceLines(row.price) : []
+    return { willRun: `${notice}. ${CONSENT}`, lines: [...rates, hostVendors.vendorStorage(vendor)], confirmLabel: `Confirm ${price(row.price)} \u{b7} create this ${hostVendors.vendorResourceWord(vendor)}` }
   }
   const kept = source.kind == "volume" ? context.volume : null
   const privateWords = source.kind == "private-repo" ? `The machine downloads ${source.repo} with your Hugging Face sign-in. ` : ""
