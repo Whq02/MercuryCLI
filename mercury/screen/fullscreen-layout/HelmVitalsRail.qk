@@ -86,6 +86,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
   const usage = sourceUsage(state)
   const forecast = ctx.window > 0 && ctxForecast.ctxForecastEnabled()
+  const now = state.now - state.now % min(30s, usageFreshness.USAGE_POLL_TTL_MS)
   const model = helmVitalsModel.buildVitalsModel({
     width,
     availRows: height,
@@ -98,10 +99,10 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
     ctx,
     ctxTurns: forecast ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
     ctxGrowth: forecast ? ctxForecast.ctxGrowthHistory(state.vitals.forecast) : [],
-    activity: usageActivity.usageActivityBins(state.now),
+    activity: usageActivity.usageActivityBins(now),
     cert: certSnapshot(state.now),
     zone: state.zone,
-    now: state.now,
+    now,
     readNow: state.now,
     tok
   })
