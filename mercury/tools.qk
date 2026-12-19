@@ -149,7 +149,7 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
       try {
         const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text))
         if (checked.problem != "") {
-          return schemaNotSentHint.refusal(part.id, t, history, offered, model, { today: checked.problem, text: checked.problem })
+          return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: checked.problem, text: checked.problem })
         }
         const validate = t.validateInput
         if (validate != null) {
@@ -157,7 +157,7 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
           const original = typeof invalid == "string" ? invalid : invalid.today
           if (original != "") {
             if (typeof invalid != "string" && invalid.schemaIssue == true) {
-              return schemaNotSentHint.refusal(part.id, t, history, offered, model, { today: invalid.today, text: invalid.text })
+              return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: invalid.today, text: invalid.text })
             }
             const modelText = typeof invalid == "string" ? null : cut(prompts.toolUseError(invalid.text))
             return dialog.result(part.id, cut(prompts.toolUseError(original)), true, modelText)
