@@ -67,7 +67,7 @@ type ActiveSourceUsage = {
 
 type UsageSlotView = { kind: string, kindLabel: string, words: string, stateNote?: string, active: bool }
 
-type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: providerIdentityLine.ProviderIdentityLine, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string }
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: providerIdentityLine.ProviderIdentityLine, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string, servers?: string[], probedAtMs?: int, localKey?: string, rental?: hostCosts.HostRentalUsage }
 
 const NO_ACCOUNT_WORDS = "no account"
 
@@ -729,6 +729,21 @@ door function providerFamilyPresences(families: string[], model: string): Provid
     if (id == "openai") {
       const source = slotSwitch.openaiKeySource() ?? (providerKeyCommand.configuredProviderKeyCommand("openai") != null ? "stored" : null)
       presence.keyLabel = source != null ? `OpenAI API key (${source})` : null
+    }
+    if (id == "local") {
+      const account = localAccounts.resolveLocalAccount()
+      const snapshot = localDiscovery.getCachedLocalDiscovery()
+      if (account != null && snapshot != null) {
+        presence.servers = snapshot.servers.map(server => `${server.label} \u{b7} ${localCatalogue.localServerName(server.kind)} at ${server.root} \u{b7} ${server.models.length} model${server.models.length == 1 ? "" : "s"}${server.models.some(model => model.toolsDeclared == false) ? " \u{b7} some declare no tool support" : ""}`)
+      }
+      const source = account?.keySource
+      if (account != null) {
+        presence.localKey = account.kind == "keyless" || source == null ? "keyless" : `key (${source})`
+      }
+      presence.probedAtMs = snapshot?.probedAtMs
+    }
+    if (id == "openai-compat" && presence.usage.sourceKind != "none") {
+      presence.rental = hostCosts.hostRentalUsage(model, clock.now())
     }
     if (id == "openrouter") {
       const group = accountSlots.familySlotGroup(id)

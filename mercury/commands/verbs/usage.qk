@@ -208,7 +208,7 @@ function usageCli(asJson: bool) uses files, screen, shell, network, clock, rando
       providerUsage.refreshFamilyUsage(presence.id, model, "open")
     }
   }
-  const families = providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, model)
+  const families = providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model)
   let state = AppStateStore.getDefaultAppState()
   state.usageFamilies = families
   state.model = model

@@ -96,6 +96,14 @@ function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look
   let lines: UsageCompactLine[] = []
   for (const section of plan) {
     const usage = section.family.usage
+    const rental = section.family.rental
+    if (rental != null) {
+      lines.push({ text: section.title, heading: true })
+      for (const text of usageSections.rentalUsageLines(rental)) {
+        lines.push({ text: `  ${text}`, heading: false })
+      }
+      continue
+    }
     lines.push({ text: `${section.title} \u{b7} ${usageLines.providerIdentitySentence(usage)}`, heading: true })
     if (!usagePlan.credentialed(section)) {
       continue

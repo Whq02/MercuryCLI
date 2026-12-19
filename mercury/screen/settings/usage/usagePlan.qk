@@ -2,11 +2,6 @@ type Presentation = { title: string, connect: string, limitsNote: string }
 
 type UsageSection = { id: string, kind: "anthropic" | "engine", title: string, connect: string, limitsNote: string, family: providerUsage.ProviderFamilyPresence }
 
-const USAGE_FAMILIES = [
-  "anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "huggingface", "mistral", "nous", "zen",
-  "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"
-]
-
 const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   openai: {
     title: "OpenAI usage",
@@ -30,7 +25,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   },
   moonshot: {
     title: "Moonshot usage",
-    connect: "/logins moonshot adds Kimi (device-code sign-in, or a Moonshot API key)",
+    connect: "/logins moonshot adds Kimi (device-code sign-in, or a Moonshot API key; MOONSHOT_API_KEY works too)",
     limitsNote: "A Kimi sign-in meters its plan windows; a key bills to your Moonshot account balance."
   },
   meta: {
@@ -47,6 +42,11 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
     title: "xAI usage",
     connect: "/logins xai adds a Grok subscription sign-in or an xAI API key (XAI_API_KEY works too)",
     limitsNote: "A Grok subscription meters its included pool and purchased credits from the Grok proxy; a management key reads the API team\u{2019}s prepaid credits, billing-cycle usage and postpaid spending limit."
+  },
+  "openai-compat": {
+    title: "Custom endpoint usage",
+    connect: "set MERCURY_COMPAT_BASE_URL (key optional \u{2014} MERCURY_COMPAT_API_KEY)",
+    limitsNote: "Usage bills to the endpoint you configured; no polled limit meter exists here."
   },
   mistral: {
     title: "Mistral usage",
@@ -100,7 +100,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   },
   qwen: {
     title: "Qwen usage",
-    connect: "/logins qwen adds a QwenCloud or Model Studio API key",
+    connect: "/logins qwen adds a QwenCloud or Model Studio API key (DASHSCOPE_API_KEY works too)",
     limitsNote: "Neither QwenCloud nor Model Studio states a usage, balance or quota endpoint an API key can read; the session ledger counts this key's tokens and spend, and the QwenCloud or Model Studio console shows the account."
   },
   bedrock: {
@@ -117,6 +117,11 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
     title: "OpenCode Zen usage",
     connect: "/logins zen adds an OpenCode Zen API key (OPENCODE_API_KEY works too)",
     limitsNote: "One key bills the pay-as-you-go balance at the vendor's prices; the OpenCode console shows the balance and auto-reload. An OpenCode Go plan on the same key meters its 5-hour, weekly and monthly windows here."
+  },
+  local: {
+    title: "Local models usage",
+    connect: `start Ollama, LM Studio, vLLM or llama.cpp-server (or set MERCURY_LOCAL_BASE_URL), then ollama pull qwen3.5:9b (tool-capable), ${localsetupWords.LOCAL_SETUP_OFFER}`,
+    limitsNote: "local \u{b7} no metering"
   },
   nous: {
     title: "Nous Portal usage",

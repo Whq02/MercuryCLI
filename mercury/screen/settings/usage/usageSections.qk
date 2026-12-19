@@ -51,7 +51,6 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
   const family = section.family
   const usage = family.usage
   const subscription = usage.sourceKind == "subscription-oauth"
-  const connected = usagePlan.credentialed(section)
   let rows = [style.paint("xAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Grok subscription", look.tok)]
   if (subscription) {
     for (const row of usageLines.dim(family.subscriptionLabel ?? usage.label, look)) {
@@ -103,12 +102,12 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
     }
   }
   const keyed = usage.readerNote
-  if (!subscription && connected && keyed != null) {
+  if (!subscription && keyed != null) {
     for (const row of usageLines.dim(keyed, look)) {
       rows.push(row)
     }
   }
-  for (const row of usageLines.dim(!connected ? `Not connected \u{2014} ${section.connect}.` : subscription ? section.limitsNote : (usage.absence ?? section.limitsNote), look)) {
+  for (const row of usageLines.dim(subscription ? section.limitsNote : (usage.absence ?? section.limitsNote), look)) {
     rows.push(row)
   }
   return rows
@@ -175,7 +174,7 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
       rows.push(row)
     }
   }
-  for (const row of usageLines.dim(!usagePlan.credentialed(section) ? `Not connected \u{2014} ${section.connect}.` : subscription ? section.limitsNote : (usage.absence ?? section.limitsNote), look)) {
+  for (const row of usageLines.dim(subscription ? section.limitsNote : (usage.absence ?? section.limitsNote), look)) {
     rows.push(row)
   }
   return rows
@@ -386,44 +385,64 @@ function GeminiUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
   return rows
 }
 
+function LocalUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  let rows = [style.paint("Local models usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Servers", look.tok)]
+  const servers = family.servers
+  if (servers != null) {
+    for (const server of servers) {
+      put(rows, usageLines.dim(server, look))
+    }
+    put(rows, usageLines.SlotSpend(true, usage.spend, false, look))
+  } else {
+    put(rows, usageLines.dim(usageLines.absentSlotLine(section.connect), look))
+  }
+  const key = family.localKey
+  const probed = family.probedAtMs
+  put(rows, usageLines.dim(key != null ? `${usage.absence ?? "local \u{b7} no metering"} \u{2014} ${key}.` : `local \u{b7} no metering \u{b7} probes ${probed != null ? `ran ${usageLines.localeTime(probed, look.zone)}` : "pending"}.`, look))
+  return rows
+}
+
+function rentalUsageLines(rental: hostCosts.HostRentalUsage): string[] {
+  return [rental.machine, `$${spendSpelling.fixed(rental.price, 2)}/hr \u{b7} ${textFormat.formatDuration(rental.elapsedMs, false)} elapsed`, `$${spendSpelling.fixed(rental.spendUSD, 2)} so far + storage`]
+}
+
+function RentalUsageSection(rental: hostCosts.HostRentalUsage, section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  let rows = [style.paint("Custom endpoint usage", { ...style.plain(), bold: true })]
+  for (const line of rentalUsageLines(rental)) {
+    put(rows, usageLines.dim(line, look))
+  }
+  rows.push("")
+  put(rows, usageLines.SlotSpend(true, section.family.usage.spend, false, look))
+  return rows
+}
+
 function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
-  if (section.id == "xai") {
-    return XaiUsageSection(section, look)
-  }
-  if (usagePlan.credentialed(section) && section.id == "huggingface") {
-    return HuggingfaceUsageSection(section, look)
-  }
-  if (usagePlan.credentialed(section) && section.id == "gemini") {
-    return GeminiUsageSection(section, look)
-  }
-  if (usagePlan.credentialed(section) && section.id == "openrouter") {
-    return OpenrouterUsageSection(section, look)
-  }
-  if (usagePlan.credentialed(section) && section.id == "moonshot") {
-    return MoonshotUsageSection(section, look)
-  }
-  if (usagePlan.credentialed(section) && section.id == "zai") {
-    return ZaiUsageSection(section, look)
-  }
-  if (usagePlan.credentialed(section) && section.id == "zen") {
-    return PlanKeyUsageSection(section, "OpenCode Zen usage", "OpenCode Go plan", "none stated for this key \u{2014} the usage endpoint is asked on this tab", "a Go plan meters here once its key is stored", look)
-  }
-  if (usagePlan.credentialed(section) && section.id == "minimax") {
-    return PlanKeyUsageSection(section, "MiniMax usage", "M Plan", "none stated for this key \u{2014} the plan endpoint is asked on this tab", "an M Plan meters here once its key is stored", look)
-  }
-  if (section.id == "meta") {
-    return MetaUsageSection(section, look)
-  }
   const usage = section.family.usage
-  if (section.id == "openai" && usagePlan.credentialed(section)) {
-    return OpenaiUsageSection(section.family, look)
-  }
   let rows = [style.paint(section.title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, section.family.identityLine, look)]
   if (!usagePlan.credentialed(section)) {
     for (const row of usageLines.dim(`not connected \u{2014} ${section.connect}.`, look)) {
       rows.push(row)
     }
     return rows
+  }
+  switch (section.id) {
+    case "openai": return OpenaiUsageSection(section.family, look)
+    case "openrouter": return OpenrouterUsageSection(section, look)
+    case "gemini": return GeminiUsageSection(section, look)
+    case "huggingface": return HuggingfaceUsageSection(section, look)
+    case "moonshot": return MoonshotUsageSection(section, look)
+    case "zai": return ZaiUsageSection(section, look)
+    case "xai": return XaiUsageSection(section, look)
+    case "meta": return MetaUsageSection(section, look)
+    case "zen": return PlanKeyUsageSection(section, "OpenCode Zen usage", "OpenCode Go plan", "none stated for this key \u{2014} the usage endpoint is asked on this tab", "a Go plan meters here once its key is stored", look)
+    case "minimax": return PlanKeyUsageSection(section, "MiniMax usage", "M Plan", "none stated for this key \u{2014} the plan endpoint is asked on this tab", "an M Plan meters here once its key is stored", look)
+    case "local": return LocalUsageSection(section, look)
+  }
+  const rental = section.family.rental
+  if (rental != null) {
+    return RentalUsageSection(rental, section, look)
   }
   rows.push("")
   rows.push(usageLines.SlotHeading("Subscription", look.tok))
