@@ -38,6 +38,10 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (!made(app, sources(), runtime, host, false) || !made(`.mercury/bin/quickls${end}`, server(), runtime, host, false)) {
       return 1
     }
+    folders("quicksilver/references")
+    for (const name of ["LANGUAGE.md", "LIBRARY.md", "MEMORY.md"]) {
+      files.write(`quicksilver/references/${name}`, files.read(name))
+    }
     screen.print(`${here(host)}${local(host, "/" + app)}`)
     return 0
   }
