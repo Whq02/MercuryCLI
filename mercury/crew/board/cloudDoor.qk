@@ -11,9 +11,7 @@ const CLOUD_WAKE_INTERVAL_MS = 60000
 const CLOUD_OPS_PER_SECOND = 10
 const CLOUD_OPS_WINDOW_MS = 1000
 const CLOUD_DOOR_STOPPED = "This cloud seat was stopped; it can no longer post or read."
-const CLOUD_POSTS_THROUGH_DOOR = "A cloud seat must post through its cloud door."
 const CLOUD_READS_THROUGH_DOOR = "A cloud seat must read through its cloud door."
-const CLOUD_NO_CAPTAIN = "A cloud seat cannot be appointed captain."
 const ADDRESS_REFUSAL = "A cloud seat posts to main, its captain and its team, or in reply to a post it was sent; nothing was posted."
 const REPLY_REFUSAL = "replyTo must name a post this seat was sent; nothing was posted."
 const CORRECTS_REFUSAL = "corrects must name one of this seat\u{2019}s own posts; nothing was posted."
@@ -446,7 +444,7 @@ function opening(mut b: boardStore.Board, asked: Asked, ids: Ids, now: int, stam
   for (const one of b.enrollments) {
     if (one.agent == asked.agent) {
       if (one.captain) {
-        fail refusal(CLOUD_NO_CAPTAIN)
+        fail refusal(crewResultWords.CLOUD_NO_CAPTAIN.today)
       }
       reserved = true
       reservedTeam = one.team
@@ -851,7 +849,7 @@ function openCloudDoor(options: CloudDoorOptions): CloudDoor uses files, shell, 
     fail refusal(prompts.BOARD_MAIN_RESERVED)
   }
   if (team != null && !boardStore.validTeam(team)) {
-    fail refusal(prompts.BOARD_TEAM_LABEL)
+    fail refusal(crewResultWords.BOARD_TEAM_LABEL.today)
   }
   const now = clock.now()
   const settled = boardStore.cloudOpen({ agent, name, team, lease, target }, { event: boardSeam.uuid(), thread: boardSeam.uuid(), notice: "" }, now, dates.iso(now))

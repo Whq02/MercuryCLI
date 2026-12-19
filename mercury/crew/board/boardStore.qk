@@ -39,7 +39,7 @@ type Event = {
   author: string
 }
 type Reach = { running: string[], wakes: string[], held: string[], parked: int }
-type Receipt = { ok: bool, reason: string, eventId: string, seq: int, replay: bool, unknownMentions: string[], reach: Reach | null, note: string }
+type Receipt = { ok: bool, reason: string, modelReason?: string, modelNote?: string, eventId: string, seq: int, replay: bool, unknownMentions: string[], reach: Reach | null, note: string }
 type Read = { since: int, snapshot: int, thread: string, task: string, mentions: string, team: string, files: string[], acknowledge: string[] }
 type Packet = { events: Event[], snapshot: int, cursor: int, skippedSeen: int, packetId: string }
 type Member = { agent: string, name: string, enrolled: bool, joined: int, cursor: int }
@@ -476,27 +476,31 @@ function resolveMentions(b: Board, names: string[]): [string[], string[]] {
   return [mentions.sorted(), unknown]
 }
 
-function seatsNamed(seats: Seat[]): string {
+function seatsNamed(seats: Seat[]): resultText.Pair {
   if (seats.length == 0) {
-    return ""
+    return crewResult.words("")
   }
-  let names: string[] = []
-  for (const seat of seats.slice(0, 12)) {
-    names.push(seat.name)
-  }
-  return `the seats on this board are ${names.join(", ")}${seats.length > 12 ? ` and ${seats.length - 12} more` : ""}; `
+  const names = seats.slice(0, 12).map(seat => seat.name).join(", ")
+  const more = seats.length > 12 ? resultText.format(crewResultWords.MORE, [["count", `${seats.length - 12}`]]) : crewResult.words("")
+  return crewResult.nested(crewResultWords.SEATS, [["names", names]], "more", more)
 }
 
-function refused(reason: string): Receipt {
-  return { ok: false, reason, eventId: "", seq: 0, replay: false, unknownMentions: [], reach: null, note: "" }
+function refused(reason: resultText.Pair): Receipt {
+  return { ok: false, reason: reason.today, modelReason: reason.text, eventId: "", seq: 0, replay: false, unknownMentions: [], reach: null, note: "" }
 }
 
-function reachNote(reach: Reach): string {
-  const held = reach.held.length > 0 ? `${reach.held.join(", ")} ${reach.held.length == 1 ? "is" : "are"} ${prompts.BOARD_HELD_TAIL}` : ""
-  if (reach.running.length > 0 || reach.wakes.length > 0) {
-    return held
+function reachNote(reach: Reach, size: int, seq: int): resultText.Pair {
+  let notes: resultText.Pair[] = []
+  if (reach.running.length == 0 && reach.wakes.length == 0) {
+    notes.push(crewResultWords.BOARD_NOBODY_ACTS)
   }
-  return held == "" ? prompts.BOARD_NOBODY_ACTS : `${prompts.BOARD_NOBODY_ACTS} ${held}`
+  if (reach.held.length > 0) {
+    notes.push(resultText.format(reach.held.length == 1 ? crewResultWords.HELD_ONE : crewResultWords.HELD_MANY, [["names", reach.held.join(", ")]]))
+  }
+  if (size > BOARD_POST_CAP_CHARS) {
+    notes.push(resultText.format(crewResultWords.POST_CUT, [["chars", prompts.grouped(size)], ["cap", prompts.grouped(BOARD_POST_CAP_CHARS)], ["since", `${max(0, seq - 1)}`], ["snapshot", `${seq}`]]))
+  }
+  return crewResult.join(notes, " ")
 }
 
 function wakeTargets(mut b: Board, event: Event, seats: Seat[]): string[] {
@@ -542,41 +546,41 @@ function parseWait(post: Post, own: Seat, seats: Seat[]): Predicate | null fails
     return null
   }
   if (post.kind != "ask" || own.agent == LEAD || !text.startsWith("@main wake me when ")) {
-    fail tools.Refused { why: prompts.BOARD_WAIT_GRAMMAR_REFUSAL }
+    fail crewResult.refusal(crewResultWords.BOARD_WAIT_GRAMMAR_REFUSAL)
   }
   const rest = text.slice("@main wake me when ".length)
   const space = rest.indexOf(" ")
   if (space < 0) {
-    fail tools.Refused { why: prompts.BOARD_WAIT_GRAMMAR_REFUSAL }
+    fail crewResult.refusal(crewResultWords.BOARD_WAIT_GRAMMAR_REFUSAL)
   }
   const kind = rest.slice(0, space)
   const value = rest.slice(space + 1)
   if (kind == "about") {
     const subject = value.split("\n")[0].trim()
     if (subject == "") {
-      fail tools.Refused { why: prompts.BOARD_WAIT_GRAMMAR_REFUSAL }
+      fail crewResult.refusal(crewResultWords.BOARD_WAIT_GRAMMAR_REFUSAL)
     }
     return { kind: "about", agent: "", name: "", subject, value: "", team: "" }
   }
   if (kind == "kind") {
     if (!PUBLIC_KINDS.includes(value)) {
-      fail tools.Refused { why: prompts.BOARD_WAIT_GRAMMAR_REFUSAL }
+      fail crewResult.refusal(crewResultWords.BOARD_WAIT_GRAMMAR_REFUSAL)
     }
     return { kind: "kind", agent: "", name: "", subject: "", value, team: "" }
   }
   if ((kind != "seat" && kind != "team") || !value.endsWith(" posts")) {
-    fail tools.Refused { why: prompts.BOARD_WAIT_GRAMMAR_REFUSAL }
+    fail crewResult.refusal(crewResultWords.BOARD_WAIT_GRAMMAR_REFUSAL)
   }
   let token = value.slice(0, value.length - " posts".length)
   if ((token.startsWith("\"") && token.endsWith("\"") && token.length > 1) || (token.startsWith("'") && token.endsWith("'") && token.length > 1)) {
     token = token.slice(1, token.length - 1)
   }
   if (token == "" || token.includes(" ") && !value.startsWith("\"") && !value.startsWith("'")) {
-    fail tools.Refused { why: prompts.BOARD_WAIT_GRAMMAR_REFUSAL }
+    fail crewResult.refusal(crewResultWords.BOARD_WAIT_GRAMMAR_REFUSAL)
   }
   if (kind == "team") {
     if (own.team == "" || labelKey(token.startsWith("@") ? token.slice(1) : token) != labelKey(own.team)) {
-      fail tools.Refused { why: prompts.BOARD_WAIT_GRAMMAR_REFUSAL }
+      fail crewResult.refusal(crewResultWords.BOARD_WAIT_GRAMMAR_REFUSAL)
     }
     return { kind: "team", agent: "", name: "", subject: "", value: "", team: own.team }
   }
@@ -586,7 +590,7 @@ function parseWait(post: Post, own: Seat, seats: Seat[]): Predicate | null fails
     for (const seat of seats) {
       named.push(`${seat.name} (${seat.agent})`)
     }
-    fail tools.Refused { why: prompts.boardWaitSeatRefusal(named.join(", ")) }
+    fail crewResult.refusal(resultText.format(crewResultWords.WAIT_SEAT, [["named", named.join(", ")]]))
   }
   return { kind: "seat", agent: matches[0].agent, name: matches[0].name, subject: "", value: "", team: "" }
 }
@@ -612,37 +616,37 @@ function append(mut b: Board, event: Event): Event {
 function posting(mut b: Board, p: Principal, input: Post, eventId: string, threadSeed: string, now: int, stamp: string, mirror: bool): Receipt fails tools.Refused {
   const lifecycle = input.lifecycle.kind != ""
   if (!lifecycle && !mirror && member(b, p.agent) == null) {
-    return refused(prompts.BOARD_NOT_ENROLLED)
+    return refused(crewResultWords.BOARD_NOT_ENROLLED)
   }
   if (!lifecycle && !mirror && input.kind != "message" && input.kind != "notice" && cloudTargetOf(b, p.agent) != null) {
-    return refused(cloudDoor.CLOUD_POSTS_THROUGH_DOOR)
+    return refused(crewResultWords.CLOUD_POSTS_THROUGH_DOOR)
   }
   const post = normalize(input)
   if (!PUBLIC_KINDS.includes(post.kind) && post.kind != "message" && post.kind != "notice") {
-    return refused(prompts.BOARD_KINDS_ONLY)
+    return refused(crewResultWords.BOARD_KINDS_ONLY)
   }
   if (post.clientOpId == "" || post.clientOpId.length > 160) {
-    return refused(prompts.BOARD_RETRY_KEY)
+    return refused(crewResultWords.BOARD_RETRY_KEY)
   }
   const hash = hash.sha256Hex(json.stringify(postJson(post)))
   for (const prior of b.events) {
     if (prior.author == p.agent && prior.post.clientOpId == post.clientOpId) {
-      return prior.payloadDigest == hash ? { ok: true, reason: "", eventId: prior.eventId, seq: prior.seq, replay: true, unknownMentions: prior.unknownMentions, reach: null, note: "" } : refused(prompts.BOARD_RETRY_TAKEN)
+      return prior.payloadDigest == hash ? { ok: true, reason: "", eventId: prior.eventId, seq: prior.seq, replay: true, unknownMentions: prior.unknownMentions, reach: null, note: "" } : refused(crewResultWords.BOARD_RETRY_TAKEN)
     }
   }
   if (post.text.trim() == "") {
-    return refused(prompts.BOARD_NEEDS_TEXT)
+    return refused(crewResultWords.BOARD_NEEDS_TEXT)
   }
   if (post.files.length > 32 || post.refs.length > 8) {
-    return refused(prompts.BOARD_FILES_CAP)
+    return refused(crewResultWords.BOARD_FILES_CAP)
   }
   for (const file of post.files) {
     if (file == "" || file.startsWith("/") || file.split("/").includes("..") || file.split("\\").includes("..")) {
-      return refused(prompts.BOARD_FILES_RELATIVE)
+      return refused(crewResultWords.BOARD_FILES_RELATIVE)
     }
   }
   if (post.kind == "correction" && post.corrects == "") {
-    return refused(prompts.BOARD_CORRECTION_NAMES)
+    return refused(crewResultWords.BOARD_CORRECTION_NAMES)
   }
   const target = post.corrects != "" ? post.corrects : post.replyTo
   let question: Event | null = null
@@ -650,20 +654,20 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
     question = eventById(b, target)
   }
   if (target != "" && question == null) {
-    return refused(prompts.BOARD_NOT_IN_WAVE)
+    return refused(crewResultWords.BOARD_NOT_IN_WAVE)
   }
   const ownReply = question != null && question.agent == p.agent
   if (post.kind == "answer" && (question == null || question.post.kind != "ask") && !ownReply) {
-    return refused(prompts.BOARD_ANSWER_NAMES)
+    return refused(crewResultWords.BOARD_ANSWER_NAMES)
   }
   if (post.threadId != "" && question != null && post.threadId != question.threadId) {
-    return refused(prompts.BOARD_REPLY_THREAD)
+    return refused(crewResultWords.BOARD_REPLY_THREAD)
   }
   const thread = question != null ? question.threadId : post.threadId != "" ? post.threadId : threadSeed
   const [mentions, unknown] = resolveMentions(b, post.mentions)
   const team = teamOf(b, p.agent)
   if (!mirror && unknown.length > 0 && mentions.length == 0 && team == "" && !post.mentions.some(name => name.toLowerCase() == LEAD)) {
-    return refused(prompts.boardNoSeat(unknown.join(", "), seatsNamed(seatsOf(b).filter(seat => seat.agent != LEAD && seat.agent != p.agent))))
+    return refused(crewResult.nested(crewResultWords.NO_SEAT, [["unknown", unknown.join(", ")]], "seats", seatsNamed(seatsOf(b).filter(seat => seat.agent != LEAD && seat.agent != p.agent))))
   }
   const seats = seatsOf(b)
   let declared: Predicate | null = null
@@ -743,9 +747,8 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
     const mode = wake ? "mention-wake-body" : mentions.includes(recipient) ? "mention-body" : replies.includes(recipient) ? "thread-body" : "body"
     b.deliveries.push({ recipient, event: eventId, seq: event.seq, mode, state: "pending" })
   }
-  const held = reachNote(reach)
-  const cut = post.text.length > BOARD_POST_CAP_CHARS ? prompts.boardPostCut(prompts.grouped(post.text.length), prompts.grouped(BOARD_POST_CAP_CHARS), event.seq - 1 > 0 ? event.seq - 1 : 0, event.seq) : ""
-  return { ok: true, reason: "", eventId, seq: event.seq, replay: false, unknownMentions: unknown, reach, note: held == "" ? cut : cut == "" ? held : `${held} ${cut}` }
+  const note = reachNote(reach, post.text.length, event.seq)
+  return { ok: true, reason: "", eventId, seq: event.seq, replay: false, unknownMentions: unknown, reach, note: note.today, modelNote: resultText.changed(note.today, note.text) }
 }
 
 type OwnerPost = { clientOpId: string, text: string, channel: string, target: string }
@@ -761,16 +764,16 @@ function ownerPosting(mut b: Board, input: OwnerPost, eventId: string, threadSee
   for (const prior of b.events) {
     if (prior.agent == "owner" && prior.post.clientOpId == input.clientOpId) {
       if (prior.payloadDigest != hash) {
-        return ownerRefused(prompts.BOARD_RETRY_TAKEN, [])
+        return ownerRefused(crewResultWords.BOARD_RETRY_TAKEN.today, [])
       }
       return { ok: true, reason: "", eventId: prior.eventId, seq: prior.seq, replay: true, channel: prior.channel ?? { kind: input.channel, target: input.channel == "general" || prior.addresses.length == 0 ? "" : prior.addresses[0] }, recipients: prior.mentions, candidates: [] }
     }
   }
   if (input.clientOpId == "" || input.clientOpId.length > 160) {
-    return ownerRefused(prompts.BOARD_RETRY_KEY, [])
+    return ownerRefused(crewResultWords.BOARD_RETRY_KEY.today, [])
   }
   if (input.text.trim() == "") {
-    return ownerRefused(prompts.BOARD_NEEDS_TEXT, [])
+    return ownerRefused(crewResultWords.BOARD_NEEDS_TEXT.today, [])
   }
   const seats = seatsOf(b)
   const roster = seats.filter(seat => seat.agent != LEAD)
@@ -1077,10 +1080,10 @@ function reserveCount(b: Board, team: string, agent: string): int {
 
 function checkEnrollment(b: Board, agent: string, team: string, captain: bool) fails tools.Refused {
   if (team != "" && !validTeam(team)) {
-    fail tools.Refused { why: prompts.BOARD_TEAM_LABEL }
+    fail crewResult.refusal(crewResultWords.BOARD_TEAM_LABEL)
   }
   if (team != "" && agent != LEAD && reserveCount(b, team, agent) >= 4 && captainOf(b, team) == "" && !captain) {
-    fail tools.Refused { why: prompts.boardCaptainFirst(team) }
+    fail crewResult.refusal(resultText.format(crewResultWords.CAPTAIN_FIRST, [["team", team]]))
   }
 }
 
@@ -1207,27 +1210,27 @@ door function restore(text: string): bool {
 
 door function reserve(agent: string, name: string, team: string, captain: bool, sender: string, live: string[]) fails tools.Refused {
   if (captain && (name.trim() == "" || team == "")) {
-    fail tools.Refused { why: prompts.BOARD_CAPTAIN_NEEDS }
+    fail crewResult.refusal(crewResultWords.BOARD_CAPTAIN_NEEDS)
   }
   if (captain && sender != LEAD) {
-    fail tools.Refused { why: prompts.BOARD_CAPTAIN_LEAD_ONLY }
+    fail crewResult.refusal(crewResultWords.BOARD_CAPTAIN_LEAD_ONLY)
   }
   if (member(board, sender) == null) {
-    fail tools.Refused { why: prompts.BOARD_NOT_ON }
+    fail crewResult.refusal(crewResultWords.BOARD_NOT_ON)
   }
   const key = labelKey(name.trim())
   if (key == LEAD || key == "owner" || key == "all" || name.includes("@") || name.includes("*") || name.includes("[") || name.includes("]") || name.includes("<") || name.includes(">")) {
-    fail tools.Refused { why: key == LEAD ? prompts.BOARD_MAIN_RESERVED : key == "owner" ? prompts.BOARD_OWNER_RESERVED : key == "all" ? prompts.BOARD_ALL_RESERVED : prompts.BOARD_NAME_CHARS }
+    fail crewResult.refusal(key == LEAD ? crewResultWords.BOARD_MAIN_RESERVED : key == "owner" ? crewResultWords.BOARD_OWNER_RESERVED : key == "all" ? crewResultWords.BOARD_ALL_RESERVED : crewResultWords.BOARD_NAME_CHARS)
   }
   checkEnrollment(board, agent, team, captain)
   for (const one of board.enrollments) {
     if (one.agent != agent && labelKey(one.name) == key && live.includes(one.agent)) {
-      fail tools.Refused { why: prompts.boardSeatRunning(name) }
+      fail crewResult.refusal(resultText.format(crewResultWords.SEAT_RUNNING, [["name", name]]))
     }
   }
   for (const one of board.members) {
     if (one.enrolled && one.agent != LEAD && one.agent != agent && labelKey(one.name) == key && seatState(board, one.agent) == "running" && live.includes(one.agent)) {
-      fail tools.Refused { why: prompts.boardSeatRunning(name) }
+      fail crewResult.refusal(resultText.format(crewResultWords.SEAT_RUNNING, [["name", name]]))
     }
   }
   for (let i = 0; i < board.members.length; i += 1) {
@@ -1273,7 +1276,7 @@ door function post(p: Principal, input: Post, eventId: string, threadSeed: strin
 
 door function read(p: Principal, input: Read, packetId: string): Packet fails tools.Refused {
   if (member(board, p.agent) == null) {
-    fail tools.Refused { why: prompts.BOARD_NOT_ENROLLED }
+    fail crewResult.refusal(crewResultWords.BOARD_NOT_ENROLLED)
   }
   if (cloudTargetOf(board, p.agent) != null) {
     fail tools.Refused { why: cloudDoor.CLOUD_READS_THROUGH_DOOR }
@@ -1294,29 +1297,33 @@ door function presented(agent: string, ids: string[]) {
   retireDelivered(board, inboxes, agent)
 }
 
-type Assigned = { ok: bool, reason: string, name: string, team: string }
+type Assigned = { ok: bool, reason: string, modelReason?: string, name: string, team: string }
+
+function notAssigned(reason: resultText.Pair): Assigned {
+  return { ok: false, reason: reason.today, modelReason: reason.text, name: "", team: "" }
+}
 
 door function assignTeam(p: Principal, seat: string, team: string): Assigned {
   if (p.agent != LEAD) {
-    return { ok: false, reason: prompts.BOARD_TEAM_LEAD_ONLY, name: "", team: "" }
+    return notAssigned(crewResultWords.BOARD_TEAM_LEAD_ONLY)
   }
   if (!validTeam(team)) {
-    return { ok: false, reason: prompts.BOARD_TEAM_LABEL, name: "", team: "" }
+    return notAssigned(crewResultWords.BOARD_TEAM_LABEL)
   }
   const found = board.members.filter(one => one.enrolled && (one.agent == seat || one.name == seat))
   if (found.length != 1) {
-    return { ok: false, reason: prompts.BOARD_NAME_ONE_SEAT, name: "", team: "" }
+    return notAssigned(crewResultWords.BOARD_NAME_ONE_SEAT)
   }
   const agent = found[0].agent
   const current = teamOf(board, agent)
   const label = canonicalTeam(board, team)
   if (current != label && current != "" && captainOf(board, current) == agent) {
-    return { ok: false, reason: prompts.boardReplacementCaptain(current), name: "", team: "" }
+    return notAssigned(resultText.format(crewResultWords.REPLACE_CAPTAIN, [["team", current]]))
   }
   try {
     checkEnrollment(board, agent, label, false)
   } catch (e: tools.Refused) {
-    return { ok: false, reason: e.why, name: "", team: "" }
+    return notAssigned(crewResult.words(e.why, e.modelWhy))
   }
   board.teams.set(agent, label)
   return { ok: true, reason: "", name: found[0].name, team: label }
@@ -1324,14 +1331,14 @@ door function assignTeam(p: Principal, seat: string, team: string): Assigned {
 
 door function assignCaptain(p: Principal, team: string, seat: string, id: string): Assigned {
   if (p.agent != LEAD) {
-    return { ok: false, reason: prompts.BOARD_CAPTAIN_LEAD_ONLY, name: "", team: "" }
+    return notAssigned(crewResultWords.BOARD_CAPTAIN_LEAD_ONLY)
   }
   const found = seatsOf(board).filter(one => one.agent != LEAD && (one.agent == seat || one.name.toLowerCase() == seat.toLowerCase()) && one.team != "" && labelKey(one.team) == labelKey(team))
   if (found.length != 1) {
-    return { ok: false, reason: prompts.BOARD_NAME_ONE_IN_TEAM, name: "", team: "" }
+    return notAssigned(crewResultWords.BOARD_NAME_ONE_IN_TEAM)
   }
   if (found[0].cloud != null) {
-    return { ok: false, reason: cloudDoor.CLOUD_NO_CAPTAIN, name: "", team: "" }
+    return notAssigned(crewResultWords.CLOUD_NO_CAPTAIN)
   }
   appoint(board, found[0].team, found[0].agent, id)
   return { ok: true, reason: "", name: found[0].name, team: found[0].team }

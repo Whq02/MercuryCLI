@@ -1,16 +1,13 @@
-const PARENT_CHECKOUT_NOTE = " NOTE: its worktree is gone (already folded or cleaned) \u{2014} the revived crewmate runs in the PARENT checkout; anything it edits lands in the real tree."
-
 type ContinuationDirectoryFacts = { cwdFallback: "" | "parent-checkout" | "parent-directory", recordedCwd: string }
 
-function continuationDirectoryNote(resumed: ContinuationDirectoryFacts, sessionDirectory: string): string {
+function continuationDirectoryNote(resumed: ContinuationDirectoryFacts, sessionDirectory: string): resultText.Pair {
   if (resumed.cwdFallback == "parent-checkout") {
-    return PARENT_CHECKOUT_NOTE
+    return crewResultWords.PARENT_CHECKOUT
   }
   if (resumed.cwdFallback == "parent-directory") {
-    const recorded = resumed.recordedCwd == "" ? "its recorded directory" : `its recorded directory ${resumed.recordedCwd}`
-    return ` NOTE: ${recorded} is gone \u{2014} the continued crewmate runs in the session's own directory, ${sessionDirectory}; anything it edits lands there.`
+    return resultText.format(crewResultWords.PARENT_DIRECTORY, [["path", resumed.recordedCwd == "" ? "" : ` ${resumed.recordedCwd}`], ["directory", sessionDirectory]])
   }
-  return ""
+  return crewResult.words("")
 }
 
 function existingDirectory(path: string, kind: "worktree" | "directory", silent: bool): bool uses files, shell, clock, random, screen {
