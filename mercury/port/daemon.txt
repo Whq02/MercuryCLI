@@ -130,7 +130,7 @@ src/daemon/switchboard/bootBirthFacts.ts -> mercury/daemon/switchboard/bootBirth
 src/daemon/switchboard/bornSession.ts -> mercury/daemon/switchboard/bornSession.qk (missing: the settled refusals of the gemini, openrouter and huggingface catalogues; the first prompt holds submissions until its runner lands)
 src/daemon/switchboard/harnessGround.ts -> mercury/daemon/switchboard/harnessGround.qk (the caches today's clears that ours keeps: settings, instruction files, request context; the rest hold none here)
 src/daemon/process-sweep/processSweep.ts -> mercury/daemon/process-sweep/processSweep.qk (our own executable stands where today's names node and mercury.mjs; the runtime's warden, a child with its parent's command line, is counted with its parent)
-src/daemon/runner/resumeHydration.ts -> mercury/daemon/runner/resumeHydration.qk (a hosted restart restores waiting inputs and background tasks at claim or initialize)
+src/daemon/runner/resumeHydration.ts -> mercury/daemon/runner/resumeHydration.qk (A hosted restart restores waiting inputs and background tasks. Use saved event IDs to prevent a second delivery of a board post. 7dd2bb004.)
 src/daemon/runner/mcpArms.ts -> mercury/daemon/runner/mcpArms.qk
 src/daemon/concourse-workers/reactivate.ts -> mercury/daemon/concourse-workers/reactivate.qk (missing: the warm claim; a parked session always comes back on a cold runner)
 src/daemon/concourse-workers/revive.ts -> mercury/daemon/concourse-workers/revive.qk

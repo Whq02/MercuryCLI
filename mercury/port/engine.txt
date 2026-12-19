@@ -39,7 +39,7 @@ src/engine/loop/pauseGate.ts -> mercury/engine/loop/pauseGate.qk
 src/engine/loop/turn/makeRequest.ts -> mercury/engine/loop/turn/makeRequest.qk
 src/engine/message-shapes/noticeRows.ts -> mercury/engine/message-shapes/noticeRows.qk
 src/engine/message-shapes/turnCut.ts -> mercury/engine/message-shapes/turnCut.qk
-src/engine/messages/apiSystemAndToolSchema.ts -> mercury/engine/messages/apiSystemAndToolSchema.qk
+src/engine/messages/apiSystemAndToolSchema.ts -> mercury/engine/messages/apiSystemAndToolSchema.qk (Keep the scratch directory and the board address after the shared crew prompt. d0446336d.)
 src/engine/requests/overflowSignal.ts -> mercury/engine/requests/overflowSignal.qk
 src/engine/run-owner/ownerKey.ts -> mercury/engine/run-owner/ownerKey.qk
 src/engine/run-owner/resolveOwner.ts -> mercury/engine/run-owner/resolveOwner.qk

@@ -1,7 +1,7 @@
 src/crew/board/party.ts -> mercury/crew/board/party.qk (Resolve addresses from the recipients of the event. Select new posts only (908d03a6b, e371451fd).)
 src/crew/crewmates/crewmateTranscriptReader.ts -> mercury/crew/crewmates/crewmateTranscriptReader.qk (Read the start and end of a large transcript. Keep the prompt, usage and recent reasoning (664413e80).)
 src/crew/crewmates/crewmateView.ts -> mercury/crew/crewmates/crewmateView.qk
-src/crew/board/implementation.ts -> mercury/crew/board/boardImplementation.qk (NotYet inside)
+src/crew/board/implementation.ts -> mercury/crew/board/boardImplementation.qk (Read the board, post a message or select a crew member. The first read includes the lead. c539be856.)
 src/crew/board/seam.ts -> mercury/crew/board/boardSeam.qk (The hosted window reads snapshots. Only the runner delivers a post to the lead (e371451fd).)
 src/crew/board/store.ts -> mercury/crew/board/boardStore.qk (Keep each view through its last event when the selection changes (e371451fd).)
 src/crew/board/store/shared.ts -> mercury/crew/board/boardStore.qk (folded)
@@ -19,7 +19,7 @@ src/crew/agents/agentMemory.ts -> mercury/crew/agents/agentMemory.qk
 src/crew/crewmates/obligations.ts -> mercury/crew/crewmates/obligations.qk
 src/crew/crewmates/crewWorktreeReminder.ts -> mercury/crew/crewmates/crewWorktreeReminder.qk
 src/crew/leases/door.ts -> mercury/crew/leases/leaseDoor.qk (a crewmate's launch leases, its run's begin and end, and the check a write tool's call passes before its bytes land)
-src/crew/crewmates/channelCommand.ts -> mercury/crew/crewmates/channelCommand.qk
+src/crew/crewmates/channelCommand.ts -> mercury/crew/crewmates/channelCommand.qk (The session runner sends the post to the selected channel. c539be856.)
 src/crew/agents/agentDefinition.ts -> mercury/crew/agents/agentDefinition.qk
 src/crew/agents/contracts.ts -> mercury/crew/agents/agentContracts.qk (renamed: screen/concourse/contracts.qk holds the name)
 src/crew/agents/codec.ts -> mercury/crew/agents/agentCodec.qk (renamed: codec is too wide a namespace)
@@ -65,7 +65,7 @@ src/crew/agent-results/observedLedger.ts -> mercury/crew/agent-results/observedL
 src/crew/agent-results/observe.ts -> mercury/crew/agent-results/agentResultsObserve.qk
 src/crew/agent-results/citations.ts -> mercury/crew/agent-results/citations.qk
 src/tools/crewmate/reviewerPolicy.ts -> mercury/tools/crewmate/reviewerPolicy.qk (a receipt that is not canonical refuses the launch with today's sentence, where today's fails the run; restrictReviewerTools' call wrapper is reviewerPolicy.call, reached from tools.called)
-src/crew/capacity/governor.ts -> mercury/crew/capacity/governor.qk (Wake the next caller when a seat opens. Interrupt the caller by seat (cd116a63d, 3338bbb07).)
+src/crew/capacity/governor.ts -> mercury/crew/capacity/governor.qk (Wake the next caller when a seat opens. Interrupt the caller by seat (cd116a63d, 3338bbb07). For parallel Messages calls, messageStarts.qk waits for the first response without a permit (dc4f53864).)
 src/crew/capacity/seatWords.ts -> mercury/crew/capacity/seatWords.qk
 src/crew/capacity/composeCeilings.ts -> mercury/crew/capacity/composeCeilings.qk
 src/crew/agent-results/summaryRoom.ts -> mercury/crew/agent-results/summaryRoom.qk (fitCompletionCommands as fitCompletionNotices, on the notices engine/loop/attachmentDrain hands the lead; missing: fitCompletionResults, a foreground crewmate's tool result cut to its share, which needs requestContextPlan's replacement state, and completionIdentity with it)

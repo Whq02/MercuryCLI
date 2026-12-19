@@ -39,7 +39,7 @@ src/models/roads/anthropic/anthropicUsageState.ts -> mercury/models/roads/anthro
 src/models/roads/anthropic/cacheAndUsage.ts -> mercury/models/roads/anthropic/cacheAndUsage.qk
 src/models/roads/anthropic/messageParams.ts -> mercury/models/roads/anthropic/messageParams.qk
 src/models/roads/anthropic/requestParams.ts -> mercury/models/roads/anthropic/requestParams.qk
-src/models/roads/anthropic/stream-core/requestPlan.ts -> mercury/models/roads/anthropic/stream-core/requestPlan.qk
+src/models/roads/anthropic/stream-core/requestPlan.ts -> mercury/models/roads/anthropic/stream-core/requestPlan.qk (Mark the shared prefix before the instructions for each crewmate. d0446336d.)
 src/models/roads/anthropic/stream-core/streamEvents.ts -> mercury/models/roads/anthropic/stream-core/streamEvents.qk (NotYet inside)
 src/models/roads/anthropic/stream-core/wireParams.ts -> mercury/models/roads/anthropic/stream-core/wireParams.qk
 src/models/roads/anthropic/thinkingDisplay.ts -> mercury/models/roads/anthropic/thinkingDisplay.qk
@@ -78,8 +78,8 @@ src/models/roads/mistral/mistralAccounts.ts -> mercury/models/roads/laneList.qk 
 src/models/roads/mistral/mistralCatalogue.ts -> mercury/models/roads/mistral/mistralCatalogue.qk
 src/models/roads/openai/openaiAccounts.ts -> mercury/models/roads/openai/openaiAccounts.qk (browser exchange and result: mercury/models/roads/openai/openaiLogin.qk, 8f454ec4a)
 src/models/roads/openai/openaiCatalogue.ts -> mercury/models/roads/openai/openaiCatalogue.qk
-src/models/roads/openai/openaiClient.ts -> mercury/models/roads/openai/openaiClient.qk
-src/models/roads/openai/openaiConversation.ts -> mercury/models/roads/openai/openaiConversation.qk
+src/models/roads/openai/openaiClient.ts -> mercury/models/roads/openai/openaiClient.qk (For ChatGPT, send one session ID and a separate thread ID for each crewmate. 18d180035.)
+src/models/roads/openai/openaiConversation.ts -> mercury/models/roads/openai/openaiConversation.qk (Keep the same thread ID when a crewmate resumes. dc4f53864.)
 src/models/roads/openai/openaiLimitState.ts -> mercury/models/roads/openai/openaiLimitState.qk
 src/models/roads/openai/openaiLogin.ts -> mercury/models/roads/openai/openaiLogin.qk
 src/models/roads/openai/openaiUsageState.ts -> mercury/models/roads/openai/openaiUsageState.qk
