@@ -342,6 +342,7 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       hold(s, HEAP)
     case opcode.DATA:
       address(a, s, assembly.literal(a, text))
+      if (a.trace.active) { a.trace.sites.push(n) }
     case opcode.SHAPE:
       address(a, s, assembly.shape(a, n))
     case opcode.FUNC:
@@ -954,6 +955,7 @@ function wide(n: int): bool {
 }
 
 function constant(mut a: schema.Code, r: int, value: int) {
+  if (a.trace.active && value == a.trace.stamp) { a.trace.marks.push(a.size + a.stage.length + 2) }
   if (value == 0) {
     out(a, r >= 8 ? 0x1c03145 + ((r & 7) * 9 << 16) : 0x1c031 + (r * 9 << 8))
   } else if (value > 0 && value <= 0xffffffff) {
