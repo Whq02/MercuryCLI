@@ -345,27 +345,44 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   if (targetRec != null && retiring && !calledOff) {
     return heldFor(rec, "session-retiring", targetRec.runnerId, target, parkWords, parkMove)
   }
-  if (targetRec == null || !workerIdentity.workerPidAlive(targetRec)) {
-    const stopped = targetRec?.stoppedAt != null
-    const why = stopped ? "stopped \u{2014} the session was stopped on purpose; resume it to bring it back" : "the session has no live runner \u{2014} a replay revives it and delivers into the same chat"
+  let living = targetRec
+  let reviveRefusal = ""
+  let revivePermanent = false
+  if (!report && living != null && !workerIdentity.workerPidAlive(living) && living.stoppedAt == null && living.attachedAt == null) {
+    const rev = revive.reviveConcourseWorker(target, "auto-revive", revive.plainRevive(false))
+    if (rev.outcome == "applied") {
+      seatRows.onSeatSpawned(rev.runnerId)
+    }
+    if (rev.outcome == "applied" || rev.outcome == "noop") {
+      living = concourseStore.readSessionWorkers().values().find(w => w.sessionId == target && w.endedAt == null) ?? living
+    } else {
+      reviveRefusal = rev.detail != "" ? rev.detail : rev.reason != "" ? rev.reason : "the revive was refused"
+      revivePermanent = rev.reason == "transcript-lost"
+    }
+  }
+  const reached = living
+  if (reached == null || !workerIdentity.workerPidAlive(reached)) {
+    const stopped = reached?.stoppedAt != null
+    const why = stopped ? "stopped \u{2014} the session was stopped on purpose; resume it to bring it back" : reviveRefusal != "" ? `the session could not be revived: ${reviveRefusal}` : "the session has no live runner \u{2014} a replay revives it and delivers into the same chat"
+    const move: concourseAdmission.ConcourseMoveV1 = stopped ? { verb: "revive", label: "resume the session \u{2014} it comes back around its untouched chat" } : reviveRefusal != "" ? (revivePermanent ? { verb: "queue", label: "start a new session \u{2014} this one cannot come back" } : { verb: "retry", label: "\u{21b5} again retries \u{2014} the refusal above is temporary; it revives and delivers once it clears" }) : { verb: "revive", label: "\u{21b5} replays \u{2014} it revives the runner and delivers" }
     rec = saved(failedWith(rec, why))
-    return { ...answered(rec, false), error: why, moves: [stopped ? { verb: "revive", label: "resume the session \u{2014} it comes back around its untouched chat" } : { verb: "revive", label: "\u{21b5} replays \u{2014} it revives the runner and delivers" }] }
+    return { ...answered(rec, false), error: why, moves: [move] }
   }
   const starting = advanced({ ...rec, heldReason: null, heldOp: null }, "starting")
   if (starting == null) {
     rec = saved({ ...rec, heldReason: null, heldOp: null })
     return { ...answered(rec, false), error: `replay refused: the message already settled '${rec.state}' \u{2014} a terminal row never re-delivers` }
   }
-  rec = saved({ ...starting, workerId: targetRec.runnerId, sessionId: target })
+  rec = saved({ ...starting, workerId: reached.runnerId, sessionId: target })
   if (operatorSpoke) {
     park.operatorTookSessionBack(target)
   }
   const row = buildConcoursePromptRow(req.prompt, req, rec.clientMessageId, "")
-  const current = concourseStore.readSessionWorkers().get(targetRec.runnerId)
-  if (current?.parkIntent != null || current?.parkedAt != null || (!calledOff && runnerQuiescence.fenced(targetRec.runnerId))) {
-    return heldFor(rec, "session-retiring", targetRec.runnerId, target, parkWords, parkMove)
+  const current = concourseStore.readSessionWorkers().get(reached.runnerId)
+  if (current?.parkIntent != null || current?.parkedAt != null || (!calledOff && runnerQuiescence.fenced(reached.runnerId))) {
+    return heldFor(rec, "session-retiring", reached.runnerId, target, parkWords, parkMove)
   }
-  return deliverDispatch(rec, targetRec.runnerId, row)
+  return deliverDispatch(rec, reached.runnerId, row)
 }
 
 function word(value: string | null): json.Value {
