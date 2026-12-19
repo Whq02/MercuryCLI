@@ -266,7 +266,13 @@ const JSON_QUERY_BAD_RANGE: resultText.Pair = { today: "Invalid generated-output
 
 const JSON_QUERY_BOOL: resultText.Pair = { today: "JSON query {name} must be true or false (1 or 0).", text: "Set JSON query {name} to true or false (1 or 0)." }
 
+<<<<<<< Updated upstream
 const JSON_QUERY_CHANGED_ON_REMOTE: resultText.Pair = { today: "{source} changed on the remote machine while its query was running; Read it again.", text: "{source} changed on the remote machine during the query. Read it again." }
+=======
+const JSON_QUERY_NOT_FILE: resultText.Pair = { today: "{source} is not a JSON file.", text: "{source} is not a JSON file." }
+
+const JSON_QUERY_REMOTE_CHANGED: resultText.Pair = { today: "{source} changed on the remote machine while its query was running; Read it again.", text: "{source} changed on the remote machine during the query. Read it again." }
+>>>>>>> Stashed changes
 
 const JSON_QUERY_CHANGED_WHILE_RUNNING: resultText.Pair = { today: "{source} changed while its query was running; Read it again.", text: "{source} changed during the query. Read it again." }
 

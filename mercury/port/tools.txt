@@ -440,7 +440,7 @@ src/tools/read/readQuery.ts -> mercury/tools/read/readQuery.qk (JSON, profiles a
 src/tools/read/readJson.ts -> mercury/tools/read/readJson.qk
 src/tools/read/jsonQueryRuntime.ts -> mercury/tools/read/jsonQueryRuntime.qk (with vendor/json-query/jsonQueryProcess.mjs and jsonQueryWorker.mjs, run in-process on library/jq)
 src/tools/read/jsonQueryOutput.ts -> mercury/tools/read/jsonQueryOutput.qk
-src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (including private copies of remote files)
+src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (run on a private copy, keep the remote revision across pages and check it again before returning results)
 src/tools/read/jsonQueryProvenance.ts -> mercury/tools/read/jsonQueryProvenance.qk
 src/tools/crewmate/resultFile.ts -> mercury/tools/crewmate/resultFile.qk (missing: road.strict's flagged, plain and resend ledger, which waits for models/roads/toolRules; publishCrewmateResult of run/repair.ts folded in)
 src/tools/structure/StructureTool.ts -> mercury/tools/structure/StructureTool.qk

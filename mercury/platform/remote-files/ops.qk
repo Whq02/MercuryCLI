@@ -374,14 +374,14 @@ function remoteSum(bytes: string): string {
   return sumOf(sumOver(0, bytes), bytes.length)
 }
 
-function remoteFetch(t: target.RemoteTarget, file: string): Meta uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError | RemoteChangedError {
+function remoteFetch(t: target.RemoteTarget, file: string): RemoteHead uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | RemoteFileError | RemoteChangedError {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const read = page(t, 1, -1, 0)
     files.write(file, read.body)
     const head = read.head
     const crc = head.crc
     if (read.body.length == head.size && (crc == null || remoteSum(read.body) == `${crc} ${head.size}`)) {
-      return { size: head.size, mtimeMs: head.mtimeMs, mode: head.mode }
+      return head
     }
   }
   fail RemoteChangedError { message: `${target.formatRemotePath(t)} changed on the remote machine while it was being read; Read it again.` }

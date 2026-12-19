@@ -110,20 +110,22 @@ function readJson(request: Request): ReadQueryResult uses files, shell, clock, r
   const query = q != "" ? q : named != "" ? named : "."
   const directory = makeDirectory()
   try {
-    const result = queryIn(request, directory, offset, requestedLimit, raw, compact, query)
-    folders.remove(directory) catch {}
+    const source = jsonQuerySource.withJsonQuerySource({ source: target.source, directory, cwd: request.cwd, seat: request.seat, model: request.model, use: request.use })
+    const result = queryIn(request, source, offset, requestedLimit, raw, compact, query) catch (e: QueryFailed) {
+      if (source.remote == null) fail e
+      fail QueryFailed { message: e.message.replaceAll(source.path, target.source), modelMessage: e.modelMessage?.replaceAll(source.path, target.source) }
+    }
+    jsonQuerySource.checkRemote(source, target.source)
     return result
-  } catch (e: QueryFailed) {
+  } finally {
     folders.remove(directory) catch {}
-    fail e
   }
 }
 
-function queryIn(request: Request, directory: string, offset: int, requestedLimit: int, raw: bool, compact: bool, query: string): ReadQueryResult uses files, shell, clock, random, screen, network, secrets fails QueryFailed {
+function queryIn(request: Request, source: jsonQuerySource.JsonQuerySource, offset: int, requestedLimit: int, raw: bool, compact: bool, query: string): ReadQueryResult uses files, shell, clock, random, screen, network, secrets fails QueryFailed {
   const target = request.target
   const params = target.parameters
   const limits = request.limits
-  const source = jsonQuerySource.withJsonQuerySource({ source: target.source, directory, cwd: request.cwd, seat: request.seat, model: request.model, use: request.use })
   const stats = statOf(source.path)
   if (stats.kind == "folder" || !admitted(source.path, source.name)) {
     return { content: "", numLines: 0, readSource: true }
