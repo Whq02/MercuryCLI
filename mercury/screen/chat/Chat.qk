@@ -352,6 +352,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     extensionsCommand.tick(clock.now())
     ElicitationDialog.tick(clock.now())
     HelmLanesRail.lanesTick(clock.now())
+    if (grammarInk.ready()) {
+      chat.repaint(clock.now())
+    }
     useComputerPilot.tick()
     useChatAsks.seatAsksTick()
     workbenchCommand.tick()

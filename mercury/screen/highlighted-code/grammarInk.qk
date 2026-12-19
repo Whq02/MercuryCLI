@@ -185,39 +185,32 @@ let highlightCache: Map<string, string> = new Map()
 type Work = { key: string, lang: grammarRegistry.GrammarRegistryEntry, code: string, dark: bool }
 
 let waiting: Map<string, Work> = new Map()
-let reading = new Set<string>()
+let reading = false
 let repaint = false
-let warmed: Map<string, grammarFacility.LoadedEngine> = new Map()
+let warmed: grammarFacility.LoadedEngine | null = null
 
-door function takeEngine(language: string): grammarFacility.LoadedEngine | null {
-  let available = ""
-  for (const [id, engine] of warmed) {
-    available = id
-    if (engine.languages.has(language)) {
-      break
-    }
-  }
-  const found = warmed.get(available)
-  warmed.delete(available)
-  return found
+door function takeEngine(): grammarFacility.LoadedEngine | null {
+  const engine = warmed
+  warmed = null
+  return engine
 }
 
-door function ready(): bool {
+door function ready(): bool uses files, shell, network, clock {
+  if (!reading && waiting.size > 0) {
+    reading = true
+    jobs.kept(spawn coloring())
+  }
   const changed = repaint
   repaint = false
   return changed
 }
 
-door function nextWork(language: string, engine: grammarFacility.LoadedEngine | null): Work | null {
+door function nextWork(engine: grammarFacility.LoadedEngine | null): Work | null {
   for (const item of waiting.values()) {
-    if (item.lang.name == language) {
-      return item
-    }
+    return item
   }
-  if (engine != null) {
-    warmed.set(language, engine)
-  }
-  reading.delete(language)
+  warmed = engine
+  reading = false
   return null
 }
 
@@ -233,10 +226,10 @@ door function cached(item: Work, text: string) {
   repaint = repaint || text != item.code
 }
 
-function coloring(language: string): int uses files, shell, network, clock {
-  let engine = takeEngine(language)
+function coloring(): int uses files, shell, network, clock {
+  let engine = takeEngine()
   while (true) {
-    const item = nextWork(language, engine)
+    const item = nextWork(engine)
     if (item == null) {
       return 0
     }
@@ -253,7 +246,7 @@ function coloring(language: string): int uses files, shell, network, clock {
   return 0
 }
 
-door function highlight(language: string, prepared: string, dark: bool): string uses files, shell, network, clock {
+door function highlight(language: string, prepared: string, dark: bool): string {
   const key = `${dark}\0${language}\0${prepared}`
   const hit = highlightCache.get(key)
   if (hit != null) {
@@ -267,14 +260,10 @@ door function highlight(language: string, prepared: string, dark: bool): string 
   const lang = languageFor(language)
   if (lang != null) {
     waiting.set(key, { key, lang, code: prepared, dark })
-    if (!reading.has(lang.name)) {
-      reading.add(lang.name)
-      jobs.kept(spawn coloring(lang.name))
-    }
   }
   return prepared
 }
 
 door function busy(): bool {
-  return reading.size > 0 || repaint
+  return reading || waiting.size > 0 || repaint
 }
