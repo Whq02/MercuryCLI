@@ -9,7 +9,7 @@ type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool }
   | { kind: "queued", text: string, hint: bool }
   | { kind: "cut", why: string }
-  | { kind: "fold", text: string, landing: int }
+  | { kind: "fold", text: string }
   | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool, seq: int }
   | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool, model: string, replyTo: json.Value }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, withheld: bool }
@@ -277,16 +277,6 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
   return found.reverse()
 }
 
-function landing(history: dialog.Turn[]): int {
-  for (const turn of history) {
-    const prompt = turn.role == "assistant" ? turnReceipt.promptTokensOf(turn.usage) : -1
-    if (prompt >= 0) {
-      return prompt
-    }
-  }
-  return -1
-}
-
 function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
@@ -336,7 +326,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
             const from = w.rows.length
             if (queued != null && userText(w, board, queued, false, transcriptMessages.sentAtOf(fields) ?? turn.at, wirecore.text(fields, "commandMode") == "task-notification")) {
-              w.rows.push({ kind: "fold", text: queued, landing: landing(history) })
+              w.rows.push({ kind: "fold", text: queued })
               break
             }
             for (let i = from; i < w.rows.length; i += 1) {
@@ -358,7 +348,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           settled = true
         }
         if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at, false, part.id, part.system ?? false)) {
-          w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
+          w.rows.push({ kind: "fold", text: part.text })
           const asked = at == 0 && fold != null ? fold.asked ?? null : null
           if (asked != null) {
             userText(w, board, asked.text, false, asked.at)
@@ -958,7 +948,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "fold":
-      body = FoldBoundaryMessage.FoldBoundaryMessage(state.fold, row.landing, width)
+      body = FoldBoundaryMessage.FoldBoundaryMessage(state.fold, width)
       if (FoldSummary.shown(state.fold, state.messages.expanded)) {
         body = [...body, "", ...FoldSummary.FoldSummary(tok, row.text, state.fold, state.messages.expanded, shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", state.system), width)]
       }

@@ -313,12 +313,12 @@ function boundPrefixRow(request: dialog.Request): dialog.Part | null uses files,
   return row == null ? null : { kind: "text", id: "", text: "", meta: true, attachment: row.type, fields: row.fields }
 }
 
-function boundGauge(target: route.Target, request: dialog.Request): requestGauge.RequestGaugeView uses files, shell, random {
+function boundGauge(target: route.Target, request: dialog.Request): requestGauge.RequestGaugeView uses files, shell, clock, random, screen {
   const key = contextCalibration.calibrationKeyFor(contextCalibration.calibrationRoute(target.family), request.model)
   const seat = request.seat ?? ""
   const epoch = contextEpochs.getContextEpoch(resolveOwner.processOwnerForLane(seat == "" ? null : seat)).epoch
   let fixed: string[] = [...request.systemPrompt]
-  for (const tool of request.tools) {
+  for (const tool of toolEconomy.toolsOnTheWire(toolEconomy.planToolPayloadUnseeded(request, request.model))) {
     fixed.push(`${tool.name}\n${tool.description}\n${tool.schema}`)
   }
   return requestGauge.bindRequestGauge(seat, request.history, key, epoch, requestGauge.requestGaugeFixed(fixed.join("\n")), false)
