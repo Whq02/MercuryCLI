@@ -1,0 +1,33 @@
+{
+  "name": "bash",
+  "source": "gnu-tarball",
+  "version": "5.3.20",
+  "patchLevel": 20,
+  "bashVersion": "5.3.20(1)-release",
+  "platform": "linux-x64",
+  "target": "x86_64-linux-musl",
+  "binary": "bash",
+  "binarySha256": "6cdbac73b2c4636ea6a8fac58ec1429572b10cf4205396a49304a53473f65195",
+  "license": "GPL-3.0-or-later",
+  "licenseFiles": [
+    "COPYING",
+    "LICENSE.musl"
+  ],
+  "sourceNote": "SOURCE",
+  "tarballSha256": "0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba",
+  "patchesSha256": "a351aadd64f9d7d949fe3e09e8bc38d9eadb88248b2b0171a9e5ca9ff3d258a3",
+  "configure": [
+    "--without-bash-malloc",
+    "--disable-nls",
+    "--enable-readline",
+    "--without-installed-readline",
+    "--enable-static-link"
+  ],
+  "builder": "native",
+  "toolchain": "native (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0); musl 1.2.6 (built from pinned musl-1.2.6.tar.gz)",
+  "links": [
+    "static: no program interpreter; musl 1.2.6 inside the binary"
+  ],
+  "fileCount": 4,
+  "treeDigest": "3a629639aea29600f59956d51b966cd41eb229f485724ddd86795b4110370b88"
+}

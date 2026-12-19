@@ -12,13 +12,15 @@ const BASH_PACK_PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-a
 
 const HEX64 = regex.compile("^[0-9a-f]{64}$", "")
 
-const CARRIED_BINARY = carried("vendor/bash/{target}/bash.zst", "macos-arm64")
+const CARRIED_BINARY = carried("vendor/bash/{target}/bash.zst", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
 
-const CARRIED_MANIFEST = carried("vendor/bash/{target}/.vendor-manifest.json", "macos-arm64")
+const CARRIED_MANIFEST = carried("vendor/bash/{target}/.vendor-manifest.json", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
 
-const CARRIED_COPYING = carried("vendor/bash/{target}/COPYING", "macos-arm64")
+const CARRIED_COPYING = carried("vendor/bash/{target}/COPYING", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
 
-const CARRIED_SOURCE = carried("vendor/bash/{target}/SOURCE", "macos-arm64")
+const CARRIED_SOURCE = carried("vendor/bash/{target}/SOURCE", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
+
+const CARRIED_MUSL = carried("vendor/bash/{target}/LICENSE.musl", "linux-x86-64 linux-arm64")
 
 type BashPackManifest = { name: string, source: string, version: string, patchLevel: int, bashVersion: string, platform: string, target: string, binary: string, binarySha256: string, license: string, licenseFiles: string[], sourceNote: string, fileCount: int, treeDigest: string, tarballSha256?: string, patchesSha256?: string, configure?: string[], builder?: string, toolchain?: string, links?: string[], emulated?: bool, runtime?: string, runtimeVersion?: string, runtimeSha256?: string, programsDir?: string, programs?: string[], databaseSha256?: string }
 
@@ -165,6 +167,10 @@ function laidOut(platform: string): BashPackResolution uses files, shell {
     folders.make(dir) catch {}
     files.write(`${dir}/COPYING`, CARRIED_COPYING ?? "")
     files.write(`${dir}/SOURCE`, CARRIED_SOURCE ?? "")
+    const musl = CARRIED_MUSL
+    if (musl != null) {
+      files.write(`${dir}/LICENSE.musl`, musl)
+    }
     files.writeProgram(`${dir}/${manifest.binary}`, binary.bytes())
     files.write(`${dir}/${BASH_PACK_MANIFEST_FILE}`, manifestText)
   } catch (e: files.NotFound | files.Denied) {
