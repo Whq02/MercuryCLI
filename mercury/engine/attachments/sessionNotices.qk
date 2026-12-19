@@ -19,7 +19,7 @@ function usageLimitNoticeAlreadyInTranscript(history: dialog.Turn[], key: string
   return false
 }
 
-function getUsageLimitNoticeAttachment(model: string, history: dialog.Turn[]): contextCapsule.Raw[] uses files, shell, secrets, clock {
+function getUsageLimitNoticeAttachment(model: string, history: dialog.Turn[]): contextCapsule.Raw[] uses files, shell, secrets, clock, screen, random {
   const wanted = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "usageNotice")
   if (wanted == null || wanted.kind != "bool" || !wanted.bool) {
     return []

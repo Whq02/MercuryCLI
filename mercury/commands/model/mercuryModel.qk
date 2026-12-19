@@ -365,7 +365,7 @@ function seating(session: string, value: string, label: string, pick: pickerSele
   return 0
 }
 
-function switched(chatting: chat.Chatting) uses files, shell, secrets {
+function switched(chatting: chat.Chatting) uses files, shell, secrets, screen, clock, random {
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
   chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
 }

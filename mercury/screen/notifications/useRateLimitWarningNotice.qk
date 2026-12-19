@@ -35,7 +35,7 @@ function overageNotice(now: int): bool uses files, shell, clock, random, screen,
   return true
 }
 
-function warningNotice(model: string, now: int): bool uses files, shell, secrets {
+function warningNotice(model: string, now: int): bool uses files, shell, secrets, screen, clock, random {
   const id = focusedConnector.focusedSessionId()
   const fromSession: limitWarning.LimitWarningView | null = id == "" ? null : daemonConnector.usage(id).limitWarning ?? null
   const warning = limitWarning.preferSessionLimitWarning(fromSession, limitWarning.providerLimitWarning(model, now))

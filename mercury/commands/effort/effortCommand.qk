@@ -159,7 +159,7 @@ function seated(session: string, level: string, result: EffortCommandResult, mod
   return { text: `Effort set to ${level} for this session \u{2014} its next request runs it.${SAVED_FOR_LATER}`, seat: true }
 }
 
-function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses files, shell, screen, secrets {
+function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses files, shell, screen, secrets, clock, random {
   chatting.effort = result.value
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
   chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))

@@ -759,44 +759,12 @@ door function providerFamilyPresences(families: string[], model: string): Provid
   return presences
 }
 
-door function activeSourceUsage(model: string): ActiveSourceUsage uses files, shell, secrets {
+door function activeSourceUsage(model: string): ActiveSourceUsage uses files, screen, shell, clock, random, secrets {
   const target = route.pick(model)
   if (target == null) {
     return unrecognised(anyProviderSignedIn())
   }
-  const provider = target.family
-  if (provider == "anthropic" && oauthLifecycle.subscribed()) {
-    return anthropicSubscriptionUsage(target.model)
-  }
-  if (provider == "openai" && openaiAccounts.subscribed()) {
-    return openaiSubscriptionUsage()
-  }
-  if (provider == "xai" && xaiOauth.subscribed()) {
-    return providerUsageXai.grokSubscriptionUsage()
-  }
-  if (provider == "moonshot" && moonshotAccounts.subscribed()) {
-    return providerUsageMoonshot.kimiUsage()
-  }
-  if (provider == "moonshot" && compatRoadAccounts.resolveApiKey("moonshot") != null) {
-    return providerUsageMoonshot.moonshotKeyUsage()
-  }
-  if (provider == "nous" && (nousOauth.wins() || keyed("nous"))) {
-    return providerUsageNous.nousUsageView()
-  }
-  if (provider == "huggingface" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
-    return providerUsageHuggingface.huggingfaceUsageView()
-  }
-  if (provider == "meta" && (metaAccounts.wins() || keyed("meta"))) {
-    return providerUsageMeta.metaUsageView()
-  }
-  if (provider == "orcarouter" && keyed("orcarouter")) {
-    return orcarouterUsageState.orcarouterUsageView()
-  }
-  const account = route.account(target)
-  if (account == null || !keyed(account)) {
-    return absent(provider)
-  }
-  return keyUsage(provider)
+  return usageForProvider(target.family, target.model)
 }
 
 const OBSERVED_FAMILIES = ["anthropic", "openai", "xai", "moonshot", "nous", "huggingface", "meta", "orcarouter", "zai", "deepseek", "mistral", "zen", "minimax"]

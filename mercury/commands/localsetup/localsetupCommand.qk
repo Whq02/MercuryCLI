@@ -295,7 +295,7 @@ function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, out
   }
 }
 
-function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
   const applied = pickerApply.applyLocally(chatting, model, model, { flip: false }, transcriptReader.history(chatting.kept.record), clock.now())
   if (applied.refused) {
     LocalSetupDialog.switchedTo({ settled: "refused", settledBy: "in-process", settledDetail: applied.words, saved: "" })

@@ -52,7 +52,7 @@ function flooredPct(window: providerUsage.UsageWindowView): int {
   return Math.floor(Math.min(100.0, Math.max(0.0, window.usedPct ?? 0.0)))
 }
 
-function providerLimitWarningFacts(model: string, now: int): LimitWarningFacts | null uses files, shell, secrets {
+function providerLimitWarningFacts(model: string, now: int): LimitWarningFacts | null uses files, shell, secrets, screen, clock, random {
   const view = providerUsage.activeSourceUsage(model)
   const limited = view.limited
   if (limited != null && limited.resetsAtMs > now) {
@@ -90,7 +90,7 @@ function providerLimitWarningFacts(model: string, now: int): LimitWarningFacts |
   return { ...warning, view: { ...warning.view, claim: warning.windowKey, observedAtMs } }
 }
 
-function providerLimitWarning(model: string, now: int): LimitWarningView | null uses files, shell, secrets {
+function providerLimitWarning(model: string, now: int): LimitWarningView | null uses files, shell, secrets, screen, clock, random {
   return providerLimitWarningFacts(model, now)?.view
 }
 

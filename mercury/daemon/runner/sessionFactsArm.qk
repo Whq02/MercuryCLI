@@ -36,7 +36,7 @@ function observedAnthropic(mut out: Map<string, json.Value>, now: int) uses file
   }
 }
 
-function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock, secrets {
+function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock, secrets, screen, random {
   const fill = contextWindowContextFill.contextFillView(history, model, false)
   let context: Map<string, json.Value> = new Map()
   context.set("model", jsonvalue.text(model))
