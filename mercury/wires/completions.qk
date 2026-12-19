@@ -831,14 +831,19 @@ function sort(error: json.Value): string {
   switch (wirecore.text(error, "type")) {
     case "invalid_request_error":
       return "bad_request"
+    case "rate_limit":
     case "rate_limit_error":
     case "rate_limit_exceeded":
       return "rate_limit"
+    case "quote_exceeded":
+      return "billing"
     case "insufficient_quota":
     case "billing_error":
       return "auth"
   }
-  const status = wirecore.number(error, "code")
+  const word = wirecore.text(error, "code")
+  const parsed = word.length == 3 ? parseInt(word) : null
+  const status = parsed != null && word == `${parsed}` ? parsed : wirecore.number(error, "code")
   if (status == 429) {
     return "rate_limit"
   }
