@@ -40,6 +40,7 @@ const APART = 40
 const WENT = 48
 const OWED = 56
 const RECORD_SITE = 64
+const TOKEN_OWNER = 72
 
 const FRAME = 16
 const VALUE = 24
@@ -165,11 +166,30 @@ function scoped(h: int): bool {
   return state != 0 && load(h + JOURNAL) != 0 && load(load(state + CURRENT) + KEPT) == 0
 }
 
-function group(h: int): int {
-  const g = rt_heap.alloc(h, 72)
-  store(g, load(h + JOURNAL))
+function group(h: int, owner: int): int {
+  const g = rt_heap.alloc(h, 80)
+  store(g, owner == 0 ? load(h + JOURNAL) : 0)
+  store(g + APART, owner == 0 ? 0 : 1)
   store(g + RECORD_SITE, 0)
+  store(g + TOKEN_OWNER, owner)
   return g
+}
+
+function retired(h: int, g: int): int {
+  if (g != 0 && load(g + APART) != 0 && load(g + MEMBERS) == 0 && load(g + TOKEN_OWNER) == 0) {
+    rt_heap.free(h, g)
+  }
+  return 0
+}
+
+function unpin(h: int, task: int, g: int): int {
+  if (g != 0 && load(g + TOKEN_OWNER) == task) {
+    store(g + TOKEN_OWNER, 0)
+    if (load(task + GROUP) == g && load(task + FRAME) == 0) {
+      store(task + GROUP, 0)
+    }
+  }
+  return retired(h, g)
 }
 
 function create(h: int, f: int, g: int, inner: int, gives: int): int {
@@ -229,7 +249,7 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
   store(state + SHAPES, rt_list.make(h, 0, 16))
   const f = frame(h, code, words, 0)
   store(f + LOCALS, input)
-  store(state + ROOT, create(h, f, group(h), 0, 0))
+  store(state + ROOT, create(h, f, group(h, 0), 0, 0))
   return 0
 }
 
@@ -332,7 +352,7 @@ function named(h: int, f: int, code: int, count: int, words: int, gives: int, he
   store(caller + PROMPT, 0)
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
-  const task = create(h, child, group(h), load(load(load(h + STATE) + CURRENT) + ATOMIC), gives)
+  const task = create(h, child, group(h, 0), load(load(load(h + STATE) + CURRENT) + ATOMIC), gives)
   store(load(task + GROUP) + RECORD_SITE, site)
   own(h, task, child, count, heaps)
   push(f, task)
@@ -496,6 +516,10 @@ function settle(h: int, state: int, task: int, value: int): int {
   store(state + LIVE, load(state + LIVE) - 1)
   store(state + INNER, load(state + INNER) - load(task + ATOMIC))
   store(state + ASIDE, load(state + ASIDE) - load(g + APART))
+  if (load(g + APART) != 0 && load(g + TOKEN_OWNER) != task) {
+    store(task + GROUP, 0)
+  }
+  retired(h, g)
   const ahead = load(task + AHEAD)
   const back = load(task + ABACK)
   store(back == 0 ? state + ALL : back + AHEAD, ahead)
@@ -691,7 +715,8 @@ function attend(h: int, journal: int) {
 }
 
 function apart(task: int): bool {
-  return load(load(task + GROUP) + APART) != 0
+  const g = load(task + GROUP)
+  return g == 0 || load(g + APART) != 0
 }
 
 function ended(state: int): bool {
@@ -1286,7 +1311,7 @@ function lost(h: int): int {
   let failure = 0
   let task = load(load(h + STATE) + FAILED)
   while (task != 0) {
-    if (load(task + SEEN) == 0 && load(load(task + GROUP) + APART) == 0) {
+    if (load(task + SEEN) == 0 && !apart(task)) {
       failure = load(task + FAULT)
       if (load(load(load(h + STATE) + ROOT) + FAULT) == 0) {
         store(h + rt_fault.ESCAPED, load(task + ORIGIN))
@@ -1321,7 +1346,7 @@ function move(state: int, task: int, g: int, atomic: int): int {
     store(state + INNER, load(state + INNER) - load(task + ATOMIC) + atomic)
     store(state + ASIDE, load(state + ASIDE) - load(from + APART) + load(g + APART))
   }
-  store(task + GROUP, g)
+  store(task + GROUP, load(task + FRAME) == 0 && load(g + APART) != 0 && load(g + TOKEN_OWNER) != task ? 0 : g)
   store(task + ATOMIC, atomic)
   return 0
 }
@@ -1331,8 +1356,7 @@ function detach(h: int, task: int): int {
   if (state == 0 || task == load(state + CURRENT)) {
     return 0
   }
-  const g = rt_heap.alloc(h, 64)
-  store(g + APART, 1)
+  const g = group(h, task)
   const from = load(task + GROUP)
   const all = live(h, state)
   for (let i = 0; i < load(all + layout.LENGTH); i += 1) {
@@ -1344,6 +1368,7 @@ function detach(h: int, task: int): int {
   }
   rt_share.lose(h, all)
   move(state, task, g, 0)
+  unpin(h, task, from)
   store(task + KEPT, 1)
   return state + TOKENS
 }
@@ -1361,6 +1386,7 @@ function attach(h: int, task: int): int {
   }
   rt_share.lose(h, all)
   move(state, task, load(current + GROUP), load(current + ATOMIC))
+  unpin(h, task, g)
   return task
 }
 
