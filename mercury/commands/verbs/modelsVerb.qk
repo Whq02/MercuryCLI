@@ -1,0 +1,21 @@
+const MODELS: subcommands.Sub = {
+  name: "models",
+  args: "",
+  words: "Print the models the signed-in accounts reach (the mercury://models reference)",
+  options: [{ flags: "--json", words: "JSON output" }],
+  run: modelsCli,
+}
+
+function modelsCli(_operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const reference = modelsAdapter.liveModelsReference(engineModel.getEngineModel())
+  if (!commandLine.on(given, "json")) {
+    screen.print(modelsAdapter.liveModelsReferenceText(reference))
+    return 0
+  }
+  const parsed = json.parse(json.stringify(reference)) catch {
+    screen.print(json.stringify(reference))
+    return 0
+  }
+  screen.print(slowOperations.jsonStringify(parsed, 2))
+  return 0
+}

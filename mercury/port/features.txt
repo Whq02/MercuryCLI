@@ -276,3 +276,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the OpenAI-compatible endpoint's account line · `quicksilver auth status` with MERCURY_COMPAT_BASE_URL (and MERCURY_COMPAT_API_KEY) · models/roads/openaicompat/compatAdapter.qk · equal beside today's keyless, keyed and unconfigured (62e1c976c)
 - a local Ollama model warmed on a switch and kept loaded · /model local/<name> on an Ollama server, then idle · models/roads/local/localWarm.qk · not seen
 - the mTLS client certificate (MERCURY_CLIENT_CERT, MERCURY_CLIENT_KEY) · the environment, `quicksilver auth status` · platform/network/mtls · equal beside today's on an unreadable path, stderr and the status row (c1bba47ca); a certificate that loads, not seen
+- the models the signed-in accounts reach, printed · `quicksilver models` (--json) · commands/verbs/modelsVerb.qk, integrations/resources/adapters/modelsAdapter.qk · equal beside today's with a keyless compat endpoint
