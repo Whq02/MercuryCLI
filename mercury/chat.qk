@@ -1191,6 +1191,12 @@ door function boarded(lines: crew.Line[]) {
   }
 }
 
+door function swarmLaunched(at: int) {
+  if (app != null) {
+    app.state.swarmLaunchedAt = at
+  }
+}
+
 door function pickerSeat(): crewmateCommands.CrewmatePickerSeat | null uses files, shell {
   return app == null ? null : crewmateCommands.crewmatePickerSeat(app.state)
 }

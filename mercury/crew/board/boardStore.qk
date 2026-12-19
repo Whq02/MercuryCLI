@@ -1359,13 +1359,24 @@ door function events(): Event[] {
   return board.events
 }
 
-door function launchedAt(): int {
-  for (const event of board.events) {
+function launchOf(b: Board): int {
+  for (const event of b.events) {
     if (event.post.lifecycle.kind == "launched") {
       return event.at
     }
   }
   return 0
+}
+
+door function launchedAt(): int {
+  return launchOf(board)
+}
+
+function launchedAtOf(snapshot: string): int {
+  const kept: Board = json.parse(snapshot) catch {
+    return 0
+  }
+  return launchOf(kept)
 }
 
 door function chat(): Chat {
