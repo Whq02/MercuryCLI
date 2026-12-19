@@ -267,9 +267,9 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
         if (lines.length > 0) {
           return { act: { kind: "board", text: lines.join("\n"), parts: lines }, released }
         }
-        const ended = shellTask.taken("")
+        const ended = shellTaskState.drain("")
         if (ended.length > 0) {
-          return { act: { kind: "board", text: ended.join("\n") }, released }
+          return { act: { kind: "board", text: ended.join("\n"), parts: ended }, released }
         }
       }
     }
