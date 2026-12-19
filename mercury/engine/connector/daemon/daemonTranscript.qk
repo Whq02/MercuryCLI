@@ -25,6 +25,14 @@ type State = {
   unreadableFingerprint: string
 }
 
+type FactsState = { users: UserRow[], texts: Map<string, string[]>, issued: Map<string, int>, open: string[], lastPromptMs: int | null, lastAssistantMs: int | null, lastKind: string }
+
+type Followed = { file: string, end: int }
+
+let followed: Map<string, Followed> = new Map()
+let folds: Map<string, transcriptsFold.FoldState> = new Map()
+let facts: Map<string, FactsState> = new Map()
+
 const NO_ROWS: RowFacts = { users: [], texts: {}, issued: {}, live: IDLE_TURN_STATE }
 
 function fresh(path: string): State {
@@ -87,100 +95,119 @@ function rowIds(row: Map<string, json.Value>): string[] {
   return ids
 }
 
-function rowFactsOf(entries: Map<string, json.Value>[]): RowFacts {
-  let users: UserRow[] = []
-  let texts: Map<string, string[]> = new Map()
-  let issued: Map<string, int> = new Map()
-  let open: string[] = []
-  let lastPromptMs: int | null = null
-  let lastAssistantMs: int | null = null
-  let lastKind = ""
-  for (const row of entries) {
-    const kind = rowGraph.typeOf(row)
-    if (kind == "clear") {
-      users = []
-      texts = new Map()
-      issued = new Map()
-      open = []
-      lastPromptMs = null
-      lastAssistantMs = null
-      lastKind = ""
-      continue
-    }
-    const at = transcriptMessages.stamp(row)
-    if (kind == "attachment") {
-      const attachment = entryCodec.object(row.get("attachment") ?? null)
-      if (attachment != null && entryCodec.str(attachment.get("type") ?? null) == "queued_command") {
-        const source = entryCodec.str(attachment.get("source_uuid") ?? null)
-        if (source != "") {
-          users.push({ uuid: rowGraph.uuidOf(row), ids: [source], text: "", at, meta: true, results: false })
-        }
-      }
-      continue
-    }
-    if (kind == "user") {
-      let results = false
-      for (const block of blocksOf(row)) {
-        if (blockField(block, "type") == "tool_result") {
-          results = true
-          const id = blockField(block, "tool_use_id")
-          open = open.filter(call => call != id)
-        }
-      }
-      const text = userText(row)
-      const meta = entryCodec.yes(row.get("isMeta") ?? null)
-      users.push({ uuid: rowGraph.uuidOf(row), ids: rowIds(row), text, at, meta, results })
-      if (!results && !meta && !text.trimStart().startsWith("<bash-input>") && !syntheticText(text) && at != null) {
-        lastPromptMs = at
-      }
-      continue
-    }
-    if (kind != "assistant") {
-      continue
-    }
-    if (at != null) {
-      lastAssistantMs = at
-    }
-    const id = rowGraph.messageIdOf(row)
-    const blocks = blocksOf(row)
-    for (const block of blocks) {
-      const kind = blockField(block, "type")
-      if (kind == "tool_use") {
-        const call = blockField(block, "id")
-        if (call != "") {
-          open.push(call)
-          if (at != null) {
-            issued.set(call, at)
-          }
-        }
-      } else if (kind == "text" && id != "") {
-        let said = texts.get(id) ?? []
-        said.push(blockField(block, "text"))
-        texts.set(id, said)
-      }
-    }
-    if (blocks.length > 0) {
-      const last = blockField(blocks[blocks.length - 1], "type")
-      lastKind = last == "thinking" || last == "redacted_thinking" ? "thinking" : last == "tool_use" ? "tool" : "responding"
-    }
-  }
-  const promptOpen = lastPromptMs != null && (lastAssistantMs == null || lastAssistantMs < lastPromptMs - 1)
-  const inFlight = open.length > 0 || lastKind == "thinking" || promptOpen
-  const phase: LivePhase = !inFlight ? "idle" : open.length > 0 ? "tool" : "thinking"
-  return { users, texts, issued, live: { inFlight, phase, unresolvedToolUseIDs: open, turnStartedAtMs: inFlight ? lastPromptMs : null } }
+function freshFacts(): FactsState {
+  return { users: [], texts: new Map(), issued: new Map(), open: [], lastPromptMs: null, lastAssistantMs: null, lastKind: "" }
 }
 
-function readRecord(path: string): Reading | null uses files {
-  const text = files.notes(path) catch {
+function factsStep(mut f: FactsState, row: Map<string, json.Value>) {
+  const kind = rowGraph.typeOf(row)
+  if (kind == "clear") {
+    f.users = []
+    f.texts = new Map()
+    f.issued = new Map()
+    f.open = []
+    f.lastPromptMs = null
+    f.lastAssistantMs = null
+    f.lastKind = ""
+    return
+  }
+  const at = transcriptMessages.stamp(row)
+  if (kind == "attachment") {
+    const attachment = entryCodec.object(row.get("attachment") ?? null)
+    if (attachment != null && entryCodec.str(attachment.get("type") ?? null) == "queued_command") {
+      const source = entryCodec.str(attachment.get("source_uuid") ?? null)
+      if (source != "") {
+        f.users.push({ uuid: rowGraph.uuidOf(row), ids: [source], text: "", at, meta: true, results: false })
+      }
+    }
+    return
+  }
+  if (kind == "user") {
+    let results = false
+    for (const block of blocksOf(row)) {
+      if (blockField(block, "type") == "tool_result") {
+        results = true
+        const id = blockField(block, "tool_use_id")
+        f.open = f.open.filter(call => call != id)
+      }
+    }
+    const text = userText(row)
+    const meta = entryCodec.yes(row.get("isMeta") ?? null)
+    f.users.push({ uuid: rowGraph.uuidOf(row), ids: rowIds(row), text, at, meta, results })
+    if (!results && !meta && !text.trimStart().startsWith("<bash-input>") && !syntheticText(text) && at != null) {
+      f.lastPromptMs = at
+    }
+    return
+  }
+  if (kind != "assistant") {
+    return
+  }
+  if (at != null) {
+    f.lastAssistantMs = at
+  }
+  const id = rowGraph.messageIdOf(row)
+  const blocks = blocksOf(row)
+  for (const block of blocks) {
+    const kind = blockField(block, "type")
+    if (kind == "tool_use") {
+      const call = blockField(block, "id")
+      if (call != "") {
+        f.open.push(call)
+        if (at != null) {
+          f.issued.set(call, at)
+        }
+      }
+    } else if (kind == "text" && id != "") {
+      let said = f.texts.get(id) ?? []
+      said.push(blockField(block, "text"))
+      f.texts.set(id, said)
+    }
+  }
+  if (blocks.length > 0) {
+    const last = blockField(blocks[blocks.length - 1], "type")
+    f.lastKind = last == "thinking" || last == "redacted_thinking" ? "thinking" : last == "tool_use" ? "tool" : "responding"
+  }
+}
+
+function rowFactsOf(f: FactsState): RowFacts {
+  const promptOpen = f.lastPromptMs != null && (f.lastAssistantMs == null || f.lastAssistantMs < f.lastPromptMs - 1)
+  const inFlight = f.open.length > 0 || f.lastKind == "thinking" || promptOpen
+  const phase: LivePhase = !inFlight ? "idle" : f.open.length > 0 ? "tool" : "thinking"
+  return { users: f.users, texts: f.texts, issued: f.issued, live: { inFlight, phase, unresolvedToolUseIDs: f.open, turnStartedAtMs: inFlight ? f.lastPromptMs : null } }
+}
+
+door function forget(path: string) {
+  followed.delete(path)
+  folds.delete(path)
+  facts.delete(path)
+}
+
+door function readRecord(path: string): Reading | null uses files {
+  const stat = files.stat(path) catch {
     return null
   }
-  if (text == null) {
+  const file = `${stat.device}:${stat.inode}`
+  const had = followed.get(path)
+  const asked = had != null && had.file == file ? had.end : 0
+  const got = files.notesFrom(path, asked) catch {
     return null
   }
-  const folded = transcriptsFold.recall(text) catch {
+  if (had == null || had.file != file || got.from != asked) {
+    folds.set(path, transcriptsFold.freshFold())
+    facts.set(path, freshFacts())
+  }
+  followed.set(path, { file, end: got.end })
+  for (const entry of transcriptDecode.decodeTranscriptBuffer(got.text).entries) {
+    transcriptsFold.step(folds[path], entry) catch {
+      followed.delete(path)
+      return null
+    }
+    factsStep(facts[path], entry)
+  }
+  const folded = transcriptsFold.finished(folds[path]) catch {
     return null
   }
-  return { history: folded.history, rows: rowFactsOf(transcriptDecode.decodeTranscriptBuffer(text).entries), fold: folded.fold }
+  return { history: folded.past.history, rows: rowFactsOf(facts[path]), fold: folded.past.fold }
 }
 
 function take(mut s: State, reading: Reading, at: string) {

@@ -302,6 +302,7 @@ function detach(sessionId: string, now: int) uses files, shell, network, clock, 
   for (const path of feedPaths(sessionId, recordPathOf(sessionId))) {
     projectionFeed.stop(path)
   }
+  daemonTranscript.forget(recordPathOf(sessionId))
   seatVerb("blur", sessionId)
 }
 
