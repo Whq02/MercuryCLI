@@ -28,7 +28,12 @@ function forwardEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: str
   const queued: seatDoor.SeatVerbOutcome = { outcome: "queued", detail: `${effort} applies when this turn ends`, respawned: false }
   const action = sessionVerbs.daemonAction("setEffort")
   if (!roster.door(rec.runnerId) || runnerConnection.closed(rec.runnerId)) {
-    return parked ? queued : { outcome: "refused", detail: seatDoor.NO_DOOR_DETAIL, respawned: false }
+    if (parked) return queued
+    if (rec.parkedAt == null && roster.has(rec.runnerId).alive) {
+      return { outcome: "refused", detail: seatDoor.NO_DOOR_DETAIL, respawned: false }
+    }
+    landEffort(rec, effort)
+    return { outcome: "applied", detail: `${rec.runnerId} \u{2192} ${effort}`, respawned: false }
   }
   let params: Map<string, json.Value> = new Map()
   params.set("effort", { kind: "string", string: effort })
