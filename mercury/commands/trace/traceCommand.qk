@@ -5,7 +5,7 @@ function obey(): processSlashCommand.Answer uses files, shell, screen, clock, ra
 
 function call(): processSlashCommand.Answer uses files, shell, screen, clock, random {
   TraceView.refresh()
-  if (!chat.popup(settingsPopup.request(TraceView.VIEW, "", "", 0, 0))) {
+  if (!chat.popup(settingsPopup.inputCard(TraceView.VIEW))) {
     chat.note("/trace opens in the chat screen.")
   }
   return "done"

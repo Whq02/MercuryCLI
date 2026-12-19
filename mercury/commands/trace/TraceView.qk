@@ -147,16 +147,21 @@ function frameSection(profile: terminalProfile.TerminalProfileResolution, now: i
   return out
 }
 
+function centered(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, footer: string, rows: string[], t: mercuryTokens.Tokens): settingsPopup.Body {
+  const center: widgetsComponents.Center = { view: VIEW, subtitle: "", footer: footer != "" ? footer : pathLabel.pathTailLabel(state.folder), footerWarning: "", captureInput: true, closeKeys: "esc-arrow", bodyScrolls: false }
+  return { rows: widgetsComponents.CommandCenter(center, rows, geometry.width, geometry.rowBudget, false, t) }
+}
+
 function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
   const width = geometry.inner
   const h = kept()
   if (h == null) {
-    return { rows: ["", color.paint("loading\u{2026}", mercuryPalette.FAINT)] }
+    return centered(state, geometry, "", ["", color.paint("loading\u{2026}", mercuryPalette.FAINT)], t)
   }
   const snap = h.snap
   if (snap.state != "live") {
-    return { rows: ["", ...widgetsComponents.EmptyState("No invocation trace yet", snap.reason ?? "", "idle", t), ...frictionSection(width, t), ...frameSection(h.profile, state.now, width, t)] }
+    return centered(state, geometry, "", ["", ...widgetsComponents.EmptyState("No invocation trace yet", snap.reason ?? "", "idle", t), ...frictionSection(width, t), ...frameSection(h.profile, state.now, width, t)], t)
   }
   const data = snap.data
   const total = data.total
@@ -199,11 +204,11 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
     return event
   })
   rows = [...rows, ...widgetsComponents.ActivityFeed(events, true, t)]
-  return { rows: rows.map(row => wrap.clip(row, width, "\u{2026}")), hint: "r refresh \u{b7} display only \u{2014} no cursor" }
+  return centered(state, geometry, "r refresh \u{b7} display only \u{2014} no cursor", rows.map(row => wrap.clip(row, width, "\u{2026}")), t)
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
-  if (key.name == "escape") {
+  if (key.name == "escape" || key.name == "left") {
     return { position: request.position, close: true }
   }
   if (key.name == "text" && key.text == "r" && !key.ctrl && !key.alt) {
