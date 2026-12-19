@@ -36,7 +36,7 @@ function verboseGroupView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, gr
     const target = toolViewsRegistry.renderToolUseMessage(call.name, input, false) ?? ""
     const head = style.paint(name, { ...style.plain(), bold: true }) + (target == "" ? "" : ThemedText.dimColor(` ${target}`))
     const fits = max(1, room - wrap.width(lead))
-    rows.push(`  ${lead}${wrap.width(head) > fits ? AssistantToolUseMessage.truncateMiddle(head, fits) : head}`)
+    rows.push(`  ${lead}${wrapText.wrapped(head, fits, "truncate-middle")}`)
     if (isDenied(member)) {
       for (const line of wrap.flowed(ThemedText.dimColor(rejectionText.denialLineOf(memberResultText(member))), max(1, room - 2))) {
         rows.push(`    ${line}`)
