@@ -44,7 +44,7 @@ function hostOf(root: string): string {
 }
 
 function engineLoading(wire: string, now: int): EngineLoading | null uses files, shell, network, clock, random, screen, secrets {
-  for (const target of localDiscovery.localProbeTargets()) {
+  for (const target of localDiscovery.servingTargets()) {
     const name = loadingName(health(target.root))
     if (name != null && name.toLowerCase() == wire.toLowerCase()) {
       const where = `${localEngineIdentity.ENGINE_WORDS} at ${hostOf(target.root)}`

@@ -75,7 +75,7 @@ function credentialSet(): bool uses shell {
   return false
 }
 
-function acpSignInRequired(): bool uses files, shell, secrets, network, clock {
+function acpSignInRequired(): bool uses files, shell, secrets, network, clock, random, screen {
   if (credentialSet() || storedSignIn()) {
     return false
   }

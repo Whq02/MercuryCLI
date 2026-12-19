@@ -95,7 +95,7 @@ function initialize(params: json.Value): json.Value {
   return map(out)
 }
 
-function requireSignIn() uses files, shell, secrets, network, clock fails acpConnection.RequestError {
+function requireSignIn() uses files, shell, secrets, network, clock, random, screen fails acpConnection.RequestError {
   if (acpSignIn.acpSignInRequired()) {
     const required = acpSignIn.acpAuthRequiredError(state.auth())
     fail acpConnection.RequestError { code: required.code, message: required.message, data: required.data }

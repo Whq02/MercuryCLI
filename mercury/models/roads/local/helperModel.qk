@@ -8,9 +8,7 @@ type HelperModelChoice = { size: HelperModelSetting, label: string, engine?: "me
 
 type HelperEngineRead = { found: bool, reason?: string }
 
-type Banked = { model: string, weightsGb: float }
-
-type HelperProcess = { size: localEngineContracts.HelperModelSize, port: int, modelId: string, pid?: int }
+type HelperProcess = { size: localEngineContracts.HelperModelSize, port: int, pid?: int }
 
 type HelperHealth = { status: "ok" | "warn" | "info", evidence: string, fix?: string }
 
@@ -127,10 +125,10 @@ function sessionLocalRecord(): localDiscovery.LocalModelRecord | null uses files
   return localCatalogue.localRecordFor(engineModel.getEngineModel())
 }
 
-function banked4b(): Banked | null uses files, shell {
+function banked4b(): recipes.HostRecipe | null uses files, shell {
   for (const recipe of hostBank.bankedHostRecipes(hostBank.bankFolder())) {
     if (regex.test(HELPER_4B_PATTERN, recipe.model) && recipe.weightFile != null) {
-      return { model: recipe.model, weightsGb: recipe.weightsGb }
+      return recipe
     }
   }
   return null
@@ -247,7 +245,7 @@ function readHelperModelState(): localEngineContracts.HelperModelState uses file
   return { enabled: choice?.available == true, size, engine, repo, port }
 }
 
-function helperModelId(start: bool): string | null uses files, shell, secrets fails NotYet {
+function helperModelId(): string | null uses files, shell, secrets {
   const size = servedSize(readHelperModelSetting().size)
   if (size == null) {
     return null
@@ -258,9 +256,6 @@ function helperModelId(start: bool): string | null uses files, shell, secrets fa
   }
   const serving = helperServing(size)
   if (serving == null) {
-    if (start) {
-      ensureHelperServing()
-    }
     return null
   }
   return size == "session" ? localCatalogue.localModelIdOf(serving, localDiscovery.cachedLocalModels()) : localCatalogue.dedicatedHelperModelId(serving)
@@ -270,9 +265,7 @@ function helperFoldModelId(): string | null uses files, shell, secrets {
   if (!readHelperModelSetting().compaction) {
     return null
   }
-  return helperModelId(false) catch (e: NotYet) {
-    return null
-  }
+  return helperModelId()
 }
 
 function helperHeadingWords(): string | null uses files, shell, secrets {
@@ -288,12 +281,154 @@ function helperHeadingWords(): string | null uses files, shell, secrets {
   return `helper ${size == "session" ? regex.replace(SIZE_IN_PARENS, choice.label, "") : size.toUpperCase()}`
 }
 
-function ensureHelperServing() fails NotYet {
-  fail NotYet { asked: "starting the helper model: the engine's serve (local-engine/serve startEngine) for the 2B and the GGUF server (local-setup/ggufServer) for the 4B" }
+const HELPER_SERVICE_NAME = "mercury-helper"
+let helperStarting = false
+
+function readHelperPort(): int | null uses files, shell, clock, random, screen {
+  const held = heldHelperProcess()
+  if (held?.size != "2b" && readHelperModelSetting().size != "2b") {
+    return null
+  }
+  const active = engineServe.servedByEngine("helper").find(row => row.name == helper2bName())
+  return active?.port ?? (held?.size == "2b" ? held?.port : null)
 }
 
-function readHelperPort(): int | null fails NotYet {
-  fail NotYet { asked: "the helper's port read from the engine's served records (local-engine/serve servedByEngine)" }
+door function keepHelperProcess(running: HelperProcess | null) {
+  helperProcess = running
+}
+
+function adoptHelper(size: localEngineContracts.HelperModelSize): bool uses files, shell, clock, random, screen {
+  if (size == "2b") {
+    const serving = engineServe.servedByEngine("helper").find(row => row.name == helper2bName())
+    if (serving != null) {
+      keepHelperProcess({ size, port: serving.port, pid: serving.pid })
+      return true
+    }
+  } else if (size == "4b") {
+    for (const entry of ggufServers.rememberedServers()) {
+      const project = entry.cwd
+      const port = portOf(entry.root)
+      if (entry.name != HELPER_SERVICE_NAME || project == null || port == null) {
+        continue
+      }
+      const service = serviceManager.reconcileRecord(project, HELPER_SERVICE_NAME)
+      if (service != null && engineServe.LIVE_STATES.includes(service.state) && service.pid != null) {
+        keepHelperProcess({ size, port, pid: service.pid })
+        return true
+      }
+    }
+  }
+  keepHelperProcess(null)
+  return false
+}
+
+function startHelper(size: localEngineContracts.HelperModelSize): string | null uses files, shell, clock, screen, random, network, secrets {
+  if (adoptHelper(size)) {
+    return null
+  }
+  const port = localEngineServe.freePort() catch (e: localEngineServe.ServeRefusal) {
+    return e.message
+  }
+  const owner = resolveOwner.processMainOwner()
+  if (size == "2b") {
+    refreshHelperEngine()
+    if (heldHelperEngine()?.found == false) {
+      return heldHelperEngine()?.reason ?? HELPER_2B_NEEDS_LLAMACPP_REASON
+    }
+    const served = engineServe.startEngine({ repo: helper2bRepo(), name: helper2bName(), port, window: HELPER_2B_WINDOW, promptCacheGib: 1.0, role: "helper" }, { ...engineServe.plainIo(), owner, keepsPort: false }) catch (e: engineServe.EngineStartError) {
+      return e.message
+    }
+    keepHelperProcess({ size, port: served.served.port, pid: served.served.pid })
+    return null
+  }
+  const folder = hostBank.bankFolder()
+  const recipe = banked4b()
+  if (folder == null || recipe == null) {
+    return "pull the 4B first \u{b7} /localsetup"
+  }
+  try {
+    const model = ggufModels.bankGgufModel(recipe, folder, localFitMachine.localMachineFrom({}).ramBytes, localEngineIdentity.nodePlatform())
+    const seam: ggufServer.GgufServerIo = { port, owner }
+    const plan = ggufServer.ggufServerPlan(model, folder, seam, null)
+    const start: ggufServer.GgufServerStart = { ...plan, spec: { ...plan.spec, name: HELPER_SERVICE_NAME, lifecycle: "session" } }
+    const running = ggufServer.startGgufServer(model, start, seam, null, () => false)
+    const pid = serviceManager.readRecord(running.project, running.name)?.pid
+    keepHelperProcess({ size, port, pid })
+  } catch (e: ggufModels.GgufFailed | ggufServer.GgufServerFailed) {
+    return e.message
+  }
+  return null
+}
+
+function refreshHelper(size: localEngineContracts.HelperModelSize) uses files, shell, clock, screen, random, network, secrets {
+  const path = engineServe.helperFailureFile()
+  try {
+    files.mkdir(paths.dirname(filesPath.style(), path))
+  } catch {
+  }
+  let lock = -1
+  try {
+    lock = files.lock(`${path}.lock`)
+  } catch (e: files.Locked) {
+    if (adoptHelper(size)) {
+      localDiscovery.refreshLocalDiscovery(true, clock.now())
+    }
+    return
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`helper model: ${e}`, "debug")
+    return
+  }
+  try {
+    const reason = startHelper(size)
+    if (reason != null) {
+      try {
+        fileStore.publishAtomicSync(path, json.stringify({ size, pid: shell.self(), reason }), { mode: 0o600 })
+      } catch (e: durablePublish.DurablePublishError) {
+        debugLog.logForDebugging(`helper model: ${e.message}`, "debug")
+      }
+      debugLog.logForDebugging(`helper model: ${reason}`, "debug")
+      return
+    }
+    try {
+      files.remove(path)
+    } catch {
+    }
+    localDiscovery.refreshLocalDiscovery(true, clock.now())
+  } finally {
+    files.unlock(lock) catch {}
+  }
+}
+
+door function helperStarted() {
+  helperStarting = false
+}
+
+function loadHelper(size: localEngineContracts.HelperModelSize): int uses files, shell, clock, screen, random, network, secrets {
+  try {
+    refreshHelper(size)
+  } finally {
+    helperStarted()
+  }
+  return 0
+}
+
+door function ensureHelperServing(size: localEngineContracts.HelperModelSize) uses files, shell, clock, screen, random, network, secrets {
+  if (size != "session" && !helperStarting) {
+    helperStarting = true
+    jobs.kept(spawn loadHelper(size))
+  }
+}
+
+function activeHelperModelId(): string | null uses files, shell, clock, random, screen, network, secrets {
+  const size = servedSize(readHelperModelSetting().size)
+  if (size == null) {
+    return null
+  }
+  const serving = helperModelId()
+  if (serving == null && helperModelChoices().some(choice => choice.size == size && choice.available)) {
+    ensureHelperServing(size)
+  }
+  return serving
 }
 
 function readHelperFailure(size: localEngineContracts.HelperModelSize): string | null uses files, shell {
@@ -315,7 +450,7 @@ function readHelperFailure(size: localEngineContracts.HelperModelSize): string |
   return reason.string
 }
 
-function readHelperHealth(): HelperHealth | null uses files, shell, secrets, clock, screen, network {
+function readHelperHealth(): HelperHealth | null uses files, shell, secrets, clock, screen, network, random {
   const setting = readHelperModelSetting()
   const size = servedSize(setting.size)
   if (size == null) {

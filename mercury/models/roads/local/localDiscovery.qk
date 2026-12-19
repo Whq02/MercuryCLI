@@ -118,6 +118,33 @@ function localProbeTargets(): ProbeTarget[] uses shell {
   return targets
 }
 
+function servingTargets(): ProbeTarget[] uses files, shell, clock, random, screen {
+  const pinned = (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim()
+  let targets = localProbeTargets()
+  if (pinned.toLowerCase() == "none") {
+    return targets
+  }
+  if (pinned == "") {
+    for (const server of ggufServers.rememberedServerTargets()) {
+      if (!targets.some(t => t.root == server.root)) {
+        targets.push({ kind: server.kind, root: server.root })
+      }
+    }
+  }
+  let ports = localEngineRemembered.enginePorts()
+  const helper = helperModel.readHelperPort()
+  if (helper != null) {
+    ports.push(helper)
+  }
+  for (const port of ports) {
+    const root = `http://127.0.0.1:${port}`
+    if (!targets.some(t => t.root == root)) {
+      targets.push({ kind: "mercury", root })
+    }
+  }
+  return targets
+}
+
 function loopbackPort(url: string): int | null {
   if (!url.startsWith(LOOPBACK)) {
     return null
@@ -667,8 +694,8 @@ function probeTarget(target: ProbeTarget): LocalServerRecord | null uses network
   }
 }
 
-function discoverLocalServers(now: int): LocalDiscoverySnapshot uses shell, network {
-  return discoverOver(localProbeTargets(), (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim() != "", now)
+function discoverLocalServers(now: int): LocalDiscoverySnapshot uses shell, network, clock, files, random, screen {
+  return discoverOver(servingTargets(), (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim() != "", now)
 }
 
 function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDiscoverySnapshot uses shell, network {
@@ -703,7 +730,7 @@ door function settled(snapshot: LocalDiscoverySnapshot): bool {
   return before == null || before.targetCount != snapshot.targetCount || before.servers != snapshot.servers
 }
 
-function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network {
+function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network, clock, files, random, screen {
   if (fresh(force, now)) {
     return false
   }
@@ -714,8 +741,8 @@ function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network 
   return false
 }
 
-function refreshLocalDiscoveryAlso(also: ProbeTarget[], now: int): bool uses shell, network {
-  let targets = localProbeTargets()
+function refreshLocalDiscoveryAlso(also: ProbeTarget[], now: int): bool uses shell, network, clock, files, random, screen {
+  let targets = servingTargets()
   const before = targets.length
   for (const target of also) {
     if (!targets.some(t => t.root == target.root)) {
