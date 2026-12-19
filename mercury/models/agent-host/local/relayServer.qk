@@ -6,6 +6,15 @@ type RelayWaiting = { calls: int, spentUsd: float, heldUsd: float }
 
 type ModelRelay = { id: int, socket: string, bodyLimitBytes: int }
 
+type RelayUsage = { model: string, costUSD: float, usage: modelCost.UsageLike }
+
+type RelayWatch = {
+  running?: (() => bool uses files, shell),
+  settled?: ((ledger: RelayLedger) => void uses files, shell, clock, random),
+  waiting?: ((state: RelayWaiting) => void uses files, shell, screen, clock, random),
+  usage?: ((report: RelayUsage) => void uses files, shell, screen, clock, random)
+}
+
 type Relay = {
   policy: RelayPolicy,
   wanted: string,
@@ -46,6 +55,8 @@ const NDJSON_HEAD = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCa
 
 let relays: Map<int, Relay> = new Map()
 
+let watches: Map<int, RelayWatch> = new Map()
+
 let lastRelay = 0
 
 let forwards: Map<int, Forward> = new Map()
@@ -66,10 +77,15 @@ function dollars(x: float): string {
   return x.toFixed(2)
 }
 
-door function keepRelay(relay: Relay): int {
+door function keepRelay(relay: Relay, watch: RelayWatch): int {
   lastRelay += 1
   relays.set(lastRelay, relay)
+  watches.set(lastRelay, watch)
   return lastRelay
+}
+
+door function watchOf(id: int): RelayWatch | null {
+  return watches.get(id)
 }
 
 door function relayOf(id: int): Relay | null {
@@ -177,12 +193,14 @@ door function holdsElsewhere(id: int): int {
   return relays.get(id)?.holds.size ?? 0
 }
 
-door function release(id: int, serial: int) {
+door function release(id: int, serial: int): bool {
   let relay = relays.get(id)
-  if (relay != null && relay.holds.has(serial)) {
-    relay.holds.delete(serial)
-    relays.set(id, relay)
+  if (relay == null || !relay.holds.has(serial)) {
+    return false
   }
+  relay.holds.delete(serial)
+  relays.set(id, relay)
+  return true
 }
 
 door function spend(id: int, usd: float) {
@@ -280,7 +298,7 @@ door function reaped(token: int) uses files, shell, screen, network, clock, rand
   }
 }
 
-function startModelRelay(policy: RelayPolicy, opening: RelayLedger, board: cloudDoor.CloudDoor | null): ModelRelay uses files, shell, screen, network, clock, random, secrets fails RelayStartFailed {
+function startModelRelay(policy: RelayPolicy, opening: RelayLedger, board: cloudDoor.CloudDoor | null, watch: RelayWatch): ModelRelay uses files, shell, screen, network, clock, random, secrets fails RelayStartFailed {
   if (policy.maxInFlight < 1) {
     fail RelayStartFailed { message: "A model relay needs room for one call in flight." }
   }
@@ -303,7 +321,7 @@ function startModelRelay(policy: RelayPolicy, opening: RelayLedger, board: cloud
     }
     fail RelayStartFailed { message: `The model relay could not listen at ${socket}.` }
   }
-  const id = keepRelay({ policy, wanted: hash.sha256Hex(`Bearer ${policy.capability}`), bodyLimitBytes, folder, socket, listener: listening, running: true, inFlight: 0, calls: opening.calls, spentUsd: opening.spentUsd, callsWaiting: 0, holds: new Map(), counted: new Map() })
+  const id = keepRelay({ policy, wanted: hash.sha256Hex(`Bearer ${policy.capability}`), bodyLimitBytes, folder, socket, listener: listening, running: true, inFlight: 0, calls: opening.calls, spentUsd: opening.spentUsd, callsWaiting: 0, holds: new Map(), counted: new Map() }, watch)
   spawnAccept(id, listening, board)
   return { id, socket, bodyLimitBytes }
 }
@@ -334,6 +352,20 @@ function accepting(id: int, listening: int, board: cloudDoor.CloudDoor | null): 
     }
   }
   return 0
+}
+
+function checkpoint(id: int) uses files, shell, clock, random {
+  const settled = watchOf(id)?.settled
+  if (settled != null) {
+    settled(relayLedger(id))
+  }
+}
+
+function toldWaiting(id: int) uses files, shell, screen, clock, random {
+  const waiting = watchOf(id)?.waiting
+  if (waiting != null) {
+    waiting(relayWaiting(id))
+  }
 }
 
 function sameDigest(given: string, wanted: string): bool {
@@ -396,18 +428,20 @@ function answer(id: int, relay: Relay, fd: int, r: listener.Request, board: clou
   try {
     const admitted = admit(id, relay, serial, r)
     network.send(fd, NDJSON_HEAD.bytes(), SEND_WITHIN_MS) catch {
-      release(id, serial)
       return
     }
     serve(id, relay, serial, fd, admitted)
   } finally {
-    release(id, serial)
+    if (release(id, serial)) {
+      checkpoint(id)
+    }
     freeSlot(id)
   }
 }
 
 function admit(id: int, relay: Relay, serial: int, r: listener.Request): Admitted uses files, shell, screen, network, clock, random, secrets fails Refusal {
-  const stop = countCall(id)
+  const running = watchOf(id)?.running
+  const stop = running != null && !running() ? `Runner ${relay.policy.lease} was taken down; no model call was started.` : countCall(id)
   if (stop != null) {
     fail Refusal { status: stop.startsWith("Runner ") ? 410 : 402, words: stop }
   }
@@ -418,9 +452,8 @@ function admit(id: int, relay: Relay, serial: int, r: listener.Request): Admitte
       fail Refusal { status: 413, words: declared > relay.bodyLimitBytes ? `The request is ${declared} bytes; this relay takes at most ${relay.bodyLimitBytes}, the most a provider of this runner\u{2019}s models accepts.` : `The request passed ${relay.bodyLimitBytes} bytes, the most a provider of this runner\u{2019}s models accepts.` }
     }
     let call = callOf(r.body)
-    const build = artifactIdentity.runningBuildTree()
-    if (call.build != build) {
-      fail Refusal { status: 409, words: `The cloud runner runs Mercury build ${call.build ?? "from source"} and this computer runs ${build ?? "from source"}; mercury cloud agent installs this computer\u{2019}s build on the runner.` }
+    if (call.build != files.build()) {
+      fail Refusal { status: 409, words: `The cloud runner runs Mercury build ${call.build ?? "from source"} and this computer runs ${files.build()}; mercury cloud agent installs this computer\u{2019}s build on the runner.` }
     }
     const opened = policyTarget(relay.policy, call.target, call.request.effort)
     if (opened == null) {
@@ -434,7 +467,9 @@ function admit(id: int, relay: Relay, serial: int, r: listener.Request): Admitte
     }
     const quote = quoted(id, relay, call, r.body.bytes().length)
     asked = true
-    return { call, quote, hold: place(id, relay, serial, quote) }
+    const hold = place(id, relay, serial, quote)
+    checkpoint(id)
+    return { call, quote, hold }
   } catch (e: Refusal) {
     if (!asked) {
       uncountCall(id)
@@ -573,7 +608,7 @@ function overBudgetWords(id: int, relay: Relay, quote: relayMoney.CallQuote, cou
   return `This input${held}${searches} and at least ${quote.floorTokens} tokens of reply are estimated at $${money(relayMoney.leastUsd(quote))}; $${money(waiting.spentUsd)} is spent and $${money(waiting.heldUsd)} is held for other calls, against a $${dollars(relay.policy.maxUsd)} model budget. No model call was started. Start it again with a larger --model-budget.`
 }
 
-function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote): relayMoney.Hold uses clock fails Refusal {
+function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote): relayMoney.Hold uses files, shell, screen, clock, random fails Refusal {
   let waited = false
   try {
     while (true) {
@@ -587,12 +622,14 @@ function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote):
       if (!waited) {
         waited = true
         waitingFor(id, 1)
+        toldWaiting(id)
       }
       clock.sleep(ROOM_BEAT_MS)
     }
   } finally {
     if (waited) {
       waitingFor(id, -1)
+      toldWaiting(id)
     }
   }
   fail Refusal { status: 402, words: overBudgetWords(id, relay, quote, false) }
@@ -658,7 +695,13 @@ function serve(id: int, relay: Relay, serial: int, fd: int, admitted: Admitted) 
     total += row.costUSD
   }
   spend(id, total)
-  release(id, serial)
+  if (release(id, serial)) {
+    checkpoint(id)
+  }
+  const told = watchOf(id)?.usage
+  if (told != null && reported) {
+    told({ model, costUSD: spent[0].costUSD, usage })
+  }
   frame(serial, { kind: "end", reply, spend: spent })
   closeForward(serial)
 }

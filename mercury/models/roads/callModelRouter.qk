@@ -122,7 +122,7 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road): string u
 door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
   const relay = relayArm.armedRelay()
   if (relay != null) {
-    return driver.relayed(request, target, relay, artifactIdentity.runningBuildTree(), streamWindows(target, request))
+    return driver.relayed(request, target, relay, files.build(), streamWindows(target, request))
   }
   if (target.family == "local" && target.plain == null) {
     const forced = forcedTool(request, target.wire == "anthropic" ? { ...target, family: "anthropic" } : target)
