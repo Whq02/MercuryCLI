@@ -168,6 +168,10 @@ function transitionPermissionMode(fromMode: permissionMode.PermissionMode, toMod
     return context
   }
   if (toMode == "flow") {
+    if (!isFlowGateEnabled()) {
+      debugLog.logForDebugging(`permission mode transition ${fromMode} -> flow: Flow is not available.`, "error")
+      return context
+    }
     return stripDangerousPermissionsForFlow(context)
   }
   if (fromMode == "flow") {
@@ -204,12 +208,19 @@ function validateModeEntry(mode: permissionMode.PermissionMode, context: permiss
       return { ok: false, mode, error: "Sovereign Mode requires launching with --sovereign." }
     }
   }
+  if (mode == "flow" && !isFlowGateEnabled()) {
+    return { ok: false, mode, error: "Flow is not available. Flow is closed by your settings." }
+  }
   return { ok: true, mode, error: "" }
 }
 
 function guardrailsFlag(name: string): bool uses files, shell {
   const flag = wirecore.at(wirecore.at(settings.getInitialSettings(), "guardrails"), name)
   return flag != null && flag.kind == "bool" && flag.bool
+}
+
+function isFlowGateEnabled(): bool uses files, shell {
+  return !guardrailsFlag("disableFlowMode")
 }
 
 function isSovereignDisabled(): bool uses files, shell {
@@ -312,7 +323,7 @@ function resolveSessionPermissionMode(permissionModeCli: string | null, dangerou
 function resolvePermissionModeCandidates(candidates: permissionMode.PermissionMode[], dangerouslySkipPermissions: bool): ResolvedMode uses files, shell {
   const sovereignDisabled = isSovereignDisabled()
   let notification: string | null = null
-  let resolvedMode: permissionMode.PermissionMode = "flow"
+  let resolvedMode: permissionMode.PermissionMode = isFlowGateEnabled() ? "flow" : "default"
   for (const candidate of candidates) {
     if (candidate == "sovereign") {
       if (sovereignDisabled) {

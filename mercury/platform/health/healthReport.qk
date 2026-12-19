@@ -314,6 +314,7 @@ function runHealthReport(depth: string, report: bool, turn: int = 0): healthCert
     version: context.version,
     durationMs: clock.now() - t0,
     depth,
+    nodeRuntime: nodePolicy.carriedNodeRuntime(),
   }
 }
 

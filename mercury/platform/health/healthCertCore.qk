@@ -25,7 +25,7 @@ type HealthSection = { id: string, title: string, checks: HealthCheck[] }
 
 type CertHead = { sha: string | null, branch: string | null, dirty: bool | null }
 
-type HealthCertificate = { verdict: CertVerdict, sections: HealthSection[], ranAt: string, head: CertHead, version: string, durationMs: int, depth?: string }
+type HealthCertificate = { verdict: CertVerdict, sections: HealthSection[], ranAt: string, head: CertHead, version: string, durationMs: int, depth?: string, nodeRuntime?: nodePolicy.NodeRuntimeFacts }
 
 
 type AttentionRow = { id: string, label: string, status: HealthStatus, evidence: string, depth?: string, ranAt?: string }
@@ -264,5 +264,14 @@ function certJson(cert: HealthCertificate): json.Value {
   out.set("version", cert.version)
   out.set("durationMs", cert.durationMs)
   out.set("depth", text(cert.depth))
+  const node = cert.nodeRuntime
+  if (node != null) {
+    let runtime: Map<string, json.Value> = new Map()
+    runtime.set("observed", text(node.observed))
+    runtime.set("label", node.label)
+    runtime.set("range", node.range)
+    runtime.set("verdict", node.verdict)
+    out.set("nodeRuntime", { kind: "map", map: runtime })
+  }
   return { kind: "map", map: out }
 }
