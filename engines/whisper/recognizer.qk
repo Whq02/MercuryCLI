@@ -74,14 +74,25 @@ door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Pla
       let token = m.sot
       let end = 0
       let resultLength = 0
-      let likelihood = 0.0
+      let gpu = true
+    let likelihood = 0.0
       let noise = 0.0
       for (let i = 0; i < m.text / 2 - 4; i += 1) {
         const began3 = clock.ticks()
-        speechnet.step(m, state, token, i + offset)
-        listen.note("rec:speechnet.step", clock.ticks() - began3)
+        let logits = gpu ? metalDecoder.step(m, state, token, i + offset, i == 0) : 0
+        if (logits < 0) {
+          for (let j = 0; j < i; j += 1) {
+            speechnet.step(m, state, j == 0 ? m.sot : sequence[j - 1], j + offset)
+          }
+        }
+        if (logits <= 0) {
+          gpu = false
+          speechnet.step(m, state, token, i + offset)
+          logits = state.logits
+        }
+        listen.note(gpu ? "rec:gpu" : "rec:speechnet.step", clock.ticks() - began3)
         const began4 = clock.ticks()
-        const choice = pick(m, state.logits, blocked, sequence, end)
+        const choice = pick(m, logits, blocked, sequence, end)
         listen.note("rec:pick", clock.ticks() - began4)
         if (i == 0) { noise = choice.noise }
         likelihood += choice.logprob

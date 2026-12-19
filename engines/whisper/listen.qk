@@ -37,6 +37,7 @@ function main(args: string[]): int uses files, shell, screen, clock {
     const name = parts[parts.length - 1]
     screen.print(json.stringify({ times: times(), id: name.split(".")[0], name, loadMs, ms, wallMs: [ms], text: result.text, timedSegments: result.timedSegments }))
   }
+  metalDecoder.release()
   speechnet.release(state)
   acoustic.release(p)
   tensor.release(model)
