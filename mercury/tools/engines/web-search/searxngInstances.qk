@@ -1,12 +1,12 @@
 type SearxngInstance = { url: string, terms: string, apiAllowed: bool, checked: string, why: string }
 
-type Configured = { instances: SearxngInstance[], error: string | null }
+type Configured = { instances: SearxngInstance[], error: resultText.Pair | null }
 
 type Row = { url: string, terms: string, apiAllowed: bool, checked: string }
 
 const SEARXNG_RATE_POLICY: searchPacing.SearchRatePolicy = { intervalMs: 3000, why: "https://docs.searxng.org/dev/search_api.html — JSON must be enabled by the host; a 403 is a refusal, not permission to scrape. No universal rate published; client courtesy is serial requests three seconds apart, with Retry-After respected." }
 const CHECKED_DATE = regex.compile("^\\d{4}-\\d{2}-\\d{2}$", "")
-const SEARXNG_CONFIG_ERROR = "MERCURY_SEARCH_SEARXNG_INSTANCES needs a JSON array of {url, terms, apiAllowed: true, checked: \"YYYY-MM-DD\"}; use HTTPS bases without credentials, queries or fragments (HTTP is allowed only on loopback). Configure only instances whose policy you read and which permits automated JSON API access."
+const SEARXNG_CONFIG_ERROR = webSearchResultWords.SEARX_CONFIG_ERROR
 
 type Address = { scheme: string, host: string, userinfo: bool, path: string, query: bool, hash: bool }
 
