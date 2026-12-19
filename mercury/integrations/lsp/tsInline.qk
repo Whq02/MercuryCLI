@@ -31,6 +31,16 @@ function precedence(t: tsNative.Source, i: int): int {
   }
 }
 
+function continued(t: tsNative.Source, i: int): bool {
+  const line = tsEdits.lineStart(t, t.nodes[i].start)
+  for (let j = t.nodes[i].parent; j != 0; j = t.nodes[j].parent) {
+    const n = t.nodes[j]
+    if (n.field == "statements" || n.kind == "Block") break
+    if (n.start < line) return n.kind == "BinaryExpression" || n.kind == "ConditionalExpression"
+  }
+  return false
+}
+
 function replacement(t: tsNative.Source, i: int, value: int): tsEdits.Edit {
   const n = t.nodes[i]
   const parent = t.nodes[n.parent]
@@ -40,10 +50,10 @@ function replacement(t: tsNative.Source, i: int, value: int): tsEdits.Edit {
   if (expression.includes("\n")) {
     let from = tsEdits.indent(t, t.nodes[value].start)
     let to = tsEdits.indent(t, n.start)
-    if (t.nodes[value].kind == "ConditionalExpression" && expression.split("\n").length > 1) {
+    if (kind == "ConditionalExpression") {
       const question = tsNative.child(t, value, "questionToken")
       if (question != 0) from = tsEdits.indent(t, t.nodes[question].start)
-      to += "  "
+      if (!continued(t, i)) to += "  "
     }
     if (from != to) expression = expression.split(`\n${from}`).join(`\n${to}`)
   }
