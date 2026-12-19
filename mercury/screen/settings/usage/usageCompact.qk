@@ -104,7 +104,7 @@ function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look
       }
       continue
     }
-    lines.push({ text: `${section.title} \u{b7} ${usageLines.providerIdentitySentence(usage)}`, heading: true })
+    lines.push({ text: `${section.title} \u{b7} ${usageLines.identitySentence(usage, section.family.identityLine)}`, heading: true })
     if (!usagePlan.credentialed(section)) {
       continue
     }

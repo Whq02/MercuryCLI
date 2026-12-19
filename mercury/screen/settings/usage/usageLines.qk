@@ -69,6 +69,10 @@ function providerIdentitySentence(usage: providerUsage.ActiveSourceUsage): strin
   return usage.identity.includes("@") ? `Signed in as ${usage.identity}` : usage.identity
 }
 
+function identitySentence(usage: providerUsage.ActiveSourceUsage, line: providerIdentityLine.ProviderIdentityLine | null): string {
+  return line == null ? providerIdentitySentence(usage) : providerIdentityLine.providerIdentitySentence(line)
+}
+
 function usageCreditsLine(credits: providerUsage.UsageCreditsView | null, now: int): string | null {
   if (credits == null) {
     return null
@@ -81,7 +85,7 @@ function usageCreditsLine(credits: providerUsage.UsageCreditsView | null, now: i
 }
 
 function IdentityLine(usage: providerUsage.ActiveSourceUsage, line: providerIdentityLine.ProviderIdentityLine | null, look: Look): string[] {
-  let rows = [style.paint(wrap.clip(line == null ? providerIdentitySentence(usage) : providerIdentityLine.providerIdentitySentence(line), look.colW, "\u{2026}"), ThemedText.dim())]
+  let rows = [style.paint(wrap.clip(identitySentence(usage, line), look.colW, "\u{2026}"), ThemedText.dim())]
   const credits = usageCreditsLine(usage.credits, look.now)
   if (credits != null) {
     for (const row of dim(credits, look)) {
