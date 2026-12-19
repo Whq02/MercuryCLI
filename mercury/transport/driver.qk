@@ -46,7 +46,7 @@ type Stream = {
   firstByteAt: int
 }
 
-type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[] }
+type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[], left?: string }
 
 type Again = { headers: Map<string, string>, payload: string, limitMs: int, rest: string[] }
 
@@ -320,7 +320,8 @@ function redirected(mut s: Stream, p: Pull): bool uses clock, network, random {
     return true
   }
   const payload = step.method == "GET" ? "" : follow.payload
-  s.follow = { ...follow, url: step.url, method: step.method, headers: step.headers, payload, hops: follow.hops + 1 }
+  const query = step.url.indexOf("?")
+  s.follow = { ...follow, url: step.url, method: step.method, headers: step.headers, payload, hops: follow.hops + 1, left: compatRefusals.loopbackHost(at.host) ? null : query < 0 ? step.url : step.url.slice(0, query) }
   s.head = false
   sendAs(s, at, step.method, step.headers, payload, follow.limitMs)
   return true
@@ -881,6 +882,14 @@ function failure(fault: dialog.Fault): dialog.Event {
   return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
 }
 
+function offMachineWords(target: route.Target, left: string, fault: dialog.Fault): string {
+  const said = fault.said ?? fault.reason ?? fault.message
+  const status = fault.status
+  const why = status != null && said != `HTTP ${status}` ? `HTTP ${status}: ${said}` : said
+  const server = (target.plain ?? false) && target.port == 80 || !(target.plain ?? false) && target.port == 443 ? target.host : `${target.host}:${target.port}`
+  return `The local server at ${server} redirected this request off this machine to ${left}, where it failed: ${why.endsWith(".") ? why.slice(0, why.length - 1) : why}.`
+}
+
 function finish(mut s: Stream): dialog.Reply uses clock, network, random {
   const relay = s.relay
   if (relay != null) {
@@ -920,6 +929,11 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
   const own = reply.fault
   if (fault != null && (own == null || own.kind == "cut_off")) {
     reply.fault = fault
+  }
+  const left = s.follow?.left
+  const failed = reply.fault
+  if (left != null && failed != null) {
+    reply.fault = { ...failed, offMachine: offMachineWords(s.target, left, failed) }
   }
   let parts: dialog.Part[] = []
   for (const part of reply.parts) {
