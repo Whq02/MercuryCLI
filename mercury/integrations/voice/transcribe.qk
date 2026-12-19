@@ -2,7 +2,7 @@ failure TranscribeError { message: string }
 
 type LocalAbsentReason = "pack" | "pin" | "model" | "cpu" | "load"
 
-type LocalPack = { engine: string, gpu: string, where: string, version: string, platform: string }
+type LocalPack = { engine: string, floor: string, gpu: string, where: string, version: string, platform: string }
 
 type LocalTranscriberRead = { state: "ok", label: string, model: string, language: whisperModels.WhisperModelLanguage, path: string, pack: LocalPack } | { state: "absent", reason: LocalAbsentReason, note: string, short: string, download: whisperModels.WhisperModelRow | null }
 
@@ -63,8 +63,9 @@ function localTranscriberRead(): LocalTranscriberRead uses files, shell {
     const pin = e.note.startsWith(nativeLoader.PACK_DIR)
     return { state: "absent", reason: pin ? "pin" : "pack", note: e.note, short: pin ? "on-device pack pin broken" : "no on-device pack in this build", download: null }
   }
+  let floor = ""
   if (optionalAdapters.installedOptionalAdapter("node") != null) {
-    transcriberEngine.probe(library.file) catch (e: nativeLoader.NativeRefusal) {
+    floor = transcriberEngine.probe(library.file) catch (e: nativeLoader.NativeRefusal) {
       const cpu = e.note.startsWith("this CPU")
       return { state: "absent", reason: cpu ? "cpu" : "load", note: e.note, short: cpu ? "CPU below the on-device floor" : "on-device pack cannot load", download: null }
     }
@@ -76,7 +77,7 @@ function localTranscriberRead(): LocalTranscriberRead uses files, shell {
     { state: "mismatch", note } => { return { state: "absent", reason: "model", note: `pack present, model damaged: ${note}`, short: "damaged model: /voice on", download: null } },
     { state: "present", path, name, language } => {
       const engine = library.record.engine
-      const pack: LocalPack = { engine: engine == null ? "whisper.cpp" : `${engine.name} ${engine.version}`, where: library.where, version: library.record.version, platform: optionalAdapters.hostPlatform(), gpu: library.record.gpu ?? "none" }
+      const pack: LocalPack = { floor, engine: engine == null ? "whisper.cpp" : `${engine.name} ${engine.version}`, where: library.where, version: library.record.version, platform: optionalAdapters.hostPlatform(), gpu: library.record.gpu ?? "none" }
       return { state: "ok", label: `on-device transcriber (${name})`, model: name, language, path, pack }
     }
   }

@@ -33,7 +33,7 @@ function useComposerVoiceReceipt(now: int) uses files, shell, screen, clock {
 function useComposerHoldToTalk(found: keys.Key[], composerMode: string, now: int): keys.Key[] uses files, shell, clock {
   let out: keys.Key[] = []
   for (const key of found) {
-    if (key.name == "escape" && voiceSession.current().phase == "recording" && voiceSession.cancelVoiceCapture()) {
+    if (key.name == "escape" && voiceSession.current().phase == "recording" && voiceSession.cancelVoiceCapture(false)) {
       holdToTalk.keep(null)
       continue
     }
