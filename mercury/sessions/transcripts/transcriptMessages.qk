@@ -238,6 +238,10 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (thinkingPrefix != null) {
     extra.set("thinkingPrefix", thinkingPrefix)
   }
+  const sentOn = turn.sentOn
+  if (sentOn != null) {
+    extra.set("sentOn", sentOn)
+  }
   let entry = annotated(chain, turn.at ?? null, uuid, extra)
   entry.set("type", "assistant")
   entry.set("message", value(m))
@@ -834,6 +838,10 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
         const thinkingPrefix = entryCodec.string(row.get("thinkingPrefix"))
         if (thinkingPrefix != null && thinkingPrefix != "") {
           turn.thinkingPrefix = thinkingPrefix
+        }
+        const sentOn = entryCodec.string(row.get("sentOn"))
+        if (sentOn != null && sentOn != "") {
+          turn.sentOn = sentOn
         }
       }
       if (usage != null) {

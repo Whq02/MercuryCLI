@@ -788,6 +788,10 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (thinkingPrefix != null) {
       text("thinkingPrefix", thinkingPrefix, out)
     }
+    const sentOn = turns[i].sentOn
+    if (sentOn != null) {
+      text("sentOn", sentOn, out)
+    }
     const usage = turns[i].usage
     if (usage != null) {
       out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}`)
