@@ -68,11 +68,18 @@ function readScratchpadCensus(includeStale: bool): ScratchpadCensus uses files, 
     return { idle: [], staleOwnerRecords: recorded.stale }
   }
   let held: string[] = []
+  let starts: Map<int, string> = new Map()
   for (const owner of owners) {
     if (owner.pid <= 1) {
       continue
     }
-    const token = ownerWatch.getProcessStartToken(owner.pid)
+    let token = starts.get(owner.pid)
+    if (token == null) {
+      token = ownerWatch.getProcessStartToken(owner.pid)
+      if (token != null) {
+        starts.set(owner.pid, token)
+      }
+    }
     const gone = token == "" || (token != null && processSweep.tokenBinding(owner.procStart ?? null, token) == "stranger")
     if (!gone && !held.includes(owner.dir)) {
       held.push(owner.dir)

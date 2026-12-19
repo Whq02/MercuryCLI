@@ -248,7 +248,7 @@ function processSweepIdentityKey(kind: ProcessSweepKind, pid: int, startToken: s
   return `${kind}:${pid}:${startToken ?? ""}`
 }
 
-function parseProcessStartToken(token: string): int | null uses files, shell {
+function parseProcessStartToken(token: string, zone: localtime.Zone | null = null): int | null uses files, shell {
   if (ownerWatch.isProcessStartInstant(token)) {
     return dates.parse(token.trim()) catch {
       return null
@@ -277,7 +277,7 @@ function parseProcessStartToken(token: string): int | null uses files, shell {
   if (civil == null) {
     return null
   }
-  return civil - localtime.offset(localtime.load(), civil) * 1000
+  return civil - localtime.offset(zone ?? localtime.load(), civil) * 1000
 }
 
 function tokenBinding(recorded: string | null, observed: string | null): "bound" | "stranger" | "uncertain" uses files, shell {
