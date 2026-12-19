@@ -17,6 +17,8 @@ type OpenaiLiveModel = {
   effortWordsFromRow?: bool,
   visibility?: string,
   supportedInApi?: bool,
+  supportsSearchTool?: bool,
+  supportsReasoningEffortUpdates?: bool,
   priority?: int,
   contextWindow?: int,
   maxContextWindow?: int,
@@ -92,6 +94,8 @@ function decodeLiveModel(raw: json.Value): OpenaiLiveModel | null {
     modalities = found
   }
   const supported = wirecore.at(raw, "supported_in_api")
+  const search = wirecore.at(raw, "supports_search_tool")
+  const updates = wirecore.at(raw, "supports_reasoning_effort_updates")
   return {
     id,
     displayName: word(raw, "display_name"),
@@ -100,6 +104,8 @@ function decodeLiveModel(raw: json.Value): OpenaiLiveModel | null {
     reasoningEffortsStated: stated,
     visibility: word(raw, "visibility"),
     supportedInApi: supported != null && supported.kind == "bool" ? supported.bool : null,
+    supportsSearchTool: search != null && search.kind == "bool" ? search.bool : null,
+    supportsReasoningEffortUpdates: updates != null && updates.kind == "bool" ? updates.bool : null,
     priority: whole(raw, "priority"),
     contextWindow: whole(raw, "context_window"),
     maxContextWindow: whole(raw, "max_context_window"),
