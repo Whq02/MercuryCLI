@@ -125,7 +125,7 @@ function stateGlyphOf(state: string): StateGlyph {
     "completed" => { glyph: "\u{25cf}", ink: "textMuted" },
     "cancelled" => { glyph: "\u{2298}", ink: "textMuted" },
     "draft" => { glyph: "\u{270e}", ink: "textMuted" },
-    "parked" => { glyph: "\u{2727}", ink: "textMuted" },
+    "parked" => { glyph: glyphs.GLYPH.sparkFaint, ink: "textMuted" },
     "elsewhere" => { glyph: "\u{21c4}", ink: "info" },
     _ => { glyph: "\u{25cc}", ink: "textMuted" }
   }
