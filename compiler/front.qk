@@ -7,7 +7,7 @@ type Turn = { front: Front, again: schema.Tree, more: bool }
 const UNIT = 65536
 
 function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
-  const plain: probe.Ask = { path: "", at: 0 }
+  const plain: probe.Ask = { path: "", at: 0, links: false, review: false }
   return examine(t, check, counting, meter, plain)
 }
 
