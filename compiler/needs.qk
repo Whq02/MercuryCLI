@@ -619,7 +619,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
     raised = learned(b, typekey.texts(t, sig.failures), source(t, id))
   } else if (callee >= 0) {
     opened = due(t, b, callee)
-  } else {
+  } else if (!stopwatch(t, fn, target)) {
     opened = opens(t, target)
   }
   let missing = ""
@@ -633,7 +633,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   if (missing != "") {
     let all = missing.split(", ")
     if (t.nodes[fn].tag == tag.FN) {
-      lacking(t, b, t.nodes[fn].kids[3], allowed, all)
+      lacking(t, b, fn, t.nodes[fn].kids[3], allowed, all)
     }
     owe(b, fn, id, all)
   }
@@ -658,13 +658,17 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   escape(t, b, fn, allowed, id, raised)
 }
 
-function lacking(t: schema.Tree, b: schema.Table, id: int, allowed: Map<string, bool>, mut all: string[]) {
+function stopwatch(t: schema.Tree, fn: int, target: string): bool {
+  return fn >= 0 && ast.isDoor(t, fn) && doortable.called(t.doors, target).name == "clock.ticks"
+}
+
+function lacking(t: schema.Tree, b: schema.Table, fn: int, id: int, allowed: Map<string, bool>, mut all: string[]) {
   if (id < 0 || t.nodes[id].tag == tag.ARROW) {
     return
   }
   if (t.nodes[id].tag == tag.CALL) {
     const decl = t.nodes[id].ref
-    const doors = decl >= 0 && t.nodes[decl].tag == tag.FN ? due(t, b, decl) : opens(t, t.nodes[id].target)
+    const doors = decl >= 0 && t.nodes[decl].tag == tag.FN ? due(t, b, decl) : stopwatch(t, fn, t.nodes[id].target) ? [] : opens(t, t.nodes[id].target)
     for (const door of doors) {
       if (door != "" && !allowed.has(door) && all.indexOf(door) < 0) {
         all.push(door)
@@ -672,7 +676,7 @@ function lacking(t: schema.Tree, b: schema.Table, id: int, allowed: Map<string, 
     }
   }
   for (const kid of t.nodes[id].kids) {
-    lacking(t, b, kid, allowed, all)
+    lacking(t, b, fn, kid, allowed, all)
   }
 }
 
