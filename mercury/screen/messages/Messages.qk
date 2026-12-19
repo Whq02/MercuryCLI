@@ -186,7 +186,7 @@ function rows(state: AppStateStore.AppState): Row[] {
     list.push({ kind: "folding", status: folding })
   }
   for (let i = 0; i < state.queued.length; i += 1) {
-    list.push({ kind: "queued", text: state.queued[i], hint: i + 1 == state.queued.length })
+    list.push({ kind: "queued", text: state.queued[i], hint: state.crewmatePlate == null && i + 1 == state.queued.length })
   }
   return list
 }

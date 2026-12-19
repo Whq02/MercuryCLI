@@ -416,8 +416,14 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
 
 function crewOrder(order: string) uses files, shell, screen, network, clock, random, secrets {
   const id = order.slice(order.indexOf(" ") + 1)
-  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume "))) {
+  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say "))) {
     crew.obey(order)
+  } else if (order.startsWith("say ")) {
+    const cut = id.indexOf("\n")
+    const name = cut < 0 ? id : id.slice(0, cut)
+    const text = cut < 0 ? "" : id.slice(cut + 1)
+    const receipt = focusedConnector.resumeAgent(name, text)
+    chat.delivered(name, text, receipt.outcome == "refused" ? { outcome: "refused", detail: receipt.detail ?? "no reason given" } : { outcome: (receipt.detail ?? "").includes("\"queued\":true") ? "queued" : "resumed", detail: "" })
   } else if (order.startsWith("resume ")) {
     const receipt = focusedConnector.resumeAgent(id, null)
     chat.resumed(id, receipt.outcome == "applied" ? "" : receipt.detail ?? "no reason given")
