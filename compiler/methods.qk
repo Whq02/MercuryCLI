@@ -233,6 +233,57 @@ function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   return typekey.list(t, item)
 }
 
+function nativeCount(t: schema.Tree, node: int): int {
+  if (t.nodes[node].tag != tag.LIST_LIT) {
+    return -1
+  }
+  for (const item of t.nodes[node].kids) {
+    if (t.nodes[item].tag == tag.ENTRY) {
+      return -1
+    }
+  }
+  return t.nodes[node].kids.length
+}
+
+function nativeShape(mut t: schema.Tree, mut b: schema.Table, id: int, op: string) {
+  const args = t.nodes[id].kids
+  const index = args[2]
+  if (t.nodes[index].tag != tag.STRING_LIT) {
+    return
+  }
+  const shape = t.nodes[index].text
+  const end = shape.length - 2
+  if (end < 0 || shape.slice(end, end + 1) != ">" || "vpiuhbfd24".indexOf(shape.slice(end + 1, shape.length)) < 0) {
+    diag.reject(t, b, index, `give ${op} a native shape with one result after >: v, p, i, u, h, b, f, d, 2 or 4`)
+    return
+  }
+  let words = 0
+  let values = 0
+  let fixed = ""
+  for (let i = 0; i < end; i += 1) {
+    const code = shape.slice(i, i + 1)
+    if (code == "p" || "iuhb".indexOf(code) >= 0) {
+      words += 1
+      fixed += "p"
+    } else if ("fd24".indexOf(code) >= 0) {
+      values += code == "4" ? 4 : code == "2" ? 2 : 1
+      fixed += code
+    } else {
+      diag.reject(t, b, index, `write p for a word or pointer and f, d, 2 or 4 for floating arguments before > in ${op}`)
+      return
+    }
+  }
+  if (fixed != shape.slice(0, end)) {
+    diag.reject(t, b, index, `write "${fixed}${shape.slice(end, shape.length)}" in ${op}: use p for each integer or pointer argument, not a result code`)
+    return
+  }
+  const integers = nativeCount(t, args[3])
+  const floats = args.length == 5 ? nativeCount(t, args[4]) : 0
+  if (integers >= 0 && integers != words || floats >= 0 && floats != values) {
+    diag.reject(t, b, index, `give ${op} with shape "${shape}" ${words} words in its integer list and ${values} values in its float list`)
+  }
+}
+
 function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, expected: int): int {
   const plain = doortable.find(t.doors, op)
   if (plain.name == "" || plain.own && !library(t, b, id)) {
@@ -257,6 +308,9 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (count == row.takes.length) {
     const takes = typekey.ids(t, b, row.takes)
     apply(t, b, s, id, op, takes, "#" + row.name, gives)
+    if ((op == "system.call" || op == "system.reals") && b.error == "") {
+      nativeShape(t, b, id, op)
+    }
     if (op == "secrets.set" && b.error == "" && written(t, t.nodes[id].kids[2], 0)) {
       const kept = t.nodes[id].kids[1]
       const name = t.nodes[kept].tag == tag.NAME ? t.nodes[kept].text : t.nodes[kept].tag == tag.STRING_LIT ? `"${t.nodes[kept].text}"` : "name"

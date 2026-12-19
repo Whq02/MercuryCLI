@@ -64,7 +64,7 @@ door function streamFor(native: MacApi, dirs: string[], context: int): int uses 
   let stream = 0
   if (paths != 0) {
     const entry = system.callback(changed)
-    stream = system.call(native.create, "pppppdu>p", [0, entry, context, paths, -1, NO_DEFER | WATCH_ROOT | FILE_EVENTS], [0.05])
+    stream = system.call(native.create, "pppppdp>p", [0, entry, context, paths, -1, NO_DEFER | WATCH_ROOT | FILE_EVENTS], [0.05])
     system.call(native.release, "p>v", [paths])
   }
   for (let i = 0; i < count; i += 1) {
@@ -106,7 +106,7 @@ door function takeMac(w: MacStream): bool uses shell {
   if (system.call(w.api.current, ">p", []) != w.loop) {
     return false
   }
-  system.call(w.api.run, "pdb>i", [w.mode, 1], [0.0])
+  system.call(w.api.run, "pdp>i", [w.mode, 1], [0.0])
   const changed = system.word(w.context + 40, 8) != 0
   system.setWord(w.context + 40, 8, 0)
   return changed
