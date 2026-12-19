@@ -8,7 +8,6 @@ type UpdateOutcome = { state: "updated" | "no-update" | "refused" | "restored", 
 
 type RollbackOutcome = { state: "rolled-back" | "refused", from: string | null, to: string, reason: string, remedy: string }
 
-type Smoke = { state: "ok" | "failed", note: string }
 
 const NOTHING_ACTIVATED_WORDS = "nothing was activated \u{2014} the active installation was not changed"
 
@@ -18,7 +17,6 @@ const ARCHIVE_MAX_BYTES = 1073741824
 
 const CHECKSUM_MAX_BYTES = 1048576
 
-const SMOKE_TIMEOUT_MS = 30000
 
 function rerun(): string {
   return `${product.binaryName()} update`
@@ -86,19 +84,6 @@ function refused(stage: string, reason: string, remedy: string, retryable: bool)
   return { state: "refused", stage, reason, remedy, retryable, from: "", to: "", previousKept: false, pruned: [], left: [], shim: null, road: "anonymous", signature: "", unsignedOverride: false, activeVersion: "", receiptPath: null, check: null }
 }
 
-function smokeVersion(binary: string, version: string): Smoke uses files, shell {
-  try {
-    const out = shell.run([binary, "--version"], { timeout: SMOKE_TIMEOUT_MS })
-    if (out.code != 0) {
-      return { state: "failed", note: `${binary} --version exited ${out.code}: ${out.stderr.trim().slice(0, 200)}` }
-    }
-    return out.stdout.includes(version) ? { state: "ok", note: "" } : { state: "failed", note: `${binary} --version printed ${out.stdout.trim().slice(0, 80)}, not ${version}` }
-  } catch (e: shell.TimedOut) {
-    return { state: "failed", note: `${binary} --version gave no answer within ${SMOKE_TIMEOUT_MS / 1000} s` }
-  } catch (e: shell.NotStarted) {
-    return { state: "failed", note: `${binary} could not be started` }
-  }
-}
 
 function archiveSignatureRefusal(check: CheckOutcome, staging: string, sha256: string, allowUnsigned: bool): UpdateOutcome | null uses files {
   const signature = check.archiveSignature
@@ -183,38 +168,26 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
   }
   const unsignedOverride = allowUnsigned && signature != null && signature.state == "removed"
   progress("staging", "")
-  try {
-    files.chmod(archivePath, 0o755)
-  } catch {
-  }
-  const staged = smokeVersion(archivePath, check.version)
-  if (staged.state != "ok") {
-    return refused("staged-smoke", `staged smoke failed: ${staged.note}`, `${NOTHING_ACTIVATED_WORDS}; report this build`, false)
-  }
   const signing = signature != null && signature.state == "listed" ? wirecore.parse(filesFile.readFileSafe(paths.join(filesPath.style(), staging, signature.name)) ?? "") : null
-  const installed = installLayout.installPayload(roots, archivePath, check.version, actual, signing)
+  const installed = installLayout.installPayload(roots, archivePath, check.version, actual, signing, false, progress)
   if (installed.state == "failed") {
-    return refused("staging", `staging into the versions directory failed: ${installed.note}`, `${NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${rerun()}\``, false)
-  }
-  progress("activating", check.version)
-  let switched: installLayout.PointerSwitch = { previous: null, priorPrevious: null }
-  try {
-    switched = installLayout.switchCurrent(roots, check.version)
-  } catch (e: installLayout.PointerHeld) {
-    return refused("pointer", `pointer selection failed: ${installLayout.pointerHeldWords(e.path)}`, installLayout.pointerHeldRemedy(rerun()), true)
-  } catch (e: files.NotFound | files.Denied) {
-    return refused("pointer", `pointer selection failed: ${e.path} could not be written`, `the active installation is unchanged; rerun \`${rerun()}\``, true)
-  }
-  const previous = switched.previous
-  const post = smokeVersion(installLayout.commandPathOf(roots, check.version), check.version)
-  if (post.state != "ok") {
-    try {
-      installLayout.restoreCurrent(roots, switched)
-    } catch {
+    if (installed.stage == "staged-smoke") {
+      return refused("staged-smoke", `staged smoke failed: ${installed.note}`, `${NOTHING_ACTIVATED_WORDS}; report this build`, false)
     }
-    progress("restored previous version", previous ?? "(none)")
-    return { ...refused("post-switch-smoke", `post-switch smoke failed: ${post.note}`, "", false), state: "restored", activeVersion: previous ?? check.installed }
+    if (installed.stage == "staging") {
+      return refused("staging", `staging into the versions directory failed: ${installed.note}`, `${NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${rerun()}\``, false)
+    }
+    if (installed.stage == "pointer") {
+      return refused("pointer", `pointer selection failed: ${installed.note}`, installed.held != "" ? installLayout.pointerHeldRemedy(rerun()) : `the active installation is unchanged; rerun \`${rerun()}\``, true)
+    }
+    if (installed.restored) {
+      progress("restored previous version", installed.previous ?? "(none)")
+      const reason = installed.stage == "post-switch-smoke" ? `post-switch smoke failed: ${installed.note}` : installed.note
+      return { ...refused(installed.stage, reason, "", false), state: "restored", activeVersion: installed.previous ?? check.installed }
+    }
+    return refused(installed.stage, installed.note, `rerun \`${rerun()}\``, false)
   }
+  const previous = installed.previous
   const shim = installLayout.settleShim(roots, false)
   const pruned = installLayout.pruneSupersededVersions(roots, shell.program())
   progress("complete", check.version)
@@ -268,17 +241,13 @@ function rollBack(roots: installLayout.LayoutRoots, progress: Progress): Rollbac
   if (!installLayout.versionDirIntact(roots, previous)) {
     return { state: "refused", from: current, to: "", reason: `the previous version ${previous} is no longer intact under ${roots.versionsDir}`, remedy: "download and install that release archive again if you need it" }
   }
-  progress("activating", previous)
-  const smoke = smokeVersion(installLayout.commandPathOf(roots, previous), previous)
-  if (smoke.state != "ok") {
-    return { state: "refused", from: current, to: "", reason: `the previous version fails its start smoke: ${smoke.note}`, remedy: "the active version was left unchanged" }
-  }
-  try {
-    installLayout.switchCurrent(roots, previous)
-  } catch (e: installLayout.PointerHeld) {
-    return { state: "refused", from: current, to: "", reason: `pointer selection failed: ${installLayout.pointerHeldWords(e.path)}`, remedy: installLayout.pointerHeldRemedy(`${product.binaryName()} update --rollback`) }
-  } catch (e: files.NotFound | files.Denied) {
-    return { state: "refused", from: current, to: "", reason: `pointer selection failed: ${e.path} could not be written`, remedy: `the active installation is unchanged; rerun \`${product.binaryName()} update --rollback\`` }
+  const switched = installLayout.installPayload(roots, "", previous, "", null, false, progress)
+  if (switched.state == "failed") {
+    if (switched.stage == "staged-smoke") {
+      return { state: "refused", from: current, to: "", reason: `the previous version fails its start smoke: ${switched.note}`, remedy: "the active version was not changed" }
+    }
+    const why = switched.stage == "pointer" ? `pointer selection failed: ${switched.note}` : switched.note
+    return { state: "refused", from: current, to: "", reason: why, remedy: switched.held != "" ? installLayout.pointerHeldRemedy(`${product.binaryName()} update --rollback`) : switched.restored ? "the previous pointer was restored" : `rerun \`${product.binaryName()} update --rollback\`` }
   }
   progress("complete", previous)
   return { state: "rolled-back", from: current, to: previous, reason: "", remedy: "" }

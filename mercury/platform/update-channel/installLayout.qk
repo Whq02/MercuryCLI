@@ -6,7 +6,15 @@ type PointerSwitch = { previous: string | null, priorPrevious: string | null }
 
 type LockResult = { state: "acquired", lock: int } | { state: "held" }
 
-type InstallOutcome = { state: "installed", dir: string } | { state: "failed", note: string }
+type InstallOutcome = { state: "installed", previous: string | null } | { state: "failed", stage: string, note: string, held: string, previous: string | null, restored: bool }
+
+type Promotion = { target: string, backup: string, staging: string }
+
+const NATIVE_TRIAL_TIMEOUT_MS = 15000
+
+const HELD_FILE_RETRY_DELAYS_MS = [50, 100, 200]
+
+const WIN32_NATIVE_COMMAND = "mercury.exe"
 
 type PruneReport = { removed: string[], kept: string[], left: string[] }
 
@@ -161,9 +169,10 @@ function writePreviousPointer(roots: LayoutRoots, version: string | null) uses f
 function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files, shell, clock fails files.NotFound | files.Denied | PointerHeld {
   const previous = switched.previous
   if (previous == null) {
-    return
+    files.remove(join(roots.versionsDir, "current.txt"))
+  } else {
+    writePointerFile(join(roots.versionsDir, "current.txt"), previous)
   }
-  writePointerFile(join(roots.versionsDir, "current.txt"), previous)
   writePreviousPointer(roots, switched.priorPrevious)
 }
 
@@ -188,22 +197,212 @@ function commandPathOf(roots: LayoutRoots, version: string): string uses files {
   return join(versionDir(roots, version), releaseTarget.commandFileFor(files.target()))
 }
 
-function installPayload(roots: LayoutRoots, stagedBinary: string, version: string, sha256: string, signing: json.Value): InstallOutcome uses files, shell {
-  const dir = versionDir(roots, version)
+function trial(binary: string, version: string): string uses files, shell {
+  const folder = paths.dirname(filesPath.style(), binary)
   try {
-    folders.make(dir) catch {}
-    const target = commandPathOf(roots, version)
-    files.rename(stagedBinary, target)
-    files.chmod(target, 0o755)
-    let manifest: Map<string, json.Value> = { schema: 1, version, target: files.target(), sha256 }
-    if (signing != null) {
-      manifest.set("signing", signing)
+    const answer = shell.run([binary, "--version"], { cwd: folder, timeout: NATIVE_TRIAL_TIMEOUT_MS })
+    if (answer.code != 0) {
+      return `${binary} ended with exit code ${answer.code}`
     }
-    files.write(join(dir, VERSION_MANIFEST), `${json.stringify(manifest)}\n`)
-  } catch (e: files.NotFound | files.Denied) {
-    return { state: "failed", note: `${e.path} could not be written` }
+    const said = answer.stdout.trim()
+    const expected = `Mercury ${version}`
+    return said == expected ? "" : `${binary} answered ${json.stringify(said.slice(0, 80))} where ${expected} was due`
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return `${binary} did not start, or gave no answer within ${NATIVE_TRIAL_TIMEOUT_MS / 1000} s`
   }
-  return { state: "installed", dir }
+}
+
+function move(from: string, to: string) uses files, clock fails files.NotFound | files.Denied {
+  let attempt = 0
+  while (true) {
+    try {
+      files.rename(from, to)
+      return
+    } catch (e: files.Denied) {
+      if (files.system() != "windows" || attempt >= HELD_FILE_RETRY_DELAYS_MS.length) {
+        fail e
+      }
+      clock.sleep(HELD_FILE_RETRY_DELAYS_MS[attempt])
+      attempt += 1
+    }
+  }
+}
+
+function discard(path: string) uses files, clock {
+  let attempt = 0
+  while (true) {
+    try {
+      folders.remove(path)
+      return
+    } catch (e: files.Denied) {
+      if (files.system() != "windows" || attempt >= HELD_FILE_RETRY_DELAYS_MS.length) {
+        return
+      }
+      clock.sleep(HELD_FILE_RETRY_DELAYS_MS[attempt])
+      attempt += 1
+    }
+  }
+}
+
+function undo(change: Promotion) uses files, clock fails files.NotFound | files.Denied {
+  if (folders.exists(change.target)) {
+    move(change.target, change.staging)
+  }
+  if (folders.exists(change.backup)) {
+    move(change.backup, change.target)
+  }
+}
+
+function promote(change: Promotion) uses files, clock fails files.NotFound | files.Denied {
+  if (folders.exists(change.target)) {
+    move(change.target, change.backup)
+  }
+  move(change.staging, change.target)
+}
+
+function nativePath(roots: LayoutRoots): string uses files {
+  return join(roots.binDir, WIN32_NATIVE_COMMAND)
+}
+
+function digestAt(path: string): string uses files {
+  return files.digest(path) catch {
+    return ""
+  }
+}
+
+function ownsNative(roots: LayoutRoots): bool uses files {
+  const digest = digestAt(nativePath(roots))
+  if (digest == "") {
+    return false
+  }
+  for (const version of listInstalledVersions(roots)) {
+    if (digestAt(commandPathOf(roots, version)) == digest) {
+      return true
+    }
+  }
+  return false
+}
+
+function stopped(stage: string, note: string): InstallOutcome {
+  return { state: "failed", stage, note, held: "", previous: null, restored: false }
+}
+
+function publish(roots: LayoutRoots, version: string, payload: Promotion | null, native: Promotion | null, progress: updateService.Progress): InstallOutcome uses files, shell, clock, screen {
+  let switched: PointerSwitch | null = null
+  let installed = false
+  let stage = "staging"
+  let note = ""
+  let held = ""
+  try {
+    if (payload != null) {
+      promote(payload)
+      installed = true
+    }
+    stage = "pointer"
+    if (readCurrentVersion(roots) != version) {
+      progress("activating", version)
+    }
+    switched = switchCurrent(roots, version)
+    stage = "post-switch-smoke"
+    note = trial(commandPathOf(roots, version), version)
+    if (note == "") {
+      if (native != null) {
+        stage = "native-command"
+        promote(native)
+        discard(native.backup)
+      }
+      if (payload != null) {
+        discard(payload.backup)
+      }
+      return { state: "installed", previous: switched.previous }
+    }
+  } catch (e: PointerHeld) {
+    held = e.path
+    note = pointerHeldWords(e.path)
+  } catch (e: files.NotFound | files.Denied) {
+    note = `${e.path} could not be written`
+  }
+  let recovery: string[] = []
+  if (native != null && folders.exists(native.backup)) {
+    try {
+      undo(native)
+    } catch {
+      recovery.push(`the displaced working copy could not be restored — it remains at ${native.backup}`)
+    }
+  }
+  if (payload != null && (installed || folders.exists(payload.backup))) {
+    try {
+      undo(payload)
+    } catch {
+      recovery.push(`the displaced working copy could not be restored — check ${payload.backup}`)
+    }
+  }
+  if (switched != null) {
+    try {
+      restoreCurrent(roots, switched)
+    } catch {
+      recovery.push(`the previous pointer could not be restored under ${roots.versionsDir}`)
+    }
+  }
+  if (recovery.length > 0) {
+    return stopped("restore", `${stage} failed: ${note}; ${recovery.join("; ")}`)
+  }
+  if (switched != null) {
+    return { state: "failed", stage, note, held, previous: switched.previous, restored: true }
+  }
+  return { state: "failed", stage, note, held, previous: null, restored: false }
+}
+
+function installPayload(roots: LayoutRoots, source: string, version: string, sha256: string, signing: json.Value, force: bool, progress: updateService.Progress): InstallOutcome uses files, shell, clock, screen {
+  const id = `${shell.self()}-${clock.now()}`
+  const dir = versionDir(roots, version)
+  const staging = join(roots.versionsDir, `.staging-${version}-${id}`)
+  const backup = join(roots.versionsDir, `.displaced-${version}-${id}`)
+  let payload: Promotion | null = null
+  let native: Promotion | null = null
+  let binary = commandPathOf(roots, version)
+  try {
+    if (source != "") {
+      files.mkdir(staging)
+      payload = { target: dir, backup, staging }
+      binary = join(staging, releaseTarget.commandFileFor(files.target()))
+      files.copy(source, binary)
+      files.chmod(binary, 0o755)
+      if (files.digest(binary) != sha256) {
+        return stopped("staging", `staged copy incomplete: ${binary} differs from the verified payload`)
+      }
+      let manifest: Map<string, json.Value> = { schema: 1, version, target: files.target(), sha256 }
+      if (signing != null) {
+        manifest.set("signing", signing)
+      }
+      files.write(join(staging, VERSION_MANIFEST), `${json.stringify(manifest)}\n`)
+    }
+    if (roots.isWindows) {
+      const command = nativePath(roots)
+      if (folders.exists(command) && !force && !ownsNative(roots)) {
+        return stopped("native-command", `${command} is not a launcher this updater wrote; \`quicksilver install --force\` replaces it`)
+      }
+      folders.make(roots.binDir)
+      const file = `${command}.trial-${id}.exe`
+      files.copy(binary, file)
+      native = { target: command, backup: `${command}.replaced-${id}`, staging: file }
+      binary = file
+    }
+    const note = trial(binary, version)
+    if (note != "") {
+      return stopped("staged-smoke", note)
+    }
+    return publish(roots, version, payload, native, progress)
+  } catch (e: files.NotFound | files.Denied) {
+    return stopped("staging", `${e.path} could not be written`)
+  } finally {
+    if (payload != null) {
+      discard(payload.staging)
+    }
+    if (native != null) {
+      discard(native.staging)
+    }
+  }
 }
 
 function listInstalledVersions(roots: LayoutRoots): string[] uses files {
