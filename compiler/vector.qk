@@ -1,6 +1,7 @@
 function arity(name: string): int {
   if (name == "rt_vector.expandHalf" || name == "rt_vector.expandQ5" || name == "rt_vector.expandQ8" || name == "rt_vector.expandQ8Win" || name == "rt_vector.dotQ5" || name == "rt_vector.dotQ8") { return 4 }
   if (name == "rt_vector.softmax") { return 4 }
+  if (name == "rt_vector.gemvQ5" || name == "rt_vector.gemvQ5Win") { return 1 }
   if (name == "rt_vector.gemm") { return 12 }
   if (name == "rt_vector.dot32") { return 4 }
   return rowKernels.arity(name)
@@ -45,7 +46,8 @@ function arm(mut a: schema.Code, name: string): bool {
     ]) { arm64.word(a, step) }
     return true
   }
-  if (name == "rt_vector.dotQ5") {
+  if (name == "rt_vector.dotQ5" || name == "rt_vector.gemvQ5") {
+    if (name != "rt_vector.dotQ5") { packedQ5.arm(a) }
     for (const step of [
       0xd2804024, 0xf2a10084, 0xf2c40204, 0xf2f00804, 0x4e080c87, 0x4f00e606, 0x4f00e5e5, 0x4f00041d,
       0xf100007f, 0x54000aed, 0x7c402420, 0x7c402421, 0x1ee24000, 0x1ee24021, 0x4e040421, 0x4ddfc038,
@@ -158,7 +160,8 @@ function intel(mut a: schema.Code, name: string): bool {
     ]) { x64.out(a, step) }
     return true
   }
-  if (name == "rt_vector.dotQ5") {
+  if (name == "rt_vector.dotQ5" || name == "rt_vector.gemvQ5" || name == "rt_vector.gemvQ5Win") {
+    if (name != "rt_vector.dotQ5") { packedQ5.intel(a, name == "rt_vector.gemvQ5Win") }
     for (const step of [
       0x14c1824448b4c, 0x18b4c10244c8b, 0x1ec8148082454, 0x10f4500000080, 0x10fd2854dc957, 0x166000001dd8e, 0x101b848dbef0f, 0x1000002000000,
       0x1f06e0f486600, 0x100000004b848, 0x1486600000008, 0x16c0f66f86e0f, 0x100000010b8f7, 0x10f66f86e0f66, 0x10f456600ff70, 0x1720f4166c076,

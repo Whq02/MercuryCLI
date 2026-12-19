@@ -288,6 +288,11 @@ function expandQ8(h: int, source: int, output: int, count: int, entry: int): int
   return rt_heap.freed(h, group, 0)
 }
 
+function gemvQ5(h: int, x: int, weights: int, out: int, rows: int, width: int, entry: int): int {
+  if (width <= 0 || width % 32 != 0) { return 0 }
+  return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, entry)
+}
+
 const MATRIX_WORDS = 112
 
 function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int, entry: int): int {
