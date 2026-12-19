@@ -1,0 +1,63 @@
+const WORKER = carried("mercury/sessions/mneme/embedWorker.cjs")
+
+failure EmbedFailed { note: string }
+
+type Request = { texts: string[], query: bool }
+
+let processId = -1
+let loaded = ""
+
+function startEngine(model: string): int uses files, shell fails EmbedFailed {
+  return nativeLoader.open("embed", WORKER, [model]) catch (e: nativeLoader.NativeRefusal) {
+    fail EmbedFailed { note: e.note }
+  }
+}
+
+function exchange(child: int, request: Request): string uses shell {
+  try {
+    shell.write(child, json.stringify(request) + "\n")
+    let answer = ""
+    while (true) {
+      const part = shell.read(child)
+      if (part.code >= 0) {
+        return ""
+      }
+      answer += part.stdout
+      if (answer.endsWith("\n")) {
+        return answer
+      }
+    }
+  } catch (e: shell.Closed) {
+    return ""
+  }
+  return ""
+}
+
+door function encode(model: string, request: Request): json.Value uses files, shell fails EmbedFailed {
+  if (loaded != model && processId >= 0) {
+    shell.stop(processId)
+    processId = -1
+  }
+  let reply = ""
+  if (processId >= 0) {
+    reply = exchange(processId, request)
+  }
+  if (reply == "") {
+    processId = -1
+    loaded = model
+    processId = startEngine(model)
+    reply = exchange(processId, request)
+    if (reply == "") {
+      processId = -1
+      fail EmbedFailed { note: "embedding engine load failed" }
+    }
+  }
+  const parsed = json.parse(reply) catch {
+    fail EmbedFailed { note: "embedding engine returned an invalid vector" }
+  }
+  const error = wirecore.text(parsed, "error")
+  if (error != "") {
+    fail EmbedFailed { note: error }
+  }
+  return parsed
+}

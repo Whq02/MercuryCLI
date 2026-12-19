@@ -4,9 +4,6 @@ const INDEX_VERSION = 3
 const INDEX_BUILDING_WORDS = "index building\u{2026}"
 const VECTOR_SCALE: float = 100000
 const BUILD_CHUNK = 4
-const EMBED_ENGINE = "an embedding engine that encodes GGUF BERT models, as today's gguf-bert does from its native pack"
-
-failure NotYet { asked: string }
 
 type EmbeddingIndexRow = { key: string, h: string, v: float[] }
 
@@ -62,19 +59,40 @@ function embedIndexBuilding(dir: string): bool uses files {
   return buildingNow(indexPath(dir))
 }
 
-function loadEmbedIndexEngine(): LoadedEngine | null {
-  match (embedModels.describeSemanticReadiness()) {
-    { state: "ok", path, model, dimension } => {
-      return { path, model, dimension }
-    },
-    _ => {
-      return null
-    }
+function loadEmbedIndexEngine(): LoadedEngine | null uses files, shell {
+  const ready = embedModels.describeSemanticReadiness()
+  if (ready.state != "ok") {
+    return null
   }
+  const result = embedWorker.encode(ready.path, { texts: [], query: false }) catch {
+    return null
+  }
+  const dimension = wirecore.number(result, "dimension")
+  return dimension > 0 ? { path: ready.path, model: ready.model, dimension } : null
 }
 
-function embedTexts(engine: LoadedEngine, texts: string[], isQuery: bool): float[][] fails NotYet {
-  fail NotYet { asked: `${EMBED_ENGINE} (asked for ${isQuery ? "a query" : `${texts.length} fact(s)`} with ${engine.path})` }
+function embedTexts(engine: LoadedEngine, texts: string[], isQuery: bool): float[][] uses files, shell fails embedWorker.EmbedFailed {
+  const result = embedWorker.encode(engine.path, { texts, query: isQuery })
+  const rows = wirecore.list(result, "rows")
+  if (rows.length != texts.length || wirecore.number(result, "dimension") != engine.dimension) {
+    fail embedWorker.EmbedFailed { note: "embedding dimension mismatch" }
+  }
+  let output: float[][] = []
+  for (const row of rows) {
+    if (row == null || row.kind != "list" || row.list.length != engine.dimension) {
+      fail embedWorker.EmbedFailed { note: "embedding dimension mismatch" }
+    }
+    let v: float[] = []
+    for (const value of row.list) {
+      const number = numberOf(value)
+      if (number == null) {
+        fail embedWorker.EmbedFailed { note: "embedding engine returned a non-numeric value" }
+      }
+      v.push(number)
+    }
+    output.push(v)
+  }
+  return output
 }
 
 function roundVector(v: float[]): float[] {
@@ -93,7 +111,7 @@ function byKey(a: EmbeddingIndexRow, b: EmbeddingIndexRow): int {
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
 }
 
-function searchEmbedIndex(query: string, index: EmbeddingIndexFile, engineStatus: EngineStatus, limit: int): EmbedSearchRow[] {
+function searchEmbedIndex(query: string, index: EmbeddingIndexFile, engineStatus: EngineStatus, limit: int): EmbedSearchRow[] uses files, shell {
   const load = loadEmbedIndexEngine()
   if (load == null || engineStatus.state != "ok" || index.model != load.model || index.dimension != load.dimension) {
     return []
@@ -346,8 +364,8 @@ function rebuildNow(dir: string, facts: IndexedFact[]): RebuildOutcome uses file
   }
   for (let at = 0; at < todo.length; at += BUILD_CHUNK) {
     const chunk = todo.slice(at, at + BUILD_CHUNK)
-    const vectors = embedTexts(load, chunk.map(one => one.text), false) catch (e: NotYet) {
-      return { built: false, rows: 0, ms: clock.now() - t0, reason: `the engine refused a fact: ${e.asked}` }
+    const vectors = embedTexts(load, chunk.map(one => one.text), false) catch (e: embedWorker.EmbedFailed) {
+      return { built: false, rows: 0, ms: clock.now() - t0, reason: `the engine refused a fact: ${e.note}` }
     }
     for (let i = 0; i < chunk.length; i += 1) {
       rows.push({ key: chunk[i].key, h: chunk[i].h, v: roundVector(i < vectors.length ? vectors[i] : []) })
@@ -378,7 +396,7 @@ function ensureEmbedIndex(dir: string, given: IndexedFact[] | null = null): Ensu
 function appendFactToEmbedIndex(dir: string, fact: IndexedFact): bool uses files, shell, clock, random {
   const index = readEmbedIndex(dir)
   if (index == null) {
-    return false
+    return ensureEmbedIndex(dir).built
   }
   const load = loadEmbedIndexEngine()
   if (load == null || index.model != load.model) {

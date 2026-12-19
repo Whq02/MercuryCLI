@@ -21,16 +21,20 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
         warnings.push(`${name}: its media server was not loaded (${environment.failure.message})`)
         continue
       }
-      if (media.host != null) {
-        warnings.push(`${name}: its media server was not loaded (a media host is not built yet)`)
-        continue
-      }
+      const chosen = media.serverPath
+      const installed = optionalAdapters.installedOptionalAdapter("node")
       for (const server of ext.resolution.servers) {
         let config = mcpServerRecords.blank("dynamic")
         config.type = "stdio"
-        config.command = shell.program()
-        config.args = []
-        config.env = environment.value
+        config.command = installed ?? ""
+        const local = chosen ?? paths.join(filesPath.style(), paths.join(filesPath.style(), ext.root, "server"), "server.js")
+        config.args = media.host == null ? [local] : [paths.join(filesPath.style(), paths.dirname(filesPath.style(), local), "remote-client.js")]
+        let env = environment.value
+        const libraries = optionalAdapters.nodeLibraryPath()
+        if (libraries != null) {
+          env.set("LD_LIBRARY_PATH", libraries)
+        }
+        config.env = env
         config.extensionSource = id
         out.set(server.runtimeName, config)
       }
