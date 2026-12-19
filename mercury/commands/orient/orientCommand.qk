@@ -1,3 +1,4 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "engine/user-input/processSlashCommand.executePromptCommand" }
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell {
+  const loads = listing.otherToolsImportLines()
+  return processSlashCommand.prompted(command, args, prompts.orientCommandPrompt(loads.project, loads.aside), chatting)
 }
