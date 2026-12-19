@@ -37,13 +37,22 @@ function getDefaultBranch(cwd: string): string uses shell {
   return "main"
 }
 
+function branchOf(cwd: string, own: bool): string uses files, shell {
+  return own ? gitFilesystem.getCachedBranch(cwd) : getBranch(cwd)
+}
+
+function defaultBranchOf(cwd: string, own: bool): string uses files, shell {
+  return own ? gitFilesystem.getCachedDefaultBranch(cwd) : getDefaultBranch(cwd)
+}
+
 function getGitStatus(seat: string = ""): string | null uses files, shell {
   if (!getIsGit(seat)) {
     return null
   }
   const cwd = filesCwd.getCwd(seat)
-  const branch = spawn getBranch(cwd)
-  const upstream = spawn getDefaultBranch(cwd)
+  const own = paths.normalize(filesPath.style(), cwd) == paths.normalize(filesPath.style(), filesCwd.getCwd(""))
+  const branch = spawn branchOf(cwd, own)
+  const upstream = spawn defaultBranchOf(cwd, own)
   const tree = spawn gitOutcome(cwd, ["--no-optional-locks", "status", "--short", ...projectBoundary.projectScopePathspec(cwd)])
   const recent = spawn gitOutcome(cwd, ["--no-optional-locks", "log", "--oneline", "-n", "5"])
   const user = spawn gitOutcome(cwd, ["config", "user.name"])
