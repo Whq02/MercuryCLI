@@ -5,18 +5,12 @@ const BING_READY = "#b_results .b_algo h2 a[href], #b_results .b_no, #b_captcha,
 
 type Engine = "google" | "bing"
 
-const RESULTS = `async function results(engine, ready, until) {
-  if (!document.querySelector(ready)) {
-    await new Promise(resolve => {
-      const watcher = new MutationObserver(() => { if (document.querySelector(ready)) finish(); });
-      const timer = setTimeout(finish, Math.max(0, until - Date.now()));
-      function finish() { watcher.disconnect(); clearTimeout(timer); resolve(); }
-      watcher.observe(document, { childList:true, subtree:true, attributes:true, attributeFilter:['href'] });
-    });
-  }
+const RESULTS = `function results(engine, query, ready) {
   const google = engine === 'google';
   const site = google ? 'www.google.com' : 'www.bing.com';
   if (location.hostname !== site || location.pathname !== '/search' || document.querySelector('#captcha-form, #b_captcha, #b_challenge, #challenge-form, form[action*=sorry]')) return {refused:true};
+  if (!document.querySelector(ready)) return {waiting:true};
+  if (new URL(location.href).searchParams.get('q') !== query) return {hits:[]};
   const headings = document.querySelectorAll(google ? '#rso a[href] h3, #search a[href] h3' : '#b_results .b_algo h2 a[href]');
   function destination(a) {
     const url = new URL(a.href);
@@ -72,13 +66,10 @@ function refused(engine: Engine): searchContract.SearchOutcome uses clock, rando
 function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout {
   const google = engine == "google"
   const base = google ? "https://www.google.com/search" : "https://www.bing.com/search"
-  let params = [["q", searchContract.operatorSearchQuery(request)]]
-  if (google) {
-    params.push(["hl", "en"])
-  }
-  const url = searchContract.withQuery(base, params)
+  const query = searchContract.operatorSearchQuery(request)
+  const url = `${base}?q=${searchContract.encodeComponent(query)}${google ? "&hl=en" : ""}`
   const until = clock.now() + duckduckgo.REQUEST_TIMEOUT_MS
-  const response = sessionNavigation.firstNavigation(w, tab, url, "domcontentloaded", duckduckgo.REQUEST_TIMEOUT_MS)
+  const response = sessionNavigation.firstNavigation(w, tab, url, "load", duckduckgo.REQUEST_TIMEOUT_MS)
   if (response != null && response.status >= 400) {
     if (response.status == 403 || response.status == 429 || response.status == 503) {
       return refused(engine)
@@ -92,11 +83,22 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
   if (!w.holds[at.h].pages[at.p].url.startsWith(`${base}?`)) {
     return refused(engine)
   }
-  const frame = cdpPage.mainFrame(w, at.h, at.p)
   const selector = google ? GOOGLE_READY : BING_READY
-  const args = [cdpPage.value(cdp.quote(engine)), cdpPage.value(cdp.quote(selector)), cdpPage.value(`${until}`)]
-  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", RESULTS, args, true, until + 1000)
-  const data = cdp.field(got, "value")
+  const args = [cdpPage.value(cdp.quote(engine)), cdpPage.value(cdp.quote(query)), cdpPage.value(cdp.quote(selector))]
+  let data: json.Value = null
+  while (clock.now() < until) {
+    const live = page.where(w, tab)
+    if (live.p < 0) {
+      return searchContract.searchFailure("network", engine, webSearchResultWords.CLOSED)
+    }
+    const frame = cdpPage.mainFrame(w, live.h, live.p)
+    const got = cdpPage.evaluate(w, live.h, live.target, frame, "utility", RESULTS, args, true, until)
+    data = cdp.field(got, "value")
+    if (!cdp.flag(data, "waiting")) {
+      break
+    }
+    cdp.pump(w, live.h, math.min(until, clock.now() + 16))
+  }
   if (cdp.flag(data, "refused")) {
     return refused(engine)
   }
