@@ -7,7 +7,6 @@ const AUTH_FILE_NAME = "xai-auth.json"
 const ACCESS = "grok-subscription"
 const REFRESH = "grok-subscription-refresh"
 const PREFERS_KEY = "xai-prefers-key"
-const PREFERRED = "api-key-preferred"
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
 
 type XaiTokens = { accessToken: string, refreshToken: string, expiresAtMs: int, email: string }
@@ -202,15 +201,15 @@ door function store(tokens: XaiTokens): string uses files, shell, secrets {
 
 door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
   if (on) {
-    secrets.set(PREFERS_KEY, PREFERRED)
-  } else if (secrets.get(PREFERS_KEY) != null) {
+    secrets.mark(PREFERS_KEY)
+  } else if (secrets.marked(PREFERS_KEY)) {
     secrets.remove(PREFERS_KEY)
   }
 }
 
 door function preferred(): bool uses secrets {
   try {
-    return secrets.get(PREFERS_KEY) != null
+    return secrets.marked(PREFERS_KEY)
   } catch {
     return false
   }
@@ -229,7 +228,7 @@ door function subscribed(): bool uses secrets {
     if (secrets.get(ACCESS) == null || secrets.get(REFRESH) == null) {
       return false
     }
-    return !(secrets.get(PREFERS_KEY) != null && (secrets.env("XAI_API_KEY") != null || secrets.get("xai") != null))
+    return !(secrets.marked(PREFERS_KEY) && (secrets.env("XAI_API_KEY") != null || secrets.get("xai") != null))
   } catch {
     return false
   }
@@ -303,7 +302,7 @@ function currentTokens(now: int): string uses files, shell, network, secrets {
 
 door function clearStoredXaiSubscription() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH]) {
-    if (secrets.get(name) != null) {
+    if (secrets.marked(name)) {
       secrets.remove(name)
     }
   }
