@@ -185,9 +185,14 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   return { refused: "", launch, scrubbed: starting.scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
 }
 
-function invocation(record: shellRecord.ShellRecord | null, shellPath: string, folder: string, built: bashProvider.Built, options: ExecOptions, env: Map<string, string>): Launch {
+function invocation(record: shellRecord.ShellRecord | null, shellPath: string, folder: string, built: bashProvider.Built, options: ExecOptions, env: Map<string, string>): Launch uses files {
   if (record == null) {
     return { kind: "program", argv: [shellPath, ...powershellProvider.buildPowerShellArgs(built.commandString)], cwd: folder, env }
+  }
+  if (files.system() == "windows") {
+    const argv = record.origin == "engine" ? [shellPath, ...engineSession.ENGINE_FLAGS] : [shellPath]
+    const command = record.origin == "engine" ? built.commandString : msysArgv.protectBackslashRunsFromMsysArgv(built.commandString)
+    return { kind: "program", argv: argv.concat(["-c", command]), cwd: folder, env }
   }
   const streams = options.onStdout ? `2>>${q(options.output)}` : `>${q(options.output)} 2>&1`
   const flags = record.origin == "engine" ? `${engineSession.ENGINE_FLAGS.join(" ")} ` : ""
@@ -221,7 +226,8 @@ function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded
       }
     }
   } else if (text != null && !p.preventCwdChanges && p.asked == null && !backgrounded) {
-    const recorded = text.trim()
+    const value = text.trim()
+    const recorded = files.system() == "windows" ? hostPaths.msysDrivePathToNative(value, true) : value
     if (recorded != "" && recorded != p.folder) {
       writeShellCwd(p.seat, recorded == sessionCwd(p.seat) ? null : recorded)
       sessionEnvironment.invalidateSessionEnvCache()

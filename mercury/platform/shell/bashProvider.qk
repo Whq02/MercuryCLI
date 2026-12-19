@@ -100,7 +100,8 @@ function marksAnEndOnOne(endedOnOnePath: string, id: string): string {
 
 function buildExecCommand(record: shellRecord.ShellRecord, command: string, id: string, closingAsked: ClosingPlace | null, folder: string): Built uses files, shell, clock, random {
   const usableSnapshot = snapshotFor(record)
-  const cwdFileInShell = `${folder}/${cwdFileName(id)}`
+  const directory = files.system() == "windows" ? folder.split("\\").join("/") : folder
+  const cwdFileInShell = `${directory}/${cwdFileName(id)}`
   let closing = closingAsked
   if (record.origin == "engine") {
     closing = null

@@ -7,7 +7,7 @@ const PROGRESS_BEAT_MS = 1000
 type Plan = {
   id: string, command: string, output: string, folder: string, effective: int, requested: bool, clamp: resultText.Pair, auto: bool, lifetime: string,
   stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: int, seat: string, windows: bool, model: string,
-  prepared: shellExec.Prepared | null, budget: outputLimits.OutputBudget, scrubbed: string[], web: string
+  prepared: shellExec.Prepared, budget: outputLimits.OutputBudget, scrubbed: string[], web: string
 }
 
 type Seen = { stdout: string, isTail: bool }
@@ -21,10 +21,6 @@ function quote(text: string): string {
 function firstCommandWord(command: string, windows: bool): string {
   const words = commandSemantics.wordsOf(commandSemantics.firstStage(command, windows))
   return words.length == 0 ? "" : words[0]
-}
-
-function windowsFrame(command: string, folder: string): string {
-  return `cd /d "${folder}" && ${command}`
 }
 
 function dropped(path: string) uses files {
@@ -42,22 +38,14 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const clamp = asked.given && asked.whole > cap ? resultText.format(shellResultWords.TIMEOUT, [["asked", textFormat.formatTimeLimit(asked.whole)], ["cap", textFormat.formatTimeLimit(cap)]]) : resultBlock.same("")
   const id = taskBase.generateTaskId("b")
   const output = diskOutput.getTaskOutputPath(id)
-  let prepared: shellExec.Prepared | null = null
-  let folder = input.cwd == null ? filesCwd.getCwd(seat) : shellExec.resolveShellCwd(input.cwd, seat)
-  let launch: shellExec.Launch = { kind: "shell", line: windowsFrame(input.command, folder), env: null, pump: true }
-  let markFile = ""
-  let scrubbed: string[] = []
-  if (!windows) {
-    const ready = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat, powershell: null })
-    if (ready.refused != "") {
-      return resultBlock.refused(toolUseId, 1, { today: ready.refused, text: ready.modelRefused ?? ready.refused })
-    }
-    prepared = ready
-    folder = ready.folder
-    launch = ready.launch
-    markFile = ready.built.cwdFilePath
-    scrubbed = ready.scrubbed
+  const prepared = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat, powershell: null })
+  if (prepared.refused != "") {
+    return resultBlock.refused(toolUseId, 1, { today: prepared.refused, text: prepared.modelRefused ?? prepared.refused })
   }
+  const folder = prepared.folder
+  const launch = prepared.launch
+  const markFile = prepared.built.cwdFilePath
+  const scrubbed = prepared.scrubbed
   const p: Plan = {
     id, command: input.command, output, folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, clamp,
     auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(),
@@ -249,9 +237,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   const task = shellTaskState.forget(p.id)
   const prepared = p.prepared
   if (task == null || task.killedBy == "unstarted") {
-    if (prepared != null) {
-      shellExec.afterTheCommand(prepared, 1, true, false)
-    }
+    shellExec.afterTheCommand(prepared, 1, true, false)
     dropped(p.output)
     return resultBlock.refused(toolUseId, 1, shellResultWords.NOT_STARTED)
   }
@@ -261,12 +247,10 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (policy.today != "") {
     own.push(policy)
   }
-  if (prepared != null) {
-    const after = shellExec.afterTheCommand(prepared, code, task.killedBy != "", false)
-    code = after.code
-    for (const line of after.lines) {
-      own.push(line)
-    }
+  const after = shellExec.afterTheCommand(prepared, code, task.killedBy != "", false)
+  code = after.code
+  for (const line of after.lines) {
+    own.push(line)
   }
   const cap = outputLimits.getMaxOutputLength()
   const size = shellProcess.sized(p.output)
