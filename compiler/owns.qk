@@ -2,6 +2,178 @@ const KEEP = "rt_own.keep"
 const SAME = "rt_own.same"
 const MARK = "rt_share.mark"
 
+const LEAVES = -1
+const CALLED = -2
+const RETURNED = -3
+
+type Flow = {
+  sources: Map<int, int[]>,
+  out: int[],
+  owners: Map<int, int>,
+  terminal: Map<int, int>,
+  forced: Map<int, bool>
+}
+
+function carries(mut flow: Flow, to: int, from: int) {
+  if (to == CALLED || from < 0) {
+    return
+  }
+  if (to < 0) {
+    flow.out.push(from)
+    return
+  }
+  const known = flow.sources.get(to)
+  if (known == null) {
+    flow.sources.set(to, [from])
+  } else {
+    known.push(from)
+    flow.sources.set(to, known)
+  }
+}
+
+function sent(t: schema.Tree, mut flow: Flow, call: int, at: int): int {
+  const target = t.nodes[call].target
+  if (at == 0) {
+    return target == closures.ARROW ? CALLED : LEAVES
+  }
+  const dest = t.nodes[call].ref
+  if (dest < 0 || t.nodes[dest].tag != tag.FN || t.nodes[dest].kids[3] < 0) {
+    return LEAVES
+  }
+  const args = t.nodes[t.nodes[dest].kids[0]].kids
+  if (at > args.length) {
+    return LEAVES
+  }
+  const param = args[at - 1]
+  if (t.nodes[param].tag == tag.MUT_PARAM) {
+    const arg = t.nodes[call].kids[at]
+    if (closures.shared(t, param) && t.nodes[arg].tag == tag.NAME && t.nodes[arg].ref >= 0) {
+      flow.forced.set(t.nodes[arg].ref, true)
+    }
+    return LEAVES
+  }
+  return param
+}
+
+function carrier(t: schema.Tree, decl: int): bool {
+  const ty = t.nodes[decl].ty
+  if (ty <= 0) {
+    return false
+  }
+  const form = t.forms[typekey.base(t, ty)]
+  return form == typekey.FUNCTION || form == typekey.NAMED || form == typekey.LIST || form == typekey.MAP
+}
+
+function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, spawned: bool) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    const ref = t.nodes[id].ref
+    if (ref >= 0 && carrier(t, ref)) {
+      carries(flow, to, ref)
+    }
+    return
+  }
+  if (kind == tag.ARROW && !t.nodes[id].target.startsWith("#")) {
+    carries(flow, to, id)
+    if (to == RETURNED) {
+      flow.terminal.set(id, fn)
+    }
+  }
+  const bound = kind == tag.LET_DECL || kind == tag.CONST_DECL
+  if (bound && t.nodes[id].target == closures.CELL) {
+    flow.owners.set(id, fn)
+  }
+  const launch = kind == tag.UNARY && t.nodes[id].text == "spawn"
+  for (let i = 0; i < t.nodes[id].kids.length; i += 1) {
+    const kid = t.nodes[id].kids[i]
+    if (kid < 0) {
+      continue
+    }
+    let target = LEAVES
+    if (kind == tag.CALL && !spawned) {
+      target = sent(t, flow, id, i)
+    } else if (bound && i == 1) {
+      target = id
+    } else if (kind == tag.RETURN_STMT) {
+      target = RETURNED
+    } else if (kind == tag.TERNARY && i != 0) {
+      target = to
+    } else if (kind == tag.ENTRY || kind == tag.RECORD_LIT || kind == tag.LIST_LIT) {
+      target = to == RETURNED ? LEAVES : to
+    } else if ((kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX) && i == 0) {
+      target = carrier(t, id) ? to : CALLED
+    }
+    trace(t, flow, kind == tag.ARROW ? id : fn, kid, target, launch)
+  }
+}
+
+function frames(mut t: schema.Tree, b: schema.Table) {
+  if (!t.sharing || t.arrows.length == 0) {
+    return
+  }
+  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), forced: new Map() }
+  for (const root of b.functions) {
+    trace(t, flow, root, t.nodes[root].kids[3], LEAVES, false)
+  }
+  let users: Map<int, int[]> = new Map()
+  for (const arrow of t.arrows) {
+    if (t.nodes[arrow].ty == 0) {
+      continue
+    }
+    for (const decl of closures.captures(t, b, arrow)) {
+      if (carrier(t, decl)) {
+        carries(flow, arrow, decl)
+      }
+      if (flow.owners.has(decl)) {
+        const known = users.get(decl)
+        if (known == null) {
+          users.set(decl, [arrow])
+        } else {
+          known.push(arrow)
+          users.set(decl, known)
+        }
+      }
+    }
+  }
+  let far: Map<int, bool> = new Map()
+  for (let i = 0; i < flow.out.length; i += 1) {
+    const value = flow.out[i]
+    if (!far.has(value)) {
+      far.set(value, true)
+      const sources = flow.sources.get(value)
+      if (sources != null) {
+        for (const from of sources) {
+          flow.out.push(from)
+        }
+      }
+    }
+  }
+  for (const decl of users.keys()) {
+    if (flow.forced.has(decl)) {
+      continue
+    }
+    const arrows = users.get(decl)
+    let owner = -1
+    if (arrows != null) {
+      for (const arrow of arrows) {
+        if (far.has(arrow)) {
+          if (owner != -1 || flow.terminal.get(arrow) != flow.owners.get(decl)) {
+            owner = -2
+            break
+          }
+          owner = arrow
+        }
+      }
+      if (owner != -2) {
+        t.cells.set(decl, owner)
+      }
+    }
+  }
+}
+
 function unshare(mut functions: schema.Piece[]) {
   for (let i = 0; i < functions.length; i += 1) {
     const count = functions[i].ops.length
