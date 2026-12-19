@@ -31,12 +31,12 @@ function splitFor(n: SummaryNeeds, fit: summariserFit.SummariserFit): summariser
 }
 
 function summariseForFold(s: summarise.Summariser, n: SummaryNeeds): Summarised uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  const fit = summariserFit.summariserFitFor(n.seated, n.fixedTokens, n.promptText, n.preFoldTokenCount)
+  const fit = summariserFit.summariserFitFor(n.seated, n.fixedTokens, n.promptText, n.preFoldTokenCount, n.tail.density)
   let steps = ladder.newFoldLadder(n.instructed, fit.budgetTokens)
   let splitRounds = 0
   let summaryInput = n.messages
   try {
-    if (n.overflow || n.preFoldTokenCount + fit.promptTokens > fit.blockingLimit || summariserFit.measure(n.messages) > fit.limitTokens) {
+    if (n.overflow || n.preFoldTokenCount + fit.promptTokens > fit.blockingLimit || summariserFit.measure(n.messages, fit.ratio) > fit.limitTokens) {
       const split = splitFor(n, fit)
       const prefitted = summariserFit.prefitSummariserInput(s, n.messages, fit, split, n.promptText, steps)
       summaryInput = prefitted.input
