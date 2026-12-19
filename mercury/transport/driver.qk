@@ -703,7 +703,8 @@ function ridden(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses cl
     const data = wirecore.parse(message)
     const kind = wirecore.text(data, "type")
     if (!riding.started && kind == "error") {
-      const code = wirecore.text(wirecore.at(data, "error"), "code")
+      const detail = wirecore.at(data, "error")
+      const code = wirecore.text(detail, "code") != "" ? wirecore.text(detail, "code") : wirecore.text(data, "code")
       if (code == "previous_response_not_found" && riding.chained) {
         riding.chained = false
         openaiSocketTransport.resend(socket, riding)

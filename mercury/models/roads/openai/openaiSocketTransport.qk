@@ -5,11 +5,11 @@ const SOCKET_FAULTS_BEFORE_REST = 3
 const SOCKET_REST_MS = 600000
 const SOCKET_MESSAGE_TOO_LARGE_CLOSE = 1009
 
-type Held = { token: int, openedAtMs: int, lastUsedMs: int, responseId: string, input: string[] | null }
+type Held = { settingsKey: string, token: int, openedAtMs: int, lastUsedMs: int, responseId: string, input: string[] | null }
 
 type SocketFailures = { faults: int, restUntilMs: int }
 
-type Riding = { key: string, chained: bool, started: bool, body: string, input: string[], openedAtMs: int, at: route.Origin, headers: Map<string, string>, limitMs: int, firstByteMs: int, request: dialog.Request, variant: string }
+type Riding = { key: string, settingsKey: string, subscription: bool, chained: bool, started: bool, body: string, input: string[], openedAtMs: int, at: route.Origin, headers: Map<string, string>, limitMs: int, firstByteMs: int, request: dialog.Request, variant: string }
 
 type Ridden = { socket: websocket.Socket | null, riding: Riding | null, why: string }
 
@@ -86,13 +86,25 @@ function incrementalInput(heldInput: string[] | null, next: string[]): int {
   return heldInput.length
 }
 
-function socketCreateFrame(body: string, previousResponseId: string, input: json.Value[]): string {
+function creationSettings(body: json.Value): string {
+  let fields: Map<string, json.Value> = new Map()
+  if (body != null && body.kind == "map") {
+    for (const [name, value] of body.map) {
+      if (name != "input" && name != "previous_response_id") {
+        fields.set(name, value)
+      }
+    }
+  }
+  return hash.sha256Hex(json.stringify({ kind: "map", map: fields }))
+}
+
+function socketCreateFrame(body: string, previousResponseId: string, input: json.Value[], subscription: bool): string {
   const parsed = wirecore.parse(body)
   let frame: Map<string, json.Value> = new Map()
   frame.set("type", "response.create")
   if (parsed != null && parsed.kind == "map") {
     for (const [name, value] of parsed.map) {
-      if (name != "stream") {
+      if (name != "background" && name != "previous_response_id" && (name != "stream" || subscription)) {
         frame.set(name, name == "input" ? { kind: "list", list: input } : value)
       }
     }
@@ -113,7 +125,9 @@ function dropped(entry: Held) uses clock, network, random {
 }
 
 function ride(request: dialog.Request, variant: string, at: route.Origin, headers: Map<string, string>, body: string, firstByteMs: int, limitMs: int, now: int): Ridden uses clock, network, random, secrets {
-  const owner = request.seat ?? ""
+  const subscription = at.host == "chatgpt.com"
+  const session = headers.get("session-id") ?? request.cacheKey ?? ""
+  const owner = `${session}|${headers.get("thread-id") ?? ""}|${request.seat ?? ""}`
   const key = socketRoadKey(at, headers, owner)
   const failures = failuresFor(key)
   if (failures.restUntilMs > now) {
@@ -142,6 +156,9 @@ function ride(request: dialog.Request, variant: string, at: route.Origin, header
         joined.set(name, value)
       }
     }
+    if (subscription) {
+      joined.set("OpenAI-Beta", "responses_websockets=2026-02-06")
+    }
     const dialed = websocket.dial(!at.plain, at.host, at.port, at.path, joined, "", SOCKET_CONNECT_TIMEOUT_MS, websocket.WS_DEFAULT_MAX_MIB)
     if (dialed.done || dialed.status != 101) {
       faulted(key, now)
@@ -154,18 +171,19 @@ function ride(request: dialog.Request, variant: string, at: route.Origin, header
   const parsed = wirecore.parse(body)
   const items = inputItems(parsed)
   const input = items.map(item => json.stringify(item))
-  const from = entry == null || entry.responseId == "" ? -1 : incrementalInput(entry.input, input)
+  const settingsKey = creationSettings(parsed)
+  const from = entry == null || entry.responseId == "" || entry.settingsKey != settingsKey ? -1 : incrementalInput(entry.input, input)
   const chained = from >= 0
   let opened = socket
   if (opened != null) {
-    websocket.send(opened, socketCreateFrame(body, chained ? entry?.responseId ?? "" : "", chained ? items.slice(from) : items))
+    websocket.send(opened, socketCreateFrame(body, chained ? entry?.responseId ?? "" : "", chained ? items.slice(from) : items, subscription))
   }
-  return { socket: opened, riding: { key, chained, started: false, body, input, openedAtMs, at, headers, limitMs, firstByteMs, request, variant }, why: "" }
+  return { socket: opened, riding: { key, settingsKey, subscription, chained, started: false, body, input, openedAtMs, at, headers, limitMs, firstByteMs, request, variant }, why: "" }
 }
 
 function resend(mut socket: websocket.Socket, riding: Riding) uses clock, network, random {
   note("[openai-socket] the held response left the connection cache; the whole input is sent again on the same socket")
-  websocket.send(socket, socketCreateFrame(riding.body, "", inputItems(wirecore.parse(riding.body))))
+  websocket.send(socket, socketCreateFrame(riding.body, "", inputItems(wirecore.parse(riding.body)), riding.subscription))
 }
 
 function replayItems(riding: Riding, parts: dialog.Part[]): string[] {
@@ -181,7 +199,7 @@ function settled(riding: Riding, socket: websocket.Socket, responseId: string, r
   if (token == 0) {
     return
   }
-  const displaced = kept(riding.key, { token, openedAtMs: riding.openedAtMs, lastUsedMs: now, responseId, input: replay == null ? null : [...riding.input, ...replay] })
+  const displaced = kept(riding.key, { token, settingsKey: riding.settingsKey, openedAtMs: riding.openedAtMs, lastUsedMs: now, responseId, input: replay == null ? null : [...riding.input, ...replay] })
   if (displaced != null) {
     dropped(displaced)
   }

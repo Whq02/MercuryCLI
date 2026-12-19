@@ -14,7 +14,7 @@ function sourceOf(subscription: bool, typed: bool): openaiCatalogue.OpenaiAccoun
 
 function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscription: bool, typed: bool, now: int): PreparedOpenaiTurn uses files, shell, network, secrets, clock, random {
   const account = sourceOf(subscription, typed)
-  const socket = !subscription && openaiSocketRoadChosen()
+  const socket = openaiSocketRoadChosen(subscription || target.host == "api.openai.com")
   qualificationStore.load(now)
   const qualification = qualify.qualifyRequestedModel(target.model, account, now)
   if (qualification.kind == "refused") {
@@ -35,9 +35,10 @@ function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscr
   }
 }
 
-function openaiSocketRoadChosen(): bool uses files, shell {
+function openaiSocketRoadChosen(firstParty: bool): bool uses files, shell {
   const read = settings.getInitialSettings() catch {
     return false
   }
-  return wirecore.text(wirecore.at(wirecore.at(read, "routing"), "openai"), "transport") == "websocket"
+  const selected = wirecore.text(wirecore.at(wirecore.at(read, "routing"), "openai"), "transport")
+  return selected == "websocket" || (firstParty && selected != "http")
 }
