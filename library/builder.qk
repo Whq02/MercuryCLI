@@ -806,7 +806,94 @@ function checksum(data: string): string {
   return String(jobemit.mix(0xcbf29ce484222325, data))
 }
 
-function relinked(cache: string, path: string, paths: string[], given: Map<string, string>, basis: string, host: schema.Target): Rebuilt | null uses files {
+type UnitPart = { name: string, text: string, start: int, line: int, local: bool }
+
+function localFunction(t: schema.Tree, id: int, first: int): bool {
+  if (id < 0 || t.nodes[id].tag != tag.FN || t.nodes[id].text == "main" || ast.isDoor(t, id)) { return false }
+  for (let i = first; i < t.nodes.length; i += 1) {
+    const kind = t.nodes[i].tag
+    if (kind == tag.TYPE_NAME) {
+      const name = t.nodes[i].text
+      if (name != "int" && name != "string" && name != "float" && name != "bool" && name != "void") { return false }
+    } else if (kind == tag.DOOR || kind == tag.MUT_PARAM || kind == tag.FIELD || kind == tag.ARROW || kind == tag.GENERIC || kind == tag.CALL || kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.FAIL_STMT || kind == tag.TRY_STMT || kind == tag.CATCH || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.MATCH || kind == tag.NAMED || kind == tag.TEMPLATE) {
+      return false
+    }
+  }
+  return true
+}
+
+function partsOf(path: string, source: string, host: schema.Target): UnitPart[] | null {
+  let tree = schema.empty([{ name: inputs.stem(path), path: path, text: source, supplied: true }], host)
+  lexer.begin(tree, 0)
+  lexer.ensure(tree, source.length)
+  let parts: UnitPart[] = []
+  let cursor = 0
+  let line = 1
+  while (tree.error == "" && syntax.kind(tree) != tokenkind.EOF) {
+    const token = tree.cursor
+    const start = tree.tokens[token] >> 27
+    const first = tree.nodes.length
+    const id = declparse.declaration(tree)
+    syntax.end(tree)
+    if (tree.error != "" || id < 0 || tree.cursor <= token) { return null }
+    const end = tree.tokens[tree.cursor] >> 27
+    if (start < cursor || end < start || end > source.length) { return null }
+    while (cursor < start) {
+      if (source.charCodeAt(cursor) == 10) { line += 1 }
+      cursor += 1
+    }
+    parts.push({ name: tree.nodes[id].text, text: source.slice(start, end).trim(), start: start, line: line, local: localFunction(tree, id, first) })
+  }
+  if (tree.error != "") { return null }
+  return parts
+}
+
+function partition(parts: UnitPart[], index: int, source: string): int {
+  return index < parts.length ? parts[index].start : source.length
+}
+
+function localOnly(parts: UnitPart[], first: int, end: int, mut names: Map<string, bool>): bool {
+  for (let i = first; i < end; i += 1) {
+    if (!parts[i].local || parts[i].name == "") { return false }
+    names.set(parts[i].name, true)
+  }
+  return true
+}
+
+function independent(path: string, old: string, given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, clock {
+  const now = given[path]
+  if (now.includes("carried(\"") || old.includes("carried(\"")) { return false }
+  const before = partsOf(path, old, host)
+  const after = partsOf(path, now, host)
+  if (before == null || after == null) { return false }
+  let first = 0
+  while (first < before.length && first < after.length && before[first].line == after[first].line && before[first].text == after[first].text) { first += 1 }
+  let left = before.length
+  let right = after.length
+  while (left > first && right > first && before[left - 1].line == after[right - 1].line && before[left - 1].text == after[right - 1].text) {
+    left -= 1
+    right -= 1
+  }
+  let names: Map<string, bool> = new Map()
+  if (!localOnly(before, first, left, names) || !localOnly(after, first, right, names) || names.size == 0) { return false }
+  const start = partition(after, first, now)
+  const end = partition(after, right, now)
+  const retained = now.slice(0, start) + " " + now.slice(end, now.length)
+  const group = now.slice(start, end)
+  for (const name of names.keys()) {
+    if (freshcheck.mentioned(retained, name)) { return false }
+    for (const [file, source] of given) {
+      if (file != path && freshcheck.mentioned(source, name)) { return false }
+    }
+  }
+  if (group == "") { return true }
+  let isolated: Map<string, string> = new Map()
+  isolated.set(path, group)
+  const checked = build.program([path], isolated, host, runtime, false, false, true, false, times.start(false)) catch { return false }
+  return checked.error == "" && checked.lacks == ""
+}
+
+function relinked(cache: string, path: string, paths: string[], given: Map<string, string>, basis: string, host: schema.Target, runtime: string): Rebuilt | null uses files, clock {
   const receipt = kept(cache + ".key")
   if (receipt == "") { return null }
   const data = kept(cache + ".data")
@@ -854,7 +941,10 @@ function relinked(cache: string, path: string, paths: string[], given: Map<strin
   let changes: Map<int, string> = new Map()
   for (const path of dirty.keys()) {
     const start = offsets.get(path)
-    if (start == null || !edited(dirty[path], given[path], start, sites, changes)) { return null }
+    if (start == null) { return null }
+    if (!edited(dirty[path], given[path], start, sites, changes)) {
+      if (dirty.size != 1 || changes.size != 0 || !independent(path, dirty[path], given, runtime, host)) { return null }
+    }
   }
   const previous = kept(path)
   if (previous.length < object.base) { return null }
@@ -873,7 +963,7 @@ function storeObject(cache: string, image: schema.Image, object: relink.ObjectFi
 function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, screen, clock fails NotFound | Denied {
   const cache = ".mercury/application"
   const basis = key(host, runtime)
-  const linked = relinked(cache, path, paths, given, basis, host)
+  const linked = relinked(cache, path, paths, given, basis, host, runtime)
   if (linked != null && linked.image.error == "") {
     if (!written(path, linked.image)) { return false }
     files.write(cache + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
