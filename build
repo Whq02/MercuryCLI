@@ -62,7 +62,7 @@ if [ "$from" != compiler ]; then
     fi
   done
 fi
-helpers="library/builder.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk"
+helpers="library/builder.qk library/mercurySources.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk"
 saved=$d/builder.src
 builder=$d/bin/builder
 same_builder() {
