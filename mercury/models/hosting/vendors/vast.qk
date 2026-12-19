@@ -24,6 +24,8 @@ const VAST_MAX_NETWORK_USD_PER_GB: float = 0.05
 
 const VAST_VOLUME_MOUNT = "/workspace/mercury-weights"
 
+const TERMINATION_UNVERIFIED = "Vast.ai termination is not verified; check the instance list in the console."
+
 const SEARCH_DEADLINE_MS = 30000
 
 const SEARCH_BACKOFF_MS = 5000
@@ -517,10 +519,6 @@ function listedVolumes(client: VastClient, readOnly: hostRetry.HostReadOnly | nu
   return readOnly == null ? volumes(client) : hostRetry.hostJobReadOnly(readOnly, "volume listing", () => volumes(client))
 }
 
-function listedPods(client: VastClient, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
-  return readOnly == null ? pods(client) : hostRetry.hostJobReadOnly(readOnly, "pod listing", () => pods(client))
-}
-
 function gone<D>(client: VastClient, path: string, body: json.Value, readOnly: hostRetry.HostReadOnly | null, listed: () => bool uses D fails hostVendors.VendorFailure, unverified: string) uses clock, network, D fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
   try {
     hostHttp.request(client.api, path, "DELETE", body, false, done)
@@ -868,11 +866,19 @@ function stop(client: VastClient, id: string): runpod.HostPod uses clock, networ
   return get(client, id)
 }
 
-function terminate(client: VastClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+function ended(client: VastClient, id: string) uses clock, network fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
   if (!regex.test(NUMERIC_ID, id)) {
     fail refused("Vast.ai requires a numeric instance ID.")
   }
-  gone(client, `/api/v0/instances/${id}/`, null, readOnly, () => listedPods(client, readOnly).some(row => row.id == id), "Vast.ai termination is not verified; check the instance list in the console.")
+  gone(client, `/api/v0/instances/${id}/`, null, null, () => pods(client).some(row => row.id == id), TERMINATION_UNVERIFIED)
+}
+
+function terminate(client: VastClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (readOnly == null || !regex.test(NUMERIC_ID, id)) {
+    ended(client, id)
+    return
+  }
+  gone(client, `/api/v0/instances/${id}/`, null, readOnly, () => hostRetry.hostJobReadOnly(readOnly, "pod listing", () => pods(client)).some(row => row.id == id), TERMINATION_UNVERIFIED)
 }
 
 function logsAsked(text: string): string | null fails json.BadJson | json.Mismatch {
