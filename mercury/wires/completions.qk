@@ -14,6 +14,20 @@ const PROVIDER_TERMINATIONS = ["content_filter", "insufficient_system_resource",
 const THINK_OPEN = "<think>"
 const THINK_CLOSE = "</think>"
 
+function appendTools(tools: dialog.Tool[], mut out: string[]) {
+  for (let i = 0; i < tools.length; i += 1) {
+    out.push(i == 0 ? "[{\"type\":\"function\",\"function\":{\"name\":" : ",{\"type\":\"function\",\"function\":{\"name\":")
+    json.quote(tools[i].name, out)
+    if (tools[i].description != "") {
+      out.push(',"description":')
+      json.quote(tools[i].description, out)
+    }
+    out.push(",\"parameters\":")
+    out.push(tools[i].schema)
+    out.push(i + 1 == tools.length ? "}}]" : "}}")
+  }
+}
+
 function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string | null {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
@@ -190,16 +204,9 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     out.push("}")
   }
   out.push("]")
-  for (let i = 0; i < r.tools.length; i += 1) {
-    out.push(i == 0 ? ",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":" : ",{\"type\":\"function\",\"function\":{\"name\":")
-    json.quote(r.tools[i].name, out)
-    if (r.tools[i].description != "") {
-      out.push(',"description":')
-      json.quote(r.tools[i].description, out)
-    }
-    out.push(",\"parameters\":")
-    out.push(r.tools[i].schema)
-    out.push(i + 1 == r.tools.length ? "}}]" : "}}")
+  if (r.tools.length > 0) {
+    out.push(',"tools":')
+    appendTools(r.tools, out)
   }
   const forced = r.toolChoiceWire ?? ""
   if (r.tools.length > 0 && forced != "") {

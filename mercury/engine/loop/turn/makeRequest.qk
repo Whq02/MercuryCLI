@@ -192,6 +192,12 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   }
   const count = result != null ? result.truePostFoldTokenCount : max(0, (asked.measuredRawTokenCount ?? messageContextFill.messageContextFill(request.history).tokens) - freed)
   const working = windowHold.workingWindow(seat, seated, count)
+  const fit = target.family == "local" ? localCallModel.localPromptFitBeforeBlock(request) : null
+  const refused = fit?.refusal
+  if (refused != null) {
+    crew.failed(session.crew, `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refused}`)
+    return "end"
+  }
   const headFoldFailed = (asked.consecutiveFailures ?? 0) > (prior == null ? 0 : prior.consecutiveFailures ?? 0)
   if (autoFoldWindow.calculateTokenWarningState(count, seated, null, { kind: "line", tokens: working.foldLine }).level != "blocked") {
     if (headFoldFailed && count >= autoFoldWindow.getBlockingLimit(seated, null)) {
@@ -202,6 +208,10 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
       notice(seat, words, request.history.length)
     }
     gauge(seat, request.model, seated, count)
+    return "go"
+  }
+  if (fit?.fits == true) {
+    debugLog.logForDebugging(`blocking preempt: the composed request fits ${request.model}'s planned window \u{2014} sent`, "debug")
     return "go"
   }
   const limit = count < working.wall ? working.blockingLimit : working.wall

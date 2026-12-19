@@ -49,7 +49,7 @@ function roughTokenCountEstimationForMessages(turns: dialog.Turn[]): int {
   return (quarters + 3) / 4
 }
 
-function textTokenWeight(text: string, bytesPerToken: int): float {
+function textTokenWeight(text: string, bytesPerToken: float): float {
   let ascii = 0
   let wide = 0
   for (let i = 0; i < text.length; i += 1) {
@@ -63,9 +63,8 @@ function textTokenWeight(text: string, bytesPerToken: int): float {
     }
   }
   const asciiWeight: float = ascii
-  const per: float = bytesPerToken
   const wideWeight: float = wide
-  return asciiWeight / per + wideWeight
+  return asciiWeight / bytesPerToken + wideWeight
 }
 
 function roughTokenCountEstimation(content: string, bytesPerToken: int): int {
