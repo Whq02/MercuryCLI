@@ -78,7 +78,7 @@ function read(h: int, id: int, limit: int): int {
   if (child < 0) {
     return child
   }
-  if (limit < 1) {
+  if (limit < 0) {
     return EXPIRED
   }
   if (load(child + 24) != LIVE || waiting(child)) {
@@ -311,8 +311,9 @@ function gather(h: int, child: int, limit: int): int {
 function next(h: int, process: int, begun: int, limit: int): int {
   let got = EXPIRED
   let rest = left(h, begun, limit)
-  while ((got > 0 || got == EXPIRED) && rest > 0) {
-    got = rt_os.output(h, process, rt_job.slice(h, rest))
+  while ((got > 0 || got == EXPIRED) && (limit == 0 || rest > 0)) {
+    got = rt_os.output(h, process, limit == 0 ? 0 : rt_job.slice(h, rest))
+    if (limit == 0 && got <= 0) { return got }
     if (got > 0 && load(got + layout.LENGTH) > 0) {
       return got
     }
@@ -326,7 +327,7 @@ function next(h: int, process: int, begun: int, limit: int): int {
 
 function reap(h: int, child: int, begun: int, limit: int): int {
   const process = load(child)
-  let exited = 0
+  let exited = limit == 0 ? rt_os.ended(h, process, 0) : 0
   let rest = left(h, begun, limit)
   while (exited == 0 && rest > 0) {
     exited = rt_os.ended(h, process, rt_job.slice(h, rest))

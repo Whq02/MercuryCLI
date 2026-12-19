@@ -3,5 +3,5 @@ function launch(): desktopDriver.DesktopCompanionLaunch | null uses files, shell
 }
 
 function start(): int uses files, shell, screen, clock {
-  return pilotWindow.start({ pointFile: desktopClaim.desktopClaimPath() + ".point", consumed: desktopHandoff.pilotInput })
+  return pilotWindow.start(desktopClaim.desktopClaimPath() + ".point")
 }

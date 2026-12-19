@@ -1,4 +1,4 @@
-type Monitor = { system: string, device: int, property: int, sample: int }
+type Monitor = { system: string, device: int, property: int, sample: int, feed?: pilotX11.Feed }
 
 const IOKIT = "/System/Library/Frameworks/IOKit.framework/IOKit"
 const X11 = "libX11.so.6"
@@ -87,10 +87,15 @@ door function openMeter(platform: string): Monitor | null uses shell fails syste
   if (platform == "windows") {
     return { system: platform, device: winDesktop.fn(winDesktop.USER32, "GetLastInputInfo"), property: 0, sample: 0 }
   }
-  const query = winDesktop.fn(XSS, "XScreenSaverQueryInfo")
   const display = system.call(winDesktop.fn(X11, "XOpenDisplay"), "p>p", [0])
   if (display == 0) {
     return null
+  }
+  const feed = pilotX11.listen(display) catch { null }
+  if (feed != null) { return { system: "xinput", device: display, property: 0, sample: 0, feed } }
+  const query = winDesktop.fn(XSS, "XScreenSaverQueryInfo") catch (e: system.Missing) {
+    system.call(winDesktop.fn(X11, "XCloseDisplay"), "p>i", [display])
+    fail e
   }
   return { system: platform, device: display, property: query, sample: 0 }
 }
@@ -107,7 +112,7 @@ door function release(meter: Monitor) uses shell fails system.Missing {
   } else if (meter.system == "hid") {
     system.call(macDesktop.symbol(IOKIT, "IOObjectRelease"), "p>i", [meter.device])
     macDesktop.release(meter.property)
-  } else if (meter.system == "linux") {
+  } else if (meter.system == "linux" || meter.system == "xinput") {
     system.call(winDesktop.fn(X11, "XCloseDisplay"), "p>i", [meter.device])
   }
 }
@@ -142,6 +147,8 @@ door function stamp(meter: Monitor): int | null uses shell fails system.Missing 
     system.release(out)
     return ok == 0 ? null : time
   }
+  const feed = meter.feed
+  if (feed != null) { return pilotX11.lastPhysical(meter.device, feed) }
   const root = system.call(winDesktop.fn(X11, "XDefaultRootWindow"), "p>p", [meter.device])
   const info = system.memory(40)
   const ok = system.call(meter.property, "ppp>i", [meter.device, root, info])
@@ -167,7 +174,7 @@ function arm() uses files, shell {
     meter = openMeter(files.system()) catch { return }
   }
   if (meter != null) {
-    const sample = reading(meter)
+    const sample = meter.system == "xinput" ? 0 : reading(meter)
     if (sample == null) {
       release(meter) catch {}
     } else {
@@ -184,38 +191,6 @@ function disarm() uses shell {
   }
 }
 
-function pilotPath(): string uses files, shell {
-  return `${desktopClaim.desktopClaimPath()}.pilot`
-}
-
-function pilotInput() uses files, shell {
-  const path = desktopClaim.desktopClaimPath()
-  const record = files.read(path) catch { return }
-  const since = desktopClaim.recordFromText(record).since
-  if (since <= 0) {
-    return
-  }
-  const meter = openMeter(files.system()) catch { return }
-  if (meter == null) {
-    return
-  }
-  const time = reading(meter)
-  release(meter) catch {}
-  if (time != null) {
-    files.write(pilotPath(), `${since}:${time}`) catch {}
-  }
-}
-
-function pilotConsumed(since: int, sample: int, windows: bool): bool uses files, shell {
-  const text = files.read(pilotPath()) catch { return false }
-  const pair = text.split(":")
-  if (pair.length != 2 || pair[0] != `${since}`) {
-    return false
-  }
-  const time = parseInt(pair[1])
-  return time != null && (windows ? time == sample : time >= sample - 2 && time <= sample + 2)
-}
-
 function check(): bool uses files, shell, clock {
   const meter = held()
   if (meter == null || busy()) {
@@ -223,19 +198,22 @@ function check(): bool uses files, shell, clock {
   }
   const sample = reading(meter)
   const windows = meter.system == "windows"
-  if (sample == null || (windows ? sample == meter.sample : sample <= meter.sample + 2)) {
+  const exact = windows || meter.system == "xinput" || meter.system == "macos"
+  if (sample == null || (exact ? sample == meter.sample : sample <= meter.sample + 2)) {
     return false
   }
   const since = desktopClaim.claimState().claimedSince
   if (since != null) {
-    if (!pilotConsumed(since, sample, windows)) {
-      clock.sleep(desktopTransport.INTERRUPT_MS)
+    if (pilotSignal.owns(sample, exact)) {
+      keep({ ...meter, sample })
+      return false
     }
+    clock.sleep(desktopTransport.INTERRUPT_MS)
     if (desktopClaim.claimState().claimedSince != since || chat.stopped()) {
       return chat.stopped()
     }
-    const latest = reading(meter) ?? sample
-    if (pilotConsumed(since, latest, windows)) {
+    const latest = pilotSignal.owns(sample, exact) ? sample : reading(meter) ?? sample
+    if (pilotSignal.owns(latest, exact)) {
       keep({ ...meter, sample: latest })
       return false
     }
@@ -248,7 +226,7 @@ function check(): bool uses files, shell, clock {
 
 function begins(method: string): bool {
   const meter = held()
-  if (meter == null || meter.system == "macos" || !["mouseMove", "mouseDown", "mouseUp", "click", "drag", "scroll", "keyTap", "keyDown", "keyUp", "typeText"].includes(method)) {
+  if (meter == null || meter.system == "macos" || meter.system == "xinput" || !["mouseMove", "mouseDown", "mouseUp", "click", "drag", "scroll", "keyTap", "keyDown", "keyUp", "typeText"].includes(method)) {
     return false
   }
   postingInput(true)
