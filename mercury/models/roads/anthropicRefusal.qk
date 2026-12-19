@@ -36,18 +36,7 @@ function anthropicRefusalFactsOf(fault: dialog.Fault, signInExpired: bool | null
 }
 
 function clockWords(ms: int): string uses files, shell, clock {
-  const zone = localtime.load()
-  const at = dates.civil(localtime.local(zone, ms))
-  const today = dates.civil(localtime.local(zone, clock.now()))
-  if (at == null || today == null) {
-    return ""
-  }
-  const hhmm = `${at.hour < 10 ? "0" : ""}${at.hour}:${at.minute < 10 ? "0" : ""}${at.minute}`
-  if (at.year == today.year && at.month == today.month && at.day == today.day) {
-    return hhmm
-  }
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-  return `${days[dates.weekday(localtime.local(zone, ms))]} ${hhmm}`
+  return quota.formatClock(localtime.load(), ms, clock.now())
 }
 
 function anthropicWindowWords(seen: AnthropicWindowObservation | null, carry: string | null): string uses files, shell, clock {
