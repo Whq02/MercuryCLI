@@ -6,7 +6,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "config-fields", label: "Config fields", run: () => configFields() },
     { id: "scratch-leases", label: "Scratch leases", run: () => scratchLeases() },
     { id: "session-scratch", label: "Session scratchpads", run: () => sessionScratch() },
-    healthReport.waitsFor("isolation", "Store isolation", "platform/storage/foreignHarness.ts"),
+    { id: "isolation", label: "Store isolation", run: () => storeIsolation() },
     { id: "daemon-sign-ins", label: "Daemon sign-in view", run: () => daemonSignIns() },
     { id: "daemon-control-door", label: "Who may act for you through the daemon", run: () => daemonControlDoor() },
     { id: "daemon", label: "Scheduler daemon", run: () => schedulerDaemon() },
@@ -309,6 +309,63 @@ function configWrites(): healthReport.CheckResult {
     evidence: `${n} config write(s) fell back to LOCKLESS this session \u{2014} the lock could not be taken, and concurrent writes can race`,
     fix: "Another instance may hold the config lock, or the lock directory cannot be created \u{2014} check <config-home> permissions and other running Mercury processes.",
   }
+}
+
+function storeIsolation(): healthReport.CheckResult uses files, shell, clock {
+  const home = envUtils.getMercuryHome() ?? ""
+  const report = knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION)
+  if (report.foreign.length == 0) {
+    const staleNote = report.oursStale.length > 0 ? ` \u{b7} ${report.oursStale.map(a => a.evidence).join(" \u{b7} ")}` : ""
+    return { status: "ok", evidence: `no foreign-harness artifacts in ${home}${staleNote}` }
+  }
+  let writers: string[] = []
+  for (const artifact of report.foreign) {
+    const name = artifact.tool?.displayName ?? "an unrecognized tool"
+    if (!writers.includes(name)) {
+      writers.push(name)
+    }
+  }
+  const result: healthReport.CheckResult = {
+    status: "warn",
+    evidence: `foreign harness artifacts in ${home}: ${report.foreign.map(a => a.evidence).join(" \u{b7} ")}`,
+    fix: `${writers.join(" + ")} wrote harness-state into the Mercury home (another tool was pointed at this home while it ran). Move or remove the foreign records.`,
+  }
+  if (!healthFix.healthFixEnabled()) {
+    return result
+  }
+  const style = filesPath.style()
+  const archiveDest = paths.join(style, paths.join(style, home, "archive"), `foreign-harness-${dates.iso(clock.now()).slice(0, 10).replaceAll("-", "")}`)
+  return {
+    ...result,
+    remedy: {
+      plan: `move the foreign records to ${archiveDest} (reversible archive, nothing deleted)`,
+      class: "safe",
+      apply: () => archiveForeignRecords(home, archiveDest),
+      verify: () => foreignRecordsGone(home),
+    },
+  }
+}
+
+function archiveForeignRecords(home: string, archiveDest: string): healthCertCore.RemedyOutcome uses files, shell {
+  let movedCount = 0
+  try {
+    folders.make(archiveDest)
+    for (const artifact of knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION).foreign) {
+      try {
+        files.rename(knownAgentClis.harnessArtifactPath(home, artifact.rel), paths.join(filesPath.style(), archiveDest, artifact.rel.replaceAll("/", "_")))
+        movedCount += 1
+      } catch (e: files.NotFound) {
+      }
+    }
+  } catch (e: files.Denied | files.NotFound) {
+    return { ok: false, note: `archive failed: ${e.kind == "Denied" ? "EACCES: permission denied" : "ENOENT: no such file or directory"}, '${e.path}'` }
+  }
+  return movedCount > 0 ? { ok: true, note: `archived ${movedCount} foreign record(s) \u{2192} ${archiveDest}` } : { ok: false, note: "no foreign records matched at apply time (already clean?)" }
+}
+
+function foreignRecordsGone(home: string): healthCertCore.RemedyOutcome uses files, shell {
+  const after = knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION)
+  return after.foreign.length == 0 ? { ok: true, note: "no foreign-harness artifacts remain" } : { ok: false, note: `still foreign: ${after.foreign.map(a => a.rel).join(", ")}` }
 }
 
 function configFields(): healthReport.CheckResult uses files, shell {
