@@ -19,6 +19,7 @@ let lifetime = "session"
 let standing = ""
 
 let listeners: Map<string, int> = new Map()
+let children: Map<string, int> = new Map()
 
 door function listen(id: string, starting: bool): int | null {
   const task = tasks.get(id)
@@ -56,6 +57,7 @@ door function look(id: string): LocalShellTaskState | null {
 door function forget(id: string): LocalShellTaskState | null {
   const task = tasks.get(id)
   tasks.delete(id)
+  children.delete(id)
   wake(listeners, id)
   views.delete(id)
   return task
@@ -88,9 +90,12 @@ door function glance(id: string): Glance | null {
   return { status: task.status, backgrounded: task.backgrounded, code: task.code, killedBy: task.killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
 }
 
-door function running(id: string, pid: int) {
+door function running(id: string, pid: int, child?: int) {
   const task = tasks.get(id)
   if (task != null && task.status == "starting") {
+    if (child != null) {
+      children.set(id, child)
+    }
     tasks.set(id, { ...task, status: "running", pid })
     wake(listeners, id)
   }
@@ -100,6 +105,11 @@ door function settle(id: string, code: int, killedBy: string, now: int): Glance 
   const task = tasks.get(id)
   if (task == null) {
     return null
+  }
+  children.delete(id)
+  if (task.stop == "interrupt") {
+    killedBy = "interrupt"
+    code = 137
   }
   const status = killedBy == "operator" || killedBy == "agent-end" ? "killed" : code == 0 ? "completed" : "failed"
   const settled = { ...task, status, code, killedBy, endTime: now }
@@ -114,6 +124,12 @@ door function background(id: string, capAt: int): bool {
   if (task == null || (task.status != "running" && task.status != "starting")) {
     return false
   }
+  if (task.stop != "") {
+    return false
+  }
+  if (!task.backgrounded && task.seat == "" && !processBashCommand.isOperatorCall(task.toolUseId)) {
+    runnerRows.shellTaskStarted(id, task.toolUseId, task.description, task.startTime)
+  }
   tasks.set(id, { ...task, backgrounded: true, listed: true, capAt })
   return true
 }
@@ -122,6 +138,20 @@ door function list(id: string) {
   const task = tasks.get(id)
   if (task != null && !task.listed) {
     tasks.set(id, { ...task, listed: true })
+  }
+}
+
+door function interruptLead() uses shell {
+  for (const task of tasks.values()) {
+    if (task.kind != "bash" || task.seat != "" || task.backgrounded || task.stop != "" || (task.status != "running" && task.status != "starting")) {
+      continue
+    }
+    tasks.set(task.id, { ...task, stop: "interrupt" })
+    const child = children.get(task.id)
+    if (child != null) {
+      shell.stop(child)
+    }
+    wake(listeners, task.id)
   }
 }
 
