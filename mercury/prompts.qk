@@ -137,14 +137,6 @@ function videoExists(path: string): string { return `EEXIST: file already exists
 
 function powershellSchema(shellDefault: int, shellMax: int, outputMax: int, outputMin: int): string { return `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"command":{"type":"string","description":"The PowerShell command to execute"},"cwd":{"description":"Run in this directory: absolute, or relative to the starting folder; the session directory stays.","type":"string"},"timeout":{"description":"Milliseconds the call waits (default ${shellDefault}, max ${shellMax}). When it passes, the command moves to the background and keeps running, and the result names the task id TaskStop takes; a \`Start-Sleep\`-first command is killed instead.","type":"number"},"description":{"description":"A few words naming what the command does, shown to the operator.","type":"string"},"run_in_background":{"description":"Start the command and return at once with a task id and an output file. A notice with its exit code reaches you when it ends; the command is stopped when the run that started it ends.","type":"boolean"},"inherit_session_env":{"description":"Hand the command the session's own MERCURY_* values; by default they are scrubbed.","type":"boolean"},"max_output_chars":{"description":"Inline character budget: a longer output comes back as its head and tail around a notice of the cut. Default and cap ${outputMax}, floor ${outputMin}; a value outside is clamped and the result says so. Ignored by run_in_background.","type":"integer","exclusiveMinimum":0,"maximum":9007199254740991}},"required":["command"],"additionalProperties":false}` }
 function powershellDescription(shellOutput: int, preview: int): string { return `Runs one PowerShell command and returns its output, stdout and stderr merged in the order written. The output comes back to you; the operator sees at most a folded preview.\n\nUp to ${shellOutput} characters come back inline; a longer output is saved to a file, and the result carries its path with about ${preview} characters from its start and end. A non-zero exit comes back as an error naming the code, except exit 1 when the last command is grep, rg, findstr, where, fc, comp, diff or cmp, or a robocopy code under 8, which are results labelled with what the exit means.\n\nIn the main conversation the working directory persists between calls (a crewmate's does not); other shell state never does.` }
-const POWERSHELL_UNAVAILABLE = "PowerShell is unavailable on this system. Install PowerShell 7 (pwsh) to enable PowerShell commands."
-function powershellFailedToExecute(message: string): string { return `The PowerShell command failed to execute: ${message}` }
-const POWERSHELL_SLEEP_REFUSAL_HINT = "Blocked: use the Monitor tool with an until-loop to wait for a condition (Monitor runs bash), or run_in_background to wait on a command you already started. Do not chain shorter sleeps to defeat this block."
-function powershellSleepBlocked(seconds: string): string { return `A standalone Start-Sleep of ${seconds}s was blocked.` }
-function powershellSleepBlockedBefore(seconds: string, remainder: string): string { return `A leading Start-Sleep of ${seconds}s (followed by "${remainder}") was blocked.` }
-const POWERSHELL_CUT_SHORT = "<error>The command was cut short before it finished.</error>"
-function powershellMovedByOperator(id: string, outputPath: string): string { return `You moved this command to the background (ID: ${id}). Output: ${outputPath}.` }
-function powershellRunningInBackground(id: string, outputPath: string): string { return `Running in the background (ID: ${id}). Output: ${outputPath}.` }
 function bashDescription(shellOutput: int, preview: int, profile: string, carried: bool): string {
   const profileText = carried ? bashWords.PROFILE.text.replace("{profile}", profile) : bashWords.NO_PROFILE.text.replace("{profile}", profile)
   return bashWords.DESCRIPTION.text.replace("{shellOutput}", `${shellOutput}`).replace("{preview}", `${preview}`).replace("{profileText}", profileText)
@@ -250,10 +242,6 @@ function rankedDocumentRefusal(path: string): string { return `output_mode "rank
 
 const NO_DIAGNOSTIC = "no diagnostic"
 
-const EMPTY_COMMAND_REFUSAL = "Nothing to run: the command is empty. Pass the command to execute."
-
-function shellCommandFailed(code: int): string { return code != 0 ? `Shell command failed (exit code ${code})` : "Shell command failed" }
-
 function exitedWithCode(code: int): string { return `Exited with code ${code}` }
 
 function exitSignal(code: int): string { const words = code == 134 ? "aborted (SIGABRT)" : code == 137 ? "killed (out of memory or a kill signal)" : code == 139 ? "crashed (segmentation fault)" : code == 143 ? "terminated (SIGTERM)" : ""; return words == "" ? "" : `exit ${code} \u{b7} ${words}` }
@@ -262,33 +250,9 @@ function exitOneMessage(word: string): string { switch (word) { case "grep", "rg
 
 function failedWithExitCode(code: int): string { return `failed with exit code ${code}` }
 
-function exitNote(message: string, code: int): string { return `${message} (exit code ${code})` }
-
 function noOutput(tool: string): string { return `(The ${tool} tool completed successfully with no output)` }
 
-function commandTimedOut(limit: string): string { return `Command timed out after ${limit}.` }
-
-const SLEEP_TIMEOUT_WHY = "A command whose first word is `sleep` is killed at its timeout instead of moving to the background; to wait longer, pass a larger `timeout`."
-
-function killedBySize(display: string): string { return `Background command killed: its output file exceeded the ${display} output limit.` }
-
-function killedByHardCap(multiplier: int, limit: string): string { return `Background command killed: the absolute deadline elapsed (${multiplier}x the original ${limit} timeout \u{2014} auto-backgrounding preserves the task's time bound). For a service-style command that should run indefinitely, background it explicitly instead.` }
-
-function timeoutClamped(asked: string, cap: string): string { return `The timeout asked for (${asked}) is above the cap (${cap}), so ${cap} applied; a command that needs longer runs with run_in_background.` }
-
-function movedByOperator(id: string, path: string): string { return `The operator moved this command to the background as task ${id}; it is still running, and its output arrives as a notification when it completes. Output: ${path}.` }
-
-function movedByTimeout(limit: string, id: string, printed: bool, tail: bool, path: string, multiplier: int, deadline: string, stopOffered: bool, lifetime: string): string { const soFar = !printed ? `It has printed nothing yet; its output goes to ${path}.` : `${tail ? "The end of its output so far is above" : "Its output so far is above"}; the rest goes to ${path}.`; const stopNow = stopOffered ? ` TaskStop with task_id "${id}" ends it now, with the processes under it.` : ""; const until = lifetime == "turn" ? " This run ends when your turn ends (unless a crewmate is still running) and stops it then." : lifetime == "crewmate" ? " It is stopped when you finish." : " When it ends, a notice reaches you after your next tool result, or in a new turn once yours is over."; return `Command timed out after ${limit} and was moved to the background with ID: ${id}; it was not stopped. ${soFar} It is still running under an absolute deadline of ${multiplier}\u{d7} the timeout (${deadline} from now), after which it will be killed.${stopNow}${until} Next time, pass a larger \`timeout\` if it needs longer, or \`run_in_background\` for a command meant to keep running.` }
-
-function runningInBackground(id: string, path: string, pid: int, stopOffered: bool, serviceOffered: bool, sleepOffered: bool, lifetime: string): string { const shown = pid > 0 ? ` Process id ${pid}.` : ""; const wait = sleepOffered ? " If you need its result, wait for it before you finish: Sleep returns as soon as this command ends (its seconds are the ceiling), and the notice with its exit code follows." : " If you need its result, wait for it before you finish; the notice with its exit code follows when it ends."; const serviceRoad = serviceOffered ? " A process that must stay up after this run (a server something checks once the run has ended) is a Service with lifecycle project, not a background shell." : ""; const life = lifetime == "turn" ? ` This run ends when your turn ends (unless a crewmate is still running) and stops this command then, so its notice reaches you only while you are still working.${serviceRoad}${wait}` : lifetime == "crewmate" ? ` It is stopped when you finish, so its notice reaches you only while you are still working.${wait}` : " When it ends, a notice with its exit code reaches you after your next tool result, or in a new turn once yours is over; do not poll it."; const stop = stopOffered ? ` TaskStop with task_id "${id}" ends it.` : ""; return `Running in the background (ID: ${id}). Output: ${path}.${shown}${life}${stop}` }
-
-function persistedOutput(size: string, path: string, road: string, chars: int, preview: string): string { return `<persisted-output>\nOutput of ${size}, too large to carry whole. Full output saved to: ${path} (${road})\n\nPreview (head + tail, ~${chars} chars):\n${preview}\n</persisted-output>` }
-
 function largeToolResult(size: string, cutWords: string, path: string, road: string, chars: int, preview: string): string { return `<persisted-output>\nOutput of ${size}, too large to carry whole${cutWords == "" ? "" : ` (${cutWords})`}. Full output saved to: ${path} (${road})\n\nPreview (head + tail, ~${chars} chars):\n${preview}\n</persisted-output>` }
-
-function fullOutputSaved(path: string, road: string, preview: string): string { return `Full output saved to: ${path} (${road})\n\n${preview}` }
-
-const SHELL_ENDED_UNREAD = "The shell ended before it read this command, so nothing ran. A file the shell reads when it starts can end it or hand it to another program: BASH_ENV names such a file."
 
 function shellDirectoryIsNow(now: string, gone: string): string { return `The shell's directory is now ${now}: ${gone} no longer exists.` }
 
@@ -338,8 +302,6 @@ function settledStop(code: int, interrupted: bool): string { return interrupted 
 const STOP_UNSETTLED = " The kill was issued but the process had not settled within the grace window; it may still be terminating."
 
 function alreadyFinished(id: string, command: string, ended: string, code: int, coded: bool, at: string, path: string): string { const exit = coded ? ` (exit code ${code})` : ""; const where = path != "" ? `; its output file is ${path} \u{2014} read it directly` : "; no output file was retained"; return `Task ${id} (${command}) had already ${ended}${exit} at ${at}; nothing was stopped${where}` }
-
-const NOT_STARTED = "the shell did not start"
 
 
 
@@ -3309,10 +3271,6 @@ function structuredFailedPermissive(failed: string, issues: string): string { re
 function outputSchemaInvalid(error: string): string { return `output_schema is not a valid JSON Schema: ${error}` }
 
 function browserShotInlined(diskKb: int, inlineKb: int): string { return ` (inlined copy downscaled to the image budget: ${diskKb}KB on disk, ~${inlineKb}KB inlined)` }
-function sessionEnvScrubbed(names: string[]): string { return `[session env scrubbed: ${names.join(", ")} \u{2014} Mercury's own stamps, not the operator's; inherit_session_env: true keeps them]` }
-function sessionEnvScrubbedShort(names: string[]): string { return `[session env scrubbed: ${names.join(", ")}]` }
-function outputNotKept(why: string): string { return `[the full output could not be kept for reading (${why}); only the excerpt above is shown \u{2014} send the output to a file to read all of it]` }
-function errorOutputNotKept(why: string): string { return `[the full error output could not be kept for reading (${why})]` }
 const OFFERED_RULES_HEAD = "Rule files offered by description (not loaded; Read one when its description fits the work):"
 function attachedInstruction(path: string, globs: string | null, content: string): string { return `Instruction file ${path} (${globs == null ? "it governs its folder" : `it governs files matching ${globs}`}):\n\n${content}` }
 function instructionFileSection(path: string, kind: string, content: string): string { return `Contents of ${path}${kind == "Project" ? " (project instructions, checked into the codebase)" : kind == "Local" ? " (user's private project instructions, not checked in)" : " (user's private global instructions for all projects)"}:\n\n${content}` }

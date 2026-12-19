@@ -40,7 +40,7 @@ function ranCellEarlier(history: dialog.Turn[], language: string): bool {
 
 door function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const input = json.parse<Input>(json.stringify(given)) catch {
-    return dialog.result(use.id, prompts.FIELDS, true)
+    return dialog.result(use.id, prompts.FIELDS, true, grepResultWords.FIELDS.text)
   }
   const leased = filesystem.leaseDenialForProgram(input.code, shellProtectedPaths.inlineScriptWriteTargets(input.code), use.seat)
   if (leased != null) {

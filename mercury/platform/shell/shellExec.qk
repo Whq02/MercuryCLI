@@ -2,9 +2,9 @@ const FRAME_UNREAD = "the shell has not read this command\n"
 
 type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, seat: string, powershell: string | null }
 
-type Prepared = { refused: string, line: string, env: Map<string, string>, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
+type Prepared = { refused: string, modelRefused?: string, line: string, env: Map<string, string>, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
 
-type After = { code: int, lines: string[], pipelineStatus: int[], closingEndedOnOne: bool }
+type After = { code: int, lines: resultText.Pair[], pipelineStatus: int[], closingEndedOnOne: bool }
 
 type Probe = { ok: bool, missing: bool, why: string }
 
@@ -106,16 +106,16 @@ function leaveKeptDirectoryThatFails(seat: string): string | null uses files, sh
   return shellDirectoryIsNow(sessionCwd(seat), whyTheShellLeft(kept, probe))
 }
 
-function askedFolderFails(folder: string, probe: Probe): string {
-  return probe.missing ? `Path "${folder}" does not exist` : probe.why
+function askedFolderFails(folder: string, probe: Probe): resultText.Pair {
+  return probe.missing ? resultText.format(shellResultWords.MISSING_CWD, [["folder", folder]]) : resultBlock.same(probe.why)
 }
 
 function q(word: string): string {
   return shellQuote.quote([word])
 }
 
-function refusedWith(refusal: string, seat: string): Prepared {
-  return { refused: refusal, line: "", env: new Map(), scrubbed: [], folder: "", asked: null, notes: [], built: { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }, preventCwdChanges: false, seat }
+function refusedWith(refusal: resultText.Pair, seat: string): Prepared {
+  return { refused: refusal.today, modelRefused: resultText.changed(refusal.today, refusal.text), line: "", env: new Map(), scrubbed: [], folder: "", asked: null, notes: [], built: { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }, preventCwdChanges: false, seat }
 }
 
 function prepare(command: string, id: string, options: ExecOptions): Prepared uses files, shell, clock, random {
@@ -141,7 +141,7 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   let record: shellRecord.ShellRecord | null = null
   if (pwsh == null) {
     const found = shellRecord.shellRecord() catch (e: shellRecord.NoShell) {
-      return refusedWith(e.message, options.seat)
+      return refusedWith(resultBlock.same(e.message), options.seat)
     }
     record = found
     shellPath = found.path
@@ -156,7 +156,7 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
     const original = sessionCwd(options.seat)
     const back = probeDirectory(original)
     if (!back.ok) {
-      return refusedWith(back.missing ? `The working directory ${why}, and the original startup directory is gone too. Restart Mercury from an existing directory.` : back.why, options.seat)
+      return refusedWith(back.missing ? resultText.format(shellResultWords.LOST_CWD, [["why", why]]) : resultBlock.same(back.why), options.seat)
     }
     writeShellCwd(options.seat, null)
     notes.push(shellDirectoryIsNow(original, why))
@@ -205,7 +205,7 @@ function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded
   }
   if (text != null && text == FRAME_UNREAD) {
     if (!interrupted && !backgrounded) {
-      after.lines.push(prompts.SHELL_ENDED_UNREAD)
+      after.lines.push(shellResultWords.UNREAD)
       if (after.code == 0) {
         after.code = 126
       }
@@ -243,7 +243,7 @@ function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded
   }
   dropped(p.built.cwdFilePath)
   for (const note of p.notes) {
-    after.lines.push(note)
+    after.lines.push(resultBlock.same(note))
   }
   return after
 }

@@ -162,15 +162,15 @@ function sized(path: string): int uses files {
   }
 }
 
-function policyNoticeFor(killedBy: string, timeout: int): string {
+function policyNoticeFor(killedBy: string, timeout: int): resultText.Pair {
   if (killedBy == "size") {
-    return prompts.killedBySize(diskOutput.MAX_TASK_OUTPUT_BYTES_DISPLAY)
+    return resultText.format(shellResultWords.TOO_LARGE, [["display", diskOutput.MAX_TASK_OUTPUT_BYTES_DISPLAY]])
   }
   if (killedBy == "hardcap") {
-    return prompts.killedByHardCap(HARD_CAP_MULTIPLIER, textFormat.formatTimeLimit(timeout))
+    return resultText.format(shellResultWords.DEADLINE, [["multiplier", String(HARD_CAP_MULTIPLIER)], ["limit", textFormat.formatTimeLimit(timeout)]])
   }
   if (killedBy == "timeout") {
-    return prompts.commandTimedOut(textFormat.formatTimeLimit(timeout))
+    return resultText.format(shellResultWords.TOO_LONG, [["limit", textFormat.formatTimeLimit(timeout)]])
   }
-  return ""
+  return resultBlock.same("")
 }

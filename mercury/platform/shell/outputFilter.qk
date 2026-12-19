@@ -120,13 +120,13 @@ function outputFilterFooter(leftOut: OutputFilterLeftOut, rawPath: string | null
   return `[${SHELL_OUTPUT_FILTER_SETTING}: ${what} left out${where}]`
 }
 
-function applyShellOutputFilter(out: string, taskId: string, spilledPath: string | null): string uses files, shell, random {
+function applyShellOutputFilter(out: string, taskId: string, spilledPath: string | null, modelOut?: string): resultText.Pair uses files, shell, random {
   if (!isShellOutputFilterOn() || shellOutput.isImageOutput(out)) {
-    return out
+    return { today: out, text: modelOut ?? out }
   }
   const filtered = filterShellOutput(out)
   if (!filtered.changed) {
-    return out
+    return { today: out, text: modelOut ?? out }
   }
   let rawPath = spilledPath
   if (rawPath == null) {
@@ -138,5 +138,10 @@ function applyShellOutputFilter(out: string, taskId: string, spilledPath: string
       rawPath = null
     }
   }
-  return `${filtered.text}\n${outputFilterFooter(filtered.leftOut, rawPath)}`
+  const today = `${filtered.text}\n${outputFilterFooter(filtered.leftOut, rawPath)}`
+  if (modelOut == null || modelOut == out) {
+    return { today, text: today }
+  }
+  const model = filterShellOutput(modelOut)
+  return { today, text: model.changed ? `${model.text}\n${outputFilterFooter(model.leftOut, rawPath)}` : modelOut }
 }

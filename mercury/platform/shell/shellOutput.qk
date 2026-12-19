@@ -82,9 +82,9 @@ function formatExcerpt(content: string, maxLength: int): string {
   return formatOutput(content, false, maxLength)
 }
 
-function outputBudgetClause(budget: outputLimits.OutputBudget): string | null {
+function outputBudgetClause(budget: outputLimits.OutputBudget): resultText.Pair {
   if (budget.clampedTo == "") {
-    return null
+    return resultBlock.same("")
   }
-  return `[max_output_chars clamped to ${budget.effective} chars (the ${budget.clampedTo})]`
+  return resultText.format(shellResultWords.BUDGET, [["effective", String(budget.effective)], ["bound", budget.clampedTo]])
 }

@@ -12,13 +12,13 @@ door function resetSessionEnvNoticeOnFold(seat: string) {
   shownTo = shownTo.filter(s => s != seat)
 }
 
-function sessionEnvNoticeForResult(scrubbed: string[], commandText: string, seat: string): string {
+function sessionEnvNoticeForResult(scrubbed: string[], commandText: string, seat: string): resultText.Pair {
   if (scrubbed.length == 0) {
-    return ""
+    return resultBlock.same("")
   }
   if (firstNoticeFor(seat)) {
-    return prompts.sessionEnvScrubbed(scrubbed)
+    return resultText.format(shellResultWords.ENV, [["names", scrubbed.join(", ")]])
   }
   const named = scrubbed.filter(name => commandText.includes(name))
-  return named.length == 0 ? "" : prompts.sessionEnvScrubbedShort(named)
+  return named.length == 0 ? resultBlock.same("") : resultText.format(shellResultWords.ENV_SHORT, [["names", named.join(", ")]])
 }

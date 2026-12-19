@@ -16,33 +16,33 @@ function description(): string uses shell {
   return prompts.bashDescription(outputLimits.getMaxOutputLength(), cutOutput.PERSISTED_PREVIEW_CHARS, shellRecord.profileShellWords(record), shellRecord.loginFilesNotCarried() == null)
 }
 
-function validated(given: json.Value, _use: tool.Use): string {
+function validated(given: json.Value, _use: tool.Use): tool.Validation {
   try {
     read(given)
   } catch (e: tools.Refused) {
-    return e.why
+    return e.modelWhy == null ? e.why : { today: e.why, text: e.modelWhy }
   }
   return ""
 }
 
 function read(given: json.Value): Input fails tools.Refused {
   if (given == null || given.kind != "map") {
-    fail tools.Refused { why: prompts.FIELDS }
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
   }
   const args = given.map
   for (const key of args.keys()) {
     if (!["command", "cwd", "timeout", "description", "run_in_background", "inherit_session_env", "max_output_chars"].includes(key)) {
-      fail tools.Refused { why: prompts.FIELDS }
+      fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
     }
   }
   const command = tools.field(args, "command")
   const cwd = args.has("cwd") ? tools.field(args, "cwd") : null
   const refusal = filesPath.controlCharacterPathRefusal(cwd)
   if (refusal != null) {
-    fail tools.Refused { why: refusal }
+    fail tools.Refused { why: refusal, modelWhy: cwd != null && filesPath.hasNulByte(cwd) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
   }
   if (command.trim() == "") {
-    fail tools.Refused { why: prompts.EMPTY_COMMAND_REFUSAL }
+    fail tools.Refused { why: shellResultWords.EMPTY_COMMAND.today, modelWhy: shellResultWords.EMPTY_COMMAND.text }
   }
   return {
     command, cwd, timeout: GrepTool.semanticNumber(args, "timeout"), description: GrepTool.optional(args, "description"),
@@ -181,6 +181,6 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
   try {
     return shellCall.bashCall(use.id, read(given), toolExecution.confined(), use.seat, use.offered, use.model)
   } catch (e: tools.Refused) {
-    return dialog.result(use.id, prompts.toolUseError(e.why), true)
+    return dialog.result(use.id, prompts.toolUseError(e.why), true, e.modelWhy == null ? null : prompts.toolUseError(e.modelWhy))
   }
 }

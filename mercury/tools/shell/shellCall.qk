@@ -5,7 +5,7 @@ const SOFT_TIMEOUT_MS = 30000
 const PROGRESS_BEAT_MS = 1000
 
 type Plan = {
-  id: string, command: string, output: string, folder: string, effective: int, requested: bool, clamp: string, auto: bool, lifetime: string,
+  id: string, command: string, output: string, folder: string, effective: int, requested: bool, clamp: resultText.Pair, auto: bool, lifetime: string,
   stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: int, seat: string, windows: bool, model: string,
   prepared: shellExec.Prepared | null, budget: outputLimits.OutputBudget, scrubbed: string[], web: string
 }
@@ -39,7 +39,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const cap = timeouts.getMaxBashTimeoutMs()
   const asked = input.timeout
   const wanted = asked.given && asked.whole != 0 ? asked.whole : timeouts.getDefaultBashTimeoutMs()
-  const clamp = asked.given && asked.whole > cap ? prompts.timeoutClamped(textFormat.formatTimeLimit(asked.whole), textFormat.formatTimeLimit(cap)) : ""
+  const clamp = asked.given && asked.whole > cap ? resultText.format(shellResultWords.TIMEOUT, [["asked", textFormat.formatTimeLimit(asked.whole)], ["cap", textFormat.formatTimeLimit(cap)]]) : resultBlock.same("")
   const id = taskBase.generateTaskId("b")
   const output = diskOutput.getTaskOutputPath(id)
   let prepared: shellExec.Prepared | null = null
@@ -51,7 +51,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   if (!windows) {
     const ready = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat, powershell: null })
     if (ready.refused != "") {
-      return { ...dialog.result(toolUseId, failure(1, ready.refused, false, "", ""), true), toolUseResult: BashTool.failedValue(1, ready.refused, false) }
+      return resultBlock.refused(toolUseId, 1, { today: ready.refused, text: ready.modelRefused ?? ready.refused })
     }
     prepared = ready
     folder = ready.folder
@@ -87,19 +87,24 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
       state = shellTaskState.glance(id)
     }
     if (shellTask.backgroundTask(id, 0)) {
-      return answered(toolUseId, moved(p, "", false, false, 0), p)
+      return answered(toolUseId, moved(p, "", false, false, 0), p, resultBlock.noNotices())
     }
   }
   return awaited(toolUseId, p)
 }
 
-function answered(toolUseId: string, out: BashTool.Out, p: Plan): dialog.Part {
-  const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat) }
+function answered(toolUseId: string, out: BashTool.Out, p: Plan, notes: resultBlock.Notices, explanation?: resultText.Pair, modelStdout?: string): dialog.Part {
+  const env = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
+  const clamp = out.backgroundTaskId != "" && out.timeoutAutoBackgroundedAfterMs == 0 ? resultBlock.same("") : p.clamp
+  const exitNote = explanation ?? resultBlock.same("")
+  const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: env.today, exitNote: exitNote.today, timeoutClampNotice: clamp.today, outputBudgetNotice: notes.budget.today, outputCopyNotice: notes.copy.today }
   const image = data.isImage ? shellOutput.imageOfOutput(data.stdout) : null
   if (image != null) {
     return { kind: "result", id: toolUseId, text: "", failed: false, images: [image], shellRan: !data.interrupted, toolUseResult: BashTool.outValue(data) }
   }
-  return { ...dialog.result(toolUseId, resultBlock.mapResultToBlock(data), false), statesError: true, shellRan: !data.interrupted, toolUseResult: BashTool.outValue(data) }
+  const cleaned = shellTask.clean(data.stdout)
+  const block = resultBlock.mapResultToBlock(data, { today: cleaned, text: modelStdout == null ? cleaned : shellTask.clean(modelStdout) }, exitNote, clamp, notes, env)
+  return { ...dialog.result(toolUseId, block.today, false, resultText.changed(block.today, block.text)), statesError: true, shellRan: !data.interrupted, toolUseResult: BashTool.outValue(data) }
 }
 
 function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int): BashTool.Out {
@@ -115,7 +120,6 @@ function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int
   out.backgroundOutputIsTail = isTail
   out.backgroundedByUser = byUser
   out.timeoutAutoBackgroundedAfterMs = afterMs
-  out.timeoutClampNotice = afterMs == 0 ? "" : p.clamp
   return out
 }
 
@@ -164,11 +168,11 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
         shellTaskState.stopping(p.id, "timeout")
       } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
         const seen = readOutputSoFar(p.output, p.budget.effective)
-        return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p)
+        return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p, resultBlock.noNotices())
       }
     } else if (backgroundRequest.requested(p.id)) {
       if (shellTask.backgroundTask(p.id, 0)) {
-        return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p)
+        return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p, resultBlock.noNotices())
       }
     } else if (crew.halted(p.seat)) {
       shellTaskState.stopping(p.id, "interrupt")
@@ -196,17 +200,6 @@ function readOutputSoFar(path: string, cap: int): Seen uses files, shell {
 function cutWordsFor(seat: string): string {
   const cut = turnCut.turnCutOf(crew.haltReason(seat))
   return turnCut.holderLeftOf(cut) != null ? turnCut.turnCutResultText(cut, "") : turnCut.turnCutLine(cut, false)
-}
-
-function failure(code: int, text: string, windowed: bool, notice: string, cut: string): string {
-  const headline = prompts.shellCommandFailed(cut != "" ? 0 : code)
-  const combined = [headline, cut, text, notice].filter(part => part != "").join("\n").trim()
-  if (combined.length <= cutOutput.ERROR_SPILL_THRESHOLD_CHARS || windowed) {
-    return prompts.toolUseError(combined)
-  }
-  let o = cutOutput.options(cutOutput.ERROR_SPILL_THRESHOLD_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
-  o.noun = "error output"
-  return prompts.toolUseError(cutOutput.cut(combined, o).text)
 }
 
 type Kept = { path: string, why: string }
@@ -262,12 +255,12 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
       shellExec.afterTheCommand(prepared, 1, true, false)
     }
     dropped(p.output)
-    return { ...dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false, "", ""), true), toolUseResult: BashTool.failedValue(1, prompts.NOT_STARTED, false) }
+    return resultBlock.refused(toolUseId, 1, shellResultWords.NOT_STARTED)
   }
   let code = task.code
-  let own: string[] = []
+  let own: resultText.Pair[] = []
   const policy = shellProcess.policyNoticeFor(task.killedBy, p.effective)
-  if (policy != "") {
+  if (policy.today != "") {
     own.push(policy)
   }
   if (prepared != null) {
@@ -295,46 +288,47 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     }
   } catch (e: NotFound | Denied) {
   }
-  let out = `${stdout.trimEnd()}\n`
-  for (const note of own) {
-    out += `${note}\n`
-  }
+  const explainExit = own.length == 0 && task.killedBy != "interrupt"
   const login = shellRecord.loginFilesLineOnce(p.seat == "" ? "main" : p.seat)
   if (login != null) {
-    out += `${login}\n`
+    own.push(resultBlock.same(login))
   }
   if (task.killedBy == "timeout") {
-    out += `${prompts.SLEEP_TIMEOUT_WHY}\n`
+    own.push(shellResultWords.SLEEP)
   }
   if (boxLock.commandNamesBoxLock(p.command)) {
     boxLock.refreshBoxReading()
   }
   const boxLine = boxLock.boxLockLineForCommand(p.command, stdout, p.folder)
   if (boxLine != null) {
-    out += `${boxLine}\n`
+    own.push(resultBlock.same(boxLine))
   }
   const interrupted = task.killedBy == "interrupt"
   const read = commandSemantics.interpretCommandResult(p.command, code, p.windows)
-  if (read.isError) {
-    out += `\n${commandSemantics.exitLine(code, own.length == 0 && !interrupted, !p.windows)}`
-  }
+  const last = read.isError ? `\n${commandSemantics.exitLine(code, explainExit, !p.windows)}` : ""
+  const first = `${stdout.trimEnd()}\n`
+  const suffix = own.map(n => `${n.today}\n`).join("")
+  const alternate = own.map(n => `${n.text}\n`).join("")
   const redactor = redactSecrets.createShellResultRedactor()
-  out = outputFilter.applyShellOutputFilter(redactSecrets.redactShellResult(redactor, out), p.id, spilled ? p.output : null)
+  const original = redactSecrets.redactShellResult(redactor, first + suffix + last)
+  const adapted = alternate == suffix ? null : redactSecrets.redactShellResult(redactor, first + alternate + last)
+  const filtered = outputFilter.applyShellOutputFilter(original, p.id, spilled ? p.output : null, adapted)
+  const out = filtered.today
   const windowed = !spilled
-  const clause = shellOutput.outputBudgetClause(p.budget) ?? ""
+  const clause = shellOutput.outputBudgetClause(p.budget)
   let persistedPath = ""
   let persistedSize = 0
-  let copyNotice = ""
+  let copyNotice = resultBlock.same("")
   if (spilled) {
     const kept = scratchCopy(p.output, size, p.id, redactor, p.web)
     persistedPath = kept.path
     persistedSize = (size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size) + p.web.length
-    copyNotice = kept.why == "" ? "" : prompts.outputNotKept(kept.why)
+    copyNotice = resultBlock.copyNotice(kept.why, false)
   } else if (read.isError && !interrupted && p.web.length + out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
     const kept = scratchWrite(p.web + out, p.id)
     persistedPath = kept.path
     persistedSize = p.web.length + out.length
-    copyNotice = kept.why == "" ? "" : prompts.errorOutputNotKept(kept.why)
+    copyNotice = resultBlock.copyNotice(kept.why, true)
   }
   let image: string | null = null
   if (!read.isError && shellOutput.isImageOutput(shellOutput.stripEmptyLines(out))) {
@@ -348,19 +342,10 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   dropped(p.output)
   if (read.isError) {
     const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
-    let thrown = out
-    if (p.budget.requested != null) {
-      thrown = windowed ? shellOutput.formatOutput(out, false, p.budget.effective) : shellOutput.formatExcerpt(out, p.budget.effective)
-    } else if (persistedPath != "") {
-      let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
-      o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
-      o.totalBytes = persistedSize
-      o.noun = "error output"
-      o.path = persistedPath
-      thrown = prompts.fullOutputSaved(persistedPath, cutOutput.readFileCall(persistedPath, { bytes: persistedSize }), cutOutput.cut(out, o).text)
-    }
-    const text = [p.web + thrown, clause, copyNotice].filter(part => part != "").join("\n")
-    return { ...dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : ""), true), shellRan: !interrupted, toolUseResult: BashTool.failedValue(code, text, interrupted, persistedPath) }
+    const thrown = resultBlock.failedOutput(filtered, p.budget, windowed, persistedPath, persistedSize)
+    const text = resultBlock.join([{ today: p.web + thrown.today, text: p.web + thrown.text }, clause, copyNotice], "\n")
+    const part = resultBlock.failure(toolUseId, code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : "")
+    return { ...part, shellRan: !interrupted, toolUseResult: BashTool.failedValue(code, text.today, interrupted, persistedPath) }
   }
   let result = BashTool.blank()
   result.isImage = image != null
@@ -369,13 +354,10 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   result.interrupted = interrupted
   result.returnCodeInterpretation = read.message
   result.noOutputExpected = BashTool.isSilentCommand(p.command)
-  result.exitNote = code != 0 && read.message != "" ? prompts.exitNote(read.message, code) : ""
-  result.timeoutClampNotice = p.clamp
-  result.outputBudgetNotice = windowed ? clause : ""
   if (persistedPath != "") {
     result.persistedOutputPath = persistedPath
     result.persistedOutputSize = persistedSize
   }
-  result.outputCopyNotice = copyNotice
-  return answered(toolUseId, result, p)
+  const modelStdout = filtered.text == out || image != null ? null : p.web + shellOutput.formatOutput(shellOutput.stripEmptyLines(filtered.text), spilled, p.budget.effective)
+  return answered(toolUseId, result, p, { budget: windowed ? clause : resultBlock.same(""), copy: copyNotice }, read.note, modelStdout)
 }
