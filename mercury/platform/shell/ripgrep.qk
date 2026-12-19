@@ -417,7 +417,7 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
       continue
     }
     stack[top].at = frame.at + 1
-    const entry = frame.entries[frame.at]
+    const entry = frame.entries[frame.entries.length - 1 - frame.at]
     if (entry.kind != "file" && entry.kind != "folder") {
       continue
     }
