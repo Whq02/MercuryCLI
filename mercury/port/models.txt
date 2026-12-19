@@ -243,7 +243,7 @@ src/models/roads/zai/zaiCallModel.ts -> mercury/models/roads/zai/zaiCallModel.qk
 src/models/roads/zai/zaiKeyPlan.ts -> mercury/models/roads/zai/zaiCatalogue.qk (folded)
 src/models/roads/zai/zaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/zai/zaiClient.ts -> mercury/models/roads/zai/zaiClient.qk (business codes and UTC+8 reset) and mercury/wires/completions.qk (stream). Z.AI 1113 is a billing wall, not a retry: https://docs.z.ai/api-reference/api-code, 2026-12-19.
-src/models/roads/zai/zaiCodec.ts -> mercury/wires/completions.qk (folded)
+src/models/roads/zai/zaiCodec.ts -> mercury/wires/completions.qk (folded) (The reply accepts the object in https://docs.z.ai/openapi.json and the string in https://docs.z.ai/guides/capabilities/function-calling, 2026-12-19.)
 src/models/roads/mediaLimits.ts -> mercury/models/roads/mediaLimits.qk
 src/models/roads/zen/zenCallModel.ts -> mercury/models/roads/zen/zenCallModel.qk
 src/models/roads/zen/zenAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
@@ -740,7 +740,7 @@ src/models/roads/account-slots/xai.ts -> mercury/models/roads/account-slots/acco
 src/models/roads/account-slots/zai.ts -> mercury/models/roads/account-slots/accountSlotsZai.qk
 src/models/roads/account-slots/devin.ts -> mercury/models/roads/account-slots/accountSlotsDevin.qk
 src/models/roads/account-slots/local.ts -> mercury/models/roads/account-slots/accountSlotsLocal.qk
-src/models/roads/openaicompat/chat-call-model/faults.ts -> mercury/models/roads/openaicompat/chat-call-model/compatFaults.qk (apiErrorMessage and overflowOf are the reply's fault in withRetry and compatChatCallModel.worded)
+src/models/roads/openaicompat/chat-call-model/faults.ts -> mercury/models/roads/openaicompat/chat-call-model/compatFaults.qk (apiErrorMessage and overflowOf are the reply's fault in withRetry and compatChatCallModel.worded) (Z.AI plan limits: 1308–1311 and 1313–1321. https://docs.z.ai/api-reference/api-code, 2026-12-19)
 src/models/roads/openai/openaiSocketTransport.ts -> mercury/models/roads/openai/openaiSocketTransport.qk (the road is ridden from transport/driver.qk when prepareTurn puts the socket word on an API-key turn under routing.openai.transport=websocket, openaiSocketRoadChosen being prepareTurn's so the driver's file stays small; the held socket is websocket.park/resume'd and its idle close and rotation are judged when it is next taken; the chained input is checked against the reply as the next turn will replay it; a first-byte or idle silence is the driver's own fault, and the handshake offers no permessage-deflate)
 src/models/local-setup/setupList.ts -> mercury/models/local-setup/setupList.qk (the reads take no abort signal: a list closed while one runs drops its answer)
 src/models/facts/modelLookup.ts -> mercury/models/facts/modelLookup.qk (the pages are providerModelPage(provider))

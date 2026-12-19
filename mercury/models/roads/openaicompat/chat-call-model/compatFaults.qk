@@ -25,7 +25,7 @@ function zaiCodeClass(code: int): string | null {
   if (code == 1113) {
     return "billing_error"
   }
-  if (code == 1302 || code == 1305) {
+  if (code == 1302 || code == 1305 || (code >= 1308 && code <= 1311) || (code >= 1313 && code <= 1321)) {
     return "rate_limit"
   }
   if (code == 1211 || code == 1301) {
@@ -95,6 +95,8 @@ function compatFaultToTypedError(fault: dialog.Fault): string {
   if (fault.classification != null) {
     return fault.classification
   }
+  if (fault.kind == "auth") return "authentication_failed"
+  if (fault.kind == "rate_limit" && fault.code == "openrouter_in_flight_budget") return "rate_limit"
   const code = fault.code ?? ""
   const word = vendorWordClass(code)
   if (word == "authentication_failed" || word == "billing_error" || word == "rate_limit") {

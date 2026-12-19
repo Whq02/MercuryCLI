@@ -912,6 +912,13 @@ function finish(state: Stream): dialog.Reply {
   return reply
 }
 
+function completeArguments(call: json.Value, family: string): string | null {
+  const given = wirecore.at(wirecore.at(call, "function"), "arguments")
+  if (given != null && given.kind == "string") return given.string
+  if (family == "zai" && given != null && given.kind == "map") return json.stringify(given)
+  return null
+}
+
 function finite(mut state: Stream, text: string, family: string): dialog.Event[] {
   let out: dialog.Event[] = []
   if (state.done) {
@@ -944,8 +951,8 @@ function finite(mut state: Stream, text: string, family: string): dialog.Event[]
   sound = sound && (words == null || words.kind == "string" || words.kind == "list") && (calls == null || calls.kind == "list")
   for (const call of wirecore.list(message, "tool_calls")) {
     const called = wirecore.at(call, "function")
-    const given = wirecore.at(called, "arguments")
-    sound = sound && wirecore.text(call, "id") != "" && wirecore.text(call, "type") == "function" && wirecore.text(called, "name") != "" && given != null && given.kind == "string"
+    const given = completeArguments(call, family)
+    sound = sound && wirecore.text(call, "id") != "" && wirecore.text(call, "type") == "function" && wirecore.text(called, "name") != "" && given != null
   }
   if (!sound) {
     return failed(state, out, "protocol")
@@ -968,7 +975,7 @@ function finite(mut state: Stream, text: string, family: string): dialog.Event[]
   for (const call of wirecore.list(message, "tool_calls")) {
     const called = wirecore.at(call, "function")
     const slot = state.calls.length
-    const given = wirecore.text(called, "arguments")
+    const given = completeArguments(call, family) ?? ""
     state.calls.push({ id: wirecore.text(call, "id"), name: wirecore.text(called, "name"), pieces: [given], extraContent: callExtra(call, family) })
     out.push(wirecore.event("call_start", slot, wirecore.text(call, "id"), wirecore.text(called, "name"), ""))
     if (given != "") {
