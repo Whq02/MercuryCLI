@@ -40,6 +40,7 @@ type Facts = {
   selected: bool,
   editor: string,
   strip: string,
+  wayBack: bool,
   deck: bool,
 }
 
@@ -131,6 +132,14 @@ function create(): Composer {
   }
 }
 
+function wayBack(): bool uses files, shell {
+  const read = settings.getInitialSettings() catch {
+    return true
+  }
+  const set = wirecore.at(wirecore.at(read, "context"), "wayBack")
+  return set == null || set.kind != "bool" || set.bool
+}
+
 function facts(state: AppStateStore.AppState): Facts uses files, shell {
   const composerCrewmate = useCrewmateView.useComposerCrewmate(state)
   const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
@@ -176,6 +185,7 @@ function facts(state: AppStateStore.AppState): Facts uses files, shell {
     selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != "",
     editor: state.homeFacts.editor,
     strip: state.strip,
+    wayBack: wayBack(),
     deck: state.deck,
   }
 }
