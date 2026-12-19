@@ -123,11 +123,11 @@ src/platform/health/sections.ts -> mercury/platform/health/healthSections.qk
 src/platform/health/sections/identity.ts -> mercury/platform/health/sections/healthIdentity.qk (NotYet inside)
 src/platform/health/sections/git.ts -> mercury/platform/health/sections/healthGit.qk
 src/platform/health/sections/crew.ts -> mercury/platform/health/sections/healthCrew.qk (NotYet inside)
-src/platform/health/sections/crew/home.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside)
-src/platform/health/sections/memory.ts -> mercury/platform/health/sections/healthMemory.qk (NotYet inside)
-src/platform/health/sections/settings.ts -> mercury/platform/health/sections/healthSettings.qk (NotYet inside)
-src/platform/health/sections/settings/sources.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside)
-src/platform/health/sections/settings/model.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside)
+src/platform/health/sections/crew/home.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
+src/platform/health/sections/memory.ts -> mercury/platform/health/sections/healthMemory.qk
+src/platform/health/sections/settings.ts -> mercury/platform/health/sections/healthSettings.qk
+src/platform/health/sections/settings/sources.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
+src/platform/health/sections/settings/model.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
 src/platform/health/sections/auth.ts -> mercury/platform/health/sections/healthAuth.qk (NotYet inside)
 src/platform/health/sections/interface.ts -> mercury/platform/health/sections/healthInterface.qk (NotYet inside)
 src/platform/health/sections/runtime.ts -> mercury/platform/health/sections/healthRuntime.qk (NotYet inside)
@@ -361,9 +361,8 @@ src/platform/update-channel/signingTrust.ts -> mercury/platform/update-channel/s
 src/platform/network/signInResultSlot.ts -> mercury/platform/network/signInResultSlot.qk (each request is answered on its own connection; a second callback while the code is being exchanged waits for the exchange and reads late, where today's reads in progress)
 src/platform/environment/agyLaunchRoots.ts -> mercury/platform/environment/agyLaunchRoots.qk (the roots are read once, at the first call, where today's reads them in preflight)
 src/platform/substrate/pidLock.ts -> mercury/platform/substrate/pidLock.qk (a lock's holder records only EPERM for a refusal: the files door names no other errno; a holder's start is read with ps where today's reads a Windows process too)
-src/platform/health/sections/crew/appends.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside)
+src/platform/health/sections/crew/appends.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
 src/platform/substrate/bootBeacon.ts -> mercury/platform/substrate/bootBeacon.qk (the enter screen is the boot face the binary draws: an attempt is stamped when it hands over and cleared when the chat opens; the warning names no MERCURY_SPLASH=off, as no splash runs before the binary)
-src/platform/health/sections/crew/boot.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: invocation-trace waits for observability/invocationTrace)
 src/platform/environment/env.ts -> mercury/platform/environment/environmentEnv.qk (globalConfigFileIn and getGlobalMercuryFile folded into platform/config/globalConfig.qk; arch and nodeVersion name node's own process)
 src/platform/substrate/storeRecovery.ts -> mercury/platform/substrate/storeRecovery.qk
 src/platform/substrate/recoveryOrchestrator.ts -> mercury/platform/substrate/recoveryOrchestrator.qk (the run journal stays null as in today's; a screen reads getBootRecovery when it draws, so there are no listeners; the pass runs whole at boot where today's stops waiting after 3 s)
@@ -375,8 +374,8 @@ src/platform/substrate/groupCommit.ts -> not needed: it batches the writes made 
 src/platform/substrate/serialGeneration.ts -> not needed: it coalesces async commits on node's event loop; here a commit runs whole in the call that makes it
 src/platform/update-channel/quietUpdateNotice.ts -> mercury/platform/update-channel/quietUpdateNotice.qk (the silent check is held by the channel's own request limits, not a 20 s ceiling of its own; a profile's shared versions folder waits on profiles)
 src/platform/update-channel/nixInstallRoot.ts -> not needed: it recognises today's node bundle in a nix store, and ours ships no nix package
-src/platform/health/sections/settings/prompt.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside: instruction-profile, request-context and memory-lifecycle wait)
-src/platform/health/sections/crew/crewmates.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: permission-posture, agent-definitions, seats, swarm and spawn-switches wait)
+src/platform/health/sections/settings/prompt.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
+src/platform/health/sections/crew/crewmates.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
 src/platform/health/sections/crew/daemon.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: a live daemon's sign-in view waits for daemon/session-seat/signInView)
 src/platform/secure-storage/index.ts -> not needed: the secrets door is the credential store here (secrets.get, set and remove, one named secret a field, so removing one field keeps the rest and a failed read is secrets.Denied at the caller)
 src/platform/secure-storage/types.ts -> not needed: the secrets door's get, set and remove are the store's whole interface
