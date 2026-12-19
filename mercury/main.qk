@@ -101,7 +101,7 @@ function stampEntrypoint(argv: string[]) uses shell, screen {
   noteEntrypointStamped()
   const at = argv.indexOf("mcp")
   const nonInteractive = argv.includes("run") || !screen.isTerminal()
-  shell.setenv("MERCURY_ENTRYPOINT", at >= 0 && argv[at + 1] == "serve" ? "mcp" : nonInteractive ? "headless" : "cli")
+  shell.setenv("MERCURY_ENTRYPOINT", at >= 0 && at + 1 < argv.length && argv[at + 1] == "serve" ? "mcp" : nonInteractive ? "headless" : "cli")
 }
 
 function missingExtensions(given: Map<string, string[]>): string uses files {
