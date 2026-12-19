@@ -75,7 +75,7 @@ function details(produced: string): json.Value {
   return { kind: "map", map }
 }
 
-function write(filePath: string, given: string, use: tool.Use, input: json.Value): Written uses files, network, clock, shell, screen, random fails Refusal {
+function write(filePath: string, given: string, use: tool.Use, input: json.Value): Written uses files, network, clock, shell, screen, random, secrets fails Refusal {
   const startedAt = clock.now()
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
@@ -87,18 +87,26 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
       fail Refusal { message: e.message }
     }
   }
-  const expandedPath = filesPath.expandPath(filePath, cwd)
-  validatePath(filePath, expandedPath)
-  tools.parents(paths.dirname(filesPath.style(), expandedPath))
-  fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
+  const remote = target.isRemotePath(filePath) ? remoteWrite.open("Write", filePath, input, use) : null catch (e: remoteWrite.Refused) {
+    fail Refusal { message: e.message }
+  }
+  const expandedPath = remote == null ? filesPath.expandPath(filePath, cwd) : remote.path
   let fileExists = true
   let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
-  try {
-    meta = syncFileRead.readFileSyncWithMetadata(expandedPath)
-  } catch (e: files.NotFound) {
-    fileExists = false
-  } catch (e: syncFileRead.NotARegularFile) {
-    fail Refusal { message: prompts.notRegularFile(e.path, e.kind) }
+  if (remote != null) {
+    fileExists = remote.found != null
+    meta = remote.meta
+  } else {
+    validatePath(filePath, expandedPath)
+    tools.parents(paths.dirname(filesPath.style(), expandedPath))
+    fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
+    try {
+      meta = syncFileRead.readFileSyncWithMetadata(expandedPath)
+    } catch (e: files.NotFound) {
+      fileExists = false
+    } catch (e: syncFileRead.NotARegularFile) {
+      fail Refusal { message: prompts.notRegularFile(e.path, e.kind) }
+    }
   }
   const hadBom = meta.rawContent.startsWith("\u{feff}")
   const rawBody = hadBom ? meta.rawContent.slice(3) : meta.rawContent
@@ -111,7 +119,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     }
   }
   const shaped = fileExists && rawBody != "" ? shapeToExistingFile(rawBody, content, meta.lineEndings) : content
-  const wantsBom = hadBom || (filesFile.needsPowerShellBom(expandedPath) && meta.encoding == "utf8")
+  const wantsBom = hadBom || (remote == null && filesFile.needsPowerShellBom(expandedPath) && meta.encoding == "utf8")
   const producedContent = wantsBom && !shaped.startsWith("\u{feff}") ? `\u{feff}${shaped}` : shaped
   if (meta.encoding == "utf8" && !utf8.valid(producedContent)) {
     fail Refusal { message: prompts.NOT_UTF8_RESULT }
@@ -128,7 +136,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     const entry = fileStateCache.get(seat, expandedPath)
     const fullRead = entry != null && !entry.isPartialView && fileFacts.isFullReadEntry(entry) && entry.content == fileFacts.splitLeadingBom(meta.content)
     if (!seenLines.wholeFileSeen(seat, expandedPath, meta.content)) {
-      if (entry != null && !entry.isPartialView && files.stat(expandedPath).modified / 1000000 > entry.timestamp && !fullRead) {
+      if (entry != null && !entry.isPartialView && remote == null && files.stat(expandedPath).modified / 1000000 > entry.timestamp && !fullRead) {
         fail Refusal { message: otherSession.modifiedSinceReadMessage() }
       }
       if (!fullRead) {
@@ -136,17 +144,29 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
       }
     }
   }
-  filesFile.writeTextContent(expandedPath, shaped, meta.encoding, "LF", hadBom)
-  const writtenContent = shaped.split("\r\n").join("\n")
-  const writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, meta.encoding == "utf16le" ? filesFile.encodeUtf16le(producedContent) : producedContent)
+  let writtenContent = shaped.split("\r\n").join("\n")
+  let writtenGeneration: string | null = null
+  let writtenAt = 0
+  if (remote != null) {
+    const finished = remoteWrite.commit(remote, shaped, hadBom) catch (e: remoteWrite.Refused) {
+      fail Refusal { message: e.message }
+    }
+    writtenAt = finished.mtimeMs
+    writtenContent = finished.finalContent
+    writtenGeneration = finished.generation
+  } else {
+    filesFile.writeTextContent(expandedPath, shaped, meta.encoding, "LF", hadBom)
+    writtenAt = files.stat(expandedPath).modified / 1000000
+    writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, meta.encoding == "utf16le" ? filesFile.encodeUtf16le(producedContent) : producedContent)
+  }
   if (writtenGeneration != null) {
     seenLines.recordWholeFileSeen(seat, expandedPath, writtenGeneration, writtenContent)
   }
-  fileStateCache.set(seat, expandedPath, fileStateCache.held(writtenContent, files.stat(expandedPath).modified / 1000000, null, null, false, false))
+  fileStateCache.set(seat, expandedPath, fileStateCache.held(writtenContent, writtenAt, null, null, false, false))
   if (!target.isRemotePath(expandedPath)) {
     nestedInstructions.trigger(seat, expandedPath)
   }
-  const parseError = parseCheck.checkIntroducedParseError(expandedPath, fileExists ? meta.content : null, writtenContent, !target.isRemotePath(expandedPath) && lspActor.wrote(expandedPath, fileExists ? meta.content : null, writtenContent, seat))
+  const parseError = remote != null ? null : parseCheck.checkIntroducedParseError(expandedPath, fileExists ? meta.content : null, writtenContent, !target.isRemotePath(expandedPath) && lspActor.wrote(expandedPath, fileExists ? meta.content : null, writtenContent, seat))
   const head = fileExists ? prompts.writeUpdated(expandedPath) : prompts.writeCreated(expandedPath)
   const text = `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})${parseError == null ? "" : `\n${parseError}`}`
   if (!fileExists) {
@@ -157,7 +177,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
   return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content), parseError), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [expandedPath], evidence: `overwrote ${expandedPath} (${given.length} bytes)`, startedAt, completedAt: clock.now(), details: details(producedContent) } }
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
   try {
     const written = write(text(given, "file_path"), text(given, "content"), use, given)
     return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result, effect: written.effect }
@@ -168,6 +188,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
 
 function validateInput(given: json.Value, use: tool.Use): string uses network, files, shell, random, clock, screen {
   const filePath = text(given, "file_path")
+  if (target.isRemotePath(filePath)) return remoteWrite.validation(filePath, "Writing to")
   const cwd = filesCwd.getCwd(use.seat)
   try {
     const structured = target.isRemotePath(filePath) ? null : sqliteTargetPreview.parseStructuredWriteTarget(filePath, cwd)

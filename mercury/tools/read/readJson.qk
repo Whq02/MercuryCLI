@@ -7,7 +7,7 @@ type QueryFailed = { message: string }
 
 type ReadQueryResult = { content: string, numLines: int, readSource: bool }
 
-type Request = { target: readQueryTarget.ReadQueryTarget, input: readSchema.Input, seat: string, model: string, cwd: string, limits: fileReadLimits.FileReadingLimits }
+type Request = { target: readQueryTarget.ReadQueryTarget, input: readSchema.Input, seat: string, model: string, cwd: string, limits: fileReadLimits.FileReadingLimits, use?: tool.Use }
 
 function version(stats: files.Stat): string {
   return `s${stats.size}:m${millis(stats.modified)}:c${millis(stats.changed)}:i${stats.inode}:d${stats.device}`
@@ -123,7 +123,7 @@ function queryIn(request: Request, directory: string, offset: int, requestedLimi
   const target = request.target
   const params = target.parameters
   const limits = request.limits
-  const source = jsonQuerySource.withJsonQuerySource({ source: target.source, directory, cwd: request.cwd, seat: request.seat, model: request.model })
+  const source = jsonQuerySource.withJsonQuerySource({ source: target.source, directory, cwd: request.cwd, seat: request.seat, model: request.model, use: request.use })
   const stats = statOf(source.path)
   if (stats.kind == "folder" || !admitted(source.path, source.name)) {
     return { content: "", numLines: 0, readSource: true }

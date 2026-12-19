@@ -1,6 +1,6 @@
-function withReadViewSource(request: readJson.Request, source: string, additional: bool): string uses files, shell, random fails readJson.QueryFailed {
+function withReadViewSource(request: readJson.Request, source: string, additional: bool): string uses files, shell, random, network, screen, secrets, clock fails readJson.QueryFailed {
   if (target.isRemotePath(source)) {
-    fail readJson.QueryFailed { message: prompts.notBuiltYet("a view of a file on another machine (platform/remote-files/bridge remoteCopy)") }
+    return remoteCopy(source, request.use)
   }
   const local = filesPath.expandPath(source, request.cwd)
   let input: Map<string, json.Value> = new Map()
@@ -14,4 +14,14 @@ function withReadViewSource(request: readJson.Request, source: string, additiona
     fail readJson.QueryFailed { message: regularFile.notAFileRefusal(source, regularFile.notAFileKind(stats)) }
   }
   return local
+}
+
+function remoteCopy(source: string, use: tool.Use | null): string uses files, shell, clock, random, network, screen, secrets fails readJson.QueryFailed {
+  try {
+    const far = remoteRead.resolve(source, remoteRead.remoteAsk({ file_path: source }, use))
+    if (far.kind != "file") fail readJson.QueryFailed { message: `${source} is not a file.` }
+    return bridge.remoteCopyFile(far.path)
+  } catch (e: textLane.Failed | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
+    fail readJson.QueryFailed { message: e.message }
+  }
 }

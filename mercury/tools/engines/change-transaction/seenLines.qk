@@ -127,6 +127,7 @@ function generationOf(stats: files.Stat): string {
 }
 
 function fileGeneration(path: string): string | null uses files {
+  if (target.isRemotePath(path)) return target.remoteGeneration(path)
   const ide = ideToolBridge.ideFileGeneration(path)
   if (ide != null) {
     return ide

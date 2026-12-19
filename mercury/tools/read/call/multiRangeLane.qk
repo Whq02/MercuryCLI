@@ -1,11 +1,12 @@
 type Displayed = { start: int, content: string }
 
 function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
-  if (readSource.utf16be(resolvedPath)) {
+  const remote = target.isRemotePath(resolvedPath)
+  if (!remote && readSource.utf16be(resolvedPath)) {
     fail textLane.Failed { message: prompts.UTF16_BE_REFUSAL }
   }
-  const stats = files.stat(resolvedPath)
-  const head = files.part(resolvedPath, 0, 2)
+  const stats = remote ? null : files.stat(resolvedPath)
+  const head = remote ? "" : files.part(resolvedPath, 0, 2)
   const wide = head.length == 2 && head.charCodeAt(0) == 255 && head.charCodeAt(1) == 254
   let allTails = true
   for (const r of parsedRanges) {
@@ -13,12 +14,15 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
       allTails = false
     }
   }
-  const useFastReverse = stats.size > 2097152 && allTails && !wide
-  const wholeLines = stats.size <= declared.maxSizeBytes ? -1 : 0
-  const mtimeMs = stats.modified / 1000000
+  const useFastReverse = stats != null && stats.size > 2097152 && allTails && !wide
+  const wholeLines = stats != null && stats.size <= declared.maxSizeBytes ? -1 : 0
+  let mtimeMs = stats == null ? 0 : stats.modified / 1000000
   let counted: readFileInRange.ReadFileRangeResult | null = null
   try {
-    if (!useFastReverse) {
+    if (remote) {
+      counted = remoteRead.range(resolvedPath, 0, 0, -1)
+      mtimeMs = counted.mtimeMs
+    } else if (!useFastReverse) {
       counted = readFileInRange.readFileInRange(resolvedPath, 0, wholeLines, -1)
     }
   } catch (e: readFileInRange.FileTooLarge) {
@@ -48,7 +52,10 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     } else {
       lineOffset = sel.kind == "tail" ? math.max(0, totalLines - sel.count) : math.max(0, sel.start - 1)
       const maxLines = sel.kind == "tail" ? sel.count : sel.limit >= 0 ? sel.limit : namesRead.MAX_LINES_TO_READ
-      if (lines != null && counted != null) {
+      if (remote) {
+        slice = remoteRead.range(resolvedPath, lineOffset, maxLines, -1)
+        if (seenLines.fileGeneration(resolvedPath) != generation) fail textLane.Failed { message: `${resolvedPath} changed on the remote machine while it was being read; Read it again.` }
+      } else if (lines != null && counted != null) {
         const content = lines.slice(lineOffset, lineOffset + maxLines).join("\n")
         slice = { ...counted, content, lineCount: math.max(0, math.min(lines.length, lineOffset + maxLines) - lineOffset), readBytes: content.length }
       } else {

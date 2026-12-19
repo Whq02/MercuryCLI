@@ -11,12 +11,21 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   let lineOffset = rawOffset != null && rawOffset > 0 ? rawOffset - 1 : 0
   let maxLines = input.limit ?? (reach == null ? namesRead.MAX_LINES_TO_READ : reach.lines)
   const maxBytes = input.limit == null ? (reach == null ? declared.maxSizeBytes : reach.bytes) : -1
-  if (readSource.utf16be(resolvedPath)) {
+  const remote = target.isRemotePath(resolvedPath)
+  if (!remote && readSource.utf16be(resolvedPath)) {
     fail Failed { message: prompts.UTF16_BE_REFUSAL }
   }
   let range: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs: 0, endsWithNewline: false }
   try {
-    if (ideToolBridge.ideReadTextAvailable()) {
+    if (remote) {
+      if (rawOffset != null && rawOffset < 0) {
+        const tailCount = 0 - rawOffset
+        const counted = remoteRead.range(resolvedPath, 0, 0, -1)
+        lineOffset = max(0, readSource.realLineTotal(counted) - tailCount)
+        maxLines = min(input.limit ?? tailCount, tailCount)
+      }
+      range = remoteRead.range(resolvedPath, lineOffset, maxLines, rawOffset != null && rawOffset < 0 ? -1 : maxBytes)
+    } else if (ideToolBridge.ideReadTextAvailable()) {
       try {
         if (rawOffset != null && rawOffset < 0) {
           const tailCount = 0 - rawOffset
