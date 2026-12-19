@@ -355,17 +355,28 @@ function coalesceAdjacentUsers(history: dialog.Turn[]): dialog.Turn[] {
 }
 
 function holdsImage(turn: dialog.Turn): bool {
-  return turn.role == "user" && turn.parts.some(part => part.kind == "image" || (part.kind == "result" && (part.images ?? []).length > 0))
+  return turn.role == "user" && turn.parts.some(part => part.kind == "image" || (part.kind == "result" && ((part.images ?? []).length > 0 || (part.blocks ?? []).some(block => block.kind == "image"))))
 }
 
 function withoutImages(part: dialog.Part): dialog.Part {
-  if (part.kind == "image") {
-    return dialog.text(attachmentWords.ELIDED.text)
+  const elided = attachmentWords.ELIDED.text
+  if (part.kind == "image") return dialog.text(elided)
+  if (part.kind != "result") return part
+  const blocks = part.blocks ?? []
+  if (blocks.some(block => block.kind == "image")) {
+    let visible: dialog.Block[] = []
+    let text = ""
+    for (const block of blocks) {
+      const words = block.kind == "image" ? elided : block.modelText ?? (block.text == part.text ? part.modelText ?? block.text : block.text)
+      visible.push({ kind: "text", text: words })
+      text += words
+    }
+    return { ...part, images: null, blocks: visible, text, modelText: null }
   }
-  if (part.kind == "result" && (part.images ?? []).length > 0) {
-    return { ...part, images: null, text: part.text == "" ? attachmentWords.ELIDED.text : `${part.text}\n${attachmentWords.ELIDED.text}` }
-  }
-  return part
+  const images = part.images ?? []
+  if (images.length == 0) return part
+  const text = (part.modelText ?? part.text) + elided.repeat(images.length)
+  return { ...part, images: null, text, modelText: null }
 }
 
 function stripImagesRefusedByStamp(history: dialog.Turn[]): dialog.Turn[] {

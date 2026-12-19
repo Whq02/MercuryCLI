@@ -837,6 +837,8 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (turns[i].apiError == true) {
       out.push(",\"apiError\":true")
     }
+    const refusedMedia = turns[i].mediaRefusal
+    if (refusedMedia != null) out.push(`,"mediaRefusal":${json.stringify(refusedMedia)}`)
     const imageSidePx = turns[i].imageSidePx
     if (imageSidePx != null) out.push(`,"imageSidePx":${imageSidePx}`)
     const errorClass = turns[i].error
