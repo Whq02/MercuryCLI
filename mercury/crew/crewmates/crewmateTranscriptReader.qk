@@ -40,10 +40,13 @@ function turnsOf(text: string): dialog.Turn[] {
   let history: dialog.Turn[] = []
   for (const line of text.split("\n")) {
     if (line != "") {
-      const turn = json.parse<dialog.Turn>(line) catch {
+      const value = json.parse(line) catch {
         continue
       }
-      history.push(turn)
+      const turn = transcriptUsage.turn(value)
+      if (turn != null) {
+        history.push(turn)
+      }
     }
   }
   return history
