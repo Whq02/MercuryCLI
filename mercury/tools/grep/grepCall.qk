@@ -719,7 +719,7 @@ function holdVisibleMatches(pageItems: string[], shownRows: string[], rawFiles: 
     const text = rest.slice(colon + 1)
     const omitted = text == ripgrep.OMITTED_MATCHING_LINE || text == ripgrep.OMITTED_CONTEXT_LINE
     const shownLine: seenLines.ShownLine = omitted ? { row: 0, line: lineNum, visibleChars: 0 } : { row: 0, line: lineNum }
-    seenLines.holdShownRows({ toolUseId: use.id }, use.seat, { path: file, generation, rows: [shownRows[index]], lines: [shownLine] })
+    seenLines.holdShownRows({ toolUseId: use.id, calledByProgram: use.program != null }, use.seat, { path: file, generation, rows: [shownRows[index]], lines: [shownLine] })
   }
 }
 

@@ -1,6 +1,6 @@
 const MAX_RANGES_PER_READ = 32
 
-type Input = { file_path: string, ocr: bool, lossless: bool, offset: int | null, limit: int | null, ranges: string[], pages: string, scale: float | null, crop: int[], outline: bool, line_anchors: bool }
+type Input = { calledByProgram?: bool, file_path: string, ocr: bool, lossless: bool, offset: int | null, limit: int | null, ranges: string[], pages: string, scale: float | null, crop: int[], outline: bool, line_anchors: bool }
 
 type OverCapNote = { tokens: int, maxTokens: int, nextOffset: int, nextLimit: int, room: bool }
 

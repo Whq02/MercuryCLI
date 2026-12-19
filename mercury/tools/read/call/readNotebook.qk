@@ -16,7 +16,7 @@ function readNotebookLane(resolvedPath: string, keyPath: string, input: readSche
     fail textLane.Failed { message: prompts.maxTokensExceeded(tokens, declared.maxTokens, prompts.notebookOverCap(prompts.notebookSliceRemedy(keyPath))) }
   }
   const modified = files.stat(resolvedPath).modified / 1000000
-  fileStateCache.set(seat, keyPath, fileStateCache.held(content, modified, input.offset ?? 0, input.limit, false, false))
+  fileStateCache.put(seat, keyPath, fileStateCache.held(content, modified, input.offset ?? 0, input.limit, false, false), input.calledByProgram == true)
   if (!target.isRemotePath(keyPath)) {
     nestedInstructions.trigger(seat, keyPath)
   }

@@ -139,7 +139,7 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
   return invokeWith(part, seat, allowed, target, model, offered, history, null, "")
 }
 
-function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   for (const t of all()) {
@@ -151,17 +151,17 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
         }
         const validate = t.validateInput
         if (validate != null) {
-          const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history })
+          const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history, program })
           if (invalid != "") {
             return dialog.result(part.id, cut(prompts.toolUseError(invalid)), true)
           }
         }
         const seen = observable(t.name, checked.value, seat)
-        const refused = guardRefusal(part, seen, seat, offered, history)
+        const refused = program != null ? null : guardRefusal(part, seen, seat, offered, history)
         if (refused != null) {
           return refused
         }
-        return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, given, { id: part.id, seat, allowed, target, model, offered, history }, keeps, changed))
+        return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, given, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
       } catch (e: json.BadJson) {
         return dialog.result(part.id, prompts.unreadable(e.at), true)
       }
@@ -193,7 +193,7 @@ function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: 
   if (reading.behavior == "deny") {
     return dialog.result(part.id, prompts.toolUseError(reading.message), true)
   }
-  if (offeredInput.isChangedInput(given, asked)) {
+  if (use.program == null && offeredInput.isChangedInput(given, asked)) {
     const refused = guardRefusal(part, reading.input, use.seat, use.offered, use.history)
     if (refused != null) {
       return refused
@@ -228,6 +228,9 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use, keeps: ((given: 
     return dialog.result(use.id, cut(prompts.toolUseError(leased.message)), true)
   }
   if (decision.behavior != "allow") {
+    if (use.program != null) {
+      bridgeProgress.denied(use.id)
+    }
     return dialog.result(use.id, cut(prompts.toolUseError(toolExecution.refusalWords(t, given, decision))), true)
   }
   const final = decision.updatedInput ?? given
@@ -235,7 +238,7 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use, keeps: ((given: 
     return dialog.result(use.id, cut(prompts.toolUseError(changed)), true)
   }
   effectObserver.observeToolStart({ owner: resolveOwner.processOwnerForLane(use.seat), toolName: t.name, toolUseId: use.id })
-  if (!processBashCommand.isOperatorCall(use.id)) {
+  if (use.program == null && !processBashCommand.isOperatorCall(use.id)) {
     runnerRows.running(crew.parentCall(use.seat), use.id, clock.now())
   }
   crewmateWatch.toolBegan(use.seat, t.name, clock.now())

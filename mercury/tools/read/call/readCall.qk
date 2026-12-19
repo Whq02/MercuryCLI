@@ -103,10 +103,11 @@ function validated(given: json.Value, seat: string): string uses files, shell {
   return ""
 }
 
-function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], id?: string): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], id?: string, byProgram: bool = false): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   let granted: fileReadLimits.FileReadingLimits | null = null
   let request = input(given)
+  request.calledByProgram = byProgram
   let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)
   if (query != null && query.parameters.get("view") == "raw") {
     request = { ...request, file_path: query.source, offset: request.offset ?? 1 }
@@ -174,7 +175,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   } catch (e: NotFound | Denied) {
   }
   const entry = fileStateCache.shown(seat, fullFilePath)
-  if (unchanged(entry, request, fullFilePath)) {
+  if (request.calledByProgram != true && unchanged(entry, request, fullFilePath)) {
     const anchor = entry != null && entry.offset == 0 && entry.limit == null && lineAnchors.changeTransactionEnabled() ? snapshotAnchor.mintFileAnchor(entry.content) : ""
     return { type: "file_unchanged", filePath: fullFilePath, anchor }
   }
