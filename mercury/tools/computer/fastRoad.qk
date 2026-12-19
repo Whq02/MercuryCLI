@@ -6,7 +6,7 @@ type HeldTarget = { element: desktopDriver.DesktopTreeElement, index: int, of: i
 
 type TargetPick = { kind: "element", element: desktopDriver.DesktopTreeElement, index: int } | { kind: "refusal", refusal: resultText.Pair, held: HeldTarget | null }
 
-type TargetPointPick = { kind: "point", point: desktopDriver.DesktopPoint } | { kind: "refusal", refusal: resultText.Pair, held: HeldTarget | null }
+type TargetPointPick = { kind: "point", point: desktopDriver.DesktopPoint, element: desktopDriver.DesktopTreeElement } | { kind: "refusal", refusal: resultText.Pair, held: HeldTarget | null }
 
 type ScreenFacts = { displays: desktopDriver.DesktopDisplay[], spanning: bool }
 
@@ -35,7 +35,13 @@ const WHITESPACE = regex.compile("\\s", "")
 const EDGE_MARGIN_PT = 2.0
 
 function normalized(value: string): string {
-  return regex.replace(SPACES, value, " ").trim().toLowerCase()
+  for (let i = 0; i < value.length; i += 1) {
+    const byte = value.charCodeAt(i)
+    if (byte <= 32 || byte >= 127) {
+      return regex.replace(SPACES, value, " ").trim().toLowerCase()
+    }
+  }
+  return value.toLowerCase()
 }
 
 function treeWalkOf(tree: desktopDriver.DesktopTree, limits: desktopDriver.DesktopTreeLimits, started: int): TreeWalk uses clock {
@@ -55,32 +61,41 @@ function walkStopWords(tree: desktopDriver.DesktopTree, walk: TreeWalk): string 
   return `${bound} \u{b7} walk: ${walk.elements} elements, depth ${walk.deepest}, ${walk.ms} ms`
 }
 
-function roleMatches(role: string, wanted: string): bool {
-  const asked = normalized(wanted)
+function roleMatches(role: string, asked: string): bool {
   if (normalized(role) == asked) {
     return true
+  }
+  if (!role.includes(" (")) {
+    return false
   }
   const subrole = regex.find(SUBROLE, role, 0)
   return subrole != null && (normalized(regex.group(subrole, role, 1) ?? "") == asked || normalized(regex.group(subrole, role, 2) ?? "") == asked)
 }
 
-function elementMatches(element: desktopDriver.DesktopTreeElement, target: ElementTarget): bool {
-  const role = target.role
+type MatchTerms = { role: string | null, name: string | null, text: string | null }
+
+function elementMatches(element: desktopDriver.DesktopTreeElement, terms: MatchTerms): bool {
+  const role = terms.role
   if (role != null && !roleMatches(element.role, role)) {
     return false
   }
-  const name = target.name
-  if (name != null && normalized(element.title ?? element.value ?? "") != normalized(name)) {
+  const name = terms.name
+  if (name != null && normalized(element.title ?? element.value ?? "") != name) {
     return false
   }
-  const text = target.text
-  return text == null || normalized(`${element.title ?? ""} ${element.value ?? ""}`).includes(normalized(text))
+  const text = terms.text
+  return text == null || normalized(`${element.title ?? ""} ${element.value ?? ""}`).includes(text)
 }
 
 function targetMatchIndices(tree: desktopDriver.DesktopTree, target: ElementTarget): int[] {
+  const terms: MatchTerms = {
+    role: target.role == null ? null : normalized(target.role),
+    name: target.name == null ? null : normalized(target.name),
+    text: target.text == null ? null : normalized(target.text),
+  }
   let found: int[] = []
   for (let index = 0; index < tree.elements.length; index += 1) {
-    if (elementMatches(tree.elements[index], target)) {
+    if (elementMatches(tree.elements[index], terms)) {
       found.push(index)
     }
   }
@@ -183,24 +198,35 @@ function nearestByText(tree: desktopDriver.DesktopTree, target: ElementTarget): 
   return ranked.slice(0, 3).map(item => item.element)
 }
 
+function matchIndex(tree: desktopDriver.DesktopTree, matches: int[], nth: int | null): int {
+  if (nth != null) {
+    return nth >= 1 && nth <= matches.length ? matches[nth - 1] : -1
+  }
+  if (matches.length <= 1) {
+    return matches.length == 1 ? matches[0] : -1
+  }
+  const first = matches[0]
+  if (!regex.test(INTERACTIVE_TARGET, tree.elements[first].role)) {
+    return -1
+  }
+  const depth = tree.elements[first].depth
+  for (let i = first + 1; i <= matches[matches.length - 1]; i += 1) {
+    if (tree.elements[i].depth <= depth) {
+      return -1
+    }
+  }
+  for (let i = 1; i < matches.length; i += 1) {
+    if (regex.test(INTERACTIVE_TARGET, tree.elements[matches[i]].role)) {
+      return -1
+    }
+  }
+  return first
+}
+
 function targetElement(tree: desktopDriver.DesktopTree, target: ElementTarget, map: desktopSession.ScreenMap | null, walk: TreeWalk | null): TargetPick {
   const matches = targetMatchIndices(tree, target)
-  let interactive: int[] = []
-  for (const index of matches) {
-    if (regex.test(INTERACTIVE_TARGET, tree.elements[index].role)) {
-      interactive.push(index)
-    }
-  }
-  const start = interactive.length == 1 ? interactive[0] : -1
-  let end = start + 1
-  if (start >= 0) {
-    while (end < tree.elements.length && tree.elements[end].depth > tree.elements[start].depth) {
-      end += 1
-    }
-  }
-  const ownsMatches = start >= 0 && matches.every(index => index >= start && index < end)
   const nth = target.nth
-  const selected = nth != null ? (nth >= 1 && nth <= matches.length ? matches[nth - 1] : -1) : matches.length == 1 ? matches[0] : ownsMatches ? start : -1
+  const selected = matchIndex(tree, matches, nth)
   if (selected < 0) {
     if (matches.length > 0) {
       const which = nth == null ? " (ambiguous)" : `; nth ${nth} is outside them`
@@ -234,7 +260,7 @@ function targetPoint(tree: desktopDriver.DesktopTree, target: ElementTarget, map
   if (frame == null || !stripFrame(frame)) {
     return { kind: "refusal", refusal: resultText.format(computerResultWords.STALE_TARGET, [["target", metaComputer.targetWords(target)]]), held: null }
   }
-  return { kind: "point", point: { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 } }
+  return { kind: "point", element: pick.element, point: { x: frame.x + frame.width / 2.0, y: frame.y + frame.height / 2.0 } }
 }
 
 function finiteFrame(frame: desktopDriver.DesktopBounds): bool {

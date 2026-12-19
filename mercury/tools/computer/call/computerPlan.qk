@@ -273,20 +273,14 @@ function scrollClippedEnds(driver: desktopDriver.DesktopDriver, input: computerS
       if (point.kind == "refusal") {
         return computerResult.join(["drag refused after the scroll: ", point.refusal])
       }
-      const element = fastRoad.targetElement(tree, selector, map, null)
-      const still = element.kind == "refusal" ? null : fastRoad.clippedWords(tree, element.element, front.bounds, plan.screens)
+      const still = fastRoad.clippedWords(tree, point.element, front.bounds, plan.screens)
       if (still != null) {
         return `drag refused: the two ends are not in view together after scrolling (${metaComputer.targetWords(selector)}: ${bare(still)}) \u{2014} scroll first or drag in steps`
       }
       if (field == "point") {
         plan.point = point.point
-        if (element.kind == "element") {
-          plan.element = element.element
-          const elementFrame = element.element.frame
-          if (elementFrame != null) {
-            plan.observe = elementFrame
-          }
-        }
+        plan.element = point.element
+        plan.observe = point.element.frame ?? plan.observe
       } else {
         plan.target = point.point
       }
@@ -437,25 +431,18 @@ function resolveActTargets(driver: desktopDriver.DesktopDriver, input: computerS
       }
       return field == "point" ? computerWords.heldTargetWords(input.action, owner, front, whole, selector, held, walk, map) : computerWords.heldFarEndWords(whole, selector, held, walk)
     }
-    const element = fastRoad.targetElement(whole, selector, map, null)
-    if (element.kind == "element") {
-      const clipped = scrollsInto ? fastRoad.clippedWords(whole, element.element, front.bounds, plan.screens) : null
-      if (clipped != null) {
-        if (elementSight(element.element) == "challenge") {
-          plan.captcha = "challenge"
-        }
-        plan.clipped.push({ field: field == "point" ? "point" : "target", element: element.element, words: clipped, label: metaComputer.targetWords(selector) })
+    const element = point.element
+    const clipped = scrollsInto ? fastRoad.clippedWords(whole, element, front.bounds, plan.screens) : null
+    if (clipped != null) {
+      if (elementSight(element) == "challenge") {
+        plan.captcha = "challenge"
       }
+      plan.clipped.push({ field: field == "point" ? "point" : "target", element, words: clipped, label: metaComputer.targetWords(selector) })
     }
     if (field == "point") {
       plan.point = point.point
-      if (element.kind == "element") {
-        plan.element = element.element
-        const frame = element.element.frame
-        if (frame != null) {
-          plan.observe = frame
-        }
-      }
+      plan.element = element
+      plan.observe = element.frame ?? plan.observe
     } else {
       plan.target = point.point
     }
