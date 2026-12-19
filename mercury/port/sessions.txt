@@ -30,7 +30,7 @@ src/sessions/mneme/mnemeBuffer.ts -> mercury/sessions/mneme/mnemeBuffer.qk
 src/sessions/mneme/mnemeSecretGuard.ts -> mercury/sessions/mneme/mnemeSecretGuard.qk
 src/sessions/mneme/memoryPinIntent.ts -> mercury/sessions/mneme/memoryPinIntent.qk
 src/sessions/mneme/mnemeRetrieval.ts -> mercury/sessions/mneme/mnemeRetrieval.qk (the grep over pages and pending rows; the catalogue and recent rows come with consolidation)
-src/sessions/mneme/mnemeLookup.ts -> mercury/sessions/mneme/mnemeLookup.qk (word ranking: BM25 with recency, fused with the pattern hits; the semantic index and the learned signal ranking wait for the embedding pack)
+src/sessions/mneme/mnemeLookup.ts -> mercury/sessions/mneme/mnemeLookup.qk (the semantic hits, their tie groups and the automatic memory's semantic admission are today's and read nothing until mnemeIndex has an engine; the last 16 queries' scores are kept for the index file's stamp, where today's keeps them per index read)
 src/sessions/mneme/mnemeFootnotes.ts -> mercury/sessions/mneme/mnemeFootnotes.qk
 src/sessions/mneme/ledgerPointers.ts -> mercury/sessions/mneme/ledgerPointers.qk
 src/sessions/mneme/memoryVerbs.ts -> mercury/sessions/mneme/memoryVerbs.qk (retain, recall, read; correct and the judge come with Correct)
@@ -40,7 +40,7 @@ src/sessions/mneme/mnemePolarity.ts -> mercury/sessions/mneme/mnemePolarity.qk
 src/tools/memory/MemoryTools.ts -> mercury/tools/memory/MemoryTools.qk (Retain and Recall; Correct, Reflect and the rule card next)
 src/tools/memory/calls.ts -> mercury/tools/memory/MemoryTools.qk (folded)
 src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk
-src/sessions/mneme/entryKnapsack.ts -> mercury/sessions/mneme/entryKnapsack.qk (the # Memory at start section; the meaning channel and stale marks wait for the embedding pack and memoryRefs)
+src/sessions/mneme/entryKnapsack.ts -> mercury/sessions/mneme/entryKnapsack.qk (the # Memory at start section; the meaning channel reads nothing until mnemeIndex has an engine; stale marks wait for memoryRefs)
 src/sessions/mneme/entryState.ts -> mercury/sessions/mneme/entryState.qk
 src/sessions/memory-shapes/memoryFileDetection.ts -> mercury/sessions/memory-shapes/memoryFileDetection.qk (ours' and today's homes both count as memory)
 src/sessions/transcripts/builtInCommands.ts -> mercury/sessions/transcripts/builtInCommands.qk
@@ -83,7 +83,7 @@ src/sessions/instructions/projectInstructionWriter.ts -> mercury/sessions/instru
 src/sessions/notices/unreadLedger.ts -> mercury/sessions/notices/unreadLedger.qk
 src/sessions/mneme/mnemeSimilarity.ts -> mercury/sessions/mneme/mnemeSimilarity.qk
 src/sessions/transcripts/transcriptEntries.ts -> mercury/sessions/transcripts/transcriptEntries.qk (SessionListing, compareSessionListings, sortSessionListings; the record entry shapes live in transcriptMessages.qk)
-src/sessions/mneme/mnemeConsolidate.ts -> mercury/sessions/mneme/mnemeConsolidate.qk (no semantic index to refresh after a batch: the embedding pack is not in ours)
+src/sessions/mneme/mnemeConsolidate.ts -> mercury/sessions/mneme/mnemeConsolidate.qk
 src/sessions/project-intel-pins/contracts.ts -> mercury/sessions/project-intel-pins/projectIntelContracts.qk
 src/sessions/project-intel-pins/pins.ts -> mercury/sessions/project-intel-pins/pins.qk
 src/sessions/project-intel/snapshot.ts -> mercury/sessions/project-intel/projectSnapshot.qk
@@ -150,7 +150,7 @@ src/sessions/branches/branchManifest.ts -> mercury/sessions/branches/branchManif
 src/sessions/instructions/effectiveSize.ts -> mercury/sessions/instructions/effectiveSize.qk (measured again each time the instruction files are read afresh, by a generation instructionFiles keeps)
 src/sessions/resume/conversationRecovery.ts -> mercury/sessions/resume/conversationRecovery.qk (loadConversationForResume is open: the turn journal read back, a branch session completed when the record's last row is another session's; deserializeMessages and the interrupted-turn read are here; the invoked skills of the record's fold attachments are taken up again; the live turn fold is engine/connector/daemon/daemonTranscript.rowFactsOf; the bound prefix the record carries is restored; the read ledger is rebuilt in engine/run/requestContextPlan)
 src/sessions/mneme/mnemeRerank.ts -> mercury/sessions/mneme/mnemeRerank.qk
-src/sessions/mneme/mnemeSignalRanking.ts -> mercury/sessions/mneme/mnemeSignalRanking.qk (no semantic order to fuse beside it until the embedding index is here)
+src/sessions/mneme/mnemeSignalRanking.ts -> mercury/sessions/mneme/mnemeSignalRanking.qk (the extra orderings carry their tie groups as a map, where today's passes a function)
 src/sessions/mneme/memorySwitchTurn.ts -> mercury/sessions/mneme/memorySwitchTurn.qk
 src/sessions/mneme/paths.ts -> mercury/sessions/mneme/mnemePaths.qk (paths is the library's name; hasMnemeHomeOverride and isMnemePath have no reader)
 src/sessions/mneme/types.ts -> mercury/sessions/mneme/ledger.qk (folded: Engine, Handoff and Entry; LiveSession has no reader)
@@ -160,4 +160,4 @@ src/sessions/mneme/mnemeLinks.ts -> mercury/sessions/mneme/mnemeLinks.qk
 src/sessions/mneme/handoffAsk.ts -> mercury/commands/handoff/handoffCommand.qk (folded: the ask, the re-ask, the cap and the notices; noteGivenLine is sessions/mneme/lineage.qk's) (NotYet inside: the ask's 120 s budget, which needs a deadline a request carries)
 src/sessions/mneme/mnemeMeshPage.ts -> mercury/sessions/mneme/mnemeMeshPage.qk
 src/sessions/mneme/embedModels.ts -> mercury/sessions/mneme/embedModels.qk (the lock's five rows are written in; readiness is word match only, naming the embedding engine that is not built; today's vendored and pack-side model folders are not here, the models folder is ~/.quicksilver/models/embed; downloadEmbedModel is platform/network/pinnedDownload)
-src/sessions/mneme/mnemeIndex.ts -> mercury/sessions/mneme/mnemeIndex.qk (no embedding engine is built: the engine reads off with its note, a build is not built and says why, and searchEmbedIndex and appendFactToEmbedIndex wait on it; the index file, its freshness and the facts it covers are today's)
+src/sessions/mneme/mnemeIndex.ts -> mercury/sessions/mneme/mnemeIndex.qk (NotYet inside: embedTexts, the one call into an embedding engine, so the engine reads off with its note and search, build and append answer as today's does without the pack; the engine's load and idle unload are the engine's own; a second build of one folder while one runs answers 'index building…', where today's shares the running build's outcome)

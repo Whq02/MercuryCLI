@@ -115,7 +115,9 @@ function checkEmbedModel(pin: EmbedModelPin, dir: string | null = null, digest: 
     return { state: "mismatch", path, note: `${row.file} is ${size} bytes on disk, the lock pins ${row.bytes}` }
   }
   if (digest) {
-    const actual = files.digest(path)
+    const actual = files.digest(path) catch {
+      return { state: "mismatch", path, note: `${path} could not be read` }
+    }
     if (actual != row.sha256) {
       return { state: "mismatch", path, note: `${row.file} does not match the lock digest (expected ${row.sha256.slice(0, 12)}\u{2026}, got ${actual.slice(0, 12)}\u{2026})` }
     }

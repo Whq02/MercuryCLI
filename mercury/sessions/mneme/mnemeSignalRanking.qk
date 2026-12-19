@@ -1,3 +1,5 @@
+type ExtraOrdering = { order: string[], keys: Map<string, string> }
+
 function resortTies(ranking: string[], keys: Map<string, string>, preference: Map<string, int>): string[] {
   let order = ranking.slice(0)
   let start = 0
@@ -19,11 +21,11 @@ function resortTies(ranking: string[], keys: Map<string, string>, preference: Ma
   return order
 }
 
-function fuseSignalRanking(rankings: string[][], scored: mnemeRerank.SignalCandidate[], dir: string): string[] uses files, shell, clock, random {
-  const baseline = mnemeLookup.fuseRankings(rankings)
+function fuseSignalRanking(rankings: string[][], scored: mnemeRerank.SignalCandidate[], dir: string, extra: ExtraOrdering[], refineUntrained: (order: string[]) => string[]): string[] uses files, shell, clock, random {
+  const baseline = mnemeLookup.fuseRankings(rankings.concat(extra.map(one => one.order)))
   const learned = mnemeRerank.signalRanking(scored.filter(hit => baseline.includes(hit.id)), dir)
   if (learned == null) {
-    return baseline
+    return refineUntrained(baseline)
   }
   const pinned = scored.filter(hit => hit.features.pinned).map(hit => hit.id)
   let preference: Map<string, int> = new Map()
@@ -37,6 +39,15 @@ function fuseSignalRanking(rankings: string[][], scored: mnemeRerank.SignalCandi
     }
   }
   let tied = rankings.map(ranking => resortTies(ranking, keys, preference))
+  for (const one of extra) {
+    let own: Map<string, string> = new Map()
+    for (const [id, key] of one.keys) {
+      if (!pinned.includes(id) && preference.has(id)) {
+        own.set(id, key)
+      }
+    }
+    tied.push(resortTies(one.order, own, preference))
+  }
   tied.push(learned)
   return mnemeRerank.preservePinnedOrder(baseline, mnemeLookup.fuseRankings(tied), pinned)
 }
