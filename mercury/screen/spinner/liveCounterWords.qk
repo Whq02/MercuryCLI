@@ -72,3 +72,18 @@ function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
   const waiting = liveCounterPhaseOf(l.mode) == "waiting" || (l.mode == "thinking" && l.first == 0 && total == 0)
   return { count, clock: formatDuration(max(0, now - l.began)), phase: waiting ? "waiting for the first token" : liveCounterPhaseOf(l.mode) }
 }
+
+function liveCounterLine(words: LiveCounterWords, budget: int, separator: string, otps: int): string {
+  const ladder = [[words.clock, words.count, otps >= 1 ? `~${otps} tok/s` : ""], [words.clock, words.count], [words.clock]]
+  for (const rung of ladder) {
+    const parts = rung.filter(segment => segment != "")
+    if (parts.length == 0) {
+      continue
+    }
+    const line = parts.join(separator)
+    if (wrap.width(line) <= budget) {
+      return line
+    }
+  }
+  return ""
+}
