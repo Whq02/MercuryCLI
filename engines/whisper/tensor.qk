@@ -1,0 +1,98 @@
+failure ModelFault { reason: string }
+type Tensor = { data: int, rows: int, cols: int, owned: bool }
+type Model = { file: int, size: int, tensors: Map<string, Tensor>, vocabulary: string[], filters: int, dim: int, heads: int, layers: int, frames: int, text: int, classes: int, eot: int, sot: int, firstTime: int }
+
+door function free(tensors: Map<string, Tensor>) uses shell {
+  for (const row of tensors.values()) {
+    if (row.owned) { system.release(row.data) }
+  }
+}
+
+door function read(ptr: int, size: int): Model uses shell fails ModelFault {
+  if (size < 56 || system.word(ptr, 4) != 1734831468 || system.word(ptr + 44, 4) % 1000 != 9) {
+    fail ModelFault { reason: "expected a q5_1 whisper model" }
+  }
+  const classes = system.word(ptr + 4, 4)
+  const frames = system.word(ptr + 8, 4)
+  const dim = system.word(ptr + 12, 4)
+  const heads = system.word(ptr + 16, 4)
+  const layers = system.word(ptr + 20, 4)
+  const text = system.word(ptr + 24, 4)
+  if (system.word(ptr + 48, 4) != 80 || system.word(ptr + 52, 4) != 201 || dim != system.word(ptr + 28, 4) || heads != system.word(ptr + 32, 4) || layers != system.word(ptr + 36, 4) || heads * 64 != dim || frames != 1500 || classes != 51864) {
+    fail ModelFault { reason: "unrecognised whisper dimensions" }
+  }
+  let at = 56 + 80 * 201 * 4
+  if (size - at < 4) { fail ModelFault { reason: "truncated filters" } }
+  const tokens = system.word(ptr + at, 4)
+  at += 4
+  let vocabulary: string[] = []
+  for (let id = 0; id < tokens; id += 1) {
+    if (size - at < 4) { fail ModelFault { reason: "truncated vocabulary" } }
+    const len = system.word(ptr + at, 4)
+    at += 4
+    if (len > size - at) { fail ModelFault { reason: "truncated token" } }
+    vocabulary.push(system.read(ptr + at, len))
+    at += len
+  }
+  let tensors: Map<string, Tensor> = new Map()
+  try {
+    while (at < size) {
+      if (size - at < 12) { fail ModelFault { reason: "truncated tensor header" } }
+      const rank = system.word(ptr + at, 4)
+      const length = system.word(ptr + at + 4, 4)
+      const kind = system.word(ptr + at + 8, 4)
+      at += 12
+      if (rank < 1 || rank > 3 || (kind != 0 && kind != 1 && kind != 7) || rank * 4 + length > size - at) {
+        fail ModelFault { reason: `invalid tensor header at ${at}` }
+      }
+      let rows = 1
+      let cols = 1
+      for (let i = 0; i < rank; i += 1) {
+        const d = system.word(ptr + at, 4)
+        if (d == 0 || d > size / cols) { fail ModelFault { reason: "invalid tensor shape" } }
+        if (rank > 1 && i == rank - 1) { rows = d } else { cols *= d }
+        at += 4
+      }
+      const key = system.read(ptr + at, length)
+      at += length
+      const count = rows * cols
+      const extent = kind == 7 ? count / 32 * 24 : count * (kind == 1 ? 2 : 4)
+      if (extent > size - at || tensors.has(key) || (kind == 7 && cols % 32 != 0)) {
+        fail ModelFault { reason: `invalid tensor ${key}` }
+      }
+      let data = ptr + at
+      if (kind != 0) {
+        data = system.memory(4 * count)
+        if (kind == 7) { system.expandQ5(ptr + at, data, count) } else { system.expandHalf(ptr + at, data, count) }
+      }
+      tensors.set(key, { data, rows, cols, owned: kind != 0 })
+      at += extent
+    }
+  } catch (e: ModelFault) {
+    free(tensors)
+    fail e
+  }
+  return { file: ptr, size, tensors, vocabulary, filters: ptr + 56, dim, heads, layers, frames, text, classes, eot: tokens - 1, sot: tokens, firstTime: classes - frames - 1 }
+}
+
+door function load(path: string): Model uses files, shell fails ModelFault {
+  const info = files.stat(path) catch { fail ModelFault { reason: `cannot read ${path}` } }
+  const size = info.size
+  const ptr = system.mapFile(path, size)
+  if (ptr == 0) { fail ModelFault { reason: `could not map ${path}` } }
+  return read(ptr, size) catch (e: ModelFault) {
+    system.unmap(ptr, size)
+    fail e
+  }
+}
+
+door function release(model: Model) uses shell {
+  free(model.tensors)
+  system.unmap(model.file, model.size)
+}
+
+function weight(model: Model, key: string): int fails ModelFault {
+  const row = model.tensors.get(key)
+  if (row == null) { fail ModelFault { reason: `missing ${key}` } }
+  return row.data
+}

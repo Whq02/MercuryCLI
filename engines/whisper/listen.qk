@@ -1,0 +1,44 @@
+let meters: Map<string, int> = new Map()
+
+door function note(name: string, elapsed: int) {
+  meters.set(name, (meters.get(name) ?? 0) + elapsed)
+}
+
+door function times(): Map<string, int> {
+  const r = meters
+  meters = new Map()
+  return r
+}
+
+function main(args: string[]): int uses files, shell, screen, clock {
+  if (args.length < 2) { return 1 }
+  const started = clock.now()
+  const model = tensor.load(args[0]) catch (e: tensor.ModelFault) {
+    screen.error(e.reason)
+    return 1
+  }
+  const p = acoustic.plan()
+  const blocked = recognizer.banned(model)
+  const state = speechnet.allocate(model)
+  const loadMs = clock.now() - started
+  let rc = 0
+  for (const path of args.slice(1)) {
+    const bytes = files.read(path) catch { screen.error(path); rc = 1; break }
+    const clip = wav.readWav(bytes)
+    if (!clip.ok) { screen.error(clip.reason); rc = 1; break }
+    const before = clock.now()
+    const result = recognizer.decode(model, state, p, blocked, clip.pcm) catch (e: tensor.ModelFault) {
+      screen.error(e.reason)
+      rc = 1
+      break
+    }
+    const ms = clock.now() - before
+    const parts = path.split("/")
+    const name = parts[parts.length - 1]
+    screen.print(json.stringify({ times: times(), id: name.split(".")[0], name, loadMs, ms, wallMs: [ms], text: result.text, timedSegments: result.timedSegments }))
+  }
+  speechnet.release(state)
+  acoustic.release(p)
+  tensor.release(model)
+  return rc
+}

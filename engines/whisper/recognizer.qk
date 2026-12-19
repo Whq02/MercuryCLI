@@ -1,0 +1,130 @@
+type Segment = { text: string, startMs: int, endMs: int }
+type Result = { text: string, timedSegments: Segment[] }
+type Choice = { id: int, logprob: float, noise: float }
+
+const NON_SPEECH = ["\"","#","(",")","*","+","/",":",";","<","=",">","@","[","\\","]","^","_","\u{60}","{","|","}","~","\u{300c}","\u{300d}","\u{300e}","\u{300f}","<<",">>","<<<",">>>","--","---","-(","-[","('","(\"","((","))","(((",")))","[[","]]","{{","}}","\u{266a}\u{266a}","\u{266a}\u{266a}\u{266a}","\u{2669}","\u{266a}","\u{266b}","\u{266c}","\u{266d}","\u{266e}","\u{266f}"," \""," #"," ("," )"," *"," +"," /"," :"," ;"," <"," ="," >"," @"," ["," \\"," ]"," ^"," _"," \u{60}"," {"," |"," }"," ~"," \u{300c}"," \u{300d}"," \u{300e}"," \u{300f}"," <<"," >>"," <<<"," >>>"," --"," ---"," -("," -["," ('"," (\""," (("," ))"," ((("," )))"," [["," ]]"," {{"," }}"," \u{266a}\u{266a}"," \u{266a}\u{266a}\u{266a}"," \u{2669}"," \u{266a}"," \u{266b}"," \u{266c}"," \u{266d}"," \u{266e}"," \u{266f}"," -"," '"]
+
+door function banned(m: tensor.Model): int[] uses shell {
+  let blocked: int[] = []
+  let words: Map<string, bool> = new Map()
+  for (const value of NON_SPEECH) {
+    words.set(value, true)
+  }
+  for (let i = 0; i < m.eot; i += 1) {
+    if (words.has(m.vocabulary[i])) { blocked.push(i) }
+  }
+  return blocked
+}
+
+door function pick(m: tensor.Model, x: int, blocked: int[], sequence: int[], time: int): Choice uses shell {
+  const first = sequence.length == 0
+  const timestamp = m.firstTime
+  const prev = !first && sequence[sequence.length - 1] >= timestamp
+  const before = sequence.length < 2 || sequence[sequence.length - 2] >= timestamp
+  let noise = 0.0
+  if (first) {
+    const logits = system.read(x, m.classes * 4)
+    system.softmax(x, m.classes, 1)
+    noise = system.real(x + 4 * (timestamp - 2), 4)
+    system.write(x, logits)
+    system.setReal(x + m.eot * 4, 4, -1000000.0)
+    system.setReal(x + 880, 4, -1000000.0)
+  }
+  for (const token of blocked) { system.setReal(x + 4 * token, 4, -1000000.0) }
+  const lo = timestamp + time
+  const end = prev && before ? lo : first ? timestamp + 51 : m.classes
+  const start = prev && !before ? m.eot : 0
+  for (let i = m.eot + 1; i < lo; i += 1) { system.setReal(x + i * 4, 4, -1000000.0) }
+  system.softmax(x + start * 4, end - start, 1)
+  let best = -1.0
+  let textId = m.eot
+  for (let i = start; i <= m.eot; i += 1) {
+    const p = system.real(x + i * 4, 4)
+    if (p > best) { best = p; textId = i }
+  }
+  let ts = -1.0
+  let position = timestamp
+  let mass = 0.0
+  for (let i = lo; i < end; i += 1) {
+    const p = system.real(x + i * 4, 4)
+    mass += p
+    if (p > ts) { ts = p; position = i }
+  }
+  const stamp = mass > best
+  return { id: stamp ? position : textId, logprob: Math.log(stamp ? ts / mass : best), noise }
+}
+
+door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], pcm: string): Result uses files, shell fails tensor.ModelFault {
+  const began1 = clock.ticks()
+  const mel = acoustic.spectrogram(plan, m, pcm)
+  listen.note("rec:acoustic.spectrogram", clock.ticks() - began1)
+  let chunks: Segment[] = []
+  const duration = pcm.length / 32
+  const frames = 1 + (pcm.length / 2 - 200) / 160
+  let seek = 0
+  let previous: int[] = []
+  try {
+    while (seek + 10 < frames) {
+      const began2 = clock.ticks()
+      acoustic.encode(m, state, mel, seek)
+      listen.note("rec:acoustic.encode", clock.ticks() - began2)
+      if (seek + 500 >= frames) { previous = [] }
+      let offset = 0
+      if (previous.length > 0) {
+        speechnet.previous(m, state, previous)
+        offset = previous.length + 1
+      }
+      let sequence: int[] = []
+      let token = m.sot
+      let end = 0
+      let resultLength = 0
+      let likelihood = 0.0
+      let noise = 0.0
+      for (let i = 0; i < m.text / 2 - 4; i += 1) {
+        const began3 = clock.ticks()
+        speechnet.step(m, state, token, i + offset)
+        listen.note("rec:speechnet.step", clock.ticks() - began3)
+        const began4 = clock.ticks()
+        const choice = pick(m, state.logits, blocked, sequence, end)
+        listen.note("rec:pick", clock.ticks() - began4)
+        if (i == 0) { noise = choice.noise }
+        likelihood += choice.logprob
+        token = choice.id
+        sequence.push(token)
+        if (token > m.firstTime) {
+          end = token - m.firstTime
+          resultLength = sequence.length
+        }
+        if (token == m.eot || (end > 0 && seek + end * 2 + 10 >= frames)) { break }
+      }
+      const delta = end == 0 ? m.frames * 2 : end * 2
+      if (resultLength == 0) { resultLength = sequence.length }
+      if (noise <= 0.6 || likelihood > -1.0 * sequence.length) {
+        const history = previous.concat(sequence.slice(0, resultLength))
+        previous = history.slice(Math.max(0, history.length - (m.text / 2 - 1)))
+        let text = ""
+        let start = seek * 10
+        for (let i = 0; i <= resultLength; i += 1) {
+          const id = i == resultLength ? m.firstTime + delta / 2 : sequence[i]
+          if (id < m.eot) {
+            text += m.vocabulary[id]
+          } else if (id >= m.firstTime) {
+            const until = Math.min(duration, seek * 10 + 20 * (id - m.firstTime))
+            if (text.trim() != "") {
+              chunks.push({ text: text.trim(), startMs: start, endMs: until })
+              text = ""
+            }
+            start = until
+          }
+        }
+      }
+      const single = resultLength > 1 && sequence[resultLength - 2] < m.firstTime && sequence[resultLength - 1] > m.firstTime
+      seek += single ? m.frames * 2 : delta
+    }
+  } catch (e: tensor.ModelFault) {
+    system.release(mel)
+    fail e
+  }
+  system.release(mel)
+  return { text: chunks.map(chunk => chunk.text).join(" "), timedSegments: chunks }
+}
