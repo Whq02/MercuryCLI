@@ -101,9 +101,9 @@ function working(state: AppStateStore.AppState, width: int): string[] {
   const reduced = state.motion.reducedMotion
   const tail: Spinner.SpinnerTail = { mission: state.mission, expanded: state.expandedView == "tasks", seats: state.crew, columns: state.columns, rows: state.rows }
   if (!state.chrome.cockpit) {
-    return Spinner.SpinnerWithVerb(live, theme, state.now, width, false, reduced, tail)
+    return Spinner.SpinnerWithVerb(live, theme, state.now, width, true, false, reduced, tail)
   }
-  const band = Spinner.textActive(live) && !reduced ? Spinner.StreamingHoldRow(live, state.now, room) : Spinner.SpinnerWithVerb(live, theme, state.now, room, true, reduced, tail)
+  const band = Spinner.textActive(live) && !reduced ? Spinner.StreamingHoldRow(live, state.now, room) : Spinner.SpinnerWithVerb(live, theme, state.now, room, false, true, reduced, tail)
   return banded(state, band, width, critter)
 }
 
