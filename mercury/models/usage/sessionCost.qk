@@ -68,11 +68,10 @@ function statedCostUSD(stated: string): float | null {
   return catalogueBody.amount(wirecore.at(held, "usd")) ?? (ticks == null ? null : ticks / 10000000000.0)
 }
 
-function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null): string | null uses files, shell, screen, clock, random, secrets {
-  const told = reply.usage
+function replyUsage(told: dialog.Usage, startedAtMs: int): modelCost.UsageLike {
   const reads = max(told.cached, 0)
   const writes = max(told.written, 0)
-  const usage: modelCost.UsageLike = {
+  return {
     input_tokens: max(told.input - reads - writes, 0),
     output_tokens: max(told.output, 0),
     request_started_at_ms: startedAtMs,
@@ -80,7 +79,25 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, w
     cache_creation_input_tokens: writes,
     cache_creation: { ephemeral_5m_input_tokens: told.written5m, ephemeral_1h_input_tokens: told.written1h }
   }
-  if (usage.input_tokens + usage.output_tokens + reads + writes == 0) {
+}
+
+function replyCounted(usage: modelCost.UsageLike): bool {
+  return usage.input_tokens + usage.output_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) > 0
+}
+
+function replyPrice(requested: string, reply: dialog.Reply, startedAtMs: int): modelCost.Priced | null uses files, shell, screen, clock, random, secrets {
+  const usage = replyUsage(reply.usage, startedAtMs)
+  if (!replyCounted(usage)) {
+    return null
+  }
+  const price = catch modelCost.priceRequest(pricingModel(requested, reply.served), usage, statedCostUSD(reply.usage.statedCost ?? ""))
+  return price.ok ? price.value : null
+}
+
+function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null): string | null uses files, shell, screen, clock, random, secrets {
+  const told = reply.usage
+  const usage = replyUsage(told, startedAtMs)
+  if (!replyCounted(usage)) {
     return null
   }
   const model = pricingModel(requested, reply.served)

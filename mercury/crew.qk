@@ -16,7 +16,7 @@ type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history
 type Review = { receipt: string, worktree: string }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
 type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
-type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
+type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { text: string, at: int }
 
@@ -204,16 +204,17 @@ door function headed(name: string, now: int): helmLanesModelTypes.CrewSeat[] {
   return roster
 }
 
-function replied(crew: Crew, usage: dialog.Usage) {
+function replied(crew: Crew, reply: dialog.Reply, requested: string) uses files, shell, screen, clock, random, secrets {
+  const usage = reply.usage
   if (crew.name != LEAD && usage.input >= 0 && usage.input + max(0, usage.output) > 0) {
-    chat.crewed(spent(crew.name, usage.input, max(0, usage.output)))
+    chat.crewed(spent(crew.name, usage.input, max(0, usage.output), sessionCost.replyPrice(requested, reply, clock.now())))
   }
 }
 
-door function spent(name: string, input: int, output: int): helmLanesModelTypes.CrewSeat[] {
+door function spent(name: string, input: int, output: int, price: modelCost.Priced | null): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], tokens: input + output, input: roster[i].input + input, output: roster[i].output + output, spent: roster[i].spent + input + output }
+      roster[i] = { ...roster[i], tokens: input + output, input: roster[i].input + input, output: roster[i].output + output, spent: roster[i].spent + input + output, costUSD: roster[i].costUSD + (price?.costUSD ?? 0.0), unpriced: roster[i].unpriced + (price == null || price.basis == "unpriced" ? 1 : 0) }
     }
   }
   return roster
@@ -475,7 +476,7 @@ door function enrol(name: string, model: string, effort: string, selector: strin
       kept.push(seat)
     }
   }
-  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, phase: null, reason: "", wait: "", next: "", description, cleared: false })
+  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, costUSD: 0.0, unpriced: 0, phase: null, reason: "", wait: "", next: "", description, cleared: false })
   roster = kept
   return kept
 }

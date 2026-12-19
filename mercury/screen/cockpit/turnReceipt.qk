@@ -13,12 +13,14 @@ type TurnReceiptCounts = {
   browser: int,
   agents: int,
   delegatedTokens: int,
+  delegatedCostUSD: float,
+  delegatedUnpriced: int,
   tools: Map<string, int>,
   pending: Map<string, string>
 }
 
 function emptyCounts(): TurnReceiptCounts {
-  return { scratchpadEdits: 0, fileEdits: 0, adds: 0, dels: 0, reads: 0, searches: 0, fetches: 0, commands: 0, browser: 0, agents: 0, delegatedTokens: 0, tools: new Map(), pending: new Map() }
+  return { scratchpadEdits: 0, fileEdits: 0, adds: 0, dels: 0, reads: 0, searches: 0, fetches: 0, commands: 0, browser: 0, agents: 0, delegatedTokens: 0, delegatedCostUSD: 0.0, delegatedUnpriced: 0, tools: new Map(), pending: new Map() }
 }
 
 function otherToolCalls(tools: Map<string, int>): int {
@@ -74,7 +76,15 @@ function delegatedSpendLine(c: TurnReceiptCounts): string {
   if (c.delegatedTokens > 0) {
     parts.push(`${formatDelegatedTokens(c.delegatedTokens)} tokens`)
   }
-  return parts.join(" \u{b7} ")
+  if (c.delegatedCostUSD > 0.0) {
+    parts.push(formatDelegatedCost(c.delegatedCostUSD))
+  }
+  const unpriced = c.delegatedUnpriced > 0 ? ` (${c.delegatedUnpriced} unpriced)` : ""
+  return `${parts.join(" \u{b7} ")}${unpriced}`
+}
+
+function formatDelegatedCost(usd: float): string {
+  return usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`
 }
 
 function formatContextDelta(delta: int): string {
@@ -158,6 +168,8 @@ function addCounts(mut into: TurnReceiptCounts, from: TurnReceiptCounts) {
   into.browser += from.browser
   into.agents += from.agents
   into.delegatedTokens += from.delegatedTokens
+  into.delegatedCostUSD += from.delegatedCostUSD
+  into.delegatedUnpriced += from.delegatedUnpriced
   for (const [name, n] of from.tools) {
     into.tools.set(name, (into.tools.get(name) ?? 0) + n)
   }
@@ -235,9 +247,15 @@ function countDelegatedResult(mut c: TurnReceiptCounts, call: dialog.Part, resul
     return false
   }
   c.agents += 1
-  const tokens = wirecore.number(r, "totalTokens")
-  if (tokens > 0) {
-    c.delegatedTokens += tokens
+  if (wirecore.at(r, "totalTokens") == null) {
+    return true
+  }
+  c.delegatedTokens += wirecore.number(r, "totalTokens")
+  const cost = catalogueBody.amount(wirecore.at(r, "costUSD"))
+  if (cost != null) {
+    c.delegatedCostUSD += cost
+  } else {
+    c.delegatedUnpriced += 1
   }
   return true
 }

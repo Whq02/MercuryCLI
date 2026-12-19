@@ -153,7 +153,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       makeRequest.flush(request, session, request.history.length)
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
-      crew.replied(session.crew, reply.usage)
+      crew.replied(session.crew, reply, request.model)
       crew.spoken(session.crew, request.history)
       const halted = crew.halted(request.seat ?? "")
       const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.definitionOf(request.seat ?? "")?.maxTurns, turnCount, clock.now(), processState.getTotalCostUSD())

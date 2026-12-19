@@ -251,14 +251,14 @@ function used(agentId: string, name: string, report: relayServer.RelayUsage) {
   const input = told.input_tokens + (told.cache_read_input_tokens ?? 0) + (told.cache_creation_input_tokens ?? 0)
   const was = progressOf(agentId)
   keepProgress(agentId, { ...was, tokens: was.tokens + input + told.output_tokens, costUSD: was.costUSD + report.costUSD, unpriced: was.unpriced + (report.costUSD > 0.0 ? 0 : 1), reported: true, context: input + told.output_tokens })
-  chat.crewed(crew.spent(name, input, told.output_tokens))
+  chat.crewed(crew.spent(name, input, told.output_tokens, report.costUSD > 0.0 ? { costUSD: report.costUSD, basis: "recorded" } : null))
 }
 
 function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report: string, error: string, notice: string, began: int) uses files, shell, screen, network, clock, random, secrets {
   const name = run.name
   const now = clock.now()
   const p = progressOf(run.agentId)
-  const outcome: crew.Outcome = { status, report, error, tokens: p.tokens, context: p.context, toolUses: p.toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: status == "stopped" ? "stopped" : "" }
+  const outcome: crew.Outcome = { status, report, error, tokens: p.tokens, costUSD: p.costUSD, unpriced: p.unpriced, context: p.context, toolUses: p.toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: status == "stopped" ? "stopped" : "" }
   chat.crewed(crew.change(name, status == "completed" ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now, wait: "" } : status == "stopped" ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: "stopped", wait: "" } : { state: "failed", doing: "", last: crew.brief(error), ended: now, wait: "" }))
   crew.ended(name, status)
   crew.writeSeatMeta(name, false, status)

@@ -57,7 +57,7 @@ function forkedTurn(name: string, text: string): string uses files, shell, scree
     crew.blame(name, why != "" ? why : status == 130 ? prompts.SEAT_INTERRUPTED : prompts.TURN_FAILED)
   }
   const now = clock.now()
-  crewmateEnd.fireCrewmateEnd(name, agent, { status: status == 0 && !stalled ? "completed" : status == 130 && !stalled ? "stopped" : "failed", report, error: why, tokens: 0, context: 0, toolUses: 0, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" }, request.history, began, now)
+  crewmateEnd.fireCrewmateEnd(name, agent, { status: status == 0 && !stalled ? "completed" : status == 130 && !stalled ? "stopped" : "failed", report, error: why, tokens: 0, costUSD: 0.0, unpriced: 0, context: 0, toolUses: 0, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" }, request.history, began, now)
   return report
 }
 
@@ -129,7 +129,7 @@ function faulted(name: string, what: string): int uses files, shell, screen, net
   crewmateWatch.disarmed(name)
   crew.blame(name, what)
   governor.releaseSeat(name)
-  settle(name, agent, 1, kept.history, clock.now(), 0, 0)
+  settle(name, agent, 1, kept.history, clock.now(), 0, 0, 0.0, 0)
   return 1
 }
 
@@ -143,12 +143,14 @@ function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses f
   const facts = crew.seatFacts(name)
   const spentBefore = facts == null ? 0 : facts.spent
   const toolsBefore = facts == null ? 0 : facts.tools
+  const costBefore = facts == null ? 0.0 : facts.costUSD
+  const unpricedBefore = facts == null ? 0 : facts.unpriced
   boardSeam.running(agent.id, name)
   crew.writeSeatMeta(name, true, "running")
   const ungranted = leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, laneSettle.untilSettled(agent))
   if (ungranted != "") {
     crew.blame(name, ungranted)
-    settle(name, agent, 1, first.history, began, 0, 0)
+    settle(name, agent, 1, first.history, began, 0, 0, 0.0, 0)
     return 1
   }
   crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs(), began))
@@ -178,7 +180,7 @@ function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses f
   if (watched != null && watched.stalled) {
     status = 1
   }
-  settle(name, agent, status, request.history, began, after == null ? 0 : after.spent - spentBefore, after == null ? 0 : after.tools - toolsBefore)
+  settle(name, agent, status, request.history, began, after == null ? 0 : after.spent - spentBefore, after == null ? 0 : after.tools - toolsBefore, after == null ? 0.0 : after.costUSD - costBefore, after == null ? 0 : after.unpriced - unpricedBefore)
   return status
 }
 
@@ -311,7 +313,7 @@ function contextOf(history: dialog.Turn[]): int {
   return 0
 }
 
-function settle(name: string, agent: crew.Agent, status: int, history: dialog.Turn[], began: int, tokens: int, toolUses: int) uses files, shell, screen, network, clock, random, secrets {
+function settle(name: string, agent: crew.Agent, status: int, history: dialog.Turn[], began: int, tokens: int, toolUses: int, costUSD: float, unpriced: int) uses files, shell, screen, network, clock, random, secrets {
   const why = crew.blamed(name)
   const wasCut = crew.uncut(name)
   const stopped = crew.halts_(name)
@@ -343,7 +345,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   }
   const cutByOperator = status == 130 && wasCut && !stopped
   const structuredBlock = structuredResult.blockShown(facts) ? structuredResult.structuredResultBlock(facts) : ""
-  const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: schemaFailed ? [] : lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
+  const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: schemaFailed ? [] : lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
   const observed = agentResultsNormalize.observedOf(name, agent.id, saidText, declared)
   const settledOutcome = { ...outcome, envelope: agentResultsNormalize.envelopeBlock(agent.id, outcome, observed, declared, false), envelopeWhole: agentResultsNormalize.envelopeBlock(agent.id, outcome, observed, declared, true) }
   crewmateEnd.fireCrewmateEnd(name, agent, settledOutcome, history, began, now)
