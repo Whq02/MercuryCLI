@@ -132,6 +132,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
 
 function turn(target: route.Target, selector: string, allowed: bool, record: string, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   const note: startTurn.Begin = json.parse(begun)
+  factsCapabilities.noteStatedContextWindow(selector)
   const modeNotice = attachmentDrain.modeNoticeParts()
   let request = briefed(selector, note.line)
   let past = transcriptsFold.recall(before)
@@ -173,6 +174,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
 
 function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   runtimePosture.markSessionPosture("run")
+  factsCapabilities.noteStatedContextWindow(selector)
   for (const withheld of tools.toolsWithheldByDeny(permissionDoor.toolPermissionContext())) {
     screen.error(`${glyphs.GLYPH.warn} ${ruleReason.withheldByRuleWords(withheld.tool, withheld.rule)}`)
   }

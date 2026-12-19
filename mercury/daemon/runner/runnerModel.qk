@@ -7,6 +7,7 @@ function applySeatModel(selector: string, words: string | null, replacedDefault:
   }
   runnerPorts.chose(opened.target, opened.selector, live.effort, live.mode, live.allowed)
   processState.setEngineModelOverride(opened.selector)
+  factsCapabilities.noteStatedContextWindow(opened.selector)
   localWarm.switched()
   shell.setenv("MERCURY_MODEL", opened.selector)
   processState.setModelChoice(opened.selector, providerUsage.choiceSignOuts(opened.selector))

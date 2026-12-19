@@ -57,7 +57,7 @@ function transitionWindowFact(messages: dialog.Turn[], to: string | null): model
     countSource: usageWins ? "usage" : "estimate",
     window,
     inputLimit: autoFoldWindow.autoFoldWindowIsInputLimit(seated, window) ? true : null,
-    windowSource: windowSourceOf(factsCapabilities.resolveContextWindow(target).source),
+    windowSource: windowSourceOf(factsCapabilities.resolveContextWindow(target, processState.getSdkBetas() ?? []).source),
     limit,
     fits: count < limit
   }

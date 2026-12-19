@@ -1134,7 +1134,7 @@ function agentProgress(mut v: AgentView, event: Progress) uses screen, files, sh
   }
 }
 
-function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet | modelOverrides.NotYet {
+function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet {
   v.target = plan.target
   v.vendor = plan.vendor
   v.budgetUsd = plan.modelBudgetUsd
@@ -1724,7 +1724,7 @@ function confirmCi(mut s: CloudSession, plan: CiPlan, ask: Ask | null): bool use
   return ciConfirm(s.ci, plan, ask)
 }
 
-function confirmAgent(mut s: CloudSession, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet | modelOverrides.NotYet {
+function confirmAgent(mut s: CloudSession, plan: AgentPlan, ask: Ask | null): bool uses screen, files, shell, clock, network, random, secrets fails hostCosts.Refused | hostVendors.NotYet | modelCost.NotYet {
   if (s.agent == null) {
     return true
   }

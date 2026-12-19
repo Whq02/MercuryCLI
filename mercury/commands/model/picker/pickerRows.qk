@@ -44,7 +44,7 @@ function gate(opt: modelOptions.ModelOption, row: modelPickerChoice.ModelChoice)
 }
 
 function windowOf(model: string, no1m: bool): int uses files, shell {
-  return factsCapabilities.resolveContextWindowWith(model, no1m).effectiveWindow
+  return factsCapabilities.resolveContextWindowWith(model, no1m, processState.getSdkBetas() ?? []).effectiveWindow
 }
 
 function modelChoiceOf(opt: modelOptions.ModelOption, no1m: bool): modelPickerChoice.ModelChoice uses files, shell {

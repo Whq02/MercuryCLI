@@ -1,5 +1,10 @@
 const DEEPSEEK_EFFORTS = ["low", "high", "max"]
 
+function isDeepseekModelId(model: string): bool {
+  const m = model.trim().toLowerCase()
+  return m == "deepseek" || (m.startsWith("deepseek-") && !mistralPins.isMistralModelId(m))
+}
+
 const DEEPSEEK_RETIRED_ALIASES: Map<string, string> = { "deepseek-v4-flash": "deepseek-flash", "deepseek-v4-flash-vision-exp": "deepseek-flash", "deepseek-chat": "deepseek-flash", "deepseek-reasoner": "deepseek-flash" }
 
 const DEEPSEEK_PRICING_SOURCE = "https://api-docs.deepseek.com/quick_start/pricing/"

@@ -99,3 +99,7 @@ function xaiEfforts(id: string): string[] {
 function xaiImages(id: string): bool {
   return xaiModelFacts(id)?.images ?? false
 }
+
+function xaiLiveContextWindow(id: string): int | null {
+  return compatRoadCatalogue.held("xai")?.models.find(row => row.id.toLowerCase() == id)?.contextWindow
+}

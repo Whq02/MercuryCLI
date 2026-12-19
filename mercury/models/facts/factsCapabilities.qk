@@ -60,45 +60,181 @@ function normalizeForEnginePins(model: string): string {
   return out
 }
 
-function clamped(window: int, source: ContextSource, pinAwaitingLive: bool, disabled: bool): ContextResolution {
-  return { effectiveWindow: window > MODEL_CONTEXT_WINDOW_DEFAULT && disabled ? MODEL_CONTEXT_WINDOW_DEFAULT : window, source, pinAwaitingLive }
+const KILL_SWITCH_REASON = "clamped by the 1M kill-switch"
+
+type OperatorWindow = { stated: int, floor: int }
+
+let statedWindows: Map<string, int> = new Map()
+
+door function heldStatedWindow(model: string): int | null {
+  return statedWindows.get(normalizeForEnginePins(model))
 }
 
-function enginePinnedWindow(model: string): int | null {
-  const id = normalizeForEnginePins(model)
-  if (bedrockPins.isBedrockModelId(id)) {
-    return bedrockPins.bedrockDisplayPin(id)?.contextWindow
+door function holdStatedWindow(model: string, window: int | null) {
+  if (window == null) {
+    statedWindows.delete(normalizeForEnginePins(model))
+  } else {
+    statedWindows.set(normalizeForEnginePins(model), window)
   }
+}
+
+function noteStatedContextWindow(model: string) uses files, shell, clock, random, screen, secrets {
+  const route = routeLaw.declaredRouteOf(model)
+  if (route == "openai-compat") {
+    holdStatedWindow(model, compatCatalogue.compatContextWindowFor(model))
+  } else if (route == "openrouter") {
+    holdStatedWindow(model, openrouterCatalogue.openrouterContextWindowFor(normalizeForEnginePins(model)))
+  } else if (route == "gemini") {
+    holdStatedWindow(model, geminiCatalogue.geminiContextWindowFor(normalizeForEnginePins(model)))
+  }
+}
+
+function clamped(window: int, source: ContextSource, pinAwaitingLive: bool, disabled: bool): ContextResolution {
+  if (window > MODEL_CONTEXT_WINDOW_DEFAULT && disabled) {
+    return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source, pinAwaitingLive, fallbackReason: KILL_SWITCH_REASON }
+  }
+  return { effectiveWindow: window, source, pinAwaitingLive }
+}
+
+function liveWindow(window: int, disabled: bool): ContextResolution {
+  return { effectiveWindow: disabled ? min(window, MODEL_CONTEXT_WINDOW_DEFAULT) : window, source: "live-current", pinAwaitingLive: false }
+}
+
+function fallback(reason: string): ContextResolution {
+  return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "fallback", pinAwaitingLive: false, fallbackReason: reason }
+}
+
+function localResolution(model: string, disabled: bool): ContextResolution {
+  const record = localCatalogue.localRecordFor(normalizeForEnginePins(model))
+  const planned = record == null ? null : localWindow.localPlannedWindow(record)
+  if (planned != null) {
+    if (planned.tokens > MODEL_CONTEXT_WINDOW_DEFAULT && disabled) {
+      return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "live-current", pinAwaitingLive: false, fallbackReason: KILL_SWITCH_REASON }
+    }
+    if (planned.source == "served") {
+      return { effectiveWindow: planned.tokens, source: "live-current", pinAwaitingLive: false }
+    }
+    return { effectiveWindow: planned.tokens, source: "live-current", pinAwaitingLive: false, fallbackReason: `local server context: ${planned.sourceWords}` }
+  }
+  return fallback(record != null ? `local server context: ${localCatalogue.localUnloadedWindowWords(record)} \u{2014} conservative default until then` : "local model not discovered yet \u{2014} conservative default until a probe answers")
+}
+
+function enginePinnedWindow(model: string, route: string | null): int | null uses files, shell {
+  const id = normalizeForEnginePins(model)
+  if (glmPins.isGlmModelId(id)) return glmPins.glmDisplayPin(id)?.contextWindow
+  if (kimiPins.isKimiModelId(id) || route == "moonshot") return kimiPins.kimiDisplayPin(id)?.contextWindow
+  if (deepseekPins.isDeepseekModelId(id)) return deepseekPins.deepseekDisplayPin(id)?.contextWindow
+  if (xaiPins.isXaiModelId(id)) return xaiCatalogue.xaiModelFacts(id)?.contextWindow
+  if (metaPins.isMetaModelId(id)) return metaPins.metaDisplayPin(id)?.contextWindow
+  if (mistralPins.isMistralModelId(id)) return mistralCatalogue.mistralModelFacts(id).contextWindow
+  if (zenPins.isZenModelId(id)) return zenPins.zenDisplayPin(id)?.contextWindow
+  if (minimaxPins.isMinimaxModelId(id)) return minimaxPins.minimaxDisplayPin(id)?.contextWindow
+  if (togetherPins.isTogetherModelId(id)) return compatRoadCatalogue.contextWindowFor("together", id)
+  if (coherePins.isCohereModelId(id)) return cohereCatalogue.cohereModelFacts(id).contextWindow
+  if (groqPins.isGroqModelId(id)) return compatRoadCatalogue.contextWindowFor("groq", id)
+  if (meliousCatalogue.isMeliousModelId(id)) return meliousCatalogue.meliousListedModel(id)?.contextWindow
+  if (cerebrasPins.isCerebrasModelId(id)) return compatRoadCatalogue.contextWindowFor("cerebras", id)
+  if (fireworksPins.isFireworksModelId(id)) return compatRoadCatalogue.contextWindowFor("fireworks", id)
+  if (devinPins.isDevinModelId(id)) return devinCatalogue.devinContextWindowFor(id)
+  if (bedrockPins.isBedrockModelId(id)) return bedrockPins.bedrockDisplayPin(id)?.contextWindow
+  if (qwenPins.isQwenModelId(id)) return qwenCatalogue.qwenModelFacts(id).contextWindow
   return null
 }
 
-function resolveContextWindowWith(model: string, disabled: bool): ContextResolution uses files, shell {
+function baseContextWindow(model: string, disabled: bool, betas: string[]): ContextResolution uses files, shell {
   if (has1mContext(model, disabled)) {
     const unsuffixed = withoutFirst1m(model)
     if (!idSpaces.isCarrierShapedId(model) && modelSupports1M(unsuffixed, disabled) && !context1mNeedsUnsentHeader(unsuffixed)) {
       return { effectiveWindow: 1000000, source: "suffix-1m", pinAwaitingLive: false }
     }
-    return resolveContextWindowWith(unsuffixed, disabled)
+    return { ...resolveContextWindowWith(unsuffixed, disabled, betas), fallbackReason: "unverified [1m] suffix ignored; resolved as the base id" }
+  }
+  const route = routeLaw.declaredRouteOf(model)
+  if (route == "openrouter" || route == "gemini" || route == "nous") {
+    const stated = route == "nous" ? nousCatalogue.nousContextWindowFor(normalizeForEnginePins(model)) : heldStatedWindow(model)
+    if (stated == null) {
+      return fallback(`the ${route == "openrouter" ? "OpenRouter" : route == "nous" ? "Nous Portal" : "Gemini"} catalogue states no context length for this model (or is not fetched yet) \u{2014} conservative default`)
+    }
+    return clamped(stated, "live-current", false, disabled)
   }
   if (modelIsNatively1M(model)) {
     return clamped(1000000, "static-pin", false, disabled)
   }
-  const gptPin = gptPins.gptDisplayPin(model)
-  const gptWindow = gptPin?.contextWindow
+  const gptLive = openaiCatalogue.liveGptContextWindow(model)
+  if (gptLive != null && gptLive >= 16000) {
+    const ceiling = openaiCatalogue.liveGptContextCeiling(model)
+    return clamped(!gptPins.hasGptServedWindowSuffix(model) && ceiling != null && ceiling > gptLive ? ceiling : gptLive, "live-current", false, disabled)
+  }
+  const gptWindow = gptPins.gptDisplayPin(model)?.contextWindow
   if (gptWindow != null) {
     return clamped(gptWindow, "static-pin", true, disabled)
   }
-  const pinned = enginePinnedWindow(model)
+  if (huggingfacePins.isHuggingfaceModelId(model)) {
+    const stated = huggingfaceCatalogue.huggingfaceContextWindowFor(normalizeForEnginePins(model))
+    if (stated != null) {
+      return clamped(stated.window, stated.source, stated.source == "static-pin", disabled)
+    }
+  }
+  if (model.trim().toLowerCase().startsWith("local/")) {
+    return localResolution(model, disabled)
+  }
+  if (route == "moonshot" || route == "deepseek") {
+    const id = normalizeForEnginePins(model)
+    const window = route == "moonshot" ? moonshotCatalogue.moonshotLiveContextWindow(id) : deepseekCatalogue.deepseekLiveModel(id)?.contextWindow
+    if (window != null) {
+      return liveWindow(window, disabled)
+    }
+  }
+  if (xaiPins.isXaiModelId(model)) {
+    const window = xaiCatalogue.xaiLiveContextWindow(normalizeForEnginePins(model))
+    if (window != null) {
+      return liveWindow(window, disabled)
+    }
+  }
+  if (route == "orcarouter") {
+    const window = orcarouterCatalogue.orcarouterListedModel(model)?.contextWindow
+    if (window != null) {
+      return { effectiveWindow: window, source: "live-current", pinAwaitingLive: false }
+    }
+  }
+  if (route == "openai-compat") {
+    const window = heldStatedWindow(model)
+    if (window != null) {
+      return { effectiveWindow: window, source: "live-current", pinAwaitingLive: false }
+    }
+  }
+  const pinned = enginePinnedWindow(model, route)
   if (pinned != null) {
     return clamped(pinned, "static-pin", false, disabled)
   }
-  return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "fallback", pinAwaitingLive: false }
+  if (betas.includes(betaHeaders.CONTEXT_1M_BETA_HEADER) && modelSupports1M(model, disabled)) {
+    return { effectiveWindow: 1000000, source: "beta-header", pinAwaitingLive: false }
+  }
+  return fallback("no catalogue, pin, capability, beta, or experiment matched")
 }
 
-function resolveContextWindow(model: string): ContextResolution uses files, shell {
-  const resolved = resolveContextWindowWith(model, false)
+function operatorStatedWindow(model: string, base: ContextResolution): OperatorWindow | null uses files, shell {
+  const facts = modelOverrides.operatorModelFacts(model, base.source == "live-current" ? { contextWindow: base.effectiveWindow } : {}) catch (e: files.Denied) {
+    return null
+  }
+  const stated = facts?.contextWindow
+  if (stated == null) {
+    return null
+  }
+  const floor = routeLaw.declaredRouteOf(model) != "openai-compat" && (modelOverrides.modelHasRecordedFacts(model) || base.source == "live-current") ? base.effectiveWindow : 0
+  return { stated, floor }
+}
+
+function resolveContextWindowWith(model: string, disabled: bool, betas: string[]): ContextResolution uses files, shell {
+  const base = baseContextWindow(model, disabled, betas)
+  const operator = operatorStatedWindow(model, base)
+  const resolved: ContextResolution = operator == null ? base : { effectiveWindow: max(operator.stated, operator.floor), source: "operator", pinAwaitingLive: false }
   const stated = providerStatedWindow.providerStatedWindow(model)
   return stated == null || stated >= resolved.effectiveWindow ? resolved : { ...resolved, effectiveWindow: stated }
+}
+
+function resolveContextWindow(model: string, betas: string[] = []): ContextResolution uses files, shell {
+  return resolveContextWindowWith(model, is1mContextDisabled(), betas)
 }
 
 const MAX_OUTPUT_TOKENS_DEFAULT = 32000

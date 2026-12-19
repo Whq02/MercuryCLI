@@ -321,3 +321,25 @@ function openrouterCatalogueRows(models: OpenrouterLiveModel[], source: string, 
   }
   return rows
 }
+
+function openrouterListedModel(model: string): OpenrouterLiveModel | null uses files, shell, secrets {
+  if (routeLaw.declaredRouteOf(model) != "openrouter") {
+    return null
+  }
+  const account = openrouterAccounts.resolveOpenrouterAccount()
+  if (account == null) {
+    return null
+  }
+  const snapshot = getCachedOpenrouterCatalogue(account.keySource)
+  if (snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const verdict = routeLaw.canonicalWireModelId(model)
+  const slug = (verdict.ok ? verdict.wireId : routeLaw.qualifiedWireId(model)).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == slug)
+}
+
+function openrouterContextWindowFor(model: string): int | null uses files, shell, secrets {
+  const length = openrouterListedModel(model)?.contextLength
+  return length != null && length > 0 ? length : null
+}

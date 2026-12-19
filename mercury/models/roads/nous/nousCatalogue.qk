@@ -107,6 +107,11 @@ function nousListedModel(model: string): compatRoadCatalogue.Live | null {
   return snapshot.models.find(row => row.id.toLowerCase() == slug)
 }
 
+function nousContextWindowFor(model: string): int | null {
+  const length = nousListedModel(model)?.contextWindow
+  return length != null && length > 0 ? length : null
+}
+
 function nousEfforts(id: string): string[] {
   const listed = nousListedModel(`${NOUS_MODEL_PREFIX}${id}`)
   if (listed == null) {

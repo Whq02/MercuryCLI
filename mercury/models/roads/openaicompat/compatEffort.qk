@@ -24,11 +24,7 @@ function compatModelEfforts(model: string): string[] uses files, shell, clock, r
   if (resolved == null) {
     return []
   }
-  let stated: string[] | null = null
-  try {
-    stated = modelOverrides.operatorModelFacts(model, {})?.efforts
-  } catch {
-  }
+  const stated = modelOverrides.operatorModelFacts(model, {})?.efforts
   return hostModelEfforts(resolved.wireId, resolved.endpoint.dialect ?? "chat-completions", stated ?? compatCatalogue.cachedCompatCatalogue(resolved.endpoint)?.efforts.get(resolved.wireId))
 }
 

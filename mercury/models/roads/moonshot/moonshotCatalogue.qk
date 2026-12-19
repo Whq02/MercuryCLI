@@ -65,6 +65,26 @@ function listedWindow(model: compatRoadCatalogue.Live): int | null {
   return ceiling != null && stated != null ? Math.min(ceiling, stated) : stated
 }
 
+function moonshotListedModel(model: string): compatRoadCatalogue.Live | null {
+  const snapshot = compatRoadCatalogue.held("moonshot")
+  if (snapshot == null || snapshot.fetchedAtMs == 0) {
+    return null
+  }
+  const wanted = model.trim().toLowerCase()
+  for (const id of [wanted, wanted.startsWith("kimi-") ? wanted.slice(5) : ""]) {
+    const live = id == "" ? null : snapshot.models.find(row => row.id.trim().toLowerCase() == id)
+    if (live != null) {
+      return live
+    }
+  }
+  return null
+}
+
+function moonshotLiveContextWindow(model: string): int | null {
+  const row = moonshotListedModel(model)
+  return row == null ? null : listedWindow(row)
+}
+
 function moonshotRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = kimiPins.kimiDisplayPin(model.id)
   return { id: model.id, displayName: pin?.displayName ?? model.displayName ?? kimiPins.kimiMechanicalName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: listedWindow(model) ?? pin?.contextWindow, listedLive: true }

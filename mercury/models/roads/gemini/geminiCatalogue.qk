@@ -478,3 +478,32 @@ function geminiPlanRideWords(model: string, effort: string | null): string | nul
   }
   return geminiPlanEffortRow(model, effort)?.id
 }
+
+function geminiListedModel(model: string): GeminiLiveModel | null uses files, shell, clock, secrets {
+  if (routeLaw.declaredRouteOf(model) != "gemini") {
+    return null
+  }
+  const account = geminiAccounts.resolveGeminiAccount()
+  if (account == null) {
+    return null
+  }
+  const id = bareId(model)
+  if (account.kind == "plan") {
+    return geminiPlanListedModel(id)
+  }
+  const snapshot = held()
+  if (snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const target = account.kind == "api-key" ? geminiPins.geminiKeyRoute(id, dates.iso(clock.now()).slice(0, 10))?.id : null
+  const routed = target == null ? null : snapshot.models.find(row => row.id.toLowerCase() == target && !makesNoChat(row))
+  return routed ?? snapshot.models.find(row => row.id.toLowerCase() == id && !makesNoChat(row))
+}
+
+function geminiContextWindowFor(model: string): int | null uses files, shell, clock, secrets {
+  if (geminiAccounts.resolveGeminiAccount()?.kind == "ai-plan") {
+    return geminiAiPlanModels.geminiAiPlanModel(model) == null ? null : geminiAiPlanModels.GEMINI_AI_PLAN_CONTEXT_TOKENS
+  }
+  const limit = geminiListedModel(model)?.inputTokenLimit
+  return limit != null && limit > 0 ? limit : null
+}

@@ -87,6 +87,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   localWarm.cancelInFlight("a real turn takes the server")
   memorySwitchTurn.declareMemorySwitchMove()
   const live = runnerPorts.state()
+  factsCapabilities.noteStatedContextWindow(live.selector)
   const target = live.target
   if (!live.awaitingClaim && target != null && live.sessionRowFor != live.sessionId) {
     runnerPorts.sessionRowSent(live.sessionId)

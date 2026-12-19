@@ -5,7 +5,7 @@ type LedgerBasis = "wire-stated" | "same-attempt" | "recorded" | "floor" | "fami
 
 type Grouped = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float, unpricedTurns: int }
 
-function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null): float uses files, shell, screen, clock, random, secrets fails modelCost.NotYet | modelOverrides.NotYet {
+function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null): float uses files, shell, screen, clock, random, secrets fails modelCost.NotYet {
   const costInvalid = !modelCost.finite(cost) || cost < 0.0 || !modelCost.finite(processState.getTotalCostUSD() + cost)
   const recordedCost = costInvalid ? 0.0 : cost
   const inputTokens = emptyUsage.usageCount(usage.input_tokens)

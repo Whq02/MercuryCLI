@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 type OperatorPrices = { input?: float, output?: float, cacheRead?: float, cacheWrite?: float }
 
 type OperatorModelFacts = { contextWindow?: int, maxOutputTokens?: int, prices?: OperatorPrices, efforts?: string[], images?: bool, reasoning?: bool, thinkingBudget?: int }
@@ -27,11 +25,8 @@ const RECORDED: Recorded[] = [
   { route: "gemini", has: model => geminiPins.geminiPricePin(model) != null },
   { route: "huggingface", has: model => huggingfacePins.huggingfaceDisplayPin(model.startsWith("huggingface/") ? model.slice(12) : model) != null },
   { route: "qwen", has: model => qwenPins.qwenDisplayPin(model) != null },
-  { route: "orcarouter", has: model => orcarouterCatalogue.orcarouterListedModel(model) != null }
-]
-
-const AWAITED = [
-  ["devin", "devinCatalogue.devinListedModel"]
+  { route: "orcarouter", has: model => orcarouterCatalogue.orcarouterListedModel(model) != null },
+  { route: "devin", has: model => devinCatalogue.devinListedModel(devinCatalogue.getCachedDevinCatalogue(), model) != null }
 ]
 
 function firstPartyRecorded(model: string): bool uses files, shell {
@@ -39,17 +34,12 @@ function firstPartyRecorded(model: string): bool uses files, shell {
   return builtInModelTable.familyHeadOf(model) == null && builtInModelTable.ALL_MODEL_CONFIGS.some(row => row.firstParty == canonical)
 }
 
-function modelHasRecordedFacts(model: string): bool uses files, shell fails NotYet {
+function modelHasRecordedFacts(model: string): bool uses files, shell {
   const bare = bareFamilyWords.bareModelIdOf(model)
   const route = routeLaw.declaredRouteOf(bare)
   for (const row of RECORDED) {
     if (row.route == route) {
       return row.has(bare)
-    }
-  }
-  for (const row of AWAITED) {
-    if (row[0] == route) {
-      fail NotYet { asked: row[1] }
     }
   }
   return false
@@ -79,7 +69,7 @@ function factsOf(value: json.Value): OperatorModelFacts {
   return { contextWindow: catalogueBody.whole(wirecore.at(value, "contextWindow")), maxOutputTokens: catalogueBody.whole(wirecore.at(value, "maxOutputTokens")), prices: pricesOf(wirecore.at(value, "prices")), efforts: strings(wirecore.at(value, "efforts")), images: catalogueBody.flag(value, "images"), reasoning: catalogueBody.flag(value, "reasoning"), thinkingBudget: catalogueBody.whole(wirecore.at(value, "thinkingBudget")) }
 }
 
-function operatorModelFacts(model: string, recorded: OperatorModelFacts): OperatorModelFacts | null uses files, shell fails NotYet {
+function operatorModelFacts(model: string, recorded: OperatorModelFacts): OperatorModelFacts | null uses files, shell {
   const table = wirecore.at(settings.getInitialSettings(), "models")
   if (table == null || table.kind != "map") {
     return null

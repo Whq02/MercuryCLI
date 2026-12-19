@@ -1,3 +1,5 @@
+type StatedWindow = { window: int, source: factsCapabilities.ContextSource }
+
 const HUGGINGFACE_MODEL_GROUP = "Mercury \u{2014} Hugging Face models"
 const HUGGINGFACE_CONNECT_OPTION_VALUE = "__mercury_huggingface_connect__"
 const HUGGINGFACE_EXPAND_OPTION_VALUE = "__mercury_huggingface_expand__"
@@ -93,6 +95,19 @@ function smallestWindow(providers: compatRoadCatalogue.Provider[]): int | null {
 function huggingfaceLiveContextWindow(wireSlug: string): int | null {
   const model = huggingfaceLiveModel(wireSlug)
   return model == null ? null : smallestWindow(reachable(model, huggingfacePins.splitHuggingfaceSlug(wireSlug).suffix))
+}
+
+function huggingfaceContextWindowFor(model: string): StatedWindow | null {
+  if (!huggingfacePins.isHuggingfaceModelId(model)) {
+    return null
+  }
+  const slug = model.trim().slice(huggingfacePins.HUGGINGFACE_MODEL_PREFIX.length)
+  const live = huggingfaceLiveContextWindow(slug)
+  if (live != null) {
+    return { window: live, source: "live-current" }
+  }
+  const pinned = huggingfacePins.huggingfaceDisplayPin(slug)?.contextWindow
+  return pinned == null ? null : { window: pinned, source: "static-pin" }
 }
 
 function huggingfaceLiveSupportsTools(wireSlug: string): bool | null {

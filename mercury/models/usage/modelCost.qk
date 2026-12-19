@@ -394,7 +394,7 @@ function owned(route: string | null, asked: Asked): ResolvedModelPricing | null 
   return null
 }
 
-function resolveModelPricing(model: string, promptTokens: int | null, startedAtMs: int | null): ResolvedModelPricing uses files, shell, clock, random, screen, secrets fails NotYet | modelOverrides.NotYet {
+function resolveModelPricing(model: string, promptTokens: int | null, startedAtMs: int | null): ResolvedModelPricing uses files, shell, clock, random, screen, secrets fails NotYet {
   const route = routeLaw.declaredRouteOf(model)
   const canonical = modelNames.getCanonicalName(pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(model)))
   let firstPartyDefault: string | null = null
@@ -420,7 +420,7 @@ function resolveModelPricing(model: string, promptTokens: int | null, startedAtM
   return { costs, basis: missing != null || (prices.input != null && prices.output != null) ? "recorded" : base.basis }
 }
 
-function modelPricingBasis(model: string): PricingBasis uses files, shell, screen, clock, random, secrets fails NotYet | modelOverrides.NotYet {
+function modelPricingBasis(model: string): PricingBasis uses files, shell, screen, clock, random, secrets fails NotYet {
   return resolveModelPricing(model, null, null).basis
 }
 
@@ -432,7 +432,7 @@ function statedChargeUSD(value: float | null): float | null {
   return value != null && finite(value) && value >= 0.0 ? value : null
 }
 
-function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null): Priced uses files, shell, screen, clock, random, secrets fails NotYet | modelOverrides.NotYet {
+function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null): Priced uses files, shell, screen, clock, random, secrets fails NotYet {
   const charge = statedChargeUSD(stated)
   if (charge != null) {
     return { costUSD: charge, basis: "wire-stated" }
@@ -456,6 +456,6 @@ function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | n
   return { costUSD: tokens * multiplier + searches * costs.webSearchRequests, basis }
 }
 
-function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, screen, clock, random, secrets fails NotYet | modelOverrides.NotYet {
+function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, screen, clock, random, secrets fails NotYet {
   return priceRequest(resolvedModel, usage, null).costUSD
 }

@@ -11,7 +11,7 @@ type ContextFillView = {
 }
 
 function resolveDisplayedContextWindow(model: string): factsCapabilities.ContextResolution uses files, shell {
-  const resolution = factsCapabilities.resolveContextWindow(model)
+  const resolution = factsCapabilities.resolveContextWindow(model, processState.getSdkBetas() ?? [])
   const served = localCatalogue.localRecordFor(model)?.contextWindow
   if (served != null && served.source == "served") {
     return { ...resolution, effectiveWindow: served.tokens, source: "live-current", fallbackReason: `local server context: ${localCatalogue.localContextSourceWords(served.source)}` }

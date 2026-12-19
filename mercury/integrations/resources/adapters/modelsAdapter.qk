@@ -153,12 +153,7 @@ function rowOf(option: modelOptions.ModelOption, displayName: string, current: s
   const bare = engineModel.normalizeModelStringForAPI(id)
   const efforts = effortsOf(bare)
   const familyWord = familyWordHeads.get(bare.toLowerCase())
-  let stated: int | null = null
-  try {
-    stated = modelOverrides.operatorModelFacts(bare, {})?.contextWindow
-  } catch (e: modelOverrides.NotYet) {
-    stated = null
-  }
+  const stated = modelOverrides.operatorModelFacts(bare, {})?.contextWindow
   const contextWindow = stated != null ? factsCapabilities.getContextWindowForModel(bare) : option.statedContextWindow
   let row: LiveModelRow = { id, displayName }
   if (current != null && (engineModel.normalizeModelStringForAPI(current) == bare || current == id)) {

@@ -15,10 +15,7 @@ function buildQwenExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Valu
   const thinks = facts.thinking == "hybrid" && args.thinkingEnabled
   let budget: int | null = null
   if (thinks) {
-    try {
-      budget = modelOverrides.operatorModelFacts(args.wireModel, {})?.thinkingBudget
-    } catch {
-    }
+    budget = modelOverrides.operatorModelFacts(args.wireModel, {})?.thinkingBudget
   }
   const asked = args.effortValue
   const effort = thinks && budget == null && facts.efforts.length > 0 && asked != null ? qwenPins.qwenWireEffort(args.wireModel, asked) : null
