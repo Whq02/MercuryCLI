@@ -142,7 +142,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
   request.effort = note.effort ?? ""
   let status = 0
   if (note.parts.length == 0 && processBashCommand.written(note.line)) {
-    status = processBashCommand.direct(note.line, request, session, allowed, target)
+    status = processBashCommand.direct(note.line, note.id ?? "", request, session, allowed, target)
   } else {
     const started = promptHooks(note.parts, `${note.turn}`)
     if (started == null) {

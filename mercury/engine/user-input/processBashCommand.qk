@@ -1,9 +1,15 @@
+let shellInputId = ""
+
 function operatorCallId(n: int): string {
   return `user-${n}`
 }
 
-function isOperatorCall(toolUseId: string): bool {
-  return toolUseId.startsWith("user-")
+door function isOperatorCall(toolUseId: string): bool {
+  return toolUseId.startsWith("user-") || (toolUseId != "" && toolUseId == shellInputId)
+}
+
+door function shellInputIs(callId: string) {
+  shellInputId = callId
 }
 
 function command(line: string, id: string): dialog.Part | null {
@@ -23,14 +29,16 @@ function outputText(stdout: string, stderr: string, code: int | null, durationMs
   return `${factories.tagged(messageTags.BASH_STDOUT_TAG, stdout)}${factories.tagged(messageTags.BASH_STDERR_TAG, xml.escapeXml(stderr))}${exit}${background}`
 }
 
-function processBashCommand(line: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+function processBashCommand(line: string, id: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
   const input = line.slice(1)
   const at = clock.now()
   session.user += 1
-  const callId = operatorCallId(session.user)
+  const callId = id != "" ? id : operatorCallId(session.user)
   request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), meta: true }, { kind: "text", id: callId, text: factories.tagged(messageTags.BASH_INPUT_TAG, input) }], at })
   const quoted = json.stringify({ kind: "string", string: input })
+  shellInputIs(callId)
   const result = toolExecution.invoke(dialog.call(callId, "Bash", `{"command":${quoted}}`), request.tools, allowed, target, request.model, "", request.history)
+  shellInputIs("")
   if (result.kind != "result") {
     return 1
   }
@@ -43,13 +51,14 @@ function processBashCommand(line: string, mut request: dialog.Request, mut sessi
   const code: int | null = given != null && given.kind == "int" ? given.int : null
   const stdout = out != null ? wirecore.text(out, "stdout") : result.failed ? "" : result.text
   const stderr = out != null ? wirecore.text(out, "stderr") : result.failed ? result.text : ""
+  runnerRows.shellOutput(input, sliceAnsi.stripAnsi([stdout, stderr].filter(part => part != "").join("\n")).trim(), clock.now())
   request.history.push({ role: "user", parts: [dialog.text(outputText(stdout, stderr, code, max(0, clock.now() - at), out != null ? wirecore.text(out, "backgroundTaskId") : ""))], at: clock.now() })
   return result.failed ? 1 : 0
 }
 
-function direct(line: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+function direct(line: string, id: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
   if (line.startsWith("!")) {
-    return line.length == 1 ? 2 : processBashCommand(line, request, session, allowed, target)
+    return line.length == 1 ? 2 : processBashCommand(line, id, request, session, allowed, target)
   }
   const part = command(line, operatorCallId(session.user + 1))
   if (part == null) {
