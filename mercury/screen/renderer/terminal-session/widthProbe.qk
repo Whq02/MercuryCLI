@@ -57,7 +57,7 @@ door function measured(kind: string, cells: int) {
   }
 }
 
-function queueTerminalWidthProbe(mut q: terminalQuerier.Querier, rows: int, columns: int, altScreen: bool, now: int): bool {
+function queueTerminalWidthProbe(mut q: terminalQuerier.Querier, rows: int, columns: int, altScreen: bool, now: int, visible: compositor.Frame): bool uses files, shell {
   if (rows < 9 || columns < 16 || !altScreen || !firstSample()) {
     return false
   }
@@ -68,10 +68,12 @@ function queueTerminalWidthProbe(mut q: terminalQuerier.Querier, rows: int, colu
     probeRows.push(firstRow + i)
   }
   terminalQuerier.openPlainCursorWindow(q, probeRows, deadline)
+  const frame = terminalBidiFrame.terminalBidiFrame(visible)
   for (let i = 0; i < WIDTH_PROBE_SAMPLES.length; i += 1) {
     const row = firstRow + i
     const sample = WIDTH_PROBE_SAMPLES[i]
-    terminalQuerier.send(q, `width:${sample.kind}`, terminalQuerier.cursorPosition(`\x1b7\x1b[${row};1H${sample.text}\x1b[6n\x1b[${row};1H\x1b[2K\x1b8`, row))
+    const restore = frame.width == columns && row <= frame.rows.length ? compositor.anchored(frame.rows[row - 1], columns, compositor.UNMEASURED) : "\x1b[2K"
+    terminalQuerier.send(q, `width:${sample.kind}`, terminalQuerier.cursorPosition(`\x1b7\x1b[${row};1H${sample.text}\x1b[6n\x1b[${row};1H${restore}\x1b8`, row))
   }
   keepProbe({ firstRow, nextRow: firstRow, deadline, columns })
   return true

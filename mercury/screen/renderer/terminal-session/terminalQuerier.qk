@@ -283,7 +283,7 @@ door function armedProbe(): ProbePlan | null {
   return armed
 }
 
-door function startProbe(rows: int, columns: int, now: int): string {
+door function startProbe(rows: int, columns: int, now: int, visible: compositor.Frame): string uses files, shell {
   const plan = armed
   if (plan == null || probeStarted) {
     return ""
@@ -292,7 +292,7 @@ door function startProbe(rows: int, columns: int, now: int): string {
   for (const planned of plan.queries) {
     send(querier, planned.id, planned.query)
   }
-  widthProbe.queueTerminalWidthProbe(querier, rows, columns, true, now)
+  widthProbe.queueTerminalWidthProbe(querier, rows, columns, true, now, visible)
   return flush(querier, "identity", now)
 }
 
@@ -335,8 +335,8 @@ door function querierSettled(): bool {
   return settled(querier)
 }
 
-function settleTerminalProbe(mut s: chat.Screen, now: int) uses screen {
-  const wire = startProbe(screen.rows(), screen.columns(), now)
+function settleTerminalProbe(mut s: chat.Screen, now: int) uses screen, files, shell {
+  const wire = startProbe(screen.rows(), screen.columns(), now, s.previous)
   if (wire != "") {
     const plan = armedProbe()
     if (plan != null && plan.background) {
