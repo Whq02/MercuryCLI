@@ -31,7 +31,7 @@ function unpack(bytes: string, folder: string) uses files, shell, clock fails Fa
   }
 }
 
-function run(source: string, input: string, timeoutMs: int, seat?: string, pack?: string): string uses files, shell, network, clock fails Failed {
+function open(source: string, pack: string | null): int uses files, shell, network, clock fails Failed {
   const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
     fail Failed { message: e.message }
   }
@@ -41,7 +41,11 @@ function run(source: string, input: string, timeoutMs: int, seat?: string, pack?
   let env: Map<string, string> = new Map()
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) env.set("LD_LIBRARY_PATH", libraries)
-  const child = shell.start([node, "--no-warnings", script], { cwd: root, env })
+  return shell.start([node, "--no-warnings", script], { cwd: root, env })
+}
+
+function run(source: string, input: string, timeoutMs: int, seat?: string, pack?: string): string uses files, shell, network, clock fails Failed {
+  const child = open(source, pack)
   const deadline = clock.ticks() / 1000000 + timeoutMs
   try {
     shell.write(child, input)
