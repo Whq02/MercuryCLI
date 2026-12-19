@@ -216,11 +216,16 @@ function answerServer(mut w: lspServerManager.World, i: int, m: json.Value, meth
   send(w, i, `{"jsonrpc":"2.0","id":${ref},"error":{"code":-32601,"message":${json.stringify(`Unhandled method ${method}`)}}}`)
 }
 
-function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int) uses files, shell, network, clock {
+type StopResult = { outcome: "exited" | "killed", elapsedMs: int, exitCode: int | null }
+
+function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int): StopResult | null uses files, shell, network, clock {
   w.servers[i].stopping = true
   const name = w.servers[i].name
+  const began = clock.now()
+  const live = connected(w.servers[i])
   let graceful = ""
-  if (connected(w.servers[i])) {
+  let exited: int | null = null
+  if (live) {
     const budget = gracefulMs > 0 ? gracefulMs : DEFAULT_GRACEFUL_TIMEOUT_MS
     const id = post(w, i, "shutdown", "null")
     const deadline = clock.now() + budget
@@ -243,13 +248,16 @@ function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int) uses
     if (answered && k >= 0) {
       send(w, k, `{"jsonrpc":"2.0","method":"exit","params":null}`)
       let c = w.servers[k].channel
-      rpcChild.finish(c, DEFAULT_GRACEFUL_TIMEOUT_MS)
+      const code = rpcChild.finish(c, DEFAULT_GRACEFUL_TIMEOUT_MS)
       w.servers[k].channel = c
+      if (code >= 0) {
+        exited = code
+      }
     }
   }
   const k = lspServerManager.find(w, name)
   if (k < 0) {
-    return
+    return null
   }
   let c = w.servers[k].channel
   rpcChild.close(c)
@@ -262,4 +270,8 @@ function stopClient(mut w: lspServerManager.World, i: int, gracefulMs: int) uses
     w.servers[k].startFailed = true
     w.servers[k].startError = graceful
   }
+  if (!live) {
+    return null
+  }
+  return { outcome: exited == null ? "killed" : "exited", elapsedMs: clock.now() - began, exitCode: exited }
 }

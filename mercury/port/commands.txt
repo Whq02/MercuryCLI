@@ -66,7 +66,7 @@ src/commands/llmhost/llmhost.tsx -> mercury/commands/llmhost/llmhostCommand.qk (
 src/commands/localsetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/localsetup/localsetup.tsx -> mercury/commands/localsetup/localsetupCommand.qk (what the popup starts, a list read, a checklist, the Ollama road, a typed address or folder, runs in a job the command starts; the popup's keys hand it work)
 src/commands/lsp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/lsp/lsp.ts -> mercury/commands/lsp/lspCommand.qk (NotYet inside)
+src/commands/lsp/lsp.ts -> mercury/commands/lsp/lspCommand.qk (status and restart are letters to the session's LSP actor, which answers them from its world)
 src/commands/mcp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/mcp/mcp.tsx -> mercury/commands/mcp/mcpCommand.qk
 src/commands/memory/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
