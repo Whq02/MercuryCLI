@@ -48,13 +48,9 @@ let warningTokens = 0
 
 let stops: Map<int, bool> = new Map()
 
-door function heldCi(id: string): CiRecord | null {
-  return records.get(id)
-}
+door function heldCi(id: string): CiRecord | null { return records.get(id) }
 
-door function holdCi(id: string, record: CiRecord) {
-  records.set(id, record)
-}
+door function holdCi(id: string, record: CiRecord) { records.set(id, record) }
 
 door function dropCi(id: string) {
   records.delete(id)
@@ -88,11 +84,8 @@ door function setStep(id: string, name: string, state: StepState) {
 
 door function advanced(id: string, name: string, stream: string, bytes: int) {
   let state = stepOf(id, name)
-  if (stream == "stdout") {
-    state.outOffset += bytes
-  } else {
-    state.errOffset += bytes
-  }
+  if (stream == "stdout") state.outOffset += bytes
+  else state.errOffset += bytes
   setStep(id, name, state)
 }
 
@@ -114,9 +107,7 @@ door function lostWith(id: string, message: string) {
   if (!lost.has(id)) lost.set(id, message)
 }
 
-door function lostOf(id: string): string | null {
-  return lost.get(id)
-}
+door function lostOf(id: string): string | null { return lost.get(id) }
 
 door function warningsOpened(): int {
   warningTokens += 1
@@ -136,9 +127,7 @@ door function warningsTaken(token: int): string[] {
   return held
 }
 
-door function warningsClosed(token: int) {
-  warnings.delete(token)
-}
+door function warningsClosed(token: int) { warnings.delete(token) }
 
 door function stopOpened(): int {
   warningTokens += 1
@@ -146,21 +135,13 @@ door function stopOpened(): int {
   return warningTokens
 }
 
-door function stopNow(token: int) {
-  stops.set(token, true)
-}
+door function stopNow(token: int) { stops.set(token, true) }
 
-door function stopAsked(token: int): bool {
-  return stops.get(token) ?? false
-}
+door function stopAsked(token: int): bool { return stops.get(token) ?? false }
 
-door function stopClosed(token: int) {
-  stops.delete(token)
-}
+door function stopClosed(token: int) { stops.delete(token) }
 
-function failed(message: string): computeTransport.ComputeFailed {
-  return { message }
-}
+function failed(message: string): computeTransport.ComputeFailed { return { message } }
 
 function present(path: string): bool uses files {
   try {
@@ -171,21 +152,13 @@ function present(path: string): bool uses files {
   return true
 }
 
-function q(value: string): string {
-  return boxExecution.shQuote(value)
-}
+function q(value: string): string { return boxExecution.shQuote(value) }
 
-function jsonText(text: string): json.Value {
-  return { kind: "string", string: text }
-}
+function jsonText(text: string): json.Value { return { kind: "string", string: text } }
 
-function jsonInt(n: int): json.Value {
-  return { kind: "int", int: n }
-}
+function jsonInt(n: int): json.Value { return { kind: "int", int: n } }
 
-function jsonFloat(n: float): json.Value {
-  return Number.isFinite(n) ? { kind: "decimal", literal: `${n}` } : null
-}
+function jsonFloat(n: float): json.Value { return Number.isFinite(n) ? { kind: "decimal", literal: `${n}` } : null }
 
 function seconds(text: string): float {
   const trimmed = text.trim()
@@ -260,9 +233,7 @@ function repositoryCacheId(commonDir: string): string uses files, shell, random 
   return id
 }
 
-function vastSpec(spec: computeAdmission.RunnerSpec): rental.VastRentSpec {
-  return { vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image }
-}
+function vastSpec(spec: computeAdmission.RunnerSpec): rental.VastRentSpec { return { vendor: "vast", askId: spec.askId, maxMs: spec.maxMs, idleMs: spec.idleMs, maxNetworkUsd: spec.maxNetworkUsd, image: spec.image } }
 
 function consent(parsed: ParsedCi, prepared: rental.Prepared | null): CiConsent uses files, shell, secrets {
   const spec = parsed.spec
@@ -301,9 +272,7 @@ function openCi(args: string[], io: CiIo): OpenedCi | null uses files, shell, ne
   return { lease, parsed, cwd: folders[0], key, token }
 }
 
-function ciRecordPath(id: string): string uses files, shell {
-  return hostStore.joined(runnerLease.directory(), `${id}.ci`)
-}
+function ciRecordPath(id: string): string uses files, shell { return hostStore.joined(runnerLease.directory(), `${id}.ci`) }
 
 function saveCi(id: string) uses files, shell, clock, random fails computeTransport.ComputeFailed {
   const record = heldCi(id)
@@ -314,9 +283,7 @@ function saveCi(id: string) uses files, shell, clock, random fails computeTransp
   }
 }
 
-function hasCloudCiRecord(id: string): bool uses files, shell {
-  return regex.test(RUNNER_ID, id) && present(ciRecordPath(id))
-}
+function hasCloudCiRecord(id: string): bool uses files, shell { return regex.test(RUNNER_ID, id) && present(ciRecordPath(id)) }
 
 function forgetCloudCi(id: string) uses files, shell {
   if (regex.test(RUNNER_ID, id)) {
@@ -561,11 +528,8 @@ function runCiSteps(runner: CiRunner, sink: Sink, record: CiRecord, outer: () =>
   for (let s = 0; s < record.shards; s += 1) {
     const state = stepOf(id, `shard-${s}`)
     if (state.code != null) continue
-    if (state.started == true) {
-      inFlight.push(s)
-    } else {
-      pending.push(s)
-    }
+    if (state.started == true) inFlight.push(s)
+    else pending.push(s)
   }
   const queue = [...inFlight, ...pending]
   const workers = Math.min(record.parallel, Math.max(1, queue.length))
@@ -650,9 +614,7 @@ function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, 
   return runCiSteps({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, expiresAtMs: expires }, sink, record, stopped)
 }
 
-function failedLine(words: string): string {
-  return `${json.stringify({ type: "failed", words })}\n`
-}
+function failedLine(words: string): string { return `${json.stringify({ type: "failed", words })}\n` }
 
 function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
   const write = io.write
