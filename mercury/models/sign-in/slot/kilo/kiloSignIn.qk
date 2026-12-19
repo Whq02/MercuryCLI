@@ -49,13 +49,7 @@ function wire(_login: slotSignIn.Login): slotSignIn.SignInWire {
   return {
     baseUrl: "https://ai-gateway.kilo.ai/api/v1",
     dialect: "chat-completions",
-    models: [
-      { id: "kilo-auto/frontier", contextWindow: 1000000, maxOutputTokens: 128000, images: true },
-      { id: "kilo-auto/free", contextWindow: 256000, maxOutputTokens: 32768, images: false },
-      { id: "anthropic/claude-opus-5.5", contextWindow: 1000000, maxOutputTokens: 128000 },
-      { id: "moonshotai/kimi-k3", contextWindow: 1048576, maxOutputTokens: 943718, images: true },
-      { id: "z-ai/glm-5.3", contextWindow: 1048576, maxOutputTokens: 943718, images: false }
-    ],
+    models: slotPins.KILO.models,
     liveList: true
   }
 }

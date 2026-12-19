@@ -14,13 +14,13 @@ function decodeDeepseekModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const levels = wirecore.at(effort, "supported_levels")
   let efforts: string[] | null = null
   if (levels != null && levels.kind == "list" && levels.list.every(level => level != null && level.kind == "string")) {
-    let ranked: string[] = []
+    let reported: string[] = []
     for (const level of levels.list) {
-      if (level != null && level.kind == "string" && level.string != "none" && gptPins.isRankedWireEffort(level.string) && !ranked.includes(level.string)) {
-        ranked.push(level.string)
+      if (level != null && level.kind == "string" && level.string != "" && !reported.includes(level.string)) {
+        reported.push(level.string)
       }
     }
-    efforts = ranked
+    efforts = reported
   }
   const modalities = wirecore.at(raw, "input_modalities")
   let images: bool | null = null

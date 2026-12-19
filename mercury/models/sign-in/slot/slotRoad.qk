@@ -16,7 +16,7 @@ function readingOf(models: slotSignIn.SignInModel[]): compatProbe.Reading {
     }
     const levels = model.efforts
     if (levels != null) {
-      efforts.set(model.id, levels.filter(gptPins.isRankedWireEffort))
+      efforts.set(model.id, levels)
     }
     const images = model.images
     if (images != null) {

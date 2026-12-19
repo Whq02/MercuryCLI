@@ -70,11 +70,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   return {
     baseUrl: baseOf(login.accessToken, login.fields?.get("cluster")),
     dialect: "chat-completions",
-    models: [
-      { id: "mimo-v2.6-pro", contextWindow: 1000000, maxOutputTokens: 131072, images: true },
-      { id: "mimo-v2.6-flash", contextWindow: 1000000, maxOutputTokens: 131072, images: true },
-      { id: "mimo-v2.6-pro-ultraspeed", contextWindow: 1000000, maxOutputTokens: 131072, images: true }
-    ],
+    models: slotPins.XIAOMI.models,
     liveList: true,
     skip: ["-asr", "-tts"]
   }

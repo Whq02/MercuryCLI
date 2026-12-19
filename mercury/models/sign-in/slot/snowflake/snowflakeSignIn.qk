@@ -50,18 +50,10 @@ function shape(_login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shap
 }
 
 function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
-  const openai = ["minimal", "low", "medium", "high"]
   return {
     baseUrl: `https://${login.fields?.get("account") ?? ""}/api/v2/cortex/v1`,
     dialect: "chat-completions",
-    models: [
-      { id: "claude-opus-5-5", contextWindow: 1000000, maxOutputTokens: REPLY_CEILING, images: true },
-      { id: "claude-sonnet-5-5", contextWindow: 1000000, maxOutputTokens: REPLY_CEILING, images: true },
-      { id: "claude-haiku-4-5", contextWindow: 200000, maxOutputTokens: REPLY_CEILING, images: true },
-      { id: "openai-gpt-6-sol", maxOutputTokens: REPLY_CEILING, images: true, efforts: openai },
-      { id: "openai-gpt-6-luna", contextWindow: 1050000, maxOutputTokens: REPLY_CEILING, images: true, efforts: openai },
-      { id: "openai-gpt-5.6-terra", contextWindow: 1050000, maxOutputTokens: REPLY_CEILING, images: true, efforts: openai }
-    ],
+    models: slotPins.SNOWFLAKE.models,
     liveList: false
   }
 }

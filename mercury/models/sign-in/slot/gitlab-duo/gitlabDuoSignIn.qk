@@ -109,19 +109,11 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
 }
 
 function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
-  const later = ["low", "medium", "high", "xhigh"]
   return {
     baseUrl: GATEWAY,
     dialect: "chat-completions",
     headers: routingOf(login),
-    models: [
-      { id: "gpt-5.4-2026-03-05", contextWindow: 1000000, maxOutputTokens: 128000, images: true, efforts: later },
-      { id: "gpt-5.4-mini", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: later },
-      { id: "gpt-5.4-nano", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: later },
-      { id: "gpt-5.3-codex", contextWindow: 272000, maxOutputTokens: 128000, images: true, efforts: later },
-      { id: "gpt-5.2-2025-12-11", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: later },
-      { id: "gpt-5.1-2025-11-13", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: ["minimal", "low", "medium", "high"] }
-    ],
+    models: slotPins.GITLAB_DUO.models,
     liveList: false
   }
 }

@@ -8,9 +8,6 @@ const SURFACE = "copilot-integration-id"
 const PERSONAL_API = "https://api.githubcopilot.com"
 const PUBLIC_HOSTS = ["", "github.com", "www.github.com", "api.github.com"]
 const CONSENT_BATCH = 5
-const RESPONSES = ["grok-4.", "gpt-5", "gpt-6", "oswe", "mai-"]
-const MESSAGES = ["claude-haiku-", "claude-sonnet-", "claude-opus-", "claude-fable-", "claude-mythos-"]
-
 function identity(): Map<string, string> {
   return { "user-agent": CLI, "editor-version": CLI, "copilot-harness-id": "copilot-sdk", "openai-intent": "conversation-agent", "x-github-api-version": "2026-08-01" }
 }
@@ -150,7 +147,7 @@ function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network
 }
 
 function responses(model: string): bool {
-  return RESPONSES.some(prefix => model.startsWith(prefix))
+  return slotPins.GITHUB_COPILOT_RESPONSES.value.some(prefix => model.startsWith(prefix))
 }
 
 function count(value: json.Value): int {
@@ -175,7 +172,7 @@ function modelOf(row: json.Value): slotSignIn.SignInModel | null {
   const id = wirecore.text(row, "id")
   const capabilities = wirecore.at(row, "capabilities")
   const kind = wirecore.at(capabilities, "type")
-  if (wirecore.text(wirecore.at(row, "policy"), "state") == "disabled" || (kind != null && kind.kind == "string" && kind.string != "chat") || MESSAGES.some(prefix => id.startsWith(prefix))) {
+  if (wirecore.text(wirecore.at(row, "policy"), "state") == "disabled" || (kind != null && kind.kind == "string" && kind.string != "chat") || slotPins.GITHUB_COPILOT_MESSAGES.value.some(prefix => id.startsWith(prefix))) {
     return null
   }
   const limits = wirecore.at(capabilities, "limits")
@@ -228,13 +225,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     baseUrl: apiOf(login),
     dialect: "chat-completions",
     headers,
-    models: [
-      { id: "gpt-6.1-sol", contextWindow: 272000, maxOutputTokens: 128000, images: true },
-      { id: "gpt-6.2-sol", contextWindow: 272000, maxOutputTokens: 128000, images: true },
-      { id: "gpt-6-luna", contextWindow: 272000, maxOutputTokens: 128000, images: true },
-      { id: "gpt-6.1-terra", contextWindow: 272000, maxOutputTokens: 128000, images: true },
-      { id: "grok-4.7", contextWindow: 200000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] }
-    ],
+    models: slotPins.GITHUB_COPILOT.models,
     liveList: true,
     skip: ["^gemini-"]
   }

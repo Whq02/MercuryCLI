@@ -17,7 +17,7 @@ function textAt(row: json.Value, key: string): string | null {
 }
 
 function upstreamOf(model: string, region: string): string fails slotSignIn.Failed {
-  for (const seat of factoryDroidSignIn.SEATS) {
+  for (const seat of slotPins.FACTORY_DROID_SEATS.value) {
     if (seat.model.id == model) {
       const upstream = factoryDroidSignIn.upstreamIn(seat, region)
       if (upstream == "") {

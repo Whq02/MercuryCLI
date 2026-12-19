@@ -105,14 +105,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     baseUrl: `${accountApi(login.fields?.get("account") ?? "")}/v1`,
     dialect: "chat-completions",
     headers: { "cf-aig-gateway-id": login.fields?.get("gateway") ?? DEFAULT_GATEWAY },
-    models: [
-      { id: "openai/gpt-6.2-sol", contextWindow: 1050000 },
-      { id: "openai/gpt-6.2-astra", contextWindow: 1050000 },
-      { id: "openai/gpt-6.1-terra", contextWindow: 1050000 },
-      { id: "xai/grok-4.7", contextWindow: 500000, efforts: ["low", "medium", "high", "xhigh"] },
-      { id: "@cf/zai-org/glm-5.3", contextWindow: 1048576, efforts: ["low", "high", "max"] },
-      { id: "@cf/qwen/qwen3.8-27b", contextWindow: 262144, images: true, efforts: ["low", "medium", "xhigh"] }
-    ],
+    models: slotPins.CLOUDFLARE_AI_GATEWAY.models,
     liveList: false
   }
 }

@@ -29,14 +29,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     baseUrl: `${cloudflareAiGatewaySignIn.accountApi(login.fields?.get("account") ?? "")}/v1`,
     dialect: "chat-completions",
     sessionAffinityHeader: "x-session-affinity",
-    models: [
-      { id: "@cf/zai-org/glm-5.3", contextWindow: 1048576, efforts: ["low", "high", "max"] },
-      { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", contextWindow: 1048576, images: true, efforts: ["none", "low", "high", "max"] },
-      { id: "@cf/qwen/qwen3.8-27b", contextWindow: 262144, images: true, efforts: ["low", "medium", "xhigh"] },
-      { id: "@cf/openai/gpt-oss-120b", contextWindow: 128000 },
-      { id: "@cf/google/gemma-4-26b-a4b-it", contextWindow: 256000, images: true },
-      { id: "@cf/zai-org/glm-4.7-flash", contextWindow: 131072 }
-    ],
+    models: slotPins.CLOUDFLARE_WORKERS_AI.models,
     liveList: false
   }
 }

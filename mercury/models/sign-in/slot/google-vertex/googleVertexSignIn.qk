@@ -187,23 +187,10 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   const fields = login.fields ?? new Map()
   const location = locationOf(fields.get("location")) ?? "global"
   const project = projectOf(fields.get("project"))
-  const gemini4 = ["low", "medium", "high"]
   return {
     baseUrl: project == null ? `https://${GLOBAL}/v1` : `https://${apiHost(location) ?? GLOBAL}/v1/projects/${project ?? ""}/locations/${location}`,
     dialect: "chat-completions",
-    models: project == null ? [
-      { id: "gemini-3.1-pro-preview", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
-      { id: "gemini-3-flash-preview", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
-      { id: "gemini-2.5-pro", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
-      { id: "gemini-2.5-flash", contextWindow: 1048576, maxOutputTokens: 65536, images: true },
-      { id: "gemini-2.5-flash-lite", contextWindow: 1048576, maxOutputTokens: 65536, images: true }
-    ] : [
-      { id: "gemini-4-neon", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high", "xhigh"] },
-      { id: "gemini-4-hydrogen", contextWindow: 1048576, images: true, efforts: ["low", "medium", "high", "xhigh"] },
-      { id: "gemini-4-carbon", contextWindow: 1048576, images: true, efforts: gemini4 },
-      { id: "gemini-4-argon", contextWindow: 1048576, images: true, efforts: gemini4 },
-      { id: "gemini-3.8-flash", contextWindow: 1048576, maxOutputTokens: 65536, images: true }
-    ],
+    models: project == null ? slotPins.GOOGLE_VERTEX_EXPRESS.models : slotPins.GOOGLE_VERTEX_PROJECT.models,
     liveList: false
   }
 }

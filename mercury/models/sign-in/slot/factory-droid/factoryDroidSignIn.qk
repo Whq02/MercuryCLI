@@ -6,17 +6,6 @@ const VERSION = "1.7.1"
 
 type Seat = { model: slotSignIn.SignInModel, global: string, us: string, eu: string }
 
-const SEATS: Seat[] = [
-  { model: { id: "kimi-k3", contextWindow: 196608, maxOutputTokens: 65536, images: true, efforts: ["low", "high", "max"] }, global: "fireworks", us: "baseten", eu: "" },
-  { model: { id: "glm-5.3", contextWindow: 908928, maxOutputTokens: 131072, efforts: ["low", "high", "max"] }, global: "fireworks", us: "baseten", eu: "mistral" },
-  { model: { id: "gpt-6.1-sol", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh", "max"] }, global: "openai", us: "openai", eu: "openai" },
-  { model: { id: "gpt-6-luna", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh", "max"] }, global: "openai", us: "openai", eu: "openai" },
-  { model: { id: "gpt-5.5", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] }, global: "openai", us: "openai", eu: "openai" },
-  { model: { id: "grok-4.7", contextWindow: 436644, maxOutputTokens: 63356, images: true, efforts: ["low", "medium", "high", "xhigh"] }, global: "xai", us: "xai", eu: "" },
-  { model: { id: "gemini-3.8-flash", contextWindow: 1000000, maxOutputTokens: 65536, images: true, efforts: ["low", "medium", "high"] }, global: "google", us: "google", eu: "google" },
-  { model: { id: "gemini-3.1-pro-preview", contextWindow: 1000000, maxOutputTokens: 65536, images: true, efforts: ["low", "medium", "high"] }, global: "google", us: "", eu: "" }
-]
-
 type Scope = { status: int, org: string | null, residency: string | null, inference: string | null }
 
 function hosts(_fields: Map<string, string>): string[] {
@@ -131,7 +120,7 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
 function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   const region = regionOf(login.fields?.get("inference") ?? (login.fields?.get("residency") == "eu" ? "eu" : null))
   let models: slotSignIn.SignInModel[] = []
-  for (const seat of SEATS) {
+  for (const seat of slotPins.FACTORY_DROID_SEATS.value) {
     if (upstreamIn(seat, region) != "") {
       models.push(seat.model)
     }

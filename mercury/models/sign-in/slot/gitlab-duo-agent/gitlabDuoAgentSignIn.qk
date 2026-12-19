@@ -32,7 +32,7 @@ function wire(_login: slotSignIn.Login): slotSignIn.SignInWire {
   return {
     baseUrl: `${GITLAB}/api/v4/ai/duo_workflows`,
     dialect: "chat-completions",
-    models: [{ id: "claude_sonnet_4_6_vertex", contextWindow: 1000000 }],
+    models: slotPins.GITLAB_DUO_AGENT.models,
     liveList: true
   }
 }

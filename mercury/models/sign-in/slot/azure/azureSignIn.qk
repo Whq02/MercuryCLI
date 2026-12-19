@@ -1,8 +1,6 @@
 const SUFFIXES = [".openai.azure.com", ".services.ai.azure.com"]
 const MOST_DEPLOYMENTS = 6
 const ENDPOINT_WORDS = "Type the endpoint the Azure portal shows for the resource, https://<resource>.openai.azure.com or https://<resource>.services.ai.azure.com, or the resource name alone; a proxy in front of Azure is a custom endpoint, compatProvider.<name> in settings."
-const EXTENDED_RETENTION = ["gpt-5.5", "gpt-5.4", "gpt-5.3-codex", "gpt-5.2", "gpt-5.1-codex-max", "gpt-5.1", "gpt-5.1-codex", "gpt-5.1-codex-mini", "gpt-5.1-chat", "gpt-5", "gpt-5-codex", "gpt-4.1"]
-
 type Found = { found: string, refused: string }
 
 type FoundNames = { found: string[], refused: string }
@@ -172,7 +170,7 @@ function ambient(env: Map<string, string>): slotStore.Ambient | null {
 
 function shape(_login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped {
   const request = wirecore.parse(sent.body)
-  if (request == null || request.kind != "map" || request.map.has("prompt_cache_retention") || !EXTENDED_RETENTION.includes(wirecore.text(request, "model").toLowerCase())) {
+  if (request == null || request.kind != "map" || request.map.has("prompt_cache_retention") || !slotPins.AZURE_EXTENDED_RETENTION.value.includes(wirecore.text(request, "model").toLowerCase())) {
     return { body: sent.body, headers: new Map() }
   }
   let next: Map<string, json.Value> = new Map()

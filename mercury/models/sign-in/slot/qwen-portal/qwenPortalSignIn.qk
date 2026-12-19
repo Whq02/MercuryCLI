@@ -34,10 +34,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   return {
     baseUrl: `https://${apiHost(login.fields?.get("host")) ?? PORTAL}/v1`,
     dialect: "chat-completions",
-    models: [
-      { id: "coder-model", contextWindow: 128000, maxOutputTokens: 8192 },
-      { id: "vision-model", contextWindow: 128000, maxOutputTokens: 8192, images: true }
-    ],
+    models: slotPins.QWEN_PORTAL.models,
     liveList: false
   }
 }

@@ -155,6 +155,9 @@ function isRankedWireEffort(word: string): bool {
 }
 
 function nearestSupportedWireEffort(requested: string, supported: string[]): string | null {
+  if (requested != "" && supported.includes(requested)) {
+    return requested
+  }
   const want = wireEffortRank(requested)
   if (want < 0) {
     return null
@@ -173,7 +176,7 @@ function nearestSupportedWireEffort(requested: string, supported: string[]): str
 }
 
 function wireEffortForListDefault(listDefault: string | null, supported: string[], wordsFromRow: bool): string | null {
-  if (listDefault != null && isRankedWireEffort(listDefault)) {
+  if (listDefault != null && listDefault != "" && (supported.length == 0 || supported.includes(listDefault))) {
     return listDefault
   }
   if (wordsFromRow) {
