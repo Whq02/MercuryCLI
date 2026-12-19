@@ -4,7 +4,7 @@ function interfaceChecks(): healthReport.CheckSpec[] {
     ...pipePage.pipePageChecks(),
     { id: "iface-tokens", label: "Theme tokens", run: () => themeTokens() },
     healthReport.browserReadinessCheck(),
-    healthReport.waitsFor("iface-voice", "Voice input", "integrations/voice/voiceReadiness.ts"),
+    { id: "iface-voice", label: "Voice input", run: () => voiceInput() },
     { id: "iface-computer-use", label: "Computer use", run: () => computerUseRow() },
     { id: "iface-samples", label: "Samples", run: () => samplesRow() },
     { id: "iface-ocr", label: "OCR", depth: "fast", probe: "configuration", run: () => ocrReadiness() },
@@ -70,4 +70,9 @@ function samplesRow(): healthReport.CheckResult uses files, shell {
     status: on ? "ok" : "info",
     evidence: on ? "samples on \u{2014} sample() in Eval cells keeps a page you asked to see; the listener starts on the first sample" : "samples off (the default) \u{2014} the Boot Menu's Samples row or MERCURY_SAMPLES=1 turns them on for new sessions",
   }
+}
+
+function voiceInput(): healthReport.CheckResult uses files, shell {
+  const readiness = voiceSession.describeVoiceReadiness()
+  return { status: readiness.ready ? "ok" : "info", evidence: readiness.line, detail: readiness.detail }
 }
