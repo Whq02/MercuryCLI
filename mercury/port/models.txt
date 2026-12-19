@@ -412,7 +412,7 @@ src/models/roads/anthropic/stream-core/requestFailed.ts -> mercury/engine/reques
 src/models/roads/openrouter/openrouterAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/openrouter/openrouterCallModel.ts -> mercury/models/roads/openrouter/openrouterCallModel.qk (a refused key is marked by the /key read every response triggers)
 src/models/roads/openrouter/openrouterRoutingPolicy.ts -> mercury/models/roads/openrouter/openrouterRoutingPolicy.qk
-src/models/roads/openrouter/openrouterCache.ts -> mercury/models/roads/openrouter/openrouterCache.qk (the Responses cache mark; the chat road's cache marks wait, that road is taken only when no tool is deferred)
+src/models/roads/openrouter/openrouterCache.ts -> mercury/models/roads/openrouter/openrouterCache.qk (the chat road's marks are set on the encoded body in transport/driver.qk)
 src/models/roads/openrouter/openrouterResponsesTransport.ts -> mercury/models/roads/openrouter/openrouterResponsesTransport.qk (the system text) and mercury/wires/responses.qk (the body; the reissue without encrypted reasoning from several upstreams waits)
 src/models/roads/provider-usage/openrouter.ts -> mercury/models/roads/provider-usage/providerUsageOpenrouter.qk (a stated rate wall stands until a 2xx clears it; whether its reset has passed is the reader's to judge)
 src/models/roads/openai/call-model/faultRefusal.ts -> mercury/engine/requests/withRetry.qk (folded: usageLimitWords records the wall, reads the usage and the other families' lists, and adds the slot switch and the lane remedy as today's)
