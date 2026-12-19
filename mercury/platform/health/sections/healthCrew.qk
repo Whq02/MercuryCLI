@@ -2,7 +2,7 @@ function crewChecks(): healthReport.CheckSpec[] {
   return [
     { id: "config-home", label: "Config home", run: () => configHome() },
     { id: "transcript-store", label: "Transcript store", run: () => transcriptStore() },
-    healthReport.waitsFor("config-writes", "Config writes", "platform/storage/lockfile.ts"),
+    { id: "config-writes", label: "Config writes", run: () => configWrites() },
     { id: "config-fields", label: "Config fields", run: () => configFields() },
     { id: "scratch-leases", label: "Scratch leases", run: () => scratchLeases() },
     { id: "session-scratch", label: "Session scratchpads", run: () => sessionScratch() },
@@ -297,6 +297,18 @@ function transcriptStore(): healthReport.CheckResult uses files, shell {
   }
   const count = files.list(dir).length
   return { status: "ok", evidence: `${dir} \u{b7} ${count} project dir(s), the folder is writable \u{b7} this session has no transcript file yet` }
+}
+
+function configWrites(): healthReport.CheckResult {
+  const n = globalConfig.getConfigLocklessFallbackCount()
+  if (n == 0) {
+    return { status: "ok", evidence: "serialized under the config lock \u{2014} 0 lockless fallbacks this session" }
+  }
+  return {
+    status: "warn",
+    evidence: `${n} config write(s) fell back to LOCKLESS this session \u{2014} the lock could not be taken, and concurrent writes can race`,
+    fix: "Another instance may hold the config lock, or the lock directory cannot be created \u{2014} check <config-home> permissions and other running Mercury processes.",
+  }
 }
 
 function configFields(): healthReport.CheckResult uses files, shell {

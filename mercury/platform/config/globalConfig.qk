@@ -4,13 +4,22 @@ type Drop = { field: string, expected: string, found: string }
 
 type Held = { file: string, seen: string, raw: Map<string, json.Value>, typed: configSchema.GlobalConfig }
 
+type Updater = (config: Map<string, json.Value>) => Map<string, json.Value>
+
+type Saved = { said: string, locked: bool }
+
 const DEFAULT_ORDER = ["numStartups", "theme", "toolOutput", "editorMode", "autoCompactEnabled", "showTurnDuration", "hasSeenTasksHint", "hasUsedStash", "expandedView", "customApiKeyResponses", "tipsHistory", "showExpandedTasks", "fileCheckpointingEnabled", "terminalProgressBarEnabled"]
 
 const AUTH_KEYS = ["oauthAccount", "hasCompletedOnboarding"]
 
+const EXIT_FLUSH_HELD_LINE = "Could not save the settings changed in this session, so those changes are lost \u{2014} close what holds the settings file, then make them again."
+
 let held: Held | null = null
 let drops: Drop[] = []
 let writes = 0
+let lockless = 0
+let pending: Updater[] = []
+let flushArmed = false
 
 function fieldOf(key: string): ConfigField | null {
   for (const one of configFields.GLOBAL_CONFIG_FIELDS) {
@@ -163,6 +172,26 @@ door function getGlobalConfigFieldDrops(): Drop[] {
 
 door function noteWritten() {
   writes += 1
+  pending = []
+}
+
+door function noteConfigLocklessFallback() {
+  lockless += 1
+}
+
+door function getConfigLocklessFallbackCount(): int {
+  return lockless
+}
+
+door function deferUpdater(updater: Updater): bool {
+  pending.push(updater)
+  const first = !flushArmed
+  flushArmed = true
+  return first
+}
+
+door function pendingUpdaters(): Updater[] {
+  return pending
 }
 
 door function globalConfigWriteCount(): int {
@@ -446,14 +475,32 @@ function writeConfigFile(file: string, config: Map<string, json.Value>) uses fil
   }
 }
 
-function updateGlobalConfig(updater: (config: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {
-  if (diagnosticReadOnly.isReadOnlyDiagnostic()) {
-    return ""
+function lockConfigFile(file: string): int uses files, clock fails files.Locked | files.NotFound | files.Denied {
+  let wait = 15
+  let attempt = 0
+  while (true) {
+    try {
+      return files.lock(`${file}.lock`)
+    } catch (e: files.Locked) {
+      clock.sleep(wait)
+      if (attempt == 11) {
+        fail e
+      }
+      wait = min(1000, wait * 2)
+      attempt += 1
+    }
   }
-  const file = getGlobalMercuryFile()
-  folders.make(paths.dirname(filesPath.style(), file)) catch {}
-  backUpOutgoingConfig(file)
-  keepUnreadable(file)
+}
+
+function foldPendingUpdaters(config: Map<string, json.Value>): Map<string, json.Value> {
+  let folded = config
+  for (const pending of pendingUpdaters()) {
+    folded = pending(folded)
+  }
+  return folded
+}
+
+function writeHeld(file: string, updater: Updater): string uses files, shell, clock {
   let config: Map<string, json.Value> = new Map()
   try {
     config = getConfig(file)
@@ -463,18 +510,73 @@ function updateGlobalConfig(updater: (config: Map<string, json.Value>) => Map<st
   if (wouldLoseAuthState(config)) {
     return `Could not save the settings changed in this session: ${file} was not written over (it read back without the sign-in this session holds); nothing was written and those changes were lost. Set them again next time.`
   }
-  const next = updater(config)
+  const next = updater(foldPendingUpdaters(config))
   if (next == config) {
     return ""
   }
   try {
     writeConfigFile(file, next)
   } catch (e: Denied | NotFound) {
-    return `Could not save the settings changed in this session, so those changes are lost \u{2014} close what holds the settings file, then make them again.`
+    return EXIT_FLUSH_HELD_LINE
   }
   noteWritten()
   keepHeld({ file, seen: stampOf(file), raw: next, typed: typedOf(next) })
   return ""
+}
+
+function saveUnderLock(updater: Updater): Saved uses files, shell, clock {
+  const file = getGlobalMercuryFile()
+  folders.make(paths.dirname(filesPath.style(), file)) catch {}
+  backUpOutgoingConfig(file)
+  keepUnreadable(file)
+  let lock = -1
+  try {
+    lock = lockConfigFile(file)
+  } catch (e: files.Locked) {
+    return { said: "", locked: true }
+  } catch (e: files.NotFound | files.Denied) {
+    noteConfigLocklessFallback()
+  }
+  const said = writeHeld(file, updater)
+  if (lock >= 0) {
+    files.unlock(lock) catch {}
+  }
+  return { said, locked: false }
+}
+
+function updateGlobalConfig(updater: Updater): string uses files, shell, clock {
+  if (diagnosticReadOnly.isReadOnlyDiagnostic()) {
+    return ""
+  }
+  const saved = saveUnderLock(updater)
+  return saved.locked ? saveGlobalConfigDeferred(updater) : saved.said
+}
+
+function saveGlobalConfigDeferred(updater: Updater): string uses files, shell, clock {
+  const had = current() catch {
+    return EXIT_FLUSH_HELD_LINE
+  }
+  const next = updater(had.raw)
+  if (next == had.raw) {
+    return ""
+  }
+  if (deferUpdater(updater)) {
+    cleanupRegistry.registerCleanup(() => flushDeferredGlobalConfigSaves())
+  }
+  keepHeld({ file: had.file, seen: had.seen, raw: next, typed: typedOf(next) })
+  return ""
+}
+
+function flushDeferredGlobalConfigSaves() uses files, shell, clock, screen {
+  if (pendingUpdaters().length == 0) {
+    return
+  }
+  const saved = saveUnderLock(config => config)
+  if (saved.locked) {
+    screen.error(`\n${EXIT_FLUSH_HELD_LINE}\n`)
+  } else if (saved.said != "") {
+    screen.error(`\n${saved.said}\n`)
+  }
 }
 
 function saveGlobalConfig(key: string, value: json.Value): string uses files, shell, clock {
