@@ -7,7 +7,7 @@ type Out = {
 }
 
 type Plan = {
-  id: string, command: string, output: string, folder: string, effective: int, auto: bool, seat: string,
+  id: string, command: string, output: string, folder: string, effective: int, requested: bool, auto: bool, seat: string,
   prepared: shellExec.Prepared, budget: outputLimits.OutputBudget, scrubbed: string[]
 }
 
@@ -173,7 +173,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return refused(use.id, 127, prompts.powershellFailedToExecute(prepared.refused))
   }
   const p: Plan = {
-    id, command: input.command, output, folder: prepared.folder, effective: wanted < cap ? wanted : cap, auto: !NEVER_AUTO_BACKGROUND.includes(firstWord(input.command)), seat: use.seat,
+    id, command: input.command, output, folder: prepared.folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, auto: !NEVER_AUTO_BACKGROUND.includes(firstWord(input.command)), seat: use.seat,
     prepared, budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed: prepared.scrubbed
   }
   shellTaskState.enrol({
@@ -207,6 +207,7 @@ function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
 
 function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
   const launched = clock.now()
+  let last: shellCall.Beat = { at: 0, lines: -1, bytes: -1 }
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
@@ -227,6 +228,7 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
     } else if (crew.halted(p.seat)) {
       shellTaskState.stopping(p.id, "interrupt")
     }
+    shellCall.progressed(toolUseId, p.id, p.seat, launched, p.effective, p.requested, "powershell", now, last)
     clock.sleep(elapsed < 100 ? 1 : elapsed < 2000 ? 5 : 25)
   }
 }

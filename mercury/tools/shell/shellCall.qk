@@ -119,12 +119,12 @@ function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
   return part
 }
 
-function progressed(toolUseId: string, p: Plan, now: int, mut last: Beat) {
-  const elapsed = now - p.launched
-  if (p.seat != "" || elapsed < QUIET_WINDOW_MS || !runnerRows.isArmed()) {
+function progressed(toolUseId: string, task: string, seat: string, launched: int, effective: int, requested: bool, source: "shell" | "powershell", now: int, mut last: Beat) {
+  const elapsed = now - launched
+  if (seat != "" || elapsed < QUIET_WINDOW_MS || !runnerRows.isArmed()) {
     return
   }
-  const view = shellTaskState.viewOf(p.id)
+  const view = shellTaskState.viewOf(task)
   const lines = view == null ? 0 : view.lines
   const bytes = view == null ? 0 : view.bytes
   if (lines == last.lines && bytes == last.bytes && now - last.at < PROGRESS_BEAT_MS) {
@@ -133,8 +133,8 @@ function progressed(toolUseId: string, p: Plan, now: int, mut last: Beat) {
   last = { at: now, lines, bytes }
   const seconds = elapsed / 1000
   const recent = view == null ? "" : view.recent
-  const output = elapsed >= SOFT_TIMEOUT_MS ? `[still running after ${seconds}s${p.requested ? `, timing out at ${textFormat.formatTimeLimit(p.effective)}` : ""}]\n${recent}` : recent
-  runnerRows.toolUpdate(toolUseId, "shell", output, seconds, lines, view != null && view.incomplete ? bytes : null, p.effective, now)
+  const output = elapsed >= SOFT_TIMEOUT_MS ? `[still running after ${seconds}s${requested ? `, timing out at ${textFormat.formatTimeLimit(effective)}` : ""}]\n${recent}` : recent
+  runnerRows.toolUpdate(toolUseId, source, output, seconds, lines, view != null && view.incomplete ? bytes : source == "powershell" ? 0 : null, effective, now)
 }
 
 function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
@@ -160,7 +160,7 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
     } else if (crew.halted(p.seat)) {
       shellTaskState.stopping(p.id, "interrupt")
     }
-    progressed(toolUseId, p, now, last)
+    progressed(toolUseId, p.id, p.seat, p.launched, p.effective, p.requested, "shell", now, last)
     clock.sleep(elapsed < 100 ? 1 : elapsed < 2000 ? 5 : 25)
   }
 }
