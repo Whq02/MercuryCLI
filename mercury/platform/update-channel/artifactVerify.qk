@@ -4,6 +4,45 @@ type SignatureVerdict = { state: "signed", keyId: string, keyLabel: string, vers
 
 type SignatureCheckRow = { status: healthCertCore.HealthStatus, evidence: string, fix?: string }
 
+const CHUNK_FILE = regex.compile("^chunk-[0-9a-f]{16}\\.mjs$", "")
+const CHUNK_SET = regex.compile("\\n//# mercury-chunks sha256:([0-9a-f]{64})\\n$", "")
+
+function chunkSetFault(dir: string, primary: string): string uses files {
+  const style = filesPath.style()
+  const path = paths.join(style, dir, primary)
+  try {
+    const stat = files.lstat(path)
+    if (stat.kind != "file") {
+      return `the primary ${primary} is not a regular file`
+    }
+    const length = min(128, stat.size)
+    const footer = files.part(path, stat.size - length, length)
+    const line = regex.find(CHUNK_SET, footer, 0)
+    if (line == null) {
+      return ""
+    }
+    const wanted = regex.group(line, footer, 1) ?? ""
+    let names: string[] = []
+    for (const entry of files.list(dir)) {
+      if (regex.test(CHUNK_FILE, entry.name)) {
+        names.push(entry.name)
+      }
+    }
+    let manifest: string[] = []
+    for (const name of names.sort()) {
+      const member = paths.join(style, dir, name)
+      if (files.lstat(member).kind != "file") {
+        return `the chunk ${name} beside ${primary} is not a regular file`
+      }
+      manifest.push(`${name}\n${files.digest(member)}\n`)
+    }
+    const actual = hash.sha256Hex(manifest.join(""))
+    return actual == wanted ? "" : `the ${names.length} chunk file(s) beside ${primary} are not the set it was built with (it names ${wanted.slice(0, 12)}\u{2026}, they hash to ${actual.slice(0, 12)}\u{2026})`
+  } catch (e: files.NotFound | files.Denied) {
+    return `the chunk files beside ${primary} could not be checked: ${e.path} could not be read`
+  }
+}
+
 function verifyInstalledVersion(dir: string): SignatureVerdict uses files {
   const s = filesPath.style()
   const manifestPath = paths.join(s, dir, "manifest.json")
@@ -35,6 +74,10 @@ function verifyInstalledVersion(dir: string): SignatureVerdict uses files {
   const signed = wirecore.text(manifest, "sha256")
   if (signed != actual) {
     return { state: "tampered", note: `primary bundle bytes differ from the signed sha256 (signed ${signed.slice(0, 12)}\u{2026}, actual ${actual.slice(0, 12)}\u{2026})` }
+  }
+  const fault = chunkSetFault(dir, primary)
+  if (fault != "") {
+    return { state: "tampered", note: fault }
   }
   const verdict = artifactSigning.verifyArchiveSignature(json.stringify(signing), releaseTarget.archiveNameFor(target), actual, signingTrust.trustedSigningKeys())
   return match (verdict.state) {

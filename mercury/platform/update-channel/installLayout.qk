@@ -371,6 +371,10 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       if (files.digest(binary) != sha256) {
         return stopped("staging", `staged copy incomplete: ${binary} differs from the verified payload`)
       }
+      const fault = artifactVerify.chunkSetFault(staging, releaseTarget.commandFileFor(files.target()))
+      if (fault != "") {
+        return stopped("staging", fault)
+      }
       let manifest: Map<string, json.Value> = { schema: 1, version, target: files.target(), sha256 }
       if (signing != null) {
         manifest.set("signing", signing)
@@ -430,7 +434,7 @@ function versionDirIntact(roots: LayoutRoots, version: string): bool uses files 
   const digest = files.digest(commandPathOf(roots, version)) catch {
     return false
   }
-  return sha != "" && digest == sha
+  return sha != "" && digest == sha && artifactVerify.chunkSetFault(versionDir(roots, version), releaseTarget.commandFileFor(files.target())) == ""
 }
 
 function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files {
