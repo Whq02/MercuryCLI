@@ -273,3 +273,102 @@ function escape(c: int): int {
   }
   return c < 32 || c == 127 ? 120 : 0
 }
+
+function jsonRun(word: int): bool {
+  const below = word - 0x2020202020202020
+  const quote = (word ^ 0x2222222222222222) - 0x0101010101010101
+  const slash = (word ^ 0x5c5c5c5c5c5c5c5c) - 0x0101010101010101
+  return ((word | below | quote | slash) & -0x7f7f7f7f7f7f7f80) == 0
+}
+
+function jsonEscape(c: int): int {
+  if (c == 34 || c == 92) {
+    return c
+  }
+  return c == 10 ? 110 : c == 9 ? 116 : c == 13 ? 114 : c == 8 ? 98 : c == 12 ? 102 : 0
+}
+
+function jsonWidth(text: int, base: int, length: int): int {
+  let size = length + 2
+  let i = 0
+  while (i < length) {
+    if (i + 8 <= length && jsonRun(load(base + i))) {
+      i += 8
+      continue
+    }
+    const c = load8(base + i)
+    if (c >= 128) {
+      const rune = rt_utf8.decode(text, i)
+      if (rune < 0) {
+        size += 3 + rune
+      }
+      i += rune < 0 ? -rune : rune & 7
+    } else {
+      if (c < 32 || c == 34 || c == 92) {
+        size += jsonEscape(c) == 0 ? 5 : 1
+      }
+      i += 1
+    }
+  }
+  return size
+}
+
+function jsonToken(h: int, text: int): int {
+  const base = text + layout.TEXT
+  const length = load(text + layout.LENGTH)
+  const out = make(h, jsonWidth(text, base, length))
+  const dest = out + layout.TEXT
+  store8(dest, 34)
+  let at = dest + 1
+  let i = 0
+  while (i < length) {
+    if (i + 8 <= length) {
+      const word = load(base + i)
+      if (jsonRun(word)) {
+        store(at, word)
+        at += 8
+        i += 8
+        continue
+      }
+    }
+    const c = load8(base + i)
+    if (c >= 128) {
+      const rune = rt_utf8.decode(text, i)
+      if (rune < 0) {
+        store8(at, 239)
+        store8(at + 1, 191)
+        store8(at + 2, 189)
+        at += 3
+        i -= rune
+      } else {
+        const bytes = rune & 7
+        rt_bytes.copy(at, base + i, bytes)
+        at += bytes
+        i += bytes
+      }
+      continue
+    }
+    if (c < 32 || c == 34 || c == 92) {
+      store8(at, 92)
+      const escaped = jsonEscape(c)
+      if (escaped == 0) {
+        store8(at + 1, 117)
+        store8(at + 2, 48)
+        store8(at + 3, 48)
+        store8(at + 4, 48 + (c >> 4))
+        const digit = c & 15
+        store8(at + 5, digit < 10 ? 48 + digit : 87 + digit)
+        at += 6
+      } else {
+        store8(at + 1, escaped)
+        at += 2
+      }
+    } else {
+      store8(at, c)
+      at += 1
+    }
+    i += 1
+  }
+  store8(at, 34)
+  return out
+}

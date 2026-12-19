@@ -8,7 +8,6 @@ failure Mismatch
 
 const RAW = "\x08\t\n\x0c\r\"\\/"
 const SHORT = "btnfr\"\\/"
-const HEX = "0123456789abcdef"
 
 function parse(text: string): Value fails BadJson {
   let at = 0
@@ -381,17 +380,5 @@ function pretty(text: string, space: int): string {
 }
 
 function quote(s: string, mut out: string[]) {
-  out.push("\"")
-  let i = 0
-  while (i < s.length) {
-    const start = i
-    const c = stop(s, i)
-    out.push(start == 0 && i == s.length ? s : s.slice(start, i))
-    if (i < s.length) {
-      const short = RAW.indexOf(s[i])
-      out.push(c < 0 ? "\xef\xbf\xbd" : short < 0 ? "\\u00" + HEX[c >> 4] + HEX[c & 15] : "\\" + SHORT[short])
-      i += c < 0 ? -c : 1
-    }
-  }
-  out.push("\"")
+  out.push(quoteToken(s))
 }
