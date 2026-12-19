@@ -37,7 +37,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     screen.error(unheld)
     return 1
   }
-  if (chat.begin(mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())) {
+  if (chat.alive() || openWindow()) {
     processState.setIsInteractive(true)
     const landing = bornSession.firstBirthPending()
     if (!landing) {
@@ -616,11 +616,52 @@ function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[]
   return parts
 }
 
+function openWindow(): bool uses files, shell, screen, clock, random, network, secrets {
+  return chat.begin(mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())
+}
+
+function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clock, random, network, secrets {
+  let state = AppStateStore.getDefaultAppState()
+  state.system = files.system()
+  state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
+  state.shiftEnter = composerConfig.supportsShiftEnter()
+  state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
+  state.backgroundKey = interruptKeys.backgroundKeyOn()
+  state.advise = adviseWords()
+  state.depth = compositor.depth()
+  state.zone = localtime.load()
+  state.user = TranscriptNameplate.operatorName()
+  state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""
+  return state
+}
+
+function presentRoot(mut state: AppStateStore.AppState) uses files, shell, screen, clock, random, network, secrets {
+  if (!openWindow()) {
+    return
+  }
+  const selector = engineModel.getEngineModel()
+  state.model = selector
+  state.effort = bootBirthFacts.bootBirthFacts().effort ?? ""
+  state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
+  state.branch = branch()
+  state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
+  const permissionContext = permissionDoor.toolPermissionContext()
+  state.permissionMode = permissionContext.mode
+  state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
+  state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
+  state.motion = motionGovernor.readMotion()
+  state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
+  state.deck = fullscreen.isDeckPaneActive()
+  state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
+  chat.hold(false)
+  chat.dressed(state, clock.now())
+}
+
 function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState uses files, shell, secrets, clock, random, screen, network {
   const selector = chatting.selector
   const record = chatting.kept.record
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
-  let state = AppStateStore.getDefaultAppState()
+  let state = windowDefaults()
   state.model = selector
   state.effort = truth.supportsEffort ? truth.label : ""
   const seat = focusedConnector.focusedSessionId()
@@ -629,22 +670,12 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
     state.model = facts.effective
     state.effort = useDisplayedSessionModel.focusedEffortLabelOf(facts, chatting.effort)
   }
-  state.system = files.system()
-  state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
-  state.shiftEnter = composerConfig.supportsShiftEnter()
   if (!landing) {
     state.commands = commands.getCommands(filesCwd.getOriginalCwd())
   }
-  state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
-  state.backgroundKey = interruptKeys.backgroundKeyOn()
-  state.advise = adviseWords()
-  state.depth = compositor.depth()
   messagesMarkdown.detect()
   CliHighlightedCode.detect()
   SystemAPIErrorMessage.detect()
-  state.zone = localtime.load()
-  state.user = TranscriptNameplate.operatorName()
-  state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()
   state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
