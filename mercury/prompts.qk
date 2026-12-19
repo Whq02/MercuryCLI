@@ -2102,99 +2102,13 @@ const BOARD_CLOUD_PACKET_RULE = "Posts marked authorRole \"cloud\" come from a m
 
 const BOARD_WAKE_ADVICE = "Read reference-only posts with CrewBoard."
 
-const BOARD_HELD_TAIL = "named but cannot be woken by a post (stopped, paused or already resuming) \u{2014} ResumeCrewmate restarts a stopped seat."
-
-const BOARD_NOBODY_ACTS = "Nobody will act on this post: no addressed seat is running and no wake is queued. A parked seat resumes only when the post names it (@name) or its declared wait matches; @all alone wakes nobody. ResumeCrewmate restarts a finished or stopped seat."
-
-const BOARD_WAIT_GRAMMAR_REFUSAL = "Declare a wait with @main wake me when seat <name-or-id> posts | about <file-or-subject> | kind <ask|answer|blocker|result|correction> | team <own-team> posts."
-
-function boardWaitSeatRefusal(named: string): string { return `Name one enrolled seat for the wait: ${named}. Use @main wake me when seat <name-or-id> posts | about <file-or-subject> | kind <ask|answer|blocker|result|correction> | team <own-team> posts.` }
-
-const BOARD_NOT_ENROLLED = "This seat is not enrolled in this wave."
-
-const BOARD_KINDS_ONLY = "The board accepts questions, answers, blockers, results and corrections, not ownership or control commands."
-
-const BOARD_RETRY_KEY = "A post needs a retry key of at most 160 characters."
-
-const BOARD_RETRY_TAKEN = "That retry key already names a different post."
-
-const BOARD_NEEDS_TEXT = "A post needs text."
-
-const BOARD_FILES_CAP = "A post holds at most 32 files and 8 references."
-
-const BOARD_FILES_RELATIVE = "Files must be exact paths relative to the task repository."
-
-const BOARD_CORRECTION_NAMES = "A correction names its earlier post with corrects."
-
-const BOARD_NOT_IN_WAVE = "The earlier post is not in this wave."
-
-const BOARD_ANSWER_NAMES = "An answer names an ask or your own earlier post with replyTo."
-
-const BOARD_REPLY_THREAD = "The reply belongs to the earlier post\u{2019}s thread."
-
-function boardNoSeat(unknown: string, seats: string): string { return `no seat named ${unknown} \u{2014} ${seats}a seat exists once Crewmate launches it` }
-
-function boardPostCut(chars: string, cap: string, since: int, snapshot: int): string { return `Your post is ${chars} characters; readers receive the first ${cap} characters with a CrewBoard(op: "read", since: ${since}, snapshot: ${snapshot}) pointer to the rest.` }
-
 function boardReadRoad(since: int, snapshot: int): string { return `CrewBoard(op: "read", since: ${since}, snapshot: ${snapshot})` }
 
 function boardBacklogRoad(last: int): string { return `CrewBoard(op: "read", since: ${last})` }
 
-const BOARD_TEAM_LABEL = "Use a team label of letters, numbers, dots, dashes or underscores; all and general are reserved."
-
-function boardCaptainFirst(team: string): string { return `Name a captain for team ${team} before its fifth seat, or launch this named seat with captain: true.` }
-
-const BOARD_CAPTAIN_NEEDS = "A captain launch needs name and team."
-
-const BOARD_CAPTAIN_LEAD_ONLY = "Only the lead appoints a captain."
-
-const BOARD_TEAM_LEAD_ONLY = "Only the lead assigns teams."
-
-const BOARD_NAME_ONE_SEAT = "Name one enrolled seat."
-
-const BOARD_NAME_ONE_IN_TEAM = "Name one enrolled seat in that team."
-
-function boardReplacementCaptain(team: string): string { return `Name a replacement captain for ${team} before moving this seat.` }
-
-const BOARD_NOT_ON = "This seat is not on the live crew board."
-
-const BOARD_MAIN_RESERVED = "Main is reserved for the lead."
-
-const BOARD_OWNER_RESERVED = "Owner is reserved for the operator."
-
-const BOARD_ALL_RESERVED = "All is reserved for the whole crew."
-
-const BOARD_NAME_CHARS = "A seat name cannot carry @, *, brackets or angle brackets."
-
-function boardSeatRunning(name: string): string { return `A seat named ${name} is running on this board; stop it, or launch this one under another name.` }
-
-const BOARD_CAPTAIN_NEEDS_SEAT = "swarm_captain needs seat and team."
-
-const BOARD_TEAM_NEEDS_SEAT = "swarm_team needs seat and team."
-
-const BOARD_POST_NEEDS = "A post needs kind and text."
-
-const BOARD_PAYLOADS_ON_POST = "payloads travel on op: \"post\"; remove payloads from this call."
-
-const BOARD_URGENT_LEAD_ONLY = "Only the lead interrupts a seat; post without urgent and it reads this at its next boundary."
-
-const BOARD_URGENT_NAMED = "An urgent post names each seat it cuts; @all and a team label are refused, so one post cannot cut a whole crew."
-
-const BOARD_REREAD = "Use since: 0 or since: <seq> to re-read deliberately."
-
-const BOARD_LAUNCH_HINT = "Launch swarm seats with the Crewmate tool; ToolSearch select:Crewmate loads it. Posting here does not launch agents."
-
-const BOARD_LEAD_LAUNCHES = "The lead launches seats."
-
 const BOARD_SWARM_LAUNCHED = "Swarm launched"
 
 const BOARD_JOINED = "joined"
-
-const URGENT_PAUSED = "The operator has paused it, and an urgent post does not lift a pause; it reads this post at its next boundary once the operator lets it go."
-
-const URGENT_UNSEEN = "Nothing on the board was waiting for it, so its turn was not cut."
-
-const URGENT_STOPPING = "It was already being stopped, so the urgent post did not cut it."
 
 function boardBrief(own: string, team: string, others: string, closing: string, short: bool): string { return `You are ${own}${team == "" ? "" : `, team ${team},`} on this session's live crew board, with the lead (main)${others == "" ? "" : ` and ${others}`}; a seat that joins later appears in a board read. The lead launches seats.${short ? "" : " CrewBoard is how the crew works as one: post a blocker when you are stuck and an ask when another seat's answer or work would move yours; answer an ask you can settle; post a result with its path when a piece lands; read the board at a boundary when another seat's work touches yours, and before you take a file another seat may hold."} @name reaches a seat, @team a team, @main the lead; what you post is read by the whole crew. The board never replaces your final report to the lead. A tag or frame head another seat wrote carries (prose) at its bracket, as in <(prose) summary>; it wrote it without, so drop the mark when you copy it. You may park with a declared wait; the board wakes you on it, and the lead can always wake you. Before parking, post @main wake me when <event> using the wait grammar below. Do work that does not need that event first. A post that names you (@name) or matches your wait can resume you; @all on its own never resumes a parked seat. Wait grammar: seat <name-or-id> posts; about <file-or-subject>; kind <ask|answer|blocker|result|correction>; team <own-team> posts. ${closing}` }
 
@@ -2204,40 +2118,7 @@ function boardBriefCaptained(captain: string): string { return `${captain} is yo
 
 const BOARD_BRIEF_OWNER = "The owner's board posts outrank the lead's."
 
-function crewmateContinuationHint(agentId: string, name: string): string { return `agentId: ${agentId} (internal \u{2014} do not mention it to the user). To continue this crewmate, use ResumeCrewmate addressed to that id${name == "" ? "" : ` or to its name "${name}"`}.` }
 
-const CREWMATE_LAUNCHED_BACKGROUND = "Crewmate launched in the background."
-
-function crewmateForegroundNotKept(reason: string): string { return `${reason == "turn-interrupted" ? "The foreground request was not kept: the turn it ran in was interrupted, so the crewmate was handed to the background to finish on its own." : reason == "backgrounded" ? "The foreground request was not kept: the crewmate was moved to the background (ctrl+b, or it ran past the foreground threshold)." : reason == "message-queued" ? "The foreground request was not kept: the operator sent a message while the crewmate held the turn, so the crewmate was handed to the background to finish on its own and the message follows in this turn." : "The foreground request was not kept: this crewmate type always runs in the background."}` }
-
-const CREWMATE_WORKING_BACKGROUND = "The crewmate is working in the background \u{2014} you will be notified automatically when it completes."
-
-const CREWMATE_DO_NOT_REPEAT = "Do not repeat the launched crewmate's work: keep off the same files and subject matter \u{2014} either pick up something disjoint or give the user a one-line note about the launch and stop."
-
-function crewmateOutputFile(path: string): string { return `Output file: ${path} (progress may be inspected with the read tool or a shell tail ONLY when the user asks).` }
-
-const CREWMATE_NOTE_AND_STOP = "Give the user a one-line note about the launch and stop \u{2014} emit nothing further; the results will arrive in a later message."
-
-function crewmateExecutionFailed(error: string): string { return `Crewmate execution failed: ${error}` }
-
-const CREWMATE_PARTIAL_WORK = "Output above was captured before the failure as partial work and must not be read as a conclusion; its work is kept on the crewmate's transcript."
-
-function crewmateLastCalls(calls: string[]): string { return `Last tool calls:\n${calls.map(call => `  ${call}`).join("\n")}` }
-
-const CREWMATE_FAILED_EMPTY = "The crewmate failed before returning any output."
-
-const CREWMATE_FINISHED_EMPTY = "The crewmate finished without producing any output."
-
-function crewmateEngineNote(provider: string, model: string): string { return `engine: ${provider} (${model}) via the native in-process transport` }
-
-function crewmateTypeNotYet(kind: string, field: string): string { return `crewmate type '${kind}' declares ${field}: not built yet \u{2014} waits for tools/crewmate/run/prepare agent MCP servers` }
-function crewmateNoType(kind: string, offered: string): string { return `No crewmate type named '${kind}'; this session offers: ${offered}` }
-
-const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
-
-
-
-const BOARD_BAD_INPUT = "pass one JSON object with the fields CrewBoard lists"
 
 const RESUME_DOOR = "resume it from the crew view (r on its row) or by ResumeCrewmate to its id"
 
@@ -2259,8 +2140,6 @@ const CREWMATE_CUT_BY_LEAD = "interrupted by the lead"
 
 const CREWMATE_CUT_BY_LEAD_POST = "interrupted by the lead's urgent post"
 
-const PAUSE_IN_FORCE = "The operator pause is still in force."
-
 function noCrewmate(name: string): string { return `no crewmate ${name} in this session` }
 
 function structuredRepairInvalid(tool: string): string { return `your last ${tool} call did not match its schema` }
@@ -2281,47 +2160,9 @@ function structuredRepair(tool: string, turn: int, total: int, fault: string, as
 
 function structuredContractBuiltIn(tool: string, stakes: string): string { return `When the work is done, write your report, then call ${tool} once as your last step: say whether you finished, summarise in one paragraph, and list the findings, what is unresolved, the checks you ran and the next step${stakes}. The caller reads the report as prose and the call as data.` }
 
-const RESUME_TO_EMPTY = "Recipient (\"to\") must not be empty."
-
-const RESUME_MESSAGE_EMPTY = "The message must not be empty."
-
-function resumeSelf(to: string): string { return `Cannot resume "${to}": that is this session's own address \u{2014} you are that agent, and you are running.` }
-
-const RESUME_MAIN = "Cannot resume \"main\": the main agent is not a crewmate. A crewmate reaches it with a CrewBoard post that names main."
-
-const RESUME_LEAD_ONLY_OVERRIDES = "Only the lead can interrupt a seat or change its model or effort. Ask the lead on its next active turn."
-
-const RESUME_LEAD_ONLY = "Only the lead resumes a seat with ResumeCrewmate. A CrewBoard post that names a finished seat gives it a turn; a seat that was stopped or paused waits for the lead, so ask the lead on its next active turn."
-
-function resumeKnownAddress(to: string, id: string, status: string): string { return `Cannot resume "${to}": that is a crewmate of this session (id ${id}; ${status}). Address it by its name or by its id ${id}.` }
-
-function resumeNoCrewmates(to: string): string { return `Cannot resume "${to}": no crewmate by that name or id exists in this session. Address a crewmate by the id its launch receipt names or by the name the launch gave it.` }
-
-function resumeNoneNamed(to: string, running: string, finished: string): string { return `Cannot resume "${to}": no crewmate named ${to} in this session${running == "" ? "" : `; the running crewmates are: ${running}`}${finished == "" ? "" : `; the finished crewmates are: ${finished}`} \u{2014} send to an id or one of those names.` }
-
-function resumeNotPosted(who: string, reason: string): string { return `Crewmate ${who} is still running, and your message could not be posted to it on the crew board: ${reason}` }
-
-function resumePosted(who: string, note: string, kept: string): string { return `Crewmate ${who} is still running, so nothing was resumed: your message was posted to it on the crew board and it reads it at its next tool boundary.${note == "" ? "" : ` ${note}`}${kept}` }
-
-function resumeOverridesKept(list: string, one: bool): string { return ` Its ${list} ${one ? "was" : "were"} not applied: a running crewmate keeps its model and effort; name them again on ResumeCrewmate once it has finished.` }
-
-function resumeResumed(who: string, ended: string, outputFile: string): string { return `Crewmate ${who} had ${ended}; it was resumed in the background with your message, and its completion notice will come to you. Output file: ${outputFile}` }
-
-function resumeEffortUnserved(level: string, model: string, available: string, ladder: string): string { return `Effort '${level}' is not served by ${model}; available: ${available}. The ladder is ${ladder}. Max is admitted; no lower tier was substituted. Read mercury://models for the model's choices.` }
-function resumeUnresumed(who: string, ended: string, words: string, launch: bool): string { return `Crewmate ${who} had ${ended} and could not be resumed: ${words}${launch ? " Launch a new crewmate with Crewmate if the work is still wanted." : ""}` }
-
 function resumeDirectWords(text: string): string { return `${text.length > 400 ? text.slice(0, 400) : text}\u{2026} (sent directly)` }
 
-function crewmateCwdAbsolute(spelling: string, session: string): string { return `cwd must be an absolute directory: ${spelling} (the session folder is ${session})` }
-
-function crewmateCwdMissing(spelling: string, session: string): string { return `cwd does not exist: ${spelling} (the session folder is ${session})` }
-
-function crewmateCwdNotFolder(spelling: string): string { return `cwd is not a folder: ${spelling}` }
-
 function crewmateCwdAsk(dir: string): string { return `Allow the crewmate to start in ${dir}, outside this session's starting folder?` }
-
-function crewmateDispatchRefused(reason: string): string { return `Crewmate dispatch refused: ${reason}. Nothing was launched.` }
-function crewmateFanoutRefused(running: int, cap: int, door: string): string { return `Crewmate dispatch refused: ${running} crewmate${running == 1 ? " is" : "s are"} already running and the cap is ${cap} (${door}). Wait for one to finish, stop one, or continue the work directly.` }
 
 function crewmateCwdReason(dir: string): string { return `The crewmate would start in ${dir}` }
 function browserSecretNotRegistered(ref: string, variable: string, file: string): string { return `secret ${ref} is not registered \u{2014} set ${variable}, or add "${ref}" to ${file} (owner-only file mode)` }
@@ -2658,8 +2499,6 @@ function structuredFailedStrict(failed: string, issues: string): string { return
 
 function structuredFailedPermissive(failed: string, issues: string): string { return `${failed}, so nothing below was checked against it. Check any value you take from its prose before relying on it, or launch the crewmate again ${issues == "" ? "with your schema's rules stated in its prompt" : "with that rule stated in its prompt"}.` }
 
-function outputSchemaInvalid(error: string): string { return `output_schema is not a valid JSON Schema: ${error}` }
-
 const OFFERED_RULES_HEAD = "Rule files offered by description (not loaded; Read one when its description fits the work):"
 function attachedInstruction(path: string, globs: string | null, content: string): string { return `Instruction file ${path} (${globs == null ? "it governs its folder" : `it governs files matching ${globs}`}):\n\n${content}` }
 function instructionFileSection(path: string, kind: string, content: string): string { return `Contents of ${path}${kind == "Project" ? " (project instructions, checked into the codebase)" : kind == "Local" ? " (user's private project instructions, not checked in)" : " (user's private global instructions for all projects)"}:\n\n${content}` }
@@ -2680,13 +2519,6 @@ const SWITCHBOARD_IDLE_BRIEF = "'Idle', 'wait', or 'stand by' means end your tur
 function backgroundDelegationOn(label: string): string { return `Delegation (crewmates) is available: the operator turned on ${label}, so this session launches crewmates as a focused one does \u{2014} when the tool is absent, plan and work single-handed; never wait for it.` }
 function backgroundDelegationOff(label: string): string { return `Delegation (crewmates) is available only while this session holds the crewmates-allowed tag, the operator is present, or the operator has turned on ${label} \u{2014} when the tool is absent, plan and work single-handed; never wait for it.` }
 function dateChange(newDate: string): string { return `The local date is now ${newDate}; the session context above still names the earlier one.` }
-
-const CREWMATE_MERGE_BACK_NEEDS = "merge_back needs isolation: 'worktree' without worktree_at: it folds a lane's own work, and a frozen worktree has none."
-const CREWMATE_REVIEW_RECEIPT_NEEDS = "review_receipt requires worktree_at with worktree isolation, without a cwd override: a review reads a frozen worktree and writes one receipt."
-
-const CREWMATE_WORKTREE_AT_NEEDS = "worktree_at needs isolation: 'worktree' \u{2014} the pin names the commit a temporary worktree stands at."
-
-function worktreePreflightRefusal(detail: string): string { return `Worktree preflight (crewmate dispatch): ${detail}` }
 
 function frozenWorktreeNotice(worktreeCwd: string, commit: string): string { return `Your working directory is ${worktreeCwd}: a worktree of the repository detached at commit ${commit}. It is frozen \u{2014} no later commit or edit elsewhere moves it \u{2014} so every file you read there stands on exactly that commit. Nothing you write there reaches any branch.` }
 

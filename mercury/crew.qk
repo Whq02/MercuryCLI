@@ -612,7 +612,7 @@ function resume(name: string, note: string): string uses files, shell, screen, n
     return crewFacts.CREW_RESUME_RUNNING_WORDS
   }
   if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
-    return prompts.PAUSE_IN_FORCE
+    return crewResultWords.PAUSE_IN_FORCE.today
   }
   if (current(name) == null) {
     return prompts.noCrewmate(name)
