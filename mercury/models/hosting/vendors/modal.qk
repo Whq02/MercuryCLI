@@ -67,18 +67,23 @@ function authorized(mut s: modalWire.Session, limitMs: int): string[][] uses clo
   return [["x-modal-auth-token", token]]
 }
 
-function builtLayer(mut s: modalWire.Session, image: string, app: string, namespace: int, builder: string, limitMs: int, stopped: () => bool): string uses clock, network, random fails modalWire.ModalFailure {
+function builtLayer(mut s: modalWire.Session, image: string, app: string, namespace: int, builder: string, limitMs: int, stopped: () => bool, what: string = "sandbox control", beats: bool = false): string uses clock, network, random fails modalWire.ModalFailure {
   const until = clock.now() + limitMs
-  const made = modalWire.read(modalWire.unary(s, "ImageGetOrCreate", protobuf.message(2, image + protobuf.message(16, "") + protobuf.message(17, "")) + protobuf.text(4, app) + protobuf.varint(8, namespace) + protobuf.text(9, builder), "sandbox control", limitMs))
+  const made = modalWire.read(modalWire.unary(s, "ImageGetOrCreate", protobuf.message(2, image + protobuf.message(16, "") + protobuf.message(17, "")) + protobuf.text(4, app) + protobuf.varint(8, namespace) + protobuf.text(9, builder), what, limitMs))
   const id = modalWire.text(made, 1)
   let result = modalWire.read(modalWire.text(made, 2))
   let last = ""
+  let beat = clock.now()
   while (modalWire.whole(result, 1) == 0) {
     const left = until - clock.now()
     if (left <= 0 || stopped()) {
-      fail hostHttp.HostVendorNetworkError { message: `Modal did not answer sandbox control in ${Math.round(limitMs / 1000.0)} s \u{b7} check the connection`, reason: "no answer" }
+      fail hostHttp.HostVendorNetworkError { message: `Modal did not answer ${what} in ${Math.round(limitMs / 1000.0)} s \u{b7} check the connection`, reason: "no answer" }
     }
-    for (const piece of modalWire.streamed(s, "ImageJoinStreaming", protobuf.text(1, id) + modalWire.float32(2, 55.0) + protobuf.text(3, last), "sandbox control", Math.min(left, 60000), stopped)) {
+    if (beats && clock.now() - beat >= HEARTBEAT_MS) {
+      modalWire.unary(s, "AppHeartbeat", protobuf.text(1, app), what)
+      beat = clock.now()
+    }
+    for (const piece of modalWire.streamed(s, "ImageJoinStreaming", protobuf.text(1, id) + modalWire.float32(2, beats ? 10.0 : 55.0) + protobuf.text(3, last), what, Math.min(left, 60000), stopped)) {
       const event = modalWire.read(piece)
       last = modalWire.text(event, 3) != "" ? modalWire.text(event, 3) : last
       if (modalWire.text(event, 1) != "") {
@@ -88,7 +93,7 @@ function builtLayer(mut s: modalWire.Session, image: string, app: string, namesp
   }
   const status = modalWire.whole(result, 1)
   if (status != SUCCESS) {
-    fail failed(`Modal could not sandbox control: ${status == TIMED_OUT ? `Image build for ${id} timed out. Please try again with a larger \`timeout\` parameter.` : status == 3 ? `Image build for ${id} terminated due to external shut-down. Please try again.` : `Image build for ${id} failed with the exception:\n${modalWire.text(result, 2)}`}`.slice(0, 280))
+    fail failed(`Modal could not ${what}: ${status == TIMED_OUT ? `Image build for ${id} timed out. Please try again with a larger \`timeout\` parameter.` : status == 3 ? `Image build for ${id} terminated due to external shut-down. Please try again.` : `Image build for ${id} failed with the exception:\n${modalWire.text(result, 2)}`}`.slice(0, 280))
   }
   return id
 }
@@ -201,6 +206,665 @@ function sandboxEnd(client: ModalClient, key: string, limitMs: int = 120000) use
     if (known == 0 && resultOf(s, id, extra, 0.0, limitMs) == 0 && !terminated(s, id, extra, limitMs)) {
       fail failed("Modal could not sandbox control: Modal did not confirm sandbox termination")
     }
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+type ModalGpu = { modal: string, perSecond: float, memoryGb: float }
+
+type ModalApp = { id: string, description: string, state: int, tasks: int, createdAt: float }
+
+type ModalServer = { appId: string, functionId: string, serverUrl: string, unauthenticated: bool }
+
+type ModalVolumeUse = { users: Map<string, string[]>, unrecorded: string[] }
+
+type ModalVolumeWords = { row: string, refusal?: string }
+
+type ModalManaged = { pod: runpod.HostPod, baseUrl: string | null }
+
+type ModalState = { state: string, words: string }
+
+type ModalControl = { close: string, wakeRow: string, wakeTitle: string, wakeWords: string, wakeConfirm: string, terminateRow: string, terminateWords: string, terminateEnded: string }
+
+const IDLE_MINUTES = hostVendor.MODAL_SLEEPS_AFTER_MINUTES
+
+const IDLE_SECONDS = IDLE_MINUTES * 60
+
+const GPUS: Map<string, ModalGpu> = { H200: { modal: "H200", perSecond: 0.001386, memoryGb: 141.0 }, H100: { modal: "H100", perSecond: 0.001192, memoryGb: 80.0 } }
+
+const APP_NAME = regex.compile("^mercury-[0-9a-f-]{12}$", "")
+
+const PROXY_ID = regex.compile("^wk-[A-Za-z0-9_-]+$", "")
+
+const PROXY_SECRET = regex.compile("^ws-[A-Za-z0-9_-]+$", "")
+
+const VOLUME_CHARS = regex.compile("[^a-z0-9._-]+", "g")
+
+const CONTROLS = regex.compile("[\\p{Cc}\\p{Cf}]+", "gu")
+
+const PORT = 30000
+
+const HEARTBEAT_MS = 15000
+
+const STOPPED = 5
+
+const LOG_LOOKBACKS_MS = [3600000, 86400000, 604800000, 2592000000]
+
+const MODAL_KEY_NOTICE = "Mercury speaks to Modal itself and hands it your token on that connection only; the endpoint gets a proxy token of its own, deleted at Terminate"
+
+const MODAL_VOLUME_PRICE = "$0.09 a GiB a month with 1 TiB a month free"
+
+const MODAL_STORAGE_NOTICE = `Billed by the second while a container runs. It sleeps after ${IDLE_MINUTES} min idle and costs $0 asleep. The weights stay on a Modal Volume named for the model, ${MODAL_VOLUME_PRICE}, until you delete it.`
+
+const TOKEN_REFUSED = "Modal refused this token. Make a new one at https://modal.com/settings/tokens and paste both parts. Nothing was saved."
+
+const TOKEN_DENIED = "Modal knows this token but gives it no access to this workspace. Make one with access at https://modal.com/settings/tokens and paste both parts. Nothing was saved."
+
+const TOKEN_SILENT = "Modal did not answer in 30 s. Nothing was saved. Check the connection and paste the token again."
+
+let servers: Map<string, ModalServer> = new Map()
+let errorsReadAt: Map<string, int> = new Map()
+let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+let placements: Map<string, bool> = new Map()
+
+door function serverKnown(client: int, id: string): ModalServer | null {
+  return servers.get(`${client}:${id}`)
+}
+
+door function serverKept(client: int, id: string, server: ModalServer | null) {
+  if (server == null) {
+    servers.delete(`${client}:${id}`)
+  } else {
+    servers.set(`${client}:${id}`, server)
+  }
+}
+
+door function errorsDue(client: int, id: string, now: int): bool {
+  if (now - (errorsReadAt.get(`${client}:${id}`) ?? 0) < 60000) {
+    return false
+  }
+  errorsReadAt.set(`${client}:${id}`, now)
+  return true
+}
+
+door function shapes(client: ModalClient): runpod.HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function placed(client: int, found: runpod.HostOffer[], keep: bool) {
+  for (const offer of found) {
+    placements.set(`${client}:${json.stringify(offer)}`, true)
+  }
+  if (keep) {
+    lastShapes.set(client, found)
+  }
+}
+
+door function placedBy(client: int, offer: runpod.HostOffer): bool {
+  return placements.has(`${client}:${json.stringify(offer)}`)
+}
+
+function rateLimitPolicy(_client: ModalClient): string {
+  return "Modal is driven over its own API; Mercury retries reads on the screen and never sends a deploy twice."
+}
+
+function offersNote(_client: ModalClient): string {
+  return `Modal: GPU list prices of 4 Dec 2026, billed by the second, + CPU and memory as used \u{b7} sleeps after ${IDLE_MINUTES} min idle \u{b7} $0 asleep. Not offered here: B300 (it needs CUDA 13.1 and these recipes build on 13.0), B200 and RTX PRO 6000 (no Modal page states their memory), recipes for several machines, and GB300, GB10, RTX 5090, 4090, 3090 and A6000, which Modal does not sell.`
+}
+
+function proxyPath(id: string): string uses files, shell fails hostStore.HostFailed {
+  if (!regex.test(APP_NAME, id)) {
+    fail failed(`Modal rentals carry one of Mercury\u{2019}s app names; ${id} is not one.`)
+  }
+  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "modal-proxy"))
+  files.chmod(dir, 0o700) catch {
+  }
+  return hostStore.joined(dir, `${id}.key`)
+}
+
+function readProxyBearer(id: string): string | null uses files, shell fails hostStore.HostFailed {
+  const path = proxyPath(id)
+  const text = files.read(path) catch {
+    files.NotFound => return null
+    files.Denied => fail failed(`EACCES: permission denied, open '${path}'`)
+  }
+  return text.trim() == "" ? null : text.trim()
+}
+
+function forgetProxyBearer(id: string) uses files, shell fails hostStore.HostFailed {
+  const path = proxyPath(id)
+  files.remove(path) catch {
+    files.NotFound => return
+    files.Denied => fail failed(`EACCES: permission denied, unlink '${path}'`)
+  }
+}
+
+function modalVolume(recipe: recipes.HostRecipe): string {
+  return `mercury-${regex.replace(VOLUME_CHARS, recipe.model.toLowerCase(), "-")}`.slice(0, 64)
+}
+
+function recordVolume(record: hostStore.HostRecord): string | null {
+  const recipe = recipesFile.hostRecipeOfRecord(record.recipe, record.recipeRow)
+  return recipe == null ? null : modalVolume(recipe)
+}
+
+function modalVolumeUseWords(use: ModalVolumeUse, name: string): ModalVolumeWords {
+  const users = use.users.get(name) ?? []
+  if (users.length > 0) {
+    return { row: ` \u{b7} used by server ${users.join(", ")}`, refusal: `The Modal server ${users.join(", ")} uses the Volume ${name}. Terminate it first; nothing was deleted.` }
+  }
+  if (use.unrecorded.length > 0) {
+    return { row: ` \u{b7} may be used by server ${use.unrecorded.join(", ")}`, refusal: `Modal lists the Mercury server ${use.unrecorded.join(", ")}, and this profile cannot tell which Volume it uses. Terminate it in Machines I\u{2019}m paying for, or delete the Volume ${name} from the profile that rented it; nothing was deleted.` }
+  }
+  return { row: "" }
+}
+
+function registryImage(image: string): string {
+  const slash = image.indexOf("/")
+  const host = image.slice(0, Math.max(slash, 0))
+  return slash >= 0 && (host.includes(".") || host.includes(":") || host == "localhost") ? image : `docker.io/${image}`
+}
+
+function serverOrigin(value: string): string fails hostStore.HostFailed {
+  const url = webUrl.parse(value) ?? fail failed("Modal gave the Server an address Mercury cannot read; no token was sent.")
+  const origin = `${url.protocol}//${url.hostname}${url.port != "" ? `:${url.port}` : ""}`
+  if (url.username != "" || url.password != "" || url.search != "" || url.hash != "" || url.pathname != "/" || !((url.protocol == "https:" && url.port == "" && url.hostname.endsWith(".modal.run")) || (url.protocol == "http:" && (url.hostname == "127.0.0.1" || url.hostname == "[::1]")))) {
+    fail failed(`The Server\u{2019}s address ${origin} is not a Modal address; no token was sent.`)
+  }
+  return origin
+}
+
+function recordOf(id: string): hostStore.HostRecord | null uses files, shell {
+  const record = hostStore.readHostRecord(id) catch {
+    null
+  }
+  return record
+}
+
+function checkKey(client: ModalClient) uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    modalWire.unary(s, "TokenInfoGet", "", "check the token", 30000)
+  } catch (e: hostHttp.HostVendorNetworkError) {
+    fail hostHttp.HostVendorNetworkError { message: TOKEN_SILENT, reason: e.reason }
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status == 401 || e.status == 403) {
+      fail hostHttp.HostVendorHttpError { message: e.status == 401 ? TOKEN_REFUSED : TOKEN_DENIED, status: e.status }
+    }
+    fail failed(`${e.message}. Nothing was saved.`)
+  } catch (e: hostStore.HostFailed) {
+    fail failed(`${e.message}. Nothing was saved.`)
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function search(client: ModalClient, listed: recipes.HostRecipe[], keep: bool): runpod.HostOffer[] {
+  let found: runpod.HostOffer[] = []
+  for (const recipe of listed) {
+    const gpu = GPUS.get(recipe.gpu)
+    if (gpu != null && (recipe.nodes ?? 1) == 1 && recipe.count <= 8 && recipes.recipeFits(recipe, `NVIDIA ${recipe.gpu}`, gpu.memoryGb, recipe.count, 1)) {
+      found.push({ recipe, gpuId: `NVIDIA ${recipe.gpu}`, price: gpu.perSecond * 3600.0 * recipe.count })
+    }
+  }
+  found.sort((a, b) => a.price != b.price ? (a.price < b.price ? -1 : 1) : a.recipe.id.localeCompare(b.recipe.id))
+  placed(client.id, found, keep)
+  return found
+}
+
+function offers(client: ModalClient): runpod.HostOffer[] uses files, shell, clock, random, screen {
+  return search(client, recipesFile.currentHostRecipes(), true)
+}
+
+function watchOffer(client: ModalClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null {
+  return search(client, [recipe], false).find(row => row.price <= maxPrice)
+}
+
+function apps(mut s: modalWire.Session): ModalApp[] uses clock, network, random fails modalWire.ModalFailure {
+  return modalWire.parts(modalWire.read(modalWire.unary(s, "AppList", "", "list its apps")), 1).map(each => {
+    const row = modalWire.read(each)
+    return { id: modalWire.text(row, 1), description: modalWire.text(row, 3), state: modalWire.whole(row, 4), tasks: modalWire.whole(row, 8), createdAt: modalWire.seconds(row, 5) }
+  })
+}
+
+function podOf(row: ModalApp, now: int): runpod.HostPod uses files, shell {
+  const state = row.state
+  const status = state == 3 ? (row.tasks > 0 ? "RUNNING" : "EXITED") : state == 6 ? "PROVISIONING" : state == 4 ? "STOPPING" : state == STOPPED ? "STOPPED" : state == 1 ? "EPHEMERAL" : state == 2 || state == 8 ? "EPHEMERAL (DETACHED)" : state == 7 ? "DISABLED" : "UNKNOWN"
+  const createdAt = dates.iso(row.createdAt > 0.0 ? Math.floor(row.createdAt) * 1000 : now)
+  return { id: row.description, name: row.description, status, cost: status == "EXITED" ? 0.0 : recordOf(row.description)?.price ?? 0.0, createdAt, startedAt: createdAt, ssh: { direct: null } }
+}
+
+function podsOn(mut s: modalWire.Session): runpod.HostPod[] uses files, shell, clock, network, random fails modalWire.ModalFailure {
+  const now = clock.now()
+  return apps(s).filter(row => regex.test(APP_NAME, row.description) && row.state != STOPPED).map(row => podOf(row, now))
+}
+
+function pods(client: ModalClient): runpod.HostPod[] uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    return podsOn(s)
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function getOn(mut s: modalWire.Session, id: string): runpod.HostPod uses files, shell, clock, network, random fails modalWire.ModalFailure {
+  const row = apps(s).find(app => app.description == id && app.state != STOPPED) ?? fail hostHttp.HostVendorHttpError { message: `Modal no longer lists ${id}.`, status: 404 }
+  return podOf(row, clock.now())
+}
+
+function get(client: ModalClient, id: string): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    return getOn(s, id)
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function serverOn(mut s: modalWire.Session, client: ModalClient, id: string): ModalServer uses clock, network, random fails modalWire.ModalFailure | hostHttp.HostVendorShapeError {
+  const known = serverKnown(client.id, id)
+  if (known != null) {
+    return known
+  }
+  const what = `read the Server of ${id}`
+  const got = modalWire.read(modalWire.unary(s, "FunctionGet", protobuf.text(1, id) + protobuf.text(2, "Server"), what))
+  const functionId = modalWire.text(got, 1)
+  const data = modalWire.text(got, 5) != "" ? modalWire.read(modalWire.text(got, 5)) : modalWire.read(modalWire.text(modalWire.read(modalWire.unary(s, "FunctionGetById", protobuf.text(1, functionId), what)), 1))
+  const server: ModalServer = { appId: modalWire.text(modalWire.read(modalWire.text(got, 2)), 52), functionId, serverUrl: modalWire.parts(data, 34).at(0) ?? "", unauthenticated: modalWire.whole(modalWire.read(modalWire.text(data, 39)), 7) != 0 }
+  if (server.appId == "") {
+    fail hostHttp.HostVendorShapeError { message: "Modal answered server info in a shape Mercury does not read; Mercury needs an update \u{2014} nothing was changed by this read." }
+  }
+  if (server.unauthenticated) {
+    fail failed(`The Server of ${id} accepts requests without a token; Terminate it.`)
+  }
+  serverKept(client.id, id, server)
+  return server
+}
+
+function recorded(id: string, status: string, now: int): runpod.HostPod uses files, shell {
+  const record = recordOf(id)
+  const startedAt = record?.startedAt ?? dates.iso(now)
+  return { id, name: id, status, cost: status == "EXITED" ? 0.0 : record?.price ?? 0.0, createdAt: startedAt, startedAt, ssh: { direct: null } }
+}
+
+function knock(mut s: modalWire.Session, client: ModalClient, id: string): int uses files, shell, clock, network, random fails modalWire.ModalFailure | hostHttp.HostVendorShapeError {
+  const origin = serverOrigin(serverOn(s, client, id).serverUrl)
+  const bearer = readProxyBearer(id) ?? fail failed(`The proxy token of ${id} is not on this computer, so Mercury cannot reach its Server; Terminate it and start again.`)
+  const answer = fetchDeadline.fetchWithProviderDeadline("Modal", 15000, "GET", `${origin}/v1/models`, { Authorization: `Bearer ${bearer}` }, "")
+  if (answer.status == 0) {
+    fail hostHttp.HostVendorNetworkError { message: `The Server of ${id} did not answer \u{b7} ${modalWire.scrubbed(s, answer.error).split(bearer).join("[redacted]").slice(0, 160)}`, reason: "no answer" }
+  }
+  if (answer.status == 401 || answer.status == 403) {
+    fail hostHttp.HostVendorHttpError { message: `The Server of ${id} refused its proxy token (HTTP ${answer.status}); Terminate it and start again.`, status: answer.status }
+  }
+  return answer.status
+}
+
+function containersFailed(mut s: modalWire.Session, client: ModalClient, id: string): bool uses files, shell, clock, network, random fails modalWire.ModalFailure | hostHttp.HostVendorShapeError {
+  const now = clock.now()
+  if (!errorsDue(client.id, id, now)) {
+    return false
+  }
+  const started = catch dates.parse(recordOf(id)?.startedAt ?? "")
+  const stats = modalWire.unary(s, "ServerGetTimeRangeStats", protobuf.text(1, serverOn(s, client, id).functionId) + modalWire.stampOf(2, started.ok && started.value != 0 ? started.value : now - 3600000) + modalWire.stampOf(3, now), `read the Server stats of ${id}`)
+  return modalWire.whole(modalWire.read(stats), 10) > 0
+}
+
+function managedEndpoint(client: ModalClient, id: string): ModalManaged uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const up = knock(s, client, id) == 200
+    const status = up ? "RUNNING" : containersFailed(s, client, id) ? "ERROR" : "PROVISIONING"
+    const baseUrl: string | null = up ? `${serverOrigin(serverOn(s, client, id).serverUrl)}/v1` : null
+    return { pod: recorded(id, status, clock.now()), baseUrl }
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function spend(client: ModalClient, id: string): hostVendor.HostSpend | null uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const started = catch dates.parse(recordOf(id)?.startedAt ?? "")
+  if (!started.ok) {
+    return null
+  }
+  const hour = started.value / 3600000 * 3600000
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const app = serverOn(s, client, id).appId
+    let usd = 0.0
+    let through = hour
+    for (const piece of modalWire.streamed(s, "WorkspaceBillingReport", modalWire.stampOf(1, hour) + modalWire.stampOf(2, clock.now()) + protobuf.text(3, "h"), "read the billing report", 60000, null)) {
+      const row = modalWire.read(piece)
+      if (modalWire.text(row, 1) == app) {
+        usd += float(modalWire.text(row, 5)) ?? fail hostHttp.HostVendorShapeError { message: "Modal answered billing report in a shape Mercury does not read; Mercury needs an update \u{2014} nothing was changed by this read." }
+        through = Math.max(through, modalWire.whole(modalWire.read(modalWire.text(row, 4)), 1) * 1000 + 3600000)
+      }
+    }
+    return { usd, through: dates.iso(through) }
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function pythonJson(text: string): string {
+  let out = ""
+  for (const ch of json.stringify(text)) {
+    const code = ch.codePointAt(0) ?? 0
+    const units: int[] = code < 65536 ? [code] : [55296 + (code - 65536 >> 10), 56320 + (code - 65536 & 1023)]
+    out += code < 128 ? ch : units.map(unit => `\\u${`${(65536 + unit).toString(16)}`.slice(1)}`).join("")
+  }
+  return out
+}
+
+function deployed(mut s: modalWire.Session, name: string, image: string, script: string, gpu: ModalGpu, count: int, volume: string, dir: string, startup: int, limitMs: int) uses clock, network, random fails modalWire.ModalFailure {
+  const what = `deploy ${name}`
+  modalWire.unary(s, "ImageGetByTag", protobuf.text(1, image), what) catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status != 404) {
+      fail e
+    }
+  }
+  modalWire.unary(s, "VolumeGetOrCreate", protobuf.text(1, volume) + protobuf.message(7, ""), what) catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status != 404) {
+      fail e
+    }
+  }
+  modalWire.unary(s, "AppGetByDeploymentName", protobuf.text(2, name), what)
+  modalWire.unary(s, "AppGetByDeploymentName", protobuf.text(2, name), what)
+  const app = modalWire.text(modalWire.read(modalWire.unary(s, "AppCreate", protobuf.text(2, name) + protobuf.varint(6, 6), what)), 1)
+  try {
+    const builder = modalWire.text(modalWire.read(modalWire.text(modalWire.read(modalWire.text(modalWire.read(modalWire.unary(s, "EnvironmentGetOrCreate", "", what)), 2)), 2)), 1)
+    modalWire.unary(s, "AppHeartbeat", protobuf.text(1, app), what)
+    const fid = modalWire.text(modalWire.read(modalWire.unary(s, "FunctionPrecreate", protobuf.text(1, app) + protobuf.text(2, "Server") + protobuf.varint(4, 2), what)), 1)
+    const disk = modalWire.text(modalWire.read(modalWire.unary(s, "VolumeGetOrCreate", protobuf.text(1, volume) + protobuf.varint(4, 1) + protobuf.message(7, ""), what)), 1)
+    let layer = ""
+    for (const commands of [[`FROM ${image}`], ["FROM base", "ENTRYPOINT [\"bash\"]"], ["FROM base", `CMD ["-c", ${pythonJson(script)}]`]]) {
+      layer = builtLayer(s, (layer == "" ? "" : protobuf.message(5, protobuf.text(1, layer) + protobuf.text(2, "base"))) + names(6, commands), app, 1, builder, limitMs, () => false, what, true)
+    }
+    const server = protobuf.text(1, "modal._server") + protobuf.text(2, "Server") + protobuf.text(4, layer) + protobuf.varint(7, 2) + protobuf.varint(8, 2) + protobuf.message(9, protobuf.message(4, protobuf.varint(2, count) + protobuf.text(4, gpu.modal))) + protobuf.varint(21, 300) + protobuf.varint(25, IDLE_SECONDS) + protobuf.text(31, name) + protobuf.message(33, protobuf.text(1, disk) + protobuf.text(2, dir) + protobuf.varint(3, 1)) + protobuf.message(43, protobuf.text(1, layer)) + protobuf.message(43, protobuf.text(1, disk)) + protobuf.varint(53, 1) + protobuf.message(56, protobuf.varint(1, 1)) + protobuf.varint(63, 1) + protobuf.varint(75, 1) + protobuf.message(79, protobuf.varint(5, IDLE_SECONDS) + "\x49\x00\x00\x00\x00\x00\x00\x00\x00") + protobuf.varint(86, startup) + protobuf.message(89, protobuf.varint(1, PORT) + protobuf.text(2, "us-east") + protobuf.varint(3, startup) + protobuf.message(8, "")) + protobuf.text(90, "_DirectServerCls.*") + protobuf.varint(92, 1)
+    modalWire.unary(s, "FunctionCreate", protobuf.message(1, server) + protobuf.text(2, app) + protobuf.text(7, fid), what, limitMs)
+    modalWire.unary(s, "AppPublish", protobuf.text(1, app) + protobuf.text(2, name) + protobuf.varint(4, 3) + protobuf.message(5, protobuf.text(1, "Server") + protobuf.text(2, fid)) + protobuf.message(7, protobuf.text(1, fid) + protobuf.message(2, "")), what, limitMs)
+  } catch (e: modalWire.ModalFailure) {
+    modalWire.unary(s, "AppClientDisconnect", protobuf.text(1, app) + protobuf.varint(2, 4), what) catch {
+    }
+    fail e
+  }
+}
+
+function tokenGone(mut s: modalWire.Session, token: string, what: string) uses clock, network, random fails modalWire.ModalFailure {
+  modalWire.unary(s, "WebhookTokenDelete", protobuf.text(2, token), what)
+}
+
+function create(client: ModalClient, offer: runpod.HostOffer, name: string, now: int): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  if (!placedBy(client.id, offer)) {
+    fail failed("Choose an unchanged offer returned by this Modal client before renting.")
+  }
+  if (!regex.test(APP_NAME, name)) {
+    fail failed("Modal rentals carry one of Mercury\u{2019}s app names; nothing was deployed.")
+  }
+  const original = offer.recipe
+  const saved = hostTune.readTunePreferences(original.label.split(" \u{b7} ")[0])
+  const recipe = hostTune.tunedRecipe(original, saved != null && saved.quality == original.id ? saved : hostTune.defaultTune(original, now)) catch (e: hostTune.TuneRefused) {
+    fail failed(e.message)
+  }
+  const gpu = GPUS.get(recipe.gpu) ?? fail failed(`Modal does not sell ${recipe.gpu} here; nothing was deployed.`)
+  const dir = `/workspace/mercury-host/${recipe.id}`
+  const script = [`mkdir -p ${boxExecution.shQuote(dir)}`, ...hostSsh.hostRecipeFileWrites(recipe, dir), hostSsh.hostEngineScript(recipe, dir, { prebuilt: recipe.engine == "llamacpp", pod: false, host: "0.0.0.0" })].join("\n")
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const made = catch modalWire.unary(s, "WebhookTokenCreate", protobuf.text(2, name), "make a proxy token")
+    const token = made.ok ? modalWire.read(made.value) : []
+    const key = modalWire.text(token, 1)
+    const secret = modalWire.text(token, 2)
+    if (!made.ok || !regex.test(PROXY_ID, key) || !regex.test(PROXY_SECRET, secret)) {
+      fail hostHttp.HostCreateError { message: `${made.ok ? "Modal answered proxy-tokens create in a shape Mercury does not read; Mercury needs an update \u{2014} nothing was changed by this read." : hostVendors.failureWords(() => {
+        fail made.failure
+      })} \u{b7} nothing was deployed.`, outcome: "refused" }
+    }
+    fileStore.publishAtomicSync(proxyPath(name), `${key}.${secret}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+      fail failed(e.message)
+    }
+    try {
+      deployed(s, name, registryImage(recipe.image), script, gpu, recipe.count, modalVolume(recipe), dir, (hostCosts.hostSetupTimeout(recipe) + 999) / 1000, 3600000)
+    } catch (e: hostHttp.HostVendorHttpError) {
+      if (e.status != 401 && e.status != 403) {
+        fail hostHttp.HostCreateError { message: `Modal may have deployed ${name} (${e.message}); no second deploy was sent. If it exists it shows under Machines I\u{2019}m paying for, and Terminate ends it.`, outcome: "ambiguous" }
+      }
+      const deleted = catch tokenGone(s, key, "delete the proxy token")
+      if (deleted.ok) {
+        forgetProxyBearer(name)
+      }
+      fail hostHttp.HostCreateError { message: `${e.message} \u{b7} nothing was deployed.`, outcome: "refused", status: e.status }
+    } catch (e: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
+      fail hostHttp.HostCreateError { message: `Modal may have deployed ${name} (${e.message}); no second deploy was sent. If it exists it shows under Machines I\u{2019}m paying for, and Terminate ends it.`, outcome: "ambiguous" }
+    }
+    return { ...getOn(s, name), status: "PROVISIONING", cost: offer.price }
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function stop(_client: ModalClient, _id: string): runpod.HostPod fails hostStore.HostFailed {
+  fail failed(`Modal has no Stop: the Server sleeps by itself after ${IDLE_MINUTES} min idle and costs $0 asleep. Terminate ends it.`)
+}
+
+function resume(client: ModalClient, id: string): runpod.HostPod uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    return recorded(id, knock(s, client, id) == 200 ? "RUNNING" : "PROVISIONING", clock.now())
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function priceLines(price: float): string[] {
+  return [`$${price.toFixed(2)}/hr: the GPU list price of 4 Dec 2026, billed by the second, + CPU and memory as used`, `After the last request it stays up ${IDLE_MINUTES} min (about $${(price * IDLE_SECONDS / 3600.0).toFixed(2)}), then sleeps at $0; the next request wakes it`]
+}
+
+function stateWords(status: string, cost: float): ModalState {
+  if (status == "TERMINATED") {
+    return { state: "terminated", words: "Modal server terminated \u{b7} no compute bills" }
+  }
+  const lower = status.toLowerCase()
+  const pair = status == "RUNNING" ? ["awake", `awake \u{b7} $${cost.toFixed(2)}/hr until ${IDLE_MINUTES} min after the last request`] : status == "EXITED" ? ["asleep \u{b7} wakes on a request", "asleep \u{b7} $0 now \u{b7} the next request wakes it"] : status == "PROVISIONING" ? ["waking", "waking \u{b7} billed from now"] : status == "ERROR" ? ["failed to start", "its engine failed to start \u{b7} Logs shows why \u{b7} Terminate ends it"] : [lower, `${lower} \u{b7} may still bill`]
+  return { state: pair[0], words: `Modal server \u{b7} ${pair[1]}` }
+}
+
+function controlWords(pod: runpod.HostPod): ModalControl uses files, shell {
+  const record = recordOf(pod.id)
+  const price = `$${(record?.price ?? pod.cost).toFixed(2)}/hr`
+  const name = record == null ? null : recordVolume(record)
+  const volume = name != null ? `the Modal Volume ${name}` : "its Modal Volume"
+  return {
+    close: pod.status == "EXITED" ? "Close \u{b7} leave it asleep at $0" : pod.status == "RUNNING" ? `Close \u{b7} it sleeps ${IDLE_MINUTES} min after the last request` : "Close",
+    wakeRow: "Wake it \u{b7} billed from now",
+    wakeTitle: `Wake ${hostVendor.vendorInfo("modal").resourceWord}`,
+    wakeWords: `Its first request starts the container at ${price}, billed by the second from now, + CPU and memory as used; it sleeps again ${IDLE_MINUTES} min after the last request.`,
+    wakeConfirm: "Confirm wake",
+    terminateRow: `Terminate \u{b7} ${name != null ? `Volume ${name}` : "its Volume"} stays \u{b7} ${MODAL_VOLUME_PRICE}`,
+    terminateWords: `Stops the server and deletes its proxy token. The weights stay on ${volume}, ${MODAL_VOLUME_PRICE}, until you delete it in Machines I\u{2019}m paying for.`,
+    terminateEnded: `Modal server terminated \u{b7} no compute bills \u{b7} the weights stay on ${volume}, ${MODAL_VOLUME_PRICE} \u{b7} Machines I\u{2019}m paying for deletes it`
+  }
+}
+
+function volumeId(mut s: modalWire.Session, name: string, what: string): protobuf.Field[] uses clock, network, random fails modalWire.ModalFailure {
+  return modalWire.read(modalWire.unary(s, "VolumeGetOrCreate", protobuf.text(1, name) + protobuf.message(7, ""), what))
+}
+
+function weightBytes(mut s: modalWire.Session, name: string): int uses clock, network, random fails modalWire.ModalFailure {
+  const what = `list the weights in ${name}`
+  try {
+    const volume = volumeId(s, name, what)
+    let total = 0
+    for (const piece of modalWire.streamed(s, modalWire.whole(volume, 2) == 2 ? "VolumeListFiles2" : "VolumeListFiles", protobuf.text(1, modalWire.text(volume, 1)) + protobuf.text(2, "/weights"), what, 60000, null)) {
+      for (const entry of modalWire.parts(modalWire.read(piece), 1)) {
+        total += modalWire.whole(modalWire.read(entry), 4)
+      }
+    }
+    return total
+  } catch (e: hostHttp.HostVendorHttpError) {
+    if (e.status == 404) {
+      return 0
+    }
+    fail e
+  }
+}
+
+function keptVolumesOn(mut s: modalWire.Session, listed: recipes.HostRecipe[]): hostVendor.HostKeptVolume[] uses clock, network, random fails modalWire.ModalFailure {
+  let kept: hostVendor.HostKeptVolume[] = []
+  let before = clock.now() / 1000.0
+  while (true) {
+    const page = modalWire.parts(modalWire.read(modalWire.unary(s, "VolumeList", protobuf.message(2, protobuf.varint(1, 100) + protobuf.fixed64(2, float.bits(before))), "list its volumes")), 1).map(each => modalWire.read(each))
+    for (const row of page) {
+      const name = modalWire.text(row, 1)
+      const created = modalWire.seconds(row, 3)
+      before = created
+      if (name.startsWith("mercury-")) {
+        kept.push({ name, model: listed.find(recipe => modalVolume(recipe) == name)?.model, bytes: weightBytes(s, name), createdAt: dates.iso(created > 0.0 ? Math.floor(created) * 1000 : clock.now()) })
+      }
+    }
+    if (page.length < 100) {
+      return kept
+    }
+  }
+  return kept
+}
+
+function keptVolumes(client: ModalClient): hostVendor.HostKeptVolume[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    return keptVolumesOn(s, recipesFile.currentHostRecipes())
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function volumeUseOn(mut s: modalWire.Session): ModalVolumeUse uses files, shell, clock, network, random fails modalWire.ModalFailure {
+  let users: Map<string, string[]> = new Map()
+  let unrecorded: string[] = []
+  for (const pod of podsOn(s)) {
+    const record = recordOf(pod.id)
+    const volume = record == null ? null : recordVolume(record)
+    if (volume != null) {
+      users.set(volume, [...(users.get(volume) ?? []), pod.id])
+    } else {
+      unrecorded.push(pod.id)
+    }
+  }
+  return { users, unrecorded }
+}
+
+function volumeUse(client: ModalClient): ModalVolumeUse uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    return volumeUseOn(s)
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function deleteKeptVolume(client: ModalClient, name: string) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  if (!name.startsWith("mercury-")) {
+    fail failed(`Mercury deletes only the Volumes it named; ${name} was left alone.`)
+  }
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const refusal = modalVolumeUseWords(volumeUseOn(s), name).refusal
+    if (refusal != null) {
+      fail failed(refusal)
+    }
+    const what = `delete the Volume ${name}`
+    modalWire.unary(s, "VolumeDelete", protobuf.text(1, modalWire.text(volumeId(s, name, what), 1)), what)
+    if (keptVolumesOn(s, []).some(row => row.name == name)) {
+      fail failed(`Modal still lists the Volume ${name} after deleting it, so it may still bill; check https://modal.com/storage and delete it again.`)
+    }
+  } finally {
+    modalWire.close(s)
+  }
+}
+
+function proxyTokens(mut s: modalWire.Session): string[] uses clock, network, random fails modalWire.ModalFailure {
+  return modalWire.parts(modalWire.read(modalWire.unary(s, "WebhookTokenList", "", "list its proxy tokens")), 1).map(each => modalWire.text(modalWire.read(each), 1))
+}
+
+function stillListed(client: ModalClient, id: string, token: string | null, readOnly: hostRetry.HostReadOnly | null): bool uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  const listed = readOnly == null ? pods(client) : hostRetry.hostJobReadOnly(readOnly, "app listing", () => pods(client))
+  if (listed.some(row => row.id == id) || token == null) {
+    return token != null || listed.some(row => row.id == id)
+  }
+  const read = (): string[] => {
+    let s = modalWire.open(client.token, client.base)
+    try {
+      return proxyTokens(s)
+    } finally {
+      modalWire.close(s)
+    }
+  }
+  return (readOnly == null ? read() : hostRetry.hostJobReadOnly(readOnly, "proxy-token listing", read)).includes(token)
+}
+
+function terminate(client: ModalClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  const token = readProxyBearer(id)?.split(".")[0]
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const what = `stop ${id}`
+    const app = modalWire.read(modalWire.unary(s, "AppGetByDeploymentName", protobuf.text(2, id), what))
+    if (modalWire.text(app, 1) != "" && modalWire.whole(modalWire.read(modalWire.text(app, 4)), 1) != STOPPED) {
+      modalWire.unary(s, "AppStop", protobuf.text(1, modalWire.text(app, 1)) + protobuf.varint(2, 1), what) catch (e: hostHttp.HostVendorHttpError) {
+        if (e.status != 404) {
+          fail e
+        }
+      }
+    }
+    if (token != null) {
+      tokenGone(s, token, `delete the proxy token of ${id}`) catch (e: hostHttp.HostVendorHttpError) {
+        if (e.status != 404) {
+          fail e
+        }
+      }
+    }
+  } finally {
+    modalWire.close(s)
+  }
+  const until = clock.now() + 120000
+  while (true) {
+    const listed = catch stillListed(client, id, token, readOnly)
+    if (!listed.ok) {
+      fail hostRetry.terminationUnconfirmed("Modal", hostVendors.failureWords(() => {
+        fail listed.failure
+      }), hostVendors.failureStatus(() => {
+        fail listed.failure
+      }))
+    }
+    if (!listed.value) {
+      break
+    }
+    if (clock.now() >= until) {
+      fail failed(`Modal still lists ${id} or its proxy token, so the stop is not confirmed and it may still bill. Check https://modal.com/apps and Terminate again.`)
+    }
+    clock.sleep(2000)
+  }
+  forgetProxyBearer(id)
+  serverKept(client.id, id, null)
+}
+
+function logs(client: ModalClient, id: string): string uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  let s = modalWire.open(client.token, client.base)
+  try {
+    const what = `read the logs of ${id}`
+    const server = serverOn(s, client, id)
+    const now = clock.now()
+    let lines: string[] = []
+    for (const lookback of LOG_LOOKBACKS_MS) {
+      const batches = modalWire.parts(modalWire.read(modalWire.unary(s, "AppFetchLogs", protobuf.text(1, server.appId) + modalWire.stampOf(2, now - lookback) + modalWire.stampOf(3, now) + protobuf.varint(4, 20) + protobuf.text(6, server.functionId), what)), 1)
+      lines = batches.flatMap(batch => modalWire.parts(modalWire.read(batch), 2).map(item => modalWire.text(modalWire.read(item), 1)))
+      if (lines.length >= 20) {
+        break
+      }
+    }
+    const said = modalWire.scrubbed(s, lines.join("")).trim()
+    return said != "" ? said : `Modal returned no logs for ${id}.`
   } finally {
     modalWire.close(s)
   }

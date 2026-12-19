@@ -279,7 +279,7 @@ function turnedOn(ask: llmHost.LlmHostAsk): bool uses files, shell, network, clo
   return cloudVerb.userMode() != "off"
 }
 
-function connect(ask: llmHost.LlmHostAsk, id: hostVendors.HostVendorId): bool uses files, shell, clock, network, screen, secrets {
+function connect(ask: llmHost.LlmHostAsk, id: hostVendors.HostVendorId): bool uses files, shell, clock, network, screen, secrets, random {
   if (hostVendors.vendorKey(id) != null) {
     return true
   }

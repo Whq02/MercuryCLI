@@ -526,12 +526,28 @@ function watchRow(row: hostStore.HostRecord): llmHost.LlmHostRow {
   return { value: `watch:${row.id}`, label: `${row.name} \u{b7} ${row.id} \u{b7} WATCHING \u{2264} ${price(row.maxPrice ?? row.price)} \u{b7} Cancel` }
 }
 
+function modalApi(): modal.ModalClient | null uses files, shell, secrets {
+  return hostVendors.vendorKey("modal") == null ? null : clientOf("modal")?.modal
+}
+
+function modalVolumeRows(): llmHost.LlmHostRow[] uses files, shell, clock, network, random, screen, secrets {
+  const served = modalApi()
+  if (served == null) {
+    return []
+  }
+  const rows = modalVolumes.listModalVolumes(served) catch {
+    []
+  }
+  return rows
+}
+
 function podsRoad(door: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
   let read: PaidRead = { pods: [], complete: true, errors: [] }
   let id: string | null = null
   while (true) {
     read = paidPods()
     let rows: llmHost.LlmHostRow[] = (runpodVolumes() ?? []).map(volume => volumeRow(volume))
+    rows.push(...modalVolumeRows())
     for (const row of hostJobs.activeHostWatches()) {
       rows.push(watchRow(row))
     }
@@ -546,6 +562,10 @@ function podsRoad(door: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
   const picked = id ?? ""
   if (picked == "") {
     return stoppedOf(freshRun("runpod"))
+  }
+  if (picked.startsWith(modalVolumes.MODAL_VOLUME_ROW) || picked.startsWith(`delete:${modalVolumes.MODAL_VOLUME_ROW}`)) {
+    const served = modalApi()
+    return served == null ? stoppedOf(freshRun("modal")) : modalVolumes.modalVolumeDeleteDoor(served, picked.slice(picked.indexOf(modalVolumes.MODAL_VOLUME_ROW) + modalVolumes.MODAL_VOLUME_ROW.length), ask, emit)
   }
   if (picked.startsWith("volume:") || picked.startsWith("delete:volume:")) {
     return waits("fastLoad.ts (a weights disk: keep or delete)")
@@ -654,7 +674,7 @@ function decorated(vendor: hostVendors.HostVendorId, api: hostVendors.HostVendor
   return { ...decor, rows: [{ value: weightsSource.WEIGHTS_SOURCE_ROW, label: `Weights: ${weightsSource.weightsSourceWords(source, row.recipe, context.volume)} \u{2014} change` }] }
 }
 
-function placed(api: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): vast.VastRental | null uses files, shell, clock, network, screen fails hostVendors.VendorFailure {
+function placed(api: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): vast.VastRental | null uses files, shell, clock, network, screen, random fails hostVendors.VendorFailure {
   const rental = api.vast
   return rental != null ? vast.createVastRental(rental, offer, publicKey, name, ask, emit, volume) : { pod: hostCluster.createHostResource(api, offer, publicKey, name, volume), offer }
 }
@@ -989,7 +1009,7 @@ function confirmWords(vendor: hostVendors.HostVendorId, api: hostVendors.HostVen
   return vendor == "runpod" ? "Permanently delete this pod and everything on its volume disk." : `Permanently delete this ${api.label} instance and everything on its disk.`
 }
 
-function logsOf(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostPod): string uses files, shell, network, clock, secrets {
+function logsOf(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostPod): string uses files, shell, network, clock, secrets, random {
   const record = run.record
   const engine = record != null ? hostJobs.hostLogTail(record) : ""
   if (engine != "") {
