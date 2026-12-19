@@ -237,6 +237,29 @@ function widen(bits: int): int {
   return sign | e << 52 | (part & 0x7fffff) << 29
 }
 
+function mapFile(h: int, path: int, size: int): int {
+  if (size <= 0 || !rt_fileops.plain(path)) { return 0 }
+  const length = rt_heap.alloc(h, 8)
+  store(length, -1)
+  const fd = rt_ospath.reading(h, path, length)
+  rt_heap.free(h, length)
+  if (fd < 0) { return 0 }
+  const facts = rt_os.stated(h, fd)
+  let address = 0
+  if (facts > 0) {
+    if (load8(facts + layout.TEXT) == 8 && load(facts + layout.TEXT + 1) == size) {
+      address = rt_os.mapFile(h, fd, size)
+    }
+    rt_heap.free(h, facts)
+  }
+  rt_os.close(fd)
+  return address
+}
+
+function unmap(h: int, address: int, size: int): int {
+  return address == 0 || size <= 0 ? 0 : rt_os.unmap(h, address, size)
+}
+
 function memory(h: int, size: int): int {
   return size < 0 ? 0 : rt_os.borrow(h, size)
 }

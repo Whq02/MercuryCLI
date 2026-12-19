@@ -1375,6 +1375,15 @@ function symbol(h: int, library: int, name: int): int {
   return rt_native.direct(h, load(nativeEpochBase() + 48), library, name, 0)
 }
 
+function mapFile(h: int, fd: int, size: int): int {
+  const address = syscall(MAP_PAGES, 0, size, 1, 2, fd, 0)
+  return address < 0 ? 0 : address
+}
+
+function unmap(h: int, address: int, size: int): int {
+  return unreserve(address, size)
+}
+
 function borrow(h: int, size: int): int {
   const bytes = size + 64
   if (bytes < 64) {

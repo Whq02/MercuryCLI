@@ -1359,6 +1359,15 @@ function shaFinish(h: int, state: int, out: int): bool {
   return (rt_native.direct(h, load(state + 8), out, state + 16, 0) & 0xffffffff) == 1
 }
 
+function mapFile(h: int, fd: int, size: int): int {
+  const address = syscall(197, 0, size, 1, 2, fd, 0)
+  return address < 0 ? 0 : address
+}
+
+function unmap(h: int, address: int, size: int): int {
+  return unreserve(address, size)
+}
+
 function borrow(h: int, size: int): int {
   const make = symbol(h, -2, literal("calloc") + layout.TEXT)
   return make == 0 ? 0 : rt_native.direct(h, make, 1, size, 0)
