@@ -1,5 +1,5 @@
 const HEADS = ["crew-board-event:", "[owner]"]
-const TAGS = ["crew-board", "system-reminder", "envelope", "result", "task-notification", "task-id", "tool-use-id", "output-file", "status", "summary", "structured", "teammate-message", "crewmate-message", "channel", "usage", "total_tokens", "tool_uses", "duration_ms", "last_tool_calls", "worktree", "worktreePath", "worktreeBranch", "worktreeHead", "worktreeState"]
+const TAGS = ["crew-board", "system-reminder", "envelope", "result", messageTags.TASK_NOTIFICATION_TAG, messageTags.TASK_ID_TAG, messageTags.TOOL_USE_ID_TAG, messageTags.OUTPUT_FILE_TAG, messageTags.STATUS_TAG, messageTags.SUMMARY_TAG, messageTags.STRUCTURED_TAG, messageTags.MESSAGE_TAG, messageTags.CREWMATE_MESSAGE_TAG, messageTags.CHANNEL_TAG, "usage", "total_tokens", "tool_uses", "duration_ms", "last_tool_calls", "worktree", "worktreePath", "worktreeBranch", "worktreeHead", "worktreeState"]
 const RECORDS = ["changed_symbols", "test_results", "diagnostics", "lease_handoff", "merge_verdict", "cited_source"]
 const PROSE = "(prose) "
 

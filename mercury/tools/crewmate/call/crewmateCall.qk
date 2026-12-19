@@ -225,9 +225,10 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
   const engine = resultText.format(crewResultWords.ENGINE, [["provider", routeLaw.providerDisplayName(on.target.family)], ["model", on.selector]])
-  const suffix = (asked.note != null ? ` — ${asked.note}` : "") + (stepped == "" ? "" : `\n${stepped}`)
-  const note = engine.today + suffix
-  const modelNote = engine.text + suffix
+  const dispatch = asked.note != null ? ` — ${asked.note}` : ""
+  const adjustment = stepped == "" ? "" : `\n${stepped}`
+  const note = engine.today + dispatch + adjustment
+  const modelNote = engine.text + dispatch + (on.adjustedFrom == on.effort ? "" : adjustment)
   if (foreground) {
     return { text: note, modelText: modelNote, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
   }
