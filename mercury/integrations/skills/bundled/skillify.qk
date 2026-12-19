@@ -11,19 +11,8 @@ function skill(): loadSkillsDir.Skill {
 function collectUserMessages(history: dialog.Turn[]): string {
   let texts: string[] = []
   for (const turn of history) {
-    if (turn.role != "user") {
-      continue
-    }
-    let words: string[] = []
-    for (const part of turn.parts) {
-      if (part.kind == "text") {
-        words.push(part.text)
-      }
-    }
-    const text = words.join("\n")
-    if (text.trim() != "") {
-      texts.push(text)
-    }
+    const text = operatorTurns.operatorText(turn)
+    if (text != null) texts.push(text)
   }
   return texts.join(MESSAGE_SEPARATOR)
 }
