@@ -1,14 +1,6 @@
-type Budgets = { source: string, observedAt: string, value: Map<string, int> }
-
-type Groups = { source: string, observedAt: string, value: Group[] }
-
-type Variant = { source: string, observedAt: string, value: string }
-
-type Levels = { source: string, observedAt: string, value: string[] }
-
 type Group = { models: string[], variant: string }
 
-const GEMINI: Groups = {
+const GEMINI: fallbackPins.Observation<Group[]> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
   value: [
@@ -20,13 +12,13 @@ const GEMINI: Groups = {
   ]
 }
 
-const GEMINI_UNLISTED: Variant = {
+const GEMINI_UNLISTED: fallbackPins.Observation<string> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
   value: "minimal+low+medium+high+xhigh"
 }
 
-const BEDROCK_VARIANT: Variant = {
+const BEDROCK_VARIANT: fallbackPins.Observation<string> = {
   source: "src/models/facts/pins/bedrockPins.ts",
   observedAt: "2026-12-19",
   value: "noimage+low+medium+high+xhigh+max"
@@ -51,55 +43,55 @@ function localServerEfforts(server: string): string[] {
   return []
 }
 
-const LEVELS_LOW_HIGH_MAX: Levels = {
+const LEVELS_LOW_HIGH_MAX: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/openaicompat/compatEffort.ts",
   observedAt: "2026-12-19",
   value: ["low", "high", "max"]
 }
 
-const LEVELS_NONE_HIGH: Levels = {
+const LEVELS_NONE_HIGH: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/mistral/mistralCatalogue.ts",
   observedAt: "2026-12-19",
   value: ["none", "high"]
 }
 
-const LEVELS_LOW_MEDIUM_HIGH: Levels = {
+const LEVELS_LOW_MEDIUM_HIGH: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
   value: ["low", "medium", "high"]
 }
 
-const LEVELS_MEDIUM_HIGH_LOW: Levels = {
+const LEVELS_MEDIUM_HIGH_LOW: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
   value: ["medium", "high", "low"]
 }
 
-const LEVELS_XHIGH_HIGH_MEDIUM_LOW: Levels = {
+const LEVELS_XHIGH_HIGH_MEDIUM_LOW: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
   value: ["xhigh", "high", "medium", "low"]
 }
 
-const LEVELS_HIGH_MEDIUM_LOW: Levels = {
+const LEVELS_HIGH_MEDIUM_LOW: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
   value: ["high", "medium", "low"]
 }
 
-const LEVELS_LOW_MEDIUM_HIGH_XHIGH: Levels = {
+const LEVELS_LOW_MEDIUM_HIGH_XHIGH: fallbackPins.Observation<string[]> = {
   source: "src/models/roads/gemini/geminiCatalogue.ts",
   observedAt: "2026-12-19",
   value: ["low", "medium", "high", "xhigh"]
 }
 
-const DEFAULT_LEVELS: Levels = {
+const DEFAULT_LEVELS: fallbackPins.Observation<string[]> = {
   source: "src/models/effort/effort.ts",
   observedAt: "2026-12-19",
   value: ["low", "medium", "high", "xhigh", "max"]
 }
 
-const THINKING_BUDGETS: Budgets = {
+const THINKING_BUDGETS: fallbackPins.Observation<Map<string, int>> = {
   source: "src/models/roads/gemini/geminiCallModel.ts",
   observedAt: "2026-12-19",
   value: { low: 1024, medium: 8192, high: 24576 }
