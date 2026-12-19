@@ -13,13 +13,13 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   return "done"
 }
 
-function obey(action: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function obey(action: string, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   switch (action) {
     case "places": ImageSetupDialog.obeyPlaces()
     case "choose": ImageSetupDialog.obeyChoose()
     case "pull": ImageSetupDialog.obeyPull()
     case "default": ImageSetupDialog.obeyDefault()
-    case "test": ImageSetupDialog.obeyTest()
+    case "test": ImageSetupDialog.obeyTest(chatting)
   }
   return "done"
 }

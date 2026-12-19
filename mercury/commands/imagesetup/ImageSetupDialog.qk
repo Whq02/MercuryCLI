@@ -10,6 +10,7 @@ type Work = () => int uses files, shell, network, clock, random, screen, secrets
 
 type DialogState = {
   snapshot: mediaSetup.MediaSnapshot | null,
+  preview: string[],
   error: string,
   cursor: int,
   places: Place[] | null,
@@ -26,7 +27,7 @@ type DialogState = {
 let dialog: DialogState = fresh(null, "")
 
 function fresh(source: string | null, error: string): DialogState {
-  return { snapshot: null, error, cursor: 0, places: null, placeCursor: 0, busy: "", notice: "", ask: null, answer: 0, stop: false, running: false, source }
+  return { preview: [], snapshot: null, error, cursor: 0, places: null, placeCursor: 0, busy: "", notice: "", ask: null, answer: 0, stop: false, running: false, source }
 }
 
 door function begin(source: string | null, error: string) {
@@ -286,6 +287,9 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   const tok = useMercuryTokens.tokens()
   const state = current()
   const hint = state.places != null ? llmhostWords.LLM_HOST_WORDS.hint : IMAGE_SETUP_HINT
+  if (state.preview.length > 0) {
+    return { rows: state.preview.slice(0, geometry.rowBudget), line: IMAGE_SETUP_LINE, hint: IMAGE_SETUP_HINT }
+  }
   let rows: string[] = []
   const places = state.places
   if (places != null) {
@@ -338,6 +342,10 @@ function ordered(mut state: AppStateStore.AppState, action: string): settingsPop
 
 function press(mut app: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
   const state = current()
+  if (key.name == "escape" && state.preview.length > 0) {
+    preview([])
+    return { position: 0 }
+  }
   if (key.name == "escape") {
     if (state.ask != null) {
       answered(false)
@@ -458,7 +466,46 @@ function obeyDefault() uses files, shell, network, clock, random, screen, secret
   }
 }
 
-function obeyTest() uses files, shell {
+door function preview(rows: string[]) {
+  dialog.preview = rows
+  dialog.error = ""
+}
+
+function testImage(model: string, allowed: bool, target: route.Target, selector: string): int uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed {
+  mcpClient.connectConfigured()
+  const name = mcpToolNames.wireSafeMcpToolName(mediaSettings.MEDIA_SERVER_NAME, "image_generate")
+  const offered = MCPTool.tools().map(t => t.name)
+  if (!offered.includes(name)) {
+    fail mediaSettings.MediaFailed { message: "Turn on Local media in /config, then reopen /imagesetup in a session." }
+  }
+  const prompt = "A red apple on a wooden table, soft daylight"
+  const input = json.stringify({ model, prompt, width: 256, height: 256, wait: true, cwd: filesCwd.getCwd("") })
+  const part = dialog.call(loadSkillsDir.hex(random.bytes(16)), name, input)
+  if (part.kind != "call") {
+    fail mediaSettings.MediaFailed { message: "Image cancelled." }
+  }
+  const result = tools.invoke(part, "", allowed, target, selector, offered, []) catch {
+    fail mediaSettings.MediaFailed { message: "Image cancelled." }
+  }
+  if (result.kind != "result") {
+    fail mediaSettings.MediaFailed { message: "No image returned." }
+  }
+  if (result.failed || !(result.images ?? []).some(image => image.media == "image/png")) {
+    fail mediaSettings.MediaFailed { message: result.text != "" ? result.text : "No image returned." }
+  }
+  const meta = json.parse(result.text) catch {
+    fail mediaSettings.MediaFailed { message: "image_generate answered text that is not JSON: " + result.text.slice(0, 200) }
+  }
+  const path = wirecore.text(meta, "path")
+  if (path == "") {
+    fail mediaSettings.MediaFailed { message: "Image output path is missing." }
+  }
+  const drawn = imageDisplay.renderImageForTerminal(path, IMAGE_SETUP_WIDTH - 4, IMAGE_SETUP_ROWS - 3, "cells")
+  preview([strings.stripTerminalControls(path)].concat(drawn.payload.split("\n")))
+  return 0
+}
+
+function obeyTest(chatting: chat.Chatting) uses files, shell, network, clock, random, screen, secrets {
   const state = current()
   const snapshot = state.snapshot
   const row = chosenRow(state)
@@ -470,6 +517,10 @@ function obeyTest() uses files, shell {
   } else if (!row.installed || !snapshot.runtimeInstalled) {
     failedWith("Select the runtime and model, then press p to pull.")
   } else {
-    failedWith(`Test image ${prompts.notBuiltYet("a permission card asked from a popup")}`)
+    const allowed = chatting.allowed
+    const target = chatting.target
+    const selector = chatting.selector
+    const model = row.model.id
+    perform("Local test image", () => testImage(model, allowed, target, selector))
   }
 }
