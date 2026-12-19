@@ -19,9 +19,10 @@ type DaemonState = {
   stoppingAt?: int,
 }
 
+type HomeObservation = "present" | "absent" | "refused"
+
 let watched = ""
-let gone = false
-let goneAt = ""
+let pendingRefusal = ""
 
 function daemonDir(): string uses files, shell {
   return `${settings.home() ?? ""}/daemon`
@@ -57,40 +58,71 @@ function standInDaemonHome(dir: string): string | null uses files {
 
 door function armDaemonHomeWatch(dir: string) {
   watched = dir
-  gone = false
-  goneAt = ""
+  pendingRefusal = ""
 }
 
 door function homeWatched(): string {
   return watched
 }
 
-door function homeGoneAt(): string {
-  return gone ? goneAt : ""
+door function refused(where: string) {
+  if (pendingRefusal == "") pendingRefusal = where
 }
 
-door function tripHomeGone(where: string) {
-  if (!gone) {
-    gone = true
-    goneAt = where
+door function takeRefusal(): string {
+  const where = pendingRefusal
+  pendingRefusal = ""
+  return where
+}
+
+function confirmMissing(dir: string): HomeObservation uses files {
+  const style = filesPath.style()
+  let child = dir
+  while (true) {
+    const parent = paths.dirname(style, child)
+    if (parent == child) return "refused"
+    try {
+      const entries = files.list(parent)
+      const name = paths.basename(style, child)
+      return entries.some(entry => entry.name == name) ? "refused" : "absent"
+    } catch (e: NotFound) {
+      child = parent
+    } catch (e: Denied) {
+      return "refused"
+    }
   }
+  return "refused"
+}
+
+function observe(dir: string): HomeObservation uses files {
+  try {
+    return files.stat(dir).kind == "folder" ? "present" : "refused"
+  } catch (e: NotFound) {
+    return confirmMissing(dir)
+  } catch (e: Denied) {
+    return "refused"
+  }
+}
+
+function beat(dir: string): HomeObservation uses files {
+  const observation = observe(dir)
+  if (observation != "present") return observation
+  try {
+    files.part(paths.join(filesPath.style(), dir, "daemon.json"), 0, 1)
+  } catch (e: Denied) {
+    return "refused"
+  } catch (e: NotFound) {
+    return observe(dir)
+  }
+  return "present"
 }
 
 function daemonHomeStands(where: string): bool uses files {
   const dir = homeWatched()
-  if (dir == "") {
-    return true
-  }
-  if (homeGoneAt() != "") {
-    return false
-  }
-  try {
-    files.stat(dir)
-  } catch (e: NotFound | Denied) {
-    tripHomeGone(where)
-    return false
-  }
-  return true
+  if (dir == "") return true
+  const observation = observe(dir)
+  if (observation == "refused") refused(where)
+  return observation == "present"
 }
 
 function publishInDaemonHome(where: string, path: string, contents: string): bool uses files, shell {
@@ -106,7 +138,7 @@ function publishInDaemonHome(where: string, path: string, contents: string): boo
     files.rename(pending, path)
   } catch (e: NotFound | Denied) {
     if (homeWatched() != "") {
-      tripHomeGone(where)
+      refused(where)
     }
     return false
   }
@@ -141,13 +173,7 @@ function ensureDirInDaemonHome(where: string, path: string): bool uses files {
     ensureDaemonHomeDir(path)
     return true
   }
-  if (homeGoneAt() != "") {
-    return false
-  }
-  if (path == dir) {
-    tripHomeGone(where)
-    return false
-  }
+  if (path == dir) return daemonHomeStands(where)
   try {
     files.mkdir(path)
     files.chmod(path, DAEMON_DIR_MODE)
@@ -156,10 +182,11 @@ function ensureDirInDaemonHome(where: string, path: string): bool uses files {
     try {
       return files.stat(path).kind == "folder"
     } catch (gone: NotFound | Denied) {
+      refused(where)
       return false
     }
   } catch (e: NotFound) {
-    tripHomeGone(where)
+    refused(where)
     return false
   }
 }
