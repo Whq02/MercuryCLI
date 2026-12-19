@@ -888,7 +888,7 @@ function check(h: int, record: int, wait: int): bool {
   const handle = load(record + HANDLE)
   let ready = false
   if (kind == INPUT) {
-    ready = ((load(record + CALL) & layout.OPERATION) == LINE ? rt_screen.held(rt_screen.state(h)) : rt_screen.buffered(h)) || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0
+    ready = (load(record + CALL) & layout.OPERATION) == LINE ? rt_screen.held(rt_screen.state(h)) || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0 : rt_screen.inputReady(h, record + SCRATCH, handle, wait)
   } else if (kind == SOCKET) {
     ready = rt_os.arrived(h, record + SCRATCH, handle, wait) != 0
   } else if (kind == PROCESS) {

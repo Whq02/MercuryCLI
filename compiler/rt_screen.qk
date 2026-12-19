@@ -350,18 +350,32 @@ function viewport(h: int, field: int): int {
   return current
 }
 
-function sizeChanged(h: int, screen: int): bool {
+function newSize(h: int, screen: int): int {
   const previous = load(screen + VIEWPORT)
   if (previous == 0) {
-    return false
+    return 0
   }
   const mask = ((previous & 0xffff) == 0 ? 0 : 0xffff) | ((previous >> 16) == 0 ? 0 : 0xffff0000)
   const current = rt_os.window(h) & mask
-  if (current == 0 || previous == current) {
+  return previous == current ? 0 : current
+}
+
+function sizeChanged(h: int, screen: int): bool {
+  const current = newSize(h, screen)
+  if (current == 0) {
     return false
   }
   store(screen + VIEWPORT, current)
   return true
+}
+
+function inputReady(h: int, scratch: int, handle: int, wait: int): bool {
+  const current = state(h)
+  if (buffered(h) || newSize(h, current) != 0) {
+    return true
+  }
+  const limit = wait > FRAME_MS && load(current + VIEWPORT) != 0 ? FRAME_MS : wait
+  return rt_os.arrived(h, scratch, handle, limit) != 0
 }
 
 function columns(h: int): int {
