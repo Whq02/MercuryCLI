@@ -11,7 +11,7 @@ type CompanionHostNeeds = {
   keepRest: ((rest: companionWire.CompanionRest) => void uses files, shell, clock, random, screen),
 }
 
-type Phase = "starting" | "shown"
+type Phase = "prepared" | "starting" | "shown"
 
 type Answer = "accepted" | "pending" | "refused"
 
@@ -74,7 +74,7 @@ function gone(mut host: Host, child: int) uses clock, shell {
     return
   }
   host.live = null
-  if (!live.ending && live.phase != "shown") {
+  if (!live.ending && live.phase == "starting") {
     notStarted(host)
   }
 }
@@ -83,6 +83,11 @@ function end(mut host: Host, last: "close" | "ended" | null) uses shell, clock {
   host.graceUntil = null
   const live = host.live
   if (live == null) {
+    return
+  }
+  if (live.phase == "prepared") {
+    host.live = null
+    shell.stop(live.child)
     return
   }
   if (last == "close") {
@@ -106,14 +111,35 @@ function notStarted(mut host: Host) uses shell, clock {
   host.needs.notice(NOT_STARTED)
 }
 
-function start(mut host: Host) uses files, shell, clock, random, screen {
+function prepare(mut host: Host) uses files, shell, clock, random, screen {
+  if (host.live != null) { return }
   const env = subprocessEnv.subprocessEnv(true)
   const child = shell.start([host.needs.launch.command, ...host.needs.launch.args], { env }) catch (e) {
     debugLog.logForDebugging(`computer companion: it could not start (${e})`, "warn")
-    notStarted(host)
     return
   }
-  host.live = { child, phase: "starting", lines: new Map(), lastId: 0, linesSent: null, display: null, hint: host.work, ending: false, unread: "" }
+  host.live = { child, phase: "prepared", lines: new Map(), lastId: 0, linesSent: null, display: null, hint: null, ending: false, unread: "" }
+}
+
+function prepareCompanion() uses files, shell, clock, random, screen {
+  let host = hostNow()
+  if (host == null || host.disposed || host.held || host.live != null) { return }
+  prepare(host)
+  keepHost(host)
+}
+
+function cancelPreparation() uses shell, clock {
+  let host = hostNow()
+  if (host == null || host.live?.phase != "prepared") { return }
+  end(host, null)
+  keepHost(host)
+}
+
+function start(mut host: Host) uses files, shell, clock, random, screen {
+  prepare(host)
+  const live = host.live
+  if (live == null) { notStarted(host); return }
+  host.live = { ...live, phase: "starting", hint: host.work }
   const rest = host.needs.rest()
   tell(host, { type: "hello", edge: rest.edge, fraction: rest.fraction, work: host.work, shortcut: host.needs.shortcut() })
 }
@@ -126,7 +152,7 @@ function companionHold(active: bool) uses files, shell, network, clock, random, 
   host.held = active
   if (active) {
     host.graceUntil = null
-    if (host.live == null) {
+    if (host.live == null || host.live?.phase == "prepared") {
       start(host)
     } else {
       told(host, { type: "held", active: true })
@@ -394,7 +420,7 @@ function companionPump() uses files, shell, network, clock, random, screen, secr
     end(host, "close")
   }
   const live = host.live
-  if (live != null) {
+  if (live != null && live.phase != "prepared") {
     let code = -1
     let unread = live.unread
     try {
