@@ -1,5 +1,3 @@
-const WAIT = 200
-
 type Input = {
   description: string,
   prompt: string,
@@ -215,21 +213,23 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
 
 function waited(callId: string, done: crew.Launch): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   while (true) {
-    const outcome = crew.outcomeOf(done.agentId)
-    if (outcome != null) {
+    const state = crew.foregroundState(done.agentId)
+    if (state.kind == "landed") {
+      const outcome = state.outcome
       const agent = crew.agentNamed(crew.seatOf(done.agentId))
       const kept = agent == null ? "" : crewWorktreeReminder.crewWorktreeResultLine(agent.worktreePath, agent.worktreeBranch, clock.now())
       return crewmateResultBlock.finishedPart(callId, { kept, status: outcome.status == "completed" ? "completed" : "failed", oneShot: agent != null && crewmate.ONE_SHOT_BUILTIN_AGENT_TYPES.includes(agent.agentType), agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, costUSD: outcome.costUSD, billingSources: outcome.billingSources, unpricedTurns: outcome.unpriced, contextTokens: outcome.context, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, structuredBlock: outcome.structuredBlock, lastCalls: outcome.lastCalls })
     }
-    const name = crew.seatOf(done.agentId)
-    const waiting = crew.agentNamed(name)
-    const handed = waiting != null && !waiting.foreground
-    if (handed || chat.stopped() && crew.background(done.agentId)) {
-      const launched: crewmateResultBlock.Launched = { agentId: done.agentId, agentName: name, modelNote: done.text, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: handed ? waiting?.handoverReason ?? "backgrounded" : "turn-interrupted" }
+    if (state.kind == "handed") {
+      const name = crew.seatOf(done.agentId)
+      const launched: crewmateResultBlock.Launched = { agentId: done.agentId, agentName: name, modelNote: done.text, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: state.reason }
       const agent = crew.agentNamed(name)
       return { kind: "result", id: callId, text: crewmateResultBlock.launchedBlock(launched), failed: false, toolUseResult: crewmateResultBlock.launchedOutput(launched, agent == null ? "" : agent.description, done.prompt) }
     }
-    clock.sleep(WAIT)
+    if (state.kind != "waiting") {
+      break
+    }
+    clock.wait(state.ticket, 2147483647)
   }
   return dialog.result(callId, prompts.UNKNOWN_ERROR, true)
 }
