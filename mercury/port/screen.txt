@@ -191,11 +191,11 @@ src/screen/theme/Byline.tsx -> mercury/screen/theme/Byline.qk
 src/screen/theme/Dialog.tsx -> mercury/screen/theme/Dialog.qk
 src/screen/theme/KeyboardShortcutHint.tsx -> mercury/screen/theme/KeyboardShortcutHint.qk
 src/screen/theme/Pane.tsx -> mercury/screen/theme/Pane.qk
-src/screen/theme/ProgressBar.tsx -> mercury/screen/theme/ProgressBar.qk (the bar is ▄ in the fill ink then ▄ in the empty ink, where today's steps eighths on a ground)
+src/screen/theme/ProgressBar.tsx -> mercury/screen/theme/ProgressBar.qk (the bar is ■ in the fill ink then ■ in the empty ink, mid-row, where today's steps eighths on a ground)
 src/screen/theme/Tabs.tsx -> mercury/screen/theme/Tabs.qk
 src/screen/theme/ThemedText.tsx -> mercury/screen/theme/ThemedText.qk
 src/screen/theme/color.ts -> mercury/screen/theme/color.qk
-src/screen/theme/glyphs.ts -> mercury/screen/theme/glyphs.qk (no sparkle family: the lead's mark is ◆, the pin ▣, the sparks ◆ and ◇, flow ≫, a fold ▸ and ▾, thinking ∴, compacted ≡, the working frames ◐ ◓ ◑ ◒, and a bar is ▄ in two inks)
+src/screen/theme/glyphs.ts -> mercury/screen/theme/glyphs.qk (no sparkle family: the lead's mark is ◆, the pin ▣, the sparks ◆ and ◇, flow ≫, a fold ▸ and ▾, thinking ∴, compacted ≡, the working frames ◐ ◓ ◑ ◒, and a bar is ■ in two inks, mid-row)
 src/screen/theme/mercuryPalette.ts -> mercury/screen/theme/mercuryPalette.qk
 src/screen/theme/mercuryTokens.ts -> mercury/screen/theme/mercuryTokens.qk
 src/screen/theme/rowGlyphs.ts -> mercury/screen/theme/rowGlyphs.qk
