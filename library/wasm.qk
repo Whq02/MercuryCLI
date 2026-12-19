@@ -79,6 +79,20 @@ const FILL = 59
 const LOADS = 60
 const STORES = 61
 const CONST64 = 62
+const GETLOADTEE = 63
+const ADDKTEE = 64
+const SHLK = 65
+const ADDTEE = 66
+const GET2LOAD = 67
+const SETCONST = 68
+const TEEGET = 69
+const TEECONST = 70
+const GETADD = 71
+const GETLOAD16 = 72
+const SETCONSTLOCAL = 73
+const GET2STORE = 74
+const SHRK = 75
+const PAIR_MASK = 2047
 const OP = 1023
 const SIDE = 0xfffff
 const NEAR = 0x3fffffff
@@ -597,6 +611,16 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
         joined(m, GET2 | held >> 10 << 10 | index << 30)
       } else if (op == 0x20 && before == SET && index <= SIDE && held >> 10 <= SIDE) {
         joined(m, SETGET | held >> 10 << 10 | index << 30)
+      } else if (op == 0x22 && before == GETLOAD && index <= PAIR_MASK && (held >> 10 & SIDE) <= PAIR_MASK) {
+        joined(m, GETLOADTEE | (held >> 10 & SIDE) << 10 | index << 21 | (held >> 30) << 32)
+      } else if (op == 0x22 && before == ADDK && index <= SIDE) {
+        joined(m, ADDKTEE | index << 10 | (held >> 10) << 30)
+      } else if (op == 0x22 && before == ADD) {
+        joined(m, ADDTEE | index << 10)
+      } else if (op == 0x20 && before == TEE && index <= SIDE && held >> 10 <= SIDE) {
+        joined(m, TEEGET | (held >> 10) << 10 | index << 30)
+      } else if (op == 0x21 && before == CONST && index <= SIDE && held >> 10 >= 0 && held >> 10 <= WORD) {
+        joined(m, SETCONSTLOCAL | index << 10 | (held >> 10) << 30)
       } else if (op == 0x22 && before == LOAD && index <= SIDE) {
         joined(m, LOADTEE | index << 10 | held >> 10 << 30)
       } else {
@@ -611,6 +635,8 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
       const before = first(m)
       if (op == 0x41 && before == GET && m.code[m.last] >> 10 <= SIDE) {
         joined(m, GETK | m.code[m.last] >> 10 << 10 | (value & WORD) << 30)
+      } else if (op == 0x41 && (before == SET || before == TEE) && m.code[m.last] >> 10 <= SIDE) {
+        joined(m, (before == SET ? SETCONST : TEECONST) | m.code[m.last] >> 10 << 10 | (value & WORD) << 30)
       } else if (op == 0x41) {
         pushed(m, CONST | (value & WORD) << 10)
       } else {
@@ -641,6 +667,11 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
       const before = first(m)
       if ((quick == LOAD || quick == LOAD8) && before == GET && m.code[m.last] >> 10 <= SIDE) {
         joined(m, (quick == LOAD ? GETLOAD : GETLOAD8) | m.code[m.last] >> 10 << 10 | offset << 30)
+      } else if ((quick == LOAD || quick == STORE) && before == GET2 && (m.code[m.last] >> 10 & SIDE) <= PAIR_MASK && m.code[m.last] >> 30 <= PAIR_MASK) {
+        const held = m.code[m.last]
+        joined(m, (quick == LOAD ? GET2LOAD : GET2STORE) | (held >> 10 & SIDE) << 10 | (held >> 30) << 21 | offset << 32)
+      } else if (quick == LOAD16 && before == GET && m.code[m.last] >> 10 <= SIDE) {
+        joined(m, GETLOAD16 | m.code[m.last] >> 10 << 10 | offset << 30)
       } else if (quick == LOADS || quick == STORES) {
         pushed(m, quick | op << 10 | offset << 30)
       } else {
@@ -738,6 +769,10 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
       joined(m, ADDK | ((made == ADD ? held >> 10 : 0 - (held >> 10)) & WORD) << 10)
     } else if ((made == ADD || made == SUB) && before == GETK) {
       joined(m, GETADDK | (held >> 10 & SIDE) << 10 | ((made == ADD ? held >> 30 : 0 - (held >> 30)) & WORD) << 30)
+    } else if ((made == SHL || made == SHR) && before == CONST) {
+      joined(m, (made == SHL ? SHLK : SHRK) | (held >> 10 & 31) << 10)
+    } else if (made == ADD && before == GET) {
+      joined(m, GETADD | (held >> 10) << 10)
     } else if (made == AND && before == CONST) {
       joined(m, ANDK | held >> 10 << 10)
     } else {
@@ -1224,6 +1259,65 @@ function steps(mut stack: int[], mut mem: int[], mut calls: int[], mut globals: 
           value = b == 0 ? 1 : 0
       }
       stack[sp - 1] = value
+      pc += 1
+    } else if (op >= GETLOADTEE && op <= SHRK) {
+      if (op < GET2LOAD) {
+        if (op == GETLOADTEE) {
+          const a = stack[fp + (word >> 10 & PAIR_MASK)] + (word >> 32 & WORD)
+          const shift = (a & 7) << 3
+          const value = shift <= 32 ? mem[a >> 3] >> shift & WORD : read(mem, a, 4)
+          stack[fp + (word >> 21 & PAIR_MASK)] = value
+          stack[sp] = value
+          sp += 1
+        } else if (op == ADDKTEE) {
+          const value = (stack[sp - 1] + (word >> 30)) & WORD
+          stack[sp - 1] = value
+          stack[fp + (word >> 10 & SIDE)] = value
+        } else if (op == SHLK) {
+          stack[sp - 1] = stack[sp - 1] << (word >> 10) & WORD
+        } else {
+          sp -= 1
+          const value = (stack[sp - 1] + stack[sp]) & WORD
+          stack[sp - 1] = value
+          stack[fp + (word >> 10)] = value
+        }
+      } else if (op < GETADD) {
+        if (op == GET2LOAD) {
+          const a = stack[fp + (word >> 21 & PAIR_MASK)] + (word >> 32 & WORD)
+          const shift = (a & 7) << 3
+          stack[sp] = stack[fp + (word >> 10 & PAIR_MASK)]
+          stack[sp + 1] = shift <= 32 ? mem[a >> 3] >> shift & WORD : read(mem, a, 4)
+          sp += 2
+        } else {
+          stack[fp + (word >> 10 & SIDE)] = stack[sp - 1]
+          if (op == SETCONST) {
+            stack[sp - 1] = word >> 30
+          } else {
+            stack[sp] = op == TEEGET ? stack[fp + (word >> 30)] : word >> 30
+            sp += 1
+          }
+        }
+      } else if (op == GETADD) {
+        stack[sp - 1] = (stack[sp - 1] + stack[fp + (word >> 10)]) & WORD
+      } else if (op == GETLOAD16) {
+        const a = stack[fp + (word >> 10 & SIDE)] + (word >> 30)
+        const shift = (a & 7) << 3
+        stack[sp] = shift <= 48 ? mem[a >> 3] >> shift & 0xffff : read(mem, a, 2)
+        sp += 1
+      } else if (op == SETCONSTLOCAL) {
+        stack[fp + (word >> 10 & SIDE)] = word >> 30
+      } else if (op == GET2STORE) {
+        const a = stack[fp + (word >> 10 & PAIR_MASK)] + (word >> 32 & WORD)
+        const value = stack[fp + (word >> 21 & PAIR_MASK)]
+        const shift = (a & 7) << 3
+        if (shift <= 32) {
+          mem[a >> 3] = mem[a >> 3] & (WORD << shift ^ -1) | value << shift
+        } else {
+          poke(mem, a, 4, value)
+        }
+      } else {
+        stack[sp - 1] = stack[sp - 1] >> (word >> 10)
+      }
       pc += 1
     } else if (op == STORE16) {
       sp -= 2
