@@ -164,7 +164,9 @@ function before(s: string, i: int): int {
   return c < 128 ? c : utf8.point(s, utf8.previous(s, i))
 }
 
-function after(s: string, j: int): int {
+function after(s: string, j: int): int
+  requires j >= 0 && j < s.length
+{
   const c = s.charCodeAt(j)
   return c < 128 ? c : utf8.point(s, j)
 }
@@ -259,7 +261,9 @@ function gap(p: Parse, at: int): int {
   return k
 }
 
-function escaped(s: string, k: int, end: int): bool {
+function escaped(s: string, k: int, end: int): bool
+  requires k >= 0 && k < s.length
+{
   return s.charCodeAt(k) == 92 && k + 1 < end && punctuation(s.charCodeAt(k + 1))
 }
 
