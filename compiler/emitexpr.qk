@@ -332,24 +332,29 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     ilist.zero(p, missing)
     ty = typekey.base(t, ty)
   }
-  if (target != "") {
+  const lifted = target == records.LIFTED
+  if (target != "" && !lifted) {
     some(t, p, ty)
     raw(p, layout.LENGTH)
   } else {
     const name = t.nodes[id].text
-    const at = t.unions[ty] ? union(t, b, t.types[ty], ast.key(t, id)) : ast.home(t, ref)
+    const at = lifted ? -1 : t.unions[ty] ? union(t, b, t.types[ty], ast.key(t, id)) : ast.home(t, ref)
     if (at >= 0 && !typekey.absent(t, ty)) {
       raw(p, layout.FIELDS + at * 8)
     } else {
+      if (lifted) {
+        ilist.heap(p)
+        ilist.swap(p)
+      }
       const key = b.fields.get(name)
       if (key != null) {
         ilist.field(p, key, name)
       }
-      ilist.call(p, "rt_record.get", 2)
+      ilist.call(p, lifted ? records.LIFTED : "rt_record.get", lifted ? 3 : 2)
     }
   }
   if (absent >= 0) {
-    if (target != "" || typekey.scalar(t.nodes[ref].ty)) {
+    if (!lifted && (target != "" || typekey.scalar(t.nodes[ref].ty))) {
       box(p)
     }
     ilist.jump(p, absent)

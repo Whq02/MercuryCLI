@@ -8,6 +8,12 @@ function get(ptr: int, key: int): int {
   return load(ptr + layout.FIELDS + slot(ptr, key) * 8)
 }
 
+function optional(h: int, ptr: int, key: int): int {
+  const i = slot(ptr, key)
+  const value = load(ptr + layout.FIELDS + i * 8)
+  return load(load(ptr + layout.SHAPE) + 16 + i * 16) == 0 ? rt_heap.box(h, value) : value
+}
+
 function spot(ptr: int, key: int): int {
   return ptr + layout.FIELDS + slot(ptr, key) * 8
 }

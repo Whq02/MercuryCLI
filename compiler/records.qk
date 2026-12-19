@@ -313,6 +313,14 @@ function update(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, en
   return ty
 }
 
+const LIFTED = "rt_record.optional"
+
+function project(mut t: schema.Tree, s: schema.Scope, id: int, found: int, read: int, optional: bool): int {
+  t.nodes[id].ref = found
+  t.nodes[id].target = typekey.scalar(t.nodes[found].ty) && typekey.absent(t, read) ? LIFTED : ""
+  return optional ? t.nulls[read] : nulls.read(t, s, id, read)
+}
+
 function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): int {
   const told = !optional && t.nodes[id].text == "kind" ? expressions.named(t, b, s, id) : 0
   if (told != 0) {
@@ -376,8 +384,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     if (known.opened != 0) {
       t.nodes[receiver].ty = known.opened
     }
-    t.nodes[id].ref = known.found
-    return optional ? t.nulls[known.read] : nulls.read(t, s, id, known.read)
+    return project(t, s, id, known.found, known.read, optional)
   }
   const opened = tagged.opened(t, b, typekey.base(t, whole))
   if (opened != 0) {
@@ -414,8 +421,11 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     const field = find(t, t.nodes[arm].kids, name)
     if (field >= 0) {
       const base = found < 0 ? 0 : typekey.base(t, t.nodes[found].ty)
-      if (found >= 0 && t.nodes[field].ty != t.nodes[found].ty && base == typekey.base(t, t.nodes[field].ty) && !typekey.scalar(base)) {
+      if (found >= 0 && t.nodes[field].ty != t.nodes[found].ty && base == typekey.base(t, t.nodes[field].ty)) {
         absent = true
+        if (typekey.scalar(t.nodes[field].ty)) {
+          found = field
+        }
       } else if (found >= 0 && t.nodes[field].ty != t.nodes[found].ty) {
         const told = discriminant(t, arm)
         diag.reject(t, b, id, told != "" && t.nodes[receiver].tag == tag.NAME ? `test ${t.nodes[receiver].text}.${told} first: ${name} is ${t.types[t.nodes[found].ty]} in one arm of ${t.types[ty]} and ${t.types[t.nodes[field].ty]} in another` : `give ${name} one type in every arm of ${t.types[ty]}`)
@@ -452,12 +462,11 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, id, lacking)
     return 0
   }
-  t.nodes[id].ref = found
   const read = absent ? t.nulls[typekey.base(t, t.nodes[found].ty)] : plain ? t.nodes[found].ty : typekey.labelled(t, b, labels)
   if (open < 0 && !sure) {
     b.reads.set(key, { opened: opened, found: found, read: read })
   }
-  return optional ? t.nulls[read] : nulls.read(t, s, id, read)
+  return project(t, s, id, found, read, optional)
 }
 
 function partial(t: schema.Tree, b: schema.Table, receiver: int, ty: int, open: int, name: string): string {

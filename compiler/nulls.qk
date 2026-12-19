@@ -8,7 +8,7 @@ function tested(t: schema.Tree, mut s: schema.Scope, subject: int) {
   let step = subject
   while (member(t, step)) {
     const path = key(t, s, step)
-    narrow(t, s, path, t.nodes[t.nodes[step].ref].ty)
+    narrow(t, s, path, declared(t, step))
     step = t.nodes[step].kids[0]
   }
   const decl = key(t, s, step)
@@ -23,7 +23,7 @@ function matched(t: schema.Tree, mut s: schema.Scope, subject: int) {
   while (member(t, step)) {
     const path = key(t, s, step)
     if (!s.narrow.has(path)) {
-      narrow(t, s, path, t.nodes[t.nodes[step].ref].ty)
+      narrow(t, s, path, declared(t, step))
     }
     step = t.nodes[step].kids[0]
   }
@@ -54,7 +54,8 @@ function declared(t: schema.Tree, id: int): int {
   if (ref < 0 || t.nodes[id].tag != tag.NAME && t.nodes[ref].tag != tag.FIELD) {
     return 0
   }
-  return t.nodes[ref].ty
+  const ty = t.nodes[ref].ty
+  return t.nodes[id].target == records.LIFTED ? t.nulls[ty] : ty
 }
 
 function lends(t: schema.Tree, s: schema.Scope, arg: int, given: int, wanted: int): bool {
