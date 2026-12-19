@@ -434,7 +434,7 @@ src/platform/update-channel/archiveListing.ts -> not needed: it reads a release 
 src/platform/update-channel/unpackedFolder.ts -> not needed: it walks the folder a tarball was unpacked into, and a release of ours is one binary, nothing unpacked
 src/platform/update-channel/blobStore.ts -> not needed: it shares the files of payload trees between versions, and a version of ours is one binary
 src/platform/update-channel/installedCompileCache.ts -> not needed: it warms node's compile cache for an installed bundle, and ours is compiled ahead
-src/platform/update-channel/vendoredRuntime.ts -> not needed: it lays out the node runtime a release carries, and ours runs on no runtime
+src/platform/update-channel/vendoredRuntime.ts -> mercury/integrations/debugger/optionalAdapters.qk (Node is a pinned tool for JavaScript dependencies, not the application runtime; install --packs selects the archive for the release target)
 src/platform/update-channel/vendoredPython.ts -> mercury/platform/update-channel/vendoredPython.qk (CPython 3.14.10, six platform archives, interpreter and standard library, with component licences)
 src/platform/update-channel/verifyArtifactStandalone.ts -> not needed: it is the payload's verify-artifact.mjs run by node from the launcher; ours verifies with its own binary and the install health rows show the verdict
 src/platform/environment/knownAgentClis.ts -> mercury/platform/environment/knownAgentClis.qk
