@@ -49,11 +49,11 @@ function AnthropicUsageSection(family: providerUsage.ProviderFamilyPresence, loa
     rows.push(row)
   }
   if (subscriber) {
-    for (const row of usageLines.SlotSpend(true, usage.spend, false, look)) {
+    for (const row of usageLines.SlotSpend(true, "anthropic", usage.spend, false, look)) {
       rows.push(row)
     }
   }
-  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, usage.absence, look)) {
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", "anthropic", usage.spend, usage.absence, look)) {
     rows.push(row)
   }
   return rows

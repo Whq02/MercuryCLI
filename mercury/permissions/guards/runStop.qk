@@ -1,11 +1,12 @@
 const RUN_STOP_HOOK_ID = "mercury-run-stop"
 const MAX_BLOCKS = 3
+const RUN_STOP_HOOK_TIMEOUT_MS = 30000
 
 function registerRunStopGuard(sessionId: string): string {
   if (guards.hasTurnGuard(sessionId, RUN_STOP_HOOK_ID)) {
     return RUN_STOP_HOOK_ID
   }
-  guards.engageTurnGuard(sessionId, { id: RUN_STOP_HOOK_ID, silent: true, judge: (history: dialog.Turn[]) => judged(history) })
+  guards.engageTurnGuard(sessionId, { id: RUN_STOP_HOOK_ID, silent: true, timeoutMs: RUN_STOP_HOOK_TIMEOUT_MS, judge: (history: dialog.Turn[]) => judged(history) })
   return RUN_STOP_HOOK_ID
 }
 
