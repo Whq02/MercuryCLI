@@ -1,3 +1,13 @@
+let openedHere: string[] = []
+
+door function firstOpen(record: string): bool {
+  if (openedHere.includes(record)) {
+    return false
+  }
+  openedHere.push(record)
+  return true
+}
+
 function open(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   let found = transcriptReader.read(record)
   if (found == null) {
@@ -8,6 +18,30 @@ function open(record: string, setting: string): transcriptsWriter.Kept | null us
     found = transcriptReader.read(record)
     if (found == null) {
       return null
+    }
+  }
+  if (firstOpen(record)) {
+    const settled = transcriptsFold.recovery(found.text) catch (e) {
+      chat.say(`record: ${record} is damaged`)
+      return null
+    }
+    if (settled.length > 0 && !transcriptsWriter.recovered(record, settled)) {
+      return null
+    }
+    if (found.begun != "") {
+      const left: transcriptEntries.Note = json.parse(found.begun) catch (e) {
+        chat.say(`record: ${record} is damaged`)
+        return null
+      }
+      if (left.kind == "begin" && !transcriptsWriter.keep(record, transcriptsWriter.ended(left.turn, 1, [], -1, -1))) {
+        return null
+      }
+    }
+    if (settled.length > 0 || found.begun != "") {
+      found = transcriptReader.read(record)
+      if (found == null) {
+        return null
+      }
     }
   }
   restoreInvokedSkills(found.text)
@@ -387,6 +421,8 @@ function deserializeMessages(rows: Map<string, json.Value>[], turnEnd: TurnEnded
     sentinel.set("type", "assistant")
     let m: Map<string, json.Value> = new Map()
     m.set("role", "assistant")
+    m.set("model", factories.SYNTHETIC_MODEL)
+    m.set("stop_reason", "stop_sequence")
     m.set("content", entryCodec.list([transcriptMessages.textBlock(prompts.NO_RESPONSE_REQUESTED)]))
     sentinel.set("message", entryCodec.value(m))
     messages = messages.slice(0, last + 1).concat([sentinel], messages.slice(last + 1))

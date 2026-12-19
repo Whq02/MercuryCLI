@@ -3,6 +3,7 @@ type Note =
   | { kind: "begin", turn: int, build: string, setting: string, line: string, parts: dialog.Part[], effort?: string, id?: string }
   | { kind: "end", turn: int, status: int, user: int, model: int, turns: dialog.Turn[] }
   | { kind: "part", turn: int, user: int, model: int, turns: dialog.Turn[] }
+  | { kind: "recovered", turns: dialog.Turn[] }
   | { kind: "prune", at: int, replacements: pruneToolResults.Replaced[] }
   | { kind: "lost", turn: int, line: string }
   | { kind: "clear", at: int }

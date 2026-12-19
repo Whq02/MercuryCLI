@@ -309,6 +309,8 @@ function recordsOf(mut tail: Tail, text: string, line: string): string[] uses fi
       fields.set("sessionId", tail.sessionId)
       fields.set("quicksilver", entryCodec.value(own))
       out.push(encoded(tail, meta("turn-part", fields), now))
+    case "recovered":
+      messagesOf(tail, note.turns, now, out)
     case "lost":
       messagesOf(tail, [{ role: "user", parts: [dialog.text(prompts.lost(note.line))], at: now }], now, out)
       out.push(encoded(tail, turnEnd(tail, note.turn, 1, -1, -1, note.line, standingAsks(text, tail.sessionId).length == 0), now))
@@ -612,6 +614,13 @@ function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null
   kept.status = 1
   kept.last = line
   return kept
+}
+
+function recovered(record: string, turns: dialog.Turn[]): bool uses files, screen, shell, clock, random {
+  let out: string[] = [`{"kind":"recovered","turns":[`]
+  turned(turns, out)
+  out.push("]}")
+  return keep(record, out.join(""))
 }
 
 function cleared(kept: Kept, at: int): bool uses files, screen, shell, clock, random {
