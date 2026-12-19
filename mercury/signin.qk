@@ -62,7 +62,7 @@ door function credential(id: string): string uses secrets fails modelaccess.Unsi
   if (id == "anthropic" && selected != id && !credentialsAuth.environmentApiKeyHonoured()) {
     return modelaccess.credential(id, true)
   }
-  return modelaccess.credential(id, selected == id)
+  return modelaccess.credential(id, selected == id && id != "openai")
 }
 
 door function road(id: string, seat: string): anthropicClient.Road uses files, shell, random, secrets {
@@ -314,20 +314,19 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
     return ranked
   }
   const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
-  const keyFirst = saved && (!plan || selected == id || (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred()))
+  const subscriptionFirst = plan && (id == "openai" ? openaiAccounts.subscribed() : id == "xai" ? xaiOauth.subscribed() : !env && !(saved && (selected == id || oauthLifecycle.preferred())))
   let found: Slot[] = []
-  const grok = id == "xai" && plan && xaiOauth.subscribed()
   if (env && variable != null) {
-    found.push({ kind: "env", label: variable, identity: "set in the environment", active: !grok, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named) })
+    found.push({ kind: "env", label: variable, identity: "set in the environment", active: !subscriptionFirst, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named) })
   }
   if (plan && id == "xai") {
-    found.push({ kind: "subscription", label: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: xaiOauth.readAuthFile().email ?? "", active: grok })
+    found.push({ kind: "subscription", label: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: xaiOauth.readAuthFile().email ?? "", active: subscriptionFirst })
   } else if (plan) {
     const file = openaiAccounts.readAuthFile()
-    found.push({ kind: "subscription", label: id == "anthropic" ? "Claude subscription" : openaiAccounts.label(file.planType ?? ""), identity: id == "openai" ? file.email ?? "" : "", active: !env && !keyFirst })
+    found.push({ kind: "subscription", label: id == "anthropic" ? "Claude subscription" : openaiAccounts.label(file.planType ?? ""), identity: id == "openai" ? file.email ?? "" : "", active: subscriptionFirst })
   }
   if (saved) {
-    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && keyFirst && !grok, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored) })
+    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && !subscriptionFirst, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored) })
   }
   return found
 }
@@ -393,11 +392,11 @@ door function source(id: string): string uses secrets, files, shell fails secret
   const muse = id == "meta" && metaAccounts.connected()
   const minted = id == "openrouter" && openrouterAccounts.mintedSecret() != null
   const plan = kimi || nous || muse || minted || (id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null)
-  const first = kimi || minted || (nous ? nousOauth.wins() : muse ? metaAccounts.wins() : plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred())))
+  const first = id == "openai" ? openaiAccounts.subscribed() : kimi || minted || (nous ? nousOauth.wins() : muse ? metaAccounts.wins() : plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : xaiOauth.preferred())))
   const named = minted ? openrouterAccounts.OAUTH_KEY_LABEL : id == "huggingface" ? huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL : kimi ? moonshotAccounts.KIMI_SIGN_IN_LABEL : muse ? metaAccounts.MUSE_CODE_LABEL : nous ? nousOauth.NOUS_SIGN_IN_LABEL : id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
-  const grok = id == "xai" && plan && xaiOauth.subscribed()
-  let found = grok ? named : stated
-  for (const each of [grok ? stated : first ? named : "", saved ? "saved" : "", plan && !first && !grok ? named : ""]) {
+  const subscriptionFirst = id == "openai" ? first : id == "xai" && plan && xaiOauth.subscribed()
+  let found = subscriptionFirst ? named : stated
+  for (const each of [subscriptionFirst ? stated : first ? named : "", saved ? "saved" : "", plan && !first && !subscriptionFirst ? named : ""]) {
     if (each != "") {
       found = found == "" ? each : `${found}, then ${each}`
     }
