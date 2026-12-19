@@ -91,7 +91,9 @@ function resultBlock(part: dialog.Part): json.Value {
   } else {
     block.set("content", part.text)
   }
-  block.set("is_error", part.failed)
+  if (part.failed || part.statesError == true) {
+    block.set("is_error", part.failed)
+  }
   return value(block)
 }
 
@@ -585,6 +587,10 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
       const images = pictures(body)
       const references = referencesOf(body)
       let result = dialog.result(rowGraph.str(b.get("tool_use_id")), resultText(body), entryCodec.yes(b.get("is_error")))
+      const stated = b.get("is_error")
+      if (result.kind == "result" && stated != null && stated.kind == "bool" && !stated) {
+        result.statesError = true
+      }
       if (result.kind == "result" && images.length > 0) {
         result.images = images
       }

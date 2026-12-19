@@ -834,6 +834,9 @@ function parts(given: dialog.Part[], mut out: string[]) {
         text("id", p.id, out)
         text("text", p.text, out)
         out.push(p.failed ? ",\"failed\":true" : ",\"failed\":false")
+        if (p.statesError == true) {
+          out.push(",\"statesError\":true")
+        }
         const images = p.images ?? []
         if (images.length > 0) {
           out.push(",\"images\":")
