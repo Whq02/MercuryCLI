@@ -19,6 +19,11 @@ function switchClockWords(ms: int): string uses files, shell {
   return `${p.hour}:${p.minute} ${p.zone}`.trim()
 }
 
+function engineSwitchNoticeText(modelId: string, resolvedDisplay: string, at: string): string {
+  const display = resolvedDisplay == modelId || resolvedDisplay == "" ? '' : ` (${resolvedDisplay})`
+  return `The engine running this seat changed at ${at}: it is now \`${modelId}\`${display}. The replies above this line were written by the engine before it. When repeating a switch time to the user, say the time with its zone as the seat page gives it.`
+}
+
 function modelSwitchStdoutText(resolvedDisplay: string, facts: ModelSwitchFacts | null): string {
   if (facts == null) {
     return `Model now: ${resolvedDisplay}`

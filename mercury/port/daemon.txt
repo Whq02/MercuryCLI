@@ -258,7 +258,7 @@ src/daemon/runner/agentFreshness.ts -> mercury/daemon/runner/boot/armAgentFreshn
 src/daemon/runner/boot/bindAdvisor.ts -> missing: the runner's advisor road and the spawn switch landing
 src/daemon/runner/spawnSwitchLanding.ts -> missing: the runner's spawn switch landing (setSpawnSwitch with the roster transition row)
 src/daemon/runner/boot/bindIdleAndPark.ts -> mercury/daemon/runner-link/runnerQuiescence.qk (folded: quiescence and the park refusal; missing: background shells stopped when the input closes)
-src/daemon/runner/boot/bindSeatVerbs.ts -> mercury/daemon/runner/runnerModel.qk (folded: the seat model and effort, and the /model rows a switch writes into the transcript, shown and never sent; missing: the engine switch notice memory.tellEngineSwitch asks for)
+src/daemon/runner/boot/bindSeatVerbs.ts -> mercury/daemon/runner/runnerModel.qk (folded: the seat model and effort, and the /model rows a switch writes into the transcript, shown and never sent; memory.tellEngineSwitch records a model-only engine notice between turns)
 src/daemon/runner/boot/bindTurnInputs.ts -> mercury/daemon/runner/inputDoor.qk, mercury/daemon/runner/turnDriver.qk (the goal line, main-thread commands and slash lines; host notice recording is separate)
 src/daemon/runner/boot/bindTurnTools.ts -> mercury/daemon/runner/turnDriver.qk (folded: the turn's tools; missing: per-turn MCP elicitation handlers)
 src/daemon/runner/boot/bindRelaunch.ts -> missing: the relaunch context of a side question in the runner

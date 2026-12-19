@@ -457,6 +457,11 @@ function recordsOf(mut tail: Tail, text: string, line: string): string[] uses fi
         fields.set("by", by)
       }
       out.push(encoded(tail, meta("ask", fields), now))
+    case "engineSwitch":
+      let notice = chainOf(tail, now)
+      const entry = transcriptMessages.metaEntry(notice, note.at, note.content, "", null)
+      out.push(encoded(tail, entry, now))
+      tail.parent = notice.parent
     case "command":
       let chain = chainOf(tail, now)
       for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten, note.id, note.virtual ?? false)) {
