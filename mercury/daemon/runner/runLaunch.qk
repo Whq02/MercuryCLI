@@ -95,7 +95,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   const status = turnDriver.drive(p)
   dapActor.reap()
   lspActor.reap()
-  return status
+  return status == 0 && !input && !runnerRows.completed() ? 1 : status
 }
 
 function startSessionServices() uses files, network, shell, clock, random, secrets, screen {
