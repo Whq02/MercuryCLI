@@ -453,3 +453,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Keep a large Responses event on the same socket · models/roads/openai/openaiSocketTransport.qk · 53262d097 (paired stand-in: over 16 MiB without a second request)
 - Read the provider error after a long JSON field · transport/driver.qk and wires/wirecore.qk · 66248956e, 14651efd4 (paired stand-in: the reason and captured request remain available after 16 MiB)
 - Read a complete model reply regardless of its media header · transport/driver.qk · 784d2b424, 7324bec78 (paired stand-in: HTTP 202, missing or incorrect content type, a wide event and a plain-text HTTP 400)
+- one hosted chat through 2,000 tool steps and folds · sessions/transcripts/liveHistory, engine/connector/daemon/daemonTranscript, engine/run/requestGauge · paired loopback d3bbc8e34: 2,000 replies on both sides; from step 500 to 2,000 the window changed by at most 3.8 MiB and the daemon by 0.6 MiB

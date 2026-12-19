@@ -13,7 +13,7 @@ src/sessions/fabric/entryCodec.ts -> mercury/sessions/fabric/entryCodec.qk
 src/sessions/fabric/ordinal.ts -> mercury/sessions/fabric/ordinal.qk
 src/sessions/fabric/validate.ts -> mercury/sessions/fabric/fabricValidate.qk
 src/sessions/fabric/transcriptDecode.ts -> mercury/sessions/fabric/transcriptDecode.qk
-src/sessions/transcripts/fold.ts -> mercury/sessions/transcripts/transcriptsFold.qk
+src/sessions/transcripts/fold.ts -> mercury/sessions/transcripts/transcriptsFold.qk, mercury/sessions/transcripts/liveHistory.qk (shared turn, session facts and window projection; f38d81858, 145611812, 67097a221)
 src/sessions/transcripts/chain.ts -> mercury/sessions/transcripts/rowGraph.qk (folded)
 src/sessions/transcripts/rowGraph.ts -> mercury/sessions/transcripts/rowGraph.qk (the conversation's rows; the screen's side notes and stranded rows wait for a screen that draws a resumed today's record)
 src/sessions/transcripts/conversationEnd.ts -> mercury/sessions/transcripts/conversationEnd.qk (rows; screenRows waits as rowGraph's notes do)
