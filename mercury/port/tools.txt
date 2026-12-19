@@ -673,3 +673,5 @@ src/tools/copyedit/CopyeditTool.ts -> mercury/tools/copyedit/CopyeditTool.qk (it
 src/tools/crewmate/cloudSeat.ts -> mercury/tools/crewmate/cloudSeat.qk (a cloud seat is a crewmate of crew.qk whose turn is the followed runner: its progress lives in door memory, its stop is the seat's halt, its end settles the same outcome, row and notice a local crewmate's does; the Crewmate schema carries cloud only when cloudRunners.mode is ask or auto)
 src/tools/computer/roads/sequence.ts -> mercury/tools/computer/roads/computerProgram.qk and mercury/tools/computer/call/computerCall.qk (repeat and if use the same checks and typed wait outcome)
 native/desktop/src/ocr_mac.rs -> vendor/ocr/src/ocr_mac.rs (Vision and PDFKit on macOS arm64 and x86-64)
+native/desktop/src/ocr_win.rs -> vendor/ocr/src/ocr_win.rs (Windows.Media.Ocr for each installed language on arm64 and x86-64)
+native/desktop/src/ocr_worker.rs -> vendor/ocr/src/ocr_worker.rs (WinRT worker)
