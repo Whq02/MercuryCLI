@@ -1,0 +1,50 @@
+type NodeRuntimeVerdict = "supported" | "too-old" | "unqualified-major" | "prerelease" | "invalid"
+
+type NodeRuntimeDecision = { verdict: NodeRuntimeVerdict, observed: string | null, detail: string }
+
+type NodeRuntimeFacts = { observed: string | null, label: string, range: string, verdict: NodeRuntimeVerdict }
+
+const MIN_MAJOR = 26
+const MIN_MINOR = 14
+const MIN_PATCH = 0
+const MINIMUM = `${MIN_MAJOR}.${MIN_MINOR}.${MIN_PATCH}`
+const NODE_SUPPORT_RANGE = `>=${MINIMUM} <${MIN_MAJOR + 1}`
+const NODE_SUPPORT_LABEL = `Node ${MIN_MAJOR} LTS`
+const SEMVER = regex.compile("^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$", "")
+
+function evaluateNodeRuntime(version: string | null): NodeRuntimeDecision {
+  if (version == null || version.trim() == "") {
+    return { verdict: "invalid", observed: null, detail: "no Node.js version could be read" }
+  }
+  const raw = version.trim()
+  const observed = raw.startsWith("v") ? raw.slice(1) : raw
+  const m = regex.find(SEMVER, observed, 0)
+  if (m == null) {
+    return { verdict: "invalid", observed, detail: `"${raw}" is not a recognizable Node.js version` }
+  }
+  const major = int(regex.group(m, observed, 1) ?? "") ?? 0
+  const minor = int(regex.group(m, observed, 2) ?? "") ?? 0
+  if (major < MIN_MAJOR) {
+    return { verdict: "too-old", observed, detail: `Node ${major} is older than the supported ${NODE_SUPPORT_LABEL} line` }
+  }
+  if (major > MIN_MAJOR) {
+    return { verdict: "unqualified-major", observed, detail: `Node ${major} is not yet qualified for Mercury` }
+  }
+  if (regex.group(m, observed, 4) != null) {
+    return { verdict: "prerelease", observed, detail: "prerelease Node builds are not supported" }
+  }
+  if (minor < MIN_MINOR) {
+    return { verdict: "too-old", observed, detail: `Node ${observed} is below the supported minimum ${MINIMUM}` }
+  }
+  return { verdict: "supported", observed, detail: `Node ${observed} is inside ${NODE_SUPPORT_RANGE}` }
+}
+
+function nodeRuntimeProjection(version: string | null): NodeRuntimeFacts {
+  const d = evaluateNodeRuntime(version)
+  return { observed: d.observed, label: NODE_SUPPORT_LABEL, range: NODE_SUPPORT_RANGE, verdict: d.verdict }
+}
+
+function carriedNodeRuntime(): NodeRuntimeFacts uses files, shell {
+  const pack = optionalAdapters.carriedPack("node")
+  return nodeRuntimeProjection(pack != null && optionalAdapters.installedOptionalAdapter("node") != null ? pack.version : null)
+}

@@ -51,7 +51,15 @@ function healthAction(rest: string[]): int uses files, clock, shell, screen, ran
   if (only != null) {
     const filtered = healthCertCore.filterCertificateToCheck(cert, only)
     if (filtered == null) {
-      screen.error(`No health check has id '${only}'. Known ids: ${healthCertCore.flattenChecks(cert.sections).map(c => c.id).join(", ")}`)
+      const known = healthCertCore.flattenChecks(cert.sections).map(c => c.id)
+      if (asJson) {
+        let refused: Map<string, json.Value> = new Map()
+        refused.set("error", `no health check has id '${only}'`)
+        refused.set("code", "unknown-check-id")
+        refused.set("knownIds", { kind: "list", list: known.map(id => ({ kind: "string", string: id })) })
+        return emitted({ kind: "map", map: refused }, 1)
+      }
+      screen.error(`No health check has id '${only}'. Known ids: ${known.join(", ")}`)
       return 1
     }
     shown = filtered
