@@ -289,8 +289,9 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   const body = t.nodes[id].kids[1]
   let inner = s
   if (t.nodes[id].target == "") {
-    for (const root of t.roots) {
-      if (t.nodes[root].tag == tag.MEMORY) {
+    const held = t.memories.get(s.module)
+    if (held != null) {
+      for (const root of held) {
         if (scopes.local(t, inner, ast.key(t, root)) == root) {
           scopes.add(t, inner, ast.key(t, root), -1)
         }
