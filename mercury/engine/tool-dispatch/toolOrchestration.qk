@@ -33,13 +33,13 @@ function inEndOrder(landed: dialog.Part[], order: string[]): dialog.Part[] {
   let out: dialog.Part[] = []
   for (const id of order) {
     for (const result of landed) {
-      if (result.id == id) {
+      if (dialog.idOf(result) == id) {
         out.push(result)
       }
     }
   }
   for (const result of landed) {
-    if (!order.includes(result.id)) {
+    if (!order.includes(dialog.idOf(result))) {
       out.push(result)
     }
   }
