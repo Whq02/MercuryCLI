@@ -600,7 +600,7 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
     return providerUsageLocal.localUsageView(noSpend())
   }
   if (provider == "openai-compat") {
-    return providerUsageDeepseek.compatEndpointUsageView()
+    return providerUsageMimo.view(model) ?? providerUsageDeepseek.compatEndpointUsageView()
   }
   if (provider == "mistral") {
     return providerUsageMistral.mistralUsageView()
@@ -764,7 +764,7 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sc
   if (target == null) {
     return unrecognised(anyProviderSignedIn())
   }
-  return usageForProvider(target.family, target.model)
+  return usageForProvider(target.family, target.family == "openai-compat" ? model : target.model)
 }
 
 const OBSERVED_FAMILIES = ["anthropic", "openai", "xai", "moonshot", "nous", "huggingface", "meta", "orcarouter", "zai", "deepseek", "mistral", "zen", "minimax"]
@@ -802,6 +802,9 @@ function refreshFamilyUsage(family: string | null, model: string, reason: anthro
   }
   if (reason != "open" || family == "zen") {
     lanes = zenUsageState.refreshZenGoUsage(force).usage != null || lanes
+  }
+  if (family == "openai-compat") {
+    lanes = providerUsageMimo.refresh(model, force) || lanes
   }
   if (reason != "open" || family == "minimax") {
     lanes = minimaxUsageState.refreshMinimaxPlanUsage(force).usage != null || lanes
