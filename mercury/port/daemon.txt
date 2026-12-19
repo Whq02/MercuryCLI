@@ -123,7 +123,7 @@ src/daemon/session-seat/verbs.ts -> mercury/daemon/session-seat/seatVerbs.qk (qu
 src/daemon/session-seat/model.ts -> mercury/daemon/session-seat/seatModel.qk
 src/daemon/session-seat/effort.ts -> mercury/daemon/session-seat/seatEffort.qk
 src/daemon/session-seat/kit.ts -> mercury/daemon/session-seat/seatKit.qk
-src/daemon/session-seat/sessionKitOp.ts -> mercury/daemon/session-seat/seatKit.qk (folded)
+src/daemon/session-seat/sessionKitOp.ts -> mercury/daemon/session-seat/seatKit.qk and sessionKit.qk (a dial writes kit-dial; resuming a kit writes kit-restamp)
 src/daemon/session-seat/spawnSwitch.ts -> mercury/daemon/session-seat/seatSpawnSwitch.qk
 src/daemon/session-seat/edges.ts -> mercury/daemon/session-seat/seatEdges.qk
 src/daemon/switchboard/bootBirthFacts.ts -> mercury/daemon/switchboard/bootBirthFacts.qk

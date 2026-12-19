@@ -263,7 +263,8 @@ function kitStampOf(kit: SessionKitV1 | null): json.Value {
   return kit == null ? null : kitJson(kit)
 }
 
-function kitReceipt(workspaceId: string, sessionId: string, by: string, summary: string, details: json.Value, failing: string) uses files, shell, clock, random, screen {
+function kitReceipt(workspaceId: string, sessionId: string, by: string, summary: string, details: json.Value, purpose: "dial" | "re-stamp" | "record-less-resume") uses files, shell, clock, random, screen {
+  const failing = `${purpose} receipt failed`
   const home = sessionStoragePortable.getProjectDir(workspaceId)
   if (home == null) {
     debugLog.logForDebugging(`[kit] ${failing} for ${sessionId}: no home folder is set`, "debug")
@@ -271,7 +272,7 @@ function kitReceipt(workspaceId: string, sessionId: string, by: string, summary:
   }
   try {
     folders.make(home) catch {}
-    sessionReceipts.appendSessionReceipt(home, sessionId, { at: dates.format(clock.now()) ?? "", by, kind: "kit-restamp", summary, details })
+    sessionReceipts.appendSessionReceipt(home, sessionId, { at: dates.format(clock.now()) ?? "", by, kind: purpose == "dial" ? "kit-dial" : "kit-restamp", summary, details })
   } catch (e: FileError) {
     debugLog.logForDebugging(`[kit] ${failing} for ${sessionId}: ${e.path} could not be written`, "debug")
   }
@@ -284,12 +285,12 @@ function restampSessionKit(mut rec: concourseRecord.ConcourseWorkerRecordV1, nex
     return
   }
   const summary = source == "preset" ? "kit re-stamped from the named preset (preset); the kit this session parked with is history here, never reloaded" : `kit re-stamped from the current menu (${source}); the kit this session parked with is history here, never reloaded`
-  kitReceipt(rec.workspaceId, rec.sessionId, by, summary, { kind: "map", map: { source: { kind: "string", string: source }, was: displaced, now: kitJson(next) } }, "re-stamp receipt failed")
+  kitReceipt(rec.workspaceId, rec.sessionId, by, summary, { kind: "map", map: { source: { kind: "string", string: source }, was: displaced, now: kitJson(next) } }, "re-stamp")
 }
 
 function noteRecordlessResumeKit(workspaceId: string, sessionId: string, kit: SessionKitV1, source: KitStampSource, by: string) uses files, shell, clock, random, screen {
   const summary = `kit ${source == "carried" ? "carried by the screen's menu" : "derived fresh from the current menu"} (record-less resume); the transcript's past life left no kit to displace`
-  kitReceipt(workspaceId, sessionId, by, summary, { kind: "map", map: { source: { kind: "string", string: source }, now: kitJson(kit) } }, "record-less-resume receipt failed")
+  kitReceipt(workspaceId, sessionId, by, summary, { kind: "map", map: { source: { kind: "string", string: source }, now: kitJson(kit) } }, "record-less-resume")
 }
 
 function refusedEdit(reason: string): KitEditValidation {
