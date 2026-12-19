@@ -114,10 +114,6 @@ function sshDestination(authority: target.RemoteAuthority): string[] {
   return out
 }
 
-function sshLine(words: string[]): string {
-  return `exec ssh ${words.map(word => shellQuote.quote([word])).join(" ")}`
-}
-
 function sshEnv(): Map<string, string> uses files, shell {
   return subprocessEnv.subprocessEnv(true)
 }
@@ -174,7 +170,7 @@ function started(authority: target.RemoteAuthority, remoteShell: string, beatSec
   const host = target.authorityText(authority)
   const shellToken = hex(16)
   const ready = hex(16)
-  const child = shell.start(sshLine([...sshOptions(), ...sshDestination(authority), remoteShell]), { env }) catch (e: shell.NotStarted) {
+  const child = shell.start(["ssh", ...sshOptions(), ...sshDestination(authority), remoteShell], { env }) catch (e: shell.NotStarted) {
     return refusedWith("ssh", "ssh could not start: the shell did not start")
   }
   try {
@@ -402,7 +398,7 @@ function remoteOpening(authority: target.RemoteAuthority): int {
 }
 
 function configured(authority: target.RemoteAuthority): target.RemoteAuthorityFacts | null uses files, shell {
-  const said = shell.run({ command: `${sshLine(["-G", ...sshDestination(authority)])} </dev/null 2>/dev/null`, timeout: RESOLVE_DEADLINE_MS, env: sshEnv() }) catch {
+  const said = shell.run({ command: ["ssh", "-G", ...sshDestination(authority)], timeout: RESOLVE_DEADLINE_MS, env: sshEnv() }) catch {
     return null
   }
   if (said.code != 0) {

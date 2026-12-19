@@ -1,6 +1,6 @@
 type JsonQuerySource = { path: string, name: string, identity: string | null, generated: bool }
 
-type Asked = { source: string, directory: string, cwd: string, seat: string, model: string }
+type Asked = { source: string, directory: string, cwd: string, seat: string, model: string, use?: tool.Use }
 
 function temporary(asked: Asked, text: string, name: string, identity: string | null): JsonQuerySource uses files fails readJson.QueryFailed {
   const path = paths.join(filesPath.style(), asked.directory, "input.json")
@@ -26,7 +26,17 @@ function here(asked: Asked, path: string, name: string, identity: string | null)
 function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, clock, random, screen, network, secrets fails readJson.QueryFailed {
   const source = asked.source
   if (target.isRemotePath(source)) {
-    fail readJson.QueryFailed { message: prompts.notBuiltYet("a JSON query of a file on another machine (platform/remote-files/bridge remoteCopy)") }
+    const rich = remoteRead.richOf(source)
+    const copy = readViewSource.remoteCopy(rich == null ? source : rich.containerPath, asked.use)
+    try {
+      const read = here(asked, copy, source, null)
+      if (read.generated) return read
+      const path = paths.join(filesPath.style(), asked.directory, "input.json")
+      files.rename(copy, path)
+      return { ...read, path, generated: true }
+    } finally {
+      bridge.remoteCopyDone(copy)
+    }
   }
   const ref = resourceContracts.parseMercuryRef(source.trim())
   if (ref != null && ref.kind == "file" && !source.includes("?")) {

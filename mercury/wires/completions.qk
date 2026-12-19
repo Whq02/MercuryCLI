@@ -118,6 +118,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     }
     let said: string[] = []
     let shown: string[] = []
+    let documents: string[] = []
     let apart: string[] = []
     for (const part of turn.parts) {
       switch (part.kind) {
@@ -128,6 +129,11 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
           } else {
             said.push(part.text)
           }
+        case "document": {
+          const data = family == "mistral" && factsCapabilities.modelSupportsPDF(r.model) ? pdfBlock.pdfBlockData(part) : null
+          if (data == null) said.push("[document]")
+          else documents.push(`data:application/pdf;base64,${data}`)
+        }
         case "image":
           if (pictured && part.data != "") {
             shown.push(`data:${part.media};base64,${part.data}`)
@@ -155,10 +161,10 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
           fail wirecore.fault("bad_request", `${family}: ${part.kind} in a user message`)
       }
     }
-    if (said.length + shown.length > 0) {
+    if (said.length + shown.length + documents.length > 0) {
       out.push(`${gap}{"role":"user","content":`)
       gap = ","
-      if (shown.length == 0) {
+      if (shown.length + documents.length == 0) {
         json.quote(reminder == "" ? said.join("\n") : `${reminder}\n\n${said.join("\n")}`, out)
       } else {
         out.push("[")
@@ -179,6 +185,12 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
           out.push(`${next}{"type":"image_url","image_url":{"url":`)
           json.quote(url, out)
           out.push("}}")
+          next = ","
+        }
+        for (const url of documents) {
+          out.push(next + '{"type":"document_url","document_url":')
+          json.quote(url, out)
+          out.push("}")
           next = ","
         }
         out.push("]")
@@ -231,7 +243,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
 
 function spoken(history: dialog.Turn[]): bool {
   for (const turn of history) {
-    if (turn.role != "assistant" && turn.parts.some(part => part.kind == "text" || part.kind == "image")) {
+    if (turn.role != "assistant" && turn.parts.some(part => part.kind == "text" || part.kind == "image" || part.kind == "document")) {
       return true
     }
   }

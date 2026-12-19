@@ -103,8 +103,9 @@ function validated(given: json.Value, seat: string): string uses files, shell {
   return ""
 }
 
-function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], id?: string, byProgram: bool = false): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], use?: tool.Use, byProgram: bool = false): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
+  const id = use?.id
   let granted: fileReadLimits.FileReadingLimits | null = null
   let request = input(given)
   request.calledByProgram = byProgram
@@ -119,7 +120,7 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
     let parameters: Map<string, string> = new Map()
     parameters.set("view", "profile")
     granted = fileReadLimits.reserve(seat, id)
-    const asked: readJson.Request = { target: query ?? { source: request.file_path, suffix: "#read?view=profile", parameters }, input: request, seat, model, cwd, limits: granted }
+    const asked: readJson.Request = { target: query ?? { source: request.file_path, suffix: "#read?view=profile", parameters }, input: request, seat, model, cwd, limits: granted, use }
     let answered: readJson.ReadQueryResult | null = null
     try {
       answered = query != null ? readQuery.readQuery(asked) : readProfiles.readProfiles(asked, true)
@@ -133,6 +134,10 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
     } else {
       return settle({ ...rendered(request.file_path, answered.content, answered.numLines), shown: { ...readSchema.plain(), preRendered: answered.content } }, history, model)
     }
+  }
+  if (target.isRemotePath(request.file_path)) {
+    const lane = remoteRead.read(request, seat, model, granted ?? fileReadLimits.reserve(seat, id), remoteRead.remoteAsk(given, use))
+    return settle(lane, history, model)
   }
   const out = readFile(request, cwd, seat, model, history, id, granted)
   if (summaryFoundNone && out.type == "text") {
@@ -209,11 +214,12 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   }
 }
 
-function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null, key?: string): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   files.stat(resolvedPath)
+  const keyPath = key ?? resolvedPath
   const media = fileTranscript.mediaFileFormat(resolvedPath)
   if (media != null) {
-    const text = fileTranscript.extractMediaTranscript(resolvedPath, media, () => false) catch (e: fileTranscript.MediaTranscriptFailed) {
+    const text = fileTranscript.extractMediaTranscript(resolvedPath, media, () => crew.halted(seat)) catch (e: fileTranscript.MediaTranscriptFailed) {
       fail textLane.Failed { message: e.message }
     }
     return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text, ownBytes: false, identity: null })
@@ -223,7 +229,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     fail textLane.Failed { message: prompts.binaryRefusal(ext) }
   }
   if (ext == "ipynb") {
-    return readNotebook.readNotebookLane(resolvedPath, resolvedPath, request, seat, declared)
+    return readNotebook.readNotebookLane(resolvedPath, keyPath, request, seat, declared)
   }
   if (image) {
     if (request.ocr || !factsCapabilities.modelReceivesImageBlocks(model)) {
@@ -241,7 +247,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     return readImage.readImageLane(resolvedPath, request, declared, model)
   }
   if (ext == "pdf") {
-    return pdfLane.readPdfLane(resolvedPath, resolvedPath, request, parsedRanges, seat, declared, model)
+    return pdfLane.readPdfLane(resolvedPath, keyPath, request, parsedRanges, seat, declared, model)
   }
   if (richTarget != null) {
     const lane = richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget))

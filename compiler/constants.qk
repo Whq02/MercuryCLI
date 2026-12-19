@@ -251,26 +251,38 @@ function listed(table: Map<int, int[]>, decl: int): int[] {
 }
 
 function reads(t: schema.Tree, decl: int): int[] {
-  const made = t.nodes[decl].tag == tag.FN ? t.nodes[decl].kids[3] : t.nodes[decl].tag == tag.GLOBAL ? t.nodes[decl].kids[1] : -1
+  const id = decl < 0 ? -decl - 1 : decl
+  const global = t.nodes[id].tag == tag.GLOBAL
+  const made = global ? t.nodes[id].kids[1] : t.nodes[id].tag == tag.FN ? t.nodes[id].kids[3] : -1
   let found: int[] = []
   if (made < 0) {
     return found
   }
   let seen: Map<int, bool> = new Map()
   let nodes = [made]
+  let invoked = [!global || decl < 0]
   for (let k = 0; k < nodes.length; k += 1) {
     const node = nodes[k]
     const kind = t.nodes[node].tag
+    const active = invoked[k] || kind == tag.CALL || kind == tag.FOR_OF
+    if (!active && kind == tag.ARROW) {
+      continue
+    }
     const ref = kind == tag.NAME || kind == tag.MEMBER || kind == tag.CALL || kind == tag.FOR_OF ? t.nodes[node].ref : -1
-    if (ref >= 0 && !seen.has(ref)) {
-      seen.set(ref, true)
-      if (t.nodes[ref].tag == tag.FN || t.nodes[ref].tag == tag.GLOBAL) {
+    if (ref >= 0 && (t.nodes[ref].tag == tag.GLOBAL || (active && t.nodes[ref].tag == tag.FN))) {
+      if (!seen.has(ref)) {
+        seen.set(ref, true)
         found.push(ref)
+      }
+      if (active && t.nodes[ref].tag == tag.GLOBAL && !seen.has(-ref - 1)) {
+        seen.set(-ref - 1, true)
+        found.push(-ref - 1)
       }
     }
     for (const kid of t.nodes[node].kids) {
       if (kid >= 0) {
         nodes.push(kid)
+        invoked.push(active)
       }
     }
   }

@@ -3,7 +3,7 @@ const READ_FILE_STATE_MAX_BYTES = 26214400
 
 type Seen = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool }
 
-type FileState = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool, unseenByModel: bool, shownBefore: Seen | null, sqliteRowIdentity: string | null }
+type FileState = { content: string, timestamp: int, offset: int | null, limit: int | null, isPartialView: bool, lineAnchors: bool, unseenByModel: bool, shownBefore: Seen | null, sqliteRowIdentity: string | null, remoteGeneration?: string }
 
 type Cache = { states: Map<string, FileState>, bytes: int }
 
@@ -57,7 +57,11 @@ function shown(seat: string, path: string): FileState | null uses files {
   return shownOf(get(seat, path))
 }
 
-door function put(seat: string, path: string, state: FileState, program: bool) uses files {
+function put(seat: string, path: string, state: FileState, program: bool) uses files {
+  store(seat, path, target.isRemotePath(path) ? { ...state, remoteGeneration: target.remoteGeneration(path) } : state, program)
+}
+
+door function store(seat: string, path: string, state: FileState, program: bool) uses files {
   const key = cacheKey(path)
   let cache = caches.get(seat) ?? { states: new Map(), bytes: 0 }
   const old = cache.states.get(key)

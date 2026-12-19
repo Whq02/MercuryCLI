@@ -76,6 +76,18 @@ function encode(r: dialog.Request, variant: string, family: string): string {
           }
           phase = ""
           gap = part.text != "" || turn.role == "assistant" ? "," : gap
+        case "document": {
+          const data = first && factsCapabilities.modelSupportsPDF(r.model) ? pdfBlock.pdfBlockData(part) : null
+          out.push(held > 0 ? "," : gap + USER)
+          if (data == null) {
+            put(out, '{"type":"input_text","text":', "[document]")
+          } else {
+            put(out, '{"type":"input_file","filename":"document.pdf","file_data":', `data:application/pdf;base64,${data}`)
+          }
+          out.push("}")
+          held = held == 0 ? 1 : held
+          gap = ","
+        }
         case "image":
           out.push(held > 0 ? "," : gap + USER)
           if (blind || part.data == "") {

@@ -75,6 +75,11 @@ function validateReadInput(input: readSchema.Input, cwd: string) uses files, she
   if (readTarget.readTargetsEnabled() && (kind == "resource" || kind == "url")) {
     return
   }
+  if (target.isRemotePath(input.file_path)) {
+    const test = bridge.remoteValidation(input.file_path, readCallTarget.remoteAlso(input.file_path.trim()), "read", "Reading", permissionDoor.toolPermissionContext(), true)
+    if (!test.result) fail Refusal { message: test.message }
+    return
+  }
   const split = readCallTarget.splitPathRangeSelector(input.file_path, filesPath.expandPath(input.file_path, cwd), cwd)
   const rich = sqliteTargetPreview.parseRichFormatTarget(split.rawPath)
   const readDeny = filesystem.matchingRuleForInput(rich == null ? split.expandedPath : filesPath.expandPath(rich.containerPath, cwd), permissionDoor.toolPermissionContext(), "read", "deny")

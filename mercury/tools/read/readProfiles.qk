@@ -4,18 +4,22 @@ type Compared = { headings: string[], rows: string[] }
 
 type Delta = { self: float, key: string, text: string }
 
-function sourceProfile(request: readJson.Request, source: string, additional: bool): Loaded uses files, shell, random fails readJson.QueryFailed {
+function sourceProfile(request: readJson.Request, source: string, additional: bool): Loaded uses files, shell, random, clock, network, screen, secrets fails readJson.QueryFailed {
   if (readTarget.classifyReadTarget(source) != "file") {
     return { profile: null, identity: source }
   }
   const local = readViewSource.withReadViewSource(request, source, additional)
-  const before = readJson.statOf(local)
-  const profile = profileStream.streamProfile(local, source)
-  const after = readJson.statOf(local)
-  if (before.size != after.size || before.modified != after.modified || before.changed != after.changed) {
-    fail readJson.QueryFailed { message: prompts.PROFILE_CHANGED_WHILE_READ }
+  try {
+    const before = readJson.statOf(local)
+    const profile = profileStream.streamProfile(local, source)
+    const after = readJson.statOf(local)
+    if (before.size != after.size || before.modified != after.modified || before.changed != after.changed) {
+      fail readJson.QueryFailed { message: prompts.PROFILE_CHANGED_WHILE_READ }
+    }
+    return { profile, identity: hash.sha256Hex(`[${profileModel.quoted(source)},${after.device},${after.inode},${after.size},${after.modified},${after.changed}]`) }
+  } finally {
+    if (target.isRemotePath(source)) bridge.remoteCopyDone(local)
   }
-  return { profile, identity: hash.sha256Hex(`[${profileModel.quoted(source)},${after.device},${after.inode},${after.size},${after.modified},${after.changed}]`) }
 }
 
 function totals(p: profileModel.ProfileReading, s: profileModel.Summary): string {
@@ -63,7 +67,7 @@ function rawTarget(source: string): string {
   return json.stringify({ kind: "string", string: `${source}#read?view=raw` })
 }
 
-function readProfiles(request: readJson.Request, automatic: bool): readJson.ReadQueryResult | null uses files, shell, random fails readJson.QueryFailed {
+function readProfiles(request: readJson.Request, automatic: bool): readJson.ReadQueryResult | null uses files, shell, random, clock, network, screen, secrets fails readJson.QueryFailed {
   const source = request.target.source
   if (readTarget.classifyReadTarget(source) != "file") {
     return { content: "", numLines: 0, readSource: true }
