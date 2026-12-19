@@ -107,6 +107,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   const made = fresh(chatting)
   chat.hold(false)
   chat.dressed(made, clock.now())
+  useSkillsChange.start(filesCwd.getOriginalCwd(), chat.generation())
   const unresumed = hopIntoSession.resumeDueLanded()
   if (unresumed != "") {
     chat.warned(unresumed, clock.now())

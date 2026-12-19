@@ -56,8 +56,8 @@ src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/da
 src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
 src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the bundled debugpy is today's pinned release, fetched with an install card at the first Debug launch that needs it)
 src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk (the vendored js-debug is today's pinned release, fetched with an install card at the first Debug launch that needs it)
-src/integrations/skill-watch/skillChangeDetector.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded)
-src/integrations/skill-watch/useSkillsChange.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded)
+src/integrations/skill-watch/skillChangeDetector.ts -> mercury/integrations/skill-watch/skillChangeDetector.qk
+src/integrations/skill-watch/useSkillsChange.ts -> mercury/integrations/skill-watch/useSkillsChange.qk
 src/integrations/skill-search/skillDiscovery.ts -> not needed: an untyped alias nothing reads
 src/integrations/event-hooks/toolPermission.ts -> not needed: a seam that breaks a JavaScript import cycle
 src/integrations/mcp-shapes/mcpServerRecords.ts -> mercury/integrations/mcp-shapes/mcpServerRecords.qk

@@ -247,7 +247,7 @@ src/daemon/runner/hostCut.ts -> mercury/daemon/runner/hostCut.qk
 src/daemon/runner/boot/watchMode.ts -> mercury/daemon/runner/runnerRows.qk (folded: moded, the mode row on a permission-mode change) + mercury/engine/posture/runtimePosture.qk (noteOperatorMode, takeModeNotice)
 src/daemon/runner/boot/watchRateLimits.ts -> missing: the rate-limit row
 src/daemon/runner/boot/watchMission.ts -> missing: the mission_updated and samples_updated rows (project.missionUpdatedRow and samplesUpdatedRow are on main)
-src/daemon/runner/boot/watchSkills.ts -> missing: the session's commands read again when a skill changes
+src/daemon/runner/boot/watchSkills.ts -> mercury/daemon/runner/boot/watchSkills.qk
 src/daemon/runner/boot/watchQueue.ts -> mercury/daemon/runner/turnDriver.qk (folded: the driver takes queued words between turns; missing: a `now` send aborting the turn in flight)
 src/daemon/runner/boot/kickHeldNotices.ts -> missing: held notices starting a turn before the session is initialized
 src/daemon/runner/boot/bindNotificationFrames.ts -> missing: task_notification frames on the wire

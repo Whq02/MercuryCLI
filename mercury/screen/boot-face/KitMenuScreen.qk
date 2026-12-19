@@ -416,6 +416,7 @@ function KitMenuScreen(core: splashCore.Core, motion: bool) uses files, shell, s
     done: false
   }
   paint(k, clock.now())
+  let detector = skillChangeDetector.open(workspaceDir)
   k.rows = kitTypes.sectionRows(catalogueOf(workspaceDir))
   k.sel = firstAvailable(k.rows)
   paint(k, clock.now())
@@ -424,6 +425,13 @@ function KitMenuScreen(core: splashCore.Core, motion: bool) uses files, shell, s
     const bytes = screen.keys(k.reader.pending != "" ? HELD : shimmering ? TICK : IDLE)
     if (bytes == null) {
       break
+    }
+    if (skillChangeDetector.changed(detector)) {
+      const previous = selected(k)
+      k.rows = kitTypes.sectionRows(catalogueOf(workspaceDir))
+      const index = previous == null ? -1 : k.rows.findIndex(row => row.kind == previous.kind && row.name == previous.name && row.scope == previous.scope)
+      k.sel = index < 0 ? firstAvailable(k.rows) : index
+      k.hover = -1
     }
     let reader = k.reader
     let found: keys.Key[] = []
@@ -444,4 +452,5 @@ function KitMenuScreen(core: splashCore.Core, motion: bool) uses files, shell, s
       paint(k, clock.now())
     }
   }
+  skillChangeDetector.close(detector)
 }

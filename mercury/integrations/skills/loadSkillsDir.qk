@@ -383,6 +383,25 @@ function fingerprint(dirs: string[]): string uses files {
   return parts.join("\n")
 }
 
+door function directoryPrint(cwd: string): string {
+  return prints.get(cwd) ?? ""
+}
+
+door function preparingReload() {
+  refusals = []
+  for (const name of pendingConditional.keys()) {
+    if (!conditionalBases.has(name)) {
+      pendingConditional.delete(name)
+    }
+  }
+  for (const name of activatedSkillNames) {
+    const current = dynamicSkills.get(name)
+    if (current != null && !examined.values().some(dir => dir.entries.some(entry => entry.skill.skillRoot == current.skillRoot))) {
+      dynamicSkills.delete(name)
+    }
+  }
+}
+
 door function cachedSkills(cwd: string, print: string): Skill[] | null {
   if (prints.get(cwd) != print) {
     return null
@@ -393,7 +412,6 @@ door function cachedSkills(cwd: string, print: string): Skill[] | null {
 door function keepSkills(cwd: string, print: string, skills: Skill[]) {
   prints.set(cwd, print)
   loaded.set(cwd, skills)
-  refusals = refusals
 }
 
 door function withheld(skill: Skill): bool {
@@ -437,6 +455,7 @@ function getSkillDirCommands(cwd: string): Skill[] uses files, shell {
   if (cached != null) {
     return cached
   }
+  preparingReload()
   let unique: LoadedSkill[] = []
   let copies: string[] = []
   for (const target of targets) {

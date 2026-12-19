@@ -30,10 +30,11 @@ function opened(action: string): Open | null {
   }
 }
 
-function found(query: string, system: string): Found {
+function found(query: string, facts: useComposerState.Facts): Found {
+  const system = facts.system
   const bindings = KeybindingProviderSetup.bindings(system)
   const platform = shortcutFormat.platformOf(system)
-  const items = MercuryCommandPalette.commandItems(commands.builtinCommands())
+  const items = MercuryCommandPalette.commandItems(facts.commands)
   const graph: MercuryCommandPalette.PaletteItem[] = query.trim() == "" ? [] : MercuryCommandPalette.graphItems(bindings, platform)
   return { total: items.length, items: MercuryCommandPalette.filtered(query, items, MercuryCommandPalette.actionItems(actions(), bindings, platform), graph) }
 }
@@ -70,7 +71,7 @@ function grepped(pressed: MercuryContentSearch.Pressed): Pressed {
 function press(open: Open, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
   switch (open.kind) {
     case "commandPalette":
-      return ran(MercuryCommandPalette.press(open.palette, key, found(open.palette.query.text, facts.system).items, rows, !facts.compact))
+      return ran(MercuryCommandPalette.press(open.palette, key, found(open.palette.query.text, facts).items, rows, !facts.compact))
     case "fileOpen":
       return inserted(MercuryFileOpen.press(open.fileOpen, key, files(open.fileOpen.query.text, facts), rows, !facts.compact))
     case "contentSearch":
@@ -114,7 +115,7 @@ function rewound(pressed: RewindPicker.Pressed): Pressed {
 function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed {
   switch (open.kind) {
     case "commandPalette":
-      const listed = found(open.palette.query.text, facts.system).items
+      const listed = found(open.palette.query.text, facts).items
       if (index < 0 || index >= listed.length) {
         return { surface: open, act: "none", text: "" }
       }
@@ -152,7 +153,7 @@ function composerSurface(c: useComposerState.Composer, facts: useComposerState.F
   }
   switch (open.kind) {
     case "commandPalette":
-      const listed = found(open.palette.query.text, facts.system)
+      const listed = found(open.palette.query.text, facts)
       return MercuryCommandPalette.MercuryCommandPalette(open.palette, listed.total, listed.items, columns, rows, !facts.compact, facts.compact)
     case "fileOpen":
       return MercuryFileOpen.MercuryFileOpen(open.fileOpen, files(open.fileOpen.query.text, facts), fileSuggestions.scanning(), columns, rows, !facts.compact, facts.compact)
