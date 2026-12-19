@@ -81,7 +81,7 @@ function install(python: Python, emit: llmHost.LlmHostEmit) uses files, shell, c
     fail hostStore.HostFailed { message: "Could not prepare " + e.path }
   }
   emit({ title: "Modal", words: `making a private Python ${python.version} environment in ${venv()}` })
-  tool([python.path, "-I", "-m", "venv", venv()], 120000)
+  tool([python.path, "-I", "-m", "venv", "--clear", venv()], 120000)
   emit({ title: "Modal", words: `installing modal ${VERSION} and its ${PINS.length - 1} pinned packages with pip` })
   tool([interpreter(), "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "-c", constraints, "modal==" + VERSION], 900000)
   emit({ title: "Modal", words: "checking the installed tool" })
