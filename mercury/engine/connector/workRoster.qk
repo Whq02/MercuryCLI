@@ -36,8 +36,9 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
     row.effort = kept.wanted
   }
   row.toolUses = seat.tools
-  if (seat.doing != "") {
-    row.activity = strings.clipWithEllipsis(seat.doing, MAX_NAME)
+  const doing = seat.doing != "" ? seat.doing : seat.lastDoing ?? ""
+  if (doing != "") {
+    row.activity = strings.clipWithEllipsis(doing, MAX_NAME)
   }
   if (seat.wait != "") {
     row.wait = seat.wait

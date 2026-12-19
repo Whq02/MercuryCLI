@@ -171,6 +171,48 @@ function quiesce(params: json.Value): json.Value uses files, shell, screen, netw
   return { kind: "map", map: { token: jsonvalue.text(answer.token), phase: jsonvalue.text(answer.phase) } }
 }
 
+function stopAgent(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  if (!(params is wireMethods.AgentParams)) {
+    const refusal = wireErrors.invalidParams("agent/stop", { kind: "list", list: [] })
+    fail refusal
+  }
+  const receipt = operatorStop.stopCrewmateByOperator(params.agent_id, params.note == operatorStop.CREWMATE_INTERRUPT_BY_OPERATOR ? operatorStop.CREWMATE_INTERRUPT_BY_OPERATOR : operatorStop.CREWMATE_STOP_BY_OPERATOR)
+  if (receipt.outcome != "applied") {
+    const refusal = wireErrors.refused(receipt.reason, "agent", new Map())
+    fail refusal
+  }
+  return { kind: "map", map: { receipt: jsonvalue.text("applied"), kind: jsonvalue.text(receipt.kind), status: jsonvalue.text(receipt.status) } }
+}
+
+function resumeAgent(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  if (!(params is wireMethods.AgentParams)) {
+    const refusal = wireErrors.invalidParams("agent/resume", { kind: "list", list: [] })
+    fail refusal
+  }
+  const agentId = params.agent_id
+  const note = (params.note ?? "").trim()
+  const known = crew.addressed(agentId)
+  const name = known != "" ? known : agentId
+  if (crew.held(name)) {
+    if (note == "") {
+      const refusal = wireErrors.refused(crewFacts.CREW_RESUME_RUNNING_WORDS, "agent", new Map())
+      fail refusal
+    }
+    crew.tell(name, note)
+    return { kind: "map", map: { queued: flag(true), agent_id: jsonvalue.text(agentId) } }
+  }
+  if (runnerPorts.state().awaitingClaim) {
+    const refusal = wireErrors.refused("nothing to resume from yet \u{2014} the session is still starting", "nothing-to-resume", new Map())
+    fail refusal
+  }
+  const told = note != "" ? crew.tell(name, note).detail : crew.operatorResume(name)
+  if (told != "") {
+    const refusal = wireErrors.refused(told, "agent", new Map())
+    fail refusal
+  }
+  return { kind: "map", map: { agent_id: jsonvalue.text(agentId), output_file: jsonvalue.text(crew.outputFile(name)) } }
+}
+
 function arm(method: string, asked: peer.Asked): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   switch (method) {
     case "initialize": return initialize(asked.params)
@@ -190,9 +232,11 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/rewind": return controlHandlers.handleRewindSession(asked.params)
     case "session/file_restore": return controlHandlers.handleFileRestoreSession(asked.params)
     case "project/query": return projectQuery.projectQuery(asked.params, permissionDoor.toolPermissionContext())
+    case "agent/stop": return stopAgent(asked.params)
+    case "agent/resume": return resumeAgent(asked.params)
   }
   const refusal = wireErrors.methodNotFound(method)
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "agent/stop", "agent/resume"]

@@ -383,7 +383,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     obligationsBridge.publishObligationsAttention(clock.now())
     const order = chat.ordered()
     if (order != "") {
-      crew.obey(order)
+      crewOrder(order)
     }
     const route = chat.routed()
     if (route != "" && !SurfaceRouter.overChat(route, clock.now())) {
@@ -408,6 +408,21 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
   }
   useFinishMarks.left(clock.now())
   return 0
+}
+
+function crewOrder(order: string) uses files, shell, screen, network, clock, random, secrets {
+  const id = order.slice(order.indexOf(" ") + 1)
+  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume "))) {
+    crew.obey(order)
+  } else if (order.startsWith("resume ")) {
+    const receipt = focusedConnector.resumeAgent(id, null)
+    chat.resumed(id, receipt.outcome == "applied" ? "" : receipt.detail ?? "no reason given")
+  } else {
+    const receipt = focusedConnector.stopAgent(id, order.startsWith("cut ") ? operatorStop.CREWMATE_INTERRUPT_BY_OPERATOR : null)
+    if (receipt.outcome == "refused") {
+      chat.stopRefused(id, receipt.detail ?? "no reason given")
+    }
+  }
 }
 
 function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random {

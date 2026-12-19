@@ -89,6 +89,21 @@ function backgroundShell(): connectorTypes.CrewmateControlReceiptV1 uses files, 
   return id == "" ? noSessionConnector.controlRefused() : daemonConnector.backgroundShell(id)
 }
 
+function stopAgent(agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.controlRefused() : daemonConnector.stopAgent(id, agentId, note)
+}
+
+function resumeAgent(agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.controlRefused() : daemonConnector.resumeAgent(id, agentId, note)
+}
+
+function identity(): connectorTypes.SeatIdentityV1 {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.NO_IDENTITY : daemonConnector.identity(id)
+}
+
 function answerAsk(askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.answerAsk() : daemonConnector.answerAsk(id, askId, answer, now)

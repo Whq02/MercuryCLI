@@ -485,7 +485,7 @@ door function worked(name: string, doing: string, counted: bool, now: int, did: 
     if (roster[i].name == name) {
       const had = roster[i].recent ?? []
       const recent = did == null ? had : had.concat([did]).slice(max(0, had.length + 1 - MAX_RECENT_ACTIVITIES))
-      roster[i] = { ...roster[i], doing, tools: roster[i].tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(roster[i].phase, now), recent }
+      roster[i] = { ...roster[i], doing, tools: roster[i].tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(roster[i].phase, now), recent, lastDoing: doing == "" || doing == THINKING ? roster[i].lastDoing : doing }
     }
   }
   return roster
@@ -530,7 +530,7 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
   } else if (order.startsWith("say ")) {
     chat.delivered(name, text, tell(name, text))
   } else if (order.startsWith("resume ")) {
-    chat.resumed(name, resume(name, prompts.CREWMATE_RESUME_NOTE))
+    chat.resumed(name, operatorResume(name))
   } else if (order == "pause all") {
     chat.paused(pauseGate.toggle(clock.now()), pauseGate.state())
   }
@@ -574,6 +574,15 @@ door function heardOperator(name: string): string {
   return had
 }
 
+function operatorResume(name: string): string uses files, shell, screen, network, clock, random, secrets {
+  const told = resume(name, prompts.CREWMATE_RESUME_NOTE)
+  const agent = agentNamed(name)
+  if (told == "" && agent != null) {
+    crewmateTask.enqueueCrewmateReceiptRow(agent.id, prompts.operatorResumeWords(agent.description != "" ? agent.description : name), "resumed")
+  }
+  return told
+}
+
 function resume(name: string, note: string): string uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
     return crewFacts.CREW_RESUME_RUNNING_WORDS
@@ -584,6 +593,7 @@ function resume(name: string, note: string): string uses files, shell, screen, n
   if (current(name) == null) {
     return prompts.noCrewmate(name)
   }
+  revive(name)
   begin(name, note)
   return ""
 }
@@ -1042,13 +1052,16 @@ function element(text: string, tag: string): string {
   return open < 0 || close < 0 ? "" : text.slice(open + tag.length + 2, close)
 }
 
-function describedIn(summary: string, status: string): string | null {
-  const head = "Crewmate \""
-  if (!summary.startsWith(head)) {
+function describedIn(summary: string): string | null {
+  const head = summary.startsWith("Crewmate \"") ? "Crewmate \"" : summary.startsWith("Agent \"") ? "Agent \"" : ""
+  if (head == "") {
     return null
   }
-  const end = status == "completed" ? summary.lastIndexOf("\" completed") : status == "failed" ? summary.indexOf("\" failed: ") : summary.indexOf("\" was ")
-  return end < head.length ? null : summary.slice(head.length, end)
+  let end = summary.indexOf("\"", head.length)
+  while (end >= 0 && end + 1 < summary.length && summary.slice(end + 1, end + 2) != " ") {
+    end = summary.indexOf("\"", end + 1)
+  }
+  return end < 0 ? null : summary.slice(head.length, end)
 }
 
 function hearing(text: string): Line[] {
@@ -1057,8 +1070,11 @@ function hearing(text: string): Line[] {
   while (at >= 0) {
     const end = text.indexOf("</task-notification>", at)
     const block = end < 0 ? text.slice(at) : text.slice(at, end)
-    const status = element(block, "status")
-    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: status, text: element(block, "result"), at: 0, via: VIA_REPLY, described: describedIn(element(block, "summary"), status) })
+    const summary = element(block, "summary")
+    const result = element(block, "result")
+    const said = result != "" ? result : element(block, "message")
+    const details = said != "" ? said : [summary, element(block, "command"), element(block, "output-file")].filter(part => part != "").join("\n")
+    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: element(block, "status"), text: details, at: 0, via: VIA_REPLY, described: describedIn(summary) })
     at = end < 0 ? -1 : text.indexOf("<task-notification>", end)
   }
   let head = text.indexOf("crew-board-event:")

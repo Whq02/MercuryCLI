@@ -29,6 +29,10 @@ function summaryOf(n: Notification): string {
   return summary
 }
 
+function enqueueCrewmateReceiptRow(taskId: string, summary: string, status: string) uses files, shell, random, clock {
+  crew.notify(`<task-notification>\n${crewFrames.crewElement("task-id", taskId)}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(taskId))}\n${crewFrames.crewElement("status", status)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}\n</task-notification>`, clock.now())
+}
+
 function crewmateNotification(n: Notification): string {
   const summary = summaryOf(n)
   const tool = n.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", n.toolUseId)}`
