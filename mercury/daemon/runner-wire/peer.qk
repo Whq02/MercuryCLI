@@ -1007,8 +1007,8 @@ function runDispatch(p: int, d: Dispatch): int uses files, shell, screen, networ
   return 0
 }
 
-door function launch(p: int, d: Dispatch): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn runDispatch(p, d))
+door function launch(p: int, d: Dispatch) uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn runDispatch(p, d))
 }
 
 function deliver(p: int, dispatches: Dispatch[]) uses files, shell, screen, network, clock, random, secrets {
