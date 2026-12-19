@@ -230,7 +230,8 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
     folded: landed.results.length,
     turnAsk: carriedAsk.length > 0,
     who: overflow == null ? "" : overflowSignal.overflowWhoClause(overflow),
-    proseSkipped: skipped != null
+    proseSkipped: skipped != null,
+    memory: retired.envelope
   }
   return {
     summary: answer,

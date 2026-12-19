@@ -1,6 +1,6 @@
 type FoldLive = { summarized: int, kept: int, focus: string }
 
-type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive, proseSkipped?: bool, asked?: foldEntries.FoldAsked }
+type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive, proseSkipped?: bool, asked?: foldEntries.FoldAsked, memory?: foldRetirement.FoldMemoryEnvelope }
 
 type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
 
@@ -114,5 +114,8 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   const asked = note.asked ?? null
   if (asked != null) {
     past.fold = { ...past.fold, asked }
+  }
+  if (retired != null) {
+    past.fold = { ...past.fold, memory: retired }
   }
 }
