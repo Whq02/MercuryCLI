@@ -9,7 +9,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "bridge": return subcommands.runAlone(editorBridge.BRIDGE, rest)
     case "chat": return main.ended(main.talk(["chat"].concat(rest), true, main.launch(given)))
     case "health": return verbActions.healthAction(rest)
-    case "help": return commandHelp.showCommandHelp(rest)
+    case "help": return commandHelp.showCommandHelp(rest.length == 1 && commandLine.helpAsked(rest) ? ["help"] : rest)
     case "host": return hostCommand.hostCommand(rest)
     case "cloud": return cloudVerb.cloudCommand(rest, cloudVerb.options())
     case "lsp": return subcommands.runGroup(lspVerb.GROUP, rest)
