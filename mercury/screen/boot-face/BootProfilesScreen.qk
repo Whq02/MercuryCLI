@@ -281,7 +281,7 @@ function BootProfilesScreen(core: splashCore.Core, motion: bool) uses files, she
       paint(p, clock.now())
     }
     for (const key of found) {
-      press(p, key)
+      press(p, keysMatch.wheelKey(key))
       if (p.said != null && p.saidId != (selectedOf(p)?.id ?? -1)) {
         p.said = null
       }

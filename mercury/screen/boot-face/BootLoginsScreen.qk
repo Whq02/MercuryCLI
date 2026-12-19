@@ -533,7 +533,7 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
     }
     l.reader = reader
     for (const key of found) {
-      press(l, key, clock.now())
+      press(l, keysMatch.wheelKey(key), clock.now())
       if (l.done) {
         break
       }

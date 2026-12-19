@@ -227,7 +227,7 @@ function ResumeSession(initialQuery: string): string | null uses files, shell, s
       paint(r, clock.now())
     }
     for (const key of found) {
-      press(r, key, clock.now())
+      press(r, keysMatch.wheelKey(key), clock.now())
       if (r.done) {
         break
       }

@@ -875,7 +875,7 @@ function BootAgentsScreen(core: splashCore.Core, motion: bool) uses files, shell
       paint(a, clock.now())
     }
     for (const key of found) {
-      press(a, key)
+      press(a, keysMatch.wheelKey(key))
       if (a.done || a.logins) {
         break
       }

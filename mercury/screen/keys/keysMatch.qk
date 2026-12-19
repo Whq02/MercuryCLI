@@ -3,6 +3,11 @@ function wheelArrow(key: keys.Key): keys.Key {
   return action == "wheelup" ? { ...key, name: "up" } : action == "wheeldown" ? { ...key, name: "down" } : key
 }
 
+function wheelKey(key: keys.Key): keys.Key {
+  const arrow = wheelArrow(key)
+  return arrow.name == key.name ? key : { ...arrow, mouse: null }
+}
+
 function getKeyName(key: keys.Key): string | null {
   const action = key.mouse?.action
   if (action == "wheelup" || action == "wheeldown") {

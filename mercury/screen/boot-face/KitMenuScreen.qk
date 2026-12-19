@@ -435,7 +435,7 @@ function KitMenuScreen(core: splashCore.Core, motion: bool) uses files, shell, s
     }
     k.reader = reader
     for (const key of found) {
-      press(k, key)
+      press(k, keysMatch.wheelKey(key))
       if (k.done) {
         break
       }
