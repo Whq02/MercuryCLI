@@ -19,14 +19,6 @@ door function now(): float uses clock {
   return (clock.ticks() - started) / 1000000000.0
 }
 
-door function invalidate() {
-  let s = scene
-  if (s != null) {
-    s.valid = false
-    scene = s
-  }
-}
-
 function typed(value: string): pilotUi.Input {
   for (const c of value) {
     const code = c.codePointAt(0) ?? 0

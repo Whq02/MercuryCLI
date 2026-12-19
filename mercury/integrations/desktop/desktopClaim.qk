@@ -86,6 +86,7 @@ function recordOf(app: desktopSession.DesktopDrivingApp | null, since: int): Map
 }
 
 function releaseOwnedClaim() uses files, shell, clock, random, screen {
+  pilotSignal.stop(desktopClaimPath() + ".point")
   desktopHandoff.disarm()
   let next = claimState()
   next.held = false
@@ -131,6 +132,7 @@ function acquire(app: desktopSession.DesktopDrivingApp | null): DesktopClaimVerd
   next.claimedSince = since
   keepClaimState(next)
   hookClaim()
+  if (files.system() != "linux") { pilotSignal.start(desktopClaimPath() + ".point") }
   desktopHandoff.arm()
   if (startWatching()) {
     watchIdle()
