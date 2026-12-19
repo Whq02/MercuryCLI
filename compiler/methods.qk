@@ -369,7 +369,7 @@ function library(t: schema.Tree, mut b: schema.Table, id: int): bool {
 }
 
 function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): int {
-  const options = keys == LIMITS ? "{ timeout: ms }" : op == "shell.start" ? "{ cwd: folder, env: vars, secrets: names, confine: true, session: true, inherit: true, pty: { cols: 80, rows: 24 } }" : keys == " env " ? "{ cwd: folder, env: vars, secrets: names, confine: true, session: true, inherit: true }" : "{ timeout: ms, cwd: folder, env: vars, secrets: names, confine: true, session: true, inherit: true }"
+  const options = keys == LIMITS ? "{ timeout: ms }" : op == "shell.start" ? "{ cwd: folder, env: vars, secrets: names, confine: true, session: true, inherit: true, pty: { cols: 80, rows: 24 } }" : keys == " env " ? "{ cwd: folder, append: path, env: vars, secrets: names }" : "{ timeout: ms, cwd: folder, env: vars, secrets: names, confine: true, session: true, inherit: true }"
   const unnamed = row.env ? named(t, id) : -1
   if (unnamed >= 0) {
     diag.reject(t, b, unnamed, `write { command, ${options.slice(2, options.length)} here`)
@@ -386,7 +386,10 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   }
   command(t, b, s, id, row)
   if (args.length == 2 && row.env) {
-    within(t, b, s, id, args[1])
+    commandPath(t, b, s, id, args[1], " cwd ", "within")
+    if (op == "shell.detach") {
+      commandPath(t, b, s, id, args[1], " append ", "logged")
+    }
     args = ast.tail(t, id, 1)
   }
   if (args.length == 2) {
@@ -439,9 +442,9 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   return typekey.id(t, b, row.gives)
 }
 
-function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, options: int) {
-  const folder = entry(t, options, " cwd ")
-  const fn = bindings.found(b, "shell.within")
+function commandPath(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, options: int, key: string, method: string) {
+  const folder = entry(t, options, key)
+  const fn = bindings.found(b, "shell." + method)
   if (folder < 0 || fn < 0) {
     return
   }
@@ -455,7 +458,7 @@ function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   t.nodes[options].kids = rest
   const tok = t.nodes[folder].tok
   let kids = t.nodes[id].kids
-  const call = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "within", tok, [ast.add(t, tag.NAME, "shell", tok, t.emptyKids)]), kids[1], folder])
+  const call = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, method, tok, [ast.add(t, tag.NAME, "shell", tok, t.emptyKids)]), kids[1], folder])
   t.nodes[id].kids = rest.length == 0 ? [kids[0], call] : [kids[0], call, options]
   bindings.note(t, b)
   t.nodes[call].target = t.nodes[fn].target

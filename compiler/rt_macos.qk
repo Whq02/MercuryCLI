@@ -1813,7 +1813,7 @@ function unheed(h: int) {
   }
 }
 
-function detach(h: int, command: int, env: int, parts: int, folder: int): int {
+function detach(h: int, command: int, env: int, parts: int, folder: int, log: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
   const cell = rt_heap.alloc(h, 96 + 8 * (parts + 1))
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
@@ -1829,6 +1829,12 @@ function detach(h: int, command: int, env: int, parts: int, folder: int): int {
   if (sink < 0) {
     drop(report)
     return detached(h, cell, env, vars, linux(sink))
+  }
+  const output = log == 0 ? sink : openAppend(h, log)
+  if (output < 0) {
+    close(sink)
+    drop(report)
+    return detached(h, cell, env, vars, output)
   }
   store(cell, 0x68732f6e69622f)
   store(cell + 8, 0x632d)
@@ -1855,7 +1861,7 @@ function detach(h: int, command: int, env: int, parts: int, folder: int): int {
     store(cell + 48, syscall(20, 0, 0, 0, 0, 0, 0))
     write(report >> 32, cell + 48, 8)
     for (let stream = 0; stream < 3; stream += 1) {
-      syscall(90, sink, stream, 0, 0, 0, 0)
+      syscall(90, stream == 0 ? sink : output, stream, 0, 0, 0, 0)
     }
     syscall(90, report >> 32, 3, 0, 0, 0, 0)
     syscall(92, 3, 2, 1, 0, 0, 0)
@@ -1870,6 +1876,7 @@ function detach(h: int, command: int, env: int, parts: int, folder: int): int {
   }
   close(report >> 32)
   close(sink)
+  if (log != 0) { close(output) }
   if (first < 0) {
     close(report & 0xffffffff)
     return detached(h, cell, env, vars, linux(first))

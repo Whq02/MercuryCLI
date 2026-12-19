@@ -2225,7 +2225,47 @@ function signalled(h: int): int {
   return load(event.argument) == 1 ? 21 : 2
 }
 
-function detach(h: int, command: int, env: int, parts: int, folder: int): int {
+const DELETE_ATTRIBUTES = 181
+
+function detachedStreams(h: int, cell: int, log: int): int {
+  const input = openRead(literal("NUL") + layout.TEXT)
+  if (input < 0) {
+    return input
+  }
+  const output = openAppend(h, log)
+  if (output < 0) {
+    close(input)
+    return output
+  }
+  store(cell, 112)
+  store(cell + 56, 0x100 << 32)
+  store(cell + 80, input)
+  store(cell + 88, output)
+  store(cell + 96, output)
+  syscall(ATTRIBUTE_LIST, 0, 1, 0, cell + 136, 0, 0)
+  const list = rt_heap.alloc(h, load(cell + 136) + 16)
+  let failed = done(syscall(ATTRIBUTE_LIST, list, 1, 0, cell + 136, 0, 0))
+  if (failed == 0) {
+    store(cell + 104, list)
+    failed = done(syscall(SET_HANDLE_INFORMATION, input, 1, 1, 0, 0, 0))
+    if (failed == 0) { failed = done(syscall(SET_HANDLE_INFORMATION, output, 1, 1, 0, 0, 0)) }
+    if (failed == 0) { failed = done(syscall(SET_ATTRIBUTE, list, 0, 0x20002, cell + 80, 16, 0, 0)) }
+  }
+  if (failed != 0) {
+    closeDetachedStreams(cell)
+  }
+  return failed
+}
+
+function closeDetachedStreams(cell: int) {
+  if (load(cell + 104) != 0) {
+    syscall(DELETE_ATTRIBUTES, load(cell + 104), 0, 0, 0, 0, 0)
+  }
+  close(load(cell + 80))
+  close(load(cell + 88))
+}
+
+function detach(h: int, command: int, env: int, parts: int, folder: int, log: int): int {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return failure()
@@ -2247,26 +2287,34 @@ function detach(h: int, command: int, env: int, parts: int, folder: int): int {
   store(app + 2 * size, 0x64006d0063005c)
   store(app + 2 * size + 8, 0x6500780065002e)
   store(app + 2 * size + 16, 0)
-  const prior = given != 0 && vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
-  if (given != 0 && vars == 0) {
-    syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
-  }
   const cell = rt_heap.alloc(h, 152)
   for (let at = 0; at < 152; at += 8) {
     store(cell + at, 0)
   }
   store(cell, 104)
-  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, 0, vars == 0 ? 0x8000200 : 0x8000600, vars, folder == 0 ? 0 : widen(h, folder), cell, cell + 104)
+  if (log != 0) {
+    const opened = detachedStreams(h, cell, log)
+    if (opened < 0) {
+      return opened
+    }
+  }
+  const prior = given != 0 && vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
+  if (given != 0 && vars == 0) {
+    syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
+  }
+  const flags = (vars == 0 ? 0x8000200 : 0x8000600) | (log == 0 ? 0 : 0x80000)
+  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, log == 0 ? 0 : 1, flags, vars, folder == 0 ? 0 : widen(h, folder), cell, cell + 112)
   const failed = (made & 0xffffffff) != 0 ? 0 : failure()
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
   }
+  if (log != 0) { closeDetachedStreams(cell) }
   if (failed != 0) {
     return failed
   }
-  close(load(cell + 104))
   close(load(cell + 112))
-  return load(cell + 120) & 0xffffffff
+  close(load(cell + 120))
+  return load(cell + 128) & 0xffffffff
 }
 
 function environ(h: int): int {

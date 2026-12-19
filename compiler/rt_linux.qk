@@ -1817,7 +1817,7 @@ function signalled(h: int): int {
   return got == 128 ? load(cell + 8) & 0xffffffff : 0
 }
 
-function detach(h: int, command: int, env: int, parts: int, folder: int): int {
+function detach(h: int, command: int, env: int, parts: int, folder: int, log: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
@@ -1827,6 +1827,11 @@ function detach(h: int, command: int, env: int, parts: int, folder: int): int {
   const sink = high(retrying(OPEN, HERE, literal("/dev/null") + layout.TEXT, 0x80002, 0))
   if (sink < 0) {
     return sink
+  }
+  const output = log == 0 ? sink : high(openAppend(h, log))
+  if (output < 0) {
+    close(sink)
+    return output
   }
   store(words, 0x68732f6e69622f)
   store(words + 8, 0x632d)
@@ -1846,8 +1851,8 @@ function detach(h: int, command: int, env: int, parts: int, folder: int): int {
     const second = syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
     if (second == 0) {
       syscall(MOVE, sink, 0, 0, 0, 0, 0)
-      syscall(MOVE, sink, 1, 0, 0, 0, 0)
-      syscall(MOVE, sink, 2, 0, 0, 0, 0)
+      syscall(MOVE, output, 1, 0, 0, 0, 0)
+      syscall(MOVE, output, 2, 0, 0, 0, 0)
       syscall(CLOSE_ALL, 3, 0x7fffffff, 0, 0, 0, 0)
       syscall(SIGNAL_MASK, 2, words + 80, 0, 8, 0, 0)
       store(words + 64, folder == 0 ? 0 : syscall(SETTLE, folder, 0, 0, 0, 0, 0))
@@ -1860,6 +1865,7 @@ function detach(h: int, command: int, env: int, parts: int, folder: int): int {
     syscall(EXIT, 0, 0, 0, 0, 0, 0)
   }
   close(sink)
+  if (log != 0) { close(output) }
   if (first < 0) {
     return first
   }
