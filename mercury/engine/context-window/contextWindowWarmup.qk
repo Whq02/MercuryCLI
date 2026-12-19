@@ -83,7 +83,7 @@ function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses fi
   return localWindow.localPlannedWindow(record) != null
 }
 
-function awaitContextWindowSource(model: string, estTokens: int, now: int): bool uses files, shell, network, secrets, clock {
+door function awaitContextWindowSource(model: string, estTokens: int, now: int): bool uses files, shell, network, secrets, clock {
   if (contextWindowSourceReady(model)) {
     return true
   }
