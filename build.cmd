@@ -9,7 +9,11 @@ if exist .mercury\quick.exe if exist .mercury\quick.src\main.qk (
     set from=.mercury\quick.src
 )
 set list=
-for %%f in (!from!\*.qk) do if /i not "%%~nxf"=="main.qk" set list=!list! %%f
+for %%f in (compiler\*.qk) do (
+  set name=%%~nxf
+  if /i not "!name!"=="main.qk" if /i not "!name:~0,3!"=="rt_" if /i not "!name!"=="layout.qk" if /i not "!name!"=="shell.qk" if /i not "!name!"=="faults.qk" set list=!list! %%f
+)
+for %%f in (!from!\rt_*.qk !from!\layout.qk !from!\faults.qk !from!\shell.qk) do if exist "%%f" set list=!list! %%f
 set helpers=library\builder.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk
 set saved=.mercury\builder.src
 set builder=.mercury\bin\builder.exe
@@ -21,7 +25,9 @@ if "!rebuild!"=="0" (
     fc /b "!quick!" "!saved!\quick.exe" >nul 2>nul || set rebuild=1
     fc /b "!builder!" "!saved!\builder.exe" >nul 2>nul || set rebuild=1
     fc /b build.cmd "!saved!\recipe" >nul 2>nul || set rebuild=1
-    for %%f in (!helpers!) do fc /b "%%f" "!saved!\%%f" >nul 2>nul || set rebuild=1
+    for %%f in (compiler\*.qk) do fc /b "%%f" "!from!\%%~nxf" >nul 2>nul || set rebuild=1
+  for %%f in (!from!\*.qk) do if not exist "compiler\%%~nxf" set rebuild=1
+  for %%f in (!helpers!) do fc /b "%%f" "!saved!\%%f" >nul 2>nul || set rebuild=1
     for %%f in (!from!\*.qk) do fc /b "%%f" "!saved!\tools\%%~nxf" >nul 2>nul || set rebuild=1
     for %%f in (!saved!\tools\*.qk) do if not exist "!from!\%%~nxf" set rebuild=1
 )
