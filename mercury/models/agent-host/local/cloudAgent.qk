@@ -47,6 +47,7 @@ type AgentRow = {
   maxNetworkUsd?: float,
   expiresAt?: string,
   hostKeySaved?: firstContact.HostKeySaved,
+  seat?: string,
   commit?: string,
   uploaded?: string[],
   uploadedBytes?: int,
