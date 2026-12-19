@@ -123,7 +123,7 @@ function codeOf(pasted: string, state: string, label: string, pkce: bool): strin
   return code
 }
 
-function arrived(run: slotSignIn.Run, fd: int, path: string, state: string): string | null uses network fails slotSignIn.Failed {
+function arrived(run: slotSignIn.Run, fd: int, path: string, state: string): string | null uses files, shell, network fails slotSignIn.Failed {
   const target = authCodeListener.asked(fd)
   const mark = target.indexOf("?")
   if ((mark < 0 ? target : target.slice(0, mark)) != path) {
@@ -141,11 +141,11 @@ function arrived(run: slotSignIn.Run, fd: int, path: string, state: string): str
     authCodeListener.pagedRefused(fd, run.label, authCodeListener.visible(error))
     fail slotSignIn.Failed { message: `${run.label} refused the sign-in in the browser (${authCodeListener.visible(error)}); start it again.` }
   }
-  authCodeListener.holdBrowser(fd)
+  authCodeListener.holdBrowser(run.label, fd)
   return code
 }
 
-function caught(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
+function caught(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses files, shell, network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
   while (true) {
     slotIo.sleep(run, 0)
     const typed = slotCard.take()

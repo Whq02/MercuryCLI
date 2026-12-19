@@ -8,7 +8,10 @@ function colour(rgb: int): string {
 }
 
 function signInPageLook(): signInPage.SignInPageLook | null uses files, shell {
-  const stored = globalConfig.getGlobalConfig().theme
+  const config = globalConfig.getGlobalConfig() catch (e: files.Denied) {
+    return null
+  }
+  const stored = config.theme
   const theme = systemTheme.resolveThemeSetting(storedThemeSetting.initialThemeSetting(flagRegistry.flagEnv("MERCURY_THEME_PIN"), stored == "" ? null : stored))
   if (!mercuryTokens.isDarkThemeFamily(theme)) {
     return null

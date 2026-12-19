@@ -211,30 +211,34 @@ function answerPage(fd: int, page: signInPage.SignInPageResponse) uses network {
   network.close(fd)
 }
 
-let heldFd = -1
+let heldBrowsers: Map<string, int> = new Map()
 
-door function holdBrowser(fd: int) {
-  heldFd = fd
+door function holdBrowser(provider: string, fd: int) uses network {
+  const old = heldBrowsers.get(provider)
+  if (old != null && old != fd) {
+    network.close(old)
+  }
+  heldBrowsers.set(provider, fd)
 }
 
-door function heldBrowser(): int {
-  const fd = heldFd
-  heldFd = -1
+door function heldBrowser(provider: string): int {
+  const fd = heldBrowsers.get(provider) ?? -1
+  heldBrowsers.delete(provider)
   return fd
 }
 
-function settleBrowser(provider: string, ok: bool, accountLabel: string, planBadge: string, failure: string) uses network {
-  const fd = heldBrowser()
+function settleBrowser(provider: string, ok: bool, accountLabel: string, planBadge: string, failure: string) uses network, files, shell {
+  const fd = heldBrowser(provider)
   if (fd < 0) {
     return
   }
-  answerPage(fd, signInPage.renderSignInPage(ok ? { roadKind: "sign-in", look: null, providerName: provider, outcome: "connected", accountLabel: accountLabel != "" ? accountLabel : null, planBadge: planBadge != "" ? planBadge : null } : { roadKind: "sign-in", look: null, providerName: provider, outcome: "exchange-failed", reasonDetail: failure != "" ? failure : null }))
+  answerPage(fd, signInPage.renderSignInPage(ok ? { roadKind: "sign-in", look: signInPageLook.signInPageLook(), providerName: provider, outcome: "connected", accountLabel: accountLabel != "" ? accountLabel : null, planBadge: planBadge != "" ? planBadge : null } : { roadKind: "sign-in", look: signInPageLook.signInPageLook(), providerName: provider, outcome: "exchange-failed", reasonDetail: failure != "" ? failure : null }))
 }
 
-function pagedMismatch(fd: int, provider: string) uses network {
-  answerPage(fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: provider, outcome: "mismatch" }))
+function pagedMismatch(fd: int, provider: string) uses network, files, shell {
+  answerPage(fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: signInPageLook.signInPageLook(), providerName: provider, outcome: "mismatch" }))
 }
 
-function pagedRefused(fd: int, provider: string, word: string) uses network {
-  answerPage(fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: provider, outcome: "refused", reasonCode: word }))
+function pagedRefused(fd: int, provider: string, word: string) uses network, files, shell {
+  answerPage(fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: signInPageLook.signInPageLook(), providerName: provider, outcome: "refused", reasonCode: word }))
 }

@@ -483,7 +483,7 @@ function listening(port: int): Listening uses network {
   }
 }
 
-function awaitCode(listener: int, path: string, state: string, refusal: (code: string, description: string) => string): string uses screen, network, clock fails ConnectFailed {
+function awaitCode(listener: int, path: string, state: string, refusal: (code: string, description: string) => string): string uses files, shell, screen, network, clock fails ConnectFailed {
   while (true) {
     const told = SignInFlow.asked()
     if (told.cancel) {
@@ -531,7 +531,7 @@ function awaitCode(listener: int, path: string, state: string, refusal: (code: s
       authCodeListener.pagedRefused(fd, "Google Gemini", authCodeListener.visible(error))
       fail ConnectFailed { message: refusal(error, fields.get("error_description") ?? "") }
     }
-    authCodeListener.holdBrowser(fd)
+    authCodeListener.holdBrowser("Google Gemini", fd)
     return code
   }
 }

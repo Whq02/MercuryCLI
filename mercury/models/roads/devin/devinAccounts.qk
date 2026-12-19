@@ -276,7 +276,7 @@ function runDevinConnect(mode: string): int uses files, screen, shell, network, 
       network.close(listener.fd)
       return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(`devin sign-in refused: ${authCodeListener.visible(error)}`), false)
     }
-    authCodeListener.holdBrowser(fd)
+    authCodeListener.holdBrowser("Devin", fd)
     code = fields.get("code") ?? ""
   }
   if (listener.fd >= 0) {
