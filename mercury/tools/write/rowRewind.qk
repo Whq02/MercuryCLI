@@ -6,8 +6,9 @@ function previousRowArtifact(text: string): string uses files, shell {
   return paths.join(style, folder, "row.json")
 }
 
-function sqliteRowRewindNote(previous: string | null): string uses files, shell {
-  if (previous == null || previous == "") {
+function sqliteRowRewindNote(row: structuredTargets.Row): string uses files, shell {
+  const previous = row.text
+  if (!row.found) {
     return prompts.ROW_NOT_CHECKPOINTED_NEW
   }
   const file = previousRowArtifact(previous)
@@ -17,8 +18,8 @@ function sqliteRowRewindNote(previous: string | null): string uses files, shell 
     kept = true
   } catch (e: files.NotFound | files.Denied) {
   }
-  if (previous.length > PREVIOUS_ROW_INLINE_CHARS || kept) {
-    return prompts.rowKeptWhole(sqliteRowTarget.SQLITE_ROW_NOT_CHECKPOINTED, textFormat.formatNumber(previous.length), file)
+  if (row.characters > PREVIOUS_ROW_INLINE_CHARS || kept) {
+    return prompts.rowKeptWhole(sqliteRowTarget.SQLITE_ROW_NOT_CHECKPOINTED, numerals.grouped(row.characters), file)
   }
   return prompts.rowWas(sqliteRowTarget.SQLITE_ROW_NOT_CHECKPOINTED, previous.trimEnd())
 }

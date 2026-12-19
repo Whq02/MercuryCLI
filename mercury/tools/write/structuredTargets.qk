@@ -511,7 +511,7 @@ const SQLITE_WORKER = carried("mercury/platform/files/sqliteTargetPreview.mjs") 
 
 type ExpectedRow = { schema: string, identity: string | null }
 
-type Row = { schema: string, identity: string | null, text: string, found: bool, same: bool, reach: string }
+type Row = { schema: string, identity: string | null, text: string, characters: int, found: bool, same: bool, reach: string }
 
 type Settled = { afterText: string, evidence: string, resultPath: string }
 
@@ -607,7 +607,7 @@ function writeRow(target: sqliteTargetPreview.StructuredWriteTarget, content: st
   const settled = settleRow(seat, target, state, content)
   const after = settled.afterText
   const head = state.found ? prompts.writeUpdated(settled.resultPath) : prompts.writeCreated(settled.resultPath)
-  const text = `${head} ${rowRewind.sqliteRowRewindNote(state.found ? state.text : null)}\n(anchor: ${snapshotAnchor.mintFileAnchor(after)})`
+  const text = `${head} ${rowRewind.sqliteRowRewindNote(state)}\n(anchor: ${snapshotAnchor.mintFileAnchor(after)})`
   const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.write", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: writeCall.details(after) }
   if (!state.found) {
     return { text, result: writeCall.output("create", settled.resultPath, after, "[]", "null", null), effect }
@@ -663,7 +663,7 @@ function deleteRow(target: sqliteTargetPreview.StructuredWriteTarget, content: s
   const patch = diff.getPatchForDisplay(rowPath, state.text, [{ old_string: state.text, new_string: "", replace_all: false }])
   const table = target.table
   const host = target.hostPath
-  return { text: `${prompts.sqliteRowDeleted(rowPath, changed)} ${rowRewind.sqliteRowRewindNote(state.text)}`, result: writeCall.output("delete", rowPath, changed, diff.hunksJson(patch), writeCall.quoted(state.text), null), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [host], evidence: `deleted one row from ${table} of ${host}; read-back found no row${changed == "" ? "" : `; ${changed}`}`, startedAt, completedAt: clock.now() } }
+  return { text: `${prompts.sqliteRowDeleted(rowPath, changed)} ${rowRewind.sqliteRowRewindNote(state)}`, result: writeCall.output("delete", rowPath, changed, diff.hunksJson(patch), writeCall.quoted(state.text), null), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [host], evidence: `deleted one row from ${table} of ${host}; read-back found no row${changed == "" ? "" : `; ${changed}`}`, startedAt, completedAt: clock.now() } }
 }
 
 function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWriteTarget, use: tool.Use, checking: bool, startedAt: int, askedOld: string, askedNew: string): editCall.Edited uses network, files, shell, clock, random, screen fails Refusal {
@@ -713,6 +713,6 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
   const planned: editCall.Planned = editCall.planned(settled.afterText, plan.patch, askedOld, askedNew, what)
   const answer = editCall.answer(settled.resultPath, planned, state.text, built.editedLines, null)
   const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: editCall.editDetails(settled.afterText, false) }
-  const edited: editCall.Edited = { text: `${answer}\n${rowRewind.sqliteRowRewindNote(state.text)}`, result: editOutput(settled.resultPath, askedOld, askedNew, state.text, diff.hunksJson(plan.patch), given.replace_all, false, null), effect }
+  const edited: editCall.Edited = { text: `${answer}\n${rowRewind.sqliteRowRewindNote(state)}`, result: editOutput(settled.resultPath, askedOld, askedNew, state.text, diff.hunksJson(plan.patch), given.replace_all, false, null), effect }
   return edited
 }
