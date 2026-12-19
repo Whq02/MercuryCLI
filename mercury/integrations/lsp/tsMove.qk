@@ -1,6 +1,6 @@
 const DECLS = ["FunctionDeclaration", "ClassDeclaration", "TypeAliasDeclaration", "InterfaceDeclaration", "EnumDeclaration", "ModuleDeclaration"]
 
-type Import = { from: string, text: string, mode: string }
+type Import = { from: string, text: string, mode: string, firstUse?: int }
 type Dependencies = { imports: Import[], deletes: tsEdits.Edit[], exports: tsEdits.Edit[] }
 type Uses = { home: string[], others: Map<string, json.Value[]> }
 
@@ -171,14 +171,14 @@ function dependencies(mut w: lspServerManager.World, t: tsNative.Source, i: int,
       const nameAt = isImport ? tsNative.child(t, item, "name") : item
       const name = tsNative.code(t, nameAt)
       if (!used.has(name)) continue
-      let inside = false
+      let firstUse = t.nodes.length
       let outside = false
       for (const ref of tsEdits.locations(w, t, nameAt, "documentHighlight")) {
         const j = tsEdits.linkedNode(t, ref)
-        if (tsExtract.encloses(t, i, j)) inside = true
+        if (tsExtract.encloses(t, i, j)) firstUse = math.min(firstUse, j)
         else if (!tsExtract.encloses(t, d, j)) outside = true
       }
-      if (!inside) continue
+      if (firstUse == t.nodes.length) continue
       if (isImport) {
         const from = rebase(t.path, target, specifier(t, d))
         const mode = t.nodes[item].kind == "ImportSpecifier" ? "named" : t.nodes[item].kind == "ImportClause" ? "default" : "namespace"
@@ -187,7 +187,7 @@ function dependencies(mut w: lspServerManager.World, t: tsNative.Source, i: int,
         deps.imports.push({ from, mode: typeOnly ? "type" : mode, text })
         if (!outside) gone.push(item)
       } else {
-        deps.imports.push({ from: modulePath(target, t.path, ""), text: name, mode: tsEdits.modified(t, d, "DefaultKeyword") ? "default" : "named" })
+        deps.imports.push({ from: modulePath(target, t.path, ""), text: name, firstUse, mode: tsEdits.modified(t, d, "DefaultKeyword") ? "default" : "named" })
         if (!addedExport && !tsEdits.modified(t, d, "ExportKeyword")) {
           deps.exports.push(tsEdits.insert(t.nodes[d].start, "export "))
           addedExport = true
@@ -209,9 +209,11 @@ function moduleOrder(a: string, b: string): int {
 function importLines(imports: Import[], quote: string, semi: string): string {
   let grouped: Map<string, string[]> = new Map()
   let typeOnly: Set<string> = new Set()
+  let transferred: Set<string> = new Set()
   let defaults: Map<string, string> = new Map()
   let stars: Map<string, string> = new Map()
-  for (const item of imports) {
+  for (const item of imports.sorted((a, b) => (a.firstUse ?? 0) - (b.firstUse ?? 0))) {
+    if (item.firstUse != null) transferred.add(item.from)
     let names: string[] = grouped.get(item.from) ?? []
     if (item.mode == "type" && names.length == 0) typeOnly.add(item.from)
     if (item.mode == "default") defaults.set(item.from, item.text)
@@ -228,7 +230,7 @@ function importLines(imports: Import[], quote: string, semi: string): string {
     const star = stars.get(from)
     if (star != null) bindings.push(star)
     if (names.length != 0) {
-      const sorted = names.sorted((a, b) => polyglotQuery.localeCompare(a.startsWith("type ") ? a.slice(5) : a, b.startsWith("type ") ? b.slice(5) : b))
+      const sorted = transferred.has(from) ? names : names.sorted((a, b) => polyglotQuery.localeCompare(a.startsWith("type ") ? a.slice(5) : a, b.startsWith("type ") ? b.slice(5) : b))
       bindings.push(`{ ${sorted.join(", ")} }`)
     }
     out += `import ${typeOnly.has(from) ? "type " : ""}${bindings.join(", ")} from ${quote}${from}${quote}${semi}\n`
