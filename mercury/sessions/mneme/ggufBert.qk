@@ -222,16 +222,18 @@ door function parse(base: int, size: int): Model uses shell fails Malformed {
 }
 
 door function open(path: string): Model uses files, shell fails Malformed {
-  const data = files.read(path) catch {
+  const info = files.stat(path) catch {
     fail Malformed { note: "cannot read the embedding model" }
   }
-  const base = system.memory(data.length)
-  system.write(base, data)
-  const model = parse(base, data.length) catch (e: Malformed) {
-    system.release(base)
+  const base = system.mapFile(path, info.size)
+  if (base == 0) {
+    fail Malformed { note: "cannot read the embedding model" }
+  }
+  const model = parse(base, info.size) catch (e: Malformed) {
+    system.unmap(base, info.size)
     fail e
   }
-  system.release(base)
+  system.unmap(base, info.size)
   return model
 }
 
