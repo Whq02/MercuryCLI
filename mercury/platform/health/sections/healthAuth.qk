@@ -57,7 +57,7 @@ function servingLocalEngines(): localEngineContracts.EngineServed[] uses files, 
   return served
 }
 
-function routedAuthFamily(hasServingEngine: bool): string | null uses files, shell, secrets {
+function routedAuthFamily(hasServingEngine: bool): string | null uses files, shell, secrets, clock {
   if (engineModel.getUserSpecifiedModelSetting() == null) {
     const decision = computedDefault.computedDefault()
     if (decision.provider != null) {
