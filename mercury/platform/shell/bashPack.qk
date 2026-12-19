@@ -14,7 +14,13 @@ const HEX64 = regex.compile("^[0-9a-f]{64}$", "")
 
 const CARRIED_BINARY = carried("vendor/bash/{target}/bash.zst", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
 
-const CARRIED_MANIFEST = carried("vendor/bash/{target}/.vendor-manifest.json", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
+const CARRIED_MANIFEST = carried("vendor/bash/{target}/.vendor-manifest.json", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64 windows-x86-64 windows-arm64")
+
+const CARRIED_TREE = carried("vendor/bash/windows/msys2.zip", "windows-x86-64 windows-arm64")
+
+const TREE_ENTRY_BYTES = 67108864
+
+const TREE_TOTAL_BYTES = 268435456
 
 const CARRIED_COPYING = carried("vendor/bash/{target}/COPYING", "macos-arm64 macos-x86-64 linux-x86-64 linux-arm64")
 
@@ -143,9 +149,8 @@ function unavailable(note: string): BashPackResolution {
 }
 
 function laidOut(platform: string): BashPackResolution uses files, shell {
-  const packed = CARRIED_BINARY
   const manifestText = CARRIED_MANIFEST
-  if (packed == null || manifestText == null) {
+  if (manifestText == null) {
     return unavailable(`no bash pack for ${platform}: this build carries none`)
   }
   const manifest = json.parse<BashPackManifest>(manifestText) catch {
@@ -160,18 +165,37 @@ function laidOut(platform: string): BashPackResolution uses files, shell {
   if (ready.state == "ok") {
     return { state: "ok", dir, binaryPath: ready.binaryPath, note: "", manifest: ready.manifest }
   }
-  const binary = zstd.decompress(packed) catch {
-    return unavailable(`no bash pack for ${platform}: the carried bash does not unpack`)
-  }
   try {
     folders.make(dir) catch {}
-    files.write(`${dir}/COPYING`, CARRIED_COPYING ?? "")
-    files.write(`${dir}/SOURCE`, CARRIED_SOURCE ?? "")
-    const musl = CARRIED_MUSL
-    if (musl != null) {
-      files.write(`${dir}/LICENSE.musl`, musl)
+    if (manifest.source == "msys2-packages") {
+      const tree = CARRIED_TREE
+      if (tree == null) {
+        return unavailable(`no bash pack for ${platform}: this build carries none`)
+      }
+      const entries = zip.unzipEntries(tree, { maxEntryBytes: TREE_ENTRY_BYTES, maxTotalBytes: TREE_TOTAL_BYTES }) catch (e: zip.ZipRefused) {
+        return unavailable(`no bash pack for ${platform}: ${e.message}`)
+      }
+      for (const entry of entries) {
+        const path = paths.join(filesPath.style(), dir, entry.name)
+        folders.make(paths.dirname(filesPath.style(), path)) catch {}
+        files.write(path, entry.bytes)
+      }
+    } else {
+      const packed = CARRIED_BINARY
+      if (packed == null) {
+        return unavailable(`no bash pack for ${platform}: this build carries none`)
+      }
+      const binary = zstd.decompress(packed) catch {
+        return unavailable(`no bash pack for ${platform}: the carried bash does not unpack`)
+      }
+      files.write(`${dir}/COPYING`, CARRIED_COPYING ?? "")
+      files.write(`${dir}/SOURCE`, CARRIED_SOURCE ?? "")
+      const musl = CARRIED_MUSL
+      if (musl != null) {
+        files.write(`${dir}/LICENSE.musl`, musl)
+      }
+      files.writeProgram(`${dir}/${manifest.binary}`, binary.bytes())
     }
-    files.writeProgram(`${dir}/${manifest.binary}`, binary.bytes())
     files.write(`${dir}/${BASH_PACK_MANIFEST_FILE}`, manifestText)
   } catch (e: files.NotFound | files.Denied) {
     return unavailable(`no bash pack for ${platform}: ${e.path} could not be written`)
