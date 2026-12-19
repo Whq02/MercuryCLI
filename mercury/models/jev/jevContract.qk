@@ -127,7 +127,11 @@ function jevWaitLabel(ms: int): string {
 }
 
 function jevClockLabel(at: int): string uses files, shell {
-  const c = dates.civil(localtime.local(localtime.load(), at))
+  return jevClockLabelIn(localtime.load(), at)
+}
+
+function jevClockLabelIn(zone: localtime.Zone, at: int): string {
+  const c = dates.civil(localtime.local(zone, at))
   if (c == null) {
     return "--:--"
   }

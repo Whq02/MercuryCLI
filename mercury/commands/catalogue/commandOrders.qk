@@ -6,6 +6,10 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order.startsWith(keysCommand.ORDER)) return keysCommand.obey(order.slice(keysCommand.ORDER.length))
   if (order.startsWith(SubModelPicker.ORDER)) return submodelsCommand.obey(order.slice(SubModelPicker.ORDER.length), chatting)
   if (order == Config.ORDER) return Config.obey()
+  if (order.startsWith(Jev.ORDER)) {
+    jevCommand.obey(order.slice(Jev.ORDER.length))
+    return "done"
+  }
   if (order == exitCommand.ORDER) return exitCommand.quit()
   if (order == SurfaceRouter.HOP) return "close"
   if (order == exitCommand.ASK) return exitCommand.call()

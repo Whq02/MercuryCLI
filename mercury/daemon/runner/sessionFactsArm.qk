@@ -49,7 +49,14 @@ function usageFacts(history: dialog.Turn[], model: string): json.Value uses file
       out.set(`${family}Window`, valueOf(json.stringify(window)))
     }
   }
+  out.set("jev", jevFacts(now))
   return { kind: "map", map: out }
+}
+
+function jevFacts(now: int): json.Value uses files, shell, secrets {
+  const settings = jevSetting.readJevSettings()
+  const ledger = jevLedger.jevLedgerSnapshot(now, settings.road)
+  return valueOf(json.stringify(jevSessionFacts.jevFactsOf(ledger, jevStatus.resolveJevStatus(settings, jevKey.jevKeyRead(settings.road), ledger, now, null))))
 }
 
 function missionFacts(): json.Value uses files, shell, random, clock {

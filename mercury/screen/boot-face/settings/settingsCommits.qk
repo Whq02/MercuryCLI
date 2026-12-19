@@ -31,7 +31,7 @@ function commitMotionOf(mut ctx: settingsContext.SettingsContext, next: string):
 }
 
 function commitJevOf(mut ctx: settingsContext.SettingsContext, next: bool, now: int): string uses files, shell, clock, secrets {
-  const settings = jevSetting.setJevEnabled(next)
+  const settings = jevSetting.setJevEnabled(next, null)
   ctx.jevSettings = jevSetting.readJevSettings()
   ctx.jevDetailLines = settingsDetailLines.jevBootDetailLines(now)
   const words = jevSetting.jevReceiptWords(settings)

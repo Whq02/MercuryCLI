@@ -73,6 +73,27 @@ function jevStatus(now: int, agentId: string | null): jevContract.JevStatus uses
   return resolveJevStatus(settings, jevKey.jevKeyPresence(settings.road), jevLedger.jevLedgerSnapshot(now, settings.road), now, agentId)
 }
 
+function jevStatusHeadwords(kind: jevContract.JevStatusKind): string {
+  return match (kind) {
+    "ready" => "ready",
+    "off" => "off",
+    "no-key" => "no key",
+    "invalid-key" => "invalid key",
+    "allowance-hit" => "allowance hit",
+    "pace-hit" => "pace hit",
+    "ceiling-hit" => "request ceiling hit",
+    "subagent-budget-hit" => "crewmate budget hit",
+    "subagent-pace-hit" => "crewmate pace hit",
+    "rate-limited" => "rate limited by the provider",
+    "provider-down" => "provider down",
+    "provider-credit" => "provider refused for credit",
+    "provider-refused" => "provider refused",
+    "in-flight-budget" => "in-flight budget wait",
+    "key-limit" => "key spend limit used up",
+    "model-not-served" => "model not served"
+  }
+}
+
 function jevStatusLine(status: jevContract.JevStatus): string {
   return `JEV ${status.words}`
 }

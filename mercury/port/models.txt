@@ -313,8 +313,8 @@ src/models/roads/anthropic/stream-core/nonStreaming.ts -> mercury/engine/request
 src/models/jev/jevContract.ts -> mercury/models/jev/jevContract.qk (the request and answer shapes live beside their one reader, jevClient.qk)
 src/models/jev/jevLedgerState.ts -> mercury/models/jev/jevLedgerState.qk
 src/models/jev/jevLedger.ts -> mercury/models/jev/jevLedger.qk
-src/models/jev/jevKey.ts -> mercury/models/jev/jevKey.qk (presence and words over the secrets door; storing a key waits for /jev)
-src/models/jev/jevSetting.ts -> mercury/models/jev/jevSetting.qk (read, the on/off switch, words and the menu row; road, allowance, pace and ceiling setters wait for /jev)
+src/models/jev/jevKey.ts -> mercury/models/jev/jevKey.qk (presence, the stored key and words over the secrets door; a store that cannot be read reads as no key)
+src/models/jev/jevSetting.ts -> mercury/models/jev/jevSetting.qk (a refused value fails Refused with today's words)
 src/models/jev/jevStatus.ts -> mercury/models/jev/jevStatus.qk (the crewmate is the asking seat)
 src/models/roads/toolCallGate.ts -> mercury/models/roads/toolCallGate.qk (the refusal words whole; gateToolCalls and repairToolInput wait for the zod-shaped tool schemas, a call's input being checked by tools.invoke here; settleMemoryWriteRefusals waits for the run's held memory writes)
 src/models/roads/anthropic/stream-core/watchStream.ts -> mercury/transport/driver.qk (the three waits: first byte, silent after headers, idle; the reply that stands after its last item is wires/anthropic.stands)

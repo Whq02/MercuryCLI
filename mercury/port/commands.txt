@@ -55,7 +55,7 @@ src/commands/hooks/index.ts -> mercury/commands/catalogue/commandList.qk (folded
 src/commands/imagesetup/imagesetup.tsx -> mercury/commands/imagesetup/ImageSetupDialog.qk (with imagesetupCommand.qk; t test image is NotYet inside: it waits for a permission card asked from a popup)
 src/commands/imagesetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/jev/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/jev/jev.tsx -> mercury/commands/jev/jevCommand.qk (NotYet inside)
+src/commands/jev/jev.tsx -> mercury/commands/jev/jevCommand.qk (the card is a pop-up body, screen/settings/Jev.qk; its acts run as "jev:" orders)
 src/commands/keysetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/keysetup/keysetup.tsx -> mercury/commands/keysetup/keysetupCommand.qk
 src/commands/kill/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

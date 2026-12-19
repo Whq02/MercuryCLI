@@ -56,24 +56,106 @@ function readJevSettings(): JevSettings uses files, shell {
   return jevSettingsFromStored(globalConfig.getGlobalConfig().jev ?? null)
 }
 
-function setJevEnabled(next: bool): JevSettings uses files, shell, clock {
+failure Refused { words: string }
+
+function storedJev(): Map<string, json.Value> uses files, shell {
   const current = globalConfig.getGlobalConfigRaw().get("jev")
-  let stored: Map<string, json.Value> = current != null && current.kind == "map" ? current.map : new Map()
-  if (next) {
-    stored.set("enabled", true)
-  } else {
-    stored.delete("enabled")
+  return current != null && current.kind == "map" ? current.map : new Map()
+}
+
+function decimal(value: float): json.Value {
+  return value == Math.floor(value) ? { kind: "int", int: Math.trunc(value) } : { kind: "decimal", literal: `${value}` }
+}
+
+function writeJev(next: Map<string, json.Value>): JevSettings uses files, shell, clock {
+  let trimmed: Map<string, json.Value> = new Map()
+  const enabled = next.get("enabled")
+  if (enabled != null && enabled.kind == "bool" && enabled.bool) {
+    trimmed.set("enabled", true)
+  }
+  if (wirecore.text(entryCodec.value(next), "road") == "openrouter") {
+    trimmed.set("road", "openrouter")
+  }
+  for (const name of ["allowanceUsd", "openrouterAllowanceUsd"]) {
+    const usd = money(next.get(name) ?? null)
+    if (usd != null && usd != JEV_DEFAULT_ALLOWANCE_USD) {
+      trimmed.set(name, decimal(usd))
+    }
+  }
+  const pace = count(next.get("pacePerMinute") ?? null)
+  if (pace != null && pace != JEV_DEFAULT_PACE_PER_MINUTE) {
+    trimmed.set("pacePerMinute", pace)
+  }
+  const ceiling = count(next.get("requestCeiling") ?? null)
+  if (ceiling != null) {
+    trimmed.set("requestCeiling", ceiling)
+  }
+  const subagents = next.get("subagents")
+  if (subagents != null && subagents.kind == "bool" && !subagents.bool) {
+    trimmed.set("subagents", false)
   }
   globalConfig.updateGlobalConfig(config => {
     let rest = config
-    if (stored.size == 0) {
+    if (trimmed.size == 0) {
       rest.delete("jev")
     } else {
-      rest.set("jev", entryCodec.value(stored))
+      rest.set("jev", entryCodec.value(trimmed))
     }
     return rest
   })
-  return jevSettingsFromStored(entryCodec.value(stored))
+  return jevSettingsFromStored(entryCodec.value(trimmed))
+}
+
+function setJevEnabled(next: bool, road: jevContract.JevRoad | null): JevSettings uses files, shell, clock {
+  let stored = storedJev()
+  stored.set("enabled", next)
+  if (road != null) {
+    stored.set("road", road)
+  }
+  return writeJev(stored)
+}
+
+function setJevRoad(road: jevContract.JevRoad): JevSettings uses files, shell, clock {
+  let stored = storedJev()
+  stored.set("road", road)
+  return writeJev(stored)
+}
+
+function setJevAllowanceUsd(next: float, typed: string): JevSettings uses files, shell, clock fails Refused {
+  if (!(next > 0.0)) {
+    fail Refused { words: `the JEV session allowance is a positive dollar amount, not ${typed}` }
+  }
+  let stored = storedJev()
+  stored.set(wirecore.text(entryCodec.value(stored), "road") == "openrouter" ? "openrouterAllowanceUsd" : "allowanceUsd", decimal(next))
+  return writeJev(stored)
+}
+
+function setJevPacePerMinute(next: int | null, typed: string): JevSettings uses files, shell, clock fails Refused {
+  if (next == null || next < 1) {
+    fail Refused { words: `the JEV pace is a whole number of requests a minute (1 or more), not ${typed}` }
+  }
+  let stored = storedJev()
+  stored.set("pacePerMinute", next)
+  return writeJev(stored)
+}
+
+function setJevRequestCeiling(next: int | null, typed: string): JevSettings uses files, shell, clock fails Refused {
+  let stored = storedJev()
+  if (typed == "off") {
+    stored.delete("requestCeiling")
+    return writeJev(stored)
+  }
+  if (next == null || next < 1) {
+    fail Refused { words: `the JEV request ceiling is a whole number of requests (1 or more) or off, not ${typed}` }
+  }
+  stored.set("requestCeiling", next)
+  return writeJev(stored)
+}
+
+function setJevSubagents(next: bool): JevSettings uses files, shell, clock {
+  let stored = storedJev()
+  stored.set("subagents", next)
+  return writeJev(stored)
 }
 
 function jevValueWords(settings: JevSettings): string {

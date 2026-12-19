@@ -22,6 +22,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
     case "samples": return SamplesListView.body(geometry, state.now)
     case "feedback": return BugReport.body(state, geometry)
     case "copyedit": return CopyeditPanel.body(geometry)
+    case "jev": return Jev.body(geometry, state.zone)
   }
   return { rows: [] }
 }
@@ -51,6 +52,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     case "samples": return SamplesListView.press(request, key)
     case "feedback": return BugReport.press(request, state, geometry, key)
     case "copyedit": return CopyeditPanel.press(key)
+    case "jev": return Jev.press(request, state, geometry, key)
   }
   return { position: request.position }
 }

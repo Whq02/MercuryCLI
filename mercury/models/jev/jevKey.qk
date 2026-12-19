@@ -15,6 +15,25 @@ door function jevKeyPresence(road: jevContract.JevRoad): JevKeyPresence uses sec
   return secrets.get("typesafe") != null ? { present: true, source: "stored" } : { present: false, source: "" }
 }
 
+function jevKeyRead(road: jevContract.JevRoad): JevKeyPresence uses secrets {
+  return jevKeyPresence(road) catch {
+    return { present: false, source: "" }
+  }
+}
+
+door function jevKeyFromEnv(): bool uses secrets {
+  return (secrets.env(JEV_KEY_ENV) ?? "").trim() != ""
+}
+
+door function storeJevApiKey(key: string | null) uses secrets {
+  if (key == null) {
+    secrets.remove("typesafe")
+  } else {
+    secrets.set("typesafe", key)
+  }
+  jevLedger.noteJevKeyChanged("official")
+}
+
 function jevKeySourceWords(presence: JevKeyPresence, road: jevContract.JevRoad): string {
   if (!presence.present) {
     return road == "openrouter" ? "no key \u{2014} sign in or paste an OpenRouter key at /logins" : "no key"

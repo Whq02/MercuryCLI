@@ -48,11 +48,15 @@ function knownKind(kind: string): jevContract.JevStatusKind | null {
 }
 
 function jevSessionFacts(): JevSessionFacts uses files, shell {
+  return jevSessionFactsOn(jevSetting.readJevSettings().road)
+}
+
+function jevSessionFactsOn(road: jevContract.JevRoad): JevSessionFacts {
   if (!focusedConnector.hasFocusedSession()) {
     return { state: "no-session" }
   }
   const facts = focusedConnector.usage().jev
-  if (facts == null || (facts?.road ?? "official") != jevSetting.readJevSettings().road) {
+  if (facts == null || (facts?.road ?? "official") != road) {
     return { state: "unknown" }
   }
   if (knownKind(facts.status.kind) == null) {
