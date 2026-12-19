@@ -1,4 +1,4 @@
-function provisionOp(run: browserOps.OpRun): browserOps.OpDone uses files, shell, network fails failures.Failed {
+function provisionOp(run: browserOps.OpRun): browserOps.OpDone uses files, shell, network, clock fails failures.Failed {
   const installed = browserInstall.installManagedBrowser(run.input.buildId ?? browserInstall.planBrowserInstall(null).buildId)
   return { result: browserActionText.provisioned(installed.buildId, page.bytesMegabytes(installed.sizeBytes), installed.executablePath), outcome: "succeeded" }
 }

@@ -181,54 +181,35 @@ function removeIfEmptyDir(dir: string) uses files {
   }
 }
 
-function download(url: string, archivePath: string) uses files, shell fails failures.Failed {
-  const quotedUrl = owners.shellQuoted(url)
-  const quotedPath = owners.shellQuoted(archivePath)
-  const windows = files.system() == "windows"
-  const got = shell.run(windows ? `curl.exe -sSL -o ${quotedPath} -w "%{http_code}" ${quotedUrl}` : `curl -sSL -o ${quotedPath} -w '%{http_code}' ${quotedUrl}`)
-  const status = parseInt(got.stdout.trim()) ?? 0
-  if (got.code == 0 && status == 200) {
-    return
-  }
-  browserTransfers.removeQuietly(archivePath)
-  if (got.code == 0) {
-    fail failures.Failed { message: browserDriverText.downloadStatus(status, url) }
-  }
-  if (got.code == 6) {
+function download(url: string, archivePath: string) uses files, network fails failures.Failed {
+  try {
+    const got = network.download(url, archivePath, pinnedDownload.PINNED_DOWNLOAD_DEADLINE_MS, 0xffffffff)
+    if (got.status != 200 || !got.whole) {
+      fail failures.Failed { message: browserDriverText.downloadStatus(got.status, url) }
+    }
+  } catch (e: network.Unreachable) {
     const host = owners.parseUrl(url)
     fail failures.Failed { message: browserDriverText.notFoundHost(host == null ? url : host.host) }
+  } catch (e: network.TimedOut | network.Untrusted | network.Closed | files.NotFound | files.Denied) {
+    fail failures.Failed { message: webResultText.raw(`${e}`) }
   }
-  fail failures.Failed { message: got.stderr.trim() == "" ? browserDriverText.downloadStatus(status, url) : webResultText.raw(got.stderr.trim()) }
 }
 
-function unpackArchive(archivePath: string, folderPath: string) uses files, shell fails failures.Failed {
-  folders.make(folderPath) catch {}
-  const archive = owners.shellQuoted(archivePath)
-  const into = owners.shellQuoted(folderPath)
-  if (files.system() != "windows") {
-    const got = shell.run(`unzip -o ${archive} -d ${into}`)
-    if (got.code == 127) {
-      fail failures.Failed { message: browserDriverResultWords.NO_ARCHIVER }
+function unpackArchive(archivePath: string, folderPath: string, executable: string) uses files, shell, clock fails failures.Failed {
+  const stage = `${folderPath}.incoming-${shell.self()}-${clock.now()}`
+  try {
+    zip.extractTree(files.read(archivePath), stage, { maxEntryBytes: 0xffffffff, maxTotalBytes: 0xffffffff })
+    const path = paths.join(filesPath.style(), stage, executable)
+    if (files.stat(path).kind != "file") {
+      fail zip.ZipRefused { message: `Missing browser executable: ${executable}` }
     }
-    if (got.code != 0) {
-      fail failures.Failed { message: browserDriverText.extractionFailed(got.stderr.trim() == "" ? prompts.browserCommandFailed(`unzip -o ${archivePath} -d ${folderPath}`) : got.stderr) }
-    }
-    return
-  }
-  const root = shell.env("SystemRoot") ?? shell.env("SYSTEMROOT") ?? "C:\\Windows"
-  if (shell.run(`${owners.shellQuoted(`${root}\\System32\\tar.exe`)} -xf ${archive} -C ${into}`).code == 0) {
-    return
-  }
-  const expand = `-NoProfile -NonInteractive -Command "& { Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force }" ${archive} ${into}`
-  if (shell.run(`powershell.exe ${expand}`).code == 0) {
-    return
-  }
-  const last = shell.run(`pwsh.exe ${expand}`)
-  if (last.code == 9009) {
-    fail failures.Failed { message: browserDriverResultWords.NO_ARCHIVER }
-  }
-  if (last.code != 0) {
-    fail failures.Failed { message: browserDriverText.extractionFailed(last.stderr.trim()) }
+    files.rename(stage, folderPath)
+  } catch (e: zip.ZipRefused) {
+    folders.remove(stage) catch {}
+    fail failures.Failed { message: browserDriverText.extractionFailed(e.message) }
+  } catch (e: files.NotFound | files.Denied) {
+    folders.remove(stage) catch {}
+    fail failures.Failed { message: browserDriverText.extractionFailed(`${e}`) }
   }
 }
 
@@ -243,7 +224,7 @@ function runSetup(platform: string, executablePath: string) uses files, shell {
   shell.run(`${owners.shellQuoted(`${dir}\\setup.exe`)} --configure-browser-in-directory=${owners.shellQuoted(dir)}`)
 }
 
-function install(platform: string, buildId: string, cacheDir: string, buildDir: string, executablePath: string) uses files, shell fails failures.Failed {
+function install(platform: string, buildId: string, cacheDir: string, buildDir: string, executablePath: string) uses files, shell, network, clock fails failures.Failed {
   const sep = browserResolver.separator()
   const browserRoot = `${cacheDir}${sep}chrome`
   const url = downloadUrl(platform, buildId)
@@ -260,7 +241,7 @@ function install(platform: string, buildId: string, cacheDir: string, buildDir: 
     if (!folders.exists(archivePath)) {
       download(url, archivePath)
     }
-    unpackArchive(archivePath, buildDir)
+    unpackArchive(archivePath, buildDir, relativeExecutablePath(platform, buildId))
     runSetup(platform, executablePath)
   } catch (e: failures.Failed) {
     browserTransfers.removeQuietly(archivePath)
@@ -269,7 +250,7 @@ function install(platform: string, buildId: string, cacheDir: string, buildDir: 
   browserTransfers.removeQuietly(archivePath)
 }
 
-function installManagedBrowser(buildId: string): InstallResult uses files, shell fails failures.Failed {
+function installManagedBrowser(buildId: string): InstallResult uses files, shell, network, clock fails failures.Failed {
   const platform = requirePlatform()
   const cacheDir = browserResolver.browserCacheDir()
   const sep = browserResolver.separator()
@@ -283,7 +264,7 @@ function installManagedBrowser(buildId: string): InstallResult uses files, shell
     install(platform, buildId, cacheDir, buildDir, executablePath)
   } catch (e: failures.Failed) {
     removeIfEmptyDir(buildDir)
-    fail failures.Failed { message: browserLibraries.installFailure(e.message) }
+    fail e
   }
   let sizeBytes = -1
   for (const m of browserResolver.listManagedBrowsers()) {
