@@ -34,7 +34,8 @@ function MercuryHome(state: AppStateStore.AppState, width: int, columns: int, ro
       out.push(" " + row)
     }
   } else {
-    out.push(" " + color.paint(glyphs.GLYPH.spark, tok.accent) + " " + assets.Wordmark(""))
+    const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused), reducedMotion: state.motion.reducedMotionSetting, typing: typingActivity.isTypingActive(state.composer.typedAt, state.now), now: state.now }
+    out.push(" " + LiveGlyphs.TwinkleSpark(tok.accent, true, g) + " " + assets.Wordmark(""))
   }
   const gate = state.homeFacts.signIn
   if (gate.state != "ok") {
