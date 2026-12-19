@@ -14,7 +14,7 @@ function offer(mut actions: json.Value[], only: string, kind: string, title: str
 }
 
 function list(mut w: lspServerManager.World, path: string, source: string, range: workspaceEditApply.Range, only: string): Choices uses files, shell, network, clock fails lspServerManager.LspError {
-  const t = tsNative.read(path, source)
+  const t = tsNative.forFile(w, path, source)
   const a = workspaceEditApply.offsetIn(source, t.lines, range.start)
   const b = workspaceEditApply.offsetIn(source, t.lines, range.end)
   const token = tsNative.covering(t, a, a)

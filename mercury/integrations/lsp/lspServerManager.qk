@@ -45,6 +45,7 @@ type Revalidation = { checked: int, resynced: string[], closed: string[], failed
 type Answer = { claimed: bool, value: json.Value }
 
 type World = {
+  compiler: tsNative.Session | null,
   servers: Server[],
   extensionToServers: Map<string, string[]>,
   documents: Map<string, Map<string, Tracking>>,
@@ -67,6 +68,7 @@ type World = {
 
 function world(cwd: string): World {
   return {
+    compiler: null,
     servers: [],
     extensionToServers: new Map(),
     documents: new Map(),
@@ -507,6 +509,7 @@ function revalidateOpenDocuments(mut w: World): Revalidation uses files, shell, 
 type ServerStop = { name: string, stop: lspClient.StopResult | null }
 
 function shutdown(mut w: World): ServerStop[] uses files, shell, network, clock {
+  tsNative.stop(w)
   let stopped: ServerStop[] = []
   for (let i = 0; i < w.servers.length; i += 1) {
     if (w.servers[i].state != "stopped") {

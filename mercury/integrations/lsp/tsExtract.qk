@@ -348,7 +348,7 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
       if (returnType != 0) {
         let value = tsNative.code(t, returnType)
         if (!t.nodes[returnType].kind.endsWith("Keyword")) {
-          const context = tsNative.contextualType(t, target.first)
+          const context = tsNative.contextualType(w, t, target.first)
           if (context != "") value = context
         }
         if (value != "void" && !value.startsWith("asserts ") && !value.includes(" is ")) annotation = `: ${value}`

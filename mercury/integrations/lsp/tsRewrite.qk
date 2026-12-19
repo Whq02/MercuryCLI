@@ -197,7 +197,7 @@ function projectEdits(mut w: lspServerManager.World, t: tsNative.Source, i: int,
       const raw = files.read(path) catch {
         return opsPrepare.refusedPrepare(prompts.lspNoAccess("open", path))
       }
-      source = tsNative.read(path, raw)
+      source = tsNative.forFile(w, path, raw)
     }
     let handled: Set<int> = new Set()
     for (const loc of links) {

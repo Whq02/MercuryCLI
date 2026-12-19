@@ -347,6 +347,7 @@ function body(mut session: tsNative.Session, t: tsNative.Source, i: int, mustExp
   if (fresh && (n.kind == "FunctionDeclaration" || n.kind == "VariableStatement" && !raw.includes("\n"))) {
     const file = tsNative.request(session, "createSourceFile", `{"fileName":${json.stringify(target)},"sourceText":${json.stringify(raw)},"options":{}}`)
     const printed = tsNative.request(session, "printNode", `{"data":${json.stringify(wirecore.text(file, "data"))},"preserveSourceNewlines":false,"neverAsciiEscape":true}`)
+    tsNative.release(session, tsNative.sourceData(file))
     if (printed != null && printed.kind == "string") {
       let lines: string[] = []
       for (const line of printed.trim().split("\n")) {
@@ -426,12 +427,12 @@ function prepare(mut w: lspServerManager.World, env: opsTypes.OpEnv, text: strin
   checkTarget(env.absolutePath, target) catch (e: lspServerManager.LspError) {
     return opsPrepare.refusedPrepare(e.message)
   }
-  let session = tsNative.open(env.cwd)
+  let session = tsNative.take(w)
   const result = plan(w, session, env, text, target) catch (e: lspServerManager.LspError) {
     rpcChild.close(session.channel)
     if (e.aborted) fail e
     return opsPrepare.refusedPrepare(e.message)
   }
-  rpcChild.close(session.channel)
+  w.compiler = session
   return result
 }

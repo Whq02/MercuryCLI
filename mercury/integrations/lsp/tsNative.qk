@@ -1,4 +1,4 @@
-type Session = { channel: rpcChild.Channel, id: int }
+type Session = { channel: rpcChild.Channel, id: int, confined: bool, retained: bool, recent: Source | null }
 type Node = { index: int, kind: string, field: string, pos: int, start: int, end: int, parent: int, children: int[], flags: int, after: int }
 type Source = { path: string, text: string, lines: int[], nodes: Node[] }
 type Slot = { node: int, list: bool, field: string, remaining: int }
@@ -7,9 +7,9 @@ function open(cwd: string): Session uses files, shell, network, clock fails lspS
   const command = optionalAdapters.ensureCarried("typescript") catch (e: optionalAdapters.AdapterInstall) {
     fail lspServerManager.failure(e.message)
   }
-  let s: Session = { channel: rpcChild.closed("length"), id: 0 }
+  const confined = toolExecution.confined()
+  let s: Session = { channel: rpcChild.closed("length"), id: 0, confined, retained: false, recent: null }
   try {
-    const confined = toolExecution.confined()
     s.channel.child = shell.start([command, "--api", "-async"], { cwd, confine: confined })
     s.channel.ended = false
     request(s, "initialize", "null")
@@ -20,6 +20,35 @@ function open(cwd: string): Session uses files, shell, network, clock fails lspS
     fail e
   }
   return s
+}
+
+function stop(mut w: lspServerManager.World) uses shell, network {
+  let s = w.compiler
+  w.compiler = null
+  if (s != null) rpcChild.close(s.channel)
+}
+
+function take(mut w: lspServerManager.World): Session uses files, shell, network, clock fails lspServerManager.LspError {
+  const held = w.compiler
+  if (held != null && !held.channel.ended && held.confined == toolExecution.confined()) {
+    w.compiler = null
+    return held
+  }
+  stop(w)
+  let s = open(w.cwd)
+  s.retained = true
+  return s
+}
+
+function forFile(mut w: lspServerManager.World, path: string, text: string): Source uses files, shell, network, clock fails lspServerManager.LspError {
+  let s = take(w)
+  const source = parse(s, path, text) catch (e: lspServerManager.LspError) {
+    rpcChild.close(s.channel)
+    fail e
+  }
+  s.recent = source
+  w.compiler = s
+  return source
 }
 
 function request(mut s: Session, method: string, params: string): json.Value uses shell, network, clock fails lspServerManager.LspError {
@@ -43,8 +72,17 @@ function request(mut s: Session, method: string, params: string): json.Value use
 }
 
 function parse(mut s: Session, path: string, text: string): Source uses shell, network, clock fails lspServerManager.LspError {
+  const prior = s.recent
+  if (prior != null && prior.path == path && prior.text == text) return prior
   const reply = request(s, "createSourceFile", `{"fileName":${json.stringify(path)},"sourceText":${json.stringify(text)},"options":{}}`)
-  return decode(path, text, sourceData(reply))
+  const bytes = sourceData(reply)
+  if (s.retained) release(s, bytes)
+  return decode(path, text, bytes)
+}
+
+function release(mut s: Session, bytes: int[]) uses shell, network, clock fails lspServerManager.LspError {
+  const lease = word(bytes, 52) | word(bytes, 56) << 32
+  if (lease > 0) request(s, "releaseSourceFile", `{"lease":${lease}}`)
 }
 
 function sourceData(reply: json.Value): int[] fails lspServerManager.LspError {
@@ -227,13 +265,13 @@ function displayKind(kind: string): string {
   }
 }
 
-function contextualType(t: Source, i: int): string uses files, shell, network, clock fails lspServerManager.LspError {
-  let session = open(paths.dirname(filesPath.style(), t.path))
+function contextualType(mut w: lspServerManager.World, t: Source, i: int): string uses files, shell, network, clock fails lspServerManager.LspError {
+  let session = take(w)
   const text = contextIn(session, t, i) catch (e: lspServerManager.LspError) {
     rpcChild.close(session.channel)
     fail e
   }
-  rpcChild.close(session.channel)
+  w.compiler = session
   return text
 }
 
@@ -252,7 +290,7 @@ function contextIn(mut s: Session, t: Source, i: int): string uses shell, networ
   const id = word(binary, 44) | word(binary, 48) << 32
   const location = `"location":"${t.nodes[i].index}.#${id}"`
   const context = request(s, "getContextualType", `{${key},${location}}`)
-  if (context == null) return ""
-  const display = request(s, "typeToString", `{${key},${location},"type":${wirecore.number(context, "id")},"flags":1}`)
+  const display: json.Value = context == null ? null : request(s, "typeToString", `{${key},${location},"type":${wirecore.number(context, "id")},"flags":1}`)
+  request(s, "release", `{"snapshot":${snapshot}}`)
   return display != null && display.kind == "string" ? display : ""
 }

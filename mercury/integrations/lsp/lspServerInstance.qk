@@ -135,6 +135,7 @@ function initialize(mut w: lspServerManager.World, i: int, params: string, start
 }
 
 function stop(mut w: lspServerManager.World, i: int): lspClient.StopResult | null uses files, shell, network, clock {
+  if (w.servers[i].name == builtinServers.MERCURY_TS_SERVER_NAME) tsNative.stop(w)
   if (w.servers[i].state == "stopped") {
     return null
   }
