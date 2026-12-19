@@ -183,6 +183,54 @@ function frames(mut t: schema.Tree, b: schema.Table) {
   }
 }
 
+function freshToken(t: schema.Tree, id: int, path: int[]): bool {
+  if (id < 0) {
+    return false
+  }
+  if (t.nodes[id].tag == tag.TERNARY) {
+    return freshToken(t, t.nodes[id].kids[1], path) && freshToken(t, t.nodes[id].kids[2], path)
+  }
+  if (t.nodes[id].tag != tag.CALL) {
+    return false
+  }
+  if (t.nodes[id].target == "#jobs.kept") {
+    return true
+  }
+  const fn = t.nodes[id].ref
+  if (fn < 0 || t.nodes[fn].tag != tag.FN || t.nodes[fn].ty != typekey.INT) {
+    return false
+  }
+  let next: int[] = []
+  for (const prior of path) {
+    if (prior == fn) {
+      return false
+    }
+    next.push(prior)
+  }
+  next.push(fn)
+  return tokenReturns(t, t.nodes[fn].kids[3], next) == VALUE
+}
+
+function tokenReturns(t: schema.Tree, id: int, path: int[]): int {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW || t.nodes[id].tag == tag.FN) {
+    return NONE
+  }
+  if (t.nodes[id].tag == tag.RETURN_STMT) {
+    return freshToken(t, t.nodes[id].kids[0], path) ? VALUE : MIXED
+  }
+  let result = NONE
+  for (const child of t.nodes[id].kids) {
+    const found = tokenReturns(t, child, path)
+    if (found == MIXED) {
+      return MIXED
+    }
+    if (found == VALUE) {
+      result = VALUE
+    }
+  }
+  return result
+}
+
 function unshare(mut functions: schema.Piece[]) {
   for (let i = 0; i < functions.length; i += 1) {
     const count = functions[i].ops.length
