@@ -316,13 +316,13 @@ src/platform/declarations/asset-modules.d.ts -> not needed: a TypeScript module 
 src/platform/declarations/build-globals.d.ts -> not needed: a TypeScript module declaration
 src/platform/declarations/missing-modules.d.ts -> not needed: a TypeScript module declaration
 src/platform/declarations/untyped-deps.d.ts -> not needed: a TypeScript module declaration
-src/platform/native/bindings.d.ts -> not needed: the native addon pack's declarations; the program is one binary and reaches the system through its doors
-src/platform/native/exports.ts -> not needed: the native addon pack's exports, as bindings.d.ts
-src/platform/native/loader.ts -> not needed: loads the native addon pack, as bindings.d.ts
-src/platform/native/pack.ts -> not needed: lays out the native addon pack, as bindings.d.ts
-src/platform/native/resolve.ts -> not needed: finds the native addon pack, as bindings.d.ts
-src/platform/native/open.ts -> not needed: the native addon pack's file opener, as bindings.d.ts
-src/platform/native/cpuFloor.ts -> not needed: the CPU feature floor of the native addon pack; the build names its targets
+src/platform/native/bindings.d.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/exports.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/loader.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/pack.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/resolve.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/open.ts -> mercury/platform/native/nativeLoader.qk (pinned Node-API packs, isolated workers)
+src/platform/native/cpuFloor.ts -> mercury/integrations/voice/transcriberEngine.qk (probe the addon in a separate process)
 src/platform/archive/vendorPack.ts -> not needed: today's packed vendor archive; vendor files are carried in the binary (carried) and laid out where they run
 src/platform/archive/unpackedVendor.ts -> not needed: as vendorPack.ts
 src/platform/environment/bundledMode.ts -> not needed: tells node's bundle from a source checkout
