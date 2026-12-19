@@ -48,6 +48,11 @@ function front(target: schema.Target): int {
 }
 
 function build(program: schema.Program, chosen: schema.Target): schema.Image {
+  let object = relink.empty(false, 0)
+  return assemble(program, chosen, object)
+}
+
+function assemble(program: schema.Program, chosen: schema.Target, mut object: relink.ObjectFile): schema.Image {
   let writes: elf.Span[] = []
   let status: int | null = null
   if (chosen.format != "macho" && !chosen.debug) { status = elf.direct(program, writes) }
@@ -58,6 +63,7 @@ function build(program: schema.Program, chosen: schema.Target): schema.Image {
     target.start += elf.loader(program) ? 280 : callbackAbi.present(program) ? 56 : 0
   }
   let a = assembly.begin(program, front(target), target.debug)
+  a.trace = relink.trace(object.active && status == null && !target.debug, object.stamp)
   if (status != null) {
     elf.stream(a, target, writes, status)
   } else if (target.chip == "arm64") {
@@ -70,6 +76,11 @@ function build(program: schema.Program, chosen: schema.Target): schema.Image {
   if (a.error != "") {
     return { words: [], size: 0, error: a.error }
   }
+  if (a.trace.active) { relink.capture(object, a, program.scheduled, target, plan) }
+  return finish(a, target, plan, status != null)
+}
+
+function finish(mut a: schema.Code, target: schema.Target, plan: pe.Plan | null, direct: bool): schema.Image {
   if (target.format == "macho") {
     return macho.write(a, target)
   }
@@ -77,7 +88,7 @@ function build(program: schema.Program, chosen: schema.Target): schema.Image {
     return elf.write(a, target)
   }
   if (plan != null) {
-    return pe.write(plan, a, target, status != null)
+    return pe.write(plan, a, target, direct)
   }
   return { words: [], size: 0, error: `no writer for format ${target.format}` }
 }

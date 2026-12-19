@@ -1,4 +1,4 @@
-type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found, links?: string[], receipt?: freshcheck.Receipt }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found, links?: string[], receipt?: freshcheck.Receipt, origin?: relink.Origin }
 
 type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool }
 
@@ -239,7 +239,8 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   arenas.route(program)
   times.mark(timing, "reach")
-  return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) })
+  const origin: relink.Origin = { files: tree.files, starts: tree.starts, carried: tree.carried, stamp: tree.stamp }
+  return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), origin: origin })
 }
 
 function doors(t: schema.Tree, b: schema.Table): string[] {

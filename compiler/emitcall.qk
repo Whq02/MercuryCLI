@@ -78,7 +78,17 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function given(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, arg: int, written: bool) {
+  const start = p.ops.length
   emitexpr.value(t, b, p, arg)
+  if (t.nodes[arg].tag == tag.STRING_LIT) {
+    const site = (t.nodes[arg].tok >> 3) + 1
+    for (let i = start; i < p.ops.length; i += 1) {
+      const word = p.ops[i]
+      if ((word & 127) == opcode.DATA && ilist.text(p, word) == t.nodes[arg].text && site > 0 && site < 0x80000000) {
+        p.ops[i] = word | (site << 32)
+      }
+    }
+  }
   if (written && writes(t, b, id, root(t, b, arg))) {
     emitexpr.hold(t, p, arg)
   }
