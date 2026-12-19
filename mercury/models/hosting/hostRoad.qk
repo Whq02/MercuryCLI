@@ -24,10 +24,6 @@ function vendorOf(text: string): hostVendors.HostVendorId {
   return hostVendors.HOST_VENDORS.find(id => id == text) ?? "runpod"
 }
 
-function waits(file: string): llmHost.LlmHostResult {
-  return { ok: false, words: `not built yet \u{2014} waits for src/models/hosting/${file}` }
-}
-
 function scrubbed(vendor: hostVendors.HostVendorId, text: string): string uses files, shell, secrets {
   const key = hostVendors.vendorKey(vendor) ?? ""
   return key == "" ? text : text.split(key).join("[redacted]")
@@ -248,8 +244,42 @@ function pickHuggingFace(model: hfRecipes.HfModel): Picked {
   return { title: "", words: `${model.id} \u{b7} not built yet \u{2014} waits for src/models/hosting/hfRecipes.ts (reading a repository) and ggufHeader.ts` }
 }
 
-function switchRunning(record: hostStore.HostRecord, _recipe: recipes.HostRecipe, _ask: llmHost.LlmHostAsk): llmHost.LlmHostResult | null {
-  return { ok: false, words: `${record.id} \u{b7} not built yet \u{2014} waits for src/models/hosting/door.ts (switching to a running machine)` }
+function servedModel(endpoint: compatEndpoints.CompatEndpoint, recipe: recipes.HostRecipe): string | null uses files, shell, network, clock, random, screen, secrets {
+  const reading = compatProbe.inspectCompatServer(endpoint, llmHost.storedKeyOf(endpoint.name), false) catch {
+    return null
+  }
+  const title = hostDoor.modelTitle(recipe)
+  const model = reading.models.find(name => name == recipe.model || name == title) ?? (reading.models.length == 1 ? reading.models[0] : null)
+  if (model == null) {
+    return null
+  }
+  compatCatalogue.rememberCompatCatalogue(endpoint, reading, clock.now())
+  return model
+}
+
+function switchRunning(record: hostStore.HostRecord, recipe: recipes.HostRecipe, ask: llmHost.LlmHostAsk): llmHost.LlmHostResult | null uses files, shell, network, clock, random, screen, secrets {
+  while (true) {
+    const listed: compatEndpoints.CompatEndpoint[] = compatAccounts.configuredCompatEndpoints() catch {
+      return { ok: false, words: "This machine\u{2019}s endpoint is no longer registered. Open Machines I\u{2019}m paying for to resume setup." }
+    }
+    const endpoint = listed.find(row => row.name == (record.provider ?? ""))
+    if (endpoint == null) {
+      return { ok: false, words: "This machine\u{2019}s endpoint is no longer registered. Open Machines I\u{2019}m paying for to resume setup." }
+    }
+    const model = servedModel(endpoint, recipe)
+    if (model != null) {
+      const id = `compat/${endpoint.named ? `${endpoint.name}/` : ""}${model}`
+      const receipt = dials.setModel(focusedConnector.focusedSessionId(), id, null, null, clock.now())
+      if (receipt.state == "refused") {
+        return { ok: false, words: `Model switch refused: ${receipt.detail}` }
+      }
+      return { ok: true, model: id, registered: true, words: `${receipt.state == "queued" ? "Next turn will use: " : "This session\u{2019}s model: "}${hostDoor.modelTitle(recipe)} \u{b7} machine ${record.id} \u{b7} no new rental` }
+    }
+    const choice = ask({ step: "door-retry", title: "Server is not answering", found: `The registered endpoint for machine ${record.id} could not serve this model. It is still registered; no new rental was made.`, willRun: "Escape closes without changing the model.", rows: [{ value: "retry", label: "Retry this server" }, { value: "back", label: "Back to the model" }] })
+    if (choice != "retry") {
+      return null
+    }
+  }
 }
 
 function enterAt(route: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
@@ -318,7 +348,11 @@ function legacyRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost
     return legacyRoad(ask, emit)
   }
   if (door == "ssh") {
-    return waits("index.ts (the SSH box)")
+    try {
+      return sshRoad(ask, emit)
+    } catch (e: hostStore.HostFailed) {
+      return { ok: false, words: scrubbedAll(e.message) }
+    }
   }
   return { ok: false, words: llmhostWords.word("inputError") }
 }
@@ -1479,4 +1513,61 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       return { kind: "result", result: finishWatch(record.id, ask, emit) }
     }
   }
+}
+
+function sshRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
+  const stopped: llmHost.LlmHostResult = { ok: false, words: llmhostWords.word("stopped") }
+  const aliases = hostSsh.sshAliases()
+  const host = ask({ step: "ssh-host", title: llmhostWords.word("sshHost"), found: aliases.length > 0 ? aliases.join(" \u{b7} ") : "Use an existing SSH config alias, or a host name.", willRun: "Read nvidia-smi through SSH; no model starts yet." })
+  if (host == null || host == "") {
+    return stopped
+  }
+  const user = ask({ step: "ssh-user", title: llmhostWords.word("sshUser"), found: host, willRun: "" })
+  if (user == null) {
+    return stopped
+  }
+  const port = ask({ step: "ssh-port", title: llmhostWords.word("sshPort"), found: host, willRun: "" })
+  if (port == null) {
+    return stopped
+  }
+  const path = ask({ step: "ssh-key", title: llmhostWords.word("sshKey"), found: host, willRun: "" })
+  if (path == null) {
+    return stopped
+  }
+  const portNumber = port.trim() == "" ? null : parseInt(port.trim())
+  if (port.trim() != "" && portNumber == null) {
+    fail hostStore.HostFailed { message: llmhostWords.word("inputError") }
+  }
+  const target: hostSsh.SshTarget = { host: host.trim(), user: user.trim() != "" ? user.trim() : undefined, port: portNumber ?? undefined, key: hostSsh.localKeyPath(path.trim()) ?? undefined }
+  const hardware = hostSsh.inspectSsh(target, null)
+  const docker = hardware.docker
+  const fits = recipesFile.currentHostRecipes().filter(row => hostSsh.fitsSsh(row, hardware.gpus) && (docker || row.pythonInstall != null))
+  const selected = ask({ step: "ssh-recipe", title: "Models for this SSH box", found: hardware.gpus.map(gpu => `${gpu.name} ${gpu.memory} GB`).join(" \u{b7} "), willRun: fits.length > 0 ? "" : "No model fits these GPUs and installed engines.", rows: fits.map(row => ({ value: row.id, label: `${row.label} \u{b7} ${hostDoor.shape(row)}` })) })
+  if (selected == null || selected == "") {
+    return stopped
+  }
+  const recipe = fits.find(row => row.id == selected)
+  if (recipe == null) {
+    fail hostStore.HostFailed { message: llmhostWords.word("inputError") }
+  }
+  const folder = ask({ step: "ssh-bank", title: llmhostWords.word("sshBank"), found: recipe.model, willRun: "Use the selected model\u{2019}s complete folder, or download its weights to /workspace." })
+  if (folder == null) {
+    return stopped
+  }
+  const bank = folder.trim() != "" ? folder.trim() : null
+  const confirm = ask({ step: "ssh-confirm", title: llmhostWords.word("sshConfirm"), found: `${target.host} \u{b7} ${recipe.label}`, willRun: `/workspace \u{b7} ${recipe.diskGb} GB disk required \u{b7} ${docker ? "run the model image" : "install SGLang"}`, rows: [{ value: "start", label: "Start the model" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+  if (confirm != "start") {
+    return stopped
+  }
+  emit({ title: llmhostWords.word("engine"), words: `${recipe.model} \u{b7} ${recipe.source}` })
+  hostSsh.startHostEngine(target, recipe, docker, false, bank, null, null, null, () => false)
+  emit({ title: llmhostWords.word("health"), words: "Model download and loading may take 20\u{2013}90 min. Escape stops waiting, not the remote engine." })
+  hostSsh.waitHostEngine(target, recipe, PAUSE_MS, 5400000, _text => {}, () => false)
+  emit({ title: llmhostWords.word("tunnel"), words: `${target.host} \u{b7} engine stays on the remote loopback interface` })
+  const localPort = hostSsh.openHostTunnel(target.host, target, null, { port: 30000, path: "/v1/models", headers: new Map() }, () => false)
+  const keyOptional = llmhostWords.word("keyOptional")
+  const dialect: string = recipe.engine == "llamacpp" ? "llamacpp" : recipe.engine == "vllm" ? "vllm" : "sglang"
+  const saved = llmHost.runLlmHost(plan => plan.step == "servers" ? "__add__" : plan.step == "address" ? `http://127.0.0.1:${localPort}/v1` : plan.step == "dialect" ? dialect : plan.step == "key" && plan.found == keyOptional ? "" : ask(plan), emit)
+  emit({ title: llmhostWords.word("done"), words: saved.words })
+  return { ...saved, words: `${saved.words} \u{b7} SSH engine keeps running; /workspace/mercury-host/${recipe.id}/engine.log on ${target.host}` }
 }
