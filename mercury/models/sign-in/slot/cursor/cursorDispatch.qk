@@ -122,7 +122,9 @@ function interaction(mut r: Reader, update: string, mut out: dialog.Event[]) use
       r.counted += cursorProto.numberOf(cursorProto.one(field.data, 1))
     } else if (field.no == 14) {
       const output = cursorProto.numberOf(cursorProto.one(field.data, 2))
-      r.usage = { input: cursorProto.numberOf(cursorProto.one(field.data, 1)), output: output != 0 ? output : r.counted, cached: cursorProto.numberOf(cursorProto.one(field.data, 3)), reasoning: -1, total: -1, written: cursorProto.numberOf(cursorProto.one(field.data, 4)) }
+      const cached = cursorProto.numberOf(cursorProto.one(field.data, 3))
+      const written = cursorProto.numberOf(cursorProto.one(field.data, 4))
+      r.usage = { fresh: dialog.freshTokens(cursorProto.numberOf(cursorProto.one(field.data, 1)), cached, written), output: output != 0 ? output : r.counted, cached, reasoning: -1, total: -1, written }
     }
   }
 }
@@ -199,7 +201,7 @@ function read(mut r: Reader, payload: string): dialog.Event[] uses random fails 
 }
 
 function usage(r: Reader): dialog.Usage | null {
-  return r.usage ?? (r.counted > 0 ? { input: 0, output: r.counted, cached: 0, reasoning: -1, total: -1, written: 0 } : null)
+  return r.usage ?? (r.counted > 0 ? { fresh: 0, output: r.counted, cached: 0, reasoning: -1, total: -1, written: 0 } : null)
 }
 
 function completed(r: Reader): dialog.Event[] {

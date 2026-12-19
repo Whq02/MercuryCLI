@@ -4,7 +4,7 @@ function reply(requested: string, received: dialog.Reply, price: modelCost.Price
   const provider = routeLaw.declaredRouteOf(requested) ?? ""
   const sentOn = spendCredential.recordedCredential(received.sentOn ?? null) ?? ""
   const metered = sentOn.startsWith("key:")
-  return { provider, sentOn, costUSD: metered ? price?.costUSD ?? 0.0 : 0.0, totalTokens: received.usage.input + max(0, received.usage.output), unpricedTurns: metered && (price == null || price.basis == "unpriced") ? 1 : 0 }
+  return { provider, sentOn, costUSD: metered ? price?.costUSD ?? 0.0 : 0.0, totalTokens: dialog.inputTokens(received.usage) + max(0, received.usage.output), unpricedTurns: metered && (price == null || price.basis == "unpriced") ? 1 : 0 }
 }
 
 function add(mut rows: Source[], row: Source) {

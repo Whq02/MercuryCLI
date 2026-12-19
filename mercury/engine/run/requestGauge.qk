@@ -212,7 +212,7 @@ function requestGaugeView(given: dialog.Turn[], key: string, epoch: int, fixed: 
   const tailWeight = roughTokenEstimation.messageWeight(tail)
   const tailTokens = tailWeight.raw
   const usage = turns[previous.index].usage
-  const anchorTokens = usage == null ? 0 : usage.input + max(0, usage.output)
+  const anchorTokens = usage == null ? 0 : dialog.inputTokens(usage) + max(0, usage.output)
   const tailCalibratable = previous.anchor.fixed.digest == fixed.digest && tailTokens >= 1000 && !tailWeight.hasMedia
   const fixedDelta = fixed.tokens - previous.anchor.fixed.tokens
   return { ...base, tokens: max(0, anchorTokens + fixedDelta + calibrated(tailWeight, density.ratio)), source: "usage", transition: "continued", tailTokens, tailCalibratable, anchorTokens }

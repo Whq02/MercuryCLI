@@ -1171,7 +1171,7 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
     if (relayed != null && s.fault == null) {
       return relayed
     }
-    return { parts: [], stop: "", usage: { input: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }, fault: s.fault ?? wirefault.transport("cut_off") }
+    return { parts: [], stop: "", usage: { fresh: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }, fault: s.fault ?? wirefault.transport("cut_off") }
   }
   if (!s.done) {
     shut(s)

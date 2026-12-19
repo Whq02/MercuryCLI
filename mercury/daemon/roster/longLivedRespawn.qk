@@ -89,7 +89,7 @@ function occupancyOfRow(row: json.Value): RowUsage | null {
 
 function contextUsageOf(usage: RowUsage): dialog.Usage {
   const input = usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens
-  return { input, output: usage.output_tokens, cached: usage.cache_read_input_tokens, reasoning: 0, total: input + usage.output_tokens, written: usage.cache_creation_input_tokens }
+  return { fresh: usage.input_tokens, output: usage.output_tokens, cached: usage.cache_read_input_tokens, reasoning: 0, total: input + usage.output_tokens, written: usage.cache_creation_input_tokens }
 }
 
 function deriveWireSpec(running: rosterTypes.RunningSpec | null, spec: rosterTypes.RunningSpec, pendingReconfigure: bool, reconfiguring: bool): WireSpecView {

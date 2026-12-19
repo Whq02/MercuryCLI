@@ -3,7 +3,7 @@ function usageOfRun(history: dialog.Turn[], began: int): dialog.Usage {
   for (const turn of history) {
     const spent = turn.usage
     if (turn.role == "assistant" && spent != null && (turn.at ?? 0) >= began) {
-      usage = { input: usage.input + spent.input, output: usage.output + spent.output, cached: usage.cached + spent.cached, reasoning: usage.reasoning + spent.reasoning, total: usage.total + spent.total, written: usage.written + spent.written }
+      usage = dialog.addUsage(usage, spent)
     }
   }
   return usage

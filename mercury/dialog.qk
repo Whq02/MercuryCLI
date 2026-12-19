@@ -130,7 +130,7 @@ type Request = {
 }
 
 type Usage = {
-  input: int,
+  fresh: int,
   output: int,
   cached: int,
   reasoning: int,
@@ -141,6 +141,29 @@ type Usage = {
   stated?: string,
   statedCost?: string,
   context?: int,
+}
+
+function inputTokens(usage: Usage): int {
+  return usage.fresh < 0 ? -1 : usage.fresh + max(0, usage.cached) + max(0, usage.written)
+}
+
+function freshTokens(input: int, cached: int, written: int): int {
+  return input < 0 ? -1 : max(0, input - max(0, cached) - max(0, written))
+}
+
+function addedCount(first: int, next: int): int {
+  return first < 0 && next < 0 ? -1 : max(0, first) + max(0, next)
+}
+
+function addUsage(first: Usage, next: Usage): Usage {
+  return {
+    fresh: addedCount(first.fresh, next.fresh),
+    cached: addedCount(first.cached, next.cached),
+    written: addedCount(first.written, next.written),
+    output: addedCount(first.output, next.output),
+    reasoning: addedCount(first.reasoning, next.reasoning),
+    total: addedCount(first.total, next.total),
+  }
 }
 
 type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, developerCacheTtl?: "12h", sessionText: string, sessionRole: "developer" | "user" }

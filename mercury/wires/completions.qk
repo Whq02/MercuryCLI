@@ -691,12 +691,26 @@ function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value,
   }
   const total = wirecore.number(usage, "total_tokens")
   const apart = (route.lane(family)?.outputFromTotal ?? false) && prompt >= 0 && completion >= 0 && total - prompt > completion
-  const nested = wirecore.number(wirecore.at(usage, "prompt_tokens_details"), "cache_write_tokens")
-  const written = later(nested < 0 ? wirecore.number(usage, "cache_write_tokens") : nested, state.usage.written)
+  if (cached < 0) {
+    cached = wirecore.number(usage, "cache_read_input_tokens")
+  }
+  cached = later(cached, state.usage.cached)
+  const details = wirecore.at(usage, "prompt_tokens_details")
+  let written = wirecore.number(details, "cache_write_tokens")
+  if (written < 0) {
+    written = wirecore.number(usage, "cache_write_tokens")
+  }
+  if (written < 0) {
+    written = wirecore.number(usage, "cache_creation_input_tokens")
+  }
+  if (written < 0) {
+    written = wirecore.number(details, "cache_creation_Prompt_tokens")
+  }
+  written = later(written, state.usage.written)
   state.usage = {
-    input: later(prompt, state.usage.input),
+    fresh: dialog.freshTokens(later(prompt, dialog.inputTokens(state.usage)), cached, written),
     output: later(apart ? total - prompt : completion, state.usage.output),
-    cached: later(cached, state.usage.cached),
+    cached,
     reasoning: later(reasoning, state.usage.reasoning),
     total: family == "zai" ? -1 : later(total, state.usage.total),
     written,

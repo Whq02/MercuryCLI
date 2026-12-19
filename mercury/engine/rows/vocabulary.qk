@@ -47,7 +47,7 @@ function usageOf(usage: dialog.Usage): json.Value {
   const cached = nonNegative(usage.cached)
   const written = nonNegative(usage.written)
   let out: Map<string, json.Value> = new Map()
-  out.set("input_tokens", { kind: "int", int: nonNegative(usage.input) })
+  out.set("input_tokens", { kind: "int", int: nonNegative(dialog.inputTokens(usage)) })
   out.set("cached_input_tokens", { kind: "int", int: cached })
   out.set("cache_write_input_tokens", { kind: "int", int: written })
   out.set("output_tokens", { kind: "int", int: nonNegative(usage.output) })

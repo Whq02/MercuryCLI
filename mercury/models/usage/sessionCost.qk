@@ -73,7 +73,7 @@ function replyUsage(told: dialog.Usage, startedAtMs: int): modelCost.UsageLike {
   const reads = max(told.cached, 0)
   const writes = max(told.written, 0)
   return {
-    input_tokens: max(told.input - reads - writes, 0),
+    input_tokens: max(told.fresh, 0),
     output_tokens: max(told.output, 0),
     request_started_at_ms: startedAtMs,
     cache_read_input_tokens: reads,

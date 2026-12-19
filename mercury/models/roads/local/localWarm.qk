@@ -347,7 +347,7 @@ function warmJob(key: string, record: localDiscovery.LocalModelRecord, target: r
   }
   const knobs = localWindow.heldLocalKnobs(record)
   settledWarm(key, knobs, clock.now())
-  log(`warm of ${record.id} settled in ${elapsed}s: prompt_eval_count=${reply.usage.input} cached=${reply.usage.cached}, num_ctx=${knobs.numCtx == null ? "undefined" : `${knobs.numCtx}`}, num_batch=${knobs.numBatch}`)
+  log(`warm of ${record.id} settled in ${elapsed}s: prompt_eval_count=${dialog.inputTokens(reply.usage)} cached=${reply.usage.cached}, num_ctx=${knobs.numCtx == null ? "undefined" : `${knobs.numCtx}`}, num_batch=${knobs.numBatch}`)
   localDiscovery.confirmServedWindow(record, clock.now())
   return 0
 }

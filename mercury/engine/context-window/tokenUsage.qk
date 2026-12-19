@@ -1,5 +1,5 @@
 function getContextInputFromUsage(usage: dialog.Usage): int {
-  return usage.context ?? usage.input
+  return usage.context ?? dialog.inputTokens(usage)
 }
 
 function getTokenCountFromUsage(usage: dialog.Usage): int {
@@ -7,5 +7,5 @@ function getTokenCountFromUsage(usage: dialog.Usage): int {
 }
 
 function getSpentTokensFromUsage(usage: dialog.Usage): int {
-  return usage.input + usage.output
+  return dialog.inputTokens(usage) + usage.output
 }

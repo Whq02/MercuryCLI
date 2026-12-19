@@ -62,7 +62,7 @@ function quote(text: string): string {
 }
 
 function unknown(): dialog.Usage {
-  return { input: -1, output: -1, cached: -1, reasoning: -1, total: -1, written: -1 }
+  return { fresh: -1, output: -1, cached: -1, reasoning: -1, total: -1, written: -1 }
 }
 
 function event(kind: string, index: int, id: string, name: string, text: string): dialog.Event {

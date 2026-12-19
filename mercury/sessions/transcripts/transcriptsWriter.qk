@@ -873,7 +873,7 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     }
     const usage = turns[i].usage
     if (usage != null) {
-      out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}`)
+      out.push(`,"usage":{"input":${dialog.inputTokens(usage)},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}`)
       const five = usage.written5m
       if (five != null) {
         out.push(`,"written5m":${five}`)

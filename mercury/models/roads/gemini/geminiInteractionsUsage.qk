@@ -4,11 +4,12 @@ function geminiInteractionsUsage(usage: json.Value, steps: string[], asked: int,
   const reasoning = max(wirecore.number(usage, "total_thought_tokens"), 0)
   const oneHop = steps.every(kind => kind == "thought" || kind == "model_output" || kind == "function_call") && asked <= GEMINI_FOREGROUND_HOP_TOKENS
   const initial = wirecore.number(usage, "initial_input_tokens")
+  const cached = max(wirecore.number(usage, "total_cached_tokens"), 0)
   const context = initial >= 0 ? initial : oneHop ? -1 : promptTokens
   return {
-    input: max(wirecore.number(usage, "total_input_tokens"), 0),
+    fresh: dialog.freshTokens(max(wirecore.number(usage, "total_input_tokens"), 0), cached, 0),
     output: max(wirecore.number(usage, "total_output_tokens"), 0) + reasoning,
-    cached: max(wirecore.number(usage, "total_cached_tokens"), 0),
+    cached,
     reasoning,
     total: wirecore.number(usage, "total_tokens"),
     written: -1,
