@@ -221,7 +221,7 @@ function fileDialog(tree: desktopDriver.DesktopTree, baseline: Map<string, int>)
   return "open"
 }
 
-function awaitDialog(driver: desktopDriver.DesktopDriver, wanted: (state: string) => bool uses clock, deadline: int, baseline: Map<string, int>): string uses files, shell, clock, screen {
+function awaitDialog(driver: desktopDriver.DesktopDriver, watch: int | null, wanted: (state: string) => bool uses clock, deadline: int, baseline: Map<string, int>): string uses files, shell, clock, screen {
   let read = false
   while (true) {
     const tree = readWindow(driver)
@@ -234,17 +234,18 @@ function awaitDialog(driver: desktopDriver.DesktopDriver, wanted: (state: string
     if (left <= 0) {
       return read ? "unmet" : "unread"
     }
-    if (!desktopTransport.pause(min(100, left))) {
+    if (!fastRoad.waitForScreen(watch, min(100, left))) {
       return "unread"
     }
   }
   return "unread"
 }
 
-function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, plan: computerPlan.ActPlan): ActWords uses files, shell, clock, screen {
+function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, plan: computerPlan.ActPlan, front: desktopDriver.DesktopApplication): ActWords uses files, shell, clock, screen {
   let run: ActRun = { action: "file", fault: null }
   const path = input.path ?? ""
   const mac = files.system() == "macos"
+  const watch = fastRoad.arm(front, computerSchema.FILE_DIALOG_MS)
   const seen = readWindow(driver) ?? plan.beforeTree
   const before: Map<string, int> = seen == null ? new Map() : waitCondition.dialogCounts(seen, panelRole())
   const point = plan.point ?? { x: 0.0, y: 0.0 }
@@ -252,11 +253,11 @@ function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.
     return failed(run)
   }
   const pause = Math.trunc(computerSchema.clamp(input.durationMs ?? 3000.0, 0.0, 10000.0))
-  let opened = awaitDialog(driver, state => state != "none", clock.now() + pause, before)
+  let opened = awaitDialog(driver, watch, state => state != "none", clock.now() + pause, before)
   if (opened != "unread" && opened != "unmet") {
-    desktopTransport.pause(computerSchema.FILE_KEY_GAP_MS)
+    fastRoad.waitForScreen(watch, computerSchema.FILE_KEY_GAP_MS)
     if (mac) {
-      opened = awaitDialog(driver, state => state != "none", clock.now() + pause, before)
+      opened = awaitDialog(driver, watch, state => state != "none", clock.now() + pause, before)
     }
   }
   if (opened == "unread") {
@@ -271,7 +272,7 @@ function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.
   const steps = fileDialogKeys(path)
   for (let at = 0; at < steps.length; at += 1) {
     if (at > 0) {
-      desktopTransport.pause(computerSchema.FILE_KEY_GAP_MS)
+      fastRoad.waitForScreen(watch, computerSchema.FILE_KEY_GAP_MS)
     }
     const step = steps[at]
     const ok = step.key != "" ? tap(driver, run, step.key) : stepped(run, driver.typeText(step.text, {}))
@@ -284,7 +285,7 @@ function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.
   if (mac) {
     let ready = clock.now() + computerSchema.FILE_KEY_GAP_MS * 2
     let last = ""
-    taken = awaitDialog(driver, state => {
+    taken = awaitDialog(driver, watch, state => {
       if (state == "open" && last != "open") {
         ready = max(ready, clock.now() + computerSchema.FILE_KEY_GAP_MS)
       }
@@ -293,12 +294,12 @@ function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.
       return takenNow
     }, closed, before)
   } else {
-    taken = awaitDialog(driver, state => state == "none", clock.now() + computerSchema.FILE_KEY_GAP_MS * 2, before)
+    taken = awaitDialog(driver, watch, state => state == "none", clock.now() + computerSchema.FILE_KEY_GAP_MS * 2, before)
   }
   if ((mac ? taken == "open" : taken != "none") && !tap(driver, run, "Enter")) {
     return failed(run)
   }
-  const left = awaitDialog(driver, state => state == "none", closed, before)
+  const left = awaitDialog(driver, watch, state => state == "none", closed, before)
   if (left == "unread") {
     return failedWith(`file failed: the window's tree could not be read after ${path}, so whether the dialog closed is unknown \u{2014} take a screenshot`)
   }
@@ -388,13 +389,14 @@ function performFill(driver: desktopDriver.DesktopDriver, input: computerSchema.
   }
   const chord = files.system() == "macos" ? "cmd+a" : "ctrl+a"
   const typed = (waitMs: int, selects: int): FillTyped => {
+    const watch = fastRoad.arm(front, computerSchema.FILL_READ_MS)
     for (let pressed = 0; pressed < selects; pressed += 1) {
       if (!tap(driver, run, chord)) {
         return { done: false, held: null }
       }
     }
     if (waitMs > 0) {
-      desktopTransport.pause(waitMs)
+      fastRoad.waitForScreen(watch, waitMs)
     }
     if (!stepped(run, driver.typeText(text, {}))) {
       return { done: false, held: null }
@@ -410,7 +412,7 @@ function performFill(driver: desktopDriver.DesktopDriver, input: computerSchema.
       if (left <= 0) {
         break
       }
-      desktopTransport.pause(min(computerSchema.FILL_READ_GAP_MS, left))
+      fastRoad.waitForScreen(watch, min(computerSchema.FILL_READ_GAP_MS, left))
     }
     return { done: true, held }
   }
@@ -450,7 +452,7 @@ function performAct(driver: desktopDriver.DesktopDriver, input: computerSchema.C
   const point = plan.point ?? { x: 0.0, y: 0.0 }
   switch (input.action) {
     case "file":
-      return performFile(driver, input, plan)
+      return performFile(driver, input, plan, front)
     case "fill":
       return performFill(driver, input, plan, front)
     case "click", "doubleClick", "rightClick": {

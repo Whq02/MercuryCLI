@@ -592,13 +592,57 @@ function observationChanged(before: DesktopObservation, after: DesktopObservatio
   return beforeFocus != null && afterFocus != null && beforeFocus != afterFocus
 }
 
-function settledObservation(driver: desktopDriver.DesktopDriver, before: DesktopObservation, settleMs: float, verify: bool): { observation: DesktopObservation, changed: bool } uses files, shell, clock, screen {
-  const delayMs = max(0, Math.ceil(settleMs))
-  if (delayMs > 0) {
-    desktopTransport.pause(delayMs)
+function arm(app: desktopDriver.DesktopApplication, budget: int): int | null uses files, shell, clock {
+  const pid = app.pid
+  if (pid == null || budget <= 0 || chat.stopped()) {
+    return null
   }
+  return nativeDriver.waitForChange(pid, 0) == null ? null : pid
+}
+
+function waitForScreen(pid: int | null, remaining: int): bool uses files, shell, clock {
+  if (chat.stopped()) {
+    return false
+  }
+  if (pid != null && nativeDriver.waitForChange(pid, remaining) != null) {
+    return !chat.stopped()
+  }
+  return desktopTransport.pause(remaining)
+}
+
+function quiet(pid: int | null, budget: int): bool uses files, shell, clock {
+  if (budget <= 0) {
+    return true
+  }
+  if (pid == null) {
+    return false
+  }
+  const end = clock.now() + budget
+  while (!chat.stopped()) {
+    const left = end - clock.now()
+    if (left <= 0) {
+      return true
+    }
+    const changed = nativeDriver.waitForChange(pid, min(left, desktopTransport.INTERRUPT_MS))
+    if (changed != true) {
+      return changed != null
+    }
+  }
+  return false
+}
+
+function settledObservation(driver: desktopDriver.DesktopDriver, before: DesktopObservation, settleMs: int, verify: bool): { observation: DesktopObservation, changed: bool } uses files, shell, clock, screen {
+  const end = clock.now() + settleMs
   const app = before.app
-  const observation = readObservation(driver, verify, app == null ? null : app.identity, null)
+  const identity = app == null ? null : app.identity
+  let observation = readObservation(driver, verify, identity, null)
+  while (clock.now() < end && !chat.stopped()) {
+    const next = readObservation(driver, verify, identity, null)
+    if (observation == next) {
+      break
+    }
+    observation = next
+  }
   return { observation, changed: observationChanged(before, observation) }
 }
 
