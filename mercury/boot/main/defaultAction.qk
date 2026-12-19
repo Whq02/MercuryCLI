@@ -125,6 +125,13 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     return 2
   }
   if (rowsOut && (rowsIn || (prompt != null && prompt.trim() != ""))) {
+    if (worktreeAsk.enabled) {
+      const entered = sessionSetup.enterSessionWorktree(filesCwd.getOriginalCwd(), worktreeAsk, true)
+      if (entered.refusal != "") {
+        screen.error(entered.refusal)
+        return 1
+      }
+    }
     let record: string | null = resumed.record
     if (record == "") {
       const sessionId = commandLine.text(opts, "sessionId") ?? ""
