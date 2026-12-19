@@ -1,5 +1,5 @@
 # Mercury eval kernel runner (generated; do not edit in place)
-import ast, base64, io, json, os, queue, signal, sys, threading, traceback, types
+import ast, base64, io, json, os, queue, signal, sys, threading, types
 
 
 _PROTOCOL_PORT = [None]
@@ -11,7 +11,8 @@ def _open_protocol():
         _PROTOCOL_PORT[0] = int(sys.argv[at + 1])
         del sys.argv[at:at + 2]
         import socket
-        sock = socket.create_connection(("127.0.0.1", _PROTOCOL_PORT[0]))
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.connect(("127.0.0.1", _PROTOCOL_PORT[0]))
         return sock.makefile("w", buffering=1, encoding="utf-8")
     return os.fdopen(3, "w", buffering=1, encoding="utf-8")
 
@@ -132,6 +133,7 @@ def _safe_str(obj):
 
 def _safe_format_exc():
     try:
+        import traceback
         return traceback.format_exc()
     except BaseException:
         return ""
@@ -528,6 +530,7 @@ if __name__ == "__main__":
     except BaseException:
         code = 1
         try:
+            import traceback
             traceback.print_exc()
         except BaseException:
             pass
