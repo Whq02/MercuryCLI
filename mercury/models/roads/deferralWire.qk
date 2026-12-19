@@ -78,10 +78,17 @@ function deferralWireFormFor(model: string): DeferralWireVerdict uses files, she
   if (capability == "gateway-evidence") {
     return homeLaneWireForm()
   }
+  if (family == "meta" && metaPins.isMetaChatModelId(route.bare(family, model))) {
+    return { form: "meta-native", why: "first-party-contract" }
+  }
   if (family == "openai") {
-    const gpt = gptPins.parseGptModelId(model)
+    const name = route.bare(family, model)
+    const gpt = gptPins.parseGptModelId(name)
     if (gpt != null && (gpt.major > 5 || (gpt.major == 5 && gpt.minor >= 4))) {
-      return { form: "text-late", why: "route-table" }
+      if (searchRefused(name) || openaiCatalogue.liveGptModel(name)?.supportsSearchTool == false) {
+        return { form: "text-late", why: "model-without-dynamic-tools" }
+      }
+      return { form: "openai-native", why: "first-party-contract" }
     }
   }
   const geminiBase = (shell.env("MERCURY_GEMINI_API_BASE") ?? "").trim()
@@ -139,7 +146,7 @@ function toolReferenceWireAccepted(): bool uses files, shell, clock {
 }
 
 function deferralSearchIsServerSide(form: string): bool {
-  return form == "openrouter-native" || form == "gemini-native"
+  return form == "openrouter-native" || form == "gemini-native" || form == "meta-native"
 }
 
 function deferralSurvivesFold(form: string): bool {
@@ -155,4 +162,20 @@ function supportsToolDeferral(model: string, form: string): bool uses shell {
   }
   const family = routeLaw.declaredRouteOf(model)
   return (family != null && family != "anthropic") || !thinkingPolicy.thinkingCarryRides()
+}
+
+let refusedSearch: string[] = []
+
+door function searchRefused(model: string): bool {
+  return refusedSearch.includes(model)
+}
+
+door function refuseSearch(model: string, fault: dialog.Fault): bool {
+  if (fault.inStream == true || (fault.status != 400 && fault.status != 422)) return false
+  const message = (fault.wire ?? fault.message).toLowerCase()
+  if (!message.includes("tool_search") && !message.includes("defer_loading") && !message.includes("namespace")) return false
+  const name = route.bare("openai", model)
+  if (refusedSearch.includes(name)) return false
+  refusedSearch.push(name)
+  return true
 }

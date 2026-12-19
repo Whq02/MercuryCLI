@@ -300,9 +300,10 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const wire = latched != null && latched.wire.form == "text" ? latched.wire : fresh
   let enabled = latched != null ? latched.enabled : freshlyEnabled(tools, wire.form) && deferralWire.supportsToolDeferral(model, wire.form)
   const lateOnly = wire.form == "text-late"
+  const retired = lateOnly && latched != null && latched.wire.form == "openai-native"
   let deferredNames: string[] = []
   if (latched != null) {
-    deferredNames = [...latched.deferred]
+    deferredNames = retired ? [] : [...latched.deferred]
   } else if (enabled) {
     const unheld: string[] = []
     const carried = deferralWire.deferralSurvivesFold(wire.form) ? unheld : boundaryAdmittedNames(messages)
@@ -352,9 +353,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const admittedNames = enabled && !serverSearch ? discoveredToolNames(messages) : []
   let roster = ordered.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME || enabled).map(tool => ({ ...tool, deferred: enabled && deferredNames.includes(tool.name) }))
   let admissionDeclarations: AdmissionDeclaration[] = []
-  if (enabled && wire.form == "openai-native") {
-    roster = roster.map(t => responseGroups.entry(t))
-  } else if (enabled && (wire.form == "text" || lateOnly || wire.form == "text-append")) {
+  if (enabled && (wire.form == "text" || lateOnly || wire.form == "text-append")) {
     const carried = boundaryAdmittedNames(messages)
     const pool = roster
     const rides = (name: string): bool => {
@@ -378,6 +377,9 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     roster = kept
   } else if (enabled && serverSearch) {
     roster = roster.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME)
+  }
+  if (enabled && (wire.form == "openai-native" || wire.form == "meta-native")) {
+    roster = roster.map(t => responseGroups.entry(t))
   }
   const foldReloadNames = enabled && wire.form == "gemini-native" ? boundaryAdmittedNames(messages).filter(name => deferredNames.includes(name)).sorted() : []
   return {
