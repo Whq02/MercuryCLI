@@ -27,7 +27,7 @@ function serve(mut w: dapClient.World, owner: string, body: string): string uses
     const answer: Answer = { result: prompts.dapCancelledOp(input.op), outcome: "failed", debuggee: "" }
     return json.stringify(answer)
   } catch (e: dapClient.DapFailed) {
-    const answer: Answer = { result: `${input.op} failed: ${e.message}`, outcome: "failed", debuggee: "" }
+    const answer: Answer = { result: e.whole == true ? e.message : `${input.op} failed: ${e.message}`, outcome: "failed", debuggee: "" }
     return json.stringify(answer)
   }
 }
@@ -39,7 +39,7 @@ function requireSession(w: dapClient.World, owner: string, id: string): int fail
     for (const k of dapClient.listed(w, owner)) {
       live.push(w.sessions[k].id)
     }
-    fail dapClient.DapFailed { message: prompts.dapNoSession(id, live.join(", ")) }
+    fail dapClient.DapFailed { message: prompts.dapNoSession(id, live.join(", ")), whole: true }
   }
   return i
 }
@@ -49,7 +49,7 @@ function requireTarget(w: dapClient.World, owner: string, id: string): debugOps.
   try {
     return { root, target: dapClient.target(w, root) }
   } catch (e: dapClient.DapFailed) {
-    fail dapClient.DapFailed { message: `session '${id}': ${e.message}` }
+    fail dapClient.DapFailed { message: `session '${id}': ${e.message}`, whole: true }
   }
 }
 

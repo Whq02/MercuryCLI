@@ -13,13 +13,6 @@ type TsProbe = { available: bool, typescriptPath: string, typescriptSource: stri
 
 type Implementation = { source: string, version: string }
 
-type Pack = { entry: string, root: string, version: string }
-
-function carriedPack(key: string): Pack | null uses files, shell {
-  const plan = optionalAdapters.optionalAdapterPlan(key)
-  return plan == null ? null : { entry: paths.join(filesPath.style(), plan.destination, plan.entry), root: plan.destination, version: plan.version }
-}
-
 function resolveWorkspaceTypescript(root: string): string uses files {
   const system = filesPath.style()
   let dir = paths.normalize(system, root)
@@ -101,7 +94,7 @@ function probeBuiltinTsServer(cwd: string): TsProbe uses files, shell {
     probe.typescriptSource = "project-local"
     probe.typescriptVersion = manifestText(paths.dirname(system, paths.dirname(system, probe.typescriptPath)), "version")
   } else {
-    const packaged = carriedPack("typescript")
+    const packaged = optionalAdapters.carriedPack("typescript")
     if (packaged != null) {
       probe.typescriptPath = packaged.entry
       probe.typescriptSource = "packaged"
@@ -112,8 +105,8 @@ function probeBuiltinTsServer(cwd: string): TsProbe uses files, shell {
     probe.reason = prompts.lspNoTypescript(cwd)
     return probe
   }
-  const node = carriedPack("node")
-  const modules = carriedPack("languageservices")
+  const node = optionalAdapters.carriedPack("node")
+  const modules = optionalAdapters.carriedPack("languageservices")
   if (node == null || modules == null) {
     probe.reason = prompts.lspNoRuntimePack(optionalAdapters.hostPlatform())
     return probe
@@ -167,8 +160,8 @@ function builtinWebServer(cwd: string): Named[] uses files, shell {
   if (!mercuryLspWebEnabled()) {
     return []
   }
-  const node = carriedPack("node")
-  const modules = carriedPack("languageservices")
+  const node = optionalAdapters.carriedPack("node")
+  const modules = optionalAdapters.carriedPack("languageservices")
   if (node == null || modules == null) {
     return []
   }

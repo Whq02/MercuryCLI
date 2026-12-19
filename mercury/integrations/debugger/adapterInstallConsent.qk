@@ -1,4 +1,8 @@
 function provisionDebugAdapter(key: string, debugTool: tool.Tool, given: json.Value, use: tool.Use) uses files, shell, screen, network, clock, random, secrets fails optionalAdapters.AdapterInstall {
+  if (optionalAdapters.CARRIED.includes(key)) {
+    optionalAdapters.ensureCarried(key)
+    return
+  }
   if (processState.getIsNonInteractiveSession()) {
     return
   }

@@ -113,6 +113,11 @@ function open(mut w: dapClient.World, i: int) uses files, network, clock, shell,
 
 function create(mut w: dapClient.World, owner: string, id: string, adapterKey: string, opts: Options): int uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   dapClient.check(w)
+  for (const pack of dapAdapters.carriedPacks(adapterKey)) {
+    optionalAdapters.ensureCarried(pack) catch (e: optionalAdapters.AdapterInstall) {
+      fail dapClient.DapFailed { message: prompts.lspPackNotFetched(pack, e.message) }
+    }
+  }
   const resolved = dapAdapters.resolveAdapter(adapterKey, opts.cwd)
   if (resolved == null) {
     fail dapClient.DapFailed { message: prompts.dapUnknownAdapter(dapAdapters.envAdapterTableError(), adapterKey, dapAdapters.knownAdapterKeys(opts.cwd).join(", "), dapAdapters.dormantBuiltinAdapterHints(opts.cwd).join(" · ")) }

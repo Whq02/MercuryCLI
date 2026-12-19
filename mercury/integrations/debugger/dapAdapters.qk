@@ -252,7 +252,7 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       const home = settings.home() ?? ""
       const style = filesPath.style()
       const bashEntry = paths.join(style, home, "adapters/bash/extension/out/bashDebug.js")
-      const node = find("node")
+      const node = optionalAdapters.carriedPack("node")?.entry ?? ""
       if (bash == "" || bashdb == "" || (bashAdapter == "" && (home == "" || node == "" || !folders.exists(bashEntry)))) {
         return null
       }
@@ -260,7 +260,7 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
     }
     case "php": {
       const phpDebug = optionalAdapters.installedOptionalAdapter("php")
-      const node = find("node")
+      const node = optionalAdapters.carriedPack("node")?.entry ?? ""
       if (phpDebug == null || node == "") {
         return null
       }
@@ -303,7 +303,7 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
     }
     case "js": {
       const server = jsDebugResolver.resolveJsDebugServer()
-      const node = find("node")
+      const node = optionalAdapters.carriedPack("node")?.entry ?? ""
       if (server == null || node == "") {
         return null
       }
@@ -699,7 +699,7 @@ function adapterKeyForExtension(ext: string, program: string, cwd: string): stri
   }
   for (const key of BUILTIN_KEYS) {
     const a = builtin(key, cwd)
-    if (a != null ? a.fileTypes.includes(ext) : key == "js" && JS_FILE_TYPES.includes(ext) && jsDebugFetchable()) {
+    if (a != null && a.fileTypes.includes(ext)) {
       return key
     }
   }
@@ -837,15 +837,18 @@ function bashDebugSpec(command: string, args: string[], bash: string, bashdb: st
 }
 
 function present(key: string, cwd: string): bool uses files, shell {
-  if (key == "php") {
-    return optionalAdapters.installedOptionalAdapter("php") != null && find("node") != ""
-  }
-  if (key == "js" && jsDebugFetchable()) {
-    return true
-  }
   return builtin(key, cwd) != null
 }
 
-function jsDebugFetchable(): bool uses files, shell {
-  return (flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP") ?? "") == "" && optionalAdapters.optionalAdapterPlan("js") != null && find("node") != ""
+function carriedPacks(key: string): string[] uses shell {
+  switch (key) {
+    case "js":
+      return (flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP") ?? "") == "" ? ["node", "js"] : ["node"]
+    case "python":
+      return (flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? "") == "" ? ["debugpy"] : []
+    case "php", "bash":
+      return ["node"]
+    default:
+      return []
+  }
 }

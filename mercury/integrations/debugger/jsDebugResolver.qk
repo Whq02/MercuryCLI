@@ -10,9 +10,9 @@ function resolveJsDebugServer(): JsDebug | null uses files, shell {
       return null
     }
   }
-  const fetched = optionalAdapters.installedOptionalAdapter("js")
-  if (fetched != null) {
-    return { path: fetched, source: "vendored" }
+  const carried = optionalAdapters.carriedPack("js")
+  if (carried != null) {
+    return { path: carried.entry, source: "vendored" }
   }
   const home = shell.env("HOME") ?? ""
   const unpacked = `${home}/.js-debug/src/dapDebugServer.js`
