@@ -4,6 +4,10 @@ door function countWorking(count: int) {
   working = count
 }
 
+function armed(interrupted: string) uses files, shell {
+  countWorking(concourseWindowHold.workingWhereNoWindowStays(shell.self(), interrupted))
+}
+
 door function workingThisCloseStops(): int {
   return working
 }
