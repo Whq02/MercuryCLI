@@ -82,7 +82,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "whisper": return whisperCommand.call(args, chatting)
     case "workbench": return workbenchCommand.call(command)
     case "computerpilot": return computerpilotCommand.call(args, chatting)
-    case "browser": return browserCommand.call(args)
+    case "browser": return browserCommand.call(args, chatting)
   }
   return processSlashCommand.unbuilt(command)
 }
