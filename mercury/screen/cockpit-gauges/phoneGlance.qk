@@ -23,7 +23,7 @@ door function paint(next: phoneDoorGlance.PhoneReach | null): bool {
 failure Unchanged {}
 
 function readPhoneGlance(): phoneDoorGlance.PhoneGlance | null uses files, shell, network, clock fails Unchanged {
-  let request = phoneCommand.doorAsk("act")
+  let request = keeper.doorAsk("act")
   request.set("name", jsonvalue.text("serve-glance"))
   const answer = keeper.ask(request, 3000)
   if (!answer.ok) {
