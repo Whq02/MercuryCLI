@@ -653,7 +653,25 @@ function clearServerCache(name: string) uses files, network, shell, clock, rando
   forget(name)
 }
 
+function extensionServerOffWords(name: string, config: mcpServerRecords.ServerConfig): string | null {
+  const source = config.extensionSource
+  if (source == null || !activeExtensions.hasActiveSet() || extensionServers.getExtensionMcpServers().has(name)) {
+    return null
+  }
+  const parsed = extensionManifest.parseServerRuntimeName(name)
+  return prompts.mcpExtensionSwitchedOff(parsed != null ? parsed.name : source, name)
+}
+
+function offWordsOf(name: string): string uses files, shell {
+  const config = configOf(name)
+  return config == null ? "" : extensionServerOffWords(name, config) ?? ""
+}
+
 function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConfig): Conn uses files, network, shell, clock, random, secrets, screen fails Failed {
+  const off = extensionServerOffWords(name, config)
+  if (off != null) {
+    fail Failed { message: off }
+  }
   const found = connection(name)
   const lost = mcpActor.endedWhy(name)
   const stream = mcpSse.linkOf(name)
@@ -961,6 +979,10 @@ function callTool(server: string, tool: string, args: json.Value, toolUseId: str
   const config = configOf(server)
   if (config == null) {
     fail Failed { message: prompts.mcpNotConnected(server) }
+  }
+  const off = extensionServerOffWords(server, config)
+  if (off != null) {
+    fail Failed { message: off }
   }
   if (served(server)) {
     return callServed(tool, args, inputSchema, seat)
