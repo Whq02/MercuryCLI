@@ -1,3 +1,11 @@
+function operatorCallId(n: int): string {
+  return `user-${n}`
+}
+
+function isOperatorCall(toolUseId: string): bool {
+  return toolUseId.startsWith("user-")
+}
+
 function command(line: string, id: string): dialog.Part | null {
   if (line.length <= 6) {
     return null
@@ -19,7 +27,7 @@ function processBashCommand(line: string, mut request: dialog.Request, mut sessi
   const input = line.slice(1)
   const at = clock.now()
   session.user += 1
-  const callId = `user-${session.user}`
+  const callId = operatorCallId(session.user)
   request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), meta: true }, { kind: "text", id: callId, text: factories.tagged(messageTags.BASH_INPUT_TAG, input) }], at })
   const quoted = json.stringify({ kind: "string", string: input })
   const result = toolExecution.invoke(dialog.call(callId, "Bash", `{"command":${quoted}}`), request.tools, allowed, target, request.model, "", request.history)
@@ -43,7 +51,7 @@ function direct(line: string, mut request: dialog.Request, mut session: chat.Ses
   if (line.startsWith("!")) {
     return line.length == 1 ? 2 : processBashCommand(line, request, session, allowed, target)
   }
-  const part = command(line, `user-${session.user + 1}`)
+  const part = command(line, operatorCallId(session.user + 1))
   if (part == null) {
     chat.note("usage: /tool NAME JSON")
     return 2

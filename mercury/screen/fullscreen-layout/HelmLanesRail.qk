@@ -173,7 +173,7 @@ door function keepLanes(next: LanesFacts) {
 function localRuns(): helmLanesModelTypes.RunRow[] {
   let runs: helmLanesModelTypes.RunRow[] = []
   for (const t of shellTaskState.all()) {
-    if (!taskBase.isTerminalTaskStatus(t.status)) {
+    if (t.listed && !taskBase.isTerminalTaskStatus(t.status)) {
       runs.push({ id: t.id, title: t.description != "" ? t.description : t.command, status: t.status, kind: t.kind == "monitor" ? "monitor" : "shell", startedAtMs: t.startTime })
     }
   }

@@ -1,7 +1,7 @@
 type LocalShellTaskState = {
   id: string, kind: "bash" | "monitor", command: string, description: string, seat: string, toolUseId: string,
   frame: string, env: Map<string, string> | null, confined: bool, pump: bool, outputFile: string, markFile: string,
-  status: string, backgrounded: bool, notified: bool,
+  status: string, backgrounded: bool, listed: bool, notified: bool,
   startTime: int, endTime: int, code: int,
   timeout: int, capAt: int, stop: string, killedBy: string, pid: int,
   verifyCwd: string, verificationStart: verificationState.VerificationStart | null
@@ -84,8 +84,15 @@ door function background(id: string, capAt: int): bool {
   if (task == null || (task.status != "running" && task.status != "starting")) {
     return false
   }
-  tasks.set(id, { ...task, backgrounded: true, capAt })
+  tasks.set(id, { ...task, backgrounded: true, listed: true, capAt })
   return true
+}
+
+door function list(id: string) {
+  const task = tasks.get(id)
+  if (task != null && !task.listed) {
+    tasks.set(id, { ...task, listed: true })
+  }
 }
 
 door function stopping(id: string, why: string): bool {

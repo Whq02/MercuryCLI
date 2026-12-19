@@ -87,7 +87,9 @@ function projectWorkRoster(): connectorTypes.WorkRowV1[] {
     }
   }
   for (const task of shellTaskState.all()) {
-    rows.push(shellRow(task))
+    if (task.listed) {
+      rows.push(shellRow(task))
+    }
   }
   return rows.sorted((a, b) => a.startTime != b.startTime ? b.startTime - a.startTime : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }

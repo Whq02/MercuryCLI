@@ -20,7 +20,7 @@ function tasksNow(): TaskRow[] {
     }
     rows.push({ id: agent.id, type: "local_agent", status: running ? "running" : outcome != null ? outcome.status : agent.status, description: agent.description, startTime: agent.began, endTime: running ? null : ended, outputFile: crew.outputFile(agent.name) })
   }
-  for (const task of shellTaskState.all()) {
+  for (const task of shellTaskState.all().filter(task => task.listed)) {
     rows.push({ id: task.id, type: "local_bash", status: task.status, description: task.description != "" ? task.description : task.command, startTime: task.startTime, endTime: task.endTime > 0 ? task.endTime : null, outputFile: task.outputFile })
   }
   return rows
