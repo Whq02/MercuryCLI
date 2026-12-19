@@ -1,0 +1,35 @@
+function stableDeadline(ms: int): resultText.Pair {
+  return resultText.format(browserDriverResultWords.STABLE_DEADLINE, [["ms", `${ms}`]])
+}
+
+function gotStatus(status: int): resultText.Pair {
+  return resultText.format(browserDriverResultWords.GOT_STATUS, [["status", `${status}`]])
+}
+
+function versionsUnreadable(url: string): resultText.Pair {
+  return resultText.format(browserDriverResultWords.VERSIONS_UNREADABLE, [["url", url]])
+}
+
+function downloadStatus(status: int, url: string): resultText.Pair {
+  return resultText.format(browserDriverResultWords.DOWNLOAD_STATUS, [["status", `${status}`], ["url", url]])
+}
+
+function notFoundHost(host: string): resultText.Pair {
+  return resultText.format(browserDriverResultWords.NOT_FOUND_HOST, [["host", host]])
+}
+
+function extractionFailed(detail: string): resultText.Pair {
+  return resultText.format(browserDriverResultWords.EXTRACTION_FAILED, [["detail", detail]])
+}
+
+function incompleteInstallation(outputPath: string, executablePath: string): resultText.Pair {
+  return resultText.format(browserDriverResultWords.INCOMPLETE_INSTALLATION, [["outputPath", outputPath], ["executablePath", executablePath]])
+}
+
+function incompleteBuild(buildId: string, buildDir: string): resultText.Pair {
+  return resultText.format(browserDriverResultWords.INCOMPLETE_BUILD, [["buildId", buildId], ["buildDir", buildDir]])
+}
+
+function allProvidersFailed(buildId: string, message: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserDriverResultWords.ALL_PROVIDERS_FAILED, [["buildId", webResultText.raw(buildId)], ["message", message]])
+}

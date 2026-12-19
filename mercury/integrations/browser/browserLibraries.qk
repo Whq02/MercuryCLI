@@ -150,7 +150,7 @@ function launchFailure(message: string, executablePath: string): string uses fil
 }
 
 function missingArchiverWords(failure: string): string | null uses files, shell {
-  if (files.system() != "linux" || !failure.includes(prompts.BROWSER_NO_ARCHIVER)) {
+  if (files.system() != "linux" || !failure.includes(browserDriverResultWords.NO_ARCHIVER.today)) {
     return null
   }
   let wanted: string[] = ["unzip"]
@@ -172,6 +172,7 @@ function missingArchiverWords(failure: string): string | null uses files, shell 
   return prompts.browserLacksUnzip(prompts.browserUnzipLibraries(lacking.length - 1), `\n  ${operatorRuns(`install ${lacking.join(" ")}`)}`)
 }
 
-function installFailure(message: string): string uses files, shell {
-  return missingArchiverWords(message) ?? message
+function installFailure(message: resultText.Pair): resultText.Pair uses files, shell {
+  const missing = missingArchiverWords(message.today)
+  return missing == null ? message : webResultText.raw(missing)
 }

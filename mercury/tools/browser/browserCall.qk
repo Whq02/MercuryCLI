@@ -13,7 +13,7 @@ function acting(mut w: sessionShapes.World, run: browserOps.OpRun, t: int) {
   }
 }
 
-function output(op: string, result: string, outcome: string): string {
+function output(op: string, result: resultText.Pair, outcome: string): string {
   const out: opsSchema.Output = { op, result, outcome, imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
   return json.stringify(out)
 }
@@ -44,7 +44,7 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
     }
   }
   const run: browserOps.OpRun = { input, tab, sessionAtEntry, crashedAtEntry }
-  let result = ""
+  let result = webResultText.raw("")
   let outcome = "no-change"
   try {
     if (sessionAtEntry >= 0 && opsSchema.ACT_OPS.includes(input.op)) {
@@ -53,11 +53,11 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
     if (sessionAtEntry >= 0 && !crashedAtEntry && opsSchema.FRONT_OPS.includes(input.op)) {
       sessionNavigation.bringTabToFront(w, sessionAtEntry)
     }
-    let moved = ""
+    let moved = webResultText.raw("")
     if (sessionAtEntry >= 0 && !crashedAtEntry && opsSchema.ATTACHED_ASK_OPS.includes(input.op) && !opsPermissions.sendsByEmulation(input) && owners.sessionAttached(w, sessionAtEntry)) {
       moved = opsTargets.actOriginGate(w, sessionAtEntry, input)
     }
-    if (moved != "") {
+    if (moved.today != "") {
       result = moved
       outcome = "failed"
     } else {
@@ -66,24 +66,24 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
       outcome = done.outcome
     }
   } catch (e: cdp.Halted) {
-    result = prompts.browserInterrupted(input.op)
+    result = browserActionText.interrupted(input.op)
     outcome = "failed"
-  } catch (e: cdp.Protocol) {
+  } catch (e: failures.Failed) {
     result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, e.message)
     outcome = "failed"
-  } catch (e: cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed) {
-    result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, e.message)
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout) {
+    result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, webResultText.raw(e.message))
     outcome = "failed"
   }
   const sought = input.op == asked.op || outcome == "failed" ? -1 : owners.activeSession(w, tab)
   if (sought >= 0) {
-    result += downloads.downloadSought(w, sought, w.tabs[sought].target == entryTarget ? downloadsAtEntry : 0, asked.timeoutMs)
+    result = webResultText.join([result, downloads.downloadSought(w, sought, w.tabs[sought].target == entryTarget ? downloadsAtEntry : 0, asked.timeoutMs)], "")
   }
   for (const a of w.call.acted) {
     const t = owners.activeSession(w, a.tab)
     if (t >= 0 && outcome != "failed") {
       try {
-        result += opsSettle.popupWords(w, t, a.popups)
+        result = webResultText.join([result, opsSettle.popupWords(w, t, a.popups)], "")
       } catch (e: cdp.Halted) {
       }
     }
@@ -96,19 +96,19 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
     }
   }
   owners.endBrowserActivity(w)
-  result = browserSecrets.scrubHeld(w, result)
+  result = { today: browserSecrets.scrubHeld(w, result.today), text: browserSecrets.scrubHeld(w, result.text) }
   const atExit = owners.activeSession(w, tab)
   if (input.op == "open" && atExit >= 0) {
     const at = page.where(w, atExit)
     if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
-      result += prompts.browserNote(opsSettle.firstRequestWords(w, atExit))
+      result = webResultText.join([result, browserActionText.note(opsSettle.firstRequestWords(w, atExit))], "")
     }
   }
   const refused = networkCount(w, atExit)
   const refusalMark = atExit >= 0 && sessionAtEntry >= 0 && w.tabs[atExit].target == entryTarget ? networkMark : 0
   const last = refused.last
   if (last != null && refused.count > refusalMark) {
-    result = prompts.browserRefusedBy(input.op, last)
+    result = browserActionText.refusedBy(input.op, last)
     outcome = "failed"
   }
   if (atExit >= 0 && !opsSchema.TABLESS_OPS.includes(input.op)) {
@@ -118,11 +118,11 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
       w.holds[at.h].pages[at.p].wiring.downloads.late = []
       for (const note of late) {
         if (note.transfer == "") {
-          result += prompts.browserNote(note.words)
+          result = webResultText.join([result, browserActionText.note(webResultText.raw(note.words))], "")
         } else {
           const i = browserTransfers.at(w, note.transfer)
           if (i >= 0 && !w.transfers.list[i].named) {
-            result += prompts.browserNote(prompts.browserLateDownload(w.transfers.list[i].startedAt >= startedAt, downloads.transferWords(w, i)))
+            result = webResultText.join([result, browserActionText.note(browserActionText.lateDownload(w.transfers.list[i].startedAt >= startedAt, downloads.transferWords(w, i)))], "")
           }
         }
       }
@@ -130,17 +130,18 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
   }
   if (input.tab != null && !opsSchema.TABLESS_OPS.includes(input.op)) {
     if (input.op == "open" && outcome == "failed") {
-      result += atExit < 0 ? prompts.browserTabNotOpen(tab) : prompts.browserTabStays(tab, page.pageWhere(w, atExit))
+      result = webResultText.join([result, atExit < 0 ? browserActionText.tabNotOpen(tab) : browserActionText.tabStays(tab, page.pageWhere(w, atExit))], "")
     }
-    if (!result.split("\n")[0].includes(`tab ${tab}`)) {
-      result = `[${tab}] ${result}`
+    if (!result.today.split("\n")[0].includes(`tab ${tab}`)) {
+      result = { today: `[${tab}] ${result.today}`, text: `[${tab}] ${result.text}` }
     }
   }
   const out: opsSchema.Output = { op: asked.op, result, outcome, imagePath: w.call.imagePath, inlinePath: w.call.inlinePath, inlineMediaType: w.call.inlineMediaType, unread: w.call.unread }
   return json.stringify(out)
 }
 
-function failed(mut w: sessionShapes.World, input: opsSchema.Input, tab: string, sessionAtEntry: int, entryTarget: string, crashedAtEntry: bool, startedAt: int, message: string): string {
+function failed(mut w: sessionShapes.World, input: opsSchema.Input, tab: string, sessionAtEntry: int, entryTarget: string, crashedAtEntry: bool, startedAt: int, why: resultText.Pair): resultText.Pair {
+  const message = why.today
   const atEntry = sessionAtEntry >= 0 && sessionAtEntry < w.tabs.length && w.tabs[sessionAtEntry].target == entryTarget ? sessionAtEntry : -1
   const h = atEntry < 0 ? -1 : owners.holdOf(w, atEntry)
   const gone = atEntry >= 0 && (h < 0 || !w.holds[h].connected)
@@ -169,5 +170,5 @@ function failed(mut w: sessionShapes.World, input: opsSchema.Input, tab: string,
       }
     }
   }
-  return failures.driverFailureWords(input.op, message, policy) ?? prompts.browserOpFailed(input.op, message)
+  return failures.driverFailureWords(input.op, message, policy) ?? browserActionText.opFailed(input.op, why)
 }

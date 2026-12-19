@@ -51,20 +51,20 @@ const SHADOW_HOST_OF = `wanted => {
 
 type Found = { object: string, frame: string }
 
-function framesDiagnosis(w: sessionShapes.World, t: int): string {
+function framesDiagnosis(w: sessionShapes.World, t: int): resultText.Pair {
   const at = page.where(w, t)
   if (at.p < 0) {
-    return ""
+    return webResultText.raw("")
   }
   const children = cdpPage.childFrames(w, at.h, at.p)
   if (children.length == 0) {
-    return ""
+    return webResultText.raw("")
   }
   let urls: string[] = []
   for (const child of children.slice(0, 3)) {
     urls.push(cdpPage.frameUrl(w, at.h, at.p, child).split("?")[0])
   }
-  return prompts.browserFramesDiagnosis(children.length, urls.join(", "))
+  return browserActionText.framesDiagnosis(children.length, urls.join(", "))
 }
 
 function checkedTarget(w: sessionShapes.World, t: int, frame: string): sessionShapes.CheckedTarget {
@@ -77,12 +77,12 @@ function checkedTarget(w: sessionShapes.World, t: int, frame: string): sessionSh
   return { tab: w.tabs[t].tab, page: w.tabs[t].target, frame: held }
 }
 
-function replacedSinceCheck(op: string, w: sessionShapes.World, t: int, bound: sessionShapes.CheckedTarget | null, frame: string): string {
+function replacedSinceCheck(op: string, w: sessionShapes.World, t: int, bound: sessionShapes.CheckedTarget | null, frame: string): resultText.Pair {
   if (bound == null || bound.tab != w.tabs[t].tab) {
-    return ""
+    return webResultText.raw("")
   }
   if (bound.page != w.tabs[t].target) {
-    return prompts.browserOtherPage(op, w.tabs[t].tab)
+    return browserActionText.otherPage(op, w.tabs[t].tab)
   }
   const at = page.where(w, t)
   const main = at.p < 0 ? "" : cdpPage.mainFrame(w, at.h, at.p)
@@ -91,12 +91,12 @@ function replacedSinceCheck(op: string, w: sessionShapes.World, t: int, bound: s
     now = frame
   }
   if (bound.frame != now) {
-    return prompts.browserOtherFrame(op)
+    return browserActionText.otherFrame(op)
   }
-  return ""
+  return webResultText.raw("")
 }
 
-function actOriginGate(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function actOriginGate(mut w: sessionShapes.World, t: int, input: opsSchema.Input): resultText.Pair uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const op = input.op
   const checked = owners.consumeCheckedActOrigin(w, op)
   const live = page.actOrigin(w, t, input)
@@ -105,7 +105,7 @@ function actOriginGate(mut w: sessionShapes.World, t: int, input: opsSchema.Inpu
     bound = checked.bound
   }
   const replaced = replacedSinceCheck(op, w, t, bound, page.targetSurface(w, t, input))
-  if (replaced != "") {
+  if (replaced.today != "") {
     return replaced
   }
   let judged: string | null = null
@@ -113,13 +113,13 @@ function actOriginGate(mut w: sessionShapes.World, t: int, input: opsSchema.Inpu
     judged = checked.origin
   }
   if (judged != null && judged != live) {
-    return prompts.browserMoved(op, judged, live)
+    return browserActionText.moved(op, judged, live)
   }
   if (judged == null && owners.sessionAttached(w, t) && live.startsWith("http") && !owners.originApproved(w, live)) {
-    return opsSchema.frameGiven(input) ? prompts.browserOtherFrame(op) : prompts.browserOtherPage(op, w.tabs[t].tab)
+    return opsSchema.frameGiven(input) ? browserActionText.otherFrame(op) : browserActionText.otherPage(op, w.tabs[t].tab)
   }
   owners.approveWebOrigin(w, judged ?? live)
-  return ""
+  return webResultText.raw("")
 }
 
 function actDeadline(input: opsSchema.Input): int {
@@ -192,7 +192,7 @@ function shadowHostOf(mut w: sessionShapes.World, t: int, selector: string, fram
   }
 }
 
-function selectorMissWords(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input, watched: string, absentNote: string): string uses files, network, shell, clock, random, secrets fails cdp.Halted | failures.Failed {
+function selectorMissWords(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input, watched: string, absentNote: string): resultText.Pair uses files, network, shell, clock, random, secrets fails cdp.Halted | failures.Failed {
   const frame = page.targetSurface(w, t, input)
   const at = page.where(w, t)
   let attached = "absent"
@@ -211,16 +211,16 @@ function selectorMissWords(mut w: sessionShapes.World, t: int, selector: string,
   const layer = page.coveringLayerNote(w, t)
   const host = shadowHostOf(w, t, selector, frame)
   if (attached != "absent" && attached != "unanswered") {
-    return prompts.browserNeverVisible(selector, deadline, attached, layer)
+    return browserActionText.neverVisible(selector, deadline, attached, layer)
   }
   if (framed != "") {
-    return prompts.browserFramedTarget(selector, framed)
+    return browserActionText.framedTarget(selector, framed)
   }
   if (attached == "unanswered") {
-    return prompts.browserUnanswered(selector, deadline, page.MISS_LOOK_MS)
+    return browserActionText.unanswered(selector, deadline, page.MISS_LOOK_MS)
   }
-  const where = host == "" ? framesDiagnosis(w, t) : prompts.browserInShadow(host, selector)
-  return prompts.browserNoElement(selector, deadline, absentNote, where, layer)
+  const where = host == "" ? framesDiagnosis(w, t) : browserActionText.inShadow(host, selector)
+  return browserActionText.noElement(selector, deadline, absentNote, where, layer)
 }
 
 function resolveReadTarget(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input): Found uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
@@ -229,7 +229,7 @@ function resolveReadTarget(mut w: sessionShapes.World, t: int, selector: string,
   try {
     const found = cdpQuery.waitForSelector(w, at.h, at.target, frame, selector, "attached", deadline)
     if (found == null) {
-      fail failures.Failed { message: prompts.browserNoElementPlain(selector, deadline) }
+      fail failures.Failed { message: browserActionText.noElementPlain(selector, deadline) }
     }
     return { object: found, frame }
   } catch (e: cdpQuery.WaitTimeout) {
@@ -359,11 +359,11 @@ const COVER_SETTLE_MS = 2000
 const COVER_DRIFT_MS = 1000
 const COVER_STEP_MS = 50
 
-type Refusal = { words: string, covered: bool }
+type Refusal = { words: resultText.Pair, covered: bool }
 
 type Cover = { hop: Found, x: float, y: float, point: sessionShapes.Point, occluder: string }
 
-type ClickGate = { clear: bool, waited: string, refusal: Refusal, stood: string }
+type ClickGate = { clear: bool, waited: resultText.Pair, refusal: Refusal, stood: resultText.Pair }
 
 type Motion = { settlesIn: float, settles: bool, drifts: bool }
 
@@ -373,19 +373,19 @@ function protocolUntil(): int uses clock {
   return clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
 }
 
-function heldFrameRefusal(mut w: sessionShapes.World, t: int, op: string, holder: Found): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function heldFrameRefusal(mut w: sessionShapes.World, t: int, op: string, holder: Found): resultText.Pair uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   if (!owners.sessionAttached(w, t)) {
-    return ""
+    return webResultText.raw("")
   }
   const origin = page.heldFrameOrigin(w, t, holder)
-  return origin == "" || !origin.startsWith("http") || owners.originApproved(w, origin) ? "" : prompts.browserOtherFrame(op)
+  return origin == "" || !origin.startsWith("http") || owners.originApproved(w, origin) ? webResultText.raw("") : browserActionText.otherFrame(op)
 }
 
 function resolveActTarget(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input): Found uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const frame = page.targetSurface(w, t, input)
   const framed = opsSchema.frameGiven(input) ? "" : framedOnly(w, t, selector)
   if (framed != "") {
-    fail failures.Failed { message: prompts.browserFramedTarget(selector, framed) }
+    fail failures.Failed { message: browserActionText.framedTarget(selector, framed) }
   }
   const at = page.where(w, t)
   try {
@@ -455,17 +455,17 @@ function coverOf(mut w: sessionShapes.World, t: int, found: Found): Cover | null
   return null
 }
 
-function coveredWords(cover: Cover): string {
-  return prompts.browserCovered(Math.round(cover.point.x), Math.round(cover.point.y), cover.occluder)
+function coveredWords(cover: Cover): resultText.Pair {
+  return browserActionText.covered(Math.round(cover.point.x), Math.round(cover.point.y), cover.occluder)
 }
 
 function clickGate(mut w: sessionShapes.World, t: int, found: Found): Refusal uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   if (isDisabledTarget(w, t, found)) {
-    return { words: prompts.BROWSER_TARGET_DISABLED, covered: false }
+    return { words: browserActionResultWords.TARGET_DISABLED, covered: false }
   }
   const cover = coverOf(w, t, found)
   if (cover == null) {
-    return { words: "", covered: false }
+    return { words: webResultText.raw(""), covered: false }
   }
   return { words: coveredWords(cover), covered: true }
 }
@@ -503,11 +503,11 @@ function clickGateWhenClear(mut w: sessionShapes.World, t: int, found: Found, un
   while (true) {
     try {
       if (isDisabledTarget(w, t, found)) {
-        return { clear: false, waited: "", refusal: { words: prompts.BROWSER_TARGET_DISABLED, covered: false }, stood: "" }
+        return { clear: false, waited: webResultText.raw(""), refusal: { words: browserActionResultWords.TARGET_DISABLED, covered: false }, stood: webResultText.raw("") }
       }
       const cover = coverOf(w, t, found)
       if (cover == null) {
-        return { clear: true, waited: first == "" ? "" : prompts.browserClickWaited(clock.now() - began, first), refusal: { words: "", covered: false }, stood: "" }
+        return { clear: true, waited: first == "" ? webResultText.raw("") : browserActionText.clickWaited(clock.now() - began, first), refusal: { words: webResultText.raw(""), covered: false }, stood: webResultText.raw("") }
       }
       if (first == "") {
         first = cover.occluder
@@ -526,18 +526,18 @@ function clickGateWhenClear(mut w: sessionShapes.World, t: int, found: Found, un
       }
       const now = clock.now()
       if (now >= until || !(held || now < watchBy)) {
-        return { clear: false, waited: "", refusal: { words: coveredWords(cover), covered: true }, stood: because == "" ? prompts.browserCoverStill(now - began) : prompts.browserCoverWatched(now - began, because) }
+        return { clear: false, waited: webResultText.raw(""), refusal: { words: coveredWords(cover), covered: true }, stood: because == "" ? browserActionText.coverStill(now - began) : browserActionText.coverWatched(now - began, because) }
       }
       human.pause(w, t, COVER_STEP_MS)
     } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
       const now = opsSettle.wiringOf(w, t)
       if (first != "" && (now == null || now.nav.seq != seq || now.navWatch.pendingUrl != null)) {
-        return { clear: false, waited: "", refusal: { words: prompts.browserNavigatedWhileWaiting(first), covered: false }, stood: "" }
+        return { clear: false, waited: webResultText.raw(""), refusal: { words: browserActionText.navigatedWhileWaiting(first), covered: false }, stood: webResultText.raw("") }
       }
       fail e
     }
   }
-  return { clear: false, waited: "", refusal: { words: "", covered: false }, stood: "" }
+  return { clear: false, waited: webResultText.raw(""), refusal: { words: webResultText.raw(""), covered: false }, stood: webResultText.raw("") }
 }
 
 type Probed = { probe: Probe | null, abandoned: bool }

@@ -382,7 +382,7 @@ function childFrames(w: sessionShapes.World, t: int): string[] {
 function targetSurface(w: sessionShapes.World, t: int, input: opsSchema.Input): string fails failures.Failed {
   const at = where(w, t)
   if (at.p < 0) {
-    fail failures.Failed { message: prompts.BROWSER_PAGE_GONE }
+    fail failures.Failed { message: browserActionResultWords.PAGE_GONE }
   }
   if (!opsSchema.frameGiven(input) || input.frameIndex == 0) {
     return cdpPage.mainFrame(w, at.h, at.p)
@@ -400,7 +400,7 @@ function targetSurface(w: sessionShapes.World, t: int, input: opsSchema.Input): 
     }
   }
   if (matches.length != 1) {
-    fail failures.Failed { message: prompts.browserFrameMatched(opsSchema.frameJson(input), matches.length) }
+    fail failures.Failed { message: browserActionText.frameMatched(opsSchema.frameJson(input), matches.length) }
   }
   return matches[0]
 }
@@ -574,10 +574,10 @@ function titleAndLayerNote(mut w: sessionShapes.World, t: int): Face uses files,
   return { title: titleOf(w, t, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), layer: "" }
 }
 
-function errorPageWords(w: sessionShapes.World, t: int): string {
+function errorPageWords(w: sessionShapes.World, t: int): resultText.Pair {
   const at = where(w, t)
   const failed = navFailureOf(w, at)
-  return failed == null ? prompts.BROWSER_ERROR_PAGE : prompts.browserErrorPageAt(failed.errorText, failed.url)
+  return failed == null ? browserActionResultWords.ERROR_PAGE : browserActionText.errorPageAt(failed.errorText, failed.url)
 }
 
 function pageWhere(w: sessionShapes.World, t: int): string {
@@ -585,7 +585,7 @@ function pageWhere(w: sessionShapes.World, t: int): string {
   return sessionShapes.isBrowserErrorPage(here) ? `${here} (${errorPageWords(w, t)})` : here
 }
 
-function failedNavigationWords(op: string, w: sessionShapes.World, t: int, wanted: string, status: int): string {
+function failedNavigationWords(op: string, w: sessionShapes.World, t: int, wanted: string, status: int): resultText.Pair {
   const at = where(w, t)
   const failed = navFailureOf(w, at)
   let detail = ""
@@ -598,16 +598,16 @@ function failedNavigationWords(op: string, w: sessionShapes.World, t: int, wante
       detail = prompts.BROWSER_DETAIL_DOWN
     }
   }
-  return prompts.browserFailedNavigation(op, failed == null ? "" : `${failed.errorText} at ${failed.url}`, wanted, url(w, t), detail)
+  return webResultText.raw(prompts.browserFailedNavigation(op, failed == null ? "" : `${failed.errorText} at ${failed.url}`, wanted, url(w, t), detail))
 }
 
-function navigatingWords(w: sessionShapes.World, t: int, deadline: int, waits: string): string {
+function navigatingWords(w: sessionShapes.World, t: int, deadline: int, waits: string): resultText.Pair {
   const at = where(w, t)
   let pending: string | null = null
   if (at.p >= 0) {
     pending = w.holds[at.h].pages[at.p].wiring.navWatch.pendingUrl
   }
-  return prompts.browserNavigating(pending ?? "", deadline, waits == "waitFor", url(w, t))
+  return browserActionText.navigating(pending ?? "", deadline, waits == "waitFor", url(w, t))
 }
 
 function viewportWords(w: sessionShapes.World, t: int): string {

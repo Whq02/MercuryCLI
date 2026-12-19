@@ -1,6 +1,6 @@
 type OpRun = { input: opsSchema.Input, tab: string, sessionAtEntry: int, crashedAtEntry: bool }
 
-type OpDone = { result: string, outcome: string }
+type OpDone = { result: resultText.Pair, outcome: string }
 
 function noSession(w: sessionShapes.World, tab: string): OpDone {
   return { result: failures.noSessionWords(w, tab), outcome: "failed" }
@@ -34,7 +34,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
           return pointerOps.hoverOp(w, s, run)
       }
       if (!opsSchema.PRESS_KEYS.includes(input.key ?? "")) {
-        return { result: prompts.browserPressRefused(input.key ?? "", opsSchema.PRESS_KEYS), outcome: "failed" }
+        return { result: browserActionText.pressRefused(input.key ?? "", opsSchema.PRESS_KEYS), outcome: "failed" }
       }
       return pointerOps.pressOp(w, s, run)
     }
@@ -107,7 +107,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
       }
       const parsed = browserEmulation.parseEmulation(input.emulation)
       if (parsed.refusal.today != "") {
-        return { result: prompts.browserViewportRefused(parsed.refusal.today), outcome: "failed" }
+        return { result: browserActionText.viewportRefused(parsed.refusal), outcome: "failed" }
       }
       let answers = ""
       if (opsPermissions.sendsByEmulation(input)) {
@@ -117,7 +117,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
           bound = checked.bound
         }
         const replaced = opsTargets.replacedSinceCheck(input.op, w, s, bound, cdpPage.mainFrame(w, at.h, at.p))
-        if (replaced != "") {
+        if (replaced.today != "") {
           return { result: replaced, outcome: "failed" }
         }
         let judged: string | null = null
@@ -126,19 +126,19 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
         }
         answers = page.sendOrigin(w, s)
         if (judged != null && judged != answers) {
-          return { result: prompts.browserMoved(input.op, judged, answers), outcome: "failed" }
+          return { result: browserActionText.moved(input.op, judged, answers), outcome: "failed" }
         }
         owners.approveWebOrigin(w, answers)
         const credentials = cdp.field(parsed.request, "credentials")
         if (credentials != null) {
           if (!answers.startsWith("http")) {
-            return { result: prompts.browserCredentialsNeedWeb(answers), outcome: "failed" }
+            return { result: browserActionText.credentialsNeedWeb(answers), outcome: "failed" }
           }
           const secret = cdp.maybe(credentials, "secret")
           if (secret != null) {
             const resolved = browserSecrets.resolveBrowserSecret(secret, answers)
             if (resolved.state != "ok") {
-              return { result: prompts.browserViewportRefused(resolved.note), outcome: "failed" }
+              return { result: browserActionText.viewportRefused(webResultText.raw(resolved.note)), outcome: "failed" }
             }
             browserSecrets.holdSecret(w, secret, resolved.value)
           }
@@ -169,11 +169,11 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
       }
       const here = page.url(w, s)
       const origin = owners.originOf(here)
-      let approval = ""
+      let approval = webResultText.raw("")
       if (origin.startsWith("http")) {
-        approval = owners.originApproved(w, origin) ? prompts.BROWSER_APPROVED : owners.sessionAttached(w, s) ? prompts.BROWSER_NOT_APPROVED_READS : prompts.BROWSER_NOT_APPROVED_ACTS
+        approval = owners.originApproved(w, origin) ? browserActionResultWords.APPROVED : owners.sessionAttached(w, s) ? browserActionResultWords.NOT_APPROVED_READS : browserActionResultWords.NOT_APPROVED_ACTS
       } else if (sessionShapes.isBrowserErrorPage(here)) {
-        approval = ` (${page.errorPageWords(w, s)})`
+        approval = webResultText.join([webResultText.raw(" ("), page.errorPageWords(w, s), webResultText.raw(")")], "")
       }
       const at = page.where(w, s)
       let active: string[] = []
@@ -195,27 +195,27 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
       if (id != null && id != "") {
         const at = browserTransfers.at(w, id)
         if (at < 0) {
-          return { result: prompts.browserNoDownload(id, w.transfers.list.length), outcome: "failed" }
+          return { result: browserActionText.noDownload(id, w.transfers.list.length), outcome: "failed" }
         }
         if (w.transfers.list[at].state == "pending") {
           const asked = Math.floor(input.timeoutMs ?? 0.0 + opsSchema.WAIT_DEFAULT_MS)
           return sessionOps.downloadOp(w, id, asked < 250 ? 250 : asked > opsSchema.WAIT_CAP_MS ? opsSchema.WAIT_CAP_MS : asked)
         }
         const state = w.transfers.list[at].state
-        return { result: prompts.browserDownloadLine(downloads.transferWords(w, at)), outcome: state == "failed" ? "failed" : state == "complete" ? "succeeded" : "no-change" }
+        return { result: browserActionText.downloadLine(downloads.transferWords(w, at)), outcome: state == "failed" ? "failed" : state == "complete" ? "succeeded" : "no-change" }
       }
       return { result: downloadList(w, input), outcome: "no-change" }
     }
     case "close":
       return sessionOps.closeOp(w, run)
   }
-  return { result: prompts.browserNoOp(op), outcome: "failed" }
+  return { result: browserActionText.noOp(op), outcome: "failed" }
 }
 
-function downloadList(mut w: sessionShapes.World, input: opsSchema.Input): string uses clock {
+function downloadList(mut w: sessionShapes.World, input: opsSchema.Input): resultText.Pair uses clock {
   const all = w.transfers.list.length
   if (all == 0) {
-    return prompts.BROWSER_DOWNLOADS_NONE
+    return browserActionResultWords.DOWNLOADS_NONE
   }
   const offset = Math.floor(input.offset ?? 0.0)
   const first = offset < 0 ? 0 : offset > all ? all : offset
@@ -233,13 +233,13 @@ function downloadList(mut w: sessionShapes.World, input: opsSchema.Input): strin
       failed += 1
     }
   }
-  let lines: string[] = [prompts.browserDownloadsHead(all, complete, pending, failed, first)]
+  let lines: resultText.Pair[] = [browserActionText.downloadsHead(all, complete, pending, failed, first)]
   const end = first + count < all ? first + count : all
   for (let i = first; i < end; i += 1) {
-    lines.push(prompts.browserDownloadsRow(w.transfers.list[i].tab, downloads.transferWords(w, i)))
+    lines.push(browserActionText.downloadsRow(w.transfers.list[i].tab, downloads.transferWords(w, i)))
   }
   if (end < all) {
-    lines.push(prompts.browserDownloadsMore(all - end, end))
+    lines.push(browserActionText.downloadsMore(all - end, end))
   }
-  return lines.join("\n")
+  return webResultText.join(lines, "\n")
 }

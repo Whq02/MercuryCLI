@@ -28,7 +28,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   const who = owner(seat)
   const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked, rules: listed }), seat)
   const decision = json.parse<permissions.PermissionResult>(checked) catch {
-    return { behavior: "deny", message: prompts.browserNoOp(asked.op), decisionReason: { type: "other", reason: prompts.browserNoOp(asked.op) } }
+    return { behavior: "deny", message: browserActionText.noOp(asked.op).today, decisionReason: { type: "other", reason: browserActionText.noOp(asked.op).today } }
   }
   return decision.behavior == "allow" ? { ...decision, updatedInput: given } : decision
 }
@@ -45,16 +45,17 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
   const who = owner(use.seat)
   const reply = browserActor.ask(who, who, json.stringify({ kind: "op", input: asked }), use.seat)
   const out = json.parse<opsSchema.Output>(reply) catch {
-    return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
+    const why = browserActionText.noOp(asked.op)
+    return dialog.result(use.id, why.today, true, why.text)
   }
   const imagePath = out.imagePath
-  return { ...imageResultBlock(out, use.id), toolUseResult: outputOf(out), effect: tool.effect(out.outcome == "failed" ? "failed" : out.outcome == "no-change" ? "no-change" : out.outcome == "indeterminate" ? "indeterminate" : "succeeded", `browser.${asked.op}`, imagePath == null ? [] : [imagePath], out.result, startedAt) }
+  return { ...imageResultBlock(out, use.id), toolUseResult: outputOf(out), effect: tool.effect(out.outcome == "failed" ? "failed" : out.outcome == "no-change" ? "no-change" : out.outcome == "indeterminate" ? "indeterminate" : "succeeded", `browser.${asked.op}`, imagePath == null ? [] : [imagePath], out.result.today, startedAt) }
 }
 
 function outputOf(out: opsSchema.Output): json.Value {
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", { kind: "string", string: out.op })
-  fields.set("result", { kind: "string", string: out.result })
+  fields.set("result", { kind: "string", string: out.result.today })
   fields.set("outcome", { kind: "string", string: out.outcome })
   const imagePath = out.imagePath
   if (imagePath != null) {
@@ -75,17 +76,19 @@ function imageResultBlock(out: opsSchema.Output, id: string): dialog.Part uses f
   const failed = out.outcome == "failed"
   const imagePath = out.imagePath
   if (imagePath == null) {
-    return dialog.result(id, out.result, failed)
+    return dialog.result(id, out.result.today, failed, resultText.changed(out.result.today, out.result.text))
   }
   const path = out.inlinePath ?? imagePath
   if (out.unread != "") {
-    return dialog.result(id, `${out.result}${prompts.browserImageUnread(path, out.unread)}`, failed)
+    const message = webResultText.join([out.result, browserActionText.imageUnread(path, out.unread)], "")
+    return dialog.result(id, message.today, failed, message.text)
   }
   const bytes = files.read(path) catch {
-    return dialog.result(id, `${out.result}${prompts.browserImageUnread(path, prompts.browserFileUnread(path))}`, failed)
+    const message = webResultText.join([out.result, browserActionText.imageUnread(path, prompts.browserFileUnread(path))], "")
+    return dialog.result(id, message.today, failed, message.text)
   }
   const media = out.inlinePath == null ? "image/png" : out.inlineMediaType ?? "image/png"
-  return { kind: "result", id, text: out.result, failed, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
+  return { kind: "result", id, text: out.result.today, modelText: resultText.changed(out.result.today, out.result.text), failed, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
 }
 
 function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
@@ -93,7 +96,7 @@ function serve(mut w: sessionShapes.World, body: string): string uses files, net
     return paraphraseEngine.serveParaphrase(w, body)
   }
   const letter = json.parse<Letter>(body) catch {
-    return browserCall.output("status", prompts.browserNoOp("?"), "failed")
+    return browserCall.output("status", browserActionText.noOp("?"), "failed")
   }
   if (letter.kind == "check") {
     return json.stringify(opsPermissions.checkBrowserPermissions(w, letter.input, letter.rules ?? []))

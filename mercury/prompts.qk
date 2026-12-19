@@ -369,91 +369,37 @@ const BROWSER_CLOSED_IN_BROWSER = "was closed in its browser"
 
 function browserNotYet(what: string): string { return `not built here yet: ${what}` }
 
-function browserIssues(lines: string[]): string { return `Browser failed (${lines.length == 1 ? "issue" : "issues"}):\n${lines.join("\n")}` }
 
-function browserMissing(name: string): string { return `The required parameter \`${name}\` is missing` }
 
-function browserExpectsType(name: string, expected: string, received: string): string { return `Parameter \`${name}\` expects type ${expected}, got ${received}` }
 
-function browserOneOf(name: string, values: string[]): string { let quoted: string[] = []; for (const v of values) { quoted.push(`"${v}"`) }; return `Parameter \`${name}\` must be one of: ${quoted.join(", ")}` }
 
-function browserUnexpected(name: string): string { return `The parameter \`${name}\` was not expected` }
 
-function browserInvalidInput(name: string): string { return `The parameter \`${name}\` is invalid: Invalid input` }
 
-const BROWSER_DISABLED = "the Browser tool is disabled (MERCURY_BROWSER=0)"
-const BROWSER_DOWNLOAD_ONE_OF = "download takes one of downloadId, url or selector"
-const BROWSER_ENDPOINT_NEEDS_ATTACH = "endpoint requires op attach"
-const BROWSER_TAB_ONE_LINE = "tab takes a name on one line with no space around it"
-const BROWSER_PERSIST_NEEDS_OPEN = "persist requires op open"
-const BROWSER_DOWNLOAD_ID_NEEDS_DOWNLOAD = "downloadId requires op download"
-const BROWSER_FILES_NEED_UPLOAD = "files requires op upload"
-const BROWSER_UPLOAD_NEEDS = "upload requires selector and files (an empty list clears a file input)"
-const BROWSER_FRAME_NEEDS = "frame requires a selector act/read, a type target, or a selector/text wait"
-const BROWSER_FORCE_NEEDS = "force requires click with a selector"
-const BROWSER_CLICK_NEEDS = "click requires selector, or both x and y"
-const BROWSER_TEXT_OR_SECRET = "type takes text OR secretRef, never both"
-const BROWSER_SECRET_NEEDS_SELECTOR = "secretRef requires an explicit selector target (secrets are never aimed at \"whatever is focused\")"
-const BROWSER_TYPE_NEEDS = "type requires text (the characters to type) or secretRef"
-const BROWSER_CLEAR_NEEDS = "clear requires a selector target"
-const BROWSER_SCROLL_NEEDS = "scroll requires selector or dy"
-const BROWSER_WAIT_ONE_OF = "waitFor takes selector OR text (or neither, meaning navigation)"
-const BROWSER_STATE_NEEDS_SELECTOR = "waitFor state requires a selector (visibility states describe an element)"
-const BROWSER_SELECT_NEEDS = "select requires selector and values (option values, or visible labels as the fallback)"
-const BROWSER_HOVER_NEEDS = "hover requires selector"
-const BROWSER_EMULATION_NEEDS_VIEWPORT = "emulation requires op viewport"
-const BROWSER_VIEWPORT_NEEDS = "viewport requires width and height (CSS px)"
 
-function browserSecretGrammar(field: string, ref: string): string { return `${field} "${ref}" does not match the name grammar (UPPER_SNAKE, letter-led, up to 64 chars)` }
 
-function browserPressAllowlist(keys: string[]): string { return `press takes a key from the allowlist [${keys.join(", ")}] \u{2014} printable characters go through op:"type" (where credential fields refuse)` }
 
-function browserPressRefused(key: string, keys: string[]): string { return `press refused: "${key}" is not in the key allowlist [${keys.join(", ")}] \u{2014} printable characters go through op:"type" (where credential fields refuse)` }
 
-function browserNoScheme(url: string): string { return `open requires an http(s) url \u{2014} "${url}" has no scheme` }
 
-const BROWSER_FILE_SCHEME = "open requires an http(s) url \u{2014} serve the folder first (the Service tool or a loopback server); file:// is not supported"
 
-function browserOtherScheme(scheme: string): string { return `open requires an http(s) url \u{2014} ${scheme}: is not a web scheme this tool opens (${scheme}:// is not supported; the browser's own pages and non-web protocols stay closed)` }
 
-const BROWSER_NO_SESSION = "no open session \u{2014} use op:\"open\" first"
-const BROWSER_GONE = "the browser is gone (its process exited) \u{2014} op:\"open\" starts a new one"
 
-function browserNoTab(tab: string, ended: string | null, open: string[]): string { return `${ended == null ? `no tab ${tab}` : `tab ${tab} ${ended}`} \u{2014} op:"open" with tab:"${tab}" opens it; open: ${open.join(", ")}` }
 
-function browserNotClickable(op: string): string { return `${op} refused: the target is not a clickable element. Use op:"scroll" to bring it into view or op:"waitFor" until the route settles, then extract the page again.` }
 
-function browserBlocked(op: string, policy: string | null): string { return `${op} refused: the browser blocked this request${policy == null ? " and did not report which policy" : ` under its ${policy} policy`}. Use op:"console" for the request details; ask the operator before changing browser policy.` }
 
-function browserAuthCredentials(op: string, message: string): string { return `${op} failed: ${message} \u{2014} the site asks for basic credentials: op:"viewport" with emulation.credentials sets them, then op:"reload"` }
 
-function browserProtocolTimeout(op: string, seconds: int): string { return `${op}: the browser did not answer within ${seconds}s \u{2014} its process may be gone; op:"close" ends the session, op:"open" starts a new one` }
 
-function browserGoneMidOp(op: string): string { return `${op}: the browser is gone (its process exited mid-op) \u{2014} op:"open" starts a new one` }
 
-function browserCrashed(op: string | null, named: bool, tab: string): string { const doing = op == null ? "" : `${op}: `; const mid = op == null ? "" : " mid-op"; return `${doing}${named ? `tab ${tab}` : "the page"} crashed (its process exited${mid}) \u{2014} op:"reload" loads it again with its form values and script state gone; op:"close"${named ? ` with tab:"${tab}" drops it` : " ends the session"}` }
 
-const BROWSER_RECOVERED_NOTE = "\n  note: the page had crashed and this is a fresh load: form values and script state are gone; history, cookies and stored data stay"
 
-function browserInterrupted(op: string): string { return `${op} interrupted by the operator \u{2014} the wait was released, nothing further was done` }
 
-function browserOpFailed(op: string, message: string): string { return `${op} failed: ${message}` }
 
-function browserRefusedBy(op: string, reason: string): string { return `${op} refused: ${reason}` }
 
-function browserNote(text: string): string { return `\n  note: ${text}` }
 
-function browserNoteLine(text: string): string { return `note: ${text}` }
 
-function browserTabNotOpen(tab: string): string { return `\n  note: tab ${tab} is not open` }
 
-function browserTabStays(tab: string, where: string): string { return `\n  note: tab ${tab} stays open at ${where}` }
 
-function browserLateDownload(fresh: bool, words: string): string { return `${fresh ? "the page started a download" : "a download began after the last act"} \u{2014} ${words}` }
 
-function browserFirstRequest(tab: string): string { return `tab ${tab}: its first request was not armed with the presented browser identity; the page stayed open` }
 
-function browserNoOp(op: string): string { return `${op} failed: no such op` }
 
 const BROWSER_DRIVER_LINE = "driver: built in (DevTools protocol over loopback)"
 
@@ -499,19 +445,14 @@ function browserExtractWindow(header: string, start: int, end: int, length: int,
 
 function browserExtractHeader(text: bool, scope: string, where: string): string { return `extract ${text ? "text" : "tree"} (${scope}) at ${where}` }
 
-function browserExtractNavigating(navigating: string): string { return `extract failed: the page is ${navigating}` }
 
-const BROWSER_PAGE_GONE = "the page is gone"
 
-function browserFrameMatched(frame: string, matched: int): string { return `frame ${frame} matched ${matched} child frames; extract lists their indices and URLs` }
 
 function browserFrames(parts: string[]): string { return `\nFrames: ${parts.join("; ")}` }
 
 function browserLayerNote(element: string, words: string): string { return `\n  note: a layer covers most of the viewport: ${element}${words == "" ? "" : ` ${words}`}` }
 
-const BROWSER_ERROR_PAGE = "the browser's own error page \u{2014} the site did not load"
 
-function browserErrorPageAt(errorText: string, url: string): string { return `the browser's own error page \u{2014} ${errorText} at ${url}; the site did not load` }
 
 const BROWSER_DETAIL_CREDENTIALS = "; the site asks for basic credentials (op:\"viewport\" with emulation.credentials sets them)"
 
@@ -521,7 +462,6 @@ const BROWSER_DETAIL_DOWN = "; the server is down or refusing connections"
 
 function browserFailedNavigation(op: string, failure: string, wanted: string, url: string, detail: string): string { return `${op} failed: ${failure != "" ? failure : `${wanted} did not load`} \u{2014} the browser shows its own error page (${url}), not the site${detail}` }
 
-function browserNavigating(pending: string, deadline: int, waitFor: bool, url: string): string { return `navigating to ${pending}, which had not arrived when the ${deadline}ms deadline passed \u{2014} a page answers no read until its navigation ends (${waitFor ? "op:\"waitFor\" with a timeoutMs waits for it to land" : "the same call with a longer timeoutMs waits for it"}; op:"open" elsewhere leaves it for sure; op:"reload" loads ${url} again, and a page that sends itself on each time it loads will do so again)` }
 
 const BROWSER_WINDOW_SIZE = "viewport: the browser window's own size"
 
@@ -529,41 +469,24 @@ function browserViewport(width: int, height: int, scale: string, mobile: bool, t
 
 function browserBytes(amount: string, unit: string): string { return `${amount} ${unit}` }
 
-function browserUnavailableOpen(note: string): string { return `browser unavailable: ${note}\n  Report this block to the operator or use op:"provision" \u{2014} do NOT hand-build a browser harness.` }
 
-function browserSessionRefused(note: string): string { return `browser session refused: ${note}` }
 
-function browserLease(tab: string, persist: bool): string { return `\n  note: tab ${tab} ${persist ? "is kept past the 5-minute idle lease, until op:\"close\" or the session ends" : "closes with the 5-minute idle lease again"}` }
 
-function browserOpenBlank(tab: string, source: string, label: string, lease: string): string { return `open: tab ${tab} is a blank page (${source}: ${label})${lease}` }
 
-function browserOpenStays(tab: string, where: string, lease: string): string { return `open: tab ${tab} stays at ${where} \u{2014} no url, nothing was loaded${lease}` }
 
-function browserOpenDownloadFailed(url: string, words: string): string { return `open failed: ${url} is ${words}` }
 
-function browserOpenDownload(url: string, words: string, where: string): string { return `open: ${url} is ${words}\n  note: the tab stays at ${where}` }
 
 function browserHttpStatus(status: int, text: string): string { return ` \u{2014} HTTP ${status} ${text}` }
 
-function browserOpenStillNavigating(url: string, navigating: string): string { return `open failed: ${url} loaded and is now ${navigating}` }
 
-function browserCensus(chars: int, errors: int): string { return `\n  page: ${chars} chars of body text${errors > 0 ? `, ${errors} page error(s) \u{2014} op:"console" reads them` : ""}${chars == 0 ? " (the app may still be rendering \u{2014} waitFor a selector or text)" : ""}` }
 
-function browserLanded(origin: string, approved: bool): string { return `\n  note: landed on ${origin} (a redirect crossed origins${approved ? "" : " \u{2014} acts there will ask"})` }
 
-function browserOpened(url: string, statusBit: string, title: string, source: string, label: string, crossed: string, census: string, layer: string, lease: string, recovered: string): string { return `open: ${url}${statusBit} \u{2014} ${title} (${source}: ${label})${crossed}${census}${layer}${lease}${recovered}` }
 
-function browserChildFrameHolds(index: int, url: string): string { return `; child frame ${index} (${url}) holds it (set frame to wait there)` }
 
-const BROWSER_TEXT_HIDDEN = "; the page holds it in content that is not rendered (extract with a selector reads hidden content)"
 
-function browserStillVisible(selector: string, deadline: int): string { return `${selector} is still present and visible after the ${deadline}ms deadline` }
 
-function browserWaitStateFailed(state: string, where: string, stood: string): string { return ` (${state}) failed at ${where}: ${stood}` }
 
-function browserWaitTextFailed(where: string, deadline: int, elsewhere: string): string { return ` failed at ${where}: not in the page's rendered text within the ${deadline}ms deadline${elsewhere}` }
 
-function browserWaitNavigationFailed(deadline: int, where: string): string { return ` failed: no navigation within the ${deadline}ms deadline; the tab stayed at ${where}` }
 
 function browserWaitedSelector(selector: string): string { return `selector ${selector}` }
 
@@ -577,120 +500,65 @@ const BROWSER_HIDDEN_GONE = "hidden/gone"
 const BROWSER_PRESENT_VISIBLE = "present and visible"
 const BROWSER_PRESENT_ATTACHED = "present (attached)"
 
-function browserWaitSelector(selector: string, state: string, ms: int, where: string): string { return `waitFor selector ${selector}: ${state} after ${ms}ms at ${where}` }
 
-function browserWaitText(text: string, ms: int, where: string): string { return `waitFor text "${text}": present after ${ms}ms at ${where}` }
 
-function browserWaitNavigationPending(navigating: string): string { return `waitFor navigation failed: the page is ${navigating}` }
 
-function browserWaitLanded(url: string, ms: int): string { return `waitFor navigation: landed ${url} after ${ms}ms` }
 
-function browserWaitAlready(where: string, ms: int): string { return `waitFor navigation: already landed at ${where} (${ms}ms \u{2014} the navigation completed during the previous act)` }
 
-const BROWSER_BACK_NONE = "back: no earlier history entry"
 const BROWSER_THE_EARLIER_PAGE = "the earlier page"
 
-function browserBack(url: string, status: int, title: string, how: string): string { const origin = how == "fragment" ? " (the same page, only its fragment changed; the server was not asked)" : how == "restored" ? " (restored from the browser's cache; the server was not asked)" : how == "cache" ? " (served from the browser's cache; the server was not asked)" : ""; return `back: ${url}${status < 0 ? "" : ` [${status}]`} \u{2014} ${title}${origin}` }
 
-function browserReloadStillNavigating(url: string, navigating: string): string { return `reload failed: ${url} loaded and is now ${navigating}` }
 
-function browserReloaded(url: string, statusBit: string, title: string, recovered: string): string { return `reload: ${url}${statusBit} \u{2014} ${title}${recovered}` }
 
-function browserConsoleEmpty(cap: int): string { return `console: empty (the ring keeps the last ${cap} console/net/dialog entries)` }
 
-function browserConsoleHead(shown: int, total: int, cap: int): string { return `console: last ${shown} of ${total} entries (console+net+dialog ring, cap ${cap})` }
 
-function browserInfoUrl(url: string): string { return `url: ${url}` }
 
-function browserInfoTitle(title: string): string { return `title: ${title}` }
 
-function browserInfoTitleNavigating(pending: string): string { return `title: not read \u{2014} the page is navigating to ${pending}, and a page answers no read until its navigation ends` }
 
-function browserInfoOrigin(origin: string, approval: string): string { return `origin: ${origin}${approval}` }
 
-const BROWSER_EMULATION_HEAD = "emulation:"
-const BROWSER_APPROVED = " (approved this session)"
-const BROWSER_NOT_APPROVED_READS = " (NOT approved \u{2014} reads and acts will ask)"
-const BROWSER_NOT_APPROVED_ACTS = " (NOT approved \u{2014} acts will ask)"
 
-function browserDevices(names: string[]): string { return `devices: ${names.length} profiles \u{2014} pass one as emulation.device with op:"viewport"\n${names.join(", ")}` }
 
-function browserProvisioned(buildId: string, megabytes: string, executable: string): string { return `provisioned Chrome for Testing ${buildId} \u{2014} ${megabytes} MB on disk\n  ${executable}\n  remove any time: /browser remove ${buildId}` }
 
-function browserNoTabOpen(tab: string, open: string[]): string { return `no tab ${tab} \u{2014} open: ${open.join(", ")}` }
 
-function browserTabLetGo(tab: string, open: string[]): string { return `tab ${tab} let go: it stays open in its browser \u{2014} open: ${open.join(", ")}` }
 
-function browserTabClosed(tab: string, open: string[]): string { return `tab ${tab} closed \u{2014} open: ${open.join(", ")}` }
 
 function browserSeveral(closed: string[]): string { return `, ${closed.length} tabs: ${closed.join(", ")}` }
 
-function browserDetached(endpoint: string, ours: int): string { return `detached from ${endpoint}: that browser and its user's tabs stay open${ours == 0 ? "" : `; ${ours} tab${ours == 1 ? "" : "s"} opened here ${ours == 1 ? "was" : "were"} closed`} (origin approvals wiped)` }
 
-function browserSessionClosed(several: string): string { return `session closed (browser reaped${several}; origin approvals wiped)` }
 
-function browserSessionKilled(seconds: int, several: string): string { return `session closed \u{2014} the browser did not answer within ${seconds}s and its process was ended (origin approvals wiped${several})` }
 
-function browserSessionUnfinished(seconds: int, several: string): string { return `session closed \u{2014} the browser did not finish quitting within ${seconds}s and its process was ended (origin approvals wiped${several})` }
 
-const BROWSER_ALREADY_GONE = "closed (the browser was already gone)"
-const BROWSER_NO_OPEN_SESSION = "no open session"
 
-function browserFramesDiagnosis(count: int, urls: string): string { return `; ${count} child frame(s) present (${urls}); set frame to an index from extract or a unique URL substring` }
 
-function browserOtherPage(op: string, tab: string): string { return `${op} refused: tab ${tab} holds another page than the one the permission check saw \u{2014} nothing done; re-issue to act on the page that is there now` }
 
-function browserOtherFrame(op: string): string { return `${op} refused: the frame is another one than the permission check saw \u{2014} nothing done; re-issue to act on the frame that is there now` }
 
-function browserMoved(op: string, judged: string, live: string): string { return `${op} refused: the page moved from ${judged} to ${live} between the permission check and the act \u{2014} nothing done; re-issue to ask for the new origin` }
 
 function browserControls(element: string, expanded: string): string { return `; ${element}${expanded == "" ? "" : ` [aria-expanded="${expanded}"]`} controls it` }
 
 function browserHiddenBy(element: string, how: string, opens: string): string { return `; hidden by ${element} (${how})${opens}` }
 
-function browserNeverVisible(selector: string, deadline: int, hidden: string, layer: string): string { return `${selector} is present but never became visible within the ${deadline}ms deadline (hidden or zero-sized \u{2014} acts need a visible target; waitFor state:"attached" can read its arrival)${hidden}${layer}` }
 
-function browserFramedTarget(selector: string, frameUrl: string): string { return `${selector} lives inside a child frame (${frameUrl}); set frame to its index from extract or a unique URL substring` }
 
-function browserUnanswered(selector: string, deadline: int, look: int): string { return `${selector} did not become visible within the ${deadline}ms deadline, and the page did not answer within ${look}ms when asked whether it is there (its script may be busy)` }
 
-function browserInShadow(host: string, selector: string): string { return `; it is inside the shadow root of ${host}: the selector ">>> ${selector}" reaches it` }
 
-function browserNoElement(selector: string, deadline: int, absentNote: string, where: string, layer: string): string { return `no element for selector ${selector} within the ${deadline}ms deadline${absentNote}${where}${layer}` }
 
-function browserNoElementPlain(selector: string, deadline: int): string { return `no element for selector ${selector} within the ${deadline}ms deadline` }
 
-function browserPopupGone(url: string, tab: string | null): string { return tab == null ? `the page opened a new tab (${url}) that could not be kept; it was closed. op:"open" that URL follows it (a new origin will ask).` : `the page opened a new tab (${url}), kept as tab ${tab}, which has closed since` }
 
-function browserPopupKept(tab: string, where: string, unapproved: bool): string { return `the page opened a new tab \u{2014} kept as tab ${tab} at ${where}${unapproved ? " (its origin is not approved: acts there will ask)" : ""}; pass tab:"${tab}" to use it` }
 
-function browserLinkIs(words: string): string { return `the link is ${words}` }
 
-function browserDialogNote(text: string): string { return `the page opened a dialog: ${text}` }
 
-function browserTransferComplete(path: string, size: string, declared: string, name: string, url: string, sha256: string, id: string): string { return `saved to ${path} (${size}, ${declared == "" ? "type unknown" : declared}, suggested name ${name}, from ${url}, sha256 ${sha256}) \u{2014} download ${id}, in the session scratchpad` }
 
-function browserTransferFailed(id: string, failure: string, name: string, url: string): string { return `download ${id} failed: ${failure} (${name} from ${url})` }
 
-function browserTransferArriving(id: string, received: string, total: string, name: string, url: string, idle: int): string { return `download ${id} is still arriving (${received}${total == "" ? "" : ` of ${total}`} of ${name} from ${url}${idle >= 5 ? `; no new bytes for ${idle} s` : ""}) \u{2014} op:"download" with downloadId:"${id}" waits for it` }
 
-function browserADownload(words: string): string { return `a download \u{2014} ${words}` }
 
 function browserSavesAs(name: string): string { return `saves as ${name}` }
 
-function browserADownloadNotFollowed(facts: string): string { return `a download (${facts}) \u{2014} downloads are not followed here; fetch the file with WebFetch or Bash instead` }
 
-function browserNoDownload(id: string, count: int): string { return `no download ${id} \u{2014} op:"download" without downloadId lists the ${count} of this session` }
 
-function browserDownloadLine(words: string): string { return `download: ${words}` }
 
-const BROWSER_DOWNLOADS_NONE = "downloads: none \u{2014} a download that an act starts is saved in the session scratchpad and named in that act\u{2019}s answer"
 
-function browserDownloadsHead(all: int, complete: int, pending: int, failed: int, from: int): string { return `downloads: ${all} (${complete} complete, ${pending} arriving, ${failed} failed)${from > 0 ? `, from ${from}` : ""}` }
 
-function browserDownloadsRow(tab: string, words: string): string { return `  tab ${tab}: ${words}` }
 
-function browserDownloadsMore(left: int, next: int): string { return `  \u{2026} ${left} more \u{2014} continue with offset: ${next}` }
 
 function browserNavigated(url: string): string { return `navigated to ${url}` }
 
@@ -828,97 +696,58 @@ const BROWSER_HOW_ZERO = "zero-sized"
 function browserHowVisibility(value: string): string { return `visibility:${value}` }
 
 const BROWSER_ACT_AUTO_WAITS = " (the act auto-waits; the element never appeared)"
-const BROWSER_TARGET_DISABLED = "the target is disabled"
 const BROWSER_VIEWPORT_EDGE = "the viewport edge"
 const BROWSER_COVER_ANIMATING = "the cover was animating"
 const BROWSER_COVER_CHANGING = "the cover was changing"
 const BROWSER_COVER_HELD_CLICK = "the last click landed in the cover"
 
-function browserCovered(x: int, y: int, occluder: string): string { return `the click point (${x}, ${y}) is covered by ${occluder}; click the covering element to dismiss it, or scroll the target into view; after reading the overlay, force: true dispatches a DOM click to the target` }
 
-function browserClickWaited(ms: int, first: string): string { return `\n  note: the click waited ${ms}ms for ${first}, which covered the target, to leave` }
 
-function browserCoverStill(ms: int): string { return ` (watched ${ms}ms: the cover did not move)` }
 
-function browserCoverWatched(ms: int, because: string): string { return ` (watched ${ms}ms because ${because}: the target stayed covered)` }
 
-function browserNavigatedWhileWaiting(first: string): string { return `the page navigated away while the click waited for ${first} to leave` }
 
-function browserClickRefused(selector: string, refusal: string, stood: string, layer: string): string { return `click ${selector} refused: ${refusal} \u{2014} nothing clicked${stood}${layer}` }
 
-function browserClickRefusedAtPress(selector: string, refusal: string, layer: string): string { return `click ${selector} refused: ${refusal} \u{2014} nothing clicked (looked at again right before the press)${layer}` }
 
-function browserClickOutside(x: float, y: float, width: int, height: int): string { return `click (${x}, ${y}) refused: the point is outside the ${width}x${height} viewport \u{2014} nothing clicked (op:"scroll" brings a target into view; op:"viewport" resizes)` }
 
 function browserForcedTarget(selector: string): string { return `${selector} (forced DOM click)` }
 
-function browserClicked(target: string, where: string): string { return `click ${target} at ${where}` }
 
-function browserClickNavigated(target: string, where: string, from: string): string { return `click ${target} \u{2014} navigated to ${where} (from ${from}; waitFor settles late loads)` }
 
-function browserScrollNavigating(navigating: string): string { return `scroll failed: the page is ${navigating}` }
 
-function browserScrolledInto(selector: string, scrollY: int, where: string): string { return `scroll: ${selector} into view (scrollY ${scrollY}) at ${where}` }
 
-function browserScrolledBy(dy: float, scrollY: int, where: string): string { return `scroll: by ${dy} (scrollY now ${scrollY}) at ${where}` }
 
-function browserSelectNotSelect(selector: string): string { return `select refused: ${selector} is not a <select> element \u{2014} op:"type" fills text fields, op:"click" toggles checkboxes` }
 
 const BROWSER_BY_VALUE = "value"
 const BROWSER_BY_LABEL = "visible label"
 
-function browserSelectNoMatch(values: string[], selector: string, options: string): string { return `select: no option matched [${values.join(", ")}] on ${selector} \u{2014} options: ${options}` }
 
-function browserSelected(selector: string, via: string, chosen: string, where: string): string { return `select ${selector} (by ${via}): now ${chosen} at ${where}` }
 
-function browserPressed(keys: string, where: string): string { return `press ${keys} at ${where}` }
 
-function browserPressNavigated(keys: string, where: string, from: string): string { return `press ${keys} \u{2014} navigated to ${where} (from ${from})` }
 
-function browserHovered(selector: string, where: string): string { return `hover ${selector} at ${where}` }
 
-function browserTypeDisabled(selector: string, secret: bool): string { return `type refused: ${selector} is disabled \u{2014} nothing ${secret ? "filled" : "typed"}` }
 
-function browserFocusMissed(target: string, holder: string, secret: bool): string { return `type refused: focus did not land on ${target}${holder == "" ? "" : ` \u{2014} ${holder} holds focus instead`}; nothing ${secret ? "filled" : "typed"}` }
 
-function browserSecretNotEditable(desc: string, readOnly: bool): string { return `type refused: ${desc} is ${readOnly ? "readOnly" : "not an editable field"} \u{2014} nothing filled` }
 
-function browserSecretNotCredential(desc: string): string { return `type refused: secretRef fills only credential-shaped targets, and ${desc} is not one \u{2014} pass text for an ordinary field` }
 
-function browserTypeRefused(note: string): string { return `type refused: ${note}` }
 
-function browserFillMoved(desc: string): string { return `type refused mid-act: focus moved to ${desc} before the fill \u{2014} nothing filled` }
 
 const BROWSER_NOTHING_FOCUSED = "(nothing)"
 const BROWSER_FOCUSED_ELEMENT = "(focused element)"
 
-function browserFilledSecret(ref: string, desc: string, entered: bool, where: string): string { return `type: filled secret ${ref} into ${desc}${entered ? " + Enter" : ""} at ${where}` }
 
-function browserTypeNavigating(navigating: string): string { return `type failed: the page is ${navigating}; nothing typed` }
 
-function browserNotEditable(target: string): string { return `type refused: ${target} is not an editable field (input/textarea/contenteditable) \u{2014} nothing typed` }
 
-function browserCredentialField(desc: string, why: string): string { return `type refused: ${desc} is a credential field (${why}) \u{2014} plain text never types into credential fields; pass secretRef instead (the operator registers the secret out-of-band and the value never enters the conversation)` }
 
-function browserReadOnly(desc: string): string { return `type refused: ${desc} is readOnly \u{2014} nothing typed` }
 
-function browserFileInput(desc: string): string { return `type refused: ${desc} is a file input \u{2014} op:"upload" with files sets it` }
 
-function browserButtonInput(desc: string, kind: string): string { return `type refused: ${desc} is type=${kind} \u{2014} use op:"click" to operate it` }
 
-function browserNotTextInput(desc: string, kind: string): string { return `type refused: ${desc} is type=${kind}, not a text-bearing input \u{2014} nothing typed` }
 
-function browserCredentialMidAct(desc: string): string { return `type refused mid-act: focus moved to ${desc} \u{2014} a credential field; nothing typed` }
 
-const BROWSER_FOCUS_LEFT_FRAME = "type refused mid-act: focus left the target frame; nothing typed"
 
-function browserEmulationObject(names: string[]): string { return `emulation takes an object of ${names.join(", ")}` }
 
-function browserEmulationUnknown(names: string[], unknown: string[]): string { return `emulation takes ${names.join(", ")} \u{2014} not ${unknown.join(", ")}` }
 
 function browserFieldShape(name: string): string { switch (name) { case "device": return "a name from op:\"devices\""; case "userAgent": return "a string"; case "mobile", "touch", "landscape", "offline", "reducedMotion": return "true or false"; case "timezone": return "a zone name such as Europe/Paris"; case "locale": return "a locale such as fr-FR"; case "cpuSlowdown": return "a slowdown factor, 1 or more"; case "network": return "slow3g, fast3g, slow4g, fast4g or {download, upload, latency} in bytes/s and ms"; case "geolocation": return "{latitude, longitude, accuracy} in degrees and metres"; case "colorScheme": return "dark, light or no-preference"; case "headers": return "{name: value} with string values"; case "credentials": return "{username, password} or {username, secret} with a registered secret's name" }; return "true" }
 
-function browserEmulationField(name: string): string { return `emulation.${name} takes ${browserFieldShape(name)}${name == "reset" ? "" : ", or null to clear it"}` }
 
 function browserAspect(aspect: string): string { return aspect == "identity" ? "user agent" : aspect }
 
@@ -990,42 +819,25 @@ const BROWSER_FORM_POST_HELD = "its size, mobile and touch did not come: this ta
 
 const BROWSER_WINDOW_OWN_SIZE = "the browser window's own size"
 
-function browserShotUnreadable(path: string): string { return `the browser's screenshot could not be decoded for ${path}` }
 
 function browserShotScale(width: int, height: int, cssWidth: int, cssHeight: int, horizontal: string, vertical: string): string { const factor = horizontal == vertical ? `${horizontal} CSS px` : `${horizontal} CSS px horizontally, ${vertical} vertically`; return ` \u{2014} the image is ${width}x${height} px for ${cssWidth}x${cssHeight} CSS px: 1 image px = ${factor}` }
 
-function browserScreenshot(file: string, selector: string, where: string, viewport: string, sizeNote: string, scaleNote: string): string { return `screenshot: ${file}${selector == "" ? "" : ` (element ${selector})`} (${where}, ${viewport})${sizeNote}${scaleNote}` }
 
 function browserFileUnread(path: string): string { return `ENOENT: no such file or directory, open '${path}'` }
 
-function browserImageUnread(path: string, message: string): string { return `\n(image not inlined \u{2014} could not read ${path} (${message}))` }
 
-function browserEmulationCarried(summary: string): string { return `\n  note: this page is in another browser; the emulation came with it before it loaded (${summary == "" ? "nothing" : summary})` }
 
-function browserEmulationLost(several: bool, tab: string, summary: string): string { return `\n  note: ${several ? `the earlier page of tab ${tab} is gone` : "the earlier browser is gone"} and its emulation with it (${summary}) \u{2014} this page starts at the launch baseline` }
 
-function browserEmulationCame(summary: string, reloaded: bool): string { return `; the emulation came with it (${summary == "" ? "nothing" : summary})${reloaded ? ", and it was reloaded for mobile or touch" : ""}` }
 
-function browserTabNote(tab: string, line: string): string { return `tab ${tab}: ${line}` }
 
-function browserViewportSet(width: int, height: int, scale: string, where: string): string { return `viewport: ${width}x${height}${scale == "" ? "" : ` @${scale}x`} at ${where}` }
 
-function browserViewportRefused(words: string): string { return `viewport refused: ${words}` }
 
-function browserViewportRefusedNothing(words: string): string { return `viewport refused: ${words} \u{2014} nothing changed` }
 
-function browserCredentialsNeedWeb(origin: string): string { return `viewport refused: credentials answer a web origin, and this page is ${origin} content \u{2014} op:"open" the site first (it fails while the site asks for credentials), set them, then op:"reload"` }
 
-const BROWSER_KEPT_EMULATED = "kept: the emulated mobile, touch and orientation"
 
-function browserKeptDevice(device: string, scale: bool): string { return `kept: device ${device} with its mobile, touch${scale ? ", scale" : ""} and user agent` }
 
-const BROWSER_BASELINE_RESTORED = "emulation: none, the launch baseline is restored"
-const BROWSER_STALE_AGENT = "note: this document was fetched before the user agent changed; op:\"reload\" asks the server again"
 
-function browserViewportAnswer(viewport: string, where: string, reloaded: bool): string { return `${viewport} at ${where}${reloaded ? " (the page was reloaded: mobile or touch changed)" : ""}` }
 
-function browserTyped(chars: int, desc: string, enter: bool, valueLength: int, where: string): string { return `type: ${chars} chars into ${desc}${enter ? " + Enter" : ""}${valueLength < 0 ? "" : ` (value now ${valueLength} chars)`} at ${where}` }
 
 function browserCredentialWhy(kind: string, value: string): string { switch (kind) { case "password": return "type=password"; case "autocomplete": return `autocomplete=${value}`; case "soft": return `name/label matches "${value}"` }; return "" }
 
@@ -1337,29 +1149,9 @@ function hookObjected(name: string, event: string, words: string): string { retu
 function hookStoppedTool(stop: string): string { return `Tool execution was stopped by a pre-tool hook${stop == "" ? "" : `: ${stop}`}` }
 function hookAskedPermission(names: string, tool: string): string { return `A hook (${names}) requires approval for this ${tool} call` }
 function hooksUnreadable(tool: string, why: string): string { return `the hooks could not be read, so the ${tool} call is refused: ${why}` }
-const BROWSER_ATTACH_FORMS = "http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it"
 const BROWSER_ATTACH_START = "start the browser with --remote-debugging-port=<port> and a --user-data-dir of its own"
-const BROWSER_ATTACH_NEEDS_ENDPOINT = "attach requires endpoint: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it"
-function browserAttachNotAddress(raw: string): string { return `attach refused: "${raw}" is not an address \u{2014} endpoint is ${BROWSER_ATTACH_FORMS}` }
-function browserAttachScheme(scheme: string): string { return `attach refused: a debugging port answers http or ws, not ${scheme} \u{2014} endpoint is ${BROWSER_ATTACH_FORMS}` }
-function browserAttachNotLoopback(host: string): string { return `attach refused: ${host} is not this machine \u{2014} a debugging port hands over the whole browser with every signed-in session in it, so Mercury attaches on loopback only: ${BROWSER_ATTACH_FORMS}` }
-const BROWSER_ATTACH_NO_CREDENTIALS = "attach refused: a debugging port takes no credentials \u{2014} endpoint is http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it"
-function browserAttachNoPort(raw: string): string { return `attach refused: "${raw}" names no port \u{2014} endpoint is ${BROWSER_ATTACH_FORMS}` }
-function browserAttachNotBrowserSocket(raw: string): string { return `attach refused: the ws:// address of a browser ends in /devtools/browser/<id> \u{2014} "${raw}" does not` }
-function browserAttachNoAnswer(address: string): string { return `no browser answers at ${address} (fetch failed) \u{2014} ${BROWSER_ATTACH_START}, then attach again` }
-function browserAttachNotFound(address: string): string { return `${address} answers 404 at /json/version \u{2014} a Chrome whose remote debugging was turned on at chrome://inspect answers at its ws:// address alone: its endpoint is ws://127.0.0.1:<port>/devtools/browser/<id> (the two lines of the DevToolsActivePort file in its profile folder), or ${BROWSER_ATTACH_START}` }
-function browserAttachAnsweredHttp(address: string, status: int): string { return `${address} answered HTTP ${status} at /json/version \u{2014} that is not a browser's debugging port` }
-function browserAttachNoSocket(address: string): string { return `${address} answered /json/version without a webSocketDebuggerUrl \u{2014} that is not a browser's debugging port` }
-function browserAttachForeignSocket(address: string, named: string): string { return `${address} names a WebSocket that is not its own (${named}) \u{2014} nothing was attached` }
 function browserConnectRefused(port: int): string { return `connect ECONNREFUSED 127.0.0.1:${port}` }
 function browserUnexpectedResponse(code: string): string { return `Unexpected server response: ${code}` }
-function browserAttachNoConnection(address: string, why: string): string { return `the browser at ${address} did not take the connection (${why}) \u{2014} ${BROWSER_ATTACH_START}, then attach again` }
-const BROWSER_ATTACH_TORN_DOWN = "the owner was torn down while the attach was in flight \u{2014} nothing is attached"
-function browserAttachBesideSession(names: string): string { return `a browser session is open (${names}) \u{2014} op:"close" ends it first; an attached browser is never driven beside another` }
-function browserAttachNoTab(address: string): string { return `the browser at ${address} listed no open tab \u{2014} open one there, then attach again` }
-function browserAttachFailed(note: string): string { return `attach failed: ${note}` }
-function browserAttachedTabs(endpoint: string, product: string, count: int): string { return `attached: ${endpoint}${product == "" ? "" : ` (${product})`} \u{2014} ${count} tab${count == 1 ? "" : "s"}` }
-const BROWSER_ATTACHED_NOTE = "  note: this is the user's own browser \u{2014} every origin asks before its first read and its first act; op:\"open\" adds a tab here; op:\"close\" detaches and leaves the browser and these tabs open"
 function bridgeToolsNote(calls: int): string { return `[Bridge tools: ${calls} calls.]` }
 
 
@@ -1818,23 +1610,11 @@ function dapUnknownAdapter(envError: string, key: string, known: string, dormant
 function dapUnknownExceptionFilters(unknown: string, known: string): string { return `unknown exception filter(s): ${unknown} — available: ${known}` }
 function dapUnsupportedReverse(command: string): string { return `unsupported reverse request '${command}'` }
 function dapValidateMemoryReference(op: string): string { return `${op} requires memoryReference (a stack frame's [ip …])` }
-const BROWSER_UNSUPPORTED_PLATFORM = "unsupported platform for the managed browser cache"
 function browserDownloadSize(megabytes: int): string { return `a ${megabytes} MB download` }
 const BROWSER_PINNED_SIZE_UNCHECKED = "download size not checked for a pinned build"
 const BROWSER_SIZE_UNKNOWN = "download size unknown (the archive did not answer a size)"
 function browserInstallPlanLines(buildId: string, pinned: bool, size: string, cacheDir: string): string[] { return [`Chrome for Testing ${buildId} (${pinned ? "pinned build" : "current stable"}) \u{2014} ${size}`, `It unpacks to roughly twice that on disk, under ${cacheDir}`, `Remove any time with /browser remove ${buildId}`] }
 function browserInstallConsent(buildId: string, pinned: bool, size: string, cacheDir: string): string { return `Chrome for Testing ${buildId} (${pinned ? "pinned build" : "current stable"}): ${size}, unpacking to roughly twice that on disk under ${cacheDir}; remove any time with /browser remove ${buildId}` }
-function browserStableDeadline(ms: int): string { return `resolving the current stable Chrome-for-Testing build exceeded its ${ms}ms deadline (offline, or a filtered network?)` }
-function browserGotStatus(status: int): string { return `Got status code ${status}` }
-function browserVersionsUnreadable(url: string): string { return `Could not parse JSON from ${url}` }
-const BROWSER_NO_STABLE_BUILD = "Cannot read properties of undefined (reading 'version')"
-function browserDownloadStatus(status: int, url: string): string { return `Download failed: server returned code ${status}. URL: ${url}` }
-function browserNotFoundHost(host: string): string { return `getaddrinfo ENOTFOUND ${host}` }
-const BROWSER_NO_ARCHIVER = "Extraction failed: no zip archiver is available. Install `unzip` (or `tar.exe`/Powershell on Windows), or add the optional `yauzl` dependency."
-function browserExtractionFailed(detail: string): string { return `Extraction failed: ${detail}` }
-function browserIncompleteInstallation(outputPath: string, executablePath: string): string { return `The browser folder (${outputPath}) exists but the executable (${executablePath}) is missing. An earlier install of this build probably did not finish. Delete ${outputPath} and install the browser again.` }
-function browserIncompleteBuild(buildId: string, buildDir: string): string { return `incomplete Chrome for Testing ${buildId} build at ${buildDir} (executable missing) \u{2014} run /browser remove ${buildId}, then provision again` }
-function browserAllProvidersFailed(buildId: string, message: string): string { return `All providers failed for chrome ${buildId}:\n  - DefaultProvider: ${message}` }
 const NO_CONTENT_MESSAGE = "(no content)"
 const REPEATED_529_ERROR_MESSAGE = "Repeated API overload errors (529). The provider is under sustained load; try again shortly."
 function maxRetriesUnreadable(raw: string): string { return `MERCURY_MAX_RETRIES=${raw} is not a non-negative integer — no request was attempted; unset it or set a number` }
@@ -2548,44 +2328,14 @@ function browserSecretNotRegistered(ref: string, variable: string, file: string)
 function browserSecretsExposed(file: string, mode: int): string { let octal = ""; let rest = mode; while (rest > 0) { octal = `${rest % 8}${octal}`; rest = rest / 8 }; return `${file} is readable beyond its owner (mode ${octal == "" ? "0" : octal}) \u{2014} chmod 600 it; the secret was not read` }
 function browserSecretsUnreadable(file: string, detail: string): string { return `${file} could not be read (${detail}) \u{2014} check its permissions and try again; the secret was not read` }
 function browserSecretsNotJson(file: string): string { return `${file} is not valid JSON \u{2014} expected a flat {"NAME": "value"} object` }
-function browserUploadUnreadable(at: string, code: string): string { return `${at} cannot be read (${code})` }
-function browserUploadUnlisted(at: string, code: string): string { return `${at} cannot be listed (${code})` }
-function browserUploadUnreached(at: string, code: string): string { return `${at} cannot be reached (${code})` }
-function browserUploadNotRegular(at: string): string { return `${at} is not a regular file` }
-const BROWSER_UPLOAD_EMPTY_PATH = "a file path is empty"
-function browserUploadMissing(given: string): string { return `${given} does not exist` }
-function browserUploadEmptyFolder(given: string): string { return `${given} is a folder that holds no file` }
-function browserUploadNotFileOrFolder(given: string): string { return `${given} is not a regular file or a folder` }
-function browserUploadUnjudged(given: string): string { return `${given} was not among the files the permission check saw` }
-function browserUploadOtherFile(given: string, before: string, after: string): string { return `${given} is another file than the permission check saw (it led to ${before}, it leads to ${after} now)` }
-function browserUploadAdded(path: string, given: string): string { return `${path} was not there when the permission check saw ${given}` }
-function browserUploadReplaced(path: string): string { return `${path} was replaced while it was being sent` }
 function browserUploadCopyFailed(path: string, failed: string): string { return `EACCES: permission denied, open '${failed == "" ? path : failed}'` }
 function browserUploadNoStaging(root: string): string { return `ENOENT: no such file or directory, mkdtemp '${root}/u-XXXXXX'` }
-function browserUploadRefused(why: string): string { return `upload refused: ${why} \u{2014} nothing sent` }
-function browserUploadRejudge(changed: string): string { return `${changed}; re-issue to have what is there now judged` }
-function browserThenNavigated(where: string, from: string): string { return `\n  note: the page then navigated to ${where} (from ${from})` }
-function browserUploadDisabled(selector: string): string { return `${selector} is disabled` }
 const BROWSER_NO_FILE = "no file"
-function browserUploadCleared(selector: string, where: string, held: string): string { return `upload: ${selector} cleared at ${where} (it held ${held})` }
-function browserUploadNotFolderInput(given: string, selector: string): string { return `${given} is a folder and ${selector} is not a folder input (webkitdirectory); name its files` }
-function browserUploadTakesOne(selector: string, folder: bool, count: int): string { return `${selector} takes one ${folder ? "folder" : "file"} (it has no multiple attribute) and ${count} were given` }
 function browserHeldFile(name: string, size: string, kind: string): string { return `${name} (${size}, ${kind == "" ? "type unknown" : kind})` }
 function browserHeldWords(count: string, shown: string[], more: int): string { return `${count} \u{2014} ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}` }
-function browserUploadHolds(selector: string, held: string, where: string): string { return `upload: ${selector} holds ${held} at ${where} (set on the page; nothing reaches the site until the page sends it)` }
-function browserUploadEmptyNotInput(selector: string): string { return `an empty list clears a file input, and ${selector} is not one` }
-function browserUploadDropRefused(selector: string): string { return `upload: ${selector} accepted the drag and did not take the drop \u{2014} the page received nothing` }
 function browserDroppedFolder(name: string, count: string): string { return `${name} (a folder of ${count})` }
 function browserDroppedFile(name: string, size: string): string { return `${name} (${size})` }
-function browserUploadDropped(count: string, selector: string, where: string, names: string[]): string { return `upload: ${count} dropped on ${selector} at ${where} and taken by the page \u{2014} ${names.join(", ")} (whether the site accepted them is the page\u{2019}s to show)` }
-function browserUploadNoChooserClick(selector: string, covered: string): string { return `${selector} took no dropped file, and a click to open its file chooser is refused: ${covered}` }
-function browserUploadNoChooser(selector: string): string { return `upload: ${selector} is not a file input, took no dropped file and opened no file chooser when clicked \u{2014} the click went through and nothing was sent` }
-function browserUploadOwnPicker(selector: string): string { return `upload: ${selector} asks for a file through the page\u{2019}s own file picker (showOpenFilePicker), which cannot be filled \u{2014} nothing sent; a file input or a drop zone takes files` }
 const BROWSER_ANOTHER_PAGE = "another page"
-function browserUploadForeignChooser(selector: string, origin: string): string { return `the file chooser that ${selector} opened belongs to a frame of ${origin}, which this permission check did not judge` }
-function browserUploadChooserNotFolder(given: string, desc: string, selector: string): string { return `${given} is a folder and ${desc}, which ${selector} opens a chooser for, is not a folder input (webkitdirectory); name its files` }
-function browserUploadChooserTakesOne(desc: string, selector: string, folder: bool, count: int): string { return `${desc}, which ${selector} opens a chooser for, takes one ${folder ? "folder" : "file"} (it has no multiple attribute) and ${count} were given` }
-function browserUploadChosen(desc: string, held: string, selector: string, where: string): string { return `upload: ${desc} holds ${held}, chosen through the file chooser that ${selector} opened at ${where} (set on the page; nothing reaches the site until the page sends it)` }
 function notebookOnly(edit: string): string { return `File must be a Jupyter notebook (.ipynb file). For other file types, use the ${edit} tool.` }
 const NOTEBOOK_EDIT_MODE_INVALID = "Edit mode must be replace, insert, or delete."
 const NOTEBOOK_INSERT_NEEDS_TYPE = "Cell type is required when using edit_mode=insert."
@@ -2653,8 +2403,6 @@ const BUNDLED_MCP_SMITHY_FILES: [string, string][] = []
 const BUNDLED_PROVIDER_APIS_FILES: [string, string][] = [["references/anthropic-messages.md", "# Anthropic Messages\n\n## Owners and account identity (code map 2026-12-13)\n\n- \`src/models/roads/anthropic/streamCore.ts\` builds and consumes Messages; \`src/models/roads/anthropic/anthropicClientFactory.ts\` constructs \`src/models/roads/anthropic/anthropicClient.ts\`.\n- \`src/models/roads/anthropic/anthropicLogin.ts\` and \`src/models/sign-in/credentials/auth.ts\` separate subscription OAuth and pasted API keys. For organization-scoped keys, keep \`anthropic-workspace-id\` bound to the key across Messages, token counting and catalogue reads. The credential module and client factory set the header; \`src/models/roads/anthropic/anthropicWorkspace.ts\` recognises a request for a workspace (exact account-admission and subscription betas remain **UNRESOLVED** publicly).\n- \`src/models/roads/slotSwitch.ts\` retargets subsequent requests only; constructed clients snapshot subscription auth, and \`src/engine/requests/withRetry.ts\` re-resolves after a racing 401. Never retarget an in-flight request.\n- \`src/models/roads/anthropic/requestParams.ts\` owns extras, effort, model betas and cache TTL; \`src/models/roads/anthropic/cacheAndUsage.ts\` owns cache breakpoints and usage folds.\n\n## Replay and settlement\n\n- \`src/models/roads/anthropic/messageParams.ts\` maps block arrays; \`src/models/roads/anthropic/thinkingBinding.ts\`, \`src/models/roads/anthropic/thinkingDisplay.ts\`, \`src/models/roads/anthropic/boundPrefixRecord.ts\` and \`src/models/roads/anthropic/prefixLedger.ts\` own signed/redacted thinking and prefix binding; \`src/models/roads/anthropic/prefixMessages.ts\` digests each message for the prefix record and reuses the digest of an unchanged single tool result (**CODE inspected 2026-12-14**). Never serialize signed thinking blocks to plain text. Pair tool results by \`tool_use_id\`.\n- Thinking mode (\`adaptive\`, \`between_tools\`, budgeted, disabled), display and \`output_config\` effort depend on model capabilities; never apply a toggle model's non-thinking setting to an always-thinking model.\n- \`src/models/roads/anthropic/stream-core/streamEvents.ts\` folds indexed content blocks. Settle cumulative \`message_delta\` usage (never sum deltas) and require \`message_stop\`; in-stream errors can follow content. Request deadlines classify in \`src/models/roads/anthropic/stream-core/passRetries.ts\` and \`src/engine/requests/reconnectLadder.ts\`, distinct from connection timeouts.\n- Keep cache read, cache write (by TTL) and uncached input separate. For mixed TTLs, place 1-hour entries before 5-minute entries. Check automatic markers and grouped tool runs before moving breakpoints ([prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), read 2026-12-13).\n- \`src/models/roads/anthropic/anthropicUsageState.ts\` and \`src/models/roads/anthropic/anthropicLimits.ts\` track subscription windows (distinct from org API billing). For client-contract updates, see \`live-sources.md\`.\n"], ["references/chat-completions.md", "# Chat and native runtime index\n\nOpen only the target family map (paths relative to \`src/models/roads/\` unless prefixed with \`src/\`):\n\n- [Native providers](chat-native.md): Moonshot/Kimi, DeepSeek, xAI, Meta, Z.AI, Gemini, Mistral, Qwen, MiniMax, Cohere.\n- [Hosted providers](chat-hosted.md): OpenRouter, Hugging Face, Nous, OpenCode Zen, Together, Groq, Cerebras, Fireworks, Melious, OrcaRouter, Bedrock, Devin.\n- [Local and rented engines](chat-local.md): custom compat endpoints, built-in key hosts and sign-ins, Mercury's engine, Ollama, LM Studio, vLLM, SGLang, llama.cpp, host billing.\n\n## Shared runtime (code map 2026-12-13)\n\n- \`openaicompat/compatChatCallModel.ts\` integrates shared chat; \`openaicompat/compatChatClient.ts\` owns HTTP/SSE, \`CompatStreamEvent\` and \`CompatFault\`; \`openaicompat/compatWire.ts\` and \`openaicompat/compatEffort.ts\` own family extras. Preserve role-labelled messages, nested \`function\` tools and \`tool_call_id\` pairing (\`zai/zaiCodec.ts\` and \`gemini/geminiCodec.ts\` own their native codecs).\n- Use \`sseDecoder.ts\` and \`chatToolCallSlots.ts\` to assemble events and index-keyed tool fragments once, preserve raw finish reasons without fabricating truncation, classify post-200 error envelopes, and keep \`streamIdleBudget.ts\` wait notices distinct from deltas and terminal faults.\n- \`providerUsage.ts\` combines credential+endpoint account observations with session spend, keeping optional management credentials separate from inference keys.\n- **Cache identity:** \`mintCacheDomainKey\` in \`src/platform/cache-clock/cacheDomain.ts\` hashes provider scope, served model, starting directory, contract and tool digests, and optional profile. A shell \`cd\` does not change it. \`openaicompat/chat-call-model/prepare.ts\` supplies that domain as \`prompt_cache_key\` for compat and OpenRouter chat.\n- **Conversation affinity:** \`mintConversationCacheKey\` supplies \`session_id\` (OpenRouter), \`prompt_cache_key\` (Moonshot, xAI, Together, OrcaRouter) and \`x-session-affinity\` (Fireworks). OrcaRouter adds \`X-OrcaRouter-Session-Id\` per session and seat. Hugging Face derives its own \`X-HF-Session-Id\`; Cerebras hashes session, seat and model for \`prompt_cache_key\`.\n- **Field refusal:** \`sendWithCacheField\` in \`cacheFieldRetry.ts\` retries once without a rejected body field on HTTP 400 or 422 and remembers the refusal by session, URL, field and scope. Shared chat and xAI Responses use it for \`prompt_cache_key\`; Bedrock also uses it for \`stream_options\`. It does not strip affinity headers.\n"], ["references/chat-hosted.md", "# Hosted provider/account notes\n\nPaths below are relative to \`src/models/roads/\` unless prefixed with \`src/\` (code map 2026-12-13; vendor URLs in \`live-sources.md\`).\n\n- **OpenRouter** (\`openrouter/openrouterCallModel.ts\`, \`openrouter/openrouterCache.ts\`, \`openrouter/openrouterRoutingPolicy.ts\`, \`openrouter/openrouterUsageState.ts\`): confirm Responses vs chat before editing; chat sets explicit cache breakpoints only on supported upstreams with catalogue-driven effort; usage reads active-key budgets and inline cost (see \`openai-responses.md\` for mixed-upstream retry and routing preferences).\n- **Hugging Face** (\`huggingface/huggingfaceCallModel.ts\`, \`huggingface/huggingfaceUsageState.ts\`): Hub router auth, provider/policy-qualified slug, optional \`X-HF-Bill-To\` (org/resource group), token ceiling and streamed usage; \`whoami\` gives identity/plan/rates, not full account spend. \`src/models/facts/pins/huggingfacePins.ts\` stores price floors, not a quote from the provider that serves the request.\n- **Nous Portal** (\`nous/nousCallModel.ts\`, \`nous/nousCatalogue.ts\`, \`nous/nousOauth.ts\`, \`nous/nousUsageState.ts\`): keep the inference host, qualified slug and catalogue efforts separate from subscription credit. The [Portal OpenAPI](https://portal.nousresearch.com/api/openapi) (read 2026-12-13) covers \`/chat/completions\` and \`/completions\`, not the account meter.\n- **OpenCode Zen** (\`zen/zenCallModel.ts\`, \`src/models/facts/pins/zenPins.ts\`, \`zen/zenResponsesTransport.ts\`, \`zen/zenUsageState.ts\`): per-model chat/Responses routing, session header, preserved Kimi history, Go windows and session spend; do not substitute published SDK URLs for the configured bases. Only an HTTP 404 or 410 on \`/zen/v1\` or \`/zen/go/v1\` makes \`zenFetch\` (\`zen/zenAccounts.ts\`) try \`/inference/v1\` or \`/inference/go/v1\` once. It remembers the replacement unless that also returns 404 or 410.\n- **Together** (\`together/togetherCallModel.ts\`, \`together/togetherAccounts.ts\`, \`src/models/facts/pins/togetherPins.ts\`, \`providerUsage.ts\`): hybrid reasoning toggle (\`reasoning.enabled\`), streamed usage with flat/nested cache counters, session spend. The [organization usage report](https://docs.together.ai/reference/org-billing-usage) (read 2026-12-13) accepts organization-scoped keys or admin CLI sessions, not project-scoped keys.\n- **Groq** (\`groq/groqCallModel.ts\`, \`src/models/facts/pins/groqPins.ts\`, \`groq/groqUsageState.ts\`): model-specific \`include_reasoning\` vs \`reasoning_format\`; separate RPD and TPM reset/remaining headers; 400 spend-cap classification is CODE policy.\n- **Cerebras** (\`cerebras/cerebrasCallModel.ts\`, \`src/models/facts/pins/cerebrasPins.ts\`, \`cerebras/cerebrasUsageState.ts\`): cache key, effort and streamed usage; omits max-output to avoid full-ceiling reservation (provider still estimates); tracks retry waits and session spend.\n- **Fireworks** (\`fireworks/fireworksCallModel.ts\`, \`src/models/facts/pins/fireworksPins.ts\`, \`fireworks/fireworksUsageState.ts\`): canonical model/router IDs, session affinity, reasoning replay, token ceiling, \`minimal\`\u{2192}\`low\` mapping (CODE policy), and separate prompt, cache-adjusted prompt, uncached-prompt and generated limit headers (distinct from Elastic Burst).\n- **Melious** (\`melious/meliousCallModel.ts\`, \`melious/meliousCatalogue.ts\`, \`melious/meliousUsageState.ts\`): send catalogue-supported effort without global folding, retain flavor, require \`[DONE]\`, preserve in-stream errors, retry \`billing_hold_creation_failed\` only before output (never arbitrary quota errors), and keep EUR \`billing_cost\` + \`environment_impact\` distinct from USD cost fields.\n- **OrcaRouter** (\`orcarouter/orcarouterCallModel.ts\`, \`orcarouter/orcarouterCatalogue.ts\`, \`orcarouter/orcarouterUsageState.ts\`): \`X-OrcaRouter-Include-Cost: true\` requests \`usage.cost_usd\` (absent cost = unknown, never free), session affinity, fallback-model observations and dashboard usage/subscription readers (**UNRESOLVED** private JSON/headers).\n- **Amazon Bedrock** (\`bedrock/bedrockCallModel.ts\`, \`src/models/facts/pins/bedrockPins.ts\`, \`bedrock/bedrockUsageState.ts\`): preserve the region and the full \`global.amazon.ergo-1.0\` or \`us.amazon.ergo-1.0\` inference profile ID. [Rates differ by profile](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html). Session spend is not the AWS bill.\n- **Devin** (\`devin/devinCallModel.ts\`, \`devin/devinClient.ts\`, \`devin/devinCatalogue.ts\`, \`devin/devinUsageState.ts\`): shared chat dispatch uses a dedicated stream transport. Keep the listed model UID and session/seat cascade ID. Read plan and daily/weekly windows from catalogue status when present; do not resend a cut HTTP 200 stream.\n"], ["references/chat-local.md", "# Custom, local and rented engines\n\nPaths are relative to \`src/models/roads/\` unless prefixed with \`src/\` (code map 2026-12-13; engine URLs in \`live-sources.md\`). Verify the actual engine version and chat template rather than trusting an OpenAI-compatible label.\n\n- **Compat & Responses:** \`openaicompat/compatCallModel.ts\`, \`openaicompat/compatAccounts.ts\`, \`openaicompat/compatProbe.ts\`, \`openaicompat/compatWire.ts\` and \`openaicompat/compatPrefixCache.ts\` own configured/rented endpoints, dialect probing and prefix-cache reuse; Responses uses \`openaicompat/compatResponsesTransport.ts\`.\n- **Built-in key hosts and sign-ins** (**CODE inspected 2026-12-14**): a key host is one \`KeyHost\` row in \`src/models/hosts/\` (shape in \`src/models/hosts/keyHost.ts\`, export in \`src/models/hosts/all.ts\`); a sign-in is \`src/models/sign-in/slot/<id>/signIn.ts\`, whose \`SignInWire\` hooks (\`route\`, \`sign\`, \`wrap\`, \`list\`, \`stream\`) run in \`src/models/sign-in/slot/road.ts\`. \`openaicompat/compatAccounts.ts\` lists both as built-in endpoints; \`openaicompat/hostRequest.ts\` and \`openaicompat/compatCallModel.ts\` apply their \`alwaysSend\`, \`neverSend\`, \`replyCapField\`, \`needsReplyCap\` and \`needsReasoningBack\`. Date each \`sources\` entry you read; \`bun scripts/docs/key-host-table.ts\` regenerates both tables in \`docs/ENGINES.md\`.\n- **Mercury's engine:** \`local/localDiscovery.ts\`, \`local/helperModel.ts\`, \`src/models/local-engine/serve.ts\` and \`src/models/local-engine/server/serve.ts\` own the \`llama.cpp\` server Mercury starts itself and the helper model.\n- **vLLM:** check the discovered model and chat template before setting \`reasoning_effort\` in \`openaicompat/compatWire.ts\`.\n- **SGLang:** \`openaicompat/compatProbe.ts\` checks \`/model_info\` and legacy \`/get_model_info\`. \`openaicompat/compatWire.ts\` sets \`chat_template_kwargs\` for thinking and history (**UNRESOLVED** across all model templates; check engine/model version).\n- **llama.cpp:** \`slots\`/\`props\`, \`cache_prompt\` and template effort come from the server profile (\`props\` vision support is distinct from model-name heuristics; slots never authorize cross-conversation replay).\n- **Ollama:** \`local/ollamaChatTransport.ts\` owns native \`/api/chat\`, \`think\` and context options (\`truncate\`/\`num_batch\` are CODE choices).\n- **LM Studio:** \`local/localDiscovery.ts\` loads via \`POST /api/v1/models/load\`. Check the served instance and context after loading; a model ID alone does not identify the instance.\n\n\`local/localCallModel.ts\`, \`local/localDiscovery.ts\`, \`local/localWindow.ts\` and \`src/models/roads/localPromptProfile.ts\` own served-model/window state and the local prompt profile; \`local/toolDialect.ts\` and \`local/toolCallMarkup.ts\` supply text tool-call markup when native tool calling is absent or deferred tools are text-declared. \`src/models/hosting/vendors/client.ts\` and \`src/models/hosting/costs.ts\` track rented compute/storage spend separately from token usage (\`src/models/usage/modelCost.ts\`) and prefix-cache reuse.\n"], ["references/chat-native.md", "# Native provider/account notes\n\nPaths below are relative to \`src/models/roads/\` unless prefixed with \`src/\` (code map 2026-12-13; vendor URLs in \`live-sources.md\`).\n\n- **Moonshot / Kimi** (\`moonshot/moonshotCallModel.ts\`, \`moonshot/moonshotAccounts.ts\`, \`openaicompat/compatWire.ts\`, \`openaicompat/kimiReplay.ts\`, \`moonshot/moonshotUsageState.ts\`): API keys and regional coding sign-ins bind distinct endpoints. The pinned K3 and K3.1 Pro rows always think and omit \`temperature\`; Mercury sends \`reasoning_effort\` (\`low\`, \`high\` or \`max\`) for a selected effort on a supported row and \`max_completion_tokens\` when a ceiling is requested. K2.x documents \`thinking\` + \`keep\`, which this lane does not send. Preserved Thinking replays \`reasoning_content\`; \`replayKimiHistory\` reuses a K3 assistant row only for the same model, endpoint and content projection. Dynamic tool declarations ride a contentless system row with \`tools\`. Check \`usage.prompt_tokens_details\` for cache counters: [K3 writes](https://platform.kimi.ai/docs/pricing/chat) default to 5 minutes and are billed separately from reads. Usage separates API-key balance from coding windows/Extra Usage (private subscription fields are CODE contracts).\n- **DeepSeek** (\`deepseek/deepseekCallModel.ts\`, \`openaicompat/compatWire.ts\`, \`deepseek/deepseekUsageState.ts\`): thinking toggle, effort only when thinking, \`max_tokens\`, streamed usage with cache hit/miss counters, and account balance reader. \`src/models/facts/pins/deepseekPins.ts\` classifies peak and off-peak by request start, not settlement. Thinking-on turns replay historical \`reasoning_content\`, which the vendor requires on \`tools\` requests; thinking-off turns omit it (**LIVE page read 2026-12-13** [thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/)).\n- **xAI** (\`xai/xaiCallModel.ts\`, \`xai/xaiResponsesTransport.ts\`, \`xai/xaiUsageState.ts\`): API keys use shared chat (reconciling reasoning tokens outside \`completion_tokens\` via \`total - input\` and preserving \`cost_in_usd_ticks\`); subscriptions use Responses. Usage separates subscription credit from optional management-key console meters (**UNRESOLVED** private quota fields).\n- **Meta** (\`meta/metaCallModel.ts\`, \`meta/metaAccounts.ts\`, \`meta/metaLogin.ts\`, \`meta/metaUsageState.ts\`): no readable/replayed reasoning; model-dependent effort (\`max\` on Wonder, Ember and Standard Spark 1.3, not Contributor; \`none\` refused); \`json_schema\` structured output; device sign-in (\`subs_tier_name\`/\`subs_usage\` shape **UNRESOLVED** publicly).\n- **Z.AI** (\`zai/zaiCallModel.ts\`, \`zai/zaiClient.ts\`, \`zai/zaiCodec.ts\`, \`zai/zaiUsageState.ts\`): native chat codec (not Anthropic compat); separate General vs Coding Plan endpoints; model-specific thinking and effort; coding windows and MCP quota (private fields CODE-owned).\n- **Gemini** (\`gemini/geminiCallModel.ts\`, \`gemini/geminiClient.ts\`, \`gemini/geminiCodec.ts\`, \`gemini/geminiPlanQuota.ts\`, \`gemini/geminiUsageState.ts\`): own-client OAuth requests, and API-key requests outside the case below, use native \`streamGenerateContent\`; Sign in with Google (Code Assist) wraps native content for its own \`streamGenerateContent\` endpoint. Those requests replay native signed parts; trailing empty thought-signature parts settle as withheld reasoning before answer text so \`stop_reason\` lands on the answer. Two roads use \`gemini/geminiInteractionsClient.ts\` and \`gemini/geminiInteractionsCodec.ts\` (\`store: false\`, ordered replay of signed steps and tool results by \`call_id\`): the separate Google AI Ultra sign-in (\`interactions:createPerUserQuota\`; \`gemini/geminiAiPlanModels.ts\` owns its fixed roster and effort levels), and an API key at Google's own address on \`gemini-4-neon\`, \`-hydrogen\`, \`-carbon\` and \`-argon\` (\`geminiKeyInteractionsRoad\` in \`gemini/geminiAccounts.ts\`, under \`x-goog-api-key\`). On the key road \`gemini/geminiPrefix.ts\` keeps system instructions static and moves volatile sections to the latest turn, deferred tools are declared \`defer_loading\` behind a \`tool_search\` tool, \`gemini/geminiFiles.ts\` uploads media of 1 MiB or more once and passes its URI, and \`gemini/geminiInteractionsUsage.ts\` uses \`initial_input_tokens\` for context (or estimates the prompt on multi-hop requests) and totals for billing. Check \`geminiKeyRoute\` in \`src/models/facts/pins/geminiPins.ts\` before treating a deprecated ID as retired: [Google routes Argon to Carbon from 2026-12-15](https://aistudio.google.com/docs/deprecations). Code Assist quota fields, the AI Ultra per-user quota method and exhaustive no-usage-API claims remain **UNRESOLVED** publicly.\n- **Mistral** (**CODE inspected 2026-12-13**, **LIVE page read 2026-12-13** [Mistral reasoning](https://docs.mistral.ai/inference/conversations/reasoning)): \`mistral/mistralCallModel.ts\` (\`buildMistralExtras\`), \`mistral/mistralCatalogue.ts\`, \`src/models/facts/pins/mistralPins.ts\`, \`mistral/mistralUsageState.ts\`. Mercury pins \`low\`/\`high\`/\`max\` for hosted GLM 5.3 and 5.4 and \`low\`/\`medium\`/\`high\` for Large 4. Map an unavailable level to the nearest lower one or the lowest available. Thinking off sends \`none\` if supported, else the first effort. Omit \`reasoning_effort\` on models without it. \`openaicompat/compatChatClient.ts\` decodes thinking/text chunks; optional Admin API usage keys stay separate from inference keys.\n- **Qwen** (\`qwen/qwenCallModel.ts\`, \`qwen/qwenAccounts.ts\`, \`src/models/facts/pins/qwenPins.ts\`, \`qwen/qwenUsageState.ts\`): keep bound region/plan/workspace endpoints; thinking, preserved history, budget vs effort and dynamic tool-result declarations follow the profile; \`qwen/qwenPricing.ts\` resolves regional tiers and marks missing cache rates as unknown. Usage reports session spend + region/plan (**UNRESOLVED** whether key-balance APIs exist).\n- **MiniMax** (\`minimax/minimaxCallModel.ts\`, \`src/models/facts/pins/minimaxPins.ts\`, \`minimax/minimaxUsageState.ts\`): \`reasoning_split\` with replayed reasoning; toggle models use adaptive/disabled thinking while tunable models use effort without \`none\`; \`openaicompat/compatChatClient.ts\` classifies \`base_resp\` auth/balance/rate errors even on HTTP 200; token-plan windows + session spend (**UNRESOLVED** private PAYG/M-Plan endpoints).\n- **Cohere** (\`cohere/cohereCallModel.ts\`, \`cohere/cohereAccounts.ts\`, \`src/models/facts/pins/coherePins.ts\`, \`providerUsage.ts\`): \`high\`/\`none\` compatibility toggle, \`json_object\` with schema, no unsupported parallel-tool controls, session spend (**UNRESOLVED** org billing APIs).\n"], ["references/compute-hosts.md", "# Compute hosts for \`mercury cloud\`\n\nPaths are relative to \`src/models/hosting/\` (code map 2026-12-13). This page says what each host is and what it bills and enforces. How the work is run on it is the operator's choice: \`docs/CLOUD-RUNNERS.md\` has the commands, \`mercury cloud --help\` the exact syntax, and \`/cloud\` the operator's own screen. Read a provider's current page before stating its price or limit (\`live-sources.md\` lists them).\n\n- **A machine the operator already runs (\`box:NAME\`):** any Linux machine reachable over SSH, saved with \`mercury host add\`. Mercury rents nothing there, removes only its own folder, processes and containers, and never powers the machine off; its billing is the operator's at the provider.\n- **Vast.ai (\`vast\`, \`vast:ID\`):** \`vendors/vast.ts\` rents the cheapest acceptable offer or the named offer. The instance is a container reached over SSH; the run works directly in it, without a nested container. [Vast pricing](https://docs.vast.ai/guides/instances/pricing) (read 2026-12-13) separates compute billed per running second, storage billed until deletion even when stopped, and network traffic priced by the host per GB.\n  - Mercury sets the limits. \`vastHonestHostWatchdogOnstart\` in \`vendors/vast.ts\` starts a timer on the instance to destroy it at the deadline. \`compute/vastNetworkWatch.ts\` reads network charges every 15 seconds and ends the run at the limit (default \$1.00), or after five minutes without a reading. Charges between reads can exceed the limit. \`compute/rental.ts\` destroys the instance when the run ends.\n- **Modal (\`modal\`, \`modal:im-ID\`):** \`compute/modalSandbox.py\` requests two cores and 4 GiB in a sandbox using an image built on the operator's account or the named image. \`compute/rental.ts\` converts a dollar cap to a lifetime using the [sandbox CPU and memory rates](https://modal.com/pricing) in \`costs.ts\`. Volume and network charges are separate.\n  - [Modal](https://modal.com/docs/guide/sandboxes) (read 2026-12-13) enforces the lifetime remotely and can terminate an idle sandbox earlier. A running \`exec\` command, writes to stdin or an open tunnel connection count as activity. Disconnecting is not a stop.\n- **Hugging Face:** model endpoints and no shell, so it is not a compute host.\n\n\`compute/admission.ts\` checks a target and its limits before anything is rented, \`compute/lease.ts\` keeps the record of each runner and its teardown, and \`vendors/client.ts\` with \`costs.ts\` count rented compute apart from token usage. A teardown that did not answer leaves the runner \`unconfirmed\`: the provider's own page is then the evidence of what still bills.\n"], ["references/live-sources.md", "# Vendor source index\n\n**LIVE pages read 2026-12-13.** Check the relevant page again before changing a claim. Record URL, date, model, account kind and endpoint. Mark facts **CODE inspected**, **LIVE page read** or **UNRESOLVED**. A published price is not a live quote; a model page does not establish account access.\n\n| Provider | Official pages and boundaries |\n|---|---|\n| Anthropic | [Messages](https://platform.claude.com/docs/en/api/messages), [beta headers](https://platform.claude.com/docs/en/api/beta-headers), [streaming](https://platform.claude.com/docs/en/build-with-claude/streaming), [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking), [effort](https://platform.claude.com/docs/en/build-with-claude/effort), [cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), [models](https://platform.claude.com/docs/en/models/overview), [pricing](https://platform.claude.com/docs/en/about-claude/pricing), [lifecycle](https://platform.claude.com/docs/en/about-claude/model-deprecations). Subscription beta and org-key admission are CODE/account-specific. |\n| OpenAI | [Responses](https://developers.openai.com/api/reference/resources/responses/methods/create), [reasoning](https://developers.openai.com/api/docs/guides/reasoning), [cache](https://developers.openai.com/api/docs/guides/prompt-caching), [models](https://developers.openai.com/api/docs/models), [pricing](https://developers.openai.com/api/docs/pricing), [deprecations](https://developers.openai.com/api/docs/deprecations), [hosted tool search](https://developers.openai.com/api/docs/guides/tools-tool-search). Try \`.md\` for folded pricing sections and individual model cards ([GPT-6 Cyber](https://developers.openai.com/api/docs/models/gpt-6-cyber.md), [GPT-5.2](https://developers.openai.com/api/docs/models/gpt-5.2.md)). Check the Mercury road separately from API support. Subscription windows are not org billing. |\n| Gemini | [Generate content](https://aistudio.google.com/api-reference/generate-content), [Interactions](https://aistudio.google.com/api-reference/interactions-api) (the per-user quota method is CODE-owned), [thinking](https://aistudio.google.com/docs/thinking?generate-content=true), [signatures](https://aistudio.google.com/docs/thought-signatures?generate-content=true), [compatibility](https://aistudio.google.com/docs/openai), [models](https://aistudio.google.com/docs/models), [pricing](https://aistudio.google.com/docs/pricing), [rates](https://aistudio.google.com/docs/rate-limits), [deprecations and automatic routes](https://aistudio.google.com/docs/deprecations). Interactions state \u{2260} \`generateContent\` signed parts: the thinking and signature pages describe Interactions without \`?generate-content=true\`; Code Assist quota fields UNRESOLVED. |\n| DeepSeek | [Chat](https://api-docs.deepseek.com/api/create-chat-completion/), [thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/), [pricing](https://api-docs.deepseek.com/quick_start/pricing/), [balance](https://api-docs.deepseek.com/api/get-user-balance/). |\n| Moonshot/Kimi | [Chat](https://platform.kimi.ai/docs/api/chat), [K3](https://platform.kimi.ai/docs/guide/kimi-k3-quickstart), [K3.1 Pro](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart), [pricing](https://platform.kimi.ai/docs/pricing/chat), [balance](https://platform.kimi.ai/docs/api/balance), [coding-plan endpoints](https://www.kimi.com/code/docs/en/kimi-code/models.html). Regional coding-plan meters are CODE contracts. |\n| Z.AI | [Chat](https://docs.z.ai/api-reference/llm/chat-completion), [index](https://docs.z.ai/llms.txt), [pricing](https://docs.z.ai/guides/overview/pricing). General vs Coding Plan endpoints; private quota JSON is CODE-owned. |\n| OpenRouter | [Chat](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion.md), [Responses](https://openrouter.ai/docs/api_reference/responses/overview.md), [cache](https://openrouter.ai/docs/guides/best-practices/prompt-caching), [provider selection](https://openrouter.ai/docs/guides/routing/provider-selection), [models/prices](https://openrouter.ai/docs/guides/overview/models), [limits](https://openrouter.ai/docs/api_reference/limits.md). |\n| Hugging Face | [Chat](https://huggingface.co/docs/inference-providers/en/tasks/chat-completion), [Hub/router](https://huggingface.co/docs/inference-providers/en/hub-api), [billing](https://huggingface.co/docs/inference-providers/en/pricing), [models and provider prices](https://router.huggingface.co/v1/models). |\n| xAI | [Chat](https://docs.grok.com/developers/rest-api-reference/inference/chat-completions), [models](https://docs.grok.com/developers/models), [pricing](https://docs.grok.com/developers/pricing), [subscription](https://grok.com/news/grok-openclaw), [management](https://docs.grok.com/developers/rest-api-reference/management), [billing](https://docs.grok.com/developers/rest-api-reference/management/billing), [key metadata](https://docs.grok.com/developers/rest-api-reference/inference/other). |\n| Meta | [Chat](https://dev.meta.ai/docs/protocols/chat-completions), [reasoning](https://dev.meta.ai/docs/reasoning), [models](https://dev.meta.ai/docs/models), [pricing/rates](https://dev.meta.ai/docs/pricing-rate-limits), [auth](https://dev.meta.ai/docs/muse-code/auth), [subscriptions](https://dev.meta.ai/docs/muse-code/subscriptions). |\n| Mistral | [Chat](https://docs.mistral.ai/api/endpoint/chat), [models](https://docs.mistral.ai/models), [pricing](https://docs.mistral.ai/inference/pricing), [admin usage](https://docs.mistral.ai/admin/admin-api/usage-metrics), [reasoning](https://docs.mistral.ai/inference/conversations/reasoning). |\n| Nous | [OpenAPI](https://portal.nousresearch.com/api/openapi), [catalogue](https://inference-api.nousresearch.com/v1/models), [auth constants](https://github.com/NousResearch/hermes-agent/blob/main/hermes_cli/auth_constants.py). |\n| OpenCode Zen | [Models/endpoints/pricing](https://opencode.ai/docs/console/models/), [catalogue and limits](https://opencode.ai/zen/v1/models), [Go meters](https://opencode.ai/docs/console/go/). Legacy \`/zen/v1\` remains a CODE contract. |\n| Qwen | [Chat](https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions), [thinking](https://www.alibabacloud.com/help/en/model-studio/deep-thinking), [cache](https://www.alibabacloud.com/help/en/model-studio/context-cache), [regions](https://www.alibabacloud.com/help/en/model-studio/regions), [models](https://www.alibabacloud.com/help/en/model-studio/models), [pricing](https://www.alibabacloud.com/help/en/model-studio/model-pricing). |\n| MiniMax | [Chat](https://platform.minimax.io/docs/api-reference/text-chat-openai), [models](https://platform.minimax.io/docs/guides/models-intro), [pricing](https://platform.minimax.io/docs/pricing/overview.md), [M Plan](https://platform.minimax.io/docs/m-plan/usage-rules), [errors](https://platform.minimax.io/docs/api-reference/errorcode). |\n| Together | [Chat](https://docs.together.ai/reference/chat-completions), [reasoning](https://docs.together.ai/docs/inference/chat/reasoning), [cache](https://docs.together.ai/docs/inference/chat/prompt-caching), [models](https://docs.together.ai/docs/serverless/models), [pricing](https://www.together.ai/pricing), [billing usage](https://docs.together.ai/reference/org-billing-usage). |\n| Cohere | [Compatibility](https://docs.cohere.com/docs/compatibility-api), [models](https://docs.cohere.com/docs/models), [pricing](https://cohere.com/pricing). |\n| Groq | [API](https://console.groq.com/docs/api-reference), [models/prices](https://console.groq.com/docs/models), [reasoning](https://console.groq.com/docs/reasoning), [rates](https://console.groq.com/docs/rate-limits), [spend limits](https://console.groq.com/docs/spend-limits). |\n| Cerebras | [Chat](https://inference-docs.cerebras.ai/api-reference/chat-completions), [models](https://inference-docs.cerebras.ai/models/overview), [cache](https://inference-docs.cerebras.ai/capabilities/prompt-caching), [pricing](https://www.cerebras.ai/pricing), [rates](https://inference-docs.cerebras.ai/support/rate-limits). |\n| Fireworks | [Chat](https://docs.fireworks.ai/api-reference/post-chatcompletions), [reasoning](https://docs.fireworks.ai/guides/reasoning), [cache](https://docs.fireworks.ai/guides/prompt-caching), [pricing](https://docs.fireworks.ai/serverless/pricing), [rates](https://docs.fireworks.ai/serverless/rate-limits). |\n| Melious | [Chat](https://melious.ai/docs/reference/chat-completions), [models](https://melious.ai/docs/reference/models), [billing](https://melious.ai/docs/concepts/pricing), [errors](https://melious.ai/docs/concepts/errors). |\n| OrcaRouter | [Compatibility](https://docs.orcarouter.ai/native-formats/openai-compat.md), [models](https://docs.orcarouter.ai/getting-started/models), [affinity](https://docs.orcarouter.ai/routing/session-affinity), [billing](https://docs.orcarouter.ai/operations/billing-and-usage.md), [per-request cost](https://docs.orcarouter.ai/operations/per-request-cost), [rates](https://docs.orcarouter.ai/operations/rate-limits.md). |\n| Amazon Bedrock | [Ergo profiles, limits and pricing](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html), [models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html), [pricing](https://aws.amazon.com/bedrock/pricing/). |\n| Devin | [CLI models](https://docs.devin.ai/cli/models.md). Account-specific transport and quota fields are CODE-owned. |\n\n## Engines and rental hosts\n\n- **Engines:** [Ollama chat](https://docs.ollama.com/api/chat), [Ollama compat](https://docs.ollama.com/api/openai-compatibility), [LM Studio REST](https://lmstudio.ai/docs/developer/rest), [vLLM](https://docs.vllm.ai/en/latest/serving/online_serving/), [SGLang](https://docs.sglang.io/docs/basic_usage/openai_api_completions), [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md).\n- **Compute hosts:** [Vast.ai billing](https://docs.vast.ai/guides/instances/pricing), [Modal sandbox lifetime and idle timeouts](https://modal.com/docs/guide/sandboxes), [Modal sandbox rates](https://modal.com/pricing).\n- **Rental discovery (not live quotes):** [Runpod](https://docs.runpod.io/pods/overview) / [prices](https://www.runpod.io/pricing), [Vast](https://docs.vast.ai/api-reference/instances/show-instances) / [prices](https://vast.ai/pricing), [Lambda](https://docs.lambda.com/api/cloud) / [prices](https://lambda.com/instances#pricing), [HF Endpoints](https://huggingface.co/docs/inference-endpoints/en/index) / [prices](https://huggingface.co/docs/inference-endpoints/en/pricing), [Hyperstack](https://docs.hyperstack.cloud/docs/api-reference/virtual-machine/) / [pricebook](https://docs.hyperstack.cloud/docs/billing/pricebook/), [Verda](https://docs.verda.com/developer-tools/resources-overview/) / [billing](https://docs.verda.com/account/billing/pricing-and-billing/), [DigitalOcean](https://docs.digitalocean.com/reference/api/reference/) / [GPU prices](https://www.digitalocean.com/pricing/gpu-droplets).\n\n## Subscription client release clock\n\n**CODE inspected 2026-12-13:** \`src/models/sign-in/oauth/oauth.ts\` owns \`ANTHROPIC_CLIENT_CONTRACT_VERSION\` and \`ANTHROPIC_CLIENT_CONTRACT_AS_OF\` \u{2014} read them there rather than copying values here. On release-day updates, read [published CLI metadata](https://registry.npmjs.org/@anthropic-ai/claude-code/latest), update \`src/models/sign-in/oauth/oauth.ts\` with that reading's date when justified.\n"], ["references/models.md", "# Model and route facts\n\nUse \`mercury://models/known\` for the IDs this build knows, not as evidence of access. \`knownModelsReference\` in \`src/integrations/resources/adapters/models.ts\` reads \`src/models/facts/builtInModelTable.ts\` for Claude, \`src/models/catalogue/bareFamilyWords.ts\` for family defaults and the provider tables in \`src/models/facts/pins/\`. \`mercury://models\` reads the signed-in accounts' catalogues instead.\n\nFor routing and list admission, trace \`src/models/roads/modelRegistry.ts\`, the family \`*Catalogue.ts\` modules, \`src/models/roads/catalogueOnDemand.ts\` and \`src/models/roads/catalogueAdmission.ts\`. For limits, effort and prices, read \`src/models/facts/capabilities.ts\`, \`src/models/effort/effort.ts\` and \`src/models/usage/modelCost.ts\`.\n\n**CODE inspected 2026-12-13:**\n- \`src/models/roads/idSpaces.ts\` (\`recognizeModelId\`, \`PROVIDER_ID_SPACES\`, \`LIVE_LIST_FAMILIES\`) resolves qualified namespace \u{2192} exact ID \u{2192} cached live list \u{2192} aliases/prefixes. \`src/models/roads/routeLaw.ts\` owns wire-ID grammar: strip only Mercury carrier prefixes/annotations, never the vendor's slug.\n- \`src/models/facts/pins/mistralPins.ts\` (\`MISTRAL_HOSTED_DEEPSEEK_IDS\`) overrides native-looking prefixes for exact hosted IDs. \`classifyAfterLiveLists\` in \`src/models/roads/callModelRouter.ts\` rechecks an unknown bare ID after reading live lists. \`src/models/roads/homeLaneAdmission.ts\` refuses unrecognised IDs before a first-party Anthropic request; a configured gateway can accept its own IDs.\n\n**Pin rows (CODE inspected 2026-12-13):**\n- Check the row and family constants for the source and observation date. For additions or changes, read the provider's current page and record \`source\` and \`observedAt\` on the row. Distinguish deprecation from retirement: a deprecated model may still serve existing accounts. Remove retired rows when the provider confirms shutdown.\n- \`src/models/facts/pins/gptPins.ts\`: check \`https://developers.openai.com/api/docs/models/<id>.md\` and the pricing and deprecation pages. A missing card alone does not mean shutdown. **LIVE pages read 2026-12-13:** \`gpt-6-cyber\` (\"Your organization needs Daybreak Red access and approval\"; 1,050,000 context window, 922,000 maximum input, 128,000 output, a cache-write price, other prices above 272K input tokens) and \`gpt-5.2\` (400,000 context, 128,000 output; \`reasoning.effort\` from \`none\` (default) to \`xhigh\`; no cache-write price; no \`tool_search\` among its Responses tools). Use \`gptPriceTierFor\` with the request date and input count: an announced price may already apply. \`src/models/usage/modelCost.ts\` prices 30-minute and 12-hour writes separately for rows with \`cacheWritePerMtok\`.\n- \`src/models/facts/pins/mistralPins.ts\`: a typed \`zai-glm-\u{2026}\` id is Mistral's hosted row, with Mistral's efforts and prices, never Z.AI's \`glm-\u{2026}\`; \`zai-glm-5\` and \`zai-glm-latest\` are aliases of the GLM 5.3 row.\n\nKeep offered list, selected model and served model distinct (a public model page does not prove account access). Before changing capabilities or limits, read the model/endpoint's source in \`live-sources.md\` and stamp the date; never infer an absent billing API from an inference page.\n"], ["references/openai-responses.md", "# Responses roads\n\n## OpenAI (code map 2026-12-13)\n\n- \`src/models/roads/openai/openaiCallModel.ts\` owns settlement, \`src/models/roads/openai/openaiClient.ts\` HTTP, \`src/models/roads/openai/openaiWire.ts\` typed items/SSE/faults, and \`src/models/roads/openai/responsesBridge.ts\` stateless request assembly and ordered replay.\n- Keep \`store: false\` and replay captured reasoning, message and \`function_call\` items in recorded order (\`previous_response_id\` never replaces Mercury's stateless transcript, and foreign-provider thinking never replays as OpenAI reasoning). Preserve assistant phase, correlate \`function_call_output\` by \`call_id\`, and use flat function tool definitions.\n- Check model-generation support before changing effort, reasoning mode, \`configuration_update\` or cache retention fields. Settle each tool call once from its done item (falling back to accumulated deltas if needed), keep unknown items observable, distinguish \`completed\` / \`failed\` / \`incomplete\` terminals (missing terminal = fault), and settle reported input/cached/output/reasoning usage once.\n- \`src/models/roads/openai/openaiUsageState.ts\` and \`src/models/roads/openai/openaiLimitState.ts\` track subscription/header windows and refusals (distinct from org API billing).\n\n### Tool lookup and replay\n\n- \`deferralWireFormFor\` in \`src/models/roads/deferralWire.ts\` chooses \`text-late\` on the OpenAI road from GPT-5.4, including custom bases on that road. \`deferredAtStart\` in \`src/tools/tool-search/prompt.ts\` keeps every starting tool callable. Earlier GPT models use \`text\` and can defer starting tools too. A \`compat/\` endpoint is a different road.\n- Send Mercury's \`ToolSearch\` as a function, not OpenAI's [hosted tool search](https://developers.openai.com/api/docs/guides/tools-tool-search) or \`defer_loading\`. \`src/models/roads/toolEconomy.ts\` holds later arrivals for lookup. After a match the next request includes the definition, changing the tools prefix and the \`prompt_cache_key\` derived in \`src/models/roads/openai/call-model/prepareTurn.ts\`.\n- On resume, \`extractDiscoveredToolNames\` in \`src/engine/messages/toolSearch.ts\` can still recover tool names from recorded \`tool_search_output\`. \`decodeOpenaiTurnRecord\` in \`src/models/roads/openai/responsesBridge.ts\` leaves hosted search calls and outputs out of OpenAI replay. OpenRouter Responses can retain them.\n\n### Prompt cache and billing\n\n- [Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching) (read 2026-12-13): GPT-5.6 and later allow explicit breakpoints alongside the implicit one at the end of the latest eligible message. For a first-party API key on those models, \`src/models/roads/openai/openaiSystemText.ts\` puts the shared prompt in the first \`developer\` message. \`src/models/roads/openai/responsesBridge.ts\` marks its \`input_text\` with \`prompt_cache_breakpoint: { mode: 'explicit' }\`. From GPT-6.2, turn-specific \`instructions\` come after \`input\` and bill uncached.\n- \`routing.openai.promptCacheTtl: '12h'\` adds \`ttl: '12h'\`; the default omits the TTL (30 minutes). Earlier models, subscriptions and gateways get neither a breakpoint nor \`prompt_cache_retention\`. \`src/models/roads/openai/openaiHost.ts\` treats loopback like the first-party host for these fields. On a pre-stream HTTP 400 naming \`prompt_cache_breakpoint\`, \`src/models/roads/openai/openaiCacheBreakpoint.ts\` disables it for that model until process exit. \`src/models/roads/openai/openaiCallModel.ts\` can retry once without it.\n- Writes cost 1.25\u{d7} input for 30 minutes and 2.5\u{d7} for 12 hours. Reads cost 0.1\u{d7}, or 0.05\u{d7} on GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Sol and GPT-6.1 Terra. \`parseUsage\` in \`src/models/roads/openai/openaiWire.ts\` reads the 12-hour share of writes; \`src/models/roads/openai/call-model/attemptSettle.ts\` forwards it to \`src/models/usage/modelCost.ts\`.\n\n## OpenRouter\n\n- \`src/models/roads/openrouter/openrouterCallModel.ts\` selects Responses vs chat; \`src/models/roads/openrouter/openrouterResponsesTransport.ts\` owns stateless Responses and replay; \`src/models/roads/openrouter/openrouterCache.ts\` separates top-level Responses cache markers from chat block breakpoints. For GPT-6.3 Astra, mark the shared text with \`prompt_cache_breakpoint\` on both shapes, preserving the automatic breakpoint and leaving session details outside the explicit prefix ([OpenRouter caching](https://openrouter.ai/docs/guides/best-practices/prompt-caching), read 2026-12-13).\n- Mixed-upstream recovery: a single matching encrypted-reasoning HTTP 400 retries once with only encrypted reasoning input items stripped, preserving text, calls, outputs and order; other 400s and a second 400 do not retry.\n- \`src/models/roads/openrouter/openrouterRoutingPolicy.ts\` enforces Mercury's \`require_parameters\` / \`data_collection\`, fallback and ZDR preferences without crossing account families; \`src/models/roads/openrouter/openrouterUsageState.ts\` reads active-key budgets and limit sources.\n\n## Other account variants\n\n- **xAI:** \`src/models/roads/xai/xaiCallModel.ts\` routes subscription credentials to \`src/models/roads/xai/xaiResponsesTransport.ts\` and API keys to shared chat (subscription proxy/quota fields are CODE-owned, **UNRESOLVED** publicly).\n- **OpenCode Zen:** \`src/models/roads/zen/zenCallModel.ts\` routes per \`src/models/facts/pins/zenPins.ts\` to \`src/models/roads/zen/zenResponsesTransport.ts\`; do not migrate legacy endpoints/headers from newer public docs without account verification.\n- **Compat:** \`src/models/roads/openaicompat/compatCallModel.ts\` routes endpoints configured with the \`responses\` dialect to \`src/models/roads/openaicompat/compatResponsesTransport.ts\`.\n"]]
 const BUNDLED_RESEARCH_FILES: [string, string][] = []
 const BUNDLED_SKILL_FORGE_FILES: [string, string][] = []
-function browserNoDownloadBegun(interrupted: bool, budget: int): string { let fraction = `${budget % 1000 + 1000}`.slice(1); while (fraction.endsWith("0")) { fraction = fraction.slice(0, fraction.length - 1) }; const seconds = fraction == "" ? `${budget / 1000}` : `${budget / 1000}.${fraction}`; return `\n  note: ${interrupted ? "the wait for a download was interrupted" : `no download has begun in ${budget >= 1000 ? `${seconds} s` : `${budget} ms`}`} \u{2014} this tab stays followed: one that begins later is saved and named in the next answer on it` }
-function browserPageStarted(words: string): string { return `\n  note: the page started ${words}` }
 
 
 
@@ -2912,7 +2660,6 @@ function structuredFailedPermissive(failed: string, issues: string): string { re
 
 function outputSchemaInvalid(error: string): string { return `output_schema is not a valid JSON Schema: ${error}` }
 
-function browserShotInlined(diskKb: int, inlineKb: int): string { return ` (inlined copy downscaled to the image budget: ${diskKb}KB on disk, ~${inlineKb}KB inlined)` }
 const OFFERED_RULES_HEAD = "Rule files offered by description (not loaded; Read one when its description fits the work):"
 function attachedInstruction(path: string, globs: string | null, content: string): string { return `Instruction file ${path} (${globs == null ? "it governs its folder" : `it governs files matching ${globs}`}):\n\n${content}` }
 function instructionFileSection(path: string, kind: string, content: string): string { return `Contents of ${path}${kind == "Project" ? " (project instructions, checked into the codebase)" : kind == "Local" ? " (user's private project instructions, not checked in)" : " (user's private global instructions for all projects)"}:\n\n${content}` }

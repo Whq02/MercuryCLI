@@ -1,0 +1,43 @@
+function uploadUnreadable(at: string, code: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_UNREADABLE, [["at", at], ["code", code]])
+}
+
+function uploadUnlisted(at: string, code: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_UNLISTED, [["at", at], ["code", code]])
+}
+
+function uploadUnreached(at: string, code: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_UNREACHED, [["at", at], ["code", code]])
+}
+
+function uploadNotRegular(at: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_NOT_REGULAR, [["at", at]])
+}
+
+function uploadMissing(given: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_MISSING, [["given", given]])
+}
+
+function uploadEmptyFolder(given: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_EMPTY_FOLDER, [["given", given]])
+}
+
+function uploadNotFileOrFolder(given: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_NOT_FILE_OR_FOLDER, [["given", given]])
+}
+
+function uploadUnjudged(given: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_UNJUDGED, [["given", given]])
+}
+
+function uploadOtherFile(given: string, before: string, after: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_OTHER_FILE, [["given", given], ["before", before], ["after", after]])
+}
+
+function uploadAdded(path: string, given: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_ADDED, [["path", path], ["given", given]])
+}
+
+function uploadReplaced(path: string): resultText.Pair {
+  return resultText.format(browserSessionResultWords.UPLOAD_REPLACED, [["path", path]])
+}

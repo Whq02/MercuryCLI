@@ -109,7 +109,7 @@ function humanClickPoint(mut w: sessionShapes.World, t: int, x: float, y: float,
   pause(w, t, HUMAN_CLICK_DWELL_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_DWELL_MAX_MS - HUMAN_CLICK_DWELL_MIN_MS + 1)))
   if (recheck != null) {
     const refusal = opsTargets.clickGate(w, t, recheck)
-    if (refusal.words != "") {
+    if (refusal.words.today != "") {
       return refusal
     }
   }
@@ -117,7 +117,7 @@ function humanClickPoint(mut w: sessionShapes.World, t: int, x: float, y: float,
   cdpInput.mouseDown(w, at.h, at.p)
   pause(w, t, HUMAN_CLICK_HOLD_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_HOLD_MAX_MS - HUMAN_CLICK_HOLD_MIN_MS + 1)))
   cdpInput.mouseUp(w, at.h, at.p)
-  return { words: "", covered: false }
+  return { words: webResultText.raw(""), covered: false }
 }
 
 function boundary(c: int): bool {

@@ -1,21 +1,21 @@
-function transferWords(mut w: sessionShapes.World, i: int): string uses clock {
+function transferWords(mut w: sessionShapes.World, i: int): resultText.Pair uses clock {
   w.transfers.list[i].named = true
   const transfer = w.transfers.list[i]
   if (transfer.state == "complete") {
-    return prompts.browserTransferComplete(transfer.path ?? "", page.bytesWords(transfer.bytes < 0 ? 0 : transfer.bytes), transfer.type ?? "", transfer.name, transfer.url, transfer.sha256 ?? "", transfer.id)
+    return browserActionText.transferComplete(transfer.path ?? "", page.bytesWords(transfer.bytes < 0 ? 0 : transfer.bytes), transfer.type ?? "", transfer.name, transfer.url, transfer.sha256 ?? "", transfer.id)
   }
   if (transfer.state == "failed") {
-    return prompts.browserTransferFailed(transfer.id, transfer.failure ?? "", transfer.name, transfer.url)
+    return browserActionText.transferFailed(transfer.id, transfer.failure ?? "", transfer.name, transfer.url)
   }
   const idle = (clock.now() - transfer.movedAt) / 1000
-  return prompts.browserTransferArriving(transfer.id, page.bytesWords(transfer.received), transfer.total < 0 ? "" : page.bytesWords(transfer.total), transfer.name, transfer.url, idle)
+  return browserActionText.transferArriving(transfer.id, page.bytesWords(transfer.received), transfer.total < 0 ? "" : page.bytesWords(transfer.total), transfer.name, transfer.url, idle)
 }
 
-function downloadWords(mut w: sessionShapes.World, notice: sessionShapes.DownloadNotice): string uses clock {
+function downloadWords(mut w: sessionShapes.World, notice: sessionShapes.DownloadNotice): resultText.Pair uses clock {
   if (notice.transfer != "") {
     const at = browserTransfers.at(w, notice.transfer)
     if (at >= 0) {
-      return prompts.browserADownload(transferWords(w, at))
+      return browserActionText.aDownload(transferWords(w, at))
     }
   }
   let facts: string[] = []
@@ -27,7 +27,7 @@ function downloadWords(mut w: sessionShapes.World, notice: sessionShapes.Downloa
     facts.push(page.bytesWords(notice.bytes))
   }
   facts.push(prompts.browserSavesAs(notice.filename))
-  return prompts.browserADownloadNotFollowed(facts.join(", "))
+  return browserActionText.aDownloadNotFollowed(facts.join(", "))
 }
 
 function downloadVia(input: opsSchema.Input): string {
@@ -57,11 +57,11 @@ function downloadAct(input: opsSchema.Input): opsSchema.Input {
   return acted
 }
 
-function downloadSought(mut w: sessionShapes.World, s: int, before: int, timeoutMs: float | null): string uses files, network, shell, clock, random, secrets {
+function downloadSought(mut w: sessionShapes.World, s: int, before: int, timeoutMs: float | null): resultText.Pair uses files, network, shell, clock, random, secrets {
   w.tabs[s].touched = true
   const wired = opsSettle.wiringOf(w, s)
   if (wired != null && wired.downloads.count > before) {
-    return ""
+    return webResultText.raw("")
   }
   const asked = Math.floor(timeoutMs ?? 0.0 + opsSchema.WAIT_DEFAULT_MS)
   const budget = asked < 250 ? 250 : asked > opsSchema.WAIT_CAP_MS ? opsSchema.WAIT_CAP_MS : asked
@@ -84,7 +84,7 @@ function downloadSought(mut w: sessionShapes.World, s: int, before: int, timeout
     began = after.downloads.last
   }
   if (after == null || after.downloads.count == before || began == null) {
-    return prompts.browserNoDownloadBegun(interrupted, budget)
+    return browserActionText.noDownloadBegun(interrupted, budget)
   }
   const deadline = clock.now() + 1000
   try {
@@ -93,5 +93,5 @@ function downloadSought(mut w: sessionShapes.World, s: int, before: int, timeout
     }
   } catch (e: cdp.Halted) {
   }
-  return prompts.browserPageStarted(downloadWords(w, began))
+  return browserActionText.pageStarted(downloadWords(w, began))
 }

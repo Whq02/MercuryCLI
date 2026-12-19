@@ -142,7 +142,7 @@ function judgeUploadSources(owner: string, input: opsSchema.Input, cwd: string):
     }
   }
   const resolved = browserUploads.resolveUploadSources(resolvable, cwd)
-  if (resolved.refusal == "") {
+  if (resolved.refusal.today == "") {
     let judged: permissions.PermissionResult[] = []
     for (const source of resolved.sources) {
       for (const member of source.members) {
@@ -181,14 +181,14 @@ function judgeUploadSources(owner: string, input: opsSchema.Input, cwd: string):
   return { deny: "", ask: { message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: false } } }
 }
 
-function refused(why: string): browserOps.OpDone {
-  return { result: prompts.browserUploadRefused(why), outcome: "failed" }
+function refused(why: resultText.Pair): browserOps.OpDone {
+  return { result: browserActionText.uploadRefused(why), outcome: "failed" }
 }
 
-function after(mut w: sessionShapes.World, s: int, deadline: int, marks: opsSettle.ActMarks, words: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Halted {
+function after(mut w: sessionShapes.World, s: int, deadline: int, marks: opsSettle.ActMarks, words: resultText.Pair): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Halted {
   opsSettle.settleAfterAct(w, s, deadline, marks)
-  const moved = page.url(w, s) == marks.url ? "" : prompts.browserThenNavigated(page.pageWhere(w, s), marks.url)
-  return { result: `${words}${moved}${opsSettle.actConsequences(w, s, marks)}`, outcome: "succeeded" }
+  const moved = page.url(w, s) == marks.url ? webResultText.raw("") : browserActionText.thenNavigated(page.pageWhere(w, s), marks.url)
+  return { result: webResultText.join([words, moved, opsSettle.actConsequences(w, s, marks)], ""), outcome: "succeeded" }
 }
 
 function pollHeld(mut w: sessionShapes.World, s: int, found: opsTargets.Found, wanted: int, deadline: int): HeldFile[] uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
@@ -229,7 +229,7 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
   const given = input.files ?? []
   const cwd = owners.cwdOf(w)
   const resolved = browserUploads.resolveUploadSources(given, cwd)
-  if (resolved.refusal != "") {
+  if (resolved.refusal.today != "") {
     return refused(resolved.refusal)
   }
   const context = permissions.getEmptyToolPermissionContext()
@@ -237,7 +237,7 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
     for (const member of source.members) {
       const decision = filesystem.checkReadPermissionForTool({ name: "Read", path: member.path }, null, context)
       if (decision.behavior == "deny") {
-        return refused(decision.message)
+        return refused(webResultText.raw(decision.message))
       }
     }
   }
@@ -252,8 +252,8 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
       }
     }
     const changed = browserUploads.uploadSourcesChanged(checked, seen)
-    if (changed != "") {
-      return refused(prompts.browserUploadRejudge(changed))
+    if (changed.today != "") {
+      return refused(browserActionText.uploadRejudge(changed))
     }
   }
   pointerOps.seen(w, s)
@@ -270,17 +270,17 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
   }
   if (facts.file) {
     if (facts.disabled) {
-      return refused(prompts.browserUploadDisabled(selector))
+      return refused(browserActionText.uploadDisabled(selector))
     }
     if (given.length == 0) {
       opsTargets.onFound(w, s, target, CLEAR_FILES, [])
-      return after(w, s, deadline, marks, prompts.browserUploadCleared(selector, page.pageWhere(w, s), facts.held == 0 ? prompts.BROWSER_NO_FILE : fileCount(facts.held)))
+      return after(w, s, deadline, marks, browserActionText.uploadCleared(selector, page.pageWhere(w, s), facts.held == 0 ? prompts.BROWSER_NO_FILE : fileCount(facts.held)))
     }
     if (folder != null && !facts.folder) {
-      return refused(prompts.browserUploadNotFolderInput(folder.given, selector))
+      return refused(browserActionText.uploadNotFolderInput(folder.given, selector))
     }
     if (!facts.multiple && resolved.sources.length > 1) {
-      return refused(prompts.browserUploadTakesOne(selector, facts.folder, resolved.sources.length))
+      return refused(browserActionText.uploadTakesOne(selector, facts.folder, resolved.sources.length))
     }
     const staged = browserUploads.stageUploads(resolved.sources, stagingRoot(w))
     try {
@@ -290,10 +290,10 @@ function sendUpload(mut w: sessionShapes.World, s: int, input: opsSchema.Input, 
       fail e
     }
     const held = pollHeld(w, s, target, staged.files, deadline)
-    return after(w, s, deadline, marks, prompts.browserUploadHolds(selector, heldWords(held), page.pageWhere(w, s)))
+    return after(w, s, deadline, marks, browserActionText.uploadHolds(selector, heldWords(held), page.pageWhere(w, s)))
   }
   if (given.length == 0) {
-    return refused(prompts.browserUploadEmptyNotInput(selector))
+    return refused(browserActionText.uploadEmptyNotInput(selector))
   }
   const handle = opsTargets.resolveActTarget(w, s, selector, deadline, input)
   const at = page.where(w, s)
@@ -354,24 +354,24 @@ function deliver(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, s
   stopProbe(w, s, handle, probe)
   if (accepted == "true") {
     if (taken != "true") {
-      return { delivered: false, answer: { result: prompts.browserUploadDropRefused(selector), outcome: "failed" } }
+      return { delivered: false, answer: { result: browserActionText.uploadDropRefused(selector), outcome: "failed" } }
     }
     let names: string[] = []
     for (const source of sources) {
       names.push(sourceName(source))
     }
-    return { delivered: true, answer: after(w, s, deadline, marks, prompts.browserUploadDropped(fileCount(staged.files), selector, page.pageWhere(w, s), names)) }
+    return { delivered: true, answer: after(w, s, deadline, marks, browserActionText.uploadDropped(fileCount(staged.files), selector, page.pageWhere(w, s), names)) }
   }
   const covered = opsTargets.clickGate(w, s, handle)
-  if (covered.words != "") {
-    return { delivered: false, answer: refused(prompts.browserUploadNoChooserClick(selector, covered.words)) }
+  if (covered.words.today != "") {
+    return { delivered: false, answer: refused(browserActionText.uploadNoChooserClick(selector, covered.words)) }
   }
   at = page.where(w, s)
   const own = frameSession(w, s, handle.frame)
   w.holds[at.h].pages[at.p].chooser = null
   cdp.call(w, at.h, own, "Page.enable", "{}")
   cdp.call(w, at.h, own, "Page.setInterceptFileChooserDialog", `{"enabled":true}`)
-  let outcome: Delivered = { delivered: false, answer: { result: "", outcome: "failed" } }
+  let outcome: Delivered = { delivered: false, answer: { result: webResultText.raw(""), outcome: "failed" } }
   try {
     outcome = chooser(w, s, handle, own, selector, staged, sources, folder, deadline, marks, judgedOrigin)
   } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed) {
@@ -429,11 +429,11 @@ function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, o
   }
   const opened = at.p < 0 ? null : w.holds[at.h].pages[at.p].chooser
   if (opened == null) {
-    return { delivered: false, answer: { result: prompts.browserUploadNoChooser(selector), outcome: "failed" } }
+    return { delivered: false, answer: { result: browserActionText.uploadNoChooser(selector), outcome: "failed" } }
   }
   const backend = cdp.field(opened, "backendNodeId")
   if (backend == null || backend.kind != "int") {
-    return { delivered: false, answer: { result: prompts.browserUploadOwnPicker(selector), outcome: "failed" } }
+    return { delivered: false, answer: { result: browserActionText.uploadOwnPicker(selector), outcome: "failed" } }
   }
   const node = cdp.call(w, at.h, own, "DOM.resolveNode", `{"backendNodeId":${backend.int}}`)
   const objectId = cdp.text(cdp.field(node, "object"), "objectId")
@@ -444,17 +444,17 @@ function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, o
   }
   if (judgedOrigin != null && chooserOrigin != judgedOrigin) {
     cancelChooser(w, s, own, objectId)
-    return { delivered: false, answer: refused(prompts.browserUploadForeignChooser(selector, chooserOrigin ?? prompts.BROWSER_ANOTHER_PAGE)) }
+    return { delivered: false, answer: refused(browserActionText.uploadForeignChooser(selector, chooserOrigin ?? prompts.BROWSER_ANOTHER_PAGE)) }
   }
   const fieldValue = cdp.field(cdp.field(cdp.call(w, at.h, own, "Runtime.callFunctionOn", `{"objectId":${cdp.quote(objectId)},"functionDeclaration":${cdp.quote(CHOOSER_FIELD)},"returnByValue":true}`), "result"), "value")
   const field: Field = { multiple: cdp.flag(fieldValue, "multiple"), folder: cdp.flag(fieldValue, "folder"), desc: cdp.text(fieldValue, "desc") }
   if (folder != null && !field.folder) {
     cancelChooser(w, s, own, objectId)
-    return { delivered: false, answer: refused(prompts.browserUploadChooserNotFolder(folder.given, field.desc, selector)) }
+    return { delivered: false, answer: refused(browserActionText.uploadChooserNotFolder(folder.given, field.desc, selector)) }
   }
   if (!field.multiple && sources.length > 1) {
     cancelChooser(w, s, own, objectId)
-    return { delivered: false, answer: refused(prompts.browserUploadChooserTakesOne(field.desc, selector, field.folder, sources.length)) }
+    return { delivered: false, answer: refused(browserActionText.uploadChooserTakesOne(field.desc, selector, field.folder, sources.length)) }
   }
   let quoted: string[] = []
   for (const path of staged.paths) {
@@ -471,7 +471,7 @@ function chooser(mut w: sessionShapes.World, s: int, handle: opsTargets.Found, o
     }
     human.pause(w, s, 25)
   }
-  return { delivered: true, answer: after(w, s, deadline, marks, prompts.browserUploadChosen(field.desc, heldWords(held), selector, page.pageWhere(w, s))) }
+  return { delivered: true, answer: after(w, s, deadline, marks, browserActionText.uploadChosen(field.desc, heldWords(held), selector, page.pageWhere(w, s))) }
 }
 
 function cancelChooser(mut w: sessionShapes.World, s: int, own: string, objectId: string) uses files, network, shell, clock, random, secrets {

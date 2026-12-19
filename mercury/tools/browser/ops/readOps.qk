@@ -1,6 +1,6 @@
 
 function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets {
-  return { result: page.statusReport(w, run.input), outcome: "no-change" }
+  return { result: webResultText.raw(page.statusReport(w, run.input)), outcome: "no-change" }
 }
 
 function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, scope: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
@@ -19,7 +19,7 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
   while (!read) {
     const at = page.where(w, s)
     if (at.p < 0) {
-      fail failures.Failed { message: prompts.BROWSER_PAGE_GONE }
+      fail failures.Failed { message: browserActionResultWords.PAGE_GONE }
     }
     const frame = surface
     try {
@@ -40,14 +40,14 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
       read = true
     } catch (e: cdp.Protocol) {
       if (e.message.includes("timed out") && opsSettle.pending(w, s, false)) {
-        return { result: prompts.browserExtractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
+        return { result: browserActionText.extractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
       }
       fail e
     } catch (e: cdpPage.Thrown) {
       if (text && root == null) {
         opsSettle.navigationLanded(w, s, until, true)
         if (opsSettle.pending(w, s, false)) {
-          return { result: prompts.browserExtractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
+          return { result: browserActionText.extractNavigating(page.navigatingWords(w, s, deadline, prompts.BROWSER_THE_SAME_CALL)), outcome: "failed" }
         }
         const at2 = page.where(w, s)
         const got = cdpPage.evaluate(w, at2.h, at2.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
@@ -60,7 +60,7 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
   }
   const at = page.where(w, s)
   const where = !opsSchema.frameGiven(input) ? page.pageWhere(w, s) : cdpPage.frameUrl(w, at.h, at.p, root == null ? surface : root.frame)
-  return { result: page.capExtract(prompts.browserExtractHeader(text, scope, where), `${page.frameListing(w, s)}\n${value}`, input.offset ?? 0.0), outcome: "no-change" }
+  return { result: webResultText.raw(page.capExtract(prompts.browserExtractHeader(text, scope, where), `${page.frameListing(w, s)}\n${value}`, input.offset ?? 0.0)), outcome: "no-change" }
 }
 
 function consoleOp(w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, shell {
@@ -73,16 +73,16 @@ function consoleOp(w: sessionShapes.World, s: int, run: browserOps.OpRun): brows
   const limit = asked < 1 ? 1 : asked > sessionShapes.CONSOLE_RING_CAP ? sessionShapes.CONSOLE_RING_CAP : asked
   const slice = ring.slice(ring.length - limit < 0 ? 0 : ring.length - limit)
   if (slice.length == 0) {
-    return { result: prompts.browserConsoleEmpty(sessionShapes.CONSOLE_RING_CAP), outcome: "no-change" }
+    return { result: browserActionText.consoleEmpty(sessionShapes.CONSOLE_RING_CAP), outcome: "no-change" }
   }
-  let lines: string[] = [prompts.browserConsoleHead(slice.length, ring.length, sessionShapes.CONSOLE_RING_CAP)]
+  let lines: resultText.Pair[] = [browserActionText.consoleHead(slice.length, ring.length, sessionShapes.CONSOLE_RING_CAP)]
   for (const e of slice) {
-    lines.push(`${page.localClock(e.at)} ${e.kind}: ${e.text}`)
+    lines.push(webResultText.raw(`${page.localClock(e.at)} ${e.kind}: ${e.text}`))
   }
-  return { result: lines.join("\n"), outcome: "no-change" }
+  return { result: webResultText.join(lines, "\n"), outcome: "no-change" }
 }
 
-function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: string, active: string[]): browserOps.OpDone uses files, network, shell, clock, random, secrets {
+function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: resultText.Pair, active: string[]): browserOps.OpDone uses files, network, shell, clock, random, secrets {
   const pendingUrl = opsSettle.pending(w, s, false)
   const wired = opsSettle.wiringOf(w, s)
   let target: string | null = null
@@ -93,24 +93,24 @@ function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: st
   if (!pendingUrl) {
     title = page.titleOf(w, s, page.MISS_LOOK_MS)
   }
-  let lines: string[] = [prompts.browserInfoUrl(page.url(w, s)), title == null ? prompts.browserInfoTitleNavigating(target ?? "") : prompts.browserInfoTitle(title), prompts.browserInfoOrigin(origin, approval), page.viewportWords(w, s)]
+  let lines: resultText.Pair[] = [browserActionText.infoUrl(page.url(w, s)), title == null ? browserActionText.infoTitleNavigating(target ?? "") : browserActionText.infoTitle(title), browserActionText.infoOrigin(origin, approval), webResultText.raw(page.viewportWords(w, s))]
   if (active.length > 0) {
-    lines.push(prompts.BROWSER_EMULATION_HEAD)
+    lines.push(browserActionResultWords.EMULATION_HEAD)
     for (const line of active) {
-      lines.push(`  ${line}`)
+      lines.push(webResultText.raw(`  ${line}`))
     }
   }
   const at = page.where(w, s)
   if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
-    lines.push(prompts.browserNoteLine(opsSettle.firstRequestWords(w, s)))
+    lines.push(browserActionText.noteLine(opsSettle.firstRequestWords(w, s)))
   }
-  return { result: lines.join("\n"), outcome: "no-change" }
+  return { result: webResultText.join(lines, "\n"), outcome: "no-change" }
 }
 
 function saveBase64(path: string, data: string) uses files fails failures.Failed {
   const bytes = wirebase64.decode(data)
   if (bytes == null) {
-    fail failures.Failed { message: prompts.browserShotUnreadable(path) }
+    fail failures.Failed { message: browserActionText.shotUnreadable(path) }
   }
   let parts: string[] = []
   for (let i = 0; i < bytes.length; i += 8192) {
@@ -159,9 +159,9 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
   }
   saveBase64(file, data)
   w.call.imagePath = file
-  let sizeNote = ""
+  let sizeNote = webResultText.raw("")
   const head = files.part(file, 0, 48) catch {
-    fail failures.Failed { message: prompts.browserShotUnreadable(file) }
+    fail failures.Failed { message: browserActionText.shotUnreadable(file) }
   }
   const saved = imageProcessorJs.imageDimensionsFromHeader(head)
   let shown = saved
@@ -178,7 +178,7 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
           w.call.inlineMediaType = inlined.media
           const disk: float = inlined.originalSize
           const sent: float = inlineBytes
-          sizeNote = prompts.browserShotInlined(Math.round(disk / 1024.0), Math.round(sent / 1024.0))
+          sizeNote = browserActionText.shotInlined(Math.round(disk / 1024.0), Math.round(sent / 1024.0))
           shown = imageProcessorJs.imageDimensionsFromHeader(img.bytes) ?? shown
         }
       }
@@ -212,5 +212,5 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
     }
   }
   const viewport = vp == null && owners.sessionAttached(w, s) ? prompts.BROWSER_WINDOW_OWN_SIZE : vp == null ? prompts.browserViewportFact(-1, -1) : prompts.browserViewportFact(vp.width, vp.height)
-  return { result: prompts.browserScreenshot(file, selector, page.pageWhere(w, s), viewport, sizeNote, scaleNote), outcome: "succeeded" }
+  return { result: browserActionText.screenshot(file, selector, page.pageWhere(w, s), viewport, sizeNote, scaleNote), outcome: "succeeded" }
 }

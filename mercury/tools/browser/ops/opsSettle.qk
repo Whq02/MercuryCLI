@@ -145,28 +145,28 @@ function errorPageSettled(mut w: sessionShapes.World, t: int) uses files, networ
   }
 }
 
-function firstRequestWords(w: sessionShapes.World, t: int): string {
-  return prompts.browserFirstRequest(w.tabs[t].tab)
+function firstRequestWords(w: sessionShapes.World, t: int): resultText.Pair {
+  return browserActionText.firstRequest(w.tabs[t].tab)
 }
 
-function popupWords(mut w: sessionShapes.World, t: int, since: int): string uses files, network, shell, clock, random, secrets fails cdp.Halted {
+function popupWords(mut w: sessionShapes.World, t: int, since: int): resultText.Pair uses files, network, shell, clock, random, secrets fails cdp.Halted {
   sessionNavigation.popupsSettled(w, t)
   const wired = wiringOf(w, t)
   if (wired == null) {
-    return ""
+    return webResultText.raw("")
   }
   const fresh = wired.popups.count - since
   if (fresh <= 0) {
-    return ""
+    return webResultText.raw("")
   }
-  let notes: string[] = []
+  let notes: resultText.Pair[] = []
   const log = wired.popups.log
   const from = log.length - fresh < 0 ? 0 : log.length - fresh
   for (const popup of log.slice(from)) {
     const name = popup.tab
     const kept = name == null ? -1 : owners.activeSession(w, name)
     if (kept < 0) {
-      notes.push(prompts.browserPopupGone(popup.url, name))
+      notes.push(browserActionText.popupGone(popup.url, name))
       continue
     }
     const origin = owners.originOf(page.url(w, kept))
@@ -177,7 +177,7 @@ function popupWords(mut w: sessionShapes.World, t: int, since: int): string uses
       const openedBy = w.tabs[kept].openedBy
       carried = browserEmulation.inheritEmulation(w, from.h, from.p, to.h, to.p, openedBy == null || !openedBy.posted)
     }
-    let came = ""
+    let came = webResultText.raw("")
     if (carried != null) {
       const now = page.where(w, kept)
       let active: string | null = null
@@ -185,49 +185,49 @@ function popupWords(mut w: sessionShapes.World, t: int, since: int): string uses
         active = w.tabs[kept].target
       }
       owners.noteEmulatedPage(w, active, w.tabs[kept].tab)
-      came = prompts.browserEmulationCame(now.p < 0 ? "" : browserEmulation.emulationSummary(w, now.h, now.p), carried.reloaded)
+      came = browserActionText.emulationCame(now.p < 0 ? "" : browserEmulation.emulationSummary(w, now.h, now.p), carried.reloaded)
     }
-    notes.push(`${prompts.browserPopupKept(w.tabs[kept].tab, page.pageWhere(w, kept), origin.startsWith("http") && !owners.originApproved(w, origin))}${came}`)
+    notes.push(webResultText.join([browserActionText.popupKept(w.tabs[kept].tab, page.pageWhere(w, kept), origin.startsWith("http") && !owners.originApproved(w, origin)), came], ""))
     const at = page.where(w, kept)
     if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
       notes.push(firstRequestWords(w, kept))
     }
     if (carried != null) {
       for (const line of carried.failures) {
-        notes.push(prompts.browserTabNote(w.tabs[kept].tab, line))
+        notes.push(browserActionText.tabNote(w.tabs[kept].tab, webResultText.raw(line)))
       }
       for (const line of carried.notes) {
-        notes.push(prompts.browserTabNote(w.tabs[kept].tab, line))
+        notes.push(browserActionText.tabNote(w.tabs[kept].tab, webResultText.raw(line)))
       }
     }
   }
-  let out = ""
+  let out = webResultText.raw("")
   for (const n of notes) {
-    out += prompts.browserNote(n)
+    out = webResultText.join([out, browserActionText.note(n)], "")
   }
   return out
 }
 
-function actConsequences(mut w: sessionShapes.World, t: int, marks: ActMarks): string uses clock {
+function actConsequences(mut w: sessionShapes.World, t: int, marks: ActMarks): resultText.Pair uses clock {
   const wired = wiringOf(w, t)
   if (wired == null) {
-    return ""
+    return webResultText.raw("")
   }
-  let notes: string[] = []
+  let notes: resultText.Pair[] = []
   const notice = wired.downloads.last
   if (wired.downloads.count > marks.downloads && notice != null) {
-    notes.push(prompts.browserLinkIs(downloads.downloadWords(w, notice)))
+    notes.push(browserActionText.linkIs(downloads.downloadWords(w, notice)))
   }
   const ring = wired.consoleRing
   const from = marks.ringMark < ring.length ? marks.ringMark : ring.length
   for (const entry of ring.slice(from)) {
     if (entry.kind == "dialog") {
-      notes.push(prompts.browserDialogNote(entry.text))
+      notes.push(browserActionText.dialogNote(entry.text))
     }
   }
-  let out = ""
+  let out = webResultText.raw("")
   for (const n of notes) {
-    out += prompts.browserNote(n)
+    out = webResultText.join([out, browserActionText.note(n)], "")
   }
   return out
 }

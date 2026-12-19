@@ -2,11 +2,11 @@ type UploadMember = { path: string, real: string, parts: string[], device: int, 
 
 type UploadSource = { given: string, path: string, real: string, folder: bool, members: UploadMember[] }
 
-type Resolved = { sources: UploadSource[], refusal: string }
+type Resolved = { sources: UploadSource[], refusal: resultText.Pair }
 
 type StagedUpload = { dir: string, paths: string[], files: int, bytes: int }
 
-failure SourceRefusal { message: string }
+failure SourceRefusal { message: resultText.Pair }
 
 const NAME_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
@@ -18,9 +18,9 @@ function readableCheck(at: string, real: string) uses files fails SourceRefusal 
   try {
     files.part(real, 0, 1)
   } catch (e: files.Denied) {
-    fail SourceRefusal { message: prompts.browserUploadUnreadable(at, "EACCES") }
+    fail SourceRefusal { message: browserSessionText.uploadUnreadable(at, "EACCES") }
   } catch (e: files.NotFound) {
-    fail SourceRefusal { message: prompts.browserUploadUnreadable(at, "ENOENT") }
+    fail SourceRefusal { message: browserSessionText.uploadUnreadable(at, "ENOENT") }
   }
 }
 
@@ -36,9 +36,9 @@ function walk(at: string, real: string, parts: string[], mut seen: string[], mut
       names.push(entry.name)
     }
   } catch (e: files.Denied) {
-    fail SourceRefusal { message: prompts.browserUploadUnlisted(at, "EACCES") }
+    fail SourceRefusal { message: browserSessionText.uploadUnlisted(at, "EACCES") }
   } catch (e: files.NotFound) {
-    fail SourceRefusal { message: prompts.browserUploadUnlisted(at, "ENOENT") }
+    fail SourceRefusal { message: browserSessionText.uploadUnlisted(at, "ENOENT") }
   }
   names.sort()
   for (const name of names) {
@@ -51,9 +51,9 @@ function walk(at: string, real: string, parts: string[], mut seen: string[], mut
       childReal = files.realpath(paths.join(style(), real, name))
       stat = files.stat(childReal)
     } catch (e: files.Denied) {
-      fail SourceRefusal { message: prompts.browserUploadUnreached(childAt, "EACCES") }
+      fail SourceRefusal { message: browserSessionText.uploadUnreached(childAt, "EACCES") }
     } catch (e: files.NotFound) {
-      fail SourceRefusal { message: prompts.browserUploadUnreached(childAt, "ENOENT") }
+      fail SourceRefusal { message: browserSessionText.uploadUnreached(childAt, "ENOENT") }
     }
     if (stat.kind == "folder") {
       if (seen.includes(childReal)) {
@@ -64,7 +64,7 @@ function walk(at: string, real: string, parts: string[], mut seen: string[], mut
     } else if (stat.kind == "file") {
       members.push(memberOf(childAt, childReal, childParts, stat))
     } else {
-      fail SourceRefusal { message: prompts.browserUploadNotRegular(childAt) }
+      fail SourceRefusal { message: browserSessionText.uploadNotRegular(childAt) }
     }
   }
 }
@@ -75,16 +75,16 @@ function resolveUploadSources(given: string[], cwd: string): Resolved uses files
     for (const file of given) {
       const control = filesPath.controlCharacterPathRefusal(file)
       if (control != null) {
-        fail SourceRefusal { message: control }
+        fail SourceRefusal { message: filesPath.hasNulByte(file) ? grepResultWords.NUL_PATH_MESSAGE : grepResultWords.CONTROL_PATH_MESSAGE }
       }
       if (file.trim() == "") {
-        fail SourceRefusal { message: prompts.BROWSER_UPLOAD_EMPTY_PATH }
+        fail SourceRefusal { message: browserSessionResultWords.UPLOAD_EMPTY_PATH }
       }
       const at = filesPath.expandPath(file, cwd)
       try {
         files.lstat(at)
       } catch (e: files.NotFound) {
-        fail SourceRefusal { message: prompts.browserUploadMissing(file) }
+        fail SourceRefusal { message: browserSessionText.uploadMissing(file) }
       } catch (e: files.Denied) {
       }
       let real = ""
@@ -93,9 +93,9 @@ function resolveUploadSources(given: string[], cwd: string): Resolved uses files
         real = files.realpath(at)
         stat = files.stat(real)
       } catch (e: files.Denied) {
-        fail SourceRefusal { message: prompts.browserUploadUnreached(file, "EACCES") }
+        fail SourceRefusal { message: browserSessionText.uploadUnreached(file, "EACCES") }
       } catch (e: files.NotFound) {
-        fail SourceRefusal { message: prompts.browserUploadUnreached(file, "ENOENT") }
+        fail SourceRefusal { message: browserSessionText.uploadUnreached(file, "ENOENT") }
       }
       if (stat.kind == "file") {
         sources.push({ given: file, path: at, real, folder: false, members: [memberOf(at, real, [], stat)] })
@@ -104,28 +104,28 @@ function resolveUploadSources(given: string[], cwd: string): Resolved uses files
         let seen: string[] = [real]
         walk(at, real, [], seen, members)
         if (members.length == 0) {
-          fail SourceRefusal { message: prompts.browserUploadEmptyFolder(file) }
+          fail SourceRefusal { message: browserSessionText.uploadEmptyFolder(file) }
         }
         sources.push({ given: file, path: at, real, folder: true, members })
       } else {
-        fail SourceRefusal { message: prompts.browserUploadNotFileOrFolder(file) }
+        fail SourceRefusal { message: browserSessionText.uploadNotFileOrFolder(file) }
       }
     }
   } catch (e: SourceRefusal) {
     return { sources: [], refusal: e.message }
   }
-  return { sources, refusal: "" }
+  return { sources, refusal: webResultText.raw("") }
 }
 
-function uploadSourcesChanged(checked: UploadSource[], now: UploadSource[]): string {
+function uploadSourcesChanged(checked: UploadSource[], now: UploadSource[]): resultText.Pair {
   for (let i = 0; i < now.length; i += 1) {
     const after = now[i]
     if (i >= checked.length || checked[i].path != after.path) {
-      return prompts.browserUploadUnjudged(after.given)
+      return browserSessionText.uploadUnjudged(after.given)
     }
     const before = checked[i]
     if (before.real != after.real) {
-      return prompts.browserUploadOtherFile(after.given, before.real, after.real)
+      return browserSessionText.uploadOtherFile(after.given, before.real, after.real)
     }
     let judged: string[] = []
     for (const member of before.members) {
@@ -133,23 +133,23 @@ function uploadSourcesChanged(checked: UploadSource[], now: UploadSource[]): str
     }
     for (const member of after.members) {
       if (!judged.includes(member.real)) {
-        return prompts.browserUploadAdded(member.path, after.given)
+        return browserSessionText.uploadAdded(member.path, after.given)
       }
     }
   }
-  return ""
+  return webResultText.raw("")
 }
 
 function copyVerified(member: UploadMember, to: string) uses files fails failures.Failed {
   const opened = files.copy(member.real, to) catch (e: files.NotFound | files.Denied) {
-    fail failures.Failed { message: prompts.browserUploadCopyFailed(member.path, e.path) }
+    fail failures.Failed { message: webResultText.raw(prompts.browserUploadCopyFailed(member.path, e.path)) }
   }
   if (opened.kind != "file" || opened.device != member.device || opened.inode != member.inode) {
     browserTransfers.removeQuietly(to)
-    fail failures.Failed { message: prompts.browserUploadReplaced(member.path) }
+    fail failures.Failed { message: browserSessionText.uploadReplaced(member.path) }
   }
   files.setTimes(to, opened.accessed, opened.modified) catch (e: files.NotFound | files.Denied) {
-    fail failures.Failed { message: prompts.browserUploadCopyFailed(member.path, e.path) }
+    fail failures.Failed { message: webResultText.raw(prompts.browserUploadCopyFailed(member.path, e.path)) }
   }
 }
 
@@ -167,10 +167,10 @@ function tempDir(root: string): string uses files, random fails failures.Failed 
     } catch (e: files.Denied) {
       tries += 1
     } catch (e: files.NotFound) {
-      fail failures.Failed { message: prompts.browserUploadNoStaging(root) }
+      fail failures.Failed { message: webResultText.raw(prompts.browserUploadNoStaging(root)) }
     }
   }
-  fail failures.Failed { message: prompts.browserUploadNoStaging(root) }
+  fail failures.Failed { message: webResultText.raw(prompts.browserUploadNoStaging(root)) }
 }
 
 function stageUploads(sources: UploadSource[], root: string): StagedUpload uses files, shell, random fails failures.Failed {

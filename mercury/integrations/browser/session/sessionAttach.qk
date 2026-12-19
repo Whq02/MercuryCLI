@@ -1,8 +1,8 @@
 type AttachEndpoint = { kind: string, address: string, refusal: resultText.Pair }
 
-type Found = { socket: string, failure: string }
+type Found = { socket: string, failure: resultText.Pair }
 
-type AttachOutcome = { state: string, attached: sessionShapes.AttachedBrowser | null, note: string }
+type AttachOutcome = { state: string, attached: sessionShapes.AttachedBrowser | null, note: resultText.Pair }
 
 function refused(refusal: resultText.Pair): AttachEndpoint {
   return { kind: "refused", address: "", refusal }
@@ -48,7 +48,7 @@ function portOf(address: string): int {
 
 function browserSocket(endpoint: AttachEndpoint): Found uses network {
   if (endpoint.kind == "ws") {
-    return { socket: endpoint.address, failure: "" }
+    return { socket: endpoint.address, failure: webResultText.raw("") }
   }
   let headers: Map<string, string> = new Map()
   let c = loophttp.request(portOf(endpoint.address), "GET", "/json/version", headers, "", sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
@@ -62,29 +62,29 @@ function browserSocket(endpoint: AttachEndpoint): Found uses network {
   loophttp.close(c)
   const status = c.http.code
   if (status == 0 || status >= 300 && status <= 399) {
-    return { socket: "", failure: prompts.browserAttachNoAnswer(endpoint.address) }
+    return { socket: "", failure: browserActionText.attachNoAnswer(endpoint.address) }
   }
   if (status == 404) {
-    return { socket: "", failure: prompts.browserAttachNotFound(endpoint.address) }
+    return { socket: "", failure: browserActionText.attachNotFound(endpoint.address) }
   }
   if (status < 200 || status > 299) {
-    return { socket: "", failure: prompts.browserAttachAnsweredHttp(endpoint.address, status) }
+    return { socket: "", failure: browserActionText.attachAnsweredHttp(endpoint.address, status) }
   }
   const version = json.parse(parts.join("")) catch {
-    return { socket: "", failure: prompts.browserAttachNoSocket(endpoint.address) }
+    return { socket: "", failure: browserActionText.attachNoSocket(endpoint.address) }
   }
   const named = cdp.field(version, "webSocketDebuggerUrl")
   if (named == null || named.kind != "string") {
-    return { socket: "", failure: prompts.browserAttachNoSocket(endpoint.address) }
+    return { socket: "", failure: browserActionText.attachNoSocket(endpoint.address) }
   }
   const socket = parseAttachEndpoint(named.string)
   if (socket.kind != "ws" || portOf(socket.address) != portOf(endpoint.address)) {
-    return { socket: "", failure: prompts.browserAttachForeignSocket(endpoint.address, named.string) }
+    return { socket: "", failure: browserActionText.attachForeignSocket(endpoint.address, named.string) }
   }
-  return { socket: socket.address, failure: "" }
+  return { socket: socket.address, failure: webResultText.raw("") }
 }
 
-function refusedAttach(note: string): AttachOutcome {
+function refusedAttach(note: resultText.Pair): AttachOutcome {
   return { state: "refused", attached: null, note }
 }
 
@@ -97,7 +97,7 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
     }
     adoptPages(w, h)
     owners.armIdleLease(w)
-    return { state: "attached", attached: w.holds[h].attached, note: "" }
+    return { state: "attached", attached: w.holds[h].attached, note: webResultText.raw("") }
   }
   const open = owners.browserTabs(w)
   if (open.length > 0 || w.launching) {
@@ -105,13 +105,13 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
     for (const t of open) {
       names.push(w.tabs[t].tab)
     }
-    return refusedAttach(prompts.browserAttachBesideSession(names.length == 0 ? "launching" : names.join(", ")))
+    return refusedAttach(browserActionText.attachBesideSession(names.length == 0 ? "launching" : names.join(", ")))
   }
   w.launching = true
   let holdId = -1
   try {
     const found = browserSocket(endpoint)
-    if (found.failure != "") {
+    if (found.failure.today != "") {
       w.launching = false
       owners.armIdleLease(w)
       return refusedAttach(found.failure)
@@ -122,13 +122,13 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
     if (!wire.open) {
       w.launching = false
       owners.armIdleLease(w)
-      return refusedAttach(prompts.browserAttachNoConnection(endpoint.address, wire.error))
+      return refusedAttach(browserActionText.attachNoConnection(endpoint.address, wire.error))
     }
     if (w.disposed) {
       let gone = wire
       cdpSocket.close(gone)
       w.launching = false
-      return refusedAttach(prompts.BROWSER_ATTACH_TORN_DOWN)
+      return refusedAttach(browserActionResultWords.ATTACH_TORN_DOWN)
     }
     const hostLang = stealth.resolveHostLanguages()
     const id = w.nextHold
@@ -167,12 +167,12 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
       owners.endHold(w, h)
       w.launching = false
       owners.armIdleLease(w)
-      return refusedAttach(prompts.browserAttachNoTab(endpoint.address))
+      return refusedAttach(browserActionText.attachNoTab(endpoint.address))
     }
     w.goneAt = 0
     w.launching = false
     owners.armIdleLease(w)
-    return { state: "attached", attached: w.holds[h].attached, note: "" }
+    return { state: "attached", attached: w.holds[h].attached, note: webResultText.raw("") }
   } catch (e: cdp.Protocol | cdp.Halted) {
     w.launching = false
     const h = cdp.hold(w, holdId)

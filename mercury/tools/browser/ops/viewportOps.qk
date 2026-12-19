@@ -17,7 +17,7 @@ function viewportSizeOp(mut w: sessionShapes.World, s: int, width: int, height: 
   if (vp != null && vp.deviceScaleFactor != 0.0) {
     shown = cdp.floatText(vp.deviceScaleFactor)
   }
-  return { result: prompts.browserViewportSet(width, height, shown, page.pageWhere(w, s)), outcome: "succeeded" }
+  return { result: browserActionText.viewportSet(width, height, shown, page.pageWhere(w, s)), outcome: "succeeded" }
 }
 
 function size(width: float | null, height: float | null, scale: float | null): browserEmulation.Size {
@@ -58,11 +58,11 @@ function viewportEmulationOp(mut w: sessionShapes.World, s: int, run: browserOps
 function viewportAnswer(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, held: browserEmulation.Held | null, applied: browserEmulation.Outcome): browserOps.OpDone {
   const input = run.input
   if (applied.refusal != "") {
-    return { result: prompts.browserViewportRefusedNothing(applied.refusal), outcome: "failed" }
+    return { result: browserActionText.viewportRefusedNothing(applied.refusal), outcome: "failed" }
   }
   const at = page.where(w, s)
   if (at.p < 0) {
-    return { result: prompts.BROWSER_PAGE_GONE, outcome: "failed" }
+    return { result: browserActionResultWords.PAGE_GONE, outcome: "failed" }
   }
   if (applied.reloaded) {
     w.holds[at.h].pages[at.p].wiring.nav.seen = w.holds[at.h].pages[at.p].wiring.nav.seq
@@ -72,36 +72,36 @@ function viewportAnswer(mut w: sessionShapes.World, s: int, run: browserOps.OpRu
     emulated = w.holds[at.h].pages[at.p].target
   }
   owners.noteEmulatedPage(w, emulated, run.tab)
-  let lines: string[] = []
+  let lines: resultText.Pair[] = []
   if (!input.emulationGiven && held != null) {
     const device = held.device
-    lines.push(device == null ? prompts.BROWSER_KEPT_EMULATED : prompts.browserKeptDevice(device, input.deviceScaleFactor == null))
+    lines.push(device == null ? browserActionResultWords.KEPT_EMULATED : browserActionText.keptDevice(device, input.deviceScaleFactor == null))
   }
   const reset = cdp.field(input.emulation, "reset")
   if (reset != null && reset.kind == "bool" && reset.bool && applied.lines.length == 0 && applied.failures.length == 0) {
-    lines.push(prompts.BROWSER_BASELINE_RESTORED)
+    lines.push(browserActionResultWords.BASELINE_RESTORED)
   }
   if (input.emulationGiven) {
     for (const line of applied.lines) {
-      lines.push(line)
+      lines.push(webResultText.raw(line))
     }
   }
   for (const line of applied.failures) {
-    lines.push(line)
+    lines.push(webResultText.raw(line))
   }
   if (applied.stale) {
-    lines.push(prompts.BROWSER_STALE_AGENT)
+    lines.push(browserActionResultWords.STALE_AGENT)
   }
   for (const note of applied.notes) {
-    lines.push(prompts.browserNoteLine(note))
+    lines.push(browserActionText.noteLine(webResultText.raw(note)))
   }
-  let out: string[] = [prompts.browserViewportAnswer(page.viewportWords(w, s), page.pageWhere(w, s), applied.reloaded)]
+  let out: resultText.Pair[] = [browserActionText.viewportAnswer(page.viewportWords(w, s), page.pageWhere(w, s), applied.reloaded)]
   for (const line of lines) {
-    out.push(`  ${line}`)
+    out.push({ today: `  ${line.today}`, text: `  ${line.text}` })
   }
-  return { result: out.join("\n"), outcome: applied.failures.length > 0 ? "failed" : "succeeded" }
+  return { result: webResultText.join(out, "\n"), outcome: applied.failures.length > 0 ? "failed" : "succeeded" }
 }
 
 function devicesOp(): browserOps.OpDone {
-  return { result: prompts.browserDevices(browserEmulation.deviceNames()), outcome: "no-change" }
+  return { result: browserActionText.devices(browserEmulation.deviceNames()), outcome: "no-change" }
 }
