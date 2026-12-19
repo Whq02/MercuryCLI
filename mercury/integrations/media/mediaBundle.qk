@@ -18,6 +18,16 @@ function mediaServerPath(given: mediaSettings.MediaSettings): string uses files,
   return paths.join(style, paths.join(style, bundle.root, "server"), "server.js")
 }
 
+function ensureMediaNode(): string uses files, shell, network, clock, screen fails mediaSettings.MediaFailed {
+  const line = optionalAdapters.fetchLine("node")
+  if (line != null) {
+    chat.say(line)
+  }
+  return optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
+    fail mediaSettings.MediaFailed { message: e.message }
+  }
+}
+
 function nodeForMedia(): string uses files, shell fails mediaSettings.MediaFailed {
   const node = optionalAdapters.installedOptionalAdapter("node")
   if (node == null) {

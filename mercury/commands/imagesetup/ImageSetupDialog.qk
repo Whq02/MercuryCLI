@@ -189,7 +189,12 @@ function defaultWorkOf(kind: string, model: string): Work {
   }
 }
 
-function reload() uses files, shell, clock fails mediaSettings.MediaFailed {
+function reload() uses files, shell, clock, network, random, screen fails mediaSettings.MediaFailed {
+  const given = mediaSettings.readMediaSettings()
+  if (given.host != null) {
+    mediaBundle.ensureMediaNode()
+    mediaBundle.mediaServerPath(given)
+  }
   loaded(mediaSetup.readMediaSnapshot())
 }
 
