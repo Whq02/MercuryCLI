@@ -29,5 +29,6 @@ function taskCreateCall(given: json.Value, use: tool.Use): dialog.Part uses file
   task.set("subject", { kind: "string", string: subject })
   let out: Map<string, json.Value> = new Map()
   out.set("task", { kind: "map", map: task })
-  return { kind: "result", id: use.id, text: prompts.taskCreated(id, subject), failed: false, toolUseResult: { kind: "map", map: out } }
+  const words = resultText.format(taskResultWords.NEW, [["id", id], ["subject", subject]])
+  return { ...dialog.result(use.id, words.today, false, resultText.changed(words.today, words.text)), toolUseResult: { kind: "map", map: out } }
 }

@@ -9,14 +9,14 @@ function visible(task: tasks.Task): bool {
   return internal == null || (internal.kind == "bool" && !internal.bool) || (internal.kind == "string" && internal.string == "") || (internal.kind == "int" && internal.int == 0)
 }
 
-function lineOf(row: Row): string {
-  let line = prompts.taskListLine(row.id, row.status, row.subject)
+function lineOf(row: Row): resultText.Pair {
+  let line = resultText.format(taskResultWords.LINE, [["id", row.id], ["status", row.status], ["subject", row.subject]])
   const owner = row.owner
   if (owner != null && owner != "") {
-    line += prompts.taskListOwner(owner)
+    line = resultText.append(line, resultText.format(taskResultWords.OWNER, [["owner", owner]]))
   }
   if (row.blockedBy.length > 0) {
-    line += prompts.taskListBlockedBy(taskGetCall.hashed(row.blockedBy))
+    line = resultText.append(line, resultText.format(taskResultWords.BLOCKED, [["ids", taskGetCall.hashed(row.blockedBy)]]))
   }
   return line
 }
@@ -50,6 +50,6 @@ function taskListCall(use: tool.Use): dialog.Part uses files, shell, random fail
   }
   let out: Map<string, json.Value> = new Map()
   out.set("tasks", { kind: "list", list: values })
-  const text = rows.length == 0 ? prompts.TASK_LIST_EMPTY : rows.map(lineOf).join("\n")
-  return { kind: "result", id: use.id, text, failed: false, toolUseResult: { kind: "map", map: out } }
+  const words = rows.length == 0 ? taskResultWords.EMPTY : resultText.join(rows.map(lineOf), "\n")
+  return { ...dialog.result(use.id, words.today, false, resultText.changed(words.today, words.text)), toolUseResult: { kind: "map", map: out } }
 }

@@ -1,7 +1,7 @@
-type Outcome = { success: bool, taskId: string, updatedFields: string[], error: string, from: string, to: string, verificationNudgeNeeded: bool }
+type Outcome = { success: bool, taskId: string, updatedFields: string[], error: string, modelError?: string, from: string, to: string, verificationNudgeNeeded: bool }
 
-function failure(taskId: string, error: string, updatedFields: string[]): Outcome {
-  return { success: false, taskId, updatedFields, error, from: "", to: "", verificationNudgeNeeded: false }
+function failure(taskId: string, words: resultText.Pair, updatedFields: string[]): Outcome {
+  return { success: false, taskId, updatedFields, error: words.today, modelError: words.text, from: "", to: "", verificationNudgeNeeded: false }
 }
 
 function needsVerificationNudge(all: tasks.Task[]): bool {
@@ -28,12 +28,12 @@ function update(args: Map<string, json.Value>, seat: string): Outcome uses files
   const taskId = tools.field(args, "taskId")
   const existing = tasks.getTask(taskListId, taskId, null)
   if (existing == null) {
-    return failure(taskId, prompts.taskNotFound(taskId), [])
+    return failure(taskId, resultText.format(taskResultWords.MISSING, [["id", taskId]]), [])
   }
   const status = optional(args, "status")
   if (status == "deleted") {
     if (!tasks.deleteTask(taskListId, taskId)) {
-      return failure(taskId, prompts.taskDeleteFailed(taskId), [])
+      return failure(taskId, resultText.format(taskResultWords.DELETE_FAILED, [["id", taskId]]), [])
     }
     return { success: true, taskId, updatedFields: ["deleted"], error: "", from: existing.status, to: "deleted", verificationNudgeNeeded: false }
   }
@@ -84,7 +84,7 @@ function update(args: Map<string, json.Value>, seat: string): Outcome uses files
     to = status
   }
   if (updatedFields.length > 0 && tasks.updateTask(taskListId, taskId, updates) == null) {
-    return failure(taskId, prompts.taskVanished(taskId), [])
+    return failure(taskId, resultText.format(taskResultWords.GONE, [["id", taskId]]), [])
   }
   let failedEdges: string[] = []
   let addedBlocks = false
@@ -116,8 +116,9 @@ function update(args: Map<string, json.Value>, seat: string): Outcome uses files
     updatedFields.push("blockedBy")
   }
   if (failedEdges.length > 0) {
-    const landed = updatedFields.length > 0 ? prompts.taskFieldsLanded(updatedFields.join(", ")) : prompts.TASK_NO_FIELDS_LANDED
-    return failure(taskId, prompts.taskEdgesMissing(failedEdges.join(", "), landed), updatedFields)
+    const landed = updatedFields.length > 0 ? resultText.format(taskResultWords.FIELDS, [["fields", updatedFields.join(", ")]]) : taskResultWords.NONE
+    const missing = resultText.format(taskResultWords.EDGES, [["edges", failedEdges.join(", ")]])
+    return failure(taskId, resultText.append(missing, landed), updatedFields)
   }
   const nudge = seat == "" && to == "completed" && needsVerificationNudge(tasks.listTasks(taskListId))
   return { success: true, taskId, updatedFields, error: "", from, to, verificationNudgeNeeded: nudge }
@@ -136,7 +137,7 @@ function taskUpdateCall(given: json.Value, use: tool.Use): dialog.Part uses file
   out.set("updatedFields", tasks.wordList(outcome.updatedFields))
   if (!outcome.success) {
     out.set("error", jsonvalue.text(outcome.error))
-    return { kind: "result", id: use.id, text: outcome.error, failed: false, toolUseResult: { kind: "map", map: out } }
+    return { kind: "result", id: use.id, text: outcome.error, modelText: outcome.modelError, failed: false, toolUseResult: { kind: "map", map: out } }
   }
   if (outcome.to != "") {
     let change: Map<string, json.Value> = new Map()
@@ -145,6 +146,7 @@ function taskUpdateCall(given: json.Value, use: tool.Use): dialog.Part uses file
     out.set("statusChange", { kind: "map", map: change })
   }
   out.set("verificationNudgeNeeded", { kind: "bool", bool: outcome.verificationNudgeNeeded })
-  const text = prompts.taskUpdated(outcome.taskId, outcome.updatedFields.join(", "))
-  return { kind: "result", id: use.id, text: outcome.verificationNudgeNeeded ? `${text}\n${prompts.TASK_VERIFICATION_NUDGE}` : text, failed: false, toolUseResult: { kind: "map", map: out } }
+  const text = resultText.format(taskResultWords.UPDATED, [["id", outcome.taskId], ["fields", outcome.updatedFields.join(", ")]])
+  const words = outcome.verificationNudgeNeeded ? resultText.join([text, taskResultWords.VERIFY], "\n") : text
+  return { ...dialog.result(use.id, words.today, false, resultText.changed(words.today, words.text)), toolUseResult: { kind: "map", map: out } }
 }

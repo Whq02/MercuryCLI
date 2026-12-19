@@ -2,18 +2,22 @@ function hashed(ids: string[]): string {
   return ids.map(id => `#${id}`).join(", ")
 }
 
-function taskText(task: tasks.Task | null): string {
+function taskText(task: tasks.Task | null): resultText.Pair {
   if (task == null) {
-    return prompts.TASK_GET_NOT_FOUND
+    return taskResultWords.NOT_FOUND
   }
-  let lines = [prompts.taskGetHead(task.id, task.subject), prompts.taskGetStatus(task.status), prompts.taskGetDescription(task.description)]
+  let lines: resultText.Pair[] = [
+    resultText.format(taskResultWords.HEAD, [["id", task.id], ["subject", task.subject]]),
+    resultText.format(taskResultWords.STATUS, [["status", task.status]]),
+    resultText.format(taskResultWords.DESCRIPTION, [["description", task.description]])
+  ]
   if (task.blockedBy.length > 0) {
-    lines.push(prompts.taskGetDependsOn(hashed(task.blockedBy)))
+    lines.push(resultText.format(taskResultWords.DEPENDS, [["ids", hashed(task.blockedBy)]]))
   }
   if (task.blocks.length > 0) {
-    lines.push(prompts.taskGetBlocks(hashed(task.blocks)))
+    lines.push(resultText.format(taskResultWords.BLOCKS, [["ids", hashed(task.blocks)]]))
   }
-  return lines.join("\n")
+  return resultText.join(lines, "\n")
 }
 
 function taskGetCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
@@ -36,5 +40,6 @@ function taskGetCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     task.set("blockedBy", tasks.wordList(found.blockedBy))
     out.set("task", { kind: "map", map: task })
   }
-  return { kind: "result", id: use.id, text: taskText(found), failed: false, toolUseResult: { kind: "map", map: out } }
+  const words = taskText(found)
+  return { ...dialog.result(use.id, words.today, false, resultText.changed(words.today, words.text)), toolUseResult: { kind: "map", map: out } }
 }

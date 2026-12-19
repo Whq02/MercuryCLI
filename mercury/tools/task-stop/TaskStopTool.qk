@@ -1,51 +1,66 @@
-const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: validated, name: "TaskStop", aliases: ["KillShell"], maxResultSizeChars: 100000, description: deferredPrompts.TASK_STOP_DESCRIPTION, modelDescription: taskStopWords.DESCRIPTION.text, schema: deferredPrompts.TASK_STOP_SCHEMA, deferred: true, searchHint: deferredWords.TASK_STOP, call: (given, use) => tool.answer(use, tools.cut(taskStopCall(given, use.seat))) }
+const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: validated, name: "TaskStop", aliases: ["KillShell"], maxResultSizeChars: 100000, description: deferredPrompts.TASK_STOP_DESCRIPTION, modelDescription: taskStopWords.DESCRIPTION.text, schema: deferredPrompts.TASK_STOP_SCHEMA, deferred: true, searchHint: deferredWords.TASK_STOP, call }
 
-function validated(given: json.Value, _use: tool.Use): string {
+function validated(given: json.Value, _use: tool.Use): tool.Validation {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const named = wirecore.text(given, args.has("task_id") ? "task_id" : "shell_id")
-  return named == "" ? prompts.TASK_ID_REQUIRED : ""
+  return named == "" ? tool.validation(taskResultWords.ID) : ""
 }
 
-function crewmateStop(name: string, seat: string): string fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
+  const words = taskStopCall(given, use.seat)
+  const today = tools.cut(words.today)
+  return dialog.result(use.id, today, false, resultText.changed(today, tools.cut(words.text)))
+}
+
+function stopped(words: resultText.Pair, record: Map<string, json.Value>): resultText.Pair {
+  let fields = record
+  const today = json.stringify({ kind: "map", map: fields })
+  fields.set("message", words.text)
+  return { today, text: json.stringify({ kind: "map", map: fields }) }
+}
+
+function crewmateStop(name: string, seat: string): resultText.Pair fails tools.Refused {
   const agent = crew.agentNamed(name)
   if (agent == null || seat != "") {
-    fail tools.Refused { why: prompts.OWN_COMMAND_ONLY }
+    fail tools.Refused { why: taskResultWords.OWN.today, modelWhy: taskResultWords.OWN.text }
   }
   let out: Map<string, json.Value> = new Map()
   if (crew.held(name)) {
     crew.halt(name)
-    out.set("message", jsonvalue.text(prompts.stoppedTask(agent.id, agent.description)))
+    const message = resultText.format(taskResultWords.STOPPED, [["id", agent.id], ["command", agent.description]])
+    out.set("message", message.today)
     out.set("task_id", jsonvalue.text(agent.id))
     out.set("task_type", jsonvalue.text("local_agent"))
     out.set("command", jsonvalue.text(agent.description))
-    return json.stringify({ kind: "map", map: out })
+    return stopped(message, out)
   }
   const facts = crew.seatFacts(name)
   const ended = agent.status == "stopped" ? "been stopped" : agent.status == "failed" ? "failed" : "completed"
   const at = dates.format(facts == null || facts.ended == 0 ? agent.began : facts.ended) ?? ""
-  out.set("message", jsonvalue.text(prompts.finishedCrewmate(agent.id, agent.description, ended, at, crew.outputFile(name))))
+  const message = resultText.format(taskResultWords.FINISHED, [["id", agent.id], ["description", agent.description], ["ended", ended], ["at", at], ["path", crew.outputFile(name)]])
+  out.set("message", message.today)
   out.set("task_id", jsonvalue.text(agent.id))
   out.set("task_type", jsonvalue.text("local_agent"))
   out.set("command", jsonvalue.text(agent.description))
   out.set("already_finished", jsonvalue.text(ended))
   out.set("finished_at", jsonvalue.text(at))
   out.set("output_path", jsonvalue.text(crew.outputFile(name)))
-  return json.stringify({ kind: "map", map: out })
+  return stopped(message, out)
 }
 
-function taskStopCall(given: json.Value, seat: string): string uses files, shell, clock fails tools.Refused {
+function taskStopCall(given: json.Value, seat: string): resultText.Pair uses files, shell, clock fails tools.Refused {
   if (given == null || given.kind != "map") {
-    fail tools.Refused { why: prompts.FIELDS }
+    fail tools.Refused { why: grepResultWords.FIELDS.today, modelWhy: grepResultWords.FIELDS.text }
   }
   const args = given.map
   for (const key of args.keys()) {
     if (key != "task_id" && key != "shell_id") {
-      fail tools.Refused { why: prompts.FIELDS }
+      fail tools.Refused { why: grepResultWords.FIELDS.today, modelWhy: grepResultWords.FIELDS.text }
     }
   }
   const taskId = args.has("task_id") ? tools.field(args, "task_id") : args.has("shell_id") ? tools.field(args, "shell_id") : ""
   if (taskId == "") {
-    fail tools.Refused { why: prompts.TASK_ID_REQUIRED }
+    fail tools.Refused { why: taskResultWords.ID.today, modelWhy: taskResultWords.ID.text }
   }
   const task = shellTaskState.look(taskId)
   const crewmate = task == null ? crew.addressed(taskId) : ""
@@ -53,14 +68,16 @@ function taskStopCall(given: json.Value, seat: string): string uses files, shell
     return crewmateStop(crewmate, seat)
   }
   if (seat != "" && (task == null || task.seat != seat)) {
-    fail tools.Refused { why: prompts.OWN_COMMAND_ONLY }
+    fail tools.Refused { why: taskResultWords.OWN.today, modelWhy: taskResultWords.OWN.text }
   }
   if (task == null) {
-    fail tools.Refused { why: stopTask.bareMissWords(taskId) }
+    const missing = resultText.format(taskResultWords.NO_ID, [["id", taskId]])
+    fail tools.Refused { why: missing.today, modelWhy: missing.text }
   }
   let out: Map<string, json.Value> = new Map()
   if (taskBase.isTerminalTaskStatus(task.status)) {
-    out.set("message", jsonvalue.text(stopTask.finishedShellWords(task)))
+    const message = stopTask.finishedShellWords(task)
+    out.set("message", message.today)
     out.set("task_id", jsonvalue.text(task.id))
     out.set("task_type", jsonvalue.text("local_bash"))
     out.set("command", jsonvalue.text(task.command))
@@ -68,19 +85,19 @@ function taskStopCall(given: json.Value, seat: string): string uses files, shell
     out.set("finished_at", jsonvalue.text(dates.format(task.endTime > 0 ? task.endTime : task.startTime) ?? ""))
     out.set("output_path", jsonvalue.text(task.outputFile))
     out.set("exit_code", { kind: "int", int: task.code })
-    return json.stringify({ kind: "map", map: out })
+    return stopped(message, out)
   }
   const settlement = killShellTasks.killTask(taskId, "operator")
-  let message = prompts.stoppedTask(task.id, task.command)
+  let message = resultText.format(taskResultWords.STOPPED, [["id", task.id], ["command", task.command]])
   if (settlement.settled) {
-    message += stopSettlement.settledStopSentence(settlement.exitCode, settlement.interrupted)
+    message = resultText.append(message, stopSettlement.settledStopSentence(settlement.exitCode, settlement.interrupted))
     if (settlement.counted) {
-      message += prompts.stopEnded(settlement.processesEnded, settlement.processSurvivors)
+      message = resultText.append(message, stopSettlement.ended(settlement.processesEnded, settlement.processSurvivors))
     }
   } else {
-    message += prompts.STOP_UNSETTLED
+    message = resultText.append(message, taskResultWords.LATE)
   }
-  out.set("message", jsonvalue.text(message))
+  out.set("message", message.today)
   out.set("task_id", jsonvalue.text(task.id))
   out.set("task_type", jsonvalue.text("local_bash"))
   out.set("command", jsonvalue.text(task.command))
@@ -95,5 +112,5 @@ function taskStopCall(given: json.Value, seat: string): string uses files, shell
       }
     }
   }
-  return json.stringify({ kind: "map", map: out })
+  return stopped(message, out)
 }

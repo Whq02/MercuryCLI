@@ -243,17 +243,11 @@ const BACKGROUND_FINISHED_HEAD = "<system-reminder>\nA background command finish
 
 function backgroundFinished(raw: string): string { return raw.startsWith("<monitor ") ? `<system-reminder>\n${MONITOR_EVENT_HEAD}\n${raw}\n</system-reminder>` : `${BACKGROUND_FINISHED_HEAD}${raw}\n</system-reminder>` }
 
-const TASK_ID_REQUIRED = "Either task_id or shell_id is required."
 
-const OWN_COMMAND_ONLY = "A crewmate can stop only its own background command."
 
-function noTaskFound(id: string): string { return `No task found with id ${id}` }
 
-function stoppedTask(id: string, command: string): string { return `Stopped task ${id} (${command}).` }
 
-function finishedCrewmate(id: string, description: string, ended: string, at: string, path: string): string { return `Task ${id} (${description}) had already ${ended} at ${at}; nothing was stopped; its output file is ${path} \u{2014} read it directly; ResumeCrewmate to that id resumes it` }
 
-const STOP_SETTLED = " It settled."
 const READ_VIEW_IDENTITY = "A query's result, not the file's bytes: it gives no edit anchor and does not count as reading the file."
 function readViewHead(kind: string, source: string, results: string, state: string): string { return `(target: ${kind} \u{b7} source: ${source} \u{b7} results: ${results} \u{b7} state: ${state})` }
 function withheldCount(file: string, count: int, matches: bool): string { return `${file} (${count} ${matches ? (count == 1 ? "match" : "matches") : (count == 1 ? "line" : "lines")})` }
@@ -261,11 +255,8 @@ const GREP_RANKED_SENTENCE = grepWords.RANKED.text
 const ROW_NOT_CHECKPOINTED_NEW = "Not checkpointed: a rewind will not remove this row."
 function rowKeptWhole(lead: string, count: string, file: string): string { return `${lead} The row was ${count} characters: kept whole at ${file}.` }
 function rowWas(lead: string, row: string): string { return `${lead} The row was:\n${row}` }
-function settledStop(code: int, interrupted: bool): string { return interrupted ? ` It was interrupted by the stop (exit code ${code}).` : ` It settled with exit code ${code}.` }
 
-const STOP_UNSETTLED = " The kill was issued but the process had not settled within the grace window; it may still be terminating."
 
-function alreadyFinished(id: string, command: string, ended: string, code: int, coded: bool, at: string, path: string): string { const exit = coded ? ` (exit code ${code})` : ""; const where = path != "" ? `; its output file is ${path} \u{2014} read it directly` : "; no output file was retained"; return `Task ${id} (${command}) had already ${ended}${exit} at ${at}; nothing was stopped${where}` }
 
 
 
@@ -2370,43 +2361,24 @@ const TASK_LIST_SCHEMA = "{\"type\":\"object\",\"properties\":{},\"additionalPro
 
 
 
-function taskCreated(id: string, subject: string): string { return `Task #${id} created successfully: ${subject}` }
 
-const TASK_GET_NOT_FOUND = "Task not found"
 
-function taskGetHead(id: string, subject: string): string { return `#${id}: ${subject}` }
 
-function taskGetStatus(status: string): string { return `Status: ${status}` }
 
-function taskGetDescription(description: string): string { return `Description: ${description}` }
 
-function taskGetDependsOn(ids: string): string { return `Depends on: ${ids}` }
 
-function taskGetBlocks(ids: string): string { return `Blocks: ${ids}` }
 
-const TASK_LIST_EMPTY = "No tasks found"
 
-function taskListLine(id: string, status: string, subject: string): string { return `#${id} [${status}] ${subject}` }
 
-function taskListOwner(owner: string): string { return ` (${owner})` }
 
-function taskListBlockedBy(ids: string): string { return ` [blocked by ${ids}]` }
 
-function taskNotFound(id: string): string { return `Task ${id} not found` }
 
-function taskDeleteFailed(id: string): string { return `Failed to delete task ${id}` }
 
-function taskVanished(id: string): string { return `Task ${id} disappeared before the update landed (deleted or list reset concurrently); nothing was applied` }
 
-function taskEdgesMissing(edges: string, landed: string): string { return `Dependency edges were not applied \u{2014} missing task endpoints: ${edges}. ${landed}` }
 
-function taskFieldsLanded(fields: string): string { return `Fields that did land: ${fields}.` }
 
-const TASK_NO_FIELDS_LANDED = "No fields landed."
 
-function taskUpdated(id: string, fields: string): string { return `Updated task ${id} (${fields})` }
 
-const TASK_VERIFICATION_NUDGE = "Three or more tasks just went to completed without a verification step among them. Run /verify to check the work before you write the final summary. Caveats listed in your summary are not a verdict — verdicts come from the verifier alone."
 
 function toolManualHead(name: string): string { return `# Tool manual: ${name}` }
 const AGENT_MEMORY_PROMPT_HEAD = "You share this project's memory. Retain saves a durable fact for future sessions; Recall searches what is remembered or reads a page; Correct fixes a wrong fact and keeps the old one as history."
@@ -2850,7 +2822,6 @@ function gitAskResolveConflict(path: string): string { return `resolve conflict 
 const SAMPLES_ROAD_ON = "Samples is on in this session: a sample is a versioned page published from an Eval cell with `sample({ name, title?, doc, ask? })` — typed parts, never HTML; Mercury draws the page, serves it at a local URL and lists it under /samples (the nine parts arrive with the Eval tool's manual after the first cell). The operator asking to see a sample, page, mockup or report means this road, not a hand-written file — unless they name a file to write or mean a data or code sample."
 const SAMPLES_ROAD_OFF = "Samples — Mercury's versioned pages published from an Eval cell with `sample()` and listed under /samples — is off in this session, so `sample()` refuses. The Boot Menu's Samples row or MERCURY_SAMPLES=1 turns it on for new sessions; if the operator asked for one of these pages, say so before building any page by hand."
 function debugWithheldLine(lldbHint: string): string { return `- The Debug tool is withheld on this machine: no debug adapter is reachable, so no launch could work. Arm one — Python \u{60}pip install debugpy\u{60} (or a build carrying the vendored adapter) · native: ${lldbHint} · JS: unpack js-debug to ~/.js-debug · Go \u{60}go install github.com/go-delve/delve/cmd/dlv@latest\u{60} — then start a new session or /clear for the tool to join.` }
-function stopEnded(ended: int, survivors: int): string { return ` The stop ended ${ended} ${ended == 1 ? "process" : "processes"}${survivors > 0 ? `; ${survivors} did not confirm ending within the reap bound` : ""}.` }
 
 const GIT_SUMMARY = "Typed local Git work graph: bounded observation + preview-first atomic commit plans; repository-host PR/checks/issue context and the typed review record. Runs in the session folder or a given cwd: the repository containing that folder, or the one repository directly below it"
 
