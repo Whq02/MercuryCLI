@@ -361,6 +361,7 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
     screen.error("Use quicksilver local RECORD [WIRE] MODEL PORT for loopback models.")
     return 2
   }
+  providers.servedOnAnthropicWire(target)
   const name = request.account
   if (name != null) {
     const account = signin.identify(name)
