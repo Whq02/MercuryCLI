@@ -130,6 +130,15 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
 
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], own: bool) {
   assembly.enter(a, p.name, p.labels)
+  if (p.name == "rt_num.widen" && p.argc == 1) {
+    for (const step of [0x9375fc01, 0x91000421, 0xf100043f, 0x540000a8, 0x9e620000, 0x9e660000, 0xd2800001, 0xd65f03c0]) { word(a, step) }
+  }
+  if (p.name == "math.sqrt" && p.argc == 1) {
+    for (const step of [0x9e670000, 0x1e602008, 0x540000ab, 0x1e61c000, 0x9e660000, 0xd2800001, 0xd65f03c0]) { word(a, step) }
+  }
+  if (p.name == "rt_num.whole" && p.argc == 2) {
+    for (const step of [0xd374f802, 0xf110f85f, 0x54000282, 0x9e670000, 0xb40001e1, 0xf100083f, 0x5400012b, 0x5400014c, 0x1e654001, 0x1e613802, 0x1e6c1003, 0x9e780020, 0x1e632040, 0x9a80b400, 0x14000006, 0x9e700000, 0x14000004, 0x9e680000, 0x14000002, 0x9e780000, 0xd2800001, 0xd65f03c0]) { word(a, step) }
+  }
   if (p.name == "rt_native.real" && p.argc == 3) {
     for (const step of [0xf100105f, 0x540000c0, 0xf100085f, 0x54000101, 0x7d400020, 0x1ee2c000, 0x14000003, 0xbd400020, 0x1e22c000, 0x9e660000, 0x14000002, 0xf9400020, 0xd2800001, 0xd65f03c0]) { word(a, step) }
     return

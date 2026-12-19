@@ -1,0 +1,130 @@
+const MASK = 0x3fffffff
+const INFINITY = 0x7ff0000000000000
+
+function scale(mut value: int[], by: int, extra: int) {
+  let carry = extra
+  for (let i = 0; i < value.length; i += 1) {
+    const part = value[i] * by + carry
+    value[i] = part & MASK
+    carry = part >> 30
+  }
+  if (carry != 0) { value.push(carry) }
+}
+
+function shift(mut value: int[], bits: int) {
+  let left = bits
+  while (left >= 30) {
+    scale(value, 1 << 30, 0)
+    left -= 30
+  }
+  if (left > 0) { scale(value, 1 << left, 0) }
+}
+
+function power(mut value: int[], ten: int) {
+  let n = ten
+  while (n >= 9) {
+    scale(value, 1000000000, 0)
+    n -= 9
+  }
+  let by = 1
+  while (n > 0) {
+    by *= 10
+    n -= 1
+  }
+  if (by != 1) { scale(value, by, 0) }
+}
+
+function width(value: int[]): int {
+  let bits = (value.length - 1) * 30
+  let high = value[value.length - 1]
+  while (high != 0) {
+    high = high >> 1
+    bits += 1
+  }
+  return bits
+}
+
+function compare(a: int[], b: int[]): int {
+  if (a.length != b.length) { return a.length - b.length }
+  let i = a.length - 1
+  while (i > 0 && a[i] == b[i]) { i -= 1 }
+  return a[i] - b[i]
+}
+
+function minus(mut a: int[], b: int[]) {
+  let debt = 0
+  for (let i = 0; i < a.length; i += 1) {
+    const part = a[i] - (i < b.length ? b[i] : 0) - debt
+    a[i] = part & MASK
+    debt = part < 0 ? 1 : 0
+  }
+  while (a.length > 1 && a[a.length - 1] == 0) { a.pop() }
+}
+
+function literal(text: string): int {
+  const negative = text.startsWith("-")
+  const sign = negative ? 1 << 63 : 0
+  let n = [0]
+  let dot = false
+  let digits = 0
+  let places = 0
+  let tail = false
+  let i = negative ? 1 : 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c == 46) {
+      dot = true
+    } else if (c >= 48 && c <= 57) {
+      if (dot) { places += 1 }
+      if (digits != 0 || c != 48) {
+        digits += 1
+        if (digits <= 800) { scale(n, 10, c - 48) }
+        else if (c != 48) { tail = true }
+      }
+    } else if (c == 69 || c == 101) {
+      break
+    }
+    i += 1
+  }
+  if (digits == 0) { return sign }
+  let exp = 0
+  if (i < text.length) {
+    i += 1
+    const down = i < text.length && text.charCodeAt(i) == 45
+    if (down || i < text.length && text.charCodeAt(i) == 43) { i += 1 }
+    while (i < text.length && exp <= text.length + 400) {
+      const c = text.charCodeAt(i)
+      if (c >= 48 && c <= 57) { exp = exp * 10 + c - 48 }
+      i += 1
+    }
+    if (down) { exp = -exp }
+  }
+  const order = exp - places + digits
+  if (order > 309) { return sign | INFINITY }
+  if (order < -323) { return sign }
+  const ten = order - (digits < 800 ? digits : 800)
+  let d = [1]
+  power(n, ten)
+  power(d, -ten)
+  let e = width(n) - width(d)
+  if (e < -1022) { e = -1022 }
+  shift(n, -e)
+  shift(d, e)
+  if (e > -1022 && compare(n, d) < 0) {
+    e -= 1
+    scale(n, 2, 0)
+  }
+  if (e > 1023) { return sign | INFINITY }
+  let m = 0
+  for (let j = 0; j < 53; j += 1) {
+    m *= 2
+    if (compare(n, d) >= 0) {
+      minus(n, d)
+      m += 1
+    }
+    scale(n, 2, 0)
+  }
+  const halfway = compare(n, d)
+  if (halfway > 0 || halfway == 0 && (tail || (m & 1) != 0)) { m += 1 }
+  return sign | (((e + 1022) << 52) + m)
+}

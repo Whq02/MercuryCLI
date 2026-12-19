@@ -94,9 +94,7 @@ function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
         raw(p, layout.FIELDS)
       }
     case tag.FLOAT_LIT:
-      ilist.heap(p)
-      ilist.data(p, t.nodes[id].text)
-      ilist.call(p, "rt_real.parse", 2)
+      ilist.number(p, floatbits.literal(t.nodes[id].text))
     case tag.MATCH:
       matching.emit(t, b, p, id)
     case tag.ARROW:
