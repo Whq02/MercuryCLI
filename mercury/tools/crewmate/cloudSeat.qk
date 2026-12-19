@@ -109,7 +109,7 @@ function countAt(v: json.Value, key: string): int | null {
 }
 
 function missingAutoSetting(name: string): tools.Refused {
-  return refusal(`Cloud crewmates start without asking only inside limits you set, and ${name} is not set, so nothing was started. Set it in your user settings, or use mercury cloud mode ask.`)
+  return crewResult.refusal(resultText.format(crewResultWords.CLOUD_MISSING, [["name", name]]))
 }
 
 function leaseRuns(id: string): bool uses files, shell {
@@ -119,7 +119,7 @@ function leaseRuns(id: string): bool uses files, shell {
 function admitCloudLaunch(placement: CloudPlacementInput, seatName: string, model: string, task: string, cwd: string, stopped: () => bool, resume: Resume | null): Admitted uses files, shell, screen, network, clock, random, secrets fails tools.Refused | computeTransport.ComputeFailed | computeTransport.ComputeStopped {
   const mode = cloudRunnersMode()
   if (mode == "off") {
-    fail refusal("Cloud runners are off, so nothing was started. Run mercury cloud mode ask at your terminal or open /cloud to turn them on.")
+    fail crewResult.refusal(crewResultWords.CLOUD_OFF)
   }
   const target = placement.target.trim()
   const seat = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "seat")
@@ -134,51 +134,51 @@ function admitCloudLaunch(placement: CloudPlacementInput, seatName: string, mode
       fail missingAutoSetting("cloudRunners.seat.targets")
     }
     if (!targets.some(each => each.kind == "string" && each.string == target)) {
-      fail refusal(`Target ${target} is not in cloudRunners.seat.targets, so nothing was started.`)
+      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_TARGET, [["target", target]]))
     }
     const limitBudget = amountAt(seat, "modelBudgetUsd") ?? fail missingAutoSetting("cloudRunners.seat.modelBudgetUsd")
     const callsLimit = limitCalls ?? fail missingAutoSetting("cloudRunners.seat.maxCalls")
     const limitSeconds = countAt(seat, "maxSeconds") ?? fail missingAutoSetting("cloudRunners.seat.maxSeconds")
     modelBudgetUsd = resume != null ? resume.leftUsd : placement.model_budget_usd ?? limitBudget
     if (modelBudgetUsd <= 0.0) {
-      fail refusal("This cloud seat has no remaining model budget, so nothing was started.")
+      fail crewResult.refusal(crewResultWords.CLOUD_NO_BUDGET)
     }
     if (modelBudgetUsd > limitBudget) {
-      fail refusal(`Requested model budget $${modelBudgetUsd.toFixed(2)} exceeds your cloudRunners.seat.modelBudgetUsd limit of $${limitBudget.toFixed(2)}, so nothing was started.`)
+      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_BUDGET, [["asked", modelBudgetUsd.toFixed(2)], ["limit", limitBudget.toFixed(2)]]))
     }
     maxCalls = resume != null ? resume.leftCalls : placement.max_calls ?? callsLimit
     if (maxCalls < 1) {
-      fail refusal("This cloud seat has no remaining model calls, so nothing was started.")
+      fail crewResult.refusal(crewResultWords.CLOUD_NO_CALLS)
     }
     if (maxCalls > callsLimit) {
-      fail refusal(`Requested max calls ${maxCalls} exceeds your cloudRunners.seat.maxCalls limit of ${callsLimit}, so nothing was started.`)
+      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_CALLS, [["asked", `${maxCalls}`], ["limit", `${callsLimit}`]]))
     }
     maxSeconds = placement.max_seconds ?? limitSeconds
     if (maxSeconds > limitSeconds) {
-      fail refusal(`Requested max seconds ${maxSeconds} exceeds your cloudRunners.seat.maxSeconds limit of ${limitSeconds}, so nothing was started.`)
+      fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_SECONDS, [["asked", `${maxSeconds}`], ["limit", `${limitSeconds}`]]))
     }
     capUsd = null
     if (target == "modal" || target.startsWith("modal:")) {
       const limitCap = amountAt(seat, "capUsd") ?? fail missingAutoSetting("cloudRunners.seat.capUsd")
       const askedCap = placement.cap_usd ?? limitCap
       if (askedCap > limitCap) {
-        fail refusal(`Requested compute cap $${askedCap.toFixed(2)} exceeds your cloudRunners.seat.capUsd limit of $${limitCap.toFixed(2)}, so nothing was started.`)
+        fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_CAP, [["asked", askedCap.toFixed(2)], ["limit", limitCap.toFixed(2)]]))
       }
       capUsd = askedCap
     }
   } else {
     if (modelBudgetUsd <= 0.0) {
-      fail refusal("This cloud seat has no remaining model budget, so nothing was started.")
+      fail crewResult.refusal(crewResultWords.CLOUD_NO_BUDGET)
     }
     if (maxCalls < 1) {
-      fail refusal("This cloud seat has no remaining model calls, so nothing was started.")
+      fail crewResult.refusal(crewResultWords.CLOUD_NO_CALLS)
     }
   }
   const basis = modelCost.modelPricingBasis(model) catch {
     "unpriced"
   }
   if (basis == "unpriced" && placement.max_calls == null && limitCalls == null) {
-    fail refusal(`Give max_calls for ${model}: Mercury has no price for this model, so a dollar budget cannot limit it.`)
+    fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_PRICE, [["model", model]]))
   }
   const modelRefusal = cloudAgent.modelRefusal(model)
   if (modelRefusal != null) {
@@ -404,7 +404,7 @@ function startCloudSeatRun(run: SeatRun): crew.Launch uses files, shell, screen,
   let lease: runnerLease.RunnerLease | null = null
   let door: cloudDoor.CloudDoor | null = null
   let relay: relayServer.ModelRelay | null = null
-  let why = ""
+  let why = crewResult.words("")
   try {
     const opened = runnerLease.openRunnerLease(admitted.spec, halted, { prepared: admitted.prepared, targetLabel: admitted.target })
     lease = opened
@@ -462,19 +462,19 @@ function startCloudSeatRun(run: SeatRun): crew.Launch uses files, shell, screen,
       return { text: "", failed: false, agentId, wait: true, prompt: run.prompt, output: null }
     }
     const launched: crewmateResultBlock.Launched = { agentId, agentName: name, modelNote: "", outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
-    return { text: crewmateResultBlock.launchedBlock(launched), failed: false, agentId, wait: false, prompt: run.prompt, output: crewmateResultBlock.launchedOutput(launched, label, run.prompt) }
+    return crewmateResultBlock.launched(launched, label, run.prompt)
   } catch (e: computeTransport.ComputeFailed) {
-    why = e.message
+    why = crewResult.words(e.message)
   } catch (e: computeTransport.ComputeStopped) {
-    why = "The cloud seat was stopped before it started."
+    why = crewResultWords.CLOUD_STOP
   } catch (e: vastNetworkWatch.NetworkLimitError) {
-    why = e.message
+    why = crewResult.words(e.message)
   } catch (e: cloudDoor.CloudDoorRefused) {
-    why = e.message
+    why = crewResult.words(e.message)
   } catch (e: relayServer.RelayStartFailed) {
-    why = e.message
+    why = crewResult.words(e.message)
   } catch (e: NotFound | Denied | files.Exists) {
-    why = `This computer could not write the cloud seat\u{2019}s launch files in ${scratch}.`
+    why = resultText.format(crewResultWords.CLOUD_FILES, [["scratch", scratch]])
   }
   folders.remove(scratch) catch {
   }
@@ -491,19 +491,19 @@ function startCloudSeatRun(run: SeatRun): crew.Launch uses files, shell, screen,
     up(lease.id, false)
   }
   boardStore.cancel(agentId)
-  fail refusal(why)
+  fail crewResult.refusal(why)
 }
 
 function launchCloudCrewmate(launch: SeatLaunch, cloud: json.Value): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   if (launch.captain) {
-    fail refusal("A cloud seat cannot be appointed captain.")
+    fail crewResult.refusal(crewResultWords.CLOUD_NO_CAPTAIN)
   }
   const name = (launch.name ?? launch.description).trim()
   if (name == "") {
-    fail refusal("A cloud seat needs a name.")
+    fail crewResult.refusal(crewResultWords.CLOUD_NAME)
   }
   const placement = json.parse<CloudPlacementInput>(json.stringify(cloud)) catch {
-    fail refusal(prompts.FIELDS)
+    fail crewResult.refusal(grepResultWords.FIELDS)
   }
   boardSeam.opened()
   boardStore.reserve(launch.agentId, name, launch.team ?? "", false, boardStore.LEAD, crew.liveAgents())
@@ -518,7 +518,7 @@ function launchCloudCrewmate(launch: SeatLaunch, cloud: json.Value): crew.Launch
     fail refusal(e.message)
   } catch (e: computeTransport.ComputeStopped) {
     boardStore.cancel(launch.agentId)
-    fail refusal("The cloud seat was stopped before it started.")
+    fail crewResult.refusal(crewResultWords.CLOUD_STOP)
   }
 }
 
@@ -532,7 +532,7 @@ function resumeCloudCrewmate(record: CloudSeatRecord, message: string, callId: s
   } catch (e: computeTransport.ComputeFailed) {
     fail refusal(e.message)
   } catch (e: computeTransport.ComputeStopped) {
-    fail refusal("The cloud seat was stopped before it started.")
+    fail crewResult.refusal(crewResultWords.CLOUD_STOP)
   }
   return crew.outputFile(record.name)
 }
@@ -544,6 +544,6 @@ function interruptCloudCrewmate(agentId: string, message: string, callId: string
       clock.sleep(WAIT_MS)
     }
   }
-  const record = cloudSeatRecordOf(agentId) ?? fail refusal("This cloud seat stopped before its state was recorded; launch a new cloud crewmate if the work is still wanted.")
+  const record = cloudSeatRecordOf(agentId) ?? fail crewResult.refusal(crewResultWords.CLOUD_RECORD)
   return resumeCloudCrewmate(record, message, callId, allowed)
 }

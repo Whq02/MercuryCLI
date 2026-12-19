@@ -26,7 +26,7 @@ function enabled(): bool {
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const done = crew.takeLaunch(use.id) ?? launch(use.id, given, use.target, use.allowed)
   if (!done.wait) {
-    return { kind: "result", id: use.id, text: done.text, failed: done.failed, toolUseResult: done.output }
+    return crewmateResultBlock.launchPart(use.id, done)
   }
   return waited(use.id, done)
 }
@@ -43,7 +43,7 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior
     crew.launched(part.id, done)
     return !done.failed
   } catch (e: tools.Refused) {
-    crew.launched(part.id, { text: prompts.toolUseError(e.why), failed: true, agentId: "", wait: false, prompt: "", output: null })
+    crew.launched(part.id, { text: prompts.toolUseError(e.why), modelText: e.modelWhy == null ? null : prompts.toolUseError(e.modelWhy), failed: true, agentId: "", wait: false, prompt: "", output: null })
   }
   return false
 }
@@ -57,11 +57,11 @@ function definitionWaits(definition: agentDefinition.AgentDefinition): string {
 
 function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, prior?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
-    fail tools.Refused { why: prompts.FIELDS }
+    fail crewResult.refusal(grepResultWords.FIELDS)
   }
   const brief = payloadContracts.sentPayloads(wirecore.at(given, "payloads"), "", "payloads")
   if (!brief.ok) {
-    fail tools.Refused { why: prompts.crewmateDispatchRefused(brief.reason) }
+    fail crewResult.refusal(crewResult.reason(crewResultWords.DISPATCH, brief.reason, brief.modelReason))
   }
   const prompt = payloadContracts.messageWithPayloads(input.prompt, brief.payloads)
   const asking = input.crewmate_type ?? ""
@@ -74,48 +74,48 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     if (denied != null) {
       fail tools.Refused { why: ruleReason.refusalWithReason(ruleReason.ruleSentence(`The ${kind} crewmate`, "deny", denied), ruleReason.reasonForRule(standing, denied)) }
     }
-    fail tools.Refused { why: prompts.crewmateNoType(kind, offered.map(agent => agent.agentType).join(", ")) }
+    fail crewResult.refusal(resultText.format(crewResultWords.NO_TYPE, [["kind", kind], ["offered", offered.map(agent => agent.agentType).join(", ")]]))
   }
   const waits = definitionWaits(definition)
   if (waits != "") {
-    fail tools.Refused { why: prompts.crewmateTypeNotYet(kind, waits) }
+    fail crewResult.refusal(resultText.format(crewResultWords.TYPE_WAIT, [["kind", kind], ["field", waits]]))
   }
   const outputSchema = input.output_schema == null ? "" : json.stringify(input.output_schema)
   const declared = definition.outputSchema
   if (outputSchema != "" || declared != null) {
     const compiled = jsonSchemaEngine.compileJsonSchema(outputSchema != "" ? input.output_schema : declared)
     if (!compiled.ok) {
-      fail tools.Refused { why: outputSchema != "" ? prompts.outputSchemaInvalid(compiled.error) : `outputSchema of crewmate type '${kind}' is not a valid JSON Schema: ${compiled.error}` }
+      fail crewResult.refusal(resultText.format(outputSchema != "" ? crewResultWords.OUTPUT_SCHEMA : crewResultWords.DECLARED_SCHEMA, [["error", compiled.error], ["kind", kind]]))
     }
   }
   const named = input.name ?? ""
   if (named.includes("@") || named == "*") {
-    fail tools.Refused { why: prompts.CREWMATE_NAME_ADDRESSABLE }
+    fail crewResult.refusal(crewResultWords.CREWMATE_NAME_ADDRESSABLE)
   }
   if (input.captain == true && (named.trim() == "" || (input.team ?? "") == "")) {
-    fail tools.Refused { why: prompts.BOARD_CAPTAIN_NEEDS }
+    fail crewResult.refusal(crewResultWords.BOARD_CAPTAIN_NEEDS)
   }
   if (input.merge_back == true && (input.isolation != "worktree" || input.worktree_at != null)) {
-    fail tools.Refused { why: prompts.CREWMATE_MERGE_BACK_NEEDS }
+    fail crewResult.refusal(crewResultWords.CREWMATE_MERGE_BACK_NEEDS)
   }
   if (input.worktree_at != null && input.isolation != "worktree") {
-    fail tools.Refused { why: prompts.CREWMATE_WORKTREE_AT_NEEDS }
+    fail crewResult.refusal(crewResultWords.CREWMATE_WORKTREE_AT_NEEDS)
   }
   const folder = input.cwd == null ? "" : crewmateDirectory(input.cwd)
   const isolation = input.isolation ?? definition.isolation
   if (input.review_receipt != null && ((input.worktree_at ?? "") == "" || isolation != "worktree" || input.cwd != null)) {
-    fail tools.Refused { why: prompts.CREWMATE_REVIEW_RECEIPT_NEEDS }
+    fail crewResult.refusal(crewResultWords.CREWMATE_REVIEW_RECEIPT_NEEDS)
   }
   if (isolation == "worktree") {
     const capability = worktree.preflightWorktreeCapability(folder == "" ? filesCwd.getCwd("") : folder)
     if (!capability.available) {
-      fail tools.Refused { why: prompts.worktreePreflightRefusal(capability.detail) }
+      fail crewResult.refusal(resultText.format(crewResultWords.PREFLIGHT, [["detail", capability.detail]]))
     }
   }
   const fanout = crewmateDefaults.crewmateConcurrencyCap(crewmateDoctrine.crewmateFanoutCap())
   const runningAgents = prior ?? crew.working()
   if (runningAgents >= fanout.cap) {
-    fail tools.Refused { why: prompts.crewmateFanoutRefused(runningAgents, fanout.cap, fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config") }
+    fail crewResult.refusal(resultText.format(runningAgents == 1 ? crewResultWords.CAP_ONE : crewResultWords.CAP_MANY, [["running", `${runningAgents}`], ["cap", `${fanout.cap}`], ["door", fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config"]]))
   }
   const leadModel = crew.leadSelector()
   const typedModel = input.model ?? ""
@@ -208,12 +208,15 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     boardSeam.saved()
   }
   const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
-  const note = [prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector) + (asked.note != null ? ` — ${asked.note}` : ""), stepped].filter(line => line != "").join("\n")
+  const engine = resultText.format(crewResultWords.ENGINE, [["provider", routeLaw.providerDisplayName(on.target.family)], ["model", on.selector]])
+  const suffix = (asked.note != null ? ` — ${asked.note}` : "") + (stepped == "" ? "" : `\n${stepped}`)
+  const note = engine.today + suffix
+  const modelNote = engine.text + suffix
   if (foreground) {
-    return { text: note, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
+    return { text: note, modelText: modelNote, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
   }
-  const launched: crewmateResultBlock.Launched = { agentId, agentName: named, modelNote: note, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
-  return { text: crewmateResultBlock.launchedBlock(launched), failed: false, agentId, wait: false, prompt: input.prompt, output: crewmateResultBlock.launchedOutput(launched, input.description, input.prompt) }
+  const launched: crewmateResultBlock.Launched = { agentId, agentName: named, modelNote: note, modelEngine: modelNote, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
+  return crewmateResultBlock.launched(launched, input.description, input.prompt)
 }
 
 function waited(callId: string, done: crew.Launch): dialog.Part uses files, shell, screen, network, clock, random, secrets {
@@ -222,14 +225,14 @@ function waited(callId: string, done: crew.Launch): dialog.Part uses files, shel
     if (state.kind == "landed") {
       const outcome = state.outcome
       const agent = crew.agentNamed(crew.seatOf(done.agentId))
-      const kept = agent == null ? "" : crewWorktreeReminder.crewWorktreeResultLine(agent.worktreePath, agent.worktreeBranch, clock.now())
+      const kept = agent == null ? crewResult.words("") : crewWorktreeReminder.crewWorktreeResultLine(agent.worktreePath, agent.worktreeBranch, clock.now())
       return crewmateResultBlock.finishedPart(callId, { kept, status: outcome.status == "completed" ? "completed" : "failed", oneShot: agent != null && crewmate.ONE_SHOT_BUILTIN_AGENT_TYPES.includes(agent.agentType), agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, costUSD: outcome.costUSD, billingSources: outcome.billingSources, unpricedTurns: outcome.unpriced, contextTokens: outcome.context, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, structuredBlock: outcome.structuredBlock, lastCalls: outcome.lastCalls })
     }
     if (state.kind == "handed") {
       const name = crew.seatOf(done.agentId)
-      const launched: crewmateResultBlock.Launched = { agentId: done.agentId, agentName: name, modelNote: done.text, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: state.reason }
+      const launched: crewmateResultBlock.Launched = { agentId: done.agentId, agentName: name, modelNote: done.text, modelEngine: done.modelText, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: state.reason }
       const agent = crew.agentNamed(name)
-      return { kind: "result", id: callId, text: crewmateResultBlock.launchedBlock(launched), failed: false, toolUseResult: crewmateResultBlock.launchedOutput(launched, agent == null ? "" : agent.description, done.prompt) }
+      return crewmateResultBlock.launchPart(callId, crewmateResultBlock.launched(launched, agent == null ? "" : agent.description, done.prompt))
     }
     if (state.kind != "waiting") {
       break
@@ -247,14 +250,14 @@ function crewmateDirectory(spelling: string): string uses files, shell fails too
     control = control || spelling.charCodeAt(i) < 32
   }
   if (!paths.isAbsolute(system, spelling) || control) {
-    fail tools.Refused { why: prompts.crewmateCwdAbsolute(spelling, session) }
+    fail crewResult.refusal(resultText.format(crewResultWords.CWD_ABSOLUTE, [["spelling", spelling], ["session", session]]))
   }
   const folder = paths.normalize(system, spelling)
   const kind = files.stat(folder).kind catch (e: NotFound) {
-    fail tools.Refused { why: prompts.crewmateCwdMissing(spelling, session) }
+    fail crewResult.refusal(resultText.format(crewResultWords.CWD_MISSING, [["spelling", spelling], ["session", session]]))
   }
   if (kind != "folder") {
-    fail tools.Refused { why: prompts.crewmateCwdNotFolder(spelling) }
+    fail crewResult.refusal(resultText.format(crewResultWords.CWD_TYPE, [["spelling", spelling]]))
   }
   return files.realpath(folder) catch {
     return folder
