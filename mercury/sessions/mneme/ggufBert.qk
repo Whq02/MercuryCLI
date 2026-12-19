@@ -238,5 +238,6 @@ door function open(path: string): Model uses files, shell fails Malformed {
 }
 
 door function close(model: Model) uses shell {
+  bertCompute.release(model)
   system.release(model.storage)
 }

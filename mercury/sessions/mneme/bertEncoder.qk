@@ -119,7 +119,8 @@ door function encode(model: ggufBert.Model, texts: string[], query: bool): float
     row += ids.length
   }
   normalize(x, model.embedding, total, m)
-  for (let depth = 0; depth < model.layers.length; depth += 1) {
+  const gpu = bertCompute.encode(model, x, inputs, total)
+  for (let depth = 0; !gpu && depth < model.layers.length; depth += 1) {
     const layer = model.layers[depth]
     const firstOnly = depth + 1 == model.layers.length && m.pool == 2
     linear(x, q, layer.query, total, d, stride)
@@ -160,7 +161,7 @@ door function encode(model: ggufBert.Model, texts: string[], query: bool): float
   for (const ids of inputs) {
     const count = m.pool == 2 ? 1 : ids.length
     vectors.push(pooled(x + start * 4 * d, count, d))
-    start += count
+    start += gpu ? ids.length : count
   }
   system.release(x)
   return vectors
