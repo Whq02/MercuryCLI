@@ -30,10 +30,9 @@ type State = {
 
 type FactsState = { users: UserRow[], texts: Map<string, string[]>, issued: Map<string, int>, open: string[], lastPromptMs: int | null, lastAssistantMs: int | null, lastKind: string }
 
-type Followed = { file: string, end: int }
+type Followed = { file: string, end: int, cursor: liveHistory.Cursor | null }
 
 let followed: Map<string, Followed> = new Map()
-let folds: Map<string, transcriptsFold.FoldState> = new Map()
 let facts: Map<string, FactsState> = new Map()
 
 const NO_ROWS: RowFacts = { users: [], texts: {}, issued: {}, live: IDLE_TURN_STATE }
@@ -181,7 +180,6 @@ function rowFactsOf(f: FactsState): RowFacts {
 
 door function forget(path: string) {
   followed.delete(path)
-  folds.delete(path)
   facts.delete(path)
 }
 
@@ -191,26 +189,43 @@ door function readRecord(path: string): Reading | null uses files {
   }
   const file = `${stat.device}:${stat.inode}`
   const had = followed.get(path)
-  const asked = had != null && had.file == file ? had.end : 0
+  const prior = had == null || had.file != file ? null : had.cursor
+  const asked = had != null && prior != null ? had.end : 0
   const got = files.notesFrom(path, asked) catch {
     return null
   }
-  if (had == null || had.file != file || got.from != asked) {
-    folds.set(path, transcriptsFold.freshFold())
-    facts.set(path, freshFacts())
-  }
-  followed.set(path, { file, end: got.end })
-  for (const entry of transcriptDecode.decodeTranscriptBuffer(got.text).entries) {
-    transcriptsFold.step(folds[path], entry) catch {
-      followed.delete(path)
+  const entries = transcriptDecode.decodeTranscriptBuffer(got.text).entries
+  if (prior != null && got.from == asked) {
+    const next = liveHistory.extended(prior, file, entries) catch {
       return null
     }
-    factsStep(facts[path], entry)
+    if (next != null) {
+      for (const entry of entries) {
+        factsStep(facts[path], entry)
+      }
+      followed.set(path, { file, end: got.end, cursor: next })
+      return { history: next.past.history, rows: rowFactsOf(facts[path]), fold: next.past.fold }
+    }
   }
-  const folded = transcriptsFold.finished(folds[path]) catch {
+  let all = entries
+  let end = got.end
+  if (got.from != 0) {
+    const whole = files.notesFrom(path, 0) catch {
+      return null
+    }
+    all = transcriptDecode.decodeTranscriptBuffer(whole.text).entries
+    end = whole.end
+  }
+  const full = liveHistory.project(path, file, all) catch {
     return null
   }
-  return { history: folded.past.history, rows: rowFactsOf(facts[path]), fold: folded.past.fold }
+  let fresh = freshFacts()
+  for (const entry of all) {
+    factsStep(fresh, entry)
+  }
+  facts.set(path, fresh)
+  followed.set(path, { file, end, cursor: full.cursor })
+  return { history: full.past.history, rows: rowFactsOf(fresh), fold: full.past.fold }
 }
 
 function take(mut s: State, reading: Reading, at: string) {
