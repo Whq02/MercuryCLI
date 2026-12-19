@@ -8,7 +8,7 @@ const FIELD_NEW_STRING = { today: "The text to replace it with; \"\" deletes old
 
 const FIELD_REPLACE_ALL = { today: "Replace every occurrence of old_string", text: "Replace all occurrences of old_string." }
 
-const FIELD_EXPECTED_ANCHOR = { today: "The bare fa:… or ra:… value inside the latest \"(anchor: …)\" for this file — a Read, or an Edit or Write result — without the wrapper", text: "Use only fa:… or ra:… from the latest \"(anchor: …)\" for this file in a Read, Edit or Write result." }
+const FIELD_EXPECTED_ANCHOR = { today: "The bare fa:… or ra:… value inside the latest \"(anchor: …)\" for this file — a Read, or an Edit or Write result — without the wrapper", text: "Use only `fa:…` or `ra:…` from the latest \"(anchor: …)\" for this file in a Read, Edit or Write result." }
 
 const FIELD_HUNKS = { today: "Line-addressed hunks against the snapshot expected_anchor names, or against the content anchors when every hunk carries one", text: "Line hunks for the expected_anchor snapshot. If all hunks have content anchors, you can use those instead." }
 
@@ -22,7 +22,7 @@ const FIELD_REPLACE = { today: "The replacement body; \"\" deletes the range; wi
 
 const FIELD_INSERT = { today: "Insert beside the single anchor line instead of replacing it", text: "Insert next to one anchor line instead of replacement." }
 
-const FIELD_APPEND = { today: "Text added on its own line at the end of the file (created when absent; no prior read needed), or at the end of `section`", text: "Add a separate line at the end of the file or `section`. A missing file is created. No read is necessary." }
+const FIELD_APPEND = { today: "Text added on its own line at the end of the file (created when absent; no prior read needed), or at the end of `section`", text: "Append a separate line to the file or `section`. A missing file is created. No read is necessary." }
 
 const FIELD_SECTION = { today: "A Markdown heading line exactly as it stands in the file (\"## Checks\"), occurring once: with new_string the whole section, heading included, becomes new_string; with append the text is added inside it", text: "Exact, unique Markdown heading line (\"## Checks\"). new_string replaces the section and its heading. append adds text inside the section." }
 

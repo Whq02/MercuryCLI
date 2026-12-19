@@ -8,7 +8,7 @@ const FIELD_TEAM = { today: "Assignment team, or read filter (omitted = general 
 
 const FIELD_CLIENT_OP_ID = { today: "Retry key; omitted, this call is its own. Reuse only for an identical retry.", text: "Retry key (default: this call). Use the key again only for an identical retry." }
 
-const FIELD_KIND = { today: "An ask/blocker to @main or @all, or result/answer/correction to @main, wakes an idle lead in one batched turn; others do not.", text: "Only ask or blocker to @main or @all and result, answer or correction to @main activate an idle lead. One turn includes the batch." }
+const FIELD_KIND = { today: "An ask/blocker to @main or @all, or result/answer/correction to @main, wakes an idle lead in one batched turn; others do not.", text: "Only these events activate an idle lead in one batch turn: `ask` or `blocker` to @main or @all, `result`, `answer` or `correction` to @main." }
 
 const FIELD_CORRECTS = { today: "Earlier event id; appends without erasing.", text: "Previous event id. Add a correction without deletion." }
 
@@ -26,11 +26,11 @@ const FIELD_FILES = { today: "Associated paths or read filter", text: "Related p
 
 const FIELD_REFS = { today: "Evidence refs with sha digests", text: "Evidence references with sha digests." }
 
-const FIELD_PAYLOADS = { today: "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on what Mercury observed of that agent's work. {\"schema\":1,\"kind\":…} declares one of changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names its fields.", text: "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} sends the observations of Mercury about that agent. {\"schema\":1,\"kind\":…} specifies changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict or cited_source. A refusal identifies the fields." }
+const FIELD_PAYLOADS = { today: "{\"schema\":1,\"from\":\"<crewmate, self or main>\"} passes on what Mercury observed of that agent's work. {\"schema\":1,\"kind\":…} declares one of changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source; a refusal names its fields.", text: "`{\"schema\":1,\"from\":\"<crewmate, self or main>\"}` sends what Mercury saw of that agent’s work. `{\"schema\":1,\"kind\":…}` specifies changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict or cited_source. A refusal identifies the fields." }
 
-const FIELD_URGENT = { today: "Lead only: cut the running turn of each seat the post names, so its next turn opens with this post. @all and team labels are refused.", text: "Lead only: stop the current turn of each specified seat. This post starts its next turn. Do not use @all or team labels." }
+const FIELD_URGENT = { today: "Lead only: cut the running turn of each seat the post names, so its next turn opens with this post. @all and team labels are refused.", text: "Lead only: stop the current turn of each specified seat. This post starts its next turn. CrewBoard rejects @all and team labels." }
 
-const FIELD_SINCE = { today: "Read after seq (0 rereads all; omitted continues enrollment cursor, skipping seen events counted in skippedSeen)", text: "Read after seq. 0 reads all again. Without since, continue from the enrollment cursor. skippedSeen counts the events already seen and skipped." }
+const FIELD_SINCE = { today: "Read after seq (0 rereads all; omitted continues enrollment cursor, skipping seen events counted in skippedSeen)", text: "Read after seq. 0 reads all again. Without since, continue from the enrollment cursor. `skippedSeen` counts events skipped because you saw them." }
 
 const FIELD_SNAPSHOT = { today: "Read seq upper bound", text: "Maximum seq to read." }
 
