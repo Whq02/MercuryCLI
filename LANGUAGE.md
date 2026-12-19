@@ -151,6 +151,26 @@ Index out of range, a key a map lacks, a field or method of `null`, integer divi
 
 In a program that spawns, such a stop ends only the job it happens in. So does a read of memory the program does not hold, and a private value met where a record is written. The job fails with `Fault { what: string, at: string }`, `at` being the file and line, and everything the job had not finished is dropped; every other job carries on. `await` raises the `Fault` where the job is awaited, to be caught as any failure is, as in `try { board = await job } catch (e: Fault) { note = `${e.what} at ${e.at}` }`. A function that awaits passes a `Fault` on by itself, with no `fails`, and a job's type does not name it. A wait no job can end is such a stop too, its `what` beginning `job deadlock` and its `at` the `await`: an `await` that would close a ring of jobs each waiting for the next fails where it is written, and when every job waits and none can run, the one that awaits inside a door function, or the one whose awaited job can never run again, is ended. A fault inside a door function gives back the door's memory, ends the jobs the function spawned, and is written down as the call's answer, so a later run of the record ends the job the same way. A `Fault` nothing catches ends the program as an escaping failure does, and one in `main` itself ends it with the line above; either way the terminal is given back first. Out of memory still ends the program, with exit 71. Where the stop is found: every program carries a table from its code to its source lines.
 
+### Vows
+
+A function may state what must hold when it is called and what holds when it returns.
+
+```
+function at(xs: int[], i: int): int
+  requires i >= 0 && i < xs.length
+  ensures result == xs[i]
+{
+  return xs[i]
+}
+```
+
+- After the signature with its `uses` and `fails` come any number of `requires EXPR` and `ensures EXPR` lines, each on a line of its own, and the body's `{` on the line after the last. Each is a condition over the parameters. In an `ensures`, `result` is what the function gives and a parameter reads as it stands when the function returns, so an `ensures` on a `mut` parameter speaks of what the caller gets back; a function that gives nothing writes no `result`.
+- A vow is pure: it uses no door, calls no function that has `uses`, and neither spawns nor awaits. The build refuses one that does, as `keep a vow pure: size has uses, so a vow cannot call it`.
+- A function with no vows compiles and runs exactly as before.
+- Where the values written at a call decide a `requires` and break it, the build refuses the call and names the vow: `at(xs, i) requires i >= 0 && i < xs.length: this call breaks it as written, so pass what holds or test it before the call`, for `at(xs, -1)` and for `at([1, 2], 5)`.
+- Every other vow is checked as the function runs. A broken `requires` stops as an index out of range does: a `Fault` of that one job whose `what` is the vow, `at(xs, i) requires i >= 0 && i < xs.length`, and whose `at` is the caller's file and line, as `tools/list.qk:41`. A broken `ensures` is the same `Fault` with the function's own file and line. Every other job carries on, and in `main` itself the program ends with `at(xs, i) requires i >= 0 && i < xs.length at tools/list.qk:41`, exit 70.
+- A function with vows is checked where it is called, so it is called by name, with `spawn` and `xs.map(f)` too. Handed on as a value it is refused with what to write: an arrow that calls it, `(x) => f(x)`, whose line is then the caller's.
+
 ## Refused
 
 A build that refuses names what is wrong together, one line each as `file:line:column: what to write`. Where a file does not read, it names up to twelve places: each declaration is read on after the one that failed. Where every file reads, it names what is wrong in each function, statement by statement, up to eight in one and twelve functions: it goes on after a call, an assignment, a `return`, a `fail` or a declaration that names its type, and stops at the first other thing wrong in that function; beside them every function that calls a door, or a function that does, without the `uses` for it, with the exact clause to write, and every caller the same doors spread to, so one build names the whole chain; and each failure that escapes a function with no `catch` and no `fails`.

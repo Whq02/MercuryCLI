@@ -18,7 +18,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       if (local < 0) {
         actual = bindings.resolve(t, b, s, id)
         if (actual < 0) {
-          actual = closures.reference(t, b, s, id, -1 - actual, expected)
+          actual = vows.held(t, -1 - actual) ? handed(t, b, id) : closures.reference(t, b, s, id, -1 - actual, expected)
         }
       } else {
         t.nodes[id].ref = local
@@ -43,7 +43,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.MEMBER:
       actual = records.member(t, b, s, id, false)
       if (actual < 0) {
-        actual = closures.reference(t, b, s, id, -1 - actual, expected)
+        actual = vows.held(t, -1 - actual) ? handed(t, b, id) : closures.reference(t, b, s, id, -1 - actual, expected)
       }
     case tag.CALL:
       const start = b.needed.length
@@ -929,6 +929,11 @@ function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return typekey.element(t, ty)
   }
   diag.reject(t, b, id, `index a list, a string or a map, not ${t.types[ty]}`)
+  return 0
+}
+
+function handed(mut t: schema.Tree, mut b: schema.Table, id: int): int {
+  diag.reject(t, b, id, `call ${t.nodes[id].text} inside an arrow to hand it over, as (x) => ${t.nodes[id].text}(x): a function with vows is checked where it is called`)
   return 0
 }
 

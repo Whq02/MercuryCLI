@@ -1,0 +1,309 @@
+const FROM = "[from]"
+const MARK = "vow"
+
+type Known = { kind: int, n: int, s: string }
+
+type Vow = { test: int, what: string, word: int, ensuring: bool }
+
+function read(mut t: schema.Tree, at: int, params: int, mut found: Vow[]) {
+  let names: string[] = []
+  for (const param of t.nodes[params].kids) {
+    names.push(t.nodes[param].text)
+  }
+  const call = `${syntax.at(t, at)}(${names.join(", ")})`
+  while (t.error == "" && syntax.kind(t) == tokenkind.ID && (syntax.text(t) == "requires" || syntax.text(t) == "ensures")) {
+    const ensuring = syntax.text(t) == "ensures"
+    const word = t.cursor
+    syntax.advance(t, 1)
+    const first = t.cursor
+    const test = exprparse.expr(t, 0)
+    if (t.error != "") {
+      return
+    }
+    found.push({ test: test, what: `${call} ${ensuring ? "ensures" : "requires"} ${said(t, first, t.cursor)}`, word: word, ensuring: ensuring })
+  }
+  if (found.length > 0) {
+    let kids = t.nodes[params].kids
+    kids.push(ast.at(t, tag.PARAM, FROM, at, [ast.leaf(t, tag.TYPE_NAME, syntax.STRING, at), ast.leaf(t, tag.STRING_LIT, diag.where(t, t.tokens[at] >> 24), at)]))
+    t.nodes[params].kids = kids
+  }
+}
+
+function said(t: schema.Tree, first: int, after: int): string {
+  const src = t.files[t.file].text
+  const from = ((t.tokens[first] >> 24) >> 3) - t.starts[t.file]
+  const to = ((t.tokens[after] >> 24) >> 3) - t.starts[t.file]
+  let out = ""
+  let gap = false
+  for (let i = from; i < to && i < src.length; i += 1) {
+    const c = src.charCodeAt(i)
+    if (c == 32 || c == 9 || c == 10 || c == 13) {
+      gap = out != ""
+    } else {
+      out = out + (gap ? " " : "") + src[i]
+      gap = false
+    }
+  }
+  return out
+}
+
+function check(mut t: schema.Tree, test: int, what: string, where: int, word: int): int {
+  const broken = ast.put(t, tag.CALL, "", -1, t.tokens[word] >> 24, [ast.at(t, tag.MEMBER, "broken", word, [ast.leaf(t, tag.NAME, "vow", word)]), ast.leaf(t, tag.STRING_LIT, what, word), where])
+  return ast.branch(t, tag.IF_STMT, word, [ast.at(t, tag.UNARY, "!", word, [test]), ast.branch(t, tag.BLOCK, word, [ast.at(t, tag.CALL_STMT, MARK, word, [broken])]), -1])
+}
+
+function bind(mut t: schema.Tree, at: int, body: int, result: int, found: Vow[]) {
+  const here = diag.where(t, t.tokens[at] >> 24)
+  let ensured = false
+  for (const vow of found) {
+    ensured = ensured || vow.ensuring
+  }
+  if (ensured) {
+    exits(t, body, found, at, here)
+  }
+  let items: int[] = []
+  for (const vow of found) {
+    if (!vow.ensuring) {
+      items.push(check(t, vow.test, vow.what, ast.leaf(t, tag.NAME, FROM, vow.word), vow.word))
+    }
+  }
+  for (const item of t.nodes[body].kids) {
+    items.push(item)
+  }
+  if (result < 0) {
+    for (const vow of found) {
+      if (vow.ensuring) {
+        items.push(check(t, ast.copy(t, vow.test), vow.what, ast.leaf(t, tag.STRING_LIT, here, vow.word), vow.word))
+      }
+    }
+  }
+  t.nodes[body].kids = items
+}
+
+function exits(mut t: schema.Tree, id: int, found: Vow[], at: int, here: string) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.FN || kind == tag.ARROW) {
+    return
+  }
+  if (kind == tag.RETURN_STMT) {
+    const value = t.nodes[id].kids[0]
+    const name = `[vow ${id}]`
+    let items: int[] = []
+    if (value >= 0) {
+      items.push(ast.at(t, tag.CONST_DECL, name, at, [-1, value]))
+    }
+    for (const vow of found) {
+      if (vow.ensuring) {
+        const made = check(t, ast.copy(t, vow.test), vow.what, ast.leaf(t, tag.STRING_LIT, here, vow.word), vow.word)
+        if (value >= 0) {
+          given(t, made, name)
+        }
+        items.push(made)
+      }
+    }
+    let moved: int[] = []
+    moved.push(value < 0 ? -1 : ast.leaf(t, tag.NAME, name, at))
+    items.push(ast.twin(t, id, moved))
+    t.nodes[id].tag = tag.BLOCK
+    t.nodes[id].text = ""
+    t.nodes[id].kids = items
+    return
+  }
+  for (const kid of t.nodes[id].kids) {
+    exits(t, kid, found, at, here)
+  }
+}
+
+function given(mut t: schema.Tree, id: int, name: string) {
+  if (id < 0) {
+    return
+  }
+  let kids = t.nodes[id].kids
+  let changed = false
+  for (let k = 0; k < kids.length; k += 1) {
+    const kid = kids[k]
+    if (kid >= 0 && t.nodes[kid].tag == tag.NAME && t.nodes[kid].text == "result") {
+      kids[k] = ast.add(t, tag.NAME, name, t.nodes[kid].tok, t.emptyKids)
+      changed = true
+    } else {
+      given(t, kid, name)
+    }
+  }
+  if (changed) {
+    t.nodes[id].kids = kids
+  }
+}
+
+function held(t: schema.Tree, decl: int): bool {
+  if (decl < 0) {
+    return false
+  }
+  const fn = t.nodes[decl].tag == tag.GENERIC ? t.nodes[decl].kids[0] : decl
+  if (t.nodes[fn].tag != tag.FN) {
+    return false
+  }
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  return params.length > 0 && t.nodes[params[params.length - 1]].text == FROM
+}
+
+function marked(t: schema.Tree, statement: int): bool {
+  if (statement < 0 || t.nodes[statement].tag != tag.IF_STMT) {
+    return false
+  }
+  const then = t.nodes[statement].kids[1]
+  if (then < 0 || t.nodes[then].tag != tag.BLOCK || t.nodes[then].kids.length != 1) {
+    return false
+  }
+  const only = t.nodes[then].kids[0]
+  return t.nodes[only].tag == tag.CALL_STMT && t.nodes[only].text == MARK
+}
+
+function words(t: schema.Tree, statement: int): string {
+  const call = t.nodes[t.nodes[t.nodes[statement].kids[1]].kids[0]].kids[0]
+  return t.nodes[t.nodes[call].kids[1]].text
+}
+
+function pure(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  if (id < 0 || b.error != "") {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.UNARY && (t.nodes[id].text == "await" || t.nodes[id].text == "spawn")) {
+    diag.reject(t, b, id, "keep a vow pure: it neither waits nor starts a job")
+    return
+  }
+  if (kind == tag.CALL) {
+    const row = doortable.called(t.doors, t.nodes[id].target)
+    const decl = t.nodes[id].ref
+    const fn = decl >= 0 && t.nodes[decl].tag == tag.GENERIC ? t.nodes[decl].kids[0] : decl
+    if (row.name != "" && row.name != "files.system") {
+      diag.reject(t, b, id, `keep a vow pure: ${row.name} reaches outside the program, so test what it gives before the call and state the vow on that`)
+      return
+    }
+    if (row.name == "" && fn >= 0 && t.nodes[fn].tag == tag.FN && t.nodes[t.nodes[fn].kids[2]].kids.length > 0) {
+      diag.reject(t, b, id, `keep a vow pure: ${t.nodes[fn].text} has uses, so a vow cannot call it`)
+      return
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    pure(t, b, kid)
+  }
+}
+
+function decide(mut t: schema.Tree, mut b: schema.Table, call: int, decl: int) {
+  const fn = t.nodes[decl].tag == tag.GENERIC ? t.nodes[decl].kids[0] : decl
+  const body = t.nodes[fn].kids[3]
+  if (body < 0) {
+    return
+  }
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
+  const args = t.nodes[call].kids
+  for (const statement of t.nodes[body].kids) {
+    if (!marked(t, statement)) {
+      return
+    }
+    const test = t.nodes[t.nodes[statement].kids[0]].kids[0]
+    const found = value(t, test, params, args)
+    if (found.kind == 2 && found.n == 0) {
+      diag.reject(t, b, call, `${words(t, statement)}: this call breaks it as written, so pass what holds or test it before the call`)
+      return
+    }
+  }
+}
+
+function value(t: schema.Tree, id: int, params: int[], args: int[]): Known {
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  if (kind == tag.INTEGER) {
+    const n = parseInt(text)
+    return n == null ? { kind: 0, n: 0, s: "" } : { kind: 1, n: n, s: "" }
+  }
+  if (kind == tag.BOOL_LIT) {
+    return { kind: 2, n: text == "true" ? 1 : 0, s: "" }
+  }
+  if (kind == tag.NONE_LIT) {
+    return { kind: 3, n: 0, s: "" }
+  }
+  if (kind == tag.STRING_LIT) {
+    return { kind: 4, n: 0, s: text }
+  }
+  if (kind == tag.NAME) {
+    for (let k = 0; k < params.length && k + 1 < args.length; k += 1) {
+      if (t.nodes[params[k]].text == text) {
+        const arg = args[k + 1]
+        const given = t.nodes[arg].tag
+        return given == tag.INTEGER || given == tag.BOOL_LIT || given == tag.NONE_LIT || given == tag.STRING_LIT || given == tag.UNARY && t.nodes[arg].text == "-" ? value(t, arg, params, args) : { kind: 0, n: 0, s: "" }
+      }
+    }
+    return { kind: 0, n: 0, s: "" }
+  }
+  if (kind == tag.MEMBER && text == "length") {
+    const of = t.nodes[id].kids[0]
+    if (t.nodes[of].tag == tag.NAME) {
+      for (let k = 0; k < params.length && k + 1 < args.length; k += 1) {
+        if (t.nodes[params[k]].text == t.nodes[of].text) {
+          const arg = args[k + 1]
+          if (t.nodes[arg].tag == tag.STRING_LIT) {
+            return { kind: 1, n: t.nodes[arg].text.length, s: "" }
+          }
+          if (t.nodes[arg].tag == tag.LIST_LIT) {
+            return { kind: 1, n: t.nodes[arg].kids.length, s: "" }
+          }
+        }
+      }
+    }
+    return { kind: 0, n: 0, s: "" }
+  }
+  if (kind == tag.UNARY && (text == "!" || text == "-")) {
+    const inner = value(t, t.nodes[id].kids[0], params, args)
+    if (text == "!" && inner.kind == 2) {
+      return { kind: 2, n: 1 - inner.n, s: "" }
+    }
+    if (text == "-" && inner.kind == 1) {
+      return { kind: 1, n: 0 - inner.n, s: "" }
+    }
+    return { kind: 0, n: 0, s: "" }
+  }
+  if (kind != tag.BINARY) {
+    return { kind: 0, n: 0, s: "" }
+  }
+  const left = value(t, t.nodes[id].kids[0], params, args)
+  const right = value(t, t.nodes[id].kids[1], params, args)
+  if (text == "&&" || text == "||") {
+    const stop = text == "&&" ? 0 : 1
+    if (left.kind == 2 && left.n == stop || right.kind == 2 && right.n == stop) {
+      return { kind: 2, n: stop, s: "" }
+    }
+    return left.kind == 2 && right.kind == 2 ? { kind: 2, n: 1 - stop, s: "" } : { kind: 0, n: 0, s: "" }
+  }
+  if (left.kind == 0 || right.kind == 0) {
+    return { kind: 0, n: 0, s: "" }
+  }
+  if (text == "==" || text == "!=") {
+    const same = left.kind == right.kind && left.n == right.n && left.s == right.s
+    return left.kind != right.kind && left.kind != 3 && right.kind != 3 ? { kind: 0, n: 0, s: "" } : { kind: 2, n: same == (text == "==") ? 1 : 0, s: "" }
+  }
+  if (left.kind != 1 || right.kind != 1) {
+    return { kind: 0, n: 0, s: "" }
+  }
+  switch (text) {
+    case "<":
+      return { kind: 2, n: left.n < right.n ? 1 : 0, s: "" }
+    case "<=":
+      return { kind: 2, n: left.n <= right.n ? 1 : 0, s: "" }
+    case ">":
+      return { kind: 2, n: left.n > right.n ? 1 : 0, s: "" }
+    case ">=":
+      return { kind: 2, n: left.n >= right.n ? 1 : 0, s: "" }
+    case "+":
+      return { kind: 1, n: left.n + right.n, s: "" }
+    case "-":
+      return { kind: 1, n: left.n - right.n, s: "" }
+    case "*":
+      return { kind: 1, n: left.n * right.n, s: "" }
+  }
+  return { kind: 0, n: 0, s: "" }
+}
