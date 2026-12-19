@@ -88,6 +88,7 @@ function seated(session: string, opened: callModelRouter.Opened, words: string |
   if (receipt.state == "no-op") {
     return base
   }
+  persistModelChoice.followSavedDefault(choice, target)
   const cross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(target) ? modelTransition.crossProviderNote(target) : ""
   const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, target, now))
   return `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`

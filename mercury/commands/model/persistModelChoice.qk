@@ -48,6 +48,14 @@ function persistModelChoice(setting: string | null): PersistedModelChoice uses f
   return { outcome: "saved", sentence: " \u{b7} saved as your default", replacedDefault, previous: saved, wrote }
 }
 
+function followSavedDefault(choice: PersistedModelChoice, setting: string) uses files, shell {
+  const pinned = processState.getEngineModelOverride()
+  const previous = choice.previous
+  if (choice.outcome == "saved" && pinned != null && previous != null && pinned == engineModel.parseUserSpecifiedModel(previous)) {
+    processState.setEngineModelOverride(engineModel.parseUserSpecifiedModel(setting))
+  }
+}
+
 function restoreModelChoice(choice: PersistedModelChoice) uses files, shell {
   if (choice.wrote) {
     written(choice.previous)
