@@ -96,6 +96,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 - file tools Read, Write, Edit, NotebookEdit, Glob, Grep · a model's call · tools/read, write, edit, notebook-edit, glob, grep · equal (07221691, 13 calls); Read on a sqlite view or SQL is missing
 - writing inside a zip or a database · Write or Edit on archive.zip:path/inside.txt or db.sqlite:table/key · tools/write/structuredTargets · not seen; a SQLite row write is missing
+- report a bug · /feedback, /bug, /feedback --short · commands/feedback/BugReport, screen/feedback/feedbackView · not seen
 - Bash · a model's call · tools/shell · differs: today's adds a line naming the node stamps it scrubbed; ours has none (07221691)
 - the code tool (today's Eval) · `quick` · codemode.qk · differs: a Quicksilver program, state through keep.set/get; tool.read_bytes(path) for a file's bytes; no pipeline or parallel over closures (a job cannot start from an arrow that captures), no sample
 - Video · ToolSearch "select:Video" with a videoProvider in settings · tools/video, integrations/media-video · differs: held to MiniMax's live docs (c3616c94: H3 takes 480P, H3-Max 1080P); else equal (07221691, 12 calls)

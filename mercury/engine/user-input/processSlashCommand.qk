@@ -140,6 +140,7 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
     chatting.status = 1
     return failed(parsed.commandName, parsed.args, unknownCommandLine(parsed.commandName, list), chatting)
   }
+  typedAs(parsed.commandName)
   return call(command, parsed.args, chatting)
 }
 
@@ -173,4 +174,14 @@ function promptParts(made: dialog.Part[], images: dialog.Part[]): dialog.Part[] 
     return [{ ...head, text: `${head.text}\n` }, ...made.slice(1)]
   }
   return [head, ...images, ...made.slice(1)]
+}
+
+let typedName = ""
+
+door function typedAs(name: string) {
+  typedName = name
+}
+
+door function invokedAs(): string {
+  return typedName
 }
