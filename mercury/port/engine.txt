@@ -228,7 +228,7 @@ src/engine/messages/messages.ts -> not needed: it only names again what lives in
 src/engine/messages/merge.ts -> mercury/engine/messages/apiPlan.qk (folded: user turns are joined and text is smooshed into a tool result as the plan lays them)
 src/engine/messages/lookups.ts -> not needed: a chat row holds its call, its result and its hook rows together, so the screen looks nothing up across the conversation
 src/engine/messages/wirePairing.ts -> mercury/engine/messages/apiPlan.qk (folded: healWalkableForWire is projectForFamily; stripUnsignedThinkingBlocks is models/roads/anthropic/thinkingBinding.qk)
-src/engine/attachments/toolSchemaDelta.ts -> mercury/engine/attachments/toolSchemaDelta.qk (a tool goes out as first sent in the conversation; its changed input is told once; held_tools and the bound_prefix record wait for models/roads/toolEconomy's latch)
+src/engine/attachments/toolSchemaDelta.ts -> mercury/engine/attachments/toolSchemaDelta.qk (native tool changes use the request timeline; other roads keep the first schema and get its change notice)
 src/engine/compaction/manualReceipt.ts -> mercury/commands/compact/compactCommand.qk (folded: manualFoldDisplayText)
 src/engine/rows/turn/settle.ts -> mercury/engine/loop/agentLoop.qk (folded: a run blocked on an ask nobody answered; the rest of the settle is the loop's and daemon/runner/turnDriver.qk's)
 src/engine/user-input/processUserInput.ts -> mercury/engine/user-input/processUserInput.qk (the turn.start hooks, image refit and dimension notes; warning rows in screen/chat/useChatSession.qk warnedBeforeTurn)

@@ -95,7 +95,7 @@ src/models/roads/spendSpelling.ts -> mercury/models/roads/spendSpelling.qk
 
 src/models/roads/together/togetherAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/together/togetherCatalogue.ts -> mercury/models/roads/together/togetherCatalogue.qk
-src/models/roads/toolEconomy.ts -> mercury/models/roads/toolEconomy.qk
+src/models/roads/toolEconomy.ts -> mercury/models/roads/toolEconomy.qk and toolTimeline.qk (a fixed first roster and tool changes by response position)
 src/models/roads/transitionPreview.ts -> mercury/models/roads/transitionPreview.qk
 src/models/roads/usageFreshness.ts -> mercury/models/roads/usageFreshness.qk
 src/models/roads/xai/xaiAccounts.ts -> mercury/models/roads/laneList.qk (folded: its key-road line; the Grok sign-in is accounts')

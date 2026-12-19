@@ -1,15 +1,16 @@
 const HEX = "0123456789abcdef"
 
-type RosterLatch = { enabled: bool, names: string[], tools: dialog.Tool[], deferred: string[], wire: deferralWire.DeferralWireVerdict, model: string }
+type RosterLatch = { enabled: bool, names: string[], tools: dialog.Tool[], deferred: string[], wire: deferralWire.DeferralWireVerdict, model: string, toolSteps: dialog.ToolStep[] }
 
 type RosterMark = { name: string, deferred: bool, definition?: string }
 
-type RosterRestore = { key: string, enabled: bool, marks: RosterMark[], model: string }
+type RosterRestore = { key: string, enabled: bool, marks: RosterMark[], model: string, toolSteps: dialog.ToolStep[] }
 
 type AdmissionDeclaration = { toolUseId: string, tools: dialog.Tool[] }
 
 type ToolPlan = {
   tools: dialog.Tool[],
+  toolSteps: dialog.ToolStep[],
   form: string,
   enabled: bool,
   wireForm: string,
@@ -138,7 +139,9 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
     if (definition != null) {
       toolSchemaCache.restoreConversationToolSchema(latchKey, mark.name, definition)
     }
-    const tool = tools.find(t => t.name == mark.name) ?? (definition == null ? null : definedTool(mark.name, definition))
+    const current = tools.find(t => t.name == mark.name)
+    const saved = definition == null ? null : definedTool(mark.name, definition)
+    const tool = saved == null ? current : current == null ? saved : { ...current, schema: saved.schema, description: saved.description }
     if (tool == null) {
       if (!mark.deferred) {
         missingBound.push(mark.name)
@@ -151,7 +154,7 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
       deferred.push(mark.name)
     }
   }
-  latch(latchKey, { enabled: restore.enabled, names, tools: seeded, deferred, wire, model: restore.model })
+  latch(latchKey, { enabled: restore.enabled, names, tools: seeded, deferred, wire, model: restore.model, toolSteps: restore.toolSteps })
   return missingBound
 }
 
@@ -202,6 +205,14 @@ function firstConversationRow(messages: dialog.Turn[]): string {
 }
 
 function conversationRosterKey(latchKey: string, messages: dialog.Turn[], model: string): string {
+  for (let at = messages.length - 1; at >= 0; at -= 1) {
+    for (const part of messages[at].parts) {
+      if (part.kind == "text" && part.attachment == "bound_prefix") {
+        const key = wirecore.text(part.fields ?? null, "boundKey")
+        if (key.startsWith(`${latchKey}|`) && conversationKeyModel(key) == model) return key
+      }
+    }
+  }
   return `${latchKey}|${firstConversationRow(messages)}|${model}`
 }
 
@@ -273,7 +284,8 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const tools = request.tools
   const messages = request.history
   const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
-  const latchKey = conversationRosterKey(owner, messages, asked)
+  const recordedKey = request.toolRosterKey
+  const latchKey = recordedKey != null && recordedKey.startsWith(`${owner}|`) && conversationKeyModel(recordedKey) == asked ? recordedKey : conversationRosterKey(owner, messages, asked)
   const standing = latchAt(latchKey)
   const seats = decides || standing != null
   const model = decides || standing == null ? asked : standing.model
@@ -317,11 +329,16 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
     enabled = false
   }
   if (seats && latched == null) {
-    latch(latchKey, { enabled, names: tools.map(t => t.name), tools: [...tools], deferred: [...deferredNames], wire, model })
+    latch(latchKey, { enabled, names: tools.map(t => t.name), tools: [...tools], deferred: [...deferredNames], wire, model, toolSteps: [] })
   }
   let ordered: dialog.Tool[] = []
   let held: string[] = []
-  if (latched != null) {
+  let toolSteps: dialog.ToolStep[] = []
+  if (latched != null && toolTimeline.inlineChanges(model, wire)) {
+    ordered = latched.tools
+    toolSteps = toolTimeline.through(messages, ordered, latched.toolSteps, tools, enabled && wire.form == "openai-native")
+    if (decides) latch(latchKey, { ...latched, toolSteps })
+  } else if (latched != null) {
     let grown = latched
     for (const tool of tools) {
       if (grown.names.includes(tool.name)) {
@@ -384,12 +401,13 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const foldReloadNames = enabled && wire.form == "gemini-native" ? boundaryAdmittedNames(messages).filter(name => deferredNames.includes(name)).sorted() : []
   return {
     tools: roster,
+    toolSteps,
     form: enabled ? wire.form : "",
     enabled,
     wireForm: wire.form,
     wireWhy: wire.why,
     conversationKey: seats ? latchKey : "",
-    affinityKey: seats ? conversationRosterKey(owner, messages, model) : "",
+    affinityKey: seats ? latchKey : "",
     deferredNames,
     admittedNames,
     held,
@@ -400,6 +418,7 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
 }
 
 function toolsOnTheWire(plan: ToolPlan): dialog.Tool[] {
+  if (plan.toolSteps.length > 0) return [...toolTimeline.applied(plan.tools, plan.toolSteps).values()]
   let out = [...plan.tools]
   for (const declaration of plan.admissionDeclarations) {
     for (const tool of declaration.tools) {

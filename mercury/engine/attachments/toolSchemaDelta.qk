@@ -9,6 +9,7 @@ function conversationKey(request: dialog.Request): string uses files, shell, ran
 }
 
 function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, clock, random, screen {
+  const native = toolTimeline.inlineChanges(request.model, deferralWire.deferralWireFormFor(request.model))
   const key = conversationKey(request)
   const recorded = toolSchemaCache.getConversationToolSchemas(key)
   const rendered = toolEconomy.toolsOnTheWire(toolEconomy.planToolPayloadUnseeded(request, request.model)).map(tool => tool.name)
@@ -19,6 +20,10 @@ function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, 
       if (rendered.includes(tool.name)) {
         toolSchemaCache.restoreConversationToolSchema(key, tool.name, definitionOf(tool))
       }
+      sent.push(tool)
+      continue
+    }
+    if (native) {
       sent.push(tool)
       continue
     }
@@ -84,6 +89,7 @@ function getToolSchemaDeltaAttachment(request: dialog.Request): contextCapsule.R
   if (request.tools.length == 0 || request.history.length == 0) {
     return []
   }
+  if (toolTimeline.inlineChanges(request.model, deferralWire.deferralWireFormFor(request.model))) return []
   const recorded = recordedDefinitions(request.history, conversationKey(request))
   if (recorded.size == 0) {
     return []

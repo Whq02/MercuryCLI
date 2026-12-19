@@ -32,6 +32,9 @@ let toolDefs: Map<string, ToolDef[]> = new Map()
 let resourceLists: Map<string, json.Value[]> = new Map()
 let promptLists: Map<string, json.Value[]> = new Map()
 let watching = false
+let toolRead = -1
+let toolRevision = 0
+let seenRevision = 0
 let listReads: Map<string, int> = new Map()
 let clientsChanged = 0
 let terminalStreaks: Map<string, int> = new Map()
@@ -107,6 +110,7 @@ door function connections(): Conn[] {
 
 door function keepTools(name: string, defs: ToolDef[]) {
   toolDefs.set(name, defs)
+  toolRevision += 1
 }
 
 door function toolsOf(name: string): ToolDef[] {
@@ -893,11 +897,57 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
   noteListRead(key, clock.now())
 }
 
+function readChangedTools(names: string[]): int uses files, network, shell, clock, random, secrets, screen {
+  for (const name of names) refreshList(name, "tools")
+  return names.length
+}
+
+door function scheduleToolRead() uses files, network, shell, clock, random, secrets, screen {
+  if (toolRead < 0) {
+    const names = mcpActor.changedToolServers()
+    if (names.length > 0) toolRead = jobs.kept(spawn readChangedTools(names))
+  }
+}
+
+door function toolReadForJoin(beforeRequest: bool): int {
+  if (toolRead < 0 || (!beforeRequest && !jobs.ended(toolRead))) return -1
+  const held = toolRead
+  toolRead = -1
+  return held
+}
+
+door function joinToolRead(token: int) uses screen {
+  const read: Job<int> | null = jobs.taken(token)
+  if (read == null) return
+  try {
+    await read
+  } catch (e: Fault) {
+    screen.error(`${e.at}: ${e.what}`)
+  }
+}
+
+door function toolsRevised(): bool {
+  const revised = seenRevision != toolRevision
+  seenRevision = toolRevision
+  return revised
+}
+
+function updateToolLists(beforeRequest: bool): bool uses files, network, shell, clock, random, secrets, screen {
+  const token = toolReadForJoin(beforeRequest)
+  if (token >= 0) joinToolRead(token)
+  scheduleToolRead()
+  if (!beforeRequest) return false
+  const current = toolReadForJoin(true)
+  if (current >= 0) joinToolRead(current)
+  return toolsRevised()
+}
+
 function listWatch(): int uses files, network, shell, clock, random, secrets, screen {
   while (true) {
+    updateToolLists(false)
     let asked: string[] = []
     for (const n of mcpActor.drained()) {
-      const kind = n.kind == "notifications/tools/list_changed" ? "tools" : n.kind == "notifications/prompts/list_changed" ? "prompts" : n.kind == "notifications/resources/list_changed" ? "resources" : ""
+      const kind = n.kind == "notifications/prompts/list_changed" ? "prompts" : n.kind == "notifications/resources/list_changed" ? "resources" : ""
       if (kind != "" && !asked.includes(`${n.server}\t${kind}`)) {
         asked.push(`${n.server}\t${kind}`)
       } else if (n.kind == "notifications/progress") {

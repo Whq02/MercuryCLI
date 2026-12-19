@@ -9,7 +9,7 @@ type PlannedRequest = {
 
 function wireRequestOf(request: dialog.Request, model: string, road: anthropicClient.Road, rosterOwnerKey: string, offered: dialog.Request, disabled: bool): PlannedRequest uses shell, clock, files {
   const print = fingerprint.computeFingerprintFromMessages(request.history)
-  const rosterKey = toolEconomy.conversationRosterKey(rosterOwnerKey, request.history, model)
+  const rosterKey = request.toolRosterKey ?? toolEconomy.conversationRosterKey(rosterOwnerKey, request.history, model)
   const prefixKey = codeMode.codeModeInPrompt(request.systemPrompt) ? `${rosterKey}|code-mode` : rosterKey
   const turnOwning = modelEffort.isTurnOwningQuerySource(request.querySource ?? null)
   const attributionLine = road.kind == "claude" ? attributionHeader.getAttributionHeader(print, road.entrypoint, road.contract) : ""

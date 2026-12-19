@@ -76,7 +76,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const planned = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
       const tailed = operatorRules.tailed({ ...request, history: planned }, session.rules)
       const override = state.maxOutputTokensOverride
-      const bound = { ...tailed, tools: toolSchemaDelta.asFirstSent(request) }
+      const bound = { ...tailed, tools: toolSchemaDelta.asFirstSent(request), toolRosterKey: toolSchemaDelta.conversationKey(request) }
       const attached = turnAttachments.withFirstTurnContext(override == null ? bound : { ...bound, maxOutput: override })
       const restored = imageStore.readStoredImageRefsForRequest(attached.history)
       const images = requestImages.fitImagesToRequestCap(restored, request.model, `${processState.getSessionId()}:${request.seat ?? ""}`, requestImages.statedIn(request.history))
@@ -299,7 +299,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
   }
 }
 
-function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock, secrets {
+function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock, secrets, screen, network, random {
+  if (mcpClient.updateToolLists(true)) return tools.catalogue(request.model, "")
   const offered = request.tools.filter(t => t.name.startsWith("mcp__")).map(t => t.name)
   const current = MCPTool.tools().map(t => t.name)
   if (offered.length == current.length && current.every(name => offered.includes(name))) {

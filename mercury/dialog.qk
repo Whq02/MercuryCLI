@@ -82,6 +82,8 @@ type Turn = {
   sentOn?: string,
 }
 
+type ToolStep = { beforeReply: int, additions: Tool[], removals: string[], removalNotice?: string }
+
 type MessageEffortStep = { after: int, effort: string }
 
 type CacheControl = { type: string, ttl?: string }
@@ -113,6 +115,8 @@ type Request = {
   outputFormat?: string,
   effortSteps?: MessageEffortStep[],
   turnScope?: bool,
+  toolSteps?: ToolStep[],
+  toolRosterKey?: string,
   toolChoice?: string,
   pdfSupported?: bool,
   toolChoiceWire?: string,

@@ -58,6 +58,8 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
   const reminders = scoped.reminders
   let pending = 0
   const turns = normalizeAnthropicToolIds(scoped.turns)
+  const changes = r.toolSteps ?? []
+  let replies = 0
   for (let at = 0; at < turns.length; at += 1) {
     const turn = turns[at]
     if (turn.parts.length > 0) {
@@ -78,6 +80,14 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
       json.quote(reminders[pending].text, out)
       out.push("}]}")
       pending += 1
+    }
+    if (turn.role == "assistant" && turn.parts.length > 0) replies += 1
+    if (changes.length > 0 && turn.role == "user" && turn.parts.length > 0 && (at + 1 == turns.length || turns[at + 1].role == "assistant")) {
+      for (const change of changes) {
+        if (change.beforeReply == replies && !toolChange(r, change, out)) {
+          fail wirecore.fault("bad_request", "invalid input schema for a tool")
+        }
+      }
     }
     for (const step of steps) {
       if (step.after == at) {
@@ -172,6 +182,25 @@ function toolJson(r: dialog.Request, tool: dialog.Tool, mut out: string[]): bool
   out.push(tool.eager == true ? ",\"eager_input_streaming\":true" : "")
   out.push(r.deferral == "block" && tool.deferred == true ? ",\"defer_loading\":true" : "")
   out.push(tool.strict == true ? ",\"strict\":true}" : "}")
+  return true
+}
+
+function toolChange(r: dialog.Request, change: dialog.ToolStep, mut out: string[]): bool {
+  out.push(',{"role":"system","content":[')
+  let gap = ""
+  for (const name of change.removals) {
+    out.push(gap + '{"type":"tool_removal","tool":{"type":"tool_reference","name":')
+    json.quote(name, out)
+    out.push("}}")
+    gap = ","
+  }
+  for (const addition of change.additions) {
+    out.push(gap + '{"type":"tool_addition","tool":{"type":"tool_definition","definition":')
+    if (!toolJson(r, addition, out)) return false
+    out.push("}}")
+    gap = ","
+  }
+  out.push("]}")
   return true
 }
 

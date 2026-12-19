@@ -7,10 +7,21 @@ type Live = { channel: rpcChild.Channel, pending: Map<string, int>, max: int, fi
 type Notice = { server: string, kind: string, params: json.Value }
 
 let notices: Notice[] = []
+let changedTools: Set<string> = new Set()
 let gone: Map<string, string> = new Map()
 
 door function notice(n: Notice) {
-  notices.push(n)
+  if (n.kind == "notifications/tools/list_changed") {
+    changedTools.add(n.server)
+  } else {
+    notices.push(n)
+  }
+}
+
+door function changedToolServers(): string[] {
+  const servers = [...changedTools]
+  changedTools = new Set()
+  return servers
 }
 
 door function drained(): Notice[] {
