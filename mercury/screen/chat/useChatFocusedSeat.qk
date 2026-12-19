@@ -9,8 +9,19 @@ function getFocusedSeatLive(): seatLive.SessionLiveV1 {
   return id == "" ? seatLive.IDLE_LIVE : daemonConnector.sessionLive(id)
 }
 
+let bound = 0
+
 door function bind(): int uses files, shell, network, clock, random, screen, secrets {
-  return jobs.kept(spawn mirroring())
+  bound += 1
+  return jobs.kept(spawn mirroring(bound))
+}
+
+door function following(mine: int): bool {
+  return mine == bound
+}
+
+door function unbind() {
+  bound += 1
 }
 
 const PROJECTION_FOLDERS = ["session-facts/", "session-asks/", "session-tail/", "session-progress/"]
@@ -67,7 +78,7 @@ function seatViewed(id: string, viewing: string | null, was: SeatView): SeatView
   return { agent: viewing, file, stamp }
 }
 
-function mirroring(): int uses files, shell, network, clock, random, screen, secrets {
+function mirroring(mine: int): int uses files, shell, network, clock, random, screen, secrets {
   let watched = projectionsWatch()
   let moved = false
   let beatAt = 0
@@ -77,7 +88,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
   let launched = 0
   let launchedFor = ""
   let seat = NO_SEAT_VIEW
-  while (chat.alive()) {
+  while (chat.alive() && following(mine)) {
     const id = focusedConnector.focusedSessionId()
     if (id == "") {
       break
@@ -86,7 +97,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
     const wanted = chat.shownPermissionMode()
     if (wanted != null && wanted != chosen) {
       chosen = wanted
-      if (wanted != daemonConnector.permissionMode(id)) {
+      if (following(mine) && wanted != daemonConnector.permissionMode(id)) {
         dials.setPermissionMode(id, wanted, now)
       }
     }
@@ -151,6 +162,7 @@ function send(words: string, pastes: Map<int, configSchema.PastedContent>): conn
 }
 
 function left(now: int) uses files, shell, network, clock, random, screen {
+  unbind()
   const id = focusedConnector.focusedSessionId()
   if (id != "") {
     daemonConnector.detach(id, now)
