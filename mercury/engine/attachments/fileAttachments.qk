@@ -159,8 +159,9 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   let read = readCall.readCall(asked, seat, model, [], null, "mention")
   if (read.type == "image") {
     let captions = [attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)]
-    if (read.caption != "") {
-      captions.push(read.caption)
+    const caption = read.modelCaption ?? read.caption
+    if (caption != "") {
+      captions.push(caption)
     }
     const fields = wirecore.parse(json.stringify({ filename, displayPath: displayOf(seat, filename), content: { type: "image", file: { type: read.media, originalSize: read.originalSize } } }))
     return { type: "file", text: captions.join("\n\n"), fields, blocks: captions, picture: { media: read.media, data: read.base64 } }
@@ -173,7 +174,7 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
     read = cut != null && cut < lines.length ? { ...read, file: { ...read.file, content: lines.slice(0, cut).join("\n"), numLines: cut, reminder: "" } } : { ...read, file: { ...read.file, reminder: "" } }
   }
   const answered = readCall.answer(read)
-  let blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(attachmentNotes.toolReturned(namesRead.READ_TOOL_NAME, answered.text))]
+  let blocks = [attachmentText.reminder(attachmentNotes.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(attachmentNotes.toolReturned(namesRead.READ_TOOL_NAME, answered.modelText ?? answered.text))]
   let content = `{"type":${json.stringify(read.type)}}`
   if (read.type == "text") {
     const file = read.file
