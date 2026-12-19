@@ -187,7 +187,7 @@ function inStore<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (sto
 }
 
 function tellTheLead(words: string) uses clock {
-  commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(words)), priority: "next", isMeta: true }, clock.now())
+  commandQueue.enqueuePendingNotification({ value: text.wrapInSystemReminder(words), mode: "task-notification", priority: "next", isMeta: true }, clock.now())
 }
 
 function transaction<D, F>(route: leaseRoutes.StoreRoute, create: bool, change: (store: leaseDb.Store) => leaseDb.Store uses D fails F): int uses files, shell, clock, random, screen, D fails F | LeaseError {

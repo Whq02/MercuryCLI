@@ -7,7 +7,7 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   if (runnerRows.noticesAwaitOperator() && !live.inputClosed) {
     return null
   }
-  const pending = commandQueue.getCommandQueue().filter(cmd => cmd.value.kind == "notice" && cmd.agentId == null && cmd.origin != "outside-report")
+  const pending = commandQueue.getCommandQueue().filter(cmd => cmd.mode == "task-notification" && cmd.agentId == null && cmd.origin != "outside-report")
   if (pending.length == 0 && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardStore.leadWakeDue()) {
     settleAt = 0
     return null
@@ -16,20 +16,16 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0)) return null
   settleAt = 0
   let parts: dialog.Part[] = []
-  let notices: systemNotice.Notice[] = []
   for (const note of pending) {
-    const value = note.value
-    if (value.kind == "notice") notices.push(value)
     parts = parts.concat(attachmentDrain.queuedParts(note, now))
   }
   commandQueue.remove(pending, now)
   for (const note of noticed()) {
-    notices.push(note)
-    parts = parts.concat(attachmentDrain.queuedParts({ value: note, sentAt: now }, now))
+    parts = parts.concat(attachmentDrain.queuedParts({ mode: "task-notification", value: note.text, sentAt: now }, now))
   }
   if (parts.length == 0) return null
   queueRows()
-  return { id: "", kind: "notification", notices, parts, priority: "", at: now }
+  return { id: "", kind: "notification", text: "", parts, priority: "", at: now }
 }
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
@@ -99,20 +95,20 @@ function nextUp(): runnerPorts.Queued | null uses clock {
     const line = commandQueue.dequeueOperatorLine(clock.now())
     if (line != null) {
       let item = inputDoor.queuedWords(line)
-      if (line.value.mode == "prompt" && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
+      if (line.mode == "prompt" && line.localCommand != true && !commandQueue.isSlashCommand(line)) {
         let ids: string[] = item.id == "" ? [] : [item.id]
-        let inputs: json.Value[] = [entryCodec.value({ id: item.id, text: item.input.text })]
+        let inputs: json.Value[] = [entryCodec.value({ id: item.id, text: item.text })]
         for (let i = 1; i < words.length; i += 1) {
           const after = words[i]
-          if (after.value.mode != "prompt" || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
+          if (after.mode != "prompt" || after.localCommand == true || commandQueue.isSlashCommand(after) || after.workload != line.workload || after.isMeta != line.isMeta || (waiting.length > 0 && (after.sentAt ?? 0) > waiting[0].at)) break
           const taken = commandQueue.dequeueOperatorLine(clock.now())
           if (taken == null) break
           const joined = inputDoor.queuedWords(taken)
           if (joined.id != "") ids.push(joined.id)
-          item.input = operatorInput.joined(item.input, joined.input)
+          item.text += "\n" + joined.text
           if (item.parts.length == 1 && joined.parts.length == 1) {
-            inputs.push(entryCodec.value({ id: joined.id, text: joined.input.text }))
-            item.parts = [{ kind: "text", id: "", text: item.input.text, fields: entryCodec.value({ queuedInputs: entryCodec.list(inputs) }) }]
+            inputs.push(entryCodec.value({ id: joined.id, text: joined.text }))
+            item.parts = [{ kind: "text", id: "", text: item.text, fields: entryCodec.value({ queuedInputs: entryCodec.list(inputs) }) }]
           } else {
             item.parts = item.parts.concat(joined.parts)
           }
@@ -143,10 +139,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   }
   tellMcpNotices.tellSkippedProjectMcpServers(live.wire)
   tellMcpNotices.tellFailedMcpServers(live.wire)
-  const input = item.kind == "input" ? item.input : null
-  const line = input == null ? "" : operatorInput.line(input)
-  const ids = item.kind == "input" ? item.ids : null
-  runnerRows.began(turnId, live.selector, ids != null && ids.length > 0 ? ids : [input?.mode == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
+  runnerRows.began(turnId, live.selector, item.ids != null && item.ids.length > 0 ? item.ids : [item.kind == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
   if (!live.wire) {
     for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record)]) {
       warnAtBoot.warn(line)
@@ -184,17 +177,17 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
       runnerRows.noticed("warning", briefWarning, "", clock.now())
     }
   }
-  if (input?.mode == "prompt") {
+  if (item.kind == "prompt") {
     fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
   let asked = item.parts
-  if (item.kind == "summarize" || (input?.mode == "prompt" && line.startsWith("/"))) {
+  if (item.kind == "summarize" || (item.kind == "prompt" && item.text.startsWith("/"))) {
     let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
     chat.listen()
-    const answer = item.kind == "summarize" ? compactCommand.call(item.instructions, chatting, item.fromMessageId) : submitLine.commanded(chatting, line)
+    const answer = item.kind == "summarize" ? compactCommand.call(item.text, chatting, item.fromMessageId) : submitLine.commanded(chatting, item.text)
     const said = wrap.plain(chat.listened().join("\n")).trim()
     if (answer != "raw") {
-      runnerRows.commanded(item.kind == "summarize" ? "/compact" : line.split(" ")[0], said, clock.now())
+      runnerRows.commanded(item.kind == "summarize" ? "/compact" : item.text.split(" ")[0], said, clock.now())
       runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now(), crew.working())
       runnerPorts.landed()
       runnerModel.applyHeld()
@@ -206,11 +199,11 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
       asked = processSlashCommand.promptParts(chatting.prompted, [])
     }
   }
-  if (input != null) {
-    lineage.asked(line, clock.now())
+  if (item.kind != "notification") {
+    lineage.asked(item.text, clock.now())
   }
-  const id = input?.mode == "prompt" ? item.id : input?.mode == "bash" ? (item.id != "" ? item.id : uuid.randomUUID()) : ""
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, line, asked, id)
+  const id = item.kind == "prompt" ? item.id : item.kind == "shell" ? (item.id != "" ? item.id : uuid.randomUUID()) : ""
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.kind == "notification" ? "" : item.text, asked, id)
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   const cutWords = runnerPorts.cutWords()
@@ -220,7 +213,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     runnerRows.settled("failed", project.outcomeError(`The turn was cut: ${cutWords}`, "cut"), clock.now(), crew.working())
   } else if (status == 130 || runnerPorts.interrupted()) {
     runnerRows.settled("interrupted", null, clock.now(), crew.working())
-  } else if (status == 0 || input?.mode == "bash" && ran != null) {
+  } else if (status == 0 || item.kind == "shell" && ran != null) {
     runnerRows.settled("completed", null, clock.now(), crew.working())
   } else {
     runnerRows.settled("failed", project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
