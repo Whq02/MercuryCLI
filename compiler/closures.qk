@@ -402,40 +402,20 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.func(p, ARROW + String(id))
     } else {
       ilist.load(p, ast.home(t, held[i - 1]))
-      if (!shared(t, held[i - 1])) {
-        if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
+      const decl = held[i - 1]
+      if (!shared(t, decl) || t.cells.get(decl) == id) {
+        if (shared(t, decl) || t.nodes[decl].tag == tag.MUT_PARAM) {
           ilist.read(p)
         }
-        holds.lent(p, t.nodes[held[i - 1]].ty)
+        holds.lent(p, t.nodes[decl].ty)
       }
     }
     ilist.put(p)
   }
 }
 
-function framed(t: schema.Tree, b: schema.Table, decl: int): bool {
-  const kind = t.nodes[decl].tag
-  if (kind != tag.LET_DECL && kind != tag.CONST_DECL) {
-    return false
-  }
-  const file = syntax.unit(t, t.nodes[decl].tok)
-  const from = t.nodes[decl].tok >> 3
-  const to = file + 1 < t.starts.length ? t.starts[file + 1] : 0x7fffffffffff
-  for (const arrow of t.arrows) {
-    const at = t.nodes[arrow].tok >> 3
-    if (at > from && at < to && !t.called.has(arrow) && !t.nodes[arrow].target.startsWith("#")) {
-      for (const each of captures(t, b, arrow)) {
-        if (each == decl) {
-          return false
-        }
-      }
-    }
-  }
-  return true
-}
-
-function cell(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  if (framed(t, b, id)) {
+function cell(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (t.cells.has(id)) {
     const box = ilist.temp(p)
     emitwrite.bind(t, p, t.nodes[id].kids[1], box, t.nodes[id].ty)
     ilist.address(p, box)
@@ -469,17 +449,17 @@ function wrap(t: schema.Tree, mut p: schema.Piece, param: int) {
   ilist.save(p, ast.home(t, param))
 }
 
-function renew(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+function renew(t: schema.Tree, mut p: schema.Piece, id: int) {
   if (id < 0) {
     return
   }
   const kind = t.nodes[id].tag
   if (kind == tag.BLOCK) {
     for (const item of t.nodes[id].kids) {
-      renew(t, b, p, item)
+      renew(t, p, item)
     }
   }
-  if ((kind != tag.LET_DECL && kind != tag.CONST_DECL) || !shared(t, id) || framed(t, b, id)) {
+  if ((kind != tag.LET_DECL && kind != tag.CONST_DECL) || !shared(t, id) || t.cells.has(id)) {
     return
   }
   ilist.heap(p)
@@ -545,8 +525,9 @@ function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mu
       let keys: int[] = [layout.CODE_KEY]
       let heap: bool[] = [false]
       for (const decl of held) {
-        keys.push(!shared(t, decl) ? decl : typekey.heap(t.nodes[decl].ty) ? layout.CELL_KEY : layout.WORD_KEY)
-        heap.push(!shared(t, decl) && typekey.heap(t.nodes[decl].ty))
+        const field = !shared(t, decl) || t.cells.get(decl) == id
+        keys.push(field ? decl : typekey.heap(t.nodes[decl].ty) ? layout.CELL_KEY : layout.WORD_KEY)
+        heap.push(field && typekey.heap(t.nodes[decl].ty))
       }
       shapes.push({ id: id, keys: keys, heap: heap })
       functions.push(entry(t, b, id, held))
@@ -572,7 +553,12 @@ function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Pi
   ilist.save(p, env)
   for (let i = 0; i < held.length; i += 1) {
     ilist.load(p, env)
-    emitexpr.raw(p, layout.FIELDS + 8 + 8 * i)
+    const offset = layout.FIELDS + 8 + 8 * i
+    if (t.cells.get(held[i]) == id) {
+      copies.apply(p, "+", offset)
+    } else {
+      emitexpr.raw(p, offset)
+    }
     if (t.nodes[held[i]].tag == tag.MUT_PARAM && !shared(t, held[i])) {
       const cell = ilist.temp(p)
       ilist.save(p, cell)

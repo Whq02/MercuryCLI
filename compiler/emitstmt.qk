@@ -24,7 +24,7 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
       if (closures.shared(t, id)) {
-        closures.cell(t, b, p, id)
+        closures.cell(t, p, id)
       } else if (lends.looks(t, b, p, id)) {
         ilist.save(p, ast.home(t, id))
       } else {
