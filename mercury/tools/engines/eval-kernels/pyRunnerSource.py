@@ -20,6 +20,7 @@ _PROTO = _open_protocol()
 _PROTO_LOCK = threading.Lock()
 _TOKEN = [None]
 _CWD = [None]
+_KERNEL_HOMES = []
 _CURRENT_CELL = [None]
 _INTERRUPT_CELL = [None]
 _EXEC_COUNT = [0]
@@ -49,7 +50,7 @@ def _check_floor_path(raw_path, writing=False):
             cands.append(n)
     dot_home = "." + "mercury"
     homes = []
-    for h in (os.environ.get("MERCURY_CONFIG_DIR"), os.environ.get("MERCURY_HOME"), os.path.expanduser("~/" + dot_home)):
+    for h in (*_KERNEL_HOMES, os.environ.get("MERCURY_CONFIG_DIR"), os.environ.get("MERCURY_HOME"), os.path.expanduser("~/" + dot_home)):
         if h:
             for form in (str(h), os.path.realpath(h)):
                 nf = form.replace("\\", "/").rstrip("/").lower()
@@ -160,6 +161,7 @@ def _take_line(raw):
     if t == "hello":
         _TOKEN[0] = msg.get("token")
         _CWD[0] = msg.get("cwd")
+        _KERNEL_HOMES[:] = msg.get("homes", [])
         _QUEUE.put(msg)
     elif t == "exec":
         _QUEUE.put(msg)

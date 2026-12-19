@@ -8,6 +8,7 @@ import { inspect } from 'node:util'
 
 const proto = createConnection(Number(process.argv.splice(2, 2)[1]), '127.0.0.1')
 let token = null
+let kernelHomes = []
 let currentCell = null
 const cjsFs = createRequire(import.meta.url)('node:fs')
 const origRealpath = cjsFs.realpathSync.bind(cjsFs)
@@ -21,7 +22,7 @@ function checkFloorPath(rawPath, writing) {
     try { forms.add(joinPath(origRealpath(dirnamePath(abs)), basenamePath(abs)).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()) } catch {}
   }
   const dotHome = '.' + 'mercury'
-  const homes = [process.env.MERCURY_CONFIG_DIR, process.env.MERCURY_HOME, joinPath(process.env.HOME || osHomedir(), dotHome)].filter(Boolean).flatMap(h => {
+  const homes = [...kernelHomes, process.env.MERCURY_CONFIG_DIR, process.env.MERCURY_HOME, joinPath(process.env.HOME || osHomedir(), dotHome)].filter(Boolean).flatMap(h => {
     const out = [String(h).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()]
     try { out.push(origRealpath(h).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()) } catch {}
     return out
@@ -411,6 +412,7 @@ async function pump() {
     const msg = queue.shift()
     if (msg.t === 'hello') {
       token = msg.token
+      kernelHomes = msg.homes || []
       if (msg.cwd) {
         try { process.chdir(msg.cwd) } catch {}
       }
