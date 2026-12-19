@@ -1,5 +1,7 @@
 const SEARCH_RATE: searchPacing.SearchRatePolicy = { intervalMs: 3000, why: "Space searches apart and move on during a cooldown." }
 
+const READY = "#search a[href] h3, #rso a[href] h3, #captcha-form, #topstuff .card-section, form[action*=sorry]"
+
 const RESULTS = `function results() {
   if (location.hostname !== 'www.google.com' || location.pathname !== '/search') return { refused: true };
   const root = document.querySelector('#rso') || document.querySelector('#search');
@@ -7,7 +9,7 @@ const RESULTS = `function results() {
   const hits = [];
   for (const heading of root.querySelectorAll('a[href] h3')) {
     const link = heading.closest('a[href]');
-    if (!heading.getClientRects().length || link.closest('[aria-hidden="true"], [data-text-ad], [data-google-av-adk], #tads, #tadsb, nav, header, footer, aside, [role="dialog"]')) continue;
+    if (!heading.getClientRects().length || link.closest('[data-text-ad], [data-google-av-adk], #tads, #tadsb, nav, header, footer, aside, [role="dialog"]')) continue;
     let url = new URL(link.href);
     if (url.hostname === location.hostname && url.pathname === '/url') {
       const dest = url.searchParams.get('q') || url.searchParams.get('url');
@@ -42,6 +44,7 @@ function readResults(mut w: sessionShapes.World, request: searchContract.SearchR
     return searchContract.searchFailure("network", "google", session.state)
   }
   const url = searchContract.withQuery("https://www.google.com/search", [["q", searchContract.operatorSearchQuery(request)], ["hl", "en"]])
+  const until = clock.now() + duckduckgo.REQUEST_TIMEOUT_MS
   const response = sessionNavigation.firstNavigation(w, tab, url, "domcontentloaded", duckduckgo.REQUEST_TIMEOUT_MS)
   if (response != null && response.status >= 400) {
     if (response.status == 403 || response.status == 429 || response.status == 503) {
@@ -54,7 +57,10 @@ function readResults(mut w: sessionShapes.World, request: searchContract.SearchR
     return searchContract.searchFailure("network", "google", "the results page closed")
   }
   const frame = cdpPage.mainFrame(w, at.h, at.p)
-  const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", RESULTS, [], true, clock.now() + 3000)
+  cdpQuery.waitForSelector(w, at.h, at.target, frame, READY, "attached", until - clock.now()) catch (e: cdpQuery.WaitTimeout) {
+    return searchContract.searchFailure("network", "google", "the results did not load")
+  }
+  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", RESULTS, [], true, clock.now() + 3000)
   const data = cdp.field(got, "value")
   if (cdp.flag(data, "refused")) {
     return refused()
