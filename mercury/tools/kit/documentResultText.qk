@@ -1,0 +1,131 @@
+function bibtexExpectedAt(at: int, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_EXPECTED_AT, [["at", `${at}`]], model) }
+
+function bibtexExpectedName(at: int, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_EXPECTED_NAME, [["at", `${at}`]], model) }
+
+function bibtexFieldNeedsComma(key: string, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_FIELD_NEEDS_COMMA, [["key", key]], model) }
+
+function bibtexFieldNeedsEquals(key: string, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_FIELD_NEEDS_EQUALS, [["key", key]], model) }
+
+function bibtexMissingCrossref(id: string, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_MISSING_CROSSREF, [["id", id]], model) }
+
+function bibtexNeedsFields(id: string, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_NEEDS_FIELDS, [["id", id]], model) }
+
+function bibtexNoTitle(id: string, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_NO_TITLE, [["id", id]], model) }
+
+function bibtexUnclosedEntry(id: string, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_UNCLOSED_ENTRY, [["id", id]], model) }
+
+function bibtexUnknownString(name: string, model?: bool): string { return resultText.render(documentResultWords.BIBTEX_UNKNOWN_STRING, [["name", name]], model) }
+
+function citeDuplicate(id: string, model?: bool): string { return resultText.render(documentResultWords.CITE_DUPLICATE, [["id", id]], model) }
+
+function crossrefNoTitle(doi: string, model?: bool): string { return resultText.render(documentResultWords.CROSSREF_NO_TITLE, [["doi", doi]], model) }
+
+function crossrefStatus(status: int, doi: string, retry: string, model?: bool): string { return resultText.render(documentResultWords.CROSSREF_STATUS, [["status", `${status}`], ["doi", doi]], model) + (retry == "" ? "" : resultText.render(documentResultWords.CROSSREF_RETRY, [["retry", retry]], model)) }
+
+function documentContentsOverLimit(path: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_CONTENTS_OVER_LIMIT, [["path", path]], model) }
+
+function documentEntryOverLimit(path: string, name: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_ENTRY_OVER_LIMIT, [["path", path], ["name", name]], model) }
+
+function documentInvalidDoi(raw: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_INVALID_DOI, [["raw", raw]], model) }
+
+function documentNeedsSha(path: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_NEEDS_SHA, [["path", path]], model) }
+
+function documentNotRegular(path: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_NOT_REGULAR, [["path", path]], model) }
+
+function documentNotRegularOutput(path: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_NOT_REGULAR_OUTPUT, [["path", path]], model) }
+
+function documentOutputChanged(path: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_OUTPUT_CHANGED, [["path", path]], model) }
+
+function documentOverLimitShort(path: string, mib: int, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_OVER_LIMIT_SHORT, [["path", path], ["mib", `${mib}`]], model) }
+
+function documentOverSizeLimit(path: string, mib: int, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_OVER_SIZE_LIMIT, [["path", path], ["mib", `${mib}`]], model) }
+
+function documentPathChanged(path: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_PATH_CHANGED, [["path", path]], model) }
+
+function documentReadBackDiffers(path: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_READ_BACK_DIFFERS, [["path", path]], model) }
+
+function documentRequiresSource(op: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_REQUIRES_SOURCE, [["op", op]], model) }
+
+function documentRollbackIncomplete(paths: string, why: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_ROLLBACK_INCOMPLETE, [["paths", paths], ["why", why]], model) }
+
+function documentTruncatedZip(path: string, model?: bool): string { return resultText.render(documentResultWords.DOCUMENT_TRUNCATED_ZIP, [["path", path]], model) }
+
+function interrupted(tool: string, model?: bool): string { return resultText.render(documentResultWords.INTERRUPTED, [["tool", tool]], model) }
+
+function worker(key: string, slots: resultText.Slots): resultText.Pair | null {
+  switch (key) {
+    case "INPUT_CLOSED": return documentResultWords.INPUT_CLOSED
+    case "CSV_QUOTE": return documentResultWords.CSV_QUOTE
+    case "CSV_OPEN": return documentResultWords.CSV_OPEN
+    case "DOC_LIMIT": return documentResultWords.DOC_LIMIT
+    case "BAD_ENTRY": return resultText.format(documentResultWords.BAD_ENTRY, slots)
+    case "DOC_TEXT_LIMIT": return documentResultWords.DOC_TEXT_LIMIT
+    case "XML_DECLARATION": return documentResultWords.XML_DECLARATION
+    case "XML_INVALID": return resultText.format(documentResultWords.XML_INVALID, slots)
+    case "DOC_ENTRY": return resultText.format(documentResultWords.DOC_ENTRY, slots)
+    case "SLIDE_RELATION": return documentResultWords.SLIDE_RELATION
+    case "SLIDE_MISSING": return documentResultWords.SLIDE_MISSING
+    case "PICTURE_TYPE": return resultText.format(documentResultWords.PICTURE_TYPE, slots)
+    case "FOOTNOTE": return resultText.format(documentResultWords.FOOTNOTE, slots)
+    case "TEMPLATE": return documentResultWords.TEMPLATE
+    case "MARGINS": return documentResultWords.MARGINS
+    case "FONT": return documentResultWords.FONT
+    case "CREATE_OUTPUT": return documentResultWords.CREATE_OUTPUT
+    case "OUTPUT_FORMAT": return resultText.format(documentResultWords.OUTPUT_FORMAT, slots)
+    case "BAD_RANGE": return resultText.format(documentResultWords.BAD_RANGE, slots)
+    case "PAGE_RANGE": return resultText.format(documentResultWords.PAGE_RANGE, slots)
+    case "MERGE_FILES": return documentResultWords.MERGE_FILES
+    case "PDF_SOURCE": return documentResultWords.PDF_SOURCE
+    case "SPLIT_FILES": return documentResultWords.SPLIT_FILES
+    case "PDF_FONTS": return documentResultWords.PDF_FONTS
+    case "PDF_IMAGES": return documentResultWords.PDF_IMAGES
+    case "SOURCE_FORMAT": return resultText.format(documentResultWords.SOURCE_FORMAT, slots)
+    case "CONVERTER": return resultText.format(documentResultWords.CONVERTER, slots)
+    case "EXTERNAL": return documentResultWords.EXTERNAL
+    case "PROGRAM_FAILED": return resultText.format(documentResultWords.PROGRAM_FAILED, slots)
+    case "DOCX_BODY": return documentResultWords.DOCX_BODY
+    case "CONVERT_FILES": return documentResultWords.CONVERT_FILES
+    case "APPEND_FILES": return documentResultWords.APPEND_FILES
+    case "SHEET_SELECT": return resultText.format(documentResultWords.SHEET_SELECT, slots)
+    case "SHEET_MISSING": return resultText.format(documentResultWords.SHEET_MISSING, slots)
+    case "INSPECT_FILE": return documentResultWords.INSPECT_FILE
+    case "INSPECT_FORMAT": return resultText.format(documentResultWords.INSPECT_FORMAT, slots)
+  }
+  return null
+}
+
+function copy(data: Map<string, json.Value>): Map<string, json.Value> {
+  let result: Map<string, json.Value> = new Map()
+  for (const [k, value] of data) result.set(k, value)
+  return result
+}
+
+function warning(id: string): resultText.Pair | null {
+  switch (id) {
+    case "PDF_LAYOUT": return documentResultWords.PDF_LAYOUT
+    case "SLIDE_LAYOUT": return documentResultWords.SLIDE_LAYOUT
+    case "DOCX_LAYOUT": return documentResultWords.DOCX_LAYOUT
+  }
+  return null
+}
+
+function withWarning(detail: json.Value, text: string): json.Value {
+  if (detail == null || detail.kind != "map") return detail
+  let data = copy(detail.map)
+  const rest = data.get("warnings") ?? null
+  let warnings: json.Value[] = [text]
+  if (rest != null && rest.kind == "list") warnings = warnings.concat(rest.list)
+  data.set("warnings", { kind: "list", list: warnings })
+  return { kind: "map", map: data }
+}
+
+function reply(data: Map<string, json.Value>, modelDetail: json.Value): string | null {
+  if (modelDetail == null) return null
+  let shown = copy(data)
+  shown.set("detail", modelDetail)
+  return json.stringify({ kind: "map", map: shown }, null, 2)
+}
+
+function inputError(e: documentSchema.DocumentError): resultText.Pair {
+  return { today: resultText.fill(documentResultWords.INPUT_ERROR.today, [["message", e.message]]), text: resultText.fill(documentResultWords.INPUT_ERROR.text, [["message", e.modelMessage ?? e.message]]) }
+}

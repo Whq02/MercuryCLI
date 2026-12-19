@@ -4,7 +4,7 @@ function printDocument(html: string, input: documentSchema.Input, seat: string):
   }
   if (!flagRegistry.flagEnabled("MERCURY_BROWSER")) {
     if (input.renderer == "browser") {
-      fail documentSchema.DocumentError { message: prompts.DOCUMENT_BROWSER_DISABLED }
+      fail documentSchema.DocumentError { message: documentResultWords.DOCUMENT_BROWSER_DISABLED.today, modelMessage: documentResultWords.DOCUMENT_BROWSER_DISABLED.text }
     }
     return null
   }
@@ -42,12 +42,12 @@ function printDocument(html: string, input: documentSchema.Input, seat: string):
     fail documentSchema.DocumentError { message: e.message }
   } catch (e: cdp.Halted) {
     sessionLaunch.closeBrowserSession(w)
-    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PRINT_HALTED }
+    fail documentSchema.DocumentError { message: documentResultWords.DOCUMENT_PRINT_HALTED.today, modelMessage: documentResultWords.DOCUMENT_PRINT_HALTED.text }
   } catch (e: cdpPage.Detached) {
     sessionLaunch.closeBrowserSession(w)
     fail documentSchema.DocumentError { message: e.message }
   } catch (e: cdpPage.NavigationTimeout) {
     sessionLaunch.closeBrowserSession(w)
-    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PRINT_TIMEOUT }
+    fail documentSchema.DocumentError { message: documentResultWords.DOCUMENT_PRINT_TIMEOUT.today, modelMessage: documentResultWords.DOCUMENT_PRINT_TIMEOUT.text }
   }
 }

@@ -6,11 +6,19 @@ import { execFile } from 'node:child_process'
 import * as engines from './engines.bundle.mjs'
 const { strFromU8, strToU8, zipSync, marked } = engines
 
+class DocumentIssue extends Error {
+  constructor(issue, ...slots) {
+    super(issue)
+    this.issue = issue
+    this.slots = slots.map(([name, value]) => ({name, value}))
+  }
+}
+
 function receive() {
   const one = Buffer.alloc(1)
   let length = ''
   while (true) {
-    if (readSync(0,one,0,1,null) !== 1) throw new Error('Document input closed')
+    if (readSync(0,one,0,1,null) !== 1) throw new DocumentIssue('INPUT_CLOSED')
     if (one[0] === 10) break
     length += String.fromCharCode(one[0])
   }
@@ -18,7 +26,7 @@ function receive() {
   const bytes = Buffer.alloc(Number(length))
   for (let n = 0; n < bytes.length;) {
     const got = readSync(0,bytes,n,bytes.length-n,null)
-    if (!got) throw new Error('Document input closed')
+    if (!got) throw new DocumentIssue('INPUT_CLOSED')
     n += got
   }
   return bytes
@@ -75,11 +83,11 @@ function parseCsv(csv) {
             }
         } else if (c === '"' && field === '' && !closed) quoted = true;
         else {
-            if (closed || c === '"') throw new Error('Malformed CSV quotation');
+            if (closed || c === '"') throw new DocumentIssue('CSV_QUOTE');
             field += c;
         }
     }
-    if (quoted) throw new Error('Unclosed CSV quotation');
+    if (quoted) throw new DocumentIssue('CSV_OPEN');
     if (field !== '' || row.length || closed || csv.endsWith(',')) {
         row.push(field);
         rows.push(row);
@@ -251,15 +259,15 @@ function elements(node, namespace, name) {
     return Array.from(node.getElementsByTagNameNS(namespace, name));
 }
 function readEntries(bytes) {
-    if (bytes.byteLength > RICH_CONTAINER_MAX_BYTES) throw new Error('Document exceeds the 16 MiB container limit.');
+    if (bytes.byteLength > RICH_CONTAINER_MAX_BYTES) throw new DocumentIssue('DOC_LIMIT');
     const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const entries = Object.create(null);
     let total = 0;
     for (const entry of readZipEntries(buffer)){
         const name = entry.name;
-        if (name.startsWith('/') || name.split(/[\\/]/).includes('..')) throw new Error(`Invalid document archive entry: ${name}`);
+        if (name.startsWith('/') || name.split(/[\\/]/).includes('..')) throw new DocumentIssue('BAD_ENTRY', ['name', String(name)]);
         total += entry.uncompressedSize;
-        if (total > RICH_CONTAINER_MAX_BYTES) throw new Error('Document contents exceed the 16 MiB extraction limit.');
+        if (total > RICH_CONTAINER_MAX_BYTES) throw new DocumentIssue('DOC_TEXT_LIMIT');
         entries[name] = extractZipEntryBuffer(buffer, entry);
     }
     return entries;
@@ -268,7 +276,7 @@ async function openDocumentArchive(bytes) {
     const entries = readEntries(bytes);
     const { DOMParser, XMLSerializer } = await engines.xml();
     function parseXml(xml) {
-        if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('Document XML must not contain a document type or entity declaration');
+        if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new DocumentIssue('XML_DECLARATION');
         const errors = [];
         const doc = new DOMParser({
             errorHandler: {
@@ -277,12 +285,12 @@ async function openDocumentArchive(bytes) {
                 fatalError: (message)=>errors.push(message)
             }
         }).parseFromString(xml, 'application/xml');
-        if (errors.length) throw new Error(`Invalid document XML: ${errors.join('; ')}`);
+        if (errors.length) throw new DocumentIssue('XML_INVALID', ['errors', String(errors.join('; '))]);
         return doc;
     }
     function xmlPart(name) {
         const bytes = entries[name];
-        if (!bytes) throw new Error(`Document archive lacks ${name}`);
+        if (!bytes) throw new DocumentIssue('DOC_ENTRY', ['name', String(name)]);
         return parseXml(strFromU8(bytes));
     }
     function setXmlPart(name, doc) {
@@ -311,9 +319,9 @@ async function openDocumentArchive(bytes) {
         }));
         return elements(presentation, SLIDE_NS, 'sldId').map((slide)=>{
             const relation = map.get(slide.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
-            if (!relation || relation.getAttribute('TargetMode') === 'External') throw new Error('Invalid presentation slide relationship');
+            if (!relation || relation.getAttribute('TargetMode') === 'External') throw new DocumentIssue('SLIDE_RELATION');
             const path = posix.normalize(posix.join('ppt', relation.getAttribute('Target') ?? ''));
-            if (!entries[path] || !path.startsWith('ppt/')) throw new Error('Presentation slide is absent or outside its package');
+            if (!entries[path] || !path.startsWith('ppt/')) throw new DocumentIssue('SLIDE_MISSING');
             return path;
         });
     }
@@ -346,7 +354,7 @@ async function loadImages(blocks, io) {
             26,
             10
         ])) ? 'png' : bytes[0] === 255 && bytes[1] === 216 ? 'jpg' : null;
-        if (!type) throw new Error(`Document image must be PNG or JPEG: ${b.path}`);
+        if (!type) throw new DocumentIssue('PICTURE_TYPE', ['path', String(b.path)]);
         images.set(b.path, {
             bytes,
             type
@@ -412,7 +420,7 @@ async function buildDocxBody(blocks, io) {
     }
     const footnotes = {};
     for (const b of blocks)if (b.kind === 'footnote') {
-        if (notes.has(b.id)) throw new Error(`Duplicate footnote: ${b.id}`);
+        if (notes.has(b.id)) throw new DocumentIssue('FOOTNOTE', ['id', String(b.id)]);
         const id = notes.size + 1;
         notes.set(b.id, id);
         footnotes[id] = {
@@ -482,7 +490,7 @@ async function buildDocxBody(blocks, io) {
 async function createDocx(input, blocks, io) {
     const { Document, Footer, Header, Packer, PageNumber, Paragraph, PatchType, TextRun, patchDocument } = await engines.docx();
     if (input.template) {
-        if (blocks.length || input.header || input.footer || input.titlePage) throw new Error('Template creation uses replacements; append a section in a separate call');
+        if (blocks.length || input.header || input.footer || input.titlePage) throw new DocumentIssue('TEMPLATE');
         const patches = Object.fromEntries(Object.entries(input.replacements ?? {}).map(([key, text])=>[
                 key,
                 {
@@ -599,7 +607,7 @@ async function plainPdf(input, blocks, io) {
         841.89
     ];
     const margin = input.margin ?? 54;
-    if (margin * 2 >= width - 40 || margin * 2 >= height - 40) throw new Error('Page margins leave no content area');
+    if (margin * 2 >= width - 40 || margin * 2 >= height - 40) throw new DocumentIssue('MARGINS');
     let page = pdf.addPage([
         width,
         height
@@ -616,7 +624,7 @@ async function plainPdf(input, blocks, io) {
         try {
             lines = wrap(plainInline(text), font, size, width - margin * 2);
         } catch  {
-            throw new Error('The plain PDF font cannot encode this text; use renderer:"browser" with a provisioned browser');
+            throw new DocumentIssue('FONT');
         }
         for (const row of lines){
             if (y - size * 1.5 < margin) next();
@@ -677,7 +685,7 @@ async function plainPdf(input, blocks, io) {
     return pdf.save();
 }
 async function createDocument(input, io) {
-    if (!input.output) throw new Error('create requires output');
+    if (!input.output) throw new DocumentIssue('CREATE_OUTPUT');
     const output = documentPath(input.output), format = extname(output).toLowerCase();
     const blocks = contentBlocks(input);
     let bytes, road;
@@ -873,7 +881,7 @@ async function createDocument(input, io) {
             outputType: 'uint8array'
         });
         road = 'pptxgenjs';
-    } else throw new Error(`Unsupported Document output format: ${format}`);
+    } else throw new DocumentIssue('OUTPUT_FORMAT', ['format', String(format)]);
     return {
         road,
         files: [
@@ -941,9 +949,9 @@ function selectedPages(ranges, count) {
     const out = [];
     for (const part of ranges.split(',')){
         const match = /^\s*(\d+)(?:\s*-\s*(\d+))?\s*$/.exec(part);
-        if (!match) throw new Error(`Invalid page range: ${part}`);
+        if (!match) throw new DocumentIssue('BAD_RANGE', ['part', String(part)]);
         const start = Number(match[1]), end = Number(match[2] ?? match[1]);
-        if (start < 1 || end > count || end < start) throw new Error(`Page range ${part} is outside 1-${count}`);
+        if (start < 1 || end > count || end < start) throw new DocumentIssue('PAGE_RANGE', ['part', String(part)], ['count', String(count)]);
         for(let n = start; n <= end; n++)out.push(n - 1);
     }
     return out;
@@ -957,7 +965,7 @@ function pdfMetadata(pdf, input) {
 async function handlePdf(input, io) {
     const { PDFDocument, degrees } = await engines.pdf();
     if (input.op === 'merge') {
-        if (!input.sources?.length || !input.output) throw new Error('merge requires sources and output');
+        if (!input.sources?.length || !input.output) throw new DocumentIssue('MERGE_FILES');
         const merged = await PDFDocument.create();
         for (const source of input.sources){
             io.signal.throwIfAborted();
@@ -975,7 +983,7 @@ async function handlePdf(input, io) {
             ]
         };
     }
-    if (!input.source) throw new Error('PDF page operations require source');
+    if (!input.source) throw new DocumentIssue('PDF_SOURCE');
     const original = await PDFDocument.load(await io.read(input.source));
     const parts = input.op === 'split' ? input.parts : input.output ? [
         {
@@ -983,7 +991,7 @@ async function handlePdf(input, io) {
             output: input.output
         }
     ] : undefined;
-    if (!parts?.length) throw new Error('split requires parts with pages and output');
+    if (!parts?.length) throw new DocumentIssue('SPLIT_FILES');
     const files = [];
     for (const part of parts){
         io.signal.throwIfAborted();
@@ -1033,12 +1041,12 @@ async function sourceBlocks(source, bytes, io) {
     const ext = extname(source).toLowerCase();
     if (ext === '.pdf') {
         const document = await parsePdfText(bytes);
-        if (document.pages.some((p)=>p.hasTextLayer && !p.text.trim())) throw new Error('PDF text uses unsupported fonts; the PDF text reader is required for this conversion');
-        if (document.pages.some((p)=>!p.hasTextLayer && p.hasImages)) throw new Error('PDF contains image-only pages; read those pages with OCR before converting their text');
+        if (document.pages.some((p)=>p.hasTextLayer && !p.text.trim())) throw new DocumentIssue('PDF_FONTS');
+        if (document.pages.some((p)=>!p.hasTextLayer && p.hasImages)) throw new DocumentIssue('PDF_IMAGES');
         return {
             road: pdfTextRoad,
             warnings: [
-                'PDF page layout, fonts and images are not preserved in text conversion.'
+                { warning: 'PDF_LAYOUT' }
             ],
             blocks: document.pages.flatMap((p, i)=>[
                     ...i ? [
@@ -1059,7 +1067,7 @@ async function sourceBlocks(source, bytes, io) {
         return {
             road: 'OOXML slide text',
             warnings: [
-                'Slide text is reflowed; use LibreOffice to preserve slide layout'
+                { warning: 'SLIDE_LAYOUT' }
             ],
             blocks: slideNames.flatMap((name, i)=>[
                     ...i ? [
@@ -1085,7 +1093,7 @@ async function sourceBlocks(source, bytes, io) {
         markdown = await htmlMarkdown(converted.value);
         road = 'mammoth';
         warnings = [
-            'DOCX page layout and document styles are not preserved.',
+            { warning: 'DOCX_LAYOUT' },
             ...converted.messages.map((m)=>m.message)
         ];
     } else if (ext === '.html' || ext === '.htm') {
@@ -1094,7 +1102,7 @@ async function sourceBlocks(source, bytes, io) {
     } else if (ext === '.md' || ext === '.markdown') {
         markdown = bytes.toString('utf8');
         road = 'marked';
-    } else throw new Error(`Unsupported source format: ${ext}`);
+    } else throw new DocumentIssue('SOURCE_FORMAT', ['ext', String(ext)]);
     const blocks = markdownBlocks(markdown).map((b)=>{
         if (b.kind !== 'image' || /^data:/i.test(b.path)) return b;
         if (/^[a-z][a-z0-9+.-]*:/i.test(b.path)) documentPath(b.path);
@@ -1130,12 +1138,12 @@ async function externalConvert(input, bytes, io) {
     ].includes(to) && choice !== 'libreoffice';
     const binary = office ? soffice : pandocRoute ? pandoc : null;
     if (!binary) {
-        if (choice !== 'auto') throw new Error(`${choice} is unavailable for ${from} to ${to}`);
+        if (choice !== 'auto') throw new DocumentIssue('CONVERTER', ['choice', String(choice)], ['from', String(from)], ['to', String(to)]);
         return null;
     }
     const archive = await openDocumentArchive(bytes);
     if (!archive.safeForOffice()) {
-        if (choice !== 'auto') throw new Error('External converters require documents without external relationships, embedded programs or linked fields');
+        if (choice !== 'auto') throw new DocumentIssue('EXTERNAL');
         return null;
     }
     if (pandocRoute && to === 'md' && Object.keys(archive.entries).some((name)=>name.startsWith('word/media/'))) return null;
@@ -1182,7 +1190,7 @@ async function externalConvert(input, bytes, io) {
                 XDG_CONFIG_HOME: dir
             }
         });
-        if (result.code !== 0) throw new Error(`${office ? 'LibreOffice' : 'pandoc'} exited ${result.code}: ${result.stderr || result.error}`);
+        if (result.code !== 0) throw new DocumentIssue('PROGRAM_FAILED', ['program', String(office ? 'LibreOffice' : 'pandoc')], ['code', String(result.code)], ['error', String(result.stderr || result.error)]);
         return {
             road: office ? 'LibreOffice' : 'pandoc',
             files: [
@@ -1203,7 +1211,7 @@ async function appendDocx(input, bytes, io) {
     const archive = await openDocumentArchive(bytes);
     const doc = archive.xmlPart('word/document.xml');
     const body = elements(doc, WORD_NS, 'body')[0];
-    if (!body) throw new Error('DOCX has no document body');
+    if (!body) throw new DocumentIssue('DOCX_BODY');
     const key = `append_${randomUUID().replaceAll('-', '')}`;
     const paragraph = doc.createElementNS(WORD_NS, 'w:p'), run = doc.createElementNS(WORD_NS, 'w:r'), text = doc.createElementNS(WORD_NS, 'w:t');
     text.textContent = `{{${key}}}`;
@@ -1241,20 +1249,20 @@ async function appendDocx(input, bytes, io) {
     };
 }
 async function convertDocument(input, io) {
-    if (!input.source || !input.output) throw new Error('convert requires source and output');
+    if (!input.source || !input.output) throw new DocumentIssue('CONVERT_FILES');
     const from = extname(input.source).toLowerCase(), to = extname(input.output).toLowerCase();
     const bytes = await io.read(input.source);
     if (from === '.pdf' && to === '.pdf') return handlePdf(input, io);
     if (input.append || from === '.docx' && to === '.docx' && input.metadata) {
-        if (from !== '.docx' || to !== '.docx') throw new Error('append requires DOCX source and output');
+        if (from !== '.docx' || to !== '.docx') throw new DocumentIssue('APPEND_FILES');
         return appendDocx(input, bytes, io);
     }
     if (from === '.xlsx' && to === '.csv') {
         const book = await createWorkbook();
         await book.xlsx.load(bytes);
-        if (book.worksheets.length > 1 && !input.sheet) throw new Error(`Choose sheet: ${book.worksheets.map((s)=>s.name).join(', ')}`);
+        if (book.worksheets.length > 1 && !input.sheet) throw new DocumentIssue('SHEET_SELECT', ['sheets', String(book.worksheets.map((s)=>s.name).join(', '))]);
         const sheet = input.sheet ? book.getWorksheet(input.sheet) : book.worksheets[0];
-        if (!sheet) throw new Error(`Worksheet not found: ${input.sheet ?? ''}`);
+        if (!sheet) throw new DocumentIssue('SHEET_MISSING', ['sheet', String(input.sheet ?? '')]);
         const rows = [];
         for(let r = 1; r <= sheet.rowCount; r++){
             const row = [];
@@ -1332,7 +1340,7 @@ function blockMap(blocks) {
     };
 }
 async function inspectDocument(input, io) {
-    if (!input.source || input.output) throw new Error('inspect requires source and does not write an output');
+    if (!input.source || input.output) throw new DocumentIssue('INSPECT_FILE');
     const bytes = await io.read(input.source);
     const format = extname(input.source).toLowerCase().slice(1);
     const base = {
@@ -1482,7 +1490,7 @@ async function inspectDocument(input, io) {
             ...blockMap(markdownBlocks(format === 'html' || format === 'htm' ? await htmlMarkdown(text) : text)),
             metadata: {}
         };
-    } else throw new Error(`Unsupported inspect format: ${format}`);
+    } else throw new DocumentIssue('INSPECT_FORMAT', ['format', String(format)]);
     return {
         files: [],
         road,
@@ -1500,8 +1508,11 @@ try {
   const run = { create:createDocument, convert:convertDocument, inspect:inspectDocument, merge:handlePdf, split:handlePdf }[input.op]
   const result = await run(input, io)
   for (const file of result.files) send({kind:'file', path:file.path}, Buffer.from(file.bytes))
-  send({kind:'result', road:result.road, detail:result.detail})
+  const warning = result.detail?.warnings?.[0]?.warning
+  if (warning) result.detail.warnings.shift()
+  send({kind:'result', road:result.road, detail:result.detail, warning})
 } catch (error) {
-  send({kind:'error', message:error instanceof Error ? error.message : String(error)})
+  if (error instanceof DocumentIssue) send({kind:'error', issue:error.issue, slots:error.slots})
+  else send({kind:'error', message:error instanceof Error ? error.message : String(error)})
   process.exitCode = 1
 }

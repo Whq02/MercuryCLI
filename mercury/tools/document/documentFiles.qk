@@ -12,10 +12,10 @@ function digest(bytes: string): string {
 function documentPath(path: string, cwd: string): string uses files, shell fails documentSchema.DocumentError {
   const refusal = filesPath.controlCharacterPathRefusal(path)
   if (refusal != null) {
-    fail documentSchema.DocumentError { message: refusal }
+    fail documentSchema.DocumentError { message: refusal, modelMessage: filesPath.hasNulByte(path) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
   }
   if (regex.test(SCHEME, path) && !regex.test(DRIVE, path)) {
-    fail documentSchema.DocumentError { message: prompts.DOCUMENT_LOCAL_PATHS }
+    fail documentSchema.DocumentError { message: documentResultWords.DOCUMENT_LOCAL_PATHS.today, modelMessage: documentResultWords.DOCUMENT_LOCAL_PATHS.text }
   }
   return filesPath.expandPath(path, cwd)
 }
@@ -94,7 +94,7 @@ function documentPaths(input: documentSchema.Input, cwd: string): Paths uses fil
   for (const path of wanted) {
     const full = documentPath(path, cwd)
     if (writes.includes(full)) {
-      fail documentSchema.DocumentError { message: prompts.DOCUMENT_DISTINCT_OUTPUTS }
+      fail documentSchema.DocumentError { message: documentResultWords.DOCUMENT_DISTINCT_OUTPUTS.today, modelMessage: documentResultWords.DOCUMENT_DISTINCT_OUTPUTS.text }
     }
     writes.push(full)
   }
@@ -147,7 +147,7 @@ function captureDestinations(input: documentSchema.Input, cwd: string): Destinat
     try {
       const stat = files.lstat(path)
       if (stat.kind != "file") {
-        fail documentSchema.DocumentError { message: prompts.documentNotRegularOutput(path) }
+        fail documentSchema.DocumentError { message: documentResultText.documentNotRegularOutput(path), modelMessage: documentResultText.documentNotRegularOutput(path, true) }
       }
       existed = true
       mode = stat.mode
@@ -159,12 +159,12 @@ function captureDestinations(input: documentSchema.Input, cwd: string): Destinat
     if (before != null) {
       const expected = input.expectedSha256 ?? new Map()
       if (expected.get(path) != digest(before)) {
-        fail documentSchema.DocumentError { message: prompts.documentNeedsSha(path) }
+        fail documentSchema.DocumentError { message: documentResultText.documentNeedsSha(path), modelMessage: documentResultText.documentNeedsSha(path, true) }
       }
     }
     const where = physical(path)
     if (seen.includes(where)) {
-      fail documentSchema.DocumentError { message: prompts.DOCUMENT_SAME_FILE }
+      fail documentSchema.DocumentError { message: documentResultWords.DOCUMENT_SAME_FILE.today, modelMessage: documentResultWords.DOCUMENT_SAME_FILE.text }
     }
     seen.push(where)
     targets.push({ path, physical: where, before, existed, mode })
@@ -182,16 +182,16 @@ function current(path: string): string | null uses files {
 
 function check(t: Destination) uses files, shell fails documentSchema.DocumentError {
   if (physical(t.path) != t.physical) {
-    fail documentSchema.DocumentError { message: prompts.documentPathChanged(t.path) }
+    fail documentSchema.DocumentError { message: documentResultText.documentPathChanged(t.path), modelMessage: documentResultText.documentPathChanged(t.path, true) }
   }
   const now = current(t.path)
   const before = t.before
   if ((now == null) != (before == null) || (now != null && before != null && now != before)) {
-    fail documentSchema.DocumentError { message: prompts.documentOutputChanged(t.path) }
+    fail documentSchema.DocumentError { message: documentResultText.documentOutputChanged(t.path), modelMessage: documentResultText.documentOutputChanged(t.path, true) }
   }
 }
 
-function rollback(changed: Destination[], why: string) uses files fails documentSchema.DocumentError {
+function rollback(changed: Destination[], why: string, modelWhy?: string) uses files fails documentSchema.DocumentError {
   let failed: string[] = []
   for (let i = changed.length - 1; i >= 0; i -= 1) {
     const target = changed[i]
@@ -207,9 +207,9 @@ function rollback(changed: Destination[], why: string) uses files fails document
     }
   }
   if (failed.length > 0) {
-    fail documentSchema.DocumentError { message: prompts.documentRollbackIncomplete(failed.join(", "), why) }
+    fail documentSchema.DocumentError { message: documentResultText.documentRollbackIncomplete(failed.join(", "), why), modelMessage: documentResultText.documentRollbackIncomplete(failed.join(", "), modelWhy ?? why, true) }
   }
-  fail documentSchema.DocumentError { message: why }
+  fail documentSchema.DocumentError { message: why, modelMessage: modelWhy }
 }
 
 function staged(staging: string[]) uses files {
@@ -239,7 +239,7 @@ function commitDocuments(product: documentSchema.Product, targets: Destination[]
     known = known && found
   }
   if (product.files.length != targets.length || names.length != targets.length || !known) {
-    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PATHS_CHANGED }
+    fail documentSchema.DocumentError { message: documentResultWords.DOCUMENT_PATHS_CHANGED.today, modelMessage: documentResultWords.DOCUMENT_PATHS_CHANGED.text }
   }
   let staging: string[] = []
   let moves: string[][] = []
@@ -276,12 +276,12 @@ function commitDocuments(product: documentSchema.Product, targets: Destination[]
     }
     for (const file of product.files) {
       if (current(file.path) != file.bytes) {
-        fail documentSchema.DocumentError { message: prompts.documentReadBackDiffers(file.path) }
+        fail documentSchema.DocumentError { message: documentResultText.documentReadBackDiffers(file.path), modelMessage: documentResultText.documentReadBackDiffers(file.path, true) }
       }
     }
   } catch (e: documentSchema.DocumentError) {
     staged(staging)
-    rollback(changed, e.message)
+    rollback(changed, e.message, e.modelMessage)
   } catch (e: files.NotFound | files.Denied) {
     staged(staging)
     rollback(changed, prompts.lspNoAccess("open", e.path))

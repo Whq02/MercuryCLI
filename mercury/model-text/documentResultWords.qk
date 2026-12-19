@@ -187,3 +187,5 @@ const SHEET_MISSING: resultText.Pair = { today: "Worksheet not found: {sheet}", 
 const INSPECT_FILE: resultText.Pair = { today: "inspect requires source and does not write an output", text: "Pass \`source\` to \`inspect\`. It writes no output." }
 
 const INSPECT_FORMAT: resultText.Pair = { today: "Unsupported inspect format: {format}", text: "\`inspect\` does not support this format: {format}" }
+
+const INPUT_ERROR: resultText.Pair = { today: "Error: {message}", text: "Error: {message}" }

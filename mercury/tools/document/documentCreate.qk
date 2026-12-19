@@ -1,6 +1,6 @@
 type Io = { seat: string, cwd: string, read: (path: string) => string uses files, shell fails documentSchema.DocumentError | shell.NotStarted }
 
-type Request = { kind: string, size: int, path?: string, message?: string, road?: string, detail?: json.Value }
+type Request = { kind: string, size: int, path?: string, message?: string, issue?: string, slots?: { name: string, value: string }[], warning?: string, road?: string, detail?: json.Value }
 
 type Reader = { child: int, pending: string, errors: string, seat: string }
 
@@ -27,11 +27,11 @@ function receive(mut state: Reader): string uses shell fails documentSchema.Docu
     const part = shell.read(state.child, 100) catch { shell.TimedOut => continue; e => fail e }
     if (part.stderr != "") state.errors = (state.errors + part.stderr).slice(-4000)
     if (part.code != -1) {
-      fail documentSchema.DocumentError { message: state.errors.trim() != "" ? state.errors.trim() : prompts.DOCUMENT_READER_NO_RESULT }
+      fail documentSchema.DocumentError { message: state.errors.trim() != "" ? state.errors.trim() : prompts.DOCUMENT_READER_NO_RESULT, modelMessage: state.errors.trim() != "" ? null : documentResultWords.DOCUMENT_READER_NO_RESULT.text }
     }
     if (part.stdout != "") return part.stdout
   }
-  fail documentSchema.DocumentError { message: prompts.interrupted("Document") }
+  fail documentSchema.DocumentError { message: documentResultText.interrupted("Document"), modelMessage: documentResultText.interrupted("Document", true) }
 }
 
 function frame(mut state: Reader): Request uses shell fails documentSchema.DocumentError {
@@ -44,7 +44,7 @@ function frame(mut state: Reader): Request uses shell fails documentSchema.Docum
   const header = state.pending.slice(0, at)
   state.pending = state.pending.slice(at + 1)
   return json.parse<Request>(header) catch {
-    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT }
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
   }
 }
 
@@ -89,13 +89,22 @@ function createDocument(input: documentSchema.Input, io: Io): documentSchema.Pro
         }
         case "file":
           output.push({ path, bytes })
-        case "result":
-          return { files: output, road: request.road ?? "", detail: request.detail }
-        default:
-          fail documentSchema.DocumentError { message: request.message ?? prompts.DOCUMENT_READER_NO_RESULT }
+        case "result": {
+          const note = documentResultText.warning(request.warning ?? "")
+          const detail = request.detail ?? null
+          if (note == null) return { files: output, road: request.road ?? "", detail }
+          return { files: output, road: request.road ?? "", detail: documentResultText.withWarning(detail, note.today), modelDetail: documentResultText.withWarning(detail, note.text) }
+        }
+        default: {
+          let fields: resultText.Slots = []
+          for (const slot of request.slots ?? []) fields.push([slot.name, slot.value])
+          const issue = documentResultText.worker(request.issue ?? "", fields)
+          if (issue != null) fail documentSchema.DocumentError { message: issue.today, modelMessage: issue.text }
+          fail documentSchema.DocumentError { message: request.message ?? prompts.DOCUMENT_READER_NO_RESULT, modelMessage: request.message == null ? documentResultWords.DOCUMENT_READER_NO_RESULT.text : null }
+        }
       }
     }
-    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT }
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
   } finally {
     shell.stop(child)
   }
