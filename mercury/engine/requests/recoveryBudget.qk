@@ -37,6 +37,9 @@ function providerWaitIsWindow(waitMs: int | null, capMs: int): bool {
 }
 
 function providerAskedWaitMs(fault: dialog.Fault, nowMs: int): int | null {
+  if (fault.statedReset == true) {
+    return fault.retryMs
+  }
   const asked = retryAfter.providerRetryMs(fault, nowMs)
   if (asked != null && asked > 0) {
     return asked

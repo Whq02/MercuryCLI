@@ -242,7 +242,7 @@ src/models/local-fit/availableMemory.ts -> mercury/models/local-fit/availableMem
 src/models/roads/zai/zaiCallModel.ts -> mercury/models/roads/zai/zaiCallModel.qk
 src/models/roads/zai/zaiKeyPlan.ts -> mercury/models/roads/zai/zaiCatalogue.qk (folded)
 src/models/roads/zai/zaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/zai/zaiClient.ts -> mercury/wires/completions.qk (folded: the shared chat-completions wire; its fault codes are wirefault.compat's numbered codes)
+src/models/roads/zai/zaiClient.ts -> mercury/models/roads/zai/zaiClient.qk (business codes and UTC+8 reset) and mercury/wires/completions.qk (stream). Z.AI 1113 is a billing wall, not a retry: https://docs.z.ai/api-reference/api-code, 2026-12-19.
 src/models/roads/zai/zaiCodec.ts -> mercury/wires/completions.qk (folded)
 src/models/roads/mediaLimits.ts -> mercury/models/roads/mediaLimits.qk
 src/models/roads/zen/zenCallModel.ts -> mercury/models/roads/zen/zenCallModel.qk

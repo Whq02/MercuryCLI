@@ -235,6 +235,9 @@ function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: sig
     }
     return
   }
+  if (target.family == "zai" && fault.statedReset == true) {
+    zaiUsageState.recordZaiStatedWindow(clock.now() + fault.retryMs, zaiUsageState.activeKeyIdentity())
+  }
   if (fault.kind == "auth" && fault.offMachine == null) {
     signInRefusal.observeSignInResponse(signInAsked, fault.status, fault.said ?? fault.message)
   }
