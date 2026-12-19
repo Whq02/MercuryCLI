@@ -9,6 +9,7 @@ let flight: Flight | null = null
 let rows: json.Value[] = []
 let waitOpen = false
 let held: json.Value[] = []
+let holdReleased = false
 let ended: json.Value[] = []
 let announced = 0
 let lastTurnId = ""
@@ -202,9 +203,28 @@ door function taskEnded(taskId: string, callId: string, tokens: int, toolUses: i
   }
 }
 
+door function holdsTurn(id: string): bool {
+  return id == lastTurnId && held.length > 0
+}
+
+door function releaseHold() {
+  if (flight == null && held.length == 0 && announced == 0) {
+    return
+  }
+  holdReleased = true
+}
+
+door function noticesAwaitOperator(): bool {
+  return holdReleased
+}
+
 door function agentsWaiting(agents: int, release: bool, now: int) {
   if (!armed) {
     return
+  }
+  if (holdReleased) {
+    agents = 0
+    release = true
   }
   if (agents != announced) {
     announced = agents
@@ -226,6 +246,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   if (!armed) {
     return
   }
+  holdReleased = false
   lastTurnId = turnId
   turns += 1
   flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
@@ -402,7 +423,7 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   const costKnown = processState.getTotalUnpricedTurns() == f.unpricedAtStart || spent > 0.0
   const costUsd: float | null = costKnown ? Math.max(0.0, spent) : null
   const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: -1, costUsd, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now)
-  if (agents > 0) {
+  if (agents > 0 && !holdReleased) {
     held.push(outcome)
   } else {
     for (const row of held) {

@@ -10,7 +10,7 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
     return known
   }
   const turnId = wirecore.text(params, "turn_id")
-  if (turnId != "" && turnId != runnerPorts.state().turnId) {
+  if (turnId != "" && turnId != runnerPorts.state().turnId && !runnerRows.holdsTurn(turnId)) {
     return false
   }
   const interrupted = runnerPorts.interrupt(hostCut.hostCutWords(flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1"))
@@ -22,6 +22,7 @@ door function interruptArm(params: json.Value): bool uses files, shell, random {
       outcomeOrder = outcomeOrder.slice(1)
     }
   }
+  runnerRows.releaseHold()
   const hard = wirecore.at(params, "hard")
   if (hard.kind == "bool" && hard.bool) {
     for (const task of shellTaskState.all()) {

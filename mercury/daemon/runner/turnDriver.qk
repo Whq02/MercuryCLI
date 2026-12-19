@@ -4,6 +4,9 @@ const SETTLE_WINDOW_MS = 1000
 function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null uses files, clock, shell, screen, random {
   const live = runnerPorts.state()
   if (live.awaitingClaim || live.settling || live.wire && (live.inputClosed || !runnerRows.isArmed())) return null
+  if (runnerRows.noticesAwaitOperator() && !live.inputClosed) {
+    return null
+  }
   const pending = commandQueue.getCommandQueue().filter(cmd => cmd.mode == "task-notification" && cmd.agentId == null && cmd.origin != "outside-report")
   if (pending.length == 0 && crew.pendingNotes().length == 0 && !shellTaskState.waitingFor("") && !boardStore.leadWakeDue()) {
     settleAt = 0
