@@ -379,7 +379,7 @@ function deserializeMessages(rows: Map<string, json.Value>[], turnEnd: TurnEnded
     messages.push(syntheticUser(prompts.RESUME_PROMPT, true, new Map()))
   }
   let last = messages.length - 1
-  while (last >= 0 && (rowGraph.typeOf(messages[last]) == "system" || rowGraph.typeOf(messages[last]) == "progress")) {
+  while (last >= 0 && (rowGraph.typeOf(messages[last]) == "system" || rowGraph.typeOf(messages[last]) == "progress" || entryCodec.yes(messages[last].get("isVirtual")))) {
     last -= 1
   }
   if (last >= 0 && rowGraph.typeOf(messages[last]) == "user") {
