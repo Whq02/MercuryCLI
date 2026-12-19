@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Eval", description: evalPrompt.DESCRIPTION, manual: evalPrompt.manual, prompt: evalPrompt.prompt, schema: evalPrompt.SCHEMA, inputSchema: evalPrompt.schema, parseSchema: evalPrompt.SCHEMA, call: evalCall.call, checkPermissions: evalCall.checkPermissions, enabled: evalPrompt.enabled, searchHint: "run python or javascript in a persistent kernel with tool re-entry and samples", maxResultSizeChars: 80000 }
+const TOOL: tool.Tool = { name: "Eval", description: evalPrompt.DESCRIPTION, manual: evalPrompt.manual, prompt: evalPrompt.prompt, schema: evalPrompt.SCHEMA, inputSchema: evalPrompt.schema, parseSchema: evalPrompt.SCHEMA, call: evalCall.call, checkPermissions: evalCall.checkPermissions, enabled: evalPrompt.enabled, searchHint: deferredWords.EVAL, maxResultSizeChars: 80000 }
 
 type Failure = { name: string, value: string, traceback: string }
 type Status = "ok" | "error" | "cancelled"

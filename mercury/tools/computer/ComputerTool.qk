@@ -7,7 +7,7 @@ const TOOL: tool.Tool = {
   call,
   enabled: computerSchema.computerToolEnabled,
   deferred: true,
-  searchHint: prompts.COMPUTER_SEARCH_HINT,
+  searchHint: deferredWords.COMPUTER,
   searchKeywords: ["computer use", "screen", "mouse", "keyboard", "desktop", "screenshot", "click", "type", "scroll", "press", "keys", "application", "window", "control", "native app", "automate", "GUI"],
   capability: {
     name: namesComputer.COMPUTER_TOOL_NAME,

@@ -22,7 +22,7 @@ type Tool = {
   deferred?: bool,
   alwaysLoad?: bool,
   loadInFullOnCloud?: bool,
-  searchHint?: string,
+  searchHint?: deferredWords.Hint,
   searchKeywords?: string[],
   capability?: capabilityContract.ToolCapability,
   isReadOnly?: ((given: json.Value, seat: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted),

@@ -77,7 +77,7 @@ function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell
     }
     try {
       const form = localPromptProfile.localToolForm(t.name, model, tool.describe(t, model), normalizeToolSchema.wireSchema(t, model))
-      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: searching && deferred.includes(t.name), searchHint: t.searchHint })
+      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: searching && deferred.includes(t.name), searchHint: t.searchHint?.text })
     } catch (e: FileError | ShellError) {
     }
   }

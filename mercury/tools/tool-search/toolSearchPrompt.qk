@@ -60,7 +60,7 @@ function isDeferredToolFor(t: tool.Tool, model: string): bool uses files, shell,
 }
 
 function formatDeferredToolLine(t: tool.Tool, unattended: bool, model: string): string uses shell {
-  const hint = collapsed(t.searchHint ?? "")
+  const hint = collapsed(t.searchHint?.text ?? "")
   if (hint == "" || ((unattended || localPromptProfile.localPromptProfileApplies(model)) && !ANNOUNCED_WITH_PURPOSE.includes(t.name))) {
     return t.name
   }

@@ -28,7 +28,7 @@ const PARAPHRASE_TOOL: tool.Tool = {
   description: PARAPHRASE_DESCRIPTION,
   prompt: () => PARAPHRASE_PROMPT,
   schema: PARAPHRASE_SCHEMA,
-  searchHint: "paraphrase scribbr quillbot fluency rewrite user-facing prose less like AI",
+  searchHint: externalHint("paraphrase scribbr quillbot fluency rewrite user-facing prose less like AI"),
   capability: { name: PARAPHRASE_TOOL_NAME, intents: ["paraphrase user-facing prose by sending it to scribbr.co.uk in fluency mode"], units: ["prose-paraphrasing"], class: "execution", execution: { kind: "browser-automation", representation: "child-execution" }, cancellation: "cooperative", latency: "interactive", conditions: ["the paraphrase@mercury bundled extension is enabled"] },
   maxResultSizeChars: 100000,
   isReadOnly: (_given, _seat) => false,
@@ -43,7 +43,7 @@ const PARAPHRASE_STATUS_TOOL: tool.Tool = {
   description: STATUS_DESCRIPTION,
   prompt: () => STATUS_DESCRIPTION,
   schema: STATUS_SCHEMA,
-  searchHint: "paraphrase status browser readiness scribbr reachability",
+  searchHint: externalHint("paraphrase status browser readiness scribbr reachability"),
   capability: { name: PARAPHRASE_STATUS_TOOL_NAME, intents: ["check browser readiness and scribbr.co.uk reachability for /paraphrase"], units: ["paraphrase-status"], class: "observation", cancellation: "cooperative", latency: "fast", conditions: ["the paraphrase@mercury bundled extension is enabled"] },
   maxResultSizeChars: 4000,
   isReadOnly: (_given, _seat) => true,
@@ -114,4 +114,8 @@ function statusCall(given: json.Value, use: tool.Use): dialog.Part uses files, n
     return dialog.result(use.id, json.stringify(paraphraseEngine.checkParaphraseStatus(NO_OPTIONS, false)), false)
   }
   return dialog.result(use.id, json.stringify(paraphraseEngine.checkParaphraseStatus(NO_OPTIONS, input.offline ?? false)), false)
+}
+
+function externalHint(text: string): deferredWords.Hint {
+  return { today: text, text }
 }

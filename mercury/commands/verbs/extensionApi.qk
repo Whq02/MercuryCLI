@@ -64,7 +64,7 @@ function contextOf(project: string): json.Value uses files, shell {
   for (const tool of toolList.TOOLS) {
     let fn: Map<string, json.Value> = new Map()
     fn.set("name", tool.name)
-    const hint = tool.searchHint
+    const hint = tool.searchHint?.text
     if (hint != null && hint != "") {
       fn.set("description", hint)
     }

@@ -1,6 +1,6 @@
 const MONITOR_TOOL_NAME = "Monitor"
 
-const TOOL: tool.Tool = { name: MONITOR_TOOL_NAME, maxResultSizeChars: 10000, shellCommandOf: BashTool.commandOf, checkPermissions, description: prompts.MONITOR_DESCRIPTION, schema: prompts.MONITOR_SCHEMA, call, deferred: true, searchHint: prompts.MONITOR_SEARCH_HINT }
+const TOOL: tool.Tool = { name: MONITOR_TOOL_NAME, maxResultSizeChars: 10000, shellCommandOf: BashTool.commandOf, checkPermissions, description: prompts.MONITOR_DESCRIPTION, schema: prompts.MONITOR_SCHEMA, call, deferred: true, searchHint: deferredWords.MONITOR }
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const command = wirecore.text(given, "command")

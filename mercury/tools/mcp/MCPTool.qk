@@ -19,7 +19,8 @@ function record(def: mcpClient.ToolDef): tool.Tool {
   const server = def.server
   const name = def.name
   const schema = def.schema
-  return { name: def.wire, maxResultSizeChars: 100000, description: def.description, schema: json.stringify(schema), call: (given, use) => call(server, name, schema, given, use), validateInput: (_given, _use) => mcpClient.offWordsOf(server), checkPermissions: (given, _context, seat) => mcpPermission(server, name, def.wire, given, seat), alwaysLoad: def.alwaysLoad, searchHint: def.searchHint, mcpInfo: { serverName: server, toolName: name, effectiveMaxPermission: def.ceiling } }
+  const hint = def.searchHint
+  return { name: def.wire, maxResultSizeChars: 100000, description: def.description, schema: json.stringify(schema), call: (given, use) => call(server, name, schema, given, use), validateInput: (_given, _use) => mcpClient.offWordsOf(server), checkPermissions: (given, _context, seat) => mcpPermission(server, name, def.wire, given, seat), alwaysLoad: def.alwaysLoad, searchHint: hint == null ? null : { today: hint, text: hint }, mcpInfo: { serverName: server, toolName: name, effectiveMaxPermission: def.ceiling } }
 }
 
 function call(server: string, toolName: string, schema: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
