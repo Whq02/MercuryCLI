@@ -65,3 +65,23 @@ function useDisplayedSessionModel(): DisplayedSessionModel uses files, shell, se
   const ride = routeLaw.declaredRouteOf(mainModel) == "gemini" ? geminiCatalogue.geminiPlanRideWords(mainModel, effort == "" ? null : effort) : null
   return resolveDisplayedSessionModel(mainModel, facts.pendingSwitch, ride)
 }
+
+function focusedEffortLabelOf(facts: connectorTypes.ModelFactsV1, effortValue: string): string uses files, shell {
+  const target = route.pick(engineModel.parseUserSpecifiedModel(facts.effective))
+  if (target == null || !modelEffort.modelSupportsEffort(target)) {
+    return ""
+  }
+  const seat = facts.effort ?? ""
+  const stamped = effortLadder.isEffortLevel(seat) ? seat : ""
+  const sent = facts.effortSent
+  if (facts.effectiveSource == "live" && sent != null) {
+    return sent
+  }
+  if (facts.effectiveSource != "live" && stamped != "") {
+    return stamped
+  }
+  if (stamped != "") {
+    return modelEffort.resolveStampedEffortTruth(target, stamped, {}).label
+  }
+  return modelEffort.getDisplayedEffortLabel(target, effortValue)
+}

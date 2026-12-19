@@ -501,7 +501,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   if (seat != "") {
     const facts = daemonConnector.modelFacts(seat)
     state.model = facts.effective
-    state.effort = facts.effort ?? ""
+    state.effort = useDisplayedSessionModel.focusedEffortLabelOf(facts, chatting.effort)
   }
   state.system = files.system()
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
