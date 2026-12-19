@@ -55,7 +55,9 @@ function unknownSkillMessage(name: string, skills: loadSkillsDir.Skill[]): strin
   return prompts.unknownSkill(name, nearestSkillNames(name, skills), total)
 }
 
-function runForkedSkill(command: loadSkillsDir.Skill, name: string, commandName: string, args: string, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+type ForkResult = { said: string, agentId: string }
+
+function executeFork(command: loadSkillsDir.Skill, name: string, commandName: string, args: string, use: tool.Use): ForkResult uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const authority = launchAuthority.evaluateLaunchAuthority("subagents")
   if (authority.kind == "refused") {
     fail tools.Refused { why: authority.reason }
@@ -74,7 +76,7 @@ function runForkedSkill(command: loadSkillsDir.Skill, name: string, commandName:
   if (base == null) {
     fail tools.Refused { why: "No agent definition is available to run this forked command." }
   }
-  const leadModel = crew.leadSelector()
+  const leadModel = use.model
   const own = base.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
   const asked = command.model ?? ""
   const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : use.target.family == "local" ? localfamily.name(use.target) : leadModel, command.effort ?? base.effort ?? crewmateDefaults.defaultCrewmateEffort()) catch (e: callModelRouter.Refused) {
@@ -102,13 +104,7 @@ function runForkedSkill(command: loadSkillsDir.Skill, name: string, commandName:
         fail tools.Refused { why: prompts.skillFailed(name, why) }
       }
       const said = result != "" ? result : "Skill execution completed."
-      let shown: Map<string, json.Value> = new Map()
-      shown.set("success", { kind: "bool", bool: true })
-      shown.set("commandName", { kind: "string", string: commandName })
-      shown.set("status", { kind: "string", string: "forked" })
-      shown.set("agentId", { kind: "string", string: agentId })
-      shown.set("result", { kind: "string", string: said })
-      return { ...tool.answer(use, prompts.skillForked(commandName, said)), toolUseResult: { kind: "map", map: shown } }
+      return { said, agentId }
     }
     if (!cut && crew.halted(use.seat)) {
       cut = true
@@ -116,7 +112,20 @@ function runForkedSkill(command: loadSkillsDir.Skill, name: string, commandName:
     }
     clock.sleep(FORK_WAIT_MS)
   }
-  return tool.answer(use, "")
+  fail tools.Refused { why: prompts.skillInterrupted(name) }
+}
+
+function runForkedSkill(command: loadSkillsDir.Skill, name: string, commandName: string, args: string, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const result = executeFork(command, name, commandName, args, use)
+  const said = result.said
+  const agentId = result.agentId
+  let shown: Map<string, json.Value> = new Map()
+  shown.set("success", { kind: "bool", bool: true })
+  shown.set("commandName", { kind: "string", string: commandName })
+  shown.set("status", { kind: "string", string: "forked" })
+  shown.set("agentId", { kind: "string", string: agentId })
+  shown.set("result", { kind: "string", string: said })
+  return { ...tool.answer(use, prompts.skillForked(commandName, said)), toolUseResult: { kind: "map", map: shown } }
 }
 
 function findCommand(name: string, skills: loadSkillsDir.Skill[]): loadSkillsDir.Skill | null {
@@ -213,7 +222,9 @@ function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, sh
     return runForkedSkill(command, name, commandName, args, use)
   }
   try {
+    const effect = skillTurn.resolve(command, use.model)
     const expansion = loadSkillsDir.getPromptForCommand(command, args, use)
+    skillTurn.grant(use.seat, effect)
     if (command.hooks != null && command.skillRoot != "") {
       sessionHooks.registerSkillHooks(hookFire.scopeOf(use.seat), command.hooks, command.name, command.skillRoot)
     }
@@ -226,7 +237,7 @@ function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, sh
     if (command.allowedTools.length > 0) {
       shown.set("allowedTools", { kind: "list", list: command.allowedTools.map(entry => ({ kind: "string", string: entry })) })
     }
-    const model = command.model
+    const model = effect.model?.selector
     if (model != null) {
       shown.set("model", { kind: "string", string: model })
     }

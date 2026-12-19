@@ -13,7 +13,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   if (seat == "") {
     toolExecution.beginUnansweredAsks()
   }
+  skillTurn.begin(seat, request.history)
   let status = answered(target, request, session, allowed, ended)
+  skillTurn.end(seat)
   const aborted = status == 130
   if (aborted && crew.haltReason(seat) != null) {
     status = 1
@@ -54,6 +56,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
   }
   while (true) {
     try {
+      target = skillTurn.apply(target, request)
       crew.parked(session.crew, "")
       boarded(request)
       const rung = session.fold.pending

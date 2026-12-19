@@ -188,14 +188,29 @@ function skilled(skill: loadSkillsDir.Skill, typed: string, args: string, mut ch
   if (commands.requiresArgument(shown) && args.trim() == "") {
     return said(name, args, argumentHint.bareUsageLine(shown), false, chatting)
   }
-  if (skill.context == "fork") {
-    chat.note(`/${typed} is not built yet \u{2014} waits for engine/user-input/processSlashCommand.runForkedPromptCommand`)
-    return "done"
-  }
   const use: tool.Use = { id: "", seat: "", allowed: chatting.allowed, target: chatting.target, model: chatting.selector, offered: [], history: transcriptReader.history(chatting.kept.record) }
+  if (skill.context == "fork") {
+    try {
+      const result = skillCall.executeFork(skill, typed, name, args, use)
+      skillUsage.recordSkillUsage(skill.name)
+      return answered(name, args, result.said, chatting)
+    } catch (e: tools.Refused) {
+      chatting.status = 1
+      return failed(name, args, e.why, chatting)
+    } catch (e: Interrupted) {
+      chatting.status = 130
+      return failed(name, args, prompts.skillInterrupted(name), chatting)
+    }
+  }
+  const echo = factories.formatCommandInputTags(name, args)
   let expansion = ""
   try {
+    const effect = skillTurn.resolve(skill, use.model)
     expansion = loadSkillsDir.getPromptForCommand(skill, args, use)
+    skillTurn.staged(effect, echo, expansion)
+  } catch (e: tools.Refused) {
+    chatting.status = 1
+    return failed(name, args, e.why, chatting)
   } catch (e: promptShellExecution.MalformedCommand) {
     return failed(name, args, e.message, chatting)
   } catch (e: bundledSkills.NotYet) {
@@ -207,7 +222,7 @@ function skilled(skill: loadSkillsDir.Skill, typed: string, args: string, mut ch
   }
   processState.addInvokedSkill(skill.name, skill.source != "" ? skill.source : skill.name, expansion, null)
   skillUsage.recordSkillUsage(skill.name)
-  chatting.prompted = [dialog.text(factories.formatCommandInputTags(name, args)), { kind: "text", id: "", text: expansion, meta: true }]
+  chatting.prompted = [dialog.text(echo), { kind: "text", id: "", text: expansion, meta: true }]
   return "raw"
 }
 

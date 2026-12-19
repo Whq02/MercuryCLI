@@ -186,11 +186,15 @@ function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions
 
 function permissionWithoutPrompt(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
+<<<<<<< Updated upstream
   return decisionDoor.hasPermissionsToUseTool(call, use.seat == "" ? permissionDoor.toolPermissionContext : () => crewmatePermissionPosture.contextFor(use.seat))
 }
 
 function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   return askedCall(t, given, use, permissionWithoutPrompt(t, given, use))
+=======
+  return askedCall(t, given, use, decisionDoor.hasPermissionsToUseTool(call, () => skillTurn.permissionContext(use.seat)))
+>>>>>>> Stashed changes
 }
 
 function canUseToolDecided(t: tool.Tool, given: json.Value, use: tool.Use, forced: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
