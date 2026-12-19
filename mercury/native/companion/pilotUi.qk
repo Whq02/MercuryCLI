@@ -332,7 +332,10 @@ function pointer(mut s: Scene, kind: string, x: float, y: float, now: float): bo
   const press = s.press
   s.pointer = p
   s.changed = s.changed || press != null || near(s, p) != (s.glow.target == 1.0)
-  if (press == null) { return false }
+  if (press == null) {
+    if (kind == "move" && hit(s, p) != null) { s.consumed = true }
+    return false
+  }
   s.consumed = true
   if (kind == "up") {
     s.press = null

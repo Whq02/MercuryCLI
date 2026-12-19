@@ -72,17 +72,44 @@ door function buttons(server: int, root: int, devices: int[], enable: bool): boo
   return ok
 }
 
-door function attach(pane: window.X11): Watch | null uses shell fails system.Missing {
-  const server = pane.server
+type Feed = { extension: int, root: int, devices: Devices }
+
+door function listen(server: int): Feed | null uses shell fails system.Missing {
   const extension = version(server)
   if (extension == 0) { return null }
   const root = system.call(windowX11.x("XDefaultRootWindow"), "p>p", [server])
   const list = devices(server)
   if (list.masters.length == 0 || list.pointers.length == 0 || list.keyboards.length == 0) { return null }
-  const m = mask(1, (1 << 13) | (1 << 14) | (1 << 15) | (1 << 17))
+  const m = mask(1, (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 17))
   const ok = system.call(xi("XISelectEvents"), "pppp>i", [server, root, m, 1]) == 0
   system.release(m)
-  if (!ok || !buttons(server, root, list.masters, true)) {
+  if (!ok) { return null }
+  return { extension, root, devices: list }
+}
+
+door function lastPhysical(server: int, feed: Feed): int | null uses shell fails system.Missing {
+  let stamp: int | null = null
+  const pending = poll(server, 0)
+  for (let i = 0; i < pending; i += 1) {
+    const event = read(server, feed.extension)
+    const raw = decode(event, feed.extension, feed.root, 0)
+    free(server, feed.extension, event)
+    if (raw == null) { continue }
+    if (raw.kind == 13 && feed.devices.keyboards.includes(raw.source) || (raw.kind == 15 || raw.kind == 17) && feed.devices.pointers.includes(raw.source)) {
+      stamp = raw.time
+    }
+  }
+  return stamp
+}
+
+door function attach(pane: window.X11): Watch | null uses shell fails system.Missing {
+  const server = pane.server
+  const feed = listen(server)
+  if (feed == null) { return null }
+  const extension = feed.extension
+  const root = feed.root
+  const list = feed.devices
+  if (!buttons(server, root, list.masters, true)) {
     buttons(server, root, list.masters, false)
     return null
   }
@@ -186,12 +213,12 @@ door function free(server: int, extension: int, event: int) uses shell fails sys
 
 type Event = { kind: int, device: int, source: int, detail: int, time: int, x: float, y: float, mods: int, repeat: bool }
 
-door function decode(watch: Watch, event: int): Event | null uses shell {
+door function decode(event: int, extension: int, root: int, property: int): Event | null uses shell {
   const type = system.word(event, 4)
-  if (type == 22 && system.word(event + 32, 8) == watch.root || type == 31 && system.word(event + 56, 8) == watch.property) {
+  if (type == 22 && system.word(event + 32, 8) == root || type == 31 && system.word(event + 56, 8) == property) {
     return { kind: type, device: 0, source: 0, detail: 0, time: 0, x: 0.0, y: 0.0, mods: 0, repeat: false }
   }
-  if (type != 35 || system.word(event + 32, 4) != watch.extension) { return null }
+  if (type != 35 || system.word(event + 32, 4) != extension) { return null }
   const data = system.word(event + 48, 8)
   if (data == 0) { return null }
   const kind = system.word(data + 36, 4)
@@ -261,11 +288,15 @@ function wait(pane: window.X11, mut watch: Watch, mut s: pilotUi.Scene, ms: int)
   const pending = poll(pane.server, ms)
   for (let i = 0; i < pending; i += 1) {
     const event = read(pane.server, watch.extension)
-    const decoded = decode(watch, event)
+    const decoded = decode(event, watch.extension, watch.root, watch.property)
     free(pane.server, watch.extension, event)
     if (decoded == null) { continue }
     if (decoded.kind == 22) { return false }
+    s.consumed = false
     handle(pane, watch, s, decoded)
+    if (s.consumed && (decoded.kind == 2 || decoded.kind == 4 || decoded.kind == 6 || decoded.kind == 13 || decoded.kind == 17)) {
+      pilotSignal.consumed(decoded.time)
+    }
     sync(pane, watch, s)
     if (s.events.length > 0 || s.consumed) { break }
   }
