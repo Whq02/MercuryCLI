@@ -14,7 +14,7 @@ const STILL_WAITING_MAX_INTENSITY = 50
 
 function glyphAt(frame: int, quicksilver: bool): string {
   const index = quicksilver ? (frame / QUICKSILVER_SWING.length) * 6 + QUICKSILVER_SWING[frame % QUICKSILVER_SWING.length] : frame
-  return STAR_FRAMES[index % STAR_FRAMES.length]
+  return glyphs.WORKING[index % glyphs.WORKING.length]
 }
 
 function shimmerRollDurationMs(width: int): int {
@@ -172,7 +172,7 @@ function textActive(l: streamToScreen.Live): bool {
 function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): string[] {
   const tok = useMercuryTokens.tokens()
   const words = liveCounterWords.liveCounterWords(l, now)
-  let row = color.paint(glyphs.WORKING[(now / (WORK_TICK_MS / 4)) % glyphs.WORKING.length], tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
+  let row = color.paint(glyphAt(now / (WORK_TICK_MS / 4), false), tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
   if (words.count != "") {
     row += color.paint(` \u{b7} ${words.count}`, tok.textMuted)
   }
@@ -186,9 +186,6 @@ function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): strin
   return rows
 }
 
-const STAR_FRAMES = ["\u{2736}", "\u{2738}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2737}", "\u{2737}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2738}", "\u{2736}"]
-const STAR_TICK_MS = 160
-
 function Spinner(now: int, reducedMotion: bool): string {
-  return color.paint(`${reducedMotion ? "\u{25cf}" : STAR_FRAMES[(now / STAR_TICK_MS) % STAR_FRAMES.length]} `, mercuryPalette.CLAW)
+  return color.paint(`${reducedMotion ? "\u{25cf}" : glyphAt(now / WORK_TICK_MS, false)} `, mercuryPalette.CLAW)
 }
