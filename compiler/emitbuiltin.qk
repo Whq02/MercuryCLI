@@ -515,6 +515,7 @@ function fault(mut p: schema.Piece, raiser: string, subject: int, last: int, han
   ilist.dup(p)
   copies.apply(p, "<", 0)
   ilist.zero(p, done)
+  jobemit.origin(p)
   if (subject >= 0) {
     ilist.load(p, subject)
   }

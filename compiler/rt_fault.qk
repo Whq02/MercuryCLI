@@ -1,3 +1,17 @@
+const ESCAPED = 2008
+
+function origin(h: int, at: int): int {
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  store(task == 0 ? h + ESCAPED : task + rt_job.ORIGIN, at)
+  return 0
+}
+
+function suffix(h: int): int {
+  const at = load(h + ESCAPED)
+  return at == 0 ? literal("") : rt_text.join(h, literal(" at "), at)
+}
+
 function able(): int {
   return 0
 }

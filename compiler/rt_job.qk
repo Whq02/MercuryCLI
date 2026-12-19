@@ -66,7 +66,8 @@ const AHEAD = 192
 const ABACK = 200
 const ALLOW = 208
 const TICKET = 216
-const TASK = 224
+const ORIGIN = 224
+const TASK = 232
 
 const KIND = 0
 const HANDLE = 8
@@ -181,6 +182,7 @@ function create(h: int, f: int, g: int, inner: int, gives: int): int {
   store(task + HELD, 0)
   store(task + AWAITS, 0)
   store(task + ALLOW, 0)
+  store(task + ORIGIN, 0)
   store(task + TICKET, 0)
   const first = load(state + ALL)
   store(task + AHEAD, first)
@@ -340,6 +342,9 @@ function named(h: int, f: int, code: int, count: int, words: int, gives: int, he
 
 function deliver(h: int, state: int, task: int, source: int): int {
   const f = load(task + FRAME)
+  if (load(source + FAULT) != 0) {
+    store(task + ORIGIN, load(source + ORIGIN))
+  }
   push(f, planned(h, state, task, rt_share.gain(load(source + FAULT))))
   push(f, load(source + VALUE))
   return queue(state, task)
@@ -424,7 +429,8 @@ function planned(h: int, state: int, task: int, failure: int): int {
   const fault = rt_record.make(h, load(state + FAULTS))
   store(fault + layout.SHARED, 0)
   store(fault + layout.FIELDS, what)
-  store(fault + layout.FIELDS + 8, load(task + LINED) == 0 ? literal("") : rt_text.join(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED))))
+  const origin = load(task + ORIGIN)
+  store(fault + layout.FIELDS + 8, origin != 0 ? origin : load(task + LINED) == 0 ? literal("") : rt_text.join(h, rt_text.join(h, load(task + PATH), literal(":")), rt_num.text(h, load(task + LINED))))
   rt_share.lose(h, failure)
   return fault
 }
@@ -1250,7 +1256,9 @@ function fault(operation: int): Interrupted {
 }
 
 function outcome(h: int): int {
-  return load(load(load(h + STATE) + ROOT) + FAULT)
+  const root = load(load(h + STATE) + ROOT)
+  store(h + rt_fault.ESCAPED, load(root + ORIGIN))
+  return load(root + FAULT)
 }
 
 function lost(h: int): int {
@@ -1259,6 +1267,9 @@ function lost(h: int): int {
   while (task != 0) {
     if (load(task + SEEN) == 0 && load(load(task + GROUP) + APART) == 0) {
       failure = load(task + FAULT)
+      if (load(load(load(h + STATE) + ROOT) + FAULT) == 0) {
+        store(h + rt_fault.ESCAPED, load(task + ORIGIN))
+      }
     }
     task = load(task + LOST)
   }

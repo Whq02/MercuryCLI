@@ -75,6 +75,7 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.FAIL_STMT:
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
       holds.keep(t, p, t.nodes[id].kids[1])
+      jobemit.origin(p)
       forward(p)
     case tag.TRY_STMT:
       attempt(t, b, p, id)
