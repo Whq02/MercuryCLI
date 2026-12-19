@@ -1936,7 +1936,12 @@ function waitMany(h: int, cells: int, count: int, ms: int): int {
   return rt_heap.freed(h, handles, 0)
 }
 
-function readyGroup(h: int, cells: int, count: int): bool {
+function readyGroup(h: int, cells: int, count: int, total: int, wait: int): bool {
+  let direct = total == count && count <= 64
+  for (let i = 0; direct && i < count; i += 1) {
+    direct = (load(cells + i * 8) & EVENT) == 0
+  }
+  if (!direct && wait > 0) { waitMany(h, cells, total, wait) }
   const group = rt_heap.alloc(h, 64 * 8 + 24)
   for (let first = 0; first < count; first += 64) {
     const stop = count - first < 64 ? count : first + 64
@@ -1953,8 +1958,8 @@ function readyGroup(h: int, cells: int, count: int): bool {
       }
     }
     const timeout = group + 65 * 8
-    store(timeout, 0)
-    store(timeout + 8, 0)
+    const ms = direct ? wait : 0
+    store(timeout, ms / 1000 | ms % 1000 * 1000 << 32)
     store(group, sockets)
     if (sockets > 0 && moved(syscall(SELECT, 0, group, 0, 0, timeout, 0)) < 0) {
       rt_heap.free(h, group)

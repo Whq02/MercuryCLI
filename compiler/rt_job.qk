@@ -834,12 +834,10 @@ function pollGroup(h: int, first: int, count: int): int {
     }
     task = load(task + NEXT)
   }
-  return rt_os.readyGroup(h, group, used) ? group : rt_heap.freed(h, group, 0)
+  return rt_os.readyGroup(h, group, used, used, 0) ? group : rt_heap.freed(h, group, 0)
 }
 
 function rouse(h: int, state: int): int {
-  let woke = 0
-  let before = 0
   let task = load(state + PARKED)
   let first = 0
   let count = 0
@@ -849,8 +847,14 @@ function rouse(h: int, state: int): int {
     task = load(task + NEXT)
   }
   if (load(state + READING) != 0) { first = 0 }
-  task = load(state + PARKED)
-  const group = count > 1 ? pollGroup(h, task, count) : 0
+  const group = count > 1 ? pollGroup(h, load(state + PARKED), count) : 0
+  return dispatchReady(h, state, first, group)
+}
+
+function dispatchReady(h: int, state: int, first: int, group: int): int {
+  let woke = 0
+  let before = 0
+  let task = load(state + PARKED)
   const observed = group == 0 ? 0 : rt_os.steady(h)
   let index = 0
   while (task != 0) {
@@ -889,27 +893,31 @@ function rouse(h: int, state: int): int {
   return woke
 }
 
-function waitTogether(h: int, state: int, count: int, over: bool, wait: int): int {
+function waitTogether(h: int, state: int, count: int, grouped: int, over: bool, wait: int): int {
   const cells = rt_heap.alloc(h, count * 16 + 16)
-  let used = 0
+  let used = grouped
+  let index = 0
   let task = load(state + PARKED)
   while (task != 0) {
     if (!over || !apart(task)) {
       const record = load(task + PARK)
       const kind = load(record + KIND)
       const handle = load(record + HANDLE)
-      if (kind == SOCKET || kind == INPUT || ((kind == DISK || kind == PRINT) && handle >= 0)) {
+      if (!over && batched(record)) {
+        store(cells + index * 8, rt_os.waitEntry(handle, false))
+        index += 1
+      } else if (kind == SOCKET || kind == INPUT || ((kind == DISK || kind == PRINT) && handle >= 0)) {
         store(cells + used * 8, rt_os.waitEntry(handle, false))
         used += 1
       } else if (kind == PROCESS || kind == OUTPUT) {
         if (handle < 0 || (kind == OUTPUT && rt_heldprocess.waiting(handle))) {
-          return rt_heap.freed(h, cells, 1)
+          return rt_heap.freed(h, cells, 0)
         }
         const process = load(handle)
         const out = load(process)
         const err = load(process + 8)
         if (out < 0 && err < 0) {
-          return rt_heap.freed(h, cells, 1)
+          return rt_heap.freed(h, cells, 0)
         }
         if (out >= 0) {
           store(cells + used * 8, rt_os.waitEntry(out, true))
@@ -925,6 +933,8 @@ function waitTogether(h: int, state: int, count: int, over: bool, wait: int): in
   }
   if (used == 0) {
     rt_os.pause(h, wait)
+  } else if (grouped > 0) {
+    if (rt_os.readyGroup(h, cells, grouped, used, wait)) { return cells }
   } else {
     rt_os.waitMany(h, cells, used, wait)
   }
@@ -937,10 +947,14 @@ function idle(h: int, state: int): int {
     let soonest = 0
     let count = 0
     let chosen = 0
+    let grouped = 0
+    let first = 0
     let task = load(state + PARKED)
     while (task != 0) {
       if (!over || !apart(task)) {
         const record = load(task + PARK)
+        if (reads(task)) { first = task }
+        if (!over && batched(record)) { grouped += 1 }
         if (count == 0 || load(record + END) < soonest) {
           soonest = load(record + END)
         }
@@ -956,12 +970,14 @@ function idle(h: int, state: int): int {
     }
     const left = rt_clock.remaining(h, soonest)
     const wait = left < 0 ? 0 : count == 1 || left < SLICE ? left : SLICE
-    if (count == 1) {
+    let group = 0
+    if (count == 1 && grouped == 0) {
       check(h, chosen, wait)
     } else if (wait > 0) {
-      waitTogether(h, state, count, over, wait)
+      group = waitTogether(h, state, count, grouped, over, wait)
     }
-    if (rouse(h, state) != 0) {
+    const woke = group == 0 ? rouse(h, state) : dispatchReady(h, state, load(state + READING) == 0 ? first : 0, group)
+    if (woke != 0) {
       return 1
     }
   }

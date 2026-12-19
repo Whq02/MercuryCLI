@@ -513,8 +513,8 @@ function waitMany(_h: int, cells: int, count: int, ms: int): int {
   return retry(230, cells, count, ms)
 }
 
-function readyGroup(h: int, cells: int, count: int): bool {
-  if (waitMany(h, cells, count, 0) < 0) { return false }
+function readyGroup(h: int, cells: int, count: int, total: int, wait: int): bool {
+  if (waitMany(h, cells, total, wait) < 0) { return false }
   for (let i = 0; i < count; i += 1) {
     const at = cells + i * 8
     store(at, load(at) >> 48)
