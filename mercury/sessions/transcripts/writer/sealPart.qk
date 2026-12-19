@@ -19,6 +19,14 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
   if (head.end == 0 || head.end != text.length) {
     return null
   }
+  const segment = rowGraph.segmentOf(entryCodec.recordToEntry(boundary))
+  const ids = segment?.keptUuids
+  if (segment != null && ids == null) {
+    return null
+  }
+  const selected = new Set<string>(ids ?? [])
+  let preserved: Map<string, Range> = new Map()
+  let snapshots: Map<string, Range> = new Map()
   const end = head.before + head.end - head.start
   const part = historyParts.sealedFile(file, end)
   ledger.ensured(historyParts.historyPartDir(file))
@@ -53,12 +61,23 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
       const mirror = shown == null ? null : entryCodec.string(shown.get("uuid"))
       index.push(`[${json.stringify(id)},${uid == null ? "null" : json.stringify(uid)},${range.at},${range.len},${mirror == null ? "null" : json.stringify(mirror)}]\n`)
     }
+    if (segment != null) {
+      const uuid = rowGraph.uuidOf(entryCodec.recordToEntry(record))
+      if (selected.has(uuid)) {
+        preserved.set(uuid, range)
+      }
+    }
     if (entryCodec.str(payload.get("kind")) == "session-meta") {
       const metaKind = entryCodec.str(payload.get("metaKind"))
       const fields = entryCodec.object(payload.get("fields")) ?? new Map()
       if (STICKY.includes(metaKind)) {
         const owner = metaKind == "summary" ? entryCodec.str(fields.get("leafUuid")) : entryCodec.str(record.get("sessionId"))
         metadata.set(json.stringify([metaKind, owner]), range)
+      } else if (segment != null && metaKind == "file-history-snapshot") {
+        const messageId = wirecore.text(fields.get("snapshot"), "messageId")
+        if (selected.has(messageId)) {
+          snapshots.set(messageId, range)
+        }
       } else if (metaKind == "turn-start" && fields.has("quicksilver")) {
         turnStart = range
       } else if (metaKind == "turn-end" && fields.has("quicksilver")) {
@@ -66,7 +85,10 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
       }
     }
   }
-  let carry = [...metadata.values()]
+  if (preserved.size != selected.size) {
+    return null
+  }
+  let carry = [...metadata.values(), ...preserved.values(), ...snapshots.values()]
   if (turnStart != null) {
     carry.push(turnStart)
   }
