@@ -1112,6 +1112,16 @@ door function noticed(level: "info" | "warning" | "suggestion", text: string) us
   }
 }
 
+door function receipted(level: "info" | "warning", text: string) uses screen {
+  if (app == null) {
+    if (level != "info") {
+      screen.error(text)
+    }
+  } else {
+    app.state.notices.push({ at: app.state.history.length + 2 * app.state.live.round, level, text, system: { subtype: "seat_receipt", previous: "", applied: "", recap: null } })
+  }
+}
+
 door function advised(origin: noticeRows.AdvisorOrigin, words: string) {
   if (app != null) {
     app.state.notices.push({ at: app.state.history.length + 2 * app.state.live.round, level: "info", text: words, advisor: origin })
