@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 const MCP_TOKEN_COUNT_THRESHOLD_FACTOR_TENTHS = 5
 const DEFAULT_MAX_MCP_OUTPUT_TOKENS = 25000
 const CHARS_PER_TOKEN = 4
@@ -15,21 +13,25 @@ function getMaxMcpOutputTokens(): int uses shell {
   return DEFAULT_MAX_MCP_OUTPUT_TOKENS
 }
 
-function countMessagesTokensWithAPI(content: mcpContentSize.McpResult): int fails NotYet {
-  fail NotYet { asked: `models/facts/tokenEstimation.countMessagesTokensWithAPI for ${content.blocks.length} blocks` }
-}
-
-function mcpContentNeedsTruncation(content: mcpContentSize.McpResult): bool uses shell {
+function mcpContentNeedsTruncation(content: mcpContentSize.McpResult): bool uses files, shell, network, clock, random, secrets, screen {
   const maxTokens = getMaxMcpOutputTokens()
   const estimate = mcpContentSize.getContentSizeEstimate(content)
   if (estimate * 10 <= maxTokens * MCP_TOKEN_COUNT_THRESHOLD_FACTOR_TENTHS) {
     return false
   }
-  try {
-    return countMessagesTokensWithAPI(content) > maxTokens
-  } catch (e: NotYet) {
-    return estimate > maxTokens
+  let parts: dialog.Part[] = []
+  const text = content.text
+  if (text != null) {
+    parts.push(dialog.text(text))
   }
+  for (const block of content.blocks) {
+    match (block) {
+      { kind: "text", text: words } => parts.push(dialog.text(words))
+      { kind: "image", media, data } => parts.push({ kind: "image", media, data })
+    }
+  }
+  const count = tokenEstimation.countMessagesTokensWithAPI([{ role: "user", parts }], [], [])
+  return (count ?? estimate) > maxTokens
 }
 
 function fitMcpMediaContent(content: dialog.Block[]): dialog.Block[] uses shell {
@@ -53,10 +55,21 @@ function fitMcpMediaContent(content: dialog.Block[]): dialog.Block[] uses shell 
           break
         }
       }
-      { kind: "image" } => {
+      { kind: "image", media, data } => {
         if (remaining >= imageCharge) {
           kept.push(block)
           remaining -= imageCharge
+        } else if (remaining > 0) {
+          const bytes = remaining * 3 / 4
+          if (bytes <= 0) {
+            continue
+          }
+          try {
+            const smaller = imageResizer.compressImageBuffer(mcpResults.asText(mcpResults.decoded(data)), bytes, media)
+            kept.push({ kind: "image", media: smaller.mediaType, data: smaller.base64 })
+            remaining -= smaller.base64.length
+          } catch (e: imageResizer.ImageResizeError) {
+          }
         }
       }
     }

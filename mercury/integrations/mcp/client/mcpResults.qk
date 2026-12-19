@@ -168,7 +168,7 @@ function transformMCPResult(result: json.Value, tool: string, name: string): Tra
   fail mcpClient.Failed { message: prompts.mcpUnexpectedFormat(name, tool) }
 }
 
-function processMCPResult(result: json.Value, tool: string, name: string): mcpContentSize.McpResult uses files, shell, clock, random fails mcpClient.Failed {
+function processMCPResult(result: json.Value, tool: string, name: string): mcpContentSize.McpResult uses files, shell, clock, random, network, secrets, screen fails mcpClient.Failed {
   const transformed = transformMCPResult(result, tool, name)
   if (!mcpOutputTruncation.mcpContentNeedsTruncation(transformed.content)) {
     return transformed.content
@@ -177,8 +177,9 @@ function processMCPResult(result: json.Value, tool: string, name: string): mcpCo
     return { text: null, blocks: mcpOutputTruncation.fitMcpMediaContent(transformed.content.blocks) }
   }
   const serialized = serializedOf(transformed.content)
-  const persisted = mcpOutputStorage.persistToolResult(serialized, persistId(name, tool))
-  return { text: prompts.mcpResultNotPersisted(serialized.length, persisted.error), blocks: [] }
+  const persisted = toolResultStorage.persistToolResult(serialized, false, persistId(name, tool))
+  const text = persisted.kind == "saved" ? toolResultStorage.buildLargeToolResultMessage(persisted.saved, "") : prompts.mcpResultNotPersisted(serialized.length, persisted.error)
+  return { text, blocks: [] }
 }
 
 function serializedOf(content: mcpContentSize.McpResult): string {
