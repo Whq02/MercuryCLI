@@ -42,7 +42,7 @@ function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: di
     body.push(summary(theme, added, removed))
   }
   if (hasChanges) {
-    const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner)
+    const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner, filePath)
     for (const row of railed ? boxed(theme, ` diff \u{b7} ${basename(filePath)} `, diff, inner) : diff) {
       body.push(row)
     }

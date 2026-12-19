@@ -20,11 +20,12 @@ function writeFacts(given: json.Value, deletion?: SqliteDeletePermissionRequest.
   return FilePermissionDialog.facts(path, "write", exists ? "Overwrite file" : "Create file", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(`Do you want to ${exists ? "overwrite" : "create"} ${name}?`), body)
 }
 
-function numbered(lines: string[], paintWidth: int): string[] {
+function numbered(lines: string[], paintWidth: int, path: string): string[] {
+  const painted = CliHighlightedCode.highlightFile(path, lines.map(line => StructuredDiffList.expandTabs(wrap.plain(line))).join("\n")).split("\n")
   const digits = `${max(1, lines.length)}`.length
   let rows: string[] = []
   for (let i = 0; i < lines.length; i += 1) {
-    const pieces = wrap.lines(lines[i] == "" ? " " : StructuredDiffList.expandTabs(lines[i]), max(1, paintWidth))
+    const pieces = wrap.flowed(painted[i] == "" ? " " : painted[i], max(1, paintWidth))
     for (let k = 0; k < pieces.length; k += 1) {
       rows.push(`${ThemedText.dimColor(k == 0 ? glyphs.padStartTo(`${i + 1}`, digits) : compositor.spaces(digits))}  ${pieces[k]}`)
     }
@@ -38,7 +39,7 @@ function WriteDiff(theme: themeTheme.Theme, body: FilePermissionDialog.FileBody,
   if (body.kind == "write") {
     const bounded = consentBodyBudget.boundHunks(body.hunks, consentBodyBudget.diffPaintWidth(previewWidth, body.hunks), budget)
     hidden = bounded.hiddenLines
-    rows = StructuredDiffList.StructuredDiffList(theme, bounded.hunks, false, previewWidth)
+    rows = StructuredDiffList.StructuredDiffList(theme, bounded.hunks, false, previewWidth, body.path)
   } else {
     let lines = (body.text == "" ? "(No content)" : body.text).split("\n")
     if (lines.length > 1 && lines[lines.length - 1] == "") {
@@ -47,7 +48,7 @@ function WriteDiff(theme: themeTheme.Theme, body: FilePermissionDialog.FileBody,
     const paintWidth = consentBodyBudget.filePaintWidth(previewWidth, lines.length)
     const bounded = consentBodyBudget.boundLines(lines, paintWidth, budget)
     hidden = bounded.hiddenLines
-    rows = numbered(bounded.lines, paintWidth)
+    rows = numbered(bounded.lines, paintWidth, body.path)
   }
   if (hidden > 0) {
     rows.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"} \u{b7} ctrl+f expands`))

@@ -156,7 +156,7 @@ function StructuredDiffFallback(theme: themeTheme.Theme, patch: diff.StructuredP
     const rowBg = rowGround(theme, line, dim)
     const numberText = `${glyphs.padStartTo(`${line.lineNumber}`, numberColumn - 1)} ${sigilOf(line)}`
     const cells = line.matched >= 0 && !dim ? wordCells(line, lines[line.matched]) : null
-    const found = wrap.flowed(contentOf(theme, line, cells, rowBg, dim ? theme.inactive : theme.text, false), contentWidth)
+    const found = wrap.flowed(contentOf(theme, line, cells, rowBg, dim ? theme.inactive : theme.text, false, wrap.plain(line.code)), contentWidth)
     const gutterInk = cells == null && (line.kind == "nochange" || dim) ? theme.inactive : theme.text
     for (let k = 0; k < found.length; k += 1) {
       const gutter = ground(k == 0 ? numberText : continuation, gutterInk, rowBg, false)
@@ -167,7 +167,27 @@ function StructuredDiffFallback(theme: themeTheme.Theme, patch: diff.StructuredP
   return rows
 }
 
-function colorDiffRows(theme: themeTheme.Theme, patch: diff.StructuredPatchHunk, dim: bool, width: int): string[] {
+function syntaxRows(lines: LineObject[], path: string): string[] {
+  const old = lines.filter(line => line.kind != "add").map(line => wrap.plain(line.code)).join("\n")
+  const next = lines.filter(line => line.kind != "remove").map(line => wrap.plain(line.code)).join("\n")
+  const before = CliHighlightedCode.highlightFile(path, old).split("\n")
+  const after = CliHighlightedCode.highlightFile(path, next).split("\n")
+  let a = 0
+  let b = 0
+  let painted: string[] = []
+  for (const line of lines) {
+    painted.push(line.kind == "remove" ? before[a] : after[b])
+    if (line.kind != "add") {
+      a += 1
+    }
+    if (line.kind != "remove") {
+      b += 1
+    }
+  }
+  return painted
+}
+
+function colorDiffRows(theme: themeTheme.Theme, patch: diff.StructuredPatchHunk, dim: bool, width: int, path: string): string[] {
   let lines = transformLinesToObjects(patch.lines, true)
   processAdjacentLines(lines)
   numberDiffLines(lines, patch.oldStart, patch.newStart)
@@ -175,12 +195,14 @@ function colorDiffRows(theme: themeTheme.Theme, patch: diff.StructuredPatchHunk,
   const gutterWidth = widest + 3
   const contentWidth = max(1, width - gutterWidth)
   let rows: string[] = []
-  for (const line of lines) {
+  const syntax = syntaxRows(lines, path)
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
     const rowBg = rowGround(theme, line, dim)
     const sign = line.kind == "add" ? theme.success : line.kind == "remove" ? theme.error : theme.text
     const numberText = ` ${glyphs.padStartTo(`${line.lineNumber}`, widest)} ${sigilOf(line)}`
     const cells = line.matched >= 0 && !dim ? wordCells(line, lines[line.matched]) : null
-    const found = wrap.flowed(contentOf(theme, line, cells, rowBg, theme.text, dim), contentWidth)
+    const found = wrap.flowed(contentOf(theme, line, cells, rowBg, theme.text, dim, syntax[i]), contentWidth)
     for (let k = 0; k < found.length; k += 1) {
       const gutter = ground(k == 0 ? numberText : glyphs.padTo("", gutterWidth), sign, rowBg, line.kind == "nochange" || dim)
       const fill = ground(glyphs.padTo("", max(0, contentWidth - wrap.width(found[k]))), theme.text, rowBg, false)
@@ -198,14 +220,18 @@ function rowGround(theme: themeTheme.Theme, line: LineObject, dim: bool): int {
   return line.kind == "add" ? (dim ? theme.diffAddedDimmed : theme.diffAdded) : line.kind == "remove" ? (dim ? theme.diffRemovedDimmed : theme.diffRemoved) : -1
 }
 
-function contentOf(theme: themeTheme.Theme, line: LineObject, cells: Cell[] | null, rowBg: int, ink: int, dim: bool): string {
+function contentOf(theme: themeTheme.Theme, line: LineObject, cells: Cell[] | null, rowBg: int, ink: int, dim: bool, source: string): string {
   if (cells == null) {
-    return ground(line.code == "" ? " " : wrap.plain(line.code), ink, rowBg, dim)
+    return ground(line.code == "" ? " " : source, ink, rowBg, dim)
   }
   const wordBg = line.kind == "add" ? theme.diffAddedWord : theme.diffRemovedWord
   let painted = ""
+  let column = 0
   for (const cell of cells) {
-    painted += ground(wrap.plain(cell.text), theme.text, cell.emphasized ? wordBg : rowBg, false)
+    const width = wrap.width(cell.text)
+    const text = wrap.clip(wrap.drop(source, column), width, "")
+    column += width
+    painted += ground(text, ink, cell.emphasized ? wordBg : rowBg, dim)
   }
   return painted
 }

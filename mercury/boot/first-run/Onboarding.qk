@@ -103,11 +103,12 @@ function themeBody(b: Board, inner: int, rows: int): string[] {
   const rule = color.paint("\u{254c}".repeat(inner), t.textMuted)
   lines.push(rule)
   lines.push(color.paint(THEME_FILE, t.textSecondary))
-  for (const line of StructuredDiffList.StructuredDiffList(useMercuryTokens.theme(), [FITTING_PATCH], false, min(inner, 92))) {
+  for (const line of StructuredDiffList.StructuredDiffList(useMercuryTokens.theme(), [FITTING_PATCH], false, min(inner, 92), THEME_FILE)) {
     lines.push(line)
   }
   lines.push(rule)
-  lines.push(color.paint("syntax \u{b7} off", t.textMuted))
+  const label = CliHighlightedCode.coloringSkipped() ? "off \u{b7} ctrl+t enables" : ThemePicker.syntaxName(useMercuryTokens.themeName()) + " \u{b7} ctrl+t toggles"
+  lines.push(color.paint("syntax \u{b7} " + label, t.textMuted))
   return lines
 }
 
@@ -372,7 +373,9 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   }
   const id = b.steps[b.index]
   if (id == "theme") {
-    if (key.name == "up" || key.name == "down") {
+    if (key.ctrl && key.text == "t") {
+      appearanceCommand.obey("syntax")
+    } else if (key.name == "up" || key.name == "down") {
       b.themeSel = key.name == "up" ? max(0, b.themeSel - 1) : min(THEME_ROWS.length - 1, b.themeSel + 1)
       useMercuryTokens.chooseTheme(THEME_ROWS[b.themeSel][0])
     } else if (key.name == "enter") {
@@ -463,6 +466,7 @@ function completeOnboarding() uses files, shell, clock {
 }
 
 function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell, screen, network, clock, random, secrets {
+  CliHighlightedCode.detect()
   const keyTail = envKeyTail()
   let steps: string[] = []
   if (onboarding) {
@@ -501,7 +505,10 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
       b.exitKey = ""
       paint(b)
     }
-    const bytes = screen.keys(b.reader.pending != "" ? HELD : b.exitKey != "" ? TICK : IDLE)
+    if (grammarInk.ready()) {
+      paint(b)
+    }
+    const bytes = screen.keys(b.reader.pending != "" ? HELD : b.exitKey != "" || grammarInk.busy() ? TICK : IDLE)
     if (bytes == null) {
       b.ending = "exit"
       break

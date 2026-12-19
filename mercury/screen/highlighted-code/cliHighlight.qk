@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 const MAX_HIGHLIGHT_LINE_CHARS = 2_000
 const MAX_HIGHLIGHT_TOTAL_CHARS = 200_000
 
@@ -17,15 +15,4 @@ function shouldSkipHighlight(code: string): bool {
     }
   }
   return false
-}
-
-function supportsLanguage(language: string): bool fails NotYet {
-  fail NotYet { asked: `highlight.js's grammars in the library, to tell whether it reads ${language}` }
-}
-
-function highlight(code: string, language: string, stripped: bool): string fails NotYet {
-  if (shouldSkipHighlight(code) || stripped) {
-    return code
-  }
-  fail NotYet { asked: `highlight.js's engine and grammars in the library, to colour ${language} code` }
 }

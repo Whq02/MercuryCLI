@@ -1,6 +1,3 @@
-const HIGHLIGHT_CACHE_LIMIT = 500
-
-let highlightCache: Map<string, string> = new Map()
 let syntaxOff = false
 let stripped = false
 
@@ -37,29 +34,13 @@ function detabbed(code: string): string {
   }).join("\n")
 }
 
-function languageOf(filePath: string): string {
-  const at = filePath.lastIndexOf(".")
-  return at == -1 ? "" : filePath.slice(at + 1)
-}
-
-door function highlightText(language: string, prepared: string): string fails cliHighlight.NotYet {
-  const key = `${language}\0${prepared}`
-  const cached = highlightCache.get(key)
-  if (cached != null) {
-    highlightCache.delete(key)
-    highlightCache.set(key, cached)
-    return cached
+door function highlightText(language: string, prepared: string): string {
+  if (syntaxOff || stripped || prepared == "" || language == "" || colorize.monochromeThemeActive()) {
+    return prepared
   }
-  const chosen = cliHighlight.supportsLanguage(language) ? language : "markdown"
-  const result = cliHighlight.highlight(prepared, chosen, stripped)
-  if (highlightCache.size >= HIGHLIGHT_CACHE_LIMIT) {
-    for (const oldest of highlightCache.keys()) {
-      highlightCache.delete(oldest)
-      break
-    }
-  }
-  highlightCache.set(key, result)
-  return result
+  const name = useMercuryTokens.themeName()
+  const dark = name == "dark" || name == "true-black"
+  return grammarInk.highlight(language, prepared, dark)
 }
 
 function dimmed(text: string, dim: bool): string {
@@ -68,13 +49,11 @@ function dimmed(text: string, dim: bool): string {
 
 function CliHighlightedCode(code: string, filePath: string, dim: bool = false, skipColoring: bool = false): string {
   const prepared = detabbed(code)
-  const plain = dimmed(hyperlink.linkifyCodeUrls(prepared), dim)
-  if (skipColoring) {
-    return plain
-  }
-  try {
-    return dimmed(hyperlink.linkifyCodeUrls(highlightText(languageOf(filePath), prepared)), dim)
-  } catch (e: cliHighlight.NotYet) {
-    return plain
-  }
+  const painted = skipColoring ? prepared : highlightFile(filePath, prepared)
+  return dimmed(hyperlink.linkifyCodeUrls(painted), dim)
+}
+
+function highlightFile(filePath: string, code: string): string {
+  const entry = grammarFacility.patternLanguageForFile(filePath)
+  return highlightText(entry == null ? filePath : entry.name, code)
 }

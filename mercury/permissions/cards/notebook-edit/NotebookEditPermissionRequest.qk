@@ -1,4 +1,4 @@
-type NotebookFacts = { displayPath: string, action: string, useDiff: bool, hunks: diff.StructuredPatchHunk[], code: string[] }
+type NotebookFacts = { displayPath: string, language: string, action: string, useDiff: bool, hunks: diff.StructuredPatchHunk[], code: string[] }
 
 const FRAME_COLUMNS = 4
 
@@ -33,6 +33,7 @@ function notebookFacts(given: json.Value): FilePermissionDialog.FileFacts uses f
   const cellType = wirecore.text(given, "cell_type")
   const asked = wirecore.text(given, "edit_mode")
   const mode = asked == "" ? "replace" : asked
+  let language = notebookEditCall.DEFAULT_LANGUAGE
   let cells: json.Value[] | null = null
   if (path != "") {
     let raw = ""
@@ -45,6 +46,7 @@ function notebookFacts(given: json.Value): FilePermissionDialog.FileFacts uses f
     }
     const parsed = raw == "" ? null : wirecore.parse(raw)
     if (parsed != null && parsed.kind == "map") {
+      language = notebookEditCall.notebookLanguage(parsed)
       const listed = parsed.map.get("cells")
       cells = listed == null ? [] : listed.kind == "list" ? listed.list : null
     }
@@ -55,6 +57,7 @@ function notebookFacts(given: json.Value): FilePermissionDialog.FileFacts uses f
   const hunks = mode == "replace" && cells != null ? diff.getPatchForDisplay(markdown ? `${path}.md` : path, oldSource, [{ old_string: oldSource, new_string: newSource, replace_all: false }]) : []
   const action = mode == "insert" ? "Insert new cell" : mode == "delete" ? "Delete cell" : "Replace cell contents"
   const facts: NotebookFacts = {
+    language: markdown ? "markdown" : language,
     displayPath: path == "" ? path : paths.relative(filesPath.style(), filesCwd.getCwd(""), path) ?? path,
     action: `${action} ${cellId}${cellType != "" ? ` (${cellType})` : ""}`,
     useDiff: mode == "replace" && cells != null && hunks.length > 0,
@@ -72,12 +75,12 @@ function NotebookEditDiff(theme: themeTheme.Theme, facts: NotebookFacts, width: 
   if (facts.useDiff) {
     const bounded = consentBodyBudget.boundHunks(facts.hunks, consentBodyBudget.diffPaintWidth(inner, facts.hunks), budget)
     hidden = bounded.hiddenLines
-    body = body.concat(StructuredDiffList.StructuredDiffList(theme, bounded.hunks, false, inner))
+    body = body.concat(StructuredDiffList.StructuredDiffList(theme, bounded.hunks, false, inner, facts.language))
   } else {
     const paintWidth = consentBodyBudget.filePaintWidth(inner, facts.code.length)
     const bounded = consentBodyBudget.boundLines(facts.code, paintWidth, budget)
     hidden = bounded.hiddenLines
-    body = body.concat(FileWritePermissionRequest.numbered(bounded.lines, paintWidth))
+    body = body.concat(FileWritePermissionRequest.numbered(bounded.lines, paintWidth, facts.language))
   }
   if (hidden > 0) {
     body.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"} \u{b7} ctrl+f expands (the whole edit applies)`))
