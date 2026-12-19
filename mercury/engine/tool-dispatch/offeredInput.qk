@@ -20,3 +20,18 @@ function readOfferedInput(t: tool.Tool, asked: json.Value, offered: json.Value):
   }
   return { behavior: "read", input: checked.value }
 }
+
+type BackfilledPath = { supplied: string, observed: string }
+
+function backfilledPath(input: json.Value, seen: json.Value): BackfilledPath | null {
+  const supplied = wirecore.text(input, "file_path")
+  const observed = wirecore.text(seen, "file_path")
+  return supplied == observed ? null : { supplied, observed }
+}
+
+function callInput(allowed: json.Value, path: BackfilledPath | null): json.Value {
+  if (path == null || allowed == null || allowed.kind != "map" || wirecore.text(allowed, "file_path") != path.observed) return allowed
+  let input = allowed.map
+  input.set("file_path", path.supplied)
+  return { kind: "map", map: input }
+}
