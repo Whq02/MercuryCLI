@@ -10,7 +10,7 @@ const AUTOSCROLL_MAX_TICKS = 200
 
 type Gesture = { name: string, kind: "press" | "drag" | "release", row: int, column: int, clicks: int }
 
-type Hold = { item: int, line: int, scroll: int, last: int }
+type Hold = { item: int, line: int, scroll: int, height: int, last: int }
 
 type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int, row: int, column: int, drifted: int, ticks: int, hold: Hold | null, gesture: string, focused: bool, refocused: int }
 
