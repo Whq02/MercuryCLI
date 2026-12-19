@@ -3,6 +3,7 @@ const LAID = 0x40000
 const REFUSED = -13
 const BUSY_WAIT_MS = 5000
 const TAKEN = -17
+const MOVED = -4
 
 function unwatched(word: int, watch: int): int fails NotFound {
   fail NotFound { path: `watch ${watch}` }
@@ -133,7 +134,7 @@ function ending(h: int, fd: int): int {
   while (end > 0) {
     const from = end > CHUNK ? end - CHUNK : 0
     if (rt_os.seek(fd, from) < 0 || whole(fd, at, end - from) != end - from) {
-      return REFUSED
+      return MOVED
     }
     let k = end - from
     while (k > 0 && load8(at + k - 1) != 10) {
@@ -155,6 +156,50 @@ function whole(fd: int, at: int, most: int): int {
     size += got > 0 ? got : 0
   }
   return size
+}
+
+function notesFrom(h: int, path: int, asked: int): int {
+  if (asked < 0) {
+    return REFUSED
+  }
+  const end = rt_clock.deadline(h, BUSY_WAIT_MS)
+  let nap = 1
+  let fd = rt_ospath.reader(h, path)
+  while (fd == rt_ospath.BUSY && rt_clock.remaining(h, end) > 0) {
+    rt_os.pause(h, nap)
+    nap = nap < 32 ? nap * 2 : 32
+    fd = rt_ospath.reader(h, path)
+  }
+  if (fd < 0) {
+    return fd
+  }
+  let packed = MOVED
+  for (let tries = 0; tries < 8 && packed == MOVED; tries += 1) {
+    packed = gathered(h, fd, asked)
+  }
+  return shut(fd, packed == MOVED ? REFUSED : packed)
+}
+
+function gathered(h: int, fd: int, asked: int): int {
+  const stop = ending(h, fd)
+  if (stop < 0) {
+    return stop
+  }
+  let from = asked > stop ? 0 : asked
+  if (from > 0) {
+    const before = rt_heap.noted(h, rt_text.make(h, 1)) + layout.TEXT
+    if (rt_os.seek(fd, from - 1) < 0 || whole(fd, before, 1) != 1) {
+      return MOVED
+    }
+    from = load8(before) == 10 ? from : 0
+  }
+  const packed = rt_text.make(h, 16 + stop - from)
+  store(packed + layout.TEXT, from)
+  store(packed + layout.TEXT + 8, stop)
+  if (rt_os.seek(fd, from) < 0 || whole(fd, packed + layout.TEXT + 16, stop - from) != stop - from) {
+    return rt_heap.freed(h, packed, MOVED)
+  }
+  return packed
 }
 
 function notes(h: int, path: int): int {

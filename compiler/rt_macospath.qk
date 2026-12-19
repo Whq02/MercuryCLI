@@ -21,7 +21,11 @@ function enroll(h: int, root: int): int {
 }
 
 function record(h: int, path: int): int {
-  return rt_safeopen.record(h, 0, path)
+  return rt_safeopen.record(h, 0, path, false)
+}
+
+function reader(h: int, path: int): int {
+  return rt_safeopen.record(h, 0, path, true)
 }
 
 function released(h: int, fd: int): int {

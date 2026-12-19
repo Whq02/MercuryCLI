@@ -52,6 +52,14 @@ function enroll(h: int, root: int): int {
 }
 
 function record(h: int, path: int): int {
+  return opened(h, path, false)
+}
+
+function reader(h: int, path: int): int {
+  return opened(h, path, true)
+}
+
+function opened(h: int, path: int, reading: bool): int {
   const block = rt_heap.alloc(h, BLOCK)
   const cut = base(path)
   const dir = parent(h, block, path, cut)
@@ -70,7 +78,10 @@ function record(h: int, path: int): int {
     return shut(dir, REFUSED)
   }
   store(block + ATTRIBUTES + 32, rt_winstore.descriptor(h, owner, 0))
-  const fd = journal(block, dir, name, length)
+  if (reading && load(block + SEEN + 16) == -1) {
+    return shut(dir, MISSING)
+  }
+  const fd = reading ? openAt(block, dir, name, length, READING, 0x60, 1) : journal(block, dir, name, length)
   if (fd < 0) {
     return shut(dir, fd)
   }
@@ -88,9 +99,11 @@ function record(h: int, path: int): int {
     return shut(dir, REFUSED)
   }
   rt_os.close(dir)
-  rt_list.push(h, load(kept + RECORDS), path)
-  rt_list.push(h, load(kept + MARKS), serial(block))
-  rt_list.push(h, load(kept + MARKS), index(block))
+  if (!reading) {
+    rt_list.push(h, load(kept + RECORDS), path)
+    rt_list.push(h, load(kept + MARKS), serial(block))
+    rt_list.push(h, load(kept + MARKS), index(block))
+  }
   return fd
 }
 

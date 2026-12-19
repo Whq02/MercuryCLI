@@ -173,6 +173,7 @@ function doors(): string[] {
     "100 files.truncate(string, int): void raise rt_files.fault pair",
     "101 files.writeAt(string, int, string): void raise rt_files.fault ask rt_door.placing",
     "102 files.listUnsorted(string): rt_fileops.Entry[] raise rt_files.fault then rt_fileops.entries quiet",
+    "103 files.notesFrom(string, int): rt_fileops.Notes raise rt_files.fault pair then rt_fileops.noted quiet",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"

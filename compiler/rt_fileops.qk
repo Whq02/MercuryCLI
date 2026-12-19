@@ -1,5 +1,6 @@
 type Entry = { name: string, kind: string }
 type Change = { event: string, name: string }
+type Notes = { text: string, from: int, end: int }
 
 const WATCHER = 0x2000000000000000
 type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, changed: int, created: int, device: int, inode: int, links: int, owner: int, blocks: int }
@@ -136,6 +137,10 @@ function kind(code: int): string {
 
 function facts(packed: string): Stat {
   return { kind: kind(packed.charCodeAt(0)), size: word(packed, 1), modified: word(packed, 9), mode: word(packed, 17), accessed: word(packed, 25), changed: word(packed, 33), created: word(packed, 41), device: word(packed, 49), inode: word(packed, 57), links: word(packed, 65), owner: word(packed, 73), blocks: word(packed, 81) }
+}
+
+function noted(packed: string): Notes {
+  return { text: packed.slice(16, packed.length), from: word(packed, 0), end: word(packed, 8) }
 }
 
 function word(packed: string, at: int): int {

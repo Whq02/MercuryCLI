@@ -82,7 +82,7 @@ function enroll(h: int, linux: int, root: int): int {
   return fd < 0 ? fd : shut(fd, 0)
 }
 
-function record(h: int, linux: int, path: int): int {
+function record(h: int, linux: int, path: int, reading: bool): int {
   const cut = base(path)
   const dir = parent(h, linux, path, cut)
   if (dir < 0) {
@@ -94,7 +94,10 @@ function record(h: int, linux: int, path: int): int {
   if (seen != MISSING && (seen < 0 || !plain(linux, seen))) {
     return shut(dir, REFUSED)
   }
-  const fd = journal(linux, dir, name, seen == MISSING)
+  if (reading && seen == MISSING) {
+    return shut(dir, MISSING)
+  }
+  const fd = reading ? spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, name, linux == 0 ? MAC_READ : LINUX_READ, 0, 0)) : journal(linux, dir, name, seen == MISSING)
   if (fd < 0) {
     return shut(dir, fd)
   }
@@ -113,9 +116,11 @@ function record(h: int, linux: int, path: int): int {
     return shut(fd, REFUSED)
   }
   rt_os.close(dir)
-  rt_list.push(h, load(block + RECORDS), path)
-  rt_list.push(h, load(block + MARKS), device(linux, found))
-  rt_list.push(h, load(block + MARKS), inode(linux, found))
+  if (!reading) {
+    rt_list.push(h, load(block + RECORDS), path)
+    rt_list.push(h, load(block + MARKS), device(linux, found))
+    rt_list.push(h, load(block + MARKS), inode(linux, found))
+  }
   return fd
 }
 
