@@ -234,9 +234,8 @@ function queryHinted(e: textLane.Failed, path: string): textLane.Failed {
   if (e.oversize != true || !readQueryTarget.jsonQueryName(path)) {
     return e
   }
-  const hint = readQueryTarget.jsonQueryDiscovery(path)
   const model = e.modelMessage
-  return { message: `${e.message}\n${hint}`, modelMessage: model == null ? null : `${model}\n${hint}`, oversize: true }
+  return { message: `${e.message}\n${readQueryTarget.jsonQueryDiscovery(path)}`, modelMessage: model == null ? null : `${model}\n${readQueryTarget.jsonQueryDiscovery(path, true)}`, oversize: true }
 }
 
 function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: string, image: bool) {
