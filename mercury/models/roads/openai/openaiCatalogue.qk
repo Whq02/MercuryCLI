@@ -170,6 +170,14 @@ door function getCachedOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind): Ope
   return cache.get(sourceKind)
 }
 
+door function primeOpenaiCatalogue(snapshot: OpenaiCatalogueSnapshot) {
+  if (snapshot.models.length == 0 || snapshot.fetchedAtMs <= 0) return
+  const cached = cache.get(snapshot.sourceKind)
+  if (cached != null && cached.fetchedAtMs >= snapshot.fetchedAtMs) return
+  cache.set(snapshot.sourceKind, { sourceKind: snapshot.sourceKind, models: snapshot.models, fetchedAtMs: snapshot.fetchedAtMs, lastAttemptAtMs: snapshot.fetchedAtMs })
+  catalogueEpoch.bumpCatalogueEpoch()
+}
+
 door function due(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): bool {
   const cached = cache.get(sourceKind)
   if (cached == null || force) {

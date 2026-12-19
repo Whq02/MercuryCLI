@@ -88,6 +88,11 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
   }
   let target: route.Target | null = null
   let selector = ""
+  const carried = params.openai_catalogue
+  if (carried != null) {
+    const snapshot = seatWire.openaiCatalogueFromWire(carried)
+    if (snapshot is openaiCatalogue.OpenaiCatalogueSnapshot) openaiCatalogue.primeOpenaiCatalogue(snapshot)
+  }
   const model = params.model ?? ""
   if (model != "") {
     const opened = callModelRouter.resolve(model, claimedEffort) catch (e: callModelRouter.Refused) {
