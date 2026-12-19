@@ -176,7 +176,16 @@
 ;
 
 :rtindexof
- !p !s @s rtvalue !n @p rtvalue !m
+ !p !s
+ @s [ @s q #3 = [
+  #0 !i
+  (
+   @i @s rtvalue L #0 = [ #ffffffffffffffff rtint R ]
+   @s rtdata @i #3 < + q @p rtcmp #0 = [ @i rtint R ]
+   @i #1 + !i #1
+  )
+ ] ]
+ @s rtvalue !n @p rtvalue !m
  @n @m L [ #ffffffffffffffff rtint R ] @n @m - !z #0 !i
  (
   @s rtdata @i + @p rtdata @m rtmemcmp #0 = [ @i rtint R ]
