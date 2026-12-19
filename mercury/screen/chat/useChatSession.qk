@@ -159,7 +159,12 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
       parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw.text), meta: true, attachment: "queued_command" })
     }
     parts = parts.concat(modeNotice)
-    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...note.parts, ...started], at: clock.now(), id: note.id })
+    const beforeInput = parts.concat(turnAttachments.getAttachmentParts(request, "", note.line))
+    request.history.push({ role: "user", parts: [...beforeInput, ...note.parts, ...started], at: clock.now(), id: note.id })
+    const submitted = note.id
+    if (submitted != null && transcriptsWriter.savesInput(submitted, note.parts)) {
+      session.fold.submitted = { id: submitted, extra: beforeInput.concat(started) }
+    }
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
@@ -169,7 +174,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
       }
     }
   }
-  return transcriptsWriter.ended(note.turn, status, request.history.slice(session.fold.recorded), session.user, session.model)
+  return transcriptsWriter.ended(note.turn, status, makeRequest.unwritten(request.history, session.fold, request.history.length), session.user, session.model)
 }
 
 function single(target: route.Target, selector: string, allowCommands: bool, input: operatorInput.Input, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
