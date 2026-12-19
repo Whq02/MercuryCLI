@@ -203,7 +203,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     rows.push(...wrap.lines(color.paint(error, tokens.failureText), geometry.inner))
   }
   rows.push(...wrap.lines(color.paint(profileStatusLine(), tokens.textMuted), geometry.inner))
-  return { rows, hint: memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("files"), direct: s.direct }) }
+  return { rows, view: "memory", hint: memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("files"), direct: s.direct }) }
 }
 
 function openMemoryFolder(dir: string): string | null uses files, shell {
