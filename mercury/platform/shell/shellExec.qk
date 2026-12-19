@@ -174,7 +174,9 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   }
   const starting = startingEnvironment.startingEnvironment(overrides, shellPath, options.inheritSessionEnv)
   try {
-    files.write(built.cwdFilePath, FRAME_UNREAD)
+    files.writeNew(built.cwdFilePath, FRAME_UNREAD, 0o600)
+  } catch (e: files.Exists) {
+    files.write(built.cwdFilePath, FRAME_UNREAD) catch {}
   } catch (e: NotFound | Denied) {
   }
   const streams = options.onStdout ? `2>>${q(options.output)}` : `>${q(options.output)} 2>&1`
