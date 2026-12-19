@@ -143,6 +143,9 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   if (given.at(0) == payload.BUILD_RUNNER_FLAG) {
     return payload.buildRunner(given.slice(1))
   }
+  if (given.at(0) == relayMux.MUX_FLAG) {
+    return relayMux.runnerSide(given.slice(1))
+  }
   shell.setenv("NoDefaultCurrentDirectoryInExePath", "1")
   shell.setenv("COREPACK_ENABLE_AUTO_PIN", "0")
   if (files.system() == "macos" && shell.env("__CF_USER_TEXT_ENCODING") == null) {
