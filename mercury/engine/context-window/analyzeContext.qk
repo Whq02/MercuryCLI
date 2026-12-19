@@ -408,14 +408,30 @@ function getCurrentUsage(history: dialog.Turn[]): ApiUsage | null {
   return null
 }
 
+function servedContextWindow(model: string, now: int): int | null uses shell, network {
+  let record = localCatalogue.localRecordFor(model)
+  if (record == null || record.contextWindow == null || record.factsUnread == true) {
+    localDiscovery.refreshLocalDiscovery(false, now)
+    record = localCatalogue.localRecordFor(model)
+  }
+  if (record == null) {
+    return null
+  }
+  const application = localWindow.localWindowApplication(record)
+  const window = record.contextWindow
+  return (application == "none" || application == "server-start") && window != null && window.source == "served" && window.tokens > 0 ? window.tokens : null
+}
+
 function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, effectiveSystemPrompt: string[], systemContext: string[][], theme: themeTheme.Theme, terminalWidth: int, originalHistory: dialog.Turn[] | null): ContextData uses files, shell, network, clock, random, secrets, screen {
   let counter: Counter = { down: false }
   const model = request.model
   const tools = request.tools
-  if (routeLaw.declaredRouteOf(model) != "local") {
+  const local = routeLaw.declaredRouteOf(model) == "local"
+  if (!local) {
     contextWindowWarmup.awaitContextWindowSource(model, 0, clock.now())
   }
-  const contextWindow = factsCapabilities.getContextWindowForModel(model)
+  const served = local ? servedContextWindow(model, clock.now()) : null
+  const contextWindow = served ?? factsCapabilities.getContextWindowForModel(model)
   const pruned = pruneToolResults.pruneMessages(history, true, pruneToolResults.timeBased(), clock.now())
   const prunedMessages = pruned == null ? history : pruned.messages
   const system = countSystemPrompt(counter, history, model, effectiveSystemPrompt, systemContext, request.systemPrompt)
