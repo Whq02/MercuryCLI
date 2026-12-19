@@ -16,7 +16,7 @@ type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string
 
 type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instruction" | "warning" | "failure" }
 
-type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string, root?: chat.RootWindow }
+type Landing = { kind: "face" | "chat" | "open" | "new" | "logins" | "quit", record: string, dir: string, root?: chat.RootWindow, home?: bootCardFacts.BootCardFacts }
 
 type Board = {
   doorNoteAt: int,
@@ -2089,7 +2089,7 @@ function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses
     snapshot,
     builtAt: known == null ? now : 0,
     reading: 0,
-    stamp: stampOf(),
+    stamp: "",
     stampAt: known == null ? now : 0,
     failing: false,
     peek: "",
@@ -2247,6 +2247,32 @@ function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
   return true
 }
 
+door function scanForHome(cwd: string, host: string, now: int, previous: int = 0): int uses files, shell {
+  if (previous != 0) {
+    jobs.cancel(previous)
+  }
+  return jobs.kept(spawn bootCardFacts.scanBootFaceFacts(cwd, host, now))
+}
+
+door function homeIfReady(token: int, returning: bool): bootCardFacts.BootCardFacts | null uses files, shell {
+  if (token == 0) {
+    return null
+  }
+  if (!returning || !jobs.ended(token)) {
+    jobs.cancel(token)
+    return null
+  }
+  const job: Job<bootCardFacts.BootCardFacts> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      return await job
+    } catch (fault: Fault) {
+      return null
+    }
+  }
+  return null
+}
+
 function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
   let b = start(clock.now(), takeSnapshot())
   b.chatPresent = chatPresent
@@ -2256,6 +2282,8 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
   }
   paint(b, clock.now())
   const root = chatPresent && focusedConnector.hasFocusedSession() && !splitFrameStands() ? Chat.prepareRoot() : null
+  const homeDir = processState.getOriginalCwd()
+  let homeScan = chatPresent ? scanForHome(homeDir, b.hostSessionId, clock.now()) : 0
   let warming = ""
   while (b.landing == null) {
     const selected = selectedRow(b, sessionRowsOf(boardGroups(b)))
@@ -2329,6 +2357,9 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     const held = b.builtAt == 0
     if (found.length == 0 && (held || after - b.stampAt >= STAMP_EVERY_MS || workerModels.heldRegistryChanges() != b.registryChanges)) {
       const stamp = stampOf()
+      if (homeScan != 0 && b.stamp != "" && stamp != b.stamp) {
+        homeScan = scanForHome(homeDir, b.hostSessionId, after, homeScan)
+      }
       b.stampAt = after
       b.registryChanges = workerModels.heldRegistryChanges()
       if (held || stamp != b.stamp || after - b.builtAt >= SNAPSHOT_EVERY_MS) {
@@ -2346,6 +2377,10 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
   }
   keepCapsule(b)
   const ending = b.landing ?? { kind: "quit", record: "", dir: "" }
+  const home = homeIfReady(homeScan, ending.kind == "face" && homeDir == processState.getOriginalCwd() && b.hostSessionId == processState.getSessionId())
+  if (home != null) {
+    return { ...ending, home }
+  }
   if (ending.kind == "new" && root != null && chat.rootFits(root)) {
     return { ...ending, root }
   }
