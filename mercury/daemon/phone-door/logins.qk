@@ -56,6 +56,17 @@ function bySignIn(family: string, providers: modelRegistry.ProviderRow[]): bool 
   return kind == "chatgpt-login" || kind == "provider-oauth" || kind == "oauth" || kind == "subscription"
 }
 
+function modelsFor(family: string, options: modelOptions.ModelOption[]): json.Value[] {
+  let models: json.Value[] = []
+  for (const option of options) {
+    if (option.unavailable != null || modelOptions.isProviderActionRow(option.value) || modelOptions.providerOfModelOption(option) != family) {
+      continue
+    }
+    models.push({ kind: "map", map: { id: jsonvalue.text(option.value), name: jsonvalue.text(modelOptions.optionNameOf(option)) } })
+  }
+  return models
+}
+
 function offeredByThisHome(daemonDir: string, now: int): Offered uses files, screen, shell, clock, random, secrets {
   const providers = modelRegistry.buildProviderSnapshot()
   const signIns = computedDefault.recentSignIns()
@@ -63,6 +74,7 @@ function offeredByThisHome(daemonDir: string, now: int): Offered uses files, scr
   const kept = accounts.accountsOfThisHome(daemonDir, families)
   const all = phoneUsage.factsOfThisHome(daemonDir)
   let logins: json.Value[] = []
+  const options = modelOptions.getModelOptions()
   for (const signIn of signIns) {
     const family = signIn.family
     const by = bySignIn(family, providers) ? "oauth" : "api_key"
@@ -84,7 +96,7 @@ function offeredByThisHome(daemonDir: string, now: int): Offered uses files, scr
     if (limited != null) m.set("limited_until", jsonvalue.text(limited))
     if (read.meters.length > 0) m.set("meters", { kind: "list", list: read.meters })
     m.set("windows", { kind: "list", list: [] })
-    m.set("models", { kind: "list", list: [] })
+    m.set("models", { kind: "list", list: modelsFor(family, options) })
     logins.push({ kind: "map", map: m })
   }
   return { logins, accounts: kept }
