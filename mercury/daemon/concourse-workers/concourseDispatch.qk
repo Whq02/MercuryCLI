@@ -781,3 +781,28 @@ function readConcourseControlOpsIn(dir: string): Map<string, ConcourseControlOpR
   }
   return ops
 }
+
+const CONTROL_OPS_KEPT = 200
+const CONTROL_LEDGER = "the control-op ledger"
+
+function recordConcourseControlOp(rec: ConcourseControlOpRecordV1): bool uses files, shell, clock {
+  if (!daemonHome.daemonHomeStands(CONTROL_LEDGER)) return false
+  const path = concourseControlOpsPath()
+  return storeLock.withDaemonStoreLock(CONTROL_LEDGER, path, () => {
+    if (!daemonHome.daemonHomeStands(CONTROL_LEDGER)) return false
+    let ops = readConcourseControlOps()
+    ops.set(rec.clientOpId, rec)
+    if (ops.size > CONTROL_OPS_KEPT) {
+      let live: Set<string> = new Set()
+      for (const worker of concourseStore.readSessionWorkers().values()) {
+        if (worker.endedAt == null) live.add(worker.sessionId)
+      }
+      const model = sessionVerbs.daemonAction("setModel")
+      const expendable = ops.values().filter(op => op.action != model || op.outcome == "refused" || !live.has(op.sessionId))
+      for (const stale of expendable.sorted((a, b) => b.atMs - a.atMs).slice(CONTROL_OPS_KEPT)) {
+        ops.delete(stale.clientOpId)
+      }
+    }
+    return daemonHome.publishInDaemonHome(CONTROL_LEDGER, path, `${json.stringify({ version: 1, ops }, 1)}\n`)
+  }) catch (e: storeLock.LockBusy) { return false }
+}

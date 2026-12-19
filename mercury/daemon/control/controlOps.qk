@@ -437,7 +437,63 @@ function rewound(op: string, receipt: json.Value): string {
   return json.stringify({ kind: "map", map: fields })
 }
 
+let applying: Set<string> = new Set()
+
+door function beginControl(id: string): bool {
+  if (applying.has(id)) return false
+  applying.add(id)
+  return true
+}
+
+door function endControl(id: string) {
+  applying.delete(id)
+}
+
+function replay(raw: Map<string, json.Value>, prior: concourseDispatch.ConcourseControlOpRecordV1): string {
+  const op = protocol.text(raw, "op")
+  if (prior.action == "sessionRelease") {
+    const result: Released = { ok: true, op, settled: prior.outcome == "applied", killed: prior.detail == "killed" }
+    return json.stringify(result)
+  }
+  if (prior.action == "concourseWithdraw") {
+    const result: Withdrawn = { ok: true, op, withdrawn: prior.outcome == "applied" }
+    return json.stringify(result)
+  }
+  let fields: Map<string, json.Value> = { ok: true, op, outcome: prior.outcome }
+  const detail = prior.detail ?? ""
+  if (detail != "") fields.set("detail", jsonvalue.text(detail))
+  return json.stringify({ kind: "map", map: fields })
+}
+
 function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  const id = protocol.text(raw, "clientOpId")
+  if (id == "" || (op != "sessionControl" && op != "sessionRelease" && op != "concourseWithdraw")) return execute(op, raw)
+  const action = op == "sessionControl" ? protocol.text(raw, "action") : op
+  const sessionId = op == "sessionRelease" ? protocol.text(raw, "runnerId") : op == "concourseWithdraw" ? protocol.text(raw, "clientMessageId") : protocol.text(raw, "sessionId")
+  if (sessionId == "" || action == "") return execute(op, raw)
+  while (!beginControl(id)) { clock.sleep(10) }
+  try {
+    const prior = concourseDispatch.readConcourseControlOps().get(id)
+    if (prior != null && prior.action == action && prior.sessionId == sessionId) return replay(raw, prior)
+    const answer = execute(op, raw)
+    const result = protocol.read(answer)
+    if (!result.ok) return answer
+    const fields = result.fields
+    const outcome = op == "sessionRelease" ? (protocol.flag(fields, "settled") ? "applied" : "noop") : op == "concourseWithdraw" ? (protocol.flag(fields, "withdrawn") ? "applied" : "noop") : protocol.text(fields, "outcome")
+    if (outcome != "applied" && outcome != "noop" && outcome != "refused" && outcome != "queued") return answer
+    const detail = op == "sessionRelease" && protocol.flag(fields, "killed") ? "killed" : protocol.text(fields, "detail")
+    if (!concourseDispatch.recordConcourseControlOp({ clientOpId: id, action, sessionId, outcome, detail, atMs: clock.now() })) {
+      let unrecorded = fields
+      unrecorded.set("detail", jsonvalue.text(`${detail != "" ? detail : outcome} — not recorded, so sending it again may apply it twice`))
+      return json.stringify({ kind: "map", map: unrecorded })
+    }
+    return answer
+  } finally {
+    endControl(id)
+  }
+}
+
+function execute(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   if (op == "sessionAdmit") {
     return admitted(raw)
   }
