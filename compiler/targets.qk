@@ -54,7 +54,9 @@ function build(program: schema.Program, chosen: schema.Target): schema.Image {
   let plan: pe.Plan | null = null
   if (chosen.format == "pe") { plan = pe.plan(program, status != null, writes.length > 0, chosen.debug) }
   let target = plan == null ? chosen : pe.place(plan, chosen)
-  if (target.format == "elf" && callbackAbi.present(program)) { target.start += 56 }
+  if (target.format == "elf") {
+    target.start += elf.loader(program) ? 280 : callbackAbi.present(program) ? 56 : 0
+  }
   let a = assembly.begin(program, front(target), target.debug)
   if (status != null) {
     elf.stream(a, target, writes, status)
