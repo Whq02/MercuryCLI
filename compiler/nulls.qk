@@ -15,6 +15,24 @@ function tested(t: schema.Tree, mut s: schema.Scope, subject: int) {
   narrow(t, s, decl, t.nodes[decl].ty)
 }
 
+function matched(t: schema.Tree, mut s: schema.Scope, subject: int) {
+  if (key(t, s, subject) == -1) {
+    return
+  }
+  let step = subject
+  while (member(t, step)) {
+    const path = key(t, s, step)
+    if (!s.narrow.has(path)) {
+      narrow(t, s, path, t.nodes[t.nodes[step].ref].ty)
+    }
+    step = t.nodes[step].kids[0]
+  }
+  const decl = key(t, s, step)
+  if (!s.narrow.has(decl)) {
+    narrow(t, s, decl, t.nodes[decl].ty)
+  }
+}
+
 function known(t: schema.Tree, s: schema.Scope, id: int, ty: int): int {
   if (t.forms[ty] != typekey.OPTIONAL || !paths(s)) {
     return ty

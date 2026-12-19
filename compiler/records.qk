@@ -364,10 +364,14 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   let found = -1
   let labels: string[] = []
   let plain = false
+  let absent = false
   for (const arm of arms) {
     const field = find(t, t.nodes[arm].kids, name)
     if (field >= 0) {
-      if (found >= 0 && t.nodes[field].ty != t.nodes[found].ty) {
+      const base = found < 0 ? 0 : typekey.base(t, t.nodes[found].ty)
+      if (found >= 0 && t.nodes[field].ty != t.nodes[found].ty && base == typekey.base(t, t.nodes[field].ty) && !typekey.scalar(base)) {
+        absent = true
+      } else if (found >= 0 && t.nodes[field].ty != t.nodes[found].ty) {
         const told = discriminant(t, arm)
         diag.reject(t, b, id, told != "" && t.nodes[receiver].tag == tag.NAME ? `test ${t.nodes[receiver].text}.${told} first: ${name} is ${t.types[t.nodes[found].ty]} in one arm of ${t.types[ty]} and ${t.types[t.nodes[field].ty]} in another` : `give ${name} one type in every arm of ${t.types[ty]}`)
         return 0
@@ -396,7 +400,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return 0
   }
   t.nodes[id].ref = found
-  const read = plain ? t.nodes[found].ty : typekey.labelled(t, b, labels)
+  const read = absent ? t.nulls[typekey.base(t, t.nodes[found].ty)] : plain ? t.nodes[found].ty : typekey.labelled(t, b, labels)
   if (open < 0) {
     b.reads.set(key, { opened: opened, found: found, read: read })
   }

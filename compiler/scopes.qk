@@ -181,9 +181,18 @@ function narrows(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condi
         nulls.tested(t, s, right)
       } else if (!equal && t.nodes[right].tag == tag.NONE_LIT) {
         nulls.tested(t, s, left)
+      } else if (equal && present(t, right)) {
+        nulls.matched(t, s, left)
+      } else if (equal && present(t, left)) {
+        nulls.matched(t, s, right)
       }
     }
   }
+}
+
+function present(t: schema.Tree, id: int): bool {
+  const ty = t.nodes[id].ty
+  return ty != 0 && ty != typekey.NONE && t.forms[ty] != typekey.OPTIONAL
 }
 
 function guarded(t: schema.Tree, b: schema.Table, mut s: schema.Scope, call: int) {

@@ -468,8 +468,73 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
     }
   }
   if (all != "") {
-    refuse(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}`)
+    refuse(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}${traced(t, b, id, raised, allowed)}`)
   }
+}
+
+function traced(t: schema.Tree, b: schema.Table, id: int, raised: string[], allowed: Map<string, bool>): string {
+  const callee = t.nodes[id].tag == tag.CALL ? t.nodes[id].ref : -1
+  if (callee < 0 || t.nodes[callee].tag != tag.FN) {
+    return ""
+  }
+  for (const failure of raised) {
+    if (!allowed.has(failure)) {
+      let seen = [callee]
+      const from = origin(t, b, t.nodes[callee].kids[3], failure, seen)
+      if (from >= 0) {
+        const door = doortable.called(t.doors, t.nodes[from].ref < 0 ? t.nodes[from].target : "").name
+        const what = t.nodes[from].tag == tag.FAIL_STMT ? "a fail" : door != "" ? door : t.nodes[from].ref >= 0 ? t.nodes[t.nodes[from].ref].text : "a call"
+        return `: it comes from ${what} at ${diag.where(t, t.nodes[from].tok)}`
+      }
+    }
+  }
+  return ""
+}
+
+function origin(t: schema.Tree, b: schema.Table, id: int, failure: string, mut seen: int[]): int {
+  if (id < 0) {
+    return -1
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.ARROW || kind == tag.FN) {
+    return -1
+  }
+  const kids = t.nodes[id].kids
+  const guarded = kind == tag.TRY_STMT || kind == tag.UNARY && t.nodes[id].text == "catch"
+  let held = false
+  if (guarded) {
+    for (const handler of ast.tail(t, id, 1)) {
+      const listed = ast.catchTypes(t, handler)
+      held = held || listed.length == 0
+      for (const each of listed) {
+        held = held || t.types[t.nodes[each].ty] == failure
+      }
+    }
+  }
+  for (let k = held ? 1 : 0; k < kids.length; k += 1) {
+    const found = origin(t, b, guarded && k > 0 ? ast.catchBody(t, kids[k]) : kids[k], failure, seen)
+    if (found >= 0) {
+      return found
+    }
+  }
+  if (kind == tag.FAIL_STMT) {
+    return failing(t, b, id).indexOf(failure) >= 0 ? id : -1
+  }
+  if (kind != tag.CALL) {
+    return -1
+  }
+  const callee = t.nodes[id].ref
+  if (callee >= 0) {
+    if (t.nodes[callee].tag != tag.FN || seen.indexOf(callee) >= 0 || thrown(t, b, callee).indexOf(failure) < 0) {
+      return -1
+    }
+    seen.push(callee)
+    const deeper = origin(t, b, t.nodes[callee].kids[3], failure, seen)
+    return deeper >= 0 ? deeper : id
+  }
+  const raiser = doortable.called(t.doors, t.nodes[id].target).raiser
+  const recorded = raiser == "" ? null : t.index.throws.get(raiser)
+  return recorded != null && recorded.indexOf(failure) >= 0 ? id : -1
 }
 
 function awaited(b: schema.Table, raised: string[]): string[] {
