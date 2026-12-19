@@ -310,7 +310,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   if (state.done || state.fault != null || e.data == "[DONE]") {
     return []
   }
-  const data = wirecore.parseChecked(e.data) catch {
+  const data = json.parse(e.data) catch {
     return [failed(state, "protocol", MALFORMED)]
   }
   const proxy = family == "zen" || family == "openrouter" || family == "openai-compat" || family == "xai"

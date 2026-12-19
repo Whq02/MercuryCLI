@@ -1,47 +1,33 @@
-type State = { parts: string[], size: int, cr: bool, failed: bool }
-
-const LIMIT = 16_777_216
+type State = { parts: string[], failed: bool }
 
 function start(): State {
-  return { parts: [], size: 0, cr: false, failed: false }
+  return { parts: [], failed: false }
 }
 
 function feed(mut s: State, chunk: int[]): events.Event[] | null {
   let out: events.Event[] = []
-  let failed = s.failed
-  let cr = s.cr
-  let from = 0
-  for (let i = 0; i < chunk.length && !failed; i += 1) {
-    const b = chunk[i]
-    if (b == 10) {
-      const end = cr && i > from ? i - 1 : i
-      failed = s.size + end - from > LIMIT || !take(s, out, String.fromCharCode(...chunk.slice(from, end)))
-      from = i + 1
-      cr = false
-    } else if (b >> 8 != 0 || cr) {
-      failed = true
-    } else if (b == 13) {
-      cr = true
-    }
-  }
-  const end = cr && chunk.length > from ? chunk.length - 1 : chunk.length
-  if (failed || s.size + end - from > LIMIT) {
-    s.failed = true
+  if (s.failed) {
     return null
   }
-  if (cr != s.cr) {
-    s.cr = cr
+  let from = 0
+  for (let i = 0; i < chunk.length; i += 1) {
+    if (chunk[i] == 10) {
+      if (!take(s, out, String.fromCharCode(...chunk.slice(from, i)))) {
+        s.failed = true
+        return null
+      }
+      from = i + 1
+    }
   }
-  if (end > from) {
-    s.parts.push(String.fromCharCode(...chunk.slice(from, end)))
-    s.size += end - from
+  if (from < chunk.length) {
+    s.parts.push(String.fromCharCode(...chunk.slice(from)))
   }
   return out
 }
 
 function finish(mut s: State): events.Event[] | null {
   let out: events.Event[] = []
-  s.failed = s.failed || s.cr || !take(s, out, "")
+  s.failed = s.failed || !take(s, out, "")
   return s.failed ? null : out
 }
 
@@ -51,8 +37,8 @@ function take(mut s: State, mut out: events.Event[], piece: string): bool {
     s.parts.push(piece)
     line = s.parts.join("")
     s.parts = []
-    s.size = 0
   }
+  line = line.trim()
   if (line.length > 0) {
     try {
       json.parse(line)
