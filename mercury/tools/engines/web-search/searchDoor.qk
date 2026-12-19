@@ -3,11 +3,11 @@ const SEARCH_BACKEND_OVERRIDES = ["auto", "brave", "tavily", "perplexity", "duck
 const WALK_LINE_BYTES = 2000
 const SPACE_RUN = regex.compile("\\s+", "")
 
-type SearchDoorKind = "native" | "keyed" | "official" | "metasearch" | "keyless"
+type SearchDoorKind = "chromium" | "keyed" | "official" | "metasearch" | "keyless"
 
-type SearchDoor = { kind: SearchDoorKind, family: nativeSearchRequest.NativeSearchFamily | null, backend: string, keySource: brave.SearchKeySource | null, official: searchSources.OfficialSearchSource | null, words: string }
+type SearchDoor = { kind: SearchDoorKind, backend: string, keySource: brave.SearchKeySource | null, official: searchSources.OfficialSearchSource | null, words: string }
 
-type SearchDoorReads = { braveKey: brave.SearchKeySource | null, tavilyKey: brave.SearchKeySource | null, perplexity: brave.SearchKeySource | null, backendOverride: string | null, keylessAllowed: bool, metasearchInstances: int, mainModel: string | null }
+type SearchDoorReads = { braveKey: brave.SearchKeySource | null, tavilyKey: brave.SearchKeySource | null, perplexity: brave.SearchKeySource | null, backendOverride: string | null, keylessAllowed: bool, metasearchInstances: int, chromium: bool }
 
 type SearchDoorPlan = { doors: SearchDoor[], closed: string[], override: string }
 
@@ -16,7 +16,7 @@ type WebSearchRun = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.Se
 type Walked = { run: WebSearchRun | null, failure: string }
 
 function door(kind: SearchDoorKind): SearchDoor {
-  return { kind, family: null, backend: "", keySource: null, official: null, words: "" }
+  return { kind, backend: "", keySource: null, official: null, words: "" }
 }
 
 function keyedDoor(backend: string, keySource: brave.SearchKeySource): SearchDoor {
@@ -68,10 +68,8 @@ function resolveSearchDoorPlan(reads: SearchDoorReads, query: string): SearchDoo
     return { doors: [], closed: [`MERCURY_SEARCH_BACKEND=duckduckgo, but DuckDuckGo page scraping is off (${searchSetting.DUCKDUCKGO_OFF_DOORS})`], override: parsed }
   }
   let doors: SearchDoor[] = []
-  const mainModel = reads.mainModel
-  const family = mainModel == null ? null : nativeSearchFamily.nativeSearchFamilyOf(mainModel)
-  if (family != null) {
-    doors.push({ ...door("native"), family })
+  if (reads.chromium) {
+    doors.push(door("chromium"))
   }
   doors.push(...keyed)
   const intent = searchSources.officialSearchIntent(query)
@@ -97,16 +95,17 @@ function resolveSearchDoorPlan(reads: SearchDoorReads, query: string): SearchDoo
   return { doors, closed, override: parsed }
 }
 
-function liveSearchDoorReads(mainModel: string | null): SearchDoorReads uses files, shell, clock, secrets {
-  return { braveKey: brave.resolveBraveSearchApiKey(), tavilyKey: tavily.resolveTavilyApiKey(), perplexity: slotFeed.signInFeedStands("perplexity"), backendOverride: flagRegistry.flagEnv("MERCURY_SEARCH_BACKEND"), keylessAllowed: searchSetting.duckduckgoScrapingEnabled(), metasearchInstances: searxngInstances.liveSearxngInstances().instances.length, mainModel }
+function liveSearchDoorReads(): SearchDoorReads uses files, shell, clock, secrets {
+  const backendOverride = flagRegistry.flagEnv("MERCURY_SEARCH_BACKEND")
+  const backend = (backendOverride ?? "").trim().toLowerCase()
+  const chromium = (backend == "" || backend == "auto") && chromiumSearch.available()
+  return { braveKey: brave.resolveBraveSearchApiKey(), tavilyKey: tavily.resolveTavilyApiKey(), perplexity: slotFeed.signInFeedStands("perplexity"), backendOverride, keylessAllowed: searchSetting.duckduckgoScrapingEnabled(), metasearchInstances: searxngInstances.liveSearxngInstances().instances.length, chromium }
 }
 
 function searchDoorLabel(d: SearchDoor): string {
   switch (d.kind) {
-    case "native": {
-      const family = d.family
-      return family == null ? "" : `${metaWebSearch.searchBackendLabel(nativeSearch.nativeBackendIdFor(family))} (native, session account)`
-    }
+    case "chromium":
+      return "Google (Chromium)"
     case "keyed":
       return `${backendLabel(d.backend)} (${d.backend == "perplexity" && d.keySource == "stored" ? "signed in" : `keyed, ${d.keySource == "env" ? "env key" : "stored key"}`})`
     case "official":
@@ -129,19 +128,17 @@ function describeSearchDoorPlan(plan: SearchDoorPlan): string {
   return `${walk}${pinned}${closed}`
 }
 
-function searchDoorFact(mainModel: string): string uses files, shell, clock, secrets {
+function searchDoorFact(plan: SearchDoorPlan): string uses files, shell, clock, secrets {
   const configured = searxngInstances.liveSearxngInstances()
   const error = configured.error
   const metasearch = error != null ? ` · ${error}` : configured.instances.length > 0 ? ` · ${configured.instances.length} metasearch instance(s) configured` : ""
-  return `WebSearch: ${describeSearchDoorPlan(resolveSearchDoorPlan(liveSearchDoorReads(mainModel), ""))} · official APIs selected by query shape${metasearch}`
+  return `WebSearch: ${describeSearchDoorPlan(plan)} · official APIs selected by query shape${metasearch}`
 }
 
-function openDoor(d: SearchDoor, request: searchContract.SearchRequest, target: route.Target, mainModel: string): searchContract.SearchOutcome uses files, shell, screen, network, clock, random, secrets {
+function openDoor(d: SearchDoor, request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, shell, screen, network, clock, random, secrets {
   switch (d.kind) {
-    case "native": {
-      const family = d.family
-      return family == null ? searchContract.searchFailure("no-backend", "none", "") : nativeSearch.nativeSearch(family, request, target, mainModel)
-    }
+    case "chromium":
+      return chromiumSearch.search(request, use)
     case "keyed":
       if (d.backend == "brave") {
         return brave.braveSearch(request)
@@ -191,8 +188,8 @@ function walkFailureLine(failures: searchContract.SearchFailure[], empties: bool
   return line
 }
 
-function performWebSearch(input: searchContract.SearchRequest, target: route.Target, mainModel: string): Walked uses files, shell, screen, network, clock, random, secrets {
-  const plan = resolveSearchDoorPlan(liveSearchDoorReads(mainModel), input.query)
+function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): Walked uses files, shell, screen, network, clock, random, secrets {
+  const plan = resolveSearchDoorPlan(liveSearchDoorReads(), input.query)
   let doorKeys: string[] = []
   for (const d of plan.doors) {
     doorKeys.push(`${d.kind}:${d.backend}:${d.words}`)
@@ -201,7 +198,7 @@ function performWebSearch(input: searchContract.SearchRequest, target: route.Tar
   for (const instance of searxngInstances.liveSearxngInstances().instances) {
     instances.push(instance.url)
   }
-  const request: searchContract.SearchRequest = { ...input, cacheScope: json.stringify([mainModel, doorKeys.join("|"), plan.closed.join("|"), plan.override, instances.join("|")]) }
+  const request: searchContract.SearchRequest = { ...input, cacheScope: json.stringify([use.seat, use.model, doorKeys.join("|"), plan.closed.join("|"), plan.override, instances.join("|")]) }
   const cached = searchPacing.takeCachedSearch(request, clock.now())
   if (cached != null) {
     const id = searchPacing.nextSearchGroupId(cached.via)
@@ -223,12 +220,13 @@ function performWebSearch(input: searchContract.SearchRequest, target: route.Tar
         continue
       }
     }
-    const outcome = openDoor(d, request, target, mainModel)
+    const outcome = openDoor(d, request, use)
     const success = outcome.success
     if (success != null) {
-      const hits = searchContract.normaliseHits(success.hits, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)
+      const normalized = searchContract.normaliseHits(success.hits, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)
+      const hits = d.kind == "chromium" ? searchExcerpts.enrich(normalized, request.query, use) : normalized
       let commentary: string[] = []
-      if (success.tier == "native" || success.via == "perplexity") {
+      if (success.via == "perplexity") {
         let said = success.commentary
         if (said == null) {
           said = []
@@ -282,6 +280,9 @@ function performWebSearch(input: searchContract.SearchRequest, target: route.Tar
       }
       let notes = success.notes ?? []
       for (let i = 0; i < failures.length; i += 1) {
+        if (failures[i].via == "google") {
+          continue
+        }
         notes.push(empties[i] ? emptyAnswerLine(failures[i], true) : searchContract.failureLine(failures[i]))
       }
       return { run: { via: success.via, tier: success.tier, hits, sequence, queries, notes, hint, cached: false }, failure: "" }
