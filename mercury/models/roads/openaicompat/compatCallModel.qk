@@ -244,7 +244,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
       built.set("generationConfig", wirecore.parse(generation))
     }
   }
-  return { ...request, effort, extra: json.stringify(built), extraHeaders: headers.size == 0 ? null : headers }
+  return { ...request, responseMedia: road.dialect == "generatecontent" ? geminiPins.geminiRequestPin(road.wireId)?.responseMedia : request.responseMedia, effort, extra: json.stringify(built), extraHeaders: headers.size == 0 ? null : headers }
 }
 
 function credential(target: route.Target): string | null uses files, shell, network, clock, random, screen, secrets {

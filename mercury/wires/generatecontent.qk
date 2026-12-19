@@ -2,7 +2,34 @@ type Block = { kind: string, id: string, name: string, seal: string, native: str
 
 type Stream = { blocks: Block[], response: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
+function inlinePicture(image: dialog.Picture, mut out: string[]) {
+  out.push('{"inlineData":{"mimeType":')
+  json.quote(image.media, out)
+  out.push(',"data":')
+  json.quote(image.data, out)
+  out.push("}}")
+}
+
+function responsePictures(pictures: dialog.Picture[], allowed: string[], mut out: string[]) {
+  let nested = false
+  for (const image of pictures) {
+    if (allowed.includes(image.media)) {
+      out.push(nested ? "," : ',"parts":[')
+      inlinePicture(image, out)
+      nested = true
+    }
+  }
+  out.push(nested ? "]}}" : "}}")
+  for (const image of pictures) {
+    if (!allowed.includes(image.media)) {
+      out.push(",")
+      inlinePicture(image, out)
+    }
+  }
+}
+
 function body(r: dialog.Request, budget: int | null): string fails dialog.Fault {
+  const responseMedia = r.responseMedia ?? []
   let out: string[] = ["{\"contents\":["]
   let names: Map<string, string> = new Map()
   let natives: Map<string, bool> = new Map()
@@ -85,7 +112,8 @@ function body(r: dialog.Request, budget: int | null): string fails dialog.Fault 
           }
           out.push(part.failed ? ",\"response\":{\"error\":" : ",\"response\":{\"output\":")
           json.quote(part.text, out)
-          out.push("}}}")
+          out.push("}")
+          responsePictures(interactions.resultPictures(part.images ?? [], part.blocks ?? []), responseMedia, out)
         case "document": {
           const data = r.pdfSupported == true ? pdfBlock.pdfBlockData(part) : null
           if (data == null) {
@@ -100,11 +128,8 @@ function body(r: dialog.Request, budget: int | null): string fails dialog.Fault 
           if (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp") {
             fail wirecore.fault("bad_request", `${r.model}: invalid image type ${part.media}`)
           }
-          out.push(`${comma}{"inlineData":{"mimeType":`)
-          json.quote(part.media, out)
-          out.push(",\"data\":")
-          json.quote(part.data, out)
-          out.push("}}")
+          out.push(comma)
+          inlinePicture({ media: part.media, data: part.data }, out)
       }
     }
   }
