@@ -616,6 +616,10 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   }
   const said = wirefault.said(body)
   const worded: dialog.Fault = { kind: fault.kind, message: said == "" ? fault.message : `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status, wire: wirefault.sdkMessage(fault.status ?? 0, body), headers: first.headers, body: body }
+  if (s.target.family == "openrouter") {
+    const wait = wirefault.openrouterWait(worded, body)
+    if (wait != null) return wait
+  }
   if (s.target.wire == "responses") {
     const mapped = wirefault.openai(worded, body)
     return fault.status == 429 ? responses.usageLimit(body, first.headers) ?? mapped : mapped
@@ -789,7 +793,7 @@ function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, ra
       return answered
     }
     let c = s.completions
-    const said = completions.finite(c, body)
+    const said = completions.finite(c, body, s.target.family)
     s.completions = c
     return said
   }

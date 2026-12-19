@@ -2,7 +2,7 @@ const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
 const FAILED = "the provider reported an error during the reply"
 
-type Call = { id: string, name: string, pieces: string[] }
+type Call = { id: string, name: string, pieces: string[], extraContent?: string }
 
 type Detail = { kind: string, index: string, id: string, order: string[], texts: Map<string, string>, raws: Map<string, string> }
 
@@ -108,7 +108,7 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
         json.quote(mused.join(""), out)
       }
       if (calls > 0) {
-        called(turn.parts, out)
+        called(turn.parts, family, out)
       }
       if (detailed.length > 0) {
         out.push(`,"reasoning_details":[${detailed.join(",")}]`)
@@ -297,7 +297,7 @@ function content(parts: dialog.Part[], idea: string, mut out: string[]) {
   out.push("]")
 }
 
-function called(parts: dialog.Part[], mut out: string[]) {
+function called(parts: dialog.Part[], family: string, mut out: string[]) {
   out.push(",\"tool_calls\":[")
   let gap = ""
   for (const part of parts) {
@@ -310,7 +310,12 @@ function called(parts: dialog.Part[], mut out: string[]) {
         out.push(",\"arguments\":")
         const input = wirecore.parse(part.text == "" ? "{}" : part.text)
         json.quote(input == null ? part.text : json.stringify(input), out)
-        out.push("}}")
+      out.push("}")
+      if (family == "orcarouter" && part.extraContent != null) {
+        out.push(',"extra_content":')
+        out.push(part.extraContent ?? "null")
+      }
+      out.push("}")
         gap = ","
     }
   }
@@ -409,7 +414,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
       }
     }
     for (const piece of wirecore.list(delta, "tool_calls")) {
-      if (!take(state, out, piece)) {
+      if (!take(state, out, piece, family)) {
         return failed(state, out, "protocol")
       }
     }
@@ -582,7 +587,13 @@ function hear(mut state: Stream, mut out: dialog.Event[], field: string, piece: 
   }
 }
 
-function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value): bool {
+function callExtra(piece: json.Value, family: string): string | null {
+  if (family != "orcarouter") return null
+  const extra = wirecore.at(piece, "extra_content")
+  return extra != null && extra.kind == "map" ? json.stringify(extra) : null
+}
+
+function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value, family: string): bool {
   flush(state, out)
   const named = wirecore.at(piece, "id")
   const id = named != null && named.kind == "int" ? `${named.int}` : wirecore.text(piece, "id")
@@ -624,6 +635,8 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value): bo
   if (at >= 0) {
     state.slots.set(at, slot)
   }
+  const extra = callExtra(piece, family)
+  if (extra != null) state.calls[slot].extraContent = extra
   if (fragment != "") {
     state.calls[slot].pieces.push(fragment)
     out.push(wirecore.event("arguments", slot, state.calls[slot].id, state.calls[slot].name, fragment))
@@ -694,9 +707,11 @@ function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value,
   if (cached < 0) {
     cached = wirecore.number(usage, "cache_read_input_tokens")
   }
+  if (cached < 0) cached = wirecore.number(usage, "cache_hit_tokens")
   cached = later(cached, state.usage.cached)
   const details = wirecore.at(usage, "prompt_tokens_details")
   let written = wirecore.number(details, "cache_write_tokens")
+  if (written < 0) written = wirecore.number(details, "cache_creation_input_tokens")
   if (written < 0) {
     written = wirecore.number(usage, "cache_write_tokens")
   }
@@ -706,7 +721,12 @@ function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value,
   if (written < 0) {
     written = wirecore.number(details, "cache_creation_Prompt_tokens")
   }
+  const five = wirecore.number(details, "cache_creation_5m_input_tokens")
+  const hour = wirecore.number(details, "cache_creation_1h_input_tokens")
+  if (written < 0 && (five >= 0 || hour >= 0)) written = max(0, five) + max(0, hour)
+  const previous = written < 0
   written = later(written, state.usage.written)
+  const longWrite = hour >= 0 ? min(written, hour) : five >= 0 ? max(0, written - five) : previous ? state.usage.written1h ?? 0 : 0
   state.usage = {
     fresh: dialog.freshTokens(later(prompt, dialog.inputTokens(state.usage)), cached, written),
     output: later(apart ? total - prompt : completion, state.usage.output),
@@ -714,8 +734,8 @@ function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value,
     reasoning: later(reasoning, state.usage.reasoning),
     total: family == "zai" ? -1 : later(total, state.usage.total),
     written,
-    written5m: written >= 0 ? written : null,
-    written1h: written >= 0 ? 0 : null,
+    written5m: written >= 0 ? written - longWrite : null,
+    written1h: written >= 0 ? longWrite : null,
     statedCost: family == "melious" ? null : statedCost(usage) ?? state.usage.statedCost
   }
   out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
@@ -743,6 +763,8 @@ function statedCost(usage: json.Value): string | null {
       return `{"${name == "cost_in_usd_ticks" ? "ticks" : "usd"}":${json.stringify(value)}}`
     }
   }
+  const micros = wirecore.number(usage, "cost_microdollars")
+  if (micros >= 0) return '{"usd":' + json.stringify(micros / 1000000.0) + "}"
   return null
 }
 
@@ -765,6 +787,31 @@ function ending(reason: string): string {
 }
 
 function sort(error: json.Value): string {
+  const typed = wirecore.text(wirecore.at(error, "metadata"), "error_type")
+  switch (typed) {
+    case "context_length_exceeded":
+    case "payload_too_large":
+      return "context_length"
+    case "rate_limit_exceeded":
+      return "rate_limit"
+    case "authentication":
+    case "permission_denied":
+    case "payment_required":
+      return "auth"
+    case "content_policy_violation":
+    case "refusal":
+    case "invalid_request":
+    case "invalid_prompt":
+    case "max_tokens_exceeded":
+    case "token_limit_exceeded":
+    case "string_too_long":
+      return "bad_request"
+    case "provider_overloaded":
+    case "provider_unavailable":
+    case "server":
+    case "timeout":
+      return "overloaded"
+  }
   switch (wirecore.text(error, "code")) {
     case "context_length_exceeded":
       return "context_length"
@@ -858,13 +905,13 @@ function finish(state: Stream): dialog.Reply {
   }
   if (sound && callable(state.stop)) {
     for (const c of state.calls) {
-      reply.parts.push(dialog.call(c.id, c.name, whole(c)))
+      reply.parts.push({ kind: "call", id: c.id, name: c.name, text: whole(c), extraContent: c.extraContent })
     }
   }
   return reply
 }
 
-function finite(mut state: Stream, text: string): dialog.Event[] {
+function finite(mut state: Stream, text: string, family: string): dialog.Event[] {
   let out: dialog.Event[] = []
   if (state.done) {
     return out
@@ -921,13 +968,13 @@ function finite(mut state: Stream, text: string): dialog.Event[] {
     const called = wirecore.at(call, "function")
     const slot = state.calls.length
     const given = wirecore.text(called, "arguments")
-    state.calls.push({ id: wirecore.text(call, "id"), name: wirecore.text(called, "name"), pieces: [given] })
+    state.calls.push({ id: wirecore.text(call, "id"), name: wirecore.text(called, "name"), pieces: [given], extraContent: callExtra(call, family) })
     out.push(wirecore.event("call_start", slot, wirecore.text(call, "id"), wirecore.text(called, "name"), ""))
     if (given != "") {
       out.push(wirecore.event("arguments", slot, "", "", given))
     }
   }
-  tallyFor(state, out, usage, "")
+  tallyFor(state, out, usage, family)
   state.stop = reason
   return end(state, out)
 }

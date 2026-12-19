@@ -34,7 +34,7 @@ type Part =
     virtual?: bool,
   }
   | { kind: "thinking", id: string, binding: string, text: string }
-  | { kind: "call", id: string, name: string, text: string, searchItem?: string, callNamespace?: string }
+  | { kind: "call", id: string, name: string, text: string, searchItem?: string, callNamespace?: string, extraContent?: string }
   | { kind: "server", id: string, name: string, block: string }
   | {
     kind: "result",

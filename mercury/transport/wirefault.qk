@@ -305,6 +305,14 @@ function openai(fault: dialog.Fault, body: string): dialog.Fault {
   return { ...fault, code: named != "" ? `openai-${named}` : `http-${status}`, said: wireMessage, retryable: temporaryStreamError.isTemporaryStreamError([code, errType, kind], wireMessage, status) }
 }
 
+function openrouterWait(fault: dialog.Fault, body: string): dialog.Fault | null {
+  if (fault.status != 402 || fault.retryMs < 0) return null
+  const error = wirecore.at(wirecore.parse(body), "error")
+  const source = wirecore.text(wirecore.at(error, "metadata"), "limit_source")
+  if (source != "openrouter_in_flight_budget") return null
+  return { ...fault, kind: "rate_limit", code: source, retryable: true, said: wirecore.text(error, "message") }
+}
+
 function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fault uses clock {
   const parsed = wirecore.parse(body)
   const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null) : parsed

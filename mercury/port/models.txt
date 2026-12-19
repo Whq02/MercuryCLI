@@ -88,7 +88,7 @@ src/models/roads/openaicompat/compatWire.ts -> mercury/models/roads/openaicompat
 src/models/roads/openrouter/openrouterCatalogue.ts -> mercury/models/roads/openrouter/openrouterCatalogue.qk (the context window, output cap and effort readers wait for the roads that read them)
 src/models/roads/providerUsability.ts -> mercury/models/roads/providerUsability.qk
 src/models/roads/providerUsage.ts -> mercury/models/roads/providerUsage.qk
-src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk
+src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk (Prompt cache writes: https://www.alibabacloud.com/help/en/model-studio/context-cache, 2026-12-19)
 src/models/roads/requestHeaders.ts -> mercury/models/roads/requestHeaders.qk
 src/models/roads/routeLaw.ts -> mercury/models/roads/routeLaw.qk
 src/models/roads/spendSpelling.ts -> mercury/models/roads/spendSpelling.qk
@@ -149,7 +149,7 @@ src/models/hosts/singularityapi-tech.ts -> mercury/models/hosts/keyHost.qk (fold
 src/models/hosts/stepfun.ts -> mercury/models/hosts/keyHost.qk (folded)
 src/models/hosts/synthetic.ts -> mercury/models/hosts/keyHost.qk (folded)
 src/models/hosts/umans.ts -> mercury/models/hosts/keyHost.qk (folded)
-src/models/hosts/venice.ts -> mercury/models/hosts/keyHost.qk (folded)
+src/models/hosts/venice.ts -> mercury/models/hosts/keyHost.qk (folded) (The usage row splits five-minute and one-hour writes. https://docs.venice.ai/guides/features/prompt-caching, 2026-12-19)
 src/models/hosts/vercel-ai-gateway.ts -> mercury/models/hosts/keyHost.qk (folded; sends caching auto and x-session-affinity as its automatic-caching page asks, read 2026-12-19, where today's sends neither)
 src/models/hosts/verda.ts -> mercury/models/hosts/keyHost.qk (folded)
 src/models/hosts/wafer-serverless.ts -> mercury/models/hosts/keyHost.qk (folded)
@@ -190,7 +190,7 @@ src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (th
 src/models/sign-in/slot/scrub.ts -> mercury/models/sign-in/slot/slotScrub.qk
 src/models/sign-in/slot/words.ts -> mercury/models/sign-in/slot/slotWords.qk
 src/models/sign-in/slot/refresh.ts -> mercury/models/sign-in/slot/slotRefresh.qk
-src/models/sign-in/slot/kilo/signIn.ts -> mercury/models/sign-in/slot/kilo/kiloSignIn.qk
+src/models/sign-in/slot/kilo/signIn.ts -> mercury/models/sign-in/slot/kilo/kiloSignIn.qk (Use reported cache hits and microdollars when present. https://kilo.ai/docs/gateway/usage-and-billing, 2026-12-19)
 src/models/sign-in/slot/qwen-portal/signIn.ts -> mercury/models/sign-in/slot/qwen-portal/qwenPortalSignIn.qk
 src/models/sign-in/credentials/credentialEnvSpellings.ts -> mercury/models/sign-in/credentials/credentialEnvSpellings.qk (key hosts' and sign-ins' own variables join when accounts ports them)
 src/models/usage/usageActivity.ts -> not carried: the usage card has no hourly chart
@@ -304,7 +304,7 @@ src/models/catalogue/modelAllowlist.ts -> mercury/models/catalogue/modelAllowlis
 src/models/facts/settingResolution.ts -> skipped (the allowlist calls engineModel.parseUserSpecifiedModel itself)
 src/models/catalogue/agyModel.ts -> mercury/models/catalogue/agyModel.qk
 src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk
-src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (the served-model header and its fault codes wait on the lane's fault table)
+src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (the served-model header and its fault codes wait on the lane's fault table) (Replay the original tool call extra_content. https://docs.orcarouter.ai/advanced/tool-calling, 2026-12-19)
 src/models/roads/orcarouter/orcarouterAccounts.ts -> mercury/models/roads/laneList.qk
 src/models/roads/orcarouter/orcarouterAdapter.ts -> mercury/models/roads/laneRoads.qk
 src/models/roads/emptyStreamRetry.ts -> mercury/models/roads/emptyStreamRetry.qk
@@ -410,7 +410,7 @@ src/models/roads/anthropic/signInRoad.ts -> mercury/signin.qk (folded: a signed-
 src/models/roads/anthropic/anthropicStream.ts -> mercury/transport/driver.qk (folded with mercury/wires/anthropic.qk: the SSE frames are read there and an error event is a fault)
 src/models/roads/anthropic/stream-core/requestFailed.ts -> mercury/engine/requests/withRetry.qk (folded: the refusal words from apiErrorRows.getAssistantMessageFromError, and a 429 reads the other families' catalogues first)
 src/models/roads/openrouter/openrouterAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/openrouter/openrouterCallModel.ts -> mercury/models/roads/openrouter/openrouterCallModel.qk (a refused key is marked by the /key read every response triggers)
+src/models/roads/openrouter/openrouterCallModel.ts -> mercury/models/roads/openrouter/openrouterCallModel.qk (a refused key is marked by the /key read every response triggers) (Read typed stream errors. A 402 for an in-flight limit with Retry-After is a wait. https://openrouter.ai/docs/api/reference/errors-and-debugging, 2026-12-19)
 src/models/roads/openrouter/openrouterRoutingPolicy.ts -> mercury/models/roads/openrouter/openrouterRoutingPolicy.qk
 src/models/roads/openrouter/openrouterCache.ts -> mercury/models/roads/openrouter/openrouterCache.qk (the chat road's marks are set on the encoded body in transport/driver.qk)
 src/models/roads/openrouter/openrouterResponsesTransport.ts -> mercury/models/roads/openrouter/openrouterResponsesTransport.qk (system text), mercury/models/roads/openrouter/openrouterReplay.qk (single mixed-upstream replay) and mercury/wires/responses.qk (body and stream)
