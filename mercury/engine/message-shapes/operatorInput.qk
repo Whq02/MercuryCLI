@@ -10,6 +10,10 @@ function row(text: string, mode: Mode): Input from inputDoor, restartCarry {
   return { kind: "operator", mode, text }
 }
 
+function submitted(text: string, mode: Mode): Input from ChatKeys {
+  return mode == "bash" ? row(inputModes.getValueFromInput(text), "bash") : prompt(text)
+}
+
 function recovered(entry: seatProjections.QueuedFactV1, ids: string[]): Input | null from sends {
   const id = entry.uuid
   if (id == null || !ids.includes(id) || entry.isMeta == true) return null

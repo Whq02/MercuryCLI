@@ -41,12 +41,12 @@ function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) uses fil
   queuedWith(s, line, fromKeybinding, new Map())
 }
 
-function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>) uses files, shell from chat {
+function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>, entryMode?: operatorInput.Mode) uses files, shell from chat {
   let state = s.state
   const forward = useComposerSubmit.submit(state, line, fromKeybinding, pastedContents)
   s.state = state
   if (forward != null) {
-    const input = operatorInput.prompt(forward)
+    const input = operatorInput.submitted(forward, entryMode ?? "prompt")
     if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
       commandQueue.enqueue({ value: input, sentAt: s.state.now, pastedContents }, s.state.now)
       s.state.queued.push(input.text)
@@ -295,7 +295,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
       if (s.lines.length > 0) {
         const line = s.lines[s.lines.length - 1]
         s.lines = s.lines.slice(0, s.lines.length - 1)
-        s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, { text: line.input.text, pastedContents: line.pastedContents })
+        s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, { text: operatorInput.line(line.input), pastedContents: line.pastedContents })
         continue
       }
     }
@@ -304,6 +304,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
       continue
     }
     const exitBefore = s.state.composer.exit
+    const entryMode = s.state.composer.mode
     const pressed = composer.press(s.state.composer, key, useComposerState.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     if (pressed.composer.exit.key != "" && pressed.composer.exit.until != exitBefore.until) {
@@ -311,7 +312,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
     }
     switch (pressed.act) {
       case "submit":
-        queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map())
+        queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map(), entryMode)
       case "close":
         if (s.state.busy) {
           s.closing = true
