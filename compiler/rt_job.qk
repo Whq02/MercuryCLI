@@ -29,7 +29,9 @@ const FAULTS = 152
 const READING = 160
 const ALL = 168
 const POOL = 176
-const WORDS = 688
+const SIGNALS = 688
+const NEXT_SIGNAL = 696
+const WORDS = 704
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -63,7 +65,8 @@ const LINED = 184
 const AHEAD = 192
 const ABACK = 200
 const ALLOW = 208
-const TASK = 216
+const TICKET = 216
+const TASK = 224
 
 const KIND = 0
 const HANDLE = 8
@@ -178,6 +181,7 @@ function create(h: int, f: int, g: int, inner: int, gives: int): int {
   store(task + HELD, 0)
   store(task + AWAITS, 0)
   store(task + ALLOW, 0)
+  store(task + TICKET, 0)
   const first = load(state + ALL)
   store(task + AHEAD, first)
   store(task + ABACK, 0)
@@ -215,6 +219,8 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
   }
   const state = rt_heap.alloc(h, WORDS + 8)
   store(h + STATE, state)
+  store(state + SIGNALS, rt_map.make(h, 0, 0))
+  store(state + NEXT_SIGNAL, 0)
   store(state + PROGRAM, program)
   store(state + SHAPES, rt_list.make(h, 0, 16))
   const f = frame(h, code, words, 0)
@@ -453,6 +459,7 @@ function stuck(h: int, state: int, task: int, what: int): int {
 }
 
 function settle(h: int, state: int, task: int, value: int): int {
+  rt_clock.disarm(h, state, task)
   const g = load(task + GROUP)
   store(g + MEMBERS, load(g + MEMBERS) - 1)
   if (load(g + MEMBERS) == 0 && load(g) != 0) {
@@ -811,6 +818,8 @@ function parks(h: int, operation: int, a: int, b: int): bool {
       const native = rt_network.connection(h, a)
       return native >= 0 && load(b + 8) > 0 && park(h, state, SOCKET, native, load(b + 8), operation, a, b)
     }
+    case 104:
+      return load(b) > 0 && a > 0 && load(load(state + CURRENT) + TICKET) == a && park(h, state, TIMER, -1, load(b), operation, a, b)
     case 12:
       return a > 0 && park(h, state, TIMER, -1, a, operation, a, b)
     case 45: {
@@ -1143,7 +1152,7 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const task = load(state + CURRENT)
   const call = operation & layout.OPERATION
   let result = 0
-  if (call == 9 || call == 12 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
+  if (call == 9 || call == 12 || call == 104 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
     const found = rt_journal.ask(h, load(task + ID), operation, a, b)
     if (found > 0) {
       result = rt_journal.replayed(h, found + 16, rt_journal.edge(found), operation)

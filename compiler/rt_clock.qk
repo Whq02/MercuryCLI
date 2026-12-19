@@ -17,3 +17,61 @@ function deadline(h: int, limit: int): int {
 function remaining(h: int, end: int): int {
   return (end - rt_os.steady(h) + 999999) / 1000000
 }
+
+function disarm(h: int, state: int, task: int): int {
+  const ticket = load(task + rt_job.TICKET)
+  if (ticket > 0) {
+    rt_map.erase(h, load(state + rt_job.SIGNALS), ticket)
+  }
+  store(task + rt_job.TICKET, 0)
+  return ticket
+}
+
+function signal(h: int): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || load(state + rt_job.CURRENT) == 0) {
+    return 0
+  }
+  const task = load(state + rt_job.CURRENT)
+  disarm(h, state, task)
+  const ticket = load(state + rt_job.NEXT_SIGNAL) + 1
+  store(state + rt_job.NEXT_SIGNAL, ticket)
+  store(task + rt_job.TICKET, ticket)
+  rt_map.set(h, load(state + rt_job.SIGNALS), ticket, task)
+  return ticket
+}
+
+function wake(h: int, ticket: int): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || ticket <= 0) {
+    return 0
+  }
+  const signals = load(state + rt_job.SIGNALS)
+  const task = rt_lookup.get(h, signals, ticket, 0)
+  if (task == 0) {
+    return 0
+  }
+  rt_map.erase(h, signals, ticket)
+  store(task + rt_job.TICKET, 0 - ticket)
+  const record = load(task + rt_job.PARK)
+  if (record != 0 && load(record + rt_job.KIND) == rt_job.TIMER && (load(record + rt_job.CALL) & layout.OPERATION) == 104 && load(record + rt_job.FIRST) == ticket) {
+    store(record + rt_job.END, 0)
+  }
+  return 1
+}
+
+function consume(h: int, ticket: int): int {
+  const state = load(h + rt_job.STATE)
+  if (state == 0 || ticket <= 0) {
+    return 0
+  }
+  const task = load(state + rt_job.CURRENT)
+  if (task == 0) {
+    return 0
+  }
+  const active = load(task + rt_job.TICKET)
+  if (active != ticket && active != 0 - ticket) {
+    return 0
+  }
+  return disarm(h, state, task) < 0 ? 1 : 0
+}
