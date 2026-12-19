@@ -1,4 +1,4 @@
-type Failed = { message: string, modelMessage?: string }
+type Failed = { message: string, modelMessage?: string, oversize?: bool }
 
 const LOSSLESS_WIDTH = 9007199254740991
 
@@ -60,9 +60,9 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
     }
   } catch (e: readFileInRange.FileTooLarge) {
     if (input.limit != null) {
-      fail Failed { message: readFileInRange.formatFileTooLargeMessage(e) }
+      fail Failed { message: readFileInRange.formatFileTooLargeMessage(e), oversize: true }
     }
-    fail Failed { message: readFileInRange.formatFileTooLargeMessage(readSource.countedSizeRefusal(e, resolvedPath)) }
+    fail Failed { message: readFileInRange.formatFileTooLargeMessage(readSource.countedSizeRefusal(e, resolvedPath)), oversize: true }
   }
   const limits = declared
   let overCap: readSchema.OverCapNote | null = null
@@ -83,7 +83,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
     const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens, elided)
     if (window == null) {
       const next = readResultText.overCapNextWords(false, lineOffset + 1, 1)
-      fail Failed { message: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.noLinesReturned(totalLines, next, true)), modelMessage: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, lineOffset + 1, 1, true), true, true), true) }
+      fail Failed { message: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.noLinesReturned(totalLines, next, true)), modelMessage: readResultText.maxTokensExceeded(tokens, limits.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, lineOffset + 1, 1, true), true, true), true), oversize: true }
     }
     range = window.shown
     shown = { content: range.content, count: range.lineCount }

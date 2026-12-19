@@ -19,3 +19,19 @@ function namesARemoteFile(input: string): bool {
   }
   return false
 }
+
+function remoteFilesNotice(input: string, history: dialog.Turn[]): contextCapsule.Raw[] {
+  if (!namesARemoteFile(input)) {
+    return []
+  }
+  for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "critical_system_reminder" && wirecore.text(part.fields ?? null, "content") == REMOTE_FILES_NOTICE) {
+        return []
+      }
+    }
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("content", { kind: "string", string: REMOTE_FILES_NOTICE })
+  return [{ type: "critical_system_reminder", text: attachmentText.reminder(REMOTE_FILES_NOTICE), fields: { kind: "map", map: fields } }]
+}

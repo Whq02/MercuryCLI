@@ -27,7 +27,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
       counted = readFileInRange.readFileInRange(resolvedPath, 0, wholeLines, -1)
     }
   } catch (e: readFileInRange.FileTooLarge) {
-    fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e) }
+    fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e), oversize: true }
   }
   let lines: string[] | null = null
   if (counted != null && wholeLines < 0) {
@@ -67,7 +67,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
         try {
           slice = readFileInRange.readFileInRange(resolvedPath, lineOffset, maxLines, -1)
         } catch (e: readFileInRange.FileTooLarge) {
-          fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e) }
+          fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e), oversize: true }
         }
       }
     }
@@ -106,7 +106,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     const synth: readFileInRange.ReadFileRangeResult = { content: joinedContent, lineCount: totalShownLines, totalLines, totalBytes: stats.size, readBytes: joinedContent.length, mtimeMs, endsWithNewline: false }
     const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, resolvedPath, ext, declared, tokens, null)
     if (window == null) {
-      fail textLane.Failed { message: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, firstStartLine, 1), false)), modelMessage: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, firstStartLine, 1, true), false, true), true) }
+      fail textLane.Failed { message: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, firstStartLine, 1), false)), modelMessage: readResultText.maxTokensExceeded(tokens, declared.maxTokens, readResultText.noLinesReturned(totalLines, readResultText.overCapNextWords(false, firstStartLine, 1, true), false, true), true), oversize: true }
     }
     overCap = window.note
     let capped = readSchema.textFile(resolvedPath, window.shown.content, window.shown.lineCount, firstStartLine, totalLines)
