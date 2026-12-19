@@ -67,7 +67,7 @@ function committedCopy(file: ChangedFile): Earlier uses files, shell {
   return regex.test(NOT_IN_COMMIT, shown.stderr) ? { known: true, text: null, since } : { known: false, text: null }
 }
 
-function changedSymbolsOf(owner: string, changed: ChangedFile[]): json.Value | null uses files, shell fails files.Denied | observedPayloads.Unfit {
+function changedSymbolsOf(owner: string, changed: ChangedFile[]): json.Value | null uses files, shell, network, clock fails files.Denied | observedPayloads.Unfit {
   let facts: observedPayloads.ChangedFileFact[] = []
   let noted: string[] = []
   for (const file of changed.slice(0, CHANGED_FILES_READ)) {

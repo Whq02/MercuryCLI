@@ -6,7 +6,6 @@ const HEAD_TAIL = regex.compile("\\s*(\\{|=|:|;|,)$", "")
 const NAMES = regex.compile("(^|_)(identifier|name|constant)$", "")
 const RECEIVER_NOISE = regex.compile("[()*&\\s]|\\b\\w+\\s+(?=[*\\w])", "")
 const BODIES = ["block", "statement_block", "declaration_list", "field_declaration_list", "class_body", "compound_statement", "body_statement", "enum_body", "interface_body", "function_body", "enum_variant_list", "enum_class_body", "protocol_body", "enumerator_list", "enum_member_declaration_list"]
-const CALLABLE_VALUES = ["arrow_function", "function_expression", "generator_function"]
 
 type SymbolFact = { name: string, kind: string, signature: string, text: string, lineRange: [int, int] }
 
@@ -14,7 +13,7 @@ type SymbolChangeFact = { name: string, kind: string, signature: string, action:
 
 type Shape = { kind: string, holds?: bool, named?: string, inside?: string }
 
-type Sink = { tree: treesitter.Tree, lines: int[], found: SymbolFact[] }
+type Sink = { tree: tsNative.Source, lines: int[], found: SymbolFact[] }
 
 let grammarEngine: grammarFacility.LoadedEngine | null = null
 
@@ -24,16 +23,6 @@ function tidy(text: string): string {
 
 function header(text: string): string {
   return regex.replace(HEAD_TAIL, tidy(text), "")
-}
-
-function lineStarts(text: string): int[] {
-  let starts = [0]
-  let at = text.indexOf("\n")
-  while (at >= 0) {
-    starts.push(at + 1)
-    at = text.indexOf("\n", at + 1)
-  }
-  return starts
 }
 
 function lineOf(lines: int[], at: int): int {
@@ -57,144 +46,121 @@ function added(mut sink: Sink, node: int, name: string, kind: string, headEnd: i
   const start = sink.tree.nodes[node].start
   const end = sink.tree.nodes[node].end
   const all = sink.tree.text.slice(start, end)
-  const valued = (kind == "constant" || kind == "variable") && tidy(all).length <= SHORT_VALUE
+  const valued = (kind == "constant" || kind == "variable") && utf8.count(tidy(all)) <= SHORT_VALUE
   const head = headEnd < 0 || headEnd <= start || valued ? all : sink.tree.text.slice(start, headEnd)
   sink.found.push({ name, kind, signature: header(head), text: header(whole ? all : head), lineRange: [lineOf(sink.lines, start), lineOf(sink.lines, max(start, end - 1))] })
 }
 
-function startOf(tree: treesitter.Tree, node: int): int {
-  return node < 0 ? -1 : tree.nodes[node].start
+function startOf(tree: tsNative.Source, node: int): int {
+  return node == 0 ? -1 : tree.nodes[node].start
 }
 
-function labelOf(tree: treesitter.Tree, named: int): string | null {
-  if (named < 0) {
+function labelOf(tree: tsNative.Source, node: int): string | null {
+  const named = tsNative.child(tree, node, "name")
+  if (named == 0) {
     return null
   }
-  const shape = tree.nodes[named].type
-  if (shape == "property_identifier" || shape == "identifier" || shape == "type_identifier" || shape == "private_property_identifier") {
-    return tsFacility.textOf(tree, named)
+  const kind = tree.nodes[named].kind
+  if (kind == "StringLiteral") {
+    return tsFacility.cooked(tsNative.code(tree, named))
   }
-  if (shape == "string") {
-    const quoted = tsFacility.textOf(tree, named)
-    return quoted.length >= 2 ? quoted.slice(1, quoted.length - 1) : null
-  }
-  return null
+  return kind == "Identifier" || kind == "PrivateIdentifier" ? tsNative.code(tree, named) : null
 }
 
-function scriptMembers(mut sink: Sink, owner: string, body: int) {
-  if (body < 0) {
-    return
-  }
+function callable(tree: tsNative.Source, node: int): bool {
+  return node != 0 && (tree.nodes[node].kind == "ArrowFunction" || tree.nodes[node].kind == "FunctionExpression")
+}
+
+function scriptMembers(mut sink: Sink, owner: string, declaration: int) {
   const tree = sink.tree
-  for (const member of tree.nodes[body].children) {
-    const shape = tree.nodes[member].type
-    if (!tree.nodes[member].named) {
+  for (const member of tree.nodes[declaration].children) {
+    if (tree.nodes[member].field != "members") {
       continue
     }
-    if (shape == "property_identifier") {
-      added(sink, member, `${owner}.${tsFacility.textOf(tree, member)}`, "constant", -1, true)
+    const kind = tree.nodes[member].kind
+    const body = startOf(tree, tsNative.child(tree, member, "body"))
+    if (kind == "Constructor") {
+      added(sink, member, `${owner}.constructor`, "constructor", body, true)
       continue
     }
-    const label = labelOf(tree, tsFacility.field(tree, member, "name"))
-    const inner = startOf(tree, tsFacility.field(tree, member, "body"))
-    if (shape == "method_definition" && label == "constructor") {
-      added(sink, member, `${owner}.constructor`, "constructor", inner, true)
-    } else if (label == null) {
+    const label = labelOf(tree, member)
+    if (label == null) {
       continue
-    } else if (shape == "method_definition") {
-      const accessor = tsFacility.token(tree, member, "get") >= 0 || tsFacility.token(tree, member, "set") >= 0
-      added(sink, member, `${owner}.${label}`, accessor ? "property" : "method", inner, true)
-    } else if (shape == "method_signature" || shape == "abstract_method_signature") {
-      added(sink, member, `${owner}.${label}`, "method", -1, true)
-    } else if (shape == "public_field_definition") {
-      const made = tsFacility.field(tree, member, "value")
-      const callable = made >= 0 && CALLABLE_VALUES.includes(tree.nodes[made].type)
-      added(sink, member, `${owner}.${label}`, callable ? "method" : "property", callable ? startOf(tree, tsFacility.field(tree, made, "body")) : startOf(tree, made), true)
-    } else if (shape == "property_signature") {
-      added(sink, member, `${owner}.${label}`, "property", -1, true)
-    } else if (shape == "enum_assignment") {
-      added(sink, member, `${owner}.${label}`, "constant", -1, true)
+    }
+    const name = `${owner}.${label}`
+    switch (kind) {
+      case "MethodDeclaration", "MethodSignature":
+        added(sink, member, name, "method", body, true)
+      case "GetAccessor", "SetAccessor", "PropertySignature":
+        added(sink, member, name, "property", body, true)
+      case "PropertyDeclaration": {
+        const made = tsNative.child(tree, member, "initializer")
+        const method = callable(tree, made)
+        added(sink, member, name, method ? "method" : "property", startOf(tree, method ? tsNative.child(tree, made, "body") : made), true)
+      }
+      case "EnumMember":
+        added(sink, member, name, "constant", -1, true)
     }
   }
 }
 
-function scriptStatement(mut sink: Sink, scope: string, statement: int) {
+function braceOf(tree: tsNative.Source, node: int): int {
+  const declaration = tree.nodes[node]
+  const member = declaration.children.find(i => tree.nodes[i].field == "members")
+  const tail = member == null ? declaration.end : tree.nodes[member].pos
+  return tree.text.lastIndexOf("{", max(declaration.start, tail - 1))
+}
+
+function scriptStatements(mut sink: Sink, scope: string, statements: int) {
   const tree = sink.tree
-  let node = statement
-  let wrapped = true
-  while (wrapped) {
-    wrapped = false
-    const shape = tree.nodes[node].type
-    if (shape == "export_statement") {
-      const declared = tsFacility.field(tree, node, "declaration")
-      const value = tsFacility.field(tree, node, "value")
-      if (declared >= 0) {
-        node = declared
-        wrapped = true
-      } else if (value >= 0) {
-        node = value
-      } else {
-        return
-      }
-    } else if (shape == "ambient_declaration") {
-      const inner = tsFacility.carried(tree, node)
-      if (inner < 0) {
-        return
-      }
-      node = inner
-      wrapped = true
+  for (const statement of tree.nodes[statements].children) {
+    if (sink.found.length >= SYMBOLS_PER_FILE_LIMIT) {
+      return
     }
-  }
-  const shape = tree.nodes[node].type
-  const whole = tsFacility.outermost(tree, node)
-  const outer = tree.nodes[whole].type == "export_statement" || tree.nodes[whole].type == "ambient_declaration" ? whole : statement
-  const label = labelOf(tree, tsFacility.field(tree, node, "name"))
-  const body = tsFacility.field(tree, node, "body")
-  if (shape == "function_declaration" || shape == "generator_function_declaration" || shape == "function_signature") {
-    added(sink, outer, `${scope}${label ?? "default"}`, "function", startOf(tree, body), true)
-  } else if (shape == "class_declaration" || shape == "abstract_class_declaration" || shape == "class") {
-    const name = `${scope}${label ?? "default"}`
-    added(sink, outer, name, "class", startOf(tree, body), false)
-    scriptMembers(sink, name, body)
-  } else if (shape == "interface_declaration" && label != null) {
-    added(sink, outer, `${scope}${label}`, "interface", startOf(tree, body), false)
-    scriptMembers(sink, `${scope}${label}`, body)
-  } else if (shape == "type_alias_declaration" && label != null) {
-    added(sink, outer, `${scope}${label}`, "type", -1, true)
-  } else if (shape == "enum_declaration" && label != null) {
-    added(sink, outer, `${scope}${label}`, "enum", startOf(tree, body), false)
-    scriptMembers(sink, `${scope}${label}`, body)
-  } else if ((shape == "internal_module" || shape == "module") && label != null && body >= 0) {
-    const name = `${scope}${label}`
-    added(sink, outer, name, "namespace", startOf(tree, body), false)
-    for (const inner of tree.nodes[body].children) {
-      if (tree.nodes[inner].named) {
-        scriptStatement(sink, `${name}.`, inner)
+    const name = scope + (labelOf(tree, statement) ?? "default")
+    const body = tsNative.child(tree, statement, "body")
+    const kind = tree.nodes[statement].kind
+    switch (kind) {
+      case "FunctionDeclaration":
+        added(sink, statement, name, "function", startOf(tree, body), true)
+      case "ClassDeclaration", "InterfaceDeclaration", "EnumDeclaration":
+        added(sink, statement, name, kind == "ClassDeclaration" ? "class" : kind == "EnumDeclaration" ? "enum" : "interface", braceOf(tree, statement), false)
+        scriptMembers(sink, name, statement)
+      case "TypeAliasDeclaration":
+        added(sink, statement, name, "type", -1, true)
+      case "ModuleDeclaration":
+        if (body != 0 && tree.nodes[body].kind == "ModuleBlock") {
+          added(sink, statement, name, "namespace", startOf(tree, body), false)
+          scriptStatements(sink, `${name}.`, body)
+        }
+      case "VariableStatement": {
+        const list = tsNative.child(tree, statement, "declarationList")
+        const declarations = tree.nodes[list].children
+        const constant = (tree.nodes[list].flags & 2) != 0
+        for (const made of declarations) {
+          const named = tsNative.child(tree, made, "name")
+          if (tree.nodes[named].kind != "Identifier") {
+            continue
+          }
+          const value = tsNative.child(tree, made, "initializer")
+          const fn = callable(tree, value)
+          added(sink, declarations.length == 1 ? statement : made, scope + tsNative.code(tree, named), fn ? "function" : constant ? "constant" : "variable", startOf(tree, fn ? tsNative.child(tree, value, "body") : value), true)
+        }
+      }
+      case "ExportAssignment": {
+        const value = tsNative.child(tree, statement, "expression")
+        if (callable(tree, value)) {
+          added(sink, statement, `${scope}default`, "function", startOf(tree, tsNative.child(tree, value, "body")), true)
+        }
       }
     }
-  } else if (shape == "lexical_declaration" || shape == "variable_declaration") {
-    const constant = tsFacility.token(tree, node, "const") >= 0
-    const declarators = tree.nodes[node].children.filter(child => tree.nodes[child].type == "variable_declarator")
-    for (const made of declarators) {
-      const named = tsFacility.field(tree, made, "name")
-      if (named < 0 || tree.nodes[named].type != "identifier") {
-        continue
-      }
-      const value = tsFacility.field(tree, made, "value")
-      const callable = value >= 0 && CALLABLE_VALUES.includes(tree.nodes[value].type)
-      added(sink, declarators.length == 1 ? outer : made, `${scope}${tsFacility.textOf(tree, named)}`, callable ? "function" : constant ? "constant" : "variable", callable ? startOf(tree, tsFacility.field(tree, value, "body")) : startOf(tree, value), true)
-    }
-  } else if (CALLABLE_VALUES.includes(shape) && tree.nodes[node].field == "value") {
-    added(sink, outer, `${scope}default`, "function", startOf(tree, body), true)
   }
 }
 
-function scriptSymbols(tree: treesitter.Tree): SymbolFact[] {
-  let sink: Sink = { tree, lines: lineStarts(tree.text), found: [] }
-  for (const statement of tree.nodes[0].children) {
-    if (tree.nodes[statement].named) {
-      scriptStatement(sink, "", statement)
-    }
+function scriptSymbols(tree: tsNative.Source): SymbolFact[] {
+  let sink: Sink = { tree, lines: tree.lines, found: [] }
+  if (tree.nodes.length > 1) {
+    scriptStatements(sink, "", 1)
   }
   return sink.found
 }
@@ -310,13 +276,6 @@ function grammarWalk(tree: treesitter.Tree, shapes: Map<string, Shape>, mut foun
   }
 }
 
-door function scriptFacts(path: string, text: string): SymbolFact[] fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
-  }
-  return scriptSymbols(tsFacility.parseSource(grammarEngine, path, text).tree)
-}
-
 door function grammarFacts(language: grammarRegistry.GrammarRegistryEntry, shapes: Map<string, Shape>, text: string): SymbolFact[] fails grammarFacility.Unavailable {
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine()
@@ -327,13 +286,16 @@ door function grammarFacts(language: grammarRegistry.GrammarRegistryEntry, shape
   return found
 }
 
-function symbolsOf(path: string, text: string): SymbolFact[] | null {
+function symbolsOf(path: string, text: string): SymbolFact[] | null uses files, shell, network, clock {
   if (text.length > SOURCE_BYTES_LIMIT) {
     return null
   }
   try {
     if (tsFacility.isSupportedSourceFile(path)) {
-      return scriptFacts(path, text)
+      const source = tsNative.read(path, text) catch (e: lspServerManager.LspError) {
+        return null
+      }
+      return scriptSymbols(source)
     }
     const language = grammarFacility.languageForFile(path)
     const shapes = language == null ? null : shapesOf(language.name)

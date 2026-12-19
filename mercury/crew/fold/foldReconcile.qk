@@ -43,7 +43,7 @@ function leaveConflictLive(facts: foldGit.WorktreeFacts, branch: string | null, 
   return live
 }
 
-function changedBy(path: string, base: string | null, side: string | null): string[] {
+function changedBy(path: string, base: string | null, side: string | null): string[] uses files, shell, network, clock {
   if (side == null) {
     return []
   }
@@ -59,7 +59,7 @@ function blobTextOf(repository: string, blob: string | null): string | null uses
   return blob == null ? null : foldGit.blobText(repository, blob)
 }
 
-function conflictFacts(repository: string, root: string, conflicts: foldGit.Conflict[], live: LiveConflict[]): foldContracts.ReconcileConflict[] uses files, shell fails foldContracts.Stopped {
+function conflictFacts(repository: string, root: string, conflicts: foldGit.Conflict[], live: LiveConflict[]): foldContracts.ReconcileConflict[] uses files, shell, network, clock fails foldContracts.Stopped {
   let told: foldContracts.ReconcileConflict[] = []
   for (const held of live.slice(0, CONFLICTS_DESCRIBED)) {
     let regions: foldContracts.Region[] = []
@@ -68,8 +68,8 @@ function conflictFacts(repository: string, root: string, conflicts: foldGit.Conf
     }
     const conflict = conflicts.find(one => one.path == held.path)
     const base = blobTextOf(repository, conflict?.base)
-    const byLane = changedBy(held.path, base, blobTextOf(repository, conflict?.theirs))
-    const byTarget = changedBy(held.path, base, blobTextOf(repository, conflict?.ours))
+    const byLane = changedBy(paths.join(filesPath.style(), root, held.path), base, blobTextOf(repository, conflict?.theirs))
+    const byTarget = changedBy(paths.join(filesPath.style(), root, held.path), base, blobTextOf(repository, conflict?.ours))
     told.push({ path: held.path, regions, lane: byLane.length > 0 ? byLane : null, target: byTarget.length > 0 ? byTarget : null })
   }
   return told
