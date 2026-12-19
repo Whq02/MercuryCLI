@@ -59,6 +59,11 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       } else {
         emitexpr.value(t, b, p, call)
       }
+      if (t.nodes[call].target == "#jobs.kept") {
+        ilist.heap(p)
+        ilist.swap(p)
+        ilist.call(p, "rt_handles.leaveJob", 2)
+      }
       ilist.drop(p)
     case tag.BREAK_STMT:
       ilist.jump(p, p.breakTo)

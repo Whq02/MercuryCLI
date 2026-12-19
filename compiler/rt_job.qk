@@ -1255,6 +1255,7 @@ function detach(h: int, task: int): int {
       store(other + KEPT, 1)
     }
   }
+  rt_share.lose(h, all)
   move(state, task, g, 0)
   store(task + KEPT, 1)
   return state + TOKENS
@@ -1271,6 +1272,7 @@ function attach(h: int, task: int): int {
       move(state, other, load(current + GROUP), load(current + ATOMIC))
     }
   }
+  rt_share.lose(h, all)
   move(state, task, load(current + GROUP), load(current + ATOMIC))
   return task
 }
