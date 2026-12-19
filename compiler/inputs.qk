@@ -116,6 +116,11 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
     }
   }
   let wanted: Map<string, bool> = new Map()
+  const helpers = units.get("spelt")
+  if (helpers != null && faced.indexOf("spelt") >= 0) {
+    wanted.set("spelt", true)
+    texts.push(data.slice(helpers.at, helpers.end))
+  }
   for (let q = 0; q < texts.length && wanted.size < faced.length; q += 1) {
     const pieces = texts[q].split(".")
     for (const name of faced) {
