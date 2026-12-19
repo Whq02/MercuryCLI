@@ -1,6 +1,6 @@
-function buildSystemPromptBlocks(systemPrompt: string[], enablePromptCaching: bool): dialog.TextBlockParam[] {
+function buildSystemPromptBlocks(systemPrompt: string[], enablePromptCaching: bool, crewSession: string | null): dialog.TextBlockParam[] {
   let blocks: dialog.TextBlockParam[] = []
-  for (const block of apiSystemAndToolSchema.splitSystemPromptBlocks(systemPrompt)) {
+  for (const block of apiSystemAndToolSchema.splitSystemPromptBlocks(systemPrompt, crewSession)) {
     blocks.push({ text: block.text, cacheControl: enablePromptCaching && block.cached ? requestParams.getCacheControl(null) : null })
   }
   return blocks
@@ -13,8 +13,8 @@ function assembleTurnSystemPrompt(attribution: string, systemPrompt: string[]): 
   return [attribution, ...systemPrompt].filter(segment => segment != "")
 }
 
-function buildTurnSystemBlocks(attribution: string, systemPrompt: string[], enablePromptCaching: bool): dialog.TextBlockParam[] {
-  return buildSystemPromptBlocks(assembleTurnSystemPrompt(attribution, systemPrompt), enablePromptCaching)
+function buildTurnSystemBlocks(attribution: string, systemPrompt: string[], enablePromptCaching: bool, crewSession: string | null): dialog.TextBlockParam[] {
+  return buildSystemPromptBlocks(assembleTurnSystemPrompt(attribution, systemPrompt), enablePromptCaching, crewSession)
 }
 
 function addCacheBreakpoints(messages: dialog.Turn[], enablePromptCaching: bool, skipCacheWrite: bool, cacheControl: dialog.CacheControl, outside: int): dialog.CacheMarker | null {

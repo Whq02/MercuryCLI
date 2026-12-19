@@ -222,7 +222,7 @@ function countSystemPrompt(mut counter: Counter, history: dialog.Turn[], model: 
   }
   const road = signin.road("anthropic", "")
   const attribution = road.kind == "claude" ? attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(history), road.entrypoint, road.contract) : ""
-  return { tokens, sections, requestSystem: cacheAndUsage.buildTurnSystemBlocks(attribution, fullSystemPrompt, requestParams.getPromptCachingEnabled(model)) }
+  return { tokens, sections, requestSystem: cacheAndUsage.buildTurnSystemBlocks(attribution, fullSystemPrompt, requestParams.getPromptCachingEnabled(model), null) }
 }
 
 function countInstructionFiles(mut counter: Counter): MemoryFile[] uses files, shell, network, clock, random, secrets, screen {
