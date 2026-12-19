@@ -17,7 +17,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
   if (parsedRanges.length > 0) {
     let blocks: string[] = []
     let modelBlocks: string[] = []
-    let rawPieces: string[] = []
+    let pieces: readWindow.RangePiece[] = []
     let totalShownLines = 0
     let firstStartLine = 1
     for (let i = 0; i < parsedRanges.length; i += 1) {
@@ -31,7 +31,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
         firstStartLine = startLine
       }
       totalShownLines += shown.count
-      rawPieces.push(shown.content)
+      pieces.push({ start: startLine, count: shown.count, content: shown.content })
       const sliceFile = readSchema.textFile(displayPath, slice.content, shown.count, startLine, totalLines)
       if (slice.content == "") {
         blocks.push(totalLines > 0 && startLine > totalLines ? readResultText.shorterThanOffset(startLine, totalLines) : readResultWords.EMPTY_FILE_REMINDER.today)
@@ -44,24 +44,23 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
         modelBlocks.push(`${numbered}${modelMark}`)
       }
     }
-    const joinedContent = rawPieces.join("\n")
     let overCap: readSchema.OverCapNote | null = null
     let combinedRendered = blocks.join("\n\n")
     let modelRendered = modelBlocks.join("\n\n")
     const tokens = readWindow.tokensOverCap(combinedRendered, "txt", declared)
     if (tokens >= 0) {
-      const synth: readFileInRange.ReadFileRangeResult = { content: joinedContent, lineCount: totalShownLines, totalLines, totalBytes, readBytes: joinedContent.length, mtimeMs, endsWithNewline: false }
-      const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, displayPath, "txt", declared, tokens, null)
+      const window = readWindow.firstRangesUnderCap(pieces, totalShownLines, totalLines, combinedRendered, displayPath, "txt", declared, tokens, anchored)
       if (window == null) {
         fail textLane.Failed { message: overBudget(tokens, declared.maxTokens, totalLines, firstStartLine, 1), modelMessage: overBudget(tokens, declared.maxTokens, totalLines, firstStartLine, 1, true) }
       }
       overCap = window.note
-      const capped = readSchema.textFile(displayPath, window.shown.content, window.shown.lineCount, firstStartLine, totalLines)
-      const numbered = windowText.numberedReadContent(window.shown.content, firstStartLine, anchored, false, "")
-      combinedRendered = `${windowText.overCapWords({ ...capped, overCap }, window.note, false)}\n${numbered}`
-      modelRendered = `${windowText.overCapWords({ ...capped, overCap }, window.note, false, true)}\n${numbered}`
-      totalShownLines = window.shown.lineCount
+      pieces = window.pieces
+      firstStartLine = pieces[0].start
+      combinedRendered = window.rendered
+      modelRendered = window.modelRendered
+      totalShownLines = window.count
     }
+    const joinedContent = pieces.map(piece => piece.content).join("\n")
     let file = readSchema.textFile(displayPath, joinedContent != "" ? joinedContent : blocks.join("\n"), totalShownLines, firstStartLine, totalLines)
     file.overCap = overCap
     if (records) {
