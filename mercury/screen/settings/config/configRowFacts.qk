@@ -119,7 +119,7 @@ function configProviderRows(presences: providerUsage.ProviderFamilyPresence[], i
     const meta = presentation(family.id) ?? { label: family.id, absent: "not connected \u{2014} see /capabilities", manage: "" }
     let credential = family.subscriptionLabel
     if (credential == null) {
-      credential = family.keyLabel
+      credential = family.id == "anthropic" && family.keyLabel != null ? "Anthropic API key" : family.keyLabel
     }
     rows.push({ id: `account-${family.id}`, label: `${meta.label} account`, valueText: credential != null ? `${shownIdentityWords(credential, identityShown)}${meta.manage != "" ? ` \u{2014} ${meta.manage}` : ""}` : meta.absent, credentialed: credential != null })
   }
