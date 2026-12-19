@@ -1,5 +1,5 @@
 function names(): string[] {
-  return ["mercury-linux-arm64", "mercury-linux-x86-64", "mercury-macos-arm64", "mercury-windows-arm64.exe", "mercury-windows-x86-64.exe"]
+  return ["mercury-linux-arm64", "mercury-linux-x86-64", "mercury-macos-arm64", "mercury-macos-x86-64", "mercury-windows-arm64.exe", "mercury-windows-x86-64.exe"]
 }
 
 function hex(bytes: int[]): string {

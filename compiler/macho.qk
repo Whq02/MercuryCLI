@@ -15,7 +15,8 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   const edit = data + PAGE
   const signature = signing.size(edit + BOUND)
   let out: int[] = []
-  words(out, [0xfeedfacf, 0x0100000c, 0, 2, debug.length > 0 ? 11 : 10, debug.length > 0 ? 720 + 80 * debug.length : 648, 0x200085, 0])
+  const intel = target.chip == "x86-64"
+  words(out, [0xfeedfacf, intel ? 0x01000007 : 0x0100000c, intel ? 3 : 0, 2, debug.length > 0 ? 11 : 10, debug.length > 0 ? 720 + 80 * debug.length : 648, 0x200085, 0])
   segment(out, "__PAGEZERO", 0, 0, BASE, 0, 0, 0)
   segment(out, "__TEXT", 1, BASE, text, 0, text, 5)
   name(out, "__text")

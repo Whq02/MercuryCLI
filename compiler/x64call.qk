@@ -187,6 +187,52 @@ function direct(mut a: schema.Code, name: string) {
   x64.rel(a, 0x1e8, assembly.named(a, name))
 }
 
+function sysv(mut a: schema.Code) {
+  x64.out(a, 0x153e5894855)
+  x64.move(a, 0x18b, 3, x64.RBP, 16)
+  x64.move(a, 0x18b, x64.RCX, 3, 136)
+  x64.move(a, 0x18b, 6, 3, 144)
+  x64.out(a, 0x1cd048d48)
+  x64.imm(a, 0, 4)
+  x64.out(a, 0x1f0e48348c42948)
+  x64.out(a, 0x1a548f3fce78948)
+  for (let i = 0; i < 8; i += 1) {
+    x64.out(a, 0x1100ff2)
+    x64.memory(a, i, 3, 72 + i * 8)
+  }
+  const regs = [7, 6, 2, 1, 8, 9]
+  for (let i = 0; i < regs.length; i += 1) { x64.move(a, 0x18b, regs[i], 3, 8 * i) }
+  x64.move(a, 0x18b, x64.RAX, 3, 208)
+  x64.out(a, 0x11855ff)
+  x64.move(a, 0x189, x64.RAX, 3, 152)
+  x64.move(a, 0x189, x64.RDX, 3, 160)
+  for (let i = 0; i < 2; i += 1) {
+    x64.out(a, 0x1110ff2)
+    x64.memory(a, i, 3, 168 + i * 8)
+  }
+  x64.move(a, 0x18b, 3, x64.RBP, -8)
+  x64.out(a, 0x10010c2d231c9)
+}
+
+function kernelNumber(n: int, darwin: bool): int {
+  if (darwin) { return n < 0 ? 0x1000000 - n : 0x2000000 + n }
+  return n & 0xffff
+}
+
+function trap(mut a: schema.Code, darwin: bool, known: bool) {
+  if (!darwin) {
+    x64.out(a, known ? 0x1050f : 0x1050fc0b70f)
+    return
+  }
+  if (!known) {
+    x64.out(a, 0x10979c085)
+    x64.out(a, 0x10100000005d8f7)
+    x64.out(a, 0x105eb)
+    x64.out(a, 0x10200000005)
+  }
+  x64.out(a, 0x1d8f7480373050f)
+}
+
 function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Target): bool {
   const count = s.cells.length
   if (target.system == "windows" || n > 7 || n < 1 || count < n) {
@@ -215,9 +261,9 @@ function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Tar
   }
   x64.flush(a, s, count - n)
   for (const j of steps) {
-    x64.fill(a, dests[j], j == 0 && top[0].kind == x64.IMM ? x64.cell(x64.IMM, top[0].n & 0xffff) : top[j])
+    x64.fill(a, dests[j], j == 0 && top[0].kind == x64.IMM ? x64.cell(x64.IMM, kernelNumber(top[0].n, target.system == "macos")) : top[j])
   }
-  x64.out(a, top[0].kind == x64.IMM ? 0x1050f : 0x1050fc0b70f)
+  trap(a, target.system == "macos", top[0].kind == x64.IMM)
   s.cells = []
   s.used = 0
   return true
@@ -253,7 +299,7 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
     x64.out(a, 0x1d814ff42)
     x64.move(a, 0x18b, x64.RSP, x64.RSP, room - 8)
   } else {
-    x64.out(a, 0x1050fc0b70f)
+    trap(a, target.system == "macos", false)
   }
   x64.stack(a, top + 8)
 }

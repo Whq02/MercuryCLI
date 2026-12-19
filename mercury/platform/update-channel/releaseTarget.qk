@@ -1,4 +1,4 @@
-const RELEASE_TARGETS = ["linux-arm64", "linux-x86-64", "macos-arm64", "windows-arm64", "windows-x86-64"]
+const RELEASE_TARGETS = ["linux-arm64", "linux-x86-64", "macos-arm64", "macos-x86-64", "windows-arm64", "windows-x86-64"]
 
 function isReleaseTarget(value: string): bool {
   return RELEASE_TARGETS.includes(value)
