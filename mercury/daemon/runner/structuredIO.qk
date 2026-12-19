@@ -1,4 +1,5 @@
 const WRITER_NAP = 2
+const INPUT_REFUSED_CODE = "input_refused"
 
 function reader(p: int): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
@@ -33,7 +34,11 @@ function inputRefusal(row: json.Value): string {
   if (type != "prompt" && type != "shell" && type != "note" && type != "outside-report") {
     return `input refused: unknown row type '${type}' (prompt, shell or note)`
   }
-  if (type == "prompt" && inputDoor.contentText(inputDoor.contentParts(wirecore.at(row, "content"))).trim() == "") {
+  const content = wirecore.at(row, "content")
+  if (type == "prompt" && (content == null || (content.kind != "string" && content.kind != "list"))) {
+    return "input refused: the prompt row is malformed \u{2014} content: Invalid input"
+  }
+  if (type == "prompt" && inputDoor.contentText(inputDoor.contentParts(content)).trim() == "") {
     return "input refused: a prompt row with no content"
   }
   if (type == "shell" && wirecore.text(row, "command").trim() == "") {
@@ -62,7 +67,7 @@ function rowReader(): int uses files, shell, screen, network, clock, random, sec
     }
     const refusal = inputRefusal(row)
     if (refusal != "") {
-      debugLog.logForDebugging(refusal, "debug")
+      runnerRows.noticed("error", refusal, INPUT_REFUSED_CODE, clock.now())
       continue
     }
     inputDoor.acceptInputRow(row) catch (e: wireErrors.RpcError) {
