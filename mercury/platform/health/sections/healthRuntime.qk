@@ -13,7 +13,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "substrate", label: "Substrate & trace", run: () => substrateTrace() },
     { id: "resources", label: "Device headroom", run: () => resources() },
     { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
-    healthReport.waitsFor("session-kind", "Session kind", "engine/session/sessionKind.ts"),
+    { id: "session-kind", label: "Session kind", run: () => sessionKindRow() },
   ]
 }
 
@@ -267,4 +267,26 @@ function mcpPolicy(): healthReport.CheckResult uses files, shell, clock, secrets
     return { status: "info", evidence, fix: "Tighten if desired: MERCURY_MCP_MAX_RISK=low|medium (or srv:low per server)." }
   }
   return { status: "ok", evidence }
+}
+
+function sessionKindRow(): healthReport.CheckResult uses files, shell {
+  if (!focusedConnector.hasFocusedSession()) {
+    return { status: "info", evidence: "no session is focused here \u{2014} a session is one of two kinds (oculus: a screen belongs to it; headless: unattended), read from its record when a chat is open and named on its own mercury://seat" }
+  }
+  const sessionId = focusedConnector.focusedSessionId()
+  let found: concourseRecord.ConcourseWorkerRecordV1 | null = null
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.sessionId == sessionId && rec.endedAt == null) {
+      found = rec
+      break
+    }
+  }
+  if (found == null) {
+    return { status: "info", evidence: "the focused session has no record on the daemon (its kind is read from the record)" }
+  }
+  const kind = found.kind
+  if (kind == null) {
+    return { status: "info", evidence: "the focused session carries no kind on its record: it runs headless until it is resumed from the screen" }
+  }
+  return { status: "info", evidence: `the focused session is ${sessionKind.sessionKindWords(kind)}` }
 }
