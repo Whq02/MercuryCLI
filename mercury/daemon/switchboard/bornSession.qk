@@ -28,7 +28,7 @@ function seatReasonHead(reply: protocol.DaemonReply): string {
 function seatReasonTail(reply: protocol.DaemonReply): string {
   const reason = reply.error == "" ? "every seat is taken" : reply.error
   const cut = reason.indexOf(" \u{2014} ")
-  return cut < 0 ? "" : reason.slice(cut + 3)
+  return cut < 0 ? "" : reason.slice(cut + " \u{2014} ".length)
 }
 
 function seatRefusalWords(reply: protocol.DaemonReply): string {
