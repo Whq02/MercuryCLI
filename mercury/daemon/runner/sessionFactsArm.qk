@@ -208,7 +208,7 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   factsCapabilities.noteStatedContextWindow(live.selector)
   out.set("usage", usageFacts(history, live.selector))
   const account = openaiCatalogue.resolveOpenaiAccount()
-  const catalogue = account == null ? null : openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+  const catalogue = openaiCatalogue.catalogueForSessionFacts(account)
   if (catalogue != null && catalogue.models.length > 0 && catalogue.fetchedAtMs > 0) {
     out.set("openaiCatalogue", valueOf(json.stringify({ sourceKind: catalogue.sourceKind, models: catalogue.models, fetchedAtMs: catalogue.fetchedAtMs })))
   }
