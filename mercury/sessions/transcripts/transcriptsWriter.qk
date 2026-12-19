@@ -41,7 +41,7 @@ function kept(record: string, line: string): bool uses files, shell, clock, rand
 }
 
 function fault(record: string, line: string): string uses files, shell, clock, random {
-  const part = !line.includes("\n") && line.startsWith("{\"kind\":\"part\",")
+  const part = !line.includes("\n") && (line.startsWith(`{"kind":"part",`) || line.startsWith(`{"kind":"queue",`) || line.startsWith(`{"kind":"fileHistory",`) || line.startsWith(`{"kind":"begin",`))
   const held = part ? tailAt(record) : null
   if (held != null && held.at == standing(record)) {
     let tail = held.tail
@@ -109,7 +109,7 @@ function standing(record: string): string uses files {
   const stat = files.stat(record) catch {
     return ""
   }
-  return `${stat.device}:${stat.inode}:${stat.size}`
+  return `${stat.device}:${stat.inode}:${stat.size}:${stat.modified}`
 }
 
 function appended(record: string, rows: string[]): string uses files {
@@ -287,7 +287,10 @@ function recordsOf(mut tail: Tail, text: string, line: string): string[] uses fi
       }
       let fields: Map<string, json.Value> = new Map()
       fields.set("sessionId", tail.sessionId)
-      fields.set("turnId", transcriptMessages.mint())
+      tail.turnId = transcriptMessages.mint()
+      tail.setting = note.setting
+      tail.line = note.line
+      fields.set("turnId", tail.turnId)
       fields.set("quicksilver", entryCodec.value(own))
       out.push(encoded(tail, meta("turn-start", fields), now))
     case "end":
