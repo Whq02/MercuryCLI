@@ -139,7 +139,35 @@ function messages(p: Painting, blocks: Block[], start: float, top: float, bottom
   }
 }
 
-function draw(pane: window.Pane, mut s: pilotUi.Scene, now: float): Painting uses shell fails system.Missing {
+type Layout = { key: string, blocks: Block[], expansion: float, last: string }
+type Plate = { key: string, bytes: string }
+let arranged: Layout | null = null
+let plate: Plate | null = null
+
+door function layoutOf(key: string): Layout | null {
+  const old = arranged
+  return old != null && old.key == key ? old : null
+}
+
+door function arrange(layout: Layout) {
+  arranged = layout
+}
+
+door function restore(key: string, frame: canvas.Frame): bool uses shell {
+  const old = plate
+  if (old == null || old.key != key || old.bytes.length != frame.width * frame.height * 4) { return false }
+  system.write(frame.pixels, old.bytes)
+  return true
+}
+
+door function save(key: string, frame: canvas.Frame) uses shell {
+  plate = { key, bytes: system.read(frame.pixels, frame.width * frame.height * 4) }
+}
+
+function layout(pane: window.Pane, s: pilotUi.Scene): Layout uses shell fails system.Missing {
+  const key = `${pane.platform}:${pane.display.scale}:${json.stringify(s.lines)}`
+  const old = layoutOf(key)
+  if (old != null) { return old }
   let latest = -1
   for (let i = 0; i < s.lines.length; i += 1) {
     if (!s.lines[i].mine) { latest = i }
@@ -151,6 +179,14 @@ function draw(pane: window.Pane, mut s: pilotUi.Scene, now: float): Painting use
     expansion += b.height + 10.0
     blocks.push(b)
   }
+  const out: Layout = { key, blocks, expansion, last: latest < 0 ? "" : s.lines[latest].text }
+  arrange(out)
+  return out
+}
+
+function draw(pane: window.Pane, mut s: pilotUi.Scene, now: float): Painting uses shell fails system.Missing {
+  const plan = layout(pane, s)
+  const expansion = plan.expansion
   const next = pilotUi.advance(s, now, expansion)
   const rise = Math.max(0.0, s.fold.value)
   const open = expansion > 0.0 ? canvas.clamp(rise / expansion) : s.open ? 1.0 : 0.0
@@ -165,28 +201,32 @@ function draw(pane: window.Pane, mut s: pilotUi.Scene, now: float): Painting use
   const frame = canvas.create(504.0, 108.0 + rise + extra, s.display.scale)
   const p: Painting = { pane, frame, x: Math.round(s.x.value) - PAD, y: Math.round(s.y.value) - base, next: now < 0.18 ? now + 1.0 / 60.0 : next }
   const cy = base + 22.0
-  glass(p, PAD, base - above, 440.0, 44.0 + rise, Math.min(22.0 + open * 2.0, 22.0 + rise * 0.5), 1.0)
-  const last = latest < 0 ? "" : s.lines[latest].text
-  if (!s.access) {
-    const first = base - above + 22.0
-    mark(p, PAD + 16.0, first, 1.0)
-    label(p, clipped(pane, last, 384.0), BODY, PAD + 38.0, first, 1.0)
-    label(p, "Type to Mercury in the terminal.", BODY, PAD + 38.0, first + 24.0, 0.7 * canvas.clamp((rise - 16.0) / 12.0))
-  } else {
-    const resting = canvas.clamp(1.0 - open * 2.0)
-    if (resting > 0.0) {
-      mark(p, PAD + 60.0, cy, resting)
-      const keys = PAD + 350.0 - window.measure(pane, s.hint, SHORTCUT)
-      label(p, clipped(pane, last, keys - PAD - 94.0), BODY, PAD + 82.0, cy, resting)
-      label(p, s.hint, SHORTCUT, keys, cy, 0.6 * resting)
+  const key = `${plan.key}:${s.hint}:${s.active}:${s.access}:${s.above}:${base}:${rise}:${open}:${s.stopInk.value}`
+  if (!restore(key, frame)) {
+    glass(p, PAD, base - above, 440.0, 44.0 + rise, Math.min(22.0 + open * 2.0, 22.0 + rise * 0.5), 1.0)
+    const last = plan.last
+    if (!s.access) {
+      const first = base - above + 22.0
+      mark(p, PAD + 16.0, first, 1.0)
+      label(p, clipped(pane, last, 384.0), BODY, PAD + 38.0, first, 1.0)
+      label(p, "Type to Mercury in the terminal.", BODY, PAD + 38.0, first + 24.0, 0.7 * canvas.clamp((rise - 16.0) / 12.0))
+    } else {
+      const resting = canvas.clamp(1.0 - open * 2.0)
+      if (resting > 0.0) {
+        mark(p, PAD + 60.0, cy, resting)
+        const keys = PAD + 350.0 - window.measure(pane, s.hint, SHORTCUT)
+        label(p, clipped(pane, last, keys - PAD - 94.0), BODY, PAD + 82.0, cy, resting)
+        label(p, s.hint, SHORTCUT, keys, cy, 0.6 * resting)
+      }
+      if (open > 0.0) {
+        if (s.above) { messages(p, plan.blocks, base - expansion + 18.0, base - rise, base) }
+        else { messages(p, plan.blocks, base + 56.0, base + 44.0, base + 44.0 + rise) }
+      }
+      if (s.active) { buttons(p, cy, canvas.clamp(s.stopInk.value)) }
     }
-    if (open > 0.0) {
-      field(p, s.field, cy, canvas.clamp(open * 2.0 - 1.0))
-      if (s.above) { messages(p, blocks, base - expansion + 18.0, base - rise, base) }
-      else { messages(p, blocks, base + 56.0, base + 44.0, base + 44.0 + rise) }
-    }
-    if (s.active) { buttons(p, cy, canvas.clamp(s.stopInk.value)) }
+    save(key, frame)
   }
+  if (s.access && open > 0.0) { field(p, s.field, cy, canvas.clamp(open * 2.0 - 1.0)) }
   s.retry = null
   if (bottom != null && sent > 0.0) {
     bubble(p, bottom, s.above ? base - rise - 36.0 - 12.0 * sent : base + 44.0 + rise + 12.0 * sent, sent)
