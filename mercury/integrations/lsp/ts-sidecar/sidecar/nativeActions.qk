@@ -20,3 +20,46 @@ function list(response: json.Value): json.Value {
   }
   return actions
 }
+
+function ordered(files: workspaceEditApply.FileEdits[]): workspaceEditApply.FileEdits[] {
+  return files.slice().sort((a, b) => a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0)
+}
+
+function importEdits(mut session: tsNative.Session, path: string, source: string, edits: workspaceEditApply.TextEdit[]): workspaceEditApply.TextEdit[] uses shell, network, clock fails lspServerManager.LspError {
+  const original = tsNative.parse(session, path, source)
+  if (tsEdits.semi(original) == ";") {
+    return edits
+  }
+  let out: workspaceEditApply.TextEdit[] = []
+  for (const edit of edits) {
+    let text = edit.newText
+    if (text.includes(";")) {
+      const changes = tsNative.parse(session, path, text)
+      for (let i = changes.nodes.length - 1; i >= 0; i -= 1) {
+        const node = changes.nodes[i]
+        if ((node.kind == "ImportDeclaration" || node.kind == "ImportEqualsDeclaration" || node.kind == "ExportDeclaration") && node.end > node.start && text.charAt(node.end - 1) == ";") {
+          text = text.slice(0, node.end - 1) + text.slice(node.end)
+        }
+      }
+    }
+    out.push({ ...edit, newText: text })
+  }
+  return out
+}
+
+function organized(files: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, cwd: string): workspaceEditApply.FileEdits[] uses files, shell, network, clock fails lspServerManager.LspError {
+  let out: workspaceEditApply.FileEdits[] = []
+  let session = tsNative.open(cwd)
+  try {
+    for (const file of files) {
+      const path = opsShared.uriToFilePath(file.uri)
+      const edits = importEdits(session, path, snapshots.get(path) ?? "", file.edits)
+      out.push({ ...file, edits })
+    }
+  } catch (e: lspServerManager.LspError) {
+    rpcChild.close(session.channel)
+    fail e
+  }
+  rpcChild.close(session.channel)
+  return out
+}

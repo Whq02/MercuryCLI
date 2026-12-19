@@ -186,8 +186,7 @@ function pullFileDiagnostics(mut w: lspServerManager.World, absolutePath: string
       continue
     }
     const list = wirecore.list(response, "items")
-    const publishAt = w.servers[i].publications.get(uri)
-    if (publishAt != null && clock.now() >= publishAt && !afterWrite) {
+    if (w.servers[i].config.pullIsPush && !afterWrite && !w.servers[i].confined) {
       w.servers[i].publications.delete(uri)
       publishedDiagnostics.publish(w, i, uri, docVersion, list)
     }

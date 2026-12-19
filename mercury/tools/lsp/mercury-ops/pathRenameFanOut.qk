@@ -279,7 +279,8 @@ function prepareApplyFanOut(mut w: lspServerManager.World, env: opsTypes.OpEnv, 
         continue
       }
       names.push(name)
-      perServer.push(normalized.files)
+      const i = lspServerManager.find(w, name)
+      perServer.push(i >= 0 && w.servers[i].config.pullIsPush ? nativeActions.ordered(normalized.files) : normalized.files)
     }
     const merged = coalesceWorkspaceEdits(names, perServer)
     notes = notes.concat(merged.notes)

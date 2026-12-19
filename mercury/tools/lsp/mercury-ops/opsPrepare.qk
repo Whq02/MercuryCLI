@@ -74,6 +74,16 @@ function prepareApply(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: E
       }
     }
     if (unsynced.length == 0) {
+      const primary = lspServerManager.getServerForFile(w, env.absolutePath)
+      if (primary >= 0 && w.servers[primary].config.pullIsPush) {
+        if (req.kind == "organize" || req.kind == "action" && req.actionKind == "source.organizeImports") {
+          const organized = nativeActions.organized(folded, snapshots, env.cwd)
+          return { ok: true, files: organized, snapshots, reason: "" }
+        }
+        if (req.method == "textDocument/rename") {
+          return { ok: true, files: nativeActions.ordered(folded), snapshots, reason: "" }
+        }
+      }
       return { ok: true, files: folded, snapshots, reason: "" }
     }
     for (const file of unsynced) {
