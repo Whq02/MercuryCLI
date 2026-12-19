@@ -30,7 +30,7 @@ function standing(decision: computedDefault.ComputedDefault): string {
   return provider == null ? decision.row : `${decision.row} (${decision.setting}) on ${routeLaw.providerDisplayName(provider)}`
 }
 
-function switchReceipt(family: string, recorded: bool): string uses files, shell, secrets {
+function switchReceipt(family: string, recorded: bool): string uses files, shell, secrets, clock {
   const name = routeLaw.providerDisplayName(family)
   if (!recorded) {
     return `Default provider NOT switched \u{2014} the sign-in ledger could not record ${name}; the default stays ${standing(computedDefault.computedDefault())}.`
@@ -51,7 +51,7 @@ function currentLine(decision: computedDefault.ComputedDefault): string {
   return `Default: ${computedDefault.describeComputedDefault(decision)}.`
 }
 
-function opened(): Picker uses files, shell, secrets {
+function opened(): Picker uses files, shell, secrets, clock {
   const decision = computedDefault.computedDefault()
   const current = decision.provider
   const presences = providerUsage.familyPresences()

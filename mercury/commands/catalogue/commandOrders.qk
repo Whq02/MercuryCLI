@@ -1,5 +1,4 @@
 function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
-  if (order == mercuryModel.ORDER) return useAuthWallHold.afterModel(mercuryModel.obey(chatting))
   if (order == mercuryModel.ORDER) return mercuryModel.obey(chatting)
   if (order.startsWith(ModelPicker.ORDER)) return ModelPicker.obey(order, chatting)
   if (order == EffortPopup.EFFORT_POPUP_VIEW) return effortCommand.obey(chatting)
