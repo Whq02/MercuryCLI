@@ -90,15 +90,14 @@ function readIdleSince(record: hostStore.HostRecord): IdleRead uses files, shell
   if (record.jobState != "ready") {
     return { since: null, unread: null }
   }
-  const turn = catch hostEndpointLastTurnAt(record)
-  if (!turn.ok) {
-    return unreadable(record, turn.failure.message)
+  const turn = hostEndpointLastTurnAt(record) catch (e) {
+    return unreadable(record, e.kind == "IdleUnread" ? e.message : `${e}`)
   }
   const media = catch mediaLastRequestAt(record.id)
   if (!media.ok) {
     return unreadable(record, media.failure.message)
   }
-  const marks = [lastStepAt(record, step => step == "ready"), record.advancedAt, turn.value, media.value]
+  const marks = [lastStepAt(record, step => step == "ready"), record.advancedAt, turn, media.value]
   let since: int | null = null
   for (const mark of marks) {
     if (mark != null && (since == null || mark > since)) {
