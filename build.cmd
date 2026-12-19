@@ -14,7 +14,7 @@ for %%f in (compiler\*.qk) do (
   if /i not "!name!"=="main.qk" if /i not "!name:~0,3!"=="rt_" if /i not "!name!"=="layout.qk" if /i not "!name!"=="shell.qk" if /i not "!name!"=="faults.qk" set list=!list! %%f
 )
 for %%f in (!from!\rt_*.qk !from!\layout.qk !from!\faults.qk !from!\shell.qk) do if exist "%%f" set list=!list! %%f
-set helpers=library\builder.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk
+set helpers=library\builder.qk library\mercurySources.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk
 set saved=.mercury\builder.src
 set builder=.mercury\bin\builder.exe
 set rebuild=0
