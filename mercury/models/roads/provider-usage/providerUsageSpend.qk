@@ -8,6 +8,7 @@ function providerSessionSpend(route: string): providerUsage.ProviderSessionSpend
   return spendForRoute(route)
 }
 
+<<<<<<< Updated upstream
 function focusedSessionRows(): modelSpendFacts.ModelSpendRowV1[] | null {
   const id = focusedConnector.focusedSessionId()
   return id == "" ? null : daemonConnector.usage(id).modelSpend
@@ -15,6 +16,10 @@ function focusedSessionRows(): modelSpendFacts.ModelSpendRowV1[] | null {
 
 function sessionRows(): modelSpendFacts.ModelSpendRowV1[] {
   return focusedSessionRows() ?? modelSpendFacts.sessionModelSpendRows()
+=======
+function sessionRows(): connectorTypes.ModelSpendRowV1[] {
+  return focusedConnector.usage().modelSpend ?? modelSpendFacts.sessionModelSpendRows()
+>>>>>>> Stashed changes
 }
 
 function routeCredential(route: string): string | null {
@@ -25,7 +30,7 @@ function on(route: string, model: string): bool {
   return (routeLaw.declaredRouteOf(model) ?? "unrecognised") == route
 }
 
-function laneSpend(rows: modelSpendFacts.ModelSpendRowV1[], route: string | null): providerUsage.ProviderSessionSpend {
+function laneSpend(rows: connectorTypes.ModelSpendRowV1[], route: string | null): providerUsage.ProviderSessionSpend {
   let spend = spendOfRows(rows.filter(row => row.workload == null), route)
   const scheduled = spendOfRows(rows.filter(row => row.workload == workloadContext.WORKLOAD_CRON), route)
   if (scheduled.models > 0) {
@@ -38,8 +43,8 @@ function laneSpend(rows: modelSpendFacts.ModelSpendRowV1[], route: string | null
   return spend
 }
 
-function withoutRecorded(rows: modelSpendFacts.ModelSpendRowV1[]): modelSpendFacts.ModelSpendRowV1[] {
-  let left: Map<string, modelSpendFacts.ModelSpendRowV1> = new Map()
+function withoutRecorded(rows: connectorTypes.ModelSpendRowV1[]): connectorTypes.ModelSpendRowV1[] {
+  let left: Map<string, connectorTypes.ModelSpendRowV1> = new Map()
   for (const row of rows) {
     if (row.workload != null) {
       continue
@@ -97,7 +102,7 @@ function spendForRoute(route: string): providerUsage.ProviderSessionSpend {
   return spend
 }
 
-function spendOfRows(rows: modelSpendFacts.ModelSpendRowV1[], route: string | null): providerUsage.ProviderSessionSpend {
+function spendOfRows(rows: connectorTypes.ModelSpendRowV1[], route: string | null): providerUsage.ProviderSessionSpend {
   let usage: Map<string, processState.ModelUsage> = new Map()
   let unpriced: Map<string, int> = new Map()
   for (const row of rows) {
@@ -117,7 +122,7 @@ function spendOfRows(rows: modelSpendFacts.ModelSpendRowV1[], route: string | nu
   return spendOf(usage, unpriced, route)
 }
 
-function sessionSpendByModel(modelSpend: modelSpendFacts.ModelSpendRowV1[] | null, route: string): ModelSessionSpend[] {
+function sessionSpendByModel(modelSpend: connectorTypes.ModelSpendRowV1[] | null, route: string): ModelSessionSpend[] {
   if (modelSpend == null) {
     return []
   }
