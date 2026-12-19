@@ -23,11 +23,21 @@ door function heads(m: tensor.Model, g: int, x: int): int uses shell {
   return graphMac.transpose(g, parts, 1, 2)
 }
 
+door function conv(m: tensor.Model, g: int, x: int, key: string, channels: int, stride: int): int uses shell fails tensor.ModelFault {
+  const weights = graphMac.weight(g, tensor.weight(m, key + ".weight"), [m.dim, channels, 1, 3])
+  const bias = graphMac.weight(g, tensor.weight(m, key + ".bias"), [m.dim])
+  const descriptor = graphMac.msg(graphMac.cls("MPSGraphConvolution2DOpDescriptor"), "descriptorWithStrideInX:strideInY:dilationRateInX:dilationRateInY:groups:paddingLeft:paddingRight:paddingTop:paddingBottom:paddingStyle:dataLayout:weightsLayout:", [stride, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 2])
+  const projected = graphMac.msg(g, "convolution2DWithSourceTensor:weightsTensor:descriptor:name:", [x, weights, descriptor, 0])
+  return graphMac.gelu(g, graphMac.add(g, projected, bias))
+}
+
 door function network(m: tensor.Model, g: int, queue: int): Program uses shell fails tensor.ModelFault {
   const dims = [m.frames, m.dim]
-  const input = graphMac.msg(g, "placeholderWithShape:dataType:name:", [graphMac.shape(dims), graphMac.TYPE, 0])
+  const input = graphMac.msg(g, "placeholderWithShape:dataType:name:", [graphMac.shape([1, 1, 2 * m.frames, 80]), graphMac.TYPE, 0])
+  const lower = conv(m, g, input, "encoder.conv1", 80, 1)
+  const first = graphMac.reshape(g, conv(m, g, lower, "encoder.conv2", m.dim, 2), dims)
   const positions = graphMac.weight(g, tensor.weight(m, "encoder.positional_embedding"), dims)
-  let x = graphMac.add(g, input, positions)
+  let x = graphMac.add(g, first, positions)
   for (let i = 0; i < m.layers; i += 1) {
     const prefix = "encoder.blocks." + String(i) + "."
     const ln = norm(m, g, x, prefix + "attn_ln")
@@ -82,7 +92,7 @@ door function release() uses shell {
   compiled = null
 }
 
-door function encode(m: tensor.Model, s: speechnet.State): bool uses shell fails tensor.ModelFault {
+door function encode(m: tensor.Model, s: speechnet.State, mel: int): bool uses shell fails tensor.ModelFault {
   let program = compiled
   if (program == null || program.file != m.file) {
     graphMac.open() catch (e: system.Missing) { return false }
@@ -98,7 +108,7 @@ door function encode(m: tensor.Model, s: speechnet.State): bool uses shell fails
     program = next
   }
   const token = graphMac.pool()
-  const results = graphMac.run(program.graph, program.queue, program.input, program.targets, s.enc, [m.frames, m.dim])
+  const results = graphMac.run(program.graph, program.queue, program.input, program.targets, mel, [1, 1, 2 * m.frames, 80])
   let ok = results != 0
   for (let i = 0; i < m.layers && ok; i += 1) {
     const offset = i * m.frames * m.dim * 4

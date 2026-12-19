@@ -91,13 +91,16 @@ door function convolve(m: tensor.Model, src: int, dst: int, matrix: int, key: st
 }
 
 door function encode(m: tensor.Model, s: speechnet.State, mel: int, offset: int) uses files, shell fails tensor.ModelFault {
-  const matrix = s.block + 2 * m.frames * m.dim * 4
-  convolve(m, mel + offset * 80 * 4, s.block, matrix, "encoder.conv1", 2 * m.frames, 80, 1)
-  convolve(m, s.block, s.enc, matrix, "encoder.conv2", m.frames, m.dim, 2)
-  const began = clock.ticks()
-  if (files.system() == "macos" && metalEncoder.encode(m, s)) {
-    listen.note("net:metal", clock.ticks() - began)
-  } else {
-    speechnet.encode(m, s)
+  const input = mel + offset * 80 * 4
+  if (files.system() == "macos") {
+    const began = clock.ticks()
+    if (metalEncoder.encode(m, s, input)) {
+      listen.note("net:metal", clock.ticks() - began)
+      return
+    }
   }
+  const matrix = s.block + 2 * m.frames * m.dim * 4
+  convolve(m, input, s.block, matrix, "encoder.conv1", 2 * m.frames, 80, 1)
+  convolve(m, s.block, s.enc, matrix, "encoder.conv2", m.frames, m.dim, 2)
+  speechnet.encode(m, s)
 }
