@@ -6,6 +6,8 @@ const WINDOW_TAIL_READ_BYTES = 16384
 
 type Watch = { size: int, quietSince: int, told: bool }
 
+type OutputExcerpt = { output: string, totalBytes: int }
+
 function armStallWatchdog(now: int): Watch {
   return { size: 0, quietSince: now, told: false }
 }
@@ -23,15 +25,15 @@ function clean(raw: string): string {
   return plain.slice(start).trimEnd()
 }
 
-function readBackgroundOutputExcerpt(outputPath: string): string uses files {
+function readBackgroundOutputExcerpt(outputPath: string): OutputExcerpt uses files {
   let totalBytes = 0
   try {
     totalBytes = files.stat(outputPath).size
   } catch (e: NotFound | Denied) {
-    return ""
+    return { output: "", totalBytes: 0 }
   }
   if (totalBytes == 0) {
-    return ""
+    return { output: "", totalBytes: 0 }
   }
   let o = cutOutput.options(cutOutput.BG_SHELL_OUTPUT_CAP_CHARS, cutOutput.BG_SHELL_OUTPUT_HEAD_SHARE)
   o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
@@ -41,13 +43,13 @@ function readBackgroundOutputExcerpt(outputPath: string): string uses files {
   try {
     if (totalBytes <= INLINE_FULL_READ_CEILING_BYTES) {
       const whole = clean(files.read(outputPath))
-      return whole == "" ? "" : cutOutput.cut(whole, o).text
+      return { output: whole == "" ? "" : cutOutput.cut(whole, o).text, totalBytes }
     }
     const head = clean(files.part(outputPath, 0, WINDOW_HEAD_READ_BYTES))
     const tail = clean(files.part(outputPath, totalBytes - WINDOW_TAIL_READ_BYTES, WINDOW_TAIL_READ_BYTES))
-    return cutOutput.cutFileHeadAndTail(head, tail, o).text
+    return { output: cutOutput.cutFileHeadAndTail(head, tail, o).text, totalBytes }
   } catch (e: NotFound | Denied) {
-    return ""
+    return { output: "", totalBytes }
   }
 }
 
@@ -131,7 +133,8 @@ function settleEndedShell(id: string) uses files, shell, clock, random, screen, 
   const command = cutOutput.cutLine(flat(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
   const label = task.description.trim() == "" || task.description.trim() == task.command.trim() ? "" : cutOutput.cutLine(flat(task.description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
   const summary = prompts.backgroundSummary(label, status, task.code)
-  const value = prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, {}), status, task.code, summary, readBackgroundOutputExcerpt(task.outputFile))
+  const excerpt = readBackgroundOutputExcerpt(task.outputFile)
+  const value = prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, { bytes: excerpt.totalBytes }), status, task.code, summary, excerpt.output)
   shellTaskState.queue(task.seat, value)
 }
 
