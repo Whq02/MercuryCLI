@@ -66,7 +66,7 @@ door function awaiting(goal: string, clearing: bool, words: string, late: string
 }
 
 function sent(arg: string): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
-  return focusedConnector.sendWords(`/goal ${arg}`, { metaFrom: "goal" }, clock.now())
+  return focusedConnector.sendWords(operatorInput.goal(arg), { metaFrom: "goal" }, clock.now())
 }
 
 function hosted(arg: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {

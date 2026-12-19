@@ -1036,7 +1036,7 @@ door function addDisplayRow(id: string, row: daemonShared.DisplayRowV1) {
   seats.set(id, seat)
 }
 
-door function sendBegun(id: string, draftKey: string, named: string | null, words: string, text: string, mode: string, pastes: Map<int, configSchema.PastedContent>, meta: bool, fresh: string, now: int): Begun {
+door function sendBegun(id: string, draftKey: string, named: string | null, prepared: operatorInput.Input, input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, meta: bool, fresh: string, now: int): Begun {
   const found = seats.get(id)
   if (found == null) {
     return { clientMessageId: "", provisionalId: "", sentAtMs: now }
@@ -1046,14 +1046,14 @@ door function sendBegun(id: string, draftKey: string, named: string | null, word
   const retained = seat.delivery.retained
   const kept: Retained | null = named == null && retained != null && retained.draftKey == draftKey ? retained : null
   const provisionalId = named ?? unconfirmed?.clientMessageId ?? kept?.id ?? fresh
-  const shown = mode == "bash" ? `<bash-input>${words}</bash-input>` : words
+  const mode = input.mode
   let sendsPart842 = seat.sends
-  sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, shown, now, meta), seat.facts.busy)
+  sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, prepared, now, meta), seat.facts.busy)
   seat.sends = sendsPart842
   const sentAtMs = unconfirmed?.sentAtMs ?? kept?.sentAtMs ?? now
-  let send: daemonShared.SeatSend = { clientMessageId: provisionalId, draftKey, text: words, sentAtMs, state: "pending", mode }
+  let send: daemonShared.SeatSend = { clientMessageId: provisionalId, draftKey, text: prepared.text, sentAtMs, state: "pending", mode }
   if (!meta) {
-    send.source = { text, mode, pastedContents: pastes }
+    send.source = { text: input.text, mode, pastedContents: pastes }
   }
   let tailPart848 = seat.tail
   let sendsPart848 = seat.sends
@@ -1337,21 +1337,20 @@ function answerSent(id: string, askId: string, answer: connectorTypes.AskAnswerV
     debugLog.logForDebugging(`[engine-connector] answer ${askId} not applied: ${controlCarrier.saidOr(reply, "detail", controlCarrier.errorOr(reply, "the ask was already answered"))}`, "debug")
     return
   }
-  const feedback = daemonAsks.feedbackOf(answer)
+  const feedback = operatorInput.feedback(answer)
   const blocks = daemonAsks.blocksOf(answer)
-  if ((answer.kind == "allow" && feedback != "") || blocks.length > 0) {
-    daemonDelivery.deliver(id, feedback, { blocks, mode: "prompt", meta: null, named: null, notes: false }, clock.now())
+  if ((answer.kind == "allow" && feedback.text != "") || blocks.length > 0) {
+    daemonDelivery.deliver(id, feedback, { blocks, meta: null, named: null, notes: false }, clock.now())
   }
 }
 
-function sendWords(id: string, text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+function sendWords(id: string, input: operatorInput.Input, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   questionRead(id, null)
-  return daemonDelivery.deliver(id, text, { blocks: [], mode: opts.mode == "bash" ? "bash" : "prompt", meta: opts.metaFrom, named: opts.clientMessageId, notes: true, pastes: opts.pastedContents }, now)
+  return daemonDelivery.deliver(id, input, { blocks: [], meta: opts.metaFrom, named: opts.clientMessageId, notes: true, pastes: opts.pastedContents }, now)
 }
 
-function dispatchSlash(id: string, line: string, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
-  const trimmed = line.trim()
-  return daemonDelivery.deliver(id, trimmed.startsWith("/") ? trimmed : `/${trimmed}`, { blocks: [], mode: "prompt", meta: null, named: null, notes: false }, now)
+function dispatchSlash(id: string, input: operatorInput.Input, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  return daemonDelivery.deliver(id, input, { blocks: [], meta: null, named: null, notes: false }, now)
 }
 
 function readFacts(id: string, now: int) uses files, shell {

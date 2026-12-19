@@ -165,7 +165,7 @@ function activate(index: int) uses files, shell, network, clock, random, screen,
 
 function obey(words: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (focusedConnector.hasFocusedSession()) {
-    const receipt = focusedConnector.sendWords(words, {}, clock.now())
+    const receipt = focusedConnector.sendWords(operatorInput.gesture(words), {}, clock.now())
     if (receipt.state == "refused") {
       noticed(receipt.detail)
       return "done"

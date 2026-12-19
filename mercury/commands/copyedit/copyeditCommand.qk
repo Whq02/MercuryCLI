@@ -108,7 +108,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   if (!focusedConnector.hasFocusedSession()) {
     return processSlashCommand.closed("copyedit", args, runCopyeditVerb(words), "system", false, chatting)
   }
-  const receipt = focusedConnector.sendWords(`/copyedit ${words}`, {}, clock.now())
+  const receipt = focusedConnector.sendWords(operatorInput.gesture(`/copyedit ${words}`), {}, clock.now())
   if (receipt.state == "refused") {
     return processSlashCommand.closed("copyedit", args, receipt.detail, "system", false, chatting)
   }

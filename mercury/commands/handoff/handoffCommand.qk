@@ -67,7 +67,7 @@ function fromTheWindow(mut chatting: chat.Chatting): processSlashCommand.Answer 
   const key = mnemePaths.mnemeProjectKeyFor(focusedConnector.workspace().projectRoot)
   const before = noteAt(key, sessionId)
   const rowsBefore = focusedConnector.records().length
-  const sent = daemonConnector.dispatchSlash(sessionId, "/handoff", clock.now())
+  const sent = daemonConnector.dispatchSlash(sessionId, operatorInput.confirmed("/handoff"), clock.now())
   if (sent.state == "refused") {
     return processSlashCommand.said("handoff", "", `No note was kept: ${sent.detail}`, false, chatting)
   }

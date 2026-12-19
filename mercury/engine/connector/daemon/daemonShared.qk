@@ -24,7 +24,8 @@ const ECHO_RETIRE_MS = 600000
 
 const REFUSED_EMPTY: connectorTypes.SendReceiptV1 = { state: "refused", detail: "nothing to send" }
 
-function echoTurn(id: string, text: string, atMs: int, meta: bool): dialog.Turn {
+function echoTurn(id: string, input: operatorInput.Input, atMs: int, meta: bool): dialog.Turn {
+  const text = input.mode == "bash" ? `<bash-input>${input.text}</bash-input>` : input.text
   let part: dialog.Part = { kind: "text", id: "", text }
   if (meta) {
     part = { kind: "text", id: "", text, meta: true }

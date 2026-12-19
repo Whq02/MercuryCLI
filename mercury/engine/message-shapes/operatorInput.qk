@@ -18,6 +18,30 @@ function expanded(input: Input, pasted: Map<int, configSchema.PastedContent>): I
   return row(promptHistory.expandPastedTextRefs(input.text, pasted), input.mode)
 }
 
+function phone(row: json.Value): Input from chatActs {
+  return prompt(chatEntries.wordsAloneOf(row))
+}
+
+function feedback(answer: connectorTypes.AskAnswerV1): Input from daemonConnector {
+  return prompt(daemonAsks.feedbackOf(answer))
+}
+
+function gesture(text: string): Input from dispatch, computerPilot, CopyeditPanel, copyeditCommand {
+  return prompt(text)
+}
+
+function goal(words: string): Input from missionCommand {
+  return prompt(`/goal ${words}`)
+}
+
+function confirmed(command: "/compact" | "/handoff"): Input from mercuryModel, handoffCommand {
+  return prompt(command)
+}
+
+function prepared(input: Input, pasted: Map<int, configSchema.PastedContent>): Input from daemonDelivery {
+  return row(expanded(input, pasted).text.trim(), input.mode)
+}
+
 function joined(first: Input, next: Input): Input {
   return prompt(`${first.text}\n${next.text}`)
 }

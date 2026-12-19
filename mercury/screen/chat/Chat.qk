@@ -28,7 +28,8 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     resumeHydration.hydrateResumedRun(record, history)
     sessionStart.runSessionStartHooks(history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   }
-  const opening = first != "" ? first : sessionStart.takeFirstPrompt() ?? ""
+  const start = sessionStart.takeFirstPrompt()
+  if (start != null) commandQueue.enqueuePendingNotification({ value: start, skipSlashCommands: true, ridesNextWords: first != "", origin: "hook" }, clock.now())
   terminalExperience.armTitles(terminalExperience.resolveTerminalExperience().terminalTitle.effective)
   terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
   terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
@@ -45,7 +46,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
       registerInteractiveWindow()
     }
     const receipts = useSeatReceipts.useSeatReceipts()
-    const status = shown(allowCommands, chatting, opening)
+    const status = shown(allowCommands, chatting, first)
     seatReceipts.unsubscribeSeatReceipts(receipts)
     elicitationHandler.detachAnswerer()
     useComputerPilot.left()

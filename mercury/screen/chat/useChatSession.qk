@@ -114,7 +114,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, wake:
   let session: chat.Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
   sessionStart.runSessionStartHooks("new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()
-  const prompt = attachmentDrain.noticeParts(hooked == null ? [wake] : [systemNotice.hook(hooked), wake], clock.now())
+  const prompt = attachmentDrain.noticeParts(hooked == null ? [wake] : [hooked, wake], clock.now())
   const started = promptHooks(prompt, "")
   if (started == null) {
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
@@ -202,7 +202,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, inp
   }
   lineage.asked(text, clock.now())
   const asked = chatting.prompted.length > 0 ? processSlashCommand.promptParts(chatting.prompted, []) : [dialog.text(text)]
-  let kept = startTurn.run(target, selector, allowCommands, chatting.kept, input, [...attachmentDrain.noticeParts(hooked == null ? [] : [systemNotice.hook(hooked)], clock.now()), ...asked], "")
+  let kept = startTurn.run(target, selector, allowCommands, chatting.kept, input, [...attachmentDrain.noticeParts(hooked == null ? [] : [hooked], clock.now()), ...asked], "")
   const limit = budgetGuard.reachedLimit()
   if (limit != null) {
     screen.error(limit.sentence)

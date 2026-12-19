@@ -267,7 +267,7 @@ function performDispatch(draft: DispatchDraftV1, now: int, retryingUnknown: Deli
     if (draft.requestedDisposition != "hold-next" && draft.requestedDisposition != "start-turn") {
       return persistReceipt({ ...baseOf(draft, now, "not-delivered", "rejected", outcomes(draft, "rejected", ""), "the local queue holds next and starts turns; a Mercury-local queue is never advertised as current-turn steering \u{2014} use the composer's own steer grammar"), resolvedAgentId: agent.agentId, route: "local:command-queue" })
     }
-    const receipt = attentionActions.submitDispatch({ intentId: attentionActions.mintIntentId(), kind: "board-dispatch", value: draft.instruction, pastedContents: null }, clock.now())
+    const receipt = attentionActions.submitDispatch({ intentId: attentionActions.mintIntentId(), kind: "board-dispatch", value: operatorInput.gesture(draft.instruction), pastedContents: null }, clock.now())
     if (receipt.kind == "dispatch-accepted") {
       return persistReceipt({ ...baseOf(draft, now, "delivered", "accepted", outcomes(draft, "rejected", "the session-delivery route carries no attachments \u{2014} include the content inline"), ""), resolvedAgentId: agent.agentId, disposition: "delivered-next-moment", adapterOutcome: "session-delivery-accepted", route: "local:session-delivery" })
     }

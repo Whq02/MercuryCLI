@@ -210,13 +210,13 @@ function handle(r: listener.Request, token: string): listener.Answer uses files,
     if (appended == null) {
       return plain(500)
     }
-    const delivered = deliverOperatorMessage(sampleMarks.formatMarksMessage(appended.record.title, marks))
+    const delivered = deliverOperatorMessage(operatorInput.prompt(sampleMarks.formatMarksMessage(appended.record.title, marks)))
     return typed(200, JSON_TYPE, `{"ok":true,"delivered":${delivered ? "true" : "false"},"state":${json.stringify(appended.record.state)},"count":${appended.count}}`)
   }
   return plain(404)
 }
 
-function deliverOperatorMessage(text: string): bool uses clock, random {
-  commandQueue.enqueue({ value: operatorInput.prompt(text), uuid: oauthLifecycle.uuid(random.bytes(16)) }, clock.now())
+function deliverOperatorMessage(input: operatorInput.Input): bool uses clock, random {
+  commandQueue.enqueue({ value: input, uuid: oauthLifecycle.uuid(random.bytes(16)) }, clock.now())
   return true
 }

@@ -95,9 +95,9 @@ function sendNotices(notices: systemNotice.Notice[], now: int): connectorTypes.S
   return { state: "accepted" }
 }
 
-function sendWords(text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+function sendWords(input: operatorInput.Input, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedSessionId()
-  return id == "" ? noSessionConnector.sendWords() : daemonConnector.sendWords(id, text, opts, now)
+  return id == "" ? noSessionConnector.sendWords() : daemonConnector.sendWords(id, input, opts, now)
 }
 
 let delivering: { id: string, interrupted: bool } | null = null

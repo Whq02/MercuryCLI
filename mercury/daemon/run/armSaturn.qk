@@ -12,8 +12,8 @@ function launchOf(workspaceDir: string, by: string | null): admit.ConcourseAdmit
   return { workspaceDir, isolation: null, modelKey: null, effort: null, title: null, agentName: null, seatsMax: null, resumeSessionId: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bornBlank: false, resumedAtRest: false, vacatingSessionId: null, birthKey: null, kit: null, kitPreset: null, bypassConsent: false, by }
 }
 
-function requestOf(clientMessageId: string, prompt: string, launch: admit.ConcourseAdmitRequest): concourseDispatch.ConcourseDispatchRequest {
-  return { clientMessageId, prompt, workspaceDir: launch.workspaceDir, targetSessionId: null, by: launch.by, title: launch.title, mode: null, agentId: null, priority: null, content: null, sentAt: null, origin: null, launch }
+function requestOf(clientMessageId: string, notice: systemNotice.Notice, launch: admit.ConcourseAdmitRequest): concourseDispatch.ConcourseDispatchRequest {
+  return { clientMessageId, prompt: notice.text, workspaceDir: launch.workspaceDir, targetSessionId: null, by: launch.by, title: launch.title, mode: "task-notification", agentId: unreadLedger.MAIN_THREAD_AGENT, priority: null, content: null, sentAt: null, origin: null, launch }
 }
 
 function sent(req: concourseDispatch.ConcourseDispatchRequest): concourseDispatch.ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets {
@@ -30,7 +30,7 @@ function deliver(d: saturnTicker.SaturnDeliveryV1): saturnTicker.SaturnEffect us
   const launch = launchOf(d.workspaceId, d.by)
   const origin = d.origin
   const result = sent({
-    ...requestOf(d.clientMessageId, d.prompt, d.parked ? { ...launch, resumeSessionId: d.sessionId } : launch),
+    ...requestOf(d.clientMessageId, systemNotice.wake(d.prompt), d.parked ? { ...launch, resumeSessionId: d.sessionId } : launch),
     targetSessionId: d.parked ? null : d.sessionId,
     priority: "later",
     origin: origin == null ? null : wirecore.parse(json.stringify(origin))
@@ -41,7 +41,7 @@ function deliver(d: saturnTicker.SaturnDeliveryV1): saturnTicker.SaturnEffect us
 
 function birthDispatch(req: saturnBirth.BirthDispatchRequest): saturnBirth.BirthDispatchAnswer uses files, shell, screen, network, clock, random, secrets {
   const launch = { ...launchOf(req.workspaceDir, req.by), modelKey: req.modelKey, effort: req.effort, title: req.title, kitPreset: req.kitPreset }
-  const r = sent(requestOf(req.clientMessageId, req.prompt, launch))
+  const r = sent(requestOf(req.clientMessageId, systemNotice.wake(req.prompt), launch))
   let answer: saturnBirth.BirthDispatchAnswer = { ok: r.ok }
   const sessionId = r.sessionId
   if (sessionId != null) {

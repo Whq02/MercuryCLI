@@ -6,7 +6,6 @@ type SendReceiptV1 =
   | { state: "refused", detail: string }
 
 type SendWordsOptions = {
-  mode?: string,
   pastedContents?: Map<int, configSchema.PastedContent>,
   fromKeybinding?: bool,
   metaFrom?: string,

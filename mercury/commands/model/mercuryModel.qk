@@ -499,14 +499,14 @@ function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): pr
   if (fold && !hosted) {
     processSlashCommand.processSlashCommand("/compact", chatting)
   } else if (fold && confirm.plan.targetRoute != "local") {
-    focusedConnector.sendWords("/compact", {}, clock.now())
+    focusedConnector.sendWords(operatorInput.confirmed("/compact"), {}, clock.now())
   }
   const direct = confirm.direct
   if (direct != null) {
     closed()
     const result = modelCommand.applyChoice(direct, chatting)
     if (fold && hosted && confirm.plan.targetRoute == "local") {
-      focusedConnector.sendWords("/compact", {}, clock.now())
+      focusedConnector.sendWords(operatorInput.confirmed("/compact"), {}, clock.now())
     }
     return result
   }

@@ -1,16 +1,16 @@
 const SESSION_END_HOOK_BUDGET_MS = 1500
 
-let firstPrompt: string | null = null
+let firstPrompt: systemNotice.Notice | null = null
 let startParts: dialog.Part[] = []
 
 door function keepStart(prompt: string | null, parts: dialog.Part[]) {
   if (prompt != null) {
-    firstPrompt = prompt
+    firstPrompt = systemNotice.hook(prompt)
   }
   startParts = startParts.concat(parts)
 }
 
-door function takeFirstPrompt(): string | null {
+door function takeFirstPrompt(): systemNotice.Notice | null {
   const taken = firstPrompt
   firstPrompt = null
   return taken

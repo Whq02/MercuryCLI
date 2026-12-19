@@ -407,7 +407,7 @@ door function takeWake(now: int): systemNotice.Notice | null {
   for (let i = 0; i < queue.length; i += 1) {
     const cmd = queue[i]
     const value = cmd.value
-    if (value.kind == "notice" && value.source == "wake" && cmd.agentId == null) {
+    if (value.kind == "notice" && (value.source == "wake" || value.source == "hook" && cmd.origin == "hook" && cmd.ridesNextWords != true) && cmd.agentId == null) {
       queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
       logOperation("dequeue", null, cmd, now)
       takenUuids = takenAfter(takenUuids, [cmd])

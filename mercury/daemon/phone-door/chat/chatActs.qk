@@ -149,8 +149,8 @@ function staged(home: string, prompt: json.Value, images: phoneImages.PhoneImage
   return { content: blocks, made, words: "" }
 }
 
-function dispatched(from: machine.Conn, profile: directory.Profile, prompt: json.Value, kept: Staged, target: Map<string, json.Value>, proved: chatLines.ReadTo | null): Reply uses files, shell, screen, network, clock, random, secrets {
-  const words = chatEntries.wordsAloneOf(prompt)
+function dispatched(from: machine.Conn, profile: directory.Profile, input: operatorInput.Input, prompt: json.Value, kept: Staged, target: Map<string, json.Value>, proved: chatLines.ReadTo | null): Reply uses files, shell, screen, network, clock, random, secrets {
+  const words = input.text
   const id = wirecore.text(prompt, "id")
   chatLines.said(id, from.device, proved)
   let raw: Map<string, json.Value> = new Map()
@@ -213,7 +213,7 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
     return
   }
   const begun = hold.begin()
-  const reply = dispatched(from, own, prompt, kept, { workspaceDir: jsonvalue.text(placed.workspace) }, null)
+  const reply = dispatched(from, own, operatorInput.phone(prompt), prompt, kept, { workspaceDir: jsonvalue.text(placed.workspace) }, null)
   const session = text(reply, "sessionId")
   if (reply.ok && session != "") {
     if (!reply.fields.has("replay")) {
@@ -301,7 +301,7 @@ function sayAct(from: machine.Conn, op: string, chat: string, prompt: json.Value
     return
   }
   const line = hold.line(name.session)
-  const reply = dispatched(from, own, prompt, kept, { targetSessionId: jsonvalue.text(name.session) }, proved)
+  const reply = dispatched(from, own, operatorInput.phone(prompt), prompt, kept, { targetSessionId: jsonvalue.text(name.session) }, proved)
   if (reply.ok ? !reply.fields.has("replay") : reply.code == "EUNCONFIRMED") {
     hold.taken(line)
   } else {
