@@ -54,7 +54,7 @@ function booted(given: Map<string, string[]>): int uses files, shell, screen, ne
   return 0
 }
 
-function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumedRun: bool): int uses files, shell, screen, network, clock, random, secrets, memory {
+function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumeOf: string | null): int uses files, shell, screen, network, clock, random, secrets, memory {
   const refused = booted(given)
   if (refused != 0) {
     return refused
@@ -70,16 +70,16 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   warnAtBoot.warnAtBoot(false)
   runnerRows.arm(sid, commandLine.on(given, "partial"))
   runnerRows.armHookRows()
-  if (resumedRun) {
+  if (resumeOf != null) {
     const history = transcriptReader.past(record).history
-    runnerPorts.resumed(sid)
+    runnerPorts.resumed(resumeOf)
     runnerRows.resumedAt(claimSession.priorTurnCount(history))
     const unusable = restoreRecordedModel.restoreRecordedModel(history, false)
     if (unusable != 0) {
       return unusable
     }
   }
-  sessionStart.runSessionStartHooks(resumedRun ? "resumed" : "new", sid, runnerPorts.state().selector)
+  sessionStart.runSessionStartHooks(resumeOf != null ? "resumed" : "new", sid, runnerPorts.state().selector)
   runnerPorts.seated(sid, record, (commandLine.text(given, "title") ?? "").trim())
   startSessionServices()
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)

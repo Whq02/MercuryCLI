@@ -106,6 +106,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     }
     resumed = { ...resumed, record: picked }
   }
+  const resumeOf = resumed.record == "" ? null : transcriptsPaths.sessionIdOf(resumed.record)
   if (commandLine.on(opts, "fork") && resumed.record != "") {
     const forked = transcriptsWriter.forkRecord(resumed.record, commandLine.text(opts, "sessionId") ?? oauthLifecycle.uuid(random.bytes(16)))
     if (forked == null) {
@@ -146,7 +147,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       screen.error(rowsRefused.message)
       return rowsRefused.code
     }
-    return main.ended(runLaunch.rows(opts, prompt, record, resumed.record != ""))
+    return main.ended(runLaunch.rows(opts, prompt, record, resumeOf))
   }
   const request = main.launch(opts)
   if (!headless) {
