@@ -1,4 +1,4 @@
-type Row = { action: string, context: string, fallback: string, label: string }
+type Row = { action: string, context: string, fallback: string, label: string, plainLabel?: string }
 
 type Section = { head: string, rows: Row[] }
 
@@ -6,8 +6,10 @@ const EVERYDAY: Section = {
   head: "everyday",
   rows: [
     { action: "app:commandPalette", context: "Global", fallback: "ctrl+x p", label: "command palette \u{2014} every command, fuzzy-searched" },
+    { action: "app:openSurfaceSwitcher", context: "Global", fallback: "ctrl+x c", label: "session manager \u{2014} every surface, one board", plainLabel: "live view of your sessions \u{2014} the session manager is off in this boot" },
     { action: "app:interrupt", context: "Global", fallback: "ctrl+c", label: "interrupt the turn" },
     { action: "history:search", context: "Global", fallback: "ctrl+r", label: "search prompt history" },
+    { action: "app:toggleTranscript", context: "Global", fallback: "ctrl+o", label: "transcript pager (/ search \u{b7} g/G \u{b7} q)" },
     { action: "chat:cycleMode", context: "Chat", fallback: "shift+tab", label: "cycle permission mode" },
     { action: "app:exit", context: "Global", fallback: "ctrl+d", label: "exit" }
   ]
@@ -19,6 +21,7 @@ const ADVANCED: Section[] = [
     rows: [
       { action: "app:fileOpen", context: "Global", fallback: "ctrl+x f", label: "file open (@path)" },
       { action: "app:contentSearch", context: "Global", fallback: "ctrl+x g", label: "content search (@file#L)" },
+      { action: "command:sessions", context: "Global", fallback: "ctrl+x s", label: "session switcher" },
       { action: "command:copy", context: "Global", fallback: "ctrl+x y", label: "copy the last reply (/copy)" }
     ]
   },
@@ -30,23 +33,24 @@ const ADVANCED: Section[] = [
   }
 ]
 
-function ShortcutSection(section: Section, system: string, t: mercuryTokens.Tokens): string[] {
+function ShortcutSection(section: Section, system: string, chatOnly: bool, t: mercuryTokens.Tokens): string[] {
   let out = [color.bold(section.head, t.textPrimary)]
   for (const row of section.rows) {
-    out.push(color.paint(glyphs.padTo(shortcutFormat.getShortcutDisplay(row.action, row.context, row.fallback, system), 14), t.info) + color.paint(row.label, t.textSecondary))
+    out.push(color.paint(glyphs.padTo(shortcutFormat.getShortcutDisplay(row.action, row.context, row.fallback, system), 14), t.info) + color.paint(chatOnly ? row.plainLabel ?? row.label : row.label, t.textSecondary))
   }
   out.push("")
   return out
 }
 
-function ShortcutsTab(system: string): string[] {
+function ShortcutsTab(system: string, chatOnly: bool, bindingsPath: string): string[] {
   const t = useMercuryTokens.tokens()
   let out = [""]
   for (const section of [EVERYDAY, ...ADVANCED]) {
-    for (const line of ShortcutSection(section, system, t)) {
+    for (const line of ShortcutSection(section, system, chatOnly, t)) {
       out.push(line)
     }
   }
   out.push(color.paint("cockpit: tab focuses the rails (empty prompt)", t.textMuted))
+  out.push(color.paint(`/keys \u{2014} every binding, live \u{b7} rebind in ${bindingsPath}`, t.textMuted))
   return out
 }
