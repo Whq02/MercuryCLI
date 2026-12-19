@@ -37,7 +37,7 @@ type PendingRecordWrite = { owner: string, sessionId: string }
 
 type SentThinking = { digest: string, index: int, messageIndex: int }
 
-type Described = { turns: dialog.Turn[], deferral: string, ends: int[], messages: prefixMessages.MessageRecord[], ids: (string | null)[], sent: string[] }
+type Described = { owner: string, turns: dialog.Turn[], deferral: string, ends: int[], messages: prefixMessages.MessageRecord[], ids: (string | null)[], sent: string[] }
 
 type Fixed = { system: dialog.TextBlockParam[], tools: dialog.Tool[], deferral: string, head: string, blocks: SystemBlockRecord[], entries: ToolRecord[], wire: FixedWire }
 
@@ -79,22 +79,16 @@ function sameOnWire(a: dialog.Turn, b: dialog.Turn): bool {
   return a.role == b.role && a.id == b.id && a.parts == b.parts
 }
 
-door function describedTurns(turns: dialog.Turn[], deferral: string): Described {
-  let lead: Described | null = null
+door function describedTurns(owner: string, turns: dialog.Turn[], deferral: string): Described {
+  const stepped = describedHeld.findIndex(held => held.owner == owner)
+  const prior = stepped < 0 ? null : describedHeld[stepped]
   let same = 0
-  let stepped = -1
-  for (let at = 0; at < describedHeld.length && stepped < 0; at += 1) {
-    const held = describedHeld[at]
-    let run = 0
-    while (held.deferral == deferral && run < held.turns.length && run < turns.length && sameOnWire(held.turns[run], turns[run])) {
-      run += 1
-    }
-    if (run > same) {
-      lead = held
-      same = run
-      stepped = run == held.turns.length ? at : -1
+  if (prior != null && prior.deferral == deferral) {
+    while (same < prior.turns.length && same < turns.length && sameOnWire(prior.turns[same], turns[same])) {
+      same += 1
     }
   }
+  const lead = same == 0 ? null : prior
   const known = lead == null ? 0 : lead.ends[same - 1]
   let ends: int[] = lead == null ? [] : lead.ends.slice(0, same)
   let messages: prefixMessages.MessageRecord[] = lead == null ? [] : lead.messages.slice(0, known)
@@ -110,7 +104,7 @@ door function describedTurns(turns: dialog.Turn[], deferral: string): Described 
     }
     ends.push(messages.length)
   }
-  const described: Described = { turns, deferral, ends, messages, ids, sent }
+  const described: Described = { owner, turns, deferral, ends, messages, ids, sent }
   const others = stepped < 0 ? describedHeld : [...describedHeld.slice(0, stepped), ...describedHeld.slice(stepped + 1)]
   describedHeld = [described, ...others.slice(0, DESCRIBED_HELD - 1)]
   return described
@@ -146,10 +140,10 @@ door function fixedPart(system: dialog.TextBlockParam[], r: dialog.Request): Fix
   return fixed
 }
 
-function recordOf(key: string, system: dialog.TextBlockParam[], r: dialog.Request): PrefixRecord {
+function recordOf(owner: string, key: string, system: dialog.TextBlockParam[], r: dialog.Request): PrefixRecord {
   const referenced = referencedToolNames(r.history, r.deferral ?? "")
   const fixed = fixedPart(system, r)
-  const described = describedTurns(anthropic.normalizeAnthropicToolIds(r.history), r.deferral ?? "")
+  const described = describedTurns(owner, anthropic.normalizeAnthropicToolIds(r.history), r.deferral ?? "")
   return {
     key,
     whole: prefixMessages.prefixHash(`${fixed.head}${described.sent.join(",")}]}`),
@@ -557,7 +551,7 @@ function rememberDropState(owner: string, state: json.Value) uses files, shell, 
 }
 
 function judgeAndRecordPrefix(owner: string, key: string, system: dialog.TextBlockParam[], r: dialog.Request, replaceRecord: bool): PrefixVerdict uses files, shell, clock, random, screen {
-  const current = recordOf(key, system, r)
+  const current = recordOf(owner, key, system, r)
   readSessionRecord(owner)
   const previous = recordFor(owner)
   const previousFixed = previous?.fixedWire?.digest ?? null
