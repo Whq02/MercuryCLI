@@ -394,6 +394,9 @@ function pid(h: int, id: int): int {
 }
 
 function signal(h: int, pid: int, name: int): int {
+  if (pid == 0 || pid == -1 || pid < -0x7fffffff || pid > 0x7fffffff) {
+    return 0
+  }
   const size = load(name + layout.LENGTH)
   const skip = size > 3 && (load(name + layout.TEXT) & 0xffffff) == 0x474953 ? 3 : 0
   let word = 0
