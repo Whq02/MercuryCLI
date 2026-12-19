@@ -308,7 +308,7 @@ src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolW
 src/integrations/skills/argumentHint.ts -> mercury/integrations/skills/argumentHint.qk (a command's menu description is its description here)
 src/integrations/lsp/goSnapshot.ts -> mercury/integrations/lsp/goSnapshot.qk (not seen running: gopls is the user's, as today's, and none is on this mac)
 src/integrations/mcp/client/wsTransport.ts -> mercury/integrations/mcp/client/wsTransport.qk (the socket is transport/websocket dial with the mcp subprotocol, read and written by one kept job per server; a refused opening reads "Unexpected server response: N" as ws words it, other failures in the socket library's words)
-src/integrations/desktop/driver.ts -> mercury/integrations/desktop/desktopDriver.qk (the driver's shape; a call answers by itself, so no abort signal is passed)
+src/integrations/desktop/driver.ts -> mercury/integrations/desktop/desktopDriver.qk (the driver checks the same interrupt while it waits for a child or holds a key)
 src/integrations/desktop/resolveDriver.ts -> mercury/integrations/desktop/resolveDriver.qk
 src/integrations/desktop/computerAccess.ts -> mercury/integrations/desktop/computerAccess.qk
 src/integrations/desktop/computerGrant.ts -> mercury/integrations/desktop/computerGrant.qk
@@ -363,7 +363,7 @@ src/integrations/mcp/client/fetch.ts -> mercury/integrations/mcp/mcpHttp.qk (fol
 src/integrations/acp/server/replay.ts -> mercury/integrations/acp/server/replay.qk (the transcript is read and its line elected here, as loadTranscriptFile and sessionLineOf)
 src/integrations/acp/ideToolBridge.ts -> mercury/integrations/acp/ideToolBridge.qk (the door is the runner's peer and the capabilities its host offered; Read's text lane and the seen-lines generations read the editor's buffer; Write, Edit and Bash join at their call sites; the terminal answers its command whole, with no progress rows or background step)
 src/integrations/acp/acpLoginScreen.tsx -> mercury/integrations/acp/acpLoginScreen.qk (the sign-in is the logins screen the first run shows, closed at the first sign-in)
-src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk, desktopTransport.qk, nativeHost.qk (one reusable desktop-host for the turn, with interruptible replies and a stop signal for drags and typing; native macOS and Windows system calls and the X11 wire on Linux)
+src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk, desktopTransport.qk, nativeHost.qk, desktopObserver.qk, desktopHandoff.qk (one desktop-host per turn, with interruptible input and raw PNG frames; AX, UI Automation and AT-SPI report changes to the control tree; X11 carries Linux input)
 src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
 src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
 src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk

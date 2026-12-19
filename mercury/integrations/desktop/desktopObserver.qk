@@ -1,8 +1,13 @@
-type Watch = { pid: int, observer: int, source: int, epoch: int, counter: int, trees: Map<string, nativeHost.HostTree> }
+type Watch = { pid: int, window: int, events: int[], observer: int, source: int, epoch: int, counter: int, trees: Map<string, nativeHost.HostTree> }
 
 let current: Watch | null = null
 
 const MAC_NOTICES = ["AXFocusedWindowChanged", "AXFocusedUIElementChanged", "AXMainWindowChanged", "AXWindowCreated", "AXUIElementDestroyed", "AXCreated", "AXMoved", "AXResized", "AXWindowMoved", "AXWindowResized", "AXWindowMiniaturized", "AXWindowDeminiaturized", "AXTitleChanged", "AXValueChanged", "AXLayoutChanged", "AXSelectedChildrenChanged", "AXSelectedTextChanged", "AXRowCountChanged", "AXSelectedRowsChanged", "AXRowExpanded", "AXRowCollapsed", "AXMenuOpened", "AXMenuClosed", "AXSheetCreated", "AXDrawerCreated", "AXApplicationActivated", "AXApplicationDeactivated"]
+const UIA_CORE = "uiautomationcore.dll"
+const UIA_CHANGED = 20004
+const UIA_EVENTS = [20002, UIA_CHANGED, 20005, 20015, 20016, 20017, 20021, 20022, 20024]
+const UIA_PROPERTIES = [30001, 30005, 30008, 30010, 30022, 30045, 30047, 30070, 30079, 30086]
+
 door function held(): Watch | null {
   return current
 }
@@ -60,13 +65,67 @@ door function watchMac(pid: int, callback: int, counter: int): Watch | null uses
     return null
   }
   system.call(macDesktop.cf("CFRunLoopAddSource"), "ppp>v", [runLoop(), source, runMode()])
-  return { pid, observer, source, counter, epoch: system.word(counter, 8), trees: new Map() }
+  return { pid, window: 0, events: [], observer, source, counter, epoch: system.word(counter, 8), trees: new Map() }
+}
+
+door function winWindow(pid: int): int uses shell fails system.Missing {
+  const hwnd = system.call(winDesktop.fn(winDesktop.USER32, "GetForegroundWindow"), ">p", [])
+  return hwnd != 0 && winDesktop.ownerOf(hwnd) == pid ? hwnd : 0
+}
+
+door function watchWindows(pid: int, hwnd: int, callback: int, counter: int): Watch | null uses shell fails system.Missing {
+  if (hwnd == 0) {
+    return null
+  }
+  winDesktop.enterAutomation()
+  const from = winDesktop.fn(UIA_CORE, "UiaNodeFromHandle")
+  const add = winDesktop.fn(UIA_CORE, "UiaAddEvent")
+  const release = winDesktop.fn(UIA_CORE, "UiaNodeRelease")
+  const out = system.memory(8)
+  const status = system.call(from, "pp>i", [hwnd, out])
+  const node = system.word(out, 8)
+  if (status < 0 || node == 0) {
+    system.release(out)
+    return null
+  }
+  const condition = system.memory(4)
+  const request = system.memory(48)
+  system.setWord(request, 8, condition)
+  system.setWord(request + 8, 4, 1)
+  const properties = system.memory(UIA_PROPERTIES.length * 4)
+  for (let i = 0; i < UIA_PROPERTIES.length; i += 1) {
+    system.setWord(properties + i * 4, 4, UIA_PROPERTIES[i])
+  }
+  let events: int[] = []
+  for (const event of UIA_EVENTS) {
+    const props = event == UIA_CHANGED ? properties : 0
+    const count = event == UIA_CHANGED ? UIA_PROPERTIES.length : 0
+    system.setWord(out, 8, 0)
+    if (system.call(add, "pppppppp>i", [node, event, callback, winDesktop.TREE_SCOPE_SUBTREE, props, count, request, out]) >= 0 && system.word(out, 8) != 0) {
+      events.push(system.word(out, 8))
+    }
+  }
+  system.release(properties)
+  system.release(request)
+  system.release(condition)
+  system.release(out)
+  system.call(release, "p>i", [node])
+  if (events.length == 0) {
+    return null
+  }
+  return { pid, window: hwnd, observer: 0, source: 0, events, counter, epoch: system.word(counter, 8), trees: new Map() }
 }
 
 door function detach(w: Watch) uses files, shell fails system.Missing {
   if (nativeHost.onMac()) {
     system.call(macDesktop.cf("CFRunLoopRemoveSource"), "ppp>v", [runLoop(), w.source, runMode()])
     macDesktop.release(w.observer)
+  } else if (nativeHost.onWindows()) {
+    const remove = winDesktop.fn(UIA_CORE, "UiaRemoveEvent")
+    for (const event of w.events) {
+      system.call(remove, "p>i", [event])
+    }
+    return
   } else {
     atspiDesktop.detach(w.observer)
   }
@@ -84,9 +143,10 @@ door function linuxChanged(event: int, counter: int): int uses shell {
   return 0
 }
 
-door function attach(pid: int): Watch | null uses files, shell fails system.Missing {
+door function attach(pid: int, window: int): Watch | null uses files, shell fails system.Missing {
   if (nativeHost.onWindows()) {
-    return null
+    const epoch = system.event()
+    return watchWindows(pid, window, epoch.callback, epoch.counter)
   }
   const counter = system.memory(8)
   try {
@@ -102,7 +162,7 @@ door function attach(pid: int): Watch | null uses files, shell fails system.Miss
       system.release(counter)
       return null
     }
-    return { pid, observer, source: 0, counter, epoch: system.word(counter, 8), trees: new Map() }
+    return { pid, window: 0, events: [], observer, source: 0, counter, epoch: system.word(counter, 8), trees: new Map() }
   } catch (e: system.Missing) {
     system.release(counter)
     fail e
@@ -114,15 +174,16 @@ function watching(pid: int): Watch | null uses files, shell {
     return null
   }
   try {
+    const window = nativeHost.onWindows() ? winWindow(pid) : 0
     const w = held()
     if (w != null) {
-      if (w.pid == pid) {
+      if (w.pid == pid && w.window == window) {
         return w
       }
       store(null)
       detach(w)
     }
-    const next = attach(pid)
+    const next = attach(pid, window)
     store(next)
     return next
   } catch (e: system.Missing) {

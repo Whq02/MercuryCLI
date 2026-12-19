@@ -346,3 +346,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - the focused runner’s context percentage · open a session and send a prompt · screen/cockpit-gauges/contextUsageLive.qk · no hourly activity strip; measured usage precedes estimates (8918d017f, 425815f0f)
 - session board without a loading card · ⇧← from chat, ⇧→ from the first screen · screen/concourse/ConcourseScreen.qk · warm model and runner facts, refresh after the key (6f7477268, ddad692f7)
 - health checks arrive one at a time · /health · commands/health/healthCommand.qk · partial list and running count (697d2e217)
+- Press Esc during a Computer wait. The action stops and the window shows that the turn is over. · tools/computer, integrations/desktop, engine/connector/daemonConnector · equal, ede0509eb and a964557dc on de8238581
