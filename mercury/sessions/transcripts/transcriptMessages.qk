@@ -821,7 +821,10 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
         }
       }
       if (role == "assistant") {
-        turn.row = rowGraph.uuidOf(row)
+        const rowId = rowGraph.uuidOf(row)
+        if (rowId != "") {
+          turn.row = rowId
+        }
         const message = rowGraph.messageOf(row)
         const stop = entryCodec.string(message.get("stop_reason"))
         const model = entryCodec.string(message.get("model"))
@@ -864,7 +867,7 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
 
 function rowed(part: dialog.Part, row: string): dialog.Part {
   let each = part
-  if (each.kind == "text" || each.kind == "result" || each.kind == "image" || each.kind == "document") {
+  if (row != "" && (each.kind == "text" || each.kind == "result" || each.kind == "image" || each.kind == "document")) {
     each.row = row
   }
   return each

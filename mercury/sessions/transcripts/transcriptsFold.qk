@@ -212,6 +212,24 @@ function recall(before: string): transcriptReader.Past fails json.BadJson | json
   return fold(before).past
 }
 
+function recovery(text: string): dialog.Turn[] fails json.BadJson | json.Mismatch {
+  let st = freshFold()
+  stepAll(st, text)
+  let g = rowGraph.build(st.rows, st.order)
+  rowGraph.finish(g)
+  const elected = conversationEnd.electConversationEnd(g)
+  if (elected == null || elected.rows.length == 0) {
+    return []
+  }
+  const last = rowGraph.uuidOf(elected.rows[elected.rows.length - 1])
+  const settled = conversationRecovery.deserializeMessages(elected.rows, st.turnEnd, st.turnOpen)
+  let at = settled.length
+  while (at > 0 && rowGraph.uuidOf(settled[at - 1]) != last) {
+    at -= 1
+  }
+  return at == 0 ? [] : transcriptMessages.turnsOfRows(settled.slice(at))
+}
+
 function fileHistorySnapshotChain(snapshots: Map<string, Map<string, json.Value>>, conversation: Map<string, json.Value>[]): json.Value[] {
   let out: json.Value[] = []
   let indexByMessageId: Map<string, int> = new Map()

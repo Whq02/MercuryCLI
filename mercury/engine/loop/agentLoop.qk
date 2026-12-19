@@ -251,7 +251,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         return 0
       }
       if (cut) {
-        request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), true))], at: clock.now() })
+        request.history.push({ role: "user", parts: [dialog.text(turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(request.seat ?? "")), !halted))], at: clock.now() })
         return 130
       }
       const late = session.crew.name == crew.LEAD ? budgetGuard.overdue(clock.now()) : null
