@@ -2,7 +2,7 @@ type Options = { above?: bool, input?: bool, private?: bool, work?: canvas.Point
 type Display = { x: float, y: float, width: float, height: float, scale: float, unit: float, primaryHeight: float }
 type Mac = { platform: "macos", handle: int, display: Display, view: int, space: int }
 type Win = { platform: "windows", handle: int, display: Display }
-type X11 = { platform: "linux", handle: int, display: Display, server: int, visual: int, depth: int, gc: int, colormap: int }
+type X11 = { platform: "linux", handle: int, display: Display, server: int, visual: int, depth: int, gc: int, colormap: int, composited: bool }
 type Pane = Mac | Win | X11
 
 door function open(options: Options): Pane uses files, shell fails system.Missing {

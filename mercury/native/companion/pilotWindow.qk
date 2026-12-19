@@ -20,7 +20,7 @@ function receive(): companionWire.ToBar | null uses screen {
   return json.parse<companionWire.ToBar>(line) catch { return null }
 }
 
-type Feedback = { point: pilotSignal.View | null, serial: int, ring: pilotOverlay.Pulse | null, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null }
+type Feedback = { hidden: bool, point: pilotSignal.View | null, serial: int, ring: pilotOverlay.Pulse | null, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null }
 
 function feedback(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses files, shell, clock fails system.Missing {
   const view = state.point
@@ -37,11 +37,34 @@ function feedback(mut state: Feedback, mut scene: pilotUi.Scene, now: float) use
   if (ring != null) { state.ring = pilotOverlay.tick(ring, now) }
 }
 
+function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scene): bool uses shell fails system.Missing {
+  const view = state.point
+  if (pane.platform != "linux" || view == null) { return false }
+  const camera = pilotSignal.capturing(view)
+  if (camera != state.hidden) {
+    if (camera) {
+      const ring = state.ring
+      if (ring != null) {
+        const overlay = ring.pane
+        if (overlay.platform == "linux") { windowX11.hide(overlay) }
+      }
+      windowX11.hide(pane)
+    } else {
+      scene.changed = true
+    }
+    pilotSignal.hidden(view, camera)
+    state.hidden = camera
+  }
+  return camera
+}
+
 function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback, endpoint: Endpoint) uses files, shell, screen, clock fails system.Missing {
   const d = pane.display
   let scene = pilotUi.begin(pane, hello.edge, hello.fraction, hello.shortcut ?? null, access)
   const x = d.x + Math.round((scene.x.value + 220.0) * d.unit)
   const y = d.y + Math.round((scene.y.value + 22.0) * d.unit)
+  const first = state.point
+  if (first != null) { pilotSignal.attached(first, true) }
   send({ type: "ready", input: access, x, y })
   pilotInput.start()
   let due: float | null = 0.0
@@ -60,12 +83,18 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
       const frame = receive()
       if (frame == null || !pilotUi.request(scene, frame, now)) { return }
       if (frame.type == "held") {
-        pilotSignal.close(state.point)
+        const previous = state.point
+        if (previous != null) { pilotSignal.attached(previous, false) }
+        pilotSignal.close(previous)
+        state.hidden = false
         state.point = frame.active ? pilotSignal.open(endpoint.pointFile, false) : null
+        const following = state.point
+        if (following != null) { pilotSignal.attached(following, true) }
       }
     }
-    feedback(state, scene, now)
-    if (scene.changed || due != null && now >= due) {
+    const hidden = capture(pane, state, scene)
+    if (!hidden) { feedback(state, scene, now) }
+    if (!hidden && (scene.changed || due != null && now >= due)) {
       scene.changed = false
       const p = pilotPaint.draw(pane, scene, now)
       due = p.next
@@ -77,7 +106,7 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
       }
       canvas.drop(p.frame)
     }
-    const wait = due == null ? 8 : Math.min(8, Math.max(0, Math.ceil((due - pilotInput.now()) * 1000.0)))
+    const wait = hidden || due == null ? 8 : Math.min(8, Math.max(0, Math.ceil((due - pilotInput.now()) * 1000.0)))
     pilotSignal.watch(state.point)
     const linux = state.linux
     if (pane.platform == "linux" && linux != null) {
@@ -103,7 +132,7 @@ function run(hello: Hello, endpoint: Endpoint) uses files, shell, screen, clock 
     fail system.Missing { name: "the work area is too small for the bar" }
   }
   const monitor = pane.platform == "macos" ? pilotMonitor.mac() : null
-  let state: Feedback = { point: pilotSignal.open(endpoint.pointFile, false), serial: 0, ring: null, monitor, linux: null }
+  let state: Feedback = { hidden: false, point: pilotSignal.open(endpoint.pointFile, false), serial: 0, ring: null, monitor, linux: null }
   let mac: pilotMac.Watch | null = null
   let win: pilotWin.Watch | null = null
   if (pane.platform == "macos") { mac = pilotMac.attach() catch { null } }
@@ -119,13 +148,15 @@ function run(hello: Hello, endpoint: Endpoint) uses files, shell, screen, clock 
   pilotInput.hold(null)
   const ring = state.ring
   if (ring != null) { window.close(ring.pane) }
-  pilotSignal.close(state.point)
   if (monitor != null) { pilotMonitor.end(monitor) }
   if (mac != null) { pilotMac.detach(mac) }
   if (win != null) { pilotWin.detach(win) }
   const linux = state.linux
   if (pane.platform == "linux" && linux != null) { pilotX11.detach(pane.server, linux) }
   window.close(pane)
+  const view = state.point
+  if (view != null) { pilotSignal.attached(view, false) }
+  pilotSignal.close(view)
   if (failure != null) { fail failure }
 }
 
