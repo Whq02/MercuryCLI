@@ -120,3 +120,15 @@ function declared(mut w: lspServerManager.World, t: tsNative.Source, i: int): in
   if (links.length != 1 || pathOf(links[0]) != t.path) return 0
   return linkedNode(t, links[0])
 }
+
+function rendered(t: tsNative.Source, first: int, last: int): string {
+  const start = t.nodes[first].start
+  let text = t.text.slice(start, t.nodes[last].end)
+  for (let j = t.nodes[last].after - 1; j >= first; j -= 1) {
+    const node = t.nodes[j]
+    if (node.kind != "NumericLiteral") continue
+    const number = tsNative.code(t, j)
+    if (number.includes("_")) text = text.slice(0, node.start - start) + number.split("_").join("") + text.slice(node.end - start)
+  }
+  return text
+}

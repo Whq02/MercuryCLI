@@ -36,7 +36,12 @@ function replacement(t: tsNative.Source, i: int, value: int): tsEdits.Edit {
   const parent = t.nodes[n.parent]
   const k = parent.kind
   const kind = t.nodes[value].kind
-  const expression = tsNative.code(t, value)
+  let expression = tsEdits.rendered(t, value, value)
+  if (expression.includes("\n")) {
+    const from = tsEdits.indent(t, t.nodes[value].start)
+    const to = tsEdits.indent(t, n.start)
+    if (from != to) expression = expression.split(`\n${from}`).join(`\n${to}`)
+  }
   if (k == "ShorthandPropertyAssignment") return tsEdits.replace(t, i, `${tsNative.code(t, i)}: ${expression}`)
   if (k == "TemplateSpan" && kind == "StringLiteral" && t.nodes[t.nodes[parent.parent].parent].kind != "TaggedTemplateExpression") {
     const literal = tsNative.child(t, n.parent, "literal")

@@ -205,7 +205,7 @@ function declaration(t: tsNative.Source, target: Target, scope: int, given: stri
   const sameLine = at > 0 && t.text[at - 1] != "\n"
   const semi = tsEdits.semi(t)
   while (t.nodes[node].kind == "ParenthesizedExpression") node = tsNative.child(t, node, "expression")
-  const value = tsNative.code(t, node)
+  const value = tsEdits.rendered(t, node, node)
   const staticMember = member && tsEdits.modified(t, statement, "StaticKeyword")
   const prefix = member ? staticMember ? "private static readonly" : "private readonly" : "const"
   const binding = `${prefix} ${name} = ${value}${semi}`
@@ -301,7 +301,16 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
   const body = tsNative.child(t, scope, "body")
   const block = body == 0 ? s : t.nodes[body]
   const close = root ? t.text.length : block.end - 1
-  const at = tsEdits.before(t, close)
+  let at = tsEdits.before(t, close)
+  let beforeSibling = false
+  for (const child of block.children) {
+    const next = t.nodes[child]
+    if (next.pos >= last.end && FUNCTION_KINDS.includes(next.kind) && next.kind != "Constructor") {
+      at = tsEdits.before(t, next.start)
+      beforeSibling = true
+      break
+    }
+  }
   const margin = root || at == close && tsNative.position(t, s.start).line == tsNative.position(t, close).line ? "" : `${tsEdits.indent(t, s.start)}  `
   const statement = enclosing(t, target.first, scope)
   const staticMember = member && tsEdits.modified(t, statement, "StaticKeyword")
@@ -309,15 +318,44 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
   const keyword = member ? "" : "function "
   const before = `${modifiers}${asyncUse ? "async " : ""}${keyword}${generator ? "*" : ""}`
   const receiver = member ? `${staticMember ? tsNative.name(t, scope) : "this"}.` : ""
-  const call = `${asyncUse ? "await " : ""}${generator ? "yield* " : ""}${receiver}${name}(${args.join(", ")})`
+  let bound = false
+  if (!member && FUNCTION_KINDS.includes(s.kind)) {
+    for (const c of s.children) {
+      if (t.nodes[c].field == "parameters" && tsNative.name(t, c) == "this") {
+        for (let i = target.first; i < last.after; i += 1) {
+          if (t.nodes[i].kind == "ThisKeyword") bound = true
+        }
+        if (bound) {
+          params = [tsNative.code(t, c), ...params]
+          args = ["this", ...args]
+        }
+      }
+    }
+  }
+  const call = `${asyncUse ? "await " : ""}${generator ? "yield* " : ""}${receiver}${name}${bound ? ".call" : ""}(${args.join(", ")})`
   let result = call
-  let original = t.text.slice(n.start, last.end)
+  let original = tsEdits.rendered(t, target.first, target.last)
   let start = n.start
   let end = last.end
   let annotation = ""
   const p = t.nodes[n.parent]
   const type = tsNative.child(t, n.parent, "type")
   if (type != 0 && p.kind == "VariableDeclaration" && n.field == "initializer" && !js) annotation = `: ${tsNative.code(t, type)}`
+  if (p.kind == "ReturnStatement" && !js) {
+    for (let parent = p.parent; parent != 0; parent = t.nodes[parent].parent) {
+      if (!FUNCTION_KINDS.includes(t.nodes[parent].kind)) continue
+      const returnType = tsNative.child(t, parent, "type")
+      if (returnType != 0) {
+        let value = tsNative.code(t, returnType)
+        if (tsEdits.modified(t, parent, "AsyncKeyword") && value.startsWith("Promise<") && value.endsWith(">")) {
+          const inner = value.slice(8, value.length - 1)
+          value = `${inner} | PromiseLike<${inner}>`
+        }
+        if (value != "void" && !value.startsWith("asserts ") && !value.includes(" is ")) annotation = `: ${value}`
+      }
+      break
+    }
+  }
   if (target.statements || p.kind == "ExpressionStatement") {
     if (!target.statements) {
       start = p.start
@@ -341,8 +379,8 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
     const bodyLine = line.startsWith(lineIndent) ? line.slice(lineIndent.length) : line
     lines.push(bodyLine == "" ? "" : `${margin}  ${bodyLine}`)
   }
-  const lead = at > 0 && t.text[at - 1] != "\n" ? "\n\n" : "\n"
-  const suffix = !root && at == close ? tsEdits.indent(t, s.start) : ""
+  const lead = beforeSibling ? "" : at > 0 && t.text[at - 1] != "\n" ? "\n\n" : "\n"
+  const suffix = beforeSibling ? "\n" : !root && at == close ? tsEdits.indent(t, s.start) : ""
   const decl = `${lead}${margin}${before}${name}(${params.join(", ")})${annotation} {\n${lines.join("\n")}\n${margin}}\n${suffix}`
   return [{ start, end, text: result }, tsEdits.insert(at, decl)]
 }
