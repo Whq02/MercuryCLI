@@ -4,7 +4,7 @@ function selectDrainableCommands(commands: commandQueue.QueuedCommand[], seat: s
     if (commandQueue.isSlashCommand(cmd)) {
       continue
     }
-    if (seat == "" ? cmd.agentId == null : cmd.mode == "task-notification" && cmd.agentId == seat) {
+    if (seat == "" ? cmd.agentId == null : cmd.value.kind == "notice" && cmd.agentId == seat) {
       selected.push(cmd)
     }
   }
@@ -12,7 +12,7 @@ function selectDrainableCommands(commands: commandQueue.QueuedCommand[], seat: s
 }
 
 function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
-  const origin = cmd.origin ?? (cmd.mode == "task-notification" ? "task-notification" : "")
+  const origin = cmd.origin ?? (cmd.value.kind == "notice" ? "task-notification" : "")
   const pastes = cmd.pastedContents
   let ids: int[] = []
   if (pastes != null) {
@@ -25,7 +25,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   ids = ids.sort((a, b) => a - b)
   let fields: Map<string, json.Value> = new Map()
   fields.set("type", "queued_command")
-  fields.set("prompt", cmd.value)
+  fields.set("prompt", cmd.value.text)
   const uuid = cmd.uuid
   if (uuid != null) {
     fields.set("source_uuid", uuid)
@@ -34,7 +34,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
     const listed: json.Value[] = ids.map(id => ({ kind: "int", int: id }))
     fields.set("imagePasteIds", { kind: "list", list: listed })
   }
-  fields.set("commandMode", cmd.mode)
+  fields.set("commandMode", commandQueue.mode(cmd.value))
   const from = cmd.origin
   if (from != null) {
     let kind: Map<string, json.Value> = new Map()
@@ -57,7 +57,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
     fields.set("sentAt", dates.iso(sentAt))
     fields.set("deliveredAt", dates.iso(now))
   }
-  const framed = origin == "outside-report" ? outsideReport.outsideReportText(cmd.value, { sender: cmd.sender ?? "", sentBy: cmd.sentBy }) : text.wrapCommandText(cmd.value, origin)
+  const framed = origin == "outside-report" ? outsideReport.outsideReportText(cmd.value.text, { sender: cmd.sender ?? "", sentBy: cmd.sentBy }) : text.wrapCommandText(cmd.value.text, origin)
   let parts: dialog.Part[] = [{ kind: "text", id: "", text: text.wrapInSystemReminder(framed), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }]
   if (pastes != null) {
     for (const id of ids) {
@@ -78,14 +78,14 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
   for (const cmd of taken) {
     parts = parts.concat(queuedParts(cmd.uuid == null && commandQueue.isOperatorLine(cmd) ? { ...cmd, uuid: transcriptMessages.mint() } : cmd, now))
     if (commandQueue.isOperatorLine(cmd)) {
-      words.push({ text: cmd.value, at: cmd.sentAt ?? now })
+      words.push({ text: cmd.value.text, at: cmd.sentAt ?? now })
     }
   }
   if (seat == "") {
     const notes = crew.noted()
     const fitted = summaryRoom.fitCompletionNotices(notes.map(note => note.notice.text), chat.history(), crew.leadSelector())
     for (let i = 0; i < notes.length; i += 1) {
-      parts = parts.concat(queuedParts({ value: fitted[i], mode: "task-notification", sentAt: notes[i].at }, now))
+      parts = parts.concat(queuedParts({ value: systemNotice.task(fitted[i]), sentAt: notes[i].at }, now))
     }
     chat.drained(words, queuedTexts())
   }
@@ -130,7 +130,7 @@ function atToolBoundary(seat: string, sleepRan: bool, mut awaitingReply: json.Va
 function noticeParts(notices: systemNotice.Notice[], now: int): dialog.Part[] {
   let parts: dialog.Part[] = []
   for (const notice of notices) {
-    parts = parts.concat(queuedParts({ value: notice.text, mode: "task-notification", sentAt: now }, now))
+    parts = parts.concat(queuedParts({ value: notice, sentAt: now }, now))
   }
   return parts
 }
@@ -140,13 +140,13 @@ function modeNoticeParts(): dialog.Part[] {
   if (reminder == null) {
     return []
   }
-  return queuedParts({ value: text.wrapInSystemReminder(reminder), mode: "task-notification" }, 0)
+  return queuedParts({ value: systemNotice.reminder(text.wrapInSystemReminder(reminder)) }, 0)
 }
 
 function queuedTexts(): string[] {
   let texts: string[] = []
   for (const cmd of commandQueue.queuedOperatorLines()) {
-    texts.push(cmd.value)
+    texts.push(cmd.value.text)
   }
   return texts
 }

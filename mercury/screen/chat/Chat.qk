@@ -282,7 +282,7 @@ function wokenLines(route: string, now: int) uses files, shell {
     if (step.step == "wait") {
       sessionScheduleBridge.armLocalWake(max(1, (step.delayMs + 999) / 1000), wake.prompt, wake.facts, now)
     } else {
-      commandQueue.enqueue({ value: wake.prompt, mode: "prompt", priority: "later", skipSlashCommands: true, origin: "saturn", workload: "cron" }, now)
+      commandQueue.enqueuePendingNotification({ value: systemNotice.wake(wake.prompt), priority: "later", skipSlashCommands: true, origin: "saturn", workload: "cron" }, now)
     }
   }
 }
@@ -297,11 +297,10 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
     const queued = commandQueue.dequeueOperatorLine(clock.now())
     if (queued != null) {
       chat.drained([], attachmentDrain.queuedTexts())
-      if (queued.origin == "saturn") {
-        return { act: { kind: "board", text: "", notices: [systemNotice.wake(queued.value)] }, released }
-      }
-      return { act: { kind: "submit", text: queued.value, pastedContents: queued.pastedContents ?? new Map() }, released }
+      return { act: { kind: "submit", text: queued.value.text, pastedContents: queued.pastedContents ?? new Map() }, released }
     }
+    const wake = commandQueue.takeWake(clock.now())
+    if (wake != null) return { act: { kind: "board", text: "", notices: [wake] }, released }
     const turn = held
     if (turn != null && chat.stopped()) {
       held = null

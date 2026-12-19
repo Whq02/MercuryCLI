@@ -61,7 +61,7 @@ function requeueUndeliveredLines(rows: Queued[], carry: bool, now: int): string[
     if ((row.mode != "prompt" && row.mode != "bash") || row.meta || row.value.trim() == "") continue
     const id = row.id == "" ? uuid.randomUUID() : row.id
     if (!runnerPorts.fresh(id)) continue
-    const cmd: commandQueue.QueuedCommand = { value: row.value, mode: row.mode == "bash" ? "bash" : "prompt", priority: "next", uuid: id, sentAt: row.sentAt ?? now, origin: row.origin == "" ? null : row.origin }
+    const cmd: commandQueue.OperatorCommand = { value: operatorInput.row(row.value, row.mode == "bash" ? "bash" : "prompt"), priority: "next", uuid: id, sentAt: row.sentAt ?? now, origin: row.origin == "" ? null : row.origin }
     if (carry) {
       commandQueue.enqueueCarried(cmd, now)
       recovered.push(id)
@@ -80,7 +80,7 @@ function rememberCompletion(notice: systemNotice.Notice, at: int) uses files, sh
     crew.notify(notice, at)
     return
   }
-  commandQueue.enqueuePendingNotification({ mode: "task-notification", value: notice.text, uuid: uuid.randomUUID(), priority: "next", sentAt: at, ridesNextWords: true }, at)
+  commandQueue.enqueuePendingNotification({ value: notice, uuid: uuid.randomUUID(), priority: "next", sentAt: at, ridesNextWords: true }, at)
   turnDriver.queueRows()
 }
 
@@ -139,8 +139,8 @@ function carryCrew(live: runnerPorts.Live, rows: Queued[], reason: launchReceipt
   }
   if (relaunched + delivered + stopped == 0) return
   const row = `runner restarted${launchReceipts.restartBecause(reason)}: ${relaunched} background crewmates relaunched, ${delivered} delivered from their receipts, ${stopped} stopped`
-  commandQueue.enqueuePendingNotification({ mode: "task-notification", value: text.wrapInSystemReminder(row), uuid: uuid.randomUUID(), priority: "next", ridesNextWords: true }, now)
+  commandQueue.enqueuePendingNotification({ value: systemNotice.reminder(text.wrapInSystemReminder(row)), uuid: uuid.randomUUID(), priority: "next", ridesNextWords: true }, now)
   for (const notice of deliveries) {
-    commandQueue.enqueueCarried({ mode: "task-notification", value: notice.value, priority: "next", ridesNextWords: true, sentAt: notice.sentAt, uuid: notice.id == "" ? null : notice.id }, now)
+    commandQueue.enqueueCarried({ value: systemNotice.task(notice.value), priority: "next", ridesNextWords: true, sentAt: notice.sentAt, uuid: notice.id == "" ? null : notice.id }, now)
   }
 }

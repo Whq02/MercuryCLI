@@ -1,4 +1,10 @@
-type Queued = { id: string, kind: "prompt" | "shell" | "notification" | "summarize", fromMessageId?: string, text: string, parts: dialog.Part[], priority: string, at: int, ids?: string[] }
+type InputItem = { kind: "input", input: operatorInput.Input, id: string, parts: dialog.Part[], priority: string, at: int, ids?: string[] }
+
+type NotificationItem = { kind: "notification", notices: systemNotice.Notice[], id: string, parts: dialog.Part[], priority: string, at: int }
+
+type SummaryItem = { kind: "summarize", instructions: string, fromMessageId?: string, id: string, parts: dialog.Part[], priority: string, at: int }
+
+type Queued = InputItem | NotificationItem | SummaryItem
 
 type Live = {
   peer: int,
@@ -143,7 +149,19 @@ door function fresh(id: string): bool {
   return true
 }
 
-door function enqueue(item: Queued): bool {
+function enqueue(item: InputItem): bool {
+  return place(item)
+}
+
+function enqueueNotice(item: NotificationItem): bool {
+  return place(item)
+}
+
+function enqueueSummary(item: SummaryItem): bool {
+  return place(item)
+}
+
+door function place(item: Queued): bool {
   if (item.id != "") {
     if (live.received.includes(item.id)) {
       return false
@@ -158,10 +176,10 @@ door function enqueue(item: Queued): bool {
   return true
 }
 
-door function withdraw(id: string): Queued | null {
+door function withdraw(id: string): InputItem | null {
   for (let i = 0; i < live.queue.length; i += 1) {
-    if (live.queue[i].id == id) {
-      const found = live.queue[i]
+    const found = live.queue[i]
+    if (found.kind == "input" && found.id == id) {
       live.queue = live.queue.slice(0, i).concat(live.queue.slice(i + 1))
       return found
     }
@@ -170,7 +188,7 @@ door function withdraw(id: string): Queued | null {
 }
 
 door function dropNotificationsCarrying(words: string[]) {
-  live.queue = live.queue.filter(item => item.kind != "notification" || !words.some(said => item.text.includes(said)))
+  live.queue = live.queue.filter(item => item.kind != "notification" || !item.notices.some(notice => words.some(said => notice.text.includes(said))))
 }
 
 door function dequeue(): Queued | null {
