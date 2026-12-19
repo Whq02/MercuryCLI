@@ -60,7 +60,7 @@ function sent(t: schema.Tree, mut flow: Flow, call: int, at: int): int {
 function carrier(t: schema.Tree, decl: int): bool {
   const ty = t.nodes[decl].ty
   if (ty <= 0) {
-    return false
+    return true
   }
   const form = t.forms[typekey.base(t, ty)]
   return form == typekey.FUNCTION || form == typekey.NAMED || form == typekey.LIST || form == typekey.MAP
