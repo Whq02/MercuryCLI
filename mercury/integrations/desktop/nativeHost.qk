@@ -1006,8 +1006,12 @@ function desktopHostMain(rest: string[]): int uses files, shell, screen, network
       screen.write(result)
       return 0
     }
-    screen.print(`${result.length}`)
-    screen.write(result)
+    if (ask.method == "capture") {
+      screen.print(`${result.length}`)
+      screen.write(result)
+    } else {
+      screen.write(`${result.length}\n${result}`)
+    }
   }
   return 0
 }
