@@ -864,9 +864,15 @@ function meld(t: schema.Tree, joined: Map<int, int> | null, bits: int, path: Map
       both.set(key, mine | theirs)
     } else if (mine != null && theirs != null && mine == theirs) {
       both.set(key, mine)
+    } else if (mine != null && theirs != null && key >= 0 && !vows.fact(t, key) && firm(t, key, mine) && firm(t, key, theirs)) {
+      both.set(key, typekey.base(t, t.nodes[key].ty))
     }
   }
   return both
+}
+
+function firm(t: schema.Tree, decl: int, narrowed: int): bool {
+  return t.forms[t.nodes[decl].ty] == typekey.OPTIONAL && narrowed != typekey.NONE && t.forms[narrowed] != typekey.OPTIONAL
 }
 
 function remaining(t: schema.Tree, b: schema.Table): int[] {
