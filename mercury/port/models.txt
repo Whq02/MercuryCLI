@@ -292,7 +292,7 @@ src/models/roads/emptyReply.ts -> mercury/models/roads/emptyReply.qk (markEmptyR
 src/models/facts/seatReceipts.ts -> mercury/models/facts/seatReceipts.qk
 src/models/facts/defaultProviderRung.ts -> mercury/models/facts/defaultProviderRung.qk
 src/models/roads/privacyLevel.ts -> mercury/models/roads/privacyLevel.qk
-src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.qk (NotYet inside: a family whose catalogue is not a laneRoads line yet) (Qwen, Devin and configured endpoint readers: 1860f1f99)
+src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.qk (Qwen, Devin and configured endpoint readers: 1860f1f99)
 src/models/roads/modelRegistry.ts -> mercury/models/roads/modelRegistry.qk (the providers half; resolve/listAvailable ride modelOptions)
 src/models/roads/providerAdapter.ts -> skipped (26 adapters folded into laneRoads.qk and modelRegistry.qk)
 src/models/roads/signInRefusal.ts -> mercury/models/roads/signInRefusal.qk
