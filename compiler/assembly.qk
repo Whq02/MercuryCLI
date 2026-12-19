@@ -125,13 +125,15 @@ function link(mut a: schema.Code, target: schema.Target) {
   }
   const data = a.data
   bytebuf.run(a, data)
+  let output = a.words
   for (const text of a.texts) {
     for (const word of [0, 0, layout.STATIC & 0xffffffff, layout.STATIC >> 32 & 0xffffffff, text.length, 0]) {
-      a.words.push(word)
+      output.push(word)
     }
-    bytebuf.words(a, text)
+    bytebuf.packText(output, text)
     a.size += 32 + (text.length & -8)
   }
+  a.words = output
   const shift = target.start - targets.front(target)
   if (target.system == "windows") {
     a.labels[IMPORTS] = target.iat - shift
