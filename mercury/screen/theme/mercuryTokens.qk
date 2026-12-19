@@ -189,6 +189,28 @@ function isDarkThemeFamily(name: string): bool {
   return name == "dark" || name == "true-black"
 }
 
+function listUnresolvedTokenRoles(tokens: Tokens): string[] {
+  let unresolved: string[] = []
+  if (tokens.focalRamp.length == 0) {
+    unresolved.push("focalRamp")
+  }
+  const ramps: [string, int[]][] = [["oasis", tokens.spectral.oasis], ["terra", tokens.spectral.terra], ["dune", tokens.spectral.dune], ["amber", tokens.spectral.amber], ["crimson", tokens.spectral.crimson]]
+  for (const [name, ramp] of ramps) {
+    if (ramp.length == 0) {
+      unresolved.push(`spectral.${name}`)
+    }
+  }
+  if (tokens.agentAccents.length == 0) {
+    unresolved.push("agentAccents")
+  }
+  for (let i = 0; i < tokens.agentAccents.length; i += 1) {
+    if (tokens.agentAccents[i].name == "") {
+      unresolved.push(`agentAccents[${i}].name`)
+    }
+  }
+  return unresolved
+}
+
 function resolveMercuryTokens(themeName: string, accent: int): Tokens {
   const theme = themeTheme.getTheme(themeName, accent)
   const ground = mercuryPalette.groundFamilyFor(themeName)

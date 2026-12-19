@@ -2,7 +2,7 @@ function interfaceChecks(): healthReport.CheckSpec[] {
   return [
     { id: "iface-terminal", label: "Terminal profile", run: () => terminalProfileRow() },
     ...pipePage.pipePageChecks(),
-    healthReport.waitsFor("iface-tokens", "Theme tokens", "screen/theme/tokenAudit.ts"),
+    { id: "iface-tokens", label: "Theme tokens", run: () => themeTokens() },
     healthReport.browserReadinessCheck(),
     healthReport.waitsFor("iface-voice", "Voice input", "integrations/voice/voiceReadiness.ts"),
     { id: "iface-computer-use", label: "Computer use", run: () => computerUseRow() },
@@ -44,4 +44,22 @@ function terminalProfileRow(): healthReport.CheckResult uses files, shell, scree
     return { status, evidence, detail, fix: required?.remediation }
   }
   return { status, evidence, detail }
+}
+
+function themeTokens(): healthReport.CheckResult uses files, shell {
+  const accent = sessionAccentState.getSessionAccent()
+  let unresolved: string[] = []
+  for (const family of themeTheme.THEME_NAMES) {
+    for (const role of mercuryTokens.listUnresolvedTokenRoles(mercuryTokens.resolveMercuryTokens(family, accent.accent))) {
+      unresolved.push(`${family}.${role}`)
+    }
+  }
+  if (unresolved.length == 0) {
+    return { status: "ok", evidence: `${themeTheme.THEME_NAMES.length} families resolve every role \u{b7} accent ${oasisBg.hexSpec(accent.accent).toUpperCase()} (${accent.key})` }
+  }
+  return {
+    status: "fail",
+    evidence: `${unresolved.length} unresolved role value(s): ${unresolved.slice(0, 3).join(" \u{b7} ")}`,
+    fix: "A theme family resolved an empty token \u{2014} the named role would paint without ink. Report which family; /appearance switches away meanwhile.",
+  }
 }
