@@ -275,3 +275,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /run, the live run inspector · /run · commands/run · equal beside today's with no run (91a47f4e5); differs: today's window never shows a run (its turns are recorded outside the window), ours shows the session's run
 - the OpenAI-compatible endpoint's account line · `quicksilver auth status` with MERCURY_COMPAT_BASE_URL (and MERCURY_COMPAT_API_KEY) · models/roads/openaicompat/compatAdapter.qk · equal beside today's keyless, keyed and unconfigured (62e1c976c)
 - a local Ollama model warmed on a switch and kept loaded · /model local/<name> on an Ollama server, then idle · models/roads/local/localWarm.qk · not seen
+- the mTLS client certificate (MERCURY_CLIENT_CERT, MERCURY_CLIENT_KEY) · the environment, `quicksilver auth status` · platform/network/mtls · equal beside today's on an unreadable path, stderr and the status row (c1bba47ca); a certificate that loads, not seen
