@@ -178,8 +178,8 @@ function readOutline(mut w: lspServerManager.World, file: string): Read uses fil
     return { value: "", complete: false, cited: [], withheld: false, cut: timedOut(w), fault: e.message }
   }
   const rows = answer.value
-  const listed = rows != null && rows.kind == "list"
-  return { value: json.stringify(declarationPositions(listed ? rows.list : [])), complete: listed, cited: [], withheld: false, cut: false, fault: "" }
+  const listed = rows != null && rows.kind == "list" ? rows.list : null
+  return { value: json.stringify(declarationPositions(listed ?? [])), complete: listed != null, cited: [], withheld: false, cut: false, fault: "" }
 }
 
 function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: workspaceScope.ReadScope, file: string, name: string, serverName: string, at: Position): Read uses files, shell, network, clock, random {

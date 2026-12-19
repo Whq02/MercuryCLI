@@ -218,7 +218,7 @@ function modelOf(mut r: Reading, row: json.Value, path: string, custom: bool): M
   }
   let slots: Map<string, string> = new Map()
   const slotRow = objectAt(r, row, path, "slots")
-  if (slotRow == null) {
+  if (slotRow == null || slotRow.kind != "map") {
     bad(r, `${path}.slots`, "Invalid input: expected record, received undefined")
   } else {
     for (const [key, value] of slotRow.map) {

@@ -75,7 +75,7 @@ function obj(pairs: [string, json.Value][]): json.Value {
 }
 
 function has(value: json.Value, key: string): bool {
-  return jsonvalue.isMap(value) && value.map.has(key)
+  return value != null && value.kind == "map" && value.map.has(key)
 }
 
 function shownLikeJs(value: json.Value): string {

@@ -206,7 +206,7 @@ function heard(from: machine.Conn, kind: string, got: json.Value) uses files, sh
   } else if (kind == "withdraw" || kind == "interrupt" || kind == "answer" || kind == "archive" || kind == "set_model" || kind == "set_effort") {
     inLine(from, kind, got, [chat], nothing)
   } else if (kind == "set_mute") {
-    notices.setMute(from, wirecore.text(got, "op"), chat, wirecore.at(got, "muted")?.bool ?? false)
+    notices.setMute(from, wirecore.text(got, "op"), chat, notices.mutedAt(got))
   } else {
     machine.unheard(from, kind, got)
   }

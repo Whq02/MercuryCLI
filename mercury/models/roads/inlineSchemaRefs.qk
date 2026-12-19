@@ -15,7 +15,7 @@ function isMap(node: json.Value): bool {
 }
 
 function localRef(node: json.Value): string | null {
-  if (!isMap(node)) {
+  if (node == null || node.kind != "map") {
     return null
   }
   const ref = node.map.get("$ref")
@@ -70,7 +70,7 @@ function pointerTarget(root: json.Value, ref: string): Target {
         return missing
       }
       node = node.list[index]
-    } else if (isMap(node) && node.map.has(part)) {
+    } else if (node != null && node.kind == "map" && node.map.has(part)) {
       node = node.map.get(part)
     } else {
       return missing
@@ -80,7 +80,7 @@ function pointerTarget(root: json.Value, ref: string): Target {
 }
 
 function hasLocalRef(node: json.Value): bool {
-  if (!isMap(node)) {
+  if (node == null || node.kind != "map") {
     return false
   }
   if (localRef(node) != null) {
@@ -90,7 +90,7 @@ function hasLocalRef(node: json.Value): bool {
     if (DEFINITION_TABLES.includes(key)) {
       continue
     }
-    if (SCHEMA_TABLES.includes(key) && isMap(value)) {
+    if (SCHEMA_TABLES.includes(key) && value != null && value.kind == "map") {
       for (const [name, child] of value.map) {
         if (name != "__proto__" && hasLocalRef(child)) {
           return true
@@ -108,7 +108,7 @@ function hasLocalRef(node: json.Value): bool {
 }
 
 function withoutDefinitions(node: json.Value): json.Value {
-  if (!isMap(node)) {
+  if (node == null || node.kind != "map") {
     return node
   }
   let out: Map<string, json.Value> = new Map()
@@ -116,7 +116,7 @@ function withoutDefinitions(node: json.Value): json.Value {
     if (DEFINITION_TABLES.includes(key)) {
       continue
     }
-    if (SCHEMA_TABLES.includes(key) && isMap(value)) {
+    if (SCHEMA_TABLES.includes(key) && value != null && value.kind == "map") {
       let table: Map<string, json.Value> = new Map()
       for (const [name, child] of value.map) {
         if (name != "__proto__") {
@@ -150,7 +150,7 @@ function walkChildren(mut state: Flattening, node: Map<string, json.Value>, stac
   for (const [key, value] of node) {
     if (DEFINITION_TABLES.includes(key)) {
       out.set(key, value)
-    } else if (SCHEMA_TABLES.includes(key) && isMap(value)) {
+    } else if (SCHEMA_TABLES.includes(key) && value != null && value.kind == "map") {
       let table: Map<string, json.Value> = new Map()
       for (const [name, child] of value.map) {
         if (name != "__proto__") {
@@ -174,7 +174,7 @@ function walkChildren(mut state: Flattening, node: Map<string, json.Value>, stac
 }
 
 function walk(mut state: Flattening, node: json.Value, stack: string[]): json.Value {
-  if (!isMap(node)) {
+  if (node == null || node.kind != "map") {
     return node
   }
   const ref = localRef(node)
@@ -193,7 +193,7 @@ function walk(mut state: Flattening, node: json.Value, stack: string[]): json.Va
   let siblings = node.map
   siblings.delete("$ref")
   const rest = walkChildren(state, siblings, stack)
-  if (isMap(resolved)) {
+  if (resolved != null && resolved.kind == "map") {
     let merged = resolved.map
     for (const [key, value] of rest) {
       merged.set(key, value)

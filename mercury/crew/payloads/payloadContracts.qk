@@ -619,8 +619,10 @@ function bodyLines(payload: json.Value): Lines {
       }
       any = true
       const range = wirecore.list(cited, "lineRange")
-      const first = range.length > 0 && range[0] != null && range[0].kind == "int" ? range[0].int : 0
-      const last = range.length > 1 && range[1] != null && range[1].kind == "int" ? range[1].int : first
+      const start = range.length > 0 ? range[0] : null
+      const stop = range.length > 1 ? range[1] : null
+      const first = start != null && start.kind == "int" ? start.int : 0
+      const last = stop != null && stop.kind == "int" ? stop.int : first
       rows.push(`  ${wirecore.text(cited, "path")}:${first}${last == first ? "" : `-${last}`} sha256 ${short(wirecore.text(cited, "sha256"), 12)}${has(cited, "changedSince") ? " (the file has changed since these lines were taken)" : ""}`)
       const lines = wirecore.text(cited, "text").split("\n")
       for (let i = 0; i < lines.length; i += 1) {

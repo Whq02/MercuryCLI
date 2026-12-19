@@ -123,7 +123,7 @@ function admission(from: machine.Conn, op: string, prompt: json.Value): phoneIma
 
 function staged(home: string, prompt: json.Value, images: phoneImages.PhoneImage[]): Staged uses files, random {
   const content = wirecore.at(prompt, "content")
-  if (content == null || content.kind == "string") {
+  if (content == null || content.kind != "list") {
     return { content: null, made: [], words: "" }
   }
   const id = wirecore.text(prompt, "id")

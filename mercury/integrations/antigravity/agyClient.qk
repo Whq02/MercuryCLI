@@ -162,12 +162,12 @@ function agyClientInfo(): json.Value {
 }
 
 function choicesOf(option: json.Value): Choices {
-  if (option == null || !jsonvalue.isMap(option) || !option.map.has("options")) {
+  if (option == null || option.kind != "map" || !option.map.has("options")) {
     return { choices: [], current: null }
   }
   let choices: AgyChoice[] = []
   for (const entry of wirecore.list(option, "options")) {
-    if (jsonvalue.isMap(entry) && entry.map.has("group")) {
+    if (entry != null && entry.kind == "map" && entry.map.has("group")) {
       for (const inner of wirecore.list(entry, "options")) {
         choices.push({ value: wirecore.text(inner, "value"), name: wirecore.text(inner, "name") })
       }

@@ -61,7 +61,7 @@ function givenOf(command: string, cwd: string | null): json.Value {
 }
 
 function inputJson(input: BashInput): json.Value {
-  let fields: Map<string, json.Value> = input.given.kind == "map" ? input.given.map : new Map()
+  let fields: Map<string, json.Value> = jsonvalue.mapOf(input.given)
   fields.set("command", input.command)
   const cwd = input.cwd
   if (cwd != null) {

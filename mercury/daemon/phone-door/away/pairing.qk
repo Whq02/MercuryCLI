@@ -78,7 +78,7 @@ function phoneOf(value: json.Value): Phone | null {
       if (one != null && one.kind == "string") muted.push(one.string)
     }
   }
-  return { device, pairedAt: pairedAt.string, origin: origin.string, login: login == null ? null : login.string, node: named, digest, push: wirecore.at(value, "push"), muted, muteRequests: wirecore.at(value, "muteRequests"), held: value }
+  return { device, pairedAt: pairedAt.string, origin: origin.string, login: login != null && login.kind == "string" ? login.string : null, node: named, digest, push: wirecore.at(value, "push"), muted, muteRequests: wirecore.at(value, "muteRequests"), held: value }
 }
 
 function phoneJson(phone: Phone): json.Value {

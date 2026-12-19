@@ -125,7 +125,7 @@ function decodeCheck(whole: json.Value): checkCoverage.CheckTarget | null fails 
   if (dir == null || dir.kind != "string" || (tree != null && tree.kind != "string")) {
     return null
   }
-  let check: checkCoverage.CheckTarget = { dir: dir.string, tree: tree == null ? null : tree.string }
+  let check: checkCoverage.CheckTarget = { dir: dir.string, tree: tree != null && tree.kind == "string" ? tree.string : null }
   const scope = wirecore.at(raw, "scope")
   if (scope != null && scope.kind == "string") {
     check.scope = scope.string

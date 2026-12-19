@@ -54,7 +54,9 @@ function refusalNamesField(text: string, field: string): bool {
   if (detail != null && detail.kind == "list") {
     return detail.list.some(item => {
       const loc = wirecore.at(item, "loc")
-      return loc != null && loc.kind == "list" && loc.list.length > 0 && loc.list[loc.list.length - 1] != null && loc.list[loc.list.length - 1].kind == "string" && loc.list[loc.list.length - 1].string == field
+      if (loc == null || loc.kind != "list" || loc.list.length == 0) { return false }
+      const last = loc.list[loc.list.length - 1]
+      return last != null && last.kind == "string" && last.string == field
     })
   }
   for (const words of [wirecore.text(error, "message"), wirecore.text(body, "error"), wirecore.text(body, "message"), wirecore.text(body, "detail")]) {

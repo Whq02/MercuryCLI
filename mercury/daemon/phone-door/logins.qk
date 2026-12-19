@@ -14,7 +14,7 @@ function ofLocalEngines(family: string): bool {
 
 function withLocalModelsInUse(logins: json.Value[], runs: Runs[]): json.Value[] uses files, shell {
   const known = logins.find(login => ofLocalEngines(wirecore.text(login, "id")))
-  if (known != null && (wirecore.at(known, "models")?.list ?? []).length > 0) {
+  if (known != null && wirecore.list(known, "models").length > 0) {
     return logins
   }
   let inUse: string[] = []

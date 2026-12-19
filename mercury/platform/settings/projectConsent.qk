@@ -199,7 +199,8 @@ function consentOf(value: json.Value): PathConsent | null {
   const text = wirecore.at(value, "text")
   const at = wirecore.at(value, "at")
   const earlier = wirecore.at(value, "earlier")
-  if (digest == null || digest.kind != "string" || (text != null && text.kind != "string") || at == null || (at.kind != "int" && at.kind != "decimal") || earlier == null || earlier.kind != "list") {
+  const when = at == null ? null : at.kind == "int" ? at.int : at.kind == "decimal" ? Math.trunc(parseFloat(at.literal)) : null
+  if (digest == null || digest.kind != "string" || (text != null && text.kind != "string") || when == null || earlier == null || earlier.kind != "list") {
     return null
   }
   let known: string[] = []
@@ -209,7 +210,7 @@ function consentOf(value: json.Value): PathConsent | null {
     }
     known.push(item.string)
   }
-  return { digest: digest.string, text: text == null ? null : text.string, at: at.kind == "int" ? at.int : Math.trunc(parseFloat(at.literal)), earlier: known }
+  return { digest: digest.string, text: text != null && text.kind == "string" ? text.string : null, at: when, earlier: known }
 }
 
 function readRecord(repository: Repository): ReadRecord uses files, shell {

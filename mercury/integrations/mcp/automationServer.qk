@@ -94,7 +94,7 @@ function fieldIssue(field: Field, value: json.Value): string {
     if (value == null || value.kind != "int" && value.kind != "decimal") {
       return `Invalid input: expected number, received ${typeName(value)}`
     }
-    if (value.kind == "decimal") {
+    if (value.kind != "int") {
       return "Invalid input: expected int, received number"
     }
     if (field.min >= 0 && value.int < field.min) {
@@ -241,7 +241,7 @@ function call(s: Server, params: json.Value, callKey: string): Served uses files
     issue.set("message", jsonvalue.text(`Invalid input: expected record, received ${typeName(raw)}`))
     return errorOf(-32602, `Invalid tools/call request: ${json.stringify({ kind: "list", list: [jsonvalue.map(issue)] }, 2)}`, null, 200)
   }
-  const args: Map<string, json.Value> = raw == null ? new Map() : raw.map
+  const args: Map<string, json.Value> = raw != null && raw.kind == "map" ? raw.map : new Map()
   const problem = validate(spec, args)
   if (problem != "") {
     return toolText(`Input validation error: Invalid arguments for tool ${spec.name}: ${problem}`, null, true)

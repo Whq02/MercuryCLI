@@ -72,9 +72,12 @@ function sealedExtents(head: HistoryExtent): HistoryExtent[] uses files {
       break
     }
     const numbers = row.list
-    const before = numbers[0] != null && numbers[0].kind == "int" ? numbers[0].int : -1
-    const start = numbers[1] != null && numbers[1].kind == "int" ? numbers[1].int : -1
-    const size = numbers[2] != null && numbers[2].kind == "int" ? numbers[2].int : -1
+    const beforeValue = numbers[0]
+    const before = beforeValue != null && beforeValue.kind == "int" ? beforeValue.int : -1
+    const startValue = numbers[1]
+    const start = startValue != null && startValue.kind == "int" ? startValue.int : -1
+    const sizeValue = numbers[2]
+    const size = sizeValue != null && sizeValue.kind == "int" ? sizeValue.int : -1
     if (before < 0 || before >= end || start < 0 || size - start != end - before) {
       break
     }

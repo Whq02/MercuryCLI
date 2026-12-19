@@ -20,18 +20,18 @@ let since = ""
 let known: Map<string, Known> = new Map()
 let moved: Map<string, Carried> = new Map()
 
-function counted(v: json.Value): bool {
-  return v != null && v.kind == "int" && v.int >= 0
+function count(v: json.Value): int {
+  return v != null && v.kind == "int" ? v.int : -1
 }
 
 function placeOf(v: json.Value): ReplyPlace | null {
   if (v == null || v.kind != "map") {
     return null
   }
-  const record = wirecore.at(v, "record")
-  const bytes = wirecore.at(v, "bytes")
-  const reply = wirecore.at(v, "reply")
-  return counted(record) && counted(bytes) && counted(reply) ? { record: record?.int ?? 0, bytes: bytes?.int ?? 0, reply: reply?.int ?? 0 } : null
+  const record = count(wirecore.at(v, "record"))
+  const bytes = count(wirecore.at(v, "bytes"))
+  const reply = count(wirecore.at(v, "reply"))
+  return record >= 0 && bytes >= 0 && reply >= 0 ? { record, bytes, reply } : null
 }
 
 function placeValid(v: json.Value): bool {
@@ -39,27 +39,28 @@ function placeValid(v: json.Value): bool {
 }
 
 function saidOf(v: json.Value): chatEntries.Said | null {
-  const record = wirecore.at(v, "record")
-  const bytes = wirecore.at(v, "bytes")
-  if (!counted(record) || !counted(bytes)) {
+  const record = count(wirecore.at(v, "record"))
+  const bytes = count(wirecore.at(v, "bytes"))
+  if (record < 0 || bytes < 0) {
     return null
   }
   const first = wirecore.at(v, "first")
   if (first != null && first.kind == "bool") {
-    return { record: record?.int ?? 0, bytes: bytes?.int ?? 0, reply: -1, prompt: true, first: first.bool }
+    return { record, bytes, reply: -1, prompt: true, first: first.bool }
   }
-  const reply = wirecore.at(v, "reply")
-  return counted(reply) ? { record: record?.int ?? 0, bytes: bytes?.int ?? 0, reply: reply?.int ?? 0, prompt: false, first: false } : null
+  const reply = count(wirecore.at(v, "reply"))
+  return reply >= 0 ? { record, bytes, reply, prompt: false, first: false } : null
 }
 
 function readThroughOf(v: json.Value): ReadThrough | null {
-  const size = wirecore.at(v, "size")
-  const ino = wirecore.at(v, "ino")
-  const mtime = wirecore.at(v, "mtime")
-  const journal = wirecore.at(v, "journal")
-  const before = wirecore.at(v, "before")
+  const size = count(wirecore.at(v, "size"))
+  const ino = count(wirecore.at(v, "ino"))
+  const modified = wirecore.at(v, "mtime")
+  const mtime = modified == null ? null : modified.kind == "int" ? float(String(modified.int)) ?? 0.0 : modified.kind == "decimal" ? parseFloat(modified.literal) : null
+  const journal = count(wirecore.at(v, "journal"))
+  const before = count(wirecore.at(v, "before"))
   const first = wirecore.at(v, "first")
-  if (!counted(size) || !counted(ino) || mtime == null || (mtime.kind != "int" && mtime.kind != "decimal") || !counted(journal) || !counted(before) || (first != null && first.kind != "string")) {
+  if (size < 0 || ino < 0 || mtime == null || journal < 0 || before < 0 || (first != null && first.kind != "string")) {
     return null
   }
   const lastValue = wirecore.at(v, "last")
@@ -70,9 +71,9 @@ function readThroughOf(v: json.Value): ReadThrough | null {
     if (!wireShape.isInstant(at) || said == null) {
       return null
     }
-    last = { at: at?.string ?? "", said }
+    last = { at: wirecore.text(lastValue, "at"), said }
   }
-  return { size: size?.int ?? 0, ino: ino?.int ?? 0, mtime: mtime.kind == "int" ? float(String(mtime.int)) ?? 0.0 : parseFloat(mtime.literal), journal: journal?.int ?? 0, before: before?.int ?? 0, first: first?.string ?? null, last }
+  return { size, ino, mtime, journal, before, first: first != null && first.kind == "string" ? first.string : null, last }
 }
 
 function knownOf(v: json.Value): Known | null {
@@ -81,13 +82,13 @@ function knownOf(v: json.Value): Known | null {
   }
   const version = wirecore.at(v, "version")
   const named = version != null && version.kind == "string" ? version.string : VERSION_WHEN_NONE_IS_NAMED
-  const mark = wirecore.at(v, "mark")
-  const head = wirecore.at(v, "head")
-  const unread = wirecore.at(v, "unread")
-  if (named != chatEntries.LOG_VERSION || !counted(mark) || !counted(head) || !counted(unread)) {
+  const mark = count(wirecore.at(v, "mark"))
+  const head = count(wirecore.at(v, "head"))
+  const unread = count(wirecore.at(v, "unread"))
+  if (named != chatEntries.LOG_VERSION || mark < 0 || head < 0 || unread < 0) {
     return null
   }
-  return { mark: mark?.int ?? 0, seen: placeOf(wirecore.at(v, "seen")), head: head?.int ?? 0, unread: unread?.int ?? 0, read: readThroughOf(wirecore.at(v, "read")) }
+  return { mark, seen: placeOf(wirecore.at(v, "seen")), head, unread, read: readThroughOf(wirecore.at(v, "read")) }
 }
 
 function carriedOf(v: json.Value): Carried | null {

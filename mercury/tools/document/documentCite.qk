@@ -431,8 +431,9 @@ function resolveDois(dois: string[]): documentSchema.Reference[] uses network fa
       const parts = issued.map.get("date-parts")
       if (parts != null && parts.kind == "list" && parts.list.length > 0) {
         const first = parts.list[0]
-        if (first != null && first.kind == "list" && first.list.length > 0 && first.list[0] != null && first.list[0].kind == "int") {
-          ref.year = `${first.list[0].int}`
+        const year = first != null && first.kind == "list" && first.list.length > 0 ? first.list[0] : null
+        if (year != null && year.kind == "int") {
+          ref.year = `${year.int}`
         }
       }
     }

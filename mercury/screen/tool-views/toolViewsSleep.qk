@@ -1,9 +1,9 @@
 function paintedSleepWait(input: json.Value): string | null {
   const given = wirecore.at(input, "seconds")
-  if (given == null || given.kind != "int" && given.kind != "decimal") {
+  const seconds = given == null ? null : given.kind == "int" ? given.int : given.kind == "decimal" ? Math.round(float(given.literal)) : null
+  if (seconds == null) {
     return null
   }
-  const seconds = given.kind == "int" ? given.int : Math.round(float(given.literal))
   const wait = waitCeiling.clampWait("seconds", seconds, metaSleep.MIN_SLEEP_SECONDS, metaSleep.MAX_SLEEP_SECONDS, "s")
   const label = `${wait.value}s`
   return wait.clause == null ? label : `${label} \u{b7} ${wait.clause}`

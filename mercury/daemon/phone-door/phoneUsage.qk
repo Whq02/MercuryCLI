@@ -285,7 +285,7 @@ function readingsOfThisHome(asked: Asked, all: connectorTypes.UsageFactsV1[], no
 
 function percents(login: json.Value, prefix: string): providerUsage.UsageWindowView[] {
   let out: providerUsage.UsageWindowView[] = []
-  for (const meter of wirecore.at(login, "meters")?.list ?? []) {
+  for (const meter of wirecore.list(login, "meters")) {
     const key = wirecore.text(meter, "key")
     const value = wirecore.at(meter, "value")
     const used = wirecore.at(value, "used_pct")

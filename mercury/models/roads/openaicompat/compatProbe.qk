@@ -373,11 +373,11 @@ function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: stri
       }
       const tools = wirecore.at(sglang, "tool_call_parser")
       if (sglang != null && sglang.kind == "map" && sglang.map.has("tool_call_parser") && (tools == null || tools.kind == "string")) {
-        facts.tools = tools != null && tools.string != ""
+        facts.tools = tools != null && tools.kind == "string" && tools.string != ""
       }
       const reasoning = wirecore.at(sglang, "reasoning_parser")
       if (sglang != null && sglang.kind == "map" && sglang.map.has("reasoning_parser") && (reasoning == null || reasoning.kind == "string")) {
-        facts.reasoning = reasoning != null && reasoning.string != ""
+        facts.reasoning = reasoning != null && reasoning.kind == "string" && reasoning.string != ""
       }
       if (facts.images != null || facts.tools != null || facts.reasoning != null) {
         capabilities.set(id, facts)

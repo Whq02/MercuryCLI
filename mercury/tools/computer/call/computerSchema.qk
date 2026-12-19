@@ -218,7 +218,7 @@ function rootTarget(input: ComputerInput): fastRoad.ElementTarget | null {
 
 function settledOf(given: json.Value): { input: ComputerInput, settled: Map<string, json.Value>, ignored: string[] } fails Unread {
   const settled = metaComputer.settledInput(given)
-  const map = settled.input != null && settled.input.kind == "map" ? settled.input.map : new Map()
+  const map = jsonvalue.mapOf(settled.input)
   return { input: read(settled.input), settled: map, ignored: settled.ignored }
 }
 

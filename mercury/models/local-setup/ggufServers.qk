@@ -62,7 +62,8 @@ function entryOf(row: json.Value): RememberedServer | null {
   }
   const root = wirecore.text(row, "root")
   const kind = kindOf(wirecore.text(row, "kind"))
-  const typed = row.map.get("typed")?.bool == true
+  const marker = row.map.get("typed")
+  const typed = marker != null && marker.kind == "bool" && marker.bool
   if (root == "" || kind == null) {
     return null
   }

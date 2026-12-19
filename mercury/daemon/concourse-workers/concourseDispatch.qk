@@ -778,7 +778,7 @@ function readConcourseControlOpsIn(dir: string): Map<string, ConcourseControlOpR
     if (wirecore.text(row, "clientOpId") != key || wirecore.at(row, "action")?.kind != "string" || wirecore.at(row, "sessionId")?.kind != "string" || (outcome != "applied" && outcome != "noop" && outcome != "refused" && outcome != "queued") || (detail != null && detail.kind != "string") || at == null || at.kind != "int") {
       continue
     }
-    ops.set(key, { clientOpId: key, action: wirecore.text(row, "action"), sessionId: wirecore.text(row, "sessionId"), outcome, detail: detail?.string, atMs: at.int })
+    ops.set(key, { clientOpId: key, action: wirecore.text(row, "action"), sessionId: wirecore.text(row, "sessionId"), outcome, detail: detail != null && detail.kind == "string" ? detail.string : null, atMs: at.int })
   }
   return ops
 }

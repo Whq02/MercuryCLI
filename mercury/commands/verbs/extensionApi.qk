@@ -116,7 +116,7 @@ function patchOf(raw: json.Value): compute.Patch fails externalFailed.ExternalFa
       fail failed("Invalid input: expected error to be a string or null")
     }
     patch.errorSet = true
-    patch.error = error == null ? null : error.string
+    patch.error = error != null && error.kind == "string" ? error.string : null
   }
   return patch
 }

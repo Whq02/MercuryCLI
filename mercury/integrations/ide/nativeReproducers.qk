@@ -197,8 +197,8 @@ function rustValue(value: json.Value, type: string): string | null {
       return rustString(value.string)
     }
   }
-  if (value.kind == "int" || value.kind == "decimal") {
-    const written = value.kind == "int" ? String(value.int) : `${parseFloat(value.literal)}`
+  const written = value.kind == "int" ? String(value.int) : value.kind == "decimal" ? `${parseFloat(value.literal)}` : null
+  if (written != null) {
     if (regex.test(RUST_FLOAT, type)) {
       return regex.test(RUST_FRACTION, written) ? written : written + ".0"
     }

@@ -81,6 +81,11 @@ function mutedOf(device: string): string[] uses files, shell {
   return pairing.saved().find(phone => phone.device == device)?.muted ?? []
 }
 
+function mutedAt(row: json.Value): bool {
+  const value = wirecore.at(row, "muted")
+  return value != null && value.kind == "bool" && value.bool
+}
+
 function setMute(from: machine.Conn, op: string, chat: string, muted: bool) uses files, shell, clock, random, network {
   const str = (text: string): json.Value => ({ kind: "string", string: text })
   const phone = pairing.saved().find(row => row.device == from.device)
@@ -92,7 +97,7 @@ function setMute(from: machine.Conn, op: string, chat: string, muted: bool) uses
   const id = numerals.hex(shash256.digest(op.bytes()))
   const requests = wireSession.blocksOf(phone.muteRequests ?? null)
   const prior = requests.find(item => wirecore.text(item, "id") == id)
-  if (prior != null && (wirecore.text(prior, "chat") != chat || (wirecore.at(prior, "muted")?.bool ?? false) != muted)) {
+  if (prior != null && (wirecore.text(prior, "chat") != chat || mutedAt(prior) != muted)) {
     machine.receipt(from.id, op, { kind: "map", map: { to: str("not_delivered"), words: str("This request already changed a notification setting.") } })
     return
   }

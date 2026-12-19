@@ -371,7 +371,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   const key = whole * 16777216 + ast.key(t, id)
   const open = tagged.armed(t, s, receiver)
-  const known = open < 0 ? b.reads.get(key) : null
+  const known = open < 0 && !sure ? b.reads.get(key) : null
   if (known != null) {
     if (known.opened != 0) {
       t.nodes[receiver].ty = known.opened
@@ -431,6 +431,14 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     }
   }
   if (found < 0 && jsonform.raw(t.types[whole])) {
+    if (open >= 0) {
+      for (const arm of armsOf(t, b, id, ty)) {
+        if (find(t, t.nodes[arm].kids, name) >= 0) {
+          diag.reject(t, b, id, partial(t, b, receiver, ty, -1, name))
+          return 0
+        }
+      }
+    }
     const key = ast.add(t, tag.STRING_LIT, name, t.nodes[id].tok, t.emptyKids)
     const made = jsonform.at(t, b, s, id, key)
     return typekey.id(t, b, made)
@@ -439,14 +447,14 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, id, t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}${t.types[ty].indexOf(" or ") > 0 ? `: test which failure came first, as in if (${t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : "e"}.kind == "${expressions.short(t.types[ty].slice(0, t.types[ty].indexOf(" or ")))}"), or catch each by name, as catch (e: ${t.types[ty].slice(0, t.types[ty].indexOf(" or "))})` : ""}`)
     return 0
   }
-  const lacking = sure || arms.length < 2 || t.types[whole].startsWith("Caught<") || jsonform.raw(t.types[whole]) ? "" : partial(t, b, receiver, ty, open, name)
+  const lacking = sure || arms.length < 2 || t.types[whole].startsWith("Caught<") ? "" : partial(t, b, receiver, ty, open, name)
   if (lacking != "") {
     diag.reject(t, b, id, lacking)
     return 0
   }
   t.nodes[id].ref = found
   const read = absent ? t.nulls[typekey.base(t, t.nodes[found].ty)] : plain ? t.nodes[found].ty : typekey.labelled(t, b, labels)
-  if (open < 0) {
+  if (open < 0 && !sure) {
     b.reads.set(key, { opened: opened, found: found, read: read })
   }
   return optional ? t.nulls[read] : nulls.read(t, s, id, read)

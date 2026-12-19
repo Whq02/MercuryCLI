@@ -149,7 +149,7 @@ function walkLane(lane: string, node: json.Value, track: bool, depth: int): Walk
     bare = { kind: "map", map: typed }
     changed = true
   }
-  if (!isMap(bare)) {
+  if (bare == null || bare.kind != "map") {
     return { value: bare, tree, changed }
   }
   let out = bare.map
@@ -170,7 +170,7 @@ function walkLane(lane: string, node: json.Value, track: bool, depth: int): Walk
     changed = true
   }
   const given = out.get("properties")
-  if (isMap(given)) {
+  if (given != null && given.kind == "map") {
     let properties: Map<string, json.Value> = new Map()
     let taken: string[] = []
     let renames: Map<string, string> = new Map()
@@ -216,7 +216,7 @@ function walkLane(lane: string, node: json.Value, track: bool, depth: int): Walk
   }
   for (const key of ["items", "additionalProperties"]) {
     const child = out.get(key)
-    if (isMap(child) || child != null && (child.kind == "bool" && child.bool || child.kind == "string")) {
+    if (child != null && child.kind == "map" || child != null && (child.kind == "bool" && child.bool || child.kind == "string")) {
       const walked = walkLane(lane, child, track, depth + 1)
       if (walked.changed) {
         out.set(key, walked.value)
@@ -260,7 +260,7 @@ function objectBranches(branches: json.Value, intersection: bool): Map<string, j
   }
   let kept: Map<string, json.Value>[] = []
   for (const branch of branches.list) {
-    if (isMap(branch) && (intersection || wirecore.text(branch, "type") != "null")) {
+    if (branch != null && branch.kind == "map" && (intersection || wirecore.text(branch, "type") != "null")) {
       kept.push(branch.map)
     }
   }
@@ -304,7 +304,7 @@ function rootForLane(lane: string, node: Map<string, json.Value>): Map<string, j
     let variants: Map<string, json.Value[]> = new Map()
     for (const branch of branches) {
       const props = branch.get("properties")
-      if (!isMap(props)) {
+      if (props == null || props.kind != "map") {
         continue
       }
       for (const [key, child] of props.map) {
@@ -319,7 +319,7 @@ function rootForLane(lane: string, node: Map<string, json.Value>): Map<string, j
       }
     }
     const restProps = rest.get("properties")
-    let properties: Map<string, json.Value> = isMap(restProps) ? restProps.map : new Map()
+    let properties: Map<string, json.Value> = restProps != null && restProps.kind == "map" ? restProps.map : new Map()
     for (const key of variantKeys) {
       const values = variants.get(key) ?? []
       let merged: json.Value = values[0]
@@ -372,7 +372,7 @@ function rootForLane(lane: string, node: Map<string, json.Value>): Map<string, j
 }
 
 function normalizeToolSchemaFor(lane: string, schema: json.Value): Normalized {
-  if (lane == "" || !isMap(schema)) {
+  if (lane == "" || schema == null || schema.kind != "map") {
     return { schema, renamed: null }
   }
   const strict = lane == "anthropic-strict"

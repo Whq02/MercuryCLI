@@ -97,10 +97,11 @@ function readProjectCard(store: string): ProjectCard | null uses files {
   }
   const raw = wirecore.parse(text)
   const firstChatAt = wirecore.at(raw, "firstChatAt")
-  if (wirecore.number(raw, "schema") != 1 || wirecore.text(raw, "dir") == "" || firstChatAt == null || (firstChatAt.kind != "int" && firstChatAt.kind != "decimal")) {
+  const time = firstChatAt == null ? null : firstChatAt.kind == "int" ? firstChatAt.int : firstChatAt.kind == "decimal" ? Math.floor(float(firstChatAt.literal) ?? 0.0) : null
+  if (wirecore.number(raw, "schema") != 1 || wirecore.text(raw, "dir") == "" || time == null) {
     return null
   }
-  return { schema: 1, dir: wirecore.text(raw, "dir"), firstChatAt: firstChatAt.kind == "int" ? firstChatAt.int : Math.floor(float(firstChatAt.literal) ?? 0.0), firstSessionId: wirecore.text(raw, "firstSessionId") }
+  return { schema: 1, dir: wirecore.text(raw, "dir"), firstChatAt: time, firstSessionId: wirecore.text(raw, "firstSessionId") }
 }
 
 function recencyOf(r: Ranked): sessionIndex.Recency {

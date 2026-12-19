@@ -240,7 +240,7 @@ function pathed(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: in
   }
   let named = 0
   for (let k = 0; k < u.arms.length; k += 1) {
-    if (u.arms[k].ty != 0) {
+    if (u.arms[k].ty != 0 && !jsonform.raw(t.types[typekey.base(t, t.nodes[subject].ty)])) {
       return
     }
     if (u.arms[k].label == t.nodes[label].text) {

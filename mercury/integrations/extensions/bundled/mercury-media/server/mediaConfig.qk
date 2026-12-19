@@ -143,7 +143,7 @@ function checked(given: json.Value): Map<string, json.Value> fails mediaSettings
   let limits: Map<string, json.Value> = new Map()
   if (deadlines != null && deadlines.kind != "map") {
     issues.push(`deadlines: Invalid input: expected record, received ${received(deadlines)}`)
-  } else if (deadlines != null) {
+  } else if (deadlines != null && deadlines.kind == "map") {
     for (const [key, value] of deadlines.map) {
       limits.set(key, intIn(issues, `deadlines.${key}`, value, 1, SLOT_LIMIT, true))
     }
@@ -285,7 +285,8 @@ function releaseLease(lease: Lease | null) uses files {
     return
   }
   const held = catch readJson(lease.path)
-  if (held.ok && wirecore.at(held.value, "token")?.string == lease.token) {
+  const token = held.ok ? wirecore.at(held.value, "token") : null
+  if (token != null && token.kind == "string" && token.string == lease.token) {
     files.remove(lease.path) catch {}
   }
 }
