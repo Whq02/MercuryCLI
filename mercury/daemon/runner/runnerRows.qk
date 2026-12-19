@@ -4,6 +4,7 @@ let armed = false
 let partial = false
 let session = ""
 let turns = 0
+let lastOutcome: vocabulary.OutcomeStatus | null = null
 let flight: Flight | null = null
 let rows: json.Value[] = []
 let waitOpen = false
@@ -27,6 +28,7 @@ type Update = { lastEmitMs: int, tick: int }
 door function arm(sessionId: string, partialRows: bool) {
   armed = true
   partial = partialRows
+  lastOutcome = null
   session = sessionId
 }
 
@@ -363,6 +365,7 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   if (!armed || f == null) {
     return
   }
+  lastOutcome = status
   let models: Map<string, json.Value> = new Map()
   models.set(f.model, vocabulary.usageOf(f.usage))
   const spent = processState.getTotalCostUSD() - f.costAtStart
@@ -379,6 +382,10 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     rows.push(outcome)
   }
   flight = null
+}
+
+door function completed(): bool {
+  return lastOutcome == "completed"
 }
 
 door function commanded(command: string, text: string, now: int) {
