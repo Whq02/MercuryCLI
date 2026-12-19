@@ -362,3 +362,5 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Rename a TypeScript symbol without changing which declaration a name refers to · LspRename · integrations/lsp/ts-sidecar/sidecar/renameSafety · equal reserved, duplicate, shadowed, captured, unchanged, invalid and Unicode names (e41b99fd7)
 - Retain a fact and use Recall to find it by meaning · Retain → Recall · sessions/mneme · equal: BGE base English q8_0, 768 dimensions, the same ranked pointers and memory labels · 60cd508d5
 - Open local media setup and check a download before it starts · /imagesetup → p → Esc · commands/imagesetup · equal: runtime, model rows, download size, source and licence · 60cd508d5
+- Computer Pilot · /computerpilot off and /computerpilot · native/companion · equal, 54c37c8f0 (same command replies and same bar pixels on macOS)
+- Computer · mark the action point · native/companion/pilotOverlay · d932f1fdc
