@@ -40,13 +40,32 @@ door function over(at: int, rgb: int, alpha: float) uses shell {
     system.setWord(at, 4, rgb | 0xff000000)
     return
   }
-  const d = system.word(at, 4)
+  system.setWord(at, 4, blended(system.word(at, 4), rgb, a))
+}
+
+function blended(d: int, rgb: int, a: int): int {
   const b = 255 - a
   const red = (((rgb >> 16) & 255) * a + ((d >> 16) & 255) * b + 127) / 255
   const green = (((rgb >> 8) & 255) * a + ((d >> 8) & 255) * b + 127) / 255
   const blue = ((rgb & 255) * a + (d & 255) * b + 127) / 255
   const opacity = a + ((d >> 24) * b + 127) / 255
-  system.setWord(at, 4, (opacity << 24) | (red << 16) | (green << 8) | blue)
+  return (opacity << 24) | (red << 16) | (green << 8) | blue
+}
+
+door function span(at: int, count: int, rgb: int, alpha: float) uses shell {
+  const a = Math.round(clamp(alpha) * 255.0)
+  if (a == 0 || count == 0) { return }
+  let prev = -1
+  let color = 0
+  for (let i = 0; i < count; i += 1) {
+    const address = at + i * 4
+    const d = a == 255 ? 0 : system.word(address, 4)
+    if (d != prev) {
+      color = blended(d, rgb, a)
+      prev = d
+    }
+    system.setWord(address, 4, color)
+  }
 }
 
 door function clear(frame: Frame, rgb: int, alpha: float) uses shell {
@@ -96,6 +115,8 @@ door function shape(frame: Frame, rect: Rect, round: float, rgb: int, alpha: flo
   const cx = rect.x + hw
   const cy = rect.y + hh
   const radius = Math.max(0.0, Math.min(round, Math.min(hw, hh)))
+  const spanLeft = Math.max(left, Math.ceil((rect.x + Math.max(1.0, radius)) * s - 0.5))
+  const spanRight = Math.min(right, Math.floor((rect.x + rect.width - Math.max(1.0, radius)) * s + 0.5))
   for (let row = top; row < bottom; row += 1) {
     const dy = Math.abs((row + 0.5) / s - cy) - hh + radius
     const above = Math.max(dy, 0.0)
@@ -103,9 +124,15 @@ door function shape(frame: Frame, rect: Rect, round: float, rgb: int, alpha: flo
     const light = row / s < rect.y + 1.0 ? 0.32 : 0.12
     let at = frame.pixels + (row * frame.width + left) * 4
     for (let col = left; col < right; col += 1) {
+      if (col == spanLeft && spanRight > spanLeft) {
+        stripe(at, spanRight - spanLeft, dy - radius, s, glass, below, light, alpha, rgb)
+        at += 4 * (spanRight - spanLeft)
+        col = spanRight - 1
+        continue
+      }
       const dx = Math.abs((col + 0.5) / s - cx) - hw + radius
       const side = Math.max(dx, 0.0)
-      const distance = Math.sqrt(side * side + above * above) + Math.min(0.0, Math.max(dx, dy)) - radius
+      const distance = (side > 0.0 && above > 0.0 ? Math.sqrt(side * side + above * above) : Math.max(dx, dy)) - radius
       const coverage = clamp(0.5 - distance * s)
       if (glass && coverage < 1.0) {
         const d = Math.max(0.0, distance)
@@ -121,6 +148,23 @@ door function shape(frame: Frame, rect: Rect, round: float, rgb: int, alpha: flo
         }
       }
       at += 4
+    }
+  }
+}
+
+
+door function stripe(at: int, count: int, distance: float, scale: float, glass: bool, below: float, light: float, alpha: float, rgb: int) uses shell {
+  const coverage = clamp(0.5 - distance * scale)
+  if (glass && coverage < 1.0) {
+    const d = Math.max(0.0, distance)
+    const far = Math.max(0.0, 1.0 - d / 32.0)
+    const near = Math.max(0.0, 1.0 - d / 8.0)
+    span(at, count, 0, (0.23 + below * 0.15) * (far * far + near * near * 0.6) * alpha * (1.0 - coverage))
+  }
+  if (coverage > 0.0) {
+    span(at, count, rgb, coverage * alpha)
+    if (glass && distance > -1.0) {
+      span(at, count, 0xffffff, clamp(0.5 + (distance + 0.5) * scale) * light * coverage * alpha)
     }
   }
 }
