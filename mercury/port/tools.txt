@@ -70,7 +70,7 @@ src/tools/engines/eval-kernels/procKernel.ts -> mercury/tools/engines/eval-kerne
 src/tools/engines/eval-kernels/kernelEnv.ts -> mercury/tools/engines/eval-kernels/kernelEnv.qk
 src/tools/engines/eval-kernels/bridgeProgress.ts -> mercury/tools/engines/eval-kernels/bridgeProgress.qk
 src/tools/skill/SkillTool.ts -> mercury/tools/skill/SkillTool.qk
-src/tools/skill/call.ts -> mercury/tools/skill/skillCall.qk
+src/tools/skill/call.ts -> mercury/tools/skill/skillCall.qk, mercury/tools/skill/skillTurn.qk (temporary command rules and model and effort overrides per seat)
 src/tools/skill/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/read/ReadTool.ts -> mercury/tools/read/ReadTool.qk
 src/tools/read/binaryExtensions.ts -> mercury/tools/read/binaryExtensions.qk
