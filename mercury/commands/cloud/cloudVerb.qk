@@ -192,7 +192,7 @@ function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, 
     }
   }
   const code = run(args, o, ui, say, put, output.json) catch (e) {
-    say(e.message)
+    say(e.kind == "CloudRefused" ? e.message : `${e}`)
     1
   }
   if (ui != null) {
@@ -350,19 +350,33 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
         presentation.onProgress(ui, progressOf(event))
       }
     }
-    return cloudCi.runCloudCi(ciArgs, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress }) catch (e) {
+    try {
+      return cloudCi.runCloudCi(ciArgs, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress })
+    } catch (e: computeTransport.ComputeStopped) {
+      fail CloudRefused { message: e.reason }
+    } catch (e: computeTransport.ComputeFailed | vastNetworkWatch.NetworkLimitError) {
       fail CloudRefused { message: e.message }
     }
   }
   if (action == "attach") {
     const id = one(rest)
     if (cloudCi.hasCloudCiRecord(id)) {
-      return cloudCi.attachCloudCi(id, o.stopped ?? (() => false), put) catch (e) {
-        fail CloudRefused { message: e.kind == "FollowBroken" ? `${e}` : e.message }
+      try {
+        return cloudCi.attachCloudCi(id, o.stopped ?? (() => false), put)
+      } catch (e: runnerFollow.FollowBroken) {
+        fail CloudRefused { message: `${e}` }
+      } catch (e: computeTransport.ComputeStopped) {
+        fail CloudRefused { message: e.reason }
+      } catch (e: computeTransport.ComputeFailed) {
+        fail CloudRefused { message: e.message }
       }
     }
-    return cloudAgent.attachCloudAgent(id, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put }) catch (e) {
-      fail CloudRefused { message: e.kind == "ComputeStopped" ? e.reason : e.message }
+    try {
+      return cloudAgent.attachCloudAgent(id, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put })
+    } catch (e: computeTransport.ComputeStopped) {
+      fail CloudRefused { message: e.reason }
+    } catch (e: computeTransport.ComputeFailed) {
+      fail CloudRefused { message: e.message }
     }
   }
   if (action == "profile") {
@@ -397,7 +411,11 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
         presentation.onProgress(ui, progressOf(event))
       }
     }
-    return cloudAgent.runCloudAgent(rest, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress }) catch (e) {
+    try {
+      return cloudAgent.runCloudAgent(rest, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress })
+    } catch (e: computeTransport.ComputeStopped) {
+      fail CloudRefused { message: e.reason }
+    } catch (e: computeTransport.ComputeFailed | vastNetworkWatch.NetworkLimitError) {
       fail CloudRefused { message: e.message }
     }
   }
