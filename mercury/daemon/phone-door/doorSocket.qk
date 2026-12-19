@@ -2,14 +2,14 @@ const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const KEY = regex.compile("^[+/0-9A-Za-z]{22}==$", "")
 const CLOSE_WAIT_MS = 30000
 
-type Socket = { wire: listener.Wire, opcode: int, message: int[], code: int, sentClose: bool, heardClose: bool, cap: int }
+type Socket = { wire: listener.Wire, opcode: int, message: int[], queued: int[][], waiting: int, code: int, sentClose: bool, heardClose: bool, cap: int }
 
 type Heard = { kind: "text", text: string } | { kind: "binary" } | { kind: "close", code: int, reason: string } | { kind: "fault", code: int, reason: string }
 
 type Refusal = { status: int, words: string, version: bool }
 
 function opened(w: listener.Wire, cap: int): Socket {
-  return { wire: w, opcode: 0, message: [], code: 1006, sentClose: false, heardClose: false, cap }
+  return { wire: w, opcode: 0, message: [], queued: [], waiting: 0, code: 1006, sentClose: false, heardClose: false, cap }
 }
 
 function acceptKey(key: string): string {
@@ -109,7 +109,12 @@ function decode(mut s: Socket): Heard[] uses network {
       s.heardClose = true
       break
     }
-    if (input.length - at - headSize < size) break
+    if (input.length - at - headSize < size) {
+      s.waiting = headSize + size - (input.length - at)
+      s.queued.push(at == 0 ? input : input.slice(at))
+      at = input.length
+      break
+    }
     const mask = input.slice(at + size0, at + headSize)
     let payload: int[] = []
     for (let i = 0; i < size; i += 1) payload.push(input[at + headSize + i] ^ mask[i % 4])
@@ -149,7 +154,7 @@ function decode(mut s: Socket): Heard[] uses network {
       }
     }
   }
-  s.wire.held = input.slice(at)
+  s.wire.held = at == input.length ? [] : input.slice(at)
   return heard
 }
 
@@ -158,5 +163,20 @@ function heardWithin(mut s: Socket, limitMs: int): Heard[] uses network {
     return []
   }
   listener.moreWithin(s.wire, limitMs)
+  if (s.waiting > 0) {
+    const bytes = s.wire.held
+    if (bytes.length == 0) {
+      return []
+    }
+    s.queued.push(bytes)
+    s.wire.held = []
+    if (bytes.length < s.waiting) {
+      s.waiting -= bytes.length
+      return []
+    }
+    s.waiting = 0
+    s.wire.held = s.queued.flatMap(chunk => chunk)
+    s.queued = []
+  }
   return decode(s)
 }

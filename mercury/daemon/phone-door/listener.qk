@@ -91,7 +91,7 @@ function more(mut w: Wire, limitMs: int): bool uses network {
       w.ended = true
       return false
     }
-    for (const b of heard) w.held.push(b)
+    w.held = w.held.length == 0 ? heard : w.held.concat(heard)
     return true
   } catch (e: Closed | TimedOut) {
     w.ended = true
@@ -109,7 +109,7 @@ function moreWithin(mut w: Wire, limitMs: int) uses network {
       w.ended = true
       return
     }
-    for (const b of heard) w.held.push(b)
+    w.held = w.held.length == 0 ? heard : w.held.concat(heard)
   } catch (e: TimedOut) {
     return
   } catch (e: Closed) {
