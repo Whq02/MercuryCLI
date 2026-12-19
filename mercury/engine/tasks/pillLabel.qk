@@ -22,9 +22,6 @@ function getPillLabel(tasks: PillTask[]): string {
     }
     return parts.join(", ")
   }
-  if (firstType == "local_agent") {
-    return `${tasks.length} ${strings.plural(tasks.length, "local crewmate", null)}`
-  }
   if (firstType == "remote_agent") {
     return `${rowGlyphs.DIAMOND_OPEN} ${tasks.length} ${strings.plural(tasks.length, "cloud session", null)}`
   }
