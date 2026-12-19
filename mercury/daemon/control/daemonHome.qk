@@ -114,7 +114,11 @@ function publishInDaemonHome(where: string, path: string, contents: string): boo
 }
 
 function readDaemonState(): DaemonState | null uses files, shell {
-  const text = files.read(daemonStatePath()) catch {
+  return readDaemonStateIn(daemonDir())
+}
+
+function readDaemonStateIn(dir: string): DaemonState | null uses files, shell {
+  const text = files.read(paths.join(filesPath.style(), dir, "daemon.json")) catch {
     return null
   }
   const state = json.parse<DaemonState>(text) catch {
