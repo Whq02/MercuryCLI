@@ -84,11 +84,8 @@ function restartSessionOnInstalledBuild(sessionId: string, turnActive: bool, wor
   const rec = standing(sessionId)
   const pid = rec?.pid
   const script = pid == null ? null : runnerScript.runnerScriptOf(pid)
-  if (runnerScript.sameScript(script, installed.script)) {
-    return refused(restartAlreadyCurrentWords(tree))
-  }
   const recordedTree = facts?.buildTree ?? rec?.buildTree
-  if (script == null && recordedTree != null && planeBoot.sameBuildTree(recordedTree, tree)) {
+  if (recordedTree != null ? planeBoot.sameBuildTree(recordedTree, tree) : runnerScript.sameScript(script, installed.script)) {
     return refused(restartAlreadyCurrentWords(tree))
   }
   if (rec == null) {
