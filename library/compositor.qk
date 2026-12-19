@@ -168,6 +168,7 @@ function anchored(row: string, width: int, measured: Measured): string {
   let from = 0
   let column = 0
   let at = 0
+  let loose = false
   while (at < row.length) {
     if (row.charCodeAt(at) == 27) {
       at = wrap.sequence(row, at)
@@ -175,17 +176,33 @@ function anchored(row: string, width: int, measured: Measured): string {
     }
     const end = wrap.step(row, at)
     const cells = wrap.measure(row, at, end)
+    if (loose) {
+      out += `${row.slice(from, at)}\x1b[${column + 1}G`
+      from = at
+    }
+    loose = false
     if (cells > 2 && wrap.joined(row, at, end) && wrap.joinerCells() > 0) {
       out += `${row.slice(from, at)}${parted(row, at, end, column)}\x1b[${column + cells + 1}G`
       from = end
     } else if (cells == 2 && column + 2 < width && widthMayDisagree(row.slice(at, end), cells, measured)) {
       out += `${row.slice(from, at)}\x1b[${column + 2}G \x1b[${column + 1}G${row.slice(at, end)}\x1b[${column + 3}G`
       from = end
+    } else {
+      loose = !agreedAdvance(row, at, end)
     }
     column += cells
     at = end
   }
   return from == 0 ? row : out + row.slice(from)
+}
+
+function agreedAdvance(row: string, at: int, end: int): bool {
+  if (end == at + 1) {
+    const c = row.charCodeAt(at)
+    return c >= 0x20 && c <= 0x7E
+  }
+  const point = end == at + 3 ? utf8.point(row, at) : 0
+  return point >= 0x2500 && point <= 0x257F
 }
 
 function parted(row: string, at: int, end: int, column: int): string {
