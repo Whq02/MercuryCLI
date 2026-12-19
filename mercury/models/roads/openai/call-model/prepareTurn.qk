@@ -1,13 +1,5 @@
 type PreparedOpenaiTurn = { refusal: string, target: route.Target, request: dialog.Request, note: string }
 
-function servedWords(live: openaiCatalogue.OpenaiLiveModel): string {
-  const blind = images.imagesSupportedForLiveModel(live) ? "" : "noimage"
-  if (live.supportedReasoningEfforts.length > 0) {
-    return [live.supportedReasoningEfforts.join("+"), blind].filter(word => word != "").join("+")
-  }
-  return [live.reasoningEffortsStated ? "noeffort" : "", blind].filter(word => word != "").join("+")
-}
-
 door function keyInEnvironment(): bool uses secrets {
   return secrets.env("OPENAI_API_KEY") != null
 }
@@ -37,7 +29,7 @@ function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscr
   const history = retired.firstEdited == -1 ? retired.turns : thinkingBinding.stripThinkingFromIndex(retired.turns, retired.firstEdited)
   return {
     refusal: "",
-    target: { ...target, model: qualification.modelId, variant: [servedWords(candidate.live), socket ? "socket" : ""].filter(word => word != "").join("+") },
+    target: { ...target, model: qualification.modelId, variant: [images.imagesSupportedForLiveModel(candidate.live) ? "" : "noimage", socket ? "socket" : ""].filter(word => word != "").join("+") },
     request: { ...request, history, model: qualification.modelId, effort: profile.wireEffort ?? "", effortAsked: request.effort },
     note: ""
   }

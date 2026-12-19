@@ -1,5 +1,3 @@
-const EFFORTS = "+none+minimal+low+medium+high+xhigh+max+"
-const FLAGS = "+replay+noeffort+noimage+local+details+"
 const MEDIA = "+image/png+image/jpeg+image/gif+image/webp+"
 const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
@@ -17,16 +15,6 @@ const THINK_OPEN = "<think>"
 const THINK_CLOSE = "</think>"
 
 function encode(r: dialog.Request, variant: string, family: string, extra: string | null): string | null {
-  let ladder = false
-  for (const word of variant.split("+")) {
-    if (variant != "" && !known(FLAGS, word) && !known(EFFORTS, word)) {
-      return null
-    }
-    ladder = ladder || known(EFFORTS, word)
-  }
-  if (r.effort != "" && (has(variant, "noeffort") || has(variant, "local") || (ladder && !(known(EFFORTS, r.effort) && has(variant, r.effort))))) {
-    return null
-  }
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
   out.push(",\"messages\":[")
