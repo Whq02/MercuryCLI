@@ -84,12 +84,11 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   }
   let message = ""
   if (input.action == "merge") {
-    const folded = catch foldDoor.foldWithSettings({ worktreePath: held.worktreePath, name: held.worktreeName, target: held.originalBranch }, { recordRoot: held.originalCwd, seat: use.seat, reconciler: { target: use.target, allowed: use.allowed, callId: use.id }, leases: "session", agentId: use.seat == "" ? null : crew.agentOf(use.seat) })
-    foldDoor.seatWaits(use.seat, "")
-    if (!folded.ok) {
-      fail tools.Refused { why: folded.failure.words }
+    const verdict = foldDoor.foldWithSettings({ worktreePath: held.worktreePath, name: held.worktreeName, target: held.originalBranch }, { recordRoot: held.originalCwd, seat: use.seat, reconciler: { target: use.target, allowed: use.allowed, callId: use.id }, leases: "session", agentId: use.seat == "" ? null : crew.agentOf(use.seat) }) catch (e) {
+      foldDoor.seatWaits(use.seat, "")
+      fail tools.Refused { why: e.kind == "Stopped" ? e.words : `${e}` }
     }
-    const verdict = folded.value
+    foldDoor.seatWaits(use.seat, "")
     const landed = verdict.status == "landed"
     const left = landed ? foldDoor.foldLeftIn(held.worktreePath, verdict) : null
     const emptied = left != null && left.files.length + left.commits == 0
