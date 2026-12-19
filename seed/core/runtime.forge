@@ -278,10 +278,11 @@
 
 :rtindex
  !k !a @a #0 = [ #2 rtstop ]
+ @a q #3 = [ @k rtvalue !i @i @a #8 + q L #0 = [ #1 rtstop ] @a #10 + q @i #3 < + q R ]
  @a q #5 = [ @a @k rtentry q R ]
- @a rtkind #2 = @a q #3 = ~ #0 = [ #6 rtstop ]
+ @a q #2 = #0 = [ #6 rtstop ]
  @k rtvalue !i @i @a #8 + q L #0 = [ #1 rtstop ]
- @a q #2 = [ @a #10 + q @i + b rtbyte | @a #10 + q @i #3 < + q ]
+ @a #10 + q @i + b rtbyte
 ;
 
 :rtcharcode rtvalue !i !a @a @i rtcheck @a #10 + q @i + b #400 + #1 < #1 ~ ;
@@ -481,11 +482,11 @@
  rtpair !b !a @b #0 = [ #3 rtstop ]
  @a rtmag @b rtmag % @a #3f > [ #0 X - ] rtint
 ;
-:rteq rtcmp #0 = rtbool ;
-:rtne rtcmp rtbool ;
-:rtlt rtcmp #ffffffffffffffff = rtbool ;
-:rtle rtcmp #1 = #0 = rtbool ;
-:rtgt rtcmp #1 = rtbool ;
-:rtge rtcmp #ffffffffffffffff = #0 = rtbool ;
+:rteq !b !a @a @b = [ G #1110 + R ] @a @b ~ #1 & [ G #1100 + R ] @a @b rtcmp #0 = #4 < G #1100 + + ;
+:rtne !b !a @a @b = [ G #1100 + R ] @a @b ~ #1 & [ G #1110 + R ] @a @b rtcmp #0 = #0 = #4 < G #1100 + + ;
+:rtlt !b !a @a @b & #1 & [ @a @b L | @a @b rtcmp #ffffffffffffffff = ] #4 < G #1100 + + ;
+:rtle !b !a @a @b & #1 & [ @a @b X L #0 = | @a @b rtcmp #1 = #0 = ] #4 < G #1100 + + ;
+:rtgt !b !a @a @b & #1 & [ @a @b X L | @a @b rtcmp #1 = ] #4 < G #1100 + + ;
+:rtge !b !a @a @b & #1 & [ @a @b L #0 = | @a @b rtcmp #ffffffffffffffff = #0 = ] #4 < G #1100 + + ;
 :rtnot rtvalue #0 = rtbool ;
 :rtexit rtvalue rtstart ;
