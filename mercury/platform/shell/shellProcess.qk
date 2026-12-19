@@ -1,13 +1,12 @@
 const HARD_CAP_MULTIPLIER = 10
 const SIZE_WATCHDOG_INTERVAL_MS = 5000
-const GLANCE = 1
 const POLL_SAMPLE_BYTES = 4096
 const TAIL_BYTES = 8192
 const RECENT_VIEW_LINES = 5
 const FULL_VIEW_LINES = 100
 
-door function begin(id: string): int uses files, shell, clock, random, screen, network, secrets {
-  return jobs.kept(spawn watched(id))
+door function begin(id: string) uses files, shell, clock, random, screen, network, secrets {
+  jobs.kept(spawn watched(id))
 }
 
 function watched(id: string): int uses files, shell, clock, random, screen, network, secrets {
@@ -32,18 +31,18 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   let watch = shellTask.armStallWatchdog(clock.now())
   let sampled = 0
   while (code == -1) {
+    const elapsed = clock.now() - task.startTime
+    const waitMs = elapsed < 100 ? 2 : elapsed < 2000 ? 6 : elapsed < 60000 ? 26 : 101
     try {
       if (task.pump) {
-        const seen = shell.read(child, GLANCE)
+        const seen = shell.read(child, waitMs)
         pumped(task.outputFile, seen.stdout + seen.stderr)
         code = seen.code
       } else {
-        code = shell.wait(child, GLANCE).code
+        code = shell.wait(child, waitMs).code
       }
     } catch (e: shell.TimedOut) {
       const now = clock.now()
-      const ran = now - task.startTime
-      clock.sleep(ran < 100 ? 1 : ran < 2000 ? 5 : ran < 60000 ? 25 : 100)
       const state = shellTaskState.glance(id)
       let stop = state == null ? "operator" : state.stop
       if (stop == "" && state != null && state.capAt > 0 && now >= state.capAt) {

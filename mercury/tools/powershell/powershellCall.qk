@@ -192,7 +192,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (input.run_in_background) {
     let state = shellTaskState.glance(id)
     while (state != null && state.status == "starting") {
-      clock.sleep(1)
+      shellTaskState.waitForChange(id, true, 25)
       state = shellTaskState.glance(id)
     }
     if (shellTask.backgroundTask(id, 0)) {
@@ -234,7 +234,8 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
     }
     shellCall.listedAfterQuiet(p.id, p.seat, now - launched)
     shellCall.progressed(toolUseId, p.id, p.seat, launched, p.effective, p.requested, "powershell", now, last)
-    clock.sleep(elapsed < 100 ? 1 : elapsed < 2000 ? 5 : 25)
+    const remaining = p.effective > elapsed ? p.effective - elapsed : 25
+    shellTaskState.waitForChange(p.id, false, min(25, remaining))
   }
 }
 
