@@ -1,0 +1,67 @@
+name: Bug report
+description: Something behaves wrongly.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A security problem goes through the repository's Security tab instead of an issue.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The line `node dist/mercury.mjs --version` prints (`mercury --version` for a release install).
+      placeholder: "Mercury <version>"
+    validations:
+      required: false
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: The operating system and terminal host, with versions.
+      placeholder: "macOS 15 · Terminal, or Windows 11 · Windows Terminal (PowerShell 7)"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How Mercury was installed
+      options:
+        - Built from source (node dist/mercury.mjs)
+        - The mercury launcher over a deployed runtime
+        - A release archive (mercury install)
+    validations:
+      required: false
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: Exactly what you did, from boot to the failure, one step per line.
+      placeholder: |
+        1. node dist/mercury.mjs
+        2. New Session, Enter
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: false
+  - type: textarea
+    id: broke
+    attributes:
+      label: What broke
+      description: A pasted transcript of the failing screen helps; paste text rather than an image where you can.
+    validations:
+      required: true
+  - type: textarea
+    id: health
+    attributes:
+      label: health --json
+      description: The output of `node dist/mercury.mjs health --json` (`mercury health --json` for a release install). It carries no credentials.
+      render: json
+    validations:
+      required: false

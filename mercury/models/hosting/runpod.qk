@@ -299,6 +299,7 @@ function sortOffers(mut rows: HostOffer[]) {
 }
 
 function offers(client: RunpodClient): HostOffer[] uses files, shell, network, clock, random, screen fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  recipesFile.refreshHostRecipes()
   const allRecipes = recipesFile.currentHostRecipes()
   const single = allRecipes.filter(recipe => (recipe.nodes ?? 1) == 1)
   let found: HostOffer[] = []

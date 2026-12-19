@@ -455,7 +455,7 @@ src/models/roads/gemini/geminiUsageState.ts -> mercury/models/roads/gemini/gemin
 src/models/roads/provider-usage/gemini.ts -> mercury/models/roads/provider-usage/providerUsageGemini.qk
 src/models/roads/bedrock/bedrockUsageState.ts -> mercury/models/roads/bedrock/bedrockUsageState.qk
 src/models/roads/inlineSchemaRefs.ts -> mercury/models/roads/inlineSchemaRefs.qk
-src/models/hosting/recipes.ts -> mercury/models/hosting/recipes.qk (the hardware lists are written out recipe by recipe; LLAMACPP_ENGINE_SHA stands here until local-engine's identity carries LLAMACPP_RELEASE; glm53-flash-gguf-b300 and nemotron35-super-gguf-rtx-pro-6000 are missing, named so in /llmhost's Choose quality: their prebuilt llama.cpp image is held only at today's registry address)
+src/models/hosting/recipes.ts -> mercury/models/hosting/recipes.qk (the hardware lists are written out recipe by recipe in models/facts/pins/recipePins.qk; LLAMACPP_ENGINE_SHA stands there until local-engine's identity carries LLAMACPP_RELEASE; the prebuilt llama.cpp image is ghcr.io/<owner>/quicksilver-llamacpp:cuda13-<sha7> of the build's packaged repository, by tag until a published digest is pinned; a build with no GitHub remote names glm53-flash-gguf-b300 and nemotron35-super-gguf-rtx-pro-6000 missing in /llmhost's Choose quality)
 src/models/hosting/hfCli.ts -> mercury/models/hosting/hfCli.qk
 src/models/roads/providerIdentityLine.ts -> mercury/models/roads/providerIdentityLine.qk (providerIdentityLine, the sentence, the door account and shown words; familySpendCredential and credentialOfSentSecrets are q-models' spendCredential)
 src/models/usage/CostThresholdDialog.tsx -> mercury/models/usage/CostThresholdDialog.qk (with useChatDialogs' cost-threshold check: it opens over the composer after a turn once the session passes $5 on console billing)
@@ -487,14 +487,14 @@ src/models/hosting/vendors/client.ts -> mercury/models/hosting/vendors/hostVendo
 src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (whole: the runner on shell.run, or shell.start with input written as the child takes it, Windows' own OpenSSH and PowerShell's error words; ssh and scp arguments, pinned pod host keys, aliases, key paths, box and GPU inspection; startHostEngine with the bank check and send, hostEngineScript, waitHostEngine, engineDeathAfterReady with today's cause, warning and token reads; tunnels held by a kept job per tunnel, stopped through door memory; restartHostScript and readHostEngine; the abort signal is a stopped() asked between steps)
 src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (preferences, defaultTune, tuneBudget, tunedRecipe, the Tune screen, confirmTunedRental, registeredModels and reconcileHostTune; reload in place and its claim set are still to come)
 src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (the default source and its words, the private repository download with its sign-in file placed and removed; choosing a source on the rent card is still to come)
-src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk (no prebuilt engine image is named here, so a llama.cpp recipe's setup reads build ~10 min)
+src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk
 
 src/models/roads/anthropic/anthropicLogin.ts -> mercury/models/roads/anthropic/anthropicLogin.qk
 src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/models/roads/anthropic/anthropicWorkspace.qk
 src/models/sign-in/flow-cards/AnthropicKeyLeg.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the key, then the workspace ID when the key asks for one)
 src/models/sign-in/credentials/auth.ts -> mercury/models/sign-in/credentials/credentialsAuth.qk (the key's workspace: getAnthropicApiKeyWorkspaceId, anthropicApiKeyHeaders, its save; the rest of auth.ts is where signin.qk, modelaccess and oauthLifecycle hold it)
 src/models/catalogue/subModelSlots.ts -> mercury/models/catalogue/subModelSlots.qk
-src/models/hosting/recipesFile.ts -> mercury/models/hosting/recipesFile.qk (today's assets/host/recipes.json is carried from vendor/host/recipes.json; the refresh from today's repository is missing: that file has no other address)
+src/models/hosting/recipesFile.ts -> mercury/models/hosting/recipesFile.qk (today's assets/host/recipes.json is carried from vendor/host/recipes.json without the two llama.cpp rows, which recipePins.qk adds with the packaged image; the refresh reads vendor/host/recipes.json of the packaged repository)
 src/models/hosting/notices.ts -> mercury/models/hosting/hostNotices.qk (a notice counts as delivered once it leaves the command queue)
 src/models/facts/pins/devinPins.ts -> mercury/models/facts/pins/devinPins.qk
 src/models/roads/devin/devinFrames.ts -> mercury/models/roads/devin/devinFrames.qk (the Connect errors; the frame writer and reader are wires/connectwire's frame and feed)

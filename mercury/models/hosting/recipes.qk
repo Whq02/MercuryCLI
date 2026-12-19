@@ -22,6 +22,13 @@ const MISSING_HOST_RECIPES = recipePins.MISSING_HOST_RECIPES
 
 const HOST_RECIPES = recipePins.HOST_RECIPES
 
+const LLAMACPP_RECIPES = recipePins.LLAMACPP_RECIPES
+
+function prebuiltEngineImage(engine: string | null, image: string): bool {
+  const repository = recipePins.LLAMACPP_ENGINE_REPOSITORY
+  return engine == "llamacpp" && repository != null && (image.startsWith(`${repository}:`) || image.startsWith(`${repository}@`))
+}
+
 function hostRecipeVerificationWord(recipe: HostRecipe): HostRecipeVerificationKind {
   return recipe.verified.by
 }

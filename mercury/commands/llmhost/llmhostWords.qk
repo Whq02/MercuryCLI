@@ -148,9 +148,9 @@ function ceilTo(value: float, step: int): int {
   return Math.ceil(value / widened(step)) * step
 }
 
-function hostSetupEstimate(engine: string | null, pythonInstall: string | null, diskGb: int, weightsGb: float | null, kept: bool): string {
-  const engineMinutes = engine == "llamacpp" || pythonInstall != null ? 10 : 5
-  const engineWords = engine == "llamacpp" ? "build ~10 min" : pythonInstall != null ? "engine ~10 min" : "engine ~5 min"
+function hostSetupEstimate(engine: string | null, pythonInstall: string | null, image: string, diskGb: int, weightsGb: float | null, kept: bool): string {
+  const engineMinutes = recipes.prebuiltEngineImage(engine, image) ? 1 : engine == "llamacpp" || pythonInstall != null ? 10 : 5
+  const engineWords = engineMinutes == 1 ? "engine ~1 min" : engine == "llamacpp" ? "build ~10 min" : pythonInstall != null ? "engine ~10 min" : "engine ~5 min"
   const size = weightsGb ?? 0.0
   if (weightsGb == null || !(size > 0.0)) {
     return `${engineWords} \u{b7} ${diskGb} GB disk`
