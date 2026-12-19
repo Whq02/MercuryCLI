@@ -3614,7 +3614,6 @@ function zipTruncatedDirectory(path: string): string { return `${path}: truncate
 function documentNotRegular(path: string): string { return `${path}: not a regular file.` }
 function documentOverContainerLimit(path: string): string { return `${path}: document exceeds the 16 MiB container limit. Split the document and read one part at a time.` }
 
-const BOARD_OWNER_NO_WAVE = "No live wave; /swarm on opens it."
 
 const BOARD_OWNER_NAME_TEAM = "Name one team on the board."
 
