@@ -95,7 +95,7 @@ function syntaxStatusLine(syntaxOff: bool, system: string): string {
 function ThemePicker(width: int, columns: int, syntaxOff: bool, exitNotice: string, system: string): string[] {
   const theme = useMercuryTokens.theme()
   const options = themeOptions()
-  let rows = [color.bold("The Mercury appearance:", theme.text)]
+  let rows = [style.paint("The Mercury appearance:", { ...style.plain(), bold: true })]
   for (const row of Select.view(held(), { ...Select.props(options), visibleOptionCount: options.length }, columns, width)) {
     rows.push(row)
   }
