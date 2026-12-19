@@ -235,9 +235,7 @@ function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: sig
     }
     return
   }
-  if (target.family == "zai" && fault.statedReset == true) {
-    zaiUsageState.recordZaiStatedWindow(clock.now() + fault.retryMs, zaiUsageState.activeKeyIdentity())
-  }
+  retryRoad.observe(target, fault, clock.now())
   if (fault.kind == "auth" && fault.offMachine == null) {
     signInRefusal.observeSignInResponse(signInAsked, fault.status, fault.said ?? fault.message)
   }
@@ -400,10 +398,6 @@ function parseMaxTokensContextOverflowError(fault: dialog.Fault): Overflow | nul
   return { inputTokens: input, maxTokens: asked, contextLimit: limit }
 }
 
-function askedMs(fault: dialog.Fault, nowMs: int): int {
-  return fault.headers == null ? fault.retryMs : retryAfter.providerRetryMs(fault, nowMs) ?? -1
-}
-
 function isRetryableFault(fault: dialog.Fault, nowMs: int): bool uses files, shell, secrets {
   const status = fault.status ?? 0
   const wire = fault.wire ?? fault.message
@@ -493,6 +487,8 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   }
   let asking = request
   let busy: busyRetry.BusyRetryLadder | null = null
+  let lastBusy: dialog.Fault | null = null
+  let replayed = false
   let consecutive529Errors = 0
   let emptyStreamEnds = 0
   let afterHeaders: streamFaultPolicy.StreamCutLadder | null = null
@@ -513,6 +509,11 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (fault == null && target.family == "openai" && asking.effort != "") {
       qualificationStore.noteWireEffortAccepted(target.model, road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key", asking.effort)
     }
+    const servedAfter = busy
+    const waitedFor = lastBusy
+    if (fault == null && servedAfter != null && waitedFor != null && servedAfter.waitsMs.length > 0) {
+      return busyRetry.recovered(reply, servedAfter, waitedFor, retryRoad.busyProvider(target), clock.now())
+    }
     if (fault == null || fault.kind == "time_limit" || reply.parts.length > 0 || stopped(request)) {
       return reply
     }
@@ -520,6 +521,19 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       return reply
     }
     if ((request.seat ?? "") != "" && ((fault.status ?? 0) == 529 || (fault.status ?? 0) == 429 && (recoveryBudget.isSpentUsageWindowAnswer(fault) || recoveryBudget.providerWaitIsWindow(recoveryBudget.providerAskedWaitMs(fault, clock.now()), recoveryBudget.recoveryBudgetMs())))) {
+      return reply
+    }
+    const recovery = retryRoad.beforeRetry(target, asking, fault, replayed, show)
+    if (recovery != null) {
+      if (recovery.again) {
+        replayed = true
+        attempt += 1
+        continue
+      }
+      return { ...reply, fault: { ...fault, said: (fault.said ?? fault.message) + recovery.suffix } }
+    }
+    const policy = retryRoad.policy(target, fault, clock.now())
+    if (policy.disposition == "billing") {
       return reply
     }
     const outage = maxRetries != 0 ? reconnectLadder.outageCauseOf(fault) : null
@@ -630,11 +644,11 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       }
       return reply
     }
-    if (sharedTurnRetries(target) && ((fault.status ?? 0) > 0 || fault.inStream == true)) {
+    if (policy.shared) {
       const now = clock.now()
-      const asked = fault.retryMs >= 0 ? fault.retryMs : askedMs(fault, now)
-      const window = recoveryBudget.providerWaitIsWindow(asked >= 0 ? asked : null, recoveryBudget.recoveryBudgetMs())
-      const retryable = fault.retryable == true && retryAfter.retryBeyondClock(fault.headers, now) == null
+      const asked = policy.askedMs
+      const window = policy.disposition == "wall"
+      const retryable = policy.disposition == "retry"
       if (target.family == "openai" && attempt < openaiFaults.OPENAI_MAX_ATTEMPTS && !window) {
         const served = faultReissue.reissueAtServedEffort(target.model, asking.effort, asking.effortAsked ?? "", fault, road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key", now)
         if (served != null) {
@@ -648,10 +662,11 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
           continue
         }
       }
-      if (retryable && !window && busyRetry.takesBusyLadder(fault)) {
-        let ladder = busy ?? busyRetry.openBusyRetryLadder(now)
+      if (retryable && policy.busy) {
+        let ladder = busy ?? busyRetry.openForTurn(now)
         const step = busyRetry.nextBusyRetry(ladder, asked, now, spread())
         busy = ladder
+        lastBusy = fault
         if (step != null) {
           if (!step.quiet) {
             notice(fault, step.waitMs, step.attempt, step.total, show, request)
@@ -691,7 +706,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       const stayed = busy
       return { ...reply, fault: { ...fault, message: stayed != null && busyRetry.takesBusyLadder(fault) ? openaiCallModel.busyPrefix("OpenAI", line, stayed.waitsMs.length, now - stayed.startedAtMs) : line } }
     }
-    const overloaded = busyRetry.isBusyRefusal(fault)
+    const overloaded = policy.busy
     if (overloaded) {
       if (!isForegroundQuerySource(request.querySource ?? "main_thread")) {
         return reply
@@ -700,9 +715,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     } else {
       consecutive529Errors = 0
     }
-    if (overloaded && isRetryableFault(fault, clock.now())) {
-      let ladder = busy ?? busyRetry.openBusyRetryLadder(clock.now())
-      const step = busyRetry.nextBusyRetry(ladder, recoveryBudget.providerAskedWaitMs(fault, clock.now()) ?? -1, clock.now(), spread())
+    if (overloaded && policy.disposition == "retry") {
+      let ladder = busy ?? busyRetry.openForTurn(clock.now())
+      const step = busyRetry.nextBusyRetry(ladder, policy.askedMs, clock.now(), spread())
       busy = ladder
       if (step == null) {
         if (consecutive529Errors >= MAX_CONSECUTIVE_529_ERRORS) {
@@ -719,7 +734,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       attempt += 1
       continue
     }
-    if (attempt > maxRetries || !isRetryableFault(fault, clock.now())) {
+    if (attempt > maxRetries || policy.disposition != "retry") {
       return reply
     }
     const overflow = parseMaxTokensContextOverflowError(fault)
@@ -732,7 +747,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       attempt += 1
       continue
     }
-    const delayMs = getRetryDelay(attempt, askedMs(fault, clock.now()))
+    const delayMs = getRetryDelay(attempt, policy.askedMs)
     notice(fault, delayMs, attempt, maxRetries, show, request)
     if (!paused(delayMs, request)) {
       return reply
@@ -740,10 +755,6 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     attempt += 1
   }
   return problem("bad_request", "")
-}
-
-function sharedTurnRetries(target: route.Target): bool {
-  return target.wire != "anthropic" && (target.family == "openai" || compatChatCallModel.onLane(target))
 }
 
 function usageLimitWords(fault: dialog.Fault, label: string, model: string, source: string): string uses files, screen, shell, network, clock, random, secrets {

@@ -67,3 +67,25 @@ function nextBusyRetry(mut ladder: BusyRetryLadder, askedMs: int, nowMs: int, sp
   ladder.waitsMs.push(waitMs)
   return { waitMs, quiet, attempt, total }
 }
+
+const ORDINALS = ["second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
+
+function busyRecoveryDetail(provider: string, fault: dialog.Fault, waitsMs: int[]): string {
+  const waits = waitsMs.map(ms => recoveryBudget.retrySeconds(ms, "wait"))
+  const list = waits.length <= 1 ? waits.join("") : `${waits.slice(0, waits.length - 1).join(", ")} and ${waits[waits.length - 1]}`
+  const ordinal = waits.length == 0 ? "next" : ORDINALS[min(waits.length, ORDINALS.length) - 1]
+  const status = fault.status == null ? "" : ` HTTP ${fault.status ?? 0}`
+  const words = fault.message == "" ? "" : `: ${fault.message}`
+  return `${provider} answered${status} (${fault.code ?? fault.kind})${words} \u{2014} retried after ${list}, and the ${ordinal} request was answered.`
+}
+
+function recovered(reply: dialog.Reply, ladder: BusyRetryLadder, fault: dialog.Fault, provider: string, now: int): dialog.Reply {
+  const n = ladder.waitsMs.length
+  const seconds = max(1, (now - ladder.startedAtMs + 500) / 1000)
+  return { ...reply, recoveryLine: `${provider} was busy \u{b7} answered after ${n} ${n == 1 ? "retry" : "retries"} (${seconds} s)`, recoveryDetail: busyRecoveryDetail(provider, fault, ladder.waitsMs) }
+}
+
+function openForTurn(now: int): BusyRetryLadder uses files, shell {
+  const ladder = openBusyRetryLadder(now)
+  return { ...ladder, budgetMs: min(ladder.budgetMs, recoveryBudget.recoveryBudgetMs()) }
+}

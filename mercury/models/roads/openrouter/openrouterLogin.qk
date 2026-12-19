@@ -72,7 +72,7 @@ function connectLines(title: string, mode: string, note: string, address: string
   return lines
 }
 
-function caught(listener: int, limitMs: int): Caught | null uses network, clock {
+function caught(mut slot: signInResultSlot.Slot, listener: int, limitMs: int): Caught | null uses network, clock, random {
   const until = clock.now() + limitMs
   while (clock.now() < until) {
     const told = SignInFlow.asked()
@@ -94,19 +94,15 @@ function caught(listener: int, limitMs: int): Caught | null uses network, clock 
     } catch (e: network.Closed) {
       return null
     }
-    const target = authCodeListener.asked(fd)
-    const mark = target.indexOf("?")
-    if (mark < 0 || target.slice(0, mark) != "/auth/callback") {
-      authCodeListener.answer(fd, 404, "Not found.")
+    const answer = signInResultSlot.handle(slot, fd, false)
+    if (answer.kind == "served") {
       continue
     }
-    const fields = authCodeListener.query(target.slice(mark + 1))
-    const code = fields.get("code") ?? ""
-    if (code == "") {
-      authCodeListener.answer(fd, 400, "This reply holds no code Mercury can use.")
+    if (answer.kind == "refused") {
+      signInResultSlot.refusedPage(slot, fd, answer.word, answer.query, { stillWaiting: true, reasonDetail: null, nextStep: null })
       continue
     }
-    return { code, fd }
+    return { code: answer.code, fd }
   }
   return null
 }
@@ -134,46 +130,55 @@ door function runOpenrouterConnect(mode: string): int uses files, screen, shell,
     }
   }
   authCodeListener.openBrowser(address)
+  let slot = signInResultSlot.provider("OpenRouter", "/auth/callback", null, true)
   while (true) {
-    const got = caught(listener, OPENROUTER_WAIT_MS)
+    const got = caught(slot, listener, OPENROUTER_WAIT_MS)
     if (got == null) {
       if (listener >= 0) {
-        network.close(listener)
+        signInResultSlot.finished(slot, listener)
       }
       return SignInFlow.asked().cancel ? 1 : SignInFlow.landed(openrouterConnectFailedReceipt("no authorization code arrived in 10 minutes"), false)
     }
     if (got.code == "") {
       if (listener >= 0) {
-        network.close(listener)
+        signInResultSlot.finished(slot, listener)
       }
       return SignInFlow.landed(openrouterConnectFailedReceipt("no authorization code found in the pasted value"), false)
     }
     SignInFlow.show([title, OPENROUTER_EXCHANGING_WORDS])
-    const exchanged = openrouterAccounts.exchangeOpenrouterCode(got.code, verifier)
+    const token = jobs.kept(spawn openrouterAccounts.exchangeOpenrouterCode(got.code, verifier))
+    slot = signInResultSlot.duringExchange(slot, listener, token)
+    const job: Job<openrouterAccounts.Exchanged> | null = jobs.taken(token)
+    if (job == null) {
+      signInResultSlot.complete(slot, listener, got.fd, { outcome: "late", saved: false })
+      return 1
+    }
+    const exchanged = (await job) catch (e: Fault) {
+      const why = `${e.what} at ${e.at}`
+      signInResultSlot.complete(slot, listener, got.fd, signInResultSlot.failureOf(why, false))
+      return SignInFlow.landed(openrouterConnectFailedReceipt(why), false)
+    }
     if (exchanged.error != "") {
       if (got.fd >= 0) {
-        authCodeListener.answer(got.fd, 200, `Sign-in failed: ${exchanged.error}. Return to the terminal.`)
+        signInResultSlot.settled(slot, got.fd, signInResultSlot.failureOf(exchanged.error, true))
         note = `a loopback code was refused (${exchanged.error}) \u{2014} still listening; the paste route also completes the sign-in`
         SignInFlow.show(connectLines(title, mode, note, address))
         continue
       }
       if (listener >= 0) {
-        network.close(listener)
+        signInResultSlot.finished(slot, listener)
       }
       return SignInFlow.landed(openrouterConnectFailedReceipt(exchanged.error), false)
     }
     const trouble = openrouterAccounts.writeMintedOpenrouterKey(exchanged.key, clock.now())
-    if (got.fd >= 0) {
-      authCodeListener.answer(got.fd, 200, trouble == "" ? "Signed in to OpenRouter. Return to the terminal." : "Sign-in was not saved. Return to the terminal.")
-    }
-    if (listener >= 0) {
-      network.close(listener)
-    }
+    const cancelled = SignInFlow.asked().cancel
+    const verdict: signInResultSlot.Verdict = trouble != "" ? { outcome: "unsaved" } : cancelled ? { outcome: "late", saved: true } : { outcome: "connected", accountLabel: "OAuth-minted key", planBadge: null, credentialsSaved: true }
+    signInResultSlot.complete(slot, listener, got.fd, verdict)
     if (trouble != "") {
       return SignInFlow.landed(openrouterConnectFailedReceipt(trouble), false)
     }
     signInLedger.recordSignIn("openrouter", "oauth")
-    if (SignInFlow.asked().cancel) {
+    if (cancelled) {
       return 0
     }
     return SignInFlow.landed(finishOpenrouterConnect("oauth", openrouterAccounts.OAUTH_KEY_LABEL), true)

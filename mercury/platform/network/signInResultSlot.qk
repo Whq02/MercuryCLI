@@ -331,3 +331,42 @@ function lingered(mut s: Slot, fd: int) uses network, clock, random {
     handle(s, taken, false)
   }
 }
+
+function provider(name: string, path: string, state: string | null, keyExchange: bool): Slot uses files, shell {
+  return open({ roadKind: "sign-in", look: signInPageLook.signInPageLook(), providerName: name, keyExchange, callbackPath: path, checksState: state != null, expectedState: state })
+}
+
+function finished(mut s: Slot, listener: int) uses network, clock, random {
+  if (listener >= 0) {
+    end(s)
+    lingered(s, listener)
+    network.close(listener)
+  }
+}
+
+function complete(mut s: Slot, listener: int, fd: int, verdict: Verdict) uses network, clock, random {
+  if (fd >= 0) {
+    settled(s, fd, verdict)
+  }
+  finished(s, listener)
+}
+
+function failureOf(message: string, stillWaiting: bool): Verdict {
+  return { outcome: "exchange-failed", failure: { message, code: null, httpStatus: null, deadline: false }, stillWaiting }
+}
+
+door function duringExchange(given: Slot, listener: int, token: int): Slot uses network, clock, random {
+  let s = given
+  while (listener >= 0 && !jobs.ended(token)) {
+    let fd = -1
+    try {
+      fd = network.accept(listener, ACCEPT_GLANCE_MS)
+    } catch (e: network.TimedOut) {
+      continue
+    } catch (e: network.Closed) {
+      return s
+    }
+    handle(s, fd, true)
+  }
+  return s
+}

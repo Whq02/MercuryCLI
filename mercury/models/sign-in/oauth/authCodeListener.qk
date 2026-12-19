@@ -31,7 +31,7 @@ function openBrowser(url: string): bool uses files, shell {
   return hostBrowser.openBrowser(url)
 }
 
-function waitForAuthorization(listener: int, state: string, path: string, limitMs: int, provider: string, pasting: bool): Caught | null uses screen, network, clock, files, shell {
+function waitForAuthorization(mut slot: signInResultSlot.Slot, listener: int, state: string, limitMs: int, provider: string, pasting: bool): Caught | null uses screen, network, clock, files, shell, random {
   const until = clock.now() + limitMs
   const carded = SignInFlow.inScreen()
   let typing = pasting && !carded
@@ -79,30 +79,16 @@ function waitForAuthorization(listener: int, state: string, path: string, limitM
       SignInFlow.say("The sign-in listener closed. Sign-in unchanged.")
       return null
     }
-    const target = asked(fd)
-    const mark = target.indexOf("?")
-    if (mark < 0 || target.slice(0, mark) != path) {
-      answer(fd, 404, "Not found.")
+    const answer = signInResultSlot.handle(slot, fd, false)
+    if (answer.kind == "served") {
       continue
     }
-    const fields = query(target.slice(mark + 1, target.length))
-    const said = fields.get("state")
-    if (said != null && said != state) {
-      answer(fd, 400, "This reply is not for the sign-in Quicksilver is waiting for.")
-      continue
-    }
-    const refused = fields.get("error")
-    if (refused != null) {
-      answer(fd, 200, `${provider} did not authorize Quicksilver. Return to the terminal.`)
-      SignInFlow.say(`${provider} refused the sign-in: ${visible(refused)}. Sign-in unchanged.`)
+    if (answer.kind == "refused") {
+      signInResultSlot.refusedPage(slot, fd, answer.word, answer.query, { stillWaiting: false, reasonDetail: null, nextStep: null })
+      SignInFlow.say(`${provider} refused the sign-in: ${visible(answer.word)}. Sign-in unchanged.`)
       return null
     }
-    const code = fields.get("code")
-    if (said == null || code == null || !plain(code)) {
-      answer(fd, 400, "This reply holds no code Quicksilver can use.")
-      continue
-    }
-    return { fd: fd, code: code, state: said, manual: false }
+    return { fd, code: answer.code, state, manual: false }
   }
 }
 
