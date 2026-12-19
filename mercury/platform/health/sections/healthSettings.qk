@@ -13,8 +13,30 @@ function settingsChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("kills", "Killed tools", "tools/kit/capabilityGate.ts"),
     { id: "rule-tools", label: "Permission rules", run: () => ruleTools() },
     { id: "wards", label: "Content wards", run: () => contentWards() },
-    healthReport.waitsFor("memory-lifecycle", "Memory lifecycle", "sessions/mneme/mnemeLifecycle.ts"),
+    { id: "memory-lifecycle", label: "Memory lifecycle", run: () => memoryLifecycle() },
   ]
+}
+
+function memoryLifecycle(): healthReport.CheckResult uses files, shell, clock {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (!mnemePaths.isMnemeEnabled() || dir == null) {
+    return { status: "off", evidence: "memory is off (memory.enabled is false in settings) \u{2014} nothing saved or recalled this session" }
+  }
+  const st = mnemeMaintenance.mnemeStatus()
+  const unread = mnemeUnread.mnemeUnreadSentence([dir], null)
+  if (unread != null) {
+    return { status: "warn", evidence: unread }
+  }
+  const last = st.lastConsolidatedAt
+  const evidence = [
+    `memory: ${st.entryCount} current \u{b7} ${st.buffered + st.pendingConsuming} recent \u{b7} ${st.historyCount} history \u{b7} ${st.topicCount} topics`,
+    st.running ? "maintenance running" : st.due ? `maintenance DUE (${st.dueReason ?? ""})` : "maintenance idle",
+    last != null && last != "" ? `last ${last.slice(0, 16)}` : "never consolidated",
+  ].join(" \u{b7} ")
+  if (st.degraded.length > 0) {
+    return { status: "warn", evidence, detail: st.degraded.join(" \u{b7} "), fix: "Run maintenance from /memory (the maintenance row) \u{2014} it reaps dead locks and recovers stranded observations." }
+  }
+  return { status: "ok", evidence }
 }
 
 function ruleTools(): healthReport.CheckResult uses files, shell, clock, random, screen, secrets {
