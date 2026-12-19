@@ -192,7 +192,7 @@ function decidePowerShellPermission(command: string, given: json.Value, effectiv
   const uploadReason = commandContent.credentialUploadReason(trimmed)
   const deferredReason = uploadReason ?? destructiveCommandWarning.getDestructiveCommandWarning(trimmed)
   let slot: permissions.PermissionResult | null = deferredReason == null ? null : safetyAsk(deferredReason)
-  const credWrite = shellProtectedPaths.shellCredentialWritePath(trimmed, true, effectiveCwd)
+  const credWrite = shellProtectedPaths.shellCredentialWritePath(floor)
   if (credWrite != null) {
     const refusal = filesystem.credentialStoreWriteRefusal(credWrite, effectiveCwd, context, trimmed)
     if (refusal != null) {

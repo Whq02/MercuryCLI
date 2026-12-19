@@ -11,8 +11,8 @@ function mercurySecretRefusal(named: string, secret: string): string {
   return `Using ${named} is refused: ${secret} holds Mercury's own credentials; use the product's sign-in and account surfaces instead.`
 }
 
-function shellCredentialWritePath(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
-  const written = credentialWrite.readCredentialWrite(command, powershell, cwd)
+function shellCredentialWritePath(floor: storeHomes.ShellFloor): string | null uses files, shell, clock, random, screen {
+  const written = credentialWrite.readCredentialWrite(floor.read.text, floor.read.dialect == "powershell", floor.cwd, floor.walk)
   return written == null ? null : written.split(reading.UNREAD_PART).join(UNREAD_SHOWN)
 }
 

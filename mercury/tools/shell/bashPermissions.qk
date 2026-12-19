@@ -557,7 +557,7 @@ function decideBashPermission(input: BashInput, context: permissions.ToolPermiss
     const message = shellProtectedPaths.mercurySecretRefusal(secretRead, "it")
     return { behavior: "deny", message, decisionReason: { type: "other", reason: message } }
   }
-  const protectedWrite = shellProtectedPaths.shellCredentialWritePath(command, false, cwd)
+  const protectedWrite = shellProtectedPaths.shellCredentialWritePath(floor)
   if (protectedWrite != null) {
     const denied = rooted ? astDenyCheck(input, context, astRoot) : earlyExitDenyCheck(input, context)
     if (denied != null) {

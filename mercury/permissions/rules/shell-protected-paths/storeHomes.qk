@@ -31,10 +31,10 @@ function floorsWorld(cwd: string): reading.ReadWorld uses files, shell {
   return { cwd: cwd.split("\\").join("/"), home, homesRoot: paths.dirname("posix", home), ownNames: [], user: currentUser(), uid, windows: commandForms.readWorldUsesWindowsForms(), folderOf: null, returnsTo: null }
 }
 
-type ShellFloor = { cwd: string, read: reading.CommandReading }
+type ShellFloor = { cwd: string, read: reading.CommandReading, walk: shellWalk.WalkState[] }
 
 function shellFloor(command: string, dialect: reading.ShellDialect, cwd: string): ShellFloor uses files, shell, random {
-  return { cwd, read: commandAnalysis.readCommand(command, dialect, floorsWorld(cwd)) }
+  return { cwd, read: commandAnalysis.readCommand(command, dialect, floorsWorld(cwd)), walk: shellWalk.commandWalk(command, dialect == "powershell", cwd) }
 }
 
 function readForFloors(command: string, powershell: bool, cwd: string, returnsTo: string | null, folderOf: ((word: string) => string | null uses files, shell) | null): reading.CommandReading uses files, shell, random {

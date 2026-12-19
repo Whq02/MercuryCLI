@@ -186,7 +186,18 @@ function redirectWords(redirect: reading.Redirect): string[] {
   return redirect.op == "<" ? ["<", "", redirect.target] : []
 }
 
-function walkShellCommands(command: string, powershell: bool, visitor: (state: WalkState) => string | null uses files, shell, clock, random, screen, cwd: string): string | null uses files, shell, clock, random, screen {
+function walkShellCommands(states: WalkState[], visitor: (state: WalkState) => string | null uses files, shell, clock, random, screen): string | null uses files, shell, clock, random, screen {
+  for (const state of states) {
+    const hit = visitor(state)
+    if (hit != null) {
+      return hit
+    }
+  }
+  return null
+}
+
+function commandWalk(command: string, powershell: bool, cwd: string): WalkState[] uses files, shell, random {
+  let states: WalkState[] = []
   let pending: Pending[] = [{ text: command, cwd, powershell }]
   while (pending.length > 0) {
     const popped = pending[pending.length - 1]
@@ -225,10 +236,7 @@ function walkShellCommands(command: string, powershell: bool, visitor: (state: W
           const argv = shellWords.unwrapCommand(words)
           here = updateTrackedCwd(argv, here)
           const end = shellWords.unwrapCommand(simple.argv).length
-          const hit = visitor({ argv, end, commands: [{ argv, end }], cwd: here, text: currentText, powershell: popped.powershell })
-          if (hit != null) {
-            return hit
-          }
+          states.push({ argv, end, commands: [{ argv, end }], cwd: here, text: currentText, powershell: popped.powershell })
         }
       }
     }
@@ -245,10 +253,7 @@ function walkShellCommands(command: string, powershell: bool, visitor: (state: W
       for (const entry of commands) {
         const argv = entry.argv
         here = updateTrackedCwd(argv, here)
-        const hit = visitor({ argv, end: entry.end, commands, cwd: here, text: currentText, powershell: popped.powershell })
-        if (hit != null) {
-          return hit
-        }
+        states.push({ argv, end: entry.end, commands, cwd: here, text: currentText, powershell: popped.powershell })
         const name = shellWords.verb(argv.length > 0 ? argv[0] : "")
         if (regex.test(SHELL_NAMES, name)) {
           let flag = -1
@@ -276,5 +281,5 @@ function walkShellCommands(command: string, powershell: bool, visitor: (state: W
       }
     }
   }
-  return null
+  return states
 }

@@ -135,8 +135,8 @@ function withinMercuryRecords(word: string, cwd: string, homes: string[]): bool 
   return shellWordPaths.protectedPathForms(word, cwd).some(form => homes.some(home => form == home || form.startsWith(`${home}/`)))
 }
 
-function namedSelfProtectionReason(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
-  return shellWalk.walkShellCommands(command, powershell, (state: shellWalk.WalkState): string | null => {
+function namedSelfProtectionReason(walk: shellWalk.WalkState[]): string | null uses files, shell, clock, random, screen {
+  return shellWalk.walkShellCommands(walk, (state: shellWalk.WalkState): string | null => {
     if (state.powershell) {
       for (const call of regex.all(PS_NET_RUNTIME_WRITER, state.text)) {
         const path = groupOf(state.text, call, 2) ?? ""
@@ -170,7 +170,7 @@ function namedSelfProtectionReason(command: string, powershell: bool, cwd: strin
       }
     }
     return null
-  }, cwd)
+  })
 }
 
 function feedsKill(read: reading.ShellRead, at: int, simple: reading.ReadCommand): bool {
@@ -373,7 +373,7 @@ function readSelfProtection(floor: storeHomes.ShellFloor): string | null uses fi
   const command = read.text
   const powershell = read.dialect == "powershell"
   const cwd = floor.cwd
-  const named = namedSelfProtectionReason(command, powershell, cwd)
+  const named = namedSelfProtectionReason(floor.walk)
   if (named != null) {
     return named
   }
