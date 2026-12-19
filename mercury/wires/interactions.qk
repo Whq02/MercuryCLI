@@ -3,6 +3,7 @@ type Step = { kind: string, at: int, id: string, name: string, seal: string, sea
 type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, asked: int, promptTokens: int }
 
 function body(r: dialog.Request): string {
+  const responseMedia = r.responseMedia ?? []
   const native = (r.deferral ?? "") == "gemini-native"
   let deferredNames: string[] = []
   for (const tool of r.tools) {
@@ -55,11 +56,7 @@ function body(r: dialog.Request): string {
             continue
           }
           userItem(out, open, gap, linked)
-          out.push(part.media.startsWith("image/") ? "{\"type\":\"image\",\"mime_type\":" : "{\"type\":\"document\",\"mime_type\":")
-          json.quote(part.media, out)
-          out.push(",\"data\":")
-          json.quote(part.data, out)
-          out.push("}")
+          inlineMedia(part.media, part.data, out)
         case "document":
           const documentUri = part.uri ?? ""
           if (documentUri != "") {
@@ -95,8 +92,27 @@ function body(r: dialog.Request): string {
             json.quote(name, out)
           }
           out.push(",\"result\":")
-          json.quote(part.text, out)
+          const pictures = resultPictures(part.images ?? [], part.blocks ?? [])
+          const nested = pictures.filter(picture => responseMedia.includes(picture.media))
+          if (nested.length == 0) {
+            json.quote(part.text, out)
+          } else {
+            out.push('[{"type":"text","text":')
+            json.quote(part.text, out)
+            out.push("}")
+            for (const picture of nested) {
+              out.push(",")
+              inlineMedia(picture.media, picture.data, out)
+            }
+            out.push("]")
+          }
           out.push(part.failed ? ",\"is_error\":true}" : "}")
+          for (const picture of pictures) {
+            if (!responseMedia.includes(picture.media)) {
+              userItem(out, open, gap, linked)
+              inlineMedia(picture.media, picture.data, out)
+            }
+          }
       }
     }
   }
@@ -152,6 +168,27 @@ function body(r: dialog.Request): string {
   }
   out.push(`,"generation_config":{${config.join(",")}}}`)
   return out.join("")
+}
+
+function inlineMedia(media: string, data: string, mut out: string[]) {
+  out.push(media.startsWith("image/") ? "{\"type\":\"image\",\"mime_type\":" : "{\"type\":\"document\",\"mime_type\":")
+  json.quote(media, out)
+  out.push(",\"data\":")
+  json.quote(data, out)
+  out.push("}")
+}
+
+function resultPictures(images: dialog.Picture[], blocks: dialog.Block[]): dialog.Picture[] {
+  if (images.length > 0 || blocks.length == 0) {
+    return images
+  }
+  let pictures: dialog.Picture[] = []
+  for (const block of blocks) {
+    if (block.kind == "image") {
+      pictures.push({ media: block.media, data: block.data })
+    }
+  }
+  return pictures
 }
 
 function declared(tool: dialog.Tool, sorted: bool): string {

@@ -91,6 +91,7 @@ type CacheMarker = { turn: int, part: int, cacheControl: CacheControl }
 type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null }
 
 type Request = {
+  responseMedia?: string[],
   model: string,
   systemPrompt: string[],
   history: Turn[],
