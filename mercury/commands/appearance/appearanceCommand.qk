@@ -96,7 +96,7 @@ function heading(text: string, t: mercuryTokens.Tokens): string {
   return color.bold(text, t.textSecondary)
 }
 
-function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
   const t = useMercuryTokens.tokens()
   const accent = sessionAccentState.getSessionAccent().accent
   const reduced = heldMotionOverride() ?? state.motion.reducedMotionSetting
@@ -112,7 +112,11 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
   rows.push("")
   rows.push(heading("MOTION", t))
   rows.push(`  ${color.paint(reduced ? "reduced" : "full", t.textPrimary)}${color.paint(note != "" ? ` \u{2014} ${note}` : " \u{2014} m toggles \u{b7} reduced keeps progress visible without decorative animation", t.textMuted)}`)
-  return { rows: rows.map(row => wrap.clip(row, geometry.inner, "\u{2026}")), subtitle: "theme \u{b7} accent \u{b7} motion" }
+  const ground = filesystem.cwd()
+  const trimmed = ground.endsWith("/") || ground.endsWith("\\") ? ground.slice(0, ground.length - 1) : ground
+  const dir = trimmed.slice(max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1)
+  const center: widgetsComponents.Center = { view: VIEW, subtitle: "theme \u{b7} accent \u{b7} motion", footer: dir != "" ? dir : ground, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+  return { rows: widgetsComponents.CommandCenter(center, rows.map(row => wrap.clip(row, max(1, geometry.width - 4), "\u{2026}")), geometry.width, geometry.rowBudget, false, t) }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
@@ -187,7 +191,7 @@ function call(args: string): processSlashCommand.Answer uses files, shell, scree
   noteMotion("")
   overrideMotion(null)
   holdSyntaxOff(viewFlag("syntaxOff"))
-  if (!chat.popup(settingsPopup.request(VIEW, "", "", 0, 0))) {
+  if (!chat.popup(settingsPopup.inputCard(VIEW))) {
     chat.note("/appearance opens in the chat screen.")
   }
   return "done"
