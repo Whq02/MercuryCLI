@@ -52,7 +52,7 @@ function hopInto(record: string) uses files, shell, screen, network, clock, rand
 }
 
 function seatWaitTick() uses files, shell, screen, network, clock, random, secrets {
-  const flips = bornSession.seatWaitFlips()
+  const flips = bornSession.firstBirthPending()
   const born = bornSession.seatWaitLanded()
   if (born == null) {
     return
@@ -102,13 +102,7 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
     },
     "new" => {
       if (focusedConnector.hasFocusedSession()) {
-        const born = bornSession.bornSessionOrWait({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
-        if (born.ok) {
-          chat.hopTo(daemonConnector.recordPathOf(born.sessionId))
-          chat.hopDue(HOP)
-        } else if (!born.waiting) {
-          couldNotStart(born.reason)
-        }
+        bornSession.startBirth({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
       } else {
         processState.switchSession(uuid.randomUUID())
         chat.hopTo(transcriptsPaths.begin() ?? "")

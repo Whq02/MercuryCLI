@@ -905,11 +905,7 @@ function newSession(mut b: Board, now: int) uses files, shell, network, clock, r
   }
   noteControl(b, "board:new-session", { state: "pending", reason: "starting a session\u{2026}" })
   paint(b, now)
-  const split = splitFrameStands()
-  const launched = launchControls.newSession(filesCwd.getCwd(""), split)
-  if (launched != null) {
-    birthLanded(b, launched, split, now)
-  }
+  launchControls.newSession(filesCwd.getCwd(""))
 }
 
 function birthLanded(mut b: Board, launched: launchControls.Launched, split: bool, now: int) uses files, shell, network, clock, random, screen, secrets {

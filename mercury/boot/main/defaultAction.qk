@@ -272,7 +272,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     } else {
       const asked: bornSession.BirthRequest = { workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }
       if (interactive) {
-        bornSession.startFirstBirth(asked)
+        bornSession.startBirth(asked, true)
       } else {
         const born = bornSession.bornSession(asked)
         if (!born.ok) {
