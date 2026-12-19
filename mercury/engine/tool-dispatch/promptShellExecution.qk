@@ -72,14 +72,31 @@ function failedOutput(text: string): string {
   return trimmed == "" ? "" : `stderr:\n${trimmed}`
 }
 
-function runPromptShellCommand(command: string, use: tool.Use, n: int): string | null uses files, shell, screen, network, clock, random, secrets fails MalformedCommand {
+function runPromptShellCommand(command: string, t: tool.Tool, use: tool.Use, n: int, granted: string[]): string | null uses files, shell, screen, network, clock, random, secrets fails MalformedCommand {
   const trimmed = command.trim()
   if (trimmed == "") {
     return null
   }
-  let input: Map<string, json.Value> = new Map()
-  input.set("command", trimmed)
-  const result = BashTool.guarded({ kind: "map", map: input }, { ...use, id: `${use.id}-${n}` })
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("command", jsonvalue.text(trimmed))
+  const input: json.Value = { kind: "map", map: fields }
+  const sessionId = processState.getSessionId()
+  const context = permissionDoor.toolPermissionContext()
+  const judgement = guards.judgeToolCall(guards.guardKeysOf(sessionId, use.seat == "" ? null : use.seat), { tool: t.name, input, callId: uuid.randomUUID(), seat: use.seat, history: use.history, offeredTools: use.offered, operatorAllows: permissionSetup.exactOperatorAllows(context), asksAnswerable: runtimePosture.canAnswerAsks() && context.shouldAvoidPermissionPrompts != true })
+  if (judgement.refused) {
+    fail MalformedCommand { message: prompts.promptShellPermission(trimmed, judgement.reason) }
+  }
+  for (const note of judgement.notes) {
+    guards.noted(use.seat == "" ? sessionId : use.seat, note)
+  }
+  const ran: tool.Use = { ...use, id: `${use.id}-${n}` }
+  const permission = toolExecution.permissionGranting(t, input, ran, granted)
+  if (permission.behavior != "allow") {
+    fail MalformedCommand { message: prompts.promptShellPermission(trimmed, permission.message != "" ? permission.message : "permission denied") }
+  }
+  const result = t.call(input, ran) catch (e: tools.Refused) {
+    fail MalformedCommand { message: prompts.promptShellFailed(trimmed, failedOutput(e.why)) }
+  }
   if (result.kind != "result") {
     return null
   }
@@ -89,15 +106,16 @@ function runPromptShellCommand(command: string, use: tool.Use, n: int): string |
   return result.text
 }
 
-function executeShellCommandsInPrompt(text: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails MalformedCommand {
+function executeShellCommandsInPrompt(text: string, use: tool.Use, granted: string[], shellChoice: string | null): string uses files, shell, screen, network, clock, random, secrets fails MalformedCommand {
   const matches = findShellMatches(text)
   if (matches.length == 0) {
     return text
   }
+  const t = shellChoice == "powershell" && shellTools.isPowerShellToolEnabled() ? PowerShellTool.TOOL : BashTool.TOOL
   let outputs: Output[] = []
   let n = 0
   for (const match of matches) {
-    const ran = runPromptShellCommand(match.command, use, n)
+    const ran = runPromptShellCommand(match.command, t, use, n, granted)
     outputs.push({ text: ran ?? "", ran: ran != null })
     n += 1
   }

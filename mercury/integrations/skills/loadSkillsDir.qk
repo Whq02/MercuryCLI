@@ -711,6 +711,10 @@ function userFacingName(skill: Skill): string {
   return shown != null && shown != "" ? shown : skill.name
 }
 
+function skillSelfAuth(): bool uses files, shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SKILL_SELF_AUTH"))
+}
+
 function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails promptShellExecution.MalformedCommand | bundledSkills.NotYet {
   if (skill.loadedFrom == "extension") {
     return extensionCommands.extensionPrompt(skill, args, use)
@@ -725,7 +729,7 @@ function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string 
   }
   content = content.split("${MERCURY_SESSION_ID}").join(processState.getSessionId())
   if (skill.loadedFrom != "mcp") {
-    content = promptShellExecution.executeShellCommandsInPrompt(content, use)
+    content = promptShellExecution.executeShellCommandsInPrompt(content, use, skillSelfAuth() ? skill.allowedTools : [], skill.shell)
   }
   return content
 }

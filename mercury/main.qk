@@ -203,7 +203,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
       return 1
     }
   }
-  const refused = settingsFlags.takeSettingsFlags(parsed.given)
+  const refused = settingsFlags.takeSettingsFlags(commandLine.merged(parsed.given, commandLine.parse(rootOptions.OPTIONS, [], parsed.unknown).given))
   if (refused != null) {
     screen.error(refused.message)
     return refused.code

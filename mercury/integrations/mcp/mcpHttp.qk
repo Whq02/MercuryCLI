@@ -1,4 +1,6 @@
 const HELPER_TIMEOUT_MS = 10000
+const REQUEST_TIMEOUT_MS = 60000
+const METHOD = regex.compile("\"method\"\\s*:\\s*\"([^\"\\\\]+)\"", "")
 
 failure NotYet { asked: string }
 
@@ -144,7 +146,25 @@ function header(s: network.Stream, name: string): string {
   return ""
 }
 
-function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+function jsonRpcMethodOf(body: string): string {
+  const head = body.slice(0, 2048)
+  const found = regex.find(METHOD, head, 0)
+  if (found != null) {
+    return regex.group(found, head, 1) ?? ""
+  }
+  const parsed = json.parse(body) catch {
+    return ""
+  }
+  const first = parsed != null && parsed.kind == "list" ? parsed.list[0] ?? null : parsed
+  return wirecore.text(first, "method")
+}
+
+function mcpRequestBudgetMs(body: string, limitMs: int): int {
+  return jsonRpcMethodOf(body) == "tools/call" ? limitMs : min(limitMs, REQUEST_TIMEOUT_MS)
+}
+
+function exchange(conn: mcpClient.Conn, message: string, id: string, given: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+  const limitMs = mcpRequestBudgetMs(message, given)
   if (proxied(conn.config)) {
     return viaProxy(conn, message, id, limitMs, seat)
   }

@@ -138,7 +138,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdate(base, { type: "addRules", behavior: "allow", destination: "session", rules: allowedTools.map(rule => permissionRuleParser.permissionRuleValueFromString(rule)) }, "unnamed"))
   const use: tool.Use = { id: "audit", seat: "", allowed: chatting.allowed, target: chatting.target, model: chatting.selector, offered: [], history: [] }
   try {
-    const text = promptShellExecution.executeShellCommandsInPrompt(parsed.content, use) catch (e: promptShellExecution.MalformedCommand) {
+    const text = promptShellExecution.executeShellCommandsInPrompt(parsed.content, use, [], null) catch (e: promptShellExecution.MalformedCommand) {
       chatting.status = 1
       return processSlashCommand.failed(command.name, args, `Error: ${e.message}`, chatting)
     }
