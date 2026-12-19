@@ -143,7 +143,7 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
     if (live) {
       hookEvents.emitHookStarted(hookId, name, event)
     }
-    let started: commandRunner.Started = { child: -1, end: null, startedAt, deadline: startedAt, timeoutMs: 0 }
+    let started: commandRunner.Started = { child: -1, end: null, startedAt, deadline: startedAt, timeoutMs: 0, carried: "" }
     let done: hookAnswer.HookOutcome | null = null
     const kind = hookSchema.hookKindOf(match.entry)
     if (!live) {
@@ -161,7 +161,7 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       const end = crewmateRunner.runCrewmateHook(run)
       done = outcomeOf(match, hookId, name, event, end.durationMs, modelEndToState(event, name, end, timeoutMs, blocks), blocks)
     } else {
-      const run: commandRunner.CommandHookRun = { command: match.entry.run ?? "", shell: match.entry.shell ?? "bash", name, event, index, payloadJson: prepared.payloadJson, timeoutMs: clockOf(match.entry, prepared.options.budgetMs), source: match.source, cwd: prepared.options.scope.cwd }
+      const run: commandRunner.CommandHookRun = { command: match.entry.run ?? "", shell: match.entry.shell ?? "bash", name, event, index, payloadJson: prepared.payloadJson, timeoutMs: clockOf(match.entry, prepared.options.budgetMs), source: match.source, cwd: prepared.options.scope.cwd != "" ? prepared.options.scope.cwd : filesCwd.getCwd(prepared.options.scope.crewmateId) }
       if (match.entry.background || match.entry.wake) {
         background.startBackgroundHook({ id: match.id, name, event, source: match.source, wake: match.entry.wake, run, sessionId: prepared.options.scope.sessionId, startedAt })
         done = { id: match.id, name, event, source: match.source, durationMs: 0, state: hookAnswer.backgroundState() }

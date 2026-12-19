@@ -29,7 +29,11 @@ function begun(worktreePath: string, command: string, limitMs: int, logPath: str
 }
 
 function ended(started: commandRunner.Started, command: string, logPath: string, seat: string | null): foldContracts.FoldVerification uses files, shell, clock, screen fails foldContracts.Stopped {
-  const end = waited(started, seat)
+  const end = waited(started, seat) catch (e: foldContracts.Stopped) {
+    commandRunner.dropCarried(started.carried)
+    fail e
+  }
+  commandRunner.dropCarried(started.carried)
   const said = [tailOf(logPath), end.stderr.trimEnd()].filter(part => part != "").join("\n")
   if (end.kind == "ended") {
     const detail = end.ending.detail

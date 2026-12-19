@@ -2412,6 +2412,7 @@ function mcpServerNotFound(server: string, available: string): string { return `
 function mcpServerNotConnectedWords(server: string): string { return `Server "${server}" is not connected` }
 function mcpServerNoResources(server: string): string { return `Server "${server}" does not support resources` }
 function mcpNotConnected(name: string): string { return `MCP server "${name}" is not connected` }
+function mcpExtensionSwitchedOff(extension: string, server: string): string { return `The extension ${extension} is switched off in this session, so ${server} was not started and nothing was run; it works again once ${extension} is turned on in /extensions.` }
 function mcpConnectTimeout(name: string, transport: string, label: string): string { return `MCP server "${name}" (${transport}) did not answer in ${label} — retry from /mcp` }
 function mcpOversizedMessageWords(tool: string, serverName: string, limit: string): string { return `MCP tool "${tool}" on server "${serverName}": the server sent one message over ${limit}, the stdio message limit, and the connection was dropped before this call's answer could be read; inspect the effect before retrying — MERCURY_MCP_STDIO_MESSAGE_MB raises the limit.` }
 function mcpToolTimedOut(tool: string, serverName: string, limit: string): string { return `MCP tool "${tool}" on server "${serverName}" timed out after ${limit}` }
