@@ -12,6 +12,7 @@ type Live = {
   began: int,
   mode: SpinnerMode,
   received: int,
+  thinking: int,
   grewAt: int,
   first: int,
   outputTokens: int,
@@ -36,7 +37,7 @@ type Live = {
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, smoothed: 0.0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null, prompt: -1, tip: "" }
+  return { busy: false, began: 0, mode: "requesting", received: 0, thinking: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, smoothed: 0.0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null, prompt: -1, tip: "" }
 }
 
 function start(at: int): Live {
@@ -90,7 +91,6 @@ function finished(mut l: Live, result: dialog.Part) {
 function handle(mut l: Live, e: dialog.Event, now: int) {
   if (l.first == 0 && (e.kind == "thinking" || e.kind == "text" || e.kind == "arguments")) {
     l.first = now
-    l.sampledAt = now
   }
   if (e.kind == "thinking" || e.kind == "text" || e.kind == "arguments") {
     l.grewAt = now
@@ -101,15 +101,6 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
   }
   if (usage != null && usage.input > 0) {
     l.prompt = usage.input
-  }
-  if (now - l.sampledAt >= RATE_WINDOW_MS && l.sampledAt > 0) {
-    const chars: float = l.received - l.sampled
-    const seconds: float = now - l.sampledAt
-    const perToken: float = LIVE_CHARS_PER_TOKEN
-    l.smoothed = l.smoothed * 0.6 + chars / perToken / (seconds / 1000.0) * 0.4
-    l.rate = Math.round(l.smoothed)
-    l.sampledAt = now
-    l.sampled = l.received
   }
   if (e.kind == "thinking" || e.kind == "text" || e.kind == "call_start") {
     l.retry = null
@@ -149,6 +140,39 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
       l.round += 1
       l.spentTokens = l.outputTokens
   }
+}
+
+function sampled(mut l: Live, active: bool, now: int) {
+  const chars = l.received - l.thinking
+  if (!active || chars < l.sampled || l.sampledAt == 0) {
+    l.sampledAt = active && chars >= l.sampled ? now : 0
+    l.sampled = chars
+    l.smoothed = 0.0
+    l.rate = 0
+    return
+  }
+  const dtMs = now - l.sampledAt
+  if (dtMs >= RATE_WINDOW_MS) {
+    const grown: float = chars - l.sampled
+    const seconds: float = dtMs
+    const perToken: float = LIVE_CHARS_PER_TOKEN
+    l.smoothed = l.smoothed * 0.6 + grown / perToken / (seconds / 1000.0) * 0.4
+    l.sampledAt = now
+    l.sampled = chars
+  }
+  l.rate = Math.round(l.smoothed)
+}
+
+function mirroredFacts(mut l: Live, facts: seatLive.LiveTurnFactsV1, now: int) {
+  const thinking = max(0, facts.thinkingChars)
+  const chars = max(0, facts.replyChars) + thinking
+  if (chars > l.received) {
+    l.grewAt = now
+  }
+  l.received = chars
+  l.thinking = thinking
+  l.outputTokens = facts.wireOutputTokens ?? 0
+  l.first = facts.firstByteAtMs ?? 0
 }
 
 function drained(mut l: Live, text: string, at: int) {

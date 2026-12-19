@@ -67,7 +67,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       chat.seated(facts.effective, facts.effort ?? "", daemonConnector.permissionMode(id))
       chosen = chat.shownPermissionMode()
       const live = daemonConnector.sessionLive(id)
-      if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, now)) {
+      if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, daemonConnector.turnFacts(id), now)) {
         daemonConnector.interrupt(id, now)
       }
       useAuthWallHold.observed(daemonConnector.records(id))
@@ -102,7 +102,7 @@ function send(words: string, pastes: Map<int, configSchema.PastedContent>): conn
   const id = focusedConnector.focusedSessionId()
   const receipt = focusedConnector.sendWords(words, { pastedContents: pastes }, clock.now())
   const live = daemonConnector.sessionLive(id)
-  chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? clock.now(), daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, clock.now())
+  chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? clock.now(), daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, daemonConnector.turnFacts(id), clock.now())
   return receipt
 }
 

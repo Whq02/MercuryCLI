@@ -58,7 +58,8 @@ function liveCounterPhaseOf(mode: streamToScreen.SpinnerMode): string {
 }
 
 function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
-  const estimate = max(0, l.received) / LIVE_CHARS_PER_TOKEN
+  const thinking = max(0, l.thinking)
+  const estimate = max(0, l.received - thinking) / LIVE_CHARS_PER_TOKEN + thinking / LIVE_CHARS_PER_TOKEN
   const wire = l.outputTokens
   const exact = wire > 0 && wire >= estimate
   const total = exact ? wire : estimate

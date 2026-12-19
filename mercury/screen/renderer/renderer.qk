@@ -7,6 +7,11 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
     return
   }
   s.state.now = now
+  if (s.state.busy) {
+    let live = s.state.live
+    streamToScreen.sampled(live, !s.state.motion.reducedMotion && live.retry == null && (live.mode == "responding" || live.mode == "tool-input"), now)
+    s.state.live = live
+  }
   critterSleep.observe(s.state.busy, now)
   useBlink.observe(s.state.pointer.focused, now)
   s.state.composer = composer.parked(composerEffortNotice.useComposerEffortNotice(s.state.composer, s.state.effort, now), now)

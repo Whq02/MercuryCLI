@@ -822,7 +822,7 @@ door function relay(event: dialog.Event): bool uses screen, clock, files, shell 
   return true
 }
 
-door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, now: int): bool uses screen, clock, files, shell {
+door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, facts: seatLive.LiveTurnFactsV1, now: int): bool uses screen, clock, files, shell {
   if (app == null) {
     return false
   }
@@ -838,6 +838,7 @@ door function mirrored(history: dialog.Turn[], tail: string, busy: bool, started
       }
     }
     live.mode = tail == "" ? "thinking" : "responding"
+    streamToScreen.mirroredFacts(live, facts, now)
     let starts: int[] = []
     for (const id of tools) {
       const at = live.running.indexOf(id)
@@ -1249,7 +1250,7 @@ door function began(line: string, typed: bool, woke: bool, now: int) {
       app.state.sent.push(line)
     }
     const held = app.state.live
-    app.state.live = woke && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, outputTokens: held.outputTokens, spentTokens: held.outputTokens, tip: held.tip } : streamToScreen.start(now)
+    app.state.live = woke && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, thinking: held.thinking, outputTokens: held.outputTokens, spentTokens: held.outputTokens, tip: held.tip } : streamToScreen.start(now)
     app.state.status = ""
     app.state.busy = true
     app.stopping = false
