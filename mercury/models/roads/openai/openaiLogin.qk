@@ -37,10 +37,10 @@ function openaiConnectFailedReceipt(why: string, device: bool): string {
   return device ? `OpenAI device connect failed: ${why}` : `OpenAI connect failed: ${why}. Retry from /logins (OpenAI: ChatGPT subscription or API key, the subscription arm; press d while waiting to use a device code).`
 }
 
-door function settle(fd: int, exchanged: openaiAccounts.Exchanged, device: bool): int uses files, screen, shell, network, clock, secrets {
+function settle(mut slot: signInResultSlot.Slot, listener: int, fd: int, exchanged: openaiAccounts.Exchanged, device: bool): int uses files, screen, shell, network, clock, secrets, random {
   const tokens = exchanged.tokens
   if (tokens == null) {
-    authCodeListener.answer(fd, 200, `Sign-in failed: ${exchanged.error}. Return to the terminal.`)
+    signInResultSlot.complete(slot, listener, fd, signInResultSlot.failureOf(exchanged.error, false))
     return SignInFlow.landed(openaiConnectFailedReceipt(exchanged.error, device), false)
   }
   const trouble = openaiAccounts.store(tokens, clock.now())
@@ -53,11 +53,12 @@ door function settle(fd: int, exchanged: openaiAccounts.Exchanged, device: bool)
     }
   }
   if (trouble != "") {
-    authCodeListener.answer(fd, 200, "Sign-in was not saved. Return to the terminal.")
+    signInResultSlot.complete(slot, listener, fd, { outcome: "unsaved" })
     return SignInFlow.landed(openaiConnectFailedReceipt(trouble, device), false)
   }
   const who = tokens.email == "" ? openaiAccounts.label(tokens.planType) : tokens.email
-  authCodeListener.answer(fd, 200, `Signed in to OpenAI as ${who}. Return to the terminal.`)
+  const verdict: signInResultSlot.Verdict = !device && SignInFlow.asked().cancel ? { outcome: "late", saved: true } : { outcome: "connected", accountLabel: who, planBadge: tokens.email != "" && tokens.planType != "" ? tokens.planType : null, credentialsSaved: true }
+  signInResultSlot.complete(slot, listener, fd, verdict)
   return SignInFlow.landed(finishOpenaiSubscriptionConnect(tokens), true)
 }
 
@@ -80,18 +81,29 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     SignInFlow.say("or paste the redirected URL here and press Enter. Quicksilver waits 10 minutes; quicksilver login openai --device uses a device code instead.")
   }
   authCodeListener.openBrowser(authorizeUrl)
-  const got = authCodeListener.waitForAuthorization(listener.fd, state, "/auth/callback", WAIT, "OpenAI", true)
-  if (listener.fd >= 0) {
-    network.close(listener.fd)
-  }
+  let slot = signInResultSlot.provider("OpenAI", "/auth/callback", state, false)
+  const got = authCodeListener.waitForAuthorization(slot, listener.fd, state, WAIT, "OpenAI", true)
   if (got == null) {
+    signInResultSlot.finished(slot, listener.fd)
     return 1
   }
   if (!SignInFlow.show([OPENAI_CONNECT_TITLE, OPENAI_EXCHANGING_WORDS])) {
     SignInFlow.say(OPENAI_EXCHANGING_WORDS)
   }
   SignInFlow.waited("exchanging", "", authorizeUrl, 0, "")
-  return settle(got.fd, openaiAccounts.exchangeAuthorizationCode(got.code, verifier, openaiAccounts.OPENAI_OAUTH_REDIRECT_URI), false)
+  const token = jobs.kept(spawn openaiAccounts.exchangeAuthorizationCode(got.code, verifier, openaiAccounts.OPENAI_OAUTH_REDIRECT_URI))
+  slot = signInResultSlot.duringExchange(slot, listener.fd, token)
+  const job: Job<openaiAccounts.Exchanged> | null = jobs.taken(token)
+  if (job == null) {
+    signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "late", saved: false })
+    return 1
+  }
+  const exchanged = (await job) catch (e: Fault) {
+    const why = `${e.what} at ${e.at}`
+    signInResultSlot.complete(slot, listener.fd, got.fd, signInResultSlot.failureOf(why, false))
+    return SignInFlow.landed(openaiConnectFailedReceipt(why, false), false)
+  }
+  return settle(slot, listener.fd, got.fd, exchanged, false)
 }
 
 function classifyOpenaiDevicePoll(status: int, code: string): string {
@@ -106,7 +118,7 @@ function classifyOpenaiDevicePoll(status: int, code: string): string {
   return "failed"
 }
 
-door function runOpenaiDeviceLogin(): int uses files, screen, shell, network, clock, secrets {
+door function runOpenaiDeviceLogin(): int uses files, screen, shell, network, clock, secrets, random {
   const base = openaiAccounts.openaiIssuerBase()
   const accountsBase = `${base}/api/accounts`
   const headers: Map<string, string> = { "content-type": "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
@@ -166,6 +178,7 @@ door function runOpenaiDeviceLogin(): int uses files, screen, shell, network, cl
     if (code == "" || verifier == "") {
       continue
     }
-    return settle(-1, openaiAccounts.exchangeAuthorizationCode(code, verifier, `${base}/deviceauth/callback`), true)
+    let slot = signInResultSlot.provider("OpenAI", "/auth/callback", null, false)
+    return settle(slot, -1, -1, openaiAccounts.exchangeAuthorizationCode(code, verifier, `${base}/deviceauth/callback`), true)
   }
 }

@@ -1,9 +1,6 @@
 const WAIT = 600000
 const SCOPE_REFUSAL = "This token does not include the Claude subscription scope (user:inference). Sign in with a Claude subscription, or store an Anthropic API key with quicksilver login anthropic."
 
-function unsaved(): signInPage.SignInPageResponse {
-  return signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: "Anthropic", outcome: "unsaved" })
-}
 
 door function signIn(): int uses files, screen, shell, network, random, clock, secrets {
   const verifier = crypto.generateCodeVerifier()
@@ -28,9 +25,10 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   }
   anthropicLoginModel.waitingFrom(clock.now())
   anthropicLoginModel.browserOpened(authCodeListener.openBrowser(autoUrl))
-  const got = authCodeListener.waitForAuthorization(listener.fd, state, "/callback", WAIT, "Anthropic", true)
-  network.close(listener.fd)
+  let slot = signInResultSlot.provider("Anthropic", "/callback", state, false)
+  const got = authCodeListener.waitForAuthorization(slot, listener.fd, state, WAIT, "Anthropic", true)
   if (got == null) {
+    signInResultSlot.finished(slot, listener.fd)
     return 1
   }
   let tokens: oauthShapesTypes.OAuthTokens = { accessToken: "", refreshToken: "", expiresAt: 0, scopes: [], subscriptionType: "", rateLimitTier: "", email: "", accountUuid: "" }
@@ -49,29 +47,29 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     }
   } catch (e: oauthClient.ExchangeFailed) {
     const why = e.why.endsWith(".") ? e.why : `${e.why}.`
-    authCodeListener.answerPage(got.fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: "Anthropic", outcome: "exchange-failed", reasonDetail: e.why }))
+    signInResultSlot.complete(slot, listener.fd, got.fd, signInResultSlot.failureOf(e.why, false))
     SignInFlow.say(SignInFlow.inScreen() ? anthropicLoginModel.exchangeFailureMessage(e.why) : `Sign-in failed: ${why} Sign-in unchanged.`)
     return 1
   }
   if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes)) {
-    authCodeListener.answerPage(got.fd, unsaved())
+    signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
     SignInFlow.say(SCOPE_REFUSAL)
     return 1
   }
   try {
     if (!oauthLifecycle.saveOAuthTokensIfNeeded(tokens)) {
-      authCodeListener.answerPage(got.fd, unsaved())
+      signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
       SignInFlow.say("Sign-in failed: Anthropic sent no refresh token, so the sign-in could not last. Sign-in unchanged.")
       return 1
     }
     oauthLifecycle.preferKey(false)
     signin.unselect("anthropic")
   } catch (e: secrets.Exposed) {
-    authCodeListener.answerPage(got.fd, unsaved())
+    signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
     SignInFlow.say("The sign-in store is not private.")
     return 1
   } catch (e: secrets.Denied) {
-    authCodeListener.answerPage(got.fd, unsaved())
+    signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
     SignInFlow.say("Cannot update the sign-in store.")
     return 1
   }
@@ -85,7 +83,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   signInLedger.recordSignIn("anthropic", "oauth")
   const who = tokens.email == "" ? "" : ` as ${tokens.email}`
   const plan = tokens.subscriptionType == "" ? "Claude subscription" : `Claude ${tokens.subscriptionType} subscription`
-  authCodeListener.answerPage(got.fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: "Anthropic", outcome: "connected", accountLabel: tokens.email != "" ? tokens.email : null, planBadge: tokens.subscriptionType != "" ? tokens.subscriptionType : null, credentialsSaved: true }))
+  signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "connected", accountLabel: tokens.email != "" ? tokens.email : null, planBadge: tokens.subscriptionType != "" ? tokens.subscriptionType : null, credentialsSaved: true })
   const shadow = credentialsAuth.loginShadowWarning()
   const receipt = loginReceipt.loginSuccessReceipt(tokens.email)
   SignInFlow.anthropicLanded(tokens.email, shadow ?? "")
