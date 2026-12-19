@@ -117,7 +117,15 @@ const PROBE_SCRIPT =
     const p = path.join(root, 'config.json')
     const old = fs.existsSync(p) ? read(p) : {}
     const { imageModel, videoModel } = value.config
-    publish(path.join(root, 'catalog.json'), value.catalogue)
+    if (value.catalogue) {
+      const shipped = read(path.join(dir, 'catalog.json'))
+      const models = new Set(shipped.models.map(item => item.id))
+      const files = new Set(shipped.files.map(item => item.path))
+      publish(path.join(root, 'catalog.json'), {
+        models: value.catalogue.models.filter(item => !models.has(item.id)),
+        files: value.catalogue.files.filter(item => !files.has(item.path)),
+      })
+    }
     publish(p, { ...old, imageModel, videoModel })
     publish(path.join(root, 'host.json'), {
       installed: value.runtime.installed,
@@ -188,7 +196,7 @@ const PROBE_SCRIPT =
     process.env.MEDIA_ROOT = root
     const client = path.join(dir, 'remote-client.js')
     process.argv[1] = client
-    await __mercuryImport(pathToFileURL(client).href)
+    await import(pathToFileURL(client).href)
     return
   }
   try {
@@ -229,7 +237,7 @@ const PROBE_SCRIPT =
         args[1] &&
         !/^https?:/.test(args[1])
       ) {
-        const { RemoteMediaClient } = await __mercuryImport(
+        const { RemoteMediaClient } = await import(
           pathToFileURL(path.join(dir, 'remote-client.js')).href,
         )
         const client = new RemoteMediaClient(root, file)
