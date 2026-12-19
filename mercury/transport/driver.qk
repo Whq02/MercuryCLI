@@ -52,6 +52,7 @@ type Stream = {
   duowire: duowire.Stream,
   cursor: cursorTurn.Turn | null,
   dump: wireDumpReader.WireReader | null,
+  rejection?: wireDumpReader.Rejected,
   again: Again | null,
   replay: { at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int } | null,
   retryHistory?: ((payload: string, fault: dialog.Fault) => Replay | null),
@@ -292,6 +293,9 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
   s.tally = streamCutForensics.opened(clock.now(), payload.bytes().length)
   s.dump = wireDumpReader.openReader(target, r, local ? target.path : at.path, body, clock.now())
+  if (target.wire == "responses" && r.relayCall == null) {
+    s.rejection = wireDumpReader.rejection(body, at, headers)
+  }
   if (target.wire == "duowire") {
     let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
     if (!socket.done) {
@@ -492,6 +496,9 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   if (landed) {
     s.head = true
     s.headers = p.headers
+    if (p.code >= 200 && p.code < 300) {
+      s.rejection = null
+    }
     s.tally.headersAtMs = clock.now()
     let tapped = s.dump
     if (tapped != null) {
@@ -602,6 +609,10 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   }
   const follow = s.follow
   const body = follow == null ? parts.join("") : compatRefusalText.withoutSentSecrets(parts.join(""), follow.secrets)
+  const request = s.rejection
+  if (request != null) {
+    s.rejection = { ...request, response: body }
+  }
   let tapped = s.dump
   if (tapped != null) {
     wireDumpReader.takeWhole(tapped, body)
@@ -609,13 +620,11 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   }
   const said = wirefault.said(body)
   const worded: dialog.Fault = { kind: fault.kind, message: said == "" ? fault.message : `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status, wire: wirefault.sdkMessage(fault.status ?? 0, body), headers: first.headers, body: body }
-  if (s.target.wire == "responses" && fault.status == 429) {
-    return responses.usageLimit(body, first.headers) ?? worded
+  if (s.target.wire == "responses") {
+    const mapped = wirefault.openai(worded, body)
+    return fault.status == 429 ? responses.usageLimit(body, first.headers) ?? mapped : mapped
   }
-  if (s.target.wire == "responses" && s.target.family == "openai") {
-    return wirefault.openai(worded, body)
-  }
-  return s.target.wire == "completions" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
+  return s.target.wire == "completions" || s.target.family == "gemini" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
 }
 
 function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random {
