@@ -156,7 +156,10 @@ type Fault = {
   failover?: string,
   forensics?: string,
   error?: string,
+  busy?: BusySpent,
 }
+
+type BusySpent = { waits: int, busyMs: int }
 
 type Ending = { reason: string, detail: string, refused: bool, unknown: string[], said: bool, settled: bool }
 
