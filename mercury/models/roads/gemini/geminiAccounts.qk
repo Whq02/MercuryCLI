@@ -129,7 +129,7 @@ door function keepPair(access: string, refresh: string, tokens: Tokens): string 
     secrets.set(access, tokens.accessToken)
     if (tokens.refreshToken != "") {
       secrets.set(refresh, tokens.refreshToken)
-    } else if (secrets.get(refresh) != null) {
+    } else if (secrets.marked(refresh)) {
       secrets.remove(refresh)
     }
   } catch (e: secrets.Exposed) {
@@ -143,7 +143,7 @@ door function keepPair(access: string, refresh: string, tokens: Tokens): string 
 door function dropSecrets(names: string[]) uses secrets {
   try {
     for (const name of names) {
-      if (secrets.get(name) != null) {
+      if (secrets.marked(name)) {
         secrets.remove(name)
       }
     }
@@ -163,7 +163,7 @@ door function keepClientSecret(secret: string): string uses secrets {
   try {
     if (secret != "") {
       secrets.set(CLIENT_SECRET, secret)
-    } else if (secrets.get(CLIENT_SECRET) != null) {
+    } else if (secrets.marked(CLIENT_SECRET)) {
       secrets.remove(CLIENT_SECRET)
     }
   } catch (e: secrets.Exposed) {

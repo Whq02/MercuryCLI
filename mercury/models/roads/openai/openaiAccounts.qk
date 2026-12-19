@@ -12,7 +12,6 @@ const ACCESS = "chatgpt-subscription"
 const REFRESH = "chatgpt-subscription-refresh"
 const ID = "chatgpt-subscription-id"
 const PREFERS_KEY = "openai-prefers-key"
-const PREFERRED = "api-key-preferred"
 
 type OpenaiStoredTokens = { idToken: string, accessToken: string, refreshToken: string, accountId: string, planType: string, email: string, accessTokenExpiresAtMs: int }
 
@@ -170,8 +169,8 @@ door function store(tokens: OpenaiStoredTokens, now: int): string uses files, sh
 
 door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
   if (on) {
-    secrets.set(PREFERS_KEY, PREFERRED)
-  } else if (secrets.get(PREFERS_KEY) != null) {
+    secrets.mark(PREFERS_KEY)
+  } else if (secrets.marked(PREFERS_KEY)) {
     secrets.remove(PREFERS_KEY)
   }
 }
@@ -186,7 +185,7 @@ door function subscriptionConnected(): bool uses secrets {
 
 door function preferred(): bool uses secrets {
   try {
-    return secrets.get(PREFERS_KEY) != null
+    return secrets.marked(PREFERS_KEY)
   } catch {
     return false
   }
@@ -194,7 +193,7 @@ door function preferred(): bool uses secrets {
 
 door function subscribed(): bool uses secrets {
   try {
-    return secrets.env("OPENAI_API_KEY") == null && secrets.get(ACCESS) != null && secrets.get(REFRESH) != null && !(secrets.get(PREFERS_KEY) != null && secrets.get("openai") != null)
+    return secrets.env("OPENAI_API_KEY") == null && secrets.get(ACCESS) != null && secrets.get(REFRESH) != null && !(secrets.marked(PREFERS_KEY) && secrets.get("openai") != null)
   } catch {
     return false
   }
@@ -281,7 +280,7 @@ function currentSubscriptionTokens(now: int): string uses files, shell, network,
 
 door function disconnectOpenaiSubscription() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, ID, PREFERS_KEY]) {
-    if (secrets.get(name) != null) {
+    if (secrets.marked(name)) {
       secrets.remove(name)
     }
   }

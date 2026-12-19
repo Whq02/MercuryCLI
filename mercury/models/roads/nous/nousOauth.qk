@@ -12,7 +12,6 @@ const AUTH_FILE_NAME = "nous-auth.json"
 const ACCESS = "nous-signin"
 const REFRESH = "nous-signin-refresh"
 const PREFERS_KEY = "nous-prefers-key"
-const PREFERRED = "api-key-preferred"
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
 
 type NousTokens = { accessToken: string, refreshToken: string, expiresAtMs?: int, scope?: string, inferenceBase?: string, accountId?: string }
@@ -84,7 +83,7 @@ function writeAuth(file: AuthFile): bool uses files, shell {
 door function row(): Row uses secrets {
   try {
     const held = secrets.get(ACCESS) != null
-    return { env: (secrets.env("NOUS_API_KEY") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, saved: secrets.get("nous") != null, keyPreferred: secrets.get(PREFERS_KEY) != null }
+    return { env: (secrets.env("NOUS_API_KEY") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, saved: secrets.get("nous") != null, keyPreferred: secrets.marked(PREFERS_KEY) }
   } catch {
     return { env: false, held: false, refreshable: false, saved: false, keyPreferred: false }
   }
@@ -125,7 +124,7 @@ function nousSigninIdentity(): string uses files, shell, secrets {
 door function preferStoredKey(): bool uses secrets {
   try {
     if (secrets.get(ACCESS) != null) {
-      secrets.set(PREFERS_KEY, PREFERRED)
+      secrets.mark(PREFERS_KEY)
     }
   } catch {
     return false
@@ -149,7 +148,7 @@ door function writeNousTokens(tokens: NousTokens): string uses files, shell, sec
   refreshedAt = 0
   refreshTrouble = ""
   try {
-    if (secrets.get(PREFERS_KEY) != null) {
+    if (secrets.marked(PREFERS_KEY)) {
       secrets.remove(PREFERS_KEY)
     }
   } catch (e: secrets.Exposed) {
@@ -162,7 +161,7 @@ door function writeNousTokens(tokens: NousTokens): string uses files, shell, sec
 
 door function clearStoredNousSignin() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, PREFERS_KEY]) {
-    if (secrets.get(name) != null) {
+    if (secrets.marked(name)) {
       secrets.remove(name)
     }
   }

@@ -60,7 +60,7 @@ door function keepSignInToken(token: string | null): string uses secrets {
   try {
     if (token != null) {
       secrets.set(SIGN_IN_SECRET, token ?? "")
-    } else if (secrets.get(SIGN_IN_SECRET) != null) {
+    } else if (secrets.marked(SIGN_IN_SECRET)) {
       secrets.remove(SIGN_IN_SECRET)
     }
   } catch (e: secrets.Exposed) {
