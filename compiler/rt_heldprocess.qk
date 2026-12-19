@@ -398,7 +398,7 @@ function signal(h: int, pid: int, name: int): int {
 }
 
 function asked(h: int): int {
-  store(rt_screen.state(h) + 64, 0)
+  store(rt_screen.state(h) + rt_screen.WATCHING, 0)
   const number = rt_screen.heard(h)
   return number == 15 ? literal("TERM") : number == 2 ? literal("INT") : number == 1 ? literal("HUP") : number == 21 ? literal("BREAK") : 0
 }
