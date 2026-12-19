@@ -125,7 +125,7 @@ function close(mut c: Connection) uses network {
 function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events.Stream, wire: int[]): int[] uses network {
   let data: int[] = []
   if (wire.length == 0) {
-    httpwire.finish(r)
+    data = httpwire.finish(r)
   } else {
     data = httpwire.feed(r, wire)
   }

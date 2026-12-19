@@ -469,12 +469,7 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
   if (content == null) {
     return []
   }
-  if (content.kind == 21) {
-    httpwire.finish(r)
-    quit(c, 0, r.done ? "" : "closed", r.done ? "" : `invalid HTTP response: ${r.error}`, until - network.now())
-    return []
-  }
-  let data = httpwire.feed(r, content.data)
+  let data = content.kind == 21 ? httpwire.finish(r) : httpwire.feed(r, content.data)
   c.status = r.status
   c.sse = r.sse
   if (r.error != "") {
