@@ -293,7 +293,7 @@ function scanFile(file: TranscriptFile): CachedFile uses files, shell, screen, c
 
 function readUsageHistory(days: int | null, project: string | null): UsageHistoryReport uses files, shell, screen, clock, random, secrets {
   const now = clock.now()
-  const since = days == null ? 0 : (now / DAY_MS) * DAY_MS - (days - 1) * DAY_MS
+  const since = days == null ? 0 : max(0, now / DAY_MS - (days - 1)) * DAY_MS
   let warnings: string[] = []
   const root = transcriptsPaths.getProjectsDir()
   const cached = readStore()
