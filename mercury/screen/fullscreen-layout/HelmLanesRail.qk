@@ -212,7 +212,6 @@ function cursorRowOf(state: AppStateStore.AppState): helmFocus.HelmRow | null {
 
 function lanesInput(state: AppStateStore.AppState, width: int, height: int, merged: bool, tok: mercuryTokens.Tokens): helmLanesModelTypes.LanesInput uses files, shell {
   const held = heldLanes()
-  const phone = catch phoneGlance.readPhoneGlance()
   let glance: helmLanesModelTypes.GlanceReads | null = null
   if (merged) {
     const usage = HelmVitalsRail.sourceUsage(state)
@@ -246,7 +245,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     filesFolder: state.folder,
     missionCondition: held.mission,
     wakeGlance: held.wakeGlance,
-    phone: phone.ok ? phone.value.reach : null,
+    phone: phoneGlance.current(),
     glance,
     nowMs: state.now,
     tok,
@@ -257,6 +256,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
 function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn uses files, shell {
   const tok = useMercuryTokens.tokens()
   const model = helmLanesModel.buildLanesModel(lanesInput(state, width, height, !state.chrome.vitals, tok))
+  phoneGlance.onRail(model.sections.some(section => section.key == "phone"))
   const cursor = helmFocus.selectedSig(state.helm, "lanes")
   let published: helmFocus.HelmRow[] = []
   let out: string[] = []

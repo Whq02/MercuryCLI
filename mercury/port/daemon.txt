@@ -173,7 +173,7 @@ src/daemon/phone-door/usage.ts -> mercury/daemon/phone-door/phoneUsage.qk
 src/daemon/phone-door/sound.ts -> mercury/daemon/phone-door/sound.qk
 src/daemon/phone-door/hold.ts -> mercury/daemon/phone-door/hold.qk
 src/daemon/phone-door/keeper.ts -> mercury/daemon/phone-door/keeper.qk
-src/daemon/phone-door/otherEnd.ts -> mercury/daemon/phone-door/otherEnd.qk (NotYet inside: the Windows half)
+src/daemon/phone-door/otherEnd.ts -> mercury/daemon/phone-door/otherEnd.qk (Windows TCP table; peerProcess.ran bounds process reads at 3000 ms)
 src/daemon/phone-door/fence.ts -> mercury/daemon/phone-door/doorFence.qk
 src/daemon/phone-door/away/state.ts -> mercury/daemon/phone-door/away/phoneState.qk
 src/daemon/phone-door/away/reach.ts -> mercury/daemon/phone-door/away/reach.qk

@@ -9,7 +9,7 @@ src/screen/cockpit-gauges/contextUsageLive.ts -> mercury/screen/cockpit-gauges/c
 src/screen/cockpit-gauges/ctxForecast.ts -> mercury/screen/cockpit-gauges/ctxForecast.qk
 src/screen/cockpit-gauges/helmLanesModel.ts -> mercury/screen/cockpit-gauges/helmLanesModel.qk
 src/screen/cockpit-gauges/helmVitalsModel.ts -> mercury/screen/cockpit-gauges/helmVitalsModel.qk (the windows' labels are padded to the longest so every bar starts in one column, where today's leaves them ragged; the account text comes in on the usage)
-src/screen/cockpit-gauges/phoneGlance.ts -> mercury/screen/cockpit-gauges/phoneGlance.qk (NotYet inside)
+src/screen/cockpit-gauges/phoneGlance.ts -> mercury/screen/cockpit-gauges/phoneGlance.qk (keeper reads in the background; the rail uses the last fresh reach)
 src/screen/cockpit-gauges/quota.ts -> mercury/screen/cockpit-gauges/quota.qk (formatClock takes the zone and now)
 src/screen/cockpit/commandPopup.ts -> mercury/screen/cockpit/commandPopup.qk
 src/screen/cockpit/crewView.ts -> mercury/screen/cockpit/crewView.qk

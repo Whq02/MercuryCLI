@@ -126,6 +126,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   follow()
   index()
   pullRequests()
+  phoneGlance.followPhoneGlance()
   modelDoors()
   useChatCloudSeatAsk.started()
   suggest()

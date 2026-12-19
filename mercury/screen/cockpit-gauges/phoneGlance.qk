@@ -1,5 +1,87 @@
-failure NotYet { asked: string }
+let shown: phoneDoorGlance.PhoneReach | null = null
+let visible = true
 
-function readPhoneGlance(): phoneDoorGlance.PhoneGlance fails NotYet {
-  fail NotYet { asked: "the phone door's glance from its keeper" }
+door function current(): phoneDoorGlance.PhoneReach | null {
+  return shown
+}
+
+door function onRail(inView: bool) {
+  visible = shown == null || inView
+}
+
+door function wanted(): bool {
+  return visible
+}
+
+door function paint(next: phoneDoorGlance.PhoneReach | null): bool {
+  if (shown == next) return false
+  shown = next
+  if (next == null) visible = true
+  return true
+}
+
+failure Unchanged {}
+
+function readPhoneGlance(): phoneDoorGlance.PhoneGlance | null uses files, shell, network, clock fails Unchanged {
+  let request = phoneCommand.doorAsk("act")
+  request.set("name", jsonvalue.text("serve-glance"))
+  const answer = controlSocket.daemonControlRpc(request, { timeoutMs: 3000 })
+  if (!answer.ok) {
+    if (["EUNKNOWN", "ENOTSUP", "EREFUSED"].includes(answer.code)) return null
+    fail Unchanged {}
+  }
+  if (wirecore.text(answer.fields.get("door") ?? null, "state") == "closed") return null
+  const result = answer.fields.get("result") ?? null
+  const at = wirecore.number(result, "at")
+  if (at < 0) return null
+  const reach = wirecore.text(result, "reach")
+  if (reach == "ready" || reach == "off" || reach == "consent" || reach == "unreachable") return { at, reach }
+  return null
+}
+
+function source(path: string): string uses files {
+  const stat = files.stat(path) catch {
+    return ""
+  }
+  const keeper = handshake.lastDaemonHandshake()
+  return `${stat.size}:${stat.modified}:${keeper?.state ?? "absent"}:${keeper?.daemon?.pid ?? 0}`
+}
+
+function following(): int uses files, shell, network, clock, screen {
+  const folder = record.familyDoorFolder()
+  const path = record.doorRecordPath(folder)
+  let last = ""
+  let due = 0
+  while (chat.alive()) {
+    const stamp = source(path)
+    const now = clock.now()
+    if (stamp != last || (wanted() && now >= due)) {
+      last = stamp
+      due = now + phoneDoorGlance.PHONE_GLANCE_MS
+      if (stamp == "" || !record.agreedOn(folder)) {
+        if (paint(null)) chat.repaint(now)
+      } else if (wanted()) {
+        const reading = catch readPhoneGlance()
+        const after = clock.now()
+        if (reading.ok && chat.alive() && wanted() && source(path) == stamp) {
+          const seen = reading.value
+          due = after + phoneDoorGlance.PHONE_GLANCE_MS
+          if (seen == null) {
+            if (paint(null)) chat.repaint(after)
+          } else if (after >= seen.at && after - seen.at < phoneDoorGlance.PHONE_GLANCE_MS) {
+            if (paint(seen.reach)) chat.repaint(after)
+            due = seen.at + phoneDoorGlance.PHONE_GLANCE_MS
+          }
+        }
+      }
+    }
+    clock.sleep(250)
+  }
+  return 0
+}
+
+door function followPhoneGlance() uses files, shell, network, clock, screen {
+  shown = null
+  visible = true
+  jobs.kept(spawn following())
 }
