@@ -53,3 +53,7 @@ function wordsOf(prompt: json.Value): string {
   }
   return words.join(" ")
 }
+
+function blocksOf(content: json.Value): json.Value[] {
+  return content != null && content.kind == "list" ? content.list : []
+}

@@ -90,7 +90,7 @@ function setMute(from: machine.Conn, op: string, chat: string, muted: bool) uses
     return
   }
   const id = numerals.hex(shash256.digest(op.bytes()))
-  const requests = phone.muteRequests?.list ?? []
+  const requests = wireSession.blocksOf(phone.muteRequests ?? null)
   const prior = requests.find(item => wirecore.text(item, "id") == id)
   if (prior != null && (wirecore.text(prior, "chat") != chat || (wirecore.at(prior, "muted")?.bool ?? false) != muted)) {
     machine.receipt(from.id, op, { kind: "map", map: { to: str("not_delivered"), words: str("This request already changed a notification setting.") } })

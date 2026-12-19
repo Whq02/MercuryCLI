@@ -41,7 +41,7 @@ function questionAnswer(shown: Map<string, json.Value>, given: Map<string, json.
     return refused(`an answer to a question carries answers, annotations and outcome, and it carries ${stranger}`)
   }
   let keys: string[] = []
-  for (const asked of shown.get("questions")?.list ?? []) {
+  for (const asked of wireSession.blocksOf(shown.get("questions") ?? null)) {
     const id = wirecore.at(asked, "id")
     keys.push(id != null && id.kind == "string" ? id.string : wirecore.text(asked, "question"))
   }
@@ -93,7 +93,7 @@ function answerFor(toolName: string, input: json.Value, suggestions: permissions
     if (stop != null && stop.kind == "bool" && stop.bool) fields.set("interrupt", { kind: "bool", bool: true })
     return fine(fields)
   }
-  const rules = wirecore.at(answer, "rules")?.list ?? []
+  const rules = wirecore.list(answer, "rules")
   const offered = suggestions.map(one => json.stringify(one))
   if (rules.some(rule => !offered.includes(json.stringify(rule)))) {
     return refused("an answer may carry only the rules the ask itself suggested")

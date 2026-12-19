@@ -99,7 +99,7 @@ function issuesOfPrompt(prompt: json.Value): string {
 
 function picturesOf(prompt: json.Value): phoneImages.PhoneBlock[] {
   let out: phoneImages.PhoneBlock[] = []
-  for (const block of wirecore.at(prompt, "content")?.list ?? []) {
+  for (const block of wirecore.list(prompt, "content")) {
     if (wirecore.text(block, "type") == "image") {
       out.push({ media_type: wirecore.text(block, "media_type"), data: wirecore.text(block, "data") })
     }
