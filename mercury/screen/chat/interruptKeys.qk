@@ -1,3 +1,5 @@
+const BACKGROUND_MOVED_WORDS = "Running in the background \u{2014} see /runs"
+
 function interruptTurnOf(mut state: AppStateStore.AppState) {
   const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length)
   if (line != null) {
@@ -30,4 +32,12 @@ function backgroundShellKey(key: keys.Key, system: string): bool {
   }
   const found = keysResolver.resolveKeyWithChordState(asked, ["Chat"], KeybindingProviderSetup.bindings(system), [])
   return found.type == "match" && found.action == "chat:backgroundShell"
+}
+
+function movedToBackgroundByOperator(result: json.Value | null): bool {
+  if (result == null) {
+    return false
+  }
+  const moved = wirecore.at(result, "backgroundedByUser")
+  return moved != null && moved.kind == "bool" && moved.bool
 }

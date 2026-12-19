@@ -287,7 +287,7 @@ src/engine/connector/localCommandRows.ts -> missing: a local command's echo and 
 src/engine/connector/midTurnText.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: textRowLanded and the committed text row; missing: withoutRetractedReplies)
 src/engine/connector/recordIdentity.ts -> not needed: the hosted transcript is read afresh from its record, no React identity to keep
 src/engine/connector/sessionFlip.ts -> missing: the session flip ring (the composer's flip to the last session of this project), with screen/composer/useComposerRawKeys
-src/engine/connector/shellRunning.ts -> mercury/screen/chat/interruptKeys.qk (folded: shellRunning; missing: the "run in background" hint after 100 s, and a hosted window's running call)
+src/engine/connector/shellRunning.ts -> mercury/screen/chat/interruptKeys.qk (folded: shellRunning, the moved-to-background words; missing: the "run in background" hint after 100 s, and a hosted window's running call)
 src/engine/connector/turnEnd.ts -> missing: waitForTurnEnd, with the rewind picker's wait on a running turn
 src/engine/connector/types.ts -> mercury/engine/connector/connectorTypes.qk
 src/engine/tasks/mainSessionTask.ts -> mercury/engine/connector/workRoster.qk (folded: the main-session agent type is left out of the roster)
