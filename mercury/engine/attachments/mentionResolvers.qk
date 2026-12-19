@@ -1,5 +1,11 @@
 const DIRECTORY_MENTION_ENTRIES = 1000
 
+const MENTION_READ_CEILING_MS = 10000
+
+const MENTION_NAP_MS = 2
+
+type Mentioned = { path: string, range: mentions.AtMentionedFileLines }
+
 function networkPath(path: string): bool {
   return path.startsWith("\\\\") || path.startsWith("//")
 }
@@ -48,14 +54,41 @@ function readMention(seat: string, path: string, range: mentions.AtMentionedFile
   return row == null ? [] : [row]
 }
 
-function processAtMentionedFiles(input: string, seat: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+door function readWithinCeiling(seat: string, wanted: Mentioned[]): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+  let tokens: int[] = []
+  for (const mention of wanted) {
+    tokens.push(jobs.kept(spawn readMention(seat, mention.path, mention.range)))
+  }
+  const until = clock.now() + MENTION_READ_CEILING_MS
+  while (tokens.some(token => !jobs.ended(token)) && clock.now() < until) {
+    clock.sleep(MENTION_NAP_MS)
+  }
   let out: contextCapsule.Raw[] = []
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (!jobs.ended(tokens[i])) {
+      jobs.cancel(tokens[i])
+      out.push(fileAttachments.mentionPastCeiling(seat, wanted[i].path, MENTION_READ_CEILING_MS / 1000))
+      continue
+    }
+    const job: Job<contextCapsule.Raw[]> | null = jobs.taken(tokens[i])
+    if (job != null) {
+      const rows = await job catch {
+        []
+      }
+      out = out.concat(rows)
+    }
+  }
+  return out
+}
+
+function processAtMentionedFiles(input: string, seat: string): contextCapsule.Raw[] uses files, shell, clock, random, screen, network, secrets {
+  let wanted: Mentioned[] = []
   for (const word of mentions.extractAtMentionedFiles(input)) {
     const range = mentions.parseAtMentionedFileLines(word)
     const path = filesPath.expandPath(range.filename, filesCwd.getCwd(seat))
     if (!networkPath(range.filename) && !networkPath(path)) {
-      out = out.concat(readMention(seat, path, range))
+      wanted.push({ path, range })
     }
   }
-  return out
+  return wanted.length == 0 ? [] : readWithinCeiling(seat, wanted)
 }

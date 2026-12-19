@@ -492,7 +492,11 @@ function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random, sc
         remaining.push(candidate)
         continue
       }
-      const found = imagePaste.tryReadImageFromPath(candidate, model)
+      const found = imagePaste.tryReadImageFromPath(candidate, model) catch (e) {
+        handled += 1
+        chat.imageFailed(e.message, clock.now())
+        continue
+      }
       if (found == null) {
         remaining.push(candidate)
         continue
@@ -514,8 +518,8 @@ function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random, sc
     chat.textPasted(wanted.text)
   } catch (e: imageResizer.ImageResizeError) {
     chat.imageFailed(e.message, clock.now())
-  } catch (e: imagePaste.NotYet) {
-    chat.imageFailed(`${e.asked} is not built yet`, clock.now())
+  } catch (e: imageProcessor.ProcessorFault) {
+    chat.imageFailed(e.message, clock.now())
   }
 }
 

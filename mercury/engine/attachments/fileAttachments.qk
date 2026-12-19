@@ -108,6 +108,11 @@ function mentionReadFailed(seat: string, filename: string, message: string): con
   return droppedUnread(seat, filename, prompts.mentionReadFailed(line), false)
 }
 
+function mentionPastCeiling(seat: string, filename: string, seconds: int): contextCapsule.Raw uses files, shell {
+  const reason = prompts.mentionPastCeiling(seconds)
+  return isImagePath(filename) ? droppedImage(seat, filename, reason) : droppedUnread(seat, filename, reason, true)
+}
+
 function mentionDeniedByRule(seat: string, filename: string, context: permissions.ToolPermissionContext): contextCapsule.Raw | null uses files, shell {
   const rule = filesystem.matchingRuleForInput(filename, context, "read", "deny")
   if (rule == null) {
