@@ -1,0 +1,53 @@
+const HALF = "#round16"
+const SINGLE = "#round32"
+const HALF_BITS = "#bits16"
+const SINGLE_BITS = "#bits32"
+const HALF_VALUE = "#value16"
+const SINGLE_VALUE = "#value32"
+
+function wider(left: int, right: int): int {
+  if (left == typekey.FLOAT || right == typekey.FLOAT) { return typekey.FLOAT }
+  return left == typekey.SINGLE || right == typekey.SINGLE ? typekey.SINGLE : typekey.HALF
+}
+
+function fit(mut t: schema.Tree, id: int, actual: int, expected: int): bool {
+  const want = typekey.base(t, expected)
+  if (!typekey.real(want) || !typekey.real(actual) && actual != typekey.INT) { return false }
+  if (want == actual || want == typekey.FLOAT && actual == typekey.INT) { return false }
+  if (want != typekey.FLOAT) {
+    const tok = t.nodes[id].tok
+    const old = ast.twin(t, id, t.nodes[id].kids)
+    const name = ast.add(t, tag.NAME, t.types[want], tok, t.emptyKids)
+    const call = ast.add(t, tag.CALL, "", tok, [name, old])
+    t.nodes[call].target = want == typekey.HALF ? HALF : SINGLE
+    t.nodes[call].ty = want
+    t.nodes[id] = t.nodes[call]
+  }
+  if (expected != want) { ast.convert(t, id, builtin.BOX) }
+  return true
+}
+
+function round(mut p: schema.Piece, ty: int) {
+  if (ty == typekey.HALF) {
+    ilist.call(p, "rt_native.narrowHalf", 1)
+    ilist.call(p, "rt_native.widenHalf", 1)
+  }
+  if (ty == typekey.SINGLE) {
+    ilist.call(p, "rt_native.narrow", 1)
+    ilist.call(p, "rt_native.widen", 1)
+  }
+}
+
+function cast(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const target = t.nodes[id].target
+  const value = t.nodes[id].kids[1]
+  emitexpr.value(t, b, p, value)
+  if (target == HALF || target == SINGLE) {
+    if (t.nodes[value].ty == typekey.INT && (t.nodes[value].m & 15) != builtin.WIDEN && (t.nodes[value].m & 15) != builtin.UNBOX_WIDE) { ilist.call(p, "rt_num.widen", 1) }
+    round(p, target == HALF ? typekey.HALF : typekey.SINGLE)
+  } else if (target == HALF_BITS || target == SINGLE_BITS) {
+    ilist.call(p, target == HALF_BITS ? "rt_native.narrowHalf" : "rt_native.narrow", 1)
+  } else {
+    ilist.call(p, target == HALF_VALUE ? "rt_native.widenHalf" : "rt_native.widen", 1)
+  }
+}

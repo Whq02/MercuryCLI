@@ -1,6 +1,6 @@
 function place(t: schema.Tree, b: schema.Table, id: int, expected: int): int {
   const actual = t.nodes[id].ty
-  if (typekey.absent(t, actual) && (expected == typekey.INT || expected == typekey.FLOAT || expected == typekey.STRING)) {
+  if (typekey.absent(t, actual) && (expected == typekey.INT || typekey.real(expected) || expected == typekey.STRING)) {
     return parsed(t, id)
   }
   const back = slot(t.types[actual], t.types[expected])

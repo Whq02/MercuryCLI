@@ -31,11 +31,14 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       const args = ast.tail(t, id, 1)
       if (args.length == 1) {
         const ty = expressions.infer(t, b, s, args[0], 0)
-        if (ty != typekey.FLOAT && ty != typekey.BOOL) { expressions.fit(t, b, args[0], ty, typekey.INT) }
+        if (!typekey.real(ty) && ty != typekey.BOOL) { expressions.fit(t, b, args[0], ty, typekey.INT) }
         t.nodes[id].target = builtin.STRING
         return typekey.STRING
       }
       return apply(t, b, s, id, name, [typekey.INT], builtin.STRING, typekey.STRING)
+    }
+    if ((name == syntax.HALF || name == syntax.SINGLE) && bindings.found(b, syntax.named(s.module, name)) < 0) {
+      return apply(t, b, s, id, name, [typekey.FLOAT], name == syntax.HALF ? precision.HALF : precision.SINGLE, name == syntax.HALF ? typekey.HALF : typekey.SINGLE)
     }
     if (name == "parseInt") {
       return whole(t, b, s, id, name)
@@ -106,6 +109,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     }
     if ((owner == "Math" || owner == "math") && (name == "floor" || name == "round" || name == "trunc" || name == "ceil")) {
       return apply(t, b, s, id, "Math." + name, [typekey.FLOAT], name == "floor" ? builtin.FLOOR : name == "round" ? builtin.ROUND : name == "ceil" ? builtin.CEIL : builtin.TRUNC, typekey.INT)
+    }
+    if ((owner == syntax.HALF || owner == syntax.SINGLE) && (name == "bits" || name == "of")) {
+      const ty = owner == syntax.HALF ? typekey.HALF : typekey.SINGLE
+      if (name == "bits") {
+        return apply(t, b, s, id, owner + ".bits", [ty], ty == typekey.HALF ? precision.HALF_BITS : precision.SINGLE_BITS, typekey.INT)
+      }
+      return apply(t, b, s, id, owner + ".of", [typekey.INT], ty == typekey.HALF ? precision.HALF_VALUE : precision.SINGLE_VALUE, ty)
     }
     if (owner == "float" && name == "bits") {
       return apply(t, b, s, id, "float.bits", [typekey.FLOAT], builtin.BITS, typekey.INT)
@@ -507,7 +517,7 @@ function written(t: schema.Tree, id: int, depth: int): bool {
 function bare(t: schema.Tree, id: int, depth: int): int {
   const kind = t.nodes[id].tag
   const ty = t.nodes[id].ty
-  if (kind == tag.STRING_LIT || ty == typekey.INT || ty == typekey.BOOL || ty == typekey.FLOAT) {
+  if (kind == tag.STRING_LIT || ty == typekey.INT || ty == typekey.BOOL || typekey.real(ty)) {
     return -1
   }
   if (kind == tag.CALL) {
@@ -768,7 +778,7 @@ function spelled(t: schema.Tree, ty: int, name: string, count: int): string {
     }
     return ""
   }
-  if (ty == typekey.INT || ty == typekey.FLOAT || ty == typekey.BOOL) {
+  if (ty == typekey.INT || typekey.real(ty) || ty == typekey.BOOL) {
     switch (name) {
       case "toString": return count == 0 ? "shown" : count == 1 && ty == typekey.INT ? "radix" : ""
       case "toFixed": return ty == typekey.BOOL ? "" : count == 1 ? (ty == typekey.INT ? "whole" : "fixed") : count == 0 ? (ty == typekey.INT ? "shown" : "rounded") : ""
@@ -824,7 +834,7 @@ function global(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       if (t.nodes[arg].tag == tag.ENTRY) {
         const list = t.nodes[arg].kids[0]
         const ty = expressions.infer(t, b, s, list, 0)
-        const real = t.forms[ty] == typekey.LIST && typekey.element(t, ty) == typekey.FLOAT
+        const real = t.forms[ty] == typekey.LIST && typekey.real(typekey.element(t, ty))
         value = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, (name == "max" ? "most" : "least") + (real ? "Real" : ""), tok, [ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)]), list])
       }
       folded = folded < 0 ? value : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, name, tok, [ast.add(t, tag.NAME, "math", tok, t.emptyKids)]), folded, value])
@@ -869,7 +879,7 @@ function missing(t: schema.Tree, receiver: int, name: string, ty: int): string {
     case typekey.MAP:
       return `${head}: call get, set, has, delete, keys or values`
   }
-  if (ty == typekey.INT || ty == typekey.FLOAT || ty == typekey.BOOL) {
+  if (ty == typekey.INT || typekey.real(ty) || ty == typekey.BOOL) {
     return name == "toFixed" || name == "toPrecision" ? `${head}: write String(${r}), or build the digits from Math.round(${r} * 10) for one place` : `${head}: a ${t.types[ty]} has no methods, so use an operator or pass ${r} to a function`
   }
   return `${head}: pass ${r} to a function instead, as in ${name}(${r})`
@@ -1098,7 +1108,7 @@ function nan(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   apply(t, b, s, id, name, [0], builtin.NAN, typekey.BOOL)
   for (const arg of ast.tail(t, id, 1)) {
     const said = t.nodes[arg].ty
-    if (typekey.base(t, said) != typekey.INT && typekey.base(t, said) != typekey.FLOAT) {
+    if (typekey.base(t, said) != typekey.INT && !typekey.real(typekey.base(t, said))) {
       diag.reject(t, b, arg, `give ${name} an int or a float, not ${t.types[said]}`)
     }
   }

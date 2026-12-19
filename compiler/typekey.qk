@@ -5,6 +5,8 @@ const STRING = 4
 const NONE = 5
 const VOID = 6
 const SHOWN = 7
+const HALF = 8
+const SINGLE = 9
 const LIST = -1
 const MAP = -2
 const OPTIONAL = -3
@@ -17,7 +19,7 @@ const OMITTED = "?"
 type Signature = { params: int[], result: int, doors: string[], failures: int[] }
 
 function open(mut t: schema.Tree) {
-  for (const name of ["", syntax.INT, syntax.FLOAT, syntax.BOOL, syntax.STRING, syntax.NONE, syntax.VOID, layout.SHOWN]) {
+  for (const name of ["", syntax.INT, syntax.FLOAT, syntax.BOOL, syntax.STRING, syntax.NONE, syntax.VOID, layout.SHOWN, syntax.HALF, syntax.SINGLE]) {
     const made = t.types.length
     t.types.push(name)
     t.typeIds.set(name, made)
@@ -29,7 +31,7 @@ function open(mut t: schema.Tree) {
     t.nulls.push(made)
     t.unions.push(false)
   }
-  for (let i = 0; i <= SHOWN; i += 1) {
+  for (let i = 0; i <= SINGLE; i += 1) {
     if (i != NONE) {
       t.nulls[i] = add(t, syntax.optional(t.types[i]), i == 0 ? NAMED : OPTIONAL, i == 0 ? -1 : i, -1, -1)
     }
@@ -154,8 +156,12 @@ function callable(mut t: schema.Tree, b: schema.Table, sig: Signature): int {
   return id(t, b, syntax.callable({ params: params, result: t.types[sig.result], doors: sig.doors, failures: failed }))
 }
 
+function real(x: int): bool {
+  return x == FLOAT || x == HALF || x == SINGLE
+}
+
 function scalar(x: int): bool {
-  return x == INT || x == BOOL || x == FLOAT
+  return x == INT || x == BOOL || real(x)
 }
 
 function heap(x: int): bool {
@@ -167,7 +173,7 @@ function absent(t: schema.Tree, x: int): bool {
 }
 
 function primitive(x: int): bool {
-  return x >= INT && x <= VOID
+  return x >= INT && x <= VOID || x == HALF || x == SINGLE
 }
 
 function quoted(t: schema.Tree, x: int): bool {

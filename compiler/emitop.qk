@@ -46,7 +46,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       return
     }
     emitexpr.value(t, b, p, t.nodes[id].kids[0])
-    if (t.nodes[id].ty == typekey.FLOAT) {
+    if (typekey.real(t.nodes[id].ty)) {
       copies.apply(p, "^", 0x8000000000000000)
     } else {
       ilist.unary(p, op)
@@ -104,7 +104,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else if (t.nodes[id].target == builtin.SAME) {
     emitexpr.value(t, b, p, t.nodes[id].kids[0])
     emitexpr.value(t, b, p, t.nodes[id].kids[1])
-    if (typekey.base(t, t.nodes[t.nodes[id].kids[0]].ty) == typekey.FLOAT) {
+    if (typekey.real(typekey.base(t, t.nodes[t.nodes[id].kids[0]].ty))) {
       const right = ilist.temp(p)
       const absent = ilist.label(p)
       const done = ilist.label(p)
@@ -179,7 +179,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       return
     }
     const absent = typekey.absent(t, lt) ? rt != typekey.NONE : typekey.absent(t, rt) && lt != typekey.NONE
-    binary(t, p, op, absent ? t.nulls[typekey.STRING] : rt == typekey.NONE ? rt : rt == typekey.FLOAT && lt == typekey.INT ? rt : lt)
+    binary(t, p, op, absent ? t.nulls[typekey.STRING] : rt == typekey.NONE ? rt : typekey.real(rt) && (typekey.real(lt) || lt == typekey.INT) ? precision.wider(lt, rt) : lt)
   }
 }
 
@@ -400,9 +400,10 @@ function binary(t: schema.Tree, mut p: schema.Piece, op: string, ty: int) {
   if (op == "in") {
     ilist.swap(p)
     ilist.call(p, "rt_lookup.has", 2)
-  } else if (ty == typekey.FLOAT) {
+  } else if (typekey.real(ty)) {
     if (op == "+" || op == "-" || op == "*" || op == "/") {
       ilist.intr(p, "f" + op, 2)
+      precision.round(p, ty)
     } else {
       ilist.number(p, op == "<" ? 1 : op == "==" ? 2 : op == "<=" ? 3 : op == ">" ? 4 : op == ">=" ? 6 : 13)
       ilist.call(p, "rt_num.compare", 3)
