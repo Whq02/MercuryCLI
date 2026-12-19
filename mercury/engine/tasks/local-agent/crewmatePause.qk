@@ -56,3 +56,8 @@ function pauseOf(fault: dialog.Fault, model: string, now: int): Pause | null use
   const words = fault.message.trim() != "" ? fault.message.trim() : `the provider refused ${engineModel.getMarketingNameForModel(model) ?? model}'s request`
   return { why: rate ? "usage limit" : "provider busy", words, resumesAtMs: until, clockWords: until == null ? null : pauseClockWords(until), status: fault.status }
 }
+
+function pauseLineWords(pause: Pause, now: int): string {
+  const cause = pause.why == "provider overloaded" ? pause.words + "; " : ""
+  return pauseStatusWords(pause, now) + "; " + cause + "a message resumes it now (/model first runs it on another model); the crew view stops it"
+}

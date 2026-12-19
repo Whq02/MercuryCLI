@@ -75,7 +75,8 @@ function busyRecoveryDetail(provider: string, fault: dialog.Fault, waitsMs: int[
   const list = waits.length <= 1 ? waits.join("") : `${waits.slice(0, waits.length - 1).join(", ")} and ${waits[waits.length - 1]}`
   const ordinal = waits.length == 0 ? "next" : ORDINALS[min(waits.length, ORDINALS.length) - 1]
   const status = fault.status == null ? "" : ` HTTP ${fault.status ?? 0}`
-  const words = fault.message == "" ? "" : `: ${fault.message}`
+  const message = fault.said ?? fault.message
+  const words = message == "" ? "" : `: ${message}`
   return `${provider} answered${status} (${fault.code ?? fault.kind})${words} \u{2014} retried after ${list}, and the ${ordinal} request was answered.`
 }
 
