@@ -88,7 +88,7 @@ type DesktopDriver = {
   typeText: ((text: string, options: DesktopTypeOptions) => DesktopAnswer<DesktopActReceipt> uses files, shell, clock, screen),
   held: (() => DesktopAnswer<DesktopHeld> uses files, shell, clock, screen),
   releaseAll: (() => DesktopAnswer<DesktopHeld> uses files, shell, clock, screen),
-  companion?: (() => DesktopCompanionLaunch | null),
+  companion?: (() => DesktopCompanionLaunch | null uses files, shell),
   close: (() => void uses files, shell, clock, screen),
 }
 

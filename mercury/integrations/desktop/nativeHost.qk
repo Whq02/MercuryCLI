@@ -984,6 +984,7 @@ door function listening(): bool {
 }
 
 function desktopHostMain(rest: string[]): int uses files, shell, screen, network, clock {
+  if (rest.length == 1 && rest[0] == "pilot") { return pilotBar.start() }
   const stream = rest.length > 0 && rest[0] == "stream"
   if (stream) {
     listen()
