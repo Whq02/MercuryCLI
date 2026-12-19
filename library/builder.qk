@@ -14,7 +14,11 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const end = host.system == "windows" ? ".exe" : ""
   const quick = `.mercury/quick${end}`
   folders(".mercury/bin")
+<<<<<<< Updated upstream
   packaged()
+=======
+  if (!cross) { packaged() }
+>>>>>>> Stashed changes
   if (!cross && !current(runtime, host, quick)) {
     const climbed = climb(runtime, host, quick)
     if (climbed != 0) {
