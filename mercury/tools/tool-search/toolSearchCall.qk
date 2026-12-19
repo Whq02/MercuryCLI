@@ -246,19 +246,36 @@ function pendingMcpServerNames(): string[] {
   return mcpClient.connections().filter(conn => conn.type == "pending").map(conn => conn.name)
 }
 
+function qualifiedTool(query: string, pool: tool.Tool[]): string {
+  const dot = query.indexOf(".")
+  if (dot <= 0) return query
+  const candidate = tool.findToolByName(pool, query.slice(dot + 1))
+  if (candidate != null && responseGroups.name(candidate.name).toLowerCase() == query.slice(0, dot).toLowerCase()) return candidate.name
+  return query
+}
+
+function searchNative(query: string, pool: tool.Tool[], limit: int, model: string): string[] uses files, clock, shell, screen, random, secrets {
+  const asked = qualifiedTool(query.trim(), pool)
+  const group = asked.toLowerCase()
+  const matches = pool.filter(t => responseGroups.name(t.name).toLowerCase() == group)
+  if (matches.length > 0) return matches.slice(0, limit).map(t => t.name)
+  return searchToolsWithKeywords(asked, pool, pool, limit, model)
+}
+
 function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses files, clock, shell, screen, random, secrets {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const queryValue = args.get("query")
   const query = queryValue != null && queryValue.kind == "string" ? queryValue.string : ""
   const all = tools.records(use.offered)
-  const lateOnly = deferralWire.deferralWireFormFor(use.model).form == "text-late"
+  const form = deferralWire.deferralWireFormFor(use.model).form
+  const native = form == "openai-native"
   let deferred: tool.Tool[] = []
   for (const t of all) {
-    if (lateOnly || toolSearchPrompt.isDeferredToolFor(t, use.model)) {
+    if (form == "text-late" || toolSearchPrompt.deferredAtStart(t, use.model, form)) {
       deferred.push(t)
     }
   }
-  const pool = lateOnly ? deferred : all
+  const pool = native ? deferred : all
   const total = deferred.length
   if (query.toLowerCase().startsWith("select:") && query.length > 7) {
     let resolved: string[] = []
@@ -268,9 +285,10 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
       if (name == "") {
         continue
       }
-      let found = tool.findToolByName(deferred, name)
+      const selected = native ? qualifiedTool(name, deferred) : name
+      let found = tool.findToolByName(deferred, selected)
       if (found == null) {
-        found = tool.findToolByName(pool, name)
+        found = tool.findToolByName(pool, selected)
       }
       if (found == null) {
         unresolved.push(name)
@@ -296,7 +314,7 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
   }
   const most = args.get("max_results")
   const maxResults = most != null && most.kind == "int" ? most.int : 5
-  const matches = searchToolsWithKeywords(query, deferred, pool, maxResults, use.model)
+  const matches = native ? searchNative(query, deferred, maxResults, use.model) : searchToolsWithKeywords(query, deferred, pool, maxResults, use.model)
   cooccurPrior.recordToolDiscovery(matches)
   if (matches.length == 0) {
     return { matches, query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [], pending_mcp_servers: pendingMcpServerNames() }

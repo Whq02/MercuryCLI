@@ -125,7 +125,7 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
         names.push(name)
         expanded.push(name)
         seeded.push(successor)
-        if (restore.enabled && (name == "LspRead" ? mark.deferred : true)) {
+        if (restore.enabled && (wire.form == "openai-native" ? successor.deferred == true : name == "LspRead" ? mark.deferred : true)) {
           deferred.push(name)
         }
       }
@@ -147,7 +147,7 @@ function seedRosterLatchFromRestore(latchKey: string, restore: RosterRestore, to
     }
     names.push(mark.name)
     seeded.push(tool)
-    if (mark.deferred) {
+    if (wire.form == "openai-native" ? tool.deferred == true : mark.deferred) {
       deferred.push(mark.name)
     }
   }
@@ -352,7 +352,9 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
   const admittedNames = enabled && !serverSearch ? discoveredToolNames(messages) : []
   let roster = ordered.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME || enabled).map(tool => ({ ...tool, deferred: enabled && deferredNames.includes(tool.name) }))
   let admissionDeclarations: AdmissionDeclaration[] = []
-  if (enabled && (wire.form == "text" || lateOnly || wire.form == "text-append")) {
+  if (enabled && wire.form == "openai-native") {
+    roster = roster.map(t => responseGroups.entry(t))
+  } else if (enabled && (wire.form == "text" || lateOnly || wire.form == "text-append")) {
     const carried = boundaryAdmittedNames(messages)
     const pool = roster
     const rides = (name: string): bool => {
