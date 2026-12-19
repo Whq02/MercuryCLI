@@ -26,7 +26,7 @@ function cardLines(cert: healthCertCore.HealthCertificate, card: Card, columns: 
     content.push(more ? `${row}${" ".repeat(max(0, inner - 1 - wrap.width(row)))}${color.paint("\u{2193}", t.textMuted)}` : row)
   }
   content.push("")
-  content.push(color.paint(healthCommand.footer(checks.length, card.cursor), t.textMuted))
+  content.push(color.paint(healthCommand.footer(checks.length, card.cursor, inner), t.textMuted))
   let framed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.borderSubtle)]
   for (const line of content) {
     const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line

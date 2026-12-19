@@ -133,7 +133,7 @@ src/commands/exit/MercuryExitConfirm.tsx -> mercury/commands/exit/exitCommand.qk
 src/commands/exit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/health/health.tsx -> mercury/commands/health/healthCommand.qk
 src/commands/health/HealthCertificate.tsx -> mercury/commands/health/healthCommand.qk (NotYet inside: the f fix card waits for platform/health/healthFix)
-src/commands/health/certificate/healthCertificateView.tsx -> mercury/commands/health/healthCommand.qk (folded)
+src/commands/health/certificate/healthCertificateView.tsx -> mercury/commands/health/healthCommand.qk (compact list, counts, footer and tall-frame gap)
 src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/kill/shared.ts -> mercury/commands/kill/shared.qk
 src/commands/rename/generateSessionName.ts -> mercury/commands/rename/generateSessionName.qk

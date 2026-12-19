@@ -474,3 +474,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Turn off an MCP server during a turn and apply the change when the turn ends · /mcp disable NAME · daemon/session-seat/seatKit.qk, daemon/runner/mcpArms.qk
 - Reconnect a server and see its new tools in the running session · /mcp reconnect NAME · daemon/runner/runnerArms.qk, mcpArms.qk, commands/mcp/mcpCommand.qk
 - Open one MCP connection per server in a hosted session · New Session, /mcp · main.qk, daemon/runner/runLaunch.qk, engine/connector/daemon/dials.qk
+- Keep the health keys visible in a short window · /health · commands/health/healthCommand.qk · the footer stays on one line as the list resizes.

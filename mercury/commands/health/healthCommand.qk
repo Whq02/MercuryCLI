@@ -129,43 +129,63 @@ function lines(sections: healthCertCore.HealthSection[], cursor: int, open: stri
   return out
 }
 
-function footer(rows: int, cursor: int): string {
-  if (rows == 0) {
-    return `${CLOSE_HINT} \u{b7} r re-run \u{b7} d deep`
-  }
-  return `\u{2191}\u{2193} move \u{b7} \u{21b5} unfold \u{b7} ${CLOSE_HINT} \u{b7} \u{21de}\u{21df} page \u{b7} r re-run \u{b7} d deep \u{b7} ${cursor + 1}/${rows}`
+function frameRows(terminalRows: int): int {
+  return max(10, terminalRows - 7)
 }
 
-function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+type Layout = { compact: bool, gap: bool, listRows: int, rows: int, inner: int }
+
+function layout(frame: settingsPopup.SettingsPopupGeometry): Layout {
+  const rows = max(5, frame.rowBudget + 2)
+  const compact = settingsPopup.settingsPopupCompact(rows - 7)
+  const gap = !compact && rows >= 30
+  return { compact, gap, rows, inner: max(1, frame.width - 4), listRows: rows - (compact ? 4 : gap ? 8 : 7) }
+}
+
+function footer(rows: int, cursor: int, width: int): string {
+  const listed = rows > 0
+  const parts: geometry.Part[] = [
+    { id: "move", text: listed ? "\u{2191}\u{2193} move" : "", priority: 9 },
+    { id: "open", text: listed ? "\u{21b5} unfold" : "", priority: 8 },
+    { id: "close", text: CLOSE_HINT, priority: 6 },
+    { id: "page", text: listed ? "\u{21de}\u{21df} page" : "", priority: 4 },
+    { id: "run", text: "r re-run", priority: 2 },
+    { id: "deep", text: "d deep", priority: 1 },
+    { id: "index", text: listed ? `${cursor + 1}/${rows}` : "", priority: 5 }
+  ]
+  const separator = " \u{b7} "
+  return geometry.shedToFit(parts.filter(part => part.text != ""), width, separator).map(part => part.text).join(separator)
+}
+
+function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.SettingsPopupGeometry, plain: bool): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
   const run = kept()
   const cert = run.cert
   const progress = healthReport.liveProgress()
   const sections = cert != null ? cert.sections : run.failed || run.turn != progress.turn ? [] : progress.sections
   const suffix = progress.done == 0 ? "" : ` ${progress.done}/${progress.total} \u{b7} ${progress.current}`
-  const status = color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}${suffix}`, mercuryPalette.FAINT)
-  if (cert == null && sections.length == 0) {
-    const why = run.why == "" ? "" : ` \u{b7} ${run.why}`
-    return { rows: [], status: run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : status, line: "", hint: footer(0, 0) }
-  }
+  const why = run.why == "" ? "" : ` \u{b7} ${run.why}`
+  const status = cert != null ? "" : run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}${suffix}`, mercuryPalette.FAINT)
   const checks = healthCertCore.flattenChecks(sections)
   const cursor = max(0, min(request.position, checks.length - 1))
-  const budget = max(1, geometry.rowBudget)
-  const whole = lines(sections, cursor, request.note, geometry.inner, t)
-  const all = whole.length > budget ? lines(sections, cursor, request.note, geometry.inner - 1, t) : whole
-  let first = 0
-  let last = 0
-  for (let i = 0; i < all.length; i += 1) {
-    if (all[i].check == cursor) {
-      if (last == 0 || i < first) {
-        first = i
-      }
-      last = i
-    }
+  const shape = layout(frame)
+  const width = shape.inner
+  let rows = [widgetsComponents.ProductLockup(VIEW, cert == null ? "" : badge(cert.verdict), " \u{b7} ", plain, t)]
+  if (!shape.compact) {
+    rows.push(status, cert == null ? "" : countsLine(checks), "")
   }
+  const leading: Line[] = shape.compact && status != "" ? [{ text: status, check: -1 }] : []
+  const whole = leading.concat(lines(sections, cursor, request.note, width, t))
+  const budget = shape.listRows
+  const all = whole.length > budget ? leading.concat(lines(sections, cursor, request.note, max(1, width - 1), t)) : whole
+  const first = all.findIndex(line => line.check == cursor)
   const from = cursor == 0 ? 0 : max(0, min(max(0, first - 2), all.length - budget))
-  const shown = all.slice(from, from + budget).map(line => line.text)
-  return { rows: popupList.PopupListViewport(shown, geometry.inner, from, all.length - from - shown.length), status: cert == null ? status : "", line: cert == null ? "" : countsLine(checks), subtitle: cert == null ? "" : badge(cert.verdict), hint: footer(checks.length, cursor) }
+  const selected = all.slice(from, from + budget).map(line => line.text)
+  const shown = popupList.PopupListViewport(selected, width, from, all.length - from - selected.length)
+  rows = rows.concat(compositor.block(shown, width, budget))
+  if (shape.gap) rows.push("")
+  rows.push(color.paint(footer(checks.length, cursor, width), t.textMuted))
+  return { rows: compositor.box(rows, frame.width, shape.rows, color.ink(t.borderStrong), 1) }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
@@ -181,7 +201,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     return { position: max(0, min(total - 1, at + (key.name == "up" ? -1 : 1))), note: request.note }
   }
   if (key.name == "pageup" || key.name == "pagedown") {
-    const page = max(4, geometry.rowBudget - 1)
+    const page = max(1, layout(geometry).listRows - 1)
     return { position: max(0, min(total - 1, at + (key.name == "pageup" ? -page : page))), note: request.note }
   }
   if (key.name == "home" || key.name == "end") {
@@ -199,7 +219,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
 }
 
 function open(depth: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {
-  if (chat.popup(settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 999))) {
+  if (chat.popup({ ...settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 999), bodyOwnsFrame: true })) {
     began(depth)
   } else {
     const cert = healthReport.runAndRecordHealthReport(depth, false)
