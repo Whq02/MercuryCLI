@@ -31,7 +31,7 @@ let hop: Hop | null = null
 
 let born = 0
 
-let inputStage: "unmounted" | "root" | "binding" | "session" = "unmounted"
+let inputStage: "unmounted" | "root" | "session" = "unmounted"
 
 let chatTarget: route.Target | null = null
 
@@ -49,9 +49,7 @@ door function inheritSurface() {
   fromSplash = true
 }
 
-type WindowHandoff = { kind: "closed" } | { kind: "switch" } | { kind: "bind", window: Screen }
-
-let handoff: WindowHandoff = { kind: "closed" }
+let transferring = false
 
 type RootWindow = { window: Screen, draw: renderer.Draw | null, modes: string }
 
@@ -97,7 +95,7 @@ door function adoptOpening(record: string) {
 }
 
 door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
-  handoff = { kind: "closed" }
+  transferring = false
   fromSplash = false
   app = root.window
   born += 1
@@ -110,18 +108,12 @@ door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
 }
 
 door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell {
-  const prior = handoff
-  handoff = { kind: "closed" }
-  if (prior.kind == "bind") {
-    app = prior.window
-    born += 1
-    inputStage = "binding"
-    return true
-  }
-  if (prior.kind == "closed" && (!screen.isTerminal() || !oasisBg.takeTerminal(terminalLeave(keyboard)))) {
+  const staying = transferring
+  transferring = false
+  if (!staying && (!screen.isTerminal() || !oasisBg.takeTerminal(terminalLeave(keyboard)))) {
     return false
   }
-  if (prior.kind == "closed") {
+  if (!staying) {
     screen.write(entered(keyboard, capture, system, !fromSplash))
   }
   fromSplash = false
@@ -139,8 +131,8 @@ door function dressed(state: AppStateStore.AppState, now: int): bool uses screen
   if (app == null) {
     return false
   }
-  const start = inputStage == "unmounted" || inputStage == "binding"
-  if ((inputStage == "root" || inputStage == "binding") && app.interacted != 0) {
+  const start = inputStage == "unmounted"
+  if (inputStage == "root" && app.interacted != 0) {
     const current = app.state
     const composer = { ...current.composer, nextPasteId: max(current.composer.nextPasteId, state.composer.nextPasteId) }
     app.state = { ...state, composer, order: current.order, permissionMode: current.permissionMode, expandedView: current.expandedView, pointer: current.pointer, messages: current.messages, helm: current.helm, chrome: current.chrome }
@@ -194,13 +186,13 @@ door function repaint(now: int) uses screen, clock, files, shell {
 
 door function end(): string uses screen {
   const last = app == null ? "" : app.state.status
-  if (app == null || hop == null) {
-    handoff = { kind: "closed" }
+  if (app != null && hop?.kind == "bind") {
+    inputStage = "root"
+    return last
+  }
+  transferring = app != null && hop != null
+  if (!transferring) {
     oasisBg.finishTerminal()
-  } else if (hop.kind == "bind") {
-    handoff = { kind: "bind", window: app }
-  } else {
-    handoff = { kind: "switch" }
   }
   app = null
   return last
@@ -917,7 +909,7 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
     governor.interrupt("")
     return -1
   }
-  if (hop != null || inputStage == "unmounted" || inputStage == "binding") {
+  if (hop != null || inputStage == "unmounted") {
     return ChatKeys.leaving(app, bytes)
   }
   const wait = ChatKeys.advance(app, bytes, now, inputStage == "root")
