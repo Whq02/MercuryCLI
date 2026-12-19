@@ -176,7 +176,9 @@ function unit(text: string, at: int): int {
   return start < at && end(text, start) > at ? start : at
 }
 
-function end(text: string, start: int): int {
+function end(text: string, start: int): int
+  requires start >= 0 && start < text.length
+{
   const found = decodeAt(text, start)
   return found < 0 ? start - found : start + (found & 7)
 }
