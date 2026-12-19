@@ -1,7 +1,10 @@
 const FACTS_DEBOUNCE_MS = 250
 const WORK_POLL_MS = 1000
 
-let debounced: Map<string, bool> = new Map()
+type Refresh = { kind: "waiting", ticket: int } | { kind: "ready", ticket: int } | { kind: "asking", ticket: int, generation: int, again: bool }
+
+let refreshes: Map<string, Refresh> = new Map()
+let lastTicket = 0
 let polled: Map<string, bool> = new Map()
 
 function zeroUsage(): json.Value {
@@ -134,20 +137,6 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   phoneDoor.factsPublished(rec.sessionId)
 }
 
-door function armDebounce(short: string): bool {
-  if (debounced.has(short)) {
-    return false
-  }
-  debounced.set(short, true)
-  return true
-}
-
-door function disarmDebounce(short: string): bool {
-  const armed = debounced.has(short)
-  debounced.delete(short)
-  return armed
-}
-
 door function armPoll(short: string): bool {
   if (polled.has(short)) {
     return false
@@ -162,21 +151,62 @@ door function disarmPoll(short: string): bool {
   return armed
 }
 
-door function fireLater(short: string, delayMs: int) uses files, shell, screen, network, clock, random, secrets {
-  jobs.kept(spawn fire(short, delayMs))
-}
-
-function fire(short: string, delayMs: int): int uses files, shell, screen, network, clock, random, secrets {
-  if (delayMs > 0) {
-    clock.sleep(delayMs)
-    if (!disarmDebounce(short)) {
-      return 0
+door function requestSessionFacts(short: string, immediate: bool) uses files, shell, screen, network, clock, random, secrets {
+  const current = refreshes.get(short)
+  if (current != null) {
+    if (current.kind == "asking") {
+      if (seatState.hasSeat(short) && seatState.seatOf(short).generation == current.generation) {
+        refreshes.set(short, { kind: "asking", ticket: current.ticket, generation: current.generation, again: true })
+        return
+      }
+    } else if (current.kind == "ready" || !immediate) {
+      return
     }
   }
+  lastTicket += 1
+  const ticket = lastTicket
+  if (immediate) {
+    refreshes.set(short, { kind: "ready", ticket })
+  } else {
+    refreshes.set(short, { kind: "waiting", ticket })
+  }
+  jobs.kept(spawn fire(short, ticket, immediate ? 0 : FACTS_DEBOUNCE_MS))
+}
+
+door function beginRefresh(short: string, ticket: int): int | null {
+  const current = refreshes.get(short)
+  if (current == null || current.ticket != ticket) {
+    return null
+  }
   if (!roster.door(short) || runnerConnection.closed(short)) {
-    return 0
+    refreshes.delete(short)
+    return null
   }
   const generation = seatState.seatOf(short).generation
+  refreshes.set(short, { kind: "asking", ticket, generation, again: false })
+  return generation
+}
+
+door function finishRefresh(short: string, ticket: int) uses files, shell, screen, network, clock, random, secrets {
+  const current = refreshes.get(short)
+  if (current == null || current.ticket != ticket) {
+    return
+  }
+  refreshes.delete(short)
+  if (current.kind == "asking" && current.again && seatState.hasSeat(short) && seatState.seatOf(short).generation == current.generation) {
+    refreshes.set(short, { kind: "ready", ticket })
+    jobs.kept(spawn fire(short, ticket, 0))
+  }
+}
+
+function fire(short: string, ticket: int, delayMs: int): int uses files, shell, screen, network, clock, random, secrets {
+  if (delayMs > 0) {
+    clock.sleep(delayMs)
+  }
+  const generation = beginRefresh(short, ticket)
+  if (generation == null) {
+    return 0
+  }
   try {
     const result = runnerConnection.request(short, "session/facts", { kind: "map", map: new Map() }, 30000)
     if (seatState.hasSeat(short) && seatState.seatOf(short).generation == generation) {
@@ -188,19 +218,10 @@ function fire(short: string, delayMs: int): int uses files, shell, screen, netwo
     debugLog.logForDebugging(`[daemon] facts for ${short}: ${e.method}: no answer within ${e.deadlineMs} ms`, "debug")
   } catch (e: wireErrors.RpcError) {
     debugLog.logForDebugging(`[daemon] facts for ${short}: ${e.message}`, "debug")
+  } finally {
+    finishRefresh(short, ticket)
   }
   return 0
-}
-
-function requestSessionFacts(short: string, immediate: bool) uses files, shell, screen, network, clock, random, secrets {
-  if (immediate) {
-    disarmDebounce(short)
-    fireLater(short, 0)
-    return
-  }
-  if (armDebounce(short)) {
-    fireLater(short, FACTS_DEBOUNCE_MS)
-  }
 }
 
 function workRuns(answer: json.Value): bool {
