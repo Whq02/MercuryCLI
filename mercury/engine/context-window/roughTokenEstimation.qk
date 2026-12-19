@@ -2,6 +2,48 @@ const DEFAULT_BYTES_PER_TOKEN = 4
 
 const MEDIA_BLOCK_TOKENS = 2000
 
+const PDF_BYTES_PER_PAGE = 102400
+const PDF_PAGE_TOKENS = 3500
+const PDF_FALLBACK_PAGE_CAP = 20
+const PDF_PAGE_COUNT_MEMO_LIMIT = 64
+const LINEARIZED_COUNT = regex.compile("/Linearized\\b[\\s\\S]{0,300}?/N\\s+(\\d+)", "")
+const PAGE_OBJECT = regex.compile("/Type\\s*/Page\\b", "")
+const OBJECT_STREAM = regex.compile("/Type\\s*/ObjStm[\\s\\S]{0,400}?stream\\r?\\n", "")
+
+let pdfPageCountMemo: Map<string, int> = new Map()
+
+function pdfPageCountOf(bytes: string): int | null {
+  const linear = regex.find(LINEARIZED_COUNT, bytes, 0)
+  if (linear != null) {
+    return int(bytes.slice(linear.groups[2], linear.groups[3]))
+  }
+  let pages = regex.all(PAGE_OBJECT, bytes).length
+  for (const stream of regex.all(OBJECT_STREAM, bytes)) {
+    const end = bytes.indexOf("endstream", stream.end)
+    if (end < 0) break
+    const content = zlib.inflate(bytes.slice(stream.end, end)) catch (e: zlib.BadData) {
+      continue
+    }
+    pages += regex.all(PAGE_OBJECT, content).length
+  }
+  return pages > 0 ? pages : null
+}
+
+door function pdfDocumentTokenWeight(data: string): int {
+  const key = hash.sha256Hex(data)
+  const cached = pdfPageCountMemo.get(key)
+  if (cached != null) return cached * PDF_PAGE_TOKENS
+  const decoded = wirebase64.decode(data)
+  if (decoded == null) return MEDIA_BLOCK_TOKENS
+  const bytes = String.fromCharCode(...decoded)
+  const pages = pdfPageCountOf(bytes) ?? max(1, min(PDF_FALLBACK_PAGE_CAP, (bytes.length + PDF_BYTES_PER_PAGE - 1) / PDF_BYTES_PER_PAGE))
+  if (pdfPageCountMemo.size >= PDF_PAGE_COUNT_MEMO_LIMIT) {
+    pdfPageCountMemo.delete(pdfPageCountMemo.keys()[0])
+  }
+  pdfPageCountMemo.set(key, pages)
+  return pages * PDF_PAGE_TOKENS
+}
+
 function textQuarterTokens(text: string): int {
   let ascii = 0
   let wide = 0
@@ -30,7 +72,9 @@ function partQuarterTokens(part: dialog.Part): int {
       return textQuarterTokens(part.name) + textQuarterTokens(part.text)
     case "server":
       return textQuarterTokens(part.block)
-    case "image", "document":
+    case "document":
+      return pdfDocumentTokenWeight(part.data) * 4
+    case "image":
       return MEDIA_BLOCK_TOKENS * 4
   }
 }
