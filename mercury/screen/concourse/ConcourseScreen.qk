@@ -1144,7 +1144,7 @@ function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: 
   const selection = controlManifest.boardSelectionClassOf(sel)
   const refusal = rowControlRefusal(b, sel)
   if (sel == null || (refusal != "" && !(letter == "a" && selection == "stopped"))) {
-    noteControl(b, control, { state: "refused", reason: refusal != "" ? refusal : "nothing to control" })
+    noteControl(b, control, { state: "refused", reason: refusal != "" ? refusal : letter == "p" ? "nothing to pause" : letter == "i" ? "nothing to interrupt" : letter == "x" ? "nothing to stop" : "nothing to archive" })
     return
   }
   if (letter == "p" || letter == "i") {
