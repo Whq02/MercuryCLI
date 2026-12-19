@@ -186,11 +186,11 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   if (fault != null && (compatChatCallModel.road(target.family) != null || target.family == "local" || target.family == "openai-compat" || target.family == "qwen")) {
     const visible = reply.parts.some(part => part.kind == "text" && part.text != "")
-    const worded = fault.kind == "provider-termination" && visible ? { ...fault, message: apiErrorRows.streamFaultAfterPartialText(compatChatCallModel.providerLabel(target), fault.code ?? "", fault.said ?? fault.message) } : compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy), recovery)
+    const worded = fault.kind == "provider-termination" && visible ? { ...fault, message: apiErrorRows.streamFaultAfterPartialText(compatChatCallModel.providerLabel(target), fault.code ?? "", fault.said ?? fault.message) } : compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy), recovery, request)
     const spent = fault.busy
     reply.fault = spent == null ? worded : { ...worded, message: openaiCallModel.busyPrefix(compatChatCallModel.providerLabel(target), worded.message, spent.waits, spent.busyMs) }
   } else if (fault != null && target.family == "bedrock") {
-    reply.fault = bedrockCallModel.worded(target, fault, request.maxOutput, typed ?? bedrockKey(account))
+    reply.fault = bedrockCallModel.worded(target, fault, request, typed ?? bedrockKey(account))
   } else if (target.family != "local" && target.family != "openai" && fault != null && fault.kind == "auth") {
     reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
   }
