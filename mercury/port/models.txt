@@ -638,7 +638,7 @@ src/models/sign-in/account-ledger/scopedCredentialRead.ts -> mercury/models/sign
 src/models/sign-in/account-ledger/accountIdentity.ts -> mercury/models/sign-in/account-ledger/accountIdentity.qk
 src/models/roads/gemini/geminiInteractionsUsage.ts -> mercury/models/roads/gemini/geminiInteractionsUsage.qk (the context input reaches requestGauge as usage.context)
 src/models/roads/qwen/QwenConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the Qwen card's words and its store)
-src/models/roads/local/localFetch.ts -> mercury/transport/loophttp.qk (folded: a local server on this machine is reached on its own socket, never through the proxy)
+src/models/roads/local/localFetch.ts -> mercury/models/roads/local/localFetch.qk (loopback model requests skip remote proxies, honor local proxies and use normal routing on a redirect off this machine)
 src/models/hosting/vendors/hyperstack.ts -> mercury/models/hosting/vendors/hyperstack.qk (whole; base URL and the api_key header as the live API reference gives them)
 src/models/roads/local/localAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: the local provider's row, available when a local server is discovered; its models are localCatalogue's options)
 src/models/roads/openai/call-model/attempt.ts -> mercury/engine/requests/withRetry.qk (folded: an attempt is withRetry.passed over engine/loop/turn/readStream.attempt and transport/driver.qk; the gated calls engine/loop/turn/modelReply.qk's, a cut stream's kept reply and fault row withRetry.qk's, the leading notes withRetry.receive's, the stop and trailing notes models/roads/openai/call-model/attemptSettle.qk)

@@ -55,7 +55,7 @@ function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullPro
   const slash = rest.indexOf("/")
   const prefix = slash < 0 ? "" : rest.slice(slash)
   const body = json.stringify({ model: tag, stream: true })
-  let c = loophttp.request(port, "POST", `${prefix}/api/pull`, fetchDeadline.withFetchDefaults({ "content-type": "application/json", accept: "application/x-ndjson" }), body, setupTypes.SETUP_PULL_IDLE_MS)
+  let c = localFetch.request(port, "POST", `${prefix}/api/pull`, fetchDeadline.withFetchDefaults({ "content-type": "application/json", accept: "application/x-ndjson" }), body, setupTypes.SETUP_PULL_IDLE_MS)
   let rows = 0
   let lastStatus = ""
   let totalBytes: int | null = null

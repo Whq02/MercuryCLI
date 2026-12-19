@@ -15,7 +15,7 @@ function health(root: string): Health | null uses files, shell, network, clock, 
   if (key != null) {
     headers.set("authorization", `Bearer ${key}`)
   }
-  let c = loophttp.request(port, "GET", "/health", fetchDeadline.withFetchDefaults(headers), "", localDiscovery.LOCAL_PROBE_TIMEOUT_MS)
+  let c = localFetch.request(port, "GET", "/health", fetchDeadline.withFetchDefaults(headers), "", localDiscovery.LOCAL_PROBE_TIMEOUT_MS)
   let parts: string[] = []
   while (!c.done) {
     const piece = loophttp.next(c)
