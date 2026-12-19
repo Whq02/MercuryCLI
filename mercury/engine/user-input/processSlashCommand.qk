@@ -43,6 +43,11 @@ function kept(note: transcriptEntries.Note, text: string, mut chatting: chat.Cha
   if (!chat.screened()) {
     chat.note(text)
   }
+  const hosted = focusedConnector.focusedSessionId()
+  if (hosted != "" && note.kind == "command") {
+    daemonConnector.addDisplayRow(hosted, { kind: "command", content: note.echo, level: "info", previous: "", applied: "", atMs: note.at, said: note.said, asWritten: note.asWritten })
+    return
+  }
   const sent = chatting.sendId
   let line = json.stringify(note)
   if (note.kind == "command" && sent != null) {

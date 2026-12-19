@@ -290,6 +290,10 @@ function endedRunResults(s: State, facts: seatProjections.SessionFactsV1 | null,
   return [{ role: "user", parts, at: reply.at }]
 }
 
+function commandTurn(row: daemonShared.DisplayRowV1): dialog.Turn {
+  return { role: "user", at: row.atMs, parts: [{ kind: "text", id: "", text: row.content }, { kind: "text", id: "", text: row.said ?? "", asWritten: row.asWritten ?? false, system: true }] }
+}
+
 function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answered: dialog.Turn[]) {
   let rows: dialog.Turn[] = []
   let shown: Shown[] = []
@@ -317,7 +321,11 @@ function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answ
         rows.push({ ...last, parts: last.parts.slice(used, d.parts) })
         used = d.parts
       }
-      shown.push({ row: d.row, at: rows.length })
+      if (d.row.kind == "command") {
+        rows.push(commandTurn(d.row))
+      } else {
+        shown.push({ row: d.row, at: rows.length })
+      }
       i += 1
     }
     if (last != null && used >= 0) {
