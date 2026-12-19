@@ -1,29 +1,28 @@
 const PIECE = 65536
 const VOXTRAL = "voxtral-mini-tts-3-0"
 const WAIT = 300000
-const LISTEN = 1048576
 const SPOKEN = 67108864
 
-type Road = { prefix: string, hearer: string, largest: int, speaker: string, voice: string, formats: string[], longest: int }
+type Road = { prefix: string, speaker: string, voice: string, formats: string[], longest: int }
 
 function road(chat: route.Target): Road | null {
   if (chat.family == "local") {
-    return { prefix: "/v1/audio/", hearer: "whisper-1", largest: 25000000, speaker: "tts-1", voice: "alloy", formats: ["mp3", "wav", "opus", "aac", "flac", "pcm"], longest: 4096 }
+    return { prefix: "/v1/audio/", speaker: "tts-1", voice: "alloy", formats: ["mp3", "wav", "opus", "aac", "flac", "pcm"], longest: 4096 }
   }
   if (chat.port != 443) {
     return null
   }
   if (chat.family == "openai" && chat.host == "api.openai.com") {
-    return { prefix: "/v1/audio/", hearer: "gpt-transcribe", largest: 25000000, speaker: "gpt-4o-mini-tts", voice: "alloy", formats: ["mp3", "wav", "opus", "aac", "flac", "pcm"], longest: 4096 }
+    return { prefix: "/v1/audio/", speaker: "gpt-4o-mini-tts", voice: "alloy", formats: ["mp3", "wav", "opus", "aac", "flac", "pcm"], longest: 4096 }
   }
   if (chat.family == "groq" && chat.host == "api.groq.com") {
-    return { prefix: "/openai/v1/audio/", hearer: "whisper-large-v3-turbo", largest: 25000000, speaker: "canopylabs/orpheus-v1-english", voice: "troy", formats: ["mp3", "wav", "flac", "ogg"], longest: 0 }
+    return { prefix: "/openai/v1/audio/", speaker: "canopylabs/orpheus-v1-english", voice: "troy", formats: ["mp3", "wav", "flac", "ogg"], longest: 0 }
   }
   if (chat.family == "together" && chat.host == "api.together.ai") {
-    return { prefix: "/v1/audio/", hearer: "openai/whisper-large-v3", largest: 80000000, speaker: "hexgrad/Kokoro-82M", voice: "af_heart", formats: ["mp3", "wav"], longest: 0 }
+    return { prefix: "/v1/audio/", speaker: "hexgrad/Kokoro-82M", voice: "af_heart", formats: ["mp3", "wav"], longest: 0 }
   }
   if (chat.family == "mistral" && chat.host == "api.mistral.ai") {
-    return { prefix: "/v1/audio/", hearer: "voxtral-mini-transcribe-3-0", largest: 25000000, speaker: VOXTRAL, voice: "gb_jane_neutral", formats: ["mp3", "wav", "flac", "opus", "pcm"], longest: 0 }
+    return { prefix: "/v1/audio/", speaker: VOXTRAL, voice: "gb_jane_neutral", formats: ["mp3", "wav", "flac", "opus", "pcm"], longest: 0 }
   }
   return null
 }
@@ -31,7 +30,7 @@ function road(chat: route.Target): Road | null {
 function chosen(chat: route.Target): Road fails tools.Refused {
   const found = road(chat)
   if (found == null) {
-    fail tools.Refused { why: `${chat.family} at ${chat.host} has no speech road in Mercury yet: /voice and /speak work with OpenAI, Groq, Together, Mistral or a local server` }
+    fail tools.Refused { why: `${chat.family} at ${chat.host} has no speech road in Mercury yet: /speak works with OpenAI, Groq, Together, Mistral or a local server` }
   }
   return found
 }
@@ -58,18 +57,6 @@ function sound(data: string): string {
   return ""
 }
 
-function media(kind: string): string {
-  switch (kind) {
-    case "wav":
-      return "audio/wav"
-    case "mp3":
-      return "audio/mpeg"
-    case "m4a":
-      return "audio/mp4"
-  }
-  return `audio/${kind}`
-}
-
 function format(path: string): string {
   let dot = path.length - 1
   while (dot >= 0 && path.charCodeAt(dot) != 46 && path.charCodeAt(dot) != 47) {
@@ -92,44 +79,6 @@ function characters(text: string): int {
     }
   }
   return count
-}
-
-function mark(data: string): string {
-  let n = 0
-  let boundary = "mercury-voice-0"
-  while (data.indexOf(boundary) >= 0) {
-    n += 1
-    boundary = `mercury-voice-${n}`
-  }
-  return boundary
-}
-
-door function transcribe(target: route.Target, path: string): string uses files, network, clock, secrets fails tools.Refused {
-  if (path == "") {
-    fail tools.Refused { why: "Use /voice PATH to send a recording in the project as your next message." }
-  }
-  const way = chosen(target)
-  const data = tools.content(tools.file(path))
-  const kind = sound(data)
-  if (kind == "") {
-    fail tools.Refused { why: "Choose a WAV, MP3, M4A, OGG, WebM or FLAC recording in the project." }
-  }
-  if (data.length > way.largest) {
-    fail tools.Refused { why: `The recording is ${data.length} bytes; ${way.hearer} takes ${way.largest} at most.` }
-  }
-  const boundary = mark(data)
-  const body = [
-    `--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${way.hearer}\r\n`,
-    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="recording.${kind}"\r\nContent-Type: ${media(kind)}\r\n\r\n`,
-    data,
-    `\r\n--${boundary}--\r\n`
-  ].join("")
-  const answer = hosted.call(target, target, "POST", `${way.prefix}transcriptions`, `multipart/form-data; boundary=${boundary}`, body, WAIT, LISTEN)
-  const text = wirecore.text(wirecore.parse(hosted.checked(answer, " Nothing was sent.")), "text")
-  if (text.trim() == "") {
-    fail tools.Refused { why: "The speech endpoint heard no words in the recording. Nothing was sent." }
-  }
-  return text
 }
 
 function spoken(way: Road, text: string, shape: string): string {

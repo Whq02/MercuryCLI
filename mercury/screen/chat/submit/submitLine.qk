@@ -31,7 +31,7 @@ function runsInSession(text: string): bool uses files, shell {
 }
 
 function commanded(mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
-  if (processBashCommand.written(line) || line == "/image" || line.startsWith("/image ") || line == "/voice" || line.startsWith("/voice ") || line == "/speak" || line.startsWith("/speak ")) {
+  if (processBashCommand.written(line) || line == "/image" || line.startsWith("/image ") || line == "/speak" || line.startsWith("/speak ")) {
     return "raw"
   }
   return processSlashCommand.processSlashCommand(line, chatting)
@@ -57,20 +57,6 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
         chat.note("Image read was interrupted. No image attached.")
         chatting.status = 1
       }
-    }
-  } else if (line == "/voice" || line.startsWith("/voice ")) {
-    try {
-      const heard = voice.transcribe(target, line.length <= 7 ? "" : line.slice(7, line.length))
-      chat.say(`> heard: ${toolExecution.visible(heard)}`)
-      parts = message(chatting.pending, heard)
-      chatting.pending = null
-      sending = true
-    } catch (e: tools.Refused) {
-      chat.note(toolExecution.visible(e.why))
-      chatting.status = 1
-    } catch (e: Interrupted) {
-      chat.note("The recording's transcription was interrupted. Its outcome is unknown; no chat message was sent.")
-      chatting.status = 1
     }
   } else if (line == "/speak" || line.startsWith("/speak ")) {
     try {
