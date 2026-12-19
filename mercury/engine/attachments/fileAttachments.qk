@@ -133,20 +133,15 @@ function tooLargeToMention(seat: string, filename: string): contextCapsule.Raw |
   return droppedMention(seat, filename, attachmentNotes.mentionTooLarge("file", textFormat.formatFileSize(size), textFormat.formatFileSize(limit)), "retry")
 }
 
-function reusableRead(seat: string, filename: string, offset: int | null): contextCapsule.Raw | null uses files, shell {
+function reusableRead(seat: string, filename: string): bool uses files {
   const cached = fileStateCache.shown(seat, filename)
   if (cached == null || (cached.offset ?? 0) != 0 || cached.limit != null) {
-    return null
+    return false
   }
   const modified = modifiedMs(filename) catch (e: NotFound | Denied) {
-    return null
+    return false
   }
-  if (modified != cached.timestamp) {
-    return null
-  }
-  const numLines = cached.content.split("\n").length
-  const content = `{"type":"text","file":{"filePath":${json.stringify(filename)},"content":${json.stringify(cached.content)},"numLines":${numLines},"startLine":${offset ?? 1},"totalLines":${numLines}}}`
-  return { type: "already_read_file", text: "", fields: wirecore.parse(`{"filename":${json.stringify(filename)},"displayPath":${json.stringify(displayOf(seat, filename))},"content":${content}}`) }
+  return modified == cached.timestamp
 }
 
 function fileRow(seat: string, filename: string, offset: int | null, limit: int | null, clipped: bool, cut: int | null, model: string = ""): contextCapsule.Raw | null uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
@@ -225,9 +220,8 @@ function generateFileAttachment(seat: string, filename: string, offset: int | nu
   if (oversized != null) {
     return oversized
   }
-  const cached = reusableRead(seat, filename, offset)
-  if (cached != null) {
-    return cached
+  if (reusableRead(seat, filename)) {
+    return null
   }
   try {
     return fileRow(seat, filename, offset, limit, false, null, model)
