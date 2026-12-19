@@ -26,7 +26,7 @@ function text(c: useComposerState.Composer): string {
 }
 
 function cellSpanAt(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, rows: int, localRow: int, localCol: int): [int, int] {
-  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text)
+  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text, composerFrame.compactBudgetOf(facts, rows, columns), composer.suggesting(c, facts))
   const shape = BaseTextInput.look("", "", geometry.maxVisibleLines, 0)
   const l = drawinput.layout(c.input.text, c.input.at, geometry.textColumns, shape)
   const top = drawinput.frame(l, shape, { ...drawinput.start(), top: max(0, l.rows.length - shape.rows) }).top

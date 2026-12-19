@@ -132,7 +132,7 @@ function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed
 }
 
 function externalEditorBox(facts: useComposerState.Facts, columns: int, rows: int): Surface {
-  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, "prompt", "x")
+  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, "prompt", "x", composerFrame.compactBudgetOf(facts, rows, columns), false)
   const words = glyphs.truncateToWidth(EXTERNAL_EDITOR_TEXT, columns)
   const pad = max(0, (columns - glyphs.displayWidth(words)) / 2)
   const line = repeat(" ", pad).join("") + style.paint(words, { ...ThemedText.dim(), italic: true })

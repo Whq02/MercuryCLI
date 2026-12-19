@@ -30,8 +30,8 @@ function composerInputBody(c: useComposerState.Composer, facts: useComposerState
   return { rows, row: drawn.row, column: 2 + drawn.column }
 }
 
-function composerView(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, rows: int, argumentHint: string, ghost: textInput.InlineGhostText | null): Body {
-  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text)
+function composerView(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, rows: int, argumentHint: string, ghost: textInput.InlineGhostText | null, suggesting: bool): Body {
+  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text, composerFrame.compactBudgetOf(facts, rows, columns), suggesting)
   const body = composerInputBody(c, facts, geometry, argumentHint, ghost)
   const bannered = !facts.compact && facts.banner != null
   const frame = composerFrame.composerFrame(body.rows, columns, geometry, facts.banner, facts.compact)

@@ -66,7 +66,7 @@ function view(c: useComposerState.Composer, facts: useComposerState.Facts, width
     return { rows: [...lead, ...surface.rows], row: lead.length + surface.row, column: surface.column, overlay: [], raised: { top: lead.length, rows: surface.rows.length } }
   }
   const shown = suggested(c, facts)
-  const body = composerView.composerView(c, facts, width, height, shown.argumentHint, shown.ghost)
+  const body = composerView.composerView(c, facts, width, height, shown.argumentHint, shown.ghost, shown.suggestions.length > 0 || shown.files.length > 0)
   const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions.map(item => ({ ...item, value: facts.commandValues.get(item.command.name) ?? "" })), useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
   return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
 }
@@ -360,7 +360,7 @@ function searched(c: useComposerState.Composer, key: keys.Key, bound: string, fa
       }
       return submitted({ ...done.composer, pastedContents: entry.pastedContents, input: { ...done.composer.input, text: entry.display, at: entry.display.length, goal: -1 } }, facts.now)
   }
-  return edited(useHistorySearch.typed(c, key, composerFrame.textColumnsOf(rows, columns), BaseTextInput.look("", "", 1, 0)))
+  return edited(useHistorySearch.typed(c, key, composerFrame.textColumnsOf(rows, columns, composerFrame.compactBudgetOf(facts, rows, columns)), BaseTextInput.look("", "", 1, 0)))
 }
 
 function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts: useComposerState.Facts, columns: int, rows: int): Pressed uses files, shell {
@@ -416,7 +416,7 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
     }
     return edited(useComposerAttachments.handleTextPaste({ ...c, typeahead: useTypeahead.start() }, key.text, rows))
   }
-  const width = composerFrame.textColumnsOf(rows, columns)
+  const width = composerFrame.textColumnsOf(rows, columns, composerFrame.compactBudgetOf(facts, rows, columns))
   const typed = key.name == "text" && !key.ctrl && !key.alt
   const ranged = composerSelection.key(c, key)
   if (ranged.done) {

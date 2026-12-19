@@ -1,24 +1,24 @@
 type Geometry = { bordered: bool, borderColor: int, borderDim: bool, maxVisibleLines: int, textColumns: int }
 
-function maxVisibleLinesOf(rows: int): int {
-  return max(3, rows / 2 - 5)
+function compactBudgetOf(facts: useComposerState.Facts, rows: int, columns: int): geometry.CompactFrameBudget | null {
+  return facts.compact ? geometry.compactFrameBudget(columns, max(0, rows - geometry.compactBandRows(columns, rows, sessionAccentState.isCritterShown())), facts.busy, 0) : null
 }
 
-function textColumnsOf(rows: int, columns: int): int {
-  return max(1, columns - (composerFloor.composerBorderStyle(rows) != null ? 2 : 0) - 2)
+function textColumnsOf(rows: int, columns: int, budget: geometry.CompactFrameBudget | null): int {
+  return budget != null ? max(1, budget.inputColumns) : max(1, columns - (composerFloor.composerBorderStyle(rows) != null ? 2 : 0) - 2)
 }
 
-function composerGeometry(rows: int, columns: int, permissionMode: string, mode: textInput.InputMode, input: string): Geometry {
+function composerGeometry(rows: int, columns: int, permissionMode: string, mode: textInput.InputMode, input: string, budget: geometry.CompactFrameBudget | null, suggesting: bool): Geometry {
   const theme = useMercuryTokens.theme()
   const resting = composerFloor.composerBorderRole(input == "") == "promptBorderResting"
   const borderColor = mode == "bash" ? theme.bashBorder : (permissionMode != "default" ? theme.permission : (resting ? theme.promptBorderResting : theme.promptBorder))
-  return {
-    bordered: composerFloor.composerBorderStyle(rows) != null,
-    borderColor,
-    borderDim: input == "",
-    maxVisibleLines: maxVisibleLinesOf(rows),
-    textColumns: textColumnsOf(rows, columns)
+  if (budget == null) {
+    return { bordered: composerFloor.composerBorderStyle(rows) != null, borderColor, borderDim: input == "", maxVisibleLines: max(3, rows / 2 - 5), textColumns: textColumnsOf(rows, columns, null) }
   }
+  const pool = budget.editorPoolRows
+  const transient = min(2, max(0, pool - 1))
+  const listed = suggesting ? min(5, max(0, pool - transient - 1)) : 0
+  return { bordered: budget.composerBorderRows == 2, borderColor, borderDim: input == "", maxVisibleLines: max(1, min(max(1, rows / 2 - 5), pool - transient - listed)), textColumns: textColumnsOf(rows, columns, budget) }
 }
 
 function composerFrame(inputBody: string[], columns: int, geometry: Geometry, banner: useCrewBanner.CrewBanner | null, compact: bool): string[] {
