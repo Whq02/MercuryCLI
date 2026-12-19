@@ -119,7 +119,7 @@ function nousEfforts(id: string): string[] {
   }
   const stated = listed.efforts
   if (stated != null) {
-    return stated.filter(level => compatWire.OPENROUTER_REASONING_EFFORTS.includes(level))
+    return stated
   }
   return (listed.supportedParameters ?? []).includes("reasoning") ? compatWire.OPENROUTER_REASONING_EFFORTS : []
 }

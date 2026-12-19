@@ -191,7 +191,9 @@ function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string, idSl
         kimi.set("id_slot", idSlot)
       }
     }
-    const effort = kimiPins.kimiWireEffort(modelIds.KIMI_K3.value, args.effortValue ?? "max") ?? gptPins.nearestSupportedWireEffort(args.effortValue ?? "max", kimiPins.kimiEffortsFor(modelIds.KIMI_K3.value))
+    const asked = args.effortValue ?? "max"
+    const vocabulary = compatEffort.compatModelEfforts(model)
+    const effort = vocabulary.includes(asked) ? asked : kimiPins.kimiWireEffort(modelIds.KIMI_K3.value, asked) ?? gptPins.nearestSupportedWireEffort(asked, kimiPins.kimiEffortsFor(modelIds.KIMI_K3.value))
     if (effort != null) {
       kimi.set("reasoning_effort", effort)
     }
