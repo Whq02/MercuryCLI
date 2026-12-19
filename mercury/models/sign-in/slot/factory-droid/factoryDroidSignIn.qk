@@ -130,6 +130,8 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     dialect: "chat-completions",
     headers: identityHeaders(login.fields?.get("org") ?? textOf(wirecore.at(claimsOf(login.accessToken), "external_org_id"))),
     models,
+    alwaysSend: '{"temperature":1}',
+    needsReasoningBack: ["."],
     liveList: false
   }
 }

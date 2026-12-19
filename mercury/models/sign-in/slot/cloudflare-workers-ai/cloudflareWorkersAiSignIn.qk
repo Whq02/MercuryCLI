@@ -30,6 +30,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     dialect: "chat-completions",
     sessionAffinityHeader: "x-session-affinity",
     models: slotPins.CLOUDFLARE_WORKERS_AI.models,
+    needsReplyCap: true,
     liveList: false
   }
 }
