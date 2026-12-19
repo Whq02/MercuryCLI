@@ -1,5 +1,6 @@
 function arity(name: string): int {
   if (name == "rt_vector.expandHalf" || name == "rt_vector.expandQ5" || name == "rt_vector.expandQ8" || name == "rt_vector.expandQ8Win" || name == "rt_vector.dotQ5" || name == "rt_vector.dotQ8") { return 4 }
+  if (name == "rt_vector.argmax") { return 3 }
   if (name == "rt_vector.softmax") { return 4 }
   if (name == "rt_vector.gemvQ5" || name == "rt_vector.gemvQ5Win") { return 1 }
   if (name == "rt_vector.gemm") { return 12 }
@@ -77,6 +78,10 @@ function arm(mut a: schema.Code, name: string): bool {
       0x910003e5, 0xbc4044a0, 0xbc404441, 0x1e200820, 0x4e20d7bd, 0xf1000463, 0x54ffff6c, 0x910203ff,
       0x6e3dd7bd, 0x7e30dbbd, 0x1e22c3bd, 0x9e6603a0, 0xd2800001, 0xd65f03c0
     ]) { arm64.word(a, step) }
+    return true
+  }
+  if (name == "rt_vector.argmax") {
+    packedSoftmax.argmaxArm(a)
     return true
   }
   if (name == "rt_vector.softmax") {
@@ -188,6 +193,10 @@ function intel(mut a: schema.Code, name: string): bool {
       0x10f20ea834900, 0x148ffffff288f, 0x100000080c481, 0x10f44c1120f41, 0x1c1280f41c858, 0x144f355c0c60f, 0x10f45f3c8580f, 0x17e0f4c66c95a,
       0x10020c2d231c8
     ]) { x64.out(a, step) }
+    return true
+  }
+  if (name == "rt_vector.argmax") {
+    packedSoftmax.argmaxIntel(a)
     return true
   }
   if (name == "rt_vector.softmax") {

@@ -249,6 +249,7 @@ function direct(): string[] {
     "0 system.word(int, int): int call rt_native.word",
     "0 system.setWord(int, int, int): void call rt_native.setWord",
     "0 system.gemm(int, int, int, int, int, int, int, int, int, bool, float): void call rt_vector.gemm",
+    "0 system.argmax(int, int): int call rt_vector.argmax",
     "0 system.softmax(int, int, int): void call rt_vector.softmax",
     "0 system.expandHalf(int, int, int): void call rt_vector.expandHalf",
     "0 system.expandQ5(int, int, int): void call rt_vector.expandQ5",
