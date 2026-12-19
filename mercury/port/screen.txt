@@ -859,7 +859,7 @@ src/screen/composer/composerRouteInput.ts -> mercury/screen/composer/composerRou
 src/screen/composer/useComposerCompactFocus.ts -> mercury/screen/composer/useComposerCompactFocus.qk
 src/screen/renderer/root/frame-trace.ts -> mercury/screen/renderer/root/frameTrace.qk (the chat's frames are timed in renderer.paint: compose, diff and write; a key's resolved action comes from ChordInterceptor)
 src/screen/composer/typeahead/fileSuggestion.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk (folded: runFileSuggester's payload; the files.suggester command runs in a job of its own and its list shows once it answers)
-src/screen/slack-suggestions/slackChannelSuggestions.ts -> mercury/screen/slack-suggestions/slackChannelSuggestions.qk (the MCP search runs in the chat's suggesting job; the call takes the server's own timeout)
+src/screen/slack-suggestions/slackChannelSuggestions.ts -> mercury/screen/slack-suggestions/slackChannelSuggestions.qk (channel lookup runs on the session connection)
 src/screen/composer/typeahead/ladder.ts -> mercury/screen/composer/typeahead/typeaheadLadder.qk (/sessions titles and Slack channels are asked of the suggesting job and show when it answers)
 src/screen/composer/typeahead/accept.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: accept* beside the ladder; composer.completed picks by the suggestion's id)
 src/screen/composer/usePasteHandler.ts -> mercury/screen/composer/usePasteHandler.qk (bracketed pastes come whole from keys.feed; an unbracketed burst over 800 characters or naming an image path joins a buffer flushed after 100 ms of quiet; the image reads stay in Chat.pastedImages)
@@ -883,7 +883,7 @@ src/screen/cockpit-gauges/agentStateSnapshot.ts -> mercury/screen/cockpit-gauges
 src/screen/cockpit-gauges/permissionsSnapshot.ts -> mercury/screen/cockpit-gauges/permissionsSnapshot.qk
 src/screen/cockpit-gauges/fleetGauge.ts -> mercury/screen/cockpit-gauges/fleetGauge.qk
 src/screen/cockpit-gauges/daemonRosterSnapshot.ts -> mercury/screen/cockpit-gauges/daemonRosterSnapshot.qk (the roster is asked when the verdict is older than its 30 s, in the call)
-src/screen/cockpit-gauges/mcpGauge.ts -> mercury/screen/cockpit-gauges/mcpGauge.qk (publishMcpConnections is not needed: the gauge reads mcpClient.connections() when it is drawn)
+src/screen/cockpit-gauges/mcpGauge.ts -> mercury/screen/cockpit-gauges/mcpGauge.qk (the active session supplies the MCP roster)
 src/screen/cockpit-gauges/substrateSnapshot.ts -> mercury/screen/cockpit-gauges/substrateSnapshot.qk
 src/screen/cockpit-gauges/harnessMap.ts -> mercury/screen/cockpit-gauges/harnessMap.qk
 src/screen/cockpit-gauges/index.ts -> not needed: a barrel; each gauge is named by its own module
@@ -1029,7 +1029,7 @@ src/screen/notifications/notifications.tsx -> mercury/screen/notifications/notif
 src/screen/notifications/useModelDeprecationNotice.tsx -> mercury/screen/notifications/useModelDeprecationNotice.qk
 src/screen/notifications/useSettingsErrors.tsx -> mercury/screen/notifications/useSettingsErrors.qk (checked when the settings' generation moves)
 src/screen/notifications/useLspFailureNotice.tsx -> mercury/screen/notifications/useLspFailureNotice.qk (a server's start failure as today's; ours' language-server manager has no failed state or start error of its own to tell)
-src/screen/notifications/useMcpConnectionNotices.tsx -> mercury/screen/notifications/useMcpConnectionNotices.qk (checked when the MCP clients' generation moves)
+src/screen/notifications/useMcpConnectionNotices.tsx -> mercury/screen/notifications/useMcpConnectionNotices.qk (use the live session roster for connection notices)
 src/screen/notifications/useRateLimitWarningNotice.tsx -> mercury/screen/notifications/useRateLimitWarningNotice.qk (read once a second, where today's reads on each change of the limits and every fifteen seconds)
 src/screen/app-state/onChangeAppState.ts -> mercury/screen/app-state/onChangeAppState.qk (called where the permission context is set and where the settings are applied again; the engine model is set where it is chosen, tool output where /config writes it, MCP clients count their own generation, and ours keeps no api-key-helper cache to clear)
 src/screen/app-state/ephemeralProgressStore.ts -> mercury/engine/connector/daemon/live.qk (folded: the progress frames are its State.progress, keyed by the parent call)

@@ -150,6 +150,7 @@ function mcpRoster(): json.Value[] {
     let row: Map<string, json.Value> = new Map()
     row.set("name", jsonvalue.text(conn.name))
     row.set("type", jsonvalue.text(conn.type))
+    if (conn.config.type == "claudeai-proxy") row.set("proxy", true)
     const error = conn.error
     if (conn.type == "failed" && error != null && error != "") {
       row.set("error", jsonvalue.text(error))

@@ -34,7 +34,7 @@ function unknownControlActionError(): string {
     }
   }
   for (const action of all) {
-    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools")) {
+    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("slackChannels")) {
       advertised.push(action)
     }
   }
@@ -264,6 +264,9 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
       return { outcome: "refused", detail: "the MCP action or runner is unavailable" }
     }
     return seated(seatVerbs.actOnSessionMcp(sessionId, protocol.text(asked.map, "name"), protocol.text(asked.map, "action")))
+  }
+  if (action == sessionVerbs.daemonAction("slackChannels")) {
+    return seated(seatVerbs.slackChannels(sessionId, protocol.text(raw, "query")))
   }
   if (action == sessionVerbs.daemonAction("mcpTools")) {
     const server = protocol.text(raw, "mcpServer")

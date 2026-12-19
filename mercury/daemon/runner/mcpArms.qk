@@ -3,7 +3,7 @@ const NOT_A_MEMBER = "the server is off, unapproved, denied by policy, or no lon
 function roster(): connectorTypes.McpRosterEntryV1[] {
   let out: connectorTypes.McpRosterEntryV1[] = []
   for (const conn of mcpClient.connections()) {
-    out.push({ name: conn.name, type: conn.type, toolCount: conn.type == "connected" ? mcpClient.toolsOf(conn.name).length : null, error: conn.error })
+    out.push({ name: conn.name, type: conn.type, proxy: conn.config.type == "claudeai-proxy", toolCount: conn.type == "connected" ? mcpClient.toolsOf(conn.name).length : null, error: conn.error })
   }
   return out
 }

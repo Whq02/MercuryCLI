@@ -100,6 +100,14 @@ function mcpAction(id: string, name: string, action: string): connectorTypes.Kit
   return { outcome: "refused", detail: controlCarrier.saidOr(reply, "detail", controlCarrier.errorOr(reply, "the MCP action refused")) }
 }
 
+function slackChannels(id: string, query: string): string[] uses files, shell, network, clock {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("query", query)
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("slackChannels", id, fields), controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok || controlCarrier.said(reply, "outcome") != "applied") return []
+  return jsonvalue.strings(reply.fields.get("channels"))
+}
+
 function mcpTools(id: string, serverName: string): connectorTypes.McpToolsV1 uses files, shell, network, clock {
   let fields: Map<string, json.Value> = new Map()
   fields.set("mcpServer", serverName)

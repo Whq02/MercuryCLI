@@ -1,8 +1,6 @@
-const PROXY_TYPES = ["claudeai-proxy"]
+let seenGeneration = ""
 
-let seenGeneration = -1
-
-door function clientsMoved(generation: int): bool {
+door function clientsMoved(generation: string): bool {
   if (generation == seenGeneration) {
     return false
   }
@@ -15,15 +13,17 @@ function marked(glyph: string, shade: int, words: string): string {
 }
 
 function useMcpConnectionNotices(now: int): bool uses files, shell {
-  if (!clientsMoved(mcpClient.clientsGeneration()) || processState.getIsRemoteMode()) {
-    return false
-  }
+  if (processState.getIsRemoteMode()) return false
+  const session = focusedConnector.focusedSessionId()
+  const clients = mcpRoute.rosterOf(session)
+  const stamp = session == "" ? `local:${mcpClient.clientsGeneration()}` : `${session}:${json.stringify(clients)}`
+  if (!clientsMoved(stamp)) return false
   let failedCount = 0
   let claudeaiFailedCount = 0
   let needsAuthCount = 0
   let claudeaiNeedsAuthCount = 0
-  for (const client of mcpClient.connections()) {
-    const isProxy = PROXY_TYPES.includes(client.config.type)
+  for (const client of clients) {
+    const isProxy = client.proxy == true
     if (client.type == "failed") {
       if (!isProxy) {
         failedCount += 1

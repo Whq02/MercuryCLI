@@ -151,7 +151,7 @@ function ladderSlackChannels(input: string, cursor: int, mode: textInput.InputMo
     return null
   }
   const found = regex.find(SLACK_CHANNEL_QUERY, input.slice(0, cursor), 0)
-  if (found == null || !slackChannelSuggestions.hasSlackMcpServer(mcpClient.connections())) {
+  if (found == null || !slackChannelSuggestions.hasSlackMcpServer()) {
     return null
   }
   return slackChannelSuggestions.suggestionsFor(regex.group(found, input.slice(0, cursor), 1) ?? "") ?? []

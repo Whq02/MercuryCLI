@@ -207,7 +207,7 @@ type SkillsRosterEntryV1 = { name: string, description: string, state?: "invocab
 
 type SkillsRosterV1 = { skills: SkillsRosterEntryV1[] }
 
-type McpRosterEntryV1 = { name: string, type: string, toolCount?: int, addedAt?: int, signingIn?: bool, authorizationUrl?: string, error?: string }
+type McpRosterEntryV1 = { name: string, type: string, proxy?: bool, toolCount?: int, addedAt?: int, signingIn?: bool, authorizationUrl?: string, error?: string }
 
 type McpRosterV1 = { clients: McpRosterEntryV1[] }
 

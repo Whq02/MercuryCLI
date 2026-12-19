@@ -2,7 +2,7 @@ const SOURCE = "config.mcpServers \u{2295} this process"
 
 type McpServerState = "ready" | "starting" | "needs-auth" | "failed" | "disabled" | "configured"
 
-type McpServerRow = { name: string, state: McpServerState, detail: string, source: "config" | "runtime", connection?: mcpClient.Conn, error?: string }
+type McpServerRow = { name: string, state: McpServerState, detail: string, source: "config" | "runtime", connection?: connectorTypes.McpRosterEntryV1, error?: string }
 
 type McpCounts = { ready: int, starting: int, needsAuth: int, failed: int, disabled: int, configured: int, total: int }
 
@@ -10,7 +10,7 @@ type McpData = { servers: McpServerRow[], names: string[], counts: McpCounts, ma
 
 type Unreadable = { message: string }
 
-function rowFor(name: string, connection: mcpClient.Conn | null, source: "config" | "runtime"): McpServerRow uses files, shell {
+function rowFor(name: string, connection: connectorTypes.McpRosterEntryV1 | null, source: "config" | "runtime"): McpServerRow uses files, shell {
   if (connection == null) {
     if (serverConfigs.isMcpServerDisabled(name)) {
       return { name, state: "disabled", detail: "disabled in config", source }
@@ -85,8 +85,8 @@ function configuredNames(): string[] uses files, shell fails Unreadable {
 
 function mcpGauge(): cockpitTypes.Snapshot<McpData> uses files, shell, clock {
   const runtimeStampedAt = clock.now()
-  let byName: Map<string, mcpClient.Conn> = new Map()
-  for (const c of mcpClient.connections()) {
+  let byName: Map<string, connectorTypes.McpRosterEntryV1> = new Map()
+  for (const c of mcpRoute.rosterOf(focusedConnector.focusedSessionId())) {
     byName.set(c.name, c)
   }
   const maxRisk = toolPolicy.getMaxExposedRisk()
