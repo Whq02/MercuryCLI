@@ -1,6 +1,7 @@
 function interfaceChecks(): healthReport.CheckSpec[] {
   return [
     { id: "iface-terminal", label: "Terminal profile", run: () => terminalProfileRow() },
+    ...pipePage.pipePageChecks(),
     healthReport.waitsFor("iface-tokens", "Theme tokens", "screen/theme/tokenAudit.ts"),
     healthReport.browserReadinessCheck(),
     healthReport.waitsFor("iface-voice", "Voice input", "integrations/voice/voiceReadiness.ts"),

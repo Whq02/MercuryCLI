@@ -250,3 +250,38 @@ function settleShim(roots: LayoutRoots, force: bool): ShimOutcome uses files {
   }
   return { state: "written", path: roots.shimPath, note: "" }
 }
+
+type WindowsScriptPolicy = { shell: string, effective: string }
+
+const SCRIPT_POLICY_SHELLS = [["pwsh.exe", "PowerShell 7"], ["powershell.exe", "Windows PowerShell"]]
+const SCRIPT_POLICY_ARGS = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "[string](Get-ExecutionPolicy)"]
+const HANDED_BY_THE_WINDOW = ["psmodulepath", "psexecutionpolicypreference"]
+
+function scriptPolicyEnv(): Map<string, string> uses files, shell {
+  let env: Map<string, string> = new Map()
+  for (const [name, value] of subprocessEnv.subprocessEnv(false)) {
+    if (!HANDED_BY_THE_WINDOW.includes(name.toLowerCase())) {
+      env.set(name, value)
+    }
+  }
+  return env
+}
+
+function readWindowsScriptPolicies(): WindowsScriptPolicy[] uses files, shell {
+  if (files.system() != "windows") {
+    return []
+  }
+  let readings: WindowsScriptPolicy[] = []
+  for (const [command, label] of SCRIPT_POLICY_SHELLS) {
+    try {
+      const out = shell.run([command, ...SCRIPT_POLICY_ARGS], { timeout: 5000, env: scriptPolicyEnv() })
+      const effective = out.stdout.trim()
+      if (out.code == 0 && effective != "") {
+        readings.push({ shell: label, effective })
+      }
+    } catch (e: shell.TimedOut | shell.NotStarted) {
+      continue
+    }
+  }
+  return readings
+}
