@@ -1070,11 +1070,17 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
 
 function boardLines(): Line[] uses files, shell {
   const chat = boardStore.chat()
+  const windows = chat.windows ?? []
+  let window = 0
   let out: Line[] = []
   for (const event of boardStore.events()) {
+    while (window < windows.length && windows[window].through < event.seq) {
+      window += 1
+    }
+    const view: boardStore.Selection = window < windows.length ? { filter: windows[window].filter, team: windows[window].team } : { filter: chat.filter, team: chat.team }
     const parked = event.post.lifecycle.kind == "parked"
-    const filtered = !parked && event.authorRole != "owner" && !party.partyAdmits(event, chat)
-    let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: event.addresses, kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" }
+    const filtered = !parked && event.authorRole != "owner" && !party.partyAdmits(event, view)
+    let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" }
     if (event.authorRole == "cloud") {
       line.cloud = event.target ?? ""
     }

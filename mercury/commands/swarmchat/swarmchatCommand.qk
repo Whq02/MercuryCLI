@@ -33,9 +33,9 @@ function runSwarmchatCommand(raw: string): string uses files, shell, random {
     if (found.length == 0) {
       return `No team ${words[1]} on the board${labels.length > 0 ? ` \u{2014} teams: ${labels.join(", ")}` : ""}.`
     }
-    boardStore.setChat({ filter: "team", team: found[0] })
+    boardSeam.select({ filter: "team", team: found[0] })
     return `Swarm chat \u{b7} team ${found[0]}`
   }
-  boardStore.setChat({ filter: verb == "all" ? "all" : "main", team: "" })
+  boardSeam.select({ filter: verb == "all" ? "all" : "main", team: "" })
   return `Swarm chat \u{b7} ${verb}`
 }

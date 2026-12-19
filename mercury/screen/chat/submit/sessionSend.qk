@@ -49,7 +49,7 @@ function holdForLanding(text: string, pastes: Map<int, configSchema.PastedConten
     return false
   }
   const name = words.startsWith("/") ? sessionCommandName(words) : null
-  if (words.startsWith("/") && !submitLine.runsInSession(words)) {
+  if (words.startsWith("/") && (name == null || !screenCommand.HELD_FOR_LANDING.includes(name)) && !submitLine.runsInSession(words)) {
     return false
   }
   hold(text, pastes)

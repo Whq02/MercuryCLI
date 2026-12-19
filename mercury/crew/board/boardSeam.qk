@@ -34,10 +34,34 @@ function launchedIn(record: string): int uses files {
   return boardStore.launchedAtOf(text)
 }
 
+function select(view: boardStore.Selection) uses files {
+  const record = focusedConnector.hasFocusedSession() ? daemonConnector.recordPathOf(focusedConnector.focusedSessionId()) : crew.attached()
+  const selected = boardStore.setChat(view)
+  if (record != "") {
+    files.write(`${record}.board-view.json`, json.stringify(selected)) catch {
+      return
+    }
+  }
+}
+
+function restoreView(record: string) uses files {
+  if (record == "") {
+    return
+  }
+  const text = files.read(`${record}.board-view.json`) catch {
+    return
+  }
+  const selected = json.parse<boardStore.Chat>(text) catch {
+    return
+  }
+  boardStore.restoreChat(selected)
+}
+
 function follow(record: string, previous: string, changedSession: bool): string uses files, shell {
   const path = boardFileOf(record)
   const stat = files.stat(path) catch {
     if (changedSession && boardStore.follow("", true)) {
+      restoreView(record)
       chat.boarded([])
       chat.swarmLaunched(0)
     }
@@ -50,6 +74,9 @@ function follow(record: string, previous: string, changedSession: bool): string 
     }
     if (!boardStore.follow(text, changedSession)) {
       return ""
+    }
+    if (changedSession) {
+      restoreView(record)
     }
     chat.boarded(crew.boardLines())
     chat.swarmLaunched(boardStore.launchedAt())
@@ -75,7 +102,11 @@ function kept(): bool uses files {
   const text = files.read(path) catch {
     return false
   }
-  return boardStore.restore(text)
+  const loaded = boardStore.restore(text)
+  if (loaded) {
+    restoreView(crew.attached())
+  }
+  return loaded
 }
 
 function opened() uses random {
@@ -234,7 +265,7 @@ function settled(agent: string, name: string, status: string, report: string) us
 }
 
 function leadWakeFree(): string[] {
-  if (boardStore.wave() == "" || !boardStore.leadWakeDue()) {
+  if (focusedConnector.hasFocusedSession() || boardStore.wave() == "" || !boardStore.leadWakeDue()) {
     return []
   }
   const packet = boardStore.boundary(LEAD, [])

@@ -48,7 +48,9 @@ type WakeSeat = { agent: string, state: "running" | "parked", outcome: string, p
 type WakeEvent = { agent: string, event: string, seq: int, version: int }
 type Wake = { agent: string, eventId: string, seq: int, version: int }
 type Notice = { id: string, recipient: string, text: string }
-type Chat = { filter: string, team: string }
+type Selection = { filter: string, team: string }
+type Window = { filter: string, team: string, through: int }
+type Chat = { filter: string, team: string, windows?: Window[] }
 type Boundary = { text: string, eventIds: string[], named: bool, lead: bool, from: string[] }
 type Captain = { team: string, agent: string }
 type CloudSeat = { agent: string, lease: string, target: string, postsRun: int, nextWakeAt: int, mutedWindowUntil: int, mutedRun: bool }
@@ -1468,8 +1470,21 @@ door function chat(): Chat {
   return board.chat
 }
 
-door function setChat(next: Chat) {
-  board.chat = next
+door function restoreChat(view: Chat) {
+  board.chat = view
+}
+
+door function setChat(next: Selection): Chat {
+  const current = board.chat
+  if (current.filter != next.filter || current.team != next.team) {
+    let windows = current.windows ?? []
+    const through = latest(board)
+    if (through > 0 && (windows.length == 0 || windows[windows.length - 1].through < through)) {
+      windows.push({ filter: current.filter, team: current.team, through })
+    }
+    board.chat = { filter: next.filter, team: next.team, windows }
+  }
+  return board.chat
 }
 
 door function teams(): string[] {

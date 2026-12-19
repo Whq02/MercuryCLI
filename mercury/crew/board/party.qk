@@ -24,7 +24,17 @@ function named(code: int): bool {
   return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 45
 }
 
-function partyAdmits(event: boardStore.Event, chat: boardStore.Chat): bool {
+function addressees(event: boardStore.Event): string[] {
+  let labels: string[] = []
+  for (const name of event.addresses) {
+    const key = boardLabelKey(name)
+    const seat = event.recipients.find(each => each.agent == name || boardLabelKey(each.name) == key)
+    labels.push(seat == null || boardStore.namesIn(event.post.text).some(word => boardLabelKey(word) == key) ? name : seat.name)
+  }
+  return labels
+}
+
+function partyAdmits(event: boardStore.Event, chat: boardStore.Selection): bool {
   if (!boardStore.PUBLIC_KINDS.includes(event.post.kind)) {
     return false
   }
