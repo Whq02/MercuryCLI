@@ -656,6 +656,9 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
     const mapped = wirefault.openai(worded, body)
     return fault.status == 429 ? responses.usageLimit(body, first.headers) ?? mapped : mapped
   }
+  if (s.target.wire == "cursor") {
+    return cursorFrames.httpFailure(worded, body)
+  }
   if (s.target.family == "openai-compat" && s.target.endpoint == "zhipu-coding-plan") {
     return wirefault.compat(worded, body, "zai")
   }
