@@ -1,5 +1,12 @@
 const PREFIX = "@callback:"
 const ROOT = "@callbackContext"
+const EPOCH = "@callback:@epoch"
+const CONSOLE = "@callback:@console"
+const SIZE = 40
+
+function observer(name: string): bool {
+  return name == EPOCH || name == CONSOLE
+}
 const SIGNATURE = "pass the name of a door function to system.callback: take up to six int arguments, return int and catch every failure before returning to the system"
 
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
@@ -100,6 +107,15 @@ function armBind(mut a: schema.Code, target: schema.Target) {
 }
 
 function armEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
+  if (observer(p.name)) {
+    arm64.locate(a, assembly.named(a, ROOT), 17)
+    if (p.name == EPOCH) {
+      for (const code of [0x91004231, 0xc85f7e2a, 0x9100054a, 0xc80bfe2a, 0x35ffffab, 0x52800000, 0xd65f03c0]) { arm64.word(a, code) }
+    } else {
+      for (const code of [0x7100041f, 0x54000148, 0x91006231, 0x2a0003e0, 0xf9000620, 0xc85f7e2a, 0x9100054a, 0xc80bfe2a, 0x35ffffab, 0x52800020, 0xd65f03c0, 0x52800000, 0xd65f03c0]) { arm64.word(a, code) }
+    }
+    return
+  }
   const other = assembly.fresh(a, 1)
   for (const op of [0xa9be7bfd, 0x910003fd, 0xa90103fc]) { arm64.word(a, op) }
   armThread(a, target)
@@ -130,6 +146,16 @@ function xBind(mut a: schema.Code, target: schema.Target) {
 }
 
 function xEntry(mut a: schema.Code, target: schema.Target, p: schema.Piece) {
+  if (observer(p.name)) {
+    x64.rel(a, 0x11d8d4c, assembly.named(a, ROOT))
+    if (p.name == EPOCH) {
+      for (const code of [0xf0, 0x49, 0xff, 0x43, 0x10, 0x31, 0xc0, 0xc3]) { a.stage.push(code) }
+    } else {
+      if (target.system != "windows") { x64.out(a, 0x1f989) }
+      for (const code of [0x83, 0xf9, 0x01, 0x77, 0x11, 0x89, 0xc8, 0x49, 0x89, 0x43, 0x20, 0xf0, 0x49, 0xff, 0x43, 0x18, 0xb8, 0x01, 0x00, 0x00, 0x00, 0xc3, 0x31, 0xc0, 0xc3]) { a.stage.push(code) }
+    }
+    return
+  }
   const other = assembly.fresh(a, 2)
   const windows = target.system == "windows"
   const params = windows ? [1, 2, 8, 9] : [7, 6, 2, 1, 8, 9]

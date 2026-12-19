@@ -264,6 +264,12 @@ function intrinsic(name: string): string {
       return builtin.INVOKE
     case "heap":
       return builtin.HEAP
+    case "nativeEventAddress":
+      return callbackAbi.EPOCH
+    case "nativeConsoleAddress":
+      return callbackAbi.CONSOLE
+    case "nativeEpochBase":
+      return callbackAbi.ROOT
   }
   return ""
 }
@@ -287,7 +293,7 @@ function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     count = args.length > 12 ? 12 : args.length < 7 ? 7 : args.length
   } else if (code == builtin.INVOKE) {
     count = args.length < 2 ? 2 : args.length
-  } else if (code == builtin.HEAP) {
+  } else if (code == builtin.HEAP || callbackAbi.observer(code) || code == callbackAbi.ROOT) {
     count = 0
   }
   if (args.length != count) {

@@ -63,6 +63,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.data(p, t.nodes[kids[1]].text)
   } else if (target == builtin.HEAP) {
     ilist.heap(p)
+  } else if (target == callbackAbi.ROOT || callbackAbi.observer(target)) {
+    ilist.func(p, target)
   } else if (target == closures.ARROW) {
     closures.emit(t, b, p, id)
   } else if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL || target == builtin.INVOKE || target == builtin.UMULH) {
