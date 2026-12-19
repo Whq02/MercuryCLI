@@ -1,0 +1,9 @@
+const DESCRIPTION = { today: "Creates a pending task in the shared task list. Use for multi-step (3+ step) or non-trivial work, multi-item user requests, or explicit task-list requests — not single straightforward tasks or pure Q&A.\n\nCapture tasks before starting; mark in_progress when starting and completed when done (opening new tasks for follow-ups). Check TaskList first to avoid duplicates, and set dependencies via TaskUpdate (addBlocks / addBlockedBy).", text: "Create a pending task on the shared list before work. Use for complex work, 3 or more steps, multiple requests or explicit task lists. Not for one simple task or questions alone. Check TaskList first for duplicates.\n\nSet in_progress at start and completed at completion. Create new tasks for later work. Set dependencies with TaskUpdate (addBlocks or addBlockedBy)." }
+
+const FIELD_SUBJECT = { today: "A brief title for the task, in the imperative form", text: "Brief title in command form." }
+
+const FIELD_DESCRIPTION = { today: "What needs to be done", text: "Work to do." }
+
+const FIELD_ACTIVE_FORM = { today: "Present-continuous phrase shown in the spinner while the task is in progress", text: "Spinner text in the present continuous tense for active work." }
+
+const FIELD_METADATA = { today: "Free-form metadata for the task", text: "Free-form task metadata." }

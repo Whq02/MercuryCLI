@@ -1,0 +1,5 @@
+const DESCRIPTION = { today: "Writes one user-stated project convention into MERCURY.md (created when absent) or its explicit @import guide, returning the written path. Exact restatements write nothing; replaces swaps a matching rule line in place across the estate.", text: "Write one project convention from the user to MERCURY.md or its explicit @import guide. If absent, create MERCURY.md. Return the path. Exact repeats write nothing. `replaces` changes a matching rule line in place across the project guides." }
+
+const FIELD_RULE = { today: "Convention as one plain standing-order sentence", text: "One plain instruction for the convention." }
+
+const FIELD_REPLACES = { today: "Distinctive substring of the superseded rule line to swap in place", text: "Unique substring of the prior rule line to replace." }

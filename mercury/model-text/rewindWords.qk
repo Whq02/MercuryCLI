@@ -1,0 +1,3 @@
+const DESCRIPTION = { today: "Restores model context to the active checkpoint at turn end: the next call sees pre-checkpoint context plus report, dropping intermediate messages from model context while keeping them in the operator's transcript (files and git untouched).", text: "Restore model context at turn end to the active checkpoint. The next call sees prior context plus the report. Intermediate messages stay only in the operator's transcript. Files and git do not change." }
+
+const FIELD_REPORT = { today: "Non-empty handoff surviving the rewind: findings, decisions, exact paths, next steps.", text: "Required handoff after rewind: findings, decisions, exact paths and next steps." }

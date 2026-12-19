@@ -1,0 +1,7 @@
+const DESCRIPTION = { today: "Wakes this session once after 60–3600s with prompt (on a minute boundary once idle; dropped on operator interrupt/stop, kept when parked). Daemon-hosted wakes persist with the session; bare runs use an in-process timer. It fires once: a loop continues only when the woken prompt schedules the next wake.", text: "Wake this session once with a prompt after 60–3600 seconds on a minute boundary when idle. Operator interruption or stop cancels it. A parked session keeps it. Hosted wakes persist with the session. Bare runs use an internal timer. A loop requires the woken prompt to schedule the next wake." }
+
+const FIELD_DELAY_SECONDS = { today: "Seconds to wait (clamped to 60–3600; fires on next minute boundary).", text: "Delay in seconds (adjusted to 60–3600). Wake at the next minute boundary." }
+
+const FIELD_PROMPT = { today: "Prompt enqueued at wake.", text: "Prompt to queue at wake." }
+
+const FIELD_REASON = { today: "Short continuity note heading the woken prompt and wake row.", text: "Brief continuity note above the prompt and wake row." }

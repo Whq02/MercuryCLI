@@ -1,0 +1,9 @@
+const DESCRIPTION = { today: "Moves or renames a file or a directory and updates every import of it that a language server knows about; a file type no server covers moves without import updates, and the preview says so. Without apply it returns the import edits and, when there are any, a plan token, and moves nothing; with apply: true and that plan it writes the edits and moves the path.", text: "Move or rename a file or directory with all known language server import updates. Unsupported types move without import updates. Preview reports this. Without apply, nothing moves. Preview gives import changes with a plan token for any changes. `apply:true` with that plan writes the changes and moves the path." }
+
+const FIELD_FILE_PATH = { today: "Absolute path of file or directory", text: "Absolute file or directory path." }
+
+const FIELD_NEW_PATH = { today: "Destination path (must not exist)", text: "New path (must not exist)." }
+
+const FIELD_APPLY = { today: "Move and write import edits (default false previews)", text: "Move with import updates. Default false: preview." }
+
+const FIELD_PLAN = { today: "Preview token; refuses if touched files changed", text: "Preview token. Changes to affected files invalidate it." }

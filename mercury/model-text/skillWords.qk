@@ -1,0 +1,5 @@
+const DESCRIPTION = { today: "Runs a skill by name, with optional arguments — inline in this conversation, or in a forked crewmate when the skill declares one. The skills on offer ride in system-reminder messages in this conversation; a user's \"slash command\" or \"/something\" means a skill.", text: "Run a skill by name with optional arguments in this chat or in its specified crewmate fork. See system-reminder messages for available skills. A user request for a slash command or `/something` means a skill." }
+
+const FIELD_SKILL = { today: "The skill's name, or \"<extension>:<skill>\" for an extension skill", text: "Skill name or `<extension>:<skill>`." }
+
+const FIELD_ARGS = { today: "Optional arguments passed to the skill", text: "Optional skill arguments." }

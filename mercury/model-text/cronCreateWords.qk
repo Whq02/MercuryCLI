@@ -1,0 +1,15 @@
+const DESCRIPTION = { today: "Schedules a prompt on this session's daemon record (visible on /schedule), firing on this session's model and account even when parked. It returns the schedule's id and its fire time in local time and UTC; non-\"Scheduled\" replies state whether it may have landed and how to check. Fires land within 30s only while the session is idle; a schedule outlives interrupts, holds with a receipt until /logins if sign-in cannot serve it, and runs late after machine sleep (or records missed past the catch-up window).", text: "Set a prompt schedule on this session's daemon record (see `/schedule`). It uses this session's model and account even in a parked session. The result gives ID, local time and UTC. Replies other than \"Scheduled\" say whether the schedule can already exist and how to check.\n\nDelivery within 30 seconds requires an idle session. Schedules survive interrupts. Sign-in failure holds delivery with a receipt until `/logins`. After machine sleep, delivery is late or marked missed outside the catch-up window." }
+
+const FIELD_CRON = { today: "Repeating 5-field cron (min hr dom mon dow) in local time, never UTC; numbers, *, ranges (1-5), lists (1,15), steps (*/10), no names. Pass exactly one of cron, at, delayMinutes.", text: "Repeat in local time, never UTC. Five cron fields (`min hr dom mon dow`): numbers, `*`, ranges (`1-5`), lists (`1,15`) or steps (`*/10`), no names. Specify exactly one of cron, at or delayMinutes." }
+
+const FIELD_AT = { today: "Future one-shot local time \"YYYY-MM-DDTHH:MM\" (optional offset like \"Z\" or \"+01:00\").", text: "Once at a future local time `YYYY-MM-DDTHH:MM` with optional offset (`Z` or `+01:00`)." }
+
+const FIELD_DELAY_MINUTES = { today: "One-shot delay in minutes (fires on next whole minute at or after delay).", text: "Minutes until one run at the first whole minute on or after this delay." }
+
+const FIELD_PROMPT = { today: "Self-contained prompt (1–20,000 chars, no secrets); delivered verbatim at each fire with no memory of why it was set.", text: "Independent prompt (1–20000 characters, no secrets). Each delivery repeats it exactly without its original context." }
+
+const FIELD_RECURRING = { today: "cron only: default true; false fires once then deletes itself (prefer at or delayMinutes for one-shots).", text: "cron only (default true). false runs once and deletes the schedule. Prefer at or delayMinutes for one run." }
+
+const FIELD_ON_PARKED = { today: "When parked: 'wake' (default) reactivates and delivers; 'queue' holds until next wake.", text: "When parked, wake (default) activates the session for delivery. queue holds delivery until the next wake." }
+
+const FIELD_TITLE = { today: "Short schedule name (one line of at most 200 characters) shown on chat/list rows instead of id; use the user's task name when given.", text: "Schedule name instead of ID on chat and list rows (one line, maximum 200 characters). If supplied, use the user's task name." }

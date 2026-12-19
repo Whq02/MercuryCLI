@@ -1,0 +1,3 @@
+const DESCRIPTION = { today: "Lists the resources the connected MCP servers publish, one row each: the server that provides it beside the resource's uri, name and, when given, mimeType and description.", text: "List resources from connected MCP servers. Each row gives server, URI, name and any mimeType and description." }
+
+const FIELD_SERVER = { today: "Restrict the listing to one server, by name", text: "One server name only." }

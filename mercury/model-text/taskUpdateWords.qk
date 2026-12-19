@@ -1,0 +1,19 @@
+const DESCRIPTION = { today: "Updates or deletes a task on the shared list. Set owner to claim a task. Read latest state with TaskGet first if another agent may have changed it, and check TaskList for the next task after finishing one.\n\n- Completion: mark completed only when fully accomplished (or superseded). Keep status in_progress and open a blocker task if tests fail, implementation is partial, errors remain, or required files/dependencies are missing.\n- Deletion: status \"deleted\" permanently removes duplicates or cancelled work — never finished work.", text: "Update or delete a shared task. Set owner to claim it. If another agent possibly changed it, use TaskGet first. Check TaskList after completion for the next task.\n\nMark completed only for finished or replaced work. For failed tests, partial work, errors or absent files or dependencies, keep `in_progress`. Open a blocker task in these cases. Use `deleted` for permanent removal of duplicates or cancelled work, never finished work." }
+
+const FIELD_TASK_ID = { today: "The id of the task to update", text: "Task ID to update." }
+
+const FIELD_SUBJECT = { today: "New subject (imperative form)", text: "New subject in command form." }
+
+const FIELD_DESCRIPTION = { today: "New description", text: "New description." }
+
+const FIELD_ACTIVE_FORM = { today: "Present-continuous phrase shown in the spinner while the task is in progress", text: "Spinner text in the present continuous tense for active work." }
+
+const FIELD_OWNER = { today: "The agent that owns this task", text: "Agent responsible for the task." }
+
+const FIELD_STATUS = { today: "New status; \"deleted\" permanently removes the task", text: "New status. `deleted` removes the task permanently." }
+
+const FIELD_ADD_BLOCKS = { today: "Task ids this task blocks", text: "IDs of tasks this task blocks." }
+
+const FIELD_ADD_BLOCKED_BY = { today: "Task ids that block this task", text: "IDs of tasks that block this task." }
+
+const FIELD_METADATA = { today: "Keys merge into the task metadata; a key set to null deletes that key", text: "Merge keys into task metadata. Set a key to null to delete it." }

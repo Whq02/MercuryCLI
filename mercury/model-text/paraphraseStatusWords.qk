@@ -1,0 +1,3 @@
+const DESCRIPTION = { today: "Check whether this machine can drive a browser and whether scribbr.co.uk, whose tool runs on QuillBot, is reachable for /paraphrase.", text: "Check local browser control and access to `scribbr.co.uk` (QuillBot) for `/paraphrase`." }
+
+const FIELD_OFFLINE = { today: "Set true to check local browser readiness only without probing the page", text: "true: check local browser readiness without page access." }

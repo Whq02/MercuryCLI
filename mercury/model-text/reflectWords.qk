@@ -1,0 +1,5 @@
+const DESCRIPTION = { today: "Synthesizes an answer over recalled memory in one search + one model call, citing used records ([seq N] / [pending N]). Falls back to raw search with the reason if uncited, invented ids, or no usable model/credentials. Read-only.", text: "Answer from memory with one search and one model call. Cite records as `[seq N]` or `[pending N]`. Missing citations, invented IDs or no usable model or credentials give raw search results and the reason. Read only." }
+
+const FIELD_QUERY = { today: "The question to answer over memory.", text: "Question for memory." }
+
+const FIELD_CONTEXT = { today: "Extra framing for the synthesis.", text: "Additional context for the answer." }

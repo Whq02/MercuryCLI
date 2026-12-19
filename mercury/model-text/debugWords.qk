@@ -1,0 +1,91 @@
+const DESCRIPTION = { today: "Drive a DAP debugger in agent-owned named sessions (reaped at run end): launch, attach, breakpoints, stepping, stacks, scopes, variables, evaluate, memory and raw requests. Stops return reason, thread and top frames; waits past timeoutMs return with the debuggee running. launch, attach and customRequest ask permission.", text: "Use named DAP debugger sessions for this agent until run end. Operations: `launch`, `attach`, breakpoints, steps, stacks, scopes, variables, `evaluate`, memory access, raw requests. Stops give reason, thread and first frames. After timeoutMs the program still runs. `launch`, `attach` and `customRequest` need permission." }
+
+const FIELD_OP = { today: "Debug operation.", text: "Debugger operation." }
+
+const FIELD_SESSION = { today: "Session name (default \"main\"; re-launch replaces it)", text: "Session name (default main). A new launch replaces it." }
+
+const FIELD_ADAPTER = { today: "launch/attach: adapter key (default inferred from extension)", text: "launch/attach: adapter key (default from extension)." }
+
+const FIELD_PROGRAM = { today: "launch/attach: target program", text: "launch/attach: target program." }
+
+const FIELD_ARGS = { today: "launch: argv", text: "launch: argv." }
+
+const FIELD_STOP_ON_ENTRY = { today: "launch: stop at first instruction", text: "launch: stop at the first instruction." }
+
+const FIELD_TIMEOUT_MS = { today: "Stop wait in ms (default 10000, uncapped)", text: "Stop timeout in ms (default 10000, no maximum)." }
+
+const FIELD_FILE = { today: "breakpoints: source file", text: "breakpoints: source file." }
+
+const FIELD_LINES = { today: "breakpoints: replaces file lines across sessions; [] clears", text: "breakpoints: replace lines across sessions. `[]` clears them." }
+
+const FIELD_BREAKPOINTS = { today: "breakpoints: conditional/hit/logpoint rows instead of lines; replaces file set across sessions; [] clears", text: "breakpoints: conditional, hit or logpoint rows instead of lines. Replace the set for this file across sessions. `[]` clears it." }
+
+const FIELD_BREAKPOINTS_CONDITION = { today: "Break expression", text: "Break expression." }
+
+const FIELD_BREAKPOINTS_HIT_CONDITION = { today: "Hit count (\"3\")", text: "Hit count (`\"3\"`)." }
+
+const FIELD_BREAKPOINTS_LOG_MESSAGE = { today: "Logpoint message (no stop)", text: "Logpoint message without a stop." }
+
+const FIELD_PID = { today: "attach: process id", text: "attach: process ID." }
+
+const FIELD_PORT = { today: "attach: debug port (alone implies python)", text: "attach: debug port (alone selects Python)." }
+
+const FIELD_HOST = { today: "attach: default 127.0.0.1", text: "attach: default `127.0.0.1`." }
+
+const FIELD_METHOD = { today: "customRequest: verbatim DAP command", text: "customRequest: exact DAP command." }
+
+const FIELD_BODY = { today: "customRequest: JSON arguments string", text: "customRequest: JSON argument string." }
+
+const FIELD_FUNCTIONS = { today: "functionBreakpoints: names, or {name, condition?, hitCondition?} rows; the set reaches every session of the tree and a child session started later, and [] clears it everywhere", text: "functionBreakpoints: names or `{name, condition?, hitCondition?}` rows. The set applies to the entire session tree and future child sessions. `[]` clears all." }
+
+const FIELD_DATA_BREAKPOINTS = { today: "dataBreakpoints: replaces watched set; [] clears", text: "dataBreakpoints: replace watched variables. `[]` clears them." }
+
+const FIELD_DATA_BREAKPOINTS_NAME = { today: "Variable to watch", text: "Variable to watch." }
+
+const FIELD_DATA_BREAKPOINTS_VARIABLES_REFERENCE = { today: "Scope/container ref (from scopes/variables)", text: "Container or scope reference from variables or scopes." }
+
+const FIELD_DATA_BREAKPOINTS_FRAME_ID = { today: "Frame for expression-style names", text: "Frame for names that use expressions." }
+
+const FIELD_DATA_BREAKPOINTS_ACCESS_TYPE = { today: "Default \"write\"", text: "Default: write." }
+
+const FIELD_INSTRUCTION_BREAKPOINTS = { today: "instructionBreakpoints: replaces set; [] clears", text: "instructionBreakpoints: replace the set. `[]` clears it." }
+
+const FIELD_INSTRUCTION_BREAKPOINTS_INSTRUCTION_REFERENCE = { today: "Frame [ip …] or disassemble address", text: "Frame `[ip …]` or disassemble address." }
+
+const FIELD_INSTRUCTION_BREAKPOINTS_OFFSET = { today: "Byte offset", text: "Byte offset." }
+
+const FIELD_MEMORY_REFERENCE = { today: "disassemble/readMemory/writeMemory: frame [ip …] or variable [memory …]", text: "disassemble/readMemory/writeMemory: frame `[ip …]` or variable `[memory …]`." }
+
+const FIELD_COUNT = { today: "readMemory: bytes (≤4096)", text: "readMemory: byte count (maximum 4096)." }
+
+const FIELD_OFFSET = { today: "disassemble/readMemory/writeMemory: byte offset", text: "disassemble/readMemory/writeMemory: byte offset." }
+
+const FIELD_DATA = { today: "writeMemory: base64 bytes", text: "writeMemory: base64 bytes." }
+
+const FIELD_ALLOW_PARTIAL = { today: "writeMemory: allow partial write", text: "writeMemory: permit a partial write." }
+
+const FIELD_INSTRUCTION_COUNT = { today: "disassemble: instructions (default 16, ≤64)", text: "disassemble: instruction count (default 16, maximum 64)." }
+
+const FIELD_GRANULARITY = { today: "next/stepIn: default \"statement\"", text: "next/stepIn: default statement." }
+
+const FIELD_THREAD_ID = { today: "stack/continue/step/pause thread (default stopped thread)", text: "Thread for stack/continue/step/pause (default: stopped thread)." }
+
+const FIELD_FRAME_ID = { today: "scopes/evaluate/completions frame; evaluate defaults to the top frame of the thread that stopped last", text: "Frame for scopes/`evaluate`/completions. `evaluate` defaults to the first frame of the last stopped thread." }
+
+const FIELD_DEPTH = { today: "stack: number of frames to return (default 20)", text: "stack: frame count (default 20)." }
+
+const FIELD_VARIABLES_REFERENCE = { today: "variables/setVariable: container ref from scopes/variables/evaluate", text: "variables/setVariable: container reference from scopes/variables/evaluate." }
+
+const FIELD_EXPRESSION = { today: "evaluate: expression in debuggee", text: "`evaluate`: expression in the debuggee." }
+
+const FIELD_CONTEXT = { today: "evaluate: default \"repl\"; \"watch\" for a side-effect-free read, \"hover\" for a symbol under the cursor, \"clipboard\" for a copyable value, \"variables\" for a variables-view value", text: "`evaluate`: repl (default), watch (read without side effects), hover (symbol at cursor), clipboard (value to copy) or variables (value from the variables display)." }
+
+const FIELD_FILTERS = { today: "exceptionBreakpoints: filter ids to arm (omit to list)", text: "exceptionBreakpoints: filter IDs to activate. Omit for list." }
+
+const FIELD_SOURCE_REFERENCE = { today: "source: sourceReference (>0) from stack/loadedSources", text: "source: positive sourceReference from stack or loadedSources." }
+
+const FIELD_NAME = { today: "setVariable: variable name in variablesReference", text: "setVariable: variable name in variablesReference." }
+
+const FIELD_VALUE = { today: "setVariable: new value expression", text: "setVariable: expression for the new value." }
+
+const FIELD_TEXT = { today: "completions: partial expression", text: "completions: partial expression." }

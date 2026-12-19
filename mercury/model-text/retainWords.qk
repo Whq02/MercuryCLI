@@ -1,0 +1,11 @@
+const DESCRIPTION = { today: "Store facts in project memory. Returns each item's stored id, already-staged status or refusal reason. Facts stage as pending observations and consolidate into topic pages. Memory is plaintext.", text: "Store facts in project memory as pending observations for consolidation into topic pages. Each result gives the stored ID, prior status as a draft or refusal reason. Memory uses plain text." }
+
+const FIELD_CONTENT = { today: "One durable fact; content and context together may contain at most 2000 characters.", text: "One durable fact. Maximum 2000 characters for content and context together." }
+
+const FIELD_CONTEXT = { today: "Provenance note.", text: "Source note." }
+
+const FIELD_TOPIC = { today: "Topic slug hint.", text: "Suggested topic slug." }
+
+const FIELD_PIN = { today: "Pin the user's exact words as an always-loaded standing rule or preference, when they asked for that lasting rule.", text: "Save a permanent rule or preference for every session only on user request. Keep the exact user words." }
+
+const FIELD_REPLACES = { today: "Prior rule id (seq:<n>) the user explicitly replaced; keeps the old wording as history. For a user-requested rule, the user answers a yes/no card first (under sovereign, no card).", text: "Prior rule ID (`seq:<n>`) the user explicitly replaced. Keep its text as history. A rule the user requested needs a yes/no card first except in sovereign mode." }

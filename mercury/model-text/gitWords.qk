@@ -1,0 +1,71 @@
+const DESCRIPTION = { today: "Inspect local repositories and hosted reviews/checks; stage exact changes; preview/apply commit groups. Bounded records, stable hunk/plan ids. No fetch, push, history rewrite or worktree-content discard.", text: "Inspect local repositories, hosted reviews and checks. Stage exact changes. Preview or apply commit groups. Records have size limits and stable hunk and plan IDs. No fetch, push, history rewrite or worktree content removal." }
+
+const LOCAL = { today: "Inspect local repositories; stage exact changes; preview/apply commit groups. Bounded records, stable hunk/plan ids. No fetch, push, history rewrite or worktree-content discard.", text: "Inspect local repositories. Stage exact changes. Preview or apply commit groups. Records have size limits and stable hunk and plan IDs. No fetch, push, history rewrite or worktree content removal." }
+
+const FIELD_CWD = { today: "Folder (default session); containing or sole child repo", text: "Folder (default: session). Use its repository or only child repository." }
+
+const FIELD_SCOPE = { today: "diff: default worktree", text: "diff scope (default: worktree)." }
+
+const FIELD_REF = { today: "diff: SHA or A..B; fileAtRef/tree: ref", text: "diff: SHA or `A..B`. fileAtRef and tree: ref." }
+
+const FIELD_PATHS = { today: "diff: paths", text: "diff paths." }
+
+const FIELD_SHA = { today: "show: SHA", text: "show: SHA." }
+
+const FIELD_REF_A = { today: "mergebase: first; compare: base", text: "mergebase: first ref. compare: base." }
+
+const FIELD_REF_B = { today: "mergebase: second; compare: head", text: "mergebase: second ref. compare: head." }
+
+const FIELD_GROUPS = { today: "plan: dependsOn orders groups without committing", text: "plan: dependsOn orders groups without a commit." }
+
+const FIELD_GROUPS_FILES = { today: "Repo-relative files", text: "Files relative to the repository." }
+
+const FIELD_GROUPS_HUNKS = { today: "Per-file gh-… subsets from diff", text: "Per-file subsets of `gh-…` IDs from diff." }
+
+const FIELD_GROUPS_MESSAGE = { today: "Commit message", text: "Commit message." }
+
+const FIELD_GROUPS_CHECKS = { today: "Recorded, not run", text: "Recorded checks, not executed." }
+
+const FIELD_GROUPS_DEPENDS_ON = { today: "Prerequisites (0-based)", text: "Prerequisite indices from 0." }
+
+const FIELD_PLAN_ID = { today: "apply/verify: gp-…; tree digest checked; earlier groups stay committed if a later group fails", text: "`apply` and `verify`: `gp-…` with tree digest check. A later failure keeps prior commits." }
+
+const FIELD_FILES = { today: "stage/restore: repo-relative files; restore only unstages", text: "`stage` and `restore`: repository-relative files. restore only removes files from the index." }
+
+const FIELD_HUNKS = { today: "stage: per-file gh-… ids", text: "stage: `gh-…` IDs per file." }
+
+const FIELD_PATH = { today: "resolve: conflict; fileAtRef: file; tree: optional directory", text: "resolve: conflict. fileAtRef: file. tree: optional directory." }
+
+const FIELD_TAKE = { today: "resolve: side", text: "resolve: side." }
+
+const FIELD_RESOLUTIONS = { today: "resolve: region take/content", text: "resolve: take or content per region." }
+
+const FIELD_CONTENT = { today: "resolve: text, not take", text: "resolve: text instead of take." }
+
+const FIELD_PR = { today: "reviewContext/prDiff: PR; default current branch (gh)", text: "reviewContext and prDiff: PR (default: current branch via gh)." }
+
+const FIELD_FINDINGS = { today: "reviewRecord: [] clean; needs inspected", text: "reviewRecord: `[]` means clean and requires inspected." }
+
+const FIELD_FINDINGS_PATH = { today: "Reviewed repo-relative path", text: "Reviewed path relative to the repository." }
+
+const FIELD_FINDINGS_RANGE = { today: "L1 or L1-L5 (1-based)", text: "`L1` or `L1-L5` (from 1)." }
+
+const FIELD_FINDINGS_CLAIM = { today: "One-sentence claim", text: "Claim in one sentence." }
+
+const FIELD_INSPECTED = { today: "reviewRecord: required with findings:[]", text: "reviewRecord: required with `findings:[]`." }
+
+const FIELD_REVIEW_NOTE = { today: "reviewRecord: note", text: "reviewRecord note." }
+
+const FIELD_SEARCH_KIND = { today: "hostSearch: kind", text: "hostSearch kind." }
+
+const FIELD_QUERY = { today: "hostSearch: GitHub query", text: "hostSearch: GitHub query." }
+
+const FIELD_LIMIT = { today: "hostSearch ≤50; runs ≤20; default 10", text: "Default 10. Maximum: hostSearch 50, runs 20." }
+
+const FIELD_FILE = { today: "prDiff: file (omit for list)", text: "prDiff: file. Omit for the list." }
+
+const FIELD_PAGE = { today: "prDiff: 0-based, 80 lines/page", text: "prDiff: page from 0, 80 lines each." }
+
+const FIELD_RUN = { today: "runs/runWatch: workflow run id; watch returns now, settles on conclusion", text: "runs/runWatch: workflow run ID. runWatch returns now and ends at the conclusion." }
+
+const FIELD_CANCEL = { today: "runWatch: cancel watch for run", text: "runWatch: cancel this run's watch." }

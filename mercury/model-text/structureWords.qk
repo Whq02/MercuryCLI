@@ -1,0 +1,35 @@
+const DESCRIPTION = { today: "Query JS/TS/JSX/TSX syntax by node kind and preview targeted codemods. Queries return match ids; previews return plans without writing. Apply checks unchanged sources and valid syntax before writing atomically.", text: "Query JS/TS/JSX/TSX syntax by node kind. Preview changes to selected code. Queries give match IDs. Previews give plans without writes. Apply checks unchanged sources and valid syntax before an atomic write." }
+
+const FIELD_SELECT = { today: "query: node kind", text: "query: node kind." }
+
+const FIELD_NAME = { today: "query: exact name or * glob", text: "query: exact name or `*` glob." }
+
+const FIELD_CALLEE = { today: "query call: dotted callee glob", text: "query call: dotted callee glob." }
+
+const FIELD_MODULE = { today: "query import/export: module glob", text: "query import/export: module glob." }
+
+const FIELD_VALUE = { today: "query string: literal substring", text: "query string: literal substring." }
+
+const FIELD_WITHIN = { today: "query: ancestor kind or kind:name", text: "query: ancestor kind or `kind:name`." }
+
+const FIELD_FILES = { today: "query: project-relative globs (.js/.jsx/.mjs/.cjs/.ts/.mts/.cts/.tsx only)", text: "query: project-relative globs (.js/.jsx/.mjs/.cjs/.ts/.mts/.cts/.tsx only)." }
+
+const FIELD_LIMIT = { today: "query: max matches (default 50, max 200)", text: "query: matches (default 50, maximum 200)." }
+
+const FIELD_QUERY_ID = { today: "preview/explain: sq-… id (default latest)", text: "preview/explain: `sq-…` ID (default latest)." }
+
+const FIELD_MATCH_IDS = { today: "preview: match subset (default all)", text: "preview: selected matches (default all)." }
+
+const FIELD_REPLACEMENT = { today: "preview replace/insert-before/insert-after: new text ($TEXT in replace is the original node; inserts land on their own line at the node boundary)", text: "preview replace/insert-before/insert-after: new text. `$TEXT` in replace means the original node. Inserts get separate lines at node boundaries." }
+
+const FIELD_TO = { today: "preview rename/replace-callee: new name/callee (rename changes the token, not every symbol reference)", text: "preview rename/replace-callee: new name or callee. Rename changes the token, not all references." }
+
+const FIELD_NEW_MODULE = { today: "preview replace-import: module specifier", text: "preview replace-import: module specifier." }
+
+const FIELD_NEW_VALUE = { today: "preview set-value: property value text", text: "preview set-value: property value as text." }
+
+const FIELD_PREVIEW_ID = { today: "apply: sp-… preview id", text: "apply: `sp-…` preview ID." }
+
+const FIELD_MATCH_ID = { today: "explain: sm-… match id for AST ancestry", text: "explain: `sm-…` match ID for AST ancestry." }
+
+const FIELD_ACTION = { today: "preview: transform", text: "preview: transform." }
