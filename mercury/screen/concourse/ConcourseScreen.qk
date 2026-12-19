@@ -2142,12 +2142,8 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
   while (b.landing == null) {
     const now = clock.now()
     const ahead = keyCarry.take()
-<<<<<<< Updated upstream
     const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
-=======
-    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || workerModels.heldRegistryReading() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : TICK * 6
     ownedDaemon.pokeChanges()
->>>>>>> Stashed changes
     const bytes = screen.keys(wait)
     if (bytes == null) {
       b.landing = { kind: "quit", record: "", dir: "" }

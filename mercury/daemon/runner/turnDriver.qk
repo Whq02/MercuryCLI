@@ -39,13 +39,10 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       clock.sleep(IDLE_NAP)
       continue
     }
-<<<<<<< Updated upstream
     crewmateLifecycle.accountChanged()
-=======
     if (!runnerPorts.state().awaitingClaim && runnerMethods.takeReload()) {
       extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
     }
->>>>>>> Stashed changes
     const next = nextUp()
     queueRows()
     if (next == null) {
