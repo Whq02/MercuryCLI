@@ -102,7 +102,9 @@ function window(path: string, want: Want): Page uses files fails NotFound | Deni
   return last
 }
 
-function scan(mut r: Reader, piece: string, from: int, to: int): int {
+function scan(mut r: Reader, piece: string, from: int, to: int): int
+  requires from >= 0 && to <= piece.length
+{
   const base = r.size
   const first = r.first
   const count = r.count
@@ -170,7 +172,9 @@ function scan(mut r: Reader, piece: string, from: int, to: int): int {
   return i
 }
 
-function keep(mut r: Reader, piece: string, from: int, to: int) {
+function keep(mut r: Reader, piece: string, from: int, to: int)
+  requires from >= 0 && from <= to && to <= piece.length
+{
   if (to > from && r.number >= r.first && r.number - r.first < r.count) {
     const room = r.width + 1 - r.carry.length
     if (room > 0) {
@@ -181,7 +185,9 @@ function keep(mut r: Reader, piece: string, from: int, to: int) {
   }
 }
 
-function line(r: Reader, piece: string, from: int, end: int): Line {
+function line(r: Reader, piece: string, from: int, end: int): Line
+  requires from >= 0 && from <= end && end <= piece.length
+{
   const full = r.length + end - from
   const content = (end > from ? piece.charCodeAt(end - 1) == 13 : r.cr) ? full - 1 : full
   const cut = content > r.width
@@ -193,7 +199,9 @@ function line(r: Reader, piece: string, from: int, end: int): Line {
   return { number: r.number, at: r.at, text: joined.slice(0, fit(joined, 0, content, r.width)), cut: cut }
 }
 
-function fit(text: string, from: int, content: int, width: int): int {
+function fit(text: string, from: int, content: int, width: int): int
+  requires content <= width || from >= 0 && from + width < text.length
+{
   if (content <= width) {
     return content
   }
