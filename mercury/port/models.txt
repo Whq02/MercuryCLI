@@ -239,7 +239,7 @@ src/models/facts/seatSlots.ts -> mercury/models/facts/seatSlots.qk
 src/models/roads/deepseek/deepseekCallModel.ts -> mercury/models/roads/deepseek/deepseekCallModel.qk
 src/models/roads/deepseek/deepseekAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/local-fit/availableMemory.ts -> mercury/models/local-fit/availableMemory.qk
-src/models/roads/zai/zaiCallModel.ts -> mercury/models/roads/zai/zaiCallModel.qk
+src/models/roads/zai/zaiCallModel.ts -> mercury/models/roads/zai/zaiCallModel.qk (automatic cache reads and preserved thinking: https://docs.z.ai/guides/capabilities/cache and https://docs.z.ai/guides/capabilities/thinking-mode, 2026-12-19)
 src/models/roads/zai/zaiKeyPlan.ts -> mercury/models/roads/zai/zaiCatalogue.qk (folded)
 src/models/roads/zai/zaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/zai/zaiClient.ts -> mercury/models/roads/zai/zaiClient.qk (business codes and UTC+8 reset) and mercury/wires/completions.qk (stream). Z.AI 1113 is a billing wall, not a retry: https://docs.z.ai/api-reference/api-code, 2026-12-19.

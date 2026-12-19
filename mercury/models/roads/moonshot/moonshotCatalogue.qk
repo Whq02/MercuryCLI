@@ -3,7 +3,7 @@ function decodeMoonshotModel(raw: json.Value): compatRoadCatalogue.Live | null {
   if (id == "") {
     return null
   }
-  return { id: id.toLowerCase(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), displayName: catalogueBody.str(wirecore.at(raw, "display_name")), contextWindow: catalogueBody.positive(raw, "context_length"), vision: catalogueBody.flag(raw, "supports_image_in"), reasoning: catalogueBody.flag(raw, "supports_reasoning") }
+  return { id: id.toLowerCase(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), displayName: catalogueBody.str(wirecore.at(raw, "display_name")), contextWindow: catalogueBody.positive(raw, "context_length"), vision: catalogueBody.flag(raw, "supports_image_in"), reasoning: catalogueBody.flag(raw, "supports_reasoning"), supportsDynamicTools: catalogueBody.flag(raw, "supports_dynamic_tools") }
 }
 
 function baseOf(ids: string[], id: string): string | null {

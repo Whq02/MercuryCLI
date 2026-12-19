@@ -12,7 +12,11 @@ function buildZaiExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value
     }
   }
   let thinking: Map<string, json.Value> = new Map()
-  thinking.set("type", glmPins.glmThinkingLocked(args.wireModel) || args.thinkingEnabled ? "enabled" : "disabled")
+  const enabled = glmPins.glmThinkingLocked(args.wireModel) || args.thinkingEnabled
+  thinking.set("type", enabled ? "enabled" : "disabled")
+  if (enabled && glmPins.preservesThinking(args.wireModel)) {
+    thinking.set("clear_thinking", false)
+  }
   extras.set("thinking", thinking)
   return extras
 }
