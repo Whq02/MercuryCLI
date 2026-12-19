@@ -6,6 +6,36 @@ function valueOf(text: string): json.Value {
   }
 }
 
+function observedAnthropic(mut out: Map<string, json.Value>, now: int) uses files, shell, secrets {
+  const verdict = anthropicLimits.anthropicLimitVerdict(now)
+  const observed = verdict.observedAtMs
+  const raw = anthropicLimits.getRawUtilization()
+  if (observed == null && raw.size == 0) return
+  const owner = anthropicLimits.anthropicUsageOwner()
+  if (observed != null) {
+    const limits = anthropicLimits.getCurrentLimits()
+    let fact: Map<string, json.Value> = { owner, status: limits.status, observedAtMs: observed }
+    if (verdict.resetsAtMs != null) fact.set("resetsAtMs", verdict.resetsAtMs)
+    if (limits.rateLimitType != null) fact.set("claim", limits.rateLimitType)
+    if (limits.utilization != null) fact.set("utilization", valueOf(json.stringify(limits.utilization)))
+    if (limits.isUsingOverage) fact.set("onExtraUsage", true)
+    if (limits.overageStatus != null) fact.set("overageStatus", limits.overageStatus)
+    out.set("anthropicWindow", entryCodec.value(fact))
+  }
+  let windows: Map<string, json.Value> = { owner }
+  let newest = 0
+  for (const [claim, key] of [["five_hour", "fiveHour"], ["seven_day", "sevenDay"], ["seven_day_fable", "sevenDayFable"], ["seven_day_opus", "sevenDayOpus"], ["seven_day_sonnet", "sevenDaySonnet"]]) {
+    const v = raw.get(claim)
+    if (v == null || v.observedAtMs == null) continue
+    newest = max(newest, v.observedAtMs)
+    windows.set(key, valueOf(json.stringify({ utilization: v.utilization, resetsAt: Math.round(v.resets_at), observedAtMs: v.observedAtMs, source: v.source })))
+  }
+  if (newest > 0) {
+    windows.set("windowsAtMs", newest)
+    out.set("anthropicObserved", entryCodec.value(windows))
+  }
+}
+
 function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock, secrets {
   const fill = contextWindowContextFill.contextFillView(history, model, false)
   let context: Map<string, json.Value> = new Map()
@@ -33,6 +63,7 @@ function usageFacts(history: dialog.Turn[], model: string): json.Value uses file
   const now = clock.now()
   const warning = limitWarning.providerLimitWarning(model, now)
   out.set("limitWarning", warning == null ? null : valueOf(json.stringify(warning)))
+  observedAnthropic(out, now)
   const observed = openaiLimitState.openaiObservedUsage()
   if (observed.windowsAtMs != null || observed.primary != null || observed.secondary != null || observed.credits != null) {
     out.set("openaiObserved", valueOf(json.stringify(observed)))
@@ -165,6 +196,11 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   out.set("model", { kind: "map", map: { effective: jsonvalue.text(live.selector), setting: override == null ? null : jsonvalue.text(override) } })
   factsCapabilities.noteStatedContextWindow(live.selector)
   out.set("usage", usageFacts(history, live.selector))
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  const catalogue = account == null ? null : openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+  if (catalogue != null && catalogue.models.length > 0 && catalogue.fetchedAtMs > 0) {
+    out.set("openaiCatalogue", valueOf(json.stringify({ sourceKind: catalogue.sourceKind, models: catalogue.models, fetchedAtMs: catalogue.fetchedAtMs })))
+  }
   out.set("identity", identityFacts())
   out.set("skills", { kind: "list", list: loadSkillsDir.skillsRosterOf(filesCwd.getOriginalCwd()) })
   out.set("mcp", { kind: "list", list: mcpRoster() })

@@ -499,6 +499,10 @@ function consentedText(path: string, text: string | null): string | null uses fi
   if (place == null || !heldUnderConsent(place)) {
     return text
   }
+  return appliedAt(place, text)
+}
+
+function appliedAt(place: Place, text: string | null): string | null uses files, shell {
   if (text != null && text.trim() != "" && wirecore.parse(settings.stripBOM(text)) == null) {
     return text
   }
@@ -619,7 +623,7 @@ function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
       continue
     }
     const text = readText(path)
-    const applied = consentedText(path, text)
+    const applied = appliedAt(place, text)
     if (applied == text) {
       continue
     }
