@@ -509,6 +509,8 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
 
 const SQLITE_WORKER = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + carried("mercury/tools/write/sqliteWrite.mjs")
 
+type ExpectedRow = { schema: string, identity: string | null }
+
 type Row = { schema: string, identity: string | null, text: string, found: bool, same: bool, reach: string }
 
 type Settled = { afterText: string, evidence: string, resultPath: string }
@@ -538,7 +540,7 @@ function sqlite(target: sqliteTargetPreview.StructuredWriteTarget, seat: string,
       fail Refusal { message: denied.message }
     }
   }
-  const expected = before == null ? null : { schema: before.schema, identity: before.identity }
+  const expected: ExpectedRow | null = before == null ? null : { schema: before.schema, identity: before.identity }
   const artifact = before == null || !before.found ? "" : rowRewind.previousRowArtifact(before.text)
   const payload = json.stringify({ target, op, content, expected, artifact, inlineLimit: rowRewind.PREVIOUS_ROW_INLINE_CHARS })
   const output = documentHost.run(SQLITE_WORKER, payload, 0, seat) catch (e: documentHost.Failed) {
