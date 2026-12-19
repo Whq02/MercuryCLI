@@ -208,3 +208,17 @@ function position(t: Source, at: int): workspaceEditApply.Position {
   }
   return { line: low, character: workspaceEditApply.bytesToUnits(t.text, t.lines[low], at) }
 }
+
+function displayKind(kind: string): string {
+  return match (kind) {
+    "VariableStatement" => "FirstStatement",
+    "NoSubstitutionTemplateLiteral" => "FirstTemplateToken",
+    "TypePredicate" => "FirstTypeNode",
+    "ImportType" => "LastTypeNode",
+    "NumericLiteral" => "FirstLiteralToken",
+    "EndOfFile" => "EndOfFileToken",
+    "QualifiedName" => "FirstNode",
+    "DebuggerStatement" => "LastStatement",
+    _ => kind
+  }
+}

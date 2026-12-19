@@ -41,7 +41,7 @@ function statement(t: tsNative.Source, cwd: string, at: int): int uses files fai
     const n = t.nodes[i]
     if (n.field != "statements" || n.start > at || n.end <= at) continue
     const decls = names(t, i)
-    if (decls.length == 0) fail problem(`the statement at the position (${structureQuery.displayKind(n.kind)}) is not a declaration that can move \u{2014} point at the name of a function, class, interface, type, enum or variable declared at the top level`)
+    if (decls.length == 0) fail problem(`the statement at the position (${tsNative.displayKind(n.kind)}) is not a declaration that can move \u{2014} point at the name of a function, class, interface, type, enum or variable declared at the top level`)
     if (at > t.nodes[decls[decls.length - 1]].end) {
       const start = tsNative.position(t, t.nodes[decls[0]].start)
       fail problem(`the position is inside the body of '${tsNative.code(t, decls[0])}' \u{2014} point at its name (${opsShared.displayPathFor(cwd, t.path)}:${start.line + 1}:${start.character + 1}) to move the whole declaration`)
