@@ -1,3 +1,5 @@
+const BACKGROUND_HINT_AFTER_MS = 100000
+const BACKGROUND_HINT_WORDS = "run in background"
 const BACKGROUND_MOVED_WORDS = "Running in the background \u{2014} see /runs"
 
 function interruptTurnOf(mut state: AppStateStore.AppState) {
@@ -23,6 +25,14 @@ function shellRunning(state: AppStateStore.AppState): bool {
     }
   }
   return false
+}
+
+function backgroundHintChord(state: AppStateStore.AppState): string | null {
+  if (state.seat == null) {
+    return null
+  }
+  const found = atlas.actionAffordance("chat:backgroundShell", "Chat", KeybindingProviderSetup.bindings(state.system), shortcutFormat.platformOf(state.system))
+  return found.kind == "bound" ? found.chord : null
 }
 
 function backgroundShellKey(key: keys.Key, system: string): bool {

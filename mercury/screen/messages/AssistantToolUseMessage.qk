@@ -2,7 +2,14 @@ const ELAPSED_VISIBLE_MS = 10000
 const INLINE_SUMMARY_MAX_CELLS = 32
 const HEAD_RESERVATION_CELLS = 38
 
-type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string, crewmate: crewFacts.CrewmateFacts | null }
+type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string, crewmate: crewFacts.CrewmateFacts | null, backgroundChord: string | null }
+
+function RunningShellBackgroundHint(chord: string | null, startedAt: int, now: int): string | null {
+  if (chord == null || startedAt <= 0 || now - startedAt < interruptKeys.BACKGROUND_HINT_AFTER_MS) {
+    return null
+  }
+  return ThemedText.dimColor(KeyboardShortcutHint.KeyboardShortcutHint(chord, interruptKeys.BACKGROUND_HINT_WORDS, false))
+}
 
 function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, use: ToolUse, plate: string, verbose: bool, width: int): string[] {
   const call = use.call
@@ -76,6 +83,10 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     const live = progress == null ? MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("running\u{2026}", mercuryPalette.FAINT)), max(1, width - 2), 1) : ShellProgressMessage.ShellProgressMessage(call.id, progress, verbose, max(1, width - 2))
     for (const row of live) {
       rows.push(`  ${row}`)
+    }
+    const hint = call.name == "Bash" ? RunningShellBackgroundHint(use.backgroundChord, use.startedAt, use.now) : null
+    if (hint != null) {
+      rows.push(`      ${hint}`)
     }
   } else if (use.running && call.name == "quick") {
     for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(toolViewsQuick.renderToolUseProgressMessage(input, use.startedAt > 0 ? use.now - use.startedAt : 0)), max(1, width - 2), 1)) {
