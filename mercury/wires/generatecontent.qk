@@ -1,6 +1,6 @@
 type Block = { kind: string, id: string, name: string, seal: string, native: string, pieces: string[] }
 
-type Stream = { blocks: Block[], response: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { blocks: Block[], response: string, requestId?: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
 function inlinePicture(image: dialog.Picture, mut out: string[]) {
   out.push('{"inlineData":{"mimeType":')
@@ -214,6 +214,9 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   }
   if (state.response == "") {
     state.response = wirecore.text(data, "responseId")
+    if (state.response == "") {
+      state.response = state.requestId ?? ""
+    }
   }
   let out: dialog.Event[] = []
   const candidates = wirecore.list(data, "candidates")
