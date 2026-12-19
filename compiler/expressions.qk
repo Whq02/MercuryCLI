@@ -293,17 +293,18 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
   }
   const arm = records.held(t, b, expected, actual)
   if (arm >= 0) {
+    if (!records.editable(t, b, id, expected)) { return false }
     ast.locate(t, id, arm)
     ast.convert(t, id, (t.nodes[id].m & 15) == builtin.UNBOX ? builtin.UNBOX : builtin.WRAP)
     return true
   }
-  const into = records.copied(t, b, expected, actual, [])
+  const into = records.copied(t, b, id, expected, actual, [])
   if (into >= 0) {
     ast.locate(t, id, into)
     ast.convert(t, id, builtin.COPY)
     return true
   }
-  const through = t.forms[actual] == typekey.OPTIONAL && t.forms[expected] == typekey.OPTIONAL && (t.nodes[id].m & 15) == 0 ? records.copied(t, b, expected, typekey.base(t, actual), []) : -1
+  const through = t.forms[actual] == typekey.OPTIONAL && t.forms[expected] == typekey.OPTIONAL && (t.nodes[id].m & 15) == 0 ? records.copied(t, b, id, expected, typekey.base(t, actual), []) : -1
   if (through >= 0) {
     const inner = ast.twin(t, id, t.nodes[id].kids)
     const hole = ast.add(t, tag.HOLE, "", t.nodes[id].tok, t.emptyKids)
@@ -318,7 +319,7 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
     t.nodes[id].ty = t.plains[expected]
     return true
   }
-  const each = t.forms[want] == typekey.LIST && t.forms[actual] == typekey.LIST ? records.copied(t, b, typekey.element(t, want), typekey.element(t, actual), []) : -1
+  const each = t.forms[want] == typekey.LIST && t.forms[actual] == typekey.LIST ? records.copied(t, b, id, typekey.element(t, want), typekey.element(t, actual), []) : -1
   if (each >= 0) {
     ast.locate(t, id, each)
     ast.convert(t, id, builtin.COPIES)
