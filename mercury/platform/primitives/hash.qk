@@ -27,22 +27,25 @@ function rotl32(x: int, n: int): int {
   return ((x << n) | (x >> (32 - n))) & 0xffffffff
 }
 
-function sha1Digest(message: int[]): int[] {
-  let h0 = 0x67452301
-  let h1 = 0xefcdab89
-  let h2 = 0x98badcfe
-  let h3 = 0x10325476
-  let h4 = 0xc3d2e1f0
-  let padded = message.slice(0)
-  padded.push(0x80)
-  while (padded.length % 64 != 56) {
-    padded.push(0)
-  }
-  const bits = message.length * 8
-  for (let shift = 56; shift >= 0; shift -= 8) {
-    padded.push((bits >> shift) & 0xff)
-  }
-  for (let chunk = 0; chunk < padded.length; chunk += 64) {
+type Sha1State = { words: int[], rest: int[], length: int }
+
+function sha1Start(): Sha1State {
+  return { words: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0], rest: [], length: 0 }
+}
+
+function sha1Absorb(mid: Sha1State, bytes: int[]): Sha1State {
+  const joined = mid.rest.length == 0 ? bytes : [...mid.rest, ...bytes]
+  const whole = joined.length >> 6 << 6
+  return { words: sha1Blocks(mid.words, joined, whole), rest: joined.slice(whole), length: mid.length + bytes.length }
+}
+
+function sha1Blocks(words: int[], padded: int[], end: int): int[] {
+  let h0 = words[0]
+  let h1 = words[1]
+  let h2 = words[2]
+  let h3 = words[3]
+  let h4 = words[4]
+  for (let chunk = 0; chunk < end; chunk += 64) {
     let w: int[] = []
     for (let i = 0; i < 16; i += 1) {
       const at = chunk + i * 4
@@ -85,14 +88,31 @@ function sha1Digest(message: int[]): int[] {
     h3 = (h3 + d) & 0xffffffff
     h4 = (h4 + e) & 0xffffffff
   }
+  return [h0, h1, h2, h3, h4]
+}
+
+function sha1Finish(mid: Sha1State): int[] {
+  let padded = mid.rest.slice(0)
+  padded.push(0x80)
+  while (padded.length % 64 != 56) {
+    padded.push(0)
+  }
+  const bits = mid.length * 8
+  for (let shift = 56; shift >= 0; shift -= 8) {
+    padded.push((bits >> shift) & 0xff)
+  }
   let out: int[] = []
-  for (const h of [h0, h1, h2, h3, h4]) {
+  for (const h of sha1Blocks(mid.words, padded, padded.length)) {
     out.push((h >> 24) & 0xff)
     out.push((h >> 16) & 0xff)
     out.push((h >> 8) & 0xff)
     out.push(h & 0xff)
   }
   return out
+}
+
+function sha1Digest(message: int[]): int[] {
+  return sha1Finish(sha1Absorb(sha1Start(), message))
 }
 
 function sha1Hex(data: string): string {
