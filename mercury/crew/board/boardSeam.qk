@@ -111,6 +111,12 @@ function opened() uses random {
   }
 }
 
+function activate() uses random, clock {
+  if (boardStore.wave() == "") {
+    notice(LEAD, LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
+  }
+}
+
 function agentOf(seat: string): string {
   return seat == "" ? LEAD : crew.agentOf(seat)
 }
@@ -273,11 +279,12 @@ function leadWakeFree(): systemNotice.Notice[] {
   return [systemNotice.wake(wrap(packet.text)), systemNotice.wake(wrap(prompts.BOARD_WAKE_ADVICE))]
 }
 
-function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses random, clock {
-  opened()
+function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses files, random, clock {
+  activate()
   const now = clock.now()
   const receipt = boardStore.postOwner(input, uuid(), uuid(), now, dates.iso(now))
   if (receipt.ok && !receipt.replay) {
+    saved()
     crew.boardChanged()
   }
   return receipt

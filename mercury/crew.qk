@@ -1175,7 +1175,11 @@ function hearing(text: string): Line[] {
         const name = body.slice(1, body.indexOf("]"))
         const eventId = text.slice(head + "crew-board-event:".length, lineEnd).trim()
         const kind = body.slice(body.lastIndexOf("[", colon) + 1, colon)
-        found.push({ eventId, from: name.startsWith("captain ") ? name.slice(8) : name, to: [], kind, text: body.slice(colon + 3), at: 0, via: "" })
+        const envelope = wirecore.parse(text.slice(lineEnd + 1, envelopeEnd))
+        const role = wirecore.text(envelope, "authorRole")
+        const channel = wirecore.at(envelope, "channel")
+        const address = wirecore.text(channel, "kind") == "general" ? "all" : wirecore.text(channel, "target")
+        found.push({ eventId, from: name.startsWith("captain ") ? name.slice(8) : name, to: role == "owner" && address != "" ? [address] : [], kind, text: body.slice(colon + 3), at: 0, via: "", owner: role == "owner", cloud: role == "cloud" ? wirecore.text(envelope, "target") : null })
       }
     }
     head = next < 0 ? -1 : next + 1

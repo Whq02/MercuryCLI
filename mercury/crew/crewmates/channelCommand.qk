@@ -46,16 +46,36 @@ function parseChannelArgs(channel: string, args: string): Parsed | null {
   return { target: target.trim(), text }
 }
 
-function channelRefusal(receipt: boardStore.OwnerReceipt): string {
-  return receipt.candidates.length > 0 ? `${receipt.reason} ${receipt.candidates.join(" \u{b7} ")}` : receipt.reason
+function postOwnerChannel(post: boardStore.OwnerPost): connectorTypes.BoardPostReceiptV1 uses files, shell, network, clock, random {
+  if (focusedConnector.hasFocusedSession()) {
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("clientOpId", post.clientOpId)
+    fields.set("channel", post.channel)
+    fields.set("text", post.text)
+    if (post.target != "") {
+      fields.set("target", post.target)
+    }
+    return daemonVerbs.postBoard(focusedConnector.focusedSessionId(), { kind: "map", map: fields }, post.clientOpId)
+  }
+  const receipt = boardSeam.swarmOwnerPost(post)
+  if (!receipt.ok) {
+    return { ok: false, reason: receipt.reason, candidates: receipt.candidates }
+  }
+  return { ok: true, eventId: receipt.eventId, seq: receipt.seq, replay: receipt.replay, address: receipt.channel.kind == "general" ? "all" : receipt.channel.target, recipients: receipt.recipients }
 }
 
-function runChannelCommand(channel: string, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+function channelRefusal(receipt: connectorTypes.BoardPostReceiptV1): string {
+  const candidates = receipt.candidates ?? []
+  const reason = receipt.reason ?? ""
+  return candidates.length > 0 ? `${reason} ${candidates.join(" \u{b7} ")}` : reason
+}
+
+function runChannelCommand(channel: string, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
   const parsed = parseChannelArgs(channel, args)
   if (parsed == null) {
     return processSlashCommand.said(channel, args, channelUsage(channel), false, chatting)
   }
-  const receipt = boardSeam.swarmOwnerPost({ clientOpId: `owner:${boardSeam.uuid()}`, text: parsed.text, channel, target: parsed.target })
+  const receipt = postOwnerChannel({ clientOpId: `owner:${boardSeam.uuid()}`, text: parsed.text, channel, target: parsed.target })
   if (receipt.ok) {
     return "done"
   }
