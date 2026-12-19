@@ -177,7 +177,9 @@ function linked(text: string, at: int): bool {
   return false
 }
 
-function point(text: string, at: int): int {
+function point(text: string, at: int): int
+  requires at >= 0 && at < text.length
+{
   const b = text.charCodeAt(at)
   return b < 0x80 ? b : utf8.point(text, at)
 }
