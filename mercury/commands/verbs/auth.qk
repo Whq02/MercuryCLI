@@ -278,7 +278,7 @@ function familyStatus(raw: string, asJson: bool): int uses files, shell, screen,
   return signedIn && refused == null ? 0 : 1
 }
 
-function statusAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, secrets {
+function statusAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, secrets, clock, random {
   const raw = operands.at(0) ?? ""
   if (raw.trim() != "") {
     return familyStatus(raw, commandLine.on(given, "json"))
@@ -329,6 +329,21 @@ function statusAction(operands: string[], given: Map<string, string[]>): int use
     const baseUrl = shell.env("ANTHROPIC_BASE_URL") ?? ""
     if (baseUrl != "") {
       lines.push(`Anthropic base URL: ${baseUrl}`)
+    }
+    const client = mtls.load()
+    const certError = client.errors.find(failure => failure.variable == "MERCURY_CLIENT_CERT")
+    const keyError = client.errors.find(failure => failure.variable == "MERCURY_CLIENT_KEY")
+    const certPath = flagRegistry.flagEnv("MERCURY_CLIENT_CERT") ?? ""
+    const keyPath = flagRegistry.flagEnv("MERCURY_CLIENT_KEY") ?? ""
+    if (certError != null) {
+      lines.push(`mTLS client cert: ${mtls.mtlsReadFailureSentence(certError)}`)
+    } else if (client.config?.cert != null && certPath != "") {
+      lines.push(`mTLS client cert: ${certPath}`)
+    }
+    if (keyError != null) {
+      lines.push(`mTLS client key: ${mtls.mtlsReadFailureSentence(keyError)}`)
+    } else if (client.config?.key != null && keyPath != "") {
+      lines.push(`mTLS client key: ${keyPath}`)
     }
     for (const provider of providers) {
       if (provider.id != "anthropic" && present.includes(provider.id)) {

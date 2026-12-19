@@ -204,6 +204,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   }
   settingsEnv.applyStartupConfigEnvironment()
   caCertsConfig.applyExtraCACertsFromConfig()
+  mtls.configureGlobalMTLS()
   authFileDescriptor.readFileDescriptorCredentials()
   credentialsAuth.noteEnvironmentApiKeyChoice()
   oauthClient.startPopulateOAuthAccountInfo()
