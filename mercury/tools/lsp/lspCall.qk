@@ -243,11 +243,11 @@ function runWorkspaceSymbolOp(mut w: lspServerManager.World, input: lspSchemas.I
   const name = w.servers[server].name
   try {
     firstCallServer.ensureStarted(w, server)
+    if (target != "" && name == builtinServers.MERCURY_TS_SERVER_NAME && (absolutePath != "" || tsRefactors.native(w, server))) {
+      opsShared.syncFileFromDisk(w, target, w.seat) catch {}
+    }
     let response: json.Value = null
     if (absolutePath != "") {
-      if (name == builtinServers.MERCURY_TS_SERVER_NAME) {
-        opsShared.syncFileFromDisk(w, absolutePath, w.seat) catch {}
-      }
       response = lspServerManager.sendRequest(w, absolutePath, "workspace/symbol", `{"query":${json.stringify(query)}}`).value
     } else {
       response = lspServerInstance.sendRequest(w, lspServerManager.find(w, name), "workspace/symbol", `{"query":${json.stringify(query)}}`)

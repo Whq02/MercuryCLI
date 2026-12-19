@@ -35,18 +35,25 @@ function walk(w: lspServerManager.World, dir: string, depth: int, mut seen: Walk
       continue
     }
     const name = w.servers[i].name
-    const at = seen.names.indexOf(name)
-    if (at >= 0) {
-      seen.counts[at] += 1
-    } else {
+    let at = seen.names.indexOf(name)
+    if (at < 0) {
+      at = seen.names.length
       seen.names.push(name)
-      seen.counts.push(1)
-      seen.paths.push(entry.name)
+      seen.counts.push(0)
+      seen.paths.push(tsRefactors.native(w, i) ? "" : entry.name)
+    }
+    seen.counts[at] += 1
+    if (seen.paths[at] == "") {
+      const path = paths.join(filesPath.style(), dir, entry.name)
+      const stats = files.stat(path) catch { continue }
+      if (stats.size <= opsShared.MAX_LSP_FILE_BYTES) {
+        seen.paths[at] = path
+      }
     }
   }
 }
 
-function workspaceSymbolServer(w: lspServerManager.World, query: string, cwd: string): Chosen | null uses files {
+function runningOrImplied(w: lspServerManager.World, query: string): Chosen | null uses files {
   for (let i = 0; i < w.servers.length; i += 1) {
     if (w.servers[i].state == "running" && !w.servers[i].config.diagnosticsOnly) {
       return { server: i, path: "" }
@@ -64,8 +71,27 @@ function workspaceSymbolServer(w: lspServerManager.World, query: string, cwd: st
       return { server: implied, path: spelled }
     }
   }
+  return null
+}
+
+function workspaceSymbolServer(w: lspServerManager.World, query: string, cwd: string): Chosen | null uses files {
+  const preferred = runningOrImplied(w, query)
+  if (preferred != null) {
+    if (!tsRefactors.native(w, preferred.server)) {
+      return preferred
+    }
+    for (const uri of w.documents.keys()) {
+      if (lspServerManager.isTrackedCurrent(w, uri, preferred.server)) {
+        return { server: preferred.server, path: "" }
+      }
+    }
+  }
   let seen: Walk = { entries: 0, names: [], counts: [], paths: [] }
   walk(w, cwd, 0, seen)
+  if (preferred != null) {
+    const at = seen.names.indexOf(w.servers[preferred.server].name)
+    return { server: preferred.server, path: at >= 0 ? seen.paths[at] : "" }
+  }
   let best = -1
   let bestCount = 0
   let bestPath = ""
