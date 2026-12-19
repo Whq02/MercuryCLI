@@ -545,7 +545,7 @@ function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mu
       let heap: bool[] = [false]
       for (const decl of held) {
         const field = !shared(t, decl) || t.cells.get(decl) == id
-        keys.push(field ? decl : typekey.heap(t.nodes[decl].ty) ? layout.CELL_KEY : layout.WORD_KEY)
+        keys.push(field ? keys.length : typekey.heap(t.nodes[decl].ty) ? layout.CELL_KEY : layout.WORD_KEY)
         heap.push(field && typekey.heap(t.nodes[decl].ty))
       }
       shapes.push({ id: id, keys: keys, heap: heap })
