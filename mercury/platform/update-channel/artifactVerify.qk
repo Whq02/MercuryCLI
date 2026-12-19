@@ -67,9 +67,14 @@ function artifactSignatureCheck(provenance: installProvenance.InstallProvenanceV
   const evidence = `${describeSignatureVerdict(verdict)} \u{b7} ${depthNote}`
   return match (verdict.state) {
     "signed" => { status: "ok", evidence },
-    "unsigned" => { status: "warn", evidence, fix: `Run \`${product.binaryName()} update\`, or download a signed release.` },
-    "unrecognized-key" => { status: "warn", evidence, fix: `a trusted payload is signed by the Mercury release key compiled into this build (the roster in mercury/platform/update-channel/signingTrust.qk); one signed by another key is unattested \u{2014} re-download the release archive` },
+    "unsigned" => { status: "warn", evidence, fix: `Run \`${product.binaryName()} update\`, or download a signed release${releasesAt("from")}.` },
+    "unrecognized-key" => { status: "warn", evidence, fix: `a trusted payload is signed by the Mercury release key compiled into this build (the roster in mercury/platform/update-channel/signingTrust.qk); one signed by another key is unattested \u{2014} re-download${releasesAt("from")}` },
     "tampered" => { status: "fail", evidence, fix: "re-download or reinstall the release archive \u{2014} the payload does not match what was signed" },
     "malformed" => { status: "fail", evidence, fix: "the signing block is undecodable \u{2014} re-download the release archive and report it if this repeats" }
   }
+}
+
+function releasesAt(word: string): string {
+  const slug = channelCore.packagedSlug()
+  return slug == null ? "" : ` ${word} github.com/${slug}/releases`
 }

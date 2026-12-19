@@ -1,4 +1,4 @@
-type ChannelRoad = { road: "gh", ghState: string, ghNote: string } | { road: "anonymous", ghState: "gh-missing" | "not-signed-in", ghNote: string }
+type ChannelRoad = { road: "gh", ghState: string, ghNote: string } | { road: "anonymous", ghState: "gh-missing" | "not-signed-in" | "not-asked", ghNote: string }
 
 type ChannelAccess = { state: "ok" | "no-channel" | "no-repo-access" | "not-visible" | "rate-limited" | "unreachable" | "malformed-listing", road: "gh" | "anonymous", note: string, remedy: string, resetMinutes: int | null }
 
@@ -53,6 +53,23 @@ function channelApiBaseUrl(): string uses shell {
 
 function channelWebBaseUrl(): string uses shell {
   return pinnedChannelBaseUrl() ?? DEFAULT_WEB_BASE_URL
+}
+
+function resolveChannelRoad(): ChannelRoad uses files, shell {
+  if (!channelCore.channelRepoOverridden(flagRegistry.flagEnv("MERCURY_UPDATE_CHANNEL_REPO"))) {
+    return { road: "anonymous", ghState: "not-asked", ghNote: "the public home needs no sign-in" }
+  }
+  return ghRoadOrAnonymous()
+}
+
+function roadAfterRefusal(road: ChannelRoad, access: ChannelAccess): ChannelRoad | null uses files, shell {
+  if (road.road != "anonymous" || road.ghState != "not-asked") {
+    return null
+  }
+  if (access.state != "not-visible" && access.state != "rate-limited") {
+    return null
+  }
+  return ghRoadOrAnonymous()
 }
 
 function ghRoadOrAnonymous(): ChannelRoad uses files, shell {
@@ -154,14 +171,25 @@ function ok(road: "gh" | "anonymous"): ChannelAccess {
 }
 
 function checkChannelAccess(slug: string, installed: channelCore.PrivateVersion | null): ChannelAccess uses files, shell, network, clock {
-  const road = ghRoadOrAnonymous()
+  const road = resolveChannelRoad()
   if (road.road == "gh") {
     return ghChannelAccess(slug)
   }
   if (installed != null && latestFullRelease(slug, installed) != null) {
     return ok("anonymous")
   }
-  return anonymousChannelAccess(slug, road)
+  const probed = anonymousChannelAccess(slug, road)
+  if (probed.state == "ok") {
+    return probed
+  }
+  const retry = roadAfterRefusal(road, probed)
+  if (retry == null) {
+    return probed
+  }
+  if (retry.road == "gh") {
+    return ghChannelAccess(slug)
+  }
+  return probed.state == "not-visible" ? notVisible(slug, retry) : probed
 }
 
 function ghChannelAccess(slug: string): ChannelAccess uses files, shell {
@@ -206,7 +234,7 @@ function latestFullRelease(slug: string, installed: channelCore.PrivateVersion):
 }
 
 function listChannelReleases(slug: string, installed: channelCore.PrivateVersion): ChannelListing uses files, shell, network, clock {
-  const road = ghRoadOrAnonymous()
+  const road = resolveChannelRoad()
   const latest = road.road == "anonymous" ? latestFullRelease(slug, installed) : null
   if (latest != null && channelCore.comparePrivateVersions(latest.version, installed) <= 0) {
     return { state: "ok", road: "anonymous", releases: [latest.release] }
@@ -217,7 +245,17 @@ function listChannelReleases(slug: string, installed: channelCore.PrivateVersion
 
 function listReleaseRecords(slug: string, road: ChannelRoad): ChannelListing uses files, shell, network, clock {
   if (road.road == "anonymous") {
-    return anonymousListReleases(slug, road)
+    const listed = anonymousListReleases(slug, road)
+    if (listed.state == "ok") {
+      return listed
+    }
+    const retry = roadAfterRefusal(road, listed.access)
+    if (retry == null) {
+      return listed
+    }
+    if (retry.road == "anonymous") {
+      return listed.access.state == "not-visible" ? { state: "refused", access: notVisible(slug, retry) } : listed
+    }
   }
   const repo = ghRelease.ghRepoAccess(slug)
   if (repo.state != "ok") {

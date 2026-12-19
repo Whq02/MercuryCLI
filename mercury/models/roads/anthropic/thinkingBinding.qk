@@ -391,7 +391,7 @@ function ledgerClause(outcome: DropOutcome): string {
 }
 
 function describePrefixRewrite(part: string, path: string): string {
-  return `Preserved thinking: Mercury rewrote already-sent history before this request \u{2014} ${part} (${path}); the API reported no dropped block this turn. This is a Mercury defect, not the model's: run \`${product.binaryName()} health\` and paste its "Preserved thinking" row into a bug report.`
+  return `Preserved thinking: Mercury rewrote already-sent history before this request \u{2014} ${part} (${path}); the API reported no dropped block this turn. This is a Mercury defect, not the model's: run \`${product.binaryName()} health\` and paste its "Preserved thinking" row into a bug report${reportAt()}.`
 }
 
 function wireMessageIndex(path: string | null): int | null {
@@ -780,7 +780,7 @@ function preservedThinkingFreshHealth(ledger: ThinkingDropLedger, sessionId: str
   const behindClause = named == "" && behind > 0 ? ` Mercury's prefix record was ${behind} request${behind == 1 ? "" : "s"} behind the history at that drop (the previous process ended before its last write), so the part is not named.` : ""
   const session = sessionClause(ledger, sessionId)
   const causeClass = rewriteCauseClass(last.part, last.path)
-  const fix = `Paste this row into a bug report (the bug template, with the output of ${product.binaryName()} health --json).`
+  const fix = `Paste this row into a bug report${reportAt()} (the bug template, with the output of ${product.binaryName()} health --json).`
   if (last.kind == "rewrite") {
     return {
       status: "warn",
@@ -863,4 +863,9 @@ function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: b
     debugLog.logForDebugging(`preserved thinking: ${dropped.length} dropped block(s) recorded as dropped; they stay on the wire as the API returned them (${dropped.map(mark => `${mark.messageId}#${mark.blockIndex}`).join(", ")})`, "debug")
     markDropped(dropped)
   }
+}
+
+function reportAt(): string {
+  const slug = channelCore.packagedSlug()
+  return slug == null ? "" : ` at ${ghIssue.issuesPageUrl(slug)}`
 }

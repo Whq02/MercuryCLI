@@ -14,7 +14,12 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const end = host.system == "windows" ? ".exe" : ""
   const quick = `.mercury/quick${end}`
   folders(".mercury/bin")
+<<<<<<< Updated upstream
   if (!cross && !current(runtime, host, quick)) {
+=======
+  packaged()
+  if (!current(runtime, host, quick)) {
+>>>>>>> Stashed changes
     const climbed = climb(runtime, host, quick)
     if (climbed != 0) {
       return climbed
@@ -573,6 +578,48 @@ function walk(folder: string, mut found: string[]) uses files fails NotFound | D
       found.push(path)
     }
   }
+}
+
+function packaged() uses files, shell fails NotFound | Denied {
+  const path = ".mercury/package-url"
+  const asked = shell.run("git ls-remote --get-url")
+  if (asked.code == 0) {
+    files.write(path, githubHome(asked.stdout.trim()))
+  } else if (kept(path) == "") {
+    files.write(path, "")
+  }
+}
+
+function githubHome(url: string): string {
+  const at = url.indexOf("github.com")
+  if (at < 0 || (at > 0 && url[at - 1] != "/" && url[at - 1] != "@") || at + 10 >= url.length || (url[at + 10] != "/" && url[at + 10] != ":")) {
+    return ""
+  }
+  let rest = url.slice(at + 11, url.length)
+  while (rest.endsWith("/")) {
+    rest = rest.slice(0, rest.length - 1)
+  }
+  if (rest.endsWith(".git")) {
+    rest = rest.slice(0, rest.length - 4)
+  }
+  const parts = rest.split("/")
+  if (parts.length != 2 || !named(parts[0]) || !named(parts[1])) {
+    return ""
+  }
+  return `https://github.com/${parts[0]}/${parts[1]}`
+}
+
+function named(part: string): bool {
+  if (part == "" || part == "." || part == "..") {
+    return false
+  }
+  for (let i = 0; i < part.length; i += 1) {
+    const c = part[i]
+    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "-" || c == "_" || c == ".")) {
+      return false
+    }
+  }
+  return true
 }
 
 function folders(path: string) uses files {
