@@ -10,7 +10,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "media", label: "Local media", run: () => localMedia() },
     { id: "lsp", label: "IDE-hands (LspRead)", run: () => ideHands() },
     { id: "editor-door", label: "Editor door", run: () => editorDoor() },
-    healthReport.waitsFor("substrate", "Substrate & trace", "screen/cockpit-gauges/substrateSnapshot.ts"),
+    { id: "substrate", label: "Substrate & trace", run: () => substrateTrace() },
     { id: "resources", label: "Device headroom", run: () => resources() },
     { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
     healthReport.waitsFor("session-kind", "Session kind", "engine/session/sessionKind.ts"),
@@ -224,4 +224,14 @@ function editorDoor(): healthReport.CheckResult uses files, shell {
     return { status: "ok", evidence }
   }
   return { status: "info", evidence, fix: `${name} bridge install (installs the extension from this build), then reload the editor window; any ACP editor runs ${name} acp --stdio directly.` }
+}
+
+function substrateTrace(): healthReport.CheckResult uses files, shell, network, clock {
+  const s = substrateSnapshot.substrateSnapshot()
+  const trace = invocationTrace.isInvocationTraceEnabled()
+  const data = s.data
+  if (s.state != "live" || data == null) {
+    return { status: "unknown", evidence: s.reason ?? "substrate gates unreadable" }
+  }
+  return { status: "info", evidence: `${data.active}/${data.total} capabilities on \u{b7} trace ${trace ? "recording" : "off"}`, link: trace ? "/trace" : "/capabilities" }
 }
