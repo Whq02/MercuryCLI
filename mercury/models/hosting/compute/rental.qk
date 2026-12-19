@@ -1,0 +1,259 @@
+type ModalRentSpec = { vendor: "modal", image?: string, capUsd: float, maxMs: int, idleMs: int, cacheVolume?: string }
+
+type VastRentSpec = { vendor: "vast", askId?: int, maxMs: int, idleMs: int, diskGb?: float, maxHourlyUsd?: float, maxNetworkUsd?: float, image?: string }
+
+type ModalDefaultImageCardFacts = { buildsDefaultImage: bool, defaultImageBuildEstimateSeconds: int, defaultImageCountsAgainstLimit: bool, cachedImageId?: string }
+
+type FreeNetworkOffer = { listed: bool, id?: int, ratePerHourUsd?: float }
+
+type VastRentalCardFacts = {
+  vendor: "vast",
+  target: string,
+  offer: vast.VastComputeOffer,
+  ratePerHourUsd: float,
+  rateIncludesDisk: bool,
+  diskGb: float,
+  networkFree: bool,
+  freeNetworkOffer?: FreeNetworkOffer,
+  networkExtra: bool,
+  inetUpCostPerGb: float,
+  inetDownCostPerGb: float,
+  maxNetworkUsd: float,
+  limitSeconds: int,
+  estimatedComputeUsd: float,
+  isEstimateNotCap: bool,
+  destroyOnEnd: bool,
+  keyNotice: string,
+  unconfirmedNotices: string[]
+}
+
+type UnconfirmedVastRental = { runnerId: string, instanceId?: string, pricePerHour: float, target: string, startedAt: string, deadlineAt: string, reason: string, recordedAt: string }
+
+type CloudRentalProgress =
+  | { type: "image-build-start", estimatedSeconds: int }
+  | { type: "image-build-done", imageId: string, elapsedMs: int }
+  | { type: "vast-waiting-ssh", runner: string, instanceId: string, ratePerHourUsd: float }
+  | { type: "vast-not-answering", runner: string, instanceId: string, ratePerHourUsd: float, words: string }
+  | { type: "vast-checking-identity", runner: string, instanceId: string, ratePerHourUsd: float }
+  | { type: "vast-installing-tools", runner: string, instanceId: string, ratePerHourUsd: float }
+
+type OnProgress = (event: CloudRentalProgress) => void uses screen, files, shell, clock
+
+type BeforeCreate = (pricePerHour: float, providerSeconds: int, lifetime: int | null) => void uses files, shell, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped
+
+type Prepared = { client: vast.VastClient, offer: vast.VastComputeOffer, facts: VastRentalCardFacts }
+
+type VastRentOptions = { onCreated?: (id: string, pricePerHour: float) => void, onProgress?: OnProgress, prepared?: Prepared }
+
+type ModalRented = { vendor: "modal", resourceId: string, target: hostSsh.SshTarget, pricePerHour: float, seconds: int, totalSeconds: int, expiresAt: string, imageId: string, imageBuilt: bool, imageBuildMs: int }
+
+type VastRented = { vendor: "vast", resourceId: string, target: hostSsh.SshTarget, pricePerHour: float, seconds: int, totalSeconds: int, expiresAt: string, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, maxNetworkUsd: float, watchdogDeadlineEpoch: int, cardFacts: VastRentalCardFacts }
+
+type CachedImage = { recipe: string, tokenIdHash: string, imageId: string, builtAt: string }
+
+const MODAL_DEFAULT_IMAGE_RECIPE = "debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1,curl"
+
+const MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS = 60
+
+const RUNNER_ID = regex.compile("^run-[0-9a-f-]{36}$", "")
+
+const IMAGE_ID = regex.compile("^im-[a-zA-Z0-9]+$", "")
+
+const HASH = regex.compile("^[0-9a-f]{64}$", "")
+
+const INSTANCE_ID = regex.compile("^[1-9][0-9]*$", "")
+
+const NO_VAST_KEY = "No Vast.ai API key is connected, so nothing was rented. In a Mercury session: /cloud, VAST.AI."
+
+function failed(message: string): computeTransport.ComputeFailed {
+  return { message }
+}
+
+function modalTokenIdHash(rawToken: string): string | null {
+  const token = hostVendor.joinModalToken(rawToken, null).key
+  const id = token.slice(0, Math.max(0, token.indexOf(":")))
+  return id == "" ? null : hash.sha256Hex(id)
+}
+
+function defaultImageCachePath(): string uses files, shell {
+  return hostStore.joined(hostStore.hostDirectory(), "modal-default-image.json")
+}
+
+function cachedImage(): CachedImage | null uses files, shell {
+  const text = files.read(defaultImageCachePath()) catch {
+    return null
+  }
+  const entry: CachedImage = json.parse(text) catch {
+    return null
+  }
+  return regex.test(HASH, entry.tokenIdHash) && regex.test(IMAGE_ID, entry.imageId) ? entry : null
+}
+
+function readCachedModalDefaultImage(rawToken: string | null): string | null uses files, shell {
+  const expected = rawToken == null || rawToken == "" ? null : modalTokenIdHash(rawToken)
+  const entry = expected == null ? null : cachedImage()
+  return entry == null || entry.recipe != MODAL_DEFAULT_IMAGE_RECIPE || entry.tokenIdHash != expected ? null : entry.imageId
+}
+
+function writeCachedModalDefaultImage(rawToken: string, imageId: string) uses files, shell, clock, random fails computeTransport.ComputeFailed {
+  const tokenIdHash = modalTokenIdHash(rawToken)
+  if (tokenIdHash == null) {
+    return
+  }
+  if (!regex.test(IMAGE_ID, imageId)) {
+    fail failed(`Modal answered an image id Mercury does not know: ${imageId}`)
+  }
+  const entry: CachedImage = { recipe: MODAL_DEFAULT_IMAGE_RECIPE, tokenIdHash, imageId, builtAt: dates.iso(clock.now()) }
+  fileStore.publishAtomicSync(defaultImageCachePath(), `${json.stringify(entry)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail failed(e.message)
+  }
+}
+
+function forgetCachedModalDefaultImage(staleImageId: string | null) uses files, shell {
+  const path = defaultImageCachePath()
+  if (staleImageId != null && fsOperations.exists(path)) {
+    const entry = cachedImage()
+    if (entry != null && entry.imageId != staleImageId) {
+      return
+    }
+  }
+  files.remove(path) catch {
+  }
+}
+
+function modalDefaultImageFacts(image: string | null): ModalDefaultImageCardFacts uses files, shell, secrets {
+  if (image != null && image != "") {
+    return { buildsDefaultImage: false, defaultImageBuildEstimateSeconds: 0, defaultImageCountsAgainstLimit: true }
+  }
+  const cachedImageId = readCachedModalDefaultImage(hostVendors.storedKey("modal"))
+  if (cachedImageId != null) {
+    return { buildsDefaultImage: false, defaultImageBuildEstimateSeconds: 0, defaultImageCountsAgainstLimit: true, cachedImageId }
+  }
+  return { buildsDefaultImage: true, defaultImageBuildEstimateSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS, defaultImageCountsAgainstLimit: true }
+}
+
+function unconfirmedFits(entry: UnconfirmedVastRental): bool {
+  const instance = entry.instanceId
+  return regex.test(RUNNER_ID, entry.runnerId) && (instance == null || regex.test(INSTANCE_ID, instance)) && entry.pricePerHour >= 0.0 && entry.target != ""
+}
+
+function unconfirmedVastPath(runnerId: string): string uses files, shell {
+  const dir = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "vast-unconfirmed"))
+  files.chmod(dir, 0o700) catch {
+  }
+  return hostStore.joined(dir, `${runnerId}.json`)
+}
+
+function recordUnconfirmedVastRental(entry: UnconfirmedVastRental) uses files, shell, clock, random fails computeTransport.ComputeFailed {
+  if (!unconfirmedFits(entry)) {
+    fail failed(`The unconfirmed Vast.ai rental for ${entry.runnerId} could not be recorded.`)
+  }
+  fileStore.publishAtomicSync(unconfirmedVastPath(entry.runnerId), `${json.stringify(entry)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail failed(e.message)
+  }
+}
+
+function clearUnconfirmedVastRental(runnerId: string) uses files, shell {
+  if (regex.test(RUNNER_ID, runnerId)) {
+    files.remove(hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "vast-unconfirmed"), `${runnerId}.json`)) catch {
+    }
+  }
+}
+
+function jsonFilesOf(dir: string): string[] uses files {
+  const entries = files.list(dir) catch {
+    return []
+  }
+  let texts: string[] = []
+  for (const entry of entries) {
+    if (entry.name.endsWith(".json")) {
+      const text = files.read(hostStore.joined(dir, entry.name)) catch {
+        continue
+      }
+      texts.push(text)
+    }
+  }
+  return texts
+}
+
+function listUnconfirmedVastRentals(): UnconfirmedVastRental[] uses files, shell {
+  let byId: Map<string, UnconfirmedVastRental> = new Map()
+  const hostRoot = hostStore.hostDirectory()
+  for (const text of jsonFilesOf(hostStore.joined(hostRoot, "vast-unconfirmed"))) {
+    const entry: UnconfirmedVastRental = json.parse(text) catch {
+      continue
+    }
+    if (unconfirmedFits(entry)) {
+      byId.set(entry.runnerId, entry)
+    }
+  }
+  for (const text of jsonFilesOf(hostStore.joined(hostRoot, "runners"))) {
+    const raw = json.parse(text) catch {
+      continue
+    }
+    const id = wirecore.text(raw, "id")
+    const status = wirecore.text(raw, "status")
+    if (wirecore.text(raw, "vendor") != "vast" || status == "released" || !regex.test(RUNNER_ID, id) || byId.has(id)) {
+      continue
+    }
+    const price = hostHttp.num(raw, "pricePerHour")
+    const resource = wirecore.text(raw, "resourceId")
+    const startedAt = wirecore.text(raw, "startedAt")
+    const reason = wirecore.text(raw, "reason")
+    const label = wirecore.text(raw, "targetLabel")
+    byId.set(id, {
+      runnerId: id,
+      instanceId: regex.test(INSTANCE_ID, resource) ? resource : null,
+      pricePerHour: price != null && Number.isFinite(price) && price >= 0.0 ? price : 0.0,
+      target: label != "" ? label : "vast",
+      startedAt,
+      deadlineAt: wirecore.text(raw, "expiresAt"),
+      reason: reason != "" ? reason : status != "" ? status : "unconfirmed",
+      recordedAt: startedAt
+    })
+  }
+  return byId.values().sort((a, b) => a.startedAt.localeCompare(b.startedAt) != 0 ? a.startedAt.localeCompare(b.startedAt) : a.runnerId.localeCompare(b.runnerId))
+}
+
+function unconfirmedVastRentalNotices(): string[] uses files, shell {
+  return listUnconfirmedVastRentals().map(entry => `${entry.instanceId != null ? `Vast.ai instance ${entry.instanceId}` : `Vast.ai instance for runner ${entry.runnerId}`} from a cloud run may still be billing $${entry.pricePerHour.toFixed(2)}/hr \u{b7} end it: mercury cloud down ${entry.runnerId}`)
+}
+
+function vastClient(): vast.VastClient uses files, shell, secrets fails computeTransport.ComputeFailed {
+  fail failed(hostVendors.notYet("vast").message)
+}
+
+function startVastNetworkWatch(client: vast.VastClient, instanceId: string, targetLabel: string, maxNetworkUsd: float, startedAtMs: int, stopped: () => bool, onWarning: (words: string) => void uses screen, files, shell, clock, onExceeded: (error: vastNetworkWatch.NetworkLimitError) => void) uses network, screen, files, shell, clock, random, secrets {
+  const since = startedAtMs / 1000
+  vastNetworkWatch.watchVastNetworkCharges({
+    targetLabel,
+    maxNetworkUsd,
+    readCharges: timeoutMs => {
+      return vast.instanceNetworkCharges(client, instanceId, since, timeoutMs) catch (e: hostVendors.VendorFailure) {
+        fail vastNetworkWatch.ChargesUnread { message: e.message }
+      }
+    },
+    stopped,
+    onWarning,
+    onExceeded
+  })
+}
+
+function prepareVastRental(_spec: VastRentSpec, _stopped: () => bool): Prepared uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  fail failed(hostVendors.notYet("vast").message)
+}
+
+function rentModal(_spec: ModalRentSpec, _id: string, _stopped: () => bool, _beforeCreate: BeforeCreate, _onProgress: OnProgress | null): ModalRented uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
+  fail failed(hostVendors.notYet("modal").message)
+}
+
+function rentVast(_spec: VastRentSpec, _id: string, _stopped: () => bool, _beforeCreate: BeforeCreate, _options: VastRentOptions): VastRented uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | hostHttp.HostCreateError {
+  fail failed(hostVendors.notYet("vast").message)
+}
+
+function endRental(record: runnerLease.RunnerRecord): string | null uses files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  if (record.vendor != "vast" && record.vendor != "modal") {
+    fail failed(`Unknown rental provider: ${record.vendor}`)
+  }
+  fail failed(hostVendors.notYet(record.vendor == "vast" ? "vast" : "modal").message)
+}

@@ -7,3 +7,26 @@ const VAST_GPU_NAMES: Map<string, string> = {
   "RTX PRO 6000 BLACKWELL SERVER EDITION": "NVIDIA RTX PRO 6000 Blackwell", "RTX PRO 6000 MAX-Q": "NVIDIA RTX PRO 6000 Blackwell",
   "RTX 5090": "NVIDIA GeForce RTX 5090", "RTX 4090": "NVIDIA GeForce RTX 4090", "RTX 3090": "NVIDIA GeForce RTX 3090", "RTX A6000": "NVIDIA RTX A6000", A6000: "NVIDIA RTX A6000", L40S: "NVIDIA L40S", L4: "NVIDIA L4"
 }
+
+const VAST_KEY_NOTICE = "Adds an SSH key to your Vast.ai account and instances. Remove it at https://cloud.vast.ai/manage-keys/ when finished."
+
+const VAST_RUNNER_DISK_GB = 30
+
+type VastClient = { id: int, api: hostHttp.VendorApi }
+
+type VastComputeOffer = { id: int, machineId?: int, gpuName: string, numGpus: int, dphTotal: float, dphBase?: float, diskGb: float, inetUpCostPerGb: float, inetDownCostPerGb: float, networkFree: bool, reliability: float, hostingType: "datacenter" | "community host" | "host", geolocation?: string }
+
+type VastCharges = { inUsd: float, outUsd: float, bill?: float }
+
+function instanceCharges(_client: VastClient, _id: string, _sinceEpochSec: int, _timeoutMs: int): VastCharges uses network, clock, secrets fails hostVendors.VendorFailure {
+  fail hostVendors.notYet("vast")
+}
+
+function instanceNetworkCharges(client: VastClient, id: string, sinceEpochSec: int, timeoutMs: int): vastNetworkWatch.VastNetworkCharges uses network, clock, secrets fails hostVendors.VendorFailure {
+  const charges = instanceCharges(client, id, sinceEpochSec, timeoutMs)
+  return { inUsd: charges.inUsd, outUsd: charges.outUsd, totalUsd: charges.inUsd + charges.outUsd }
+}
+
+function instanceBill(client: VastClient, id: string, sinceEpochSec: int, timeoutMs: int): float | null uses network, clock, secrets fails hostVendors.VendorFailure {
+  return instanceCharges(client, id, sinceEpochSec, timeoutMs).bill
+}
