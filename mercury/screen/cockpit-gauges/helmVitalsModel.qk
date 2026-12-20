@@ -314,7 +314,3 @@ function rowOf(spec: VitalsRowSpec): helmFocus.HelmRow | null {
       return spec.row
   }
 }
-
-function certMark(verdict: healthCertCore.CertVerdict | null): string {
-  return verdict == null ? glyphs.GLYPH.read : verdict == "certified" ? glyphs.GLYPH.check : verdict == "caution" ? glyphs.GLYPH.warn : glyphs.GLYPH.failed
-}
