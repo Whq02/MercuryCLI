@@ -169,6 +169,9 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (input.leases != null) {
     admitted.leases = input.leases
   }
+  if (named != "") {
+    admitted.launchName = named
+  }
   if (input.strict_leases != null) {
     admitted.strictLeases = input.strict_leases
   }
