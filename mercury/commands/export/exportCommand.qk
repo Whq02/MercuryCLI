@@ -35,7 +35,7 @@ function crewLines(history: dialog.Turn[], record: string): CrewLine[] uses file
   }
   const saved = crew.savedLines(text)
   let lines: CrewLine[] = []
-  for (const row of Messages.transcriptRows(history, streamToScreen.idle(), [], saved.lines, false, false, saved.launchedAt, null, true, false, true)) {
+  for (const row of Messages.transcriptRows(history, streamToScreen.idle(), [], saved.lines, false, false, saved.launchedAt, null, true, false, true, false)) {
     if (row.kind == "crew") {
       lines.push({ at: row.at ?? (lines.length > 0 ? lines[lines.length - 1].at : 0), text: row.words })
     }

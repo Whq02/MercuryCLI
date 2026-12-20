@@ -179,7 +179,7 @@ function rows(state: AppStateStore.AppState, mirror: bool = false): Row[] {
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
   const hosted = focusedConnector.hasFocusedSession()
   const launchedAt = hosted || mirror ? state.swarmLaunchedAt : boardStore.launchedAt()
-  let list = transcriptRows(history, live, noticesOf(state), state.boardLines, state.crewmatePlate != null, state.verbose || state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0, mirror)
+  let list = transcriptRows(history, live, noticesOf(state), state.boardLines, state.crewmatePlate != null, state.verbose || state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0, mirror, state.messages.expanded)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -306,20 +306,20 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
   return pieces
 }
 
-type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool }
+type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool, latestThought: bool }
 
 let lastTranscript: { inputs: TranscriptInputs, list: Row[] } | null = null
 
-door function transcriptRows(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool): Row[] {
-  const inputs: TranscriptInputs = { history, live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 }, notices, timeline, focused, verbose, launchedAt, fold, unblocked, follow, mirror }
+door function transcriptRows(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool, latestThought: bool): Row[] {
+  const inputs: TranscriptInputs = { history, live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 }, notices, timeline, focused, verbose, launchedAt, fold, unblocked, follow, mirror, latestThought }
   const last = lastTranscript
   if (last != null && last.inputs == inputs) return last.list
-  const list = compose(history, live, notices, timeline, focused, verbose, launchedAt, fold, unblocked, follow, mirror)
+  const list = compose(history, live, notices, timeline, focused, verbose, launchedAt, fold, unblocked, follow, mirror, latestThought)
   lastTranscript = { inputs, list }
   return list
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool): Row[] {
+function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool, latestThought: bool): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
     if (turn.role == "user") {
@@ -639,7 +639,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (!live.busy || turnReceipt.hasActivity(tally)) {
     settle(w, tally)
   }
-  return thinkingRuns(collapseReadSearch.collapseReadSearchGroups(verbose ? w.rows : foldShellNotices(w.rows), unblocked && live.busy && live.label != toolVerb.WAITING_VERB), verbose)
+  return thinkingRuns(collapseReadSearch.collapseReadSearchGroups(verbose ? w.rows : foldShellNotices(w.rows), unblocked && live.busy && live.label != toolVerb.WAITING_VERB), verbose, latestThought)
 }
 
 function shownThought(row: Row): string[] {
@@ -653,16 +653,31 @@ function drawsNothing(row: Row, opened: bool): bool {
   return row.kind == "thinking" && row.redacted && !opened
 }
 
-function thinkingRuns(list: Row[], opened: bool): Row[] {
+function latestThinking(list: Row[]): int {
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const row = list[i]
+    if (row.kind == "prompt") return -1
+    if (row.kind == "thinking" && !row.redacted) return row.live ? -1 : i
+  }
+  return -1
+}
+
+function thinkingRuns(list: Row[], opened: bool, latestThought: bool): Row[] {
   let out: Row[] = []
   let lead = -1
   let texts: string[] = []
-  for (const row of list) {
-    const said = shownThought(row)
+  const latest = latestThought ? latestThinking(list) : -1
+  for (let index = 0; index < list.length; index += 1) {
+    const row = list[index]
+    const thought = shownThought(row)
+    if (thought.length > 0 && latestThought && index != latest) {
+      continue
+    }
+    const said = latestThought ? thought.slice(max(0, thought.length - 1)) : thought
     if (said.length > 0) {
       if (lead < 0) {
         lead = out.length
-        out.push(row)
+        out.push(row.kind == "thinking" ? { ...row, texts: said } : row)
       }
       texts = texts.concat(said)
       continue
