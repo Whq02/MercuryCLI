@@ -583,7 +583,9 @@ function browserActUpload(what: string, selector: string): string { return ` ${w
 
 function browserFileCount(n: int): string { return n == 1 ? "1 file" : `${n} files` }
 
-const BROWSER_PROVISION_ASK = "Browser provision: download Chrome for Testing"
+function browserProvisionAsk(consent: string): string { return `Browser provision: download ${consent}` }
+function browserProvisionCannotPlan(reason: string): string { return `provision cannot plan: ${reason} \u{2014} ask the operator to run /browser install on a connected box, or to install a browser normally` }
+const BROWSER_PROVISION_UNREACHABLE = "browser provisioning metadata unreachable"
 
 function browserAttachAsk(address: string, sees: string): string { return `Browser attach: ${address} \u{2014} ${sees}` }
 

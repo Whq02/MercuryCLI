@@ -108,7 +108,10 @@ function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.In
     }
   }
   if (input.op == "provision") {
-    return { behavior: "ask", message: prompts.BROWSER_PROVISION_ASK }
+    const plan = browserInstall.planBrowserInstall(input.buildId) catch (e: failures.Failed) {
+      return denied(prompts.browserProvisionCannotPlan(e.message.today), prompts.BROWSER_PROVISION_UNREACHABLE)
+    }
+    return { behavior: "ask", message: prompts.browserProvisionAsk(plan.consentLine), decisionReason: { type: "other", reason: browserInstall.installPlanLines(plan).join("\n") } }
   }
   const attached = owners.attachedBrowser(w)
   if (input.op == browserWords.ATTACH_OP) {
