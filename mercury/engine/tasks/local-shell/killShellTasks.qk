@@ -115,7 +115,8 @@ function killTask(taskId: string, killedBy: string): KillSettlement uses files, 
   return { settled: false, running: true, exitCode: 0, interrupted: false, counted: false, processesEnded: 0, processSurvivors: 0 }
 }
 
-function killShellTasksForCrewmate(seat: string) uses clock {
+function killShellTasksForCrewmate(seat: string) uses clock, shell {
+  engineSession.endEngineSessionFor(seat)
   for (const id of shellTaskState.owned(seat)) {
     shellTaskState.stopping(id, "agent-end")
   }

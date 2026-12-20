@@ -41,7 +41,7 @@ function conclude(h: int, child: int, limit: int, keep: bool): int {
   }
   const result = limit > 0 ? gather(h, child, limit) : EXPIRED
   if (result < 0) {
-    rt_os.finish(h, load(child))
+    rt_os.finish(h, load(child), load(child + 48) != 0)
   }
   return release(h, child, keep && result == EXPIRED ? take(h, child, EXPIRED) : result)
 }
@@ -107,7 +107,7 @@ function wait(h: int, id: int, limit: int): int {
 function stop(h: int, id: int): int {
   const child = held(h, id)
   if (child >= 0) {
-    rt_os.finish(h, load(child))
+    rt_os.finish(h, load(child), load(child + 48) != 0)
     store(child + 32, 1)
   }
   return 0
@@ -121,7 +121,7 @@ function release(h: int, child: int, result: int): int {
 }
 
 function end(h: int, child: int): int {
-  return child < 0 ? child : release(h, child, rt_os.finish(h, load(child)))
+  return child < 0 ? child : release(h, child, rt_os.finish(h, load(child), load(child + 48) != 0))
 }
 
 function output(packed: string): shell.Output {
@@ -167,7 +167,9 @@ function begin(h: int, command: int, vars: int, confined: int): int {
   if (parts < 0 || !named(vars)) {
     return -22
   }
-  return watching(h, rt_os.start(h, at + (parts > 0 ? 1 : 0), vars, confined | parts << 48, skip == 0 ? 0 : command + layout.TEXT + 2))
+  const child = watching(h, rt_os.start(h, at + (parts > 0 ? 1 : 0), vars, (confined & -17) | parts << 48, skip == 0 ? 0 : command + layout.TEXT + 2))
+  if (child >= 0) { store(child + 48, confined & 16) }
+  return child
 }
 
 function placed(text: int, size: int): int {
@@ -242,7 +244,7 @@ function watching(h: int, process: int): int {
   if (process < 0) {
     return process
   }
-  const child = rt_heap.alloc(h, 48)
+  const child = rt_heap.alloc(h, 56)
   store(child, process)
   store(child + 8, rt_list.make(h, 1, 0))
   store(child + 16, rt_list.make(h, 1, 0))
@@ -335,7 +337,7 @@ function reap(h: int, child: int, begun: int, limit: int): int {
   if (exited != 1) {
     return exited < 0 ? exited : EXPIRED
   }
-  const code = rt_os.finish(h, process)
+  const code = rt_os.finish(h, process, load(child + 48) != 0)
   if (code < 0) {
     store(child + 32, 1)
   } else {
@@ -426,6 +428,10 @@ function detach(h: int, command: int, options: int): int {
     return -22
   }
   return rt_os.detach(h, at + (parts > 0 ? 1 : 0), vars, parts, skip == 0 ? 0 : text + prefix + 2, log)
+}
+
+function childOnly(confined: int, one: int): int {
+  return confined | one << 4
 }
 
 function apart(confined: int, session: int): int {

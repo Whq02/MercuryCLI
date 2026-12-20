@@ -38,7 +38,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const clamp = asked.given && asked.whole > cap ? resultText.format(shellResultWords.TIMEOUT, [["asked", textFormat.formatTimeLimit(asked.whole)], ["cap", textFormat.formatTimeLimit(cap)]]) : resultBlock.same("")
   const id = taskBase.generateTaskId("b")
   const output = diskOutput.getTaskOutputPath(id)
-  const prepared = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat, powershell: null })
+  const prepared = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, backgroundIntent: input.run_in_background, seat, powershell: null })
   if (prepared.refused != "") {
     return resultBlock.refused(toolUseId, 1, { today: prepared.refused, text: prepared.modelRefused ?? prepared.refused })
   }
@@ -149,14 +149,14 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
     }
     const now = clock.now()
     const elapsed = now - p.launched
-    if (p.effective > 0 && elapsed >= p.effective) {
+    if (p.prepared.launch.kind != "engine" && p.effective > 0 && elapsed >= p.effective) {
       if (!p.auto) {
         shellTaskState.stopping(p.id, "timeout")
       } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
         const seen = readOutputSoFar(p.output, p.budget.effective)
         return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p, resultBlock.noNotices())
       }
-    } else if (backgroundRequest.requested(p.id)) {
+    } else if (p.prepared.launch.kind != "engine" && backgroundRequest.requested(p.id)) {
       if (shellTask.backgroundTask(p.id, 0)) {
         return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p, resultBlock.noNotices())
       }
@@ -243,6 +243,8 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   }
   let code = task.code
   let own: resultText.Pair[] = []
+  const engineNote = task.engineNote ?? ""
+  if (engineNote != "") { own.push(resultBlock.same(engineNote)) }
   const policy = shellProcess.policyNoticeFor(task.killedBy, p.effective)
   if (policy.today != "") {
     own.push(policy)
@@ -275,7 +277,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (login != null) {
     own.push(resultBlock.same(login))
   }
-  if (task.killedBy == "timeout") {
+  if (task.killedBy == "timeout" && prepared.launch.kind != "engine") {
     own.push(shellResultWords.SLEEP)
   }
   if (boxLock.commandNamesBoxLock(p.command)) {

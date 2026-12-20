@@ -1,8 +1,8 @@
 const FRAME_UNREAD = "the shell has not read this command\n"
 
-type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, seat: string, powershell: string | null }
+type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, backgroundIntent?: bool, seat: string, powershell: string | null }
 
-type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string> }
+type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string> } | { kind: "engine", options: engineSession.Options }
 
 type Prepared = { refused: string, modelRefused?: string, launch: Launch, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
 
@@ -141,8 +141,9 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   const pwsh = options.powershell
   let shellPath = pwsh ?? ""
   let record: shellRecord.ShellRecord | null = null
+  const persistent = !options.onStdout && options.backgroundIntent != true && !options.inheritSessionEnv
   if (pwsh == null) {
-    const found = shellRecord.shellRecord() catch (e: shellRecord.NoShell) {
+    const found = (persistent ? shellRecord.shellRecord() : shellRecord.systemShellRecord()) catch (e: shellRecord.NoShell) {
       return refusedWith(resultBlock.same(e.message), options.seat)
     }
     record = found
@@ -166,6 +167,11 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   }
   const outputDir = diskOutput.getTaskOutputDir()
   let built: bashProvider.Built = { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }
+  if (record != null && record.origin == "engine" && persistent) {
+    const engine: engineSession.Options = { record, folder, asked: asked != null, follow: !options.preventCwdChanges && asked == null, ceiling: engineSession.resolveEngineSessionCeiling(engineSession.shellSessionsSetting()) }
+    const scrubbed = envStamps.scrubSessionEnvStamps(subprocessEnv.subprocessEnv(false)).scrubbed
+    return { refused: "", launch: { kind: "engine", options: engine }, scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
+  }
   let overrides: Map<string, string> = new Map()
   if (record != null) {
     built = bashProvider.buildExecCommand(record, command, id, options.closing, outputDir)
@@ -211,8 +217,20 @@ function dropped(path: string | null) uses files {
   }
 }
 
+function followEngineCwd(seat: string, folder: string, path: string) uses files, shell {
+  const next = files.system() == "windows" ? hostPaths.msysDrivePathToNative(path, true) : path
+  if (next != "" && next != folder) {
+    writeShellCwd(seat, next == sessionCwd(seat) ? null : next)
+    sessionEnvironment.invalidateSessionEnvCache()
+  }
+}
+
 function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded: bool): After uses files, shell {
   let after: After = { code, lines: [], pipelineStatus: [], closingEndedOnOne: false }
+  if (p.launch.kind == "engine") {
+    for (const note of p.notes) { after.lines.push(resultBlock.same(note)) }
+    return after
+  }
   let text: string | null = null
   try {
     text = files.read(p.built.cwdFilePath)

@@ -72,7 +72,7 @@ src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markd
 src/platform/product/product.ts -> mercury/platform/product/product.qk (no package URL: the repository this product is published from is not settled)
 src/platform/secrets/detectSecrets.ts -> mercury/platform/secrets/detectSecrets.qk
 src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk
-src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (an engine run is one engine process a command; the persistent engine session comes with engineSession; the per-command unread mark is a private scratch file, not a durable record)
+src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (foreground engine runs join the conversation or crewmate session; system and background runs keep their own process)
 src/platform/shell/bashProvider.ts -> mercury/platform/shell/bashProvider.qk
 src/platform/shell/shellProvider.ts -> mercury/platform/shell/bashProvider.qk (folded)
 src/platform/shell/startingEnvironment.ts -> mercury/platform/shell/startingEnvironment.qk
@@ -308,7 +308,7 @@ src/platform/housekeeping/backgroundHousekeeping.ts -> mercury/platform/housekee
 src/platform/settings-faults/allErrors.ts -> mercury/platform/settings-faults/allErrors.qk
 src/platform/settings-faults/faultNotices.ts -> mercury/platform/settings-faults/faultNotices.qk
 src/platform/shell/brushPack.ts -> mercury/platform/shell/brushPack.qk (the engine is carried in the binary for macos-arm64, linux-arm64 and linux-x86-64, upstream's release archives, and laid out under the home's vendor/brush on first use; upstream publishes no Windows build, so a Windows binary carries none)
-src/platform/shell/engineSession.ts -> mercury/platform/shell/engineSession.qk (the engine's resolution, its ceilings and its flags; the persistent session per conversation and per crewmate is not built yet, so an engine command runs in an engine process of its own)
+src/platform/shell/engineSession.ts -> mercury/platform/shell/engineSession.qk (one engine session per conversation and per crewmate, with admission, parse timeout, state, reset and teardown)
 src/platform/files/windowsPaths.ts -> mercury/platform/files/windowsPaths.qk (a MERCURY_GIT_BASH_PATH that names nothing stops the launch from main, with today's words)
 src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLifecycle.qk (no compile-cache class: there is no node to cache for)
 src/platform/declarations/asset-modules.d.ts -> not needed: a TypeScript module declaration
