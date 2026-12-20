@@ -6,7 +6,7 @@ const RELOCATION_CANDIDATE_CAP = 3
 
 type LineRef = { line: int, hash: string }
 
-type HashedLinesParse = { ok: bool, start: LineRef, end: LineRef, message: string }
+type HashedLinesParse = { ok: bool, start: LineRef, end: LineRef, message: resultText.Pair }
 
 type LineRefCheck = { ok: bool, line: int, expectedHash: string, currentHash: string | null }
 
@@ -75,7 +75,7 @@ function parseLineRef(spelling: string): LineRef | null {
   return { line, hash: tag }
 }
 
-function refused(message: string): HashedLinesParse {
+function refused(message: resultText.Pair): HashedLinesParse {
   return { ok: false, start: { line: 0, hash: "" }, end: { line: 0, hash: "" }, message }
 }
 
@@ -86,23 +86,23 @@ function parseHashedLinesSpelling(spelling: string): HashedLinesParse | null {
   }
   const parts = trimmed.split("-")
   if (parts.length > 2) {
-    return refused(`'${spelling}' does not parse — a hash-qualified range is "N#hhhh-M#gggg" (one dash)`)
+    return refused(resultText.format(hunkResultWords.HASH_RANGE, [["spelling", `${spelling}`]]))
   }
   const start = parseLineRef(parts[0])
   if (start == null) {
-    return refused(`'${spelling}' does not parse — a hash-qualified line is "N#hhhh" (${LINE_ANCHOR_HEX} lowercase hex from the anchored read)`)
+    return refused(resultText.format(hunkResultWords.HASH_LINE, [["spelling", `${spelling}`], ["count", `${LINE_ANCHOR_HEX}`]]))
   }
   if (parts.length == 1) {
-    return { ok: true, start, end: start, message: "" }
+    return { ok: true, start, end: start, message: resultText.data("") }
   }
   const end = parseLineRef(parts[1])
   if (end == null) {
-    return refused(`'${spelling}' half-qualifies its range — carry BOTH endpoint anchors ("N#hhhh-M#gggg"), exactly as the anchored read presented them`)
+    return refused(resultText.format(hunkResultWords.ENDPOINTS, [["spelling", `${spelling}`]]))
   }
   if (end.line < start.line) {
-    return refused(`'${spelling}' ends before it starts`)
+    return refused(resultText.format(hunkResultWords.REVERSED, [["spelling", `${spelling}`]]))
   }
-  return { ok: true, start, end, message: "" }
+  return { ok: true, start, end, message: resultText.data("") }
 }
 
 function verifyLineRef(domainLines: string[], ref: LineRef): LineRefCheck {
@@ -143,12 +143,12 @@ function neighborhoodRows(domainLines: string[], spanStart: int, spanEnd: int): 
   return rows
 }
 
-function formatStaleLineAnchorRefusal(hunkIndex: int, spelling: string, failure: LineRefCheck, domainLines: string[]): string {
-  let out: string[] = []
+function formatStaleLineAnchorRefusal(hunkIndex: int, spelling: string, failure: LineRefCheck, domainLines: string[]): resultText.Pair {
+  let out: resultText.Words[] = []
   if (failure.currentHash == null) {
-    out.push(`hunk ${hunkIndex}: stale line anchor — '${spelling}' addresses line ${failure.line}, but the file has ${domainLines.length} line(s).`)
+    out.push(resultText.format(hunkResultWords.STALE_INDEX, [["n", `${hunkIndex}`], ["spelling", `${spelling}`], ["line", `${failure.line}`], ["count", `${domainLines.length}`]]))
   } else {
-    out.push(`hunk ${hunkIndex}: stale line anchor — line ${failure.line} no longer carries #${failure.expectedHash} (current: ${failure.line}#${failure.currentHash}).`)
+    out.push(resultText.format(hunkResultWords.STALE_HASH, [["n", `${hunkIndex}`], ["line", `${failure.line}`], ["hash", `${failure.expectedHash}`], ["current", `${failure.currentHash}`]]))
   }
   const candidates = findRelocationCandidates(domainLines, failure.expectedHash, failure.line)
   if (candidates.length > 0) {
@@ -162,11 +162,11 @@ function formatStaleLineAnchorRefusal(hunkIndex: int, spelling: string, failure:
     const center = min(max(1, failure.line), domainLines.length)
     const from = max(1, center - NEIGHBORHOOD_CONTEXT_LINES)
     const to = min(domainLines.length, center + NEIGHBORHOOD_CONTEXT_LINES)
-    out.push(`current anchors (lines ${from}-${to}):`)
-    out.push(...neighborhoodRows(domainLines, center, center))
+    out.push(resultText.format(hunkResultWords.CURRENT, [["start", `${from}`], ["end", `${to}`]]))
+    for (const row of neighborhoodRows(domainLines, center, center)) out.push(row)
   }
-  out.push("Re-aim at the anchors above (or re-read the file if the drift is wider).")
-  return out.join("\n")
+  out.push(hunkResultWords.RETRY)
+  return resultText.compose(out, "\n")
 }
 
 type Region = { start: int, lineCount: int }

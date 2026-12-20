@@ -535,7 +535,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     } else if (memberHunks.length > 0) {
       const hunkPlan = editHunks.planHunks(body, memberHunks, memberAnchor)
       if (!hunkPlan.ok) {
-        failures.push({ path: member.file_path, code: "hunks", message: hunkPlan.message })
+        failures.push({ path: member.file_path, code: "hunks", message: hunkPlan.message, modelMessage: hunkPlan.modelMessage })
         continue
       }
       hunkSpans = hunkPlan.spans
