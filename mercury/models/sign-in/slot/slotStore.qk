@@ -82,9 +82,29 @@ function wordsOf(value: Map<string, string> | null): Map<string, string> | null 
   return value == null || value.size == 0 ? null : value
 }
 
+cache(16) let storedFiles: Map<string, StoredFile> = new Map()
+
+door function keptStoredFile(print: string): StoredFile | null {
+  return storedFiles.get(print)
+}
+
+door function keepStoredFile(print: string, file: StoredFile) {
+  storedFiles.set(print, file)
+}
+
 function storedFile(id: string): StoredFile | null uses files, shell {
+  const path = signInStorePath(id)
+  const facts = files.stat(path) catch {
+    return null
+  }
+  const print = `${path}\u{0}${facts.device}:${facts.inode}:${facts.size}:${facts.modified}:${facts.changed}`
+  const kept = keptStoredFile(print)
+  if (kept != null) {
+    return kept
+  }
   try {
-    const file: StoredFile = json.parse(files.read(signInStorePath(id)))
+    const file: StoredFile = json.parse(files.read(path))
+    keepStoredFile(print, file)
     return file
   } catch {
     return null

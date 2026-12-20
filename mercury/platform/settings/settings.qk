@@ -12,6 +12,7 @@ let mergedStamps: Stamp[] = []
 let watcherTrusted = false
 let cacheGeneration = 0
 cache(32) let parsedFiles: Map<string, Parsed> = new Map()
+cache(32) let printedFiles: Map<string, string> = new Map()
 let held = false
 cache(32) let heldFiles: Map<string, Parsed> = new Map()
 cache(16) let heldSources: Map<string, json.Value> = new Map()
@@ -150,7 +151,20 @@ function parseSettingsFile(filePath: string): Parsed uses files, shell {
   return parsed
 }
 
+function filePrint(filePath: string): string uses files {
+  const facts = files.stat(filePath) catch {
+    return ""
+  }
+  return facts.kind == "file" ? `${facts.device}:${facts.inode}:${facts.size}:${facts.modified}:${facts.changed}` : ""
+}
+
 function readSettingsFile(filePath: string): Parsed uses files, shell {
+  const print = filePrint(filePath)
+  const known = print == "" ? null : printedKey(`${filePath}\u{0}${print}`)
+  const same = known == null ? null : parsedFile(known)
+  if (same != null) {
+    return withLastGood(filePath, same)
+  }
   let raw = ""
   try {
     raw = files.read(filePath)
@@ -162,6 +176,9 @@ function readSettingsFile(filePath: string): Parsed uses files, shell {
   const parsed = kept ?? settingsFromRead(filePath, raw)
   if (kept == null) {
     keepParsedFile(key, parsed)
+  }
+  if (print != "") {
+    keepPrintedKey(`${filePath}\u{0}${print}`, key)
   }
   return withLastGood(filePath, parsed)
 }
@@ -234,6 +251,14 @@ door function parsedFile(key: string): Parsed | null {
 
 door function keepParsedFile(key: string, parsed: Parsed) {
   parsedFiles.set(key, parsed)
+}
+
+door function printedKey(print: string): string | null {
+  return printedFiles.get(print)
+}
+
+door function keepPrintedKey(print: string, key: string) {
+  printedFiles.set(print, key)
 }
 
 function settingsMerge(mut target: Map<string, json.Value>, source: Map<string, json.Value>) {

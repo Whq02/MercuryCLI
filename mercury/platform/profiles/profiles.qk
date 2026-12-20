@@ -13,13 +13,32 @@ function join(dir: string, name: string): string {
   return dir.endsWith("/") ? dir + name : `${dir}/${name}`
 }
 
+cache(16) let storedJsons: Map<string, json.Value> = new Map()
+
+door function keptJson(print: string): json.Value {
+  return storedJsons.get(print) ?? null
+}
+
+door function keepJson(print: string, value: json.Value) {
+  storedJsons.set(print, value)
+}
+
 function storedJson(path: string): json.Value uses files {
+  const facts = files.stat(path) catch {
+    return null
+  }
+  const print = `${path}\u{0}${facts.device}:${facts.inode}:${facts.size}:${facts.modified}:${facts.changed}`
+  const kept = keptJson(print)
+  if (kept != null) {
+    return kept
+  }
   const text = files.read(path) catch {
     return null
   }
   const value = json.parse(text) catch {
     return null
   }
+  keepJson(print, value)
   return value
 }
 
