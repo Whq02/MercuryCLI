@@ -144,6 +144,7 @@ function sidecar(cwd: string, typescriptPath: string): Named[] uses files, shell
     config.idleTimeoutMs = TS_IDLE_STOP_MS
   }
   config.env.set("MERCURY_LSP_MODULES", modules.root)
+  compileCachePath.apply(config.env)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {
     config.env.set("LD_LIBRARY_PATH", libraries)

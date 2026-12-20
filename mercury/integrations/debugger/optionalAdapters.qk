@@ -724,6 +724,13 @@ function collect(folder: string): int uses files, shell, network fails AdapterIn
 
 function ensureFrom(plan: OptionalAdapterPlan, source: Source): Installed uses files, shell, network, clock fails AdapterInstall {
   const key = plan.key
+  if (key == "node") {
+    const runtime = nodePolicy.evaluateNodeRuntime(plan.version)
+    if (runtime.verdict != "supported") {
+      fail AdapterInstall { message: runtime.detail }
+    }
+    compileCachePrune.pruneCompileCache()
+  }
   const style = filesPath.style()
   const parent = paths.dirname(style, plan.destination)
   const lockPath = paths.join(style, parent, ".install-lock")
