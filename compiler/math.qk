@@ -715,12 +715,24 @@ function tanh(x: float): float {
 }
 
 function cbrt(x: float): float {
-  if (x != x || x == 0 || float.bits(magnitude(x)) == 0x7ff0000000000000) {
+  const t = magnitude(x)
+  let bits = float.bits(t)
+  if (bits == 0 || bits >= 0x7ff0000000000000) {
     return x
   }
-  const t = magnitude(x)
-  let guess = exp(log(t) / 3.0)
-  guess = guess - (guess - t / (guess * guess)) / 3.0
-  guess = guess - (guess - t / (guess * guess)) / 3.0
+  let adjust = 0
+  if (bits < 0x0010000000000000) {
+    bits = float.bits(t * float.of(0x4350000000000000))
+    adjust = 54
+  }
+  const e = (bits >> 52) - 1023 - adjust
+  const third = (e + 1074) / 3 - 358
+  const rem = e - 3 * third
+  const m = float.of(0x3ff0000000000000 | (bits & 0xfffffffffffff))
+  const rootOfTwo = rem == 0 ? 1.0 : rem == 1 ? float.of(0x3ff428a2f98d728b) : float.of(0x3ff965fea53d6e3d)
+  let guess = (2.0 + m) * (rootOfTwo / 3.0) * float.of((third + 1023) << 52)
+  for (let i = 0; i < 4; i += 1) {
+    guess = guess - (guess - t / (guess * guess)) / 3.0
+  }
   return x < 0 ? 0.0 - guess : guess
 }
