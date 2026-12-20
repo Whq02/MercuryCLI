@@ -435,6 +435,7 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
   const contextWindow = served ?? factsCapabilities.getContextWindowForModel(model)
   const pruned = pruneToolResults.pruneMessages(history, true, pruneToolResults.timeBased(), clock.now())
   const prunedMessages = pruned == null ? history : pruned.messages
+  const countedMessages = apiPlan.requestConversationPlan(prunedMessages)
   const requestSystem = requestSystemOf(history, model, request.systemPrompt)
   const sections = systemSections(effectiveSystemPrompt, systemContext)
   const files = injectedInstructionFiles()
@@ -472,10 +473,10 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
   if (skillTool != null) {
     asks.push(toolsAsk([skillTool]))
   }
-  const requestAt = prunedMessages.length == 0 ? -1 : asks.length
+  const requestAt = countedMessages.length == 0 ? -1 : asks.length
   if (requestAt >= 0) {
     const roster = toolSearchActive ? tools : tools.filter(tool => tool.name != namesToolSearch.TOOL_SEARCH_TOOL_NAME)
-    asks.push(requestAsk(prunedMessages, roster, requestSystem))
+    asks.push(requestAsk(countedMessages, roster, requestSystem))
     asks.push(requestAsk([], roster, requestSystem))
     asks.push(requestAsk([], [], []))
   }
@@ -519,7 +520,7 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
     if (inRequest != null && prefix != null && placeholder != null) {
       messageTokens = max(0, inRequest - prefix + placeholder)
     } else {
-      const whole = tokenEstimation.ofTurns(prunedMessages)
+      const whole = tokenEstimation.ofTurns(countedMessages)
       messageTokens = whole == null ? 0 : countAll(counter, [{ messages: whole, tools: [], system: [], fallback: true }])[0] ?? 0
     }
   }
