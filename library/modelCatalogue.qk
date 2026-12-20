@@ -103,6 +103,76 @@ function outside(tree: schema.Tree): string {
   return ""
 }
 
+type HeadPart = { name: string, budget: int, words: string[], only: string, declared: string[] }
+
+const HEAD_PROMPTS = "mercury/prompts.qk"
+const HEAD: HeadPart[] = [
+  { name: "the tools sent in full", budget: 8500, words: ["bash", "glob", "grep", "read", "edit", "write", "eval", "toolSearch"], only: "", declared: [] },
+  { name: "the deferred tool list", budget: 3800, words: ["deferred"], only: "", declared: [] },
+  { name: "the skill list", budget: 2700, words: ["skill*"], only: "DESCRIPTION", declared: [] },
+  { name: "the system text", budget: 16200, words: [], only: "", declared: ["MERCURY_CONSTITUTION", "MERCURY_HEADLESS_CONSTITUTION", "MERCURY_SHORT_MAIN", "MODEL_CURRENCY_NOTE", "PROVIDER_SKILL_PRECEDENCE", "CHECK_AFTER_CHANGE", "ESTATE_INSTRUCTION_FILE", "estateRecord", "estatePin", "estateConvention", "ESTATE_HOOKS", "OCULUS_POSTURE_LINE", "RUNNER_POSTURE_LINE", "RUN_POSTURE_LINE", "gitRulesHead", "gitRulesCommit", "gitRulesGithub"] }
+]
+
+function headWords(part: HeadPart, path: string): bool {
+  if (!path.startsWith(FOLDER) || !path.endsWith("Words.qk")) return false
+  const stem = path.slice(FOLDER.length, path.length - 8)
+  for (const word of part.words) {
+    if (word.endsWith("*") ? stem.startsWith(word.slice(0, word.length - 1)) : stem == word) return true
+  }
+  return false
+}
+
+function wordsWeight(tree: schema.Tree, only: string): int {
+  let total = 0
+  for (let i = 0; i < tree.ready; i += 1) {
+    if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
+    const name = syntax.at(tree, i + 1)
+    while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
+    if (i + 8 < tree.ready && syntax.at(tree, i + 6) == "text" && (only == "" || name == only)) total += syntax.at(tree, i + 8).length
+    i += 8
+  }
+  return total
+}
+
+function declaredWeight(source: string, name: string): int {
+  for (const lead of [`\nconst ${name} = `, `\nfunction ${name}(`]) {
+    const at = source.indexOf(lead)
+    if (at >= 0) {
+      const end = source.indexOf("\n", at + 1)
+      return (end < 0 ? source.length : end) - at - 1
+    }
+  }
+  return -1
+}
+
+function head(given: Map<string, string>, host: schema.Target): string {
+  for (const part of HEAD) {
+    let weight = 0
+    for (const word of part.words) {
+      if (!word.endsWith("*") && given.get(`${FOLDER}${word}Words.qk`) == null) {
+        return `${FOLDER}${word}Words.qk:1:1: this file holds words of ${part.name} and is not in the tree: name the file that holds them in HEAD in library/modelCatalogue.qk`
+      }
+    }
+    for (const [path, text] of given) {
+      if (!headWords(part, path)) continue
+      weight += arena wordsWeight(unit(path, text, host), part.only)
+    }
+    const prompts = given.get(HEAD_PROMPTS)
+    for (const name of part.declared) {
+      const size = prompts == null ? -1 : declaredWeight(prompts, name)
+      if (size < 0) {
+        return `${HEAD_PROMPTS}:1:1: ${name} holds a part of ${part.name} and is not declared here: name the declaration that holds it in HEAD in library/modelCatalogue.qk`
+      }
+      weight += size
+    }
+    if (weight > part.budget) {
+      const sources = part.words.length > 0 ? `${FOLDER} ${part.words.map(word => `${word}Words.qk`).join(", ")}` : `${part.declared.length} declarations in ${HEAD_PROMPTS}`
+      return `library/modelCatalogue.qk:1:1: ${part.name} (${sources}): ${weight} characters, ${weight - part.budget} over the budget of ${part.budget}. Each request carries this text: shorten what was added, or move it out of the head. To keep the weight, raise this part's budget in HEAD in this file in a commit that says why`
+    }
+  }
+  return ""
+}
+
 function check(given: Map<string, string>, host: schema.Target): string {
   let names: string[] = []
   for (const [path, text] of given) {

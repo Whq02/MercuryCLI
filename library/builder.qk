@@ -53,7 +53,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const basis = ready ? "" : key(host, runtime)
   const prior = ready ? null : snapshot(paths, given, basis)
   times.mark(timing, "snapshot")
-  const issue = prior == null ? sourceIssue(given, host) : editedIssue(given, prior.dirty, host)
+  const issue = prior == null ? wholeIssue(given, host) : editedIssue(given, prior.dirty, host)
   times.mark(timing, "policy")
   if (issue != "") {
     screen.error(issue)
@@ -118,6 +118,11 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   const issue = misplacedPin(given, host)
   if (issue != "") return issue
   return modelCatalogue.check(given, host)
+}
+
+function wholeIssue(given: Map<string, string>, host: schema.Target): string {
+  const issue = sourceIssue(given, host)
+  return issue != "" ? issue : modelCatalogue.head(given, host)
 }
 
 const CIRCLES = [0x25cf, 0x25cb, 0x25d0, 0x25d1, 0x25d2, 0x25d3, 0x25cc, 0x25c9, 0x25ce, 0x25ef, 0x25e6, 0x29bf, 0x2b24]
@@ -306,11 +311,11 @@ function sharedInput(path: string): bool {
 }
 
 function changedIssue(given: Map<string, string>, prior: Map<string, string>, host: schema.Target): string {
-  if (prior.size == 0 || given.size != prior.size) { return sourceIssue(given, host) }
+  if (prior.size == 0 || given.size != prior.size) { return wholeIssue(given, host) }
   let dirty: Map<string, string> = new Map()
   for (const [path, text] of given) {
     const before = prior.get(path)
-    if (before == null) { return sourceIssue(given, host) }
+    if (before == null) { return wholeIssue(given, host) }
     if (before != text) { dirty.set(path, before) }
   }
   return editedIssue(given, dirty, host)
@@ -320,13 +325,14 @@ function editedIssue(given: Map<string, string>, dirty: Map<string, string>, hos
   if (dirty.size == 0) { return "" }
   let changed: Map<string, string> = new Map()
   for (const path of dirty.keys()) {
-    if (sharedInput(path)) { return sourceIssue(given, host) }
+    if (sharedInput(path)) { return wholeIssue(given, host) }
     changed.set(path, given[path])
   }
   for (const [path, text] of given) {
     if (sharedInput(path)) { changed.set(path, text) }
   }
-  return sourceIssue(changed, host)
+  const issue = sourceIssue(changed, host)
+  return issue != "" ? issue : modelCatalogue.head(given, host)
 }
 
 function checked(runtime: string, host: schema.Target, watch: bool): int uses files, screen, clock fails NotFound | Denied {
