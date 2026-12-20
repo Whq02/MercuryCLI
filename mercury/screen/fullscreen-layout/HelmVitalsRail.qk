@@ -111,7 +111,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
   const tok = useMercuryTokens.tokens()
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
   const usage = sourceUsage(state)
-  const forecast = ctx.window > 0 && ctxForecast.ctxForecastEnabled()
+  const forecast = ctx.window > 0
   const now = lastClockTick(state.now, min(30s, usageFreshness.USAGE_POLL_TTL_MS))
   const model = helmVitalsModel.buildVitalsModel({
     width,
