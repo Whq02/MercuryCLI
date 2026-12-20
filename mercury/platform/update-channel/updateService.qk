@@ -195,7 +195,6 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
 }
 
 function writeUpdateReceipt(roots: installLayout.LayoutRoots, startedAt: string, outcome: UpdateOutcome, allowUnsigned: bool): string | null uses files, shell, clock {
-  const path = paths.join(filesPath.style(), roots.versionsDir, "last-update.json")
   let receipt: Map<string, json.Value> = { schema: 1, txn: `${shell.self()}-${startedAt}`, startedAt, finishedAt: dates.format(clock.now()) ?? "", outcome: outcome.state, operation: "update", allowUnsigned, stage: outcome.stage, road: outcome.road }
   if (outcome.signature != "") {
     receipt.set("signature", outcome.signature)
@@ -213,6 +212,11 @@ function writeUpdateReceipt(roots: installLayout.LayoutRoots, startedAt: string,
     receipt.set("reason", outcome.reason)
     receipt.set("activeVersion", outcome.activeVersion)
   }
+  return writeReceipt(roots, "update", receipt)
+}
+
+function writeReceipt(roots: installLayout.LayoutRoots, operation: string, receipt: Map<string, json.Value>): string | null uses files {
+  const path = paths.join(filesPath.style(), roots.versionsDir, `last-${operation}.json`)
   try {
     folders.make(roots.versionsDir) catch {}
     files.write(path, `${slowOperations.jsonStringify(receipt, 1)}\n`)
