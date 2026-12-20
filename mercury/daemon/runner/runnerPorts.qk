@@ -214,6 +214,10 @@ door function dequeue(): Queued | null {
   return next
 }
 
+door function currentTurnId(): string {
+  return live.turnId
+}
+
 door function flying(turnId: string) {
   live.inFlight = true
   live.turnId = turnId
