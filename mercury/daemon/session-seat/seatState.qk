@@ -137,7 +137,7 @@ door function seatShorts(): string[] {
 
 door function anyTurnOpen(): bool {
   for (const seat of seats.values()) {
-    if (seat.lastBusy) {
+    if (seat.lastBusy || seat.tailDirty || seat.progressDirty) {
       return true
     }
   }

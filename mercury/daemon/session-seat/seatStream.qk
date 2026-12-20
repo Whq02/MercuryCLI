@@ -23,38 +23,6 @@ function flag(row: json.Value, key: string): bool {
 let outTails: seatProjections.SessionTailV1[] = []
 let outProgress: seatProjections.SessionProgressV1[] = []
 let draining = false
-let flushAt = 0
-
-door function wantFlush(due: int) uses files, shell, clock, random, screen {
-  if (flushAt != 0 && flushAt <= due) {
-    return
-  }
-  flushAt = due
-  jobs.kept(spawn flushWhenDue(due))
-}
-
-door function flushTaken(due: int): bool {
-  if (flushAt != due) {
-    return false
-  }
-  flushAt = 0
-  return true
-}
-
-function flushWhenDue(due: int): int uses files, shell, clock, random, screen {
-  const wait = due - clock.now()
-  if (wait > 0) {
-    clock.sleep(wait)
-  }
-  if (flushTaken(due)) {
-    flush(clock.now())
-  }
-  return 0
-}
-
-function sooner(a: int, b: int): int {
-  return a == 0 || b < a ? b : a
-}
 
 door function tailQueued(tail: seatProjections.SessionTailV1) {
   outTails.push(tail)
@@ -163,7 +131,6 @@ function publishTailNow(mut seat: seatState.SeatState, now: int) uses files, she
 function scheduleTailPublish(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
   seat.tailDirty = true
   if (now < seat.tailDue) {
-    wantFlush(seat.tailDue)
     return
   }
   publishTailNow(seat, now)
@@ -183,11 +150,10 @@ function setSeatTail(mut seat: seatState.SeatState, words: string | null, now: i
   scheduleTailPublish(seat, now)
 }
 
-function noteSeatEvent(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
+function noteSeatEvent(mut seat: seatState.SeatState, now: int) {
   seat.lastEventAtMs = now
   if (!seat.livenessDirty) {
     seat.livenessDue = now + LIVENESS_PUBLISH_MS
-    wantFlush(seat.livenessDue)
   }
   seat.livenessDirty = true
 }
@@ -253,7 +219,6 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
       seat.tailPhase = textPhaseOf(text(row, "phase"))
       seat.tailDue = now
       seat.tailDirty = true
-      wantFlush(now)
       return
     }
     publishTailNow(seat, now)
@@ -338,7 +303,6 @@ function publishProgressNow(mut seat: seatState.SeatState, now: int) uses files,
 function scheduleProgressPublish(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
   seat.progressDirty = true
   if (now < seat.progressDue) {
-    wantFlush(seat.progressDue)
     return
   }
   publishProgressNow(seat, now)
@@ -462,7 +426,6 @@ function onSeatTextRow(mut seat: seatState.SeatState, row: json.Value, now: int)
 }
 
 function flush(now: int) uses files, shell, clock, random, screen {
-  let next = 0
   for (const short of seatState.seatShorts()) {
     let seat = seatState.seatOf(short)
     const rev = seat.rev
@@ -470,25 +433,13 @@ function flush(now: int) uses files, shell, clock, random, screen {
     const progress = seat.progressDirty && now >= seat.progressDue
     if (tail) {
       publishTailNow(seat, now)
-    } else {
-      if (seat.tailDirty) {
-        next = sooner(next, seat.tailDue)
-      }
-      if (seat.livenessDirty) {
-        next = sooner(next, seat.livenessDue)
-      }
     }
     if (progress) {
       publishProgressNow(seat, now)
-    } else if (seat.progressDirty) {
-      next = sooner(next, seat.progressDue)
     }
     if (tail || progress) {
       seatState.streamPublished(short, rev, tail, progress)
     }
   }
   drain()
-  if (next != 0) {
-    wantFlush(next)
-  }
 }
