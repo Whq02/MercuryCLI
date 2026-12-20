@@ -671,8 +671,9 @@ door function seated(model: string, effort: string, mode: permissionMode.Permiss
   if (app == null) {
     return null
   }
-  if (model != "") {
+  if (model != "" && model != app.state.model) {
     app.state.model = model
+    meterMoved()
   }
   app.state.effort = effort
   if (awaitingEffort) {
@@ -848,6 +849,20 @@ door function meterModel(mine: int): string | null {
   return app == null || app.closing || mine != born ? null : app.state.model
 }
 
+let meterWaiting = 0
+
+door function listenForMeter(): int {
+  meterWaiting = jobs.signal()
+  return anthropicUsageState.listenForUsage(meterWaiting) ? 0 : meterWaiting
+}
+
+door function meterMoved() {
+  if (meterWaiting != 0) {
+    jobs.wake(meterWaiting)
+    meterWaiting = 0
+  }
+}
+
 door function metered(mine: int, model: string, usage: providerUsage.ActiveSourceUsage, families: providerUsage.ProviderFamilyPresence[], now: int) uses screen, clock, files, shell {
   if (app == null || app.closing || mine != born || app.state.model != model) {
     return
@@ -863,6 +878,7 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
   }
   if (bytes == null) {
     app.closing = true
+    meterMoved()
     app.stopping = true
     governor.interrupt("")
     inputQueued()

@@ -17,6 +17,7 @@ let email = ""
 let plan = ""
 let profiled = false
 let wanted = "open"
+let usageWaiting = 0
 
 function failureKind(kind: "ok" | "http" | "timeout" | "network" | "token"): "http" | "timeout" | "network" | "token" {
   switch (kind) {
@@ -106,6 +107,15 @@ door function want(reason: Reason) {
   if (wanted != "operator" && wanted != "sign-in" && !(wanted == "pane" && reason == "open")) {
     wanted = reason
   }
+  if (usageWaiting != 0) {
+    jobs.wake(usageWaiting)
+    usageWaiting = 0
+  }
+}
+
+door function listenForUsage(ticket: int): bool {
+  usageWaiting = ticket
+  return wanted != ""
 }
 
 door function claimed(): Reason | null {
