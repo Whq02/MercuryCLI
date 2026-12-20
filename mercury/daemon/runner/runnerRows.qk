@@ -232,6 +232,10 @@ door function releaseHold() {
   holdReleased = true
 }
 
+door function awaitOperator() {
+  holdReleased = true
+}
+
 door function noticesAwaitOperator(): bool {
   return holdReleased
 }

@@ -7,6 +7,11 @@ function reader(p: int): int uses files, shell, screen, network, clock, random, 
     if (line == null) {
       peer.deliver(p, peer.finish(p, "input ended"))
       runnerPorts.closeInput()
+      if (watchBuildBehind.concourseWorker()) {
+        interruptArm.haltHostedCrew()
+        runnerPorts.interrupt(hostCut.hostCutWords(true))
+        runnerPorts.endWith(0)
+      }
       return 0
     }
     peer.deliver(p, peer.feed(p, `${line}\n`))

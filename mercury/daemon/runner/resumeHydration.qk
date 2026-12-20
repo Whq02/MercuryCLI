@@ -6,9 +6,9 @@ function hydrateRunner(live: runnerPorts.Live) uses files, shell, clock, random,
   const reason = launchReceipts.coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
   const pending = restartCarry.pendingQueueLogRows(restartCarry.queueLogRows(live.record))
   runnerPorts.recovered(restartCarry.requeueUndeliveredLines(pending, reason, clock.now()))
-  if (restartCarry.carriesCrew(reason)) restartCarry.carryCrew(live, pending, reason, clock.now())
+  runnerRows.awaitOperator()
   hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
-  pauseCarry.restore(live.record, live.allowed)
+  restartCarry.restoreCrew(live, pending, clock.now())
   turnDriver.queueRows()
 }
 
