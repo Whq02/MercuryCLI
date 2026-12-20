@@ -972,18 +972,18 @@ function start(h: int, command: int, env: int, boxed: int, folder: int): int {
   const shelter = confined == 0 ? 0 : temp(h)
   const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, confined == 0 ? variable(h, literal("TEMP")) : shelter, given)
   if (vars < 0) {
-    return vars
+    return rt_args.cleared(h, given, vars)
   }
   const line = parts > 0 ? spelled(h, command, parts) : outer(h, app, size)
   if (line == 0) {
-    return -22
+    return launched(h, given, vars, line, -22)
   }
   store(app + 2 * size, 0x64006d0063005c)
   store(app + 2 * size + 8, 0x6500780065002e)
   store(app + 2 * size + 16, 0)
   const token = confined == 0 ? 0 : confine(h)
   if (token < 0) {
-    return token
+    return launched(h, given, vars, line, token)
   }
   const before = shelter == 0 ? 0 : variable(h, literal("TEMP"))
   const after = shelter == 0 ? 0 : variable(h, literal("TMP"))
@@ -1042,6 +1042,7 @@ function start(h: int, command: int, env: int, boxed: int, folder: int): int {
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
   }
+  launched(h, given, vars, line, 0)
   if (token != 0) {
     close(token)
   }
@@ -1060,9 +1061,15 @@ function start(h: int, command: int, env: int, boxed: int, folder: int): int {
   }
   if (failed != 0) {
     finish(h, process, true)
-    return failed
+    return rt_heap.freed(h, process, failed)
   }
   return process
+}
+
+function launched(h: int, given: int, vars: int, line: int, result: int): int {
+  rt_args.cleared(h, given, 0)
+  rt_args.cleared(h, vars, 0)
+  return rt_args.cleared(h, line, result)
 }
 
 function spelled(h: int, command: int, parts: int): int {
@@ -2517,11 +2524,11 @@ function detach(h: int, command: int, env: int, parts: int, folder: int, log: in
   const given = parts > 0 ? 0 : order(h, command, units)
   const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, variable(h, literal("TEMP")), given)
   if (vars < 0) {
-    return vars
+    return rt_args.cleared(h, given, vars)
   }
   const line = parts > 0 ? spelled(h, command, parts) : outer(h, app, size)
   if (line == 0) {
-    return -22
+    return launched(h, given, vars, line, -22)
   }
   store(app + 2 * size, 0x64006d0063005c)
   store(app + 2 * size + 8, 0x6500780065002e)
@@ -2534,7 +2541,7 @@ function detach(h: int, command: int, env: int, parts: int, folder: int, log: in
   if (log != 0) {
     const opened = detachedStreams(h, cell, log)
     if (opened < 0) {
-      return opened
+      return launched(h, given, vars, line, opened)
     }
   }
   const prior = given != 0 && vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
@@ -2547,6 +2554,7 @@ function detach(h: int, command: int, env: int, parts: int, folder: int, log: in
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
   }
+  launched(h, given, vars, line, 0)
   if (log != 0) { closeDetachedStreams(cell) }
   if (failed != 0) {
     return failed

@@ -961,19 +961,26 @@ function start(h: int, command: int, env: int, confined: int, folder: int): int 
     return guard
   }
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
+  const result = launch(h, command, vars, confined, folder, guard)
+  if (env != 0) { rt_args.spent(h, env, vars) }
+  return rt_heap.drained(h, result)
+}
+
+function launch(h: int, command: int, vars: int, confined: int, folder: int, guard: int): int {
   const parts = confined >> 48 & 0x7fff
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
     return found
   }
+  if (found > 0 && found != command) { rt_heap.noted(h, found) }
   const process = rt_heap.alloc(h, 64)
   store(process + 48, -1)
   store(process + 56, 0)
   const plan = (confined & 1) == 0 ? 0 : confine(h, process + 48)
   if (plan < 0) {
-    return plan
+    return rt_heap.freed(h, process, plan)
   }
-  const words = rt_heap.alloc(h, 80 + 8 * (parts + 1))
+  const words = rt_heap.scratch(h, 80 + 8 * (parts + 1))
   syscall(ACTION, 17, words, 0, 8, 0, 0)
   store(words, 0x68732f6e69622f)
   store(words + 8, 0x632d)
@@ -1037,14 +1044,14 @@ function start(h: int, command: int, env: int, confined: int, folder: int): int 
     if (load(process + 48) >= 0) {
       close(load(process + 48))
     }
-    return pid
+    return rt_heap.freed(h, process, pid)
   }
   store(process + 16, pid)
   store(process + 32, syscall(PIDFD, pid, 0, 0, 0, 0, 0))
   const failed = load(words + 64) < 0 ? load(words + 64) : load(process + 32)
   if (failed < 0) {
     finish(h, process, true)
-    return failed
+    return rt_heap.freed(h, process, failed)
   }
   return process
 }
@@ -1054,6 +1061,9 @@ function confine(h: int, trigger: int): int {
   const home = rt_posixstore.root(h)
   const first = given <= 0 ? 0 : real(h, given)
   const second = home <= 0 ? 0 : real(h, home)
+  if (home > 0) { rt_heap.free(h, home) }
+  if (first > 0) { rt_heap.noted(h, first) }
+  if (second > 0) { rt_heap.noted(h, second) }
   if (first < 0 || second < 0) {
     return -13
   }
@@ -1062,10 +1072,10 @@ function confine(h: int, trigger: int): int {
   if (linked(h, first) || linked(h, second)) {
     return -31
   }
-  const plan = rt_heap.alloc(h, 56)
+  const plan = rt_heap.scratch(h, 56)
   store(plan, there(h, first))
   store(plan + 8, there(h, second))
-  store(plan + 16, there(h, runtime(h)))
+  store(plan + 16, there(h, rt_heap.noted(h, runtime(h))))
   const abi = syscall(RULESET, 0, 0, 1, 0, 0, 0)
   store(plan + 24, abi >= 6 ? scoped(h, 3) : -1)
   store(plan + 32, first == 0 && second == 0 ? -2 : abi >= 1 ? fence(h, abi, first, second) : -1)
@@ -1190,7 +1200,9 @@ function made(h: int, path: int) {
       cut -= 1
     }
     if (cut > 0) {
-      made(h, rt_text.from(h, path + layout.TEXT, cut))
+      const parent = rt_text.from(h, path + layout.TEXT, cut)
+      made(h, parent)
+      rt_heap.free(h, parent)
       syscall(MAKE_FOLDER, HERE, path + layout.TEXT, 448, 0, 0, 0)
     }
   }
@@ -1209,7 +1221,9 @@ function runtime(h: int): int {
   if (named != 0 && load(named + layout.LENGTH) > 1 && load8(named + layout.TEXT) == 47) {
     return named
   }
-  return rt_text.join(h, literal("/run/user/"), rt_num.text(h, syscall(USER_ID, 0, 0, 0, 0, 0, 0)))
+  if (named != 0) { rt_heap.free(h, named) }
+  const user = rt_num.text(h, syscall(USER_ID, 0, 0, 0, 0, 0, 0))
+  return rt_heap.freed(h, user, rt_text.join(h, literal("/run/user/"), user))
 }
 
 function scoped(h: int, scopes: int): int {
@@ -1240,6 +1254,7 @@ function walls(h: int, ruleset: int, handled: int, place: int, first: int, secon
       const folder = at == 0 ? literal("/") : rt_text.from(h, place + layout.TEXT, at)
       allow(h, ruleset, folder, READ_FOLDER)
       siblings(h, ruleset, handled, folder, first, second)
+      if (at != 0) { rt_heap.free(h, folder) }
     }
   }
 }
@@ -1255,6 +1270,7 @@ function siblings(h: int, ruleset: int, handled: int, folder: int, first: int, s
       if (!walled(path, first) && !walled(path, second)) {
         allow(h, ruleset, path, kind == 4 ? handled : FILE_RIGHTS & handled)
       }
+      rt_heap.free(h, path)
     }
     name = entry(folder + layout.TEXT, state)
   }
@@ -1300,15 +1316,19 @@ function allow(h: int, ruleset: int, path: int, rights: int) {
 function real(h: int, path: int): int {
   const fd = syscall(OPEN, HERE, path + layout.TEXT, PATH_ONLY, 0, 0, 0)
   if (fd >= 0) {
-    const link = rt_text.join(h, literal("/proc/self/fd/"), rt_num.text(h, fd))
+    const number = rt_num.text(h, fd)
+    const link = rt_text.join(h, literal("/proc/self/fd/"), number)
+    rt_heap.free(h, number)
     const named = rt_text.make(h, 4096)
     const size = syscall(READ_LINK, HERE, link + layout.TEXT, named + layout.TEXT, 4095, 0, 0)
     close(fd)
+    rt_heap.free(h, link)
     if (size > 0 && load8(named + layout.TEXT) == 47) {
       store(named + layout.LENGTH, size)
       store8(named + layout.TEXT + size, 0)
       return named
     }
+    rt_heap.free(h, named)
   }
   const size = load(path + layout.LENGTH)
   let cut = size - 1
@@ -1318,7 +1338,9 @@ function real(h: int, path: int): int {
   if (size == 0 || cut == size - 1 || size == 1 && load8(path + layout.TEXT) == 46) {
     return -1
   }
-  const parent = real(h, cut < 0 ? literal(".") : cut == 0 ? literal("/") : rt_text.from(h, path + layout.TEXT, cut))
+  const prefix = cut < 0 ? literal(".") : cut == 0 ? literal("/") : rt_text.from(h, path + layout.TEXT, cut)
+  const parent = real(h, prefix)
+  if (cut > 0) { rt_heap.free(h, prefix) }
   if (parent < 0) {
     return parent
   }
@@ -1328,7 +1350,7 @@ function real(h: int, path: int): int {
   rt_bytes.copy(joined + layout.TEXT, parent + layout.TEXT, length)
   store8(joined + layout.TEXT + length, 47)
   rt_bytes.copy(joined + layout.TEXT + length + slash, path + layout.TEXT + cut + 1, size - cut - 1)
-  return joined
+  return rt_heap.freed(h, parent, joined)
 }
 
 function linked(h: int, folder: int): bool {
@@ -1925,11 +1947,18 @@ function signalled(h: int): int {
 
 function detach(h: int, command: int, env: int, parts: int, folder: int, log: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
+  const result = detached(h, command, vars, parts, folder, log)
+  if (env != 0) { rt_args.spent(h, env, vars) }
+  return rt_heap.drained(h, result)
+}
+
+function detached(h: int, command: int, vars: int, parts: int, folder: int, log: int): int {
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
     return found
   }
-  const words = rt_heap.alloc(h, 96 + 8 * (parts + 1))
+  if (found > 0 && found != command) { rt_heap.noted(h, found) }
+  const words = rt_heap.scratch(h, 96 + 8 * (parts + 1))
   const sink = high(retrying(OPEN, HERE, literal("/dev/null") + layout.TEXT, 0x80002, 0))
   if (sink < 0) {
     return sink
