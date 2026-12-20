@@ -38,6 +38,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order.startsWith(PermissionRuleList.ORDER)) return permissionsCommand.obey(order.slice(PermissionRuleList.ORDER.length))
   if (order == DaemonView.ORDER) return daemonCommand.obey()
   if (order.startsWith(runCommand.ORDER)) return runCommand.obey(order.slice(runCommand.ORDER.length))
+  if (order.startsWith(`${AccountView.ORDER}reroute `)) return accountsCommand.reroute(order.slice(AccountView.ORDER.length), chatting)
   if (order.startsWith(AccountView.ORDER)) return accountsCommand.obey(order.slice(AccountView.ORDER.length))
   if (order == PromptsPanel.ORDER) return workbenchCommand.obey()
   if (order.startsWith(ExtensionsBoard.ORDER)) return extensionsCommand.obey(order.slice(ExtensionsBoard.ORDER.length))
