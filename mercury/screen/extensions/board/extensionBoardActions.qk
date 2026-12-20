@@ -137,8 +137,8 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
       blocked.set(row.label, match.by)
     }
   }
-  const kit = daemonConnector.stampedKit(focusedConnector.focusedSessionId())
-  const states = kit?.extensions ?? new Map()
+  const session = focusedConnector.focusedSessionId()
+  const states = session != "" ? daemonConnector.stampedKit(session)?.extensions ?? new Map() : kitStore.extensionStatesForWorkspace(processState.getOriginalCwd())
   let chatOff: string[] = []
   let chatOn: string[] = []
   let entries: extensionRoster.RosterEntry[] = []
@@ -344,45 +344,44 @@ function chatSwitched(s: ExtensionsBoard.State, name: string, on: bool, standing
   return { ...s, facts }
 }
 
-function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, describeOn: bool): ExtensionsBoard.State uses files, shell, network, screen, clock, random, secrets {
+function chatDialed(session: string, entry: extensionRoster.RosterEntry, on: bool): connectorTypes.KitDialReceiptV1 uses files, shell, network, screen, clock, random, secrets {
+  if (session == "") {
+    return { outcome: "applied", detail: null }
+  }
+  const dial: json.Value = { kind: "map", map: { name: jsonvalue.text(entry.name), on: { kind: "bool", bool: on } } }
+  let servers: json.Value[] = []
+  for (const key of jsonvalue.mapOf(extensionManifest.contributes(entry.manifest).get("servers")).keys()) {
+    servers.push({ kind: "map", map: { name: jsonvalue.text(extensionManifest.serverRuntimeName(entry.name, key)), on: { kind: "bool", bool: on } } })
+  }
+  let edit: Map<string, json.Value> = new Map()
+  edit.set("extensions", { kind: "list", list: [dial] })
+  if (servers.length > 0) {
+    edit.set("mcp", { kind: "list", list: servers })
+  }
+  return dials.setKit(session, { kind: "map", map: edit })
+}
+
+function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, network, screen, clock, random, secrets {
   if (!entry.approved || entry.changedSinceApproval) {
     return openCardForEntry(s, entry, { section: "installed", row: `ext:${entry.id}` })
   }
   const session = focusedConnector.focusedSessionId()
-  if (session != "") {
-    const on = !entry.switchedOn
-    const standingOn = entry.switchedOn ? !s.facts.chatOn.includes(entry.name) : s.facts.chatOff.includes(entry.name)
-    if (on && entry.home == "bundled") {
-      for (const def of bundledExtensions.bundledRoster()) {
-        const problem = def.name == entry.name ? bundledExtensions.materialize(def) : ""
-        if (problem != "") {
-          return ExtensionsBoard.noted(s, problem)
-        }
+  const on = !entry.switchedOn
+  const standingOn = entry.switchedOn ? !s.facts.chatOn.includes(entry.name) : s.facts.chatOff.includes(entry.name)
+  if (on && entry.home == "bundled") {
+    for (const def of bundledExtensions.bundledRoster()) {
+      const problem = def.name == entry.name ? bundledExtensions.materialize(def) : ""
+      if (problem != "") {
+        return ExtensionsBoard.noted(s, problem)
       }
     }
-    const dial: json.Value = { kind: "map", map: { name: jsonvalue.text(entry.name), on: { kind: "bool", bool: on } } }
-    let servers: json.Value[] = []
-    for (const key of jsonvalue.mapOf(extensionManifest.contributes(entry.manifest).get("servers")).keys()) {
-      servers.push({ kind: "map", map: { name: jsonvalue.text(extensionManifest.serverRuntimeName(entry.name, key)), on: { kind: "bool", bool: on } } })
-    }
-    let edit: Map<string, json.Value> = new Map()
-    edit.set("extensions", { kind: "list", list: [dial] })
-    if (servers.length > 0) {
-      edit.set("mcp", { kind: "list", list: servers })
-    }
-    const receipt = dials.setKit(session, { kind: "map", map: edit })
-    if (receipt.outcome == "refused") {
-      return ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, entry.name))
-    }
-    kitStore.setExtensionStateForWorkspace(focusedConnector.workspace().projectRoot, entry.name, on, standingOn)
-    return chatSwitched(refreshed(ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, `${entry.name} ${on ? "on" : "off"}`))), entry.name, on, standingOn)
   }
-  const refused = extensionInstall.setSwitch(entry.id, !entry.switchedOn, entry.switchScope == "project" ? "project" : "everywhere", "board")
-  if (refused != "") {
-    return ExtensionsBoard.noted(s, refused)
+  const receipt = chatDialed(session, entry, on)
+  if (receipt.outcome == "refused") {
+    return ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, entry.name))
   }
-  const description = wirecore.text(entry.manifest, "description")
-  return refreshed(ExtensionsBoard.noted(s, entry.switchedOn || !describeOn || description == "" ? null : description))
+  kitStore.setExtensionStateForWorkspace(session != "" ? focusedConnector.workspace().projectRoot : processState.getOriginalCwd(), entry.name, on, standingOn)
+  return chatSwitched(refreshed(ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, `${entry.name} ${on ? "on" : "off"}`))), entry.name, on, standingOn)
 }
 
 function toggleBlockEntry(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry): ExtensionsBoard.State uses files, shell, clock, random, secrets {
@@ -591,9 +590,9 @@ function obeyed(s: ExtensionsBoard.State, order: string): ExtensionsBoard.State 
     case "card-entry":
       return openCardForEntry(s, entry, backHere)
     case "toggle":
-      return toggleRow(s, entry, true)
+      return toggleRow(s, entry)
     case "toggle-ext":
-      return toggleRow(s, entry, false)
+      return toggleRow(s, entry)
     case "update":
       return doUpdate(s, entry, backHere)
     case "update-source": {
