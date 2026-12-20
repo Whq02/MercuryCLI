@@ -6,6 +6,7 @@ const HOST_RECIPES_REPOSITORY_PATH = "vendor/host/recipes.json"
 const HOST_RECIPES_FETCH_TTL_MS = 21600000
 const HOST_RECIPES_FETCH_TIMEOUT_MS = 5000
 const FETCHED_FACT_FIELDS = ["verified", "verification", "context", "contextPerSlot", "efforts"]
+const OLD_LABEL_MARK = "\u{b7}"
 const RECIPE_FIELDS = ["id", "label", "model", "gpu", "count", "nodes", "vramGb", "diskGb", "weightsGb", "image", "cuda", "flags", "source", "verification", "verified", "efforts", "pythonInstall", "context", "contextPerSlot", "kvBytesPerToken", "environment", "files", "engine", "imageSource", "install", "weightFile", "chatTemplateFile", "mmproj", "include", "weightManifest"]
 const VERIFICATION_KINDS = ["measured", "documented", "community", "unverified"]
 const EFFORT_WORDS = checkpointPins.EFFORT_WORDS.value
@@ -335,7 +336,7 @@ function validateRecipe(raw: json.Value): Checked {
     return { recipe: null, issues }
   }
   const id = stringField(raw, "id", "id", "id", false, issues)
-  const label = stringField(raw, "label", "label", "printable", false, issues)?.replaceAll(" \u{b7} ", itemGap.GAP)
+  const label = stringField(raw, "label", "label", "printable", false, issues)?.replaceAll(` ${OLD_LABEL_MARK} `, itemGap.GAP)
   const model = stringField(raw, "model", "model", "printable", false, issues)
   const gpu = stringField(raw, "gpu", "gpu", "printable", false, issues)
   const count = intField(raw, "count", "count", 1, 9007199254740991, false, issues)
