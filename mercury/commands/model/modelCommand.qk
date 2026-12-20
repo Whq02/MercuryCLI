@@ -176,7 +176,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   try {
     const next = callModelRouter.open(asked, chatting.effort)
-    const choice: Direct = { args, opened: next, words: matched != null && matched.kind == "match" ? trimmed : null, said }
+    const choice: Direct = { args, opened: next, words: trimmed != next.selector ? trimmed : null, said }
     if (chat.screened()) {
       const from = session != "" ? focusedConnector.modelFacts().effective : current(chatting).selector
       if (from != next.selector && mercuryModel.previewCommand(chatting, from, choice)) {
