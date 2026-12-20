@@ -8,6 +8,7 @@ const ROUTER = "auto"
 const TOLD_CEILING = 64
 const ASKED = "asked "
 const ANSWERED = " \u{b7} answered "
+const BLOCKED = " blocked this turn"
 
 type Departure = { asked: string, served: string, blocked: bool, words: string }
 
@@ -48,13 +49,17 @@ function line(d: Departure, key: string): string {
   const asked = engineModel.renderModelName(d.asked)
   const out = key == "" ? "" : ` \u{b7} ${key} picks another model`
   if (d.blocked) {
-    return `${asked} blocked this turn${d.words == "" ? "" : `: ${d.words}`}${out}`
+    return `${asked}${BLOCKED}${d.words == "" ? "" : `: ${d.words}`}${out}`
   }
   return `${ASKED}${asked}${ANSWERED}${engineModel.renderModelName(d.served)}${d.words == "" ? "" : ` (${d.words})`}${out}`
 }
 
 function says(text: string): bool {
   return text.startsWith(ASKED) && text.includes(ANSWERED)
+}
+
+function blocks(text: string): bool {
+  return text.includes(BLOCKED)
 }
 
 door function firstTold(seat: string, d: Departure): bool {
