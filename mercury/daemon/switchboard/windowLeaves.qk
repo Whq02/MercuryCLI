@@ -1,7 +1,5 @@
 const TELL_BUDGET_MS = 1500
 
-type DaemonToldOfLeaving = "daemon-decides" | "not-understood" | "unanswered"
-
 let told = false
 let armed = false
 
@@ -21,31 +19,18 @@ door function armsOnce(): bool {
   return true
 }
 
-function leaving(action: string): Map<string, json.Value> uses shell {
+function leaving(): Map<string, json.Value> uses shell {
   let frame = controlSocket.request(sessionVerbs.daemonOp("windowLeaves"))
-  frame.set("action", { kind: "string", string: action })
+  frame.set("action", { kind: "string", string: sessionVerbs.daemonAction("windowLeaves") })
   frame.set("sessionId", { kind: "string", string: "all" })
   frame.set("by", { kind: "string", string: `operator:${shell.self()}` })
   frame.set("showing", { kind: "string", string: focusedConnector.shownSessionId() })
   return frame
 }
 
-function tell(): DaemonToldOfLeaving uses files, shell, network, clock, random, screen {
-  const reply = controlSocket.daemonControlRpc(leaving(sessionVerbs.daemonAction("windowLeaves")), { timeoutMs: TELL_BUDGET_MS })
-  if (reply.ok) {
-    return "daemon-decides"
-  }
-  if (reply.code != "EUNKNOWN") {
-    return "unanswered"
-  }
-  const parked = controlSocket.daemonControlRpc(leaving(sessionVerbs.daemonAction("parkAll")), { timeoutMs: TELL_BUDGET_MS })
-  debugLog.logForDebugging(`[switchboard] this daemon is of a build that does not know a leaving window, so the quit parks all as before: ${parked.ok ? protocol.text(parked.fields, "detail") == "" ? "applied" : protocol.text(parked.fields, "detail") : parked.error}`, "debug")
-  return "not-understood"
-}
-
 function tellDaemonTheWindowLeaves() uses files, shell, network, clock, random, screen {
   if (tellsOnce()) {
-    tell()
+    controlSocket.daemonControlRpc(leaving(), { timeoutMs: TELL_BUDGET_MS })
   }
 }
 

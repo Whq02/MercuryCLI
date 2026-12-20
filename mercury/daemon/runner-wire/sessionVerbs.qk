@@ -87,7 +87,6 @@ const SESSION_VERBS: SessionVerbRow[] = [
   { key: "blur", daemon: { op: "sessionControl", action: "blur", caller: "operator" } },
   { key: "archiveIdle", daemon: { op: "sessionControl", action: "archive-idle", caller: "operator" } },
   { key: "park", daemon: { op: "sessionControl", action: "park", caller: "operator" } },
-  { key: "parkAll", daemon: { op: "sessionControl", action: "park-all", caller: "operator" } },
   { key: "windowLeaves", daemon: { op: "sessionControl", action: "window-leaves", caller: "operator" } },
   { key: "setSchedule", daemon: { op: "sessionControl", action: "set-schedule", caller: "operator" } },
   { key: "hello", daemon: { op: "hello", bornAt: 2, caller: "anyone" } },

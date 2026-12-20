@@ -4,7 +4,7 @@ type ControlResult = { outcome: "applied" | "noop" | "refused" | "queued" | "dra
 
 const BASE_ADVERTISED = [
   "pause", "resume", "interrupt", "attach", "detach", "grantWorkflows", "revokeWorkflows", "answerAsk", "answerCloudSeatAsk", "stop", "setModel", "setPermissionMode", "sessionFacts", "setTitle",
-  "focus", "blur", "park", "parkAll", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
+  "focus", "blur", "park", "windowLeaves", "setEffort", "setKit", "setSchedule", "stopAgent", "resumeAgent", "compactAgent", "withdrawSend", "backgroundShell", "pauseGate", "screenCompanion",
   "sendNow", "postBoard"
 ]
 
@@ -39,10 +39,6 @@ function unknownControlActionError(): string {
     }
   }
   return `sessionControl requires { action: ${advertised.join("|")}, sessionId, by }`
-}
-
-function dashed(shorts: string[]): string {
-  return shorts.length == 0 ? "-" : shorts.join(", ")
 }
 
 function dropSelfWakesAtFlip(sessionId: string, by: string, why: saturn.SaturnSelfWakeDropWhy) uses files, shell, screen, clock, random {
@@ -109,11 +105,6 @@ door function replayLater(folder: string, denied: bool): int uses files, shell, 
 }
 
 function concourseControl(action: string, sessionId: string, by: string, raw: Map<string, json.Value>): ControlResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
-  if (action == sessionVerbs.daemonAction("parkAll")) {
-    const all = park.parkAllConcourseSessions(by, null, true, true)
-    daemonLogStamp.say(`[daemon] ${action} by ${by}: parked ${all.parked.length}, draining ${all.draining.length}, released ${all.released.length} newborn(s), skipped ${all.skipped.length}${all.refused.length > 0 ? `, refused ${all.refused.join(", ")}` : ""}`)
-    return { outcome: "applied", detail: `parked ${dashed(all.parked)}${itemGap.GAP}draining ${dashed(all.draining)}${itemGap.GAP}released ${dashed(all.released)}${itemGap.GAP}skipped ${dashed(all.skipped)}` }
-  }
   if (action == sessionVerbs.daemonAction("windowLeaves")) {
     owner.windowLeaves(by, protocol.text(raw, "showing"))
     return { outcome: "applied", detail: "" }
