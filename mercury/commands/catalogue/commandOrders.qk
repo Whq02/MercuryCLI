@@ -1,5 +1,6 @@
 function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (order == mercuryModel.ORDER) return mercuryModel.obey(chatting)
+  if (order.startsWith(CapOfferCard.ORDER) || order.startsWith(SlotOfferCard.ORDER) || order.startsWith(useComposerModelDoors.AUTO_ORDER)) return useComposerModelDoors.obeyed(order, chatting)
   if (order.startsWith(ModelPicker.ORDER)) return ModelPicker.obey(order, chatting)
   if (order == EffortPopup.EFFORT_POPUP_VIEW) return effortCommand.obey(chatting)
   if (order.startsWith(ExportDialog.ORDER)) return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)

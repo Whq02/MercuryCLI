@@ -1,0 +1,42 @@
+const SLOT_OFFER_ENTER_ARM_MS = 400
+const ORDER = "slot-offer:"
+
+type State = { key: string, family: string, fromLabel: string, toLabel: string, headroomObserved: bool, resetText: string | null, carryWords: string | null, openedAt: int }
+
+type Pressed = { state: State | null, order: string }
+
+function typed(key: keys.Key, letter: string): bool {
+  return key.name == "text" && !key.ctrl && !key.alt && key.text.toLowerCase() == letter
+}
+
+function press(s: State, key: keys.Key, now: int): Pressed {
+  if (key.name == "escape" || typed(key, "n")) {
+    return { state: null, order: `${ORDER}dismiss` }
+  }
+  if (key.name == "enter" || typed(key, "y")) {
+    return now - s.openedAt < SLOT_OFFER_ENTER_ARM_MS ? { state: s, order: "" } : { state: null, order: `${ORDER}accept` }
+  }
+  return { state: s, order: "" }
+}
+
+function SlotOfferCard(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
+  const faint = mercuryPalette.FAINT
+  let rows: string[] = [`${color.paint(glyphs.GLYPH.warn, mercuryPalette.AMBER)} the ${s.fromLabel} usage window is reached \u{2014} requests on it are refused until reset`]
+  const resetText = s.resetText
+  if (resetText != null && resetText != "") {
+    rows.push(color.paint(`  resets ${resetText}`, faint))
+  }
+  const carry = s.carryWords
+  if (carry != null && carry != "") {
+    rows.push(color.paint(`  ${carry}`, faint))
+  }
+  rows.push(color.paint(s.headroomObserved ? `  the ${s.toLabel} slot is signed in with headroom \u{2014} same family, same session; the next turn rides it` : `  the ${s.toLabel} slot is signed in \u{2014} its own usage window is unobserved from here (it may hold its own limits); same family, same session; the next turn rides it`, faint))
+  rows.push(color.paint("  nothing signs out: both slots stay connected, and the switch back is the same one key when the window resets", faint))
+  let body: string[] = []
+  for (const row of rows) {
+    for (const line of wrap.lines(row, max(1, columns - 4))) {
+      body.push(line)
+    }
+  }
+  return Dialog.Dialog(`${slotSwitch.familyDisplayName(s.family)} usage window \u{2014} switch account slot?`, `${glyphs.GLYPH.handoff} ${s.toLabel}`, body, columns, false, `enter switches the active slot${itemGap.GAP}esc stays put`, t)
+}

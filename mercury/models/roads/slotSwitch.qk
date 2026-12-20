@@ -163,10 +163,13 @@ function slotWallAppendix(family: string): string uses files, shell, clock, secr
     const resets = other.resetsAtMs
     return ` The other ${familyDisplayName(family)} slot (${other.label}) has its OWN window reached${resets != null ? ` (resets ${timeWords(resets)})` : ""} \u{2014} no headroom to offer.`
   }
-  if (!other.wallKnown) {
-    return ` The ${other.label} slot is signed in (its usage window is unobserved here); s on the family's row in /logins switches while keeping this sign-in connected.`
+  if (capFailover.resolveCapPosture() == "auto") {
+    return ` Cap failover posture 'auto' is armed: the active slot switches to the ${other.label} now \u{2014} the next turn rides it (s on the family's row in /logins switches back).`
   }
-  return ` The ${other.label} slot is signed in with headroom; s on the family's row in /logins switches while keeping this sign-in connected.`
+  if (!other.wallKnown) {
+    return ` The ${other.label} slot is signed in (its usage window is unobserved here); press one key on the wall card or s on the family's row in /logins to switch while keeping this sign-in connected.`
+  }
+  return ` The ${other.label} slot is signed in with headroom; press one key on the wall card or s on the family's row in /logins to switch while keeping this sign-in connected.`
 }
 
 function switchActiveSlot(family: string, to: SlotKind | null): SlotSwitchOutcome uses files, shell, clock, secrets {

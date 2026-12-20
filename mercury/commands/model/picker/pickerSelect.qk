@@ -1,6 +1,6 @@
 const KEY_LANE_LABELS: Map<string, string> = { zai: "GLM (Z.AI)", deepseek: "DeepSeek", xai: "xAI", meta: "Meta", mistral: "Mistral", zen: "OpenCode Zen", minimax: "MiniMax", together: "Together AI", cohere: "Cohere", groq: "Groq", orcarouter: "OrcaRouter", melious: "Melious AI", cerebras: "Cerebras", fireworks: "Fireworks", qwen: "Qwen", devin: "Devin", bedrock: "Amazon Bedrock" }
 
-type PickRoad = { flip: bool, door?: string }
+type PickRoad = { flip: bool, door?: string, kept?: bool }
 
 type Routed = { words: string, run: string }
 
