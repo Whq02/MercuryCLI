@@ -32,6 +32,10 @@ function unavailableCommandLine(command: commands.Command): string {
   if (command.type == "local" && commands.commandSeat(command) == "session") {
     return `The /${name} command is interactive-only \u{2014} run it in the foreground session.`
   }
+  const verbs = command.headlessVerbs ?? []
+  if (verbs.length > 0) {
+    return `The /${name} command is interactive in this form \u{2014} headless it answers only ${verbs.map(verb => `/${name} ${verb}`).join(itemGap.GAP)}.`
+  }
   const hint = command.argumentHint.trim()
   if (commands.runsPromptWithArgs(command, hint != "" ? hint : "words")) {
     return `The /${name} command is an interactive surface \u{2014} it needs the foreground session; with words it runs here too${hint != "" ? `: /${name} ${hint}` : ""}.`
