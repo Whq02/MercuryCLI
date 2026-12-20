@@ -28,7 +28,7 @@ const TOOL: tool.Tool = {
   isReadOnly: readOnly,
   requiresUserInteraction: asksFirst,
   validateInput,
-  checkPermissions,
+  checkPermissions: (given, context, seat) => checkPermissions(given, context, seat),
 }
 
 function concurrencySafe(given: json.Value, _seat: string): bool {
@@ -51,7 +51,7 @@ function denied(message: computerResult.Words, reason: string): permissions.Perm
   return computerShot.denied(message, reason)
 }
 
-function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string, withCursor: bool = false): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
   const posture = desktopSession.desktopPostureRefusal(seat)
   if (posture != null && seat == "") {
     return denied(posture, "desktop session policy")
@@ -79,7 +79,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     return { behavior: "allow", message: "", updatedInput: given }
   }
   const driver = resolution.driver
-  const front = driver.frontmostApplication()
+  const front = withCursor ? driver.frontmostWithCursor() : driver.frontmostApplication()
   if (front.state != "ok") {
     return denied(resultText.format(computerResultWords.FRONT_UNKNOWN, [["action", input.action], ["why", front.error.note]]), "the application in front is unknown")
   }

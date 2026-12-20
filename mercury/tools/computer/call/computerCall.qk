@@ -864,6 +864,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
   let lastShotScreen = desktopSession.screenOf(owner)
   let readable: string[] = []
   const context: permissions.ToolPermissionContext = { ...permissionDoor.toolPermissionContext(), invocationHistory: call.use.history }
+  const withFacts: tool.Tool = { ...ComputerTool.TOOL, checkPermissions: (given, ctx, seat) => ComputerTool.checkPermissions(given, ctx, seat, true) }
   while (true) {
     const instruction = computerProgram.nextStep(cursor)
     if (instruction == null) {
@@ -898,9 +899,9 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
       return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} ${step.action} refused: `, computerResultWords.UNSEEN, computerResultWords.NO_MORE, "\n", computerResult.join(lines, "\n")]))
     }
     const held = desktopSession.peekCheckedActApp(owner)
-    let decision = toolExecution.canUseTool(ComputerTool.TOOL, stepJson, call.use)
+    let decision = toolExecution.canUseTool(owed == null ? ComputerTool.TOOL : withFacts, stepJson, call.use)
     if (decision.behavior == "allow" && desktopSession.peekCheckedActApp(owner) == held && computerSchema.ASK_ACTIONS.includes(metaComputer.permissionAction(stepJson))) {
-      const verdict = ComputerTool.checkPermissions(stepJson, context, call.use.seat)
+      const verdict = ComputerTool.checkPermissions(stepJson, context, call.use.seat, owed != null)
       if (verdict.behavior == "deny") {
         decision = verdict
       }
@@ -910,7 +911,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
     if (owed != null) {
       const checkFront = check == null ? null : check.front
       const known: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null = checkFront == null ? null : { state: "ok", value: checkFront }
-      lines.push(computerResult.join([owed, computerWords.factsLine(driver, desktopSession.screenOf(owner), known)], " \u{b7} "))
+      lines.push(computerResult.join([owed, computerWords.factsLine(driver, desktopSession.screenOf(owner), known, check != null && !check.asked && checkFront != null ? checkFront.observedCursor ?? null : null)], " \u{b7} "))
       owed = null
     }
     if (decision.behavior != "allow") {

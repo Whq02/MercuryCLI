@@ -449,19 +449,23 @@ function application(raw: nativeHost.HostApp): desktopDriver.DesktopApplication 
   const windowId = raw.windowId
   const tty = raw.tty
   let made: desktopDriver.DesktopApplication = { identity: raw.identity, name: name != null && name != "" ? name : raw.identity, pid: raw.pid, title: title != null && title != "" ? title : null, bounds: raw.bounds, windowId: windowId != null && windowId != "" ? windowId : null, tty: tty != null && tty != "" ? tty : null }
+  const point = raw.observedCursor
+  if (point != null) {
+    made.observedCursor = { x: point.x, y: point.y, display: point.display }
+  }
   if (engine != null) {
     made.webEngine = engine
   }
   return made
 }
 
-function nativeFrontmostApplication(): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen {
+function nativeFrontmostApplication(withCursor: bool = false): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen {
   const refused = closedError()
   if (refused != null) {
     return { state: "error", error: refused }
   }
   const onMac = files.system() == "macos"
-  const call = hostCall(hostAsk("frontmost"), onMac ? FRONTMOST_TIMEOUT_MS : null)
+  const call = hostCall(hostAsk(withCursor ? "frontWithCursor" : "frontmost"), onMac ? FRONTMOST_TIMEOUT_MS : null)
   const unread = "the frontmost application could not be read from macOS \u{2014} no cached application was used"
   if (onMac && call.kind != "answered") {
     return { state: "error", error: classifyThrown(unread) }
@@ -1170,7 +1174,8 @@ function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
     readClipboard: nativeReadClipboard,
     findApplication: nativeFindApplication,
     activateApplication: nativeActivateApplication,
-    frontmostApplication: nativeFrontmostApplication,
+    frontmostApplication: () => nativeFrontmostApplication(),
+    frontmostWithCursor: () => nativeFrontmostApplication(true),
     ownTerminalApplication: nativeOwnTerminalApplication,
     accessibilityTree: nativeAccessibilityTree,
     cursor: nativeCursor,

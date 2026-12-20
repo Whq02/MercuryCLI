@@ -4,7 +4,7 @@ function packFacts(): desktopDriver.DesktopDriverFacts uses files {
   return { kind: "native", version: DESKTOP_PACK_VERSION, platform: optionalAdapters.hostPlatform(), source: "vendored" }
 }
 
-type HostApp = { identity: string, name: string | null, pid: int | null, title: string | null, bounds: desktopDriver.DesktopBounds | null, windowId: string | null, tty: string | null, bundlePath: string | null }
+type HostApp = { observedCursor?: CursorRead, identity: string, name: string | null, pid: int | null, title: string | null, bounds: desktopDriver.DesktopBounds | null, windowId: string | null, tty: string | null, bundlePath: string | null }
 
 type HostTree = { displays?: desktopDriver.DesktopDisplay[], elements: desktopDriver.DesktopTreeElement[], focused: desktopDriver.DesktopTreeElement | null, truncated: bool, reason: string | null, scope: string | null, webContent: string | null, webAccessibility: bool | null, webSurface: bool | null, windowId: string | null }
 
@@ -802,13 +802,23 @@ function captureReply(ask: HostAsk): string uses files, shell, network fails Hos
   return replied(json.stringify(single))
 }
 
+function readCursor(): CursorRead uses files, shell, network fails HostFault {
+  const at = backendCursor()
+  const holding = displayHolding(at)
+  return { x: at.x, y: at.y, display: holding == null ? null : holding.index }
+}
+
 function cursorReply(): string uses files, shell, network {
-  const at = backendCursor() catch (e: HostFault) {
+  const read = readCursor() catch (e: HostFault) {
     return reasoned(e.note)
   }
-  const holding = displayHolding(at)
-  const read: CursorRead = { x: at.x, y: at.y, display: holding == null ? null : holding.index }
   return replied(json.stringify(read))
+}
+
+function frontWithCursor(): HostApp uses files, shell, network fails HostFault {
+  const app = backendFrontmost()
+  const observedCursor = readCursor() catch { return app }
+  return { ...app, observedCursor }
 }
 
 function actReply(ask: HostAsk): string uses files, shell, network, clock, screen {
@@ -981,6 +991,7 @@ function answer(ask: HostAsk): string uses files, shell, network, clock, screen 
       }
     }
     case "frontmost": return appReply(() => backendFrontmost())
+    case "frontWithCursor": return appReply(() => frontWithCursor())
     case "ownTerminal": {
       if (onLinux()) {
         return appReply(() => xTerminal(ask.front ?? 0))
@@ -1030,7 +1041,7 @@ type StreamClick = { held: desktopDriver.DesktopHeld, to: desktopDriver.DesktopP
 type StreamTree = { pid: int, depth: int, count: int, scope: string, web: bool, observation: bool, withLayout?: bool }
 
 function plainRead(method: string): bool {
-  return method == "frontmost" || method == "cursor" || method == "displays" || method == "readClipboard" || method == "permissions"
+  return method == "frontmost" || method == "frontWithCursor" || method == "cursor" || method == "displays" || method == "readClipboard" || method == "permissions"
 }
 
 function streamRequest(ask: HostAsk): string {

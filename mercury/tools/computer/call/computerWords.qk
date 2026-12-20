@@ -5,8 +5,8 @@ function applicationWords(app: desktopDriver.DesktopApplication): string {
   return `${app.name}${title != null && title != "" ? ` \u{2014} ${title}` : ""}`
 }
 
-function cursorWords(driver: desktopDriver.DesktopDriver, map: desktopSession.ScreenMap | null): string uses files, shell, clock, screen {
-  const cursor = driver.cursor()
+function cursorWords(driver: desktopDriver.DesktopDriver, map: desktopSession.ScreenMap | null, known: desktopDriver.DesktopCursor | null = null): string uses files, shell, clock, screen {
+  const cursor: desktopDriver.DesktopAnswer<desktopDriver.DesktopCursor> = known == null ? driver.cursor() : { state: "ok", value: known }
   if (cursor.state != "ok") {
     return `cursor unknown (${cursor.error.note})`
   }
@@ -140,6 +140,6 @@ function fieldsWords(app: desktopDriver.DesktopApplication, tree: screenMap.Desk
   return computerResult.join(lines, "\n")
 }
 
-function factsLine(driver: desktopDriver.DesktopDriver, map: desktopSession.ScreenMap | null, front: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null): string uses files, shell, clock, screen {
-  return `${cursorWords(driver, map)} \u{b7} ${frontmostWords(driver, front)}`
+function factsLine(driver: desktopDriver.DesktopDriver, map: desktopSession.ScreenMap | null, front: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null, observed: desktopDriver.DesktopCursor | null = null): string uses files, shell, clock, screen {
+  return `${cursorWords(driver, map, observed)} \u{b7} ${frontmostWords(driver, front)}`
 }

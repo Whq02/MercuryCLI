@@ -12,7 +12,7 @@ type DesktopDisplays = { displays: DesktopDisplay[], fingerprint: string, spanni
 
 type DesktopCapture = { png: string, photo?: bool, width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float, capturedAt: int }
 
-type DesktopApplication = { identity: string, name: string, pid: int | null, title: string | null, bounds: DesktopBounds | null, windowId?: string | null, tty?: string | null, webEngine?: bool }
+type DesktopApplication = { observedCursor?: DesktopCursor, identity: string, name: string, pid: int | null, title: string | null, bounds: DesktopBounds | null, windowId?: string | null, tty?: string | null, webEngine?: bool }
 
 type DesktopCursor = { x: float, y: float, display: int | null }
 
@@ -75,6 +75,7 @@ type DesktopDriver = {
   findApplication?: ((name: string) => DesktopAnswer<DesktopApplication> uses files, shell, clock, screen),
   activateApplication?: ((app: DesktopApplication) => DesktopAnswer<DesktopApplication> uses files, shell, clock, screen),
   frontmostApplication: (() => DesktopAnswer<DesktopApplication> uses files, shell, clock, screen),
+  frontmostWithCursor: (() => DesktopAnswer<DesktopApplication> uses files, shell, clock, screen),
   ownTerminalApplication: ((front: DesktopApplication | null) => DesktopAnswer<DesktopApplication | null> uses files, shell, clock, screen, random),
   accessibilityTree: ((app: DesktopApplication, limits: DesktopTreeLimits) => DesktopAnswer<DesktopTree> uses files, shell, clock, screen),
   cursor: (() => DesktopAnswer<DesktopCursor> uses files, shell, clock, screen),
