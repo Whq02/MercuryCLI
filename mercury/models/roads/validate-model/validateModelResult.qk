@@ -12,12 +12,12 @@ function pending(family: string) uses files, shell, network, clock, random, scre
   catalogueOnDemand.readCatalogueIfPending(family, false)
 }
 
-function emptyList(fetchedAtMs: int, models: int, lastError: string | null): bool {
-  return catalogueBody.catalogueState(fetchedAtMs, models, lastError) == "empty"
+function emptyList(fetchedAtMs: int, models: int): bool {
+  return catalogueBody.catalogueState(fetchedAtMs, models) == "empty"
 }
 
 function laneEmpty(snapshot: compatRoadCatalogue.Snapshot | null): bool {
-  return snapshot != null && emptyList(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError ?? null)
+  return snapshot != null && emptyList(snapshot.fetchedAtMs, snapshot.models.length)
 }
 
 function credentialRefused(lastError: string | null): bool {

@@ -1,6 +1,8 @@
 
 type Catalogue = { models: string[], contextWindows: Map<string, int>, efforts: Map<string, string[]>, capabilities: Map<string, compatProbe.Caps>, dialect?: string, fetchedAtMs: int, attemptedAtMs: int, error?: string }
 
+type Kept = { id: string, catalogue: Catalogue }
+
 cache(16) let cache: Map<string, Catalogue> = new Map()
 cache(64) let currentByName: Map<string, string> = new Map()
 
@@ -203,11 +205,34 @@ function refreshCompatCatalogues(force: bool, name: string | null, now: int) use
     const host = keyHostOf(endpoint)
     try {
       const listed = readEndpoint(endpoint, key)
-      remember(id, catalogueOf(host == null ? listed : keyHostReading(host, listed), now, now, null))
+      const shot: Kept = { id, catalogue: catalogueOf(host == null ? listed : keyHostReading(host, listed), now, now, null) }
+      remember(id, shot.catalogue)
+      catalogueKeep.keep(`compat-${endpoint.name}`, json.stringify(shot))
     } catch (e: compatProbe.ProbeFailed) {
       remember(id, catalogueOf(builtInSeeds(endpoint) ?? emptyReading(), 0, now, key == null ? e.message : e.message.split(key).join("[redacted]")))
+      catalogueKeep.drop(`compat-${endpoint.name}`)
     }
     catalogueEpoch.bumpCatalogueEpoch()
+  }
+}
+
+function primed() uses files, shell, clock, random, screen, secrets {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch {
+    return
+  }
+  for (const endpoint of endpoints) {
+    const id = endpoint.named ? identity(endpoint) : ""
+    const text = id == "" || cached(id) != null ? null : catalogueKeep.kept(`compat-${endpoint.name}`)
+    if (text == null) {
+      continue
+    }
+    try {
+      const shot: Kept = json.parse(text)
+      if (shot.id == id) {
+        remember(id, shot.catalogue)
+      }
+    } catch {
+    }
   }
 }
 

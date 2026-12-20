@@ -68,7 +68,7 @@ function isModelRow(row: modelPickerChoice.ModelChoice): bool {
 }
 
 function isLiveRow(row: modelPickerChoice.ModelChoice): bool {
-  return isModelRow(row) && !(row.gated ?? false) && !(row.pending ?? false)
+  return isModelRow(row) && !(row.gated ?? false)
 }
 
 function liveCount(rows: modelPickerChoice.ModelChoice[]): int {

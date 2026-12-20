@@ -133,10 +133,10 @@ function commitCurrent(mut s: MercuryModelPicker.State, props: MercuryModelPicke
       if (!props.selects) {
         return
       }
-      if ((m.gated ?? false) || (m.pending ?? false)) {
+      if (m.gated ?? false) {
         const why = m.gatedReason ?? ""
         if (why != "") {
-          s.ctxNotice = (m.pending ?? false) ? why : `${why} \u{2014} not selectable`
+          s.ctxNotice = `${why} \u{2014} not selectable`
         }
         return
       }

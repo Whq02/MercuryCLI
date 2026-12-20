@@ -198,6 +198,7 @@ function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files
     return cached
   }
   let snapshot: Snapshot = { identity, keySource: key.source, models: [], otherLines: 0, fetchedAtMs: 0, lastAttemptAtMs: now }
+  let refused = false
   const bound = qwenAccounts.qwenBoundBase()
   try {
     if (bound != null) {
@@ -212,19 +213,40 @@ function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files
         snapshot = { identity, keySource: key.source, baseUrl, endpointLabel: endpoint.label, models: probe.models, otherLines: probe.otherLines, fetchedAtMs: now }
       } else {
         snapshot.lastError = probe.kind == "refused" ? `No ${qwenAccounts.QWEN_CONSOLES} endpoint accepted the credential: ${probe.words}` : probe.words
+        refused = probe.kind == "refused"
         if (probe.kind == "needs-binding") {
           snapshot.needsBinding = true
         }
       }
     }
   } catch (e: QwenHttp) {
+    refused = e.refused
     snapshot = { identity, keySource: key.source, baseUrl: cached?.baseUrl, endpointLabel: cached?.endpointLabel, models: e.refused ? [] : cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: e.refused ? 0 : cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: e.message.split(key.key).join("[redacted]") }
   } catch (e: QwenUnread) {
     snapshot = { identity, keySource: key.source, baseUrl: cached?.baseUrl, endpointLabel: cached?.endpointLabel, models: cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: e.message.split(key.key).join("[redacted]") }
   }
   keep(snapshot)
+  if (snapshot.lastError == null) {
+    catalogueKeep.keep("qwen", json.stringify(snapshot))
+  } else if (refused) {
+    catalogueKeep.drop("qwen")
+  }
   catalogueEpoch.bumpCatalogueEpoch()
   return snapshot
+}
+
+function primed() uses files, shell, clock, random, screen, secrets {
+  const text = held() == null ? catalogueKeep.kept("qwen") : null
+  if (text == null) {
+    return
+  }
+  try {
+    const shot: Snapshot = json.parse(text)
+    if (shot.identity == identityOf()) {
+      keep(shot)
+    }
+  } catch {
+  }
 }
 
 function scopeOf(baseUrl: string | null): string uses shell {
@@ -253,12 +275,8 @@ function rowsOf(snapshot: Snapshot | null, scope: string): Row[] {
   if (scope == "coding-plan" && snapshot.fetchedAtMs > 0) {
     return qwenPinRows(scope)
   }
-  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
-  if (state == "unread") {
+  if (catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length) == "unread") {
     return []
-  }
-  if (state == "pins") {
-    return qwenPinRows(scope)
   }
   let rows: Row[] = []
   for (const model of snapshot.models) {
@@ -311,15 +329,11 @@ function qwenCatalogueSourceWords(): string | null uses files, shell, clock, ran
   if (qwenPinScope(snapshot) == "coding-plan" && snapshot.fetchedAtMs > 0) {
     return `the Coding Plan's documented models on ${snapshot.endpointLabel ?? "the Coding Plan endpoint"} \u{2014} its model list answers every caller and is not the plan's list`
   }
-  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
   const error = snapshot.lastError ?? ""
-  if (state == "pins") {
-    return `pinned list \u{2014} ${error != "" ? `the live list could not be read: ${error}` : "the live list returned no text models"}`
-  }
   if (error != "") {
     return error
   }
-  if (state != "live" && state != "empty") {
+  if (catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length) == "unread") {
     return null
   }
   const count = snapshot.models.length

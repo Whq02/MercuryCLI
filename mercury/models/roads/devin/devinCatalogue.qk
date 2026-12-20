@@ -88,8 +88,29 @@ function refreshDevinCatalogue(force: bool): DevinCatalogueSnapshot | null uses 
     snapshot = { source: credential.source, models: refused ? [] : cached?.models ?? [], fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0, status: refused ? null : cached?.status, lastAttemptAtMs: clock.now(), lastError, credentialRefused: refused ? true : null }
   }
   keep(identity, snapshot)
+  if (words == "") {
+    const shot: Held = { identity, snapshot }
+    catalogueKeep.keep("devin", json.stringify(shot))
+  } else if (refused) {
+    catalogueKeep.drop("devin")
+  }
   catalogueEpoch.bumpCatalogueEpoch()
   return snapshot
+}
+
+function primed() uses files, shell, clock, random, screen, secrets {
+  const text = getCachedDevinCatalogue() == null ? catalogueKeep.kept("devin") : null
+  const credential = text == null ? null : devinAccounts.resolveDevinCredential()
+  if (text == null || credential == null) {
+    return
+  }
+  try {
+    const shot: Held = json.parse(text)
+    if (shot.identity == devinCatalogueIdentity(credential)) {
+      keep(shot.identity, shot.snapshot)
+    }
+  } catch {
+  }
 }
 
 function devinCatalogueRows(): DevinCatalogueRows {

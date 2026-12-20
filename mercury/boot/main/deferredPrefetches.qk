@@ -22,6 +22,9 @@ door function startDeferredPrefetches() uses files, shell, clock, random, screen
     anthropicCatalogue.primed()
     openrouterCatalogue.primed()
     geminiCatalogue.primed()
+    qwenCatalogue.primed()
+    devinCatalogue.primed()
+    compatCatalogue.primed()
     contextWindowWarmup.sourceBehind("openai", clock.now())
     jobs.kept(spawn prefetched())
   }

@@ -426,10 +426,6 @@ function refreshed(state: State, before: Props, after: Props, slot: Slot): State
         i = moved
       }
       next.cursor = i
-      const landed = rowAt(view.lines, i)
-      if (next.ctxNotice != null && priorLine != null && priorLine.kind == "row" && (priorLine.row.pending ?? false) && !(landed != null && (landed.pending ?? false))) {
-        next.ctxNotice = null
-      }
     }
     view = derive(after, next, slot)
   }
@@ -509,7 +505,6 @@ function footerOf(state: State, v: View): string {
   }
   return modelPickerFooter.modelPickerFooter({
     gated: focused != null && (focused.gated ?? false),
-    pending: focused != null && (focused.pending ?? false),
     enableFlag: focused?.enableFlag,
     heading,
     more: focusedLine != null && focusedLine.kind == "more",

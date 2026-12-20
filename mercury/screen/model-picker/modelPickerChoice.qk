@@ -28,7 +28,6 @@ type ModelChoice = {
   group: string,
   door?: string,
   gated?: bool,
-  pending?: bool,
   enableFlag?: string,
   gatedReason?: string,
   action?: bool,
