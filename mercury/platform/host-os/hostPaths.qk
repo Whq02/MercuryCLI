@@ -133,10 +133,12 @@ function fileURLToPath(uri: string): string | null uses files {
     return null
   }
   if (files.system() == "windows") {
-    const drive = decoded.length >= 3 && decoded[0] == "/" && decoded[2] == ":"
-    const local = drive ? decoded.slice(1) : decoded
-    const native = local.split("/").join("\\")
-    return host != "" && host != "localhost" ? `\\\\${host}${native}` : native
+    const native = decoded.split("/").join("\\")
+    if (host != "" && host != "localhost") {
+      return `\\\\${host}${native}`
+    }
+    const letter = native.length >= 3 ? native[1].toLowerCase() : ""
+    return letter != "" && "abcdefghijklmnopqrstuvwxyz".includes(letter) && native[2] == ":" ? native.slice(1) : null
   }
   if (host != "" && host != "localhost") {
     return null
