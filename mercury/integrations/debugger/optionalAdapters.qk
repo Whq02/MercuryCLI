@@ -188,9 +188,31 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     const bin = paths.dirname(style, shell.program())
     const installed = paths.join(style, paths.join(style, paths.join(style, bin, "vendor"), key), paths.basename(style, plan.destination))
     const carried = { ...plan, destination: installed }
-    return installedEntry(carried) == null ? plan : carried
+    return installedEntry(carried) != null || (installedEntry(plan) == null && localServerTruth.writable(bin)) ? carried : plan
   }
   return null
+}
+
+let carriedBehind = false
+
+door function layOutCarriedBehind() uses files, shell, network, clock {
+  if (!carriedBehind) {
+    carriedBehind = true
+    jobs.kept(spawn carriedLaidOut())
+  }
+}
+
+function carriedLaidOut(): int uses files, shell, network, clock {
+  const style = filesPath.style()
+  if (!folders.exists(paths.join(style, paths.dirname(style, shell.program()), "packs"))) {
+    return 0
+  }
+  for (const key of ["node", ...CARRIED.filter(each => each != "node")]) {
+    if (optionalAdapterPlan(key) != null && installedOptionalAdapter(key) == null) {
+      ensureCarried(key) catch (e: AdapterInstall) {}
+    }
+  }
+  return 0
 }
 
 function carriedPack(key: string): Pack | null uses files, shell {
