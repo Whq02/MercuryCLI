@@ -259,7 +259,7 @@ function namesAnswered(question: GitPatchQuestion, probe: string[], cwd: string)
   const args = spawnArgs.gitArgs(probe, folder)
   let answer = ""
   try {
-    const out = shell.run({ command: `cd ${shellQuote.quoteOne(folder)} && ${shellQuote.quote([gitExe.gitExe()].concat(args))} </dev/null 2>/dev/null`, timeout: ANSWER_WITHIN_MS, env: subprocessEnv.subprocessEnv(false) })
+    const out = shell.run([gitExe.gitExe()].concat(args), { cwd: folder, timeout: ANSWER_WITHIN_MS, env: subprocessEnv.subprocessEnv(false) })
     if (out.code != 0) {
       return { kind: "failed" }
     }
