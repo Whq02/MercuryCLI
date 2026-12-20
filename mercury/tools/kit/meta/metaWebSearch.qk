@@ -1,10 +1,10 @@
-type SearchTier = "chromium" | "keyed" | "keyless"
+type SearchTier = "chromium" | "keyless"
 
-type SearchBackendId = "google" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
+type SearchBackendId = "google" | "duckduckgo" | "duckduckgo-lite"
 
-type SearchVia = "none" | "google" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
+type SearchVia = "none" | "google" | "duckduckgo" | "duckduckgo-lite"
 
-const SEARCH_BACKEND_IDS: SearchBackendId[] = ["google", "brave", "tavily", "perplexity", "duckduckgo", "duckduckgo-lite", "stackexchange", "npm", "pypi", "crates", "github", "hackernews", "wikipedia", "searxng"]
+const SEARCH_BACKEND_IDS: SearchBackendId[] = ["google", "duckduckgo", "duckduckgo-lite"]
 
 const TOOL_SUMMARY_MAX_LENGTH = 50
 
@@ -12,32 +12,10 @@ function searchBackendLabel(id: SearchBackendId): string {
   switch (id) {
     case "google":
       return "Google"
-    case "brave":
-      return "Brave Search"
-    case "tavily":
-      return "Tavily"
-    case "perplexity":
-      return "Perplexity"
     case "duckduckgo":
       return "DuckDuckGo"
     case "duckduckgo-lite":
       return "DuckDuckGo (lite)"
-    case "stackexchange":
-      return "Stack Exchange"
-    case "npm":
-      return "npm"
-    case "pypi":
-      return "PyPI"
-    case "crates":
-      return "crates.io"
-    case "github":
-      return "GitHub code search"
-    case "hackernews":
-      return "Hacker News (Algolia)"
-    case "wikipedia":
-      return "Wikipedia"
-    case "searxng":
-      return "SearXNG"
   }
 }
 

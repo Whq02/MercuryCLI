@@ -440,7 +440,7 @@ src/models/roads/callModelContract.ts -> not needed: the types of today's call-m
 src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's and Gemini's walls; Hugging Face's fails NotYet until its rate headers are read)
 src/models/sign-in/slot/devin-cli/signIn.ts -> mercury/models/sign-in/slot/devin-cli/devinCliSignIn.qk
 src/models/sign-in/slot/devin-cli/credentials.ts -> mercury/models/sign-in/slot/devin-cli/devinCliCredentials.qk
-src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perplexity/perplexitySignIn.qk
+src/models/sign-in/slot/perplexity/signIn.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only (Perplexity signed in only for web search)
 src/models/sign-in/slot/snowflake/signIn.ts -> mercury/models/sign-in/slot/snowflake/snowflakeSignIn.qk (a Claude model's chat request carries cache_control on its first system text and its last message with text, as Snowflake's Cortex REST API page asks, read 2026-12-19; today's sends none, so Claude there never cached)
 src/models/sign-in/slot/snowflake/account.ts -> mercury/models/sign-in/slot/snowflake/snowflakeAccount.qk
 src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo/gitlabDuoSignIn.qk (the routing headers ride the wire's headers)
@@ -588,7 +588,7 @@ src/models/roads/openaicompat/compatPrefill.ts -> mercury/models/roads/openaicom
 src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/openaicompat/compatPrefixCache.qk
 src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping, and Kiro's, Vertex's and Factory's Gemini turns ride the kirowire and generatecontent wires; Cursor's turn of its own is not built)
 src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
-src/models/sign-in/slot/feed.ts -> mercury/models/sign-in/slot/slotFeed.qk
+src/models/sign-in/slot/feed.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only (only Perplexity fed it)
 src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect, renting (vendor, budget, models, shapes, tuned confirm, key, create, setup record), Machines I'm paying for and the machine controls (logs, resume, stop, terminate) are here; the read-failure rows, the stock watch, Vast.ai renting and choosing the weights wait)
 src/models/roads/homeLaneAdmission.ts -> mercury/models/roads/homeLaneAdmission.qk (asked before each request on the home lane, from withRetry.receive, and for a model that does not resolve, from callModelRouter.words)
 src/models/roads/catalogueAdmission.ts -> mercury/models/roads/catalogueAdmission.qk (the bearer door waits on anthropicCatalogue's third door)

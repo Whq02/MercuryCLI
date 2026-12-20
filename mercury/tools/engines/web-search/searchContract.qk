@@ -2,7 +2,7 @@ const DEFAULT_MAX_RESULTS = 10
 const MAX_SNIPPET_CHARS = 400
 const TITLE_MAX_CHARS = 160
 
-type SearchSourceType = "google" | "brave" | "tavily" | "perplexity" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng" | "duckduckgo"
+type SearchSourceType = "google" | "duckduckgo"
 
 type SearchHit = { title: string, url: string, snippet: string, source_type: SearchSourceType }
 
@@ -10,11 +10,11 @@ type SearchRequest = { query: string, allowedDomains?: string[], blockedDomains?
 
 type SearchFailureKind = "no-backend" | "rate-limited" | "parse-failed" | "network" | "key-refused" | "provider-refused" | "aborted"
 
-type SequenceEntry = { kind: "text", text: string } | { kind: "hits", toolUseId: string, hits: SearchHit[] }
+type SequenceEntry = { kind: "hits", toolUseId: string, hits: SearchHit[] }
 
 type SearchFailure = { kind: SearchFailureKind, via: metaWebSearch.SearchVia, message: resultText.Pair }
 
-type SearchSuccess = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: SearchHit[], commentary: string[] | null, queries: string[] | null, sequence: SequenceEntry[] | null, notes: resultText.Pair[] | null }
+type SearchSuccess = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: SearchHit[], notes: resultText.Pair[] | null }
 
 type SearchOutcome = { success: SearchSuccess | null, failure: SearchFailure | null }
 
@@ -23,7 +23,7 @@ function searchFailure(kind: SearchFailureKind, via: metaWebSearch.SearchVia, me
 }
 
 function searchSuccess(via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: SearchHit[], notes: resultText.Pair[] | null): SearchOutcome {
-  return { success: { via, tier, hits, commentary: null, queries: null, sequence: null, notes }, failure: null }
+  return { success: { via, tier, hits, notes }, failure: null }
 }
 
 function searchUserAgent(): string {

@@ -1,20 +1,14 @@
 type ResultEntry = { tool_use_id: string, content: searchContract.SearchHit[] }
 
-type Output = { query: string, results: json.Value[], durationSeconds: float, via?: metaWebSearch.SearchBackendId, tier?: metaWebSearch.SearchTier, notes?: string[], hint?: string, cached?: bool }
+type Output = { query: string, results: json.Value[], durationSeconds: float, via?: metaWebSearch.SearchBackendId, tier?: metaWebSearch.SearchTier, notes?: string[], cached?: bool }
 
 type Mapped = { text: string, output: json.Value }
 
 function resultsOf(sequence: searchContract.SequenceEntry[]): json.Value[] {
   let results: json.Value[] = []
   for (const entry of sequence) {
-    switch (entry.kind) {
-      case "text":
-        results.push({ kind: "string", string: entry.text })
-      case "hits": {
-        const shaped: ResultEntry = { tool_use_id: entry.toolUseId, content: entry.hits }
-        results.push(reparsed(json.stringify(shaped)))
-      }
-    }
+    const shaped: ResultEntry = { tool_use_id: entry.toolUseId, content: entry.hits }
+    results.push(reparsed(json.stringify(shaped)))
   }
   return results
 }
@@ -25,22 +19,13 @@ function mapSearchResult(run: searchDoor.WebSearchRun): resultText.Pair {
     reserved.push(webSearchResultWords.NO_SOURCE)
   }
   reserved.push(webSearchResultWords.CITE)
-  let notes = run.notes
-  const hint = run.hint
-  if (hint != null) {
-    notes = [...notes, hint]
-  }
-  return searchPayload.searchPayload(run.hits, notes, reserved)
+  return searchPayload.searchPayload(run.hits, run.notes, reserved)
 }
 
 function outputOf(query: string, run: searchDoor.WebSearchRun, durationSeconds: float): json.Value {
   let output: Output = { query, results: resultsOf(run.sequence), durationSeconds, via: run.via, tier: run.tier }
   if (run.notes.length > 0) {
     output = { ...output, notes: webResultText.lines(run.notes) }
-  }
-  const hint = run.hint
-  if (hint != null) {
-    output = { ...output, hint: hint.today }
   }
   if (run.cached) {
     output = { ...output, cached: true }
