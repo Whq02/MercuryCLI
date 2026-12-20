@@ -122,6 +122,7 @@ function officeSlides(xml) {
     function walk(node) {
         if (node.name === 'sp') {
             const kind = first(node, 'ph')?.attrs.type;
+            if (kind === 'sldNum') return '';
             const body = nodes(node).map(walk).filter(Boolean).join('\n');
             return [
                 'title',
@@ -290,7 +291,8 @@ function extractPptxText(buf, filePath) {
             const path = officeTarget('ppt/slides', target);
             const content = entries.get(path)?.toString('utf8');
             if (!content) continue;
-            if (path.startsWith('ppt/notesSlides/')) parts.push(`### Notes\n${officeSlides(content)}`);
+            const notes = path.startsWith('ppt/notesSlides/') ? officeSlides(content) : '';
+            if (notes) parts.push(`### Notes\n${notes}`);
             if (path.startsWith('ppt/comments/')) parts.push(`### Comments\n${officeComments(content)}`);
         }
         return parts.filter(Boolean).join('\n');
