@@ -39,6 +39,16 @@ function isIdShapedModelWord(word: string): bool {
   return lowered.includes("-") || lowered.includes(".") || lowered.includes("/")
 }
 
+function readUnreadLiveLists(now: int): bool uses files, shell, network, secrets, clock {
+  let read = false
+  for (const door of anthropicCatalogue.anthropicDoors()) {
+    if (anthropicCatalogue.getCachedAnthropicDoorCatalogue(door) == null && anthropicCatalogue.refreshAnthropicCatalogue(door, false, now)) {
+      read = true
+    }
+  }
+  return read
+}
+
 function matchReachableModelName(typed: string, unlistedIds: "ask" | "pass"): modelNameMatcher.ModelNameMatch | null uses shell {
   const lowered = typed.trim().toLowerCase()
   if (lowered == "" || modelAliases.isModelAlias(lowered) || modelFamilies.isModelFamilyWord(lowered) || CLASS_WORDS.includes(lowered)) {
