@@ -122,18 +122,24 @@ function listedAfterQuiet(task: string, seat: string, elapsed: int) {
   }
 }
 
-function progressed(toolUseId: string, task: string, seat: string, launched: int, effective: int, requested: bool, source: "shell" | "powershell", now: int, mut last: Beat) {
-  const elapsed = now - launched
-  if (seat != "" || elapsed < QUIET_WINDOW_MS || !runnerRows.isArmed()) {
+function untilBeat(launched: int, last: Beat, now: int): int {
+  const due = last.at == 0 ? launched + QUIET_WINDOW_MS : last.at + PROGRESS_BEAT_MS
+  return due > now ? due - now : 25
+}
+
+function progressed(toolUseId: string, task: string, seat: string, launched: int, effective: int, requested: bool, source: "shell" | "powershell", live: bool, now: int, mut last: Beat) {
+  if (seat != "" || now - launched < QUIET_WINDOW_MS || !runnerRows.isArmed()) {
     return
   }
-  const view = shellTaskState.viewOf(task)
+  const first = last.at == 0
+  const view = first && !live ? null : shellTaskState.viewOf(task)
   const lines = view == null ? 0 : view.lines
   const bytes = view == null ? 0 : view.bytes
-  if (lines == last.lines && bytes == last.bytes && now - last.at < PROGRESS_BEAT_MS) {
+  if (!first && now - last.at < PROGRESS_BEAT_MS && (!live || (lines == last.lines && bytes == last.bytes))) {
     return
   }
   last = { at: now, lines, bytes }
+  const elapsed = source == "powershell" ? now - launched - QUIET_WINDOW_MS : now - launched
   const seconds = elapsed / 1000
   const recent = view == null ? "" : view.recent
   const output = elapsed >= SOFT_TIMEOUT_MS ? `[still running after ${seconds}s${requested ? `, timing out at ${textFormat.formatTimeLimit(effective)}` : ""}]\n${recent}` : recent
@@ -164,10 +170,10 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
       shellTaskState.stopping(p.id, "interrupt")
     }
     listedAfterQuiet(p.id, p.seat, elapsed)
-    progressed(toolUseId, p.id, p.seat, p.launched, p.effective, p.requested, "shell", now, last)
+    progressed(toolUseId, p.id, p.seat, p.launched, p.effective, p.requested, "shell", p.prepared.launch.kind == "engine", now, last)
     const remaining = p.effective > elapsed ? p.effective - elapsed : 25
     const foregroundSeat = p.seat != "" && p.prepared.launch.kind != "engine"
-    shellTaskState.waitForChange(p.id, false, foregroundSeat ? remaining : min(25, remaining))
+    shellTaskState.waitForChange(p.id, false, foregroundSeat ? remaining : min(untilBeat(p.launched, last, now), min(25, remaining)))
   }
 }
 

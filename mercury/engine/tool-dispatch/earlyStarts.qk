@@ -11,12 +11,24 @@ type EarlyRound = {
 
 let rounds: Map<string, EarlyRound> = new Map()
 
-door function openRound(seat: string, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, history: dialog.Turn[]) {
-  rounds.set(seat, { open: true, offered, allowed, target, model, history, claims: [], started: new Map() })
+door function closeRound(seat: string) {
+  const held = rounds.get(seat)
+  if (held != null) {
+    for (const token of held.started.values()) {
+      jobs.cancel(token)
+    }
+  }
+  rounds.delete(seat)
 }
 
-door function closeRound(seat: string) {
-  rounds.delete(seat)
+door function openRound(seat: string, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, history: dialog.Turn[]) {
+  const held = rounds.get(seat)
+  if (held != null) {
+    for (const token of held.started.values()) {
+      jobs.cancel(token)
+    }
+  }
+  rounds.set(seat, { open: true, offered, allowed, target, model, history, claims: [], started: new Map() })
 }
 
 function admitted(round: EarlyRound, part: dialog.Part, claim: toolBatching.BatchClaim): bool {
