@@ -10,10 +10,6 @@ type EndingChange = { start: int, removed: int, added: int }
 
 type Range = { start: int, end: int }
 
-function editHunksEnabled(): bool uses shell {
-  return lineAnchors.changeTransactionEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_EDIT_HUNKS"))
-}
-
 function outcomeText(index: int, lines: string, ok: bool, message: string): string {
   const prefix = `hunk ${index}: `
   return `hunk ${index} (${lines}): ${ok ? "ok" : message.startsWith(prefix) ? message.slice(prefix.length) : message}`
@@ -71,7 +67,6 @@ function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: stri
   if (hunks.length == 0) {
     return failed(hunkResultWords.EMPTY, [])
   }
-  const anchorsOn = lineAnchors.lineAnchorsEnabled()
   let domainLines: string[] | null = null
   const totalLines = countLines(content)
   const parsedAnchor = snapshotAnchor.parseAnchor(expectedAnchor ?? "")
@@ -84,7 +79,7 @@ function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: stri
     const n = i + 1
     let range: Range | null = null
     let refs: lineAnchors.LineRef[] | null = null
-    const hashed = anchorsOn ? lineAnchors.parseHashedLinesSpelling(h.lines) : null
+    const hashed = lineAnchors.parseHashedLinesSpelling(h.lines)
     if (hashed != null) {
       if (!hashed.ok) {
         const problem = resultText.compose([`hunk ${n}: `, hashed.message])

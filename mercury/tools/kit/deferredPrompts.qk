@@ -223,7 +223,7 @@ const TRANSACTION_DESCRIPTION = transactionWords.DESCRIPTION.today
 
 const TRANSACTION_SCHEMA = `{"type":"object","properties":{"op":{"type":"string","enum":["status","finish"],"description":${json.stringify(transactionWords.FIELD_OP.text)}},"verdict":{"description":${json.stringify(transactionWords.FIELD_VERDICT.text)},"type":"string","enum":["completed","failed","abandoned"]},"unresolved":{"description":${json.stringify(transactionWords.FIELD_UNRESOLVED.text)},"type":"array","items":{"type":"string"}}},"required":["op"],"additionalProperties":false}`
 
-function astEditDescription(anchors: bool): string { return anchors ? astEditWords.ANCHORED.text : astEditWords.DESCRIPTION.text }
+function astEditDescription(): string { return astEditWords.ANCHORED.text }
 
 const AST_REWRITE_FIELD = astEditWords.FIELD_REWRITE.text
 

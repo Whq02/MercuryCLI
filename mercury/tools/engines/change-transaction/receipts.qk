@@ -76,7 +76,7 @@ door function claimInstall(): bool {
 }
 
 function installChangeReceiptObserver() uses shell {
-  if (lineAnchors.changeTransactionEnabled() && claimInstall()) {
+  if (claimInstall()) {
     effectObserver.subscribeToolTerminal(observed)
     transactionPlane.installTransactionIngestion()
   }

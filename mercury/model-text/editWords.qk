@@ -12,11 +12,7 @@ const FIELD_EXPECTED_ANCHOR = { today: "The bare fa:… or ra:… value inside t
 
 const FIELD_HUNKS = { today: "Line-addressed hunks against the snapshot expected_anchor names, or against the content anchors when every hunk carries one", text: "Line hunks on the expected_anchor snapshot, or on content anchors when each hunk has one." }
 
-const FIELD_HUNKS_SNAPSHOT = { today: "Line-addressed hunks against the snapshot expected_anchor names", text: "Line hunks on the expected_anchor snapshot." }
-
 const FIELD_LINES = { today: "A 1-based line (\"12\"), an inclusive range (\"12-18\"), or the anchored spelling from a line_anchors read (\"12#ab3f\", \"12#ab3f-18#9c2e\")", text: "Line (\"12\"), range (\"12-18\") or anchors (\"12#ab3f\", \"12#ab3f-18#9c2e\")." }
-
-const FIELD_LINES_SNAPSHOT = { today: "A 1-based line (\"12\") or inclusive range (\"12-18\") of the snapshot", text: "Line (\"12\") or range (\"12-18\")." }
 
 const FIELD_REPLACE = { today: "The replacement body; \"\" deletes the range; with insert, the inserted body", text: "Replacement text. \"\" removes the lines. With insert, the text to insert." }
 

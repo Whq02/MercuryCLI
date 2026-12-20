@@ -68,7 +68,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   let overCap: readSchema.OverCapNote | null = null
   const totalLines = readSource.realLineTotal(range)
   let shown = readSource.shownWindow(range, lineOffset)
-  const anchored = lineAnchors.lineAnchorsEnabled() && input.line_anchors
+  const anchored = input.line_anchors
   const elided = input.outline ? outline.buildOutlineNumberedWindow(resolvedPath, shown.content, lineOffset + 1, shown.count, totalLines, anchored) : null
   if (reach != null && elided == null) {
     return readTextLaneWithin(resolvedPath, keyPath, input, ext, seat, declared, null)
@@ -113,7 +113,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   }
   let anchor = ""
   const anchoredContent = coveredWholeFile ? readContent : shown.content
-  if (outlineBody == null && lineAnchors.changeTransactionEnabled() && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
+  if (outlineBody == null && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
     anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(anchoredContent) : snapshotAnchor.mintRangeAnchor(anchoredContent, lineOffset + 1, shown.count)
   }
   let view = readSchema.plain()
@@ -123,7 +123,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
       const ranges = shown.count > 0 ? seenLines.recordDisplayedLines(seat, resolvedPath, generation, lineOffset + 1, shown.content, input.lossless ? LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS) : []
       view.readBack = { ranges, totalLines }
     }
-    if (anchor != "" && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
+    if (anchor != "") {
       snapshotRing.rememberAnchoredSnapshot(seat, anchor, anchoredContent, resolvedPath, clock.now())
     }
   }

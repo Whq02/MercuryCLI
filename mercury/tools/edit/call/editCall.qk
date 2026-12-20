@@ -44,7 +44,7 @@ function input(given: json.Value): Input {
 }
 
 function editMode(given: Input): fileFacts.EditMode uses shell {
-  if (editHunks.editHunksEnabled() && given.hunks.length > 0) {
+  if (given.hunks.length > 0) {
     return "hunks"
   }
   if (given.section != "") {
@@ -67,14 +67,14 @@ function modeShapeRefusal(given: Input, mode: fileFacts.EditMode) uses shell fai
     fail refusedWords(editResultWords.EXCLUSIVE)
   }
   if (usingHunks && given.expected_anchor == "") {
-    let qualified = lineAnchors.lineAnchorsEnabled()
+    let qualified = true
     for (const hunk of given.hunks) {
       if (lineAnchors.parseHashedLinesSpelling(hunk.lines) == null) {
         qualified = false
       }
     }
     if (!qualified) {
-      fail refusedWords(lineAnchors.lineAnchorsEnabled() ? resultText.append(editResultWords.ANCHOR, editResultWords.ANCHORED) : editResultWords.ANCHOR)
+      fail refusedWords(resultText.append(editResultWords.ANCHOR, editResultWords.ANCHORED))
     }
   }
 }
@@ -156,7 +156,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     }
   }
   const mode = editMode(given)
-  const anchorChecked = lineAnchors.changeTransactionEnabled() && given.expected_anchor != ""
+  const anchorChecked = given.expected_anchor != ""
   modeShapeRefusal(given, mode)
   if (checking && target.isRemotePath(given.file_path)) {
     const refusal = remoteWrite.validation(given.file_path, "Editing")
@@ -248,7 +248,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
         fail refusedWords(otherSession.modified())
       }
     }
-    if (given.expected_anchor != "" && lineAnchors.changeTransactionEnabled()) {
+    if (given.expected_anchor != "") {
       const check = snapshotAnchor.checkAnchor(given.expected_anchor, content, given.file_path)
       if (!check.ok) {
         const recovery = check.reason != "malformed" && mode == "hunks" ? stalePatchRecovery.relocateStaleHunksFromRing(seat, given.expected_anchor, fileFacts.splitLeadingBom(content), given.hunks, given.file_path) : null
@@ -435,7 +435,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
         qualified = true
       }
     }
-    if (lineAnchors.lineAnchorsEnabled() && qualified) {
+    if (qualified) {
       anchored = lineAnchors.formatFreshAnchorBlocks(lineAnchors.anchorDomainLines(updatedFile), editHunks.planApplyRegions(hunkPlan))
     }
     let olds: string[] = []

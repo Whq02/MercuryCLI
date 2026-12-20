@@ -10,14 +10,6 @@ type HashedLinesParse = { ok: bool, start: LineRef, end: LineRef, message: resul
 
 type LineRefCheck = { ok: bool, line: int, expectedHash: string, currentHash: string | null }
 
-function changeTransactionEnabled(): bool uses shell {
-  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_CHANGE_RECEIPTS"))
-}
-
-function lineAnchorsEnabled(): bool uses shell {
-  return changeTransactionEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_LINE_ANCHORS"))
-}
-
 function mintLineHash(lineText: string): string {
   return hash.sha256Hex(lineText).slice(0, LINE_ANCHOR_HEX)
 }

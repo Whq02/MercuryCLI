@@ -506,7 +506,7 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
         }
       }
     }
-    if (numbered && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
+    if (numbered) {
       holdVisibleMatches(page.items, visibleLines, rawFiles, page.start, use)
     }
     out.content = visibleLines.join("\n")
