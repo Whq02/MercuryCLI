@@ -1150,6 +1150,22 @@ function permissionMode(id: string): permissionMode.PermissionMode | null {
   return seatOf(id)?.facts?.facts?.permissionMode
 }
 
+function stampedKit(id: string): sessionKit.SessionKitV1 | null uses files, shell {
+  const seat = seatOf(id)
+  if (seat == null) {
+    return null
+  }
+  const workers = concourseStore.readSessionWorkers() catch {
+    return null
+  }
+  const stamp = workers.get(seat.record.runnerId)?.kit
+  if (stamp == null) {
+    return null
+  }
+  const read = sessionKit.validateSessionKit(stamp)
+  return read.ok ? read.kit : null
+}
+
 function workspace(id: string): connectorTypes.WorkspaceFactsV1 uses files, shell {
   const seat = seatOf(id)
   if (seat == null) {
