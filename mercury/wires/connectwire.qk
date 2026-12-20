@@ -33,9 +33,6 @@ function client(system: string, key: string, draw: int[]): Client {
 function body(r: dialog.Request): string fails dialog.Fault {
   const chat = r.chatSystem
   let prompts: Prompt[] = []
-  if (chat != null && chat.session != "") {
-    add(prompts, { source: 1, texts: [chat.session], calls: [], images: [], reply: "" })
-  }
   for (const turn of r.history) {
     const speaker = turn.role == "assistant"
     if (!speaker && turn.role != "user") {

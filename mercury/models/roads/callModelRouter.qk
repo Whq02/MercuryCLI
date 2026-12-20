@@ -229,22 +229,29 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     const apiKey = road.kind != "chatgpt"
     const native = openaiHost.nativeOpenaiPromptHost(bases)
     const domain = promptDomain(contract, planned.seat ?? "", target.model, apiKey, native, headers.get("authorization") ?? "")
-    const systemText = openaiSystemText.openaiSystemText(domain.contract, target.model, !apiKey, native, openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model), wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl"))
-    return { stream: driver.openWith({ ...planned, cacheKey: cacheKey(planned, road, domain), systemText }, target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+    const told = openaiSystemText.openaiSystemText(domain.contract, target.model, !apiKey, native, openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model), wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl"))
+    return { stream: driver.openWith({ ...seated(planned, told), cacheKey: cacheKey(planned, road, domain) }, target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
   }
   if (target.family == "openrouter" && target.wire == "responses") {
-    let stream = driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
+    let stream = driver.openWith(seated(planned, openrouterResponsesTransport.openrouterSystemText(contract, target.model)), target, headers, streamWindows(target, planned), sender, road, bases, slot)
     stream.retryHistory = openrouterReplay.mixedUpstreamRetry
     return { stream, sentOn }
   }
   if (target.family == "openai-compat" && target.wire == "responses") {
-    return { stream: driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+    return { stream: driver.openWith(seated(planned, compatResponsesTransport.compatSystemText(contract)), target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
   }
   if (target.family == "zen" && target.wire == "responses") {
-    return { stream: driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+    return { stream: driver.openWith(seated(planned, zenResponsesTransport.zenSystemText(contract, target.model)), target, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
   }
-  const chatSystem = target.wire == "completions" || target.wire == "generatecontent" || target.wire == "connectwire" || target.wire == "interactions" ? prepare.chatSystemOf(contract, target.family, geminiPrefix.geminiPrefixDiscipline(target) || (target.family == "openrouter" && openrouterCache.openrouterCachesDeveloperInput(target.model))) : null
-  return { stream: driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+  if (target.wire != "completions" && target.wire != "generatecontent" && target.wire != "connectwire" && target.wire != "interactions") {
+    return { stream: driver.openWith(planned, bound, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+  }
+  const chat = prepare.chatSystemOf(contract, geminiPrefix.geminiPrefixDiscipline(target) || (target.family == "openrouter" && openrouterCache.openrouterCachesDeveloperInput(target.model)))
+  return { stream: driver.openWith({ ...planned, history: headFirst.withSession(planned.history, chat.session), chatSystem: chat.system }, bound, headers, streamWindows(target, planned), sender, road, bases, slot), sentOn }
+}
+
+function seated(planned: dialog.Request, told: headFirst.Told): dialog.Request {
+  return { ...planned, history: headFirst.withSession(planned.history, told.session), systemText: told.system }
 }
 
 function spelt(wire: string, forced: toolRules.SettledChoice): string | null {

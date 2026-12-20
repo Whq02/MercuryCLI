@@ -386,6 +386,10 @@ function renderGenericInstructions(contract: BehaviourContract): string {
   return renderContractSections(contract, "generic").join("\n\n")
 }
 
+function afterShared(split: Lifetimes): string {
+  return split.shared == "" ? "" : [split.session, split.turn].filter(part => part != "").join("\n\n")
+}
+
 function renderGenericInstructionsByLifetime(contract: BehaviourContract): Lifetimes {
   return splitContractByPrefix(contract, "generic")
 }

@@ -49,11 +49,6 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     out.push(!system.developerCacheBreakpoint ? "}]}" : system.developerCacheTtl == "12h" ? ",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\",\"ttl\":\"12h\"}}]}" : ",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]}")
     gap = ","
   }
-  if (system != null && system.sessionText.trim() != "") {
-    put(out, `${gap}{"type":"message","role":"${system.sessionRole}","content":[{"type":"input_text","text":`, system.sessionText)
-    out.push("}]}")
-    gap = ","
-  }
   let carrier: string[] = []
   let replies = 0
   const steps = r.toolSteps ?? []

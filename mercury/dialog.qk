@@ -191,9 +191,9 @@ function addUsage(first: Usage, next: Usage): Usage {
   }
 }
 
-type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, developerCacheTtl?: "12h", sessionText: string, sessionRole: "developer" | "user" }
+type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, developerCacheTtl?: "12h" }
 
-type ChatSystem = { system: string, session: string, sessionAs: "reminder" | "system", turn: string }
+type ChatSystem = { system: string, turn: string }
 
 type StreamCut = { events: int, blocks: int, silentMs: int, words: string }
 
