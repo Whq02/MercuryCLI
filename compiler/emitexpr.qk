@@ -65,7 +65,7 @@ function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     case tag.NONE_LIT:
       ilist.number(p, kind == tag.INTEGER ? integer(t.nodes[id].text) : t.nodes[id].text == "true" ? 1 : 0)
     case tag.STRING_LIT:
-      ilist.data(p, t.nodes[id].text)
+      ilist.dataAt(p, t.nodes[id].text, (t.nodes[id].tok >> 3) + 1)
     case tag.INDEX:
       index(t, b, p, id)
     case tag.UNARY:
