@@ -4,8 +4,6 @@ function packFacts(): desktopDriver.DesktopDriverFacts uses files {
   return { kind: "native", version: DESKTOP_PACK_VERSION, platform: optionalAdapters.hostPlatform(), source: "vendored" }
 }
 
-type HostImage = { width: int, height: int, rgba: string }
-
 type HostApp = { identity: string, name: string | null, pid: int | null, title: string | null, bounds: desktopDriver.DesktopBounds | null, windowId: string | null, tty: string | null, bundlePath: string | null }
 
 type HostTree = { displays?: desktopDriver.DesktopDisplay[], elements: desktopDriver.DesktopTreeElement[], focused: desktopDriver.DesktopTreeElement | null, truncated: bool, reason: string | null, scope: string | null, webContent: string | null, webAccessibility: bool | null, webSurface: bool | null, windowId: string | null }
@@ -242,7 +240,7 @@ function backendDisplays(): desktopDriver.DesktopDisplay[] uses files, shell, ne
   return ordered(winRead(() => winDesktop.displays()))
 }
 
-function backendCapture(display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null): HostImage uses files, shell, network fails HostFault {
+function backendCapture(display: desktopDriver.DesktopDisplay, region: desktopDriver.DesktopBounds | null): png.Pixels32 uses files, shell, network fails HostFault {
   if (onMac()) {
     try {
       return region == null ? macDesktop.capture(display) : macDesktop.captureRegion(display, region)
@@ -256,7 +254,7 @@ function backendCapture(display: desktopDriver.DesktopDisplay, region: desktopDr
     const image = x11Desktop.capture({ id: display.id, x: display.originX, y: display.originY, width: display.width, height: display.height, primary: display.primary }, display.index) catch (e: x11Desktop.X11Fault) {
       fail HostFault { note: e.note }
     }
-    return { width: image.width, height: image.height, rgba: image.rgba }
+    return image
   }
   return winRead(() => winDesktop.capture(display))
 }
@@ -790,7 +788,7 @@ function captureReply(ask: HostAsk): string uses files, shell, network fails Hos
     }
   }
   const image = backendCapture(display, region)
-  const encoded = png.encode(image.width, image.height, image.rgba)
+  const encoded = png.encode32(image, true)
   const pointWidth = region == null ? display.width : region.width
   const wide: float = image.width
   const read: CaptureRead = { width: image.width, height: image.height, scale: pointWidth > 0.0 ? wide / pointWidth : display.scale, display: display.index, displayId: display.id, originX: region == null ? display.originX : region.x, originY: region == null ? display.originY : region.y }

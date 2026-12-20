@@ -476,7 +476,7 @@ door function displays(): desktopDriver.DesktopDisplay[] uses shell fails system
   return out
 }
 
-door function capture(display: desktopDriver.DesktopDisplay): nativeHost.HostImage uses shell fails system.Missing | WinFault {
+door function capture(display: desktopDriver.DesktopDisplay): png.Pixels32 uses shell fails system.Missing | WinFault {
   enterDpi()
   const width = Math.round(display.width)
   const height = Math.round(display.height)
@@ -494,7 +494,7 @@ door function capture(display: desktopDriver.DesktopDisplay): nativeHost.HostIma
   const blitError = blit == 0 ? lastError("BitBlt") : ""
   system.call(fn(GDI32, "SelectObject"), "pp>p", [memory, previous])
   let failure = ""
-  let rgba = ""
+  let bytes = ""
   if (blit == 0) {
     failure = blitError
   } else {
@@ -510,12 +510,7 @@ door function capture(display: desktopDriver.DesktopDisplay): nativeHost.HostIma
     if (lines != height) {
       failure = `GetDIBits copied ${lines} of ${height} rows: ${lastError("GetDIBits")}`
     } else {
-      const bgra = system.read(pixels, size)
-      let bytes: int[] = []
-      for (let at = 0; at < size; at += 4) {
-        bytes.push(bgra.charCodeAt(at + 2), bgra.charCodeAt(at + 1), bgra.charCodeAt(at), 255)
-      }
-      rgba = String.fromCharCode(...bytes)
+      bytes = system.read(pixels, size)
     }
     system.release(pixels)
     system.release(info)
@@ -526,7 +521,7 @@ door function capture(display: desktopDriver.DesktopDisplay): nativeHost.HostIma
   if (failure != "") {
     fail WinFault { note: failure }
   }
-  return { width, height, rgba }
+  return { width, height, bytes, stride: width * 4, red: 2, green: 1, blue: 0 }
 }
 
 door function processImage(pid: int): string | null uses shell fails system.Missing {

@@ -262,7 +262,7 @@ door function displays(): desktopDriver.DesktopDisplay[] uses shell fails system
   return out
 }
 
-door function imageRgba(image: int): nativeHost.HostImage uses shell fails system.Missing | MacFault {
+door function imagePixels(image: int): png.Pixels32 uses shell fails system.Missing | MacFault {
   const width = system.call(cg("CGImageGetWidth"), "p>p", [image])
   const height = system.call(cg("CGImageGetHeight"), "p>p", [image])
   const bytesPerRow = system.call(cg("CGImageGetBytesPerRow"), "p>p", [image])
@@ -296,15 +296,7 @@ door function imageRgba(image: int): nativeHost.HostImage uses shell fails syste
   const r = little ? (alphaLast ? 3 : 2) : (alphaLast ? 0 : 1)
   const g = little ? (alphaLast ? 2 : 1) : (alphaLast ? 1 : 2)
   const b = little ? (alphaLast ? 1 : 0) : (alphaLast ? 2 : 3)
-  let rgba: int[] = []
-  for (let row = 0; row < height; row += 1) {
-    const start = row * bytesPerRow
-    for (let x = 0; x < width; x += 1) {
-      const at = start + x * 4
-      rgba.push(bytes.charCodeAt(at + r), bytes.charCodeAt(at + g), bytes.charCodeAt(at + b), 255)
-    }
-  }
-  return { width, height, rgba: String.fromCharCode(...rgba) }
+  return { width, height, bytes, stride: bytesPerRow, red: r, green: g, blue: b }
 }
 
 function displayId(display: desktopDriver.DesktopDisplay): int fails MacFault {
@@ -315,8 +307,8 @@ function displayId(display: desktopDriver.DesktopDisplay): int fails MacFault {
   return id
 }
 
-door function imageOf(image: int): nativeHost.HostImage uses shell fails system.Missing | MacFault {
-  const read = imageRgba(image) catch (e: MacFault) {
+door function imageOf(image: int): png.Pixels32 uses shell fails system.Missing | MacFault {
+  const read = imagePixels(image) catch (e: MacFault) {
     system.call(cg("CGImageRelease"), "p>v", [image])
     fail MacFault { note: e.note }
   }
@@ -324,7 +316,7 @@ door function imageOf(image: int): nativeHost.HostImage uses shell fails system.
   return read
 }
 
-door function capture(display: desktopDriver.DesktopDisplay): nativeHost.HostImage uses shell fails system.Missing | MacFault {
+door function capture(display: desktopDriver.DesktopDisplay): png.Pixels32 uses shell fails system.Missing | MacFault {
   const image = system.call(cg("CGDisplayCreateImage"), "p>p", [displayId(display)])
   if (image == 0) {
     fail MacFault { note: `no display ${display.index} image could be created` }
@@ -332,7 +324,7 @@ door function capture(display: desktopDriver.DesktopDisplay): nativeHost.HostIma
   return imageOf(image)
 }
 
-door function captureRegion(display: desktopDriver.DesktopDisplay, bounds: desktopDriver.DesktopBounds): nativeHost.HostImage uses shell fails system.Missing | MacFault {
+door function captureRegion(display: desktopDriver.DesktopDisplay, bounds: desktopDriver.DesktopBounds): png.Pixels32 uses shell fails system.Missing | MacFault {
   const image = system.call(cg("CGDisplayCreateImageForRect"), "p4>p", [displayId(display)], [bounds.x - display.originX, bounds.y - display.originY, bounds.width, bounds.height])
   if (image == 0) {
     fail MacFault { note: "the capture region has no image" }
