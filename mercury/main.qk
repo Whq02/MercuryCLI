@@ -10,7 +10,7 @@ function enroll(): bool uses files, screen {
   return true
 }
 
-const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "models", "roster", "sessions", "trust", "usage", "version"]
+const STARTS_NOTHING = ["auth", "cloud", "health", "help", "host", "install", "models", "sessions", "trust", "usage", "version"]
 
 const OUTLIVES_ITS_CALLER = ["update", "upgrade"]
 
