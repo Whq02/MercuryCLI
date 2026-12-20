@@ -1,4 +1,6 @@
-type AuthWallHold = { errorUuid: string, text: string, mode: "prompt" | "bash" }
+type Wall = "sign-in" | "block" | "switch"
+
+type AuthWallHold = { errorUuid: string, text: string, mode: "prompt" | "bash", wall: Wall }
 
 const FINISHED_LOCAL_COMMAND = regex.compile(`^\\s*<(${messageTags.LOCAL_COMMAND_STDOUT_TAG}|${messageTags.LOCAL_COMMAND_STDERR_TAG})>`, "")
 
@@ -26,13 +28,13 @@ function userWords(turn: dialog.Turn): string | null {
 function textForResubmit(content: string): AuthWallHold | null {
   const command = text.extractTag(content, messageTags.BASH_INPUT_TAG)
   if (command != null && command != "") {
-    return { errorUuid: "", text: command, mode: "bash" }
+    return { errorUuid: "", text: command, mode: "bash", wall: "sign-in" }
   }
   const name = text.extractTag(content, messageTags.COMMAND_NAME_TAG)
   if (name != null) {
-    return { errorUuid: "", text: `${name} ${text.extractTag(content, messageTags.COMMAND_ARGS_TAG) ?? ""}`, mode: "prompt" }
+    return { errorUuid: "", text: `${name} ${text.extractTag(content, messageTags.COMMAND_ARGS_TAG) ?? ""}`, mode: "prompt", wall: "sign-in" }
   }
-  return { errorUuid: "", text: displayTags.stripIdeContextTags(content), mode: "prompt" }
+  return { errorUuid: "", text: displayTags.stripIdeContextTags(content), mode: "prompt", wall: "sign-in" }
 }
 
 function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): AuthWallHold | null {
@@ -44,7 +46,8 @@ function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): Au
     return null
   }
   const tail = records[i]
-  if (tail.role != "assistant" || tail.apiError != true || tail.error != "authentication_failed") {
+  const blocked = tail.stop == "refusal"
+  if (tail.role != "assistant" || tail.apiError != true || tail.error != "authentication_failed" && !blocked) {
     return null
   }
   if (notBefore != null && (tail.at ?? 0) < notBefore) {
@@ -78,7 +81,31 @@ function promptBehindAuthWall(records: dialog.Turn[], notBefore: int | null): Au
     if (words == null || words.text.trim() == "") {
       return null
     }
-    return { ...words, errorUuid: tail.row ?? `${tail.at ?? 0}` }
+    return { ...words, errorUuid: tail.row ?? `${tail.at ?? 0}`, wall: blocked ? "block" : "sign-in" }
+  }
+  return null
+}
+
+function promptBehindSwitch(records: dialog.Turn[], notBefore: int | null): AuthWallHold | null {
+  let told = ""
+  for (let j = records.length - 1; j >= 0; j -= 1) {
+    const row = records[j]
+    if (row.role != "user") {
+      continue
+    }
+    if (told == "" && (notBefore == null || (row.at ?? 0) >= notBefore) && row.parts.some(part => part.kind == "text" && part.virtual == true && part.level == "warning" && servedModel.says(part.text))) {
+      told = row.row ?? `${row.at ?? 0}`
+      continue
+    }
+    if (row.parts.some(part => part.kind == "result")) {
+      continue
+    }
+    const content = userWords(row)
+    if (content == null || isHarnessRow(row, content)) {
+      continue
+    }
+    const words = told == "" || regex.test(FINISHED_LOCAL_COMMAND, content) ? null : textForResubmit(content)
+    return words == null || words.text.trim() == "" ? null : { ...words, errorUuid: told, wall: "switch" }
   }
   return null
 }
