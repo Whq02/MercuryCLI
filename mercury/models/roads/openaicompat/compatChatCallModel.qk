@@ -206,10 +206,6 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
   }
   const headers = fault?.headers ?? reply.headers ?? new Map()
   if (target.family == "huggingface") return huggingfaceUsageState.observeHub(reply, headers, now)
-  if (target.family == "orcarouter") return orcarouterCallModel.observed(reply, headers)
-  if (target.family == "melious" && fault != null && fault.code == "api-billing_hold_creation_failed") {
-    return { ...reply, fault: { ...fault, kind: "overloaded", retryable: reply.parts.length == 0 } }
-  }
   const seen = lane.seen
   const key = compatRoadAccounts.resolveApiKey(target.family)
   if (seen != null && key != null) {
@@ -222,7 +218,7 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
   if (fault == null || refault == null) {
     return answered
   }
-  return { ...answered, fault: refault(fault, headers) }
+  return { ...answered, fault: refault(fault, headers, reply.parts.length > 0) }
 }
 
 function cacheFieldRefused(target: route.Target, sent: dialog.Request, reply: dialog.Reply): bool uses shell, random {

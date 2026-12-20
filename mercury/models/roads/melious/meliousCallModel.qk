@@ -21,3 +21,8 @@ function meliousAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
   }
   return { refusal: "", kind: "", model: asked }
 }
+
+function meliousRefault(fault: dialog.Fault, _headers: Map<string, string>, started: bool): dialog.Fault {
+  if (fault.code != "api-billing_hold_creation_failed") return fault
+  return { ...fault, kind: "overloaded", retryable: !started }
+}

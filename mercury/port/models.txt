@@ -304,7 +304,7 @@ src/models/catalogue/modelAllowlist.ts -> mercury/models/catalogue/modelAllowlis
 src/models/facts/settingResolution.ts -> skipped (the allowlist calls engineModel.parseUserSpecifiedModel itself)
 src/models/catalogue/agyModel.ts -> mercury/models/catalogue/agyModel.qk
 src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk
-src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (resolved and fallback models from headers; billing, access and budget errors from provider codes) (Replay the original tool call extra_content. https://docs.orcarouter.ai/advanced/tool-calling, 2026-12-19)
+src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (Replay the original tool call extra_content. https://docs.orcarouter.ai/advanced/tool-calling, 2026-12-20)
 src/models/roads/orcarouter/orcarouterAccounts.ts -> mercury/models/roads/laneList.qk
 src/models/roads/orcarouter/orcarouterAdapter.ts -> mercury/models/roads/laneRoads.qk
 src/models/roads/emptyStreamRetry.ts -> mercury/models/roads/emptyStreamRetry.qk
