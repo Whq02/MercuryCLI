@@ -18,7 +18,9 @@ function slice(h: int, ptr: int, start: int, end: int): int {
 
 function join(h: int, ptr: int, sep: int): int {
   const count = load(ptr + layout.LENGTH)
+  if (count == 0) { return literal("") }
   const items = load(ptr + layout.DATA)
+  if (count == 1) { return rt_share.gain(load(items)) }
   const gap = load(sep + layout.LENGTH)
   let size = 0
   let i = 0
@@ -26,7 +28,7 @@ function join(h: int, ptr: int, sep: int): int {
     size += load(load(items + i * 8) + layout.LENGTH)
     i += 1
   }
-  const out = rt_text.make(h, count > 0 ? size + gap * (count - 1) : 0)
+  const out = rt_text.make(h, size + gap * (count - 1))
   let at = out + layout.TEXT
   i = 0
   while (i < count) {
