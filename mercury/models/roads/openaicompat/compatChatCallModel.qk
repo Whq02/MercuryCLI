@@ -1,4 +1,4 @@
-type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[] }
+type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[], worded?: bool }
 
 function onLane(target: route.Target): bool {
   return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || target.family == "devin" || (target.family == "gemini" && !target.variant.startsWith("plan")) || road(target.family) != null
