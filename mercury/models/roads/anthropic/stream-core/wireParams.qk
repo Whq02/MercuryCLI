@@ -89,10 +89,11 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
   const cacheRequest: requestParams.CacheRequest | null = enablePromptCaching ? requestParams.startCacheRequest(rosterOwnerKey, planned.turnOwning ? planned.prefixKey : null, model) : null
   const cacheControl = requestParams.getCacheControl(cacheRequest == null ? null : cacheRequest.ttl)
+  const headControl = requestParams.headCacheControl(road, cacheControl)
   const prefix: dialog.WirePrefix = {
-    system: cacheControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl } : block) : planned.system,
+    system: headControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl: headControl } : block) : planned.system,
     marker: cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, cacheControl, outsideMarkedPrefix(messages.turns)),
-    head: cacheAndUsage.headBreakpoint(messages.turns, planned.system, enablePromptCaching, cacheControl)
+    head: cacheAndUsage.headBreakpoint(messages.turns, planned.system, enablePromptCaching, headControl)
   }
   let requested = betas.getMergedBetas(request.model, road.kind == "claude", betas.isAgenticQuery(request.querySource ?? ""))
   if (messages.reminders.length > 0) betas.added(requested, firstPartyIds.TURN_SCOPE_BETA.value)
