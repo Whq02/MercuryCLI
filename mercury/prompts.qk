@@ -10,7 +10,7 @@ const GLOB_DESCRIPTION = globWords.DESCRIPTION.text
 
 const GLOB_SCHEMA = `{"type":"object","properties":{"pattern":{"type":"string","description":${json.stringify(globWords.FIELD_PATTERN.text)}},"path":{"description":${json.stringify(globWords.FIELD_PATH.text)},"type":"string"}},"required":["pattern"],"additionalProperties":false}`
 const PTY_HOST_NO_COMMAND = "pty host: no command"
-function ptyHostCannotStart(command: string): string { return `cannot start ${command}\n` }
+function ptyHostCannotStart(command: string, why: string): string { return `cannot start ${command}: ${why}\r\n` }
 const JEV_EVAL_ESCAPE_MEANS = "None of the listed options fits"
 const JEV_EVAL_UNSURE = "unsure"
 const JEV_EVAL_FINAL_NOTICE = "no further call will succeed this session for this reason; do not retry; carry on unaided"

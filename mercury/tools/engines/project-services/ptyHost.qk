@@ -134,13 +134,55 @@ function ptyHostMain(rest: string[]): int uses files, shell, clock, screen {
   return code
 }
 
+function startRefusal(code: int): string uses files {
+  if (files.system() == "windows") {
+    return `Windows error ${code}`
+  }
+  return `[Errno ${code}] ${errnoWords(code, files.system() == "macos")}`
+}
+
+function errnoWords(code: int, mac: bool): string {
+  switch (code) {
+    case 1:
+      return "Operation not permitted"
+    case 2:
+      return "No such file or directory"
+    case 7:
+      return "Argument list too long"
+    case 8:
+      return "Exec format error"
+    case 12:
+      return "Cannot allocate memory"
+    case 13:
+      return "Permission denied"
+    case 20:
+      return "Not a directory"
+    case 21:
+      return "Is a directory"
+    case 24:
+      return "Too many open files"
+    case 26:
+      return "Text file busy"
+  }
+  if (code == (mac ? 63 : 36)) {
+    return "File name too long"
+  }
+  if (code == (mac ? 62 : 40)) {
+    return "Too many levels of symbolic links"
+  }
+  if (mac && code == 86) {
+    return "Bad CPU type in executable"
+  }
+  return mac ? `Unknown error: ${code}` : `Unknown error ${code}`
+}
+
 function hosted(argv: string[], cols: int, rows: int, logFile: string, inputFile: string): int uses files, shell, clock {
   let child = -1
   try {
     child = shell.start(argv, { pty: { cols, rows } })
   } catch (e: shell.NotStarted) {
     try {
-      files.append(logFile, prompts.ptyHostCannotStart(argv[0]))
+      files.append(logFile, prompts.ptyHostCannotStart(argv[0], startRefusal(e.code)))
     } catch (e: files.NotFound | files.Denied) {
     }
     return 127
