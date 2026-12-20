@@ -54,8 +54,9 @@ function unwritten(history: dialog.Turn[], fold: Turning, upTo: int): dialog.Tur
 }
 
 function flush(request: dialog.Request, mut session: chat.Session, upTo: int) uses files, shell, screen, clock, random {
-  if (upTo > session.fold.recorded && session.fold.record != "" && !transcriptsWriter.keep(session.fold.record, transcriptsWriter.partNote(session.fold.turn, unwritten(request.history, session.fold, upTo), session.user, session.model))) {
-    return
+  if (upTo > session.fold.recorded && session.fold.record != "") {
+    const pending = unwritten(request.history, session.fold, upTo)
+    if (pending.length > 0 && !transcriptsWriter.keep(session.fold.record, transcriptsWriter.partNote(session.fold.turn, pending, session.user, session.model))) return
   }
   if (upTo > session.fold.recorded) {
     session.fold.submitted = null
