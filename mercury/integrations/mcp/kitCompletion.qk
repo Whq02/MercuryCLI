@@ -48,6 +48,11 @@ function completeSessionKitFromRoster(unresolved: sessionKit.SessionKitV1, roste
       extensions.set(name, "off")
     }
   }
+  for (const name of deltas.extensionsOn) {
+    if (sessionKit.isKitExtensionName(name) && !extensions.has(name)) {
+      extensions.set(name, "on")
+    }
+  }
   let known: string[] = []
   for (const name of roster.mcpNames) {
     if (sessionKit.isKitMcpName(name) && !membership.isMcpOrgan(name) && !known.includes(name)) {

@@ -1,7 +1,7 @@
-type KitDeltasV1 = { mcpOff: string[], skillStates: Map<string, string>, extensionsOff: string[] }
+type KitDeltasV1 = { mcpOff: string[], skillStates: Map<string, string>, extensionsOff: string[], extensionsOn: string[] }
 
 function emptyKitDeltas(): KitDeltasV1 {
-  return { mcpOff: [], skillStates: new Map(), extensionsOff: [] }
+  return { mcpOff: [], skillStates: new Map(), extensionsOff: [], extensionsOn: [] }
 }
 
 function kitDeltasOf(project: Map<string, json.Value>): KitDeltasV1 {
@@ -15,15 +15,18 @@ function kitDeltasOf(project: Map<string, json.Value>): KitDeltasV1 {
     }
   }
   let extensionsOff: string[] = []
+  let extensionsOn: string[] = []
   const extensions = project.get("extensionStates")
   if (extensions != null && extensions.kind == "map") {
     for (const [name, state] of extensions.map) {
       if (state != null && state.kind == "string" && state.string == "off" && !extensionsOff.includes(name)) {
         extensionsOff.push(name)
+      } else if (state != null && state.kind == "string" && state.string == "on" && !extensionsOn.includes(name)) {
+        extensionsOn.push(name)
       }
     }
   }
-  return { mcpOff: disabledRecord.disabledMcpServerNamesIn(project), skillStates, extensionsOff }
+  return { mcpOff: disabledRecord.disabledMcpServerNamesIn(project), skillStates, extensionsOff, extensionsOn }
 }
 
 function deltasJson(deltas: KitDeltasV1): json.Value {
@@ -35,6 +38,7 @@ function deltasJson(deltas: KitDeltasV1): json.Value {
   out.set("mcpOff", { kind: "list", list: deltas.mcpOff.map(n => ({ kind: "string", string: n })) })
   out.set("skillStates", { kind: "map", map: skills })
   out.set("extensionsOff", { kind: "list", list: deltas.extensionsOff.map(n => ({ kind: "string", string: n })) })
+  out.set("extensionsOn", { kind: "list", list: deltas.extensionsOn.map(n => ({ kind: "string", string: n })) })
   return { kind: "map", map: out }
 }
 
@@ -76,6 +80,6 @@ function setSkillStateForWorkspace(workspaceDir: string, name: string, state: st
   configProjectConfig.saveProjectConfigForWorkspace(workspaceDir, current => withState(current, "skillStates", name, state, "on", ""))
 }
 
-function setExtensionStateForWorkspace(workspaceDir: string, name: string, on: bool) uses files, shell, clock {
-  configProjectConfig.saveProjectConfigForWorkspace(workspaceDir, current => withState(current, "extensionStates", name, on ? "on" : "off", "on", "off"))
+function setExtensionStateForWorkspace(workspaceDir: string, name: string, on: bool, standingOn: bool) uses files, shell, clock {
+  configProjectConfig.saveProjectConfigForWorkspace(workspaceDir, current => withState(current, "extensionStates", name, on ? "on" : "off", standingOn ? "on" : "off", ""))
 }
