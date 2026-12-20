@@ -50,7 +50,10 @@ type Glyphs = {
   modeScribe: string,
   thinking: string,
   compacted: string,
-  recording: string
+  recording: string,
+  files: string,
+  usage: string,
+  health: string
 }
 
 const GLYPH: Glyphs = {
@@ -105,7 +108,10 @@ const GLYPH: Glyphs = {
   modeScribe: "\u{270e}",
   thinking: "\u{2234}",
   compacted: "\u{2261}",
-  recording: "\u{223f}"
+  recording: "\u{223f}",
+  files: "\u{2261}",
+  usage: "\u{2211}",
+  health: "\u{b1}"
 }
 
 const PLAIN: string[][] = [
@@ -155,7 +161,7 @@ const PLAIN: string[][] = [
   ["\u{2599}", "\u{2584}"],
   ["\u{259f}", "\u{2584}"],
   ["\u{25a3}", "\u{25a0}"],
-  ["\u{25a4}", "\u{2261}"],
+  ["\u{2211}", "#"],
   ["\u{25b3}", "\u{25b2}"],
   ["\u{25b8}", "\u{25ba}"],
   ["\u{25be}", "\u{25bc}"],
