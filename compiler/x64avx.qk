@@ -1,3 +1,16 @@
+function capabilities(mut a: schema.Code) {
+  const ready = assembly.fresh(a, 1)
+  x64.move(a, 0x18b, x64.RAX, x64.HEAP, layout.VECTOR_LEVEL)
+  x64.rel(a, 0x1850fc085, ready)
+  for (const step of [
+    0x100000001b853, 0x11000e181a20f, 0x11000f9811800, 0x1c93121751800, 0x106e083d0010f,
+    0x1b8147506f883, 0x1c93100000007, 0x18305ebc1a20f, 0x1eb02438d01e3, 0x100000001b805,
+    0x15b
+  ]) { x64.out(a, step) }
+  x64.move(a, 0x189, x64.RAX, x64.HEAP, layout.VECTOR_LEVEL)
+  assembly.place(a, ready)
+}
+
 function rows(mut a: schema.Code, count: int) {
   const adjust = (count & 1) == 0
   if (adjust) { x64.stack(a, -8) }
