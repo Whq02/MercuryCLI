@@ -103,14 +103,6 @@ const ARCHIVE_TIME = 1767225600
 
 const ZIP_DATE = 0x5c21
 
-function todayTarget(target: string): string {
-  return target.endsWith("-x86-64") ? `${target.slice(0, target.length - 7)}-x64` : target
-}
-
-function releaseArchiveName(target: string): string {
-  return `mercury-v${product.MERCURY_VERSION}-${todayTarget(target)}${target.startsWith("windows-") ? ".zip" : ".tar.gz"}`
-}
-
 type Member = { name: string, from: string, text: string, mode: int }
 
 function membersFor(folder: string, target: string): Member[] uses files fails optionalAdapters.AdapterInstall {
@@ -239,7 +231,7 @@ function archives(folder: string, out: string): string[] uses files fails option
   folders.make(out) catch {}
   let sums: string[] = []
   for (const target of releaseTarget.RELEASE_TARGETS) {
-    const name = releaseArchiveName(target)
+    const name = releaseTarget.releaseArchiveFor(target, product.MERCURY_VERSION)
     const path = paths.join(style, out, name)
     const members = membersFor(folder, target)
     if (target.startsWith("windows-")) {
@@ -252,8 +244,8 @@ function archives(folder: string, out: string): string[] uses files fails option
     }
     sums.push(`${digest}  ${name}`)
   }
-  files.write(paths.join(style, out, "SHA256SUMS.txt"), `${sums.join("\n")}\n`) catch {
-    fail optionalAdapters.AdapterInstall { message: `${out}/SHA256SUMS.txt could not be written` }
+  files.write(paths.join(style, out, channelCore.ARCHIVE_SUMS), `${sums.join("\n")}\n`) catch {
+    fail optionalAdapters.AdapterInstall { message: `${out}/${channelCore.ARCHIVE_SUMS} could not be written` }
   }
   return sums
 }

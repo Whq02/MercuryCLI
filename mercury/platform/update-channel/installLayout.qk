@@ -388,7 +388,9 @@ function publish(roots: LayoutRoots, version: string, payload: Promotion | null,
   return { state: "failed", stage, note, held, previous: null, restored: false }
 }
 
-function installPayload(roots: LayoutRoots, source: string, version: string, sha256: string, signing: json.Value, force: bool, progress: updateService.Progress): InstallOutcome uses files, shell, clock, screen {
+type ArchiveVouch = { name: string, sha256: string }
+
+function installPayload(roots: LayoutRoots, source: string, version: string, sha256: string, signing: json.Value, force: bool, progress: updateService.Progress, archive: ArchiveVouch | null): InstallOutcome uses files, shell, clock, screen {
   const id = `${shell.self()}-${clock.now()}`
   const dir = versionDir(roots, version)
   const staging = join(roots.versionsDir, `.staging-${version}-${id}`)
@@ -415,6 +417,9 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       let manifest: Map<string, json.Value> = { schema: 1, version: payloadVersion(roots, version), target: files.target(), sha256 }
       if (signing != null) {
         manifest.set("signing", signing)
+      }
+      if (archive != null) {
+        manifest.set("archive", { name: archive.name, sha256: archive.sha256 })
       }
       files.write(join(staging, VERSION_MANIFEST), `${json.stringify(manifest)}\n`)
     }
