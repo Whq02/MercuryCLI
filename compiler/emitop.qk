@@ -26,7 +26,7 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, lab
 }
 
 function settle(t: schema.Tree, mut p: schema.Piece, whole: int, branch: int) {
-  if (fresh.owned(t, whole)) {
+  if ((t.nodes[whole].m & 15) == builtin.WRAP ? fresh.bare(t, whole) : fresh.owned(t, whole)) {
     holds.keep(t, p, branch)
   }
 }
