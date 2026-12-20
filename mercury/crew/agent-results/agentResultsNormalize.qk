@@ -11,7 +11,7 @@ const TEST_WORD = regex.compile("\\btests?\\b", "")
 
 type EnvelopeCheck = { name: string, state: string, origin: string, detail: string, record: string }
 
-function said(text: string, maxChars: int): string {
+function said(text: string, maxChars: int, noun: string, road: string): string {
   let words: string[] = []
   for (const word of text.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
     if (word != "") {
@@ -19,18 +19,34 @@ function said(text: string, maxChars: int): string {
     }
   }
   const collapsed = crewFrames.proseForCaller(words.join(" "))
-  return collapsed == "" ? "" : cutOutput.cutLine(collapsed, maxChars).text
+  return collapsed == "" ? "" : cutOutput.lineModeCut(collapsed, { ...cutOutput.options(maxChars > 1 ? maxChars : 1, 60), noun, road }).text
 }
 
-function saidList(items: string[], maxChars: int): string[] {
+type SaidList = { kept: string[], omitted: int }
+
+function saidList(items: string[], maxChars: int, noun: string, road: string): SaidList {
   let kept: string[] = []
+  let omitted = 0
   for (const item of items) {
-    const one = said(item, maxChars)
-    if (one != "" && kept.length < DECLARED_ITEMS) {
+    const one = said(item, maxChars, noun, road)
+    if (one == "") {
+      continue
+    }
+    if (kept.length < DECLARED_ITEMS) {
       kept.push(one)
+    } else {
+      omitted += 1
     }
   }
-  return kept
+  return { kept, omitted }
+}
+
+function inspectRoad(ref: string): string {
+  return `Inspect(ref: ${json.stringify({ kind: "string", string: ref })})`
+}
+
+function omittedMarker(omitted: int, shown: int, noun: string, ref: string): string {
+  return omitted > 0 ? ` ${cutOutput.formatCutMarker(`${omitted} items`, `${shown}`, `${shown + omitted}`, noun, inspectRoad(ref), "")}` : ""
 }
 
 type Observed = { changedPaths: string[], failedAttempts: int, checks: string[], payloads: json.Value[] }
@@ -177,19 +193,20 @@ function observedOf(seat: string, agentId: string, saidText: string, declared: s
     }
   }
   const payloads = agentResultsObserve.observedPayloadsOf(seat, agentId, saidText)
-  const checks = reconciledChecks(saidList(declared == null ? [] : declared.checks, ENVELOPE_CHECK_CAP_CHARS), owner, payloads).map(check => checkWords(check))
+  const checks = reconciledChecks(saidList(declared == null ? [] : declared.checks, ENVELOPE_CHECK_CAP_CHARS, "checks", inspectRoad(`mercury://agent/${agentId}/checks`)).kept, owner, payloads).map(check => checkWords(check))
   return { changedPaths, failedAttempts, checks, payloads }
 }
 
 function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observed, declared: structuredResult.Outcome | null, resultWhole: bool): string {
-  const summary = declared == null ? "" : said(declared.summary, ENVELOPE_SUMMARY_CAP_CHARS)
-  const prose = said(outcome.report, ENVELOPE_PROSE_SUMMARY_CAP_CHARS)
+  const base = `mercury://agent/${agentId}`
+  const summary = declared == null ? "" : said(declared.summary, ENVELOPE_SUMMARY_CAP_CHARS, "summary", inspectRoad(`${base}/summary`))
+  const prose = said(outcome.report, ENVELOPE_PROSE_SUMMARY_CAP_CHARS, "report", inspectRoad(`${base}?child=report`))
   let lines = [`<envelope v="${ENVELOPE_VERSION}" status="${outcome.status}">`]
-  const findings = saidList(declared == null ? [] : declared.findings, ENVELOPE_ITEM_CAP_CHARS)
+  const findings = saidList(declared == null ? [] : declared.findings, ENVELOPE_ITEM_CAP_CHARS, "findings", inspectRoad(`${base}/findings`))
   if (!resultWhole) {
     lines.push(crewFrames.proseForCaller(`summary: ${summary != "" ? summary : prose != "" ? prose : "(no output)"}`))
-    if (findings.length > 0) {
-      lines.push(crewFrames.proseForCaller(`findings: ${findings.map(f => `\u{b7} ${f}`).join(" ")}`))
+    if (findings.kept.length > 0) {
+      lines.push(crewFrames.proseForCaller(`findings: ${findings.kept.map(f => `\u{b7} ${f}`).join(" ")}${omittedMarker(findings.omitted, findings.kept.length, "findings", `${base}/findings`)}`))
     }
   }
   const paths = observed.changedPaths
@@ -197,7 +214,7 @@ function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observe
     lines.push("changed (observed): none")
   } else {
     const shown = paths.slice(0, 20).join(", ")
-    const more = paths.length > 20 ? ` ${cutOutput.formatCutMarker(`${paths.length - 20} paths`, "20", `${paths.length}`, "", "", "")}` : ""
+    const more = paths.length > 20 ? ` ${cutOutput.formatCutMarker(`${paths.length - 20} paths`, "20", `${paths.length}`, "changed paths", inspectRoad(base), "")}` : ""
     lines.push(crewFrames.proseForCaller(`changed (observed): ${shown}${more}`))
   }
   if (observed.failedAttempts > 0) {
@@ -206,11 +223,11 @@ function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observe
   if (observed.checks.length > 0) {
     lines.push(crewFrames.proseForCaller(`checks: ${observed.checks.join(" \u{b7} ")}`))
   }
-  const unresolved = saidList(declared == null ? [] : declared.unresolved, ENVELOPE_ITEM_CAP_CHARS)
-  const next = declared == null ? "" : said(declared.recommendedNextAction, ENVELOPE_ITEM_CAP_CHARS)
+  const unresolved = saidList(declared == null ? [] : declared.unresolved, ENVELOPE_ITEM_CAP_CHARS, "unresolved items", inspectRoad(`${base}/unresolved`))
+  const next = declared == null ? "" : said(declared.recommendedNextAction, ENVELOPE_ITEM_CAP_CHARS, "next action", inspectRoad(`${base}/recommendedNextAction`))
   if (!resultWhole) {
-    if (unresolved.length > 0) {
-      lines.push(crewFrames.proseForCaller(`unresolved: ${unresolved.map(u => `\u{b7} ${u}`).join(" ")}`))
+    if (unresolved.kept.length > 0) {
+      lines.push(crewFrames.proseForCaller(`unresolved: ${unresolved.kept.map(u => `\u{b7} ${u}`).join(" ")}${omittedMarker(unresolved.omitted, unresolved.kept.length, "unresolved items", `${base}/unresolved`)}`))
     }
     if (next != "") {
       lines.push(crewFrames.proseForCaller(`next: ${next}`))
@@ -220,7 +237,7 @@ function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observe
   if (records != "") {
     lines.push(records)
   }
-  lines.push(prompts.envelopeFullOutput(`mercury://agent/${agentId}`))
+  lines.push(prompts.envelopeFullOutput(base))
   lines.push("</envelope>")
   return lines.join("\n")
 }
