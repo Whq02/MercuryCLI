@@ -1,0 +1,12 @@
+const STDIN_GAP_REASSERT_MS = 5000
+
+let lastInputAt = 0
+
+door function quietSpellEnded(bytes: string | null, now: int): bool {
+  if (bytes == null || bytes == "") {
+    return false
+  }
+  const quiet = lastInputAt > 0 && now - lastInputAt > STDIN_GAP_REASSERT_MS
+  lastInputAt = now
+  return quiet
+}

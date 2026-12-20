@@ -2602,6 +2602,9 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       b.landing = { kind: "quit", record: "", dir: "" }
       break
     }
+    if (AppInputLoop.quietSpellEnded(bytes, clock.now())) {
+      screen.write(keys.mouseOn() + paste.on())
+    }
     let reader = b.reader
     let found: keys.Key[] = []
     if (bytes != "") {
