@@ -198,6 +198,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
   const waitStarted = clock.now()
   let metAfterMs = 0
   let waitNote: computerResult.Words = ""
+  let lastFront: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null = null
   if (until != null) {
     const checked = desktopSession.consumeCheckedAct(call.owner, "wait")
     const back = turnFront.state == "ok" ? computerPlan.frontAfterCard(driver, checked, turnFront.value) : null
@@ -212,14 +213,19 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
     let lastTree: desktopDriver.DesktopTree | null = null
     let matched = false
     const deadline = clock.now() + pause
-    const watch = fastRoad.arm(app, pause)
+    let watch: int | null = null
+    let armed = false
+    let fresh = back == null
     while (true) {
-      const before = driver.frontmostApplication()
-      if (before.state != "ok" || !fastRoad.sameWindow(before.value, app)) {
-        call.run.result = computerResultWords.WAIT_FRONT
-        call.run.outcome = "failed"
-        return
+      if (!fresh) {
+        const before = driver.frontmostApplication()
+        if (before.state != "ok" || !fastRoad.sameWindow(before.value, app)) {
+          call.run.result = computerResultWords.WAIT_FRONT
+          call.run.outcome = "failed"
+          return
+        }
       }
+      fresh = false
       const tree = driver.accessibilityTree(app, computerWords.treeLimitsOf(input))
       const after = driver.frontmostApplication()
       if (tree.state != "ok") {
@@ -237,6 +243,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
       }
       lastTree = tree.value
       lastSize = tree.value.elements.length
+      lastFront = { state: "ok", value: after.value }
       if (waitCondition.waitConditionPassed(until, after.value, tree.value)) {
         matched = true
         break
@@ -244,6 +251,15 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
       const left = deadline - clock.now()
       if (left <= 0) {
         break
+      }
+      if (!armed) {
+        armed = true
+        const pid = app.pid
+        const seen = pid == null ? null : nativeDriver.waitForChange(pid, 0)
+        watch = seen == null ? null : pid
+        if (seen == true) {
+          continue
+        }
       }
       if (!fastRoad.waitForScreen(watch, min(100, left))) {
         return
@@ -271,7 +287,7 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
   }
   const head = until != null ? `${metaComputer.waitConditionWords(until)} \u{b7} met after ${metAfterMs}ms of ${pause}` : `${pause}ms`
   if (input.capture == false || (input.capture != true && until == null)) {
-    call.run.result = computerResult.join([`wait ${head} \u{b7} ${computerWords.factsLine(driver, desktopSession.screenOf(call.owner), null)}`, waitNote])
+    call.run.result = computerResult.join([`wait ${head} \u{b7} ${computerWords.factsLine(driver, desktopSession.screenOf(call.owner), lastFront)}`, waitNote])
     call.run.outcome = "succeeded"
     return
   }
@@ -852,7 +868,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
   }
   const preflight = preflightUnseenScreenshot(driver, input, steps)
   if (preflight != null) {
-    return refused(call, computerResult.join([`sequence 0/${steps.length} completed \u{b7} ${preflight.action} refused: `, computerResultWords.UNSEEN, computerResultWords.NO_MORE]))
+    return refused(call, computerResult.join([`sequence 0/${steps.length} completed \u{b7} `, computerResult.nothingFurther(computerResult.join([`${preflight.action} refused: `, computerResultWords.UNSEEN]))]))
   }
   let lines: computerResult.Words[] = []
   let owed: resultText.Pair | null = null
@@ -879,7 +895,12 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
       call.position = cursor.position
     }
     if (chat.stopped()) {
-      return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed`, computerResult.join(lines, "\n"), computerResult.interrupted("sequence")], "\n"))
+      nativeDriver.releaseHeld()
+      if (owed != null) {
+        lines.push(owed)
+        owed = null
+      }
+      return refused(call, computerResult.join([computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} `, computerResult.interrupted("sequence")]), ...lines], "\n"))
     }
     const stepJson = instruction.given
     const step = program ? computerSchema.computerSchemaStep(stepJson) : steps[completed]
@@ -889,7 +910,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
     if (cursor.row > 0) {
       const problem = computerSchema.tableRefusal(stepJson, desktopSession.screenOf(owner) != null)
       if (problem != null) {
-        return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} `, problem, computerResultWords.NO_MORE]))
+        return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} `, computerResult.nothingFurther(problem)]))
       }
     }
     if (!instruction.test) {
@@ -900,7 +921,7 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
         lines.push(computerResult.join([owed, computerWords.factsLine(driver, desktopSession.screenOf(owner), null)], " \u{b7} "))
         owed = null
       }
-      return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} ${step.action} refused: `, computerResultWords.UNSEEN, computerResultWords.NO_MORE, "\n", computerResult.join(lines, "\n")]))
+      return refused(call, computerResult.join([`sequence ${completed}/${steps.length} completed \u{b7} `, computerResult.nothingFurther(computerResult.join([`${step.action} refused: `, computerResultWords.UNSEEN])), "\n", computerResult.join(lines, "\n")]))
     }
     const held = desktopSession.peekCheckedActApp(owner)
     let decision = toolExecution.canUseTool(owed == null ? ComputerTool.TOOL : withFacts, stepJson, call.use)
@@ -1048,22 +1069,32 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
   const captures = input.capture != false && lastAction != "screenshot"
   let closing: desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> | null = null
   if (owed != null) {
-    closing = driver.frontmostApplication()
-    lines.push(computerResult.join([owed, computerWords.factsLine(driver, desktopSession.screenOf(owner), closing)], " \u{b7} "))
+    if (chat.stopped()) {
+      lines.push(owed)
+    } else {
+      closing = driver.frontmostApplication()
+      lines.push(computerResult.join([owed, computerWords.factsLine(driver, desktopSession.screenOf(owner), closing)], " \u{b7} "))
+    }
     owed = null
   }
-  if (captures) {
+  let halted = chat.stopped()
+  if (captures && !halted) {
     const shot = computerShot.takeScreenshot(owner, driver, call.use.history, call.use.model, { toolUseId: call.toolUseId, wanted: null, label: input.label, region: input.region, settleMs: 0.0, full: input.full == true, requestedScale: input.scale, publish: false, sameMessage: call.sameMessage, compareMap: lastShotScreen, compare: true, kept: desktopSession.keptFrame(owner, input.region != null, input.full != null) })
     if (shot.kind == "shot") {
       adoptShot(call, shot.line, shot.imagePath, shot.inlinePath, shot.inlineMediaType, shot.screen)
       lastShotScreen = shot.screen
       lines.push(shot.line)
+    } else if (shot.aborted) {
+      halted = true
     } else {
-      lines.push(shot.aborted ? computerResult.interrupted("sequence", true) : shot.text)
-      if (shot.aborted) {
-        call.run.outcome = "failed"
-      }
+      lines.push(shot.text)
     }
+  }
+  if (halted || chat.stopped()) {
+    nativeDriver.releaseHeld()
+    call.run.outcome = "failed"
+    call.run.result = computerResult.join([`sequence ${steps.length}/${steps.length} completed`, ...lines, computerResult.interrupted("sequence", true)], "\n")
+    return finish(call)
   }
   const before = firstBefore ?? { app: null, tree: null }
   const front = closing == null || captures ? driver.frontmostApplication() : closing

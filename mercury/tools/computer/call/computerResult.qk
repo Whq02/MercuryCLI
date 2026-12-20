@@ -68,14 +68,20 @@ function terminalFailure(action: string, error: terminalApps.TerminalUnread): re
   return reason(computerResultWords.FAILED, action, { today: note, text: error.modelNote ?? note })
 }
 
+function nothingFurther(why: Words): resultText.Pair {
+  const given = pair(why)
+  return { today: resultText.fill(computerResultWords.NO_MORE.today, [["why", given.today]]), text: resultText.fill(computerResultWords.NO_MORE.text, [["why", given.text.endsWith(".") ? given.text : `${given.text}.`]]) }
+}
+
 function denial(decision: permissions.PermissionResult): resultText.Pair {
   if (decision.message == "") {
-    return join([computerResultWords.NO_GRANT, computerResultWords.NO_MORE])
+    return nothingFurther(computerResultWords.NO_GRANT)
   }
   const today = decision.message
   const text = decision.modelMessage ?? today
   const tail = computerPlan.TTY_CHECKED
   const todayEnd = today.endsWith(tail) ? tail : ""
   const textEnd = text.endsWith(tail) ? tail : ""
-  return { today: today.slice(0, today.length - todayEnd.length) + computerResultWords.NO_MORE.today + todayEnd, text: text.slice(0, text.length - textEnd.length) + computerResultWords.NO_MORE.text + textEnd }
+  const stopped = nothingFurther({ today: today.slice(0, today.length - todayEnd.length), text: text.slice(0, text.length - textEnd.length) })
+  return { today: stopped.today + todayEnd, text: stopped.text + textEnd }
 }
