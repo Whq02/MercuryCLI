@@ -28,6 +28,7 @@ const SESSION_VERBS: SessionVerbRow[] = [
   { key: "claim", runner: { name: "session/claim", from: "host", kind: "request", scope: "session", deadlineMs: 45000 }, codec: "openaiCatalogue" },
   { key: "projectQuery", runner: { name: "project/query", from: "host", kind: "request", scope: "none", deadlineMs: 30000 } },
   { key: "sessionFacts", daemon: { op: "sessionControl", action: "session-facts", caller: "keyholder" }, runner: { name: "session/facts", from: "host", kind: "request", scope: "none", deadlineMs: 30000 }, codec: "sessionFacts" },
+  { key: "sessionRecord", daemon: { op: "sessionControl", action: "session-record", caller: "keyholder" }, runner: { name: "session/record", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
   { key: "setModel", connector: "setModel", daemon: { op: "sessionControl", action: "set-model", caller: "operator-or-own-runner" }, runner: { name: "session/set_model", from: "host", kind: "request", scope: "session", deadlineMs: 5000 } },
   { key: "setEffort", connector: "setEffort", daemon: { op: "sessionControl", action: "set-effort", bornAt: 3, bornOrder: 6, caller: "operator" }, runner: { name: "session/set_effort", from: "host", kind: "request", scope: "session", deadlineMs: 5000 } },
   { key: "setPermissionMode", connector: "setPermissionMode", daemon: { op: "sessionControl", action: "set-permission-mode", caller: "operator" }, runner: { name: "session/set_mode", from: "host", kind: "request", scope: "session", deadlineMs: 5000 } },

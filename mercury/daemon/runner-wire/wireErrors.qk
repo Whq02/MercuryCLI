@@ -7,9 +7,9 @@ const RPC_NOT_INITIALIZED = -32002
 const RPC_REFUSED = -32010
 const RPC_CANCELLED = -32800
 
-type RefusalKind = "protocol" | "claim" | "model" | "effort" | "mode" | "spawn-switch" | "kit" | "rewind" | "pause-gate" | "quiesce" | "queue" | "agent" | "no-shell" | "nothing-to-resume" | "already-initialized" | "capability" | "trust" | "project"
+type RefusalKind = "protocol" | "claim" | "model" | "effort" | "mode" | "spawn-switch" | "kit" | "rewind" | "pause-gate" | "quiesce" | "queue" | "agent" | "no-shell" | "nothing-to-resume" | "already-initialized" | "capability" | "trust" | "project" | "record"
 
-const REFUSAL_KINDS: RefusalKind[] = ["protocol", "claim", "model", "effort", "mode", "spawn-switch", "kit", "rewind", "pause-gate", "quiesce", "queue", "agent", "no-shell", "nothing-to-resume", "already-initialized", "capability", "trust", "project"]
+const REFUSAL_KINDS: RefusalKind[] = ["protocol", "claim", "model", "effort", "mode", "spawn-switch", "kit", "rewind", "pause-gate", "quiesce", "queue", "agent", "no-shell", "nothing-to-resume", "already-initialized", "capability", "trust", "project", "record"]
 
 const BAD_LINE_LIMIT = 3
 const MAX_LINE_BYTES = 33554432

@@ -315,6 +315,19 @@ type SeatNotice = { action: SeatAction, sessionId: string }
 let seatNotices: SeatNotice[] = []
 let sendingSeatNotices = false
 
+type HeldAsk = { asking: bool, at: int }
+
+type HeldText = { text: string, from: int, end: int, generation: int }
+
+type HeldSeat = { path: string, text: string, end: int, generation: int, asking: bool, at: int }
+
+const HELD_ASK_BUSY_MS = 100
+const HELD_ASK_IDLE_MS = 400
+const HELD_ROUNDS = 64
+
+let heldAsks: Map<string, HeldAsk> = new Map()
+let heldSeats: Map<string, HeldSeat> = new Map()
+
 door function nextSeatNotice(): SeatNotice | null {
   if (seatNotices.length == 0) {
     sendingSeatNotices = false
@@ -371,6 +384,7 @@ function detach(sessionId: string, now: int) uses files, shell, network, clock, 
     projectionFeed.stop(path)
   }
   daemonTranscript.forget(recordPathOf(sessionId))
+  forgetHeld(sessionId)
   postSeatNotice("blur", sessionId)
 }
 
@@ -579,6 +593,126 @@ door function progressTaken(sessionId: string, progress: seatProjections.Session
   seats.set(sessionId, seat)
 }
 
+door function recordsOff(sessionId: string): bool {
+  return seats.get(sessionId)?.facts?.facts?.recordsOff == true
+}
+
+door function askHeld(sessionId: string, record: string, now: int, busy: bool) uses files, shell, network, clock {
+  const was = heldAsks.get(sessionId)
+  if (was != null && (was.asking || now - was.at < (busy ? HELD_ASK_BUSY_MS : HELD_ASK_IDLE_MS))) {
+    return
+  }
+  heldAsks.set(sessionId, { asking: true, at: now })
+  jobs.kept(spawn followHeld(sessionId, record))
+}
+
+door function heldAnswered(sessionId: string) {
+  const was = heldAsks.get(sessionId)
+  if (was != null) {
+    heldAsks.set(sessionId, { ...was, asking: false })
+  }
+}
+
+door function forgetHeld(sessionId: string) {
+  heldAsks.delete(sessionId)
+  heldSeats.delete(sessionId)
+}
+
+door function askHeldSeat(sessionId: string, path: string, now: int, busy: bool): HeldSeat uses files, shell, network, clock {
+  const was = heldSeats.get(sessionId)
+  const seat: HeldSeat = was != null && was.path == path ? was : { path, text: "", end: 0, generation: 0, asking: false, at: 0 }
+  if (seat.asking || now - seat.at < (busy ? HELD_ASK_BUSY_MS : HELD_ASK_IDLE_MS)) {
+    heldSeats.set(sessionId, seat)
+    return seat
+  }
+  heldSeats.set(sessionId, { ...seat, asking: true, at: now })
+  jobs.kept(spawn fetchHeldSeat(sessionId, path, seat.end, seat.generation))
+  return seat
+}
+
+door function heldSeatTaken(sessionId: string, path: string, view: HeldText | null) {
+  const was = heldSeats.get(sessionId)
+  if (was == null || was.path != path) {
+    return
+  }
+  if (view == null) {
+    heldSeats.set(sessionId, { ...was, asking: false })
+    return
+  }
+  const text = view.from == 0 ? view.text : was.text + view.text
+  heldSeats.set(sessionId, { path, text, end: view.end, generation: view.generation, asking: false, at: was.at })
+}
+
+function followHeldSeat(sessionId: string, path: string, now: int): HeldSeat uses files, shell, network, clock {
+  return askHeldSeat(sessionId, path, now, sessionLive(sessionId).inFlight)
+}
+
+function fetchHeldSeat(sessionId: string, path: string, from: int, generation: int): int uses files, shell, network, clock {
+  heldSeatTaken(sessionId, path, heldText(sessionId, path, from, generation))
+  return 0
+}
+
+function followHeld(sessionId: string, record: string): int uses files, shell, network, clock {
+  try {
+    const at = daemonTranscript.heldAt(record)
+    const view = heldText(sessionId, record, at.from, at.generation)
+    if (view == null || view.end == 0 || view.from == at.from && view.text == "" && view.generation == at.generation) {
+      return 0
+    }
+    const stamp = `held:${view.generation}:${view.end}`
+    const reading = daemonTranscript.readHeld(record, view.text, view.from, view.end, view.generation)
+    if (reading != null || view.from == 0) {
+      recordTaken(sessionId, reading, stamp, clock.now())
+      return 0
+    }
+    const whole = heldText(sessionId, record, 0, 0)
+    if (whole != null) {
+      recordTaken(sessionId, daemonTranscript.readHeld(record, whole.text, whole.from, whole.end, whole.generation), `held:${whole.generation}:${whole.end}`, clock.now())
+    }
+  } finally {
+    heldAnswered(sessionId)
+  }
+  return 0
+}
+
+function heldText(sessionId: string, record: string, from: int, generation: int): HeldText | null uses files, shell, network, clock {
+  let text = ""
+  let start = -1
+  let at = from
+  let held = generation
+  for (let round = 0; round < HELD_ROUNDS; round += 1) {
+    let frame: Map<string, json.Value> = new Map()
+    frame.set("op", sessionVerbs.daemonOp("sessionControl"))
+    frame.set("action", sessionVerbs.daemonAction("sessionRecord"))
+    frame.set("sessionId", sessionId)
+    frame.set("by", "operator")
+    frame.set("path", record)
+    frame.set("from", at)
+    frame.set("generation", held)
+    const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
+    if (!reply.ok || controlCarrier.said(reply, "outcome") != "applied") {
+      return null
+    }
+    const got = json.parse(controlCarrier.said(reply, "detail")) catch {
+      return null
+    }
+    const gotFrom = wirecore.number(got, "from")
+    const gotGeneration = wirecore.number(got, "generation")
+    if (start < 0) {
+      start = gotFrom
+    } else if (gotFrom != at || gotGeneration != held) {
+      return null
+    }
+    held = gotGeneration
+    text = text + wirecore.text(got, "text")
+    at = wirecore.number(got, "end")
+    if (at >= wirecore.number(got, "size")) {
+      return { text, from: start, end: at, generation: held }
+    }
+  }
+  return null
+}
+
 door function recordTaken(sessionId: string, reading: daemonTranscript.Reading | null, at: string, now: int) {
   const found = seats.get(sessionId)
   if (found == null) {
@@ -735,8 +869,14 @@ function followTail(sessionId: string, now: int) uses files, shell {
   }
 }
 
-function followRecord(sessionId: string, now: int) uses files, shell, clock {
+function followRecord(sessionId: string, now: int) uses files, shell, network, clock {
   const record = recordPathOf(sessionId)
+  if (recordsOff(sessionId)) {
+    if (record != "") {
+      askHeld(sessionId, record, now, sessionLive(sessionId).inFlight)
+    }
+    return
+  }
   const at = daemonTranscript.fingerprint(record)
   if (at != "" && at != recordFingerprint(sessionId)) {
     recordTaken(sessionId, daemonTranscript.readRecord(record), at, now)

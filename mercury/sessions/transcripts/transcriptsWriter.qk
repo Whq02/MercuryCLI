@@ -69,6 +69,10 @@ door function heldRows(record: string): string[] {
 }
 
 door function holdRows(record: string, rows: string[]) uses files, clock {
+  if (processState.isSessionPersistenceDisabled()) {
+    unlanded.delete(record)
+    return
+  }
   const fresh = !unlanded.has(record)
   unlanded.set(record, rows)
   if (fresh) {
@@ -104,7 +108,7 @@ function heldText(record: string): string {
 
 function retryHeld(record: string): int uses files, clock {
   let streak = 1
-  while (heldRows(record).length > 0) {
+  while (heldRows(record).length > 0 && !processState.isSessionPersistenceDisabled()) {
     clock.sleep(Math.min(100 * 2 ** Math.min(streak, 6), 5000))
     let ticket = claimWriter(record)
     while (ticket != 0) {

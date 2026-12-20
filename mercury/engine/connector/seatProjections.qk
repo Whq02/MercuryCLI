@@ -37,6 +37,7 @@ type SessionFactsV1 = {
   skills: connectorTypes.SkillsRosterEntryV1[],
   mcp: connectorTypes.McpRosterEntryV1[],
   permissionMode?: permissionMode.PermissionMode,
+  recordsOff?: bool,
   bootRefusal?: string,
   effortSent?: string | null,
   workspace: connectorTypes.WorkspaceFactsV1,

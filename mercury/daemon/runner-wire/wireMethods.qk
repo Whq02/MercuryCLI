@@ -194,6 +194,7 @@ function paramsFit(name: string, params: json.Value): bool {
     case "session/claim": return v is ClaimParams
     case "project/query": return v is ProjectQueryParams
     case "session/facts": return jsonvalue.isMap(v)
+    case "session/record": return jsonvalue.isMap(v)
     case "session/set_model": return v is SetModelParams
     case "session/set_effort": return v is SetEffortParams
     case "session/set_mode": return v is SetModeParams
