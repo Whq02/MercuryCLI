@@ -1313,10 +1313,6 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   if (addMargin && body.length > 0) {
     top.push("")
   }
-  const address = row.kind == "reply" ? replyAddress.replyAddressLine(row.replyTo, zone) : null
-  if (address != null && body.length > 0) {
-    top.push(color.paint(address, mercuryPalette.FAINT))
-  }
   let out = item(theme, state, [...top, ...body], key, clickable, row.kind != "receipt", top.length, skip, width)
   for (const line of item(theme, state, under, key, underClickable, true, -1, 0, width)) {
     out.push(line)
