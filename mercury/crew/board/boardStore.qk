@@ -225,7 +225,7 @@ function normalize(input: Post): Post {
   for (const name of input.mentions.concat(namesIn(input.text))) {
     named.push(name.startsWith("@") ? name.slice(1) : name)
   }
-  return { ...input, mentions: unique(named), relatedTasks: unique(input.relatedTasks), files: unique(input.files) }
+  return { ...input, text: crewFrames.withoutRecordHeads(input.text), about: crewFrames.withoutRecordHeads(input.about), mentions: unique(named), relatedTasks: unique(input.relatedTasks), files: unique(input.files) }
 }
 
 function seenKey(agent: string, event: string): string {
