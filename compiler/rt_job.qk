@@ -972,7 +972,17 @@ function waitTogether(h: block, state: block, count: number, grouped: number, ov
       } else if (kind == SOCKET || kind == INPUT || ((kind == WORK || kind == PRINT) && handle >= 0)) {
         store(cells + used * 8, rt_os.waitEntry(handle, false))
         used += 1
-        if (kind == INPUT && (rt_screen.buffered(h) || !reads(task) && rt_screen.framed(h))) { heard = false }
+        if (kind == INPUT && rt_screen.buffered(h)) {
+          heard = false
+        } else if (kind == INPUT && !reads(task) && rt_screen.framed(h)) {
+          const source = rt_screen.resizes(h)
+          if (source < 0) {
+            heard = false
+          } else if (source > 0) {
+            store(cells + used * 8, rt_os.waitEntry(source, false))
+            used += 1
+          }
+        }
       } else if (kind == PROCESS || kind == OUTPUT) {
         if (handle < 0 || (kind == OUTPUT && rt_heldprocess.waiting(handle))) {
           return rt_heap.freed(h, cells, 0)

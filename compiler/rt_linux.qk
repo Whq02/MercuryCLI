@@ -538,6 +538,41 @@ function readyGroup(h: block, cells: block, count: number, total: number, wait: 
   return true
 }
 
+function resizeSource(h: block): int {
+  const cell = stackBytes(8)
+  store(cell, 0x8000000)
+  syscall(SIGNAL_MASK, 0, cell, 0, 8, 0, 0)
+  const fd = high(syscall(SIGNAL_FD, -1, cell, 8, 0x80800, 0, 0))
+  if (fd < 0) {
+    syscall(SIGNAL_MASK, 1, cell, 0, 8, 0, 0)
+  }
+  return fd
+}
+
+function waitInput(h: block, source: int, ms: number): int {
+  const cells = stackBytes(32)
+  store(cells, READABLE)
+  store(cells + 8, source | READABLE)
+  if (waitMany(h, cells, 2, ms) <= 0) {
+    return 0
+  }
+  return load(cells) >> 48 != 0 ? 1 : 2
+}
+
+function resizeDrain(h: block, source: int): int {
+  const cell = stackBytes(128)
+  while (syscall(READ, source, cell, 128, 0, 0, 0) == 128) {
+  }
+  return 0
+}
+
+function resizeEnd(h: block, source: int): int {
+  const cell = stackBytes(8)
+  close(source)
+  store(cell, 0x8000000)
+  return syscall(SIGNAL_MASK, 1, cell, 0, 8, 0, 0)
+}
+
 function arrived(h: block, cell: int, fd: handle, ms: number): int {
   store(cell, fd | READABLE)
   store(cell + 8, ms / 1000)

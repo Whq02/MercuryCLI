@@ -517,6 +517,44 @@ function readyGroup(h: block, cells: block, count: number, total: number, wait: 
   return true
 }
 
+function resizeSource(h: block): int {
+  const queue = lift(syscall(362, 0, 0, 0, 0, 0, 0))
+  if (queue < 0) {
+    return -1
+  }
+  const change = stackBytes(32)
+  store(change, 28)
+  store(change + 8, 0x1fffa)
+  store(change + 16, 0)
+  store(change + 24, 0)
+  if (syscall(363, queue, change, 1, 0, 0, 0) < 0) {
+    close(queue)
+    return -1
+  }
+  return queue
+}
+
+function waitInput(h: block, source: int, ms: number): int {
+  const cells = stackBytes(16)
+  store(cells, 1 << 32)
+  store(cells + 8, source | 1 << 32)
+  if (retry(230, cells, 2, ms) <= 0) {
+    return 0
+  }
+  return load(cells) >> 48 != 0 ? 1 : 2
+}
+
+function resizeDrain(h: block, source: int): int {
+  const events = stackBytes(80)
+  store(events + 64, 0)
+  store(events + 72, 0)
+  return syscall(363, source, 0, 0, events, 2, events + 64)
+}
+
+function resizeEnd(h: block, source: int): int {
+  return close(source)
+}
+
 function arrived(h: block, cell: slot, fd: handle, ms: number): int {
   store(cell, fd | 1 << 32)
   return retry(230, cell, 1, ms) != 0 ? 1 : 0

@@ -299,7 +299,7 @@ function screen(fd: handle, saved: block, how: int): int {
 }
 
 function raw(fd: int, saved: block): int {
-  const failed = done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & 0xffffffb0 | 0x290, 0, 0, 0, 0))
+  const failed = done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & 0xffffffb0 | 0x298, 0, 0, 0, 0))
   const out = handle(1)
   if (failed == 0 && (syscall(GET_CONSOLE_MODE, out, saved + 8, 0, 0, 0, 0) & 0xffffffff) != 0) {
     store(saved + 8, load(saved + 8) | 1 << 32)
@@ -2333,6 +2333,22 @@ function arrived(h: block, cell: int, fd: handle, ms: number): int {
   return socketResult(syscall(SELECT, 0, cell, 0, 0, cell + 16, 0)) != 0 ? 1 : 0
 }
 
+function resizeSource(h: block): int {
+  return (syscall(GET_CONSOLE_MODE, handle(0), console(h) + SCRATCH, 0, 0, 0, 0) & 0xffffffff) != 0 ? 0 : -1
+}
+
+function waitInput(h: block, source: int, ms: number): int {
+  return awaited(h, ms)
+}
+
+function resizeDrain(h: block, source: int): int {
+  return 0
+}
+
+function resizeEnd(h: block, source: int): int {
+  return 0
+}
+
 function awaited(h: block, ms: number): int {
   const input = handle(0)
   const typed = (syscall(GET_CONSOLE_MODE, input, console(h) + SCRATCH, 0, 0, 0, 0) & 0xffffffff) != 0
@@ -2343,7 +2359,9 @@ function awaited(h: block, ms: number): int {
       return 0
     }
     if (typed) {
-      syscall(WAIT, input, left, 0, 0, 0, 0)
+      if ((syscall(WAIT, input, left, 0, 0, 0, 0) & 0xffffffff) == 0) {
+        return waiting(h)
+      }
     } else {
       syscall(SLEEP, left < 16 ? left : 16, 0, 0, 0, 0, 0)
     }
