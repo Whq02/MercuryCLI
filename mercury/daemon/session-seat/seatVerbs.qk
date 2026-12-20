@@ -301,10 +301,48 @@ function listSessionMcpTools(sessionId: string, name: string): SeatVerbReply use
   return out
 }
 
+function landMode(rec: concourseRecord.ConcourseWorkerRecordV1, mode: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
+  const refusal = controlHandlers.resolvePermissionModeTransition(mode, rec.bypassConsent == true)
+  if (refusal != "") {
+    return said("refused", refusal)
+  }
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const w = workers.get(rec.runnerId)
+      if (w != null && w.endedAt == null) {
+        workers.set(rec.runnerId, { ...w, permissionMode: mode, permissionModeTyped: true })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return said("refused", e.words)
+  }
+  let seat = seatState.seatOf(rec.runnerId)
+  const last = seat.lastAnswer
+  if (last != null && last.kind == "map") {
+    let answer: Map<string, json.Value> = new Map()
+    for (const [key, value] of last.map) {
+      answer.set(key, value)
+    }
+    answer.set("permissionMode", jsonvalue.text(mode))
+    seat.lastAnswer = { kind: "map", map: answer }
+    seatState.putHeld(seat)
+  }
+  seatFacts.publishSeatFacts(rec.runnerId)
+  return said("applied", `${rec.runnerId} mode \u{2192} ${mode}`)
+}
+
 function setSessionPermissionMode(sessionId: string, mode: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
   const rec = seatState.liveRecordBySession(sessionId)
   if (rec == null) {
     return said("refused", UNKNOWN_SESSION_DETAIL)
+  }
+  if (!roster.door(rec.runnerId) || runnerConnection.closed(rec.runnerId)) {
+    if (rec.parkedAt == null && rec.stoppedAt == null && roster.has(rec.runnerId).alive) {
+      return said("refused", seatDoor.NO_DOOR_DETAIL)
+    }
+    return landMode(rec, mode)
   }
   let params: Map<string, json.Value> = new Map()
   params.set("mode", jsonvalue.text(mode))
