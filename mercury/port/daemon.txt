@@ -27,7 +27,7 @@ src/daemon/control/controlSocket.ts -> mercury/daemon/control/controlSocket.qk
 src/daemon/control/daemonHome.ts -> mercury/daemon/control/daemonHome.qk
 src/daemon/control/daemonState.ts -> mercury/daemon/control/daemonHome.qk (folded)
 src/daemon/control/controlServer.ts -> mercury/daemon/control/controlServer.qk and mercury/daemon/control/controlOps.qk (session, roster and settings calls)
-src/daemon/control/controlGate.ts -> mercury/daemon/control/controlGate.qk (missing: a session's own report admitted to its session, waits for sessionDispatch carrying the report's origin; the phone keeper's passage, waits for daemon/phone-door/keeperDispatch)
+src/daemon/control/controlGate.ts -> mercury/daemon/control/controlGate.qk (missing: a session's own report admitted to its session, waits for sessionDispatch carrying the report's origin)
 src/daemon/control/planeBoot.ts -> mercury/daemon/control/planeBoot.qk
 src/daemon/control/planeRecords.ts -> mercury/daemon/control/planeRecords.qk
 src/daemon/control/ownerWatch.ts -> mercury/daemon/control/ownerWatch.qk
@@ -286,5 +286,5 @@ src/daemon/concourse-workers/workerParentWatch.ts -> mercury/daemon/control/host
 src/daemon/session-seat/signInView.ts -> mercury/daemon/session-seat/signInView.qk (the store named is the secrets door's folder; no read is memoized here, so a refresh only stamps the view; no family carries a process presence, which ours' presences do not read)
 src/daemon/control/otherBuilds.ts -> missing: another build alive read from the process table (the sealed store's start asks it)
 src/daemon/phone-door/voice.ts -> mercury/daemon/phone-door/phoneVoice.qk (the phone's transcribe and cancel on integrations/voice/clip.qk; the welcome offers voice only when the transcriber is ready)
-src/daemon/phone-door/keeperDispatch.ts -> mercury/daemon/phone-door/chat/chatActs.qk and mercury/daemon/control/controlSocket.qk (requests use the destination profile's published control socket; separate keeper identity checks not verified)
-src/daemon/phone-door/keeperInstallation.ts -> missing: independent verification of the keeper's installation
+src/daemon/phone-door/keeperDispatch.ts -> mercury/daemon/phone-door/keeperDispatch.qk (the keeper's acts reach another profile's daemon through its control socket and are checked there as today's; a line the keeper says is held by the daemon whose chat it is)
+src/daemon/phone-door/keeperInstallation.ts -> mercury/daemon/phone-door/keeperInstallation.qk (ours is one binary: a managed release or source deployment, its manifest digest, and a release's signature)

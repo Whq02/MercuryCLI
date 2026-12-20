@@ -24,8 +24,10 @@ function homePin(): string | null uses shell {
 }
 
 function home(): string | null uses files, shell {
-  const first = primaryHome()
-  const pin = homePin()
+  return homeOf(primaryHome(), homePin())
+}
+
+function homeOf(first: string | null, pin: string | null): string | null {
   if (first == null || pin == null || pin == first) return first
   if (!pin.startsWith(first)) return first
   const suffix = pin.slice(first.length)

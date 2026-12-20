@@ -64,7 +64,7 @@ function callDaemon(profile: int, op: string, raw: Map<string, json.Value>): Rep
   }
   let line = ""
   try {
-    line = controlOps.answer(op, raw)
+    line = controlOps.answer(op, raw, null)
   } catch (e: controlOps.NotYet) {
     return { ok: false, code: "EUNKNOWN", error: `daemon error \u{2014} ${e.asked} is not built yet`, fields: new Map() }
   }
@@ -259,7 +259,7 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
   const session = text(reply, "sessionId")
   if (reply.ok && session != "") {
     if (!reply.fields.has("replay")) {
-      hold.started(begun, session)
+      if (own.own) hold.started(begun, session)
     }
     shown(from, op, placed.profile, session)
     return
@@ -342,7 +342,7 @@ function sayAct(from: machine.Conn, op: string, chat: string, prompt: json.Value
     receipt(from, op, notDelivered(kept.words))
     return
   }
-  const line = hold.line(name.session)
+  const line = own.own && handover.runnerOfSession(name.session) == null ? hold.line(name.session) : hold.noLine(name.session)
   const reply = dispatched(from, own, operatorInput.phone(prompt), prompt, kept, { targetSessionId: jsonvalue.text(name.session) }, proved)
   if (reply.ok ? !reply.fields.has("replay") : reply.code == "EUNCONFIRMED") {
     hold.taken(line)

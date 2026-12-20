@@ -180,7 +180,7 @@ function tokensOf(argv: json.Value): string[] {
   return tokens
 }
 
-function dispatched(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+function dispatched(raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   const clientMessageId = protocol.text(raw, "clientMessageId")
   const prompt = protocol.text(raw, "prompt")
   const workspaceDir = protocol.text(raw, "workspaceDir")
@@ -252,6 +252,10 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
   let fields: Map<string, json.Value> = new Map()
   try {
     const r = concourseDispatch.dispatch(request)
+    const held = r.sessionId
+    if (phone != null && held != null && ((r.ok && r.replay == null) || r.unconfirmed == true)) {
+      phoneDoor.siblingLine(held, phone)
+    }
     const value = json.parse(json.stringify(r))
     const all = value != null && value.kind == "map" ? value.map : fields
     if (!r.ok) {
@@ -442,7 +446,7 @@ function replay(raw: Map<string, json.Value>, prior: concourseDispatch.Concourse
   return json.stringify({ kind: "map", map: fields })
 }
 
-function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+function answer(op: string, raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   if (op == "sessionControl") {
     const action = protocol.text(raw, "action")
     const sessionId = protocol.text(raw, "sessionId")
@@ -456,15 +460,15 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
     }
   }
   const id = protocol.text(raw, "clientOpId")
-  if (id == "" || (op != "sessionControl" && op != "sessionRelease" && op != "concourseWithdraw")) return execute(op, raw)
+  if (id == "" || (op != "sessionControl" && op != "sessionRelease" && op != "concourseWithdraw")) return execute(op, raw, phone)
   const action = op == "sessionControl" ? protocol.text(raw, "action") : op
   const sessionId = op == "sessionRelease" ? protocol.text(raw, "runnerId") : op == "concourseWithdraw" ? protocol.text(raw, "clientMessageId") : protocol.text(raw, "sessionId")
-  if (sessionId == "" || action == "") return execute(op, raw)
+  if (sessionId == "" || action == "") return execute(op, raw, phone)
   while (!beginControl(id)) { clock.sleep(10) }
   try {
     const prior = concourseDispatch.readConcourseControlOps().get(id)
     if (prior != null && prior.action == action && prior.sessionId == sessionId) return replay(raw, prior)
-    const answer = execute(op, raw)
+    const answer = execute(op, raw, phone)
     const result = protocol.read(answer)
     if (!result.ok) return answer
     const fields = result.fields
@@ -482,12 +486,12 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
   }
 }
 
-function execute(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+function execute(op: string, raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   if (op == "sessionAdmit") {
     return admitted(raw)
   }
   if (op == "sessionDispatch") {
-    return dispatched(raw)
+    return dispatched(raw, phone)
   }
   if (op == "concourseWithdraw") {
     const clientMessageId = protocol.text(raw, "clientMessageId")

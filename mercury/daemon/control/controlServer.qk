@@ -385,7 +385,7 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     return json.stringify(status)
   }
   try {
-    return controlOps.answer(op, raw)
+    return controlOps.answer(op, raw, verdict.phone)
   } catch (e: controlOps.NotYet) {
     return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.asked} is not built yet`)
   }

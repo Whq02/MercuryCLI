@@ -1,7 +1,7 @@
 const AT_THE_SCREEN = "Do it at the session\u{2019}s screen, or from a terminal of your own outside any Mercury session"
 const OUTSIDE_KEPT = 256
 
-type GateVerdict = { admit: bool, code: string, error: string, passagePid: int, host: int }
+type GateVerdict = { admit: bool, code: string, error: string, passagePid: int, host: int, phone: keeperDispatch.KeeperEpoch | null }
 
 type PeerStanding =
   | { kind: "unread", why: string }
@@ -99,11 +99,11 @@ function standingOfPeer(peer: peerProcess.PeerRead): PeerStanding uses files, sh
 }
 
 function admitted(pid: int): GateVerdict {
-  return { admit: true, code: "", error: "", passagePid: pid, host: 0 }
+  return { admit: true, code: "", error: "", passagePid: pid, host: 0, phone: null }
 }
 
 function refusal(verb: string, why: string, remedy: string): GateVerdict {
-  return { admit: false, code: "EOPERATOR", error: `${verb} acts for the operator, so the daemon did not take it: ${why}. ${remedy}`, passagePid: 0, host: 0 }
+  return { admit: false, code: "EOPERATOR", error: `${verb} acts for the operator, so the daemon did not take it: ${why}. ${remedy}`, passagePid: 0, host: 0, phone: null }
 }
 
 function gateControlRequest(controlKey: string, conn: int, op: string, raw: Map<string, json.Value>): GateVerdict uses files, shell, clock, network {
@@ -113,20 +113,29 @@ function gateControlRequest(controlKey: string, conn: int, op: string, raw: Map<
     return admitted(0)
   }
   if (!controlSocket.verifyControlAuth(protocol.text(raw, "auth"), controlKey)) {
-    return { admit: false, code: "EAUTH", error: `${op} rejected: this client didn't present the daemon control key`, passagePid: 0, host: 0 }
+    return { admit: false, code: "EAUTH", error: `${op} rejected: this client didn't present the daemon control key`, passagePid: 0, host: 0, phone: null }
   }
   if (caller == "keyholder") {
     return admitted(0)
   }
   const host = handover.gatedHostOf(raw)
   if (host != null) {
-    return { admit: false, code: "EREDIRECT", error: `this session runs on an earlier Mercury daemon (process ${host}), which takes this from your terminal directly: restart Mercury in this terminal, and the session and its asks stay as they are`, passagePid: 0, host }
+    return { admit: false, code: "EREDIRECT", error: `this session runs on an earlier Mercury daemon (process ${host}), which takes this from your terminal directly: restart Mercury in this terminal, and the session and its asks stay as they are`, passagePid: 0, host, phone: null }
   }
   const verb = op == sessionVerbs.daemonOp("sessionControl") && action != "" ? `\`${action}\`` : `\`${op}\``
   const remedy = caller == "operator-or-own-session-report" ? `${AT_THE_SCREEN}; from inside a session, talk to the other seats on the crew board` : AT_THE_SCREEN
   const ownRunner = caller == "operator-or-own-runner"
   const session = protocol.text(raw, "sessionId")
-  const standing = standingOfPeer(peerProcess.readPeerProcess(conn))
+  const peer = peerProcess.readPeerProcess(conn)
+  const standing = standingOfPeer(peer)
+  const sending = op == sessionVerbs.daemonOp("sendWords")
+  const candidate = standing.kind == "inside" ? standing.session == null : standing.kind == "outside" && sending && protocol.text(raw, "by").startsWith("operator:phone:")
+  if (candidate && peer.kind == "process" && protocol.text(raw, "op") == op) {
+    const keeper = keeperDispatch.verifiedKeeper(peer.process, raw, daemonRunState.facts().startedAt)
+    if (keeper != null) {
+      return { ...admitted(0), phone: sending ? keeper : null }
+    }
+  }
   if (standing.kind == "unread") {
     return refusal(verb, `${standing.why}, so it cannot be told apart from a Mercury session`, remedy)
   }
