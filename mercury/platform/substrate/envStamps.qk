@@ -11,6 +11,8 @@ const COMPILE_CACHE_ENV = "NODE_COMPILE_CACHE"
 
 type Scrubbed = { env: Map<string, string>, scrubbed: string[] }
 
+cache(8) let scrubbedValues: Map<string, json.Value> = new Map()
+
 function spawnSelfStamped(env: Map<string, string>): Map<string, string> {
   let out: Map<string, string> = new Map()
   const raw = env.get(SPAWN_STAMP_RECEIPT)
@@ -89,4 +91,19 @@ function scrubSessionEnvStamps(env: Map<string, string>): Scrubbed uses files, s
     clone.delete(name)
   }
   return { env: clone, scrubbed }
+}
+
+door function scrubbedNames(names: string[]): json.Value {
+  const key = names.join("\n")
+  const held = scrubbedValues.get(key)
+  if (held != null) {
+    return held
+  }
+  let list: json.Value[] = []
+  for (const name of names) {
+    list.push(name)
+  }
+  const made: json.Value = list
+  scrubbedValues.set(key, made)
+  return made
 }
