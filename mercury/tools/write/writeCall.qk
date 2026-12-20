@@ -129,7 +129,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     fail refusedWords(writeResultWords.UTF8)
   }
   if (fileExists && meta.rawContent == producedContent) {
-    const words = writeResult.writeNoChange(expandedPath, meta.content)
+    const words = writeResult.writeNoChange(expandedPath)
     return { text: words.today, modelText: words.text, result: output("no-change", expandedPath, given, "[]", quoted(meta.content), null), effect: { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the file already holds exactly the produced bytes; nothing was written", startedAt, completedAt: clock.now() } }
   }
   if (fileExists) {

@@ -2,11 +2,8 @@ function pathIsDirectory(path: string): resultText.Pair {
   return resultText.format(writeResultWords.PATH_IS_DIRECTORY, [["path", path]])
 }
 
-function writeNoChange(path: string, current: string): resultText.Pair uses files, shell {
-  const requested = target.isRemotePath(path) ? path : filesPath.toRelativePath(path, filesCwd.getOriginalCwd())
-  const words = resultText.format(writeResultWords.WRITE_NO_CHANGE, [["path", path]])
-  const hint = resultText.fill(writeRetryWords.READ_AGAIN.text, [["path", requested], ["anchor", snapshotAnchor.mintFileAnchor(current)]])
-  return { today: words.today, text: words.text + hint }
+function writeNoChange(path: string): resultText.Pair {
+  return resultText.format(writeResultWords.WRITE_NO_CHANGE, [["path", path]])
 }
 
 function zipNoCentralDirectory(path: string): resultText.Pair {
