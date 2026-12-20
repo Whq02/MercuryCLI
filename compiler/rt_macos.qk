@@ -111,6 +111,7 @@ function sender(address: int): int {
 }
 
 function leave(status: number): int {
+  rt_fault.ending(heap())
   rt_screen.bare(heap())
   return quit(rt_journal.flushed(heap(), status))
 }
