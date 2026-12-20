@@ -38,7 +38,7 @@ door function openaiSubscriptionPresence(): string uses secrets {
   return refresh != null ? "connected" : "expired"
 }
 
-door function checkOpenaiSignInFresh(now: int): SignInFreshness uses files, shell, network, secrets {
+door function checkOpenaiSignInFresh(now: int): SignInFreshness uses files, shell, clock, network, secrets {
   const family = "openai"
   const before = openaiSubscriptionPresence()
   if (before != "connected") {

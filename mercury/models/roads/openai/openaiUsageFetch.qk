@@ -8,7 +8,7 @@ function usageUrl(): string {
   return `${codex < 0 ? base : base.slice(0, codex)}/wham/usage`
 }
 
-door function fetchUsage(now: int): Fetched uses files, shell, network, secrets {
+door function fetchUsage(now: int): Fetched uses files, shell, clock, network, secrets {
   openaiAccounts.currentSubscriptionTokens(now)
   const token = openaiAccounts.accessToken() catch {
     return { kind: "token", status: 0, body: "" }

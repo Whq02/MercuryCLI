@@ -1,6 +1,6 @@
 type QualificationOutcome = { kind: "ok" | "degraded" | "refused", modelId: string, candidate?: openaiCatalogue.GptCandidate, note: string, message: string }
 
-function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.OpenaiAccount, now: int): QualificationOutcome uses files, shell, network, secrets {
+function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.OpenaiAccount, now: int): QualificationOutcome uses files, shell, clock, network, secrets {
   const sourceKind = account.kind
   openaiCatalogue.refreshOpenaiCatalogue(sourceKind, false, now)
   const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(sourceKind)
