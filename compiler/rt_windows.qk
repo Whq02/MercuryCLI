@@ -129,8 +129,22 @@ function usage(h: block, pid: handle): int {
 const VECTORED_HANDLER = 191
 
 function faulty(h: block, entry: int): int {
+  guarded()
   syscall(VECTORED_HANDLER, 1, entry, 0, 0, 0, 0)
   return h - h
+}
+
+const STACK_GUARANTEE = 195
+
+function guarded(): int {
+  const cell = stackBytes(8)
+  store(cell, 0x40000)
+  syscall(STACK_GUARANTEE, cell, 0, 0, 0, 0, 0)
+  return 0
+}
+
+function unguarded(room: int): int {
+  return room - room
 }
 
 function posted(signal: int): bool {

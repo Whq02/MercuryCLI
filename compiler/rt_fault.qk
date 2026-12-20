@@ -1,4 +1,5 @@
 const ENDING = 2
+const HANDLING = 3
 const ESCAPED = 2008
 
 function origin(h: block, at: block): int {
@@ -45,6 +46,13 @@ function caught(): int {
 
 function signalled(h: block, pc: block, signal: int, sp: block, address: block, kind: int): int {
   const number = signal & 0xffffffff
+  const was = h == 0 ? 0 : load(h + layout.FAULTING)
+  if (was == 1 || was == HANDLING) {
+    return inside(pc, number)
+  }
+  if (h != 0 && was == 0) {
+    store(h + layout.FAULTING, HANDLING)
+  }
   const line = stackBytes(640)
   if (rt_os.posted(signal)) {
     let told = counted(line, worded(line, 0, literal("the process was sent signal ")), number)
@@ -58,6 +66,19 @@ function signalled(h: block, pc: block, signal: int, sp: block, address: block, 
     return rt_os.leave(70)
   }
   return struck(h, line, described(line, number | (kind & 0xff) << 32, address, pc), pc, sp)
+}
+
+function inside(pc: block, number: int): int {
+  const line = stackBytes(200)
+  let size = counted(line, worded(line, 0, literal("the program faulted again while it handled a fault (signal ")), number)
+  size = hexed(line, worded(line, size, literal(", pc ")), pc)
+  const table = literal("@places")
+  const text = table + layout.TEXT
+  size = hexed(line, worded(line, size, literal(", code ")), load(table + layout.LENGTH) < 16 ? 0 : text - load(text))
+  size = worded(line, size, literal(")"))
+  store8(line + size, 10)
+  rt_os.bare(2, line, size + 1)
+  return rt_os.quit(70)
 }
 
 function described(line: int, number: number, address: block, pc: block): int {

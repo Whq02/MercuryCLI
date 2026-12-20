@@ -92,14 +92,45 @@ function begin(h: block): int {
 }
 
 function faulty(h: block, entry: int): int {
+  guarded()
   const cell = stackBytes(32)
   store(cell, entry)
   store(cell + 8, entry)
-  store(cell + 16, 0x50 << 32)
+  store(cell + 16, 0x51 << 32)
   for (const signal of [4, 8, 10, 11]) {
     syscall(46, signal, cell, 0, 0, 0, 0)
   }
   return 0
+}
+
+const SIGNAL_ROOM = 0x40000
+
+function guarded(): int {
+  const room = reserve(SIGNAL_ROOM)
+  if (room == 0) {
+    return 0
+  }
+  const cell = stackBytes(24)
+  store(cell, room)
+  store(cell + 8, SIGNAL_ROOM)
+  store(cell + 16, 0)
+  if (syscall(53, cell, 0, 0, 0, 0, 0) != 0) {
+    unreserve(room, SIGNAL_ROOM)
+    return 0
+  }
+  return room
+}
+
+function unguarded(room: int): int {
+  if (room == 0) {
+    return 0
+  }
+  const cell = stackBytes(24)
+  store(cell, 0)
+  store(cell + 8, 0)
+  store(cell + 16, 4)
+  syscall(53, cell, 0, 0, 0, 0, 0)
+  return unreserve(room, SIGNAL_ROOM)
 }
 
 function posted(signal: int): bool {
