@@ -51,6 +51,10 @@ door function held(): GeminiCatalogueSnapshot | null {
   return at == null ? null : cache.get(at.identity)
 }
 
+door function aiPlanRide(model: string): string | null {
+  return seen?.identity == AI_PLAN_IDENTITY && geminiAiPlanModels.geminiAiPlanModel(model) != null ? geminiAiPlan.GEMINI_AI_PLAN_LABEL : null
+}
+
 door function forgetAiPlan() {
   if (seen?.identity == AI_PLAN_IDENTITY) {
     seen = null

@@ -124,7 +124,7 @@ function MercuryHome(state: AppStateStore.AppState, width: int, columns: int, ro
     out.push(homeRow(color.paint(`\u{2824} ${missing}`, tok.warning) + color.paint(itemGap.GAP, tok.textMuted) + color.paint(sessionSignIn.SIGN_IN_COMMAND, tok.info) + color.paint(" connects, or ", tok.textMuted) + color.paint("/", tok.info) + color.paint(" for commands", tok.textMuted), width, sessionSignIn.SIGN_IN_COMMAND, tok))
   }
   out.push("")
-  out.push(homeRow(color.paint("  model   ", tok.textMuted) + color.paint(engineModel.renderModelChip(state.model), tok.textPrimary) + color.paint("   /model", tok.textMuted), width, "/model", tok))
+  out.push(homeRow(color.paint("  model   ", tok.textMuted) + color.paint(useDisplayedSessionModel.modelChip(state.model), tok.textPrimary) + color.paint("   /model", tok.textMuted), width, "/model", tok))
   const branch = state.branch == "" ? "" : color.paint(`   ${glyphs.branchChip("")}`, tok.textMuted) + color.paint(state.branch, tok.textPrimary)
   out.push(" " + wrap.clip(color.paint("  dir     ", tok.textMuted) + color.paint(pathLabel.pathTailLabel(state.folder), tok.textPrimary) + branch + color.paint(`${itemGap.GAP}${state.homeFacts.git}`, tok.textMuted), max(1, width - 2), "\u{2026}"))
   const memory = state.homeFacts.memory
