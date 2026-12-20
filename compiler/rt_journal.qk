@@ -29,6 +29,7 @@ const LOST = 4
 const NAMED = 5
 const LATE = 6
 const LOCK = 7
+const BUFFERED = 0x4000000000000000
 const WAITS = -2
 const STORED = 1
 const INHERITED = 2
@@ -42,7 +43,7 @@ function begin(h: int, args: int, program: int, simulate: bool): int {
   const given = load(args + layout.LENGTH)
   const count = simulate ? 2 : given
   const words = load(args + layout.DATA)
-  if (simulate && (given < 2 || given > 4)) return rt_simulation.usage()
+  if (simulate && (given < 2 || given > 5)) return rt_simulation.usage()
   if (!simulate && (given < 2 || rt_text.alike(load(words), literal("--record")) == 0)) {
     return stop(0x65722d2d20747570, 0x5441502064726f63, 0xa74737269662048, 24)
   }
@@ -166,9 +167,10 @@ function ask(h: int, task: int, word: int, a: int, b: int, deferred: bool): int 
   store(frame + 24, operation)
   put(h, put(h, frame + 32, first), second)
   const past = take(h, j)
-  if (load(j + SIMULATION) != 0) rt_simulation.request(h, j, past, frame, size)
   let found = 0
-  if (past == 0) {
+  if (load(j + SIMULATION) != 0 && rt_simulation.request(h, j, past, frame, size)) {
+    found = -1
+  } else if (past == 0) {
     append(h, j, frame, size, (word & layout.QUIET) != 0 ? KEEP : deferred ? WRITE : SYNC)
   } else if (!same(past, frame, size)) {
     return strayed(operation)
@@ -194,7 +196,7 @@ function late(h: int, task: int, turn: int, result: int, word: int): int {
   const frame = rt_heap.alloc(h, size)
   store(frame, size + LATE)
   store(frame + 16, task)
-  store(frame + 24, turn)
+  store(frame + 24, turn | (word & BUFFERED))
   put(h, frame + 32, boxed)
   append(h, load(h + STATE), frame, size, (word & layout.QUIET) == 0 ? WRITE : KEEP)
   rt_heap.free(h, frame)
@@ -219,7 +221,12 @@ function waited(h: int, task: int): int {
   if (frame == 0) {
     return 0
   }
-  return (load(frame) & 7) == LATE && load(frame + 16) == task ? load(frame + 24) : -1
+  if ((load(frame) & 7) != LATE || load(frame + 16) != task) return -1
+  const turn = load(frame + 24)
+  if ((turn & BUFFERED) != 0 && load(load(h + STATE) + SIMULATION) != 0) {
+    return rt_simulation.refuse(h, literal(" parked before intent reached record"))
+  }
+  return turn & ~BUFFERED
 }
 
 function arrived(h: int, task: int, word: int): int {
@@ -315,6 +322,9 @@ function replayed(h: int, at: int, end: int, word: int): int {
   if ((word & layout.ISSUES) != 0 && value > 0 && rt_handles.retire(h, value) != 0) {
     return wrong()
   }
+  const op = word & layout.OPERATION
+  const sim = load(load(h + STATE) + SIMULATION)
+  if (sim != 0 && (op == 11 || op == 46)) return value + load(sim + rt_simulation.SHIFT)
   return value
 }
 
@@ -405,7 +415,7 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
   store(ask + 24, operation)
   put(h, put(h, ask + 32, first), second)
   const past = take(h, j)
-  if (load(j + SIMULATION) != 0) rt_simulation.request(h, j, past, ask, size)
+  if (load(j + SIMULATION) != 0 && rt_simulation.request(h, j, past, ask, size)) return rt_heap.freed(h, ask, -1)
   const prompt = operation == FUNCTION ? load(j + PLAN) : 0
   if (prompt != 0) {
     store(j + PLAN, 0)
@@ -443,7 +453,7 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
 }
 
 function lose(h: int, operation: int, after: int): int {
-  if (after == 0) {
+  if (after == 0 && load(load(h + STATE) + SIMULATION) == 0) {
     const lost = rt_heap.alloc(h, 24)
     store(lost, 24 + LOST)
     append(h, load(h + STATE), lost, 24, WRITE)
@@ -495,6 +505,10 @@ function read(j: int): int {
 }
 
 function pass(j: int, frame: int): int {
+  const state = load(j + SIMULATION)
+  if (state != 0 && load(state + rt_simulation.ACTION) == rt_simulation.SWEEP && (load(frame) & 7) == ASK) {
+    store(state + rt_simulation.EVENTS, load(j + CHAIN))
+  }
   store(j + AT, edge(frame) + 8)
   store(j + CHAIN, load(edge(frame)))
   return frame

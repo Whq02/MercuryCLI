@@ -304,7 +304,12 @@ function again(h: int, f: int, pc: int): int {
   const task = load(state + CURRENT)
   store(f + PC, pc)
   if (parked(task)) {
-    const list = state + (load(load(task + PARK) + KIND) == TAPE ? TAPED : PARKED)
+    const record = load(task + PARK)
+    const journal = load(h + JOURNAL)
+    if (journal != 0 && load(record + NOTED) != 0 && load(journal + rt_journal.USED) != 0) {
+      store(record + NOTED, load(record + NOTED) | rt_journal.BUFFERED)
+    }
+    const list = state + (load(record + KIND) == TAPE ? TAPED : PARKED)
     store(task + NEXT, load(list))
     store(list, task)
     store(state + EMPTY_TICK, -1)
@@ -791,6 +796,13 @@ function pick(state: int): int {
   }
   if (task == 0) {
     return 0
+  }
+  if (load(state + SIMULATION) != 0 && open == 0 && !over && load(state + HOLD) == 0) {
+    const earlier = rt_simulation.choose(task)
+    if (earlier != 0) {
+      before = earlier
+      task = load(earlier + NEXT)
+    }
   }
   const rest = load(task + NEXT)
   if (before == 0) {

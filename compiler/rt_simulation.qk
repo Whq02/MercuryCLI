@@ -2,9 +2,19 @@ const SEED = 0
 const POINT = 8
 const STEP = 16
 const CALL = 24
+const ACTION = 32
+const SHIFT = 40
+const CHOOSE = 48
+const CHECKED = 56
+const EVENTS = 64
+const STOP = 1
+const FAIL = 2
+const DELAY = 3
+const REORDER = 4
+const SWEEP = 5
 
 function usage(): int {
-  const text = literal("usage: --simulate RECORD [SEED [POINT]]\n")
+  const text = literal("usage: --simulate RECORD [SEED [POINT [kill|fail|delay|reorder|sweep]]]\n")
   rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
   return rt_os.leave(2)
 }
@@ -17,11 +27,26 @@ function argument(h: int, args: int, at: int): int {
 }
 
 function plan(h: int, args: int): int {
-  const state = rt_heap.alloc(h, CALL + 8)
+  const state = rt_heap.alloc(h, EVENTS + 8)
+  let action = STOP
+  if (load(args + layout.LENGTH) == 5) {
+    const name = rt_list.get(args, 4)
+    if (rt_text.alike(name, literal("fail")) != 0) action = FAIL
+    else if (rt_text.alike(name, literal("delay")) != 0) action = DELAY
+    else if (rt_text.alike(name, literal("reorder")) != 0) action = REORDER
+    else if (rt_text.alike(name, literal("sweep")) != 0) action = SWEEP
+    else if (rt_text.alike(name, literal("kill")) == 0) return usage()
+  }
+  store(state + ACTION, action)
+  store(state + SHIFT, 0)
+  store(state + CHOOSE, 0)
+  store(state + CHECKED, 0)
+  store(state + EVENTS, 0)
   store(state + SEED, argument(h, args, 2))
   store(state + POINT, argument(h, args, 3))
   store(state + STEP, 0)
   store(state + CALL, 0)
+  if (load(args + layout.LENGTH) == 5 && (action == SWEEP) != (load(state + POINT) == 0)) return usage()
   return state
 }
 
@@ -39,6 +64,9 @@ function report(h: int, why: int): int {
     number(h, literal(" point="), load(state + STEP))
     number(h, literal(" door="), load(state + CALL))
     number(h, literal(" byte="), load(journal + rt_journal.AT) - load(journal + rt_journal.BASE))
+    if (load(state + ACTION) == SWEEP) number(h, literal(" cuts="), load(state + CHECKED))
+    if (load(state + ACTION) == DELAY) number(h, literal(" shift-ms="), load(state + SHIFT))
+    if (load(state + ACTION) == REORDER) number(h, literal(" swaps="), load(state + EVENTS))
   }
   return rt_stream.line(h, 2, why)
 }
@@ -53,7 +81,7 @@ function unrecorded(h: int, call: int): int {
   return refuse(h, literal(" outside record"))
 }
 
-function request(h: int, j: int, past: int, frame: int, size: int) {
+function request(h: int, j: int, past: int, frame: int, size: int): bool {
   const state = load(j + rt_journal.SIMULATION)
   const index = load(state + STEP) + 1
   store(state + STEP, index)
@@ -66,16 +94,70 @@ function request(h: int, j: int, past: int, frame: int, size: int) {
       rt_stream.send(2, literal(" ") + layout.TEXT, 1)
     }
     refuse(h, literal(" request differs"))
-  } else if (index == load(state + POINT)) {
-    report(h, literal(" stopped at requested door"))
-    rt_os.leave(71)
   }
+  const action = load(state + ACTION)
+  if (action == SWEEP) {
+    checkCut(h, j, state, past, load(frame + 24))
+  } else if (index == load(state + POINT)) {
+    if (action == FAIL) {
+      report(h, literal(" interrupted"))
+      rt_job.interrupt(h, load(frame + 24))
+      return true
+    }
+    if (action == STOP) {
+      report(h, literal(" stopped at requested door"))
+      rt_os.leave(71)
+    }
+    if (action == DELAY) store(state + SHIFT, 1 + load(state + SEED) % 0x7fffffff)
+    if (action == REORDER) store(state + CHOOSE, 1)
+  }
+  return false
+}
+
+function checkCut(h: int, j: int, state: int, past: int, call: int) {
+  const end = load(j + rt_journal.LIMIT)
+  const at = load(j + rt_journal.AT)
+  const chain = load(j + rt_journal.CHAIN)
+  const runner = load(h + rt_job.STATE)
+  const pending = load(runner + rt_job.PENDING)
+  store(j + rt_journal.LIMIT, at)
+  store(j + rt_journal.AT, past)
+  store(j + rt_journal.CHAIN, load(state + EVENTS))
+  const recovered = rt_journal.take(h, j)
+  if (recovered != past || rt_journal.take(h, j) != 0) refuse(h, literal(" missing intent on restart"))
+  rt_journal.lose(h, call, 0)
+  if (load(runner + rt_job.PENDING) != call) refuse(h, literal(" repeated call on restart"))
+  store(runner + rt_job.PENDING, pending)
+  store(j + rt_journal.LIMIT, end)
+  store(j + rt_journal.CHAIN, chain)
+  store(state + CHECKED, load(state + CHECKED) + 1)
+}
+
+function choose(task: int): int {
+  const group = load(task + rt_job.GROUP)
+  const journal = group == 0 ? 0 : load(group)
+  const state = journal == 0 ? 0 : load(journal + rt_journal.SIMULATION)
+  if (state == 0 || load(state + CHOOSE) == 0) return 0
+  const other = load(task + rt_job.NEXT)
+  if (other == 0 || load(other + rt_job.GROUP) != group) return 0
+  let count = 1
+  let cursor = load(other + rt_job.NEXT)
+  while (cursor != 0 && load(cursor + rt_job.GROUP) == group) {
+    count += 1
+    cursor = load(cursor + rt_job.NEXT)
+  }
+  let before = task
+  for (let skip = load(state + SEED) % count; skip > 0; skip -= 1) before = load(before + rt_job.NEXT)
+  store(state + CHOOSE, 0)
+  store(state + EVENTS, 1)
+  return before
 }
 
 function complete(h: int, j: int) {
   const state = load(j + rt_journal.SIMULATION)
   if (load(j + rt_journal.AT) != load(j + rt_journal.LIMIT)) refuse(h, literal(" unconsumed answers"))
   if (load(state + POINT) > load(state + STEP)) refuse(h, literal(" point not reached"))
+  if (load(state + CHOOSE) != 0) refuse(h, literal(" no independent runnable job"))
   report(h, literal(" complete"))
   rt_heap.free(h, state)
 }
