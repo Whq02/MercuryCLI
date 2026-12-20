@@ -13,7 +13,44 @@ type Staged = { content: json.Value[] | null, made: stagedImages.StagedImageBloc
 const SAY_WITHIN_MS = 20000
 const ACT_WITHIN_MS = 10000
 
+const DOOR_CALLS_AT_ONCE = 8
+let calling = 0
+let waiting: int[] = []
+
+door function reserveCall(): int {
+  if (calling < DOOR_CALLS_AT_ONCE) {
+    calling += 1
+    return 0
+  }
+  const ticket = jobs.signal()
+  waiting.push(ticket)
+  return ticket
+}
+
+door function releaseCall() {
+  while (waiting.length > 0) {
+    const ticket = waiting[0]
+    waiting = waiting.slice(1)
+    if (jobs.wake(ticket)) return
+  }
+  calling -= 1
+}
+
 function rpc(profile: int, op: string, raw: Map<string, json.Value>): Reply uses files, shell, screen, network, clock, random, secrets {
+  const ticket = reserveCall()
+  if (ticket != 0) clock.wait(ticket, 2147483647)
+  try {
+    const reply = callDaemon(profile, op, raw)
+    releaseCall()
+    return reply
+  } catch (e: Fault) {
+    releaseCall()
+    debugLog.logForDebugging(`[phone-door] the daemon call ${op} failed: ${e.what} at ${e.at}`, "warn")
+    return { ok: false, code: "EUNKNOWN", error: e.what, fields: new Map() }
+  }
+}
+
+function callDaemon(profile: int, op: string, raw: Map<string, json.Value>): Reply uses files, shell, screen, network, clock, random, secrets {
   const home = profiles.familyHomes().find(member => !member.offTheList && member.id == profile)
   if (home == null) return { ok: false, frameWritten: false, code: "ENOCONN", error: "", fields: new Map() }
   if (!home.own) {
