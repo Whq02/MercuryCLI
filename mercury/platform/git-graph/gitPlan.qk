@@ -136,7 +136,7 @@ function ran(root: string, args: string[], env: Map<string, string>, input: stri
   const shown = ["git", ...spawnArgs.gitArgs(args, root)].join(" ")
   let inputFile = ""
   if (input != null) {
-    inputFile = paths.join(filesPath.style(), pdf.tmpdir(), `mercury-gitplan-input-${transactionPlane.hex(random.bytes(8))}`)
+    inputFile = paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-gitplan-input-${transactionPlane.hex(random.bytes(8))}`)
     files.write(inputFile, input) catch {
       return { status: -1, stdout: "", message: `Command failed: ${shown}` }
     }
@@ -175,7 +175,7 @@ function chosenHunks(patch: RawFilePatch, ids: string[]): RawHunk[] {
 }
 
 function tempIndex(kind: string): string uses shell, random, files {
-  return paths.join(filesPath.style(), pdf.tmpdir(), `mercury-gitplan-${kind}-${transactionPlane.hex(random.bytes(8))}`)
+  return paths.join(filesPath.style(), filesPath.tmpdir(), `mercury-gitplan-${kind}-${transactionPlane.hex(random.bytes(8))}`)
 }
 
 function simulateHunkSequence(root: string, groups: gitGraphContracts.GitPlanGroup[], patches: Map<string, RawFilePatch>): string | null uses files, shell, random {

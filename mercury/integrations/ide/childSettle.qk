@@ -119,7 +119,7 @@ function scratchFolder(prefix: string): string uses files, shell, random {
     for (const b of random.bytes(6)) {
       tail += letters[b % letters.length]
     }
-    const dir = paths.join(filesPath.style(), pdf.tmpdir(), `${prefix}${tail}`)
+    const dir = paths.join(filesPath.style(), filesPath.tmpdir(), `${prefix}${tail}`)
     try {
       files.mkdir(dir)
       files.chmod(dir, 0o700)
