@@ -1,6 +1,26 @@
 type Devices = { keyboards: int[], pointers: int[], masters: int[] }
 type Watch = { extension: int, root: int, devices: Devices, control: int, alt: int, editing: bool, selection: int, utf8: int, property: int }
 
+type Exposure = { x: int, y: int, stripe: string }
+
+door function stripe(pane: window.X11, x: int, y: int): string uses shell fails system.Missing {
+  const destroy = windowX11.x("XDestroyImage")
+  const root = system.call(windowX11.x("XDefaultRootWindow"), "p>p", [pane.server])
+  const image = system.call(windowX11.x("XGetImage"), "pppppppp>p", [pane.server, root, x, y, 396, 1, 0xffffff, 2])
+  if (image == 0) return ""
+  const row = system.read(system.word(image + 16, 8), system.word(image + 44, 4))
+  system.call(destroy, "p>i", [image])
+  return row
+}
+
+function exposure(pane: window.X11, scene: pilotUi.Scene): Exposure | null uses shell fails system.Missing {
+  const x = Math.round(scene.x.value) + 22
+  const y = Math.round(scene.y.value) + 28
+  if (x < 0 || x + 396 > pane.display.width || y < 0 || y >= pane.display.height) return null
+  const row = stripe(pane, x, y)
+  return row.length == 0 ? null : { x, y, stripe: row }
+}
+
 door function xi(name: string): int uses shell fails system.Missing {
   return windowNative.symbol("libXi.so.6", name)
 }
