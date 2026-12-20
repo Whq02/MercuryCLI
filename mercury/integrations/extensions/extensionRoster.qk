@@ -215,6 +215,7 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
   }
   const style = filesPath.style()
   const projectDir = paths.join(style, paths.join(style, cwd, projectConfig.MERCURY_PROJECT_DIR), extensionPaths.PROJECT_EXTENSIONS_DIR)
+  let catalogues: Map<string, extensionSources.CatalogueRead> = new Map()
 
   for (const [id, record] of installed) {
     const label = extensionRecords.textOr(record, "label")
@@ -239,6 +240,30 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
     const previous = extensionRecords.sub(record, "previous")
     entry.previous = previous != null ? { version: extensionRecords.textOr(previous, "version"), path: extensionRecords.textOr(previous, "path") } : null
     entry.sourceRemoved = source == null
+    if (source != null) {
+      if (!catalogues.has(label)) {
+        catalogues.set(label, extensionSources.readSourceCatalogue(label, source))
+      }
+      const read = catalogues.get(label)
+      const catalogue = read?.catalogue
+      if (read != null && read.ok && catalogue != null) {
+        const compared = extensionSources.compareWithCatalogue(label, catalogue)
+        const update = compared.updates.find(u => u.id == id)
+        if (update != null) {
+          entry.availableVersion = update.to
+        }
+        if (compared.delisted.includes(id)) {
+          entry.noLongerOffered = true
+        }
+        if (extensionRecords.textOr(source, "kind") == "folder" && update == null && !entry.noLongerOffered) {
+          const listed = catalogue.extensions.find(e => e.name == entry.name)
+          const dir = listed != null ? extensionCatalogue.entryDirectory(read.root, listed) : null
+          if (dir != null && exists(dir) && extensionTree.hashTree(dir) != extensionRecords.textOr(record, "contentHash")) {
+            entry.changedOnDisk = true
+          }
+        }
+      }
+    }
     const pendingUpdate = extensionRecords.sub(record, "pendingUpdate")
     if (pendingUpdate != null) {
       entry.availableVersion = extensionRecords.textOr(pendingUpdate, "version")
