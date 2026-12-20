@@ -16,3 +16,15 @@ function archiveNameFor(target: string): string {
 function commandFileFor(target: string): string {
   return target.startsWith("windows-") ? "quicksilver.exe" : "quicksilver"
 }
+
+function todayTarget(target: string): string {
+  return target.endsWith("-x86-64") ? `${target.slice(0, target.length - 7)}-x64` : target
+}
+
+function releaseArchiveFor(target: string, version: string): string {
+  return `mercury-v${version}-${todayTarget(target)}${target.startsWith("windows-") ? ".zip" : ".tar.gz"}`
+}
+
+function launcherIn(target: string): string {
+  return target.startsWith("windows-") ? "mercury/mercury.exe" : "mercury/mercury"
+}

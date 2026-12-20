@@ -59,7 +59,7 @@ function deploy(): int uses files, shell, clock, random, screen {
       files.symlink(LINK, r.shimPath)
       created = true
     }
-    const result = installLayout.installPayload(r, same ? "" : source, name, digest, null, false, update.quietProgress)
+    const result = installLayout.installPayload(r, same ? "" : source, name, digest, null, false, update.quietProgress, null)
     if (result.state == "failed") {
       screen.error(`${result.stage}: ${result.note}`)
       return 1

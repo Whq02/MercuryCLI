@@ -79,7 +79,8 @@ function verifyInstalledVersion(dir: string): SignatureVerdict uses files {
   if (fault != "") {
     return { state: "tampered", note: fault }
   }
-  const verdict = artifactSigning.verifyArchiveSignature(json.stringify(signing), releaseTarget.archiveNameFor(target), actual, signingTrust.trustedSigningKeys())
+  const archive = wirecore.at(manifest, "archive")
+  const verdict = archive == null ? artifactSigning.verifyArchiveSignature(json.stringify(signing), releaseTarget.archiveNameFor(target), actual, signingTrust.trustedSigningKeys()) : artifactSigning.verifyArchiveSignature(json.stringify(signing), wirecore.text(archive, "name"), wirecore.text(archive, "sha256"), signingTrust.trustedSigningKeys())
   return match (verdict.state) {
     "signed" => { state: "signed", keyId: verdict.keyId, keyLabel: verdict.keyLabel, version, target },
     "unrecognized-key" => { state: "unrecognized-key", keyId: verdict.keyId },

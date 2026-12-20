@@ -20,6 +20,8 @@ const REPO_SLUG_OF_URL = regex.compile("github\\.com[/:]([^/]+)/([^/]+?)(?:\\.gi
 
 const CHECKSUM_MANIFEST_NAME = "SHA256SUMS"
 
+const ARCHIVE_SUMS = "SHA256SUMS.txt"
+
 const SIGNED_ARCHIVES_FIRST_VERSION = "1.1.1"
 
 function formatPrivateVersion(v: PrivateVersion): string {
@@ -28,7 +30,7 @@ function formatPrivateVersion(v: PrivateVersion): string {
 }
 
 function parsePrivateTag(tag: string): PrivateVersion | null {
-  return tag.startsWith("v") ? parsePrivateVersion(tag.slice(1)) : null
+  return tag.startsWith("v") ? null : parsePrivateVersion(tag)
 }
 
 function numberOf(text: string | null): int | null {
@@ -104,8 +106,8 @@ function releaseByItsTag(tag: string, downloadRoot: string): ByTag | null {
   if (version == null) {
     return null
   }
-  const archives = releaseTarget.RELEASE_TARGETS.map(target => releaseTarget.archiveNameFor(target))
-  const assetNames = archives.concat(archives.map(name => `${name}.sig`), [CHECKSUM_MANIFEST_NAME])
+  const archives = releaseTarget.RELEASE_TARGETS.map(target => releaseTarget.releaseArchiveFor(target, tag))
+  const assetNames = archives.concat(archives.map(name => `${name}.sig`), [ARCHIVE_SUMS])
   let assetUrls: Map<string, string> = new Map()
   for (const name of assetNames) {
     assetUrls.set(name, `${downloadRoot}/${tag}/${name}`)
@@ -138,14 +140,14 @@ function selectRelease(releases: ChannelRelease[], installed: PrivateVersion, ta
   if (!releaseTarget.isReleaseTarget(target)) {
     return { state: "unsupported-platform", note: platformNote(target) }
   }
-  const assetName = releaseTarget.archiveNameFor(target)
+  const assetName = releaseTarget.releaseArchiveFor(target, formatPrivateVersion(pick.version))
   if (!pick.release.assetNames.includes(assetName)) {
     return { state: "malformed-release", tag: pick.release.tagName, note: `release ${pick.release.tagName} has no ${assetName} asset for this platform` }
   }
-  if (!pick.release.assetNames.includes(CHECKSUM_MANIFEST_NAME)) {
-    return { state: "malformed-release", tag: pick.release.tagName, note: `release ${pick.release.tagName} has no ${CHECKSUM_MANIFEST_NAME} \u{2014} checksums must come from the same release` }
+  if (!pick.release.assetNames.includes(ARCHIVE_SUMS)) {
+    return { state: "malformed-release", tag: pick.release.tagName, note: `release ${pick.release.tagName} has no ${ARCHIVE_SUMS} \u{2014} checksums must come from the same release` }
   }
-  return { state: "update-available", tag: pick.release.tagName, version: pick.version, assetName, checksumName: CHECKSUM_MANIFEST_NAME, assetUrl: pick.release.assetUrls.get(assetName), checksumUrl: pick.release.assetUrls.get(CHECKSUM_MANIFEST_NAME), archiveSignature: archiveSignatureOf(pick.release, pick.version, `${assetName}.sig`) }
+  return { state: "update-available", tag: pick.release.tagName, version: pick.version, assetName, checksumName: ARCHIVE_SUMS, assetUrl: pick.release.assetUrls.get(assetName), checksumUrl: pick.release.assetUrls.get(ARCHIVE_SUMS), archiveSignature: archiveSignatureOf(pick.release, pick.version, `${assetName}.sig`) }
 }
 
 function archiveSignatureOf(release: ChannelRelease, version: PrivateVersion, name: string): ArchiveSignatureListing {

@@ -94,7 +94,7 @@ function installTransaction(roots: installLayout.LayoutRoots, command: string, p
   if (changed) {
     progress("staging", version)
   }
-  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, null, force, progress)
+  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, null, force, progress, null)
   if (installed.state == "failed") {
     const cmd = `${product.binaryName()} install`
     if (installed.stage == "staged-smoke") {
