@@ -366,6 +366,15 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     if (chat.readingRoot()) {
       continue
     }
+    const order = chat.ordered()
+    if (order != "") {
+      crewOrder(order)
+    }
+    const route = chat.routed()
+    if (route != "") {
+      wait = SurfaceRouter.overChat(route, clock.now()) ? 0 : -1
+      continue
+    }
     terminalQuerier.applyGroundReply()
     holdToTalk.tick(clock.now())
     useComposerVoice.useComposerVoiceReceipt(clock.now())
@@ -467,14 +476,6 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       chat.repaint(clock.now())
     }
     obligationsBridge.publishObligationsAttention(clock.now())
-    const order = chat.ordered()
-    if (order != "") {
-      crewOrder(order)
-    }
-    const route = chat.routed()
-    if (route != "") {
-      wait = SurfaceRouter.overChat(route, clock.now()) ? 0 : -1
-    }
     const url = chat.followed(clock.now())
     if (url != "" && shell.env("TERM_PROGRAM") != "vscode") {
       const fault = links.open(url)
