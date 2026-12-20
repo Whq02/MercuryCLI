@@ -46,6 +46,13 @@ type CommittedFill = {
 
 let latestFill: CommittedFill | null = null
 
+function extent(record: string): string uses files {
+  const stat = files.stat(record) catch {
+    return ""
+  }
+  return `${stat.device}:${stat.inode}:${stat.size}`
+}
+
 function measure(record: string, at: string, model: string, history: dialog.Turn[], kept: bool): CommittedFill {
   return { record, at, model, fill: contextTokenCount.contextFill(history, model, kept), hasResponse: history.some(turn => turn.role == "assistant") }
 }
@@ -56,17 +63,18 @@ door function committed(record: string, history: dialog.Turn[], through: int) us
     return
   }
   const turns = through == history.length ? history : history.slice(0, through)
-  latestFill = measure(record, transcriptsWriter.standing(record), prior.model, turns, true)
+  latestFill = measure(record, extent(record), prior.model, turns, true)
 }
 
 door function atRecord(record: string, model: string): CommittedFill uses files, clock {
-  const at = record == "" ? "" : transcriptsWriter.standing(record)
+  const at = record == "" ? "" : extent(record)
   const prior = latestFill
   if (prior != null && at != "" && prior.record == record && prior.at == at && prior.model == model) {
     return prior
   }
   const history: dialog.Turn[] = record == "" ? [] : transcriptReader.history(record)
   const reading = measure(record, at, model, history, false)
+  resumeSnapshot.released(record)
   latestFill = reading
   return reading
 }
