@@ -122,6 +122,9 @@ function prepare(mut s: chat.Screen, asked: int): Draw | null uses screen, clock
   s.zones = shown.zones
   s.pane = shown.pane
   s.popup = shown.popup
+  if (shown.popup == null) {
+    PopupGutter.rest()
+  }
   s.slot = shown.slot
   s.state.helm = helmFocus.publishHelmRows(s.state.helm, shown.helm)
   s.state.messages.scroll = shown.pane.scroll

@@ -19,14 +19,55 @@ function popupGeometry(host: PopupBounds, width: int, rows: int, preferredTop: i
   const wide = popupWidth(width, host.columns)
   const tall = max(0, min(rows, host.rows - 2 * POPUP_GUTTER))
   const left = host.left + (centred ? max(POPUP_GUTTER, (host.columns - wide) / 2) : POPUP_GUTTER)
-  return { left, top: popupTop(host, tall, preferredTop ?? host.top + (host.rows - tall + 1) / 2), width: wide, rows: tall }
+  const at = shift()
+  return { left: max(0, left + at.dx), top: max(0, popupTop(host, tall, preferredTop ?? host.top + (host.rows - tall + 1) / 2) + at.dy), width: wide, rows: tall }
+}
+
+type Shift = { dx: int, dy: int }
+
+type Drag = { on: bool, row: int, column: int, left: int, top: int, homeLeft: int, homeTop: int }
+
+const STILL: Drag = { on: false, row: 0, column: 0, left: 0, top: 0, homeLeft: 0, homeTop: 0 }
+
+let moved: Shift = { dx: 0, dy: 0 }
+let drag: Drag = STILL
+
+door function shift(): Shift {
+  return moved
+}
+
+door function rest() {
+  moved = { dx: 0, dy: 0 }
+  drag = STILL
+}
+
+door function dragged(key: keys.Key, popup: PopupGeometry | null, columns: int, rows: int): bool {
+  const m = key.mouse
+  if (m == null || popup == null) {
+    return false
+  }
+  if (m.action == "press" && m.button == "left" && m.row >= popup.top && m.row <= popup.top + 1 && m.column >= popup.left && m.column < popup.left + popup.width) {
+    drag = { on: true, row: m.row, column: m.column, left: popup.left, top: popup.top, homeLeft: popup.left - moved.dx, homeTop: popup.top - moved.dy }
+    return true
+  }
+  if (!drag.on) {
+    return false
+  }
+  if (m.action == "move" && m.button == "left") {
+    const left = max(0, min(columns - popup.width, drag.left + m.column - drag.column))
+    const top = max(0, min(rows - popup.rows, drag.top + m.row - drag.row))
+    moved = { dx: left - drag.homeLeft, dy: top - drag.homeTop }
+    return true
+  }
+  drag = STILL
+  return m.action == "release"
 }
 
 function popupCover(host: PopupBounds, popup: PopupGeometry, band: PopupBand | null): PopupGeometry | null {
   if (band == null || band.rows <= 0) {
     return null
   }
-  const coveredTop = popup.top - POPUP_GUTTER
+  const coveredTop = popup.top
   if (coveredTop < band.top || coveredTop >= band.top + band.rows) {
     return null
   }
@@ -51,17 +92,13 @@ function PopupGutter(under: string[], popup: string[], geometry: PopupGeometry):
   if (geometry.width < 2 || geometry.rows < 2) {
     return under
   }
-  const left = geometry.left - POPUP_GUTTER
-  const wide = geometry.width + 2 * POPUP_GUTTER
-  const blank = compositor.spaces(wide)
   let out = under
-  for (let i = -POPUP_GUTTER; i < min(popup.length, geometry.rows) + POPUP_GUTTER; i += 1) {
+  for (let i = 0; i < min(popup.length, geometry.rows); i += 1) {
     const at = geometry.top + i
     if (at < 0 || at >= out.length) {
       continue
     }
-    const inside = i < 0 || i >= min(popup.length, geometry.rows) ? blank : " " + compositor.fit(popup[i], geometry.width) + " "
-    out[at] = compositor.fit(out[at], left) + inside + wrap.drop(out[at], left + wide)
+    out[at] = compositor.fit(out[at], geometry.left) + compositor.fit(popup[i], geometry.width) + wrap.drop(out[at], geometry.left + geometry.width)
   }
   return out
 }
