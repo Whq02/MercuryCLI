@@ -21,16 +21,25 @@ door function remember() {
 const DBUS = "libdbus-1.so.3"
 const X11 = "libX11.so.6"
 const NO_APPLICATION = "the application answered no accessibility element (no such process, or it is not responding)"
-const GIO = "libgio-2.0.so.0"
-const SESSION_BUS = 2
+let absentSession = false
+let publicationDisplay = 0
 
-door function publishedBus(): bool uses shell fails system.Missing {
+door function busDisplay(): int uses shell fails system.Missing {
+  if (publicationDisplay != 0) {
+    return publicationDisplay
+  }
   const name = shell.env("AT_SPI_DISPLAY") ?? ""
   const path = name == "" ? 0 : macDesktop.cString(name)
   const display = system.call(winDesktop.fn(X11, "XOpenDisplay"), "p>p", [path])
   if (path != 0) {
     system.release(path)
   }
+  publicationDisplay = display
+  return display
+}
+
+door function publishedBus(): bool uses shell fails system.Missing {
+  const display = busDisplay()
   if (display == 0) {
     return false
   }
@@ -50,7 +59,6 @@ door function publishedBus(): bool uses shell fails system.Missing {
     }
     system.release(property)
   }
-  system.call(winDesktop.fn(X11, "XCloseDisplay"), "p>i", [display])
   return found
 }
 
@@ -58,17 +66,17 @@ door function busAvailable(): bool uses shell fails system.Missing {
   if ((shell.env("AT_SPI_BUS_ADDRESS") ?? "") != "" || publishedBus()) {
     return true
   }
-  if ((shell.env("DBUS_SESSION_BUS_ADDRESS") ?? "") == "") {
-    const lookup = winDesktop.fn(GIO, "g_dbus_address_get_for_bus_sync") catch { 0 }
-    if (lookup != 0) {
-      const address = system.call(lookup, "ppp>p", [SESSION_BUS, 0, 0])
-      if (address == 0) {
-        return false
-      }
-      free(address)
+  if (absentSession && (shell.env("DBUS_SESSION_BUS_ADDRESS") ?? "") == "" && (shell.env("XDG_RUNTIME_DIR") ?? "") == "" && (shell.env("DBUS_STARTER_ADDRESS") ?? "") == "") {
+    const name = macDesktop.cString("dbus-launch")
+    const program = system.call(winDesktop.fn(GLIB, "g_find_program_in_path"), "p>p", [name])
+    system.release(name)
+    if (program == 0) {
+      return false
     }
+    free(program)
   }
   const session = system.call(winDesktop.fn(DBUS, "dbus_bus_get_private"), "pp>p", [0, 0])
+  absentSession = session == 0
   if (session == 0) {
     return false
   }
@@ -80,6 +88,13 @@ door function busAvailable(): bool uses shell fails system.Missing {
   return available
 }
 
+door function closeBusDisplay() uses shell fails system.Missing {
+  if (publicationDisplay != 0) {
+    system.call(winDesktop.fn(X11, "XCloseDisplay"), "p>i", [publicationDisplay])
+    publicationDisplay = 0
+  }
+}
+
 door function initialize(): bool uses shell fails system.Missing {
   if (started()) {
     return true
@@ -87,6 +102,7 @@ door function initialize(): bool uses shell fails system.Missing {
   if (!busAvailable() || system.call(spi("init"), ">i", []) < 0) {
     return false
   }
+  closeBusDisplay()
   remember()
   return true
 }
