@@ -1445,13 +1445,34 @@ function matrixJoin(h: block, group: block, thread: int): int {
 }
 
 function borrow(h: block, size: number): int {
+  const bytes = size + 64
+  if (bytes < 64) {
+    return 0
+  }
+  if (bytes >= 1048576) {
+    const base = reserve(bytes)
+    if (base == 0) {
+      return 0
+    }
+    store(base, bytes)
+    return base + 64
+  }
   const make = symbol(h, -2, literal("calloc") + layout.TEXT)
-  return make == 0 ? 0 : rt_native.direct(h, make, 1, size, 0)
+  const base = make == 0 ? 0 : rt_native.direct(h, make, 1, bytes, 0)
+  if (base == 0) {
+    return 0
+  }
+  return base + 64
 }
 
 function repay(h: block, address: int): int {
+  const base = address - 64
+  const bytes = load(base)
+  if (bytes >= 1048576) {
+    return unreserve(base, bytes)
+  }
   const drop = symbol(h, -2, literal("free") + layout.TEXT)
-  return drop == 0 ? 0 : rt_native.direct(h, drop, address, 0, 0)
+  return drop == 0 ? 0 : rt_native.direct(h, drop, base, 0, 0)
 }
 
 function secret(h: block, op: int, dir: text, name: text, value: int): int {
