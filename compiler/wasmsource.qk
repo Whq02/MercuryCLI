@@ -195,20 +195,11 @@ function source(data: string, b: Binding): string {
   for (let t = 0; t < mod.shapes.length; t += 1) {
     text += dispatch(mod, b, t)
   }
-  text += exported(mod, b)
-  return text + straddling(b)
-}
-
-function straddling(b: Binding): string {
-  let text = `function straddle(mut s: ${b.state}, q: int, value: int, bytes: int) {\n`
-  text += "  const bits = 8 * bytes\n  const h = (q & 7) << 3\n  const n = h + bits - 64\n"
-  text += "  s.m.mem[q >> 3] = (s.m.mem[q >> 3] & ((1 << h) - 1)) | (value << h)\n"
-  text += "  s.m.mem[(q >> 3) + 1] = (s.m.mem[(q >> 3) + 1] & (((1 << n) - 1) ^ -1)) | ((value >> (bits - n)) & ((1 << n) - 1))\n"
-  return text + "}\n"
+  return text + exported(mod, b)
 }
 
 function signature(b: Binding, name: string, params: string[]): string {
-  let text = `function ${name}(mut s: ${b.state}`
+  let text = `function ${name}(mut mem: int[], mut s: ${b.state}`
   for (const p of params) {
     text += `, ${p}: int`
   }
@@ -223,19 +214,27 @@ function shapeOf(mod: Module, index: int): Shape {
 }
 
 function exported(mod: Module, b: Binding): string {
-  let text = `function call(mut s: ${b.state}, f: int, a: int[]): int uses ${b.doors} fails wasm.Trap {\n`
+  let arms = ""
   for (const index of mod.exports) {
     if (index >= mod.imports.length) {
       const shape = shapeOf(mod, index)
       const machine = index + b.functions
-      text += `  if (f == ${machine}) {\n    return f${index}(s`
+      arms += `  ${arms == "" ? "" : "} else "}if (f == ${machine}) {\n    r = f${index}(mem, s`
       for (let i = 0; i < shape.params.length; i += 1) {
-        text += `, a[${i}]`
+        arms += `, a[${i}]`
       }
-      text += `)\n  }\n`
+      arms += `)\n`
     }
   }
-  return text + `  fail wasm.Trap { reason: "a call of a function the module does not export" }\n}\n\n`
+  const refused = `fail wasm.Trap { reason: "a call of a function the module does not export" }`
+  let text = `function call(mut s: ${b.state}, f: int, a: int[]): int uses ${b.doors} fails wasm.Trap {\n`
+  if (arms == "") {
+    text += `  ${refused}\n}\n\n`
+  } else {
+    text += `  let mem = s.m.mem\n  s.m.mem = []\n  let r = 0\n${arms}  } else {\n    s.m.mem = mem\n    ${refused}\n  }\n  s.m.mem = mem\n  return r\n}\n\n`
+  }
+  text += `function host(mut mem: int[], mut s: ${b.state}, id: int, a: int[]): int uses ${b.doors} fails wasm.Trap {\n  s.m.mem = mem\n  mem = []\n  const r = ${b.host}(s, id, a)\n  mem = s.m.mem\n  s.m.mem = []\n  return r\n}\n\n`
+  return text + `function grown(mut mem: int[], mut s: ${b.state}, pages: int): int {\n  s.m.mem = mem\n  mem = []\n  const r = wasm.grow(s.m, pages)\n  mem = s.m.mem\n  s.m.mem = []\n  return r\n}\n\n`
 }
 
 function dispatch(mod: Module, b: Binding, t: int): string {
@@ -273,7 +272,7 @@ function split(mod: Module, b: Binding, sorted: int[], from: int, to: int, args:
     let text = ""
     for (let k = from; k < to; k += 1) {
       const machine = sorted[k] + b.functions
-      const call = callee(mod, b, sorted[k], args)
+      const call = callee(mod, sorted[k], args)
       text += `${pad}if (f == ${machine}) {\n${pad}  return ${call}\n${pad}}\n`
     }
     return text
@@ -283,12 +282,12 @@ function split(mod: Module, b: Binding, sorted: int[], from: int, to: int, args:
   return `${pad}if (f < ${machine}) {\n` + split(mod, b, sorted, from, middle, args, pad + "  ") + `${pad}} else {\n` + split(mod, b, sorted, middle, to, args, pad + "  ") + `${pad}}\n`
 }
 
-function callee(mod: Module, b: Binding, index: int, args: string): string {
+function callee(mod: Module, index: int, args: string): string {
   if (index < mod.imports.length) {
     const listed = args.length > 2 ? args.slice(2, args.length) : ""
-    return `${b.host}(s, ${index}, [${listed}])`
+    return `host(mem, s, ${index}, [${listed}])`
   }
-  return `f${index}(s${args})`
+  return `f${index}(mem, s${args})`
 }
 
 function same(a: Shape, b: Shape): bool {
@@ -690,20 +689,9 @@ function load(mut g: Gen, mut c: Cursor, bytes: int, extend: int, word32: bool) 
   unsigned(c)
   const offset = unsigned(c)
   const base = pop(g)
-  const q = "q"
   const value = slot(g.stack.length)
   keep(g, value, -1)
-  assign(g, q, offset == 0 ? base : `${base} + ${offset}`, false)
-  const shift = `((${q} & 7) << 3)`
-  if (bytes == 1) {
-    assign(g, value, `(s.m.mem[${q} >> 3] >> ${shift}) & 255`, false)
-  } else if (bytes == 8) {
-    assign(g, value, `(${q} & 7) == 0 ? s.m.mem[${q} >> 3] : wasm.read(s.m.mem, ${q}, 8)`, false)
-  } else {
-    const mask = bytes == 2 ? "65535" : WORD
-    const room = 8 - bytes
-    assign(g, value, `(${q} & 7) <= ${room} ? (s.m.mem[${q} >> 3] >> ${shift}) & ${mask} : wasm.read(s.m.mem, ${q}, ${bytes})`, false)
-  }
+  assign(g, value, `wasm.read(mem, ${offset == 0 ? base : `${base} + ${offset}`}, ${bytes})`, false)
   if (extend > 0) {
     const width = 64 - extend
     const turned = word32 ? `((${value} << ${width}) >> ${width}) & ${WORD}` : `(${value} << ${width}) >> ${width}`
@@ -715,33 +703,9 @@ function load(mut g: Gen, mut c: Cursor, bytes: int, extend: int, word32: bool) 
 function store(mut g: Gen, mut c: Cursor, bytes: int) {
   unsigned(c)
   const offset = unsigned(c)
-  settle(g, g.stack.length - 1)
   const value = pop(g)
   const base = pop(g)
-  assign(g, "q", offset == 0 ? base : `${base} + ${offset}`, false)
-  if (bytes == 8) {
-    line(g, "if ((q & 7) == 0) {")
-    line(g, `  s.m.mem[q >> 3] = ${value}`)
-    line(g, "} else {")
-    line(g, `  straddle(s, q, ${value}, 8)`)
-    line(g, "}")
-    return
-  }
-  const mask = bytes == 1 ? "255" : bytes == 2 ? "65535" : WORD
-  if (bytes > 1) {
-    const room = 8 - bytes
-    line(g, `if ((q & 7) <= ${room}) {`)
-    g.depth += 1
-  }
-  assign(g, "h", "(q & 7) << 3", false)
-  assign(g, "w", `(s.m.mem[q >> 3] & ((${mask} << h) ^ -1)) | ((${value} & ${mask}) << h)`, false)
-  line(g, "s.m.mem[q >> 3] = w")
-  if (bytes > 1) {
-    g.depth -= 1
-    line(g, "} else {")
-    line(g, `  straddle(s, q, ${value}, ${bytes})`)
-    line(g, "}")
-  }
+  line(g, `wasm.poke(mem, ${offset == 0 ? base : `${base} + ${offset}`}, ${bytes}, ${value})`)
 }
 
 function args(mut g: Gen, count: int): string {
@@ -920,14 +884,14 @@ function step(mut g: Gen, mut c: Cursor) {
     const index = unsigned(c)
     const shape = shapeOf(g.mod, index)
     const list = args(g, shape.params.length)
-    invoke(g, callee(g.mod, g.b, index, list), shape.results.length)
+    invoke(g, callee(g.mod, index, list), shape.results.length)
   } else if (op == 17) {
     const t = unsigned(c)
     byte(c)
     const shape = g.mod.shapes[t]
     const which = pop(g)
     const list = args(g, shape.params.length)
-    invoke(g, `d${t}(s, s.m.table[${which}]${list})`, shape.results.length)
+    invoke(g, `d${t}(mem, s, s.m.table[${which}]${list})`, shape.results.length)
   } else if (op == 26) {
     pop(g)
   } else if (op == 27 || op == 28) {
@@ -973,7 +937,7 @@ function step(mut g: Gen, mut c: Cursor) {
   } else if (op == 64) {
     byte(c)
     const pages = pop(g)
-    effect(g, `wasm.grow(s.m, ${pages})`, true)
+    effect(g, `grown(mem, s, ${pages})`, true)
   } else if (op == 65) {
     push(g, number(signed(c, 32)), "", "")
   } else if (op == 66) {
@@ -1027,13 +991,13 @@ function prefixed(mut g: Gen, mut c: Cursor) {
     const count = pop(g)
     const from = pop(g)
     const to = pop(g)
-    line(g, `wasm.copy(s.m, ${to}, ${from}, ${count})`)
+    line(g, `wasm.moved(mem, ${to}, ${from}, ${count})`)
   } else if (sub == 11) {
     byte(c)
     const count = pop(g)
     const value = pop(g)
     const to = pop(g)
-    line(g, `wasm.fill(s.m, ${to}, ${value}, ${count})`)
+    line(g, `wasm.spread(mem, ${to}, ${value}, ${count})`)
   } else {
     g.error = `an instruction this translation does not read: 0xfc ${sub}`
   }

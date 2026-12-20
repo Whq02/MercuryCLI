@@ -65,6 +65,10 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
     s.cells.push(x64.cell(x64.IMM, 0))
     return true
   }
+  if ((text == "wasm.read" && n == 3 || text == "wasm.poke" && n == 4) && count >= n && sized(s.cells[count - n + 2])) {
+    memory(a, s, n == 4, text)
+    return true
+  }
   const byte = text == "rt_search.code"
   const spot = text == "rt_list.spot"
   const lone = text == "rt_share.unique"
@@ -125,6 +129,60 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
   s.slows.push(slow)
   x64.mark(a, s, slow + 1)
   return true
+}
+
+function sized(c: x64.Cell): bool {
+  return c.kind == x64.IMM && (c.n == 1 || c.n == 2 || c.n == 4 || c.n == 8)
+}
+
+function memory(mut a: schema.Code, mut s: x64.Stack, store: bool, text: string) {
+  const n = store ? 4 : 3
+  x64.flush(a, s, s.cells.length - n)
+  const args = s.cells
+  s.cells = []
+  const size = args[2].n
+  const slow = assembly.fresh(a, 2)
+  const where = x64.own(a, s, args[0])
+  const i = x64.own(a, s, args[1])
+  const v = store ? x64.own(a, s, args[3]) : -1
+  const p = store ? x64.fresh(a, s) : where
+  const t = x64.fresh(a, s)
+  if (store) {
+    x64.move(a, 0x18b, p, where, 0)
+    x64.move(a, 0x183, 7, p, layout.SHARED)
+    x64.out(a, 0x100)
+    x64.branch(a, s, 5, slow)
+  }
+  x64.move(a, 0x18d, t, i, size - 1)
+  x64.pair(a, 0x1c1, 5, t)
+  x64.imm(a, 3, 1)
+  x64.move(a, 0x13b, t, p, layout.LENGTH)
+  x64.branch(a, s, 3, slow)
+  x64.pair(a, 0x185, i, i)
+  x64.branch(a, s, 8, slow)
+  x64.move(a, 0x18b, p, p, layout.DATA)
+  const r = store ? v : p
+  if (store && size == 2) {
+    a.stage.push(0x66)
+  }
+  a.stage.push((size == 8 ? 0x48 : 0x40) | ((r >> 3) << 2) | ((i >> 3) << 1) | (p >> 3))
+  x64.out(a, store ? (size == 1 ? 0x188 : 0x189) : size == 1 ? 0x1b60f : size == 2 ? 0x1b70f : 0x18b)
+  a.stage.push(0x44 | ((r & 7) << 3))
+  a.stage.push(((i & 7) << 3) | (p & 7))
+  a.stage.push(0)
+  x64.release(s, x64.cell(x64.REG, t))
+  s.stubs.push(key(text, store ? [x64.cell(x64.REG, where), x64.cell(x64.REG, i), args[2], x64.cell(x64.REG, v)] : [x64.cell(x64.REG, where), x64.cell(x64.REG, i), args[2]]))
+  s.slows.push(slow)
+  x64.mark(a, s, slow + 1)
+  x64.release(s, x64.cell(x64.REG, i))
+  if (store) {
+    x64.release(s, x64.cell(x64.REG, where))
+    x64.release(s, x64.cell(x64.REG, p))
+    x64.release(s, x64.cell(x64.REG, v))
+    s.cells.push(x64.cell(x64.IMM, 0))
+  } else {
+    s.cells.push(x64.cell(x64.REG, p))
+  }
 }
 
 function key(name: string, cells: x64.Cell[]): string {
