@@ -59,18 +59,18 @@ function editableSourceOf(source: permissions.PermissionRuleSource): settingSour
   }
 }
 
-function deletePermissionRuleFromSettings(rule: permissions.PermissionRule): bool uses files, shell, clock, random, screen {
+function deletePermissionRuleFromSettings(rule: permissions.PermissionRule): string | null uses files, shell, clock, random, screen {
   const source = editableSourceOf(rule.source)
   if (source == null) {
-    return false
+    return "Rules from read-only settings cannot be deleted."
   }
   const guardrails = settings.getSettingsForSource(source).guardrails
   if (guardrails == null || guardrails.kind != "map") {
-    return false
+    return "the rule is no longer in the settings file"
   }
   const existing = guardrails.map.get(rule.ruleBehavior)
   if (existing == null || existing.kind != "list") {
-    return false
+    return "the rule is no longer in the settings file"
   }
   const target = ruleReason.ruleSpelling(permissionRuleParser.permissionRuleValueFromString(ruleReason.ruleSpelling(rule.ruleValue)))
   let updated: json.Value[] = []
@@ -81,7 +81,7 @@ function deletePermissionRuleFromSettings(rule: permissions.PermissionRule): boo
     updated.push(entry)
   }
   if (updated.length == existing.list.length) {
-    return false
+    return "the rule is no longer in the settings file"
   }
   let nextGuardrails = guardrails.map
   nextGuardrails.set(rule.ruleBehavior, { kind: "list", list: updated })
@@ -89,8 +89,7 @@ function deletePermissionRuleFromSettings(rule: permissions.PermissionRule): boo
   patch.set("guardrails", { kind: "map", map: nextGuardrails })
   const error = settings.updateSettingsForSource(source, patch)
   if (error != "") {
-    debugLog.logForDebugging(error, "error")
-    return false
+    return error.startsWith("Invalid JSON in ") ? "a settings file is not valid JSON" : error
   }
-  return true
+  return null
 }

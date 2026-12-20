@@ -206,7 +206,7 @@ function deleted(s: State, failure: string): State {
   }
   const adj = behaviorAdjective(sub.rule.ruleBehavior)
   const said = style.paint(spelling(sub.rule), { ...style.plain(), bold: true })
-  const closed = { ...s, sub: null, headerFocused: true, changeLog: [...s.changeLog, failure == "" ? `Deleted ${adj} rule ${said}` : `Could not delete ${adj} rule ${said}: ${failure}`] }
+  const closed = { ...s, sub: null, headerFocused: true, changeLog: [...s.changeLog, failure == "" ? `Deleted ${adj} rule ${said}` : `the ${sub.rule.ruleBehavior} rule for ${sub.rule.ruleValue.toolName} could not be deleted: ${failure}`] }
   return { ...closed, list: listFor(closed, sub.nextFocus == "" ? null : sub.nextFocus) }
 }
 

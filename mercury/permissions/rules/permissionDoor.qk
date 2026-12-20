@@ -107,7 +107,8 @@ function deletePermissionRule(rule: permissions.PermissionRule, initialContext: 
   }
   const next = permissionUpdate.applyPermissionUpdate(initialContext, { type: "removeRules", rules: [rule.ruleValue], behavior: rule.ruleBehavior, destination: rule.source }, "permission-answer")
   if (policy == "disk") {
-    permissionsLoader.deletePermissionRuleFromSettings(rule)
+    const problem = permissionsLoader.deletePermissionRuleFromSettings(rule)
+    if (problem != null) fail LockedRule { message: problem }
   }
   setToolPermissionContext(next)
   return next
