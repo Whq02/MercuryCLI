@@ -415,6 +415,7 @@ door function open(m: tensor.Model): Active | null uses files, shell fails tenso
   }
   const input: computePlan.Plan = { calls, constants: plan.constants, bytes: plan.bytes, capacity: plan.capacity }
   const core = computePlan.compile(input, source(m, false), source(m, true))
+  tensor.settle(m)
   if (core == null) { return null }
   return { file: m.file, core, logits: plan.logits, caches: plan.caches, cross: plan.cross }
 }

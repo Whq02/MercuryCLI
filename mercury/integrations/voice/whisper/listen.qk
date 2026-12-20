@@ -124,7 +124,7 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
       screen.error(e.reason)
       return 1
     }
-    tensor.settle(model, args[0])
+    tensor.settle(model)
   }
   for (;;) {
     const start = clock.now()
@@ -142,7 +142,7 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
     }
     if (files.system() == "macos") {
       tensor.shed()
-      tensor.settle(model, args[0])
+      tensor.settle(model)
     }
     if (!framed) { break }
   }

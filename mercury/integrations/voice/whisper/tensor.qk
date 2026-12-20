@@ -15,7 +15,7 @@ door function accepts(path: string): bool uses files, shell {
 
 failure ModelFault { reason: string }
 type Tensor = { data: int, rows: int, cols: int, raw: int, kind: int }
-type Model = { file: int, size: int, tensors: Map<string, Tensor>, vocabulary: string[], filters: int, dim: int, heads: int, layers: int, frames: int, text: int, classes: int, eot: int, sot: int, firstTime: int }
+type Model = { file: int, path: string, size: int, tensors: Map<string, Tensor>, vocabulary: string[], filters: int, dim: int, heads: int, layers: int, frames: int, text: int, classes: int, eot: int, sot: int, firstTime: int }
 
 let expanded: Map<int, int> = new Map()
 
@@ -40,14 +40,14 @@ door function shed() uses shell {
   expanded = new Map()
 }
 
-door function settle(model: Model, path: string) uses files, shell {
+door function settle(model: Model) uses files, shell {
   if (files.system() != "macos") { return }
   const lib = system.open("/usr/lib/libSystem.B.dylib") catch (e: system.Missing) { return }
   const opening = system.find(lib, "open") catch (e: system.Missing) { return }
   const mapping = system.find(lib, "mmap") catch (e: system.Missing) { return }
   const closing = system.find(lib, "close") catch (e: system.Missing) { return }
-  const name = system.memory(path.length + 1)
-  system.write(name, path + "\x00")
+  const name = system.memory(model.path.length + 1)
+  system.write(name, model.path + "\x00")
   const fd = system.call(opening, "pp>p", [name, 0]) & 4294967295
   system.release(name)
   if (fd >= 2147483648) { return }
@@ -55,7 +55,7 @@ door function settle(model: Model, path: string) uses files, shell {
   system.call(closing, "p>p", [fd])
 }
 
-door function read(ptr: int, size: int): Model uses shell fails ModelFault {
+door function read(path: string, ptr: int, size: int): Model uses shell fails ModelFault {
   if (size < 56 || system.word(ptr, 4) != 1734831468 || system.word(ptr + 44, 4) % 1000 != 9) {
     fail ModelFault { reason: "expected a q5_1 whisper model" }
   }
@@ -116,7 +116,7 @@ door function read(ptr: int, size: int): Model uses shell fails ModelFault {
     fail e
   }
   const sot = classes == 51865 ? 50258 : 50257
-  return { file: ptr, size, tensors, vocabulary, filters: ptr + 56, dim, heads, layers, frames, text, classes, eot: sot - 1, sot, firstTime: classes - frames - 1 }
+  return { file: ptr, path, size, tensors, vocabulary, filters: ptr + 56, dim, heads, layers, frames, text, classes, eot: sot - 1, sot, firstTime: classes - frames - 1 }
 }
 
 door function load(path: string): Model uses files, shell fails ModelFault {
@@ -124,7 +124,7 @@ door function load(path: string): Model uses files, shell fails ModelFault {
   const size = info.size
   const ptr = system.mapFile(path, size)
   if (ptr == 0) { fail ModelFault { reason: `could not map ${path}` } }
-  return read(ptr, size) catch (e: ModelFault) {
+  return read(path, ptr, size) catch (e: ModelFault) {
     system.unmap(ptr, size)
     fail e
   }
