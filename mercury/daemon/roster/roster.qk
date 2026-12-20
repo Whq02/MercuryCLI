@@ -600,7 +600,7 @@ door function expectExit(short: string, expected: bool): bool {
   return true
 }
 
-door function replyOpen(short: string, now: int): ReplyOpen {
+door function replyOpen(short: string, now: int, opening: bool): ReplyOpen {
   const h = handles.get(short)
   if (h == null) {
     return { kind: "no", reason: "the runner is not on the roster" }
@@ -620,7 +620,7 @@ door function replyOpen(short: string, now: int): ReplyOpen {
     return { kind: "no", reason: "the runner is not connected" }
   }
   const edgesBefore = ll.turnEdges
-  const opensTurn = ll.turnActive != true
+  const opensTurn = opening && ll.turnActive != true
   if (opensTurn) {
     ll.turnActive = true
     ll.turnStartedAt = now
@@ -943,20 +943,37 @@ function registerLongLived(short: string, spec: headlessRun.RunnerChildSpec): ro
   return rosterSpawn.registerLongLived(short, spec)
 }
 
+function rowText(row: json.Value): string {
+  const content = wirecore.at(row, "content")
+  if (content != null && content.kind == "string") {
+    return content.string
+  }
+  let texts: string[] = []
+  if (content != null && content.kind == "list") {
+    for (const block of content.list) {
+      if (wirecore.text(block, "type") == "text") {
+        texts.push(wirecore.text(block, "text"))
+      }
+    }
+  }
+  return texts.join("\n")
+}
+
 function reply(short: string, row: json.Value, policy: "bounded" | "confirm-written"): runnerConnection.QueueAck uses files, shell, screen, network, clock, random, secrets {
-  const open = replyOpen(short, clock.now())
+  const command = wirecore.text(row, "type") == "prompt" && !commands.lineSendsModelRequest(rowText(row))
+  const open = replyOpen(short, clock.now(), !command)
   if (open.kind == "no") {
     return { accepted: false, reason: open.reason, pending: false }
   }
   const worker = rosterSpawn.concourse(short)
-  if (worker) {
+  if (worker && !command) {
     concourseMarks.markDeliveryBehind(short)
   }
   const ack = runnerConnection.deliver(short, row, policy == "confirm-written")
   if (ack.pending) {
     return ack
   }
-  if (finishDelivery(short, open.generation, open.edgesBefore, open.opensTurn, ack.accepted, wirecore.text(row, "type") == "prompt", clock.now()) && worker) {
+  if (finishDelivery(short, open.generation, open.edgesBefore, open.opensTurn, ack.accepted, wirecore.text(row, "type") == "prompt" && !command, clock.now()) && worker) {
     concourseMarks.markConcourseWorkerTurnSettled(short)
   }
   return ack

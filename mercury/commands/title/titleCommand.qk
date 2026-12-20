@@ -27,9 +27,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
       return processSlashCommand.closed("title", args, utilityModel.AGY_NAME_WORDS, "system", false, chatting)
     }
     const history = transcriptReader.history(chatting.kept.record)
-    chat.working("", clock.now())
     const generated = sessionTitle.generateSessionTitle(sessionTitle.extractConversationText(history), null)
-    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
     if (generated == null) {
       return processSlashCommand.closed("title", args, NO_CONVERSATION, "system", false, chatting)
     }

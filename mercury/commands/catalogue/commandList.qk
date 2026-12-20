@@ -1,10 +1,10 @@
 const COMMANDS: commands.Command[] = [
   { type: "local-jsx", name: "caching", aliases: [], description: "Prompt caching \u{2014} every family's truth", argumentHint: "", immediate: false, isHidden: false },
   { type: "local", name: "clear", aliases: ["reset", "new"], description: "Start fresh \u{2014} drop this conversation and reclaim its context", argumentHint: "", immediate: false, isHidden: false, seat: "screen" },
-  { type: "local", name: "compact", aliases: [], description: "Compact the conversation \u{2014} /compact [instructions for summarization]", argumentHint: "[instructions for summarization]", immediate: false, isHidden: false, scope: "agent", runsHeadless: true },
+  { type: "local", name: "compact", aliases: [], description: "Compact the conversation \u{2014} /compact [instructions for summarization]", argumentHint: "[instructions for summarization]", immediate: false, isHidden: false, scope: "agent", runsHeadless: true, sendsPrompt: true },
   { type: "local-jsx", name: "crewmates", aliases: [], description: "Crew \u{2014} the session's crewmates live", argumentHint: "", immediate: false, isHidden: false, needsConcourse: true },
   { type: "local", name: "config", aliases: ["settings"], description: "Open the config popup", argumentHint: "", immediate: false, isHidden: false, seat: "screen" },
-  { type: "local", name: "handoff", aliases: [], description: "Write a note for the next session and start it fresh", argumentHint: "", immediate: false, isHidden: false, seat: "screen", runsHeadless: true },
+  { type: "local", name: "handoff", aliases: [], description: "Write a note for the next session and start it fresh", argumentHint: "", immediate: false, isHidden: false, seat: "screen", runsHeadless: true, sendsPrompt: true },
   { type: "local-jsx", name: "copy", aliases: [], description: "Copy the last reply to the clipboard, whole (/copy 2 the one before, /copy code the last code block)", argumentHint: "[N | code]", immediate: false, isHidden: false },
   { type: "local-jsx", name: "context", aliases: [], description: "Chart the context window \u{2014} a colored cell map of what fills it", argumentHint: "", immediate: false, isHidden: false, scope: "agent", runsHeadless: true },
   { type: "local-jsx", name: "effort", aliases: [], description: "Pick the model's reasoning effort \u{2014} applies now and is saved as your default for new sessions", argumentHint: "[low|medium|high|xhigh|max|auto]", immediate: false, isHidden: false, scope: "agent" },

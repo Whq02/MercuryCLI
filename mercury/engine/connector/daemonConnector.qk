@@ -1259,6 +1259,9 @@ door function sendBegun(id: string, draftKey: string, named: string | null, prep
   sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, prepared, sentAtMs, meta), seat.facts.busy)
   seat.sends = sendsPart842
   let send: daemonShared.SeatSend = { clientMessageId: provisionalId, draftKey, text: prepared.text, sentAtMs, state: "pending", mode }
+  if (!meta && !commands.lineSendsModelRequest(operatorInput.line(prepared))) {
+    send.command = true
+  }
   if (!meta) {
     send.source = { text: input.text, mode, pastedContents: pastes }
   }

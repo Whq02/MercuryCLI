@@ -238,7 +238,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       chat.repaint(clock.now())
       continue
     }
-    if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive())) {
+    if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive()) && (input == null || commands.lineSendsModelRequest(operatorInput.line(input)))) {
       useAgentNeedsYou.turnBegan()
       const wasBusy = chat.readAppState(state => state.busy)
       chat.began(input, clock.now())
