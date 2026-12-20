@@ -78,20 +78,20 @@ function activateGeminiSource(kind: string): compatRoadLogin.Stored uses files, 
   return { ok: true, stored: true, receipt: `Gemini: ${named} is now the active source \u{2014} ${geminiSourceRides(kind)}.${otherSourceTail(kind)}` }
 }
 
-door function storedGeminiKey(): string | null uses secrets {
+door function storedGeminiKey(): string | null uses secrets, files, shell {
   try {
-    return secrets.get("gemini")
+    return secureStorage.get("gemini")
   } catch (e: secrets.Exposed | secrets.Denied) {
     return null
   }
 }
 
-door function restoreGeminiKey(previousKey: string | null) uses secrets {
+door function restoreGeminiKey(previousKey: string | null) uses secrets, files, shell {
   try {
     if (previousKey != null) {
-      secrets.set("gemini", previousKey ?? "")
+      secureStorage.set("gemini", previousKey ?? "")
     } else {
-      secrets.remove("gemini")
+      secureStorage.remove("gemini")
     }
   } catch (e: secrets.Exposed | secrets.Denied) {
   }

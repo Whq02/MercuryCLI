@@ -35,17 +35,17 @@ function secretName(id: string): string {
   return `sign-in-${id}`
 }
 
-door function keptText(id: string): string | null uses secrets {
+door function keptText(id: string): string | null uses secrets, files, shell {
   try {
-    return secrets.get(secretName(id))
+    return secureStorage.get(secretName(id))
   } catch {
     return null
   }
 }
 
-door function keep(id: string, text: string): string uses secrets {
+door function keep(id: string, text: string): string uses secrets, files, shell {
   try {
-    secrets.set(secretName(id), text)
+    secureStorage.set(secretName(id), text)
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
   } catch (e: secrets.Denied) {
@@ -54,10 +54,10 @@ door function keep(id: string, text: string): string uses secrets {
   return ""
 }
 
-door function dropKept(id: string): bool uses secrets {
+door function dropKept(id: string): bool uses secrets, files, shell {
   try {
-    const had = secrets.get(secretName(id)) != null
-    secrets.remove(secretName(id))
+    const had = secureStorage.get(secretName(id)) != null
+    secureStorage.remove(secretName(id))
     return had
   } catch {
     return false

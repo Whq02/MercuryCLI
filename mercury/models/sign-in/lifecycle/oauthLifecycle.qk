@@ -68,7 +68,7 @@ door function envToken(): string | null uses secrets {
 
 door function subscribed(): bool uses files, shell, secrets {
   try {
-    return (secrets.env("ANTHROPIC_API_KEY") == null || !credentialsAuth.environmentApiKeyHonoured()) && (envToken() != null || secrets.get(ACCESS) != null) && !(preferred() && secrets.get("anthropic") != null)
+    return (secrets.env("ANTHROPIC_API_KEY") == null || !credentialsAuth.environmentApiKeyHonoured()) && (envToken() != null || secureStorage.get(ACCESS) != null) && !(preferred() && secureStorage.get("anthropic") != null)
   } catch {
     return false
   }
@@ -79,7 +79,7 @@ door function signInExpired(now: int): bool uses secrets, files, shell {
     if (!subscribed() || envToken() != null) {
       return false
     }
-    const refresh = secrets.get(REFRESH)
+    const refresh = secureStorage.get(REFRESH)
     if (refresh == "" || (refresh != null && refreshDead)) {
       return true
     }
@@ -133,9 +133,9 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   if (!storable(tokens)) {
     return false
   }
-  secrets.set(ACCESS, tokens.accessToken)
-  secrets.set(REFRESH, tokens.refreshToken)
-  secrets.remove(SHARED)
+  secureStorage.set(ACCESS, tokens.accessToken)
+  secureStorage.set(REFRESH, tokens.refreshToken)
+  secureStorage.remove(SHARED)
   noteGrant(tokens)
   expiresAt = tokens.expiresAt
   refreshedAt = 0
@@ -143,13 +143,13 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   return true
 }
 
-door function takenOver(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets fails secrets.Exposed | secrets.Denied {
+door function takenOver(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
   if (!storable(tokens)) {
     return false
   }
-  secrets.set(ACCESS, tokens.accessToken)
-  secrets.set(REFRESH, tokens.refreshToken)
-  secrets.set(SHARED, tokens.refreshToken)
+  secureStorage.set(ACCESS, tokens.accessToken)
+  secureStorage.set(REFRESH, tokens.refreshToken)
+  secureStorage.set(SHARED, tokens.refreshToken)
   expiresAt = tokens.expiresAt
   refreshedAt = 0
   account = tokens.accountUuid
@@ -158,7 +158,7 @@ door function takenOver(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets
 
 door function forget() uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN, SCOPES, SHARED]) {
-    secrets.remove(name)
+    secureStorage.remove(name)
   }
   globalConfig.updateGlobalConfig(config => {
     let next = config
@@ -172,13 +172,13 @@ door function forget() uses files, shell, clock, secrets fails secrets.Exposed |
   account = ""
 }
 
-door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
   const stated = envToken()
   if (stated != null) {
     return stated
   }
   try {
-    const token = secrets.get(ACCESS)
+    const token = secureStorage.get(ACCESS)
     if (token == null) {
       fail modelaccess.Unsigned { why: `Sign in to your Claude subscription with ${product.binaryName()} auth login anthropic.` }
     }
@@ -198,7 +198,7 @@ function grantedScopes(): string[] uses files, shell, secrets {
   return held != null && held.kind == "string" && held.string != "" ? held.string.split(" ") : []
 }
 
-function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+function signed(): Map<string, string> uses secrets, files, shell fails modelaccess.Unsigned {
   let headers: Map<string, string> = new Map()
   headers.set("authorization", `Bearer ${accessToken()}`)
   return headers
@@ -215,11 +215,11 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
   }
   const path = paths.join(filesPath.style(), home, ".claude-refresh.lock")
   try {
-    const token = secrets.get(REFRESH)
+    const token = secureStorage.get(REFRESH)
     if (token == null || token == "") {
       return "No Claude subscription refresh token is saved."
     }
-    const access = secrets.get(ACCESS)
+    const access = secureStorage.get(ACCESS)
     let attempt = 0
     while (true) {
       try {
@@ -233,7 +233,7 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
         }
         attempt += 1
         clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
-        if (secrets.get(REFRESH) != token || secrets.get(ACCESS) != access) {
+        if (secureStorage.get(REFRESH) != token || secureStorage.get(ACCESS) != access) {
           return ""
         }
       }
@@ -272,10 +272,10 @@ door function refreshUnderLock(token: string, access: string | null, now: int): 
     return ""
   }
   try {
-    if (secrets.get(REFRESH) != token || secrets.get(ACCESS) != access) {
+    if (secureStorage.get(REFRESH) != token || secureStorage.get(ACCESS) != access) {
       return ""
     }
-    const seen = secrets.get(SHARED)
+    const seen = secureStorage.get(SHARED)
     const home = seen == null ? null : theirStore.home()
     return home == null || seen == null ? exchanged(token, access, now) : shared(home, seen, token, access, now)
   } catch (e: secrets.Exposed) {
@@ -303,7 +303,7 @@ door function shared(home: string, seen: string, token: string, access: string |
   try {
     const record = theirStore.read(home)
     if (record == null || theirStore.pairOf(record) == null || strangers(home)) {
-      secrets.remove(SHARED)
+      secureStorage.remove(SHARED)
       return exchanged(token, access, now)
     }
     let mine = token
@@ -322,9 +322,9 @@ door function shared(home: string, seen: string, token: string, access: string |
     if (refused != "") {
       return refused
     }
-    const fresh = secrets.get(REFRESH) ?? ""
-    if (theirStore.write(home, record, theirStore.withPair(record, { accessToken: secrets.get(ACCESS) ?? "", refreshToken: fresh, expiresAt: expiry() }))) {
-      secrets.set(SHARED, fresh)
+    const fresh = secureStorage.get(REFRESH) ?? ""
+    if (theirStore.write(home, record, theirStore.withPair(record, { accessToken: secureStorage.get(ACCESS) ?? "", refreshToken: fresh, expiresAt: expiry() }))) {
+      secureStorage.set(SHARED, fresh)
     }
     return ""
   } finally {
@@ -346,16 +346,16 @@ function newer(record: theirStore.Record | null, home: string, seen: string, tok
   return theirs
 }
 
-door function follow(theirs: theirStore.Pair) uses secrets fails secrets.Exposed | secrets.Denied {
-  secrets.set(ACCESS, theirs.accessToken)
-  secrets.set(REFRESH, theirs.refreshToken)
-  secrets.set(SHARED, theirs.refreshToken)
+door function follow(theirs: theirStore.Pair) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
+  secureStorage.set(ACCESS, theirs.accessToken)
+  secureStorage.set(REFRESH, theirs.refreshToken)
+  secureStorage.set(SHARED, theirs.refreshToken)
 }
 
 door function exchanged(token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets {
   try {
     const refreshed = oauthRefresh.refreshOAuthToken(token, [], storedPlan())
-    if (secrets.get(REFRESH) != token || secrets.get(ACCESS) != access) {
+    if (secureStorage.get(REFRESH) != token || secureStorage.get(ACCESS) != access) {
       return ""
     }
     const data = refreshed.exchanged
@@ -374,10 +374,10 @@ door function exchanged(token: string, access: string | null, now: int): string 
     if (granted != "") {
       keep(SCOPES_FIELD, { kind: "string", string: granted })
     }
-    secrets.set(ACCESS, data.access_token)
+    secureStorage.set(ACCESS, data.access_token)
     const rotated = data.refresh_token
     if (rotated != null && rotated != "") {
-      secrets.set(REFRESH, rotated)
+      secureStorage.set(REFRESH, rotated)
     }
     landed(now + data.expires_in * 1000, now)
     return ""

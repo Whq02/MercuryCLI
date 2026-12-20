@@ -56,8 +56,8 @@ function optionEnvName(key: string): string {
   return `${OPTION_ENV_PREFIX}${out.toUpperCase()}`
 }
 
-door function storedExtensionSecrets(id: string): Map<string, json.Value> uses secrets {
-  const stored = secrets.get(EXTENSION_SECRETS) catch {
+door function storedExtensionSecrets(id: string): Map<string, json.Value> uses secrets, files, shell {
+  const stored = secureStorage.get(EXTENSION_SECRETS) catch {
     return new Map()
   }
   if (stored == null) {
@@ -113,8 +113,8 @@ function optionEnv(values: Map<string, json.Value>): Map<string, string> {
   return env
 }
 
-door function forgetExtensionSecrets(id: string) uses secrets {
-  const stored = secrets.get(EXTENSION_SECRETS) catch {
+door function forgetExtensionSecrets(id: string) uses secrets, files, shell {
+  const stored = secureStorage.get(EXTENSION_SECRETS) catch {
     return
   }
   if (stored == null) {
@@ -134,9 +134,9 @@ door function forgetExtensionSecrets(id: string) uses secrets {
   }
   try {
     if (rest.size == 0) {
-      secrets.remove(EXTENSION_SECRETS)
+      secureStorage.remove(EXTENSION_SECRETS)
     } else {
-      secrets.set(EXTENSION_SECRETS, json.stringify({ kind: "map", map: rest }))
+      secureStorage.set(EXTENSION_SECRETS, json.stringify({ kind: "map", map: rest }))
     }
   } catch (e: secrets.Exposed | secrets.Denied) {
   }
@@ -202,10 +202,10 @@ function saveOptionValues(id: string, schema: Map<string, json.Value>, values: M
   return ""
 }
 
-door function keepExtensionSecrets(id: string, sensitive: Map<string, json.Value>): bool uses secrets {
+door function keepExtensionSecrets(id: string, sensitive: Map<string, json.Value>): bool uses secrets, files, shell {
   let blob: Map<string, json.Value> = new Map()
   try {
-    const stored = secrets.get(EXTENSION_SECRETS)
+    const stored = secureStorage.get(EXTENSION_SECRETS)
     if (stored != null) {
       const parsed = json.parse(stored)
       if (parsed != null && parsed.kind == "map") {
@@ -224,7 +224,7 @@ door function keepExtensionSecrets(id: string, sensitive: Map<string, json.Value
   }
   blob.set(id, { kind: "map", map: mine })
   try {
-    secrets.set(EXTENSION_SECRETS, json.stringify({ kind: "map", map: blob }))
+    secureStorage.set(EXTENSION_SECRETS, json.stringify({ kind: "map", map: blob }))
     return true
   } catch {
     return false

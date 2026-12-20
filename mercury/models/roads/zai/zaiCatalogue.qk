@@ -19,35 +19,35 @@ door function remember(next: ZaiApiPlan) {
   learned = next
 }
 
-door function storedZaiKeyPlan(): string uses secrets {
+door function storedZaiKeyPlan(): string uses secrets, files, shell {
   try {
-    return secrets.get("zai") != null && secrets.marked(ZAI_KEY_PLAN_SECRET) ? "coding" : ""
+    return secureStorage.get("zai") != null && secureStorage.marked(ZAI_KEY_PLAN_SECRET) ? "coding" : ""
   } catch {
     return ""
   }
 }
 
-door function keepStoredZaiKeyPlan(plan: ZaiApiPlan) uses secrets {
+door function keepStoredZaiKeyPlan(plan: ZaiApiPlan) uses secrets, files, shell {
   try {
     if (plan == "coding") {
       secrets.mark(ZAI_KEY_PLAN_SECRET)
-    } else if (secrets.marked(ZAI_KEY_PLAN_SECRET)) {
-      secrets.remove(ZAI_KEY_PLAN_SECRET)
+    } else if (secureStorage.marked(ZAI_KEY_PLAN_SECRET)) {
+      secureStorage.remove(ZAI_KEY_PLAN_SECRET)
     }
   } catch {
     return
   }
 }
 
-door function storedKeyOnly(): bool uses secrets {
+door function storedKeyOnly(): bool uses secrets, files, shell {
   try {
-    return (secrets.env("ZAI_API_KEY") ?? "").trim() == "" && (secrets.get("zai") ?? "").trim() != ""
+    return (secrets.env("ZAI_API_KEY") ?? "").trim() == "" && (secureStorage.get("zai") ?? "").trim() != ""
   } catch {
     return false
   }
 }
 
-function zaiPlan(): Plan uses shell, secrets {
+function zaiPlan(): Plan uses shell, secrets, files {
   const word = (shell.env(ZAI_KEY_PLAN_ENV) ?? "").trim().toLowerCase()
   const unknown = word == "" || word == "general" || word == "coding" ? "" : `${ZAI_KEY_PLAN_ENV}=${word} is not a plan Mercury knows \u{2014} coding (a GLM Coding Plan key) or general; unset it and the plan is read from the key's own models list`
   if (storedKeyOnly()) {

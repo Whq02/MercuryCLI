@@ -31,18 +31,18 @@ const STORED_NOTES: Map<string, string> = {
   "mistral-admin-key": "stored Mistral Admin API key cleared; the inference key stays"
 }
 
-door function storedRefreshToken(): string | null uses secrets {
+door function storedRefreshToken(): string | null uses secrets, files, shell {
   try {
-    const stored = secrets.get(oauthLifecycle.REFRESH)
+    const stored = secureStorage.get(oauthLifecycle.REFRESH)
     return stored == null || stored == "" ? null : stored
   } catch {
     return null
   }
 }
 
-door function heldLogin(): bool uses secrets {
+door function heldLogin(): bool uses secrets, files, shell {
   try {
-    return secrets.get(oauthLifecycle.ACCESS) != null
+    return secureStorage.get(oauthLifecycle.ACCESS) != null
   } catch {
     return false
   }
@@ -59,12 +59,12 @@ door function forgetClaudeLogin(): string | null uses files, shell, clock, secre
   }
 }
 
-door function openaiKeySource(): string | null uses secrets {
+door function openaiKeySource(): string | null uses secrets, files, shell {
   try {
     if ((secrets.env("OPENAI_API_KEY") ?? "").trim() != "") {
       return "env"
     }
-    return secrets.get("openai") != null ? "stored" : null
+    return secureStorage.get("openai") != null ? "stored" : null
   } catch {
     return null
   }

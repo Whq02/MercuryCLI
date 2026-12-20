@@ -112,25 +112,25 @@ function googleUserinfoBase(): string uses shell {
   return pinned
 }
 
-door function pairOf(access: string, refresh: string): Pair | null uses secrets {
+door function pairOf(access: string, refresh: string): Pair | null uses secrets, files, shell {
   try {
-    const token = secrets.get(access)
+    const token = secureStorage.get(access)
     if (token == null) {
       return null
     }
-    return { access: token, refresh: secrets.get(refresh) ?? "" }
+    return { access: token, refresh: secureStorage.get(refresh) ?? "" }
   } catch (e: secrets.Exposed | secrets.Denied) {
     return null
   }
 }
 
-door function keepPair(access: string, refresh: string, tokens: Tokens): string uses secrets {
+door function keepPair(access: string, refresh: string, tokens: Tokens): string uses secrets, files, shell {
   try {
-    secrets.set(access, tokens.accessToken)
+    secureStorage.set(access, tokens.accessToken)
     if (tokens.refreshToken != "") {
-      secrets.set(refresh, tokens.refreshToken)
-    } else if (secrets.marked(refresh)) {
-      secrets.remove(refresh)
+      secureStorage.set(refresh, tokens.refreshToken)
+    } else if (secureStorage.marked(refresh)) {
+      secureStorage.remove(refresh)
     }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
@@ -196,31 +196,31 @@ function takenOver(text: string): bool uses files, shell, secrets {
   return writeAuthFile(file) == ""
 }
 
-door function dropSecrets(names: string[]) uses secrets {
+door function dropSecrets(names: string[]) uses secrets, files, shell {
   try {
     for (const name of names) {
-      if (secrets.marked(name)) {
-        secrets.remove(name)
+      if (secureStorage.marked(name)) {
+        secureStorage.remove(name)
       }
     }
   } catch (e: secrets.Exposed | secrets.Denied) {
   }
 }
 
-door function storedClientSecret(): string uses secrets {
+door function storedClientSecret(): string uses secrets, files, shell {
   try {
-    return secrets.get(CLIENT_SECRET) ?? ""
+    return secureStorage.get(CLIENT_SECRET) ?? ""
   } catch (e: secrets.Exposed | secrets.Denied) {
     return ""
   }
 }
 
-door function keepClientSecret(secret: string): string uses secrets {
+door function keepClientSecret(secret: string): string uses secrets, files, shell {
   try {
     if (secret != "") {
-      secrets.set(CLIENT_SECRET, secret)
-    } else if (secrets.marked(CLIENT_SECRET)) {
-      secrets.remove(CLIENT_SECRET)
+      secureStorage.set(CLIENT_SECRET, secret)
+    } else if (secureStorage.marked(CLIENT_SECRET)) {
+      secureStorage.remove(CLIENT_SECRET)
     }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"

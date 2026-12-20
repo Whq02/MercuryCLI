@@ -56,7 +56,7 @@ function sessionHome(): string uses files, shell {
 door function storedLoginLive(dir: string): LoginLive uses files, shell, secrets {
   if (paths.normalize(filesPath.style(), dir) == sessionHome()) {
     try {
-      return { authed: secrets.get(oauthLifecycle.ACCESS) != null }
+      return { authed: secureStorage.get(oauthLifecycle.ACCESS) != null }
     } catch (e: secrets.Exposed) {
       return { authed: false, unreadError: "the sign-in store is not private" }
     } catch (e: secrets.Denied) {

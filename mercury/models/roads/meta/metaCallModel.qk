@@ -25,7 +25,7 @@ function hostedSearch(request: dialog.Request, plan: toolEconomy.ToolPlan): bool
   return plan.tools.some(tool => tool.deferred == true) && !plan.tools.some(tool => tool.name == "tool_search")
 }
 
-function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {
+function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets, files, shell {
   let models: compatRoadCatalogue.Live[] = []
   if (snapshot != null) {
     models = snapshot.models

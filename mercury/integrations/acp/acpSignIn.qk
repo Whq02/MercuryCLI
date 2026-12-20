@@ -50,13 +50,13 @@ function acpAuthMethodIds(facts: AcpClientAuthFacts): string[] {
 
 const STORED_SIGN_INS = ["anthropic", "openai", "openrouter", "gemini", "moonshot-global", "moonshot-kimi-ai", "moonshot-kimi-com", "huggingface"]
 
-door function storedSignIn(): bool uses secrets {
+door function storedSignIn(): bool uses secrets, files, shell {
   try {
-    if (secrets.get(oauthLifecycle.REFRESH) != null || secrets.get(openaiAccounts.REFRESH) != null) {
+    if (secureStorage.get(oauthLifecycle.REFRESH) != null || secureStorage.get(openaiAccounts.REFRESH) != null) {
       return true
     }
     for (const name of STORED_SIGN_INS) {
-      if (secrets.get(name) != null) {
+      if (secureStorage.get(name) != null) {
         return true
       }
     }

@@ -166,7 +166,7 @@ function openaiFact(name: string): ModelListFact {
   return { family: "openai", name, source: account.label, typed, list: cachedListSource(list) }
 }
 
-function zaiFact(name: string, presences: providerUsage.FamilyPresence[]): ModelListFact uses shell, secrets {
+function zaiFact(name: string, presences: providerUsage.FamilyPresence[]): ModelListFact uses shell, secrets, files {
   const typed = glmPins.GLM_STATIC_FLOOR_IDS
   const presence = presences.find(each => each.id == "zai")
   if (presence == null || !presence.credentialed) {

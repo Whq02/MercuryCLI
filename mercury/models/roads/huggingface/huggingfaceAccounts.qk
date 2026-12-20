@@ -113,29 +113,29 @@ function huggingfaceOauthIdentity(): HuggingfaceIdentity | null uses files, shel
   return readAuthFile().identity
 }
 
-door function row(): Row uses secrets {
+door function row(): Row uses secrets, files, shell {
   try {
-    const held = secrets.get(ACCESS) != null
-    return { env: (secrets.env("HF_TOKEN") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, expired: held && secrets.marked(DEAD) }
+    const held = secureStorage.get(ACCESS) != null
+    return { env: (secrets.env("HF_TOKEN") ?? "").trim() != "", held, refreshable: held && secureStorage.get(REFRESH) != null, expired: held && secureStorage.marked(DEAD) }
   } catch {
     return { env: false, held: false, refreshable: false, expired: false }
   }
 }
 
-door function signInFingerprint(): string uses secrets {
+door function signInFingerprint(): string uses secrets, files, shell {
   try {
-    return credentialIdentity.credentialFingerprint(secrets.get(REFRESH) ?? secrets.get(ACCESS))
+    return credentialIdentity.credentialFingerprint(secureStorage.get(REFRESH) ?? secureStorage.get(ACCESS))
   } catch {
     return "none"
   }
 }
 
-function connected(): bool uses secrets {
+function connected(): bool uses secrets, files, shell {
   const stored = row()
   return stored.held && !stored.expired
 }
 
-function subscribed(): bool uses secrets {
+function subscribed(): bool uses secrets, files, shell {
   const stored = row()
   return stored.held && !stored.expired && !stored.env
 }
@@ -147,14 +147,14 @@ door function writeHuggingfaceTokens(tokens: HuggingfaceStoredTokens, identity: 
 
 door function keep(tokens: HuggingfaceStoredTokens, identity: HuggingfaceIdentity | null, signedNow: bool, now: int): string uses files, shell, secrets {
   try {
-    secrets.set(ACCESS, tokens.accessToken)
+    secureStorage.set(ACCESS, tokens.accessToken)
     if (tokens.refreshToken != "") {
-      secrets.set(REFRESH, tokens.refreshToken)
-    } else if (secrets.marked(REFRESH)) {
-      secrets.remove(REFRESH)
+      secureStorage.set(REFRESH, tokens.refreshToken)
+    } else if (secureStorage.marked(REFRESH)) {
+      secureStorage.remove(REFRESH)
     }
-    if (secrets.marked(DEAD)) {
-      secrets.remove(DEAD)
+    if (secureStorage.marked(DEAD)) {
+      secureStorage.remove(DEAD)
     }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
@@ -225,8 +225,8 @@ function takenOver(text: string, now: int): bool uses files, shell, secrets {
 
 door function disconnectHuggingfaceOauth() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, DEAD]) {
-    if (secrets.marked(name)) {
-      secrets.remove(name)
+    if (secureStorage.marked(name)) {
+      secureStorage.remove(name)
     }
   }
   const kept = readAuthFile()
@@ -234,9 +234,9 @@ door function disconnectHuggingfaceOauth() uses files, shell, secrets fails secr
   refreshedAt = 0
 }
 
-door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
   try {
-    const token = secrets.get(ACCESS)
+    const token = secureStorage.get(ACCESS)
     if (token == null) {
       fail modelaccess.Unsigned { why: "Hugging Face sign-in expired \u{2014} /logins reconnects Hugging Face" }
     }
@@ -248,7 +248,7 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   }
 }
 
-function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+function signed(): Map<string, string> uses secrets, files, shell fails modelaccess.Unsigned {
   let headers: Map<string, string> = new Map()
   headers.set("authorization", `Bearer ${accessToken()}`)
   return headers
@@ -359,11 +359,11 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     return ""
   }
   try {
-    const old = secrets.get(REFRESH)
+    const old = secureStorage.get(REFRESH)
     const file = readAuthFile()
     if (old == null) {
       const expires = file.accessTokenExpiresAtMs
-      if (secrets.get(ACCESS) != null && expires != null && expires <= now) {
+      if (secureStorage.get(ACCESS) != null && expires != null && expires <= now) {
         secrets.mark(DEAD)
       }
       return "Hugging Face sign-in expired \u{2014} /logins reconnects Hugging Face"
@@ -379,7 +379,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     const tokens = tokensFromBody(posted.body, now)
     if (posted.status != 200 || tokens == null) {
       if (posted.status == 400 || posted.status == 401) {
-        secrets.remove(REFRESH)
+        secureStorage.remove(REFRESH)
         secrets.mark(DEAD)
       }
       return `Hugging Face answered the sign-in refresh with HTTP ${posted.status}`

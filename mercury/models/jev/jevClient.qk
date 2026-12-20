@@ -266,7 +266,7 @@ door function jevSystemOne(state: Map<string, string>, questions: Question[], ro
   } else {
     key = (secrets.env(jevKey.JEV_KEY_ENV) ?? "").trim()
     if (key == "") {
-      key = secrets.get("typesafe") ?? ""
+      key = secureStorage.get("typesafe") ?? ""
     }
   }
   const scrub = (text: string) => key.length >= 8 ? text.split(key).join("<key>") : text

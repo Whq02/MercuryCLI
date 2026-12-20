@@ -105,7 +105,7 @@ function audio(way: Road, body: string, shape: string): string fails tools.Refus
   return data
 }
 
-door function speak(target: route.Target, text: string, path: string): string uses files, network, clock, secrets fails tools.Refused {
+door function speak(target: route.Target, text: string, path: string): string uses files, network, clock, secrets, shell fails tools.Refused {
   if (path == "") {
     fail tools.Refused { why: "Use /speak PATH to save the last reply as speech in the project." }
   }

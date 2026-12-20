@@ -1,8 +1,8 @@
 const OPENAI_EXPIRED_NOTE = "sign-in expired \u{2014} /logins openai signs in again"
 
-door function subscriptionExpired(): bool uses secrets {
+door function subscriptionExpired(): bool uses secrets, files, shell {
   try {
-    return secrets.get(openaiAccounts.ACCESS) != null && secrets.get(openaiAccounts.REFRESH) == null
+    return secureStorage.get(openaiAccounts.ACCESS) != null && secureStorage.get(openaiAccounts.REFRESH) == null
   } catch {
     return false
   }

@@ -2,8 +2,8 @@ const DONE = "Logged out of all your accounts."
 
 const SHUTDOWN_DELAY_MS = 200
 
-door function heldRefreshToken(): string | null uses secrets {
-  return secrets.get(oauthLifecycle.REFRESH) catch {
+door function heldRefreshToken(): string | null uses secrets, files, shell {
+  return secureStorage.get(oauthLifecycle.REFRESH) catch {
     return null
   }
 }
@@ -24,8 +24,8 @@ door function signOutEveryEngineCredential(): string[] uses files, shell, clock,
   }
   for (const row of route.logins()) {
     try {
-      if (secrets.get(row[0]) != null) {
-        secrets.remove(row[0])
+      if (secureStorage.get(row[0]) != null) {
+        secureStorage.remove(row[0])
       }
     } catch {
       refused.push(`Could not sign out: the saved ${modelaccess.loginName(row[0])} sign-in could not be removed`)

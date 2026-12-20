@@ -143,7 +143,7 @@ function decodeMetaSubsUsage(raw: json.Value): MetaSubsUsageRecord | null {
   return window == null && weekly == null ? null : { window, weekly }
 }
 
-door function row(): Row uses secrets {
+door function row(): Row uses secrets, files, shell {
   try {
     let env = ""
     for (const name of META_ENV_KEYS) {
@@ -151,38 +151,38 @@ door function row(): Row uses secrets {
         env = name
       }
     }
-    return { env, held: secrets.get(MUSE_KEY) != null && secrets.get(MUSE_ACCESS) != null, saved: secrets.get("meta") != null, keyPreferred: secrets.marked(PREFERS_KEY) }
+    return { env, held: secureStorage.get(MUSE_KEY) != null && secureStorage.get(MUSE_ACCESS) != null, saved: secureStorage.get("meta") != null, keyPreferred: secureStorage.marked(PREFERS_KEY) }
   } catch {
     return { env: "", held: false, saved: false, keyPreferred: false }
   }
 }
 
-function connected(): bool uses secrets {
+function connected(): bool uses secrets, files, shell {
   return row().held
 }
 
-function wins(): bool uses secrets {
+function wins(): bool uses secrets, files, shell {
   const stored = row()
   return stored.held && !(stored.keyPreferred && (stored.env != "" || stored.saved))
 }
 
-function museRemedy(): compatChatCallModel.Remedy | null uses secrets {
+function museRemedy(): compatChatCallModel.Remedy | null uses secrets, files, shell {
   return wins() ? { auth: MUSE_AUTH_REMEDY, billing: MUSE_BILLING_REMEDY } : null
 }
 
-door function museKey(): string | null uses secrets {
+door function museKey(): string | null uses secrets, files, shell {
   try {
-    const key = secrets.get(MUSE_KEY)
-    if (key == null || secrets.get(MUSE_ACCESS) == null) {
+    const key = secureStorage.get(MUSE_KEY)
+    if (key == null || secureStorage.get(MUSE_ACCESS) == null) {
       return null
     }
-    if (secrets.marked(PREFERS_KEY)) {
+    if (secureStorage.marked(PREFERS_KEY)) {
       for (const name of META_ENV_KEYS) {
         if ((secrets.env(name) ?? "").trim() != "") {
           return null
         }
       }
-      if (secrets.get("meta") != null) {
+      if (secureStorage.get("meta") != null) {
         return null
       }
     }
@@ -192,17 +192,17 @@ door function museKey(): string | null uses secrets {
   }
 }
 
-door function museAccessToken(): string | null uses secrets {
+door function museAccessToken(): string | null uses secrets, files, shell {
   try {
-    return secrets.get(MUSE_ACCESS)
+    return secureStorage.get(MUSE_ACCESS)
   } catch {
     return null
   }
 }
 
-door function museFingerprint(): string uses secrets {
+door function museFingerprint(): string uses secrets, files, shell {
   try {
-    return credentialIdentity.credentialFingerprint(secrets.get(MUSE_ACCESS))
+    return credentialIdentity.credentialFingerprint(secureStorage.get(MUSE_ACCESS))
   } catch {
     return "none"
   }
@@ -215,10 +215,10 @@ function metaMuseCodeFacts(): MetaMuseCodeFacts | null uses files, shell, secret
 door function writeMetaMuseCodeGrant(accessToken: string | null, apiKey: string | null, facts: MetaMuseCodeFacts): string uses files, shell, secrets {
   try {
     if (accessToken != null) {
-      secrets.set(MUSE_ACCESS, accessToken)
+      secureStorage.set(MUSE_ACCESS, accessToken)
     }
     if (apiKey != null) {
-      secrets.set(MUSE_KEY, apiKey)
+      secureStorage.set(MUSE_KEY, apiKey)
     }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
@@ -230,19 +230,19 @@ door function writeMetaMuseCodeGrant(accessToken: string | null, apiKey: string 
 
 door function disconnectMetaMuseCode() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [MUSE_KEY, MUSE_ACCESS]) {
-    if (secrets.marked(name)) {
-      secrets.remove(name)
+    if (secureStorage.marked(name)) {
+      secureStorage.remove(name)
     }
   }
   writeAuthFile({ version: 1 })
 }
 
-door function writePreferredMetaSource(kind: "muse-code" | "api-key"): string uses secrets {
+door function writePreferredMetaSource(kind: "muse-code" | "api-key"): string uses secrets, files, shell {
   try {
     if (kind == "api-key") {
       secrets.mark(PREFERS_KEY)
-    } else if (secrets.marked(PREFERS_KEY)) {
-      secrets.remove(PREFERS_KEY)
+    } else if (secureStorage.marked(PREFERS_KEY)) {
+      secureStorage.remove(PREFERS_KEY)
     }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"

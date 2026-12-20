@@ -30,7 +30,7 @@ function minimaxPlanRemainsUrl(): string uses shell {
   return `${base}/token_plan/remains`
 }
 
-function activeIdentity(): string uses secrets {
+function activeIdentity(): string uses secrets, files, shell {
   return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("minimax")?.key)
 }
 
@@ -66,7 +66,7 @@ door function lastAttempt(): int {
   return lastAttemptAtMs
 }
 
-function minimaxObservedPlanUsage(): MinimaxPlanObservation uses secrets {
+function minimaxObservedPlanUsage(): MinimaxPlanObservation uses secrets, files, shell {
   return held(activeIdentity())
 }
 
@@ -206,7 +206,7 @@ function minimaxPlanWindowLine(window: MinimaxPlanWindow, zone: localtime.Zone):
   return `${window.model} ${window.name} ${Math.round(window.usedPercent)}%${limited}${reset}`
 }
 
-function refreshMinimaxPlanUsage(force: bool): MinimaxPlanObservation uses shell, network, clock, secrets {
+function refreshMinimaxPlanUsage(force: bool): MinimaxPlanObservation uses shell, network, clock, secrets, files {
   const now = clock.now()
   const seen = minimaxObservedPlanUsage()
   const usage = seen.usage

@@ -248,7 +248,7 @@ function qwenBoundConsole(): string | null uses files, shell, clock, random, scr
   return qwenConsoleOfBase(qwenBoundBase())
 }
 
-function qwenSettledBase(): string | null uses shell, secrets {
+function qwenSettledBase(): string | null uses shell, secrets, files {
   const override = qwenBaseOverride()
   if (override != null) {
     return override

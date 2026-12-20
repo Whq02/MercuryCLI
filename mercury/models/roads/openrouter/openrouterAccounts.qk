@@ -64,17 +64,17 @@ function writeAuthFile(file: OpenrouterAuthFile): bool uses files, shell {
   return true
 }
 
-door function mintedSecret(): string | null uses secrets {
+door function mintedSecret(): string | null uses secrets, files, shell {
   try {
-    return secrets.get(MINTED)
+    return secureStorage.get(MINTED)
   } catch {
     return null
   }
 }
 
-door function mintedExpired(): bool uses secrets {
+door function mintedExpired(): bool uses secrets, files, shell {
   try {
-    return secrets.marked(MINTED_EXPIRED)
+    return secureStorage.marked(MINTED_EXPIRED)
   } catch {
     return false
   }
@@ -98,11 +98,11 @@ function readMintedOpenrouterKey(): MintedKey | null uses files, shell, secrets 
   return { key, facts: readAuthFile().minted ?? { mintedAtMs: 0 } }
 }
 
-door function keepMinted(key: string): string uses secrets {
+door function keepMinted(key: string): string uses secrets, files, shell {
   try {
-    secrets.set(MINTED, key)
-    if (secrets.marked(MINTED_EXPIRED)) {
-      secrets.remove(MINTED_EXPIRED)
+    secureStorage.set(MINTED, key)
+    if (secureStorage.marked(MINTED_EXPIRED)) {
+      secureStorage.remove(MINTED_EXPIRED)
     }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
@@ -120,10 +120,10 @@ function writeMintedOpenrouterKey(key: string, now: int): string uses files, she
   return writeAuthFile({ version: 1, minted: { mintedAtMs: now, label: OPENROUTER_KEY_LABEL }, refused: null }) ? "" : "the OpenRouter auth file could not be written"
 }
 
-door function dropMinted() uses secrets fails secrets.Exposed | secrets.Denied {
+door function dropMinted() uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
   for (const name of [MINTED, MINTED_EXPIRED]) {
-    if (secrets.marked(name)) {
-      secrets.remove(name)
+    if (secureStorage.marked(name)) {
+      secureStorage.remove(name)
     }
   }
 }
@@ -213,9 +213,9 @@ door function envKey(): string | null uses secrets {
   return stated == "" ? null : stated
 }
 
-door function storedKey(): string | null uses secrets {
+door function storedKey(): string | null uses secrets, files, shell {
   try {
-    const stated = (secrets.get("openrouter") ?? "").trim()
+    const stated = (secureStorage.get("openrouter") ?? "").trim()
     return stated == "" ? null : stated
   } catch {
     return null

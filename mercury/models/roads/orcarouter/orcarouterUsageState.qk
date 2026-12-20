@@ -77,7 +77,7 @@ function usd(amount: float): string {
   return `USD ${amount.toFixed(2)}`
 }
 
-function orcarouterUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets {
+function orcarouterUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets, files {
   const resolved = compatRoadAccounts.resolveApiKey("orcarouter")
   if (resolved == null) {
     return { provider: "orcarouter", sourceKind: "none", label: "OrcaRouter usage", identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: "not connected \u{2014} /logins orcarouter adds a key" }

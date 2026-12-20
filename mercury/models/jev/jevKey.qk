@@ -2,20 +2,20 @@ const JEV_KEY_ENV = "TYPESAFE_API_KEY"
 
 type JevKeyPresence = { present: bool, source: "env" | "stored" | "oauth" | "" }
 
-door function jevKeyPresence(road: jevContract.JevRoad): JevKeyPresence uses secrets {
+door function jevKeyPresence(road: jevContract.JevRoad): JevKeyPresence uses secrets, files, shell {
   if (road == "openrouter") {
     if ((secrets.env("OPENROUTER_API_KEY") ?? "").trim() != "") {
       return { present: true, source: "env" }
     }
-    return secrets.get("openrouter") != null ? { present: true, source: "stored" } : { present: false, source: "" }
+    return secureStorage.get("openrouter") != null ? { present: true, source: "stored" } : { present: false, source: "" }
   }
   if ((secrets.env(JEV_KEY_ENV) ?? "").trim() != "") {
     return { present: true, source: "env" }
   }
-  return secrets.get("typesafe") != null ? { present: true, source: "stored" } : { present: false, source: "" }
+  return secureStorage.get("typesafe") != null ? { present: true, source: "stored" } : { present: false, source: "" }
 }
 
-function jevKeyRead(road: jevContract.JevRoad): JevKeyPresence uses secrets {
+function jevKeyRead(road: jevContract.JevRoad): JevKeyPresence uses secrets, files, shell {
   return jevKeyPresence(road) catch {
     return { present: false, source: "" }
   }
@@ -25,11 +25,11 @@ door function jevKeyFromEnv(): bool uses secrets {
   return (secrets.env(JEV_KEY_ENV) ?? "").trim() != ""
 }
 
-door function storeJevApiKey(key: string | null) uses secrets {
+door function storeJevApiKey(key: string | null) uses secrets, files, shell {
   if (key == null) {
-    secrets.remove("typesafe")
+    secureStorage.remove("typesafe")
   } else {
-    secrets.set("typesafe", key)
+    secureStorage.set("typesafe", key)
   }
   jevLedger.noteJevKeyChanged("official")
 }

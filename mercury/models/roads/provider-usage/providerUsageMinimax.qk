@@ -26,7 +26,7 @@ function minimaxPlanWindowViews(observation: minimaxUsageState.MinimaxPlanObserv
   return views
 }
 
-function minimaxUsageView(): providerUsage.ActiveSourceUsage uses secrets {
+function minimaxUsageView(): providerUsage.ActiveSourceUsage uses secrets, files, shell {
   if (!compatRoadAccounts.keyed("minimax")) {
     return providerUsageShared.unconnected("minimax", "MiniMax usage")
   }
@@ -50,7 +50,7 @@ function minimaxUsageView(): providerUsage.ActiveSourceUsage uses secrets {
   }
 }
 
-door function minimaxSeen(_headers: Map<string, string>, status: int, _stated: string, _key: string, _url: string, _now: int) uses shell, network, clock, secrets {
+door function minimaxSeen(_headers: Map<string, string>, status: int, _stated: string, _key: string, _url: string, _now: int) uses shell, network, clock, secrets, files {
   if (status >= 200 && status < 300) {
     minimaxUsageState.refreshMinimaxPlanUsage(false)
   }

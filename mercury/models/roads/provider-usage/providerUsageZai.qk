@@ -42,7 +42,7 @@ function zaiQuotaFigures(quota: zaiUsageState.ZaiObservedQuota | null): provider
   return figures
 }
 
-function zaiUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets {
+function zaiUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets, files {
   if (compatRoadAccounts.resolveApiKey("zai") == null) {
     return providerUsageShared.unconnected("zai", "Z.AI usage")
   }

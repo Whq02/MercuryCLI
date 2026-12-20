@@ -31,7 +31,7 @@ door function preferred(id: string): bool {
   return selected == id
 }
 
-door function credential(id: string): string uses secrets fails modelaccess.Unsigned {
+door function credential(id: string): string uses secrets, files, shell fails modelaccess.Unsigned {
   if (id == "openrouter" && openrouterAccounts.envKey() == null && selected != id) {
     const minted = openrouterAccounts.mintedSecret()
     if (minted != null && minted.trim() != "" && !openrouterAccounts.mintedExpired()) {
@@ -164,7 +164,7 @@ function keep(id: string, typed: string): int uses screen, clock, secrets, files
 
 door function stored(id: string, key: string): string uses secrets, files, shell, clock {
   try {
-    secrets.set(id, key)
+    secureStorage.set(id, key)
     if (id == "anthropic") {
       oauthLifecycle.preferKey(true)
     }
@@ -221,7 +221,7 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
   const variable = modelaccess.variable(id)
   const named = variable == null ? null : secrets.env(variable)
   const env = named != null
-  const stored = secrets.get(id)
+  const stored = secureStorage.get(id)
   const saved = stored != null
   if (id == "openrouter") {
     const minted = openrouterAccounts.mintedSecret()
@@ -313,7 +313,7 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
     }
     return ranked
   }
-  const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
+  const plan = id == "anthropic" ? secureStorage.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secureStorage.get(xaiOauth.REFRESH) != null : id == "openai" && secureStorage.get(openaiAccounts.REFRESH) != null
   const subscriptionFirst = plan && (id == "openai" ? openaiAccounts.subscribed() : id == "xai" ? xaiOauth.subscribed() : !env && !(saved && (selected == id || oauthLifecycle.preferred())))
   let found: Slot[] = []
   if (env && variable != null) {
@@ -334,8 +334,8 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
 door function forgot(id: string, kind: string): Outcome uses files, shell, clock, secrets {
   try {
     if (kind == "api-key") {
-      if (secrets.marked(id)) {
-        secrets.remove(id)
+      if (secureStorage.marked(id)) {
+        secureStorage.remove(id)
       }
       if (selected == id) {
         selected = ""
@@ -386,12 +386,12 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, clock
 door function source(id: string): string uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
   const variable = modelaccess.variable(id)
   const stated = variable != null && secrets.env(variable) != null ? variable : ""
-  const saved = secrets.get(id) != null
+  const saved = secureStorage.get(id) != null
   const kimi = (id == "moonshot" && moonshotAccounts.connected()) || (id == "huggingface" && huggingfaceAccounts.connected())
   const nous = id == "nous" && nousOauth.connected()
   const muse = id == "meta" && metaAccounts.connected()
   const minted = id == "openrouter" && openrouterAccounts.mintedSecret() != null
-  const plan = kimi || nous || muse || minted || (id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null)
+  const plan = kimi || nous || muse || minted || (id == "anthropic" ? secureStorage.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secureStorage.get(xaiOauth.REFRESH) != null : id == "openai" && secureStorage.get(openaiAccounts.REFRESH) != null)
   const first = id == "openai" ? openaiAccounts.subscribed() : kimi || minted || (nous ? nousOauth.wins() : muse ? metaAccounts.wins() : plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : xaiOauth.preferred())))
   const named = minted ? openrouterAccounts.OAUTH_KEY_LABEL : id == "huggingface" ? huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL : kimi ? moonshotAccounts.KIMI_SIGN_IN_LABEL : muse ? metaAccounts.MUSE_CODE_LABEL : nous ? nousOauth.NOUS_SIGN_IN_LABEL : id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
   const subscriptionFirst = id == "openai" ? first : id == "xai" && plan && xaiOauth.subscribed()
@@ -412,9 +412,9 @@ function kept(id: string, key: string): string uses files, shell, clock, random,
   return trouble
 }
 
-door function keptInStore(id: string, key: string): string uses secrets {
+door function keptInStore(id: string, key: string): string uses secrets, files, shell {
   try {
-    secrets.set(id, key)
+    secureStorage.set(id, key)
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
   } catch (e: secrets.Denied) {

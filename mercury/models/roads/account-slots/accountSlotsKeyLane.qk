@@ -11,15 +11,15 @@ function keyLaneId(family: string, store: string, env: bool): string {
   return `${family}:${lane}`
 }
 
-door function heldKey(name: string, env: bool): string uses secrets {
+door function heldKey(name: string, env: bool): string uses secrets, files, shell {
   try {
-    return ((env ? secrets.env(name) : secrets.get(name)) ?? "").trim()
+    return ((env ? secrets.env(name) : secureStorage.get(name)) ?? "").trim()
   } catch {
     return ""
   }
 }
 
-function usageOnlySlots(family: string, name: string, kindWord: string, envVar: string, store: string, storedWords: string, route: accountSlotsShapes.StoredKeyRoute): accountSlots.AccountSlot[] uses secrets {
+function usageOnlySlots(family: string, name: string, kindWord: string, envVar: string, store: string, storedWords: string, route: accountSlotsShapes.StoredKeyRoute): accountSlots.AccountSlot[] uses secrets, files, shell {
   const envKey = heldKey(envVar, true)
   const storedKey = heldKey(store, false)
   let slots: accountSlots.AccountSlot[] = []
@@ -32,6 +32,6 @@ function usageOnlySlots(family: string, name: string, kindWord: string, envVar: 
   return slots
 }
 
-function mistralAdminSlots(): accountSlots.AccountSlot[] uses secrets {
+function mistralAdminSlots(): accountSlots.AccountSlot[] uses secrets, files, shell {
   return usageOnlySlots("mistral", "admin", "Admin API key", "MISTRAL_ADMIN_API_KEY", mistralAccounts.MISTRAL_ADMIN_SECRET, "stored Admin API key (auth-scoped)", "mistral-admin-key")
 }

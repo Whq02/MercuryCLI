@@ -1,4 +1,4 @@
-function zaiSlots(slots: accountSlots.AccountSlot[]): accountSlots.AccountSlot[] uses secrets {
+function zaiSlots(slots: accountSlots.AccountSlot[]): accountSlots.AccountSlot[] uses secrets, files, shell {
   if (zaiCatalogue.storedZaiKeyPlan() != "coding") {
     return slots
   }

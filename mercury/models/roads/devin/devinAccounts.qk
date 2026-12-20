@@ -47,21 +47,21 @@ function writeAuthFile(signIn: SignInFacts | null): string uses files, shell {
   return ""
 }
 
-door function signInToken(): string | null uses secrets {
+door function signInToken(): string | null uses secrets, files, shell {
   try {
-    const token = secrets.get(SIGN_IN_SECRET)
+    const token = secureStorage.get(SIGN_IN_SECRET)
     return token != null && token.trim() != "" ? token : null
   } catch (e: secrets.Exposed | secrets.Denied) {
     return null
   }
 }
 
-door function keepSignInToken(token: string | null): string uses secrets {
+door function keepSignInToken(token: string | null): string uses secrets, files, shell {
   try {
     if (token != null) {
-      secrets.set(SIGN_IN_SECRET, token ?? "")
-    } else if (secrets.marked(SIGN_IN_SECRET)) {
-      secrets.remove(SIGN_IN_SECRET)
+      secureStorage.set(SIGN_IN_SECRET, token ?? "")
+    } else if (secureStorage.marked(SIGN_IN_SECRET)) {
+      secureStorage.remove(SIGN_IN_SECRET)
     }
   } catch (e: secrets.Exposed) {
     return "the sign-in store is not private"
@@ -71,9 +71,9 @@ door function keepSignInToken(token: string | null): string uses secrets {
   return ""
 }
 
-door function storedDevinKey(): string | null uses secrets {
+door function storedDevinKey(): string | null uses secrets, files, shell {
   try {
-    const key = secrets.get("devin")
+    const key = secureStorage.get("devin")
     return key != null && key.trim() != "" ? key : null
   } catch (e: secrets.Exposed | secrets.Denied) {
     return null

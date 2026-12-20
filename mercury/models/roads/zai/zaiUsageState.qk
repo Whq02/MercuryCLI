@@ -187,7 +187,7 @@ function decodeZaiQuota(body: json.Value, nowMs: int): ZaiObservedQuota | null {
   return { observedAtMs: nowMs, level: level == "" ? null : level, windows }
 }
 
-function activeKeyIdentity(): string uses shell, secrets {
+function activeKeyIdentity(): string uses shell, secrets, files {
   return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("zai")?.key)
 }
 
@@ -231,15 +231,15 @@ door function statedReset(identity: string, nowMs: int): int | null {
   return window != null && window.resetsAtMs > nowMs && window.identity == identity ? window.resetsAtMs : null
 }
 
-function zaiStatedWindowResetMs(nowMs: int): int | null uses shell, secrets {
+function zaiStatedWindowResetMs(nowMs: int): int | null uses shell, secrets, files {
   return statedReset(activeKeyIdentity(), nowMs)
 }
 
-function zaiObservedQuota(): ZaiObservedQuota | null uses shell, secrets {
+function zaiObservedQuota(): ZaiObservedQuota | null uses shell, secrets, files {
   return held(activeKeyIdentity()).quota
 }
 
-function zaiLastQuotaFailure(): ZaiQuotaFailure | null uses shell, secrets {
+function zaiLastQuotaFailure(): ZaiQuotaFailure | null uses shell, secrets, files {
   return held(activeKeyIdentity()).failure
 }
 
@@ -285,7 +285,7 @@ function fetchZaiQuota(key: string) uses shell, network, clock {
   }
 }
 
-function refreshZaiQuota(force: bool): ZaiObservedQuota | null uses shell, network, clock, secrets {
+function refreshZaiQuota(force: bool): ZaiObservedQuota | null uses shell, network, clock, secrets, files {
   const now = clock.now()
   const seen = zaiObservedQuota()
   if (!force && seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {

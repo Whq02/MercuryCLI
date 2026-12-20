@@ -25,11 +25,11 @@ door function checkAnthropicSignInFresh(now: int): SignInFreshness uses files, s
   return fresh(family, oauthLifecycle.due(clock.now()) ? "unknown" : "valid", true)
 }
 
-door function openaiSubscriptionPresence(): string uses secrets {
-  const access = secrets.get(openaiAccounts.ACCESS) catch {
+door function openaiSubscriptionPresence(): string uses secrets, files, shell {
+  const access = secureStorage.get(openaiAccounts.ACCESS) catch {
     return "absent"
   }
-  const refresh = secrets.get(openaiAccounts.REFRESH) catch {
+  const refresh = secureStorage.get(openaiAccounts.REFRESH) catch {
     return "absent"
   }
   if (access == null && refresh == null) {

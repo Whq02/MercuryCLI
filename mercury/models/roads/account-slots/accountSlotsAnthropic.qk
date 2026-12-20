@@ -1,6 +1,6 @@
-door function managedKey(): string | null uses secrets {
+door function managedKey(): string | null uses secrets, files, shell {
   try {
-    return secrets.get("anthropic")
+    return secureStorage.get("anthropic")
   } catch {
     return null
   }

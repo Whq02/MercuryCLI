@@ -1,7 +1,7 @@
 type Way = {
   kind: string,
   before: ((now: int) => string uses files, shell, clock, network, secrets fails shell.NotStarted),
-  sign: (() => Map<string, string> uses secrets fails modelaccess.Unsigned),
+  sign: (() => Map<string, string> uses secrets, files, shell fails modelaccess.Unsigned),
   refused: ((now: int) => string uses files, shell, clock, network, secrets fails shell.NotStarted),
   words?: ((message: string, why: string) => string),
   authRemedy?: string,

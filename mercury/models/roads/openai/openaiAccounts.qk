@@ -146,12 +146,12 @@ function label(planType: string): string {
 }
 
 door function held(tokens: OpenaiStoredTokens, now: int) uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
-  secrets.set(ACCESS, tokens.accessToken)
+  secureStorage.set(ACCESS, tokens.accessToken)
   if (tokens.refreshToken != "") {
-    secrets.set(REFRESH, tokens.refreshToken)
+    secureStorage.set(REFRESH, tokens.refreshToken)
   }
   if (tokens.idToken.length >= 8) {
-    secrets.set(ID, tokens.idToken)
+    secureStorage.set(ID, tokens.idToken)
   }
   const kept = readAuthFile()
   writeAuthFile({
@@ -171,7 +171,7 @@ door function store(tokens: OpenaiStoredTokens, now: int): string uses files, sh
   refreshedAt = 0
   try {
     held(tokens, now)
-    secrets.remove(SHARED)
+    secureStorage.remove(SHARED)
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."
   } catch (e: secrets.Denied) {
@@ -183,7 +183,7 @@ door function store(tokens: OpenaiStoredTokens, now: int): string uses files, sh
 door function takenOver(tokens: OpenaiStoredTokens, now: int): bool uses files, shell, secrets {
   try {
     held(tokens, now)
-    secrets.set(SHARED, tokens.refreshToken)
+    secureStorage.set(SHARED, tokens.refreshToken)
     return true
   } catch {
     return false
@@ -221,41 +221,41 @@ function theirRecord(record: Map<string, json.Value>, tokens: OpenaiStoredTokens
   return `${jsonPretty.pretty({ kind: "map", map: whole })}\n`
 }
 
-door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
+door function preferKey(on: bool) uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
   if (on) {
     secrets.mark(PREFERS_KEY)
-  } else if (secrets.marked(PREFERS_KEY)) {
-    secrets.remove(PREFERS_KEY)
+  } else if (secureStorage.marked(PREFERS_KEY)) {
+    secureStorage.remove(PREFERS_KEY)
   }
 }
 
-door function subscriptionConnected(): bool uses secrets {
+door function subscriptionConnected(): bool uses secrets, files, shell {
   try {
-    return secrets.get(REFRESH) != null
+    return secureStorage.get(REFRESH) != null
   } catch {
     return false
   }
 }
 
-door function preferred(): bool uses secrets {
+door function preferred(): bool uses secrets, files, shell {
   try {
-    return secrets.marked(PREFERS_KEY)
+    return secureStorage.marked(PREFERS_KEY)
   } catch {
     return false
   }
 }
 
-door function subscribed(): bool uses secrets {
+door function subscribed(): bool uses secrets, files, shell {
   try {
-    return secrets.get(REFRESH) != null && !(preferred() && (secrets.env("OPENAI_API_KEY") != null || secrets.get("openai") != null))
+    return secureStorage.get(REFRESH) != null && !(preferred() && (secrets.env("OPENAI_API_KEY") != null || secureStorage.get("openai") != null))
   } catch {
     return false
   }
 }
 
-door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+door function accessToken(): string uses secrets, files, shell fails modelaccess.Unsigned {
   try {
-    const token = secrets.get(ACCESS)
+    const token = secureStorage.get(ACCESS)
     if (token == null) {
       fail modelaccess.Unsigned { why: `Sign in to your ChatGPT subscription with ${product.binaryName()} auth login openai.` }
     }
@@ -267,7 +267,7 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   }
 }
 
-function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+function signed(): Map<string, string> uses secrets, files, shell fails modelaccess.Unsigned {
   let headers: Map<string, string> = new Map()
   headers.set("authorization", `Bearer ${accessToken()}`)
   return headers
@@ -300,11 +300,11 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
     return ""
   }
   try {
-    const token = secrets.get(REFRESH)
+    const token = secureStorage.get(REFRESH)
     if (token == null) {
       return "No ChatGPT subscription refresh token is saved."
     }
-    const seen = secrets.get(SHARED)
+    const seen = secureStorage.get(SHARED)
     const path = seen == null ? null : theirStore.authFile(THEIR_FILE)
     return seen == null || path == null ? exchanged(token, null, now) : shared(path, seen, token, now)
   } catch (e: secrets.Exposed) {
@@ -315,11 +315,11 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
 }
 
 door function exchanged(token: string, theirs: string | null, now: int): string uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
-  const answered = postTokenEndpoint(`grant_type=refresh_token&client_id=${OPENAI_OAUTH_CLIENT_ID}&refresh_token=${token}`, secrets.get(ID) ?? "", token)
+  const answered = postTokenEndpoint(`grant_type=refresh_token&client_id=${OPENAI_OAUTH_CLIENT_ID}&refresh_token=${token}`, secureStorage.get(ID) ?? "", token)
   const tokens = answered.tokens
   if (tokens == null) {
     if (answered.dead) {
-      secrets.remove(REFRESH)
+      secureStorage.remove(REFRESH)
     }
     return answered.error
   }
@@ -327,7 +327,7 @@ door function exchanged(token: string, theirs: string | null, now: int): string 
   if (theirs != null) {
     const record = theirStore.readFile(theirs)
     if (record != null && theirStore.writeFile(theirs, theirRecord(record, tokens, now))) {
-      secrets.set(SHARED, tokens.refreshToken)
+      secureStorage.set(SHARED, tokens.refreshToken)
     }
   }
   landed(now)
@@ -357,7 +357,7 @@ door function shared(path: string, seen: string, token: string, now: int): strin
       return STILL_REFRESHING
     }
     held(theirs, clock.now())
-    secrets.set(SHARED, theirs.refreshToken)
+    secureStorage.set(SHARED, theirs.refreshToken)
     landed(clock.now())
     return ""
   }
@@ -365,7 +365,7 @@ door function shared(path: string, seen: string, token: string, now: int): strin
     const record = theirStore.readFile(path)
     const stored = record == null ? null : theirTokens(record)
     if (stored == null || (stored.refreshToken != token && stored.refreshToken != seen && newer(record, seen, token) == null)) {
-      secrets.remove(SHARED)
+      secureStorage.remove(SHARED)
       return exchanged(token, null, now)
     }
     const theirs = newer(record, seen, token)
@@ -373,7 +373,7 @@ door function shared(path: string, seen: string, token: string, now: int): strin
       return exchanged(token, path, now)
     }
     held(theirs, now)
-    secrets.set(SHARED, theirs.refreshToken)
+    secureStorage.set(SHARED, theirs.refreshToken)
     if (theirs.accessTokenExpiresAtMs - now > REFRESH_SKEW_MS) {
       landed(now)
       return ""
@@ -390,8 +390,8 @@ function currentSubscriptionTokens(now: int): string uses files, shell, clock, n
 
 door function disconnectOpenaiSubscription() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, ID, PREFERS_KEY, SHARED]) {
-    if (secrets.marked(name)) {
-      secrets.remove(name)
+    if (secureStorage.marked(name)) {
+      secureStorage.remove(name)
     }
   }
   writeAuthFile({ version: OPENAI_AUTH_VERSION })

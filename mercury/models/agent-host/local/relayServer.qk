@@ -678,7 +678,7 @@ function place(id: int, relay: Relay, serial: int, quote: relayMoney.CallQuote):
   fail Refusal { status: 402, words: overBudgetWords(id, relay, quote, false) }
 }
 
-function strikeFor(target: route.Target): relayStrike.CredentialStrike uses secrets {
+function strikeFor(target: route.Target): relayStrike.CredentialStrike uses secrets, files, shell {
   let strike = relayStrike.credentialStrike()
   const account = route.account(target)
   if (account != null) {

@@ -54,7 +54,7 @@ function signedOutReason(): string {
   return "/logins connects"
 }
 
-door function resolveGeminiApiKey(): GeminiKey | null uses secrets {
+door function resolveGeminiApiKey(): GeminiKey | null uses secrets, files, shell {
   const google = (secrets.env("GOOGLE_API_KEY") ?? "").trim()
   if (google != "") {
     return { key: google, source: "env-google" }
@@ -64,7 +64,7 @@ door function resolveGeminiApiKey(): GeminiKey | null uses secrets {
     return { key: gemini, source: "env-gemini" }
   }
   try {
-    const stored = (secrets.get("gemini") ?? "").trim()
+    const stored = (secureStorage.get("gemini") ?? "").trim()
     return stored == "" ? null : { key: stored, source: "stored" }
   } catch {
     return null
@@ -75,7 +75,7 @@ function keyLabel(source: string): string {
   return source == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : source == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : "Gemini API key (stored)"
 }
 
-door function keyLabelNow(): string | null uses secrets {
+door function keyLabelNow(): string | null uses secrets, files, shell {
   const key = resolveGeminiApiKey()
   return key == null ? null : keyLabel(key.source)
 }
