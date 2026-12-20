@@ -537,6 +537,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     visitMenu(f)
   }
   if (!f.overChat) {
+    earlyInput.captureBeforeFirstScreen()
     f.root = Chat.prepareRoot()
   }
   paint(f, clock.now())

@@ -98,6 +98,7 @@ door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
   transferring = false
   fromSplash = false
   app = root.window
+  if (app.state.composer.input.text != "") app.interacted = now
   born += 1
   inputStage = "root"
   screen.write(keys.mouseOff() + paste.off() + root.modes)
