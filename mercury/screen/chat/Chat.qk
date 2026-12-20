@@ -9,20 +9,23 @@ const INDEX = 100
 type Asked = { act: chat.Act, released: bool }
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
-  const hosted = focusedConnector.hasFocusedSession() || bornSession.firstBirthPending()
+  const landing = bornSession.firstBirthPending()
+  const hosted = landing || focusedConnector.hasFocusedSession()
   const opened = hosted ? joinedRecord(record, setting) : conversationRecovery.open(record, setting)
   if (opened == null) {
     return 70
   }
   runtimePosture.markSessionPosture("oculus")
   let chatting: chat.Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.session(), prompted: [] }
-  crew.attach(record)
-  const briefWarning = useChatSession.joined(record, selector)
-  if (briefWarning != "") {
-    chat.end()
-    screen.error(`${glyphs.GLYPH.warn} ${briefWarning}`)
+  if (!landing) {
+    crew.attach(record)
+    const briefWarning = useChatSession.joined(record, selector)
+    if (briefWarning != "") {
+      chat.end()
+      screen.error(`${glyphs.GLYPH.warn} ${briefWarning}`)
+    }
+    runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
   }
-  runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
   if (!hosted) {
     const history = transcriptReader.past(record).history
     resumeHydration.hydrateResumedRun(record, history)
@@ -41,7 +44,6 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   }
   if (chat.alive() || openWindow()) {
     processState.setIsInteractive(true)
-    const landing = bornSession.firstBirthPending()
     if (!landing) {
       registerInteractiveWindow()
     }
@@ -51,8 +53,10 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     elicitationHandler.detachAnswerer()
     useComputerPilot.left()
     useChatAsks.seatAsksLeft()
-  useChatSession.left(record, chatting.kept.status)
-    crew.leave()
+    if (!landing) {
+      useChatSession.left(record, chatting.kept.status)
+      crew.leave()
+    }
     if (!hosted) {
       sessionStart.runSessionEndHooks("quit", processState.getSessionId())
     }

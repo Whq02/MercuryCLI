@@ -735,6 +735,14 @@ function followTail(sessionId: string, now: int) uses files, shell {
   }
 }
 
+function followRecord(sessionId: string, now: int) uses files, shell {
+  const record = recordPathOf(sessionId)
+  const at = daemonTranscript.fingerprint(record)
+  if (at != "" && at != recordFingerprint(sessionId)) {
+    recordTaken(sessionId, daemonTranscript.readRecord(record), at, now)
+  }
+}
+
 function beat(sessionId: string, now: int): bool uses files, shell, network, clock, random, screen {
   if (!hasSeat(sessionId) || !attachedSessionIds().includes(sessionId)) {
     return false
@@ -756,11 +764,7 @@ function beat(sessionId: string, now: int): bool uses files, shell, network, clo
       progressTaken(sessionId, progress, now)
     }
   }
-  const record = recordPathOf(sessionId)
-  const at = daemonTranscript.fingerprint(record)
-  if (at != "" && at != recordFingerprint(sessionId)) {
-    recordTaken(sessionId, daemonTranscript.readRecord(record), at, now)
-  }
+  followRecord(sessionId, now)
   if (livenessDue(sessionId, now)) {
     let probe = carrierSeen(sessionId)
     verdictTaken(sessionId, carrier.carrierVerdict(probe), now)

@@ -128,8 +128,11 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     if (moved || now - beatAt >= projectionFeed.HEARTBEAT_MS) {
       beatAt = now
       daemonConnector.follow(id, now)
-    } else if (displayedLive(id).inFlight) {
-      daemonConnector.followTail(id, now)
+    } else {
+      if (displayedLive(id).inFlight) {
+        daemonConnector.followTail(id, now)
+      }
+      daemonConnector.followRecord(id, now)
     }
     hopIntoSession.resumeRecapTick(id)
     chat.seatSeen(displayedLive(id), daemonConnector.status(id, now))
