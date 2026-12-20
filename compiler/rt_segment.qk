@@ -158,6 +158,21 @@ function closed(h: int, alive: bool) {
   store(r + OWN, load(r + OWN) + tick() - now)
 }
 
+function settling(h: int, task: int) {
+  const r = load(h + layout.SEGMENTS)
+  if (r <= OFF) { return }
+  const now = tick()
+  const at = way(r, task)
+  const site = load(at) == task ? load(at + 8) : RESUME
+  if (load(r + OPEN) != 0) {
+    note(r, now - load(r + START), load(r + FROM), site, load(r + TASK))
+    store(r + OPEN, 0)
+  }
+  store(r + FROM, site)
+  store(r + DEPTH, load(r + DEPTH) + 1)
+  store(r + OWN, load(r + OWN) + tick() - now)
+}
+
 function opened(h: int, alive: bool) {
   const r = load(h + layout.SEGMENTS)
   if (r <= OFF) { return }
@@ -332,10 +347,27 @@ function report(h: int) {
   }
   store(r + DIRTY, 0)
   const file = rt_text.append(h, rt_text.append(h, rt_text.append(h, rt_text.make(h, 0), load(r + PATH)), literal(".")), rt_num.text(h, rt_os.self(h)))
-  rt_files.write(h, file, out)
+  written(h, file, out)
   rt_heap.free(h, file)
   rt_heap.free(h, out)
   store(r + SPENT, load(r + SPENT) + tick() - now)
+}
+
+function written(h: int, path: int, out: int) {
+  const size = load(path + layout.LENGTH)
+  const temp = rt_heap.alloc(h, size + 8)
+  rt_bytes.copy(temp, path + layout.TEXT, size)
+  store8(temp + size, 46)
+  store8(temp + size + 1, 112)
+  store8(temp + size + 2, 0)
+  rt_os.remove(h, temp)
+  const fd = rt_os.openNew(h, temp, 420)
+  if (fd >= 0) {
+    rt_stream.send(fd, out + layout.TEXT, load(out + layout.LENGTH))
+    rt_os.close(fd)
+    rt_os.rename(h, temp, path + layout.TEXT)
+  }
+  rt_heap.free(h, temp)
 }
 
 function named(h: int, r: int, site: int): int {

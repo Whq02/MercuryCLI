@@ -1281,6 +1281,8 @@ function settled(h: int, value: int): int fails Interrupted {
   if (!parked(task)) {
     return value
   }
+  const timed = load(h + layout.SEGMENTS) > rt_segment.OFF
+  if (timed) { rt_segment.settling(h, task) }
   const record = load(task + PARK)
   const kind = load(record + KIND)
   const noted = load(record + NOTED)
@@ -1308,6 +1310,7 @@ function settled(h: int, value: int): int fails Interrupted {
       }
     }
   }
+  if (timed) { rt_segment.opened(h, true) }
   const pending = load(state + PENDING)
   if (pending != 0) {
     store(state + PENDING, 0)
