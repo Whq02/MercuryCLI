@@ -110,13 +110,12 @@ function saveDefault(model: string): setupTypes.SessionSwitch uses files, shell,
   return { settled: "unavailable", settledBy: "none", settledDetail: "the in-process engine has no state setter here", saved }
 }
 
-function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
-  const applied = pickerApply.applyLocally(chatting, model, model, { flip: false }, transcriptReader.history(chatting.kept.record), clock.now())
+function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  const applied = pickerApply.applyWhereItRuns(chatting, model, clock.now())
   if (applied.refused) {
     switchedTo({ settled: "refused", settledBy: "in-process", settledDetail: applied.words, saved: "" })
     return "done"
   }
-  mercuryModel.switched(chatting)
   switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: "in-process", saved: persistModelChoice.persistModelChoice(model).sentence })
   return "done"
 }
