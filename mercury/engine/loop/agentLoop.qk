@@ -200,7 +200,9 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         for (const part of reply.parts) {
           if (part.kind == "call") {
             session.model += 1
-            cutOff.push(dialog.result(part.id, turnCut.turnCutResultText({ kind: "cut", detail: over.cut }, ""), true))
+            const cut = dialog.result(part.id, turnCut.turnCutResultText({ kind: "cut", detail: over.cut }, ""), true)
+            runnerRows.cutOff(crew.parentCall(request.seat ?? ""), cut, clock.now())
+            cutOff.push(cut)
           }
         }
         if (cutOff.length > 0) {
