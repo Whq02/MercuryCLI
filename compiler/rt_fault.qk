@@ -76,6 +76,7 @@ function struck(h: block, line: block, size: number, pc: block, sp: block): int 
 }
 
 function written(h: block, line: block, size: number, pc: block, sp: block, joint: text): int {
+  entered(h, literal("the program faulted again while it was ending"), 70)
   rt_screen.cooked(h)
   const found = stackBytes(24)
   let end = size
