@@ -104,6 +104,15 @@ function recordTranscriptStamp(path: string): string | null uses files {
   return parsed != null && parsed.kind == "string" ? parsed.string : null
 }
 
+door function sweepAtBoot(): int uses files, shell, clock, random, screen {
+  return jobs.kept(spawn bootSweep())
+}
+
+function bootSweep(): int uses files, shell, clock, random, screen {
+  sweepPrefixRecords(concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null).map(rec => rec.sessionId), clock.now())
+  return 0
+}
+
 function sweepPrefixRecords(liveSessionIds: string[], now: int): PrefixRecordSweepReceipt uses files, shell, clock, random, screen {
   const root = sessionRecordsRoot()
   let receipt: PrefixRecordSweepReceipt = { seen: 0, kept: 0, live: 0, expired: [], orphaned: [] }

@@ -99,6 +99,7 @@ function lined(allowCommands: bool, mut chatting: chat.Chatting): int uses files
 
 function registerInteractiveWindow() uses files, shell, network, clock, random, screen, secrets, memory {
   concurrentSessions.registerSession("interactive")
+  prefixRecordStore.sweepAtBoot()
   windowLeaves.armWindowLeaves()
   sessionScheduleBridge.registerLocalWakeSink()
   ensureDaemon.ensureAtBoot()
