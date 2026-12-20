@@ -508,11 +508,6 @@ function stillOwned(record: concourseRecord.ConcourseWorkerRecordV1, attached: c
   return current.endedAt == null && current.focusedAt == record.focusedAt && current.focusedBy == record.focusedBy && terminal != null && terminal.identity == attached.identity && terminal.tty == attached.tty && ownerWatch.isProcessAlive(pid)
 }
 
-function ownerTimeout(): int uses shell {
-  const configured = parseInt(flagRegistry.flagEnv("MERCURY_DESKTOP_OWNER_TIMEOUT_MS") ?? "1000")
-  return configured != null && configured > 0 && configured <= 5000 ? configured : 1000
-}
-
 function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | null): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication | null> uses files, shell, clock, screen, random {
   const refused = closedError()
   if (refused != null) {
@@ -538,7 +533,7 @@ function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | 
     if (window != null && window > 0) {
       let ask = hostAsk("ownTerminal")
       ask.front = window
-      const answer = hostCall(ask, ownerTimeout())
+      const answer = hostCall(ask, nativeHost.ownerTimeout())
       const found = answer.kind == "answered" ? terminalWindow(answer.text) : null
       if (found != null && found.windowId == `${window}`) {
         terminal = application(found)
@@ -576,7 +571,7 @@ function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | 
   ask.identity = terminal.identity
   ask.tty = tty
   ask.front = parseInt(front.windowId ?? "0")
-  const call = hostCall(ask, ownerTimeout())
+  const call = hostCall(ask, nativeHost.ownerTimeout())
   const raw = call.kind == "answered" ? terminalWindow(call.text) : null
   if (owner != null && ownerApp != null && !stillOwned(owner, ownerApp, ownerPid)) {
     return { state: "ok", value: null }

@@ -290,8 +290,9 @@ function xTerminal(id: int): HostApp uses files, shell, network fails HostFault 
 }
 
 function ownerTimeout(): int uses shell {
-  const set = parseInt(shell.env("MERCURY_DESKTOP_OWNER_TIMEOUT_MS") ?? "")
-  return set != null && set > 0 && set <= 5000 ? set : OWNER_TIMEOUT_MS
+  const text = flagRegistry.flagEnv("MERCURY_DESKTOP_OWNER_TIMEOUT_MS") ?? ""
+  const set = text.toNumber() catch { return OWNER_TIMEOUT_MS }
+  return set > 0 && set <= 5000 ? set : OWNER_TIMEOUT_MS
 }
 
 function backendOwnTerminal(identity: string, tty: string, front: int | null): HostApp uses files, shell fails HostFault {
