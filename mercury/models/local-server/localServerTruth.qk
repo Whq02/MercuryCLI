@@ -618,13 +618,17 @@ function readLocalMachineTruth(kind: compatWire.LocalServerKind | null, now: int
   return { loaded: [], listed: [], process: side.process, runners: side.runners, launchForm: side.launchForm, machine: side.machine, readAtMs: now }
 }
 
-function readLocalServerTruth(now: int): LocalServerTruth uses files, shell, network, clock {
+function readLocalServerTruth(now: int): LocalServerTruth uses files, shell, network, clock, random, screen {
   const targets = localDiscovery.localProbeTargets()
   if (targets.length == 0) {
     return probingOffTruth(now)
   }
+  const answering = localDiscovery.answeringRoots(targets.map(t => t.root))
   let facts: ServerFacts | null = null
   for (const target of targets) {
+    if (!answering.has(target.root)) {
+      continue
+    }
     facts = target.kind == "ollama" || target.kind == "openai-compatible" ? readOllama(target.root) : readOther(target.kind, target.root)
     if (facts != null) {
       break
@@ -684,6 +688,10 @@ function readMachineTruth(launchForm: LaunchFormTruth): MachineTruth uses files,
   return defaultMachineTruth(local.platform, local.ramBytes, availableMemory.freemem())
 }
 
+function unreadTruth(): LocalServerTruth uses files, shell {
+  return { loaded: [], listed: [], runners: [], launchForm: { kind: "unknown", note: "set the variables where the server is started" }, machine: defaultMachineTruth(localEngineIdentity.nodePlatform(), availableMemory.totalmem(), availableMemory.freemem()), readAtMs: 0 }
+}
+
 door function cachedLocalServerTruth(): LocalServerTruth | null {
   return cached
 }
@@ -717,7 +725,7 @@ door function freshMachineTruth(now: int): LocalServerTruth | null {
   return machineCached != null && now - machineCached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS ? machineCached : null
 }
 
-function refreshLocalServerTruth(force: bool, now: int): LocalServerTruth uses files, shell, network, clock {
+function refreshLocalServerTruth(force: bool, now: int): LocalServerTruth uses files, shell, network, clock, random, screen {
   const fresh = force ? null : freshServerTruth(now)
   if (fresh != null) {
     return fresh
