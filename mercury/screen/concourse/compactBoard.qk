@@ -210,10 +210,6 @@ function compactSteerable(row: contracts.ConcourseRowV1, reduced: bool): bool {
   return !reduced && row.door == null && !row.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) && !row.sessionId.startsWith("dispatch:") && row.state != "parked"
 }
 
-function compactListRowText(title: string, selected: bool, inner: int, glyph: string): CompactRowText {
-  return { lead: ` ${selected ? "\u{276f}" : " "} ${glyph} `, name: glyphs.truncateToWidth(title, max(0, inner - COMPACT_LIST_ROW_LEAD - 1)), state: "", age: "" }
-}
-
 function compactBoardRowText(title: string, stateWord: string, ageLabel: string | null, selected: bool, inner: int, glyph: string): CompactRowText {
   const tail = inner >= COMPACT_LIST_ROW_LEAD + 12 + COMPACT_STATE_COL + COMPACT_AGE_COL + 2
   const state = tail ? glyphs.padTo(stateWord.slice(0, COMPACT_STATE_COL), COMPACT_STATE_COL) : ""

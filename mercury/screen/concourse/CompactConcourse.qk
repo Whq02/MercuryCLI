@@ -55,7 +55,7 @@ function stateInk(row: contracts.ConcourseRowV1, t: mercuryTokens.Tokens): int {
   return row.finishedUnseen == true ? t.warning : ConcourseLayout.ink(t, ConcourseLayout.stateGlyphOf(row.state).ink)
 }
 
-function listRows(c: Compact, single: bool, t: mercuryTokens.Tokens): string[] {
+function listRows(c: Compact, t: mercuryTokens.Tokens): string[] {
   const geo = c.geo
   let selectedIndex = 0
   for (let i = 0; i < c.sessionRows.length; i += 1) {
@@ -73,7 +73,7 @@ function listRows(c: Compact, single: bool, t: mercuryTokens.Tokens): string[] {
     const isSel = r.sessionId == c.selectedId
     const ink = stateInk(r, t)
     const glyph = r.state == "working" ? LiveGlyphs.WorkingGlyph(ink, true, c.glyphs) : color.paint(ConcourseLayout.stateGlyphOf(r.state).glyph, ink)
-    const cells = single ? compactBoard.compactBoardRowText(r.title, ConcourseLayout.stateWord(r.state), r.ageLabel, isSel, geo.list.inner, " ") : compactBoard.compactListRowText(r.title, isSel, geo.list.inner, " ")
+    const cells = compactBoard.compactBoardRowText(r.title, ConcourseLayout.stateWord(r.state), r.ageLabel, isSel, geo.list.inner, " ")
     const name = isSel ? color.bold(cells.name, t.textPrimary) : color.paint(cells.name, t.textSecondary)
     const tail = cells.state.length > 0 ? color.paint(` ${cells.state}`, ink) + color.paint(` ${cells.age} `, t.textInstruction) : ""
     const leftW = geo.list.inner - wrap.width(tail)
@@ -140,11 +140,11 @@ function CompactConcourse(c: Compact, t: mercuryTokens.Tokens): string[] {
       return frame(geo.live, c.rows, geo.inner, liveTitle, true, c.hover == "focus-live", "focus-live", withFoot(liveBody(c, t), geo.inner, foot), t)
     }
     const foot = geo.listFootRows > 0 ? footRow(compactBoard.compactBoardFoot(max(0, geo.list.inner - 1), c.filtering, c.newSession), c.filtering ? null : c.note, c.filtering, c.filter, geo.list.inner, t) : null
-    return frame(geo.list, c.rows, geo.inner, compactBoard.compactBoardTitle(c.sessionRows), true, c.hover == "focus-list", "focus-list", withFoot(listRows(c, true, t), geo.inner, foot), t)
+    return frame(geo.list, c.rows, geo.inner, compactBoard.compactBoardTitle(c.sessionRows), true, c.hover == "focus-list", "focus-list", withFoot(listRows(c, t), geo.inner, foot), t)
   }
   const liveFoot = geo.liveFootRows > 0 ? footRow(compactBoard.compactLiveFoot(c.verbsFire), c.note, false, c.filter, geo.live.inner, t) : null
   const listFoot = geo.listFootRows > 0 ? footRow(compactBoard.compactListFoot(c.filtering, c.reduced), null, c.filtering, c.filter, geo.list.inner, t) : null
   const live = frame(geo.live, geo.live.y1 - geo.live.y0 + 1, geo.live.innerRows, liveTitle, c.region == "live", c.hover == "focus-live", "focus-live", withFoot(liveBody(c, t), geo.live.innerRows, liveFoot), t)
-  const list = frame(geo.list, geo.list.y1 - geo.list.y0 + 1, geo.list.innerRows, compactBoard.compactListTitle(c.sessionRows.length, c.filter.text), c.region == "list", c.hover == "focus-list", "focus-list", withFoot(listRows(c, false, t), geo.list.innerRows, listFoot), t)
+  const list = frame(geo.list, geo.list.y1 - geo.list.y0 + 1, geo.list.innerRows, compactBoard.compactListTitle(c.sessionRows.length, c.filter.text), c.region == "list", c.hover == "focus-list", "focus-list", withFoot(listRows(c, t), geo.list.innerRows, listFoot), t)
   return [...live, ...list]
 }

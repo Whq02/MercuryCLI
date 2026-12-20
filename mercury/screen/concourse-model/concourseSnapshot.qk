@@ -245,7 +245,9 @@ function hostedLastUsedAt(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: i
   if (mtimeMs <= 0) {
     return null
   }
-  return sessionIndex.readSessionLastUsedMsCachedSync(path, mtimeMs, st.size, null, nowMs) ?? mtimeMs
+  const header = bootCardFacts.readHuskCheck(path, st.size)
+  if (header.husk) return null
+  return sessionIndex.readSessionLastUsedMsCachedSync(path, mtimeMs, st.size, header.fullText, nowMs) ?? mtimeMs
 }
 
 function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, seenAt: Map<string, int>, needsYouSessions: string[], mut live: Liveness): contracts.ConcourseRowV1 uses files, shell {
