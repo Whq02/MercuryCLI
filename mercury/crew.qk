@@ -1149,7 +1149,7 @@ door function nextOrEnd(name: string): SeatTurn | null {
   if (pulse != null || next != null) {
     halts.delete(name)
     cuts.delete(name)
-    if (agent != null && agent.stopReason != "") {
+    if (agent != null && (agent.status != "running" || agent.stopReason != "")) {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
       runnerRows.factsMoved()
     }
@@ -1166,7 +1166,7 @@ door function nextOrEnd(name: string): SeatTurn | null {
   if (said != null && !halts.has(name)) {
     queued.delete(`say:${name}`)
     queued.set(`turn:${name}`, "operator")
-    if (agent != null && agent.stopReason != "") {
+    if (agent != null && (agent.status != "running" || agent.stopReason != "")) {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
       runnerRows.factsMoved()
     }
