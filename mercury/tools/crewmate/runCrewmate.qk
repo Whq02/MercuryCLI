@@ -347,7 +347,9 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   const pause = crewmateLifecycle.pauseOf(name, agent, status == 1, seated?.on.selector ?? "", now)
   const schemaFailed = status == 0 && facts.error != "" && facts.mode == "strict"
   const completed = status == 0 && !schemaFailed
-  const report = completed ? structuredResult.reportOf(history, true) : partialResultOf(history)
+  const first = history.findIndex(turn => (turn.at ?? 0) >= began)
+  const stretch = first < 0 ? [] : history.slice(first)
+  const report = completed ? structuredResult.reportOf(history, true) : partialResultOf(stretch)
   const declared = contract.source == "built-in" ? structuredResult.outcomeOf(facts.data) : null
   const saidText = agentResultsNormalize.saidTextOf(structuredResult.reportOf(history, true), declared)
   if (crew.attached() != "" && seated != null) {
@@ -369,7 +371,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   }
   const cutByOperator = status == 130 && wasCut && !stopped
   const structuredBlock = structuredResult.blockShown(facts) ? structuredResult.structuredResultBlock(facts) : ""
-  const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: schemaFailed ? [] : lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
+  const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(stretch), envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, costUSD, unpriced, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: schemaFailed ? [] : lastToolCallsOf(stretch), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
   const observed = agentResultsNormalize.observedOf(name, agent.id, saidText, declared)
   const settledOutcome = { ...outcome, billingSources, envelope: agentResultsNormalize.envelopeBlock(agent.id, outcome, observed, declared, false), envelopeWhole: agentResultsNormalize.envelopeBlock(agent.id, outcome, observed, declared, true) }
   crewmateEnd.fireCrewmateEnd(name, agent, settledOutcome, history, began, now)
@@ -408,7 +410,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
     notice.pauseSummary = crewmateLifecycle.notice(pause, clock.now())
   }
   if (!completed && !schemaFailed) {
-    notice.landedWrites = landedWritesOf(history)
+    notice.landedWrites = landedWritesOf(stretch)
   }
   runnerRows.taskEnded(agent.id, crew.parentCall(name), tokens, toolUses, now - began, crewmateTask.summaryOf(notice), settledOutcome.status, crew.outputFile(name), now)
   if (!hushed) {
