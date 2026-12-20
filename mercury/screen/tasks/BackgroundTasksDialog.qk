@@ -26,14 +26,16 @@ function itemsOf(seats: helmLanesModelTypes.CrewSeat[], viewing: string): rows.B
   const crewmates = crewFacts.crewmatesOf(seats).filter(facts => facts.id != viewing).sort((a, b) => byRunning(a.running, a.startedAt, b.running, b.startedAt))
   const roster = focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().rows : crew.everyAgent().map(agent => workRoster.agentRow(agent))
   let items: rows.BoardItem[] = []
-  for (const shell of shells) {
-    if (shell.kind != "monitor") {
-      items.push({ id: shell.id, kind: "shell", shell, crew: null, work: null })
+  for (const kind of ["shell", "monitor"]) {
+    for (const shell of shells) {
+      if ((shell.kind == "monitor") == (kind == "monitor")) {
+        items.push({ id: shell.id, kind: shell.kind == "monitor" ? "monitor" : "shell", shell: ShellDetailDialog.shellCardFactsOf(shell), crew: null, work: null })
+      }
     }
-  }
-  for (const shell of shells) {
-    if (shell.kind == "monitor") {
-      items.push({ id: shell.id, kind: "monitor", shell, crew: null, work: null })
+    for (const row of roster) {
+      if (row.kind == kind && !items.some(item => item.id == row.id)) {
+        items.push({ id: row.id, kind: row.kind == "monitor" ? "monitor" : "shell", shell: ShellDetailDialog.shellCardFactsOfRow(row), crew: null, work: row })
+      }
     }
   }
   if (viewing != "") {
@@ -92,9 +94,8 @@ function detailOf(model: Model, items: rows.BoardItem[]): rows.BoardItem | null 
   return null
 }
 
-function shellOf(model: Model): shellTaskState.LocalShellTaskState | null {
-  const id = model.detail
-  return id == null ? null : shellTaskState.look(id)
+function shellOf(model: Model): ShellDetailDialog.ShellCardFacts | null {
+  return detailOf(model, itemsOf([], ""))?.shell
 }
 
 type Act = "" | "view" | "lead" | "main" | "stop" | "resume"
@@ -221,7 +222,7 @@ function press(key: keys.Key, facts: useComposerState.Facts, viewing: string): P
   const items = itemsOf(facts.seats, viewing)
   const detail = detailOf(model, items)
   if (detail != null) {
-    if (detail.work != null) {
+    if (detail.work != null && detail.shell == null) {
       return key.name == "escape" ? back(model, items) : pinned(model, detail)
     }
     if (key.name == "escape" || key.name == "text" && key.text == " ") {
@@ -231,6 +232,7 @@ function press(key: keys.Key, facts: useComposerState.Facts, viewing: string): P
       return back(model, items)
     }
     if (key.name == "text" && key.text == "x" && runs(detail)) {
+      if (detail.work != null) return crewAct("stop", detail.id)
       return stay(`${ORDER}${detail.shell != null ? "kill" : "cut"}:${detail.id}`)
     }
     if (key.name == "text" && (key.text == "f" || key.text == "m") && detail.crew != null) {

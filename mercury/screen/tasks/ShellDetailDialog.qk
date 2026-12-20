@@ -7,6 +7,16 @@ const CARD_CHROME_ROWS = 11
 const LABEL_WIDTH = 8
 const OUTPUT_ABSENT = "output file not found on this box"
 
+type ShellCardFacts = { id: string, kind: "bash" | "monitor", command: string, description: string, status: string, outputFile: string, cwd: string, startTime: int, endTime: int, exitCode: int | null }
+
+function shellCardFactsOf(shell: shellTaskState.LocalShellTaskState): ShellCardFacts {
+  return { id: shell.id, kind: shell.kind, command: shell.command, description: shell.description, status: shell.status, outputFile: shell.outputFile, cwd: shell.seat == "" ? filesCwd.known() : "", startTime: shell.startTime, endTime: shell.endTime, exitCode: shell.code }
+}
+
+function shellCardFactsOfRow(row: connectorTypes.WorkRowV1): ShellCardFacts {
+  return { id: row.id, kind: row.kind == "monitor" ? "monitor" : "bash", command: row.command ?? row.name, description: row.description ?? "", status: row.status, outputFile: row.outputFile ?? "", cwd: row.cwd ?? "", startTime: row.startTime, endTime: row.endTime ?? 0, exitCode: row.exitCode }
+}
+
 type Tail = { path: string, content: string, totalBytes: int, totalLines: int, present: bool, scanned: int, open: bool }
 
 function freshTail(path: string): Tail {
@@ -14,6 +24,7 @@ function freshTail(path: string): Tail {
 }
 
 function readTail(prior: Tail) : Tail uses files {
+  if (prior.path == "") return { ...prior, present: false }
   const size = shellProcess.sized(prior.path)
   if (size == 0 && !folders.exists(prior.path)) {
     return { ...prior, content: "", totalBytes: 0, totalLines: 0, present: false }
@@ -57,7 +68,7 @@ function stateWord(status: string): string {
   return "running"
 }
 
-function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: shellTaskState.LocalShellTaskState, tail: Tail, g: LiveGlyphs.Glyphs, width: int, rows: int): settingsPopup.Body {
+function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: ShellCardFacts, tail: Tail, g: LiveGlyphs.Glyphs, width: int, rows: int): settingsPopup.Body {
   const running = shell.status == "running" || shell.status == "starting" || shell.status == "pending"
   const ended = shell.endTime > 0 ? shell.endTime : g.now
   const elapsed = textFormat.formatDuration(max(0, ended - shell.startTime), false)
@@ -67,15 +78,15 @@ function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: shellTaskState.Loca
   for (let i = 0; i < command.length; i += 1) {
     out.push(ThemedText.dimColor(glyphs.padTo(i == 0 ? (shell.kind == "monitor" ? "script" : "command") : "", LABEL_WIDTH)) + command[i])
   }
-  const cwd = shell.seat == "" ? filesCwd.known() : ""
+  const cwd = shell.cwd
   if (cwd != "") {
     out.push(ThemedText.dimColor(glyphs.padTo("cwd", LABEL_WIDTH)) + ThemedText.dimColor(DiffDetailView.middleTruncatePath(wrap.plain(cwd), commandWidth)))
   }
   if (running) {
-    out.push(`${LiveGlyphs.WorkingGlyph(tok.success, true, g)} running \u{b7} ${elapsed}`)
+    out.push(`${HelmLanesRail.runMark(tok, g, true)} running \u{b7} ${elapsed}`)
   } else {
     const tone = shell.status == "completed" ? tok.success : shell.status == "killed" ? tok.warning : tok.failure
-    out.push(color.paint(`${stateWord(shell.status)}${shell.status != "running" ? ` (exit ${shell.code})` : ""}`, tone) + ThemedText.dimColor(` \u{b7} ${elapsed}`))
+    out.push(color.paint(`${stateWord(shell.status)}${shell.exitCode != null ? ` (exit ${shell.exitCode})` : ""}`, tone) + ThemedText.dimColor(` \u{b7} ${elapsed}`))
   }
   out.push("")
   out.push(widgetsComponents.SectionHeader("Output", -1, width, tok))

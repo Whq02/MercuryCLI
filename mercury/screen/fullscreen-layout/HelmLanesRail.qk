@@ -62,6 +62,7 @@ function fitRailName(name: string, budget: int): string {
 }
 
 const WORK_TICK_MS = 160
+const RUN_MARK = "\u{283f}"
 
 type RailSpec = {
   glyph: string, glyphColor: int, glyphLive?: bool, name: string, nameColor: int, nameBold?: bool,
@@ -109,6 +110,10 @@ function runColor(now: int, reduced: bool, tok: mercuryTokens.Tokens): int {
   return mercuryTokens.blend(green, tok.success, ease, 512000000)
 }
 
+function runMark(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, live: bool): string {
+  return color.paint(RUN_MARK, live ? runColor(g.now, g.reducedMotion, tok) : tok.textMuted)
+}
+
 function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, selected: bool, tok: mercuryTokens.Tokens, reduced: bool): string[] {
   const lead = color.paint(selected ? `${glyphs.GLYPH.prompt} ` : "  ", tok.accent)
   switch (spec.kind) {
@@ -130,7 +135,7 @@ function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, 
       const run = spec.key.startsWith("run:")
       const pulse = run && spec.glyphLive == true
       return [railRow({
-        glyph: run ? "\u{28ff}" : spec.glyph, glyphColor: pulse ? runColor(now, reduced, tok) : spec.glyphColor, glyphLive: !run && spec.glyphLive == true, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold,
+        glyph: run ? RUN_MARK : spec.glyph, glyphColor: pulse ? runColor(now, reduced, tok) : spec.glyphColor, glyphLive: !run && spec.glyphLive == true, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold,
         verb: spec.verb, verbColor: spec.verbColor, marked: spec.marked, tint: spec.tint, selected, lead
       }, width, now, tok)]
   }
