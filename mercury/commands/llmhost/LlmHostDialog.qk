@@ -194,6 +194,13 @@ door function stopNow() {
   hosting = { ...hosting, stopped: true, question: null }
 }
 
+door function carryUntilReady(key: keys.Key, painted: bool): bool {
+  if (key.name == "focus" || key.name == "blur" || key.name == "reply" || (key.ctrl && key.name == "text" && key.text == "c")) {
+    return false
+  }
+  return !painted || (hosting.question == null && hosting.result == null && !hosting.stopped)
+}
+
 door function current(): DialogState {
   return hosting
 }

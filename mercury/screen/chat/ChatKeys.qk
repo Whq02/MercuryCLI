@@ -68,6 +68,9 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
         crew.handOverForegroundCrewmatesToQueuedMessage()
       }
     } else {
+      if (forward.trim() == "/llmhost" && s.state.composer.popup == null && selectors.composerTargetTaskId(s.state) == null) {
+        s.state.composer = composer.popped(s.state.composer, llmhostCommand.opening())
+      }
       s.lines.push({ input, pastedContents, landingId })
       chat.inputQueued()
     }
@@ -108,7 +111,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
   let rolled = 0
   let rest: keys.Key[] = []
   for (const heard of found) {
-    if (s.routing != "") {
+    if (s.routing != "" || (s.state.composer.popup?.view == "llmhost" && LlmHostDialog.carryUntilReady(heard, s.popup != null))) {
       rest.push(heard)
       continue
     }
