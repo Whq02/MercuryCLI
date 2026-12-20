@@ -109,6 +109,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   }
   if (!target.isRemotePath(keyPath)) {
     nestedInstructions.trigger(seat, keyPath)
+    lspActor.warm(resolvedPath)
   }
   let anchor = ""
   const anchoredContent = coveredWholeFile ? readContent : shown.content
