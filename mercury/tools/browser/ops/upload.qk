@@ -122,9 +122,8 @@ function takeCheckedUpload(owner: string, input: opsSchema.Input): browserUpload
   return noted.sources
 }
 
-function judgeUploadSources(owner: string, input: opsSchema.Input, cwd: string): Judged uses files, shell, random {
+function judgeUploadSources(owner: string, input: opsSchema.Input, cwd: string, context: permissions.ToolPermissionContext): Judged uses files, shell, random {
   forgetCheckedUpload(owner)
-  const context = permissions.getEmptyToolPermissionContext()
   const given = input.files ?? []
   let asks: permissions.PermissionResult[] = []
   let shareAsks = 0
