@@ -289,12 +289,16 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (boxLine != null) {
     own.push(resultBlock.same(boxLine))
   }
+  const moved = shellExec.movedTo(prepared)
+  if (moved != null) {
+    own.push(moved)
+  }
   const interrupted = task.killedBy == "interrupt"
   const read = commandSemantics.interpretCommandResult(p.command, code, p.windows)
   const last = read.isError ? `\n${commandSemantics.exitLine(code, explainExit, !p.windows)}` : ""
   const first = `${stdout.trimEnd()}\n`
-  const suffix = own.map(n => `${n.today}\n`).join("")
-  const alternate = own.map(n => `${n.text}\n`).join("")
+  const suffix = own.filter(n => n.today != "").map(n => `${n.today}\n`).join("")
+  const alternate = own.filter(n => n.text != "").map(n => `${n.text}\n`).join("")
   const redactor = redactSecrets.createShellResultRedactor()
   const original = redactSecrets.redactShellResult(redactor, first + suffix + last)
   const adapted = alternate == suffix ? null : redactSecrets.redactShellResult(redactor, first + alternate + last)
