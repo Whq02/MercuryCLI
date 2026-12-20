@@ -252,6 +252,14 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
 }
 
 function spelt(wire: string, forced: toolRules.SettledChoice): string | null {
+  if (forced.kind == "none") {
+    return match (wire) {
+      "anthropic" => '{"type":"none"}',
+      "completions" | "responses" | "interactions" => '"none"',
+      "generatecontent" => '{"mode":"NONE"}',
+      _ => null
+    }
+  }
   const name = json.stringify(forced.name)
   return match (wire) {
     "anthropic" => `{"type":"tool","name":${name}}`,
@@ -264,10 +272,18 @@ function spelt(wire: string, forced: toolRules.SettledChoice): string | null {
 }
 
 function forcedTool(request: dialog.Request, target: route.Target): toolRules.SettledChoice | null uses files, shell {
-  const asked = request.toolChoice ?? ""
-  if (asked == "" || request.tools.length == 0) {
+  if (request.tools.length == 0) {
     return null
   }
-  const settled = toolRules.settleToolChoice(target.family, { type: "tool", name: asked }, { model: target.model, thinking: (request.thinking ?? "") != "" || request.effort != "" }, null)
+  const facts = { model: target.model, thinking: (request.thinking ?? "") != "" || request.effort != "" }
+  if (request.toolChoiceNone == true) {
+    const closed = toolRules.settleToolChoice(target.family, { type: "none" }, facts, null)
+    return closed.kind == "none" ? closed : null
+  }
+  const asked = request.toolChoice ?? ""
+  if (asked == "") {
+    return null
+  }
+  const settled = toolRules.settleToolChoice(target.family, { type: "tool", name: asked }, facts, null)
   return settled.kind == "named" ? settled : null
 }

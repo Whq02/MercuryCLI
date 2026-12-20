@@ -94,7 +94,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       resultRoom.bindResultRoomRound(request.seat ?? "", null)
       const roundID = `${turnId}:${rounds + 1}`
       seenLines.settleRequest(request.seat ?? "", roundID, asking.history)
-      if (budgetGuard.maxTurnsExceeded(turnCount, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.definitionOf(request.seat ?? "")?.maxTurns)) {
+      const closing = budgetGuard.maxTurnsExceeded(turnCount, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.definitionOf(request.seat ?? "")?.maxTurns)
+      if (closing) {
         earlyStarts.closeRound(request.seat ?? "")
       } else {
         earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
@@ -109,7 +110,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         forkedAgent.recordSentRequest(processState.getSessionId(), asking)
       }
       thinkingRound.opening(request)
-      const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
+      const sent = closing ? { ...asking, toolChoiceNone: true } : asking
+      const received = session.crew.name == crew.LEAD ? withRetry.ask(target, sent) : withRetry.receive(target, sent, false)
       thinkingRound.settled(target, request, received)
       modelSeat.giveBack(permit)
       if (prepared.receipt != null && !requestImages.leftOutMarked(request.history)) {
