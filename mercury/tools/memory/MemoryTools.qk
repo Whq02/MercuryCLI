@@ -151,13 +151,6 @@ function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
     if (!output.found) {
       return reply(use, resultText.format(recallResultWords.NOT_FOUND, [["id", output.id], ["note", output.note == "" ? "" : ` — ${output.note}`]]), true)
     }
-    const own = mnemePaths.mnemeLibraryDir()
-    if (own != null) {
-      mnemeSignal.noteMemoryOpened([read], own)
-      if (read.startsWith("seq:") && dirs.length > 0 && dirs[0] == own) {
-        mnemeUsage.bumpUsage([int(read.slice(4)) ?? 0], own, clock.now(), true)
-      }
-    }
     const footnotes = mnemeFootnotes.renderFootnotes(output.footnotes)
     let record: Map<string, json.Value> = new Map()
     record.set("id", { kind: "string", string: output.id })

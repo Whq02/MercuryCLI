@@ -444,7 +444,7 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, "", tail.asksClear), now))
       if (tail.line != "") {
         let fields: Map<string, json.Value> = new Map()
-        fields.set("lastPrompt", tail.line)
+        fields.set("lastPrompt", sessionIndex.promptLabel(tail.line))
         fields.set("sessionId", tail.sessionId)
         out.push(encoded(tail, meta("last-prompt", fields), now))
       }

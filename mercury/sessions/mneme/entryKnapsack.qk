@@ -56,6 +56,13 @@ function pinnedNow(dirs: string[]): PinnedNow uses files {
   for (const dir of dirs) {
     const pins = mnemeUsage.readPins(dir)
     excluded = excluded.concat(pins.map(pin => pin.seq))
+    const status = mnemeFrontPage.readPinnedStatus(dir)
+    if (status != null) {
+      excluded = excluded.concat(status.loaded)
+      count += status.pinned
+      chars += status.used
+      continue
+    }
     for (const row of mnemeFrontPage.pinnedView(pins, mnemeFrontPage.liveEntryIndex(mnemeLibrary.listTopicDocs(dir)))) {
       count += 1
       chars += mnemeFrontPage.pinnedLine(row.entry, row.pin).length + 1
