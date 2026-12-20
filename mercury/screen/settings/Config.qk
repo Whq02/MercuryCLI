@@ -374,11 +374,25 @@ function obey(): processSlashCommand.Answer uses files, shell, screen, memory, c
   return "done"
 }
 
-door function watch(): int uses files, shell, screen, clock, memory, random {
+door function watch(): int uses files, shell, screen, clock, memory, random, network {
   return jobs.kept(spawn watching())
 }
 
-function watching(): int uses files, shell, screen, clock, memory, random {
+door function serverStale(): bool {
+  return view != null && view.server.stale
+}
+
+door function serverRead(truth: localServerTruth.LocalServerTruth, now: int) uses files, shell {
+  if (view != null) {
+    view.server = LocalServer.withTruth(view.server, truth, now)
+  }
+}
+
+function watching(): int uses files, shell, screen, clock, memory, random, network {
+  if (serverStale()) {
+    serverRead(localServerTruth.refreshLocalServerTruth(false, clock.now()), clock.now())
+    chat.repaint(clock.now())
+  }
   while (isOpen() && chat.alive()) {
     clock.sleep(WATCH_MS)
     if (!chat.popupOpen(VIEW)) {

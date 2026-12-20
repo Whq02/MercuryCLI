@@ -698,20 +698,52 @@ function discoverLocalServers(now: int): LocalDiscoverySnapshot uses shell, netw
   return discoverOver(servingTargets(), (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim() != "", now)
 }
 
-function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDiscoverySnapshot uses shell, network {
+function answers(root: string): bool uses network {
+  return askJson(`${root}/`, "GET", "") != null
+}
+
+function answeringRoots(roots: string[]): Set<string> uses files, shell, network, clock, random, screen {
+  let flights: Job<bool>[] = []
+  for (const root of roots) {
+    flights.push(spawn answers(root))
+  }
+  let answering: Set<string> = new Set()
+  for (let i = 0; i < roots.length; i += 1) {
+    const up: bool = await flights[i] catch (e: Fault) {
+      debugLog.logForDebugging(`localDiscovery: the look at ${roots[i]} failed: ${e.what} at ${e.at}`, "warn")
+      false
+    }
+    if (up) {
+      answering.add(roots[i])
+    }
+  }
+  return answering
+}
+
+function discoverOver(targets: ProbeTarget[], pinned: bool, now: int): LocalDiscoverySnapshot uses files, shell, network, clock, random, screen {
+  const second = !pinned && targets.some(t => t.kind == "llamacpp" && t.root == LLAMACPP_DEFAULT_ROOT)
+  let roots = targets.map(t => t.root)
+  if (second) {
+    roots.push(LLAMACPP_SECOND_ROOT)
+  }
+  const answering = answeringRoots(roots)
   let targetCount = targets.length
-  let servers: LocalServerRecord[] = []
+  let flights: Job<LocalServerRecord | null>[] = []
   for (const target of targets) {
-    let found: LocalServerRecord | null = null
-    if (target.kind != "llamacpp" || target.root != LLAMACPP_DEFAULT_ROOT || pinned) {
-      found = probeTarget(target)
-    } else {
-      const first = probeLlamaCpp(target.root)
-      found = first.record
-      if (found == null && !first.answered) {
-        targetCount += 1
-        found = probeLlamaCpp(LLAMACPP_SECOND_ROOT).record
-      }
+    let root = target.root
+    if (second && target.kind == "llamacpp" && root == LLAMACPP_DEFAULT_ROOT && !answering.has(root)) {
+      targetCount += 1
+      root = LLAMACPP_SECOND_ROOT
+    }
+    if (answering.has(root)) {
+      flights.push(spawn probeTarget({ kind: target.kind, root }))
+    }
+  }
+  let servers: LocalServerRecord[] = []
+  for (const flight of flights) {
+    const found: LocalServerRecord | null = await flight catch (e: Fault) {
+      debugLog.logForDebugging(`localDiscovery: a probe failed: ${e.what} at ${e.at}`, "warn")
+      null
     }
     if (found != null) {
       servers.push(found)
