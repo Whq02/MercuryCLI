@@ -92,6 +92,11 @@ door function failed(lane: string, error: string, status: int, now: int): bool {
   return refused
 }
 
+door function mirror(lane: string, models: Live[], read: Reading) {
+  lives.set(lane, models)
+  readings.set(lane, read)
+}
+
 door function forget() {
   readings = new Map()
 }
@@ -240,7 +245,7 @@ function refresh(lane: string, force: bool, now: int): Refreshed uses files, she
 }
 
 function readIfPending(lane: string, now: int) uses files, shell, network, secrets {
-  if (reading(lane) == null) {
+  if (reading(lane) == null && !contextWindowWarmup.refreshing(lane)) {
     refresh(lane, false, now)
   }
 }

@@ -775,6 +775,7 @@ function recall(h: int, state: int): int {
 }
 
 function attend(h: int, journal: int) {
+  if (load(h + rt_heap.HANDOFF) != 0) rt_heap.trimIdle(h)
   if (load(h + JOURNAL) != journal) {
     rt_journal.spilled(h)
     store(h + JOURNAL, journal)
@@ -1061,9 +1062,7 @@ function flush(data: int): int {
   const heap = load(data + PRIVATE_HEAP)
   const path = load(data + NOTE_PATH)
   const text = load(data + LINE_TEXT)
-  const result = load(data + FILE_MODE) == 2 ? rt_files.write(heap, path, text) : rt_files.note(heap, path, text)
-  rt_heap.drained(heap, result)
-  store(data + OUTCOME, result)
+  store(data + OUTCOME, rt_door.perform(heap, load(data + FILE_MODE), path, text))
   return 0
 }
 
@@ -1105,7 +1104,7 @@ function finishWorker(h: int, data: int, handle: int): int {
 }
 
 function publishes(call: int): bool {
-  return call == 2 || call == 50
+  return call == 2 || call == 16 || call == 50 || call == 108 || call == 109
 }
 
 function fileLink(first: int, path: int): int {
@@ -1383,7 +1382,7 @@ function parks(h: int, operation: int, a: int, b: int): bool {
       return writeStream(h, state, operation, a)
     case 1:
       return readFile(h, state, operation, a)
-    case 2, 50:
+    case 2, 16, 50, 108, 109:
       return publish(h, state, operation, a, b)
     case 80:
       return syncFile(h, state, operation, a)
@@ -1513,7 +1512,7 @@ function resumed(h: int, record: int): int {
       store(record + FENCE, 0)
       return rt_door.spent(h, word, b, finishInput(h, data, true))
     }
-    case 2, 50:
+    case 2, 16, 50, 108, 109:
       return rt_door.spent(h, word, b, finishPublish(h, record))
     case 7, 80: {
       const data = load(record + FENCE)

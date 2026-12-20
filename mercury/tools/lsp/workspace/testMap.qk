@@ -15,18 +15,18 @@ type Notes = { refused: string[], long: bool }
 
 type Named = { pattern: string, wide: bool, reason: string, files: string[], hidden: int, packaged: int }
 
-type DeclaredTests = { files: Map<string, string[]>, sources: string[], faults: string[], named: Named[], plain: string[] }
+type DeclaredTests = { map: string, files: Map<string, string[]>, sources: string[], faults: string[], named: Named[], plain: string[] }
 
-function testMapPath(): string {
-  return `${projectConfig.MERCURY_PROJECT_DIR}/test-map.json`
+function testMapPath(folder: string): string {
+  return `${folder}/test-map.json`
 }
 
 function undeclared(): DeclaredTests {
-  return { files: new Map(), sources: [], faults: [], named: [], plain: [] }
+  return { map: testMapPath(projectConfig.MERCURY_PROJECT_DIR), files: new Map(), sources: [], faults: [], named: [], plain: [] }
 }
 
-function only(words: string): DeclaredTests {
-  return { files: new Map(), sources: [], faults: [], named: [], plain: [words] }
+function only(map: string, words: string): DeclaredTests {
+  return { map, files: new Map(), sources: [], faults: [], named: [], plain: [words] }
 }
 
 function matches(row: Pattern, path: string): bool {
@@ -91,27 +91,31 @@ function kindOf(path: string): string uses files {
 
 function declaredTests(root: string, changed: string[], mut scope: workspaceScope.ReadScope): DeclaredTests uses files, shell, random {
   const style = filesPath.style()
-  const home = paths.join(style, root, projectConfig.MERCURY_PROJECT_DIR)
-  const file = paths.join(style, home, "test-map.json")
-  const map = testMapPath()
-  if (kindOf(home) != "folder" || !workspaceScope.allowed(scope, home)) {
-    return undeclared()
+  let file = ""
+  let map = ""
+  let kind = ""
+  for (const folder of projectConfig.PROJECT_CONFIG_DIR_NAMES) {
+    const here = paths.join(style, root, folder)
+    if (kind == "" && kindOf(here) == "folder" && workspaceScope.allowed(scope, here)) {
+      file = paths.join(style, here, "test-map.json")
+      map = testMapPath(folder)
+      kind = kindOf(file)
+    }
   }
-  const kind = kindOf(file)
   if (kind == "") {
     return undeclared()
   }
   if (kind != "file") {
-    return only(prompts.testMapNotRegular(map))
+    return only(map, prompts.testMapNotRegular(map))
   }
   if (!testMapHonoured(root)) {
-    return only(prompts.testMapNotTrusted(map))
+    return only(map, prompts.testMapNotTrusted(map))
   }
   if (!workspaceScope.allowed(scope, file)) {
-    return only(prompts.testMapMayNotRead(map))
+    return only(map, prompts.testMapMayNotRead(map))
   }
   const text = workspaceFiles.readWorkspaceText(file, scope) catch {
-    return only(prompts.testMapUnreadable(map))
+    return only(map, prompts.testMapUnreadable(map))
   }
   let rows: json.Value[] = []
   try {
@@ -119,11 +123,11 @@ function declaredTests(root: string, changed: string[], mut scope: workspaceScop
     const schema = data.get("schema") ?? null
     const areas = data.get("areas") ?? null
     if (schema == null || schema.kind != "int" || schema.int != 1 || areas == null || areas.kind != "list") {
-      return only(prompts.testMapShape(map))
+      return only(map, prompts.testMapShape(map))
     }
     rows = areas.list
   } catch (e: manifests.InvalidManifest) {
-    return only(prompts.testMapShape(map))
+    return only(map, prompts.testMapShape(map))
   }
   let local: Map<string, string> = new Map()
   for (const path of changed) {
@@ -214,7 +218,7 @@ function declaredTests(root: string, changed: string[], mut scope: workspaceScop
   if (cut) {
     faults.push(prompts.testMapTooMany(CANDIDATES))
   }
-  return { files: found, sources, faults, named, plain: [] }
+  return { map, files: found, sources, faults, named, plain: [] }
 }
 
 function limits(map: DeclaredTests, selected: string[]): string[] {
@@ -255,7 +259,7 @@ function limits(map: DeclaredTests, selected: string[]): string[] {
     return map.plain
   }
   let out: string[] = []
-  const prefix = testMapPath()
+  const prefix = map.map
   for (const words of map.faults) {
     out.push(`${prefix}: ${words}`)
   }

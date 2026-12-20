@@ -257,12 +257,14 @@ function translate(mut t: schema.Tree, given: Map<string, string>) uses files fa
     }
     if (named && supplied(t, b.space) < 0) {
       const held = given.get(b.path)
-      const text = wasmsource.source(held != null ? held : files.read(b.path), b)
+      const data = held != null ? held : files.read(b.path)
+      const text = wasmsource.source(data, b)
       if (text.startsWith("!")) {
         const why = text.slice(1, text.length)
         t.error = `${b.path}: ${why}`
         return
       }
+      t.carried.set(b.path, data)
       add(t, { name: b.space, path: b.path, text: text, supplied: true })
     }
   }

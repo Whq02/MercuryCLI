@@ -99,14 +99,16 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
   const input = commandLine.text(given, "input") == "rows"
+  processState.setHeadlessOneShot(!input)
   if (prompt != null && prompt.trim() != "") {
     runnerPorts.enqueue({ id: "", kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now() })
   }
   if (!input) {
     runnerPorts.closeInput()
   }
-  const document = commandLine.text(given, "format") == "json"
-  structuredIO.openRows(p, input, document)
+  const asked = commandLine.text(given, "format")
+  const written: "rows" | "json" | "text" = asked == "rows" ? "rows" : asked == "json" ? "json" : "text"
+  structuredIO.openRows(p, input, written)
   startupProfiler.profileCheckpoint("run_drive")
   const status = turnDriver.drive(p)
   engineSession.endAll()
@@ -115,7 +117,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   sessionWriter.releaseAll()
   startupProfiler.profileCheckpoint("run_settled")
   startupProfiler.profileReport()
-  if (document) {
+  if (written != "rows") {
     return structuredIO.writeDocument(status)
   }
   return status == 0 && !input && !runnerRows.completed() ? 1 : status

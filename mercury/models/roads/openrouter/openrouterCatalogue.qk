@@ -188,6 +188,7 @@ function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): O
     after = fetched.error != "" ? { keySource, models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: fetched.error } : { keySource, models: fetched.models, fetchedAtMs: now, lastError: fetched.incomplete != "" ? fetched.incomplete : null }
   }
   store(identity, after)
+  compatRoadCatalogue.mirror("openrouter", after.models.map(model => openrouterCallModel.liveOf(model)), { fetchedAtMs: after.fetchedAtMs, lastAttemptAtMs: after.lastAttemptAtMs, lastError: after.lastError, tally: 0 })
   if (after.lastError != before?.lastError || after.models != (before?.models ?? [])) {
     catalogueEpoch.bumpCatalogueEpoch()
   }

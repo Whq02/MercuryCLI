@@ -119,18 +119,13 @@ function discover(listed: string[], root: string, directory: bool, rules: permis
   return found
 }
 
-function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string, mode: string, rules: permissions.ToolPermissionContext): Found uses files, shell, clock, random, network fails ripgrep.RipgrepUsageError | tools.Refused {
-  const discovery = discoveryArgs(args, pattern)
-  if (directory ? !listsDocuments(discovery) : !documentText.isSearchableDocument(root)) {
+function searchDocuments(walked: ripgrep.RipgrepAnswer, root: string, args: string[], pattern: string, directory: bool, seat: string, mode: string, rules: permissions.ToolPermissionContext): Found uses files, shell, clock, random, network fails tools.Refused {
+  if (directory ? !listsDocuments(discoveryArgs(args, pattern)) : !documentText.isSearchableDocument(root)) {
     return { lines: [], paths: [], note: "", engine: "" }
   }
-  let listed: ripgrep.RipgrepAnswer = { lines: [], complete: false, reason: null }
-  try {
-    listed = ripgrep.ripGrepAnswer(discovery, root, 0, seat)
-  } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
-    listed = { lines: [], complete: false, reason: null }
-  }
-  const candidates = discover(listed.lines, root, directory, rules).filter(path => documentText.isSearchableDocument(path)).sorted()
+  const listed = directory ? walked.documents ?? [] : [root]
+  const complete = !directory || walked.complete
+  const candidates = discover(listed, root, directory, rules).filter(path => documentText.isSearchableDocument(path)).sorted()
   const search = textArgs(args, pattern)
   let lines: string[] = []
   let skipped = 0
@@ -170,7 +165,7 @@ function searchDocuments(root: string, args: string[], pattern: string, director
   if (crew.halted(seat)) {
     fail tools.Refused { why: grepResultWords.SEARCH_INTERRUPTED.today, modelWhy: grepResultWords.SEARCH_INTERRUPTED.text }
   }
-  return { lines, paths: candidates, note: coverage(candidates.length, listed.complete, skipped, false), modelNote: coverage(candidates.length, listed.complete, skipped, true), engine }
+  return { lines, paths: candidates, note: coverage(candidates.length, complete, skipped, false), modelNote: coverage(candidates.length, complete, skipped, true), engine }
 }
 
 function coverage(candidates: int, complete: bool, skipped: int, model: bool): string {

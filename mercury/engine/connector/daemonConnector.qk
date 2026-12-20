@@ -306,7 +306,6 @@ function attach(sessionId: string, now: int) uses files, shell, network, clock, 
     projectionFeed.stop(path)
   }
   announce(sessionId)
-  beat(sessionId, now)
 }
 
 type SeatAction = "attach" | "focus" | "blur"
@@ -395,6 +394,7 @@ function focusDaemonSession(record: DaemonSessionRecordV1, runnerLive: bool, now
   const epoch = focusedConnector.claimHopEpoch()
   hopClaimed(epoch, record.sessionId)
   attach(record.sessionId, now)
+  beat(record.sessionId, now, false)
   const wanted = focusedConnector.focusedSessionId() == record.sessionId || hopIsLatest(epoch, record.sessionId)
   if (!wanted) {
     detach(record.sessionId, now)
@@ -743,7 +743,7 @@ function followRecord(sessionId: string, now: int) uses files, shell {
   }
 }
 
-function beat(sessionId: string, now: int): bool uses files, shell, network, clock, random, screen {
+function beat(sessionId: string, now: int, readHistory: bool = true): bool uses files, shell, network, clock, random, screen {
   if (!hasSeat(sessionId) || !attachedSessionIds().includes(sessionId)) {
     return false
   }
@@ -764,7 +764,7 @@ function beat(sessionId: string, now: int): bool uses files, shell, network, clo
       progressTaken(sessionId, progress, now)
     }
   }
-  followRecord(sessionId, now)
+  if (readHistory) followRecord(sessionId, now)
   if (livenessDue(sessionId, now)) {
     let probe = carrierSeen(sessionId)
     verdictTaken(sessionId, carrier.carrierVerdict(probe), now)

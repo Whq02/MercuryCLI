@@ -41,8 +41,10 @@ function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files,
   const opened = transcriptsPaths.sessionIdOf(record)
   if (opened != null) {
     if (focusedConnector.hasFocusedSession() && focusedConnector.focusedSessionId() != opened) {
+      useChatFocusedSeat.unbind()
       const back = hopIntoSession.openResumedSession(opened, record, { title: null, permissionMode: null, model: null, effort: null, restart: false })
       if (!back.ok) {
+        useChatFocusedSeat.bind()
         const reason = `the session could not be opened \u{2014} ${back.reason}`
         if (chat.openModal()?.kind == "sessions") {
           chat.sessionsFailed(reason)

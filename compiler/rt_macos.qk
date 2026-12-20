@@ -11,6 +11,10 @@ function reusePages(base: int, size: int): int {
   return syscall(75, base, size, 8, 0, 0, 0)
 }
 
+function releaseTail(base: int, size: int): int {
+  return unreserve(base, size)
+}
+
 function unreserve(base: int, size: int): int {
   return syscall(73, base, size, 0, 0, 0, 0)
 }

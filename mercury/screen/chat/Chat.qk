@@ -692,8 +692,20 @@ door function readyOpening(version: int, view: chat.RootWindow) {
   }
 }
 
+function openingHistory(record: string): transcriptReader.Past uses files {
+  const tail = historyParts.historyTail(record, sessionStoragePortable.LITE_READ_BUF_SIZE)
+  if (tail.skipped > 0) {
+    const edge = tail.text.indexOf("\n")
+    if (edge >= 0) {
+      const window = transcriptsFold.fold(tail.text.slice(edge + 1)) catch { return transcriptReader.past(record) }
+      if (window.past.history.length > 0) return window.past
+    }
+  }
+  return transcriptReader.past(record)
+}
+
 function prepareOpening(version: int, record: string, dir: string, model: string, effort: string): int uses files, shell, screen, clock, random, network, secrets {
-  const past = transcriptReader.past(record)
+  const past = openingHistory(record)
   if (past.history.length > 0) {
     const view = prepareRoot(past, dir, model == "" ? claimSession.recordedModelOf(past.history) : model, effort, record)
     readyOpening(version, view)

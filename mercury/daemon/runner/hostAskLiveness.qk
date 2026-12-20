@@ -71,5 +71,5 @@ door function tick(advanced: bool): string | null {
   if (now - touched < limitMs) return null
   const total = now - started
   started = 0
-  return `unattended turn: no progress for ${deadline.formatLimit(limitMs)} (${progress} progress event${progress == 1 ? "" : "s"} before the silence, ${deadline.formatLimit(total)} total) — the turn was aborted and the run exits non-zero; MERCURY_HEADLESS_IDLE_MINUTES tunes the limit (0 disables)`
+  return `unattended turn: no progress for ${deadline.formatLimit(limitMs)} (${progress} progress event${progress == 1 ? "" : "s"} before the silence, ${deadline.formatLimit(total)} total) — no engine event for the whole limit — the turn was aborted; MERCURY_HEADLESS_IDLE_MINUTES tunes the limit (0 disables)`
 }

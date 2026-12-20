@@ -378,6 +378,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
   } else {
     keys = state.trackedFiles
   }
+  const store = backupDirectory(processState.getSessionId())
   let targets: changeSetCommit.CommitTarget[] = []
   let changed: string[] = []
   let drifted: string[] = []
@@ -406,7 +407,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
     let planned: string | null = null
     const name = target.backupFileName
     if (name != null) {
-      planned = readOrNull(backupPath(name))
+      planned = readOrNull(`${store}/${name}`)
       if (planned == null || (target.sourceSize != null && target.sourceSize != planned.length)) {
         missing.push(key)
         continue
@@ -424,7 +425,7 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
     }
     const originalBytes = current ?? ""
     const plannedBytes = planned ?? ""
-    targets.push({ canonicalPath: filePath, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write" })
+    if (!opts.dryRun) targets.push({ canonicalPath: filePath, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write" })
     changed.push(key)
     const counts = lineDiffCounts(key, originalBytes, plannedBytes)
     insertions += counts[0]
@@ -445,26 +446,30 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
     let saved: Map<string, FileHistoryBackup> = new Map()
     let digests: Map<string, string | null> = new Map()
     const now = clock.now()
+    let prepared = false
     for (let i = 0; i < targets.length; i += 1) {
       const t = targets[i]
       let name: string | null = null
       if (t.kind != "create") {
         name = `${backupFileName(t.canonicalPath, 0)}-${undoId}`
-        try {
-          tools.parents(backupDirectory(processState.getSessionId()))
-        } catch (e: files.NotFound) {
-          fail RestoreThrew { message: `ENOENT: no such file or directory, mkdir '${e.path}'` }
-        } catch (e: files.Denied) {
-          fail RestoreThrew { message: `EACCES: permission denied, mkdir '${e.path}'` }
+        if (!prepared) {
+          try {
+            tools.parents(store)
+            prepared = true
+          } catch (e: files.NotFound) {
+            fail RestoreThrew { message: `ENOENT: no such file or directory, mkdir '${e.path}'` }
+          } catch (e: files.Denied) {
+            fail RestoreThrew { message: `EACCES: permission denied, mkdir '${e.path}'` }
+          }
         }
         try {
-          diskFlush.write(backupPath(name), t.originalBytes)
+          diskFlush.write(`${store}/${name}`, t.originalBytes)
         } catch (e: files.NotFound) {
           fail RestoreThrew { message: `ENOENT: no such file or directory, open '${e.path}'` }
         } catch (e: files.Denied) {
           fail RestoreThrew { message: `EACCES: permission denied, open '${e.path}'` }
         }
-        if (readOrNull(backupPath(name)) != t.originalBytes) {
+        if (readOrNull(`${store}/${name}`) != t.originalBytes) {
           return restoreRefused("restore-failed", [changed[i]], "the pre-rewind snapshot could not be verified — nothing was restored")
         }
       }

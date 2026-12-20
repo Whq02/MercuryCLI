@@ -754,6 +754,7 @@ function archive(paths: string[], given: Map<string, string>, basis: string, ori
     text(out, origin.files[i].name)
     text(out, origin.files[i].path)
     shelf.put(out.bytes, origin.starts[i])
+    if (!given.has(origin.files[i].path)) { text(out, origin.files[i].text) }
   }
   let assets: Map<string, int> = new Map()
   const names = origin.carried.keys()
@@ -1026,13 +1027,14 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
   const supplied = shelf.get(saved.meta)
   let stamp = 0xcbf29ce484222325
   let offsets: Map<string, int> = new Map()
+  let generated: Map<string, bool> = new Map()
   for (let i = 0; i < supplied; i += 1) {
     const name = block(saved)
     const path = block(saved)
     const start = shelf.get(saved.meta)
     const source = given.get(path)
-    if (source == null) { return null }
-    stamp = jobemit.mix(jobemit.mix(stamp, name), source)
+    if (source == null) { generated.set(path, true) }
+    stamp = jobemit.mix(jobemit.mix(stamp, name), source == null ? block(saved) : source)
     offsets.set(path, start)
   }
   const count = shelf.get(saved.meta)
@@ -1042,8 +1044,10 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
     const prior = block(saved)
     const bytes = files.read(asset) catch { return null }
     if (prior != bytes) { return null }
+    generated.delete(asset)
     assets.push(bytes)
   }
+  if (generated.size > 0) { return null }
   const object = readObject(saved, assets)
   if (saved.data.at != saved.data.data.length) { return null }
   let sites: Map<int, string> = new Map()
