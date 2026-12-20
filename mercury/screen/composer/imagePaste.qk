@@ -1,4 +1,5 @@
 const PASTE_THRESHOLD = 800
+const CLIPBOARD_TIMEOUT_MS = 2000
 const HEX = "0123456789abcdef"
 
 type ImageWithDimensions = { base64: string, mediaType: string, dimensions: imageResizer.ImageDimensions | null, byteLength: int }
@@ -59,11 +60,12 @@ function nextPasteArtifactPath(): string uses files, shell, random {
   return joined(pasteArtifactDir(), `paste-${sequence}-${hexOf(random.bytes(4))}.png`)
 }
 
-function succeeds(command: string[]): bool uses shell {
+function clipboard(command: string[], env?: Map<string, string>): shell.Output | null uses shell {
   try {
-    return shell.run(command).code == 0
+    if (env != null) return shell.run(command, { env, timeout: CLIPBOARD_TIMEOUT_MS })
+    return shell.run(command, { timeout: CLIPBOARD_TIMEOUT_MS })
   } catch {
-    return false
+    return null
   }
 }
 
@@ -83,16 +85,14 @@ function hasImageType(text: string): bool {
 
 function checkClipboardImage(platform: string): bool uses shell {
   if (platform == "darwin") {
-    return succeeds(["osascript", "-e", "set picture to (the clipboard as \u{ab}class PNGf\u{bb})", "-e", "return true"])
+    return clipboard(["osascript", "-e", "set picture to (the clipboard as \u{ab}class PNGf\u{bb})", "-e", "return true"])?.code == 0
   }
   if (platform == "win32") {
-    return succeeds(["powershell", "-NoProfile", "-Command", "$img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; exit 0"])
+    return clipboard(["powershell", "-NoProfile", "-Command", "$img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; exit 0"])?.code == 0
   }
   for (const command of [["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"], ["wl-paste", "--list-types"]]) {
-    const result = shell.run(command, { timeout: 2000 }) catch {
-      continue
-    }
-    if (result.code == 0 && hasImageType(result.stdout)) return true
+    const result = clipboard(command)
+    if (result != null && result.code == 0 && hasImageType(result.stdout)) return true
   }
   return false
 }
@@ -100,22 +100,17 @@ function checkClipboardImage(platform: string): bool uses shell {
 function saveClipboardImage(platform: string, path: string): bool uses files, shell {
   if (platform == "darwin") {
     const literal = path.split("\\").join("\\\\").split("\"").join("\\\"")
-    return succeeds(["osascript", "-e", `set theFile to open for access POSIX file "${literal}" with write permission`, "-e", "write (the clipboard as \u{ab}class PNGf\u{bb}) to theFile", "-e", "close access theFile"])
+    return clipboard(["osascript", "-e", `set theFile to open for access POSIX file "${literal}" with write permission`, "-e", "write (the clipboard as \u{ab}class PNGf\u{bb}) to theFile", "-e", "close access theFile"])?.code == 0
   }
   if (platform == "win32") {
     let env = shell.environ()
     env.set("MERCURY_CLIPBOARD_IMAGE", path)
-    const saved = shell.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Drawing; $img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; $img.Save($env:MERCURY_CLIPBOARD_IMAGE, [System.Drawing.Imaging.ImageFormat]::Png); exit 0"], { env }) catch {
-      return false
-    }
-    return saved.code == 0
+    return clipboard(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Drawing; $img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; $img.Save($env:MERCURY_CLIPBOARD_IMAGE, [System.Drawing.Imaging.ImageFormat]::Png); exit 0"], env)?.code == 0
   }
   for (const kind of ["image/png", "image/bmp"]) {
     for (const command of [["xclip", "-selection", "clipboard", "-t", kind, "-o"], ["wl-paste", "--type", kind]]) {
-      const result = shell.run(command, { timeout: 2000 }) catch {
-        continue
-      }
-      if (result.code != 0 || result.stdout.length == 0) continue
+      const result = clipboard(command)
+      if (result == null || result.code != 0 || result.stdout.length == 0) continue
       files.write(path, result.stdout)
       return true
     }
@@ -126,10 +121,8 @@ function saveClipboardImage(platform: string, path: string): bool uses files, sh
 function readClipboardPathText(platform: string): string | null uses shell {
   const commands: string[][] = platform == "darwin" ? [["osascript", "-e", "POSIX path of (the clipboard as \u{ab}class furl\u{bb})"]] : platform == "win32" ? [["powershell", "-NoProfile", "-Command", "Get-Clipboard"]] : [["xclip", "-selection", "clipboard", "-t", "text/plain", "-o"], ["wl-paste"]]
   for (const command of commands) {
-    const result = shell.run(command) catch {
-      continue
-    }
-    if (result.code == 0 && result.stdout.trim() != "") return result.stdout.trim()
+    const result = clipboard(command)
+    if (result != null && result.code == 0 && result.stdout.trim() != "") return result.stdout.trim()
   }
   return null
 }
