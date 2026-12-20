@@ -18,11 +18,60 @@ door function remember() {
   prepared = true
 }
 
+const DBUS = "libdbus-1.so.3"
+const X11 = "libX11.so.6"
+
+door function publishedBus(): bool uses shell fails system.Missing {
+  const name = shell.env("AT_SPI_DISPLAY") ?? ""
+  const path = name == "" ? 0 : macDesktop.cString(name)
+  const display = system.call(winDesktop.fn(X11, "XOpenDisplay"), "p>p", [path])
+  if (path != 0) {
+    system.release(path)
+  }
+  if (display == 0) {
+    return false
+  }
+  const key = macDesktop.cString("AT_SPI_BUS")
+  const atom = system.call(winDesktop.fn(X11, "XInternAtom"), "ppp>p", [display, key, 1])
+  system.release(key)
+  let found = false
+  if (atom != 0) {
+    const root = system.call(winDesktop.fn(X11, "XDefaultRootWindow"), "p>p", [display])
+    const property = system.memory(32)
+    if (system.call(winDesktop.fn(X11, "XGetTextProperty"), "pppp>i", [display, root, property, atom]) != 0) {
+      const value = system.word(property, 8)
+      if (value != 0) {
+        found = system.word(property + 24, 8) > 0
+        system.call(winDesktop.fn(X11, "XFree"), "p>i", [value])
+      }
+    }
+    system.release(property)
+  }
+  system.call(winDesktop.fn(X11, "XCloseDisplay"), "p>i", [display])
+  return found
+}
+
+door function busAvailable(): bool uses shell fails system.Missing {
+  if ((shell.env("AT_SPI_BUS_ADDRESS") ?? "") != "" || publishedBus()) {
+    return true
+  }
+  const session = system.call(winDesktop.fn(DBUS, "dbus_bus_get_private"), "pp>p", [0, 0])
+  if (session == 0) {
+    return false
+  }
+  const service = macDesktop.cString("org.a11y.Bus")
+  const available = system.call(winDesktop.fn(DBUS, "dbus_bus_start_service_by_name"), "ppppp>i", [session, service, 0, 0, 0]) != 0
+  system.release(service)
+  system.call(winDesktop.fn(DBUS, "dbus_connection_close"), "p>v", [session])
+  system.call(winDesktop.fn(DBUS, "dbus_connection_unref"), "p>v", [session])
+  return available
+}
+
 door function initialize(): bool uses shell fails system.Missing {
   if (started()) {
     return true
   }
-  if (system.call(spi("init"), ">i", []) < 0) {
+  if (!busAvailable() || system.call(spi("init"), ">i", []) < 0) {
     return false
   }
   remember()
