@@ -42,7 +42,7 @@ function plainWorldWhy(): string uses files, shell {
 }
 
 function concourseWayBack(): string uses files, shell {
-  return concourseEnabled.concourseEnabled() ? `a plain \`${product.binaryName()}\` boot has it` : `\`${product.binaryName()} --concourse-on\` or /config turns it back`
+  return concourseEnabled.concourseEnabled() ? `a plain \`${product.binaryName()}\` boot has it` : "/config turns it back"
 }
 
 function concourseOffSentence(): string uses files, shell {
