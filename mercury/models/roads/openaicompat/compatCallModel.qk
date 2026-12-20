@@ -189,7 +189,7 @@ function outputCeiling(road: Road, modelId: string): int | null uses files, shel
   return null
 }
 
-function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string, idSlot: int | null): Map<string, json.Value> uses files, shell, clock, random, screen, secrets {
+function extras(road: Road, args: compatWire.LaneExtrasArgs, vocabulary: string[], idSlot: int | null): Map<string, json.Value> uses files, shell, clock, random, screen, secrets {
   const facts = hostRequest.hostRequestFacts(road.endpoint)
   if (road.dialect != "responses" && kimiReplay.isKimiK3WireModel(road.wireId)) {
     let kimi = compatWire.buildCompatSlotExtras(args)
@@ -200,9 +200,9 @@ function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string, idSl
       }
     }
     const asked = args.effortValue ?? "max"
-    const vocabulary = compatEffort.compatModelEfforts(model)
     const stepped = kimiPins.kimiWireEffort(modelIds.KIMI_K3.value, asked)
-    const effort = vocabulary.includes(asked) ? asked : stepped != null && vocabulary.includes(stepped) ? stepped : gptPins.nearestSupportedWireEffort(asked, vocabulary)
+    const supported = vocabulary.includes(asked) ? asked : stepped != null && vocabulary.includes(stepped) ? stepped : gptPins.nearestSupportedWireEffort(asked, vocabulary)
+    const effort = supported ?? (vocabulary.includes("max") ? "max" : null)
     if (effort != null) {
       kimi.set("reasoning_effort", effort)
     }
@@ -213,7 +213,7 @@ function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string, idSl
     }
     return hostRequest.shapeHostExtras(facts, road.wireId, road.dialect, kimi)
   }
-  let hosted = compatWire.buildHostedExtras(args, road.dialect, compatEffort.compatModelEfforts(model), idSlot)
+  let hosted = compatWire.buildHostedExtras(args, road.dialect, vocabulary, idSlot)
   if (road.dialect == "llamacpp") {
     hosted.set("cache_prompt", true)
     if (idSlot != null) {
@@ -232,7 +232,8 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const cacheDomainKey = compatChatCallModel.cacheDomainKeyOf(target, request)
   const asked = request.maxOutput > 0 ? request.maxOutput : outputCeiling(road, model)
-  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: null }, model, turnedOf(`${road.endpoint.name}|${road.wireId}`)?.idSlot)
+  const vocabulary = compatEffort.compatModelEfforts(model)
+  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: null }, vocabulary, turnedOf(`${road.endpoint.name}|${road.wireId}`)?.idSlot)
   built.set("prompt_cache_key", cacheDomainKey)
   for (const name of hostRequest.hostRequestFacts(road.endpoint)?.neverSend ?? []) {
     built.delete(name)
@@ -246,7 +247,8 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
     headers.set(affinity, processState.getSessionId())
   }
   const selected = built.get("reasoning_effort")
-  const effort = road.dialect == "responses" ? selected != null && selected.kind == "string" ? selected.string : "" : request.effort
+  const useSelection = road.dialect == "responses" || (road.dialect == "generatecontent" && vocabulary.length > 0)
+  const effort = useSelection ? selected != null && selected.kind == "string" ? selected.string : "" : request.effort
   if (road.dialect == "generatecontent") {
     const generation = geminiCallModel.generationConfig(road.wireId, request.maxOutput, effort)
     if (generation != null) {
