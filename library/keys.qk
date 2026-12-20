@@ -408,7 +408,9 @@ function csi(s: string, at: int, size: int): Key | null {
     return { ...lettered(s, at, size, last - 32, m), shift: true }
   }
   if (last == 117) {
-    return coded(s, at, size, p.length > 0 ? p[0] : -1, m)
+    const code = p.length > 0 ? p[0] : -1
+    const base = code > 127 && m > 1 && ((m - 1) & 4) != 0 ? baseLayoutKey(s, at + 2, end) : -1
+    return coded(s, at, size, base >= 32 && base < 127 ? base : code, m)
   }
   if (last == 90) {
     return { ...modified("tab", "", m), shift: true }
@@ -651,6 +653,17 @@ function parameters(s: string, from: int, to: int): int[] {
     out.push(value)
   }
   return out
+}
+
+function baseLayoutKey(s: string, from: int, to: int): int {
+  let fields = 0
+  for (let i = from; i < to && s.charCodeAt(i) != 59; i += 1) {
+    if (s.charCodeAt(i) == 58) {
+      fields += 1
+      if (fields == 2) return digits(s, i + 1, to)
+    }
+  }
+  return -1
 }
 
 function released(s: string, from: int, to: int): bool {
