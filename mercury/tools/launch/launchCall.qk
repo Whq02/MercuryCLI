@@ -560,6 +560,10 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const input = parsed(given)
   const startedAt = clock.now()
   const op = runOp(input, use)
+  const route = op.route
+  if (route != null && route.tool == "Test" && crew.halted(use.seat)) {
+    fail tools.Refused { why: turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(use.seat)), "Launch") }
+  }
   let output: Map<string, json.Value> = new Map()
   output.set("op", input.op)
   output.set("result", op.result)
