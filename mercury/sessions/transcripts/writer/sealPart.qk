@@ -14,22 +14,22 @@ function isFoldBoundary(line: string): Map<string, json.Value> | null {
   return entryCodec.str(payload.get("kind")) == "boundary" && entryCodec.str(payload.get("boundaryKind")) == "compact" ? record : null
 }
 
-function sealHistoryPart(file: string, text: string, line: string, boundary: Map<string, json.Value>): string | null uses files, shell, clock, random fails durablePublish.DurablePublishError {
+type Prepared = { text: string, end: int, index: string, carry: Range[], carrySize: int }
+
+function prepare(file: string): Prepared | null uses files from foldBound {
+  const text = files.notes(file) catch { return null }
+  return text == null ? null : layoutOf(file, text, null)
+}
+
+function layoutOf(file: string, text: string, ids: string[] | null): Prepared | null uses files {
   const head = historyParts.historyHead(file)
   if (head.end == 0 || head.end != text.length) {
-    return null
-  }
-  const segment = rowGraph.segmentOf(entryCodec.recordToEntry(boundary))
-  const ids = segment?.keptUuids
-  if (segment != null && ids == null) {
     return null
   }
   const selected = new Set<string>(ids ?? [])
   let preserved: Map<string, Range> = new Map()
   let snapshots: Map<string, Range> = new Map()
   const end = head.before + head.end - head.start
-  const part = historyParts.sealedFile(file, end)
-  ledger.ensured(historyParts.historyPartDir(file))
   let index: string[] = [`${json.stringify([head.before, head.start, head.end])}\n`]
   let metadata: Map<string, Range> = new Map()
   let turnStart: Range | null = null
@@ -61,7 +61,7 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
       const mirror = shown == null ? null : entryCodec.string(shown.get("uuid"))
       index.push(`[${json.stringify(id)},${uid == null ? "null" : json.stringify(uid)},${range.at},${range.len},${mirror == null ? "null" : json.stringify(mirror)}]\n`)
     }
-    if (segment != null) {
+    if (ids != null) {
       const uuid = rowGraph.uuidOf(entryCodec.recordToEntry(record))
       if (selected.has(uuid)) {
         preserved.set(uuid, range)
@@ -73,7 +73,7 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
       if (STICKY.includes(metaKind)) {
         const owner = metaKind == "summary" ? entryCodec.str(fields.get("leafUuid")) : entryCodec.str(record.get("sessionId"))
         metadata.set(json.stringify([metaKind, owner]), range)
-      } else if (segment != null && metaKind == "file-history-snapshot") {
+      } else if (ids != null && metaKind == "file-history-snapshot") {
         const messageId = wirecore.text(fields.get("snapshot"), "messageId")
         if (selected.has(messageId)) {
           snapshots.set(messageId, range)
@@ -100,6 +100,20 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
   for (const row of carry) {
     carrySize += row.len
   }
+  return { text, end, index: index.join(""), carry, carrySize }
+}
+
+function sealHistoryPart(file: string, text: string, line: string, boundary: Map<string, json.Value>, ready?: Prepared): string | null uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  const segment = rowGraph.segmentOf(entryCodec.recordToEntry(boundary))
+  const ids = segment?.keptUuids
+  if (segment != null && ids == null) {
+    return null
+  }
+  const layout = ready != null && segment == null && ready.text == text ? ready : layoutOf(file, text, ids ?? null)
+  if (layout == null) return null
+  const end = layout.end
+  const part = historyParts.sealedFile(file, end)
+  ledger.ensured(historyParts.historyPartDir(file))
   let source: Map<string, json.Value> = new Map()
   source.set("channel", processState.getIsNonInteractiveSession() ? "sdk" : "interactive")
   let header: Map<string, json.Value> = new Map()
@@ -110,7 +124,7 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
   let annotations: Map<string, json.Value> = new Map()
   annotations.set("historyPart", 1)
   annotations.set("before", end)
-  annotations.set("carry", carrySize)
+  annotations.set("carry", layout.carrySize)
   annotations.set("boundary", entryCodec.str(boundary.get("recordId")))
   let marker: Map<string, json.Value> = new Map()
   marker.set("annotations", entryCodec.value(annotations))
@@ -118,9 +132,9 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
     marker.set(k, v)
   }
   fileStore.publishAtomicSync(part, text, { mode: 0o600 })
-  fileStore.publishAtomicSync(`${part}.index`, index.join(""), { mode: 0o600 })
+  fileStore.publishAtomicSync(`${part}.index`, layout.index, { mode: 0o600 })
   let contents: string[] = [`${json.stringify(entryCodec.value(marker))}\n`]
-  for (const row of carry) {
+  for (const row of layout.carry) {
     contents.push(text.slice(row.at, row.at + row.len))
   }
   contents.push(`${line}\n`)

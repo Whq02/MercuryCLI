@@ -90,6 +90,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   let usage: dialog.Usage | null = null
   let newline = false
   const bounded = request.querySource == "compact"
+  if (bounded) foldBound.dispatched(request.seat ?? "")
   let watch = chantGuard.streamChantWatch()
   let chanted = false
   let expired: budgetGuard.Reached | null = null

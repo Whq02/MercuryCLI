@@ -246,6 +246,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   }
   return {
     summary: answer,
+    preparedSeal: foldBound.preparedSeal(input.seat),
     folded: cut,
     kept: landed.keep,
     facts: asked == null ? facts : { ...facts, asked },
