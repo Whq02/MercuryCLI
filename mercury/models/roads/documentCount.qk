@@ -13,7 +13,7 @@ function uncounted(why: string): DocumentCount {
   return { tokens: -1, uncounted: why }
 }
 
-function countDocuments(model: string, documents: dialog.Part[]): DocumentCount uses files, shell, network, clock, random, secrets {
+function countDocuments(model: string, documents: dialog.Part[]): DocumentCount uses files, shell, network, clock, random, secrets, screen {
   const route = routeLaw.declaredRouteOf(model) ?? ""
   if (route != "gemini" && route != "anthropic" && route != "openai") {
     return uncounted("its provider has no call that counts one")

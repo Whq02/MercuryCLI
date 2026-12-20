@@ -377,10 +377,8 @@ const OWN_REFRESH_LOCK: [string, string][] = [
   ["mercury/models/sign-in/slot/cursor/cursorSignIn.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
   ["mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
   ["mercury/models/sign-in/slot/slotRenewals.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
-  ["mercury/models/roads/gemini/geminiAccounts.qk", "mercury/models/roads/gemini/geminiAccounts.qk"]
-]
-const REFRESH_UNTURNED = [
-  "mercury/models/roads/gemini/geminiAiPlan.qk"
+  ["mercury/models/roads/gemini/geminiAccounts.qk", "mercury/models/roads/gemini/geminiAccounts.qk"],
+  ["mercury/models/roads/gemini/geminiAiPlan.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"]
 ]
 
 function refreshHolders(given: Map<string, string>): string {
@@ -395,7 +393,7 @@ function refreshHolders(given: Map<string, string>): string {
 
 function refreshGrant(given: Map<string, string>): string {
   for (const [path, text] of given) {
-    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || REFRESH_UNTURNED.includes(path) || text.includes("refreshTurn.taken(")) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || text.includes("refreshTurn.taken(")) {
       continue
     }
     for (const grant of REFRESH_GRANTS) {

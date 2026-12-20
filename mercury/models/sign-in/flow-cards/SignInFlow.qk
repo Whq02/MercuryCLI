@@ -181,7 +181,7 @@ function ported(name: string, way: string): string {
   if (name == "devin" && (way == "browser" || way == "headless")) {
     return ""
   }
-  if (name == "gemini" && (way == "plan" || way == "google" || way == "google6" || way == "client" || way == "agy" || way.startsWith("activate:"))) {
+  if (name == "gemini" && (way == "plan" || way == "ai-plan" || way == "ai-plan-off" || way == "google" || way == "google6" || way == "client" || way == "agy" || way.startsWith("activate:"))) {
     return ""
   }
   if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || ((way == "browser" || way == "headless") && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")) {
@@ -193,9 +193,6 @@ function ported(name: string, way: string): string {
 function waitsFor(name: string, way: string): string {
   if (way.startsWith("sign-in/")) {
     return `src/models/sign-in/slot/${way.slice(8)}/signIn.ts`
-  }
-  if (name == "gemini") {
-    return "src/models/roads/gemini/geminiAiPlan.ts"
   }
   if (name == "nous") {
     return "src/models/roads/nous/nousOauth.ts"
@@ -853,6 +850,10 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
         flow = { ...flow, pending: "switch", way: way.slice(9), note: "" }
         return { position: 0, run: START_LINE }
       }
+      if (flow.name == "gemini" && way == "ai-plan-off") {
+        flow = { ...flow, pending: "ai-plan-off", way, note: "" }
+        return { position: 0, run: START_LINE }
+      }
       const missing = ported(flow.name, way)
       if (missing != "") {
         flow.note = missing
@@ -887,6 +888,10 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
         }
         guide = { ...guide, gateAt: 0, gatePresses: 0 }
         flow = { ...flow, level: "card", pending: "browser", way: "plan", lines: [], status: -1, field: "", note: "" }
+        return { position: 0, run: START_LINE }
+      }
+      if (flow.name == "gemini" && way == "ai-plan") {
+        flow = { ...flow, level: "card", pending: "browser", way: "ai-plan", lines: [], status: -1, field: "", note: "" }
         return { position: 0, run: START_LINE }
       }
       if (way == "region") {

@@ -94,6 +94,14 @@ function admitPlan(target: route.Target, request: dialog.Request, now: int): com
   return { refusal: "", kind: "", target: planned }
 }
 
+function admitAiPlan(target: route.Target): compatChatCallModel.Admitted {
+  const row = geminiAiPlanModels.geminiAiPlanModel(routeLaw.qualifiedWireId(target.model))
+  if (row == null) {
+    return { refusal: geminiAiPlanRefusals.geminiAiPlanModelNotServedWords(target.model), kind: "invalid", target }
+  }
+  return { refusal: "", kind: "", target: { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions:createPerUserQuota", model: row.id, auth: "bearer", variant: row.levels.length == 0 ? "noeffort" : row.levels.join("+") } }
+}
+
 function admit(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const source = geminiAccounts.activeGeminiSource()
   const kind = source?.kind
@@ -102,6 +110,9 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   }
   if (kind == "plan") {
     return admitPlan(target, request, now)
+  }
+  if (kind == "ai-plan") {
+    return admitAiPlan(target)
   }
   if (kind == null) {
     return { refusal: "", kind: "", target }
@@ -210,7 +221,7 @@ function preparedWith(target: route.Target, request: dialog.Request, plainTools:
   return { ...request, responseMedia: geminiPins.geminiRequestPin(target.model)?.responseMedia, effort: wireEffort ?? "", extra: generation == null ? "{}" : `{"generationConfig":${generation}}` }
 }
 
-function headers(): Map<string, string> uses files, shell, network, clock, secrets {
+function headers(): Map<string, string> uses files, shell, network, clock, secrets, random, screen {
   const auth = geminiAccounts.resolveGeminiRequestAuth(null, false)
   return auth == null ? new Map() : auth.headers
 }
@@ -289,7 +300,7 @@ function modelMissingWords(model: string, status: int, said: string): string use
   return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Google serves no model '${model}' to this Google sign-in (HTTP ${status})${geminiCatalogue.geminiPlanRosterKinWords(geminiCatalogue.geminiPlanRosterKin(model))}${itemGap.GAP}/model lists the roster Google serves it; /logins \u{2192} Sign in with Google reads the roster again if the plan changed. The wire said: ${said}`
 }
 
-function planStep(target: route.Target, request: dialog.Request, reply: dialog.Reply, state: PlanState): PlanStep uses files, shell, network, clock, secrets {
+function planStep(target: route.Target, request: dialog.Request, reply: dialog.Reply, state: PlanState): PlanStep uses files, shell, network, clock, secrets, random, screen {
   const done: PlanStep = { again: false, reply, state }
   const fault = reply.fault
   if (!target.variant.startsWith("plan") || fault == null || reply.parts.length > 0 || state.attempt >= 3) {
