@@ -109,14 +109,18 @@ door function xaiApiUsage(): providerUsage.ActiveSourceUsage uses shell, secrets
   const usage = read.usage
   if (usage == null) {
     const failure = read.failure
-    const note = failure == null ? "not read yet" : xaiUsageState.xaiUsageFailureWords(failure)
-    return { ...base, credits: { state: "unreported", reason: note, compact: failure == null ? "not read yet" : "not read" } }
+    if (failure == null) {
+      return { ...base, credits: { state: "unreported", reason: "not read yet \u{2014} /usage samples the Management API", compact: "not read" } }
+    }
+    const words = xaiUsageState.xaiUsageFailureWords(failure)
+    return { ...base, credits: { state: "unreported", reason: "not read \u{2014} see the usage reader note", compact: "not read" }, readerNote: words, readerNoteCompact: words }
   }
-  const balance = spendSpelling.fixed(usage.prepaidBalanceUsd, 2)
+  const partial = usage.partial ? "usage query returned only part of the results \u{2014} this is not a spending-limit signal" : null
   return {
     ...base,
-    credits: { state: "reported", display: `USD ${balance} prepaid`, compact: `${balance} prepaid`, source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs: usageFreshness.usageStaleAfterMs() },
+    credits: providerUsageShared.polledBalanceCredits(`USD ${spendSpelling.fixed(usage.prepaidBalanceUsd, 2)} prepaid`, usage.observedAtMs),
     figures: teamFigures(usage),
-    readerNote: usage.partial ? "usage query returned only part of the results \u{2014} this is not a spending-limit signal" : null
+    readerNote: partial,
+    readerNoteCompact: partial
   }
 }
