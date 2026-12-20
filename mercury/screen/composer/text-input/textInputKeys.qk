@@ -40,10 +40,9 @@ function routeKeyOf(o: useTextInput.Options, cursor: textCursor.Cursor, key: key
       return useTextInput.edited(word ? textCursor.prevWord(cursor) : textCursor.left(cursor))
     case "right":
       return useTextInput.edited(word ? textCursor.nextWord(cursor) : textCursor.right(cursor))
-    case "home":
-      return useTextInput.edited(textCursor.startOfLine(cursor))
-    case "end":
-      return useTextInput.edited(textCursor.endOfLine(cursor))
+    case "home", "end":
+      if (o.fullscreen && key.ctrl) return useTextInput.signalled("none", cursor)
+      return useTextInput.edited(key.name == "home" ? textCursor.startOfLine(cursor) : textCursor.endOfLine(cursor))
     case "backspace":
       return word ? killed(textCursor.deleteWordBefore(cursor), "prepend") : useTextInput.edited(textCursor.deleteTokenBefore(cursor) ?? textCursor.backspace(cursor))
     case "delete":
