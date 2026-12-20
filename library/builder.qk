@@ -1365,7 +1365,6 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
   const object = readObject(saved, assets)
   if (saved.data.at != saved.data.data.length) { return null }
   if (dirty.size == 0 && object.header.length >= 3 && installed(path, receipt, host)) {
-    screen.error("stack: " + stackUse.text(object.header[0], object.header[1], object.header[2]))
     return { kind: "current" }
   }
   let sites: Map<int, string> = new Map()
