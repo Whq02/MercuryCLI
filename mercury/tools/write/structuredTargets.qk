@@ -481,7 +481,7 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
     }
     const located = editMatching.locateActualString(fresh, askedOld)
     if (located.kind == "none") {
-      fail Refusal { message: prompts.oldStringNotFound("", "", askedOld) }
+      fail refusedWords(exactMatch.notFoundMessage(askedOld, ""))
     }
     const touched = located.kind == "found" ? lineSpanOf(fresh, located.actual) : null
     const evidence = structuredReadEvidence(seat, target, fresh, touched, "edit", given.expected_anchor)
@@ -489,8 +489,8 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
       fail refusedWords(evidence == "stale" ? otherSession.modified() : resultText.format(editResultWords.UNREAD, [["path", target.rawPath]]))
     }
     const notUnique = exactMatch.notUniqueRefusal(fresh, askedOld, given.replace_all, located)
-    if (notUnique != "") {
-      fail Refusal { message: notUnique }
+    if (notUnique.today != "") {
+      fail refusedWords(notUnique)
     }
   }
   if (checking) {
@@ -691,7 +691,7 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
     }
     const located = editMatching.locateActualString(current.text, askedOld)
     if (located.kind == "none") {
-      fail Refusal { message: prompts.oldStringNotFound("", "", askedOld) }
+      fail refusedWords(exactMatch.notFoundMessage(askedOld, ""))
     }
     const touched = located.kind == "found" ? lineSpanOf(current.text, located.actual) : null
     const evidence = structuredReadEvidence(seat, target, current.text, touched, "edit", given.expected_anchor)
@@ -699,8 +699,8 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
       fail refusedWords(evidence == "stale" ? otherSession.modified() : resultText.format(editResultWords.UNREAD, [["path", target.rawPath]]))
     }
     const notUnique = exactMatch.notUniqueRefusal(current.text, askedOld, given.replace_all, located)
-    if (notUnique != "") {
-      fail Refusal { message: notUnique }
+    if (notUnique.today != "") {
+      fail refusedWords(notUnique)
     }
   }
   if (checking) {

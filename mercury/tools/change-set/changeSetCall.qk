@@ -66,7 +66,7 @@ function planContext(use: tool.Use, cwd: string, lowered: anchorPatchLower.Lower
     exactEdit: (target, edit) => {
       const words = readKnowledge.noMatchWords(seat, target.canonicalPath, target.requestedPath, target.expectedAnchor ?? "", target.content, edit.old_string, edit.new_string)
       const outcome = exactMatch.matchExactEdit(target.canonicalPath, target.content, { old_string: edit.old_string, new_string: edit.new_string, replace_all: edit.replace_all == true }, words, fileStateCache.get(seat, target.canonicalPath))
-      return { ok: outcome.ok, actual: outcome.actual, replacement: outcome.replacement, message: outcome.message }
+      return { ok: outcome.ok, actual: outcome.actual, replacement: outcome.replacement, message: outcome.message, modelMessage: outcome.modelMessage }
     },
     readEvidence: target => {
       const matched = target.matched

@@ -235,12 +235,12 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
       const refusedUnread = knowledge.verdict == "refused" && knowledge.unread
       if (located.kind != "none" && !refusedUnread) {
         const notUnique = exactMatch.notUniqueRefusal(content, oldString, given.replace_all, located)
-        if (notUnique != "") {
-          fail Refusal { message: notUnique }
+        if (notUnique.today != "") {
+          fail refusedWords(notUnique)
         }
       }
       if (knowledge.verdict == "refused") {
-        const words = located.kind == "none" && !knowledge.unread ? readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString) : ""
+        const words = located.kind == "none" && !knowledge.unread ? readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString) : resultText.data("")
         fail refusedWords(resultText.compose([knowledge.message, words]))
       }
       const entry = fileStateCache.get(seat, expandedPath)
@@ -261,7 +261,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
       }
     }
     if (mode == "exact" && located.kind != "found") {
-      fail Refusal { message: exactMatch.notFoundMessage(oldString, readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString)) }
+      fail refusedWords(exactMatch.notFoundMessage(oldString, readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString)))
     }
   }
   if (!checking && remote == null) {

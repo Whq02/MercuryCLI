@@ -11,7 +11,7 @@ const CHANGESET_BUNDLE_KEEP_TERMINAL = 8
 
 type ChangeSetMemberEdit = { old_string: string, new_string: string, replace_all?: bool }
 
-type ExactEditOutcome = { ok: bool, actual: string, replacement: string, message: string }
+type ExactEditOutcome = { ok: bool, actual: string, replacement: string, message: string, modelMessage?: string }
 
 type MatchedEdit = { actual: string, replaceAll: bool }
 
