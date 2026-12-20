@@ -302,7 +302,7 @@ function create(mut t: schema.Tree, raw: string): string uses files, clock fails
   let bodyBytes: int[] = []
   let seen: Map<string, bool> = new Map()
   for (const target of targets.all()) {
-    if (!seen.has(target.system)) {
+    if (!seen.has(target.system) && (!t.target.alone || target.system == t.target.system)) {
       const issue = section(bodyBytes, words, target, raw, seen.size == 0)
       if (issue != "") {
         t.error = issue

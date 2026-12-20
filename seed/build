@@ -77,4 +77,6 @@ if [ "$mode" = check ]; then
 fi
 "$d/core" "$@" > "$p"
 "$s" "$p" "$d/compiler"
-"$d/compiler" "$d/quick" compiler/*.qk
+"$d/compiler" --one-system "$d/quick.one" compiler/*.qk
+"$d/quick.one" --fresh "$d/quick" compiler/*.qk
+rm -f "$d/quick.one"
