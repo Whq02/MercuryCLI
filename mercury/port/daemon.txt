@@ -279,7 +279,7 @@ src/daemon/runner/messageQueueManager.ts -> mercury/engine/command-queue/command
 src/daemon/runner/turn-driver/queue.ts -> mercury/daemon/runner/turnDriver.qk (folded: queued prompts batch, outside reports ride the next words, notices settle in a one-second window)
 src/daemon/runner/runArgs.ts -> not needed: it names boot/sessionArgs' inspectSessionArgs again
 src/daemon/runner/ndjsonSafeStringify.ts -> mercury/daemon/runner/ndjsonSafeStringify.qk (the rows on stdout and every frame of the runner wire)
-src/daemon/runner/caretEscape.ts -> missing: control characters written as ^X in the runner's words
+src/daemon/runner/caretEscape.ts -> mercury/daemon/runner/caretEscape.qk (used where a one-shot run writes its answer, engine/loop/turn/readStream.qk)
 src/daemon/runner/refusalEnvelope.ts -> missing: the refused outcome row of the rows door
 src/daemon/runner/hostAskLiveness.ts -> mercury/daemon/runner/hostAskLiveness.qk
 src/daemon/runner/provisionalSessionReconcile.ts -> missing: the provisional session-env of an abandoned boot id removed

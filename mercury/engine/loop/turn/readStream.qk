@@ -14,7 +14,7 @@ door function finishHeadless() uses screen {
   const text = waitingAnswer.join("")
   waitingAnswer = []
   if (text != "") {
-    display(text)
+    screen.write(caretEscape.caretEscape(text))
     if (!text.endsWith("\n")) screen.print("")
   }
 }
@@ -37,21 +37,6 @@ function closeStream(mut stream: driver.Stream) uses files, shell, clock, networ
   debugLog.logForDebugging(ollamachat.dumpLine(stream.target.model, stream.ollamachat, ended), "debug")
 }
 
-function display(text: string) uses screen {
-  let start = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    if (c < 32 && c != 9 && c != 10 || c == 127) {
-      if (i > start) {
-        screen.write(text.slice(start, i))
-      }
-      start = i + 1
-    }
-  }
-  if (start < text.length) {
-    screen.write(text.slice(start))
-  }
-}
 
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const hosted = show && request.oneShot != true && runnerRows.isArmed()
@@ -168,7 +153,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
         if (waitForCrew) {
           waitingPiece(event.text)
         } else {
-          display(event.text)
+          screen.write(caretEscape.caretEscape(event.text))
           newline = !event.text.endsWith("\n")
         }
       }
