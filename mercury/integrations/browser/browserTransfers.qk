@@ -145,7 +145,7 @@ function publish(mut w: sessionShapes.World, i: int) uses files, shell {
     folders.make(held.home) catch {}
     files.mkdir(dir)
     if (exists(target)) {
-      fail files.Denied { path: prompts.browserRefusingOverwrite(target) }
+      fail files.Denied { path: prompts.browserRefusingOverwrite(target), code: "EEXIST" }
     }
     files.rename(source, target)
     w.transfers.list[i].bytes = files.stat(target).size

@@ -61,7 +61,7 @@ function referencedBlobDirs(transcriptPath: string, cutoffMs: int): Set<string> 
       }
       fail files.NotFound { path: transcriptPath }
     }
-    files.Denied => fail files.Denied { path: transcriptPath }
+    e => fail e
   }
   if (facts.modified / 1000000 < cutoffMs) {
     return null

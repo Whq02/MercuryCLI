@@ -803,11 +803,29 @@ function netFinish(h: int, fd: int, left: int, limit: int): int {
 }
 
 function linux(word: int): int {
-  if (word == -62) {
-    return -40
-  }
-  if (word == -63) {
-    return -36
+  switch (word) {
+    case -35:
+      return -11
+    case -45:
+      return -95
+    case -60:
+      return -110
+    case -62:
+      return -40
+    case -63:
+      return -36
+    case -66:
+      return -39
+    case -69:
+      return -122
+    case -70:
+      return -116
+    case -77:
+      return -37
+    case -78:
+      return -38
+    case -84:
+      return -75
   }
   return word
 }

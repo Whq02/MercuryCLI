@@ -488,7 +488,7 @@ function recordOwner(cwd: string, id: string, client: string, mode: string) uses
   files.chmod(folder, 448)
   const taken = catch files.stat(path)
   if (taken.ok) {
-    fail files.Denied { path }
+    fail files.Denied { path, code: "EEXIST" }
   }
   let record: Map<string, json.Value> = new Map()
   record.set("cwd", cwd)

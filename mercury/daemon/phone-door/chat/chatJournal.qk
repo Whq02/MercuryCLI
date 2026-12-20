@@ -59,12 +59,12 @@ function addWholeLine(file: string, line: string) uses files fails Denied {
       files.write(file, "")
       files.chmod(file, 0o600)
     } catch (e: NotFound) {
-      fail files.Denied { path: file }
+      fail files.Denied { path: file, code: "ENOENT" }
     }
   }
   try {
     files.append(file, `${line}\n`)
   } catch (e: NotFound) {
-    fail files.Denied { path: file }
+    fail files.Denied { path: file, code: "ENOENT" }
   }
 }

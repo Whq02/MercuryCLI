@@ -21,6 +21,7 @@ function resolveFile(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Re
   let abs = candidates[0]
   let info: files.Stat | null = null
   let firstDenied = ""
+  let firstCode = ""
   for (const candidate of candidates) {
     try {
       info = files.stat(candidate)
@@ -30,12 +31,13 @@ function resolveFile(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Re
     } catch (e: Denied) {
       if (firstDenied == "") {
         firstDenied = e.path
+        firstCode = e.code
       }
     }
   }
   if (info == null) {
     if (firstDenied != "") {
-      fail files.Denied { path: firstDenied }
+      fail files.Denied { path: firstDenied, code: firstCode }
     }
     return resourceContracts.missing("absent", prompts.resourceNoSuchFile(candidates.join(" \u{b7} ")))
   }

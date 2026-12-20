@@ -1,6 +1,6 @@
 type NotFound = { path: string }
 
-type Denied = { path: string }
+type Denied = { path: string, code: string }
 
 type Locked = { path: string }
 
