@@ -70,6 +70,19 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (named != null) {
     processState.setEngineModelOverride(named == "default" ? engineModel.getDefaultEngineModelSetting() : named)
   }
+  if (runMode && named != null && named != "default") {
+    const model = engineModel.parseUserSpecifiedModel(named)
+    if (model.toLowerCase().startsWith(idSpaces.COMPAT_MODEL_PREFIX)) {
+      const refusal = compatAccounts.compatModelRefusal(model) catch (e: compatEndpoints.CompatSettingsError) {
+        screen.error(e.message)
+        return 1
+      }
+      if (refusal != null) {
+        screen.error(refusal)
+        return 1
+      }
+    }
+  }
   let prompt = inputPromptArg
   if (runMode && prompt == "-") {
     prompt = null
