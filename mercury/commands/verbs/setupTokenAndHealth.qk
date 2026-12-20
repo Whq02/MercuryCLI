@@ -1,11 +1,11 @@
 type Card = { cursor: int, open: string, offset: int }
 
-function cardLines(cert: healthCertCore.HealthCertificate, card: Card, columns: int, rows: int): string[] {
+function cardLines(view: healthCommand.Panel, card: Card, columns: int, rows: int): string[] {
   const t = useMercuryTokens.tokens()
   const width = max(40, min(columns, modelPickerGroups.MODEL_PICKER_PANEL_CAP))
   const inner = width - 4
-  const checks = healthCertCore.flattenChecks(cert.sections)
-  const all = healthCommand.lines(cert.sections, card.cursor, card.open, inner, t)
+  const checks = view.checks
+  const all = healthCommand.lines(view.sections, card.cursor, card.open, inner, t)
   let first = 0
   let last = 0
   for (let i = 0; i < all.length; i += 1) {
@@ -19,7 +19,7 @@ function cardLines(cert: healthCertCore.HealthCertificate, card: Card, columns: 
   const budget = max(1, rows - 8)
   const from = max(0, min(max(0, first - 2), all.length - budget))
   const shown = all.slice(from, from + budget).map(line => line.text)
-  let content = [`${color.bold("Mercury \u{b7} health", t.textPrimary)}${color.paint(" \u{b7} ", t.textMuted)}${healthCommand.badge(cert.verdict)}`, "", healthCommand.countsLine(checks), ""]
+  let content = healthCommand.heading(view, false, false, t)
   for (let i = 0; i < shown.length; i += 1) {
     const more = i == shown.length - 1 && from + budget < all.length
     const row = shown[i]
@@ -50,8 +50,8 @@ function moved(card: Card, total: int, key: keys.Key, page: int): Card {
   return card
 }
 
-function showCard(first: healthCertCore.HealthCertificate): int uses files, clock, shell, screen, random, secrets, network {
-  let cert = first
+function showCard(depth: string): int uses files, clock, shell, screen, random, secrets, network {
+  healthCommand.began(depth)
   let card: Card = { cursor: 0, open: "", offset: 0 }
   let reader = keys.start(1048576)
   let previous = compositor.start()
@@ -59,7 +59,8 @@ function showCard(first: healthCertCore.HealthCertificate): int uses files, cloc
   while (true) {
     const columns = screen.columns()
     const rows = screen.rows()
-    let lines = cardLines(cert, card, columns, rows)
+    const view = healthCommand.panel()
+    let lines = cardLines(view, card, columns, rows)
     while (lines.length < rows) {
       lines.push("")
     }
@@ -69,7 +70,7 @@ function showCard(first: healthCertCore.HealthCertificate): int uses files, cloc
       screen.write(changed)
     }
     previous = next
-    const bytes = screen.keys(500)
+    const bytes = screen.keys(view.busy ? 50 : 500)
     if (bytes == null) {
       return 0
     }
@@ -81,7 +82,7 @@ function showCard(first: healthCertCore.HealthCertificate): int uses files, cloc
       previous = compositor.start()
       continue
     }
-    const checks = healthCertCore.flattenChecks(cert.sections)
+    const checks = view.checks
     for (const key of found) {
       if (key.name == "escape" || (key.name == "text" && (key.text == "\u{3}" || key.text == "q"))) {
         return 0
@@ -90,7 +91,7 @@ function showCard(first: healthCertCore.HealthCertificate): int uses files, cloc
         const id = checks[max(0, min(card.cursor, checks.length - 1))].id
         card = { ...card, open: card.open == id ? "" : id }
       } else if (key.name == "text" && (key.text == "r" || key.text == "d")) {
-        cert = healthReport.runAndRecordHealthReport(key.text == "d" ? "deep" : "fast", false)
+        healthCommand.began(key.text == "d" ? "deep" : "fast")
         card = { cursor: 0, open: "", offset: 0 }
       } else {
         card = moved(card, checks.length, key, max(4, screen.rows() - 12))
@@ -100,15 +101,15 @@ function showCard(first: healthCertCore.HealthCertificate): int uses files, cloc
   return 0
 }
 
-function healthHandler(): int uses files, clock, shell, screen, random, secrets, network {
+function healthHandler(depth: string): int uses files, clock, shell, screen, random, secrets, network {
   diagnosticReadOnly.beginReadOnlyDiagnostic(null)
-  const cert = healthReport.runAndRecordHealthReport("fast", true)
   if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    const cert = healthReport.runAndRecordHealthReport(depth, false)
     screen.write(healthPresentation.renderPlainCertificate(cert))
     return cert.verdict == "fault" ? 3 : 0
   }
   screen.write(compositor.enter())
-  const code = showCard(cert)
+  const code = showCard(depth)
   screen.write(compositor.leave())
   screen.cooked()
   return code

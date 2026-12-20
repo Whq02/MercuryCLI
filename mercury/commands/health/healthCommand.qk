@@ -54,7 +54,8 @@ function labelCell(label: string): string {
 function badge(verdict: string): string {
   const live = verdict == "certified"
   const ink = live ? mercuryPalette.TEAL : verdict == "caution" ? mercuryPalette.AMBER : mercuryPalette.CRIMSON
-  return color.paint(`\u{25cf} ${live ? "OK" : verdict == "caution" ? "ATTENTION" : "FAILED"}`, ink)
+  const mark = live ? "\u{25cf}" : verdict == "caution" ? glyphs.GLYPH.fisheye : glyphs.GLYPH.failed
+  return color.paint(`${mark} ${live ? "OK" : verdict == "caution" ? "ATTENTION" : "FAILED"}`, ink)
 }
 
 function countsLine(checks: healthCertCore.HealthCheck[]): string {
@@ -157,8 +158,9 @@ function footer(rows: int, cursor: int, width: int): string {
   return geometry.shedToFit(parts.filter(part => part.text != ""), width, separator).map(part => part.text).join(separator)
 }
 
-function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.SettingsPopupGeometry, plain: bool): settingsPopup.Body {
-  const t = useMercuryTokens.tokens()
+type Panel = { sections: healthCertCore.HealthSection[], checks: healthCertCore.HealthCheck[], status: string, verdict: string, busy: bool }
+
+function panel(): Panel {
   const run = kept()
   const cert = run.cert
   const progress = healthReport.liveProgress()
@@ -167,14 +169,25 @@ function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.
   const why = run.why == "" ? "" : ` \u{b7} ${run.why}`
   const status = cert != null ? "" : run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}${suffix}`, mercuryPalette.FAINT)
   const checks = healthCertCore.flattenChecks(sections)
+  return { sections, checks, status, verdict: cert == null ? "" : cert.verdict, busy: cert == null && !run.failed }
+}
+
+function heading(view: Panel, plain: bool, compact: bool, t: mercuryTokens.Tokens): string[] {
+  const title = widgetsComponents.ProductLockup(VIEW, view.verdict == "" ? "" : badge(view.verdict), " \u{b7} ", plain, t)
+  if (compact) return [title]
+  return [title, view.status, view.verdict == "" ? "" : countsLine(view.checks), ""]
+}
+
+function body(request: settingsPopup.SettingsPopupRequest, frame: settingsPopup.SettingsPopupGeometry, plain: bool): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  const view = panel()
+  const sections = view.sections
+  const checks = view.checks
   const cursor = max(0, min(request.position, checks.length - 1))
   const shape = layout(frame)
   const width = shape.inner
-  let rows = [widgetsComponents.ProductLockup(VIEW, cert == null ? "" : badge(cert.verdict), " \u{b7} ", plain, t)]
-  if (!shape.compact) {
-    rows.push(status, cert == null ? "" : countsLine(checks), "")
-  }
-  const leading: Line[] = shape.compact && status != "" ? [{ text: status, check: -1 }] : []
+  let rows = heading(view, plain, shape.compact, t)
+  const leading: Line[] = shape.compact && view.status != "" ? [{ text: view.status, check: -1 }] : []
   const whole = leading.concat(lines(sections, cursor, request.note, width, t))
   const budget = shape.listRows
   const all = whole.length > budget ? leading.concat(lines(sections, cursor, request.note, max(1, width - 1), t)) : whole
