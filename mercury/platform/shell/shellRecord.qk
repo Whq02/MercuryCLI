@@ -274,9 +274,16 @@ function systemShellRecord(): ShellRecord uses files, shell, clock fails NoShell
   return record
 }
 
-function armedEngineRecord(): ShellRecord | null uses files, shell {
+type ArmedEngine = { record: ShellRecord, arm: shellEngineArm.ShellEngineArm }
+
+function armedEngine(): ArmedEngine | null uses files, shell {
   const engine = engineSession.resolveShellEngine(engineSession.shellEngineSetting())
-  return engine.engine == "brush" ? { path: engine.binaryPath, dialect: "bash", version: engine.version, origin: "engine" } : null
+  return engine.engine == "brush" ? { record: { path: engine.binaryPath, dialect: "bash", version: engine.version, origin: "engine" }, arm: engine.arm } : null
+}
+
+function armedEngineRecord(): ShellRecord | null uses files, shell {
+  const armed = armedEngine()
+  return armed == null ? null : armed.record
 }
 
 function shellRecord(): ShellRecord uses files, shell, clock fails NoShell {
@@ -396,8 +403,29 @@ function shellRowOf(record: ShellRecord | null, absent: LoginFilesAbsence | null
   const pack = bashPack.resolveBashPackDir()
   const skipped = pack.state == "ok" ? "" : pack.note
   const fix = skipped == "" ? "" : `The bash pack is skipped in this install: ${skipped}`
+  if (windowsShellRoad.windowsShellRoadActive()) {
+    const passed = passedNow()
+    const road = windowsShellRoad.describeWindowsShellRoad()
+    if (road.absent) {
+      return { status: "warn", evidence: `${road.line}${passed}`, fix: road.fix ?? "" }
+    }
+    if (record == null) {
+      return { status: "warn", evidence: `${NO_WINDOWS_SHELL_MESSAGE}${passed}`, fix }
+    }
+    const armed = armedEngine()
+    const names = skipped != "" && !passed.includes(skipped) ? ` \u{2014} this install carries no bash pack: ${skipped}` : ""
+    const lastRoad = road.road == "engine" && (armed == null || armed.arm == "no-bash")
+    if (road.bare) {
+      return { status: "warn", evidence: `${road.line}${names}${passed}`, fix: road.fix ?? "" }
+    }
+    return { status: lastRoad ? "warn" : "ok", evidence: `${road.line}${names}${passed}`, fix: lastRoad ? fix : "" }
+  }
   if (record == null) {
     return { status: "warn", evidence: `${NO_SHELL_MESSAGE}${passedNow()}`, fix: skipped == "" ? LAST_ROAD_FIX : fix }
+  }
+  const armed = armedEngine()
+  if (armed != null) {
+    return { status: "ok", evidence: `${describeShellRecord(record)} (${shellEngineArm.shellEngineArmWords(armed.arm)})${skipped == "" ? "" : ` \u{2014} this install carries no bash pack: ${skipped}`}`, fix: "" }
   }
   if (record.origin == "engine") {
     return { status: "warn", evidence: `${describeShellRecord(record)}, because no bash starts on this machine${passedNow()}`, fix: skipped == "" ? LAST_ROAD_FIX : fix }
