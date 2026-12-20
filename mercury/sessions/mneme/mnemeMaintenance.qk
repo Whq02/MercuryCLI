@@ -14,7 +14,7 @@ type MnemeStatus = {
   degraded: string[]
 }
 
-type MnemeMaintenanceOutcome = { ran: bool, trigger: MnemeMaintenanceTrigger, reason: string, consolidated: bool, entries: int, docsTouched: string[], wallMs: int }
+type MnemeMaintenanceOutcome = { ran: bool, trigger: MnemeMaintenanceTrigger, reason: string, consolidated: bool, entries: int, docsTouched: string[], wallMs: int, failure?: string }
 
 type LockView = { present: bool, holderAlive: bool | null, ageMs: int }
 
@@ -159,17 +159,17 @@ function readMaintenanceReceipts(n: int): MnemeMaintenanceReceipt[] uses files, 
   return receiptsIn(raw, n)
 }
 
-function appendReceipt(dir: string, row: MnemeMaintenanceReceipt) uses files, shell, clock, random {
+function appendReceipt(dir: string, row: MnemeMaintenanceReceipt): bool uses files, shell, clock, random {
   let rows: MnemeMaintenanceReceipt[] = []
   try {
     rows = receiptsIn(files.read(receiptPath(dir)), RECEIPT_RING - 1)
   } catch (e: files.Denied) {
-    return
+    return false
   } catch (e: files.NotFound) {
     rows = []
   }
   rows.push(row)
-  mnemeLibrary.publishLibraryFile(receiptPath(dir), `${rows.map(r => json.stringify(r)).join("\n")}\n`)
+  return mnemeLibrary.publishLibraryFile(receiptPath(dir), `${rows.map(r => json.stringify(r)).join("\n")}\n`)
 }
 
 function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): MnemeMaintenanceOutcome uses files, shell, clock, random {
@@ -189,8 +189,10 @@ function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): Mneme
   const r = mnemeConsolidate.maybeConsolidate(dir, force, null)
   const wallMs = clock.now() - t0
   const reason = due.reason ?? (force ? "forced" : "due")
-  appendReceipt(dir, { ts: dates.iso(clock.now()), trigger, ran: true, reason: `${reason} \u{2192} ${r.reason}`, entries: r.entries, docsTouched: r.docsTouched, wallMs })
-  return { ran: true, trigger, reason, consolidated: r.consolidated, entries: r.entries, docsTouched: r.docsTouched, wallMs }
+  const problem = r.reason.startsWith("error: ") ? r.reason.slice(7) : r.refusedDraft ?? null
+  const recorded = appendReceipt(dir, { ts: dates.iso(clock.now()), trigger, ran: problem == null, reason: `${reason} \u{2192} ${r.reason}`, entries: r.entries, docsTouched: r.docsTouched, wallMs })
+  const failure = problem ?? (recorded ? null : `could not write ${receiptPath(dir)}`)
+  return { ran: true, trigger, reason, failure, consolidated: r.consolidated, entries: r.entries, docsTouched: r.docsTouched, wallMs }
 }
 
 function scheduleMnemeMaintenance(trigger: MnemeMaintenanceTrigger) uses files, shell, clock, random {

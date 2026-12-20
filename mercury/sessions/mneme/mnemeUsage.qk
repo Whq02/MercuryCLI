@@ -112,11 +112,11 @@ function pinValue(pin: PinRecord): json.Value {
   return entryCodec.value(row)
 }
 
-function writePins(pins: PinRecord[], dir: string) uses files, shell, clock, random {
+function writePins(pins: PinRecord[], dir: string): bool uses files, shell, clock, random {
   let file: Map<string, json.Value> = new Map()
   file.set("version", 1)
   file.set("pins", entryCodec.list(pins.map(pinValue)))
-  mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "pins.json"), json.stringify(entryCodec.value(file), null, 1))
+  return mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "pins.json"), json.stringify(entryCodec.value(file), null, 1))
 }
 
 function isPinned(seq: int, dir: string): bool uses files {
@@ -138,10 +138,7 @@ function pinFact(seq: int, dir: string, now: int, asked: bool, applicability: me
       existing.asked = true
     }
     pins[i] = existing
-    if (changed) {
-      writePins(pins, dir)
-    }
-    return { ok: true, pinned: pins.length }
+    return { ok: !changed || writePins(pins, dir), pinned: pins.length }
   }
   let pin: PinRecord = { seq, at: dates.iso(now) }
   if (asked) {
@@ -151,15 +148,15 @@ function pinFact(seq: int, dir: string, now: int, asked: bool, applicability: me
     pin.applicability = applicability
   }
   pins.push(pin)
-  writePins(pins, dir)
-  return { ok: true, pinned: pins.length }
+  const saved = writePins(pins, dir)
+  return { ok: saved, pinned: saved ? pins.length : pins.length - 1 }
 }
 
 function unpinFact(seq: int, dir: string): PinOutcome uses files, shell, clock, random {
   const pins = readPins(dir)
   const kept = pins.filter(p => p.seq != seq)
   if (kept.length != pins.length) {
-    writePins(kept, dir)
+    if (!writePins(kept, dir)) return { ok: false, pinned: pins.length }
   }
   return { ok: true, pinned: kept.length }
 }
@@ -184,8 +181,7 @@ function movePin(fromSeq: int, toSeq: int, dir: string, asked: bool): bool uses 
       kept.push(pin)
     }
   }
-  writePins(kept, dir)
-  return true
+  return writePins(kept, dir)
 }
 
 function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files, shell, clock, random {

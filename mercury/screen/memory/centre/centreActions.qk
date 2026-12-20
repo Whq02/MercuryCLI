@@ -214,8 +214,19 @@ function opened(mut c: MemoryCentreView.Centre, rowId: string, lib: centreRows.L
   }
 }
 
-function notBuilt(what: string, asked: string): centreRefs.Note {
-  return { text: `${glyphs.GLYPH.failed} ${what} is not built yet \u{2014} waits for ${asked}`, kind: "fail" }
+function failedAction(verb: string, detail: string): centreRefs.Note {
+  return { text: `${glyphs.GLYPH.failed} ${verb} failed: ${glyphs.truncateToWidth(mnemeBuffer.oneLine(detail), 62)}`, kind: "fail" }
+}
+
+function runIntakeOf(mut c: MemoryCentreView.Centre) uses files, shell, clock, random {
+  const result = mnemeHandover.takeNotesIn()
+  const receipt = result.receipt
+  if (receipt == null) {
+    c.note = failedAction("intake", result.problem ?? "could not take the notes in")
+    return
+  }
+  const lines = mnemeHandover.renderHandoverReceipt(receipt)
+  c.note = { text: `${glyphs.GLYPH.check} intake: ${lines[0]}`, kind: receipt.consolidated ? "ok" : "warn" }
 }
 
 function ownLibrary(): string uses files, shell {
@@ -231,20 +242,32 @@ function pendingDone(mut c: MemoryCentreView.Centre, r: mnemeCorrect.PendingCorr
 
 function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clock, random {
   const out = mnemeMaintenance.runDueMaintenance("operator", true)
+  const problem = out.failure
+  if (problem != null) {
+    c.note = failedAction("maintenance", problem)
+    return
+  }
   c.note = out.ran ? { text: `${glyphs.GLYPH.check} maintenance: ${out.reason}${out.entries > 0 ? ` \u{2014} ${out.entries} entr${out.entries == 1 ? "y" : "ies"} consolidated` : ""}`, kind: "ok" } : { text: `maintenance skipped: ${out.reason}`, kind: "warn" }
 }
 
 function togglePinOf(mut c: MemoryCentreView.Centre, seq: int, pin: bool) uses files, shell, clock, random {
   const dir = mnemePaths.mnemeLibraryDir()
+  const verb = pin ? "pin" : "unpin"
   if (dir == null) {
+    c.note = failedAction(verb, "memory off")
     return
   }
-  if (pin) {
-    mnemeUsage.pinFact(seq, dir, clock.now(), true, null)
-  } else {
-    mnemeUsage.unpinFact(seq, dir)
+  const result = pin ? mnemeUsage.pinFact(seq, dir, clock.now(), true, null) : mnemeUsage.unpinFact(seq, dir)
+  if (!result.ok) {
+    c.note = failedAction(verb, "could not write pins.json")
+    return
   }
-  mnemeMaintenance.runDueMaintenance("operator", true)
+  const maintenance = mnemeMaintenance.runDueMaintenance("operator", true)
+  const problem = maintenance.failure
+  if (problem != null) {
+    c.note = failedAction("maintenance", problem)
+    return
+  }
   const status = centreRows.pinnedStatusHere()
   const over = status != null && status.over ? ` \u{2014} the shelf is over its limit (${mnemeUsage.formatTextSize(status.used)} of ${mnemeUsage.formatTextSize(status.limit)}); every rule still loads` : ""
   const undo = pin ? "u unpins it again" : "p pins it again"
@@ -262,7 +285,7 @@ function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses file
       return
     }
     case "intake": {
-      c.note = notBuilt("taking the notes in", "sessions/mneme/mnemeConsolidate")
+      runIntakeOf(c)
       return
     }
     case "pin", "unpin": {

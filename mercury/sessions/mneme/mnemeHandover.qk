@@ -94,6 +94,88 @@ function handoverDue(memoryDir: string): bool uses files, shell {
   return there.kind != "file" && listOldNotes(memoryDir).length > 0
 }
 
+type IntakeResult = { receipt: HandoverReceipt | null, problem: string | null }
+
+function intakeFailed(problem: string): IntakeResult {
+  return { receipt: null, problem }
+}
+
+function noteFacts(content: string): string[] {
+  let text = mnemeBuffer.observationText(content)
+  let facts: string[] = []
+  while (text.length > mnemeBuffer.OBSERVATION_TEXT_LIMIT) {
+    const part = text.slice(0, mnemeBuffer.OBSERVATION_TEXT_LIMIT)
+    const space = part.lastIndexOf(" ")
+    const cut = space > 0 ? space : part.length
+    facts.push(text.slice(0, cut))
+    text = text.slice(cut).trim()
+  }
+  if (text != "") facts.push(text)
+  return facts
+}
+
+function stageNotes(memoryDir: string, dir: string): IntakeResult uses files, shell, clock, random {
+  const prior = readHandoverReceipt(dir)
+  if (prior != null) return { receipt: prior, problem: null }
+  const names = listOldNotes(memoryDir)
+  if (names.length == 0) return intakeFailed("no notes to take in")
+  let receipt: HandoverReceipt = { version: 1, ranAt: dates.iso(clock.now()), memoryDir, notes: 0, facts: 0, pinned: 0, pages: new Map(), skipped: [], consolidated: false }
+  const pending = mnemeBuffer.pendingRows(dir)
+  for (const name of names) {
+    const path = paths.join(gitRoot.style(), memoryDir, name)
+    const raw = files.read(path) catch {
+      return intakeFailed(`could not read ${name}`)
+    }
+    const note = frontmatterParser.parseFrontmatter(raw)
+    const facts = noteFacts(note.content)
+    const reason = note.parseError ?? mnemeSecretGuard.memorySecretRefusal(note.content) ?? (facts.length == 0 ? "empty note" : null)
+    if (reason != null) {
+      receipt.skipped.push({ file: name, reason })
+      continue
+    }
+    const meta = entryCodec.value(note.frontmatter)
+    const kind = wirecore.text(meta, "type").trim()
+    const topic = wirecore.text(meta, "topic").trim()
+    const slug = mnemeTopicDocs.slugify(topic != "" ? topic : kind != "" ? kind : name.slice(0, -3))
+    const pin = frontmatterParser.parseBooleanFrontmatter(wirecore.at(meta, "pinned"))
+    const source = mnemeBuffer.clamp(mnemeBuffer.sigSafe(`note:${name}`).trim(), mnemeBuffer.SOURCE_CAP)
+    for (const text of facts) {
+      if (!pending.some(row => row.source == source && row.text == text)) {
+        const saved = mnemeBuffer.appendObservation({ text, source, topicHint: slug, pin, asked: false, replaces: 0, applicability: null }, dir)
+        if (!saved) return intakeFailed(`could not save ${name}`)
+      }
+      receipt.facts += 1
+      if (pin) receipt.pinned += 1
+      receipt.pages.set(slug, (receipt.pages.get(slug) ?? 0) + 1)
+    }
+    receipt.notes += 1
+  }
+  receipt.consolidated = receipt.facts == 0
+  if (!mnemeLibrary.publishLibraryFile(handoverReceiptPath(dir), json.stringify(receipt))) {
+    return intakeFailed("could not save the intake receipt")
+  }
+  return { receipt, problem: null }
+}
+
+function takeNotesIn(): IntakeResult uses files, shell, clock, random {
+  const home = mnemePaths.getMnemeHome()
+  if (home == null || !mnemePaths.isMnemeEnabled()) return intakeFailed("memory off")
+  const dir = paths.join(gitRoot.style(), home, "library")
+  if (!mnemeConsolidate.acquireConsolidateLock(dir)) return intakeFailed("could not lock the memory library")
+  const staged = stageNotes(home, dir)
+  mnemeConsolidate.releaseConsolidateLock(dir)
+  const receipt = staged.receipt
+  if (receipt == null || receipt.consolidated) return staged
+  const out = mnemeConsolidate.maybeConsolidate(dir, true, null)
+  if (out.reason.startsWith("error: ")) return intakeFailed(out.reason.slice(7))
+  if (!out.consolidated) return staged
+  const done = { ...receipt, consolidated: true }
+  if (!mnemeLibrary.publishLibraryFile(handoverReceiptPath(dir), json.stringify(done))) {
+    return intakeFailed("could not save the intake receipt")
+  }
+  return { receipt: done, problem: null }
+}
+
 function renderHandoverReceipt(receipt: HandoverReceipt): string[] {
   let slugs = [...receipt.pages.keys()]
   slugs.sort()
