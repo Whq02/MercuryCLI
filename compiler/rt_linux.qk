@@ -1928,7 +1928,38 @@ function pid(process: block): int {
 
 function alive(h: block, pid: handle): int {
   const sent = syscall(KILL, pid, 0, 0, 0, 0, 0)
-  return pid > 0 && (sent == 0 || sent == -1) ? 1 : 0
+  return pid > 0 && (sent == 0 || sent == -1) && !exited(pid) ? 1 : 0
+}
+
+function exited(pid: int): bool {
+  const path = stackBytes(40)
+  rt_bytes.copy(path, literal("/proc/") + layout.TEXT, 6)
+  let digits = 0
+  let rest = pid
+  while (rest > 0) {
+    digits += 1
+    rest = rest / 10
+  }
+  rest = pid
+  for (let i = digits - 1; i >= 0; i -= 1) {
+    store8(path + 6 + i, 48 + rest % 10)
+    rest = rest / 10
+  }
+  rt_bytes.copy(path + 6 + digits, literal("/stat") + layout.TEXT, 5)
+  store8(path + 11 + digits, 0)
+  const fd = syscall(OPEN, HERE, path, 0x80000, 0, 0, 0)
+  if (fd < 0) {
+    return false
+  }
+  const stat = stackBytes(96)
+  const got = read(fd, stat, 95)
+  close(fd)
+  let at = got - 1
+  while (at > 0 && load8(stat + at) != 41) {
+    at -= 1
+  }
+  const state = at > 0 && at + 2 < got ? load8(stat + at + 2) : 0
+  return state == 90 || state == 88
 }
 
 function signal(h: block, pid: handle, number: int): int {
