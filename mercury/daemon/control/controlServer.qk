@@ -288,7 +288,7 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
   const parsed = json.parse(line) catch {
     return protocol.refusal("EUNKNOWN", "bad json")
   }
-  if (parsed.kind != "map") {
+  if ((parsed == null || parsed.kind != "map")) {
     return protocol.refusal("EUNKNOWN", "bad json")
   }
   const raw = parsed.map

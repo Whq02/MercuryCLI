@@ -141,12 +141,12 @@ function savedKeys(path: string) uses files, shell, clock, random, screen, secre
   const held = json.parse(text) catch {
     return
   }
-  if (held.kind != "map") {
+  if ((held == null || held.kind != "map")) {
     return
   }
   const ids = route.accounts().map(row => row[0])
   for (const [field, value] of held.map) {
-    if (!field.endsWith(KEY_SUFFIX) || value.kind != "string" || value.string.trim() == "") {
+    if (!field.endsWith(KEY_SUFFIX) || (value == null || value.kind != "string") || value.string.trim() == "") {
       continue
     }
     const key = value.string.trim()

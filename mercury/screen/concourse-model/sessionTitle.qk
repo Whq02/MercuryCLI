@@ -26,7 +26,7 @@ function titleIn(text: string): string | null {
   const parsed = json.parse(text.trim()) catch {
     return null
   }
-  if (parsed.kind != "map" || parsed.map.size != 1) {
+  if ((parsed == null || parsed.kind != "map") || parsed.map.size != 1) {
     return null
   }
   const title = parsed.map.get("title")

@@ -701,32 +701,32 @@ function clearField(mut f: sessionShapes.Fields, name: string) {
 function setField(mut f: sessionShapes.Fields, name: string, value: json.Value, origin: string) {
   switch (name) {
     case "userAgent":
-      if (value.kind == "string") f.userAgent = value.string
+      if ((value != null && value.kind == "string")) f.userAgent = value.string
     case "mobile":
-      if (value.kind == "bool") f.mobile = value.bool
+      if ((value != null && value.kind == "bool")) f.mobile = value.bool
     case "touch":
-      if (value.kind == "bool") f.touch = value.bool
+      if ((value != null && value.kind == "bool")) f.touch = value.bool
     case "landscape":
-      if (value.kind == "bool") f.landscape = value.bool
+      if ((value != null && value.kind == "bool")) f.landscape = value.bool
     case "timezone":
-      if (value.kind == "string") f.timezone = value.string
+      if ((value != null && value.kind == "string")) f.timezone = value.string
     case "locale":
-      if (value.kind == "string") f.locale = value.string
+      if ((value != null && value.kind == "string")) f.locale = value.string
     case "cpuSlowdown":
       f.cpuSlowdown = numberOf(value)
     case "network": {
-      if (value.kind == "string") {
+      if ((value != null && value.kind == "string")) {
         f.networkPreset = value.string
         f.networkNumbers = null
-      } else if (value.kind == "map") {
+      } else if ((value != null && value.kind == "map")) {
         f.networkPreset = null
         f.networkNumbers = { download: numberOf(value.map.get("download")), upload: numberOf(value.map.get("upload")), latency: numberOf(value.map.get("latency")) }
       }
     }
     case "offline":
-      if (value.kind == "bool") f.offline = value.bool
+      if ((value != null && value.kind == "bool")) f.offline = value.bool
     case "geolocation": {
-      if (value.kind != "map") { return }
+      if ((value == null || value.kind != "map")) { return }
       let accuracy: float | null = null
       if (value.map.has("accuracy")) {
         accuracy = numberOf(value.map.get("accuracy"))
@@ -734,13 +734,13 @@ function setField(mut f: sessionShapes.Fields, name: string, value: json.Value, 
       f.geolocation = { latitude: numberOf(value.map.get("latitude")), longitude: numberOf(value.map.get("longitude")), accuracy }
     }
     case "colorScheme":
-      if (value.kind == "string") f.colorScheme = value.string
+      if ((value != null && value.kind == "string")) f.colorScheme = value.string
     case "reducedMotion":
-      if (value.kind == "bool") f.reducedMotion = value.bool
+      if ((value != null && value.kind == "bool")) f.reducedMotion = value.bool
     case "headers":
       f.headers = headersOf(value)
     case "credentials": {
-      if (value.kind != "map") { return }
+      if ((value == null || value.kind != "map")) { return }
       let password: string | null = null
       let secret: string | null = null
       const given = value.map.get("password")

@@ -98,7 +98,7 @@ function readForWrite(): RememberedServer[] uses files, shell, clock, random, sc
     errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: it is not valid JSON`)
     return []
   }
-  if (rows.kind != "list") {
+  if ((rows == null || rows.kind != "list")) {
     errorLog.logError(`the remembered GGUF servers ${registry()} could not be read: it is not a JSON array`)
     return []
   }

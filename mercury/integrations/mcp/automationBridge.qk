@@ -607,7 +607,7 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
   }
   const result = request(reader(o, reach), "project/query", jsonvalue.map(input))
   const rows = wirecore.at(result, "rows")
-  if (op == "rows" && rows != null && rows.kind == "list" && result.kind == "map") {
+  if (op == "rows" && rows != null && rows.kind == "list" && (result != null && result.kind == "map")) {
     const page = boundedRows(rows.list, number(input, "limit", 50), rows.list.length)
     let out = result.map
     for (const [k, v] of page) {
@@ -631,7 +631,7 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
     let kept: json.Value[] = []
     for (const row of listed.list) {
       const id = wirecore.text(row, "session_id")
-      if (!canRead(o, reach, id) || row.kind != "map") {
+      if (!canRead(o, reach, id) || (row == null || row.kind != "map")) {
         continue
       }
       let fields = row.map

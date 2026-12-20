@@ -79,7 +79,7 @@ function newestTranscriptCwd(store: string): string | null uses files {
   const quoted = json.parse(`"${regex.group(m, head, 1) ?? ""}"`) catch {
     return null
   }
-  return quoted.kind == "string" ? quoted : null
+  return (quoted != null && quoted.kind == "string") ? quoted : null
 }
 
 function spellingBody(name: string, rules: StoreSpellingRules): string | null {

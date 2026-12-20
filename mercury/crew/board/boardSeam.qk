@@ -223,7 +223,7 @@ function restoreReceipts(history: dialog.Turn[]) {
       if (part.meta == true && part.attachment == "queued_command" && fields != null && wirecore.text(fields, "commandMode") == "task-notification") {
         const ids = wirecore.list(fields, "boardEventIds")
         for (const id of ids) {
-          if (id.kind == "string") {
+          if ((id != null && id.kind == "string")) {
             received.set(id.string, true)
           }
         }
@@ -326,7 +326,7 @@ function seenIds(history: dialog.Turn[]): string[] {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == "queued_command" && part.meta == true) {
         for (const id of wirecore.list(part.fields ?? null, "boardEventIds")) {
-          if (id.kind == "string") seen.push(id.string)
+          if ((id != null && id.kind == "string")) seen.push(id.string)
         }
       } else if (part.kind == "result" && reads.includes(part.id)) {
         const packet = wirecore.parse(part.text)

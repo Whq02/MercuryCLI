@@ -62,7 +62,7 @@ function leasesAsked(input: json.Value): string[] | null {
   }
   let asked: string[] = []
   for (const each of wirecore.list(input, "leases")) {
-    if (each.kind == "string") {
+    if ((each != null && each.kind == "string")) {
       asked.push(each.string)
     }
   }

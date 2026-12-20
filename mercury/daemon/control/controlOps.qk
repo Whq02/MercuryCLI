@@ -121,7 +121,7 @@ function listed(raw: Map<string, json.Value>): string uses files, shell, clock {
     const row = json.parse(json.stringify(rec)) catch {
       continue
     }
-    if (row.kind != "map") {
+    if ((row == null || row.kind != "map")) {
       continue
     }
     row.map.set("workerId", { kind: "string", string: rec.runnerId })

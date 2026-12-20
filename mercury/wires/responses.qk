@@ -520,7 +520,7 @@ function bareError(error: json.Value, outer: json.Value): bool {
   const code = wirecore.at(error, "code")
   const message = wirecore.at(error, "message")
   const named = code != null && (code.kind == "string" || code.kind == "int")
-  const typed = error != outer && wirecore.at(error, "type") != null && wirecore.at(error, "type").kind == "string"
+  const typed = error != outer && wirecore.isKind(wirecore.at(error, "type"), "string")
   const errorType = wirecore.text(outer, "error_type") != "" || wirecore.text(error, "error_type") != "" || wirecore.text(wirecore.at(error, "metadata"), "error_type") != ""
   return !named && message == null && !typed && !errorType
 }

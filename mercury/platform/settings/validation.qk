@@ -206,7 +206,7 @@ function checkText(node: json.Value, text: string, path: string[], mut issues: I
 
 function checkNumber(node: json.Value, value: json.Value, path: string[], mut issues: Issue[]) {
   const number = numberOf(value) ?? 0.0
-  if (word(node, "type") == "integer" && value.kind != "int") {
+  if (word(node, "type") == "integer" && (value == null || value.kind != "int")) {
     let wrong = issue("invalid_type", path, "Invalid input: expected int, received number")
     wrong.expected = "int"
     wrong.received = "number"

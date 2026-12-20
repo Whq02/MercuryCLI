@@ -444,7 +444,7 @@ function think(mut state: Stream, mut out: dialog.Event[], delta: json.Value) {
 }
 
 function join(mut state: Stream, item: json.Value) {
-  if (item.kind != "map") {
+  if ((item == null || item.kind != "map")) {
     return
   }
   const kind = wirecore.text(item, "type")

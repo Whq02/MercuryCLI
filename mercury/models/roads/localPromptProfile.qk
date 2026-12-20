@@ -81,7 +81,7 @@ function shortenSchema(schema: string, form: LocalToolForm): string {
     if (words == null && !required.includes(name)) {
       continue
     }
-    if (words != null && value != null && value.kind == "map" && wirecore.at(value, "description") != null && wirecore.at(value, "description").kind == "string") {
+    if (words != null && value != null && value.kind == "map" && wirecore.isKind(wirecore.at(value, "description"), "string")) {
       let property: Map<string, json.Value> = new Map()
       for (const [key, inner] of value.map) {
         property.set(key, key == "description" ? words : inner)
