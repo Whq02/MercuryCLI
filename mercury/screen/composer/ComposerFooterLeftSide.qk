@@ -10,7 +10,7 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   }
   const phase = voiceSession.current().phase
   if (phase == "recording") {
-    return [color.paint("\u{283f}", tokens.failure) + " " + voiceSession.RECORDING_FOOTER]
+    return [color.paint(glyphs.GLYPH.recording, tokens.failure) + " " + voiceSession.RECORDING_FOOTER]
   }
   if (phase == "transcribing") {
     return [footerLeftSideView.dim(voiceSession.TRANSCRIBING_FOOTER)]
