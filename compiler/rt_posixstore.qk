@@ -123,11 +123,10 @@ function take(h: int, name: int, size: int): int {
   if (!found) {
     return 0
   }
-  let held = 0
-  while (load(start - 8) == start && load(start + count * 8 + 8 + held * 8) != 0) {
-    held += 1
-  }
-  const vector = rt_list.make(h, 1, count + held + 2)
+  const owned = load(start - 8) == start
+  const held = owned ? counted(start, count + 1) : 0
+  const mine = owned ? counted(start, count + held + 2) : 0
+  const vector = rt_list.make(h, 1, count + held + mine + 4)
   const data = load(vector + layout.DATA)
   let live = 0
   let copy = 0
@@ -146,9 +145,12 @@ function take(h: int, name: int, size: int): int {
       live += 1
     }
   }
+  store(data + live * 8, 0)
   rt_bytes.copy(data + live * 8 + 8, start + count * 8 + 8, held * 8)
   store(data + (live + held + 1) * 8, copy)
-  store(vector + layout.LENGTH, live + held + 2)
+  store(data + (live + held + 2) * 8, 0)
+  const kept = ours(h, data, live, live + held + 3, start, count + held + 2, mine)
+  store(vector + layout.LENGTH, kept + 1)
   store(h + layout.ENVIRONMENT, data)
   retire(h, start)
   return copy + layout.TEXT
@@ -472,13 +474,10 @@ function set(h: int, name: int, value: int): int {
   while (start != 0 && load(start + count * 8) != 0) {
     count += 1
   }
-  let tail = 0
-  if (start != 0 && load(start - 8) == start) {
-    while (load(start + (count + 1 + tail) * 8) != 0) {
-      tail += 1
-    }
-  }
-  const made = rt_list.make(h, 1, count + tail + 3)
+  const owned = start != 0 && load(start - 8) == start
+  const tail = owned ? counted(start, count + 1) : 0
+  const mine = owned ? counted(start, count + tail + 2) : 0
+  const made = rt_list.make(h, 1, count + tail + mine + 5)
   const next = load(made + layout.DATA)
   let at = 0
   for (let i = 0; i < count; i += 1) {
@@ -488,9 +487,10 @@ function set(h: int, name: int, value: int): int {
       at += 1
     }
   }
+  let entry = 0
   if (value != 0) {
     const length = load(value + layout.LENGTH)
-    const entry = rt_text.make(h, size + 1 + length)
+    entry = rt_text.make(h, size + 1 + length)
     rt_bytes.copy(entry + layout.TEXT, name + layout.TEXT, size)
     store8(entry + layout.TEXT + size, 61)
     rt_bytes.copy(entry + layout.TEXT + size + 1, value + layout.TEXT, length)
@@ -503,10 +503,48 @@ function set(h: int, name: int, value: int): int {
     store(next + (at + 1 + i) * 8, load(start + (count + 1 + i) * 8))
   }
   store(next + (at + 1 + tail) * 8, 0)
-  store(made + layout.LENGTH, at + tail + 2)
+  let kept = ours(h, next, at, at + tail + 2, start, count + tail + 2, mine)
+  if (entry != 0) {
+    store(next + kept * 8, entry)
+    kept += 1
+    store(next + kept * 8, 0)
+  }
+  store(made + layout.LENGTH, kept + 1)
   store(h + layout.ENVIRONMENT, next)
   retire(h, start)
   return 0
+}
+
+function counted(start: int, from: int): int {
+  let n = 0
+  while (load(start + (from + n) * 8) != 0) {
+    n += 1
+  }
+  return n
+}
+
+function ours(h: int, data: int, live: int, at: int, start: int, from: int, mine: int): int {
+  let kept = at
+  for (let i = 0; i < mine; i += 1) {
+    const own = load(start + (from + i) * 8)
+    if (listed(data, live, own + layout.TEXT)) {
+      store(data + kept * 8, own)
+      kept += 1
+    } else {
+      rt_heap.free(h, own)
+    }
+  }
+  store(data + kept * 8, 0)
+  return kept
+}
+
+function listed(data: int, count: int, entry: int): bool {
+  for (let i = 0; i < count; i += 1) {
+    if (load(data + i * 8) == entry) {
+      return true
+    }
+  }
+  return false
 }
 
 function retire(h: int, start: int) {
