@@ -37,7 +37,7 @@ function shutdownDaemon(signal: string, workspace: string) uses files, shell, sc
   const lock = daemonRunState.lockHeld()
   if (lock != null) {
     files.unlock(lock)
-    daemonHome.removed(controlSocket.daemonLockPath())
+    if (daemonHome.daemonHomeStands("the daemon lock")) daemonHome.removed(controlSocket.daemonLockPath())
   }
   if (daemonRunState.restartsAfterTeardown()) {
     const supersededBy = planeRecords.supersededByLivePlaneOwnerSync()

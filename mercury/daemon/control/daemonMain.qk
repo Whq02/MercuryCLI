@@ -224,7 +224,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   let handoverPredecessor: int | null = null
   let waitingFor = ""
   let wait: BootWait = { where: "", missing: false }
-  daemonHome.armDaemonHomeWatch(home)
+  daemonHome.armDaemonHomeWatch(home, daemonHome.homeIdentity(home))
   while (true) {
     let decision = planeBoot.decidePlaneBoot(planeBootFacts(successorOf, handoverFrom))
     if (decision.road == "serve" || decision.road == "handover") {
@@ -241,7 +241,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       }
       decision = planeBoot.decidePlaneBoot(planeBootFacts(successorOf, handoverFrom))
       if (decision.road == "serve") {
-        decision = { road: successorOf == null ? "refuse" : "wait-lock", from: 0, why: "the daemon lock could not be taken though no live holder was found" }
+        decision = { road: "wait-lock", from: 0, why: "the daemon lock could not be taken though no live holder was found" }
       }
     }
     if (decision.road == "stand-down") {
