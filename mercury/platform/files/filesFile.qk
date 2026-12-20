@@ -344,13 +344,34 @@ function writeTextContent(filePath: string, content: string, encoding: syncFileR
     text = "\u{feff}" + text
   }
   const target = atomicTarget(filePath)
-  files.write(target, encoding == "utf16le" ? encodeUtf16le(text) : text) catch (e: files.NotFound | files.Denied) {
-    const why = e.kind == "NotFound" ? "(ENOENT): the file keeps its previous contents \u{2014} the directory no longer exists" : "(EACCES): the file keeps its previous contents \u{2014} another process holds the file or the directory refuses the write; retry, or check the permissions"
-    fail AtomicWriteRefusal { phase: "write", target, message: `the write to ${target} was refused ${why}` }
+  const bytes = encoding == "utf16le" ? encodeUtf16le(text) : text
+  try {
+    files.write(target, bytes)
+    return
+  } catch (e: files.NotFound | files.Denied) {
+    if (e.kind == "NotFound") {
+      fail refusedWrite(target, true)
+    }
+  }
+  const previous = files.read(target) catch {
+    fail refusedWrite(target, false)
+  }
+  try {
+    files.writeAt(target, 0, bytes)
+    files.truncate(target, bytes.length)
+  } catch (e: files.NotFound | files.Denied) {
+    files.writeAt(target, 0, previous) catch {}
+    files.truncate(target, previous.length) catch {}
+    fail refusedWrite(target, e.kind == "NotFound")
   }
 }
 
 failure AtomicWriteRefusal { phase: string, target: string, message: string }
+
+function refusedWrite(target: string, missing: bool): AtomicWriteRefusal {
+  const why = missing ? "(ENOENT): the file keeps its previous contents \u{2014} the directory no longer exists" : "(EACCES): the file keeps its previous contents \u{2014} another process holds the file or the directory refuses the write; retry, or check the permissions"
+  return { phase: "write", target, message: `the write to ${target} was refused ${why}` }
+}
 
 function readFileSafe(path: string): string | null uses files {
   return files.read(path) catch {
