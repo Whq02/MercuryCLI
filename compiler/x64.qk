@@ -63,13 +63,8 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let specs: string[] = []
   places.reserve(a)
-  for (const f of program.functions) {
-    if (target.system == "linux" && f.name == "rt_os.matrixRelay") {
-      x64avx.relay(a, program)
-    } else {
-      piece(a, f, target, specs)
-    }
-  }
+  let stubs: int[] = []
+  assemblyBatch.emit(a, program, target, specs, stubs)
   x64call.shared(a, specs)
   if (target.slots > 0) { bind(a, target) }
   places.attach(a)

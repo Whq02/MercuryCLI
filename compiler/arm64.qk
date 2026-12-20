@@ -23,7 +23,8 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let codes: int[] = []
   places.reserve(a)
-  for (const p of program.functions) { piece(a, p, target, codes, program.own) }
+  let specs: string[] = []
+  assemblyBatch.emit(a, program, target, specs, codes)
   arm64fast.stubs(a, codes)
   if (target.slots > 0) { bind(a, target) }
   places.attach(a)
@@ -199,7 +200,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [] }
+  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -515,7 +516,7 @@ function aimed(mut a: schema.Code, mut s: Stack, item: int, reg: int, taken: int
   const r = (item >> 4) & 31
   if ((item & 7) != VALUE || s.made != a.size || (a.words[at] & 31) != r || ((taken | (busy(s) >> r)) & 1) != 0) { return false }
   a.words[at] = a.words[at] + reg - r
-  s.made = 0
+  s.made = -1
   return true
 }
 
@@ -1038,7 +1039,7 @@ function here(mut a: schema.Code, mut s: Stack, label: int) {
   if (s.live) { conform(a, s, label) }
   const chosen = mode(a, s, label, MEMORY, LOST)
   if (!s.live) { s.depth = (s.modes[label] >> 2) - (chosen == TOP ? 1 : 0) }
-  s.made = 0
+  s.made = -1
   assembly.place(a, assembly.local(a, label))
   s.held = 0
   if (chosen == TOP) { hold(s, VALUE | (s.top << 4)) }
