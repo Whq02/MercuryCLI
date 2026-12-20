@@ -17,7 +17,7 @@ function suggested(c: useComposerState.Composer, facts: useComposerState.Facts):
   if (c.recall.historyIndex != 0 || c.search.searching) {
     return useTypeahead.nothing()
   }
-  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands, facts.board)
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands, facts.recentCommands, facts.board)
 }
 
 function completed(c: useComposerState.Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): useComposerState.Composer {
