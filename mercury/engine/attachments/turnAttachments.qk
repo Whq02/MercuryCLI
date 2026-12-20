@@ -313,6 +313,11 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
     fields.set("lifetime", "step")
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: entryCodec.value(fields) })
   }
+  if (seat == "") {
+    const budgetAt = parts.findIndex(part => part.kind == "text" && AFTER_BOARD.includes(part.attachment ?? "") && part.attachment != "user_context" && part.attachment != "critical_system_reminder")
+    const hooks = background.getBackgroundHookAttachments()
+    parts = budgetAt < 0 ? parts.concat(hooks) : [...parts.slice(0, budgetAt), ...hooks, ...parts.slice(budgetAt)]
+  }
   const slot = parts.findIndex(part => part.kind == "text" && AFTER_BOARD.includes(part.attachment ?? ""))
   const placed = slot < 0 ? parts.concat(board) : [...parts.slice(0, slot), ...board, ...parts.slice(slot)]
   return placed.concat(advisorRoads.advisorNoteParts(request))
