@@ -1101,7 +1101,7 @@ function startWorker(h: int, state: int, data: int, workerHeap: int): int {
 
 function finishWorker(h: int, data: int, handle: int): int {
   if (handle >= 0) { rt_os.finishSync(h, data, handle) }
-  return rt_os.unreserve(load(data + PRIVATE_HEAP), rt_heap.BIG)
+  return rt_heap.finish(load(data + PRIVATE_HEAP))
 }
 
 function publishes(call: int): bool {
@@ -1339,13 +1339,13 @@ function finishInput(h: int, data: int, deliver: bool): int {
   if (load(data + FILE_INPUT) == SYNC_INPUT) {
     const result = load(data + OUTCOME)
     rt_heap.free(heap, load(data + NOTE_PATH))
-    rt_os.unreserve(heap, rt_heap.BIG)
+    rt_heap.finish(heap)
     return result
   }
   if (load(data + FILE_INPUT) == CONNECT_INPUT) {
     const socket = load(data + OUTCOME)
     rt_heap.free(heap, load(data + CONNECT_HOST))
-    rt_os.unreserve(heap, rt_heap.BIG)
+    rt_heap.finish(heap)
     if (socket < 0) return socket
     if (!deliver) return rt_os.netClose(socket)
     return rt_handles.open(h, socket)
@@ -1354,7 +1354,7 @@ function finishInput(h: int, data: int, deliver: bool): int {
   const result = !deliver || text <= 0 ? text : rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH))
   if (text > 0) { rt_heap.free(heap, text) }
   rt_heap.free(heap, load(data + FILE_INPUT))
-  rt_os.unreserve(heap, rt_heap.BIG)
+  rt_heap.finish(heap)
   return deliver ? result : 0
 }
 
