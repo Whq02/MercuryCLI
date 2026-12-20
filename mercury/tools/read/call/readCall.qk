@@ -192,11 +192,8 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
       fail textLane.Failed { message: regularFile.notAFileRefusal(split.rawPath, regularFile.notAFileKind(stats)) }
     }
   } catch (e: files.Denied) {
-    if (e.code == "ELOOP") {
-      fail textLane.Failed { message: "ELOOP: too many symbolic links encountered, open '" + e.path + "'" }
-    }
-    if (e.code == "ENAMETOOLONG") {
-      fail textLane.Failed { message: "ENAMETOOLONG: name too long, open '" + e.path + "'" }
+    if (e.code == "ELOOP" || e.code == "ENAMETOOLONG") {
+      fail textLane.Failed { message: deniedWords(e) }
     }
   } catch (e: files.NotFound) {
   }
@@ -232,9 +229,38 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     }
     const missing = readCallTarget.missingFile(fullFilePath, cwd)
     fail textLane.Failed { message: missing.today, modelMessage: missing.text }
+  } catch (e: files.Denied) {
+    fail textLane.Failed { message: deniedWords(e) }
   } catch (e: textLane.Failed) {
     fail queryHinted(e, fullFilePath)
   }
+}
+
+function denialReason(code: string): string {
+  switch (code) {
+    case "EACCES": return "permission denied"
+    case "EPERM": return "operation not permitted"
+    case "ELOOP": return "too many symbolic links encountered"
+    case "ENAMETOOLONG": return "name too long"
+    case "EIO": return "i/o error"
+    case "EBUSY": return "resource busy or locked"
+    case "EMFILE": return "too many open files"
+    case "ENFILE": return "file table overflow"
+    case "EISDIR": return "illegal operation on a directory"
+    case "EINVAL": return "invalid argument"
+    case "ETXTBSY": return "text file is busy"
+    case "EFBIG": return "file too large"
+    case "EAGAIN": return "resource temporarily unavailable"
+    case "ENOMEM": return "not enough memory"
+    case "ENXIO": return "no such device or address"
+    case "ENODEV": return "no such device"
+    case "EOVERFLOW": return "value too large for defined data type"
+  }
+  return "unknown error"
+}
+
+function deniedWords(e: files.Denied): string {
+  return `${e.code}: ${denialReason(e.code)}, open '${e.path}'`
 }
 
 function queryHinted(e: textLane.Failed, path: string): textLane.Failed {
