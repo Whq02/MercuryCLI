@@ -1,4 +1,6 @@
-function booted(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+type Chosen = { target: route.Target, selector: string }
+
+function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
   const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded() != null
   const sovereign = commandLine.on(given, "sovereign") && !switchedOff
   budgetGuard.armedBy(given, clock.now())
@@ -8,14 +10,16 @@ function booted(given: Map<string, string[]>): int uses files, shell, screen, ne
   const allowed = sovereign || mode == "dontAsk"
   const asked = commandLine.text(given, "model") ?? engineModel.getEngineModel()
   const effortWord = commandLine.text(given, "effort") ?? effortCommand.session()
-  let selector = asked
-  let target: route.Target | null = null
-  try {
-    const opened = callModelRouter.resolve(asked, "")
-    target = opened.target
-    selector = opened.selector
-  } catch (e: callModelRouter.Refused) {
-    screen.error(callModelRouter.words(e))
+  let selector = chosen == null ? asked : chosen.selector
+  let target: route.Target | null = chosen == null ? null : chosen.target
+  if (chosen == null) {
+    try {
+      const opened = callModelRouter.resolve(asked, "")
+      target = opened.target
+      selector = opened.selector
+    } catch (e: callModelRouter.Refused) {
+      screen.error(callModelRouter.words(e))
+    }
   }
   if (!main.enroll()) {
     return 1
@@ -53,23 +57,29 @@ function booted(given: Map<string, string[]>): int uses files, shell, screen, ne
   }
   concurrentSessions.registerSession("headless")
   runnerPorts.chose(target, selector, effortWord, mode, allowed)
-  runnerPorts.booted(commandLine.text(given, "model") != null, sovereign || !switchedOff && commandLine.on(given, "allowSovereign"))
+  if (commandLine.on(given, "confine")) {
+    toolExecution.confine()
+  }
+  runnerPorts.booted(chosen != null || commandLine.text(given, "model") != null, sovereign || !switchedOff && commandLine.on(given, "allowSovereign"))
   return 0
 }
 
-function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumeOf: string | null): int uses files, shell, screen, network, clock, random, secrets, memory {
+function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumeOf: string | null, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
   startupProfiler.profileCheckpoint("run_session_open")
+  const said = commandLine.text(given, "say")
+  if (said != null && prompt == said) {
+    const found = transcriptReader.read(record)
+    if (found != null && found.last == said) {
+      return found.status
+    }
+  }
   requestHeaders.setEntrypoint("headless")
-  const refused = booted(given)
+  const refused = booted(given, chosen)
   if (refused != 0) {
     return refused
   }
   runtimePosture.markSessionPosture("run")
-  const sid = transcriptsPaths.sessionIdOf(record)
-  if (sid == null) {
-    screen.error("No conversation could be loaded from: " + record)
-    return 1
-  }
+  const sid = transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId()
   if (!takeSessionWriter.atBoot(record, resumeOf != null)) return 1
   processState.switchSession(sid)
   warnAtBoot.warnAtBoot(false)
@@ -101,7 +111,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   const input = commandLine.text(given, "input") == "rows"
   processState.setHeadlessOneShot(!input)
   if (prompt != null && prompt.trim() != "") {
-    runnerPorts.enqueue({ id: "", kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now() })
+    runnerPorts.enqueue({ id: "", kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now(), literal: said != null && prompt == said })
   }
   if (!input) {
     runnerPorts.closeInput()
@@ -139,7 +149,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     screen.error(mcpRefused.message)
     return mcpRefused.code
   }
-  const refused = booted(given)
+  const refused = booted(given, null)
   if (refused != 0) {
     return refused
   }

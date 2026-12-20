@@ -23,7 +23,7 @@ function recovered(entry: seatProjections.QueuedFactV1, ids: string[]): Input | 
   return null
 }
 
-function cli(text: string): Input from main, Chat {
+function cli(text: string): Input from Chat {
   return prompt(text)
 }
 
