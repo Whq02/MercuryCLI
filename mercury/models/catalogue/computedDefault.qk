@@ -193,7 +193,7 @@ function pickerRowFor(family: string, rows: modelOptions.ModelOption[]): LaneRow
     const first = familyRows.at(0)
     const blocked = first?.unavailable
     if (first != null && blocked != null) {
-      return unusable(`${first.label}: ${blocked}`, familyRows.every(option => option.cataloguePending == true))
+      return unusable(`${first.label}: ${blocked}`, false)
     }
     if (GATED_FAMILIES.includes(family)) {
       const gate = catalogueGate.catalogueTrafficVerdict(family)

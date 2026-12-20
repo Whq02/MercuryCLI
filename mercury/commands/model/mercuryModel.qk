@@ -417,6 +417,11 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
     return "done"
   }
   if (id == modelOptions.ANTHROPIC_CONNECT_OPTION_VALUE) {
+    if (accountSlots.credentialed("anthropic")) {
+      say("Claude \u{2014} reading the live model list again\u{2026}")
+      refresh(true)
+      return "done"
+    }
     return routed(pickerSelect.connectClaude(), chatting)
   }
   if (id == modelOptions.GPT_CONNECT_OPTION_VALUE) {

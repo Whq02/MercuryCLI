@@ -66,7 +66,7 @@ function admit(target: route.Target, now: int): compatChatCallModel.Admitted use
     refusal = qwenCatalogue.QWEN_BINDING_NOTICE
   } else if (credentialRefused) {
     refusal = `${lastError} \u{2014} /logins qwen re-binds the key.`
-  } else if (scope != "coding-plan" && snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError) == "empty") {
+  } else if (scope != "coding-plan" && snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length) == "empty") {
     refusal = catalogueBody.EMPTY_CATALOGUE
   } else if (model == null || chosen == null) {
     refusal = "Qwen cannot resolve 'qwen' until the account's list serves a text model; /model refreshes the list."

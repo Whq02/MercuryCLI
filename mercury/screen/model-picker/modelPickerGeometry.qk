@@ -102,10 +102,10 @@ function pickerGeometry(a: GeometryArgs): Geometry {
   const tagWidth = max(1, a.inner - ROW_PAD_RIGHT - TAG_LEAD)
   const focused = a.focusedModel
   let reasonLines: string[] | null = null
-  if (focused != null && ((focused.gated ?? false) || (focused.pending ?? false))) {
+  if (focused != null && (focused.gated ?? false)) {
     const why = focused.gatedReason ?? ""
     if (why != "") {
-      reasonLines = BootHealthScreen.wrapPlain((focused.pending ?? false) ? `${focused.id}${itemGap.GAP}${why}` : `${focused.id}${itemGap.GAP}${why} \u{2014} not selectable`, a.inner)
+      reasonLines = BootHealthScreen.wrapPlain(`${focused.id}${itemGap.GAP}${why} \u{2014} not selectable`, a.inner)
     }
   }
   let pendingLine: Part[] | null = null

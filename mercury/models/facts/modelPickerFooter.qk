@@ -6,7 +6,7 @@ type FramedHeading = { fold: "folded" | "open", act?: string }
 
 type FramedLegend = { words: modelPickerChoice.PickerWords, enter?: string, heading?: FramedHeading, more?: bool, filterFocus: bool, filtering: bool, chords: string[] }
 
-type FooterFacts = { gated: bool, pending?: bool, enableFlag?: string, heading?: ModelPickerFooterHeading, more?: bool, filterFocus?: bool, filtering?: bool, keys?: ModelPickerFooterKeys }
+type FooterFacts = { gated: bool, enableFlag?: string, heading?: ModelPickerFooterHeading, more?: bool, filterFocus?: bool, filtering?: bool, keys?: ModelPickerFooterKeys }
 
 type Segment = { text: string, show: bool, drop: int }
 
@@ -93,7 +93,7 @@ function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
   } else {
     middle = [
       { text: SEARCH_TYPING, show: filterFocus, drop: 0 },
-      { text: action, show: !(opts.pending ?? false), drop: 1 },
+      { text: action, show: true, drop: 1 },
       { text: modelPickerGroups.MODEL_PICKER_CONTEXT_WORDS, show: !filterFocus && !more, drop: 3 },
       { text: "\u{2192} \u{2190} fold", show: !filterFocus, drop: 2 },
       { text: SEARCH_TO_SEARCH, show: !filterFocus, drop: 4 },

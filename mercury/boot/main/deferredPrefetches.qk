@@ -17,11 +17,7 @@ door function startDeferredPrefetches() uses files, shell, clock, random, screen
     jobs.kept(spawn antigravityClientContract.startAntigravityClientPeek())
     jobs.kept(spawn zenClientContract.startZenClientPeek())
     signInFreshness.startSignInsCheckAtOpen()
-    compatRoadCatalogue.primed()
-    openaiCatalogue.primed()
-    anthropicCatalogue.primed()
-    openrouterCatalogue.primed()
-    geminiCatalogue.primed()
+    catalogueKeep.loadKept()
     contextWindowWarmup.sourceBehind("openai", clock.now())
     jobs.kept(spawn prefetched())
   }

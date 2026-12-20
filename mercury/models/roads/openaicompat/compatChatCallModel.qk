@@ -113,7 +113,7 @@ function notOffered(lane: string, model: string, offered: string[]): string uses
 }
 
 function empty(snapshot: compatRoadCatalogue.Snapshot | null): bool {
-  return snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError) == "empty"
+  return snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length) == "empty"
 }
 
 function flags(lane: laneRoad.LaneRoad, id: string, model: string): string {
