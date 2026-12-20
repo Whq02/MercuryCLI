@@ -111,7 +111,7 @@ function failed(message: string, at: int): Outcome uses files, shell, clock, ran
   return { key: null, failure: { message, at } }
 }
 
-function runCommandSync(command: string, label: string): Outcome uses files, shell, clock, random, screen {
+function runCommandSync(command: string, label: string, timedOut: string): Outcome uses files, shell, clock, random, screen {
   const now = clock.now()
   try {
     const result = shell.run({ command, timeout: KEY_COMMAND_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) })
@@ -125,7 +125,7 @@ function runCommandSync(command: string, label: string): Outcome uses files, she
     }
     return { key: value, failure: null }
   } catch (e: shell.TimedOut) {
-    return failed(`${label} timed out after 10s`, now)
+    return failed(`${label} ${timedOut}`, now)
   } catch (e: shell.NotStarted) {
     return failed(`${label} exited with code 1`, now)
   }
@@ -156,7 +156,7 @@ function resolveProviderKeyCommand(family: string): string | null uses files, sh
       return null
     }
   }
-  const outcome = runCommandSync(command, settingLabelOf(family))
+  const outcome = runCommandSync(command, family == "anthropic" ? "credentials.keyCommand" : settingLabelOf(family), family == "anthropic" ? "timed out" : "timed out after 10s")
   keep(family, { command, key: outcome.key, failure: outcome.failure, fetchedAtMs: now })
   return outcome.key
 }
