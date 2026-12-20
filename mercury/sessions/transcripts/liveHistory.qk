@@ -116,9 +116,9 @@ function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[])
   return { record: prior.record, at, tip, lastId, turn: state.turns, open: state.turnOpen, asking: state.asking, past: state.past }
 }
 
-function appended(prior: Cursor, at: string, rows: string[]) {
-  const batch = transcriptDecode.decodeTranscriptBuffer(rows.join("\n"))
-  if (batch.entries.length != rows.length) {
+function appended(prior: Cursor, at: string, text: string, count: int) {
+  const batch = transcriptDecode.decodeTranscriptBuffer(text)
+  if (batch.entries.length != count) {
     return
   }
   const next = extended(prior, at, batch.entries) catch (e) {

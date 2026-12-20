@@ -37,14 +37,14 @@ door function fault(record: string, line: string): string uses files, shell, clo
       return "the record is damaged"
     }
     if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
-      const refused = appended(record, written)
-      const at = refused == "" ? standing(record) : ""
+      const receipt = appended(record, written, held.at, true)
+      const at = receipt.at
       if (at == "") {
         tails.delete(record)
       } else {
         tails.set(record, { at, tail })
       }
-      return refused
+      return receipt.fault
     }
   }
   tails.delete(record)
@@ -70,7 +70,7 @@ door function fault(record: string, line: string): string uses files, shell, clo
     for (const each of written) {
       const boundary = sealPart.isFoldBoundary(each)
       if (boundary != null) {
-        const refused = appended(record, batch)
+        const refused = appended(record, batch, null, false).fault
         if (refused != "") {
           return refused
         }
@@ -86,16 +86,12 @@ door function fault(record: string, line: string): string uses files, shell, clo
       }
       batch.push(each)
     }
-    const refused = appended(record, batch)
-    if (refused != "") {
-      return refused
+    const receipt = appended(record, batch, null, part)
+    if (receipt.fault != "") {
+      return receipt.fault
     }
-    text += batch.map(row => `${row}\n`).join("")
-  }
-  if (part) {
-    const at = standing(record)
-    if (at != "") {
-      tails.set(record, { at, tail })
+    if (receipt.at != "") {
+      tails.set(record, { at: receipt.at, tail })
     }
   }
   return ""
@@ -108,19 +104,23 @@ function standing(record: string): string uses files {
   return `${stat.device}:${stat.inode}:${stat.size}:${stat.modified}`
 }
 
-function appended(record: string, rows: string[]): string uses files {
+type AppendReceipt = { fault: string, at: string }
+
+function appended(record: string, rows: string[], verifiedAt: string | null, trackTail: bool): AppendReceipt uses files {
   if (rows.length == 0) {
-    return ""
+    return { fault: "", at: trackTail ? standing(record) : "" }
   }
-  const prior = liveHistory.watching(record) ? liveHistory.held(record, standing(record)) : null
-  files.note(record, rows.join("\n")) catch {
-    files.NotFound => return "no such file or directory"
-    files.Denied => return "permission denied"
+  const prior = liveHistory.watching(record) ? liveHistory.held(record, verifiedAt ?? standing(record)) : null
+  const text = rows.join("\n")
+  files.note(record, text) catch {
+    files.NotFound => return { fault: "no such file or directory", at: "" }
+    files.Denied => return { fault: "permission denied", at: "" }
   }
+  const at = trackTail || prior != null ? standing(record) : ""
   if (prior != null) {
-    liveHistory.appended(prior, standing(record), rows)
+    liveHistory.appended(prior, at, text, rows.length)
   }
-  return ""
+  return { fault: "", at }
 }
 
 function migrated(record: string, notes: string): string | null uses files, shell, screen, clock, random {

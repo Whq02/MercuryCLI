@@ -13,7 +13,7 @@ src/sessions/fabric/entryCodec.ts -> mercury/sessions/fabric/entryCodec.qk
 src/sessions/fabric/ordinal.ts -> mercury/sessions/fabric/ordinal.qk
 src/sessions/fabric/validate.ts -> mercury/sessions/fabric/fabricValidate.qk
 src/sessions/fabric/transcriptDecode.ts -> mercury/sessions/fabric/transcriptDecode.qk
-src/sessions/transcripts/fold.ts -> mercury/sessions/transcripts/transcriptsFold.qk, mercury/sessions/transcripts/liveHistory.qk (shared turn, session facts and window projection; f38d81858, 145611812, 67097a221)
+src/sessions/transcripts/fold.ts -> mercury/sessions/transcripts/transcriptsFold.qk, mercury/sessions/transcripts/liveHistory.qk (shared turn, session facts and window projection; f38d81858, 145611812, 67097a221) · Decode the text sent to the journal.
 src/sessions/transcripts/chain.ts -> mercury/sessions/transcripts/rowGraph.qk (folded)
 src/sessions/transcripts/rowGraph.ts -> mercury/sessions/transcripts/rowGraph.qk (the conversation's rows; the screen's side notes and stranded rows wait for a screen that draws a resumed today's record)
 src/sessions/transcripts/conversationEnd.ts -> mercury/sessions/transcripts/conversationEnd.qk (rows; screenRows waits as rowGraph's notes do)
@@ -119,7 +119,7 @@ src/sessions/transcripts/sessionStorage.ts -> not needed: it only names again wh
 src/sessions/transcripts/settledSidechainMessages.ts -> not needed: a crewmate's turn is written whole when it ends, so no half-finished reply reaches its record
 src/sessions/transcripts/writer/sealPart.ts -> mercury/sessions/transcripts/writer/sealPart.qk (the record is copied into history/ where today's links it first; ours' last turn-start and turn-end ride with the carried rows, since ours numbers its turns from the record)
 src/sessions/transcripts/writer.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: a turn's rows are written whole when it ends, synced, while the running turn lives in its job record; a store that cannot be written says today's sentence; the lead's permission asks are written raised and left, and a resume writes the ones left standing as withdrawn; a crewmate's asks are not written into its own record yet)
-src/sessions/transcripts/writer/queue.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: every note is appended and synced at once, so there is no queue to drain; a fold's boundary seals the history first, as today's drain does)
+src/sessions/transcripts/writer/queue.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: every note is appended and synced at once, so there is no queue to drain; a fold's boundary seals the history first, as today's drain does) · Use the same file stamp for the ordinal and the live history after each append.
 src/sessions/transcripts/writer/settle.ts -> not needed: a reply is written once, whole, when its turn ends, so nothing is settled after it was written
 src/sessions/transcripts/writer/chainLinks.ts -> mercury/sessions/transcripts/transcriptMessages.qk (folded: the parent chain is laid as a turn's rows are made)
 src/sessions/transcripts/writer/files.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: a chat writes the record it was opened on)
