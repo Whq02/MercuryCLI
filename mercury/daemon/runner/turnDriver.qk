@@ -82,7 +82,7 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
       return signalled
     }
     if (host.settling) {
-      clock.sleep(IDLE_NAP)
+      pace.beat(IDLE_NAP, "the host is settling")
       continue
     }
     crewmateLifecycle.accountChanged()
@@ -100,7 +100,7 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
       const live = runnerPorts.state()
       if (live.exitCode >= 0) {
         idleRefresh.cancel()
-        clock.sleep(50)
+        pace.beat(50, "the runner's exit flushes its output")
         structuredIO.flush(p)
         return live.exitCode
       }

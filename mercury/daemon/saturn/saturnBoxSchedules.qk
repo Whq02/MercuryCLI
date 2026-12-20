@@ -161,7 +161,7 @@ function takeBoxLock(lock: string) uses files, shell, clock, screen {
         }
         continue
       }
-      clock.sleep(BOX_LOCK_POLL_MS)
+      pace.beat(BOX_LOCK_POLL_MS, "another process holds the box lock")
     }
   }
 }

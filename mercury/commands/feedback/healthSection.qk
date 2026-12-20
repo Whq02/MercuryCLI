@@ -57,7 +57,7 @@ door function runHealthBounded(deadlineMs: int): string uses files, clock, shell
     if (clock.now() >= until) {
       return `health: not run \u{2014} the fast health run passed its ${deadlineMs} ms deadline`
     }
-    clock.sleep(50)
+    pace.beat(50, "the health run the report waits for ends by its deadline")
   }
   const job: Job<healthCertCore.HealthCertificate> | null = jobs.taken(token)
   if (job == null) {

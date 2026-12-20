@@ -135,7 +135,7 @@ function weightOf(prompt: json.Value): Weight {
 
 function act(ticket: int, keys: string[], weighs: Weight, from: machine.Conn, kind: string, got: json.Value): int uses files, shell, screen, network, clock, random, secrets {
   while (!inTurn(keys, ticket)) {
-    clock.sleep(5)
+    pace.beat(5, "a phone chat part waits for its turn")
   }
   const op = wirecore.text(got, "op")
   const chat = wirecore.text(got, "chat")

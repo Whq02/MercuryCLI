@@ -560,7 +560,7 @@ function webRemains(previous: Owned | null, node: Self, login: string, origin: s
 
 function request(action: "on" | "off" | "look"): Status uses files, shell, clock, random, network {
   while (!take()) {
-    clock.sleep(20)
+    pace.beat(20, "the away reach waits for its turn")
   }
   if (facts().ended) {
     give()
@@ -619,7 +619,7 @@ function endReach(why: string): string uses files, shell, clock, random, network
   const until = clock.now() + door.END_WAIT_MS
   while (!take()) {
     if (clock.now() >= until) return door.NOT_FINISHED
-    clock.sleep(20)
+    pace.beat(20, "the away reach waits for its turn")
   }
   switchTo(null)
   give()

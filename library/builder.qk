@@ -113,6 +113,8 @@ function sourceIssue(given: Map<string, string>, host: schema.Target): string {
   if (circle != "") return circle
   const dot = middleDot(given)
   if (dot != "") return dot
+  const look = restingLook(given)
+  if (look != "") return look
   const issue = misplacedPin(given, host)
   if (issue != "") return issue
   return modelCatalogue.check(given, host)
@@ -173,6 +175,124 @@ function middleDot(given: Map<string, string>): string {
       const line = before.split("\n").length
       const column = at - before.lastIndexOf("\n")
       return `${path}:${line}:${column}: a middle dot separates nothing on this screen: write itemGap.GAP between two items, itemGap.join(items) for a list, and nothing at a row's head (the row keeps its indent)`
+    }
+  }
+  return ""
+}
+
+const RESTING_SCOPE = ["mercury/screen/", "mercury/commands/", "mercury/daemon/", "mercury/chat.qk"]
+const DEADLINE_WORDS = ["clock.now()", "until", "deadline", "started", "began", "waited", "attempt"]
+
+function lead(line: string): int {
+  return line.length - line.trimStart().length
+}
+
+function moduleOf(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1)
+  return name.endsWith(".qk") ? name.slice(0, name.length - 3) : name
+}
+
+function numberConsts(given: Map<string, string>): Map<string, int> {
+  let found: Map<string, int> = new Map()
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/")) {
+      continue
+    }
+    const module = moduleOf(path)
+    for (const line of text.split("\n")) {
+      if (!line.startsWith("const ")) {
+        continue
+      }
+      const eq = line.indexOf(" = ")
+      const value = line.slice(eq + 3).trim().split("_").join("")
+      if (eq < 0 || value == "" || !value.split("").every(ch => ch >= "0" && ch <= "9")) {
+        continue
+      }
+      found.set(`${module}.${line.slice(6, eq).trim()}`, parseInt(value))
+    }
+  }
+  return found
+}
+
+function delayOf(arg: string, module: string, consts: Map<string, int>): int {
+  const plain = arg.trim().split("_").join("")
+  if (plain != "" && plain.split("").every(ch => ch >= "0" && ch <= "9")) {
+    return parseInt(plain)
+  }
+  const named = arg.trim()
+  return consts.get(named.includes(".") ? named : `${module}.${named}`) ?? -1
+}
+
+function callArgs(line: string, from: int): string[] {
+  let depth = 1
+  let parts: string[] = []
+  let cur = ""
+  for (let at = from; at < line.length; at += 1) {
+    const ch = line[at]
+    if (ch == "(" || ch == "[" || ch == "{") {
+      depth += 1
+    } else if (ch == ")" || ch == "]" || ch == "}") {
+      depth -= 1
+      if (depth == 0) {
+        parts.push(cur)
+        return parts
+      }
+    } else if (ch == "," && depth == 1) {
+      parts.push(cur)
+      cur = ""
+      continue
+    }
+    cur += ch
+  }
+  return parts
+}
+
+function loopHead(lines: string[], at: int): string {
+  const indent = lead(lines[at])
+  for (let j = at - 1; j >= 0 && j > at - 150; j -= 1) {
+    const line = lines[j]
+    if (line.trim() == "") {
+      continue
+    }
+    if (lead(line) == 0) {
+      return ""
+    }
+    if (lead(line) < indent && line.trimStart().startsWith("while")) {
+      return line
+    }
+  }
+  return ""
+}
+
+function restingLook(given: Map<string, string>): string {
+  const consts = numberConsts(given)
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !RESTING_SCOPE.some(prefix => path.startsWith(prefix))) {
+      continue
+    }
+    const module = moduleOf(path)
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i]
+      for (const call of ["clock.sleep(", "clock.wait("]) {
+        const at = line.indexOf(call)
+        if (at < 0) {
+          continue
+        }
+        const args = callArgs(line, at + call.length)
+        if (args.length == 0) {
+          continue
+        }
+        const ms = delayOf(call == "clock.wait(" ? args[args.length - 1] : args[0], module, consts)
+        if (ms < 0 || ms >= 1000) {
+          continue
+        }
+        const head = loopHead(lines, i)
+        if (head == "" || DEADLINE_WORDS.some(word => head.includes(word))) {
+          continue
+        }
+        return `${path}:${i + 1}: this loop looks again every ${ms} ms while nothing has changed: wait on what changes it (a ticket that its writer wakes, a folder watch), or write why it must beat: pace.beat(${ms}, "why"), pace.within(ticket, ${ms}, "why")`
+      }
     }
   }
   return ""

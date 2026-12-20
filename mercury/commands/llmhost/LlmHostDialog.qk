@@ -359,7 +359,7 @@ function ask(question: llmHost.LlmHostQuestion): string | null uses clock, scree
     if (target != null) {
       return `search:${target}`
     }
-    clock.sleep(ASK_STEP_MS)
+    pace.beat(ASK_STEP_MS, "the user's pick in the host dialog")
   }
   return null
 }

@@ -345,7 +345,7 @@ function ask(plan: setupTypes.SetupStepPlan): setupTypes.SetupConsent uses clock
     if (stopRequested()) {
       return { kind: "stop", pick: "" }
     }
-    clock.sleep(ASK_STEP_MS)
+    pace.beat(ASK_STEP_MS, "the user's pick in the local setup dialog")
   }
   return { kind: "stop", pick: "" }
 }
@@ -440,7 +440,7 @@ function switchModel(model: string): setupTypes.SessionSwitch uses clock, screen
     if (outcome != null) {
       return outcome
     }
-    clock.sleep(ASK_STEP_MS)
+    pace.beat(ASK_STEP_MS, "the local setup step the user is waiting on")
   }
   return { settled: "unavailable", settledBy: "none", saved: "" }
 }

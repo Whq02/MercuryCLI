@@ -609,7 +609,7 @@ function parkLanded(runnerId: string): bool uses files, shell, clock {
     if (clock.now() >= until) {
       return false
     }
-    clock.sleep(50)
+    pace.beat(50, "a fenced runner leaves on its own time")
   }
   return true
 }

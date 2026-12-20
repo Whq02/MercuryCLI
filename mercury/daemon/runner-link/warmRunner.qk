@@ -190,7 +190,7 @@ function ensureWarmRunner(req: WarmEnsureRequest): WarmEnsureOutcome uses files,
     retireWarmRunner(concourseAdmission.canonicalWorkspaceId(retiring), "workspace-switch")
   }
   while (!takeFlight(workspaceId)) {
-    clock.sleep(20)
+    pace.beat(20, "a warm runner's flight is taken by another job")
   }
   const outcome = ensureWarmRunnerFlight(workspaceId, req.kit, req.bypassConsent, req.spareDefault)
   endFlight(workspaceId)

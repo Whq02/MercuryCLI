@@ -534,7 +534,7 @@ function working() uses files, shell, screen, network, clock, random, secrets {
   while (chat.alive() && chat.popupOpen("feedback")) {
     const action = nextAction()
     if (action == null) {
-      clock.sleep(WORK_NAP_MS)
+      pace.beat(WORK_NAP_MS, "the feedback popup takes its next action while it is open")
       continue
     }
     const v = view(80, 40)

@@ -126,7 +126,7 @@ function watching(): int uses files, shell, screen, clock, random {
     }
     const watch = w
     if (watch == null) {
-      clock.sleep(TICK_MS)
+      pace.beat(TICK_MS, "cloud runners in ask mode answer from another machine")
       continue
     }
     const read = watchRoot.readWatch(watch, LOCAL_ASK_MS) catch {

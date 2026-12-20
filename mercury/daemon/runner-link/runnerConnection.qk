@@ -266,7 +266,7 @@ function initialized(short: string): json.Value uses clock {
     if (c.initState == "done") {
       return c.initialized
     }
-    clock.sleep(5)
+    pace.beat(5, "a runner's connection settles")
   }
   return null
 }
@@ -280,7 +280,7 @@ function loadSettled(short: string): bool uses clock {
     if (c.loaded != "waiting") {
       return true
     }
-    clock.sleep(5)
+    pace.beat(5, "a runner's connection settles")
   }
   return false
 }

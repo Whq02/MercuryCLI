@@ -270,7 +270,7 @@ function beat(): int uses files, shell, screen, network, clock, random, secrets 
     if (holdsDue(now)) {
       hold.look()
     }
-    clock.sleep(DOOR_BEAT_MS)
+    pace.beat(DOOR_BEAT_MS, "the phone door's beat while it is open")
   }
   return 0
 }
@@ -287,7 +287,7 @@ function judgedConnection(fd: int, doorPort: int): requests.Admitted | null uses
     return null
   }
   while (turn == "wait") {
-    clock.sleep(5)
+    pace.beat(5, "the phone door waits for its turn")
     if (waitedTurn()) {
       turn = "judge"
     }

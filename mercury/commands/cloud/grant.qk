@@ -161,7 +161,7 @@ door function flushing(conn: int): int uses network, clock {
 function flusher(conn: int) uses network, clock {
   while (runGoing(conn)) {
     flush(conn)
-    clock.sleep(50)
+    pace.beat(50, "a cloud grant's run streams with no wake of its own")
   }
 }
 
