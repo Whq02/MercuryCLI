@@ -852,6 +852,10 @@ function opened(h: block, kind: number, address: int, port: number, six: slot): 
   const target = stackBytes(24)
   store(target, 2 | (port >> 8 & 255) << 16 | (port & 255) << 24 | (address & 0xffffffff) << 32)
   if (six != 0) store(six, 23 | (port >> 8 & 255) << 16 | (port & 255) << 24)
+  if (kind == 1 && six == 0 && (address & 255) == 127) {
+    store(target + 16, 0xfefffe)
+    syscall(SOCKET_CONTROL, s, 0x98000011, target + 16, 4, 0, 0, target + 20, 0, 0)
+  }
   const done = kind == 1 ? linked(s, target, six) : socketResult(syscall(CONNECT, s, target, 16, 0, 0, 0))
   if (done < 0) {
     syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
