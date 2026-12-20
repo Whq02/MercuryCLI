@@ -28,16 +28,33 @@ function kept(record: string, line: string): bool uses files, shell, clock, rand
   return fault(record, line) == ""
 }
 
+function appendOnly(note: string): bool {
+  return note.startsWith(`{"kind":"part",`) || note.startsWith(`{"kind":"queue",`) || note.startsWith(`{"kind":"fileHistory",`) || note.startsWith(`{"kind":"begin",`)
+}
+
 door function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   if (processState.isSessionPersistenceDisabled()) return ""
-  const multiple = line.includes("\n")
-  const part = !multiple && (line.startsWith(`{"kind":"part",`) || line.startsWith(`{"kind":"queue",`) || line.startsWith(`{"kind":"fileHistory",`) || line.startsWith(`{"kind":"begin",`))
+  const notes = line.split("\n")
+  const multiple = notes.length > 1
+  const part = !notes.some(note => !appendOnly(note))
   const held = part || fold != null ? tails.get(record) : null
   const current = held != null && held.at == standing(record) ? held.tail : null
-  if (part && current != null) {
-    let tail = current
-    const written = recordsOf(tail, "", line) catch {
-      return "the record is damaged"
+  if (part && (current != null || multiple)) {
+    let prior = ""
+    if (current == null) {
+      const previous = files.notes(record) catch {
+        files.NotFound => return "no such file or directory"
+        files.Denied => return "permission denied"
+      }
+      prior = previous ?? ""
+    }
+    let tail = current ?? tailOf(record, prior)
+    let written: string[] = []
+    for (const note of notes) {
+      const rows = recordsOf(tail, "", note) catch {
+        return "the record is damaged"
+      }
+      written = written.concat(rows)
     }
     if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
       const receipt = appended(record, written, true)
@@ -58,7 +75,7 @@ door function fault(record: string, line: string, fold?: foldResult.FoldResult):
   let text = had ?? ""
   let tail = current ?? tailOf(record, text)
   let first = true
-  for (const note of line.split("\n")) {
+  for (const note of notes) {
     if (note == "") {
       continue
     }
@@ -658,6 +675,10 @@ function cleared(kept: Kept, at: int): bool uses files, screen, shell, clock, ra
 }
 
 function recordQueueOperation(record: string, queueOp: messageQueueTypes.QueueOperationMessage): bool uses files, screen, shell, clock, random {
+  return keep(record, queueNote(queueOp))
+}
+
+function queueNote(queueOp: messageQueueTypes.QueueOperationMessage): string {
   let out: string[] = [`{"kind":"queue"`]
   text("operation", queueOp.operation, out)
   text("timestamp", queueOp.timestamp, out)
@@ -690,7 +711,7 @@ function recordQueueOperation(record: string, queueOp: messageQueueTypes.QueueOp
     text("reason", reason, out)
   }
   out.push("}")
-  return keep(record, out.join(""))
+  return out.join("")
 }
 
 function named(kept: Kept, at: int, name: string): bool uses files, screen, shell, clock, random {
@@ -997,10 +1018,14 @@ function recordFileHistorySnapshot(messageId: string, snapshot: json.Value, upda
   files.stat(record) catch {
     return
   }
+  kept(record, fileHistoryNote(messageId, snapshot, update))
+}
+
+function fileHistoryNote(messageId: string, snapshot: json.Value, update: bool): string uses clock {
   let out: string[] = [`{"kind":"fileHistory","at":${clock.now()}`]
   text("messageId", messageId, out)
   out.push(`,"snapshot":${json.stringify(snapshot)},"update":${update ? "true" : "false"}}`)
-  kept(record, out.join(""))
+  return out.join("")
 }
 
 function forkRecord(record: string, sessionId: string): string | null uses files, shell {

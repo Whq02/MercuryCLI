@@ -73,7 +73,12 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
       extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
     }
     const next = nextUp()
-    queueRows()
+    let consumed: string[] = []
+    if (next != null && next.kind == "input" && next.input.mode == "prompt" && !next.input.text.trim().startsWith("/")) {
+      consumed = commandQueue.takeQueueOperations().map(transcriptsWriter.queueNote)
+    } else {
+      queueRows()
+    }
     if (next == null) {
       const live = runnerPorts.state()
       if (live.exitCode >= 0) {
@@ -114,7 +119,7 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
       structuredOutputCall.beginTurn(schema)
       structuredOutput.registerStructuredOutputGuard(processState.getSessionId())
     }
-    runTurn(next)
+    runTurn(next, consumed)
     if (schema != null) {
       structuredOutput.releaseStructuredOutputGuard(processState.getSessionId())
       structuredOutputCall.beginTurn(null)
@@ -129,9 +134,7 @@ function queueRows() uses files, shell, screen, clock, random {
   if (pending.length == 0) return
   const record = runnerPorts.state().record
   if (record == "") return
-  for (const queueOp of pending) {
-    transcriptsWriter.recordQueueOperation(record, queueOp)
-  }
+  transcriptsWriter.keep(record, pending.map(transcriptsWriter.queueNote).join("\n"))
 }
 
 function nextUp(): runnerPorts.Queued | null uses clock {
@@ -167,7 +170,7 @@ function nextUp(): runnerPorts.Queued | null uses clock {
   return runnerPorts.dequeue()
 }
 
-function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {
+function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shell, screen, network, clock, random, secrets, memory {
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   runnerPorts.flying(turnId)
   if (item.kind == "input" && item.input.mode == "prompt") {
@@ -247,9 +250,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
       asked = processSlashCommand.promptParts(chatting.prompted, [])
     }
   }
-  if (input?.mode == "prompt") {
-    fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
-  }
+  const snapshot = input?.mode == "prompt" ? fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId) : ""
   if (input != null) {
     lineage.asked(line, clock.now())
   }
@@ -257,7 +258,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   if (directTool) {
     chat.listen()
   }
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id, item.kind == "input" ? item.at : null)
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id, item.kind == "input" ? item.at : null, snapshot, consumed)
   const operatorResult = directTool ? wrap.plain(chat.listened().join("\n")).trim() : ""
   if (operatorResult != "") {
     runnerRows.commanded("/tool", operatorResult, clock.now())
