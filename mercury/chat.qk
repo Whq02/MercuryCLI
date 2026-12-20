@@ -977,6 +977,24 @@ door function workDue() {
     jobs.wake(mirrorTicket)
     mirrorTicket = 0
   }
+  if (prTicket != 0) {
+    jobs.wake(prTicket)
+    prTicket = 0
+  }
+}
+
+let prTicket = 0
+
+door function listenForPr(): int {
+  prTicket = jobs.signal()
+  return prTicket
+}
+
+door function prDue() {
+  if (prTicket != 0) {
+    jobs.wake(prTicket)
+    prTicket = 0
+  }
 }
 
 let mirrorTicket = 0

@@ -1,5 +1,5 @@
 const PR_STATUS_POLL_MS = 60000
-const PR_STATUS_IDLE_MS = 1000
+const HEAD_STALE_MS = 5000
 const NAP = 20
 const LISTEN = 500
 const WORK_REST = 5000
@@ -949,14 +949,39 @@ door function pullRequests(): int uses files, shell, screen, clock {
   return jobs.kept(spawn pacingPullRequests())
 }
 
+function headMoves(dir: string): int uses files, clock {
+  const watch = files.watch(dir, false) catch {
+    return 0
+  }
+  while (chat.alive()) {
+    const changed = files.changes(watch, HEAD_STALE_MS) catch {
+      break
+    }
+    if (changed.some(change => change.name == "" || change.name == "HEAD")) {
+      chat.prDue()
+    }
+  }
+  files.unwatch(watch) catch {}
+  return 0
+}
+
+door function watchHead(cwd: string) uses files, shell, clock {
+  const dir = gitFilesystem.resolveGitDir(cwd)
+  if (dir != null) {
+    jobs.kept(spawn headMoves(dir))
+  }
+}
+
 function pacingPullRequests(): int uses files, shell, screen, clock {
   const cwd = processState.getOriginalCwd()
   let askedFor = ""
   let askedAt = -1
   let shown: ghPrStatus.PrStatus | null = null
+  watchHead(cwd)
   while (chat.alive()) {
+    const ticket = chat.listenForPr()
     if (!chat.prWanted()) {
-      clock.sleep(PR_STATUS_IDLE_MS)
+      clock.wait(ticket, clock.NO_DEADLINE)
       continue
     }
     const here = gitFilesystem.getCachedBranch(cwd)
@@ -982,7 +1007,7 @@ function pacingPullRequests(): int uses files, shell, screen, clock {
         chat.repaint(clock.now())
       }
     }
-    clock.sleep(PR_STATUS_IDLE_MS)
+    clock.wait(ticket, max(1, askedAt + PR_STATUS_POLL_MS - clock.now()))
   }
   return 0
 }
