@@ -232,7 +232,7 @@ function reportOf(history: dialog.Turn[], completed: bool): string {
     }
   }
   if (last.length > 0) {
-    return last.join("\n").trim()
+    return last.join("\n")
   }
   if (completed) {
     const declared = outcomeOf(settle(history).data)
@@ -243,13 +243,13 @@ function reportOf(history: dialog.Turn[], completed: bool): string {
   for (let i = own.length - 1; i >= 0; i -= 1) {
     const said = texts(own[i])
     if (said.length > 0) {
-      return said.join("\n").trim()
+      return said.join("\n")
     }
   }
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     const said = texts(turns[i])
     if (said.length > 0) {
-      return said.join("\n").trim()
+      return said.join("\n")
     }
   }
   return ""
@@ -272,4 +272,26 @@ function yielded(parts: dialog.Part[], results: dialog.Part[]): bool {
   }
   const id = dialog.idOf(calls[0])
   return results.some(result => result.kind == "result" && result.id == id && !result.failed)
+}
+
+function settles(history: dialog.Turn[], parts: dialog.Part[], results: dialog.Part[], contract: structuredOutputContract.StructuredContract): bool {
+  if (!yielded(parts, results)) {
+    return false
+  }
+  if (stretchOf(history).some(isRepairRow)) {
+    return true
+  }
+  if (parts.some(part => part.kind == "text" && part.roadNote != true && part.text.trim() != "")) {
+    return true
+  }
+  if (contract.source != "built-in") {
+    return false
+  }
+  for (const part of parts) {
+    if (part.kind == "call") {
+      const declared = outcomeOf(wirecore.parse(part.text))
+      return declared != null && declared.summary.trim() != ""
+    }
+  }
+  return false
 }

@@ -1,5 +1,5 @@
 const CREWMATE_RESULT_CAP_CHARS = 16000
-const CREWMATE_RESULT_HEAD_SHARE = 0.8
+const CREWMATE_RESULT_HEAD_SHARE = 80
 
 type Usage = { totalTokens: int, toolUses: int, durationMs: int }
 
@@ -40,7 +40,7 @@ function enqueueCrewmateReceiptRow(taskId: string, summary: string, status: stri
 function crewmateNotification(n: Notification): string {
   const summary = summaryOf(n)
   const tool = n.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", n.toolUseId)}`
-  const result = n.finalMessage == "" ? "" : `\n${crewFrames.crewElement("result", crewFrames.proseForCaller(cutOutput.cutForModel(n.finalMessage, CREWMATE_RESULT_CAP_CHARS, CREWMATE_RESULT_HEAD_SHARE, "")))}`
+  const result = n.finalMessage == "" ? "" : `\n${crewFrames.crewElement("result", crewFrames.proseForCaller(cutOutput.cut(n.finalMessage, { maxChars: CREWMATE_RESULT_CAP_CHARS, headShare: CREWMATE_RESULT_HEAD_SHARE, maxLineChars: 0, noun: "report", path: "", road: `Inspect(ref: ${json.stringify(`mercury://agent/${n.taskId}?child=report`)})`, note: "", totalBytes: -1 }).text))}`
   const usage = `\n${crewFrames.crewElement("usage", `${crewFrames.crewElement("total_tokens", `${n.usage.totalTokens}`)}${crewFrames.crewElement("tool_uses", `${n.usage.toolUses}`)}${crewFrames.crewElement("duration_ms", `${n.usage.durationMs}`)}`)}`
   const leftover = n.worktreePath == "" ? null : crewWorktreeReminder.crewWorktreeLeftoverNoted(n.worktreePath)
   let lane = ""

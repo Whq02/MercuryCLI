@@ -1061,7 +1061,15 @@ function halted(seat: string): bool {
 }
 
 function haltReason(seat: string): string | null {
-  return seat == "" ? interruptArm.cutWords() : null
+  return seat == "" ? interruptArm.cutWords() : leadCut(seat)
+}
+
+door function leadCut(seat: string): string | null {
+  const agent = agents.get(seat)
+  if (!cuts.has(seat) || agent == null) {
+    return null
+  }
+  return agent.stopReason == prompts.CREWMATE_CUT_BY_LEAD || agent.stopReason == prompts.CREWMATE_CUT_BY_LEAD_POST ? agent.stopReason : null
 }
 
 door function halting(seat: string): bool {

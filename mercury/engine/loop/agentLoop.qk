@@ -242,7 +242,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         continue
       }
-      if ((request.seat ?? "") != "" && structuredResult.yielded(reply.parts, results)) {
+      if ((request.seat ?? "") != "" && structuredResult.settles(request.history, reply.parts, results, crew.contractOf(request.seat ?? ""))) {
         request.history.push({ role: "user", parts: results, at: clock.now() })
         crew.spoken(session.crew, request.history)
         return 0
