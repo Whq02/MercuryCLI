@@ -5,7 +5,21 @@ const NONE = 0x7fffffffffffffff
 const STEP = 0x10000
 const MOST = 0x1000000000000
 const MATRIX_TEAM = 0x1000
-const START = 0x1010
+const EMPTY_SMALL = 0x1010
+const EMPTY_LARGE = 0x1018
+const SPANS = 0x1020
+const START = 0x1590
+const MANAGED = 2
+const COMPACT = 0x4000
+const SPANNED = 0x2000000000000000
+const OFFSET = 36
+const LINK = 0
+const BACK = 8
+const LIVE = 16
+const FREE = 24
+const BUMP = 32
+const WATER = 40
+const PAYLOAD = 48
 const SMALL = 512
 const LARGE = 520
 const SHELVES = 1384
@@ -54,6 +68,9 @@ function alloc(h: int, size: int): int {
       store(at, total | load(h + layout.ROOM))
       return at + 8
     }
+    if (load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0) {
+      return takeSpan(h, total, h + SPANS + total, 1)
+    }
   }
   return grow(h, size, 1)
 }
@@ -66,6 +83,9 @@ function spare(h: int, size: int): int {
   const bin = load(h + layout.SHELF) + total
   const block = load(bin)
   if (block == 0) {
+    if (load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0 && load(h + layout.NEXT) + total > load(h + layout.LIMIT)) {
+      return takeSpan(h, total, h + SPANS + total, 0)
+    }
     return alloc(h, size)
   }
   store(bin, load(block))
@@ -96,7 +116,92 @@ function grow(h: int, size: int, zero: int): int {
     store(at, total | load(h + layout.ROOM))
     return at + 8
   }
+  if (total < MAPS && load(h + layout.COUNTED) == MANAGED && load(h + layout.ROOM) == 0) {
+    return takeSpan(h, total, h + SPANS + (total > SMALL ? slot(total) : total), zero)
+  }
   return region(h, total)
+}
+
+function attach(bin: int, base: int) {
+  const next = load(bin)
+  store(base + LINK, next)
+  store(base + BACK, bin)
+  if (next != 0) store(next + BACK, base + LINK)
+  store(bin, base)
+}
+
+function detach(base: int) {
+  const next = load(base + LINK)
+  const prev = load(base + BACK)
+  store(prev, next)
+  if (next != 0) store(next + BACK, prev)
+  store(base + BACK, 0)
+}
+
+function newSpan(h: int, total: int, bin: int): int {
+  const compact = total <= 2048
+  const pool = h + (compact ? EMPTY_SMALL : EMPTY_LARGE)
+  let base = load(pool)
+  if (base == 0) {
+    base = fresh(compact ? COMPACT : STEP)
+    store(base + WATER, base + PAYLOAD)
+  } else {
+    store(pool, load(base + LINK))
+  }
+  store(base + BUMP, base + PAYLOAD)
+  store(base + FREE, 0)
+  attach(bin, base)
+  return base
+}
+
+function takeSpan(h: int, total: int, bin: int, zero: int): int {
+  const head = load(bin)
+  const base = head != 0 ? head : newSpan(h, total, bin)
+  const block = load(base + FREE)
+  const live = load(base + LIVE) + total
+  store(base + LIVE, live)
+  if (live + PAYLOAD + total > (total <= 2048 ? COMPACT : STEP)) detach(base)
+  if (block != 0) {
+    store(base + FREE, load(block))
+    store(h + layout.REUSED, load(h + layout.REUSED) + total)
+    return zero == 0 ? block : clear(block, total)
+  }
+  const at = load(base + BUMP)
+  store(base + BUMP, at + total)
+  store(at, SPANNED | ((at - base) << OFFSET) | total)
+  store(h + layout.SPENT, load(h + layout.SPENT) + total)
+  return zero != 0 && at < load(base + WATER) ? clear(at + 8, total) : at + 8
+}
+
+function putSpan(h: int, ptr: int, word: int, total: int): int {
+  const base = ptr - 8 - ((word & (SPANNED - 1)) >> OFFSET)
+  const left = load(base + LIVE) - total
+  store(base + LIVE, left)
+  store(h + layout.FREED, load(h + layout.FREED) + total)
+  if (left == 0) {
+    if (load(base + BACK) != 0) detach(base)
+    const pool = h + (total <= 2048 ? EMPTY_SMALL : EMPTY_LARGE)
+    if (load(base + BUMP) > load(base + WATER)) store(base + WATER, load(base + BUMP))
+    store(base + LINK, load(pool))
+    store(pool, base)
+  } else {
+    if (load(base + BACK) == 0) attach(h + SPANS + (total > SMALL ? slot(total) : total), base)
+    store(ptr, load(base + FREE))
+    store(base + FREE, ptr)
+  }
+  return 0
+}
+
+function trimIdle(h: int): int {
+  const big = load(h + EMPTY_LARGE)
+  const base = big != 0 ? big : load(h + EMPTY_SMALL)
+  if (base == 0) return 0
+  const next = load(base + LINK)
+  const size = big != 0 ? STEP : COMPACT
+  if (rt_os.unreserve(base, size) != 0) return 0
+  store(h + (big != 0 ? EMPTY_LARGE : EMPTY_SMALL), next)
+  store(h + layout.HELD, load(h + layout.HELD) - size)
+  return next != 0 || load(h + EMPTY_SMALL) != 0 ? 1 : 0
 }
 
 function region(h: int, total: int): int {
@@ -159,6 +264,7 @@ function file(h: int, ptr: int): int {
   const word = load(ptr - 8)
   const born = word & -WIDE
   const total = word - born
+  if ((born & SPANNED) != 0) return putSpan(h, ptr, word, total)
   if (born == MAPPED && rt_os.unreserve(ptr - 8, total) == 0) {
     store(h + layout.HELD, load(h + layout.HELD) - total)
     store(h + layout.FREED, load(h + layout.FREED) + total)
@@ -268,8 +374,10 @@ function unbox(value: int): int {
 
 function fresh(size: int): int {
   const h = heap()
-  if (size > load(h + layout.CAP) - load(h + layout.HELD) && size > room(h)) {
-    return full(h, size)
+  if (size > load(h + layout.CAP) - load(h + layout.HELD)) {
+    while (size > room(h)) {
+      if (trimIdle(h) == 0 && size > room(h)) return full(h, size)
+    }
   }
   const got = rt_os.reserve(size)
   if (got == 0) {
