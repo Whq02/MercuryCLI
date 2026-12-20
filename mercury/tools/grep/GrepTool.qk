@@ -1,4 +1,8 @@
-const TOOL: tool.Tool = { validateInput: validated, name: "Grep", description: grepWords.DESCRIPTION.today, prompt: grepPrompt.getDescription, schema: prompts.GREP_SCHEMA, call: grepAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => grepCall.checkPermissions(given, context, seat), maxResultSizeChars: 20000 }
+const TOOL: tool.Tool = { validateInput: validated, name: "Grep", description: grepWords.DESCRIPTION.today, prompt: grepPrompt.getDescription, schema: prompts.grepSchema(false), inputSchema: inputSchema, call: grepAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => grepCall.checkPermissions(given, context, seat), maxResultSizeChars: 20000 }
+
+function inputSchema(): string uses shell {
+  return prompts.grepSchema(grepPrompt.rankedModeEnabled())
+}
 
 const DEFAULT_HEAD_LIMIT = 250
 const DEFAULT_PER_FILE_MATCHES = 25
@@ -97,7 +101,7 @@ function validated(given: json.Value, use: tool.Use): tool.Validation uses files
   return ""
 }
 
-function read(given: json.Value): Input fails tools.Refused {
+function read(given: json.Value): Input uses shell fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
   }
@@ -108,7 +112,7 @@ function read(given: json.Value): Input fails tools.Refused {
     }
   }
   const mode = optional(args, "output_mode")
-  if (mode != "" && mode != "content" && mode != "files_with_matches" && mode != "count") {
+  if (mode != "" && mode != "content" && mode != "files_with_matches" && mode != "count" && !(mode == "ranked" && grepPrompt.rankedModeEnabled())) {
     fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
   }
   return {
@@ -166,7 +170,9 @@ function blank(mode: string): Output {
 function mapGrepResultToBlock(output: Output, model?: bool): string {
   const note = searchResultText.paginationNote(output.limited, output.appliedLimit, output.appliedOffset, model)
   let text = ""
-  if (output.mode == "content") {
+  if (output.mode == "ranked") {
+    text = output.content
+  } else if (output.mode == "content") {
     const trimmed = note.trim()
     text = output.content != "" ? (trimmed != "" ? `${output.content}\n${trimmed}` : output.content) : grepResultWords.NO_MATCHES_FOUND.today
     if (output.cappedFiles.length > 0) {
@@ -206,6 +212,17 @@ function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, s
 
 function toolUseResultOf(output: Output): json.Value {
   const page: Map<string, json.Value> = new Map()
+  if (output.mode == "ranked") {
+    page.set("numFiles", output.numFiles)
+    let names: json.Value[] = []
+    for (const filename of output.filenames) names.push(filename)
+    page.set("filenames", names)
+    page.set("ranked", output.content)
+    if (output.incomplete != "") page.set("incomplete", output.incomplete)
+    if (output.withheld != "") page.set("withheld", output.withheld)
+    if (output.readElsewhere != "") page.set("readElsewhere", output.readElsewhere)
+    return page
+  }
   if (output.limited) {
     page.set("appliedLimit", output.appliedLimit)
     if (output.appliedOffset > 0) {

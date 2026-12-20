@@ -37,14 +37,56 @@ type Frame = { path: string, rel: string, entries: files.Entry[], at: int, depth
 
 type Run = {
   opts: Options, out: string[], bytes: int, cap: int, deadline: int, stopped: string, seat: string, sep: string,
-  dirs: Dir[], global: ignore.Rules | null, kinds: glob.Pattern[], seen: int
+  dirs: Dir[], global: ignore.Rules | null, kinds: glob.Pattern[], seen: int, searched: int, most: int,
+  groups: string[][], counts: Map<string, int[]>
 }
 
 type Stream = { line: int, at: int, last: int, next: int, until: int, found: int, done: bool }
 
+function start(seat: string, deadline: int, cap: int): Run uses files {
+  return { opts: blank(), out: [], bytes: 0, cap, deadline, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0, searched: 0, most: EVERY, groups: [], counts: new Map() }
+}
+
+type GroupScan = { counts: Map<string, int[]>, searched: int, lines: string[], stopped: string }
+
+function scanGroups(scope: string[], groups: string[][], root: string, seat: string, deadline: int, shortlist: string[], most: int, columns: int): GroupScan uses files, shell, clock fails RipgrepUsageError | RipgrepAbortError {
+  let run = start(seat, deadline, 20971520)
+  let terms: string[] = []
+  for (const group of groups) {
+    for (const term of group) terms.push(regex.escape(term))
+  }
+  try {
+    run.opts = parse([...scope, "-e", terms.join("|")])
+    watch(run)
+    if (shortlist.length == 0) {
+      run.groups = groups
+      if (run.stopped == "") search(run, root)
+    } else {
+      run.opts.named = true
+      run.opts.numbered = true
+      run.opts.nul = true
+      run.opts.maxColumns = columns
+      run.most = most
+      let re = compiled(run.opts)
+      for (const path of shortlist) {
+        watch(run)
+        if (run.stopped != "") break
+        file(run, re, path, false)
+      }
+    }
+    watch(run)
+  } catch (e: Exit) {
+    fail RipgrepUsageError { diagnostic: usageDiagnostic(e.stderr) }
+  }
+  if (run.stopped == "abort") {
+    fail RipgrepAbortError { message: grepResultWords.SEARCH_INTERRUPTED.today, modelMessage: grepResultWords.SEARCH_INTERRUPTED.text }
+  }
+  return { counts: run.counts, searched: run.searched, lines: run.out, stopped: run.stopped }
+}
+
 function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, text?: string, cap: int = 20971520): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
   const limit = timeoutMs > 0 ? timeoutMs : timeoutSeconds() * 1000
-  let run: Run = { opts: blank(), out: [], bytes: 0, cap, deadline: clock.now() + limit, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0 }
+  let run = start(seat, clock.now() + limit, cap)
   try {
     run.opts = parse(args)
     if (text == null) {
@@ -756,11 +798,12 @@ function file(mut run: Run, mut re: regexscan.Scanner, path: string, explicit: b
   } catch (e: NotFound | Denied) {
     return
   }
+  run.searched += 1
   const first = head.indexOf("\0")
-  if (!explicit && first >= 0 && first < BUFFER) {
+  if ((!explicit || run.groups.length > 0) && first >= 0 && first < BUFFER) {
     return
   }
-  if (o.multiline || explicit && (first >= 0 || head.length == PIECE)) {
+  if (o.multiline || explicit && run.groups.length == 0 && (first >= 0 || head.length == PIECE)) {
     let text = head
     if (head.length == PIECE) {
       try {
@@ -858,10 +901,35 @@ function matched(mut run: Run, mut st: Stream, path: string, text: string, hit: 
   shown(run, st, path, n, text, hit, ending(text, hit), true)
   st.until = n + run.opts.after
   st.found += 1
+  if (st.found >= run.most) st.done = true
+}
+
+function countGroups(mut run: Run, mut re: regexscan.Scanner, path: string, text: string, own: int, end: int) {
+  const starts = regexscan.lines(re, text, EVERY)
+  if (starts.length == 0) return
+  let counts = run.counts.get(path) ?? run.groups.map(_group => 0)
+  for (const hit of starts) {
+    if (hit >= end) break
+    if (hit < own) continue
+    const line = text.slice(hit, ending(text, hit))
+    for (let i = 0; i < run.groups.length; i += 1) {
+      for (const term of run.groups[i]) {
+        if (line.includes(term)) {
+          counts[i] += 1
+          break
+        }
+      }
+    }
+  }
+  run.counts.set(path, counts)
 }
 
 function window(mut run: Run, mut re: regexscan.Scanner, mut st: Stream, path: string, text: string, own: int, end: int, last: bool) {
   const o = run.opts
+  if (run.groups.length > 0) {
+    countGroups(run, re, path, text, own, end)
+    return
+  }
   if (o.list) {
     const starts = regexscan.lines(re, text, 1)
     if (starts.length > 0 && starts[0] < end) {
@@ -879,7 +947,7 @@ function window(mut run: Run, mut re: regexscan.Scanner, mut st: Stream, path: s
     }
     return
   }
-  for (const hit of regexscan.lines(re, text, EVERY)) {
+  for (const hit of regexscan.lines(re, text, run.most - st.found)) {
     if (hit >= end || st.done) {
       break
     }
@@ -944,6 +1012,10 @@ function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: s
     fed = text.length - keep
     base += keep
     text = text.slice(keep) + piece
+  }
+  if (run.groups.length > 0) {
+    if (binary >= 0) run.counts.delete(path)
+    return
   }
   if (o.list) {
     if (st.found > 0) {
