@@ -167,7 +167,7 @@ function parse(h: block, text: text): int {
   if (at + 8 <= end && load(at) == WORD) return sign | INF
   const n = h + layout.REALS
   const d = n + WIDE
-  start(n, 0)
+  let mantissa = 0
   let point = false
   let any = false
   let digits = 0
@@ -182,7 +182,10 @@ function parse(h: block, text: text): int {
       if (point) places += 1
       if (c != 48 || digits != 0) {
         digits += 1
-        if (digits <= 800) {
+        if (digits <= 16) {
+          mantissa = 10 * mantissa + (c - 48)
+        } else if (digits <= 800) {
+          if (digits == 17) start(n, mantissa)
           scale(n, 10, c - 48)
         } else if (c != 48) {
           tail = true
@@ -213,10 +216,10 @@ function parse(h: block, text: text): int {
   if (order < -323) return sign
   const ten = order - (digits < 800 ? digits : 800)
   if (digits <= 16 && ten >= -22 && ten <= 22) {
-    const mantissa = (load(n + 16) << 30) | load(n + 8)
     const bits = shortDecimal(mantissa, ten)
     if (bits != 0) return sign | bits
   }
+  if (digits <= 16) start(n, mantissa)
   start(d, 1)
   power(n, 10, ten)
   power(d, 10, -ten)
