@@ -768,10 +768,9 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
 }
 
 function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words: int, named: int): schema.Piece {
-  let q = lower.piece("main.main", 1, 2)
+  let q = lower.piece("main.main", 1, 1)
   const top = ilist.label(q)
   const done = ilist.label(q)
-  let stops: int[] = []
   ilist.heap(q)
   ilist.load(q, 0)
   ilist.number(q, t.stamp)
@@ -792,15 +791,6 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.call(q, "rt_job.landing", 1)
   ilist.call(q, "rt_fault.arm", 1)
   ilist.drop(q)
-  ilist.jump(q, top)
-  for (const name of codes.keys()) {
-    stops.push(ilist.label(q))
-    ilist.here(q, stops[stops.length - 1])
-    ilist.load(q, 0)
-    ilist.call(q, name + "#", 1)
-    ilist.drop(q)
-    ilist.jump(q, top)
-  }
   ilist.here(q, top)
   ilist.heap(q)
   ilist.call(q, "rt_job.next", 1)
@@ -808,9 +798,9 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.save(q, 0)
   ilist.zero(q, done)
   ilist.load(q, 0)
-  ilist.read(q)
-  ilist.save(q, 1)
-  route(q, stops, 0, stops.length - 1)
+  ilist.call(q, STEP, 1)
+  ilist.drop(q)
+  ilist.jump(q, top)
   ilist.here(q, done)
   jobemit.finish(t, b, q)
   return q
