@@ -2,6 +2,10 @@ function readOverrides(): string[][] uses files, shell {
   const read = settings.getInitialSettings() catch {
     return []
   }
+  return overridesOf(read)
+}
+
+function overridesOf(read: json.Value): string[][] {
   const raw = wirecore.at(wirecore.at(read, "engine"), "pins")
   if (raw == null || raw.kind != "map") {
     return []
@@ -15,8 +19,8 @@ function readOverrides(): string[][] uses files, shell {
   return filtered
 }
 
-function resolveOverriddenModel(id: string): string uses files, shell {
-  for (const [canonicalId, overrideId] of readOverrides()) {
+function resolveOverriddenModel(id: string, pins: string[][] | null = null): string uses files, shell {
+  for (const [canonicalId, overrideId] of pins ?? readOverrides()) {
     if (overrideId == id) {
       return canonicalId
     }

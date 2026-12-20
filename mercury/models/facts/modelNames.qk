@@ -56,8 +56,8 @@ function canonicalName(id: string): string {
   return found == null ? id : lower.slice(found.start, found.end)
 }
 
-function getCanonicalName(name: string): string uses files, shell {
-  return canonicalName(pinnedModelIds.resolveOverriddenModel(normalizeModelStringForAPI(name)))
+function getCanonicalName(name: string, pins: string[][] | null = null): string uses files, shell {
+  return canonicalName(pinnedModelIds.resolveOverriddenModel(normalizeModelStringForAPI(name), pins))
 }
 
 function firstPartyNameToCanonical(name: string): string {
