@@ -1334,7 +1334,7 @@ function lspSymbolRow(name: string, kind: string, detail: string, line: int): st
 function lspTheLanguageServer(server: string): string { return `the language server ${server}` }
 function lspTypeDefinitions(total: int, rows: string): string { return `${total} type definition(s):\n${rows}` }
 function lspUnchangedWithoutBaseline(server: string): string { return `${server} answered 'unchanged' without a baseline to be unchanged against (protocol violation)` }
-const LSP_NO_PYRIGHT = "no bundled pyright for this system and no pyright-langserver on PATH (npm i -g pyright)"
+const LSP_NO_PYRIGHT = "no bundled pyright for this system"
 const LSP_OPERATION_ABORTED = "The operation was aborted"
 const LSP_PENDING_REJECTED = "Pending response rejected since connection got disposed"
 const LSP_REMEDY_RUST_COMPONENT = "install the Rust component with rustup component add rust-analyzer"
