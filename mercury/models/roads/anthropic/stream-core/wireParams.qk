@@ -74,7 +74,7 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
   const plan = toolEconomy.planToolPayload(request, model)
   const gateway = plan.wireWhy == "gateway-unprobed" ? deferralWire.gatewayHost() : null
-  if (gateway != null && toolSearch.modelSupportsToolReference(target.model) && toolSearch.isToolSearchEnabledOptimistic() && toolSearch.isToolSearchToolAvailable(request.tools.map(tool => tool.name))) {
+  if (gateway != null && toolSearch.modelSupportsToolReference(target.model) && toolSearch.isToolSearchToolAvailable(request.tools.map(tool => tool.name))) {
     deferralProbe.startGatewayProbe(gateway, target.model, road)
   }
   const eager = providers.isFirstPartyAnthropicBaseUrl()
