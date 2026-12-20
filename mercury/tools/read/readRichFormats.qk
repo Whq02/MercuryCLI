@@ -1,3 +1,5 @@
+const READER_DEADLINE_MS = 120000
+
 type RichRefusal = { message: string, modelMessage?: string }
 
 type ZipCentral = { offset: int, length: int, flags: int, crc32: int, externalAttrs: int }
@@ -481,12 +483,16 @@ function renderOffice(mut reader: rpcChild.Channel, request: string, buf: string
   }
   try {
     shell.write(reader.child, `${request}\n${buf}`)
+    const deadline = clock.now() + READER_DEADLINE_MS
     while (!reader.ended) {
       if (seat != null && crew.halted(seat)) {
         rpcChild.close(reader)
         fail RichRefusal { message: grepResultWords.SEARCH_INTERRUPTED.today, modelMessage: grepResultWords.SEARCH_INTERRUPTED.text }
       }
-      const response = rpcChild.pump(reader, 100)
+      const response = rpcChild.pump(reader, 100, deadline) catch (e: rpcChild.Overdue) {
+        rpcChild.close(reader)
+        fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+      }
       if (response.frames.length > 0) {
         const reply = json.parse<OfficeReply>(response.frames[0])
         if (reply.error != null) fail RichRefusal { message: reply.error }

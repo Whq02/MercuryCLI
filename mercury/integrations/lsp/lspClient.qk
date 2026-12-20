@@ -213,7 +213,10 @@ function pump(mut w: lspServerManager.World, i: int, limitMs: int): bool uses fi
     return false
   }
   let c = w.servers[i].channel
-  const got = c.fd < 0 && c.child >= 0 ? fromInbox(c, limitMs) : rpcChild.pump(c, limitMs)
+  const wait = limitMs < 1 ? 1 : limitMs
+  const got = c.fd < 0 && c.child >= 0 ? fromInbox(c, limitMs) : rpcChild.pump(c, wait, clock.now() + wait) catch (e: rpcChild.Overdue) {
+    return false
+  }
   w.servers[i].channel = c
   if (got.stderr != "") {
     tail(w, i, got.stderr)
