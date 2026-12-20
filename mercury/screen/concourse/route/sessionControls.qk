@@ -2,6 +2,14 @@ function chord(system: string): string {
   return keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)
 }
 
+function stoppedNote(system: string): contracts.ControlNote {
+  return { state: "applied", reason: `stopped \u{2014} ${chord(system)} archives it (the chat stands parked)` }
+}
+
+function awaitsStamp(note: contracts.ControlNote, system: string): bool {
+  return note.state == "applied" && note.reason != stoppedNote(system).reason
+}
+
 function field(reply: protocol.DaemonReply, key: string): string | null {
   const v = reply.fields.get(key)
   return v != null && v.kind == "string" ? v.string : null
