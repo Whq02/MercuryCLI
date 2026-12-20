@@ -55,7 +55,6 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
 
 function answered(given: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended, mut turn: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
   let target = given
-  let backups = backupEngines.backupEngineLadder()
   const turnId = turn.id
   let state = turnState.fresh()
   let rounds = 0
@@ -126,11 +125,6 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         return 1
       }
       if (fault != null) {
-        const backup = failover.taken(received, fault, backups, request, session)
-        if (backup != null) {
-          target = backup
-          continue
-        }
         const recovery = received.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
         if (recovery == "again") {
           state.stopHookActive = false
