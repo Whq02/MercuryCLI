@@ -179,19 +179,46 @@ function parse(data: string): Module {
   return mod
 }
 
+type Translation = { mod: Module, binding: Binding }
+
+type Span = { first: int, end: int }
+
+function bodies(input: Translation, span: Span): string {
+  let lines: string[] = []
+  for (let k = span.first; k < span.end; k += 1) {
+    const one = body(input.mod, input.binding, k)
+    if (one.startsWith("!")) { return one }
+    lines.push(one)
+  }
+  return lines.join("")
+}
+
 function source(data: string, b: Binding): string {
   const mod = parse(data)
   if (mod.error != "") {
     return `!${mod.error}`
   }
-  let text = ""
+  let spans: Span[] = []
+  let first = 0
   for (let k = 0; k < mod.sigs.length; k += 1) {
-    const one = body(mod, b, k)
-    if (one.startsWith("!")) {
-      return one
+    if (k + 1 == mod.sigs.length || mod.ends[k] - mod.starts[first] >= 8192) {
+      spans.push({ first: first, end: k + 1 })
+      first = k + 1
     }
-    text += one
   }
+  const input: Translation = { mod: mod, binding: b }
+  let parts: string[] = []
+  if (spans.length == 1) {
+    parts.push(bodies(input, spans[0]))
+  } else {
+    for (const span of spans) {
+      parts.push(arena bodies(input, span))
+    }
+  }
+  for (const part of parts) {
+    if (part.startsWith("!")) { return part }
+  }
+  let text = parts.join("")
   for (let t = 0; t < mod.shapes.length; t += 1) {
     text += dispatch(mod, b, t)
   }
