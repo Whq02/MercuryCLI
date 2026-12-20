@@ -458,7 +458,7 @@ function plain(mut t: schema.Tree): string {
   } else {
     const first = syntax.name(t)
     const word = syntax.at(t, first)
-    spelling = word == "number" && t.floated.size > 0 && t.floated.has((t.tokens[first] >> 24)) ? syntax.FLOAT : word == "number" || word == "duration" ? syntax.INT : word == "boolean" ? syntax.BOOL : word == "unknown" || word == "any" ? "json.Value" : word
+    spelling = word == "number" && t.floated.size > 0 && t.floated.has((t.tokens[first] >> 24)) ? syntax.FLOAT : word == "number" || word == "duration" ? syntax.INT : word == "boolean" ? syntax.BOOL : word == "unknown" || word == "any" ? "json.Value" : rtkinds.word(word) && rtkinds.runtime(t) ? syntax.INT : word
     if ((word == "Map" || word == "Record") && syntax.eat(t, lex.LT)) {
       const keyType = spell(t)
       syntax.want(t, lex.COMMA)

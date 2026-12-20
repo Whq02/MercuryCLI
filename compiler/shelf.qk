@@ -206,6 +206,9 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
     keeps.check(t, b)
   }
   if (b.error == "") {
+    rtkinds.check(t, b)
+  }
+  if (b.error == "") {
     needs.publish(t, b)
   }
   if (b.error != "") {
