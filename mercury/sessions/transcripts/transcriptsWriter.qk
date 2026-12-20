@@ -28,12 +28,8 @@ function kept(record: string, line: string): bool uses files, shell, clock, rand
   return fault(record, line) == ""
 }
 
-<<<<<<< Updated upstream
-door function fault(record: string, line: string): string uses files, shell, clock, random {
-  if (processState.isSessionPersistenceDisabled()) return ""
-=======
 door function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
->>>>>>> Stashed changes
+  if (processState.isSessionPersistenceDisabled()) return ""
   const part = !line.includes("\n") && (line.startsWith(`{"kind":"part",`) || line.startsWith(`{"kind":"queue",`) || line.startsWith(`{"kind":"fileHistory",`) || line.startsWith(`{"kind":"begin",`))
   const held = part || fold != null ? tails.get(record) : null
   const current = held != null && held.at == standing(record) ? held.tail : null
