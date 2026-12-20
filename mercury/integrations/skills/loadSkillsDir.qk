@@ -52,6 +52,8 @@ type DynamicDir = { dir: string, state: string, examinedAt: int, entries: Dynami
 let refusals: SkillLoadRefusal[] = []
 let loaded: Map<string, Skill[]> = new Map()
 let prints: Map<string, string> = new Map()
+let loadedDirs: Map<string, string> = new Map()
+let watchers: Map<string, int> = new Map()
 let pendingConditional: Map<string, Skill> = new Map()
 let conditionalBases: Map<string, string> = new Map()
 let activatedSkillNames: string[] = []
@@ -412,9 +414,29 @@ door function cachedSkills(cwd: string, print: string): Skill[] | null {
   return loaded.get(cwd)
 }
 
-door function keepSkills(cwd: string, print: string, skills: Skill[]) {
+door function keepSkills(cwd: string, dirs: string, print: string, skills: Skill[]) {
   prints.set(cwd, print)
+  loadedDirs.set(cwd, dirs)
   loaded.set(cwd, skills)
+}
+
+door function watchedSkills(cwd: string, dirs: string): Skill[] | null {
+  if ((watchers.get(cwd) ?? 0) == 0 || loadedDirs.get(cwd) != dirs) {
+    return null
+  }
+  return loaded.get(cwd)
+}
+
+door function watchingSkills(cwd: string, by: int) {
+  const before = watchers.get(cwd) ?? 0
+  if (before == 0) {
+    loadedDirs.delete(cwd)
+  }
+  if (before + by > 0) {
+    watchers.set(cwd, before + by)
+  } else {
+    watchers.delete(cwd)
+  }
 }
 
 door function withheld(skill: Skill): bool {
@@ -428,6 +450,7 @@ door function withheld(skill: Skill): bool {
 door function clearSkillCaches() {
   loaded = new Map()
   prints = new Map()
+  loadedDirs = new Map()
   pendingConditional = new Map()
   conditionalBases = new Map()
   activatedSkillNames = []
@@ -457,6 +480,11 @@ function getSkillDirCommands(cwd: string): Skill[] uses files, shell {
   let dirs: string[] = []
   for (const target of targets) {
     dirs.push(target.dir)
+  }
+  const named = dirs.join("\n")
+  const watched = watchedSkills(cwd, named)
+  if (watched != null) {
+    return watched
   }
   const print = fingerprint(dirs)
   const cached = cachedSkills(cwd, print)
@@ -492,7 +520,7 @@ function getSkillDirCommands(cwd: string): Skill[] uses files, shell {
       skills.push(item.skill)
     }
   }
-  keepSkills(cwd, print, skills)
+  keepSkills(cwd, named, print, skills)
   return skills
 }
 
