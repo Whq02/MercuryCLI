@@ -30,7 +30,7 @@
 :mtentry G #2008 + q ;
 
 :mtbegin
- out #54 + G #2000 + s mtlabel G #2008 + s
+ out mtsize + G #2000 + s mtlabel G #2008 + s
  mtboot
  &rtargs mtrt mtentry mtcall &rtexit mtrt
  mtstop
