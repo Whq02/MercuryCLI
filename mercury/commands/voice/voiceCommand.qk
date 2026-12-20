@@ -36,11 +36,11 @@ function pickModel(name: string): string uses files, shell, network, clock, rand
   const current = whisperModels.resolveWhisperModelPin()
   const inUse = current.kind == "catalogue" ? current.row.name : ""
   if (name == "") {
-    return whisperModels.WHISPER_MODELS.map(row => `${row.name == inUse ? "\u{25cf}" : " "} ${row.name} \u{2014} ${row.words}`).join("\n")
+    return whisperModels.WHISPER_MODELS.map(row => `${row.name == inUse ? glyphs.STATE.done : " "} ${row.name} \u{2014} ${row.words}`).join("\n")
   }
   const row = whisperModels.whisperModelByName(name)
   if (row == null) {
-    return `/voice model takes ${whisperModels.WHISPER_MODELS.map(r => r.name).join(" \u{b7} ")}`
+    return `/voice model takes ${whisperModels.WHISPER_MODELS.map(r => r.name).join(itemGap.GAP)}`
   }
   globalConfig.saveGlobalConfig("voiceModel", { kind: "string", string: row.name })
   if (pinned != "") {
