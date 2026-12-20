@@ -38,6 +38,14 @@ function closeStream(mut stream: driver.Stream) uses files, shell, clock, networ
 }
 
 
+function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned): dialog.Reply {
+  if (target.family == "openai" && problem.missing == true) {
+    const reason = "no OpenAI account source is connected \u{2014} /logins signs in to this account or attaches an API key."
+    return withRetry.problem("auth", apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run.")
+  }
+  return withRetry.problem("auth", problem.why)
+}
+
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const hosted = show && request.oneShot != true && runnerRows.isArmed()
   const single = show && !hosted && processState.getIsSessionOneShotHeadless()
@@ -65,7 +73,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   const first = callModelRouter.routedCallModel(target, dumpDir == null ? request : { ...request, wireDump: true }, account, typed, road) catch (e: modelaccess.Unsigned) {
     if (hosted) runnerRows.waited(clock.now())
     messageStarts.release(crewmate)
-    return withRetry.problem("auth", e.why)
+    return credentialRefusal(target, e)
   }
   let openingSettled = false
   let stream = first.stream
@@ -93,7 +101,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
         if (hosted) runnerRows.waited(clock.now())
         crewmateWatch.closed(crewmate)
         messageStarts.release(crewmate)
-        return withRetry.problem("auth", e.why)
+        return credentialRefusal(target, e)
       }
       stream = reopened.stream
       markLocalDebug(stream)
