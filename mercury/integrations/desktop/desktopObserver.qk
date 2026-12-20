@@ -234,6 +234,12 @@ function changed(pid: int, timeout: int): bool | null uses files, shell, clock, 
 }
 
 function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses files, shell, clock, screen {
+  if (nativeHost.onLinux() && !atspiDesktop.started()) {
+    const ready = atspiDesktop.initialize() catch { return nativeHost.refusedTree(nativeHost.NO_TREE_READER) }
+    if (!ready) {
+      return nativeHost.refusedTree(atspiDesktop.NO_APPLICATION)
+    }
+  }
   if (changed(ask.pid, 0) == null) {
     return nativeHost.backendTree(ask)
   }

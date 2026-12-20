@@ -20,6 +20,9 @@ door function remember() {
 
 const DBUS = "libdbus-1.so.3"
 const X11 = "libX11.so.6"
+const NO_APPLICATION = "the application answered no accessibility element (no such process, or it is not responding)"
+const GIO = "libgio-2.0.so.0"
+const SESSION_BUS = 2
 
 door function publishedBus(): bool uses shell fails system.Missing {
   const name = shell.env("AT_SPI_DISPLAY") ?? ""
@@ -54,6 +57,16 @@ door function publishedBus(): bool uses shell fails system.Missing {
 door function busAvailable(): bool uses shell fails system.Missing {
   if ((shell.env("AT_SPI_BUS_ADDRESS") ?? "") != "" || publishedBus()) {
     return true
+  }
+  if ((shell.env("DBUS_SESSION_BUS_ADDRESS") ?? "") == "") {
+    const lookup = winDesktop.fn(GIO, "g_dbus_address_get_for_bus_sync") catch { 0 }
+    if (lookup != 0) {
+      const address = system.call(lookup, "ppp>p", [SESSION_BUS, 0, 0])
+      if (address == 0) {
+        return false
+      }
+      free(address)
+    }
   }
   const session = system.call(winDesktop.fn(DBUS, "dbus_bus_get_private"), "pp>p", [0, 0])
   if (session == 0) {
@@ -229,7 +242,7 @@ type Visit = { ref: int, depth: int }
 door function tree(ask: nativeHost.HostAsk): nativeHost.HostTree uses shell, clock fails system.Missing {
   const app = application(ask.pid)
   if (app == 0) {
-    return nativeHost.refusedTree("the application answered no accessibility element (no such process, or it is not responding)")
+    return nativeHost.refusedTree(NO_APPLICATION)
   }
   pump()
   const count = ask.observation ? 200 : ask.count
