@@ -8,7 +8,7 @@ const NOUS_PORTAL_RECOMMENDED = cataloguePins.NOUS_PORTAL_RECOMMENDED.value
 type Availability = { ready: bool, why: string, reason: string, modelCount: int, source: string }
 
 function signedOutReason(): string {
-  return `${catalogueGate.connectToBrowseReason("nous")} \u{2014} /logins nous connects`
+  return "/logins nous connects"
 }
 
 function strings(value: json.Value): string[] | null {
