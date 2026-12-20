@@ -12,7 +12,7 @@ function fine(fields: Map<string, json.Value>): Built {
 }
 
 function wordsIn(value: json.Value): bool {
-  return value != null && value.kind == "string" && value.string.length <= WORDS_CAP
+  return value != null && value.kind == "string" && utf8.count(value.string) <= WORDS_CAP
 }
 
 function fieldsOf(value: json.Value): Map<string, json.Value> | null {
