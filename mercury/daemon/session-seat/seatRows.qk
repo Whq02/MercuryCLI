@@ -261,7 +261,6 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
   seat.generation = seatState.newGeneration()
   seat.heldModel = null
   seat.heldEffort = null
-  seat.heldSpawnSwitches = new Map()
   seat.sessionId = sessionId
   seat.turnChars = 0
   seat.turnOutputTokens = null
@@ -293,8 +292,6 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] ${short}: its parked kit dials were not applied: ${e.words}`)
   }
-  seatSpawnSwitch.forwardRecordSpawnSwitches(short)
-  seatSpawnSwitch.drainPendingSpawnSwitches(short)
   seatFacts.pushScheduleRoster(short)
   seatFacts.publishSeatFacts(short)
   seatFacts.requestSessionFacts(short, true)

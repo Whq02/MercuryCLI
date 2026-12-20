@@ -9,7 +9,7 @@ function mcpActionLine(name: string, receipt: connectorTypes.KitDialReceiptV1): 
 function kitDialLine(receipt: connectorTypes.KitDialReceiptV1, asked: string): string {
   switch (receipt.outcome) {
     case "applied":
-      return `${asked} \u{2014} this session only; the boot menu sets the next session's.`
+      return `${asked} \u{2014} this chat and new chats in this folder.`
     case "queued":
       return `Queued \u{2014} ${receipt.detail ?? "the dials apply when this turn ends"}.`
     case "noop":
@@ -40,6 +40,17 @@ function listed(session: string, name: string): connectorTypes.McpToolsV1 uses f
 }
 
 function dialed(session: string, edits: Map<string, bool>): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets, screen {
+  const receipt = dialedHere(session, edits)
+  if (receipt.outcome != "refused") {
+    const folder = session != "" ? focusedConnector.workspace().projectRoot : processState.getOriginalCwd()
+    for (const [name, on] of edits) {
+      kitStore.setMcpServerEnabledForWorkspace(folder, name, on)
+    }
+  }
+  return receipt
+}
+
+function dialedHere(session: string, edits: Map<string, bool>): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets, screen {
   if (session != "") {
     let list: json.Value[] = []
     for (const [name, on] of edits) {

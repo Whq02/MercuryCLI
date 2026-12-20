@@ -288,7 +288,7 @@ function seatVerb(action: "focus" | "blur", sessionId: string) uses files, shell
   frame.set("action", action)
   frame.set("sessionId", sessionId)
   frame.set("by", `operator:${shell.self()}`)
-  if (action == "focus" && nativeDriver.computerUseSwitchOn()) {
+  if (action == "focus" && computerAccess.computerUseOn()) {
     frame.set("terminalApplication", focusTerminal())
   }
   const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
@@ -1104,10 +1104,6 @@ function mcpRoster(id: string): connectorTypes.McpRosterV1 {
   return seat == null ? { clients: [] } : daemonFacts.mcpRoster(seat.facts)
 }
 
-function spawnSwitches(id: string): seatProjections.SpawnSwitchFactsV1 {
-  const seat = seatOf(id)
-  return seat == null ? noSessionConnector.NO_SPAWN_SWITCHES : daemonFacts.spawnSwitches(seat.facts)
-}
 
 function advisorFacts(id: string): connectorTypes.AdvisorFactsV1 | null {
   const seat = seatOf(id)

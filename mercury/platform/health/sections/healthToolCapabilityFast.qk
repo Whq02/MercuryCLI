@@ -45,7 +45,7 @@ function withheldTools(): WithheldTool[] uses files, shell {
   if (debug != null) {
     out.push(debug)
   }
-  if (flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")) {
+  if (computerAccess.computerUseOn()) {
     const driver = resolveDriver.resolveDesktopDriver()
     if (driver.state == "unavailable") {
       out.push({ tool: "Computer", dependency: "the desktop driver", why: driver.note, remedy: driver.remedy })

@@ -20,7 +20,6 @@ const TOOL: tool.Tool = {
     resources: [],
     cancellation: "cooperative",
     latency: "interactive",
-    gate: "MERCURY_COMPUTER_USE",
     conditions: ["a desktop driver that resolves (the native driver pack)"],
   },
   maxResultSizeChars: 20000,
@@ -39,7 +38,7 @@ function readOnly(given: json.Value, _seat: string): bool {
   return metaComputer.isReadOnly(given)
 }
 
-function asksFirst(_given: json.Value): bool uses shell {
+function asksFirst(_given: json.Value): bool uses files, shell {
   return computerAccess.computerAccessPinnedToAsk()
 }
 
@@ -118,7 +117,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   if (ruled == "allow" || (ruled == null && desktopSession.appApproved(owner, app.identity))) {
     return challenge(given, input, owner, app, front.value, context, false)
   }
-  const access = startupMenu.resolveComputerAccess(computerAccess.savedComputerAccess(), permissionMode.modeBypassesPermissions(context.mode))
+  const access = computerAccess.resolveComputerAccess(computerAccess.savedComputerAccess(), permissionMode.modeBypassesPermissions(context.mode))
   const opened = access.value == "full" || (access.value == "permissive" && home.identity == app.identity)
   if (ruled == null && (opened || computerGrant.readComputerGrant(processState.getSessionId()) != null)) {
     desktopSession.noteCheckedActApp(owner, input.action, { identity: app.identity, name: app.name }, true, front.value)
@@ -156,7 +155,7 @@ function validateInput(given: json.Value, use: tool.Use): tool.Validation uses f
 }
 
 function inputProblem(given: json.Value, use: tool.Use): resultText.Pair | null uses files, shell, screen, network, clock, random, secrets {
-  if (!flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")) {
+  if (!computerAccess.computerUseOn()) {
     return computerResultWords.DISABLED
   }
   const posture = desktopSession.desktopPostureRefusal(use.seat)

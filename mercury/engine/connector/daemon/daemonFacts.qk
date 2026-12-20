@@ -2,8 +2,6 @@ type State = { facts: seatProjections.SessionFactsV1 | null, busy: bool, seedUnr
 
 type Taken = { prev: seatProjections.SessionFactsV1 | null, modelMoved: bool, modeMoved: bool }
 
-const BOTH_SWITCHES_ON: seatProjections.SpawnSwitchFactsV1 = { subagents: { on: true, source: "default" }, workflows: { on: true, source: "default" } }
-
 function seed(facts: seatProjections.SessionFactsV1 | null): State {
   return { facts, busy: facts?.busy ?? false, seedUnread: true }
 }
@@ -123,9 +121,6 @@ function mcpRoster(s: State): connectorTypes.McpRosterV1 {
   return { clients: s.facts?.mcp ?? [] }
 }
 
-function spawnSwitches(s: State): seatProjections.SpawnSwitchFactsV1 {
-  return s.facts?.spawnSwitches ?? BOTH_SWITCHES_ON
-}
 
 function advisorFacts(s: State): connectorTypes.AdvisorFactsV1 | null {
   return s.facts?.advisor

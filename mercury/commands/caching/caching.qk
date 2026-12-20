@@ -1,22 +1,17 @@
 const VIEW = "caching"
-const ORDER = "caching "
 const SUBTITLE = "every family's prompt-caching truth"
-const FOOTER = `\u{2191}\u{2193} family${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5}/space/\u{2190}\u{2192} turn the dial where a row has one${itemGap.GAP}esc close`
-const TTL_ENV = "MERCURY_CACHE_TTL"
+const FOOTER = `\u{2191}\u{2193} family${itemGap.GAP}pgup/pgdn page${itemGap.GAP}esc close`
 const NOTHING_RECORDED = "no caching mechanism recorded \u{2014} nothing to adjust"
-const CONSENT = "1h doubles every cache write \u{2014} the saved choice is the consent"
 
-type FamilyCachingRow = { route: string, lines: string[], dial: bool }
+type FamilyCachingRow = { route: string, lines: string[] }
 
 type Pinned = { displayName: string, observedAt: string, costInPerMtok: float | null, cachedInPerMtok: float | null }
 
-type Held = { rows: FamilyCachingRow[], saved: string, pinSpelling: string, pinValue: string, readError: string, receipt: string, note: string, top: int }
+type Held = { rows: FamilyCachingRow[], top: int }
 
 type Laid = { rows: string[], starts: int[] }
 
 type Fit = { laid: Laid, cap: int, top: int, inner: int }
-
-type Turned = { position: int, top: int, value: string }
 
 function shortest(x: float): string {
   const text = `${x}`
@@ -65,7 +60,6 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
   return [
     {
       route: "anthropic",
-      dial: true,
       lines: [
         "how long Anthropic keeps your conversation cached between prompts \u{2014} Anthropic calls only",
         `adaptive picks per session from how you actually work${itemGap.GAP}1h is explicit billing consent`,
@@ -74,7 +68,6 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
     },
     {
       route: "openai",
-      dial: false,
       lines: [
         "automatic for prompts \u{2265}1,024 tokens \u{2014} no code changes",
         openaiKeeps12h ? `GPT-5.6+ with an API key: shared prefix marked, kept 12h (routing.openai.promptCacheTtl)${itemGap.GAP}writes 2.5\u{d7}` : `GPT-5.6+ with an API key: shared prefix marked, kept 30m${itemGap.GAP}routing.openai.promptCacheTtl 12h keeps it 12h`,
@@ -83,77 +76,40 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
     },
     {
       route: "gemini",
-      dial: false,
       lines: [
         "context caching, Google's own mechanism (observed 2026-08-24):",
         `implicit caching automatic on Gemini 2.5+${itemGap.GAP}minimum 2,048\u{2013}4,096 tokens by model`,
         `explicit cache objects exist for manual reuse${itemGap.GAP}savings pass on automatically`
       ]
     },
-    { route: "deepseek", dial: false, lines: pinnedCacheHitLines(deepseekPinned()) ?? [NOTHING_RECORDED] },
-    { route: "moonshot", dial: false, lines: pinnedCacheHitLines(kimiPinned()) ?? [NOTHING_RECORDED] },
-    { route: "zai", dial: false, lines: ["implicit caching automatic on GLM"] },
-    { route: "openrouter", dial: false, lines: ["GPT-6.3 Astra: Mercury marks shared instructions on Chat and Responses. The provider sets the cache lifetime."] },
-    { route: "zen", dial: false, lines: ["GPT-6.3 Astra: Mercury sends reusable instructions first. Zen decides what to cache."] },
-    { route: "openai-compat", dial: false, lines: ["the operator-named endpoint decides \u{2014} nothing recorded, nothing to adjust here"] },
-    { route: "huggingface", dial: false, lines: [NOTHING_RECORDED] },
-    { route: "local", dial: false, lines: ["your own server \u{2014} no API-side prompt caching to tune"] }
+    { route: "deepseek", lines: pinnedCacheHitLines(deepseekPinned()) ?? [NOTHING_RECORDED] },
+    { route: "moonshot", lines: pinnedCacheHitLines(kimiPinned()) ?? [NOTHING_RECORDED] },
+    { route: "zai", lines: ["implicit caching automatic on GLM"] },
+    { route: "openrouter", lines: ["GPT-6.3 Astra: Mercury marks shared instructions on Chat and Responses. The provider sets the cache lifetime."] },
+    { route: "zen", lines: ["GPT-6.3 Astra: Mercury sends reusable instructions first. Zen decides what to cache."] },
+    { route: "openai-compat", lines: ["the operator-named endpoint decides \u{2014} nothing recorded, nothing to adjust here"] },
+    { route: "huggingface", lines: [NOTHING_RECORDED] },
+    { route: "local", lines: ["your own server \u{2014} no API-side prompt caching to tune"] }
   ]
-}
-
-function ttlRow(): startupMenu.MenuRow {
-  return startupMenu.COMMAND_SETTINGS_ROWS[0]
 }
 
 function kept(h: Held): string {
   return json.stringify(h)
 }
 
-function turnedText(turned: Turned): string {
-  return json.stringify(turned)
-}
-
 function held(note: string): Held {
   const h: Held = json.parse(note) catch {
-    return { rows: [], saved: "", pinSpelling: "", pinValue: "", readError: "", receipt: "", note: "", top: 0 }
+    return { rows: [], top: 0 }
   }
   return h
 }
 
-function active(h: Held, choice: startupMenu.MenuChoice): bool {
-  const current = h.pinSpelling != "" ? h.pinValue : h.saved
-  return (choice.value ?? "") == current
-}
-
-function block(h: Held, row: FamilyCachingRow, focused: bool, inner: int, tokens: mercuryTokens.Tokens): string[] {
+function block(row: FamilyCachingRow, focused: bool, inner: int, tokens: mercuryTokens.Tokens): string[] {
   const name = `${focused ? "\u{25b8}" : " "} ${routeLaw.providerDisplayName(row.route)}`
-  let title = focused ? color.bold(name, tokens.accent) : color.paint(name, tokens.textPrimary)
-  if (row.dial) {
-    title += "  "
-    const choices = startupMenu.menuRowChoices(ttlRow())
-    for (let i = 0; i < choices.length; i += 1) {
-      const label = `${i > 0 ? itemGap.GAP : ""}${choices[i].label}`
-      title += active(h, choices[i]) ? color.bold(label, tokens.accent) : color.paint(label, tokens.textInstruction)
-    }
-    if (h.pinSpelling != "") {
-      title += color.paint(" (env-pinned)", tokens.warning)
-    }
-  }
-  let lines = [title]
+  let lines = [focused ? color.bold(name, tokens.accent) : color.paint(name, tokens.textPrimary)]
   for (const line of row.lines) {
     for (const part of wrap.flowed(line, max(1, inner - 3))) {
       lines.push(`   ${color.paint(part, tokens.textInstruction)}`)
-    }
-  }
-  if (row.dial && h.receipt != "") {
-    for (const part of wrap.flowed(h.receipt, max(1, inner - 3))) {
-      lines.push(`   ${color.paint(part, tokens.success)}`)
-    }
-  }
-  const warned = h.note != "" ? h.note : h.readError
-  if (row.dial && warned != "") {
-    for (const part of wrap.flowed(warned, max(1, inner - 3))) {
-      lines.push(`   ${color.paint(part, tokens.warning)}`)
     }
   }
   return lines
@@ -164,16 +120,11 @@ function laid(h: Held, position: int, inner: int, tokens: mercuryTokens.Tokens):
   let starts: int[] = []
   for (let i = 0; i < h.rows.length; i += 1) {
     starts.push(rows.length)
-    for (const line of block(h, h.rows[i], i == position, inner, tokens)) {
+    for (const line of block(h.rows[i], i == position, inner, tokens)) {
       rows.push(position < 0 ? line : popupList.row(line, i, inner))
     }
   }
   starts.push(rows.length)
-  if ((h.pinSpelling != "" ? h.pinValue : h.saved) == "1h") {
-    for (const part of wrap.flowed(CONSENT, max(1, inner))) {
-      rows.push(color.paint(part, tokens.textInstruction))
-    }
-  }
   return { rows, starts }
 }
 
@@ -214,7 +165,7 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
   return { rows: widgetsComponents.CommandCenter(center(f.top), laid(h, request.position, f.inner, tokens).rows, geometry.width, geometry.rowBudget, false, tokens) }
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+function press(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
   const h = held(request.note)
   if (key.name == "escape") {
     return { position: request.position, close: true }
@@ -228,72 +179,23 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   if (moved != null) {
     return { position: moved, note: kept({ ...h, top: followedTo(shown, moved) }) }
   }
-  const at = min(max(0, request.position), max(0, h.rows.length - 1))
-  const forward = key.name == "enter" || key.name == "right" || (key.name == "text" && !key.ctrl && !key.alt && key.text == " ")
-  if ((!forward && key.name != "left") || h.rows.length == 0 || !h.rows[at].dial) {
-    return { position: request.position }
-  }
-  if (h.pinSpelling != "") {
-    return { position: request.position, note: kept({ ...h, note: `pinned by the environment (${h.pinSpelling}=${h.pinValue}) \u{2014} explicit env always wins; unset it to dial from here` }) }
-  }
-  const choices = startupMenu.menuRowChoices(ttlRow())
-  let current = 0
-  for (let i = 0; i < choices.length; i += 1) {
-    if ((choices[i].value ?? "") == h.saved) {
-      current = i
-    }
-  }
-  const next = choices[(current + (forward ? 1 : -1) + choices.length) % choices.length]
-  state.order = `${ORDER}${turnedText({ position: request.position, top: shown.top, value: next.value ?? "" })}`
   return { position: request.position }
 }
 
-function opened(position: int, top: int, receipt: string, note: string): settingsPopup.SettingsPopupRequest uses files, shell {
-  const path = startupMenu.bootEnvPath()
-  const read: startupMenu.BootEnvRead = path == null ? { ok: true, env: new Map(), reason: "" } : startupMenu.readBootEnvChoicesStrict(path)
-  const pin = startupMenu.realEnvPin(TTL_ENV)
+function opened(position: int, top: int): settingsPopup.SettingsPopupRequest uses files, shell {
   const keeps = wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl") == "12h"
-  const h: Held = {
-    rows: familyRows(keeps),
-    saved: read.ok ? read.env.get(TTL_ENV) ?? "" : "",
-    pinSpelling: pin == null ? "" : pin.spelling,
-    pinValue: pin == null ? "" : pin.value,
-    readError: read.ok ? "" : `could not be read (${read.reason})`,
-    receipt,
-    note,
-    top
-  }
+  const h: Held = { rows: familyRows(keeps), top }
   return { ...settingsPopup.inputCard(VIEW), position, note: kept(h) }
 }
 
-function obey(order: string): processSlashCommand.Answer uses files, shell, clock {
-  const turned: Turned = json.parse(order) catch {
-    return "done"
-  }
-  const path = startupMenu.bootEnvPath()
-  if (path == null) {
-    chat.popup(opened(turned.position, turned.top, "", "no home folder is set"))
-    return "done"
-  }
-  const written = startupMenu.writeBootEnvChoice(TTL_ENV, turned.value == "" ? null : turned.value, path)
-  if (!written.ok) {
-    chat.popup(opened(turned.position, turned.top, "", written.reason))
-    return "done"
-  }
-  const profile = startupMenu.readBootDefaultsProfileStrict(path)
-  const kept = profile.profile
-  chat.popup(opened(turned.position, turned.top, kept == null ? "" : kept.receipt, profile.ok ? "" : `could not be read (${profile.reason})`))
-  return "done"
-}
 
 function call(): processSlashCommand.Answer uses files, shell, screen {
-  const request = opened(0, 0, "", "")
+  const request = opened(0, 0)
   if (!chat.popup(request)) {
     const h = held(request.note)
     let lines: string[] = []
     for (const row of h.rows) {
-      const choices = row.dial ? `  ${startupMenu.menuRowChoices(ttlRow()).map(choice => active(h, choice) ? `[${choice.label}]` : choice.label).join(itemGap.GAP)}${h.pinSpelling != "" ? " (env-pinned)" : ""}` : ""
-      lines.push(`${routeLaw.providerDisplayName(row.route)}${choices}`)
+      lines.push(routeLaw.providerDisplayName(row.route))
       for (const line of row.lines) {
         lines.push(`   ${line}`)
       }

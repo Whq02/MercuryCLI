@@ -143,7 +143,7 @@ function rateWords(): string {
 function rowNote(id: string, road: jevContract.JevRoad, credits: string): string {
   const maxCall = jevContract.jevUsdLabel(jevContract.jevMaxCallUsd(road))
   return match (id) {
-    "switch" => "\u{21b5}, space or \u{2190}/\u{2192} flip the one switch \u{2014} the same switch as the JEV row of /config and the JEV row of the Boot Menu; JevEval joins or leaves the roster at the next turn boundary and never answers a permission request",
+    "switch" => "\u{21b5}, space or \u{2190}/\u{2192} flip the one switch \u{2014} the same switch as the JEV row of /config; JevEval joins or leaves the roster at the next turn boundary and never answers a permission request",
     "road" => `\u{21b5} or \u{2190}/\u{2192} selects official${itemGap.GAP}OpenRouter, without changing the switch; each keeps its own key, spend and cap. /jev on selects official; /jev or on selects OpenRouter. No automatic fallback.`,
     "key" => road == "openrouter" ? "OpenRouter uses the existing sign-in or pasted key from /logins; OPENROUTER_API_KEY outranks the store. Manage it at /logins; this card never stores an OpenRouter key as a TypeSafe key." : `\u{21b5} pastes a TypeSafe API key (masked; the value never enters the transcript, receipts or logs)${itemGap.GAP}\u{232b} clears the stored key${itemGap.GAP}${jevKey.JEV_KEY_ENV} in the environment outranks the store${itemGap.GAP}Mercury ships no key`,
     "spend" => `${spendLabel(road)}${itemGap.GAP}credits: ${credits} \u{2014} published rate (${rateWords()}); an unconfirmed charge is a call whose answer Mercury did not read (a timeout or an unreadable reply), counted at the most a call can cost (${maxCall})${itemGap.GAP}resets with the cost ledger on /clear`,

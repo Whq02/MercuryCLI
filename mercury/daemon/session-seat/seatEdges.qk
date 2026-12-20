@@ -42,7 +42,6 @@ function onSeatIdle(short: string) uses files, shell, screen, network, clock, ra
     forwardEffortLater(rec, parkedEffort)
   }
   seatKit.drainPendingKitDials(short)
-  seatSpawnSwitch.drainPendingSpawnSwitches(short)
   seatFacts.publishSeatFacts(short)
   seatFacts.requestSessionFacts(short, true)
 }
@@ -68,22 +67,6 @@ function onSeatVerbApplied(short: string, frame: json.Value) uses files, shell, 
       seatState.putHeld(seat)
     }
     seatModel.landModel(rec, model, rec.pendingModelKey == model, said == "" ? null : said)
-    return
-  }
-  if (verb == "set_spawn_switch") {
-    const on = wirecore.at(frame, "on")
-    if (wirecore.text(frame, "switch") != "subagents" || on == null || on.kind != "bool") {
-      return
-    }
-    const heldToggle = seat.heldSpawnSwitches.get("subagents")
-    const known = heldToggle != null ? heldToggle.requestId == requestId : (rec.pendingSpawnSwitches ?? []).some(p => p.kind == "subagents" && p.on == on.bool)
-    if (!known) {
-      return
-    }
-    if (heldToggle != null) {
-      seatSpawnSwitch.dropHeldSpawnSwitch(short, "subagents", heldToggle.requestId)
-    }
-    seatSpawnSwitch.landSpawnSwitchOnRecord(rec, "subagents", on.bool, true)
     return
   }
   const heldEffort = seat.heldEffort

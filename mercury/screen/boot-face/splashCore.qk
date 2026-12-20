@@ -1545,3 +1545,27 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
   }
   return { lines: centered, entryLines }
 }
+
+function gitTail(cwd: string): string uses files, shell {
+  const branch = worktreeGit.runGitProgram([gitExe.gitExe(), ...spawnArgs.gitArgs(["rev-parse", "--abbrev-ref", "HEAD"], cwd)], cwd, 800)
+  const name = branch.stdout.trim()
+  if (branch.code != 0 || name == "") {
+    return ""
+  }
+  const status = worktreeGit.runGitProgram([gitExe.gitExe(), ...spawnArgs.gitArgs(["status", "--porcelain", "-uno"], cwd)], cwd, 1500)
+  return `  ${glyphs.branchChip(name)}` + (status.code != 0 ? "" : status.stdout.trim() == "" ? `${itemGap.GAP}clean` : `${itemGap.GAP}uncommitted`)
+}
+
+function settingsRowLine(core: Core, line: string, label: string, hover: bool, info: int): string {
+  if (!hover) {
+    return line
+  }
+  for (const ink of [MIDCREAM, FAINT]) {
+    const from = paint(core, ink)
+    const at = line.indexOf(from + label)
+    if (at >= 0) {
+      return line.slice(0, at) + rgbFg(info) + line.slice(at + from.length)
+    }
+  }
+  return line
+}

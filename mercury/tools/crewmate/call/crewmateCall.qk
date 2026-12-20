@@ -18,10 +18,6 @@ type Input = {
   schema_mode?: string
 }
 
-function enabled(): bool {
-  return crew.offers()
-}
-
 function addressIssue(given: json.Value): resultText.Pair | null {
   const name = wirecore.text(given, "name")
   if (name.includes("@") || name == "*") return crewResultWords.CREWMATE_NAME_ADDRESSABLE
