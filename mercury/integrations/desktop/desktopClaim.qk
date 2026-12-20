@@ -10,6 +10,7 @@ const DESKTOP_CLAIM_FILE = "desktop.lock"
 const DESKTOP_CLAIM_IDLE_RELEASE_MS = 30000
 const DESKTOP_CLAIM_POLL_MS = 500
 const PILOT_FIRST_MS = 1500
+const DESKTOP_CLAIM_REST_MS = 5000
 
 let claimOwner = ""
 let pilotExpected = false
@@ -424,22 +425,37 @@ function claimWatch(dir: string): watchRoot.WatchedRoot | null uses files {
   return watched
 }
 
+function claimFilePresent(): bool uses files, shell {
+  const seen = files.stat(desktopClaimPath()) catch {
+    return false
+  }
+  return seen.kind == "file"
+}
+
 function filePoll(): int uses files, shell, clock, random, screen {
   const dir = controlSocket.daemonDir()
   let watched = claimWatch(dir)
+  let due = true
   while (heldFileView().polling) {
-    readFileView()
+    if (due || heldFileView().focus != focusedConnector.focusChanges()) {
+      readFileView()
+    }
     const current = watched
     if (current == null) {
       clock.sleep(DESKTOP_CLAIM_POLL_MS)
       watched = claimWatch(dir)
+      due = true
       continue
     }
-    const seen = watchRoot.readWatch(current, DESKTOP_CLAIM_POLL_MS)
+    const claimed = claimFilePresent()
+    const seen = watchRoot.readWatch(current, claimed ? DESKTOP_CLAIM_POLL_MS : DESKTOP_CLAIM_REST_MS)
     if (seen.gone || (current.root != dir && nearestExistingDir(dir).length > current.root.length)) {
       watchRoot.stopWatch(current)
       watched = claimWatch(dir)
+      due = true
+      continue
     }
+    due = claimed || seen.changes.length == 0 || seen.changes.some(change => change.name == "" || change.name == DESKTOP_CLAIM_FILE)
   }
   const last = watched
   if (last != null) {
