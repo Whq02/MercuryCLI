@@ -63,7 +63,8 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
         }
         const shell = item.shell
         const crew = item.crew
-        const line = shell != null ? BackgroundTask.ShellLine(tok, shell, activityWidth) : crew != null ? rows.WorkRowLine(tok, crew, g) : ""
+        const work = item.work
+        const line = shell != null && work != null ? rows.shellWorkLine(tok, work, g) : shell != null ? BackgroundTask.ShellLine(tok, shell, activityWidth, g) : crew != null ? rows.WorkRowLine(tok, crew, g) : ""
         const age = rows.AgeCell(item, now)
         const room = max(1, width - 2 - wrap.width(age))
         const kept = glyphs.truncateToWidth(line, room)
