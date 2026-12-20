@@ -25,12 +25,16 @@ function entry(tree: schema.Tree, i: int, terms: ste100.Terms): string {
   }
   const findings = ste100.checkWith(syntax.at(tree, i + 2), "auto", terms)
   if (findings.length == 0) return ""
-  const first = findings[0]
-  return diag.at(tree, tree.tokens[i + 2] >> 24, `model text ${first.line}:${first.column}, rule ${first.rule}: ${first.message}`)
+  let messages: string[] = []
+  for (const issue of findings) {
+    messages.push(diag.at(tree, tree.tokens[i + 2] >> 24, `model text ${issue.line}:${issue.column}, rule ${issue.rule}: ${issue.message}`))
+  }
+  return messages.join("\n")
 }
 
 function records(tree: schema.Tree, terms: ste100.Terms): string {
   if (tree.error != "") return tree.error
+  let messages: string[] = []
   for (let i = 0; i < tree.ready; i += 1) {
     if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
     const start = i
@@ -39,10 +43,10 @@ function records(tree: schema.Tree, terms: ste100.Terms): string {
       return diag.at(tree, tree.tokens[start] >> 24, "write a model catalogue entry as const NAME = { today: \"...\", text: \"...\" }")
     }
     const issue = entry(tree, i + 6, terms)
-    if (issue != "") return issue
+    if (issue != "") messages.push(issue)
     i += 8
   }
-  return ""
+  return messages.join("\n")
 }
 
 function modelField(name: string): bool {
