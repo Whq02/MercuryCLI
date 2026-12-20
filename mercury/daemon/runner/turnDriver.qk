@@ -313,6 +313,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
 }
 
 function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, random {
+  mcpClient.awaitLaunch()
   const roster = tools.selection(live.selector, "")
   const offered = roster.tools.map(t => t.name)
   const withheld = roster.withheld
@@ -323,7 +324,6 @@ function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, r
   const cwd = processState.getOriginalCwd()
   const commandNames = flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? [] : commands.headlessCommands(cwd).map(command => command.name)
   const skillNames = loadSkillsDir.slashCommandToolSkills(cwd).map(skill => skill.name)
-  mcpClient.awaitLaunch()
   let mcpServers: json.Value[] = []
   for (const conn of mcpClient.connections()) {
     mcpServers.push({ kind: "map", map: { name: { kind: "string", string: conn.name }, status: { kind: "string", string: conn.type } } })
