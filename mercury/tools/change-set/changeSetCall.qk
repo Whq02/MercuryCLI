@@ -668,7 +668,7 @@ function validateInput(input: ChangeSetTool.Input, cwd: string): resultText.Pair
     if (plan == null || plan == "") {
       return resultText.format(changeResultWords.ID_REQUIRED, [["op", `${input.op}`]])
     }
-    if (changes != null) {
+    if (hasChanges) {
       return resultText.format(changeResultWords.ID_ONLY, [["op", `${input.op}`]])
     }
   }
