@@ -1,6 +1,6 @@
 const MERCURY_VERSION = requestHeaders.VERSION
 
-const PACKAGE_URL = carried(".mercury/package-url")
+const PACKAGE_URL = "https://github.com/Whq02/MercuryCLI"
 
 let invoked = ""
 

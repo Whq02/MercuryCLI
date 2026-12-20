@@ -31,9 +31,7 @@ function buildRunner(args: string[]): int uses files, screen, clock {
     return 2
   }
   try {
-    let given: Map<string, string> = new Map()
-    given.set(".mercury/package-url", product.PACKAGE_URL)
-    const built = build.program(mercurySources.application(), given, target, files.catalog(), true, false, false, false, times.start(false))
+    const built = build.program(mercurySources.application(), new Map(), target, files.catalog(), true, false, false, false, times.start(false))
     if (built.error != "") {
       screen.error(built.error)
       return 1

@@ -238,7 +238,7 @@ src/platform/storage/boxLock.ts -> mercury/platform/storage/boxLock.qk
 src/platform/processes/pidAlive.ts -> mercury/platform/processes/pidAlive.qk
 src/platform/storage/lockfile.ts -> not needed: files.lock is the door's own lock, held until unlock or the process ends
 src/platform/repo-host/repoHost.ts -> mercury/platform/repo-host/repoHost.qk (the review context says no live diagnostics provider: the pending LSP count is kept in the language-server actor's world, which nothing outside it reads yet)
-src/platform/repo-host/ghIssue.ts -> mercury/platform/repo-host/ghIssue.qk (the public home is the build's git remote, carried as .mercury/package-url in place of MACRO.PACKAGE_URL; no issue repository when the build had none)
+src/platform/repo-host/ghIssue.ts -> mercury/platform/repo-host/ghIssue.qk (the public home is product.qk's PACKAGE_URL, https://github.com/Whq02/MercuryCLI, in place of MACRO.PACKAGE_URL)
 src/platform/repo-host/runWatch.ts -> mercury/platform/repo-host/runWatch.qk
 src/platform/images/stagedImages.ts -> mercury/platform/images/stagedImages.qk
 src/platform/images/phoneImages.ts -> mercury/platform/images/phoneImages.qk
