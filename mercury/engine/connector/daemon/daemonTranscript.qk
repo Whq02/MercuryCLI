@@ -6,7 +6,7 @@ const IDLE_TURN_STATE: LiveTurnState = { inFlight: false, phase: "idle", unresol
 
 type UserRow = { uuid: string, ids: string[], text: string, at: int | null, meta: bool, results: bool }
 
-type RowFacts = { users: UserRow[], texts: Map<string, string[]>, issued: Map<string, int>, live: LiveTurnState }
+type RowFacts = { users: UserRow[], texts: Map<string, string[]>, foldedTextIds?: Set<string>, issued: Map<string, int>, live: LiveTurnState }
 
 type Reading = { history: dialog.Turn[], rows: RowFacts, fold: foldResult.Fold | null }
 
@@ -231,8 +231,13 @@ door function readRecord(path: string): Reading | null uses files {
 }
 
 function take(mut s: State, reading: Reading, at: string) {
+  let rows = reading.rows
+  if (reading.fold != null && reading.history.length > 0 && systemMessages.isFoldBoundaryMessage(reading.history[0])) {
+    const same = s.fold != null && s.history.length > 0 && s.history[0].at == reading.history[0].at
+    rows.foldedTextIds = same ? s.rows.foldedTextIds : new Set(s.rows.texts.keys())
+  }
   s.history = reading.history
-  s.rows = reading.rows
+  s.rows = rows
   s.fold = reading.fold
   s.read = true
   s.lastFingerprint = at
