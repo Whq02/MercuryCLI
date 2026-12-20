@@ -21,6 +21,9 @@ function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int u
   if (!root && s.routing != "") {
     return 0
   }
+  if (bytes != "" && s.reader.pasting && now - s.painted < TICK) {
+    return TICK - (now - s.painted)
+  }
   renderer.paint(s, now)
   const pasteWait = usePasteHandler.pendingFor(s.state.composer, now)
   const moving = s.lines.length > 0 || keyCarry.waiting() || s.opening != "" || s.state.crewOrders.length > 0 || pointer.drifting(s.state.pointer, s.pane) != 0
