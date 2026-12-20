@@ -247,7 +247,7 @@ function postOnly(parts: dialog.Part[]): bool {
   return parts.length > 0 && parts.every(part => part.kind == "call" && part.name == crewBoard.CREW_BOARD_TOOL_NAME && wirecore.text(wirecore.parse(part.text), "op") == "post")
 }
 
-function spoken(crew: Crew, history: dialog.Turn[], awaitingResult: dialog.Part[] = []) uses files {
+function spoken(crew: Crew, history: dialog.Turn[], awaitingResult: dialog.Part[] = []) uses files, clock {
   if (crew.name != LEAD && record(crew.name, history)) {
     chat.talked(crew.name, history)
     if (postOnly(awaitingResult)) return
@@ -262,7 +262,7 @@ function spoken(crew: Crew, history: dialog.Turn[], awaitingResult: dialog.Part[
       for (let i = start; i < history.length; i += 1) {
         rows.push(crewmateTranscriptReader.row(history[i]))
       }
-      files.note(file, rows.join("\n")) catch {
+      diskFlush.note(file, rows.join("\n")) catch {
         return
       }
       penned(crew.name, history.length)
@@ -328,7 +328,7 @@ function takeCompact(name: string): bool uses files {
   return true
 }
 
-function folded(seat: Crew, history: dialog.Turn[]) uses files {
+function folded(seat: Crew, history: dialog.Turn[]) uses files, clock {
   const base = attached()
   if (base != "") {
     const path = crewmateTranscriptReader.crewmateTranscriptFileIn(base, seat.name)
