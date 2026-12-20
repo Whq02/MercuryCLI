@@ -227,7 +227,7 @@ function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, sec
   if (!reads.keylessAllowed) {
     sources.push("DuckDuckGo (keyless, off)")
   }
-  const evidence = `${model}: WebSearch: ${sources.join(" → ")}`
+  const evidence = `${model}: WebSearch: ${sources.join(" → ")}${searchDoor.notInWalk(plan)}${searchDoor.searchDoorTail()}`
   return plan.doors.length > 0 ? { status: "ok", evidence } : { status: "info", evidence, fix: "/browser install sets up Chromium; /config turns DuckDuckGo page scraping back on." }
 }
 
