@@ -93,6 +93,20 @@ function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, selected: bool
   }
 }
 
+type VitalsPaint = { model: helmVitalsModel.VitalsModel, width: int, height: int, cursor: string, hover: string, tokens: mercuryTokens.Tokens, depth: style.Depth }
+
+let priorFrame: { paint: VitalsPaint, drawn: HelmLanesRail.Drawn } | null = null
+
+door function reusable(paint: VitalsPaint, now: int): HelmLanesRail.Drawn | null {
+  const previous = priorFrame
+  if (previous == null || previous.paint != paint || now - glow.at < LiveGlyphs.VALUE_GLOW_MS) return null
+  return previous.drawn
+}
+
+door function keepFrame(paint: VitalsPaint, drawn: HelmLanesRail.Drawn, now: int) {
+  priorFrame = now - glow.at < LiveGlyphs.VALUE_GLOW_MS ? null : { paint, drawn }
+}
+
 function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLanesRail.Drawn uses files, shell {
   const tok = useMercuryTokens.tokens()
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
@@ -118,6 +132,9 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
     tok
   })
   const cursor = helmFocus.selectedSig(state.helm, "vitals")
+  const paint: VitalsPaint = { model, width, height, cursor, hover: state.pointer.hover, tokens: tok, depth: state.depth }
+  const prior = reusable(paint, state.now)
+  if (prior != null) return prior
   let out: string[] = []
   for (const section of model.sections) {
     let body: string[] = []
@@ -144,5 +161,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
       out.push(color.paint(line, tok.textMuted))
     }
   }
-  return { rows: out, published: model.rows }
+  const result: HelmLanesRail.Drawn = { rows: out, published: model.rows }
+  keepFrame(paint, result, state.now)
+  return result
 }
