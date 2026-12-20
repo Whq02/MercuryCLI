@@ -4,8 +4,6 @@ type BirthFlight = { token: int, flips: bool }
 
 type BirthRequest = { workspaceDir: string, model: string | null, titleGiven: bool, title: string | null, vacatingSessionId: string | null, permissionMode: string | null }
 
-type BirthModel = { setting: string | null, receipt: string | null }
-
 const SEAT_WAIT_MS = 20000
 const SEAT_LEVERS = "stop or park a session in the Session Manager, or /seats N raises the ceiling"
 const ASK_THE_OPERATOR = regex.compile("\\bask the operator to ", "g")
@@ -47,22 +45,6 @@ function savedModel(): string uses files, shell {
   return wirecore.text(wirecore.at(settings.getInitialSettings(), "engine"), "model")
 }
 
-function savedDefaultRoad(resolved: string): bool uses files, shell {
-  if (processState.getEngineModelOverride() != null) {
-    return false
-  }
-  const saved = savedModel()
-  return saved.trim() != "" && engineModel.parseUserSpecifiedModel(saved) == resolved
-}
-
-function settledCatalogueRefusal(family: string): string | null {
-  if (family == "openai") {
-    const a = openaiCatalogue.getGptSeatAvailability()
-    return a.state == "disabled" && a.why == "auth-expired" ? a.reason : null
-  }
-  return null
-}
-
 function fallbackOf(decision: computedDefault.ComputedDefault): bootBirthFacts.Fallback | null {
   const provider = decision.provider
   return decision.source == "keyless" || provider == null ? null : { setting: decision.setting, family: provider, row: decision.row }
@@ -81,27 +63,6 @@ function passedOverDefaultNote(): string | null uses files, shell, secrets {
     return null
   }
   return bootBirthFacts.passedOverDefaultReceipt(saved, defaultProviderRung.defaultProviderWord(family), providerUsage.passedOverDefaultWords(saved), fallbackOf(computedDefault.computedDefault()))
-}
-
-function birthModelForSignedInFamily(resolved: string | null, screenRoad: bool): BirthModel uses files, shell, secrets {
-  if (!screenRoad) {
-    return { setting: resolved, receipt: null }
-  }
-  const passedOver = passedOverDefaultNote()
-  if (passedOver != null || resolved == null) {
-    return { setting: resolved, receipt: passedOver }
-  }
-  if (!savedDefaultRoad(resolved)) {
-    return { setting: resolved, receipt: null }
-  }
-  const family = routeLaw.declaredRouteOf(resolved)
-  if (family == "local" || agyModel.isAgyModel(resolved)) {
-    return { setting: resolved, receipt: null }
-  }
-  const decision = computedDefault.computedDefault()
-  const considered = family != null && decision.considered.some(c => c.family == family)
-  const swap = bootBirthFacts.birthFallbackModel(family, family ?? resolved, considered, considered && family != null ? settledCatalogueRefusal(family) : null, fallbackOf(decision))
-  return swap == null ? { setting: resolved, receipt: null } : { setting: swap.setting, receipt: swap.receipt }
 }
 
 function admitFields(req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, waitForSeatMs: int): Map<string, json.Value> {
@@ -251,10 +212,10 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   }
   const shown = bootBirthFacts.screenBirthModel()
   const resolved = shown == null && !agyModel.isAgyModel(req.model ?? "") ? null : bootBirthFacts.birthModelOf(facts, req.model, shown)
-  const born = birthModelForSignedInFamily(resolved, screenRoad)
+  const passedOver = screenRoad ? passedOverDefaultNote() : null
   const saved = modelEffort.getInitialEffortSetting()
   const effort = facts.effort ?? (saved == "" ? null : saved)
-  bootBirthFacts.armLandingWords({ model: born.setting, effort, permissionMode: req.permissionMode ?? facts.permissionMode })
+  bootBirthFacts.armLandingWords({ model: resolved, effort, permissionMode: req.permissionMode ?? facts.permissionMode })
   focusedConnector.emitFocusedSessionConnectorChanged()
   const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
   if (!ensured.ok) {
@@ -263,7 +224,7 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   }
   const given = (req.title ?? "").trim()
   const title = req.titleGiven ? given == "" ? null : given : bootBirthFacts.takeBootTitle()
-  const outcome = admitAndEnter(req, born.setting, title, effort, bootBirthFacts.takeWornPresetKit(), facts, born.receipt)
+  const outcome = admitAndEnter(req, resolved, title, effort, bootBirthFacts.takeWornPresetKit(), facts, passedOver)
   bootBirthFacts.settleLandingWords()
   return outcome
 }

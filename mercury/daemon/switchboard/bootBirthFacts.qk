@@ -17,8 +17,6 @@ type BootBirthFacts = {
 
 type Fallback = { setting: string, family: string, row: string }
 
-type FallbackModel = { setting: string, receipt: string }
-
 let facts: BootBirthFacts = { title: null, model: null, effort: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], kit: null, presetKit: null, bypassConsent: false, landing: null }
 
 door function setBootBirthFacts(next: BootBirthFacts) {
@@ -59,22 +57,6 @@ door function takeWornPresetKit(): PresetKit | null {
 
 function birthModelOf(record: BootBirthFacts, doorModel: string | null, screenModel: string | null): string | null {
   return record.model ?? doorModel ?? screenModel
-}
-
-function birthFallbackModel(family: string | null, familyWord: string, hasCredential: bool, refusal: string | null, fallback: Fallback | null): FallbackModel | null {
-  if (fallback == null) {
-    return null
-  }
-  if (family != null && family == fallback.family) {
-    return null
-  }
-  if (hasCredential && (refusal == null || refusal.trim() == "")) {
-    return null
-  }
-  if (hasCredential && refusal != null) {
-    return { setting: fallback.setting, receipt: `\u{25b2} the saved default ${familyWord} has no usable row: ${refusal}. This chat runs on ${fallback.row} (${routeLaw.providerDisplayName(fallback.family)}, the most recent sign-in); /model changes the default` }
-  }
-  return { setting: fallback.setting, receipt: "/logins to add your provider oauth or api" }
 }
 
 function passedOverDefaultReceipt(saved: string, family: string, words: string, fallback: Fallback | null): string {
