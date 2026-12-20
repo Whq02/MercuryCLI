@@ -344,13 +344,16 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   const where = `${display}:${input.line ?? 1}:${input.character ?? 1}${kind != "" ? ` for kind ${kind}` : ""}`
   const nativeRefactor = native && (kind == "refactor" || kind.startsWith("refactor."))
   let contextDiagnostics: json.Value[] = []
+  let fileDiagnostics: json.Value[] = []
   if (intent == "" && !nativeRefactor) {
     try {
       const pulled = opsPull.pullFileDiagnostics(w, env.absolutePath, false, -1)
       if (pulled.kind == "fresh" || pulled.kind == "unchanged") {
         for (const item of pulled.items) {
-          if (lineRangesOverlap(item, range)) {
-            contextDiagnostics.push(asServerSent(w, item))
+          const sent = asServerSent(w, item)
+          fileDiagnostics.push(sent)
+          if (native ? nativeActions.touches(item, range) : lineRangesOverlap(item, range)) {
+            contextDiagnostics.push(sent)
           }
         }
       }
@@ -365,6 +368,9 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   let actions: json.Value[] = []
   if (!nativeRefactor) {
     actions = fetchCodeActions(w, env, params, "")
+  }
+  if (native && !nativeRefactor) {
+    actions = nativeActions.composed(w, env.absolutePath, source, range, kind, actions, contextDiagnostics, fileDiagnostics)
   }
   let choices: tsRefactors.Choices | null = null
   if (nativeRefactor || native && kind == "") {
@@ -435,6 +441,9 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   let prepared = opsPrepare.refusedPrepare("")
   if (choices != null && wirecore.at(selected, "nativeScope") != null) {
     prepared = tsRefactors.prepare(w, choices, selected, newName, named != null, env.seat)
+  } else if (wirecore.at(selected, "planned") != null) {
+    const req: opsPrepare.EditRequest = { kind: "planned", server: "", method: "", params: "", uri: "", title, actionKind: wirecore.text(selected, "kind"), command: "", edit: wirecore.at(selected, "edit") }
+    prepared = opsPrepare.prepareApply(w, env, req, false, source)
   } else {
     const resolution = resolveActionEdit(w, env, selected, "")
     if (resolution.resolveFailure != "") {

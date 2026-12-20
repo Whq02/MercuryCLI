@@ -1,5 +1,5 @@
 const MERCURY_TS_SERVER_NAME = "mercury-ts"
-const TS_SETTINGS = `{"format":{"tabSize":2,"indentSize":2,"convertTabsToSpaces":true,"newLineCharacter":"\\n","insertSpaceAfterCommaDelimiter":true,"insertSpaceAfterKeywordsInControlFlowStatements":true,"insertSpaceBeforeAndAfterBinaryOperators":true,"semicolons":"ignore"}}`
+const TS_SETTINGS = `{"format":{"tabSize":2,"indentSize":2,"convertTabsToSpaces":true,"newLineCharacter":"\\n","insertSpaceAfterCommaDelimiter":true,"insertSpaceAfterKeywordsInControlFlowStatements":true,"insertSpaceBeforeAndAfterBinaryOperators":true,"semicolons":"ignore"},"reportStyleChecksAsWarnings":false}`
 const MERCURY_WEB_SERVER_NAME = "mercury-web"
 
 const TS_IDLE_STOP_MS = 600000
