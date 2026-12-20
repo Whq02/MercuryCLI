@@ -8,6 +8,29 @@ function conversationKey(request: dialog.Request): string uses files, shell, ran
   return toolEconomy.conversationRosterKey(resolveOwner.processOwnerForLane(request.seat ?? null), request.history, request.model)
 }
 
+type FirstSent = { description: string, schema: string }
+
+cache(256) let firstSent: Map<string, FirstSent> = new Map()
+
+door function firstSentKnown(stored: string): FirstSent | null {
+  return firstSent.get(stored)
+}
+
+door function keepFirstSent(stored: string, sent: FirstSent) {
+  firstSent.set(stored, sent)
+}
+
+function firstSentOf(stored: string): FirstSent {
+  const known = firstSentKnown(stored)
+  if (known != null) {
+    return known
+  }
+  const first = wirecore.parse(stored)
+  const sent = { description: wirecore.text(first, "description"), schema: json.stringify(wirecore.at(first, "input_schema")) }
+  keepFirstSent(stored, sent)
+  return sent
+}
+
 function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, clock, random, screen {
   const native = toolTimeline.inlineChanges(request.model, deferralWire.deferralWireFormFor(request.model))
   const key = conversationKey(request)
@@ -27,8 +50,8 @@ function asFirstSent(request: dialog.Request): dialog.Tool[] uses files, shell, 
       sent.push(tool)
       continue
     }
-    const first = wirecore.parse(stored)
-    sent.push({ ...tool, description: wirecore.text(first, "description"), schema: json.stringify(wirecore.at(first, "input_schema")) })
+    const first = firstSentOf(stored)
+    sent.push({ ...tool, description: first.description, schema: first.schema })
   }
   return sent
 }
