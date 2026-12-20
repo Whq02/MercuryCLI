@@ -372,15 +372,73 @@ function HuggingfaceUsageSection(section: usagePlan.UsageSection, look: usageLin
   return rows
 }
 
+function geminiQuotaRow(figure: providerUsage.UsageFigureView, tail: string | null, look: usageLines.Look): string[] {
+  const meter = geminiPlanQuota.geminiPlanQuotaMeter(figure)
+  if (meter != null) {
+    const stamp = usageFreshness.usageSourceWords(providerUsage.windowFacts(meter.window), look.now)
+    const suffix = [stamp ?? "", tail ?? ""].filter(text => text != "").join(" · ")
+    return usageLines.Meter(meter.title, meter.window.usedPct ?? 0.0, meter.window.resetsAtMs, suffix == "" ? null : suffix, look)
+  }
+  const reset = usageLines.resetLineOf(figure.resetsAtMs, look.zone)
+  return usageLines.dim([figure.label + ": " + figure.value, reset ?? "", tail ?? ""].filter(text => text != "").join(" · "), look)
+}
+
 function GeminiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
   const family = section.family
   const usage = family.usage
+  const slots = family.slots ?? []
+  const plan = slots.find(slot => slot.kind == "subscription")
+  const oauth = slots.find(slot => slot.kind == "oauth")
   let rows = heading("Gemini usage", usage, family.identityLine, "Google sign-in", look)
-  put(rows, usageLines.dim(usageLines.absentSlotLine("/logins gemini \u{2192} Sign in with Google rides your plan's quota"), look))
+  if (plan == null) {
+    put(rows, usageLines.dim(usageLines.absentSlotLine("/logins gemini \u{2192} Sign in with Google rides your plan's quota"), look))
+  } else {
+    put(rows, usageLines.dim(plan.words, look))
+    if (plan.active) {
+      const figures = usage.figures ?? []
+      const tier = figures.find(figure => figure.key == "plan-tier")
+      if (tier != null) {
+        const stamp = usageFreshness.usageSourceWords({ source: tier.source, observedAtMs: tier.observedAtMs, freshForMs: tier.freshForMs }, look.now)
+        put(rows, usageLines.dim([tier.label + ": " + tier.value, stamp ?? ""].filter(text => text != "").join(" · "), look))
+      }
+      const quota = usageLines.planQuota(figures, look)
+      const active = quota.active
+      const row = quota.activeRow
+      if (active != null) {
+        const mapped = row != null && look.model != "" && row != look.model.toLowerCase() ? " (" + look.model + " ▸ " + row + ")" : ""
+        put(rows, geminiQuotaRow(active, usageLines.quotaRole(true) + mapped, look))
+      }
+      for (const used of quota.used) {
+        put(rows, geminiQuotaRow(used, usageLines.quotaRole(false), look))
+      }
+      for (const entry of quota.unreported) {
+        put(rows, usageLines.dim(geminiPlanQuota.geminiPlanQuotaUnreportedWords(entry.model) + " · " + usageLines.quotaRole(entry.active), look))
+      }
+      if (quota.others.length > 0) {
+        const expanded = look.quotaExpanded ?? false
+        put(rows, usageLines.dim(geminiPlanQuota.geminiPlanQuotaFoldWords(quota.others.length, expanded), look))
+        if (expanded) {
+          for (const other of quota.others) {
+            put(rows, geminiQuotaRow(other, null, look))
+          }
+        }
+      }
+      const note = usage.readerNote
+      if (note != null) put(rows, usageLines.dim(note, look))
+    }
+    put(rows, usageLines.SlotSpend(plan.active, family.id, usage.spend, false, look))
+  }
   rows.push("")
   rows.push(usageLines.SlotHeading("Google account", look.tok))
-  put(rows, usageLines.dim(usageLines.absentSlotLine("/logins gemini connects Google OAuth (needs your own OAuth client)"), look))
-  put(rows, usageLines.ApiKeySlot(family.keyLabel, family.keyLabel != null, family.id, usage.spend, null, look))
+  if (oauth == null) {
+    put(rows, usageLines.dim(usageLines.absentSlotLine("/logins gemini connects Google OAuth (needs your own OAuth client)"), look))
+  } else {
+    put(rows, usageLines.dim(oauth.words, look))
+    put(rows, usageLines.SlotSpend(oauth.active, family.id, usage.spend, true, look))
+  }
+  put(rows, usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look))
+  const stored = family.storedNote ?? ""
+  if (stored != "") put(rows, usageLines.dim(stored, look))
   put(rows, usageLines.dim(usage.absence ?? section.limitsNote, look))
   return rows
 }

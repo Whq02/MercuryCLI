@@ -137,6 +137,11 @@ function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look
     if (windows.length == 0 && usage.shape == "subscription-windows" && absence != null) {
       lines.push({ text: `  ${absence}`, heading: false })
     }
+    if (usage.provider == "gemini" && (usage.figures ?? []).some(figure => figure.key.startsWith(geminiPlanQuota.PLAN_QUOTA_PREFIX))) {
+      for (const words of usageLines.compactPlanFigures(usage.figures ?? [], look)) {
+        lines.push({ text: "  " + words, heading: false })
+      }
+    }
     const credits = usageLines.usageCreditsLine(usage.credits, look.now)
     if (credits != null) {
       lines.push({ text: `  ${credits}`, heading: false })

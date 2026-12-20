@@ -13,7 +13,7 @@ const ADVISOR_SPEND_LABEL = "Advisor"
 const MODEL_ROW_INDENT = "  "
 const AT_API_RATES = "at API rates"
 
-type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, model: string, tok: mercuryTokens.Tokens }
+type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, model: string, effort?: string, quotaExpanded?: bool, tok: mercuryTokens.Tokens }
 
 function dim(text: string, look: Look): string[] {
   return wrap.lines(text, look.colW).map(line => style.paint(line, ThemedText.dim()))
@@ -164,6 +164,30 @@ function SlotSpend(active: bool, route: string, spend: providerUsage.ProviderSes
     }
   }
   return rows
+}
+
+function planQuota(figures: providerUsage.UsageFigureView[], look: Look): geminiPlanQuota.GeminiPlanQuotaView {
+  return geminiPlanQuota.geminiPlanQuotaView(figures, { model: look.model, effort: look.effort, usedModels: geminiPlanQuota.geminiLaneModelsByLastUse() })
+}
+
+function quotaRole(active: bool): string {
+  return active ? "the session's model" : "used this session"
+}
+
+function compactPlanFigures(figures: providerUsage.UsageFigureView[], look: Look): string[] {
+  const view = planQuota(figures, look)
+  let lines = figures.filter(row => !row.key.startsWith(geminiPlanQuota.PLAN_QUOTA_PREFIX)).map(row => `${row.value} ${row.label}`)
+  const active = view.active
+  if (active != null) lines.push(`${active.value} ${active.label} (${quotaRole(true)})`)
+  for (const row of view.used) {
+    lines.push(`${row.value} ${row.label} (${quotaRole(false)})`)
+  }
+  for (const entry of view.unreported) {
+    lines.push(`${geminiPlanQuota.GEMINI_PLAN_QUOTA_UNREPORTED} for ${entry.model} (${quotaRole(entry.active)})`)
+  }
+  const n = view.others.length
+  if (n > 0) lines.push(`${n} other roster model${n == 1 ? "" : "s"}`)
+  return lines
 }
 
 function figuresLine(usage: providerUsage.ActiveSourceUsage, now: int): string | null {

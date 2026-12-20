@@ -18,7 +18,7 @@ function plan(state: AppStateStore.AppState): usagePlan.UsageSection[] {
 }
 
 function lookOf(state: AppStateStore.AppState, columns: usageCompact.Columns): usageLines.Look {
-  return { colW: columns.colW, meterW: columns.meterW, zone: state.zone, now: state.now, model: state.model, tok: useMercuryTokens.tokens() }
+  return { colW: columns.colW, meterW: columns.meterW, zone: state.zone, now: state.now, model: state.model, effort: state.effort, quotaExpanded: state.composer.popup?.quotaExpanded, tok: useMercuryTokens.tokens() }
 }
 
 function layout(state: AppStateStore.AppState, width: int, rowBudget: int): Layout {
@@ -192,6 +192,16 @@ function press(request: settingsPopup.SettingsPopupRequest, state: AppStateStore
   }
   if (geometry.compact) {
     return foldedPress(request, state, geometry, key)
+  }
+  if (key.name == "enter") {
+    const family = state.usageFamilies.find(row => row.id == "gemini")
+    const figures = family?.usage.figures ?? []
+    if (figures.some(figure => figure.key.startsWith(geminiPlanQuota.PLAN_QUOTA_PREFIX))) {
+      const view = usageLines.planQuota(figures, lookOf(state, usageCompact.usageColumns(geometry.inner, 1)))
+      if (view.others.length > 0) {
+        return { position: request.position, quotaExpanded: !(request.quotaExpanded ?? false) }
+      }
+    }
   }
   const l = layout(state, max(1, geometry.inner), geometry.rowBudget)
   const view = windowOf(l, request.position)

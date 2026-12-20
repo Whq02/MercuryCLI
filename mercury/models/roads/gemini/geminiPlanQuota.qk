@@ -92,7 +92,7 @@ function geminiPlanSessionWindows(figures: providerUsage.UsageFigureView[], sess
 function geminiLaneModelsByLastUse(): string[] {
   let last: Map<string, int> = new Map()
   let order: string[] = []
-  for (const row of modelSpendFacts.sessionModelSpendRows()) {
+  for (const row of providerUsageSpend.sessionRows()) {
     if (row.workload != null) {
       continue
     }
@@ -125,18 +125,19 @@ function geminiPlanQuotaFoldWords(count: int, expanded: bool): string {
   return `${count} other roster model${count == 1 ? "" : "s"} \u{2014} \u{21b5} ${expanded ? "folds them" : "lists them"}`
 }
 
-function refreshGeminiPlanQuota(reason: string, force: bool, now: int) uses files, shell, network, clock, secrets {
+function refreshGeminiPlanQuota(reason: string, force: bool, now: int): bool uses files, shell, network, clock, secrets {
   if (geminiAccounts.resolveGeminiAccount()?.kind != "plan") {
-    return
+    return false
   }
   if (reason == "open" && !force) {
     const cached = geminiCatalogue.getCachedGeminiPlanCatalogue()
     const attemptedAtMs = cached == null ? 0 : cached.lastAttemptAtMs ?? cached.fetchedAtMs
     if (cached != null && now - attemptedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {
-      return
+      return false
     }
   }
   geminiCatalogue.refreshGeminiPlanCatalogue(true, now)
+  return true
 }
 
 function geminiPlanQuotaReadNote(snapshot: geminiCatalogue.GeminiCatalogueSnapshot | null): string | null {

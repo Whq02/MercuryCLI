@@ -724,6 +724,9 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       presence.modelsLine = huggingfaceCatalogue.huggingfaceModelsLine(presence.usage.sourceKind != "none")
     }
     if (id == "gemini") {
+      const group = accountSlots.familySlotGroup(id)
+      presence.slots = (group?.slots ?? []).filter(slot => slot.signedIn).map(slot => ({ kind: slot.kind, kindLabel: slot.kindLabel, words: shownIdentityWords(id, slot.identity, shown, group?.identity ?? ""), active: slot.active }))
+      presence.storedNote = geminiLogin.geminiStoredSourcesNote()
       presence.keyLabel = geminiCatalogue.keyLabelNow()
     }
     if (id == "anthropic") {
@@ -798,6 +801,11 @@ function refreshFamilyUsage(family: string | null, model: string, reason: anthro
   const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
   const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
   let lanes = false
+  if (reason != "open" || family == "gemini") {
+    const quota = geminiPlanQuota.refreshGeminiPlanQuota(reason, force, clock.now())
+    const tier = geminiAccounts.rereadGeminiPlanTierOnShow(force)
+    lanes = quota || tier != null || lanes
+  }
   if (reason != "open" || family == "openrouter") {
     const previous = openrouterUsageState.lastAttempt()
     const credit = openrouterUsageState.refreshOpenrouterKeyUsage(force, clock.now())
