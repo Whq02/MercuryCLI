@@ -511,13 +511,20 @@ function crewOrder(order: string) uses files, shell, screen, network, clock, ran
     }
     return
   }
-  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say ") || order == "kill all")) {
+  if (order == "pause all" && !focusedConnector.hasFocusedSession() && (focusedConnector.focusReleased() || bornSession.firstBirthPending())) {
+    chat.pauseAnswered(crewPauseDoor.CREW_PAUSE_BLANK)
+    return
+  }
+  if (!focusedConnector.hasFocusedSession() || !(order.startsWith("stop ") || order.startsWith("cut ") || order.startsWith("resume ") || order.startsWith("say ") || order == "kill all" || order == "pause all")) {
     crew.obey(order)
   } else if (order == "kill all") {
     const receipt = focusedConnector.stopAgent("*", operatorStop.CREWMATE_KILL_ALL)
     if (receipt.outcome == "refused") {
       chat.warned(receipt.detail ?? "no reason given", clock.now())
     }
+  } else if (order == "pause all") {
+    const next = !(focusedConnector.workRoster().pauseGate?.paused ?? false)
+    chat.pauseAnswered(crewPauseDoor.hostedPause(daemonVerbs.pauseGate(focusedConnector.focusedSessionId(), next, clock.now()), next))
   } else if (order.startsWith("say ")) {
     const cut = id.indexOf("\n")
     const name = cut < 0 ? id : id.slice(0, cut)

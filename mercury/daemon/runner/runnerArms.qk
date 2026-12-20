@@ -157,6 +157,16 @@ function sendNowArm(): json.Value uses files, shell, screen, network, clock, ran
   return { kind: "map", map: { queued: jsonvalue.number(receipt.queued), released: jsonvalue.number(receipt.released), crewmates: jsonvalue.number(receipt.crewmates), shells: jsonvalue.number(receipt.shells) } }
 }
 
+function pauseGateArm(params: json.Value): json.Value uses clock {
+  const wanted = wirecore.at(params, "paused")
+  const changed = pauseGate.state().paused != (wanted != null && wanted.kind == "bool" && wanted.bool)
+  if (changed) {
+    pauseGate.toggle(clock.now())
+  }
+  const gate = pauseGate.state()
+  return { kind: "map", map: { paused: { kind: "bool", bool: gate.paused }, parked: jsonvalue.number(gate.parked), changed: { kind: "bool", bool: changed } } }
+}
+
 function leave(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const live = runnerPorts.state()
   if (live.inFlight || live.record == "") {
@@ -270,6 +280,7 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
       return wirecore.parse(json.stringify(mcpArms.mcpTools(wirecore.text(asked.params, "name"), model == "" ? engineModel.getEngineModel() : model)))
     case "shell/background": return backgroundShell()
     case "session/send_now": return sendNowArm()
+    case "session/pause_gate": return pauseGateArm(asked.params)
     case "session/leave": return leave()
     case "session/quiesce": return quiesce(asked.params)
     case "session/rewind": return controlHandlers.handleRewindSession(asked.params)
@@ -284,4 +295,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "mcp/slack_channels", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "mcp/slack_channels", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/resume"]

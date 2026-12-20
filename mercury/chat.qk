@@ -1446,7 +1446,13 @@ door function resumed(name: string, why: string) {
 door function paused(closed: bool, gate: pauseGate.PauseGateState) {
   if (app != null) {
     app.state.pauseGate = gate
-    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote(closed)
+    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote({ outcome: "applied", paused: closed, detail: "" })
+  }
+}
+
+door function pauseAnswered(receipt: crewPauseDoor.CrewPauseReceipt) {
+  if (app != null) {
+    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote(receipt)
   }
 }
 

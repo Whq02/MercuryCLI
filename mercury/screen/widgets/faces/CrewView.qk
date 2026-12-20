@@ -91,7 +91,8 @@ function laid(state: AppStateStore.AppState, columns: int, termRows: int): Laid 
   const agents = rows.map(row => row.facts)
   const sel = indexOf(rows, view)
   const armedTarget = armedOf(state, agents)
-  const pauseChip = crewFacts.crewPauseChipWords(agents, state.pauseGate)
+  const hostedGate = focusedConnector.hasFocusedSession() ? focusedConnector.workRoster().pauseGate : null
+  const pauseChip = crewFacts.crewPauseChipWords(agents, hostedGate == null ? state.pauseGate : { paused: hostedGate.paused, parked: hostedGate.parked, since: null })
   const pauseDoor = crewPauseDoor.crewPauseDoorKey(pauseChip != null)
   const width = max(0, min(columns, 120))
   const selectedFacts: crewFacts.CrewmateFacts | null = rows.length == 0 ? null : rows[sel].facts
