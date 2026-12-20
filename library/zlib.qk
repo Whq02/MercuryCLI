@@ -8,12 +8,16 @@ type Writer = { out: int[], used: int, parts: string[], bits: int, count: int }
 
 type Code = { lengths: int[], codes: int[] }
 
+type Level = "normal" | "fast"
+
 const LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
 const LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
 const DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
 const DISTANCE_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
 const ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 const CRC = crcTable()
+const FIXED = fixedCode()
+const SHORT_DISTANCE = fixedDistance()
 const WINDOW = 32768
 const CHAIN = 128
 const ZERO_RUN = "\x00".repeat(259)
@@ -56,6 +60,18 @@ function adler32(data: string): int {
         i += ZERO_RUN.length
       } else {
         const stop = min(end, i + ZERO_RUN.length)
+        while (i + 8 <= stop) {
+          const a0 = a + data.charCodeAt(i)
+          const a1 = a0 + data.charCodeAt(i + 1)
+          const a2 = a1 + data.charCodeAt(i + 2)
+          const a3 = a2 + data.charCodeAt(i + 3)
+          const a4 = a3 + data.charCodeAt(i + 4)
+          const a5 = a4 + data.charCodeAt(i + 5)
+          const a6 = a5 + data.charCodeAt(i + 6)
+          a = a6 + data.charCodeAt(i + 7)
+          b += a0 + a1 + a2 + a3 + a4 + a5 + a6 + a
+          i += 8
+        }
         while (i < stop) {
           a += data.charCodeAt(i)
           b += a
@@ -394,27 +410,27 @@ function codes(mut r: Reader, literal: Table, distance: Table) {
   }
 }
 
-function deflate(data: string): string {
+function deflate(data: string, level: Level = "normal"): string {
   let w = writer()
   store(w, 0x78)
-  store(w, 0x9c)
-  squeeze(w, data)
+  store(w, level == "fast" ? 0x01 : 0x9c)
+  compress(w, data, level)
   tail(w, adler32(data), true)
   return text(w)
 }
 
-function deflateRaw(data: string): string {
+function deflateRaw(data: string, level: Level = "normal"): string {
   let w = writer()
-  squeeze(w, data)
+  compress(w, data, level)
   return text(w)
 }
 
-function gzip(data: string): string {
+function gzip(data: string, level: Level = "normal"): string {
   let w = writer()
   for (const value of [31, 139, 8, 0, 0, 0, 0, 0, 0, 255]) {
     store(w, value)
   }
-  squeeze(w, data)
+  compress(w, data, level)
   tail(w, crc32(data), false)
   tail(w, data.length, false)
   return text(w)
@@ -460,6 +476,102 @@ function put(mut w: Writer, value: int, n: int) {
     store(w, w.bits & 255)
     w.bits = w.bits >> 8
     w.count -= 8
+  }
+}
+
+function fixedDistance(): Code {
+  const lengths = repeat(5, 30)
+  return { lengths, codes: assign(lengths, 15) }
+}
+
+function fixedCode(): Code {
+  let lengths: int[] = []
+  for (let s = 0; s < 288; s += 1) {
+    lengths.push(s < 144 ? 8 : s < 256 ? 9 : s < 280 ? 7 : 8)
+  }
+  return { lengths, codes: assign(lengths, 15) }
+}
+
+function fastCodes(): int[] {
+  let entries = repeat(0, 515 + 512)
+  for (let i = 0; i < 256; i += 1) {
+    entries[i] = FIXED.codes[i] << 6 | FIXED.lengths[i]
+  }
+  let s = 0
+  for (let n = 3; n <= 258; n += 1) {
+    if (s < 28 && n >= LENGTH_BASE[s + 1]) { s += 1 }
+    const width = FIXED.lengths[257 + s]
+    const bits = FIXED.codes[257 + s] | (n - LENGTH_BASE[s]) << width
+    entries[256 + n] = bits << 6 | (width + LENGTH_EXTRA[s])
+  }
+  s = 0
+  for (let i = 0; i < 512; i += 1) {
+    const distance = i < 256 ? i + 1 : ((i - 256) << 7) + 1
+    while (s < 29 && distance >= DISTANCE_BASE[s + 1]) { s += 1 }
+    entries[515 + i] = DISTANCE_BASE[s] << 11 | SHORT_DISTANCE.codes[s] << 6 | (5 + DISTANCE_EXTRA[s])
+  }
+  return entries
+}
+
+function fastBlock(mut w: Writer, data: string) {
+  const size = data.length
+  const entries = fastCodes()
+  let head = repeat(-1, WINDOW)
+  let at = 0
+  let bits = 3
+  let count = 3
+  let bytes = w.out
+  let used = w.used
+  while (at < size) {
+    const first = data.charCodeAt(at)
+    let entry = entries[first]
+    let advance = 1
+    if (at + 3 < size) {
+      const key = ((first | data.charCodeAt(at + 1) << 8 | data.charCodeAt(at + 2) << 16 | data.charCodeAt(at + 3) << 24) * 0x9e3779b1 >> 17) & (WINDOW - 1)
+      const from = head[key]
+      head[key] = at
+      if (from >= 0 && at - from <= WINDOW) {
+        const most = min(258, size - at)
+        let same = 0
+        while (same < most && data.charCodeAt(from + same) == data.charCodeAt(at + same)) {
+          same += 1
+        }
+        if (same >= 4) {
+          advance = same
+          const length = entries[256 + same]
+          const far = at - from
+          const slot = far <= 256 ? far - 1 : 256 + ((far - 1) >> 7)
+          const distance = entries[515 + slot]
+          const tail = (distance >> 6 & 31) | (far - (distance >> 11)) << 5
+          entry = (length & -64) | tail << (6 + (length & 63)) | ((length & 63) + (distance & 63))
+        }
+      }
+    }
+    at += advance
+    bits = bits | (entry >> 6) << count
+    count += entry & 63
+    while (count >= 8) {
+      bytes[used] = bits & 255
+      used += 1
+      if (used == ROOM) {
+        w.parts.push(String.fromCharCode(...bytes))
+        used = 0
+      }
+      bits = bits >> 8
+      count -= 8
+    }
+  }
+  w.out = bytes
+  w.used = used
+  store(w, bits & 255)
+  if (count > 1) { store(w, 0) }
+}
+
+function compress(mut w: Writer, data: string, level: Level) {
+  if (level == "fast") {
+    fastBlock(w, data)
+  } else {
+    squeeze(w, data)
   }
 }
 
@@ -687,11 +799,7 @@ function block(mut w: Writer, data: string, start: int, end: int, tokens: int[],
   }
   if (fixed <= dynamic) {
     put(w, (last ? 1 : 0) | 2, 3)
-    let lengths: int[] = []
-    for (let s = 0; s < 288; s += 1) {
-      lengths.push(s < 144 ? 8 : s < 256 ? 9 : s < 280 ? 7 : 8)
-    }
-    write(w, tokens, n, { lengths, codes: assign(lengths, 15) }, { lengths: repeat(5, 30), codes: assign(repeat(5, 30), 15) })
+    write(w, tokens, n, FIXED, SHORT_DISTANCE)
     return
   }
   put(w, (last ? 1 : 0) | 4, 3)
