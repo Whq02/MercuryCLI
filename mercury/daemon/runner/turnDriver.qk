@@ -29,7 +29,7 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
     return null
   }
   if (settleAt == 0) settleAt = now + SETTLE_WINDOW_MS
-  if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0)) return null
+  if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0 || shellTaskState.owed(""))) return null
   settleAt = 0
   let notices = boardDue ? boardSeam.leadWakeFree() : []
   let parts = attachmentDrain.wakingNotices(notices, now)
