@@ -1560,6 +1560,9 @@ function output(h: block, process: block, limit: number): int {
 }
 
 function ended(h: block, process: block, limit: number): int {
+  if (load(process + 16) == -1) {
+    return 1
+  }
   const waited = syscall(WAIT, load(process + 16), limit, 0, 0, 0, 0) & 0xffffffff
   return waited == 0 ? 1 : waited == 258 ? 0 : failure()
 }

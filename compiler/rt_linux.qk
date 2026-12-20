@@ -1423,6 +1423,9 @@ function output(h: block, process: block, limit: number): int {
 }
 
 function ended(h: block, process: block, limit: number): int {
+  if (load(process + 16) == 0) {
+    return 1
+  }
   if (load(process + 32) == NOT_IMPLEMENTED) {
     const status = stackBytes(128)
     const pid = load(process + 16)
