@@ -12,6 +12,9 @@ const NODE_MEMBERS = ["bin/node", "LICENSE"]
 const NODE_MEMBERS_WINDOWS = ["node.exe", "LICENSE"]
 const INSTALL_LOCK_STALE_MS = 900000
 const INSTALL_WAIT_STEP_MS = 200
+const TAR_BLOCK = 512
+const EMPTY_TAR_BLOCK = "\x00".repeat(512)
+const TAR_CHUNK_BYTES = 4194304
 
 type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int, into?: string, only?: string[], member?: string, version?: string }
 
@@ -34,6 +37,8 @@ type PackTiming = { transferUs: int, unpackUs: int, validateUs: int, publishUs: 
 type Installed = { path: string, timing?: PackTiming }
 
 type Laid = { key: string, title: string, version: string, state: "laid out" | "already there" | "failed", note: string }
+
+type TarMember = { raw: string, type: int, mode: int, parts: string[] }
 
 type ZipEntry = { path: string, mode: int, size: int, directory: bool, compressed: string, method: int }
 
@@ -445,61 +450,141 @@ function stripped(path: string, strip: int): string {
 }
 
 function extractTarGz(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
-  const data = zlib.gunzip(bytes) catch {
+  let members: TarMember[] = []
+  let header = ""
+  let longName: string | null = null
+  let longParts: string[] = []
+  let current: TarMember | null = null
+  let parts: string[] = []
+  let reading = "header"
+  let named = ""
+  let need = 0
+  let pad = 0
+  zlib.gunzipTo(bytes, (piece: string) => {
+    let at = 0
+    while (reading != "end") {
+      if (reading != "header" && need == 0) {
+        const member = current
+        if (reading == "long") {
+          const long = longParts.join("")
+          longName = tarText(long, 0, long.length)
+          longParts = []
+        } else if (reading == "body" && member != null) {
+          members.push({ raw: member.raw, type: member.type, mode: member.mode, parts })
+          parts = []
+        }
+        current = null
+        reading = "header"
+        continue
+      }
+      if (at >= piece.length) {
+        break
+      }
+      if (need > 0) {
+        const take = math.min(need, piece.length - at)
+        if (reading == "body") {
+          parts.push(piece.slice(at, at + take))
+        } else if (reading == "long") {
+          longParts.push(piece.slice(at, at + take))
+        }
+        need -= take
+        at += take
+        continue
+      }
+      if (pad > 0) {
+        const skip = math.min(pad, piece.length - at)
+        pad -= skip
+        at += skip
+        continue
+      }
+      const take = math.min(TAR_BLOCK - header.length, piece.length - at)
+      header = header + piece.slice(at, at + take)
+      at += take
+      if (header.length < TAR_BLOCK) {
+        continue
+      }
+      const block = header
+      header = ""
+      if (block == EMPTY_TAR_BLOCK) {
+        reading = "end"
+        continue
+      }
+      const type = block.charCodeAt(156)
+      const size = octal(tarText(block, 124, 136))
+      named = tarText(block, 0, 100)
+      need = size
+      pad = (size + 511) / 512 * 512 - size
+      if (type == 76) {
+        reading = "long"
+        continue
+      }
+      const prefix = tarText(block, 345, 500)
+      const raw = longName ?? (prefix != "" ? `${prefix}/${named}` : named)
+      longName = null
+      if (kept(raw, asset) == "") {
+        reading = "skip"
+        continue
+      }
+      current = { raw, type, mode: (octal(tarText(block, 100, 108)) & 0o111) != 0 ? 0o755 : 0o644, parts: [] }
+      reading = "body"
+    }
+  }) catch {
     fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
+  }
+  if (need > 0) {
+    fail AdapterInstall { message: prompts.adapterTarUnsafe(named) }
   }
   const style = filesPath.style()
   let names = new Set<string>()
-  let longName: string | null = null
-  let at = 0
-  while (at + 512 <= data.length) {
-    let empty = true
-    for (let i = at; i < at + 512; i += 1) {
-      if (data.charCodeAt(i) != 0) {
-        empty = false
-        break
-      }
-    }
-    if (empty) {
-      break
-    }
-    const type = data.charCodeAt(at + 156)
-    const size = octal(tarText(data, at + 124, at + 136))
-    if (size < 0 || at + 512 + size > data.length) {
-      fail AdapterInstall { message: prompts.adapterTarUnsafe(tarText(data, at, at + 100)) }
-    }
-    if (type == 76) {
-      longName = tarText(data, at + 512, at + 512 + size)
-      at += 512 + (size + 511) / 512 * 512
-      continue
-    }
-    const prefix = tarText(data, at + 345, at + 500)
-    const name = tarText(data, at, at + 100)
-    const raw = longName ?? (prefix != "" ? `${prefix}/${name}` : name)
-    longName = null
-    if (kept(raw, asset) == "") {
-      at += 512 + (size + 511) / 512 * 512
-      continue
-    }
-    const path = safeMember(raw)
-    if ((type != 0 && type != 48 && type != 53) || names.has(path.toLowerCase())) {
+  let made = new Set<string>()
+  for (const member of members) {
+    const path = safeMember(member.raw)
+    if ((member.type != 0 && member.type != 48 && member.type != 53) || names.has(path.toLowerCase())) {
       fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
     }
     names.add(path.toLowerCase())
     const rel = kept(path, asset)
-    if (rel != "") {
-      const target = paths.join(style, destination, rel)
-      if (type == 53) {
-        folders.make(target) catch {}
-      } else {
-        folders.make(paths.dirname(style, target)) catch {}
-        const mode = (octal(tarText(data, at + 100, at + 108)) & 0o111) != 0 ? 0o755 : 0o644
-        files.writeNew(target, data.slice(at + 512, at + 512 + size), mode) catch (e: files.Exists) {
-          fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
-        }
-      }
+    if (rel == "") {
+      continue
     }
-    at += 512 + (size + 511) / 512 * 512
+    const target = paths.join(style, destination, rel)
+    if (member.type == 53) {
+      folders.make(target) catch {}
+      made.add(target)
+      continue
+    }
+    const folder = paths.dirname(style, target)
+    if (!made.has(folder)) {
+      folders.make(folder) catch {}
+      made.add(folder)
+    }
+    writeParts(target, member.parts, member.mode, path)
+  }
+}
+
+function writeParts(target: string, parts: string[], mode: int, path: string) uses files fails AdapterInstall {
+  let chunk: string[] = []
+  let size = 0
+  let started = false
+  for (let i = 0; i <= parts.length; i += 1) {
+    if (i < parts.length) {
+      chunk.push(parts[i])
+      size += parts[i].length
+    }
+    if (size < TAR_CHUNK_BYTES && i < parts.length) {
+      continue
+    }
+    const text = chunk.join("")
+    if (started) {
+      files.append(target, text)
+    } else {
+      files.writeNew(target, text, mode) catch (e: files.Exists) {
+        fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
+      }
+      started = true
+    }
+    chunk = []
+    size = 0
   }
 }
 
