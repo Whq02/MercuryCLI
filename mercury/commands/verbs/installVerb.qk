@@ -7,6 +7,7 @@ const INSTALL_OPTIONS: commandLine.Option[] = [
   { flags: "--force", words: "Overwrite unexpected files" },
   { flags: "--json", words: "JSON output" },
   { flags: "--packs <from>", words: "Lay out the carried packs from a release folder or URL, and nothing else", hidden: true },
+  { flags: "--pack <key>", words: "Lay out one carried pack from the packs beside this command or from its origin, and nothing else", hidden: true },
   { flags: "--deploy-source", words: "Activate a local source build", hidden: true },
   { flags: "--collect-packs <folder>", words: "Write every carried pack's archives, for every system, into a release folder, and nothing else", hidden: true },
   { flags: "--refresh-nix-release-pins <folder>", words: "Verify a finalized release and replace the Nix release pins", hidden: true },
@@ -197,6 +198,14 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   const packs = commandLine.text(parsed.given, "packs")
   if (packs != null) {
     return packsAction(packs)
+  }
+  const pack = commandLine.text(parsed.given, "pack")
+  if (pack != null) {
+    optionalAdapters.layOutPack(pack) catch (e: optionalAdapters.AdapterInstall) {
+      screen.error(e.message)
+      return 1
+    }
+    return 0
   }
   const release = commandLine.text(parsed.given, "refreshNixReleasePins")
   if (release != null) {

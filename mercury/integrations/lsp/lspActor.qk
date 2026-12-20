@@ -23,6 +23,8 @@ const IDLE_STEP_MS = 40
 
 let reportsDue = false
 
+let packsBehind: string[] = []
+
 door function reportsNoted(due: bool) {
   reportsDue = due
 }
@@ -140,10 +142,35 @@ door function warm(path: string) uses files, network, clock, shell, screen, rand
   }
 }
 
+door function layOutBehind(packs: string[]) uses files, shell, network, clock {
+  const fresh = packs.filter(pack => !packsBehind.includes(pack))
+  if (fresh.length > 0) {
+    packsBehind = [...packsBehind, ...fresh]
+    jobs.kept(spawn laidOut(fresh))
+  }
+}
+
+door function laidBehind(pack: string) {
+  packsBehind = packsBehind.filter(each => each != pack)
+}
+
+function laidOut(packs: string[]): int uses files, shell, network, clock {
+  for (const pack of packs) {
+    optionalAdapters.ensureCarried(pack) catch (e: optionalAdapters.AdapterInstall) {}
+    laidBehind(pack)
+  }
+  return 0
+}
+
 function warmed(mut w: lspServerManager.World, path: string) uses files, shell, network, clock {
   initialized(w)
   const i = lspServerManager.getServerForFile(w, path)
-  if (i < 0 || w.servers[i].state != "stopped" || !w.servers[i].config.packs.every(pack => optionalAdapters.installedOptionalAdapter(pack) != null)) {
+  if (i < 0 || w.servers[i].state != "stopped") {
+    return
+  }
+  const missing = w.servers[i].config.packs.filter(pack => optionalAdapters.installedOptionalAdapter(pack) == null)
+  if (missing.length > 0) {
+    layOutBehind(missing)
     return
   }
   try {
