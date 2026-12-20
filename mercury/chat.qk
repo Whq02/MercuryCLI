@@ -1294,12 +1294,6 @@ door function receipted(level: "info" | "warning", text: string) uses screen {
   }
 }
 
-door function advised(origin: noticeRows.AdvisorOrigin, words: string) {
-  if (app != null) {
-    app.state.notices.push({ at: app.state.history.length + 2 * app.state.live.round, level: "info", text: words, advisor: origin })
-  }
-}
-
 door function show(text: string) uses screen {
   if (app != null) {
     let live = app.state.live

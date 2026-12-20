@@ -101,6 +101,8 @@ function taskNoticeBlocks(text: string): TaskNotice[] {
 
 type AdvisorOrigin = { kind: "advisor", model: string, minutes: int, at: string }
 
+const ADVISOR_QUIET_ATTACHMENT = "advisor_quiet"
+
 function advisorMinutesWords(minutes: int): string {
   return `every ${minutes} minute${minutes == 1 ? "" : "s"}`
 }
@@ -111,6 +113,15 @@ function advisorFirstLine(origin: AdvisorOrigin): string {
 
 function advisorPlate(origin: AdvisorOrigin): string {
   return `[advisor]${itemGap.GAP}${advisorFirstLine(origin)}`
+}
+
+function advisorOriginValue(origin: AdvisorOrigin): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("kind", "advisor")
+  fields.set("model", origin.model)
+  fields.set("minutes", origin.minutes)
+  fields.set("at", origin.at)
+  return entryCodec.value(fields)
 }
 
 function advisorOriginOf(origin: json.Value): AdvisorOrigin | null {

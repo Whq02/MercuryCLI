@@ -3,7 +3,7 @@ const TOP = 1000000000
 
 type State = { scroll: int, expanded: bool, cursor: string }
 
-type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, advisor?: noticeRows.AdvisorOrigin, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int } }
+type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int } }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool }
@@ -387,7 +387,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
         const level = part.kind == "text" ? part.level : null
         if (part.kind == "text" && level != null) {
-          w.rows.push({ kind: "notice", level, text: part.text })
+          const quiet = part.attachment == noticeRows.ADVISOR_QUIET_ATTACHMENT ? noticeRows.advisorOriginOf(wirecore.at(part.fields, "origin")) : null
+          w.rows.push(quiet != null ? { kind: "advisor", at: turn.at ?? null, origin: quiet, lines: noticeRows.noticeLines(part.text) } : { kind: "notice", level, text: part.text })
           continue
         }
         if (part.kind == "text" && part.meta == true) {
@@ -798,14 +799,7 @@ function noticeRow(notice: Notice): Row {
   if (system != null) {
     return { kind: "system", level: notice.level, text: notice.text, note: system }
   }
-  const advisor = notice.advisor
-  if (advisor == null) {
-    return { kind: "notice", level: notice.level, text: notice.text }
-  }
-  const at = dates.parse(advisor.at) catch {
-    return { kind: "advisor", at: null, origin: advisor, lines: noticeRows.noticeLines(notice.text) }
-  }
-  return { kind: "advisor", at, origin: advisor, lines: noticeRows.noticeLines(notice.text) }
+  return { kind: "notice", level: notice.level, text: notice.text }
 }
 
 function reminderOnly(said: string): bool {

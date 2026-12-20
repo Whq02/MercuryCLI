@@ -348,14 +348,19 @@ function systemEntry(mut chain: Chain, at: int | null, content: string, asWritte
   return entry
 }
 
-function noticeEntry(mut chain: Chain, at: int | null, content: string, level: string): Map<string, json.Value> uses random {
+function noticeEntry(mut chain: Chain, at: int | null, part: dialog.Part, level: string): Map<string, json.Value> uses random {
   let extra: Map<string, json.Value> = new Map()
   extra.set("isMeta", false)
   let entry = annotated(chain, at, mint(), extra)
-  entry.set("content", content)
+  entry.set("content", part.kind == "text" ? part.text : "")
   entry.set("level", level)
   entry.set("type", "system")
-  entry.set("subtype", "informational")
+  if (part.kind == "text" && part.attachment == noticeRows.ADVISOR_QUIET_ATTACHMENT) {
+    entry.set("subtype", noticeRows.ADVISOR_QUIET_ATTACHMENT)
+    entry.set("origin", wirecore.at(part.fields, "origin"))
+  } else {
+    entry.set("subtype", "informational")
+  }
   return entry
 }
 
@@ -405,7 +410,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       if (level != null) {
         said(chain, at, blocks, out, turn.origin, id, row)
         blocks = []
-        out.push(noticeEntry(chain, at, part.text, level))
+        out.push(noticeEntry(chain, at, part, level))
         continue
       }
       const inputs = wirecore.list(part.fields, "queuedInputs")
@@ -824,12 +829,17 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
       continue
     }
     const command = kind == "system" && rowGraph.subtypeOf(row) == "local_command"
-    const level = kind == "system" && rowGraph.subtypeOf(row) == "informational" ? noticeLevel(entryCodec.string(row.get("level"))) : null
+    const quiet = kind == "system" && rowGraph.subtypeOf(row) == noticeRows.ADVISOR_QUIET_ATTACHMENT
+    const level = kind == "system" && (rowGraph.subtypeOf(row) == "informational" || quiet) ? noticeLevel(entryCodec.string(row.get("level"))) : null
     if (kind != "user" && kind != "assistant" && kind != "attachment" && !command && level == null) {
       continue
     }
     let parts: dialog.Part[] = []
-    if (level != null) {
+    if (level != null && quiet) {
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("origin", row.get("origin"))
+      parts.push({ kind: "text", id: "", text: rowGraph.str(row.get("content")), meta: true, virtual: true, level, attachment: noticeRows.ADVISOR_QUIET_ATTACHMENT, fields: entryCodec.value(fields) })
+    } else if (level != null) {
       parts.push({ kind: "text", id: "", text: rowGraph.str(row.get("content")), meta: true, virtual: true, level })
     } else if (kind == "attachment") {
       const said = attachmentText(row)
