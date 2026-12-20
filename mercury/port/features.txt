@@ -17,7 +17,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Send the first prompt · Type a line and press Enter · daemon/runner/runLaunch, screen/chat/useChatSession, engine/loop/agentLoop · Median time from Enter to the first request at the local server on macOS, in ms: 122.9/250.0, five pairs (e0dfe3775).
 - Shift+Right and Shift+Left between the first screen, the session board and the chat · ⇧→ ⇧← · screen/routes · the crash on a stale session is fixed (4433cabd); not seen beside today's since
 - a session whose process is gone · first screen, row reads `parked · ↵ brings it back` · daemon/concourse-workers · equal (02e4b289)
-- Boot Menu, Logins/Keys, Profiles doors · from the first screen · screen/boot-face · equal but data (lane notes)
+- Logins/Keys, Profiles doors · from the first screen · screen/boot-face · equal but data (lane notes)
 
 ## Chat
 
@@ -72,8 +72,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /memory, /mcp, /browse, /sessions, /copy, /title · each typed alone · commands/* · equal (405c0012)
 - /palette · /palette, typing, ↑↓ ↵ esc · commands/palette, screen/widgets/PaletteView, screen/overlays/picker · equal (4f7a03684): the whole roster with skills, today's ranking as you type, the lit row kept while typing; but for skills of apps not in this port
 - /team, /kill, /mouse, /goal · typed with no words · commands/* · equal (405c0012): echo row, the home banner stays, next card shows the command
-- /samples · /samples without MERCURY_SAMPLES · commands/samples · equal (405c0012)
-- the samples list · /samples with MERCURY_SAMPLES=1 · screen/samples · equal with no samples (bbaa17598); not seen with samples in it
+- the samples list · /samples · screen/samples · equal with no samples (bbaa17598); not seen with samples in it
 - /zen · /zen · commands/zen · equal but the header's ◆ and the loopback's effort
 - /seats, /codemode · /seats, /codemode · commands/seats, codemode · equal but the machine's seat reading
 - --chat · `quicksilver --chat` · screen/routes/surfaceRoute, screen/concourse/ConcourseScreen.qk · ⇧← goes home and ⇧→ returns to chat. /concourse shows the live sessions without a New Session row (ff5fa7f05).
@@ -85,7 +84,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /schedule (Saturn: the schedules board, a schedule birth form, x delete, n run-now, p pause) · /schedule · commands/saturn, screen/boot-face/BootSaturnScreen · equal for the board and the form but the live-session count (today's counts its own --chat chat)
 - /update-notes · /update-notes · commands/update-notes · differs: today's bullets show their first line only
 - /submodels · /submodels · commands/submodels · differs: the picker, its keys, the effort strip and the sign-in route as today's; its catalogue rows differ (ours has no agy family, adds deepseek-flash and Amazon Bedrock, and names the key's variable)
-- /caching · /caching, ↑↓ pgup/pgdn ↵ ←→ esc · commands/caching · equal (e1b9b5126): the bottom pane under the ▔ line, the dial turned and its receipt, the page keys scrolling the card at 30 rows
+- /caching · /caching, ↑↓ pgup/pgdn ↵ ←→ esc · commands/caching · equal (e1b9b5126): the bottom pane under the ▔ line, the page keys scrolling the card at 30 rows
 - /clear · /clear after a turn · commands/clear · equal: the transcript and the workbench card empty again, the next request carries only the new prompt; a hosted window's /clear starts a fresh session and /sessions' full history lists the old one as cleared
 - /handoff · /handoff in a chat, before and after a prompt · commands/handoff · equal: the window sends it to the session, which answers in the conversation (nothing asked yet, the note refused or kept), and a kept note starts a fresh session
 - /crewmates · /crewmates in a chat with crewmates, ↑↓ tab esc · screen/widgets/faces/CrewView · equal: the session's crewmates listed by name with model, state, context and tokens, the Board tab ending `project · esc close`; the lanes rail's crew card as today's

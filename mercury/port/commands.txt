@@ -18,7 +18,6 @@ src/commands/agents/index.ts -> not needed: one crewmate kind, so no agent defin
 src/commands/appearance/appearance.tsx -> mercury/commands/appearance/appearanceCommand.qk
 src/commands/appearance/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/audit/index.ts -> mercury/commands/audit/auditCommand.qk
-src/commands/bootmenu/bootmenu.ts -> mercury/commands/bootmenu/bootmenuCommand.qk
 src/commands/bootmenu/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/browse/browse.tsx -> mercury/commands/browse/browseCommand.qk
 src/commands/browse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

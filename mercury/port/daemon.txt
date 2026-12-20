@@ -95,7 +95,6 @@ src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn 
 src/daemon/session-seat/sessionKit.ts -> mercury/daemon/session-seat/sessionKit.qk
 src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; callers name the file that defines each
 src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
-src/daemon/switchboard/spawnSwitches.ts -> mercury/daemon/switchboard/spawnSwitches.qk
 src/daemon/switchboard/launchAuthority.ts -> mercury/daemon/switchboard/launchAuthority.qk
 src/daemon/run/control.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow; applied-ops ledger in control/controlOps.qk; controlServerDeps folded: the control server calls each door itself)
 src/daemon/control/directoryIdentity.ts -> mercury/daemon/control/directoryIdentity.qk
@@ -124,7 +123,6 @@ src/daemon/session-seat/model.ts -> mercury/daemon/session-seat/seatModel.qk
 src/daemon/session-seat/effort.ts -> mercury/daemon/session-seat/seatEffort.qk
 src/daemon/session-seat/kit.ts -> mercury/daemon/session-seat/seatKit.qk
 src/daemon/session-seat/sessionKitOp.ts -> mercury/daemon/session-seat/seatKit.qk and sessionKit.qk (a dial writes kit-dial; resuming a kit writes kit-restamp)
-src/daemon/session-seat/spawnSwitch.ts -> mercury/daemon/session-seat/seatSpawnSwitch.qk
 src/daemon/session-seat/edges.ts -> mercury/daemon/session-seat/seatEdges.qk
 src/daemon/switchboard/bootBirthFacts.ts -> mercury/daemon/switchboard/bootBirthFacts.qk
 src/daemon/switchboard/bornSession.ts -> mercury/daemon/switchboard/bornSession.qk (missing: the settled refusals of the gemini, openrouter and huggingface catalogues; the first prompt holds submissions until its runner lands)
