@@ -222,7 +222,7 @@ function envSet(name: string): bool uses shell {
 }
 
 function nodeCommand(): string uses files, shell {
-  return programs.resolveProgramInPath("node", shell.env("PATH") ?? "", files.system()) ?? "node"
+  return optionalAdapters.carriedPack("node")?.entry ?? ""
 }
 
 function declaredName(frontmatter: Map<string, json.Value>): string | null {
@@ -340,9 +340,10 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     const transport = declaredType != null && declaredType != "" ? declaredType : "stdio"
     if (transport == "stdio") {
       const declaredCommand = extensionRecords.textOr(raw.map, "command")
-      const command = declaredCommand == "${MERCURY_NODE}" ? nodeCommand() : extensionOptions.substituteRootAndData(declaredCommand, root, id)
+      const carried = declaredCommand == "${MERCURY_NODE}"
+      const command = carried ? nodeCommand() : extensionOptions.substituteRootAndData(declaredCommand, root, id)
       const isPath = command.includes("/") || command.includes("\\")
-      if (isPath ? !exists(content, command) : !onPath(command)) {
+      if (carried ? command == "" : isPath ? !exists(content, command) : !onPath(command)) {
         result.defects.push(`server ${key}: ${command} not on PATH`)
         continue
       }
