@@ -69,8 +69,10 @@ function opened(h: int, path: int, reading: bool): int {
   const name = path + layout.TEXT + cut
   const length = load(path + layout.LENGTH) - cut
   store(block + SEEN + 16, -1)
-  if (!single(block, dir, name, length)) {
-    return shut(dir, REFUSED)
+  const found = look(block, dir, name, length)
+  if (found != MISSING) {
+    if (found < 0) return shut(dir, found)
+    if (load(block + SEEN) != FILE || load(block + SEEN + 8) != 1) return shut(dir, REFUSED)
   }
   const owner = rt_winstore.user(h)
   if (owner == 0) {
@@ -460,11 +462,6 @@ function parent(h: int, block: int, path: int, cut: int): int {
   return rooted(h, block, folder)
 }
 
-function single(block: int, dir: int, name: int, length: int): bool {
-  const found = look(block, dir, name, length)
-  return found == MISSING || found == 0 && load(block + SEEN) == FILE && load(block + SEEN + 8) == 1
-}
-
 function again(block: int, dir: int, access: int): int {
   aim(block, dir, 0, 0x40)
   const status = syscall(CREATE, block, access, block + ATTRIBUTES, block + STATUS, 0, 0, 7, 1, 0x21, 0, 0) & 0xffffffff
@@ -679,7 +676,7 @@ function word(status: int): int {
   if (status == 0xc0000033 || status == 0xc0000034 || status == 0xc0000039 || status == 0xc000003a || status == 0xc000003b || status == 0xc0000056 || status == 0xc0000106) {
     return MISSING
   }
-  return status == 0xc0000035 ? -17 : status == 0xc0000043 ? BUSY : REFUSED
+  return status == 0xc0000035 ? -17 : status == 0xc0000043 || status == 0xc0000054 || status == 0xc0000055 ? BUSY : REFUSED
 }
 
 function shut(fd: int, result: int): int {
