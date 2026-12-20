@@ -87,8 +87,7 @@ function same(a: HomeFacts, b: HomeFacts): bool {
 }
 
 function read(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
-  const snapshot = gitSnapshot.gitSnapshot(cwd, false).data.git
-  const git = snapshot == null ? "no git" : snapshot.isClean ? "clean" : "uncommitted"
+  const tree = spawn git.workingTree(cwd, "normal")
   let memory: string | null = MEMORY_OFF
   if (mnemePaths.isMnemeEnabled()) {
     entryKnapsack.memoryAtStartForSession("")
@@ -97,7 +96,10 @@ function read(model: string, cwd: string): HomeFacts uses files, shell, secrets,
   }
   const signpost = gitRoot.findGitRoot(cwd) != null && !instructionFiles.getInstructionFiles().some(file => file.type == "Project" || file.type == "Local")
   const editor = externalEditor.getExternalEditor()
-  return { git, signIn: sessionSignIn.sessionSignInGate(model), memory, signpost, onboarding: projectOnboarding.projectOnboardingHint(cwd), editor: editor == null ? "" : externalEditor.editorDisplayName(editor) }
+  const signIn = sessionSignIn.sessionSignInGate(model)
+  const onboarding = projectOnboarding.projectOnboardingHint(cwd)
+  const snapshot = await tree
+  return { git: snapshot == null ? "no git" : snapshot.isClean ? "clean" : "uncommitted", signIn, memory, signpost, onboarding, editor: editor == null ? "" : externalEditor.editorDisplayName(editor) }
 }
 
 function homeRow(text: string, width: int, command: string, tok: mercuryTokens.Tokens): string {

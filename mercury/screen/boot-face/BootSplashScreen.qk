@@ -62,9 +62,13 @@ function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: bool): string {
 }
 
 function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets {
+  const dir = bootCardFacts.projectDisplayName(cwd)
+  const chosen = engineModel.getUserSpecifiedModelSetting()
+  if (chosen != null) {
+    return { model: engineModel.renderModelChip(engineModel.parseUserSpecifiedModel(chosen)), dir }
+  }
   const decision = computedDefault.computedDefault()
-  const keyless = engineModel.getUserSpecifiedModelSetting() == null && decision.source == "keyless"
-  return { model: keyless ? decision.row : engineModel.renderModelChip(engineModel.getEngineModel()), dir: bootCardFacts.projectDisplayName(cwd) }
+  return { model: decision.source == "keyless" ? decision.row : engineModel.renderModelChip(engineModel.getDefaultEngineModel()), dir }
 }
 
 function compactOf(columns: int, rows: int): bool {
