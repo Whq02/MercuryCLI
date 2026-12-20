@@ -136,13 +136,16 @@ function credentialed(section: UsageSection): bool {
 
 function byRecency(families: providerUsage.ProviderFamilyPresence[], recency: string[]): providerUsage.ProviderFamilyPresence[] {
   const last = recency.length
-  return families.sorted((a, b) => {
+  const present = families.filter(family => family.usage.sourceKind != "none")
+  const absent = families.filter(family => family.usage.sourceKind == "none")
+  const ranked = present.sorted((a, b) => {
     const ra = recency.indexOf(a.id)
     const rb = recency.indexOf(b.id)
     const ka = ra < 0 ? last : ra
     const kb = rb < 0 ? last : rb
     return ka < kb ? -1 : ka > kb ? 1 : 0
   })
+  return [...ranked, ...absent]
 }
 
 function liveSignInRecency(): string[] uses files, shell, secrets {
