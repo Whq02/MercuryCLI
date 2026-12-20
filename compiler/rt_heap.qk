@@ -333,7 +333,7 @@ function drained(h: int, value: int): int {
     const data = load(log + layout.DATA)
     const end = data + load(log + layout.LENGTH) * 8
     for (let at = data; at < end; at += 8) {
-      free(h, load(at))
+      file(h, load(at))
     }
     store(log + layout.LENGTH, 0)
   }
