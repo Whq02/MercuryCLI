@@ -132,7 +132,7 @@ function handleTextPaste(before: useComposerState.Composer, raw: string, rows: i
   const lineCount = promptHistory.getPastedTextRefNumLines(display)
   if (c.input.text == "" && lineCount == 0 && display.length <= imagePaste.PASTE_THRESHOLD && inputModes.getModeFromInput(display) == "bash") {
     const remainder = inputModes.getValueFromInput(display)
-    return { ...c, mode: "bash", help: false, input: { ...c.input, text: remainder, at: remainder.length, goal: -1 } }
+    return { ...c, mode: "bash", input: { ...c.input, text: remainder, at: remainder.length, goal: -1 } }
   }
   const maxLines = min(2, max(1, rows - 10))
   if (display.length > imagePaste.PASTE_THRESHOLD || lineCount + 1 > maxLines) {

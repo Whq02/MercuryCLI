@@ -1,12 +1,20 @@
+const DECK_CHIPS = ["subs N/M caps on/total", "\u{2715}N = killed by a gate", "mcp \u{2264}X risk ceiling", "saturn \u{2014} scheduler pulse", "\u{283f} on", "\u{2824} off", "\u{280b} busy", "\u{25b2} warn", "\u{2715} killed"]
+
 function General(columns: int, facts: useComposerState.Facts): string[] {
+  const room = max(1, columns)
   let rows = [""]
-  for (const line of wrap.lines("Mercury is a coding harness \u{2014} it reads your codebase, edits with your consent, and runs commands, never leaving the terminal.", max(1, columns))) {
+  for (const line of wrap.lines("Mercury is a coding harness \u{2014} it reads your codebase, edits with your consent, and runs commands, never leaving the terminal.", room)) {
     rows.push(line)
   }
   rows.push("")
-  rows.push(style.paint("Shortcuts", { ...style.plain(), bold: true }))
-  for (const line of ComposerHelpMenu.ComposerHelpMenu(max(20, columns - 4), columns, columns, facts.system, false, true, null, !facts.compact, facts.strip, facts.deck, facts.newline)) {
+  for (const line of wrap.lines(itemGap.join(["! shell", "/ commands", "@ files", "? keys", facts.newline, "esc esc clears"]), room)) {
     rows.push(line)
+  }
+  if (facts.deck) {
+    rows.push("")
+    for (const line of wrap.lines(itemGap.join(["deck", ...DECK_CHIPS]), room)) {
+      rows.push(line)
+    }
   }
   rows.push("")
   return rows

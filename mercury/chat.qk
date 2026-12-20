@@ -513,7 +513,7 @@ door function surface(open: composerSurface.Open): bool {
   if (app == null) {
     return false
   }
-  app.state.composer = { ...app.state.composer, surface: open, picker: null, popup: null, modal: null, help: false }
+  app.state.composer = { ...app.state.composer, surface: open, picker: null, popup: null, modal: null }
   return true
 }
 
