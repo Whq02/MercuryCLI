@@ -478,8 +478,22 @@ function fallbackChoices(toolName: string, displayName: string, command: string 
   return choices
 }
 
+function mcpCardName(toolName: string): string | null {
+  const found = toolViewsMcp.mcpNameOf(toolName)
+  if (found == null || found.tool == "authenticate") {
+    return null
+  }
+  let server = found.server
+  for (const client of mcpRoute.rosterOf(focusedConnector.focusedSessionId())) {
+    if (normalization.normalizeNameForMCP(client.name) == found.server) {
+      server = client.name
+    }
+  }
+  return `${server} - ${found.tool}${MCP_SUFFIX}`
+}
+
 function fallbackCard(toolName: string, given: json.Value, description: string, command: string | null): CardFacts uses files, shell {
-  const raw = toolViewsRegistry.userFacingName(toolName, given)
+  const raw = mcpCardName(toolName) ?? toolViewsRegistry.userFacingName(toolName, given)
   const mcp = raw.endsWith(MCP_SUFFIX)
   const displayName = mcp ? raw.slice(0, raw.length - MCP_SUFFIX.length) : raw
   const useMessage = toolViewsRegistry.renderToolUseMessage(toolName, given, true) ?? ""
