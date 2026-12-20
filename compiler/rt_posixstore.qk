@@ -256,13 +256,16 @@ function check(h: int, linux: int, fd: int, kind: int): int {
 
 function ownerless(h: int, linux: int, fd: int): bool {
   const facts = rt_heap.alloc(h, 2168)
-  if (call(linux, 346, 0x2c008a, fd, facts, 0, 0, 0) < 0) {
+  const read = call(linux, 346, 0x2c008a, fd, facts, 0, 0, 0)
+  const flags = load(facts + 64)
+  const kind = load(facts)
+  rt_heap.free(h, facts)
+  if (read < 0) {
     return false
   }
   if (linux == 0) {
-    return (load(facts + 64) & 0x200000) != 0
+    return (flags & 0x200000) != 0
   }
-  const kind = load(facts)
   return kind == 0x6a656a63 || kind == 0x65735546 || kind == 0x1021997 || kind == 0x4d44 || kind == 0x2011bab0
 }
 
@@ -289,11 +292,13 @@ function make(h: int, linux: int, dir: int): int {
   store(sealed, 0x12cc16d)
   store(sealed + 40, 0x20000)
   mkdir(linux, parent + layout.TEXT, sealed)
-  if (linux == 0 && passes(h, parent + layout.TEXT)) {
-    return -1
+  const refused = linux == 0 && passes(h, parent + layout.TEXT)
+  if (!refused) {
+    mkdir(linux, dir + layout.TEXT, sealed)
   }
-  mkdir(linux, dir + layout.TEXT, sealed)
-  return 0
+  rt_heap.free(h, sealed)
+  rt_heap.free(h, parent)
+  return refused ? -1 : 0
 }
 
 function mkdir(linux: int, path: int, sealed: int): int {
@@ -310,15 +315,12 @@ function passes(h: int, path: int): bool {
   const read = syscall(343, fd, area, area + 152, area + 144, 0, 0)
   rt_os.close(fd)
   const size = load(area + 144)
-  if (read < 0 || size > 3116) {
-    return true
+  let found = read < 0 || size > 3116
+  for (let at = area + 196; !found && at < area + 152 + size; at += 24) {
+    found = (load8(at + 16) & 0x60) != 0
   }
-  for (let at = area + 196; at < area + 152 + size; at += 24) {
-    if ((load8(at + 16) & 0x60) != 0) {
-      return true
-    }
-  }
-  return false
+  rt_heap.free(h, area)
+  return found
 }
 
 function replace(h: int, linux: int, folder: int, name: int, value: int): int {
@@ -326,7 +328,7 @@ function replace(h: int, linux: int, folder: int, name: int, value: int): int {
   const temp = rt_text.make(h, size + 18)
   const at = temp + layout.TEXT
   if (rt_os.randomFill(at + size + 2, 8) < 0) {
-    return -2
+    return rt_heap.freed(h, temp, -2)
   }
   const noise = load(at + size + 2)
   store8(at, 46)
@@ -338,7 +340,7 @@ function replace(h: int, linux: int, folder: int, name: int, value: int): int {
   }
   const fd = lock(linux, folder, 1) < 0 ? -2 : open(linux, folder, temp, linux == 0 ? 0x1000b01 : 0xa80c1)
   if (fd < 0) {
-    return -2
+    return rt_heap.freed(h, temp, -2)
   }
   const fresh = check(h, linux, fd, 0x8000)
   const sent = fresh < 0 ? fresh : rt_stream.send(fd, value + layout.TEXT, load(value + layout.LENGTH))
@@ -347,9 +349,9 @@ function replace(h: int, linux: int, folder: int, name: int, value: int): int {
   const moved = synced < 0 || closed < 0 ? -1 : call(linux, 465, rt_safeopen.LINUX_RENAME_AT, folder, at, folder, name + layout.TEXT, 0)
   if (moved < 0) {
     call(linux, 472, 0x230107, folder, at, 0, 0, 0)
-    return fresh == -1 ? -1 : -2
+    return rt_heap.freed(h, temp, fresh == -1 ? -1 : -2)
   }
-  return flush(linux, folder) < 0 ? -2 : 0
+  return rt_heap.freed(h, temp, flush(linux, folder) < 0 ? -2 : 0)
 }
 
 function tidy(h: int, linux: int, folder: int, wait: bool): int {
@@ -369,6 +371,7 @@ function tidy(h: int, linux: int, folder: int, wait: bool): int {
     }
     got = call(linux, 344, 0x3d00d9, folder, area + 16, 4096, area, 0)
   }
+  rt_heap.free(h, area)
   if (swept) {
     flush(linux, folder)
   }
