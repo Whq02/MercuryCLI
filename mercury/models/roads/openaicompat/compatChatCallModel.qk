@@ -215,11 +215,14 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
   if (seen != null && key != null) {
     seen(headers, fault == null ? 200 : fault.status ?? 0, reply.usage.stated ?? "", key.key, compatRoadAccounts.chatCompletionsUrl(target.family), now)
   }
+  const servedOf = lane.servedOf
+  const named = servedOf == null ? null : servedOf(headers)
+  const answered = named == null ? reply : { ...reply, served: named }
   const refault = lane.refault
   if (fault == null || refault == null) {
-    return reply
+    return answered
   }
-  return { ...reply, fault: refault(fault, headers) }
+  return { ...answered, fault: refault(fault, headers) }
 }
 
 function cacheFieldRefused(target: route.Target, sent: dialog.Request, reply: dialog.Reply): bool uses shell, random {
