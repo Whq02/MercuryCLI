@@ -34,6 +34,9 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     } else if (lanes > 0) {
       piece = lower.piece(w.names[n], lanes, lanes)
       made.push(n)
+    } else if (callbackAbi.watchEntry(w.names[n])) {
+      piece = callbackAbi.trampoline(w.names[n], w.names[n] == callbackAbi.WATCH_EVENTS ? 6 : 1)
+      made.push(n)
     } else if (callbackAbi.observer(w.names[n])) {
       piece = lower.piece(w.names[n], 0, 0)
       made.push(n)

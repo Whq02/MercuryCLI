@@ -1922,6 +1922,207 @@ function room(h: int, process: int, ms: int): int {
   return rt_heap.freed(h, cell, (load(cell) >> 48 != 0 ? 1 : 0) | ((load(cell + 8) >> 48 | load(cell + 16) >> 48) != 0 ? 2 : 0))
 }
 
+const STREAM_ROOT = 192
+const STREAM_CF = 1216
+const STREAM_FS = 1224
+const STREAM_BYTES = 1232
+const STREAM_HEAD = 96
+const STREAM_TAIL = 104
+const STREAM_LOST = 112
+const STREAM_SIGNAL = 120
+const STREAM_CONTEXT = 152
+
+function watchRelative(state: int, path: int, size: int): int {
+  const base = load(state + 24)
+  if (size < base || rt_bytes.compare(state + STREAM_ROOT, path, base) != 0) {
+    return -1
+  }
+  if (size == base) {
+    return size
+  }
+  const cut = base == 1 ? 1 : base + 1
+  if (base > 1 && load8(path + base) != 47) {
+    return -1
+  }
+  if (load(state + 8) == 0) {
+    for (let i = cut; i < size; i += 1) {
+      if (load8(path + i) == 47) {
+        return -1
+      }
+    }
+  }
+  return cut
+}
+
+function watchEvents(_stream: int, state: int, count: int, paths: int, flags: int, _ids: int): int {
+  let room = 24
+  for (let i = 0; i < count; i += 1) {
+    room += 2 + rt_bytes.strlen(load(paths + i * 8))
+  }
+  const batch = reserve(room)
+  if (batch == 0) {
+    store(state + STREAM_LOST, 1)
+  } else {
+    let cursor = batch + 24
+    for (let i = 0; i < count; i += 1) {
+      const path = load(paths + i * 8)
+      const size = rt_bytes.strlen(path)
+      const at = flags + i * 4
+      const mask = load8(at) | load8(at + 1) << 8
+      if ((mask & 7) != 0) {
+        store(state + STREAM_LOST, 1)
+      }
+      const cut = watchRelative(state, path, size)
+      if (cut >= 0) {
+        store8(cursor, (mask & 0xb20) != 0 ? 114 : 99)
+        rt_bytes.copy(cursor + 1, path + cut, size - cut + 1)
+        cursor += size - cut + 2
+      }
+    }
+    if (cursor == batch + 24) {
+      unreserve(batch, room)
+      if (load(state + STREAM_LOST) == 0) { return 0 }
+    } else {
+      store(batch, 0)
+      store(batch + 8, room)
+      store(batch + 16, cursor - batch - 24)
+      const tail = load(state + STREAM_TAIL)
+      store(tail == 0 ? state + STREAM_HEAD : tail, batch)
+      store(state + STREAM_TAIL, batch)
+    }
+  }
+  return syscall(363, load(state), state + STREAM_SIGNAL, 1, 0, 0, 0)
+}
+
+function watchTake(message: int): int {
+  const state = load(message)
+  store(message + 8, load(state + STREAM_HEAD))
+  store(message + 16, load(state + STREAM_LOST))
+  store(state + STREAM_HEAD, 0)
+  store(state + STREAM_TAIL, 0)
+  store(state + STREAM_LOST, 0)
+  return 0
+}
+
+function watchBatches(h: int, state: int, deliver: bool): int {
+  const message = rt_heap.alloc(h, 24)
+  store(message, state)
+  rt_native.direct(h, load(state + 64), load(state + 40), message, nativeWatchTake())
+  let batch = load(message + 8)
+  const reset = load(message + 16) != 0
+  rt_heap.free(h, message)
+  let packed = 0
+  if (deliver) {
+    let size = reset ? 2 : 0
+    for (let node = batch; node != 0; node = load(node)) {
+      size += load(node + 16)
+    }
+    packed = rt_text.make(h, size)
+    if (reset) { store(packed + layout.TEXT, 99) }
+  }
+  let cursor = packed + layout.TEXT + (reset ? 2 : 0)
+  while (batch != 0) {
+    const next = load(batch)
+    if (deliver) {
+      const used = load(batch + 16)
+      rt_bytes.copy(cursor, batch + 24, used)
+      cursor += used
+    }
+    unreserve(batch, load(batch + 8))
+    batch = next
+  }
+  return packed
+}
+
+function watchDispose(h: int, state: int) {
+  const stream = load(state + 32)
+  if (stream != 0) {
+    rt_native.direct(h, load(state + 72), stream, 0, 0)
+    rt_native.direct(h, load(state + 80), stream, 0, 0)
+    watchBatches(h, state, false)
+    rt_native.direct(h, load(state + 88), stream, 0, 0)
+  }
+  if (load(state + 40) != 0) {
+    rt_native.direct(h, load(state + 56), load(state + 40), 0, 0)
+  }
+  const unload = symbol(h, -2, literal("dlclose") + layout.TEXT)
+  if (unload != 0) {
+    if (load(state + STREAM_FS) != 0) { rt_native.direct(h, unload, load(state + STREAM_FS), 0, 0) }
+    if (load(state + STREAM_CF) != 0) { rt_native.direct(h, unload, load(state + STREAM_CF), 0, 0) }
+  }
+  rt_heap.free(h, state)
+}
+
+function watchStream(h: int, state: int, root: int): bool {
+  const path = state + STREAM_ROOT
+  if (syscall(92, root, 50, path, 0, 0, 0) != 0) { return false }
+  store(state + 24, rt_bytes.strlen(path))
+  const cf = library(h, literal("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation") + layout.TEXT)
+  const fs = library(h, literal("/System/Library/Frameworks/CoreServices.framework/CoreServices") + layout.TEXT)
+  store(state + STREAM_CF, cf)
+  store(state + STREAM_FS, fs)
+  if (cf == 0 || fs == 0) { return false }
+  const makeString = symbol(h, cf, literal("CFStringCreateWithCString") + layout.TEXT)
+  const makeArray = symbol(h, cf, literal("CFArrayCreate") + layout.TEXT)
+  const release = symbol(h, cf, literal("CFRelease") + layout.TEXT)
+  const create = symbol(h, fs, literal("FSEventStreamCreate") + layout.TEXT)
+  const bind = symbol(h, fs, literal("FSEventStreamSetDispatchQueue") + layout.TEXT)
+  const start = symbol(h, fs, literal("FSEventStreamStart") + layout.TEXT)
+  const makeQueue = symbol(h, -2, literal("dispatch_queue_create") + layout.TEXT)
+  store(state + 56, symbol(h, -2, literal("dispatch_release") + layout.TEXT))
+  store(state + 64, symbol(h, -2, literal("dispatch_sync_f") + layout.TEXT))
+  store(state + 72, symbol(h, fs, literal("FSEventStreamStop") + layout.TEXT))
+  store(state + 80, symbol(h, fs, literal("FSEventStreamInvalidate") + layout.TEXT))
+  store(state + 88, symbol(h, fs, literal("FSEventStreamRelease") + layout.TEXT))
+  if (makeString == 0 || makeArray == 0 || release == 0 || create == 0 || bind == 0 || start == 0 || makeQueue == 0) { return false }
+  for (let at = 56; at <= 88; at += 8) {
+    if (load(state + at) == 0) { return false }
+  }
+  const change = state + STREAM_SIGNAL
+  store(change, 1)
+  store(change + 8, 0xfff6 | 0x21 << 16)
+  if (syscall(363, load(state), change, 1, 0, 0, 0) < 0) { return false }
+  store(change + 8, 0xfff6 | 0x1000000 << 32)
+  const queue = rt_native.direct(h, makeQueue, literal("quicksilver.watch") + layout.TEXT, 0, 0)
+  if (queue == 0) { return false }
+  store(state + 40, queue)
+  const name = rt_native.direct(h, makeString, 0, path, 0x08000100)
+  if (name == 0) { return false }
+  const block = rt_heap.alloc(h, rt_native.STACK)
+  store(block, name)
+  const names = rt_native.direct4(h, makeArray, 0, block, 1, 0)
+  let stream = 0
+  if (names != 0) {
+    store(state + STREAM_CONTEXT + 8, state)
+    store(block, 0)
+    store(block + 8, nativeWatchEvents())
+    store(block + 16, state + STREAM_CONTEXT)
+    store(block + 24, names)
+    store(block + 32, -1)
+    store(block + 40, 18)
+    store(block + 72, 0x3f747ae147ae147b)
+    rt_native.call(create, block)
+    stream = load(block + 152)
+    rt_native.direct(h, release, names, 0, 0)
+  }
+  rt_heap.free(h, block)
+  rt_native.direct(h, release, name, 0, 0)
+  if (stream == 0) { return false }
+  store(state + 32, stream)
+  rt_native.direct(h, bind, stream, queue, 0)
+  return (rt_native.direct(h, start, stream, 0, 0) & 255) != 0
+}
+
+function watchReceive(h: int, state: int, limit: int): int {
+  const event = rt_heap.alloc(h, 48)
+  store(event + 32, limit / 1000)
+  store(event + 40, limit % 1000 * 1000000)
+  const got = syscall(363, load(state), 0, 0, event, 1, event + 32, 0)
+  rt_heap.free(h, event)
+  if (got < 0 && got != -4) { return linux(got) }
+  return got <= 0 ? rt_text.make(h, 0) : watchBatches(h, state, true)
+}
+
 function watchOpen(h: int, path: int, recursive: int): int {
   const cell = rt_heap.alloc(h, 16)
   if (syscall(194, 8, cell, 0, 0, 0, 0) == 0 && load(cell) < 10240) {
@@ -1938,6 +2139,14 @@ function watchOpen(h: int, path: int, recursive: int): int {
     close(root)
     return queue
   }
+  const streamed = rt_heap.alloc(h, STREAM_BYTES)
+  store(streamed, queue)
+  store(streamed + 8, recursive)
+  if (watchStream(h, streamed, root)) {
+    close(root)
+    return streamed
+  }
+  watchDispose(h, streamed)
   const state = rt_heap.alloc(h, 64)
   const room = root + 64
   const table = rt_heap.alloc(h, room * 8)
@@ -2123,6 +2332,7 @@ function watchDrop(h: int, state: int, fd: int) {
 }
 
 function watchRead(h: int, state: int, limit: int): int {
+  if (load(state + 16) == 0) { return watchReceive(h, state, limit) }
   if (load(state + 48) == 0) {
     const events = rt_heap.alloc(h, 2064)
     store(events + 2048, limit / 1000)
@@ -2176,6 +2386,12 @@ function watchWait(state: int): int {
 }
 
 function watchClose(h: int, state: int): int {
+  if (load(state + 16) == 0) {
+    const queue = load(state)
+    watchDispose(h, state)
+    close(queue)
+    return 0
+  }
   const table = load(state + 16)
   for (let fd = 0; fd < load(state + 24); fd += 1) {
     const entry = load(table + fd * 8)
