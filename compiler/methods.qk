@@ -147,7 +147,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (owner == "String" && (name == "fromCharCode" || name == "fromCodePoint")) {
       return character(t, b, s, id, name, "String." + name)
     }
-    if (bindings.meant(t, receiver) >= 0) {
+    if (bindings.fieldUnit(t, receiver, name) >= 0) {
       return 0
     }
     if (space) {

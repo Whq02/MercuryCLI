@@ -329,7 +329,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   const receiver = t.nodes[id].kids[0]
   let name = t.nodes[id].text
-  const file = bindings.home(t, s, receiver) != ""
+  const file = bindings.home(t, s, receiver, t.nodes[id].text) != ""
   if (file && !optional) {
     return bindings.resolve(t, b, s, id)
   }

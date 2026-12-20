@@ -6,7 +6,7 @@ function empty(): schema.Table {
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
   t.roots.push(root)
-  t.shadows.set(String(file) + ":" + t.nodes[root].text, true)
+  t.shadows.set(String(file) + ":" + t.nodes[root].text, t.nodes[root].tag == tag.GLOBAL || t.nodes[root].tag == tag.MEMORY)
   if (t.nodes[root].tag == tag.MEMORY) {
     const had = t.memories.get(t.files[file].name)
     let held: int[] = had == null ? [] : had
@@ -171,9 +171,15 @@ function moduleOf(t: schema.Tree, id: int): string {
   return t.files[syntax.unit(t, t.nodes[id].tok)].name
 }
 
-function home(t: schema.Tree, s: schema.Scope, id: int): string {
-  const file = t.nodes[id].tag == tag.NAME && scopes.local(t, s, ast.key(t, id)) < 0 ? meant(t, id) : -1
+function home(t: schema.Tree, s: schema.Scope, id: int, member: string): string {
+  const file = t.nodes[id].tag == tag.NAME && scopes.local(t, s, ast.key(t, id)) < 0 ? fieldUnit(t, id, member) : -1
   return file < 0 ? "" : t.files[file].name
+}
+
+function fieldUnit(t: schema.Tree, id: int, member: string): int {
+  const file = meant(t, id)
+  if (file >= 0 && t.shadows.get(String(syntax.unit(t, t.nodes[id].tok)) + ":" + t.nodes[id].text) == true && !t.shadows.has(String(file) + ":" + member)) { return -1 }
+  return file
 }
 
 function meant(t: schema.Tree, id: int): int {
