@@ -39,6 +39,9 @@ const CREATE_WIDE_FILE = 54
 const CREATE_DIRECTORY = 55
 const GET_FILE_ATTRIBUTES = 56
 const MOVE_FILE = 58
+const SET_FILE_INFORMATION = 194
+const RENAME_INFO_EX = 22
+const RENAME_TRIES = 6
 const DELETE_FILE = 59
 const FIND_FIRST_FILE = 64
 const FIND_NEXT_FILE = 65
@@ -1944,7 +1947,39 @@ function remove(h: block, path: block): int {
 function rename(h: block, from: block, to: block): int {
   const source = pathName(h, from)
   const target = pathName(h, to)
-  return source == 0 || target == 0 ? -2 : answered(syscall(MOVE_FILE, source, target, 1, 0, 0, 0))
+  if (source == 0 || target == 0) {
+    return -2
+  }
+  let tries = 0
+  let failed = replace(h, source, target)
+  while ((failed == 5 || failed == 32) && tries < RENAME_TRIES) {
+    syscall(SLEEP, 4 << tries, 0, 0, 0, 0, 0)
+    tries += 1
+    failed = replace(h, source, target)
+  }
+  return failed == 0 ? 0 : failed < 0 ? answered(syscall(MOVE_FILE, source, target, 1, 0, 0, 0)) : linux(failed)
+}
+
+function replace(h: block, source: int, target: int): int {
+  const space = syscall(FULL_PATH_NAME, target, 0, 0, 0, 0, 0) & 0xffffffff
+  if (space < 2 || space > 32768) {
+    return -1
+  }
+  const info = rt_heap.scratch(h, space * 2 + 32)
+  store(info, 3)
+  store(info + 8, 0)
+  store(info + 16, space * 2 - 2)
+  if ((syscall(FULL_PATH_NAME, target, space, info + 20, 0, 0, 0) & 0xffffffff) != space - 1) {
+    return -1
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, source, 0x10000, 7, 0, 3, 0x2200000, 0))
+  if (fd < 0) {
+    return -1
+  }
+  const done = syscall(SET_FILE_INFORMATION, fd, RENAME_INFO_EX, info, 20 + space * 2, 0, 0) & 0xffffffff
+  const error = done != 0 ? 0 : syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+  syscall(CLOSE_HANDLE, fd, 0, 0, 0, 0, 0)
+  return error == 1 || error == 50 || error == 87 ? -1 : error
 }
 
 function mkdir(h: block, path: block): int {
