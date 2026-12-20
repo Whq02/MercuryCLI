@@ -143,7 +143,7 @@ door function linuxChanged(event: int, counter: int): int uses shell {
   return 0
 }
 
-door function attach(pid: int, window: int): Watch | null uses files, shell fails system.Missing {
+door function attach(pid: int, window: int): Watch | null uses files, shell, clock fails system.Missing {
   if (nativeHost.onWindows()) {
     const epoch = system.event()
     return watchWindows(pid, window, epoch.callback, epoch.counter)
@@ -169,7 +169,7 @@ door function attach(pid: int, window: int): Watch | null uses files, shell fail
   }
 }
 
-function watching(pid: int): Watch | null uses files, shell {
+function watching(pid: int): Watch | null uses files, shell, clock {
   if (!nativeHost.listening() || pid < 1) {
     return null
   }

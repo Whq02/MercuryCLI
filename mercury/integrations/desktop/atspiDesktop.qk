@@ -21,8 +21,10 @@ door function remember() {
 const DBUS = "libdbus-1.so.3"
 const X11 = "libX11.so.6"
 const NO_APPLICATION = "the application answered no accessibility element (no such process, or it is not responding)"
+const BUS_RECHECK_MS = 1000
 let absentSession = false
 let publicationDisplay = 0
+let busFailedAt = -1
 
 door function busDisplay(): int uses shell fails system.Missing {
   if (publicationDisplay != 0) {
@@ -62,10 +64,7 @@ door function publishedBus(): bool uses shell fails system.Missing {
   return found
 }
 
-door function busAvailable(): bool uses shell fails system.Missing {
-  if ((shell.env("AT_SPI_BUS_ADDRESS") ?? "") != "" || publishedBus()) {
-    return true
-  }
+door function sessionBus(): bool uses shell fails system.Missing {
   if (absentSession && (shell.env("DBUS_SESSION_BUS_ADDRESS") ?? "") == "" && (shell.env("XDG_RUNTIME_DIR") ?? "") == "" && (shell.env("DBUS_STARTER_ADDRESS") ?? "") == "") {
     const name = macDesktop.cString("dbus-launch")
     const program = system.call(winDesktop.fn(GLIB, "g_find_program_in_path"), "p>p", [name])
@@ -95,11 +94,16 @@ door function closeBusDisplay() uses shell fails system.Missing {
   }
 }
 
-door function initialize(): bool uses shell fails system.Missing {
+door function initialize(): bool uses shell, clock fails system.Missing {
   if (started()) {
     return true
   }
-  if (!busAvailable() || system.call(spi("init"), ">i", []) < 0) {
+  const published = (shell.env("AT_SPI_BUS_ADDRESS") ?? "") != "" || publishedBus()
+  if (!published && busFailedAt >= 0 && clock.now() - busFailedAt < BUS_RECHECK_MS) {
+    return false
+  }
+  if (!(published || sessionBus()) || system.call(spi("init"), ">i", []) < 0) {
+    busFailedAt = clock.now()
     return false
   }
   closeBusDisplay()
@@ -136,7 +140,7 @@ door function item(ref: int, index: int): int uses shell fails system.Missing {
   return system.call(spi("accessible_get_child_at_index"), "ppp>p", [ref, index, 0])
 }
 
-door function application(pid: int): int uses shell fails system.Missing {
+door function application(pid: int): int uses shell, clock fails system.Missing {
   if (pid <= 0 || !initialize()) {
     return 0
   }
@@ -158,7 +162,7 @@ door function application(pid: int): int uses shell fails system.Missing {
   return 0
 }
 
-door function attach(pid: int, callback: int, counter: int): int uses shell fails system.Missing {
+door function attach(pid: int, callback: int, counter: int): int uses shell, clock fails system.Missing {
   const app = application(pid)
   if (app == 0) {
     return 0
