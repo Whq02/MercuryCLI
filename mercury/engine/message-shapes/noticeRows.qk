@@ -1,6 +1,6 @@
 const ROW_SECOND_CLOCK_GAP_MS = 60000
 
-type TaskNotice = { plate: string, outcome: string, status: string, lines: string[], count: int, last: string, detail: string, folded: bool }
+type TaskNotice = { plate: string, outcome: string, status: string, lines: string[], count: int, last: string, detail: string, fold: string[], folded: bool }
 
 function noticeLines(text: string): string[] {
   let lines: string[] = []
@@ -39,7 +39,7 @@ function crewmateSummary(description: string, status: string, said: string): str
 
 function summaryNoticeBlock(status: string, summary: string): TaskNotice {
   const lines = noticeLines(summary)
-  return { plate: summary.split("\n")[0], outcome: "", status, lines, count: lines.length, last: "", detail: "", folded: false }
+  return { plate: summary.split("\n")[0], outcome: "", status, lines, count: lines.length, last: "", detail: "", fold: [], folded: false }
 }
 
 function partialKept(status: string, result: string): string[] {
@@ -49,7 +49,7 @@ function partialKept(status: string, result: string): string[] {
 function taskNoticeBlock(description: string, status: string, result: string, details: string = ""): TaskNotice {
   const lines = noticeLines(result != "" ? result : details)
   const kept = partialKept(status, result)
-  return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: kept.concat(lines), count: kept.length + lines.length, last: "", detail: "", folded: false }
+  return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: kept.concat(lines), count: kept.length + lines.length, last: "", detail: "", fold: [], folded: false }
 }
 
 function tagged(text: string, name: string): string {
@@ -89,10 +89,11 @@ function taskNoticeBlocks(text: string): TaskNotice[] {
       continue
     }
     const lines = partialKept(status, result).concat(noticeLines(result != "" ? result : details.join("\n")))
+    const shell = summary.startsWith("Background command ")
     found.push({
       plate: named < 0 ? summary.split("\n")[0] : `[Background] ${summary.slice(head.length, named)}`,
       outcome: named < 0 ? "" : status == "completed" ? "done" : status == "killed" ? "stopped" : status != "" ? status : said,
-      status, lines, count: named >= 0 && result == "" ? -1 : lines.length, last: "", detail: named < 0 ? "" : summary.slice("Background command ".length).trim(), folded: false
+      status, lines, count: named >= 0 && result == "" ? -1 : lines.length, last: "", detail: shell ? summary.slice("Background command ".length).trim() : "", fold: shell ? noticeLines(result != "" ? result : summary) : [], folded: false
     })
   }
   return found
@@ -220,7 +221,7 @@ function monitorHead(rest: string): MonitorHead | null {
   const name = unquote(regex.group(open, rest, 2) ?? "")
   const lines = noticeLines(rest.slice(open.end, close))
   const given = regex.group(open, rest, 3) ?? ""
-    const block: TaskNotice = { plate: name == "" ? `[${MONITOR_PLATE_NAME}]` : `[${MONITOR_PLATE_NAME}] ${name}`, outcome: "", status: "", lines, count: given == "" ? lines.length : int(given), last: given == "" ? "" : unquote(regex.group(open, rest, 4) ?? "").split("\r").join(" ").split("\n").join(" "), detail: "", folded: false }
+    const block: TaskNotice = { plate: name == "" ? `[${MONITOR_PLATE_NAME}]` : `[${MONITOR_PLATE_NAME}] ${name}`, outcome: "", status: "", lines, count: given == "" ? lines.length : int(given), last: given == "" ? "" : unquote(regex.group(open, rest, 4) ?? "").split("\r").join(" ").split("\n").join(" "), detail: "", fold: [], folded: false }
   return { block, end: close + MONITOR_CLOSE.length }
 }
 
@@ -251,7 +252,7 @@ function monitorNoticeBlocks(text: string): TaskNotice[] {
 }
 
 function plainNotice(lines: string[]): TaskNotice {
-  return { plate: PLAIN_NOTICE_WORD, outcome: "", status: "", lines, count: lines.length, last: "", detail: "", folded: false }
+  return { plate: PLAIN_NOTICE_WORD, outcome: "", status: "", lines, count: lines.length, last: "", detail: "", fold: [], folded: false }
 }
 
 function wrappedNoticeBlocks(text: string): TaskNotice[] | null {
@@ -326,9 +327,9 @@ function foldedBlock(run: TaskNotice[], queued: bool): TaskNotice {
   const status = run.some(n => n.status == "failed") ? "failed" : run.some(n => n.status == "killed") ? "killed" : "completed"
   let lines: string[] = []
   for (const notice of run) {
-    lines = lines.concat(notice.count < 0 ? [`Background command ${notice.detail}`] : notice.lines)
+    lines = lines.concat(notice.fold)
   }
-  return { plate: foldedSummary(run, queued), outcome: "", status, lines, count: lines.length, last: "", detail: "", folded: true }
+  return { plate: foldedSummary(run, queued), outcome: "", status, lines, count: lines.length, last: "", detail: "", fold: [], folded: true }
 }
 
 function isShellNotice(block: TaskNotice): bool {
