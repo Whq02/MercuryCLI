@@ -1,6 +1,6 @@
 type HopOutcome = { ok: bool, title: string, reason: string }
 
-type ResumeOptions = { title: string | null, permissionMode: string | null, model: string | null, effort: string | null, restart: bool }
+type ResumeOptions = { title: string | null, permissionMode: string | null, model: string | null, effort: string | null, restart: bool, retried?: bool }
 
 const TRANSCRIPT_CWD = regex.compile("\"cwd\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", "")
 
@@ -139,6 +139,84 @@ function parkedStill(sessionId: string): bool uses files, shell {
   return concourseStore.readSessionWorkers().values().some(r => r.sessionId == sessionId && r.endedAt == null && r.parkedAt != null)
 }
 
+function liveResume(sessionId: string, path: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  const hop = hopIntoBoardSession(sessionId)
+  if (hop.ok) launchAfterHop(sessionId, path, opts)
+  return hop
+}
+
+door function launchAfterHop(sessionId: string, path: string | null, opts: ResumeOptions) uses files, shell, network, clock, random, screen, secrets {
+  const model = bootBirthFacts.resumeModelOf(opts.model, opts.restart)
+  const effort = bootBirthFacts.resumeEffortOf(opts.effort, opts.restart)
+  if (model != null || effort != null) {
+    jobs.kept(spawn applyLaunch(sessionId, path, opts, model, effort))
+  }
+}
+
+function applyLaunch(id: string, path: string | null, opts: ResumeOptions, model: string | null, effort: string | null): int uses files, shell, network, clock, random, screen, secrets {
+  const at = clock.now()
+  const facts = daemonConnector.modelFacts(id)
+  let lost = false
+  if (model != null && model != facts.effective) {
+    const change = dials.setModel(id, model, null, null, at)
+    lost = change.state == "refused" && controlSocket.daemonLastUnreachableAt() >= at
+    if (!lost) dialReceipt(id, "--model " + engineModel.renderModelName(model), engineModel.renderModelName(facts.effective), change)
+  }
+  if (!lost && effort != null && effort != facts.effort) {
+    const change = dials.setEffort(id, effort, clock.now())
+    lost = change.state == "refused" && controlSocket.daemonLastUnreachableAt() >= at
+    if (!lost) dialReceipt(id, "--effort " + effort, facts.effort ?? (change.state == "refused" ? "its own effort" : "own effort"), change)
+  }
+  if (lost && opts.retried != true && focusedConnector.focusedSessionId() == id) {
+    resumeIsDue({ sessionId: id, transcriptPath: path, opts: { ...opts, retried: true } })
+  }
+  return 0
+}
+
+function dialReceipt(id: string, choice: string, prior: string, receipt: connectorTypes.ModelSwitchReceiptV1) uses clock, screen {
+  if (receipt.state == "no-op" || focusedConnector.focusedSessionId() != id) return
+  const text = receipt.state == "refused"
+    ? `${choice} was refused, the session keeps ${prior}: ${receipt.detail}`
+    : `${choice} wins over the session's ${prior}${receipt.state == "queued" ? " when this turn settles" : ""}`
+  seatReceipts.mintImmediateReceipt(text, "info", null)
+}
+
+function verdictRank(state: string): int {
+  if (state == "signed-out" || state == "unreachable") return 4
+  if (state == "expired") return 3
+  if (state == "rate-limited") return 2
+  if (state == "expiring") return 1
+  return 0
+}
+
+function scheduleWarning(state: string): string {
+  if (state == "signed-out") return "signed out \u{2014} /logins connects an account, or due fires hold"
+  if (state == "unreachable") return "no local server answering \u{2014} start it (or set MERCURY_LOCAL_BASE_URL), or due fires hold"
+  if (state == "expired") return "sign-in expired \u{2014} re-login now (/logins) or due fires hold"
+  if (state == "rate-limited") return "rate-limited \u{2014} due fires hold until the window ends"
+  return "the sign-in's known expiry lands before the next fire \u{2014} re-login by then or it fires held"
+}
+
+function warnSchedules(sessionId: string, schedules: saturn.SaturnScheduleV1[]): int uses files, shell, secrets, clock, screen {
+  let worst = "ready"
+  const now = clock.now()
+  for (const schedule of schedules) {
+    if (schedule.paused == true) continue
+    const verdict = saturnAccount.preflight(schedule.account, saturn.saturnNextFireMs(schedule.when, now))
+    if (verdictRank(verdict.state) > verdictRank(worst)) worst = verdict.state
+  }
+  if (worst != "ready") {
+    const count = schedules.length
+    const content = `${count} schedule${count == 1 ? "" : "s"} retained \u{2014} ${scheduleWarning(worst)}`
+    daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content, level: "warning", previous: "", applied: "", atMs: now })
+  }
+  return 0
+}
+
+door function checkSchedules(sessionId: string, schedules: saturn.SaturnScheduleV1[]) uses files, shell, secrets, clock, screen {
+  jobs.kept(spawn warnSchedules(sessionId, schedules))
+}
+
 function admitResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
   const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   const workspaceDir = standing?.workspaceId ?? workspaceOfTranscript(transcriptPath)
@@ -172,6 +250,9 @@ function admitResumedSession(sessionId: string, transcriptPath: string | null, o
   }
   if (hop.ok) {
     armResumeRecap(sessionId, clock.now())
+    if (liveHop) launchAfterHop(sessionId, transcriptPath, opts)
+    const schedules = standing?.schedules ?? []
+    if (schedules.length > 0) checkSchedules(sessionId, schedules)
   }
   return hop
 }
@@ -274,7 +355,7 @@ function focusResumedSession(sessionId: string, transcriptPath: string | null, o
     return { ok: false, title: "", reason: "no live session record owns this id" }
   }
   if (heldLiveUnderDaemon(sessionId)) {
-    return hopIntoBoardSession(sessionId)
+    return liveResume(sessionId, transcriptPath, opts)
   }
   return resumedLanding(sessionId, transcriptPath, opts)
 }
@@ -298,7 +379,7 @@ function openResumedSession(sessionId: string, transcriptPath: string | null, op
     return { ok: false, title: "", reason: "no live session record owns this id" }
   }
   if (heldLiveUnderDaemon(sessionId)) {
-    return hopIntoBoardSession(sessionId)
+    return liveResume(sessionId, transcriptPath, opts)
   }
   const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   if (standing == null) {
