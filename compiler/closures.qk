@@ -2,6 +2,8 @@ const ARROW = "=>"
 const INVOKE = "invoke"
 const MAYBE = "?."
 const CELL = "&"
+const LENT = -2
+const HELD = -3
 
 function shared(t: schema.Tree, decl: int): bool {
   const kind = t.nodes[decl].tag
@@ -9,6 +11,18 @@ function shared(t: schema.Tree, decl: int): bool {
     return true
   }
   return t.shared.size > 0 && (kind == tag.MUT_PARAM || kind == tag.FOR_OF) && t.shared.has(t.nodes[origin(t, decl)].tok)
+}
+
+function placed(t: schema.Tree, decl: int): bool {
+  const at = t.cells.get(decl)
+  return at != null && at != LENT
+}
+
+function counted(t: schema.Tree, decl: int): bool {
+  if (!shared(t, decl)) {
+    return false
+  }
+  return t.nodes[decl].tag == tag.MUT_PARAM ? t.cells.get(decl) == HELD : !t.cells.has(decl)
 }
 
 function origin(t: schema.Tree, decl: int): int {
@@ -26,18 +40,25 @@ function shares(t: schema.Tree, decl: int): bool {
 
 function wrote(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
   const from = origin(t, decl)
-  t.written.set(from, true)
+  t.writes += 1
+  t.written.set(from, t.writes)
   if (t.caught.has(from)) {
     share(t, b, from, site)
   }
 }
 
-function caught(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
+function caught(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, decl: int, site: int) {
   const from = origin(t, decl)
   t.caught.set(from, true)
-  if (t.written.has(from) || t.nodes[from].tag == tag.MUT_PARAM) {
+  if (t.nodes[from].tag == tag.MUT_PARAM || t.written.has(from) && !(from == decl && settled(t, s, decl))) {
     share(t, b, from, site)
   }
+}
+
+function settled(t: schema.Tree, s: schema.Scope, decl: int): bool {
+  const kind = t.nodes[decl].tag
+  const last = t.written.get(decl)
+  return (kind == tag.LET_DECL || kind == tag.CONST_DECL) && last != null && last <= s.settled && !captured(t, s.fn, decl) && !(t.changed.size > 0 && t.changed.has(t.nodes[decl].tok))
 }
 
 function share(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
@@ -302,6 +323,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   forget(t, inner)
   inner.fn = id
   inner.loops = 0
+  inner.rounds = 0
   inner.switches = 0
   t.nodes[id].ty = ty
   ast.locate(t, id, base)
@@ -325,12 +347,13 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
     }
     later = later || (t.nodes[params[i]].m & 16) != 0
   }
+  const kept = t.nodes[id].target == "" && (t.orders.length == 0 || t.orders[t.orders.length - 1] != id)
   for (const each of captures(t, b, id)) {
-    if (!shared(t, each)) {
+    if (!shared(t, each) && (!kept || (t.nodes[each].m & 15) == builtin.FOUND)) {
       ast.convert(t, each, 0)
     }
-    if (t.nodes[id].target == "" && (t.orders.length == 0 || t.orders[t.orders.length - 1] != id)) {
-      caught(t, b, each, id)
+    if (kept) {
+      caught(t, b, s, each, id)
     }
   }
 }
@@ -421,6 +444,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
           ilist.read(p)
         }
         holds.lent(p, t.nodes[decl].ty)
+      } else if (counted(t, decl)) {
+        copies.apply(p, "-", layout.FIELDS)
+        ilist.call(p, holds.GAIN, 1)
       }
     }
     ilist.put(p)
@@ -433,8 +459,23 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
+function open(t: schema.Tree, mut p: schema.Piece, decl: int) {
+  ilist.heap(p)
+  if (t.cells.get(decl) == LENT) {
+    ilist.number(p, 8)
+    ilist.call(p, "rt_heap.alloc", 2)
+    return
+  }
+  ilist.shape(p, typekey.heap(t.nodes[decl].ty) ? layout.CELL_KEY : layout.WORD_KEY)
+  ilist.call(p, "rt_record.make", 2)
+  const anchor = ilist.temp(p)
+  holds.store(p, anchor)
+  ilist.load(p, anchor)
+  copies.apply(p, "+", layout.FIELDS)
+}
+
 function cell(t: schema.Tree, mut p: schema.Piece, id: int) {
-  if (t.cells.has(id)) {
+  if (placed(t, id)) {
     const box = ilist.temp(p)
     emitwrite.bind(t, p, t.nodes[id].kids[1], box, t.nodes[id].ty)
     ilist.address(p, box)
@@ -445,9 +486,7 @@ function cell(t: schema.Tree, mut p: schema.Piece, id: int) {
   if (heap) {
     holds.keep(t, p, t.nodes[id].kids[1])
   }
-  ilist.heap(p)
-  ilist.number(p, 8)
-  ilist.call(p, "rt_heap.alloc", 2)
+  open(t, p, id)
   ilist.dup(p)
   ilist.save(p, ast.home(t, id))
   ilist.swap(p)
@@ -459,11 +498,12 @@ function cell(t: schema.Tree, mut p: schema.Piece, id: int) {
 }
 
 function wrap(t: schema.Tree, mut p: schema.Piece, param: int) {
-  ilist.heap(p)
-  ilist.number(p, 8)
-  ilist.call(p, "rt_heap.alloc", 2)
+  open(t, p, param)
   ilist.dup(p)
   ilist.load(p, ast.home(t, param))
+  if (counted(t, param)) {
+    holds.lent(p, t.nodes[param].ty)
+  }
   ilist.put(p)
   ilist.save(p, ast.home(t, param))
 }
@@ -478,12 +518,10 @@ function renew(t: schema.Tree, mut p: schema.Piece, id: int) {
       renew(t, p, item)
     }
   }
-  if ((kind != tag.LET_DECL && kind != tag.CONST_DECL) || !shared(t, id) || t.cells.has(id)) {
+  if ((kind != tag.LET_DECL && kind != tag.CONST_DECL) || !shared(t, id) || placed(t, id)) {
     return
   }
-  ilist.heap(p)
-  ilist.number(p, 8)
-  ilist.call(p, "rt_heap.alloc", 2)
+  open(t, p, id)
   ilist.dup(p)
   ilist.load(p, ast.home(t, id))
   ilist.read(p)
@@ -546,12 +584,14 @@ function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mu
       for (const decl of held) {
         const field = !shared(t, decl) || t.cells.get(decl) == id
         keys.push(field ? keys.length : typekey.heap(t.nodes[decl].ty) ? layout.CELL_KEY : layout.WORD_KEY)
-        heap.push(field && typekey.heap(t.nodes[decl].ty))
+        heap.push(field ? typekey.heap(t.nodes[decl].ty) : counted(t, decl))
       }
       shapes.push({ id: id, keys: keys, heap: heap })
       functions.push(entry(t, b, id, held))
     }
   }
+  shapes.push({ id: layout.CELL_KEY, keys: [layout.CELL_KEY], heap: [true] })
+  shapes.push({ id: layout.WORD_KEY, keys: [layout.WORD_KEY], heap: [false] })
 }
 
 function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Piece {
@@ -577,6 +617,9 @@ function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Pi
       copies.apply(p, "+", offset)
     } else {
       emitexpr.raw(p, offset)
+      if (counted(t, held[i])) {
+        copies.apply(p, "+", layout.FIELDS)
+      }
     }
     if (t.nodes[held[i]].tag == tag.MUT_PARAM && !shared(t, held[i])) {
       const cell = ilist.temp(p)

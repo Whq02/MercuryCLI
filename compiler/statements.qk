@@ -138,6 +138,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (id == -1 || b.error != "") {
     return 1
   }
+  scopes.step(t, s)
   switch (t.nodes[id].tag) {
     case tag.BLOCK:
       const top = s.top
@@ -154,6 +155,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         const held = s.top
         if (b.error == "" && (t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL)) {
           t.nodes[item].ref = id
+          scopes.step(t, s)
           const given = t.nodes[item].text.startsWith(`[${stmtparse.FINALLY} `) ? t.nodes[s.fn].ty : consumer(t, b, s, items, i)
           declare(t, b, s, item, given)
           if (clean && b.error != "") {
@@ -188,8 +190,10 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         vows.roused(t, id)
       }
       const condition = t.nodes[id].kids[0]
+      s.rounds += 1
       expressions.test(t, b, s, condition)
       const loop = repeat(t, b, s, condition, t.nodes[id].kids[1])
+      s.rounds -= 1
       if (t.heeding && (loop & 2) == 0) {
         vows.learned(t, s, condition, false)
       }
@@ -201,6 +205,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       }
       const top = s.top
       const narrow = s.narrow
+      s.rounds += 1
       walk(t, b, s, t.nodes[id].kids[0])
       const condition = t.nodes[id].kids[1]
       if (condition != -1) { expressions.test(t, b, s, condition) }
@@ -208,6 +213,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       const loop = repeat(t, b, s, condition, t.nodes[id].kids[3])
       const split = b.needed.length
       walk(t, b, s, t.nodes[id].kids[2])
+      s.rounds -= 1
       needs.order(b, start, split)
       s.top = top
       s.narrow = narrow
@@ -237,6 +243,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       const top = s.top
       const narrow = s.narrow
       s.loops += 1
+      s.rounds += 1
       scopes.bind(t, b, s, id, items[0])
       if (second >= 0) {
         scopes.bind(t, b, s, second, items[1])
@@ -247,6 +254,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         copied.check(t, b, id, second)
       }
       s.loops -= 1
+      s.rounds -= 1
       s.top = top
       s.narrow = narrow
     case tag.SWITCH_STMT:
