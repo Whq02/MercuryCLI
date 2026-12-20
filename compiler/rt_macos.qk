@@ -2026,6 +2026,7 @@ const STREAM_ROOT = 192
 const STREAM_CF = 1216
 const STREAM_FS = 1224
 const STREAM_BYTES = 1232
+const WATCH_FEW = 130
 const STREAM_HEAD = 96
 const STREAM_TAIL = 104
 const STREAM_LOST = 112
@@ -2221,6 +2222,27 @@ function watchReceive(h: int, state: int, limit: int): int {
   return got <= 0 ? rt_text.make(h, 0) : watchBatches(h, state, true)
 }
 
+function watchFew(root: int): bool {
+  const here = stackBytes(8208)
+  store(here, 46)
+  const reader = lift(syscall(463, root, here, 0x1100000, 0, 0, 0))
+  if (reader < 0) {
+    return false
+  }
+  let count = 0
+  let got = syscall(344, reader, here, 8192, here + 8192, 0, 0)
+  while (got > 0 && count <= WATCH_FEW) {
+    let at = 0
+    while (at < got) {
+      count += 1
+      at += load(here + at + 16) & 0xffff
+    }
+    got = syscall(344, reader, here, 8192, here + 8192, 0, 0)
+  }
+  close(reader)
+  return got >= 0 && count <= WATCH_FEW
+}
+
 function watchOpen(h: int, path: int, recursive: int): int {
   const cell = stackBytes(16)
   if (syscall(194, 8, cell, 0, 0, 0, 0) == 0 && load(cell) < 10240) {
@@ -2239,7 +2261,7 @@ function watchOpen(h: int, path: int, recursive: int): int {
   const streamed = rt_heap.alloc(h, STREAM_BYTES)
   store(streamed, queue)
   store(streamed + 8, recursive == rt_fileops.ENTRY_WATCH ? 0 : recursive)
-  if (watchStream(h, streamed, root)) {
+  if ((recursive != 0 || !watchFew(root)) && watchStream(h, streamed, root)) {
     close(root)
     return streamed
   }
