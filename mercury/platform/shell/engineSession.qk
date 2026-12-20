@@ -3,6 +3,7 @@ type ShellEngineResolution = { engine: "brush", binaryPath: string, version: str
 const ENGINE_FLAGS = ["--norc", "--noprofile", "--no-config", "--disable-color"]
 
 const ENGINE_SESSION_CEILING_DEFAULT = 8
+const MAX_SAFE_CEILING = 9007199254740991
 
 const DIGITS = regex.compile("^\\d+$", "")
 
@@ -12,7 +13,7 @@ function pinnedEngineSessionCeiling(): int | null uses shell {
     return null
   }
   const value = parseInt(text, 10)
-  return value != null && value >= 1 ? value : null
+  return value != null && value >= 1 && value <= MAX_SAFE_CEILING ? value : null
 }
 
 function resolveEngineSessionCeiling(setting: int | null): int uses shell {
@@ -20,7 +21,7 @@ function resolveEngineSessionCeiling(setting: int | null): int uses shell {
   if (pinned != null) {
     return pinned
   }
-  if (setting != null && setting >= 1) {
+  if (setting != null && setting >= 1 && setting <= MAX_SAFE_CEILING) {
     return setting
   }
   return ENGINE_SESSION_CEILING_DEFAULT
@@ -240,7 +241,7 @@ function admitCrewmateSession(task: shellTaskState.LocalShellTaskState, ceiling:
       return `no shell engine session was free within ${textFormat.formatTimeLimit(task.timeout)}: ${liveCrewmateSessions()} of ${share} crewmate sessions stayed in use (the ceiling is ${ceiling}, ${CEILING_WORDS}); the command did not run`
     }
     sleepUntilChange(task.id, task.timeout > 0 ? min(left, 100) : 100)
-    if (admit(task.seat, ceiling)) { return "" }
+    if (stopReason(task) == "" && admit(task.seat, ceiling)) { return "" }
   }
   return "Command was aborted before execution"
 }
@@ -320,7 +321,7 @@ function starting(record: shellRecord.ShellRecord): startingEnvironment.Starting
 function wasLost(mut live: Live): bool uses shell {
   if (live.handle < 0) { return true }
   try {
-    const seen = shell.read(live.handle, 1)
+    const seen = shell.read(live.handle, 0)
     live.tail += seen.stdout + seen.stderr
     return seen.code != -1
   } catch (e: shell.Closed) {
@@ -350,6 +351,7 @@ function drainOneFrame(task: shellTaskState.LocalShellTaskState, mut live: Live)
 
 function start(task: shellTaskState.LocalShellTaskState, options: Options): Live | null uses files, shell, clock, random, secrets {
   const seed = seeds(options.record)
+  if (stopReason(task) != "") { return null }
   const binary = options.record.path
   const env = starting(options.record).env
   const confined = task.confined
@@ -391,6 +393,11 @@ function exchange(task: shellTaskState.LocalShellTaskState, options: Options, mu
   const command = encodeFrame(payload(options, task.command))
   const marker = "\u{1}" + live.nonce + " "
   shellTaskState.running(id, shell.pid(live.handle))
+  const beforeWrite = stopReason(task)
+  if (beforeWrite != "") {
+    put(task.seat, live)
+    return interrupted(beforeWrite)
+  }
   const begin = clock.now()
   try {
     shell.write(live.handle, command)
@@ -435,6 +442,8 @@ function exchange(task: shellTaskState.LocalShellTaskState, options: Options, mu
 function execute(task: shellTaskState.LocalShellTaskState, options: Options): Reply uses files, shell, clock, random, secrets {
   const owner = task.seat
   const parse = parseCheck(options.record.path, task.command, true)
+  const afterParse = stopReason(task)
+  if (afterParse != "") { return interrupted(afterParse) }
   if (parse != "") { return { code: 2, stopped: "", note: parse } }
   const admission = admitCrewmateSession(task, options.ceiling)
   if (admission != "") { return { code: 1, stopped: "", note: admission } }

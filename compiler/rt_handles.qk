@@ -94,7 +94,11 @@ function resume(h: int, token: int): int {
     for (let i = load(table + layout.LENGTH) - 1; i >= 0; i -= 1) {
       const native = load(data + i * 8)
       if (native < 0 && (native & 7) == 0 && load(40 - native) == token) {
-        store(data + i * 8, CLOSED)
+        if (i + 1 == load(table + layout.LENGTH)) {
+          rt_list.pop(h, table, 0)
+        } else {
+          store(data + i * 8, CLOSED)
+        }
         return open(h, native)
       }
     }
