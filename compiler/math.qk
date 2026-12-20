@@ -441,7 +441,7 @@ function kernelCos(x: float, y: float): float {
   return 1.0 - qx - (hz - (z * r - x * y))
 }
 
-function wide(x: float, part: int): float {
+function wide(x: float, mut y: float, mut tail: float): int {
   const bits = float.bits(x)
   const power = ((bits >> 52) & 0x7ff) - 1075
   const ix = (bits & 0xfffffffffffff) | 0x10000000000000
@@ -486,11 +486,11 @@ function wide(x: float, part: int): float {
   }
   const whole = zeros == 0 ? a : (a << zeros) | ((b >> (64 - zeros)) & ((1 << zeros) - 1))
   const z = a == 0 ? 0.0 : float.of(((whole >> 11) & 0xfffffffffffff) | ((1022 - zeros - skipped) << 52))
-  if (part == 0) {
-    return 0.0 + (octant >> 1)
-  }
-  const turned = z * (part == 1 ? float.of(0x3fe921fb54442d18) : float.of(0x3c81a62633145c07))
-  return odd ? 0.0 - turned : turned
+  const head = z * float.of(0x3fe921fb54442d18)
+  const low = z * float.of(0x3c81a62633145c07)
+  y = odd ? 0.0 - head : head
+  tail = odd ? 0.0 - low : low
+  return octant >> 1
 }
 
 function turned(x: float, which: int): float {
@@ -504,9 +504,7 @@ function turned(x: float, which: int): float {
   if (ix > 0x3fe921fb) {
     const t = magnitude(x)
     if (ix > 0x413921fb) {
-      n = Math.trunc(wide(t, 0))
-      y = wide(t, 1)
-      tail = wide(t, 2)
+      n = wide(t, y, tail)
     } else {
       n = Math.trunc(t * float.of(0x3fe45f306dc9c883) + 0.5)
       let r = t - n * float.of(0x3ff921fb54400000)
