@@ -50,7 +50,7 @@ function composeResultText(output: Outcome, modelNotes?: string[], errorText?: s
   return parts.length == 0 ? modelNotes == null ? evalResultWords.EMPTY.today : evalResultWords.EMPTY.text : parts.join("\n")
 }
 
-function cellResult(id: string, output: Outcome, model: string, modelNotes: string[], errorText?: string): dialog.Part uses files {
+function cellResult(id: string, output: Outcome, model: string, modelNotes: string[], errorText?: string): dialog.Part uses files, shell {
   const shot = output.screenshot
   if (shot == null || !factsCapabilities.modelReceivesImageBlocks(model)) {
     return result(id, output, null, modelNotes, errorText)
