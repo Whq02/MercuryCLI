@@ -19,7 +19,6 @@ function part(input: Input, span: Span): Part {
   a.checked = input.checked
   a.counts = input.counts
   if (input.workers) { assembly.named(a, parallel.START) }
-  places.reserve(a)
   let specs: string[] = []
   let stubs: int[] = []
   for (let i = span.first; i < span.end; i += 1) {
@@ -94,8 +93,6 @@ function join(mut a: schema.Code, block: schema.Code) {
   for (const shape of block.shapes.keys()) {
     ids[block.shapes[shape]] = assembly.shape(a, shape)
   }
-  const fault = places.key()
-  ids[block.pool[fault]] = a.pool[fault]
   for (let i = 0; i < block.texts.length; i += 1) {
     ids[block.pooled[i]] = assembly.literal(a, block.texts[i])
   }

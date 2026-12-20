@@ -22,7 +22,6 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   entry(a, program, target)
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let codes: int[] = []
-  places.reserve(a)
   let specs: string[] = []
   assemblyBatch.emit(a, program, target, specs, codes)
   arm64fast.stubs(a, codes)
@@ -1454,7 +1453,7 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     const away = assembly.fresh(a, 1)
     word(a, 0xf940040a)
     word(a, 0xf9400000 | 33 << 10 | 10 << 5 | 1)
-    locate(a, assembly.literal(a, "@places"), 11)
+    locate(a, assembly.named(a, places.key()), 11)
     word(a, 0xf9400000 | (layout.LENGTH >> 3) << 10 | 11 << 5 | 12)
     word(a, 0xf100419f)
     fixup(a, assembly.BRANCH19, away, 0x54000003)
