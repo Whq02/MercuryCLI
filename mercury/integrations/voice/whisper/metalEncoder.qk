@@ -1,8 +1,11 @@
 type Program = { file: int, graph: int, queue: int, input: int, targets: int, outputs: int[] }
 
+type Landing = { buffer: int, offset: int, results: int }
+
 const HALF = 0x10000010
 
 let compiled: Program | null = null
+let landing: Landing | null = null
 
 door function affine(m: tensor.Model, g: int, x: int, key: string): int uses files, shell fails tensor.ModelFault {
   const w = m.tensors.get(key + ".weight")
@@ -114,6 +117,55 @@ door function release() uses shell {
   const p = compiled
   if (p != null) { discard(p) }
   compiled = null
+  drop()
+}
+
+door function drop() uses shell {
+  const old = landing
+  if (old != null) { graphMac.release(old.results) }
+  landing = null
+}
+
+door function land(m: tensor.Model, p: Program, buffer: int, offset: int): int uses shell {
+  const kept = landing
+  if (kept != null && kept.buffer == buffer && kept.offset == offset) { return kept.results }
+  if (kept != null) { graphMac.release(kept.results) }
+  landing = null
+  const make = graphMac.sel("descriptorWithDataType:shape:")
+  const descriptors = graphMac.cls("MPSNDArrayDescriptor")
+  const arrays = graphMac.cls("MPSNDArray")
+  const data = graphMac.cls("MPSGraphTensorData")
+  if (descriptors == 0 || arrays == 0 || (graphMac.msg(descriptors, "respondsToSelector:", [make]) & 255) == 0 || (graphMac.msg(arrays, "instancesRespondToSelector:", [graphMac.sel("initWithBuffer:offset:descriptor:")]) & 255) == 0) { return 0 }
+  const results = graphMac.msg(graphMac.cls("NSMutableDictionary"), "new", [])
+  const bank = m.layers * m.frames * m.dim * 4
+  for (let i = 0; i < m.layers; i += 1) {
+    for (const half of [0, 1]) {
+      const descriptor = graphMac.msg(descriptors, "descriptorWithDataType:shape:", [graphMac.TYPE, graphMac.shape([m.frames, m.dim])])
+      const array = graphMac.msg(graphMac.msg(arrays, "alloc", []), "initWithBuffer:offset:descriptor:", [buffer, offset + half * bank + i * m.frames * m.dim * 4, descriptor])
+      if (array == 0) {
+        graphMac.release(results)
+        return 0
+      }
+      const value = graphMac.msg(graphMac.msg(data, "alloc", []), "initWithMPSNDArray:", [array])
+      graphMac.release(array)
+      graphMac.command(results, "setObject:forKey:", [value, p.outputs[2 * i + half]])
+      graphMac.release(value)
+    }
+  }
+  landing = { buffer, offset, results }
+  return results
+}
+
+door function runInto(g: int, queue: int, input: int, results: int, ptr: int, dimensions: int[]): bool uses shell {
+  let size = 4
+  for (const n of dimensions) { size *= n }
+  const device = graphMac.msg(graphMac.cls("MPSGraphDevice"), "deviceWithMTLDevice:", [graphMac.msg(queue, "device", [])])
+  const data = graphMac.msg(graphMac.msg(graphMac.cls("MPSGraphTensorData"), "alloc", []), "initWithDevice:data:shape:dataType:", [device, graphMac.bytes(ptr, size), graphMac.shape(dimensions), graphMac.TYPE])
+  if (data == 0) { return false }
+  const feeds = graphMac.msg(graphMac.cls("NSDictionary"), "dictionaryWithObject:forKey:", [data, input])
+  graphMac.command(g, "runWithMTLCommandQueue:feeds:targetOperations:resultsDictionary:", [queue, feeds, 0, results])
+  graphMac.release(data)
+  return true
 }
 
 door function encode(m: tensor.Model, s: speechnet.State, mel: int): bool uses files, shell fails tensor.ModelFault {
@@ -130,6 +182,21 @@ door function encode(m: tensor.Model, s: speechnet.State, mel: int): bool uses f
     if (program != null) { discard(program) }
     compiled = next
     program = next
+  }
+  const target = metalDecoder.bankBuffer(m)
+  if (target.length == 2) {
+    const token = graphMac.pool()
+    const results = land(m, program, target[0], target[1])
+    if (results != 0) {
+      const ran = runInto(program.graph, program.queue, program.input, results, mel, [1, 1, 2 * m.frames, 80])
+      graphMac.close(token)
+      if (ran) {
+        metalDecoder.wrote("bank")
+        return true
+      }
+    } else {
+      graphMac.close(token)
+    }
   }
   const bank = metalDecoder.bank(m)
   const keys = bank != 0 ? bank : s.crossK

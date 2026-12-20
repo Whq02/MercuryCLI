@@ -436,6 +436,15 @@ door function bank(m: tensor.Model): int uses files, shell fails tensor.ModelFau
   return active.core.state + active.cross
 }
 
+door function bankBuffer(m: tensor.Model): int[] uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
+  if (active == null) { return [] }
+  match (active.core) {
+    { backend: "metal", engine } => { return [engine.buffers[1], active.cross] },
+    _ => { return [] }
+  }
+}
+
 door function wrote(where: string) {
   crossIn = where
 }
