@@ -930,8 +930,9 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
   write.set("content", proposal.content)
   const asked: json.Value = { kind: "map", map: write }
   const invalid = writeCall.validateInput(asked, use)
-  if (invalid != "") {
-    return unwritten(invalid, use, startedAt)
+  const error = typeof invalid == "string" ? resultText.data(invalid) : { today: invalid.today, text: invalid.text }
+  if (error.today != "") {
+    return unwritten(error, use, startedAt)
   }
   const decision = toolExecution.canUseTool(WriteTool.TOOL, asked, use)
   if (decision.behavior != "allow") {

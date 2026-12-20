@@ -1,6 +1,10 @@
-type Refusal = { message: string }
+type Refusal = { message: string, modelMessage?: string }
 
-type Written = { text: string, result: json.Value, effect: dialog.ToolEffect }
+function refusedWords(words: resultText.Pair): Refusal {
+  return { message: words.today, modelMessage: resultText.changed(words.today, words.text) }
+}
+
+type Written = { text: string, modelText?: string, result: json.Value, effect: dialog.ToolEffect }
 
 function text(given: json.Value, name: string): string {
   if (given == null || given.kind != "map") {
@@ -37,7 +41,7 @@ function validatePath(filePath: string, expanded: string) uses files, shell fail
   }
   try {
     if (files.stat(expanded).kind == "folder") {
-      fail Refusal { message: prompts.pathIsDirectory(filePath) }
+      fail refusedWords(writeResult.pathIsDirectory(filePath))
     }
   } catch (e: NotFound | Denied) {
   }
@@ -57,7 +61,7 @@ function unreadRefusal(owner: string, expandedPath: string, filePath: string, ge
     }
   }
   if (unread.length == 0 || (unread[0].start == 1 && unread[0].end == end)) {
-    fail Refusal { message: otherSession.unreadExistingWriteMessage() }
+    fail refusedWords(otherSession.unread())
   }
   const first = unread[0]
   const one = unread.length == 1 && first.start == first.end
@@ -65,7 +69,7 @@ function unreadRefusal(owner: string, expandedPath: string, filePath: string, ge
   for (const range of unread) {
     ranges.push({ start: range.start, end: range.end })
   }
-  fail Refusal { message: prompts.unreadBeforeReplacement(readThrough.spellLineRanges(ranges), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1) }
+  fail refusedWords(writeResult.unreadBeforeReplacement(readThrough.spellLineRanges(ranges), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1))
 }
 
 function details(produced: string): json.Value {
@@ -84,7 +88,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     try {
       return structuredTargets.write(filePath, structured, given, input, use, startedAt)
     } catch (e: structuredTargets.Refusal) {
-      fail Refusal { message: e.message }
+      fail Refusal { message: e.message, modelMessage: e.modelMessage }
     }
   }
   const remote = target.isRemotePath(filePath) ? remoteWrite.open("Write", filePath, input, use) : null catch (e: remoteWrite.Refused) {
@@ -105,7 +109,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     } catch (e: files.NotFound) {
       fileExists = false
     } catch (e: syncFileRead.NotARegularFile) {
-      fail Refusal { message: prompts.notRegularFile(e.path, e.kind) }
+      fail refusedWords(resultText.format(notebookResultWords.REGULAR, [["filePath", e.path], ["kind", e.kind]]))
     }
   }
   const hadBom = meta.rawContent.startsWith("\u{feff}")
@@ -122,10 +126,11 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
   const wantsBom = hadBom || (remote == null && filesFile.needsPowerShellBom(expandedPath) && meta.encoding == "utf8")
   const producedContent = wantsBom && !shaped.startsWith("\u{feff}") ? `\u{feff}${shaped}` : shaped
   if (meta.encoding == "utf8" && !utf8.valid(producedContent)) {
-    fail Refusal { message: prompts.NOT_UTF8_RESULT }
+    fail refusedWords(writeResultWords.UTF8)
   }
   if (fileExists && meta.rawContent == producedContent) {
-    return { text: prompts.writeNoChange(expandedPath), result: output("no-change", expandedPath, given, "[]", quoted(meta.content), null), effect: { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the file already holds exactly the produced bytes; nothing was written", startedAt, completedAt: clock.now() } }
+    const words = writeResult.writeNoChange(expandedPath)
+    return { text: words.today, modelText: words.text, result: output("no-change", expandedPath, given, "[]", quoted(meta.content), null), effect: { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the file already holds exactly the produced bytes; nothing was written", startedAt, completedAt: clock.now() } }
   }
   if (fileExists) {
     const generation = seenLines.fileGeneration(expandedPath)
@@ -137,7 +142,7 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     const fullRead = entry != null && !entry.isPartialView && fileFacts.isFullReadEntry(entry) && entry.content == fileFacts.splitLeadingBom(meta.content)
     if (!seenLines.wholeFileSeen(seat, expandedPath, meta.content)) {
       if (entry != null && !entry.isPartialView && remote == null && files.stat(expandedPath).modified / 1000000 > entry.timestamp && !fullRead) {
-        fail Refusal { message: otherSession.modifiedSinceReadMessage() }
+        fail refusedWords(otherSession.modified())
       }
       if (!fullRead) {
         unreadRefusal(seat, expandedPath, filePath, generation, meta.content, content)
@@ -167,26 +172,25 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     nestedInstructions.trigger(seat, expandedPath)
   }
   const parseError = remote != null ? null : parseCheck.checkIntroducedParseError(expandedPath, fileExists ? meta.content : null, writtenContent, !target.isRemotePath(expandedPath) && lspActor.wrote(expandedPath, fileExists ? meta.content : null, writtenContent, seat))
-  const head = fileExists ? prompts.writeUpdated(expandedPath) : prompts.writeCreated(expandedPath)
-  const text = `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})${parseError == null ? "" : `\n${parseError}`}`
+  const words = writeResult.success(expandedPath, fileExists, snapshotAnchor.mintFileAnchor(writtenContent), parseError)
   if (!fileExists) {
-    return { text, result: output("create", expandedPath, writtenContent, "[]", "null", parseError), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [expandedPath], evidence: `created ${expandedPath} (${given.length} bytes)`, startedAt, completedAt: clock.now(), details: details(producedContent) } }
+    return { text: words.today, modelText: words.text, result: output("create", expandedPath, writtenContent, "[]", "null", parseError), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [expandedPath], evidence: `created ${expandedPath} (${given.length} bytes)`, startedAt, completedAt: clock.now(), details: details(producedContent) } }
   }
   const shownBefore = hadBom ? meta.content.slice(3) : meta.content
   const patch = diff.getPatchForDisplay(expandedPath, shownBefore, [{ old_string: shownBefore, new_string: writtenContent, replace_all: false }])
-  return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content), parseError), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [expandedPath], evidence: `overwrote ${expandedPath} (${given.length} bytes)`, startedAt, completedAt: clock.now(), details: details(producedContent) } }
+  return { text: words.today, modelText: words.text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content), parseError), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [expandedPath], evidence: `overwrote ${expandedPath} (${given.length} bytes)`, startedAt, completedAt: clock.now(), details: details(producedContent) } }
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
   try {
     const written = write(text(given, "file_path"), text(given, "content"), use, given)
-    return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result, effect: written.effect }
+    return { kind: "result", id: use.id, text: written.text, modelText: written.modelText, failed: false, toolUseResult: written.result, effect: written.effect }
   } catch (e: Refusal) {
-    fail tools.Refused { why: e.message }
+    fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
   }
 }
 
-function validateInput(given: json.Value, use: tool.Use): string uses network, files, shell, random, clock, screen {
+function validateInput(given: json.Value, use: tool.Use): tool.Validation uses network, files, shell, random, clock, screen {
   const filePath = text(given, "file_path")
   if (target.isRemotePath(filePath)) return remoteWrite.validation(filePath, "Writing to")
   const cwd = filesCwd.getCwd(use.seat)
@@ -199,7 +203,7 @@ function validateInput(given: json.Value, use: tool.Use): string uses network, f
     validatePath(filePath, filesPath.expandPath(filePath, cwd))
     return ""
   } catch (e: Refusal | structuredTargets.Refusal) {
-    return e.message
+    return { today: e.message, text: e.modelMessage ?? e.message }
   }
 }
 

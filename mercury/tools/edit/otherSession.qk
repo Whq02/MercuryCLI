@@ -1,17 +1,25 @@
-function otherLiveSessionsClause(): string uses files, shell, random {
+function liveSessions(): resultText.Pair uses files, shell, random {
   const project = mnemePaths.mnemeProjectKey()
-  if (project == null) {
-    return ""
-  }
+  if (project == null) return resultText.data("")
   const own = processState.getSessionId()
   const others = ledger.liveSessions(project).filter(session => session.sessionId != own)
-  return prompts.otherLiveSessions(others.map(session => session.sessionId.slice(0, 8) + " since " + session.startedAt))
+  if (others.length == 0) return resultText.data("")
+  const names = others.map(session => session.sessionId.slice(0, 8) + " since " + session.startedAt)
+  return resultText.format(names.length == 1 ? writeResultWords.OTHER : writeResultWords.OTHERS, [["sessions", names.join(", ")]])
+}
+
+function otherLiveSessionsClause(): string uses files, shell, random {
+  return liveSessions().today
+}
+
+function modified(): resultText.Pair uses files, shell, random {
+  return resultText.append(writeResultWords.CHANGED, liveSessions())
 }
 
 function modifiedSinceReadMessage(): string uses files, shell, random {
-  return prompts.FILE_UNEXPECTEDLY_MODIFIED_ERROR + otherLiveSessionsClause()
+  return modified().today
 }
 
-function unreadExistingWriteMessage(): string uses files, shell, random {
-  return prompts.unreadExistingWrite(otherLiveSessionsClause())
+function unread(): resultText.Pair uses files, shell, random {
+  return resultText.append(writeResultWords.UNREAD, liveSessions())
 }

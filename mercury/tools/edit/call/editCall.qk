@@ -1,4 +1,8 @@
-type Refusal = { message: string }
+type Refusal = { message: string, modelMessage?: string }
+
+function refusedWords(words: resultText.Pair): Refusal {
+  return { message: words.today, modelMessage: resultText.changed(words.today, words.text) }
+}
 
 type Edited = { text: string, result: json.Value, effect: dialog.ToolEffect }
 
@@ -148,7 +152,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     try {
       return structuredTargets.edit(given, structured, use, checking, startedAt)
     } catch (e: structuredTargets.Refusal) {
-      fail Refusal { message: e.message }
+      fail Refusal { message: e.message, modelMessage: e.modelMessage }
     }
   }
   const mode = editMode(given)
@@ -192,7 +196,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     } catch (e: files.NotFound) {
       fileExists = false
     } catch (e: syncFileRead.NotARegularFile) {
-      fail Refusal { message: prompts.notRegularFile(e.path, e.kind) }
+      fail refusedWords(resultText.format(notebookResultWords.REGULAR, [["filePath", e.path], ["kind", e.kind]]))
     }
   }
   if (fileExists && !meta.losslessDecode) {
@@ -241,7 +245,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
       }
       const entry = fileStateCache.get(seat, expandedPath)
       if (entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, content) && readKnowledge.readKnowledgeRefusal(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "none") != "") {
-        fail Refusal { message: otherSession.modifiedSinceReadMessage() }
+        fail refusedWords(otherSession.modified())
       }
     }
     if (given.expected_anchor != "" && lineAnchors.changeTransactionEnabled()) {
@@ -284,7 +288,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
   }
   const reconciled = plan.rawUpdated ?? (fileExists ? filesFile.preserveUntouchedLineEndings(meta.rawContent, plan.updatedFile, meta.lineEndings, plan.endingChanges) : plan.updatedFile)
   if (meta.encoding == "utf8" && !utf8.valid(reconciled)) {
-    fail Refusal { message: prompts.NOT_UTF8_RESULT }
+    fail refusedWords(writeResultWords.UTF8)
   }
   if (checking) {
     return { text: "", result: null, effect: tool.effect("no-change", "file.edit", [], "", startedAt) }
@@ -348,7 +352,7 @@ function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode,
   const asked: readKnowledge.CarryAsk = { generation: seenLines.fileGeneration(expandedPath), oldString: null }
   const knowledge = readKnowledge.carriedWhereReadIsFree(seat, readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "content", null, asked), expandedPath, content, given.old_string ?? "")
   if (knowledge.verdict == "refused") {
-    fail Refusal { message: otherSession.modifiedSinceReadMessage() }
+    fail refusedWords(otherSession.modified())
   }
   const carry = knowledge.carry
   if (knowledge.verdict == "carry" && carry != null) {
@@ -524,16 +528,16 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
     const edited = edit(input(given), use, false, given)
     return { kind: "result", id: use.id, text: edited.text, failed: false, toolUseResult: edited.result, effect: edited.effect }
   } catch (e: Refusal) {
-    fail tools.Refused { why: e.message }
+    fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
   }
 }
 
-function validateInput(given: json.Value, use: tool.Use): string uses files, network, clock, shell, screen, random, secrets {
+function validateInput(given: json.Value, use: tool.Use): tool.Validation uses files, network, clock, shell, screen, random, secrets {
   try {
     edit(input(given), use, true)
     return ""
   } catch (e: Refusal) {
-    return e.message
+    return { today: e.message, text: e.modelMessage ?? e.message }
   }
 }
 
