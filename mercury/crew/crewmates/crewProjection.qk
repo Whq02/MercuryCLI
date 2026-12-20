@@ -146,6 +146,6 @@ function composeCrewSnapshot(version: int): CrewSnapshotV1 uses files, shell, cl
   }
 }
 
-function resolveCrewSnapshot(): CrewSnapshotV1 | null uses files, shell, clock, random, screen {
-  return crewIdentity.crewDirectoryEnabled() ? composeCrewSnapshot(0) : null
+function resolveCrewSnapshot(): CrewSnapshotV1 uses files, shell, clock, random, screen {
+  return composeCrewSnapshot(0)
 }
