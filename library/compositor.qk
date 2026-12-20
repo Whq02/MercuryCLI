@@ -101,15 +101,14 @@ function apart(text: string): string {
       i += 3
       continue
     }
-    const cut = c == 0xE2 && i + 2 < n && text.charCodeAt(i + 1) == 0x80 && text.charCodeAt(i + 2) == 0xA6
-    if (held >= 0 && (c == 0x20 || cut)) {
+    if (held >= 0 && c == 0x20) {
       out.push(text.slice(from, held))
       out.push(" ")
       from = held + 2
     }
     held = -1
-    spaced = c == 0x20 || cut
-    i += cut ? 3 : 1
+    spaced = c == 0x20
+    i += 1
   }
   if (held >= 0) {
     out.push(text.slice(from, held))

@@ -50,7 +50,7 @@ function dimmed(text: string, dim: bool): string {
 function CliHighlightedCode(code: string, filePath: string, dim: bool = false, skipColoring: bool = false): string {
   const prepared = detabbed(code)
   const painted = skipColoring ? prepared : highlightFile(filePath, prepared)
-  return compositor.kept(dimmed(hyperlink.linkifyCodeUrls(painted), dim))
+  return dimmed(hyperlink.linkifyCodeUrls(painted), dim)
 }
 
 function highlightFile(filePath: string, code: string): string {
