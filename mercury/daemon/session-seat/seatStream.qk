@@ -425,21 +425,21 @@ function onSeatTextRow(mut seat: seatState.SeatState, row: json.Value, now: int)
   setSeatTail(seat, words, now)
 }
 
+function flushed(mut seat: seatState.SeatState, now: int): bool uses files, shell, clock, random, screen {
+  const tail = (seat.tailDirty && now >= seat.tailDue) || (seat.livenessDirty && now >= seat.livenessDue)
+  const progress = seat.progressDirty && now >= seat.progressDue
+  if (tail) {
+    publishTailNow(seat, now)
+  }
+  if (progress) {
+    publishProgressNow(seat, now)
+  }
+  return tail || progress
+}
+
 function flush(now: int) uses files, shell, clock, random, screen {
   for (const short of seatState.seatShorts()) {
-    let seat = seatState.seatOf(short)
-    const rev = seat.rev
-    const tail = (seat.tailDirty && now >= seat.tailDue) || (seat.livenessDirty && now >= seat.livenessDue)
-    const progress = seat.progressDirty && now >= seat.progressDue
-    if (tail) {
-      publishTailNow(seat, now)
-    }
-    if (progress) {
-      publishProgressNow(seat, now)
-    }
-    if (tail || progress) {
-      seatState.streamPublished(short, rev, tail, progress)
-    }
+    seatState.seatFlushed(short, now)
   }
   drain()
 }
