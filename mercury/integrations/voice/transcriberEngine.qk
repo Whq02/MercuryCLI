@@ -1,74 +1,13 @@
 type TranscriptSegment = { text: string, startMs: int, endMs: int }
 
-type TranscriptAnswer = { text: string, ms: int, language: string, engine: "whisper" | "parakeet", timedSegments: TranscriptSegment[] }
+type TranscriptAnswer = { text: string, ms: int, language: string, engine: "whisper", timedSegments: TranscriptSegment[] }
 
-type Probe = { met: bool, missing: string[] }
-
-const WORKER = carried("mercury/integrations/voice/transcriberEngine.cjs")
-const PROBE = "process.stdout.write(JSON.stringify(addon.cpuFloor()))"
-const CPU_FLOOR_HELPER_TIMEOUT_MS = 10000
 const WORKER_ANSWER_BYTES = 65536
 const PARTIAL = "{\"partial\":"
-
-const FLAG_SPACES = regex.compile("\\s+", "")
 const ARM64_FLOOR = "arm64 (NEON) \u{2014} met by the architecture"
-const X64_FLOOR = "x86-64 with AVX2, FMA and F16C"
 
 function tensorFloor(): string uses files {
   return files.target().endsWith("arm64") ? ARM64_FLOOR : "x86-64 baseline \u{2014} met by the architecture"
-}
-let loaded = ""
-let ready = ""
-
-function reportedFlags(): string[] | null uses files, shell {
-  if (files.system() == "linux") {
-    const info = files.read("/proc/cpuinfo") catch { return null }
-    for (const line of info.split("\n")) {
-      const fields = line.split(":")
-      if (fields.length > 1 && fields[0].trim() == "flags") {
-        return regex.split(FLAG_SPACES, fields[1].trim().toLowerCase())
-      }
-    }
-  } else if (files.system() == "macos") {
-    try {
-      const answer = shell.run(["/usr/sbin/sysctl", "-n", "machdep.cpu.features", "machdep.cpu.leaf7_features"], 5000)
-      if (answer.code == 0 && answer.stdout.trim() != "") {
-        return regex.split(FLAG_SPACES, answer.stdout.trim().toLowerCase())
-      }
-    } catch (e: shell.NotStarted | shell.TimedOut) {
-      return null
-    }
-  }
-  return null
-}
-
-function checkFloor(): string uses files, shell fails nativeLoader.NativeRefusal {
-  if (files.target().endsWith("arm64")) { return ARM64_FLOOR }
-  const flags = reportedFlags()
-  if (flags != null) {
-    const missing = ["avx2", "fma", "f16c"].filter(feature => !flags.includes(feature))
-    if (missing.length > 0) {
-      fail nativeLoader.NativeRefusal { note: "this CPU lacks " + missing.map(feature => feature.toUpperCase()).join(", ") + " \u{2014} the on-device transcriber needs " + X64_FLOOR }
-    }
-    return X64_FLOOR + " \u{2014} met, from the operating system's flag list"
-  }
-  const answer = nativeLoader.exchange("whisper", PROBE, [], "", CPU_FLOOR_HELPER_TIMEOUT_MS)
-  const floor = json.parse<Probe>(answer) catch {
-    fail nativeLoader.NativeRefusal { note: "the on-device transcriber is held back: the helper process gave no answer" }
-  }
-  if (!floor.met) {
-    const missing = floor.missing.map(feature => feature.toUpperCase()).join(", ")
-    fail nativeLoader.NativeRefusal { note: `this CPU lacks ${missing} \u{2014} the on-device transcriber needs ${X64_FLOOR}` }
-  }
-  return X64_FLOOR + " \u{2014} met, checked by loading the pack once in a helper process at the first read"
-}
-
-door function probe(file: string): string uses files, shell fails nativeLoader.NativeRefusal {
-  if (file != loaded) {
-    ready = checkFloor()
-    loaded = file
-  }
-  return ready
 }
 
 type Recorder = { child: int, path: string, epoch: int, stale: int }
@@ -134,11 +73,10 @@ door function warm(local: transcribe.LocalTranscriberRead) uses files, shell {
   if (parked != null) { shell.stop(parked.child) }
   readyRecorder = null
   recorderEpoch += 1
-  if (!tensor.accepts(local.path)) { return }
   readyRecorder = launchRecorder(local.path, recorderEpoch) catch (e: transcribe.TranscribeError) { null }
 }
 
-door function acquire(path: string, language: string): Recorder uses files, shell fails transcribe.TranscribeError {
+door function acquire(path: string): Recorder uses files, shell fails transcribe.TranscribeError {
   const parked = readyRecorder
   readyRecorder = null
   if (parked != null) {
@@ -146,8 +84,7 @@ door function acquire(path: string, language: string): Recorder uses files, shel
     shell.stop(parked.child)
     recorderEpoch += 1
   }
-  if (tensor.accepts(path)) { return launchRecorder(path, recorderEpoch) }
-  return { child: launch(path, language, "stream"), path: "", epoch: recorderEpoch, stale: 0 }
+  return launchRecorder(path, recorderEpoch)
 }
 
 door function park(recorder: Recorder) uses shell {
@@ -165,14 +102,9 @@ door function release() uses shell {
   if (parked != null) { shell.stop(parked.child) }
 }
 
-function launch(path: string, language: string, mode: string): int uses files, shell fails transcribe.TranscribeError {
-  if (tensor.accepts(path)) {
-    return shell.start([shell.program(), listen.FLAG, path, mode]) catch (e: shell.NotStarted) {
-      fail transcribe.TranscribeError { message: "the on-device transcriber could not be started" }
-    }
-  }
-  return nativeLoader.open("whisper", WORKER, [path, language, "true", mode]) catch (e: nativeLoader.NativeRefusal) {
-    fail transcribe.TranscribeError { message: e.note }
+function launch(path: string, mode: string): int uses files, shell fails transcribe.TranscribeError {
+  return shell.start([shell.program(), listen.FLAG, path, mode]) catch (e: shell.NotStarted) {
+    fail transcribe.TranscribeError { message: "the on-device transcriber could not be started" }
   }
 }
 
@@ -253,8 +185,8 @@ function finish(recorder: Recorder, held: string, deadlineMs: int, late: string,
   return parsed
 }
 
-function clip(path: string, language: string, pcm: string, deadlineMs: int, cancelled: () => bool): string uses files, shell, clock fails transcribe.TranscribeError {
-  const child = launch(path, language, "clip")
+function clip(path: string, pcm: string, deadlineMs: int, cancelled: () => bool): string uses files, shell, clock fails transcribe.TranscribeError {
+  const child = launch(path, "clip")
   send(child, pcm)
   const result = receive(child, deadlineMs, "its transcriber did not answer in time", cancelled)
   if (result.length > WORKER_ANSWER_BYTES) {

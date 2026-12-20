@@ -410,8 +410,7 @@ function transcriberWords(transcriber: transcribe.TranscriberResolution): string
     { state: "ok", local } => {
       match (local) {
         { state: "ok", model, pack } => {
-          if (pack.version == "") { return `on-device \u{2014} ${pack.engine} ${model}` }
-      return `on-device \u{2014} ${pack.engine.split(" ")[0]} ${model} (pack ${pack.version} ${pack.platform}, ${pack.where})`
+          return `on-device \u{2014} ${pack.engine} ${model}`
         },
         _ => {
           return ""
@@ -442,7 +441,7 @@ function onDeviceMemoryWords(model: string): string {
 function onDeviceCostWords(transcriber: transcribe.TranscriberResolution): string | null {
   match (transcriber.local) {
     { state: "ok", model, language, pack } => {
-      const road = pack.gpu == "metal" ? "Metal on the GPU" : pack.gpu == "vulkan" ? "Vulkan on the GPU, or the CPU when no Vulkan driver is installed" : "the CPU"
+      const road = pack.gpu == "metal" ? "Metal on the GPU" : "OpenCL on the GPU where an OpenCL driver is installed, the CPU's vector instructions otherwise"
       return `on-device: ${pack.engine}, ${model} (${language == "en" ? "English" : "multilingual"}), ${road}; ${onDeviceMemoryWords(model)}`
     },
     _ => {

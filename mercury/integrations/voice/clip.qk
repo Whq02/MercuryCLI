@@ -87,8 +87,8 @@ function transcribeClip(clip: VoiceClip, cancelled: () => bool): VoiceClipAnswer
       done()
       return failed(note)
     },
-    { state: "ok", path, language } => {
-      heard = transcriberEngine.clip(path, language == "en" ? "en" : "auto", read.pcm, limit, cancelled) catch (e: transcribe.TranscribeError) {
+    { state: "ok", path } => {
+      heard = transcriberEngine.clip(path, read.pcm, limit, cancelled) catch (e: transcribe.TranscribeError) {
         done()
         return e.message == transcribe.CANCELLED ? CANCELLED : failed(e.message.split("\n")[0].slice(0, 200))
       }

@@ -71,14 +71,6 @@ door function prime(model: tensor.Model, state: speechnet.State, blocked: int[])
   system.release(silence)
   if (encoded) { metalDecoder.step(model, state, blocked, 0, 0, model.frames * 2, 1, -1) }
   tensor.shed()
-  relieve()
-}
-
-door function relieve() uses files, shell {
-  if (files.system() != "macos") { return }
-  const lib = system.open("/usr/lib/libSystem.B.dylib") catch (e: system.Missing) { return }
-  const relief = system.find(lib, "malloc_zone_pressure_relief") catch (e: system.Missing) { return }
-  system.call(relief, "pp>p", [0, 0])
 }
 
 door function recognize(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], framed: bool): recognizer.Result | null uses files, shell, screen, clock fails tensor.ModelFault {
@@ -150,7 +142,6 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
     }
     if (files.system() == "macos") {
       tensor.shed()
-      relieve()
       tensor.settle(model, args[0])
     }
     if (!framed) { break }
