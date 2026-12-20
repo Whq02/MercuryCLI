@@ -1,9 +1,9 @@
-type HomeFacts = { git: string, signIn: wallet.NotLoggedInGate, memory: string | null, signpost: bool, onboarding: projectOnboarding.Hint | null, editor: string }
+type HomeFacts = { git: string, signIn: wallet.NotLoggedInGate, memory: string | null, signpost: bool, onboarding: projectOnboarding.Hint | null }
 
 const MEMORY_OFF = "off (memory.enabled is false in settings)"
 
 function idle(): HomeFacts {
-  return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false, onboarding: null, editor: "" }
+  return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false, onboarding: null }
 }
 
 const READ_STALE_NS = 10000000000
@@ -83,7 +83,7 @@ function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, sec
 }
 
 function same(a: HomeFacts, b: HomeFacts): bool {
-  return a.git == b.git && a.memory == b.memory && a.signpost == b.signpost && a.onboarding?.text == b.onboarding?.text && a.editor == b.editor && json.stringify(a.signIn) == json.stringify(b.signIn)
+  return a.git == b.git && a.memory == b.memory && a.signpost == b.signpost && a.onboarding?.text == b.onboarding?.text && json.stringify(a.signIn) == json.stringify(b.signIn)
 }
 
 function read(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
@@ -95,11 +95,10 @@ function read(model: string, cwd: string): HomeFacts uses files, shell, secrets,
     memory = status == null ? null : entryKnapsack.memoryAtStartRowWords(status)
   }
   const signpost = gitRoot.findGitRoot(cwd) != null && !instructionFiles.getInstructionFiles().some(file => file.type == "Project" || file.type == "Local")
-  const editor = externalEditor.getExternalEditor()
   const signIn = sessionSignIn.sessionSignInGate(model)
   const onboarding = projectOnboarding.projectOnboardingHint(cwd)
   const snapshot = await tree
-  return { git: snapshot == null ? "no git" : snapshot.isClean ? "clean" : "uncommitted", signIn, memory, signpost, onboarding, editor: editor == null ? "" : externalEditor.editorDisplayName(editor) }
+  return { git: snapshot == null ? "no git" : snapshot.isClean ? "clean" : "uncommitted", signIn, memory, signpost, onboarding }
 }
 
 function homeRow(text: string, width: int, command: string, tok: mercuryTokens.Tokens): string {
