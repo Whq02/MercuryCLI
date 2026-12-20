@@ -9,6 +9,7 @@ const INDEX = 100
 type Asked = { act: chat.Act, released: bool }
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  showOpening(record)
   const preview = chat.adoptOpening(record)
   if (preview != null) {
     chat.presentRootWindow(preview, clock.now())
@@ -370,6 +371,8 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     if (chat.readingRoot()) {
       continue
     }
+    const selected = chat.highlightedSession()
+    if (selected != "") warmOpening(selected, filesCwd.getOriginalCwd(), "", "")
     const order = chat.ordered()
     if (order != "") {
       crewOrder(order)
@@ -691,7 +694,7 @@ door function readyOpening(version: int, view: chat.RootWindow) {
 function prepareOpening(version: int, record: string, dir: string, model: string, effort: string): int uses files, shell, screen, clock, random, network, secrets {
   const past = transcriptReader.past(record)
   if (past.history.length > 0) {
-    const view = prepareRoot(past, dir, model, effort)
+    const view = prepareRoot(past, dir, model == "" ? claimSession.recordedModelOf(past.history) : model, effort, record)
     readyOpening(version, view)
   }
   return 0
@@ -729,7 +732,7 @@ function showHistory(mut state: AppStateStore.AppState, past: transcriptReader.P
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
 }
 
-function prepareRoot(past: transcriptReader.Past | null = null, dir: string = "", model: string = "", effort: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
+function prepareRoot(past: transcriptReader.Past | null = null, dir: string = "", model: string = "", effort: string = "", record: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
   let state = windowDefaults()
   const selector = model == "" ? engineModel.getEngineModel() : model
   state.model = selector
@@ -744,6 +747,7 @@ function prepareRoot(past: transcriptReader.Past | null = null, dir: string = ""
     state.homeFacts = MercuryHome.firstFacts(selector, cwd)
   } else {
     showHistory(state, past, selector)
+    state.crew = useChatFocusedSeat.savedSeats(record)
   }
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = permissionContext.mode

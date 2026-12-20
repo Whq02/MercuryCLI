@@ -764,6 +764,12 @@ door function sessionsListed(project: sessionPickerModel.Projected, all: session
   }
 }
 
+door function highlightedSession(): string {
+  const open = app == null ? null : app.state.composer.modal
+  if (open == null || open.kind != "sessions") return ""
+  return SessionManagerView.target(open.sessions, open.sessions.sel)?.fullPath ?? ""
+}
+
 door function sessionsTarget(index: int): transcriptEntries.SessionListing | null {
   const open = app == null ? null : app.state.composer.modal
   return open != null && open.kind == "sessions" ? SessionManagerView.target(open.sessions, index) : null
