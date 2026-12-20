@@ -22,7 +22,7 @@ type Input = {
 type Output = {
   mode: string, numFiles: int, filenames: string[], content: string, numLines: int, numMatches: int,
   limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[], readElsewhere: string,
-  modelWithheld?: string, modelIncomplete?: string, modelReadElsewhere?: string
+  modelWithheld?: string, modelIncomplete?: string, modelReadElsewhere?: string, modelContent?: string
 }
 
 type Page = { items: string[], start: int, limited: bool, appliedLimit: int, appliedOffset: int }
@@ -176,7 +176,8 @@ function mapGrepResultToBlock(output: Output, model?: bool): string {
   let text = ""
   if (output.mode == "content") {
     const trimmed = note.trim()
-    text = output.content != "" ? (trimmed != "" ? `${output.content}\n${trimmed}` : output.content) : grepResultWords.NO_MATCHES_FOUND.today
+    const content = model == true ? output.modelContent ?? output.content : output.content
+    text = content != "" ? (trimmed != "" ? `${content}\n${trimmed}` : content) : grepResultWords.NO_MATCHES_FOUND.today
     if (output.cappedFiles.length > 0) {
       text += `\n${searchResultText.cappedMatches(DEFAULT_PER_FILE_MATCHES, output.cappedFiles, model)}`
     }

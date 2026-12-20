@@ -67,6 +67,33 @@ function withoutDeniedFiles(lines: string[], mode: string, root: string, rules: 
   return kept
 }
 
+function byFile(visible: string[], rawFiles: string[], from: int, base: string): string uses files {
+  let out: string[] = []
+  let current = ""
+  for (let i = 0; i < visible.length; i += 1) {
+    const file = rawFiles[from + i]
+    const line = visible[i]
+    if (file == "") {
+      out.push(line)
+      continue
+    }
+    const shown = filesPath.toRelativePath(file, base)
+    if (!line.startsWith(shown) || line.length <= shown.length) {
+      out.push(line)
+      continue
+    }
+    if (shown != current) {
+      if (out.length > 0 && out[out.length - 1] == "--") {
+        out.pop()
+      }
+      out.push(shown)
+      current = shown
+    }
+    out.push(line.slice(shown.length + 1))
+  }
+  return out.join("\n")
+}
+
 function counted(line: string): bool {
   const colon = line.lastIndexOf(":")
   return colon >= 0 && digits(line.slice(colon + 1))
@@ -247,7 +274,7 @@ function numberOf(count: GrepTool.Count, otherwise: int): int {
 }
 
 function buildArgs(input: GrepTool.Input, searchRoot: string, withholdEnvFiles: bool): string[] uses files {
-  const mode = input.output_mode == "" ? "files_with_matches" : input.output_mode
+  const mode = input.output_mode == "" ? "content" : input.output_mode
   let args: string[] = ["--hidden", ...documentSearch.documentTypeArgs()]
   for (const dir of VCS_EXCLUDED_DIRECTORIES) {
     args.push("--glob")
@@ -432,7 +459,7 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
   const base = filesCwd.getCwd(seat)
   const givenRoot = input.path == "" ? base : filesPath.expandPath(input.path, base)
   const searchRoot = realSearchRoot(givenRoot)
-  const mode = input.output_mode == "" ? "files_with_matches" : input.output_mode
+  const mode = input.output_mode == "" ? "content" : input.output_mode
   const withholding = envFilesWithheld(rules, givenRoot)
   const args = buildArgs(input, searchRoot, withholding)
   const searchPattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
@@ -510,6 +537,7 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
       holdVisibleMatches(page.items, visibleLines, rawFiles, page.start, use)
     }
     out.content = visibleLines.join("\n")
+    out.modelContent = byFile(visibleLines, rawFiles, page.start, base)
     out.numLines = visibleLines.length
     out.limited = page.limited
     out.appliedLimit = page.appliedLimit
