@@ -155,7 +155,10 @@ function serve(mut w: sessionShapes.World, body: string): string uses files, net
 
 function search(request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets {
   const owner = resolveOwner.processOwnerForLane(use.seat)
-  const reply = browserActor.ask(ownerFor(owner), BrowserTool.lane(use.seat), json.stringify(request), use.seat)
+  const reply = browserActor.ask(ownerFor(owner), BrowserTool.lane(use.seat), json.stringify(request), use.seat) catch (e: rpcMail.Fell) {
+    const reason = `${e.what} at ${e.at}`
+    return searchContract.searchFailure("network", "google", webResultText.raw(reason))
+  }
   return json.parse<searchContract.SearchOutcome>(reply) catch {
     return searchContract.searchFailure("network", "google", webSearchResultWords.UNREAD)
   }
