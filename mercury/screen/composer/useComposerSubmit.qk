@@ -23,7 +23,7 @@ function seatedInSession(text: string): bool {
   if (command != null && command.name == "copyedit" && space >= 0) {
     return copyeditCommand.isSessionVerb(text.slice(space + 1))
   }
-  return command != null && commands.commandSeat(command) == "session"
+  return command != null && (commands.commandSeat(command) == "session" || screenCommand.needsBinding(command.name, text))
 }
 
 function sessionLine(text: string): bool {

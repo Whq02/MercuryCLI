@@ -50,7 +50,7 @@ function holdForLanding(input: operatorInput.Input, pastes: Map<int, configSchem
     return false
   }
   const name = words.startsWith("/") ? sessionCommandName(words) : null
-  if (words.startsWith("/") && (name == null || !screenCommand.HELD_FOR_LANDING.includes(name)) && !submitLine.runsInSession(words)) {
+  if (words.startsWith("/") && (name == null || !screenCommand.needsBinding(name, words)) && !submitLine.runsInSession(words)) {
     return false
   }
   hold(input, pastes)
