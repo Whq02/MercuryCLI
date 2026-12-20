@@ -1,4 +1,4 @@
-const DESCRIPTION = { today: "Use when the user asks how to use Mercury itself (commands, scheduling, providers, hosting, headless runs, voice, restart): answered from the documentation that ships with this install, never from memory, even when a skill that does the thing exists.", text: "Use for questions about Mercury. Answer from its installed documentation, not memory." }
+const DESCRIPTION = { today: "Use when the user asks how to use Mercury itself (commands, scheduling, providers, hosting, headless runs, voice, restart): answered from the documentation that ships with this install, never from memory, even when a skill that does the thing exists.", text: "Use when the user asks how to use Mercury itself: commands, schedules, providers, hosts, headless runs, voice or restart. Answer from the documentation that this install has, not from memory, also when a skill can do the task." }
 
 const MERCURY_DOCS_GUIDANCE = { today: "Answer the question from Mercury's own documentation under the base directory above: README.md", text: "Answer from Mercury documentation in the base directory above: \`README.md\`" }
 

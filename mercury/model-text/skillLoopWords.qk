@@ -4,9 +4,9 @@ const LOOP_CRON_TABLE = { today: "Interval → 5-field local-time cron (1-minute
 
 const LOOP_AUTONOMOUS_HEADING = { today: "Autonomous default loop:", text: "Autonomous default loop:" }
 
-const LOOP_DESCRIPTION_DYNAMIC = { today: "Use when work should re-run on a cadence (polling a build, watching a queue, periodic upkeep, e.g. /loop 10m /health); without an interval the model paces itself between ticks. Not for one-shot future runs (use schedule).", text: "Use to repeat a task in this session, for example `/loop 10m /health`. For one future run use `schedule`." }
+const LOOP_DESCRIPTION_DYNAMIC = { today: "Use when work should re-run on a cadence (polling a build, watching a queue, periodic upkeep, e.g. /loop 10m /health); without an interval the model paces itself between ticks. Not for one-shot future runs (use schedule).", text: "Use to repeat work at intervals: watch code while it builds, watch a queue or do periodic work, for example `/loop 10m /health`. Without an interval, the model sets the time between repeats. For one future run use `schedule`." }
 
-const LOOP_DESCRIPTION_FIXED = { today: "Use when work should re-run on a cadence (polling a build, watching a queue, periodic upkeep, e.g. /loop 10m /health); default interval 10m. Not for one-shot future runs (use schedule).", text: "Use to repeat a task in this session, for example `/loop 10m /health`. For one future run use `schedule`." }
+const LOOP_DESCRIPTION_FIXED = { today: "Use when work should re-run on a cadence (polling a build, watching a queue, periodic upkeep, e.g. /loop 10m /health); default interval 10m. Not for one-shot future runs (use schedule).", text: "Use to repeat work at intervals: watch code while it builds, watch a queue or do periodic work, for example `/loop 10m /health`. The default interval is 10m. For one future run use `schedule`." }
 
 const LOOP_CLOCK_LINE = { today: "\`cron\` = \"", text: "\`cron\` = \"" }
 
