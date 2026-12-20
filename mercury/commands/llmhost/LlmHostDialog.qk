@@ -331,6 +331,16 @@ function ask(question: llmHost.LlmHostQuestion): string | null uses clock, scree
     return null
   }
   asked(question)
+  if (question.step == HuggingfaceConnect.STEP) {
+    const outcome = HuggingfaceConnect.awaited(() => taken().stopped)
+    if (outcome == null) {
+      return null
+    }
+    emitted({ title: question.title, words: outcome.receipt })
+    const next = outcome.ok ? "connected" : "cancel"
+    answer(next)
+    return next
+  }
   chat.repaint(clock.now())
   while (true) {
     const got = taken()
@@ -492,7 +502,7 @@ function hintOf(view: DialogState, shape: Layout): string {
     return view.legend
   }
   const keyActions = question != null && question.rows != null && question.search == null ? question.keys ?? [] : []
-  const typedCard = question != null && question.rows == null && question.step != "huggingface-login"
+  const typedCard = question != null && question.rows == null
   const listed = (question?.rows ?? []).length > 0
   let hint = listed ? `\u{2191}\u{2193} choose \u{b7} ${shape.choicesPage ? `${popupList.POPUP_PAGE_HINT} \u{b7} ` : ""}\u{21b5} continue \u{b7} ` : typedCard ? "\u{21b5} continue \u{b7} " : ""
   for (const action of keyActions) {
@@ -516,6 +526,10 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   const budget = max(1, geometry.rowBudget)
   const question = view.question
   const result = view.result
+  if (question != null && question.step == HuggingfaceConnect.STEP) {
+    const card = HuggingfaceConnect.HuggingfaceConnect(width, geometry.width, geometry.compact, now, tok)
+    return { rows: card.slice(max(0, card.length - budget)), line: question.title, hint: exitWords(view.host) }
+  }
   const shape = layoutOf(view, geometry, now)
   let out: string[] = []
   for (const line of shape.history) {
@@ -580,6 +594,10 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
 function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed uses files, shell {
   const view = current()
   const question = view.question
+  if (question != null && question.step == HuggingfaceConnect.STEP) {
+    HuggingfaceConnect.pressed(key, geometry.width)
+    return { position: 0 }
+  }
   if (question != null && question.list != null) {
     if (pickerPressed(geometry, key, useMercuryTokens.tokens(), now)) {
       stopNow()
