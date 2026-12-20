@@ -16,7 +16,8 @@ function readCopyeditVoice(path: string): CopyeditVoice uses files, shell {
   } catch (e: files.NotFound) {
     return refused(`${shown} does not exist`)
   } catch (e: files.Denied) {
-    return refused(`${shown} cannot be read (EACCES)`)
+    const code = folders.folder(path) ? "EISDIR" : "EACCES"
+    return refused(`${shown} cannot be read (${code})`)
   }
   let raw: json.Value = null
   try {
