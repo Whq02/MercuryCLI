@@ -19,14 +19,62 @@ function release(model: tensor.Model, state: speechnet.State, plan: acoustic.Pla
   tensor.release(model)
 }
 
-door function recognize(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], live: bool): recognizer.Result uses files, shell, screen, clock fails tensor.ModelFault {
+type Input = { pending: string, closed: bool }
+
+function next(mut input: Input): string | null uses screen {
+  let newline = input.pending.indexOf("\n")
+  while (newline < 0) {
+    const bytes = screen.keys(60000)
+    if (bytes == null) {
+      input.closed = true
+      return null
+    }
+    input.pending += bytes
+    newline = input.pending.indexOf("\n")
+  }
+  let length = 0
+  for (let i = 0; i < newline; i += 1) {
+    length = length * 10 + input.pending.charCodeAt(i) - 48
+  }
+  const start = newline + 1
+  if (length == 0) {
+    input.pending = input.pending.slice(start)
+    return null
+  }
+  while (input.pending.length < start + length) {
+    const bytes = screen.keys(60000)
+    if (bytes == null) {
+      input.closed = true
+      return null
+    }
+    input.pending += bytes
+  }
+  const pcm = input.pending.slice(start, start + length)
+  input.pending = input.pending.slice(start + length)
+  return pcm
+}
+
+door function prime(model: tensor.Model, state: speechnet.State, blocked: int[]) uses files, shell fails tensor.ModelFault {
+  if (files.system() != "macos") { return }
+  const silence = system.memory(model.frames * 2 * 80 * 4)
+  const encoded = metalEncoder.encode(model, state, silence) catch (e: tensor.ModelFault) {
+    system.release(silence)
+    fail e
+  }
+  system.release(silence)
+  if (encoded) { metalDecoder.step(model, state, blocked, 0, 0, model.frames * 2, 1) }
+}
+
+door function recognize(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], live: bool, framed: bool): recognizer.Result | null uses files, shell, screen, clock fails tensor.ModelFault {
+  let input: Input = { pending: "", closed: false }
   let chunks: string[] = []
   let partial: recognizer.Result | null = null
   let half = ""
   let speaking = false
   let quiet = 0
   while (true) {
-    const piece = screen.keys(60000)
+    const piece = framed ? next(input) : screen.keys(60000)
+    if (input.closed) { return null }
     if (piece == null) { break }
     if (piece == "") { continue }
     const joined = half + piece
@@ -60,18 +108,30 @@ function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
   const plan = acoustic.plan()
   const blocked = recognizer.banned(model)
   const state = speechnet.allocate(model)
-  const start = clock.now()
-  const result = recognize(model, state, plan, blocked, args[1] == "stream") catch (e: tensor.ModelFault) {
-    release(model, state, plan)
-    screen.error(e.reason)
-    return 1
+  const framed = args[1] == "hold"
+  if (framed) {
+    prime(model, state, blocked) catch (e: tensor.ModelFault) {
+      release(model, state, plan)
+      screen.error(e.reason)
+      return 1
+    }
   }
-  const ms = clock.now() - start
+  for (;;) {
+    const start = clock.now()
+    const result = recognize(model, state, plan, blocked, framed || args[1] == "stream", framed) catch (e: tensor.ModelFault) {
+      release(model, state, plan)
+      screen.error(e.reason)
+      return 1
+    }
+    if (result == null) { break }
+    const ms = clock.now() - start
+    if (args[1] == "clip") {
+      screen.write(json.stringify({ text: result.text }))
+    } else {
+      screen.write(json.stringify({ text: result.text, timedSegments: result.timedSegments, ms, language: "en", engine: "whisper" }) + (framed ? "\n" : ""))
+    }
+    if (!framed) { break }
+  }
   release(model, state, plan)
-  if (args[1] == "clip") {
-    screen.write(json.stringify({ text: result.text }))
-  } else {
-    screen.write(json.stringify({ text: result.text, timedSegments: result.timedSegments, ms, language: "en", engine: "whisper" }))
-  }
   return 0
 }
