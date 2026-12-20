@@ -119,6 +119,16 @@ function recordStage(mut stages: permissions.WrapperStageRecord[], stage: permis
 }
 
 function decideToolPermissionWithModes(call: Call, read: engine.ContextRead): FullDecisionOutcome uses files, shell, clock, random, screen, network, secrets {
+  fsOperations.openPathDecision()
+  const outcome = decidedWithModes(call, read) catch (e) {
+    fsOperations.closePathDecision()
+    fail e
+  }
+  fsOperations.closePathDecision()
+  return outcome
+}
+
+function decidedWithModes(call: Call, read: engine.ContextRead): FullDecisionOutcome uses files, shell, clock, random, screen, network, secrets {
   const decided = engine.decideToolPermission(call.tool, call.input, underStandingAllowRules(read), call.agentType)
   const engineTrace = decided.trace
   const engineDecision = decided.decision ?? { behavior: "ask", message: requestMessage.createPermissionRequestMessage(call.tool.name, null) }
