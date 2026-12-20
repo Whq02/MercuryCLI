@@ -43,7 +43,7 @@ function unlinkQuietly(path: string) uses files {
 
 function writeOwnRecord(record: Map<string, json.Value>) uses files, shell fails NotFound | Denied {
   const path = recordPathOf(shell.self())
-  files.write(path, json.stringify({ kind: "map", map: record }))
+  files.bufferedWrite(path, json.stringify({ kind: "map", map: record }))
   files.chmod(path, PRIVATE_FILE)
 }
 

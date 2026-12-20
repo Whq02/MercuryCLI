@@ -498,7 +498,7 @@ function acquireDaemonLock(now: int): int | null uses files, shell, random fails
   const owner = `hermes-daemon-${oauthLifecycle.uuid(random.bytes(16))}`
   const record: planeRecords.LockRecord = { id: owner, startedAt: now, owner, pid: shell.self(), acquiredAt: now, procStart: ownerWatch.getProcessStartToken(shell.self()) ?? "" }
   try {
-    files.write(daemonLockPath(), json.stringify(record))
+    files.bufferedWrite(daemonLockPath(), json.stringify(record))
     files.chmod(daemonLockPath(), daemonHome.DAEMON_FILE_MODE)
   } catch (e: NotFound | Denied) {
     files.unlock(held)
