@@ -41,7 +41,7 @@ function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files,
   const stop = vocabulary.stopWordOf(turn.stop)
   if (stop != null) fields.set("stop", stop)
   if (limit != null) {
-    fields.set("error", project.outcomeError(limit.sentence, limit.status))
+    fields.set("error", project.outcomeError(limit.sentence, limit.status, limit.detail ?? []))
   } else if (why != null) {
     fields.set("error", why)
   } else if (status == "failed") {

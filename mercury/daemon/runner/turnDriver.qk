@@ -269,7 +269,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   idleRefresh.cancel(true)
   idleRefresh.settled(turnId, status == 0 && limit == null && cut == null && !runnerPorts.interrupted())
   if (limit != null) {
-    runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status), clock.now(), crew.working())
+    runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status, limit.detail ?? []), clock.now(), crew.working())
   } else if (cut != null) {
     runnerRows.settled("failed", cut, clock.now(), crew.working())
   } else if (status == 130 || runnerPorts.interrupted()) {

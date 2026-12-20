@@ -2,7 +2,7 @@ type RunLimits = { maxTurns: int | null, maxBudgetUsd: string | null, maxTimeMs:
 
 type LimitStatus = "turn_limit" | "budget_limit" | "time_limit" | "blocked"
 
-type Reached = { status: LimitStatus, sentence: string }
+type Reached = { status: LimitStatus, sentence: string, detail?: string[] }
 
 type Closing = { status: LimitStatus, sentence: string, cut: string }
 
@@ -20,8 +20,8 @@ door function runLimits(): RunLimits {
   return limits
 }
 
-door function reach(status: LimitStatus, sentence: string) {
-  reached = { status, sentence }
+door function reach(status: LimitStatus, sentence: string, detail: string[] = []) {
+  reached = { status, sentence, detail }
 }
 
 door function begin() {
