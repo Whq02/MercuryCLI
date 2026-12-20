@@ -33,7 +33,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--draft <text>", words: "Prefill the input buffer", hidden: true },
   { flags: "--ephemeral", words: "Keep nothing of the run: no transcript, no lineage row, no note for the next session, no journal line" },
   { flags: "--replay-to <message-id>", words: "Truncate the resumed session at a message", hidden: true, waits: "daemon/runner/runLaunch (resumeSessionAt)" },
-  { flags: "--restore-files <user-message-id>", words: "Rewind files to a user message", hidden: true, waits: "daemon/runner/boot/restoreFilesAlone" },
+  { flags: "--restore-files <user-message-id>", words: "Rewind files to a user message", hidden: true },
   { flags: "--model <model>", words: "The model for the session" },
   { flags: "--advise", words: "Turn on the second model that advises the working model (the advisor) from the run's first turn (at birth) \u{2014} the headless form of /advise on; the advisor's master switch in Mercury's home folder for this run (the config home) must be on" },
   { flags: "--code-mode", words: "Starts a session in Code mode to group tool calls in one Eval program. Requires Flow or Sovereign mode (--mode flow or --sovereign). In chat, /codemode turns Code mode on or off between turns. Resuming keeps the last choice." },
