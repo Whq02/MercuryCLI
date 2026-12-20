@@ -754,6 +754,11 @@ function showHistory(mut state: AppStateStore.AppState, past: transcriptReader.P
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
 }
 
+function focusedModeOr(windowMode: permissionMode.PermissionMode): permissionMode.PermissionMode {
+  const seat = focusedConnector.focusedSessionId()
+  return (seat == "" ? null : daemonConnector.permissionMode(seat)) ?? windowMode
+}
+
 function prepareRoot(past: transcriptReader.Past | null = null, dir: string = "", model: string = "", effort: string = "", record: string = ""): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
   let state = windowDefaults()
   const selector = model == "" ? engineModel.getEngineModel() : model
@@ -772,7 +777,7 @@ function prepareRoot(past: transcriptReader.Past | null = null, dir: string = ""
     state.crew = useChatFocusedSeat.savedSeats(record)
   }
   const permissionContext = permissionDoor.toolPermissionContext()
-  state.permissionMode = permissionContext.mode
+  state.permissionMode = focusedModeOr(permissionContext.mode)
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
@@ -822,7 +827,7 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
     state.turnEndPing = useTurnEndPing.pingBytes()
   }
   const permissionContext = permissionDoor.toolPermissionContext()
-  state.permissionMode = permissionContext.mode
+  state.permissionMode = focusedModeOr(permissionContext.mode)
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
   showHistory(state, landing ? transcriptReader.empty() : transcriptReader.past(record), selector)
   const initial = landing ? earlyInput.openingDraft() : earlyInput.consumeEarlyInput()
