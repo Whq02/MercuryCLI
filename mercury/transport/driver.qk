@@ -663,6 +663,12 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   if (s.target.family == "openai-compat" && s.target.endpoint == "zhipu-coding-plan") {
     return wirefault.compat(worded, body, "zai")
   }
+  if (s.target.family == "openai-compat" && s.target.endpoint == "singularityapi-dev") {
+    return wirefault.singularity(worded, body)
+  }
+  if (s.target.family == "openai-compat" && s.target.endpoint == "cloudflare-ai-gateway") {
+    return wirefault.compat(worded, body, "ai-gateway")
+  }
   if (s.target.family == "openai-compat" && s.target.endpoint == "cloudflare-workers-ai") {
     return wirefault.compat(worded, body, "workers-ai")
   }

@@ -313,12 +313,29 @@ function openrouterWait(fault: dialog.Fault, body: string): dialog.Fault | null 
   return { ...fault, kind: "rate_limit", code: source, retryable: true, said: wirecore.text(error, "message") }
 }
 
+const SINGULARITY_WAIT = regex.compile("retry after ([0-9]+) seconds?([. ]|$)", "i")
+
+function singularity(fault: dialog.Fault, body: string): dialog.Fault uses clock {
+  const mapped = compat(fault, body, "")
+  if (mapped.status != 429 || mapped.retryMs >= 0 || mapped.code != "api-rate_limit_exceeded" || mapped.kind != "rate_limit") {
+    return mapped
+  }
+  const words = mapped.said ?? ""
+  const match = regex.find(SINGULARITY_WAIT, words, 0)
+  if (match == null) {
+    return mapped
+  }
+  const seconds = regex.group(match, words, 1) ?? ""
+  return { ...mapped, retryMs: delay(seconds, clock.now()) }
+}
+
 function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fault uses clock {
   const parsed = wirecore.parse(body)
   const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null || wirecore.text(item, "object") == "error") : parsed
   const workers = numbered == "workers-ai"
-  const first = workers ? wirecore.list(envelope, "errors").find(item => item != null && item.kind == "map") : null
-  const error = wirecore.at(envelope, "error") ?? first ?? (wirecore.text(envelope, "object") == "error" ? envelope : null)
+  const gateway = numbered == "ai-gateway"
+  const first = workers || gateway ? wirecore.list(envelope, "errors").find(item => item != null && item.kind == "map") : null
+  const error = wirecore.at(envelope, "error") ?? first ?? (wirecore.text(envelope, "object") == "error" || (gateway && wirecore.at(envelope, "code") != null) ? envelope : null)
   const status = fault.status ?? 0
   const message = error != null && error.kind == "map" && wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : error != null && error.kind == "string" && error.string.trim() != "" ? error.string : wirecore.text(envelope, "message") != "" ? wirecore.text(envelope, "message") : `HTTP ${status}`
   const word = vendorWord(error)

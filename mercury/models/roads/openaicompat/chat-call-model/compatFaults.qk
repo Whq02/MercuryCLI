@@ -95,6 +95,9 @@ function compatFaultToTypedError(fault: dialog.Fault): string {
   if (fault.classification != null) {
     return fault.classification
   }
+  if (fault.code == "ai-gateway-2044" || fault.code == "ai-gateway-2009") return "authentication_failed"
+  if (fault.code == "ai-gateway-2036" || fault.code == "ai-gateway-2042" || fault.code == "ai-gateway-2049") return "invalid_request"
+  if (fault.code == "ai-gateway-2002" || fault.code == "ai-gateway-2005") return "server_error"
   if (fault.kind == "auth") return "authentication_failed"
   if (fault.kind == "rate_limit" && (fault.status == null || fault.code == "openrouter_in_flight_budget")) return "rate_limit"
   const code = fault.code ?? ""
