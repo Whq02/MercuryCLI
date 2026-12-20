@@ -288,5 +288,8 @@ function forcedTool(request: dialog.Request, target: route.Target): toolRules.Se
     return null
   }
   const settled = toolRules.settleToolChoice(target.family, { type: "tool", name: asked }, facts, null)
+  if (request.yieldAsk == true && asked == structuredResult.TOOL) {
+    structuredResult.settleFinalTurn(request.seat ?? "", settled.kind == "named" ? { forced: true } : { forced: false, why: settled.why ?? "" })
+  }
   return settled.kind == "named" ? settled : null
 }

@@ -77,7 +77,7 @@ function roadOf(model: string, schema: string): json.Value {
   return { kind: "map", map: road }
 }
 
-function publishCrewmateResult(record: string, agentId: string, agentType: string, model: string, contract: structuredOutputContract.StructuredContract, settled: structuredResult.Yield, ended: "completed" | "stopped" | "failed", payloads: json.Value[]) uses files, shell, screen, clock, random {
+function publishCrewmateResult(record: string, agentId: string, agentType: string, model: string, contract: structuredOutputContract.StructuredContract, settled: structuredResult.Yield, finalTurn: structuredResult.FinalTurn | null, ended: "completed" | "stopped" | "failed", payloads: json.Value[]) uses files, shell, screen, clock, random {
   const settledAt = dates.iso(clock.now())
   const accepted = settled.status == "valid" || settled.status == "repaired"
   const kept = accepted ? null : acceptedOutcomeOf(record, agentId)
@@ -105,7 +105,18 @@ function publishCrewmateResult(record: string, agentId: string, agentType: strin
   }
   file.set("contract", { kind: "map", map: { source: { kind: "string", string: contract.source }, mode: { kind: "string", string: contract.mode } } })
   file.set("road", roadOf(model, contract.schema))
-  file.set("repair", { kind: "map", map: { turns: { kind: "int", int: settled.repairTurns } } })
+  let repair: Map<string, json.Value> = new Map()
+  repair.set("turns", { kind: "int", int: settled.repairTurns })
+  if (finalTurn != null) {
+    let turn: Map<string, json.Value> = new Map()
+    turn.set("forced", { kind: "bool", bool: finalTurn.forced })
+    const why = finalTurn.why
+    if (!finalTurn.forced && why != null) {
+      turn.set("why", { kind: "string", string: why })
+    }
+    repair.set("finalTurn", { kind: "map", map: turn })
+  }
+  file.set("repair", { kind: "map", map: repair })
   let run: Map<string, json.Value> = new Map()
   run.set("ended", { kind: "string", string: ended })
   run.set("yielded", { kind: "string", string: settled.status })

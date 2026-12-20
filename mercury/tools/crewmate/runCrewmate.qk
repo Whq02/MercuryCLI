@@ -175,6 +175,9 @@ function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): in
     }
     request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: structuredResult.repairRow(owed, contract, structuredResult.reportStands(request.history)), meta: true }], at: clock.now() })
     request.yieldAsk = owed.repairTurns + 1 >= structuredResult.REPAIR_TURNS
+    if (request.yieldAsk == true) {
+      structuredResult.settleFinalTurn(name, { forced: false, why: structuredResult.FINAL_TURN_UNSENT })
+    }
     crew.spoken(session.crew, request.history)
     status = answered(name, first.on.target, request, session)
   }
@@ -326,6 +329,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   const now = clock.now()
   const contract = crew.contractOf(name)
   const yielded = structuredResult.settle(history)
+  const finalTurn = structuredResult.takeFinalTurn(name)
   const facts = structuredResult.factsOf(yielded, contract)
   const seated = crew.current(name)
   const pause = crewmateLifecycle.pauseOf(name, agent, status == 1, seated?.on.selector ?? "", now)
@@ -337,7 +341,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   const declared = contract.source == "built-in" ? structuredResult.outcomeOf(facts.data) : null
   const saidText = agentResultsNormalize.saidTextOf(structuredResult.reportOf(history, true), declared)
   if (crew.attached() != "" && seated != null) {
-    resultFile.publishCrewmateResult(crew.attached(), agent.id, agent.agentType, seated.on.selector, contract, yielded, status == 0 ? "completed" : status == 130 ? "stopped" : "failed", agentResultsObserve.observedPayloadsOf(name, agent.id, saidText))
+    resultFile.publishCrewmateResult(crew.attached(), agent.id, agent.agentType, seated.on.selector, contract, yielded, finalTurn, status == 0 ? "completed" : status == 130 ? "stopped" : "failed", agentResultsObserve.observedPayloadsOf(name, agent.id, saidText))
   }
   if (agent.worktreePath != "" && pause == null) {
     worktreeReadiness.worktreeReadyOf(agent.worktreePath)
