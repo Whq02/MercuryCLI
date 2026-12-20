@@ -343,7 +343,7 @@ function collectIdleScratchpads(mut budget: LifecycleBudget): LifecycleClassRece
     receipt.done = true
     return receipt
   }
-  const census = scratchpadRetention.readScratchpadCensus(true)
+  const census = scratchpadRetention.readScratchpadCensus(true, cutoff)
   scratchpadRetention.forgetStaleOwnerRecords(census.staleOwnerRecords)
   for (const dir of census.idle) {
     if (overBudget(budget)) {
