@@ -28,17 +28,20 @@ if "!rebuild!"=="0" (
     for %%f in (!saved!\tools\*.qk) do if not exist "!from!\%%~nxf" set rebuild=1
 )
 if "!rebuild!"=="1" (
-    !quick! .mercury\bin\builder-next.exe !helpers! !list! || exit /b 1
-    move /y .mercury\bin\builder-next.exe "!builder!" >nul || exit /b 1
+    !quick! .mercury\bin\builder-next.exe !helpers! !list! || goto :failed
+    move /y .mercury\bin\builder-next.exe "!builder!" >nul || goto :failed
     if exist "!saved!" rmdir /s /q "!saved!"
     if /i not "!from!"=="compiler" (
-        mkdir "!saved!\library" "!saved!\tools" || exit /b 1
-        copy /y "!quick!" "!saved!\quick.exe" >nul || exit /b 1
-        copy /y "!builder!" "!saved!\builder.exe" >nul || exit /b 1
-        copy /y "!from!\*.qk" "!saved!\tools\" >nul || exit /b 1
-        for %%f in (!helpers!) do copy /y "%%f" "!saved!\library\" >nul || exit /b 1
-        copy /y build.cmd "!saved!\recipe" >nul || exit /b 1
+        mkdir "!saved!\library" "!saved!\tools" || goto :failed
+        copy /y "!quick!" "!saved!\quick.exe" >nul || goto :failed
+        copy /y "!builder!" "!saved!\builder.exe" >nul || goto :failed
+        copy /y "!from!\*.qk" "!saved!\tools\" >nul || goto :failed
+        for %%f in (!helpers!) do copy /y "%%f" "!saved!\library\" >nul || goto :failed
+        copy /y build.cmd "!saved!\recipe" >nul || goto :failed
     )
 )
 "!builder!" %*
 if "%errorlevel%"=="75" if "%~1"=="check" if "%~2"=="--watch" .mercury\climb\builder.exe %*
+exit /b %errorlevel%
+:failed
+exit /b 1
