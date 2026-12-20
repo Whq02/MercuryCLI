@@ -32,6 +32,18 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   if (filesPath.hasNulByte(input.pattern)) {
     fail tools.Refused { why: prompts.NUL_PATH_MESSAGE, modelWhy: grepResultWords.NUL_PATH_MESSAGE.text }
   }
+  const remote = target.remoteSearchRoot(input.path == "" ? null : input.path, input.pattern)
+  if (remote != null) {
+    const remoteControl = filesPath.controlCharacterPathRefusal(remote.root)
+    if (remoteControl != null) {
+      fail tools.Refused { why: remoteControl, modelWhy: filesPath.hasNulByte(remote.root) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
+    }
+    const checked = bridge.remoteValidation(remote.root, null, "read", "Searching", permissionDoor.toolPermissionContext(), false)
+    if (!checked.result) {
+      fail tools.Refused { why: checked.message }
+    }
+    return
+  }
   if (input.path == "") {
     return
   }
