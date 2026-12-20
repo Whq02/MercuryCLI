@@ -327,6 +327,21 @@ function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.R
   return reply
 }
 
+function deadEngineOf(target: route.Target): string | null uses files, shell, secrets {
+  const road = roadOf(target)
+  return road == null ? null : deadEngineWords(road.endpoint)
+}
+
+function machineCause(target: route.Target, cause: string): string uses files, shell, secrets {
+  const pod = roadOf(target)?.endpoint.hostPodId
+  if (pod == null || pod == "") return cause
+  const record = hostStore.readHostRecord(pod) catch {
+    return cause
+  }
+  if (record == null) return cause
+  return hostReliability.hostLinkChatCause({ vendor: record.vendor ?? "runpod", id: record.id, name: record.name, machineId: record.machineId }, cause)
+}
+
 function deadEngineWords(endpoint: compatEndpoints.CompatEndpoint): string | null uses files, shell {
   const pod = endpoint.hostPodId
   if (pod == null || pod == "") return null

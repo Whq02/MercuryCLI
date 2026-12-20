@@ -557,17 +557,22 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (policy.disposition == "billing") {
       return reply
     }
-    if (waitStartedAtMs < 0) {
-      waitStartedAtMs = clock.now()
-    }
     const outage = maxRetries != 0 ? reconnectLadder.outageCauseOf(fault) : null
     if (outage != null) {
+      const dead = target.family == "openai-compat" ? compatCallModel.deadEngineOf(target) : null
+      if (dead != null) {
+        reply.fault = { ...fault, kind: "server_error", code: null, message: dead, said: dead, retryable: false, retryMs: -1 }
+        return reply
+      }
       const now = clock.now()
+      if (waitStartedAtMs < 0) {
+        waitStartedAtMs = now
+      }
       const capMs = recoveryBudget.recoveryBudgetMs()
       let ladder = reconnect ?? reconnectLadder.openReconnectLadder(now, outage, capMs < recoveryBudget.UNBOUNDED ? capMs - (now - waitStartedAtMs) : capMs)
       const step = reconnectLadder.nextReconnect(ladder, outage, now)
       reconnect = ladder
-      notice(fault, step.waitMs, step.reconnect, step.of, show, request, recoveryBudget.outageWaitWords(step))
+      notice(fault, step.waitMs, step.reconnect, step.of, show, request, recoveryBudget.outageWaitWords(target.family == "openai-compat" ? { ...step, cause: compatCallModel.machineCause(target, step.cause) } : step))
       if (step.waitMs <= 0) {
         fault.kind = "outage"
         fault.message = reconnectLadder.reconnectBudgetSpentWords(ladder, now)
@@ -578,6 +583,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         return reply
       }
       continue
+    }
+    if (waitStartedAtMs < 0) {
+      waitStartedAtMs = clock.now()
     }
     if ((fault.status ?? 0) > 0) {
       reconnect = null
