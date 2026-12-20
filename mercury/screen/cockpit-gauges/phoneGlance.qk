@@ -1,12 +1,54 @@
+const REST_MS = 60000
+const STALE_MS = 5000
+
 let shown: phoneDoorGlance.PhoneReach | null = null
 let visible = true
+let glanceWaiting = 0
 
 door function current(): phoneDoorGlance.PhoneReach | null {
   return shown
 }
 
 door function onRail(inView: bool) {
+  const was = visible
   visible = shown == null || inView
+  if (visible && !was) {
+    rouse()
+  }
+}
+
+door function listen(): int {
+  glanceWaiting = jobs.signal()
+  handshake.listenForKeeper(glanceWaiting)
+  return glanceWaiting
+}
+
+door function rouse() {
+  if (glanceWaiting != 0) {
+    jobs.wake(glanceWaiting)
+    glanceWaiting = 0
+  }
+}
+
+function doorMoves(watch: int): int uses files, clock, screen {
+  while (chat.alive()) {
+    const changed = files.changes(watch, STALE_MS) catch {
+      return 0
+    }
+    if (changed.length > 0) {
+      rouse()
+    }
+  }
+  files.unwatch(watch) catch {}
+  return 0
+}
+
+door function watchDoor(folder: string) uses files, shell, clock, screen {
+  const root = folders.exists(folder) ? folder : paths.dirname(gitRoot.style(), folder)
+  const watched = catch files.watch(root, false)
+  if (watched.ok) {
+    jobs.kept(spawn doorMoves(watched.value))
+  }
 }
 
 door function wanted(): bool {
@@ -52,6 +94,7 @@ function following(): int uses files, shell, network, clock, screen {
   const path = record.doorRecordPath(folder)
   let last = ""
   let due = 0
+  watchDoor(folder)
   while (chat.alive()) {
     const stamp = source(path)
     const now = clock.now()
@@ -75,7 +118,8 @@ function following(): int uses files, shell, network, clock, screen {
         }
       }
     }
-    clock.sleep(250)
+    const ticket = listen()
+    if (ticket != 0 && source(path) == last) clock.wait(ticket, wanted() ? max(1, due - clock.now()) : REST_MS)
   }
   return 0
 }
