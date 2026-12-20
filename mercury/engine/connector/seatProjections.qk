@@ -244,6 +244,10 @@ function readSessionFacts(sessionId: string, dir: string | null): SessionFactsV1
   const text = files.read(sessionFactsPath(sessionId, dir)) catch {
     return null
   }
+  return sessionFactsOf(text)
+}
+
+function sessionFactsOf(text: string): SessionFactsV1 | null {
   const raw = json.parse<SessionFactsV1>(text) catch {
     return null
   }

@@ -24,11 +24,15 @@ function idle(short: string) uses files, shell, screen, network, clock, random, 
     }
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e.words}`)
+  } catch (e: shell.NotStarted | FileError | JsonError) {
+    daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e}`)
   }
   try {
     seatEdges.onSeatIdle(short)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] ${short}: what was parked for its turn's end was not applied: ${e.words}`)
+  } catch (e: shell.NotStarted | FileError | JsonError) {
+    daemonLogStamp.say(`[daemon] ${short}: what was parked for its turn's end was not applied: ${e}`)
   }
 }
 
@@ -56,11 +60,7 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
       }
     },
     onIdle: short => {
-      try {
-        idle(short)
-      } catch (e: shell.NotStarted | FileError | JsonError) {
-        daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e}`)
-      }
+      idle(short)
     },
     onRow: (short, row) => {
       if (!concourse(short)) {
