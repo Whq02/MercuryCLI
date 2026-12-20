@@ -876,13 +876,12 @@ function settled(h: block, linux: number, there: block, dir: handle): bool {
   }
   if (linux == 0 || (load(there) & 0x80) != 0) {
     if (load(known + layout.LENGTH) >= KNOWN) {
-      store(block + CLEARED, rt_list.make(h, 0, 16))
+      store(known + layout.LENGTH, 0)
     }
-    const kept = load(block + CLEARED)
-    rt_list.push(h, kept, device(linux, there))
-    rt_list.push(h, kept, inode(linux, there))
-    rt_list.push(h, kept, changed(linux, there))
-    rt_list.push(h, kept, nanos(linux, there))
+    rt_list.push(h, known, device(linux, there))
+    rt_list.push(h, known, inode(linux, there))
+    rt_list.push(h, known, changed(linux, there))
+    rt_list.push(h, known, nanos(linux, there))
   }
   return true
 }
