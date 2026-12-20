@@ -208,7 +208,7 @@ function modelWordsOf(facts: useComposerState.Facts): string {
 }
 
 function statusRowReceiptFits(facts: useComposerState.Facts, columns: int, text: string): bool {
-  const plan = statusRowPlan({ columns, head: modelWordsOf(facts), rest: text, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint: backHintOf(facts) })
+  const plan = statusRowPlan({ columns, head: [modelWordsOf(facts), motionGovernor.statusMotionWords(facts.motionState)].filter(words => words != "").join(itemGap.GAP), rest: text, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint: backHintOf(facts) })
   return plan.rest == text || plan.rest == workCounts.withSampleWords(text, facts.samples)
 }
 
@@ -224,7 +224,7 @@ function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): s
   const held = seat != null && statusRowWarns(seat) ? "" : facts.receipt
   const resting = held == "" && line == "ready"
   const signedOut = resting && crewmate == null ? sessionSignIn.signedOutStatusWords(facts.signIn) : null
-  const head = signedOut != null ? [signedOut, modelWords].filter(words => words != "").join(itemGap.GAP) : resting ? restingStatusWords(modelName, shownEffort) : modelWords
+  const head = [signedOut != null ? [signedOut, modelWords].filter(words => words != "").join(itemGap.GAP) : resting ? restingStatusWords(modelName, shownEffort) : modelWords, motionGovernor.statusMotionWords(facts.motionState)].filter(words => words != "").join(itemGap.GAP)
   const rest = held != "" ? held : resting ? "" : line
   const plan = statusRowPlan({ columns, head, rest, samples: facts.samples, folder: facts.folder, branch: facts.branch, backHint })
   let left = signedOut != null
