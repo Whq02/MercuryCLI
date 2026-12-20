@@ -212,9 +212,6 @@ function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool
     }
     score += intentBoost(t, queryTokens)
     if (score > 0.0) {
-      score += cooccurPrior.cooccurBoostFor(t.name)
-    }
-    if (score > 0.0) {
       scored.push({ name: t.name, score, enabled: probeEnabled(t, model), index })
     }
   }
@@ -309,13 +306,11 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
     if (resolved.length == 0) {
       return { matches: [], query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [], pending_mcp_servers: pendingMcpServerNames() }
     }
-    cooccurPrior.recordToolDiscovery(resolved)
     return { matches: resolved, query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [], pending_mcp_servers: [] }
   }
   const most = args.get("max_results")
   const maxResults = most != null && most.kind == "int" ? most.int : 5
   const matches = native ? searchNative(query, deferred, maxResults, use.model) : searchToolsWithKeywords(query, deferred, pool, maxResults, use.model)
-  cooccurPrior.recordToolDiscovery(matches)
   if (matches.length == 0) {
     return { matches, query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [], pending_mcp_servers: pendingMcpServerNames() }
   }
