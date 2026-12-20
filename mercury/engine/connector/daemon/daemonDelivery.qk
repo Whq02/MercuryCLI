@@ -135,7 +135,7 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
   }
   const reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
   const later = clock.now()
-  if ((reply.ok && controlCarrier.said(reply, "state") == "starting") || (!reply.ok && (reply.code == "EUNCONFIRMED" || reply.frameWritten))) {
+  if ((reply.ok && controlCarrier.said(reply, "state") == "starting") || (!reply.ok && (reply.code == "EUNCONFIRMED" || reply.frameWritten == true))) {
     daemonConnector.sendUnconfirmed(id, begun.clientMessageId, later)
     return { state: "pending", detail: UNCONFIRMED_LINE }
   }

@@ -361,7 +361,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     const refused = daemonHome.takeRefusal()
     if (checkAt >= nextHome || (refused != "" && previous == "present")) {
       const checked = daemonHome.beat(home)
-      if (checked == "absent" && previous == "absent") {
+      if (checked == "absent") {
         daemonRunState.askToLeave(`home-gone: the daemon directory ${home} is gone, noticed at the daemon's beat; the world ended and nothing more is written`, shell.here())
       }
       if (checked == "refused" && deniedAt == 0) {
