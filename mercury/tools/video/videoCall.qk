@@ -62,7 +62,7 @@ function inlined(data: videoShapes.VideoOutput, framePath: string, project: stri
   return { ...data, result: `${data.result}\n${prompts.VIDEO_PREVIEW_UNPREPARED}` }
 }
 
-function answered(data: videoShapes.VideoOutput, id: string, model: string): dialog.Part uses files {
+function answered(data: videoShapes.VideoOutput, id: string, model: string): dialog.Part uses files, shell {
   let result = data.result
   const inlinePath = data.inlinePath
   if (inlinePath != null && factsCapabilities.modelReceivesImageBlocks(model)) {

@@ -560,12 +560,15 @@ function modelSupportsPDF(model: string): bool {
   return road == "gemini" && routeLaw.qualifiedWireId(model).startsWith("gemini-") && catalogueDeclaresImages(model, "gemini")
 }
 
-function modelReceivesImageBlocks(model: string): bool {
+function modelReceivesImageBlocks(model: string): bool uses files, shell {
   const road = routeLaw.declaredRouteOf(model)
-  return road == null ? true : catalogueDeclaresImages(model, road)
+  const base = road == null ? true : catalogueDeclaresImages(model, road)
+  const current = modelOverrides.snapshot()
+  const stated = modelOverrides.operatorModelFacts(model, {}, current)?.images
+  return stated == null ? base : stated || (modelOverrides.modelHasRecordedFacts(model, current.pins) && base)
 }
 
-function resolveModelMedia(model: string): Media {
+function resolveModelMedia(model: string): Media uses files, shell {
   return { pdf: modelSupportsPDF(model), images: modelReceivesImageBlocks(model) }
 }
 
