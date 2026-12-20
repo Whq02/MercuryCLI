@@ -355,7 +355,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     if (id != null && line.posting == true) byEvent.set(id, line)
     if (focused && line.via == crew.VIA_LAUNCH && !slots.has(line.from)) slots.set(line.from, slots.size + 1)
   }
-  const posts: crew.Line[] = follow ? [...byEvent.values()] : []
+  const posts: crew.Line[] = follow && !focused ? [...byEvent.values()] : []
   let sent = 0
   if (follow && fold != null && history.length > 0 && systemMessages.isFoldBoundaryMessage(history[0])) {
     const foldedAt = history[0].at ?? 0
