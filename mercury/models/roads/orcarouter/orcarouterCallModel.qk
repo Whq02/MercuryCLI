@@ -24,10 +24,7 @@ function orcarouterHeaders(_conversationKey: string, sessionKey: string): Map<st
 
 
 function orcarouterAdmit(id: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
-  if (orcarouterCatalogue.isOrcarouterModelId(id) && !(snapshot?.lastError ?? "").includes("refused the credential")) {
-    return { refusal: "", kind: "", model: id }
-  }
-  return compatChatCallModel.pinned("orcarouter", "OrcaRouter", id, snapshot, false)
+  return { refusal: "", kind: "", model: compatRoadCatalogue.listedModel("orcarouter", snapshot, id)?.id ?? id }
 }
 
 function orcarouterPolicyFaultNote(fault: dialog.Fault): string {
