@@ -64,6 +64,12 @@ door function warmEnded() {
   warming = false
 }
 
+function awaitWarm() uses clock {
+  while (warmingNow()) {
+    clock.sleep(10)
+  }
+}
+
 door function warm(lang: grammarRegistry.GrammarRegistryEntry) uses files, shell, network, clock {
   if (warmBegun()) {
     jobs.kept(spawn warmed(lang))
@@ -146,11 +152,7 @@ function parse(engine: grammarFacility.LoadedEngine, lang: grammarRegistry.Gramm
     fail grammarFacility.Unavailable { note: held }
   }
   const confined = toolExecution.confined()
-  const spare = checkout(engine, confined)
-  if (spare == null && warmingNow()) {
-    fail grammarFacility.Unavailable { note: "the grammar host is starting" }
-  }
-  let session = spare ?? start(engine, confined)
+  let session = checkout(engine, confined) ?? start(engine, confined)
   try {
     for (const prior of session.projections) {
       if (prior.name == lang.name && prior.tree.text == source && prior.kinds.length == candidates.length && candidates.every((kind, i) => kind == prior.kinds[i])) {
