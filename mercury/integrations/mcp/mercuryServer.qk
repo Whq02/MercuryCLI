@@ -186,7 +186,7 @@ function structuredJsonResult(value: Map<string, json.Value>): json.Value {
 
 function boardSeatOf(agentOrName: string): boardStore.Seat | null {
   for (const seat of boardStore.seats()) {
-    if (seat.agent != boardStore.LEAD && (seat.agent == agentOrName || seat.name == agentOrName)) {
+    if (seat.agent == agentOrName || seat.name == agentOrName) {
       return seat
     }
   }
