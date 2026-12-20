@@ -730,6 +730,10 @@ function agentOf(w: sessionShapes.World): string | null {
   return w.lane
 }
 
+function ownerLane(w: sessionShapes.World): string {
+  return w.lane == "main" ? w.lane : ownerKey.agentLane(crew.agentOf(w.lane))
+}
+
 function cwdOf(w: sessionShapes.World): string uses files, shell {
   return filesCwd.getCwd(w.lane == "main" ? "" : w.lane)
 }
