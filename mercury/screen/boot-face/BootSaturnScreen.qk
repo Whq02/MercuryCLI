@@ -365,7 +365,7 @@ function liveModelOptions(): string[] uses files, shell, secrets {
   return out
 }
 
-function liveProjectDirs(sessionId: string, nowMs: int): string[] uses files, shell {
+function liveProjectDirs(sessionId: string, nowMs: int): string[] uses files, shell, clock {
   return bootCardFacts.workedInProjects(sessionId, nowMs).map(p => p.dir)
 }
 

@@ -8,7 +8,7 @@ function activityOf(p: contracts.ConcourseElsewhereV1): int {
   return p.running + p.needsYou + p.finished
 }
 
-function projectActivity(rows: contracts.ConcourseRowV1[], current: bootCardFacts.ProjectIdentity, excludeSessionId: string, aliveOf: (sessionId: string) => bool, nowMs: int): contracts.ConcourseElsewhereV1[] uses files, shell {
+function projectActivity(rows: contracts.ConcourseRowV1[], current: bootCardFacts.ProjectIdentity, excludeSessionId: string, aliveOf: (sessionId: string) => bool, nowMs: int): contracts.ConcourseElsewhereV1[] uses files, shell, clock {
   let keys: string[] = []
   let byKey: Map<string, contracts.ConcourseElsewhereV1> = new Map()
   for (const row of rows) {

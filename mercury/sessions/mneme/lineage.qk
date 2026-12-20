@@ -104,7 +104,3 @@ door function noteSessionEngine(model: string, now: int) uses files {
     ledger.recordEngine(kept, session, model, dates.iso(now))
   }
 }
-
-door function sessionHere(): string {
-  return session
-}

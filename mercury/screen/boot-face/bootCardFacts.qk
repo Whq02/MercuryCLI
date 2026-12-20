@@ -124,7 +124,7 @@ function recencyOf(r: Ranked): sessionIndex.Recency {
   return { lastUsedMs: r.lastUsedMs, mtimeMs: r.mtime, createdMs: 0, sessionId: r.sessionId }
 }
 
-function newestOf(candidates: Candidate[], rankByUse: bool, nowMs: int): Newest | null uses files {
+function newestOf(candidates: Candidate[], rankByUse: bool, nowMs: int): Newest | null uses files, clock {
   if (!rankByUse) {
     for (let i = 0; i < candidates.length && i < HUSK_WALK; i += 1) {
       if (readHuskCheck(candidates[i].file, candidates[i].size).husk) {
@@ -165,7 +165,7 @@ function newestOf(candidates: Candidate[], rankByUse: bool, nowMs: int): Newest 
   return { file: fallback.file, mtime: fallback.mtime, lastUsedMs: sessionIndex.readSessionLastUsedMsCachedSync(fallback.file, fallback.mtime, fallback.size, null, nowMs) }
 }
 
-function readStoreDirFacts(store: string, skip: string, rankByUse: bool, minLastUsedMs: int | null, skipTmpCard: bool, held: string[], nowMs: int): StoreDirFacts | null uses files, shell {
+function readStoreDirFacts(store: string, skip: string, rankByUse: bool, minLastUsedMs: int | null, skipTmpCard: bool, held: string[], nowMs: int): StoreDirFacts | null uses files, shell, clock {
   const listed = files.list(store) catch {
     return null
   }
@@ -259,7 +259,7 @@ function capDirsByRecency(root: string, names: string[]): string[] uses files {
   return out
 }
 
-function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): BootCardFacts uses files, shell {
+function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): BootCardFacts uses files, shell, clock {
   const empty: BootCardFacts = { cwdProject: null, recentLast: null, pickerProjects: [] }
   const skip = excludeSessionId == "" ? "" : `${excludeSessionId}.jsonl`
   const held = queries.sessionsHeldByWindows()
@@ -322,7 +322,7 @@ function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): B
   return { cwdProject: null, recentLast: best, pickerProjects: [] }
 }
 
-function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact[] uses files, shell {
+function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact[] uses files, shell, clock {
   const root = transcriptsPaths.getProjectsDir()
   if (root == null) {
     return []
@@ -377,7 +377,7 @@ function dirRecency(facts: StoreDirFacts): sessionIndex.Recency {
   return { lastUsedMs: newest != null && newest.lastUsedMs != null ? newest.lastUsedMs : firstChatAt, mtimeMs: max(newest == null ? 0 : newest.mtime, firstChatAt ?? 0), createdMs: 0, sessionId: "" }
 }
 
-function parkedSessionsOf(projectDir: string, excludeSessionId: string, cap: int, withinMs: int, nowMs: int): ParkedSessionFact[] uses files, shell {
+function parkedSessionsOf(projectDir: string, excludeSessionId: string, cap: int, withinMs: int, nowMs: int): ParkedSessionFact[] uses files, shell, clock {
   const home = sessionStoragePortable.getProjectDir(projectDir)
   if (home == null) {
     return []
@@ -434,7 +434,7 @@ function parkedSessionsOf(projectDir: string, excludeSessionId: string, cap: int
   return out
 }
 
-function projectIdentity(dir: string, nowMs: int): ProjectIdentity uses files, shell {
+function projectIdentity(dir: string, nowMs: int): ProjectIdentity uses files, shell, clock {
   const key = sessionStoragePortable.getProjectDir(dir) ?? ""
   let facts: StoreDirFacts | null = null
   if (key != "") {
@@ -474,7 +474,7 @@ door function keepGround(dir: string, nowMs: int, answer: bool) {
   groundCache.set(dir, { at: nowMs, answer })
 }
 
-function currentProject(nowMs: int): ProjectIdentity uses files, shell {
+function currentProject(nowMs: int): ProjectIdentity uses files, shell, clock {
   const cwd = filesCwd.getCwd("")
   const hit = cachedProject(cwd, nowMs)
   if (hit != null) {
@@ -526,7 +526,7 @@ function canonicalGroundSpelling(dir: string): string uses files {
   return spelling
 }
 
-function isCatalogedGround(canonicalDir: string, nowMs: int): bool uses files, shell {
+function isCatalogedGround(canonicalDir: string, nowMs: int): bool uses files, shell, clock {
   const hit = cachedGround(canonicalDir, nowMs)
   if (hit != null) {
     return hit
@@ -537,7 +537,7 @@ function isCatalogedGround(canonicalDir: string, nowMs: int): bool uses files, s
   return answer
 }
 
-function workspaceRecognizedByGround(groundDir: string, workspaceDir: string, nowMs: int): bool uses files, shell {
+function workspaceRecognizedByGround(groundDir: string, workspaceDir: string, nowMs: int): bool uses files, shell, clock {
   if (workspaceDir.length == 0 || groundDir.length == 0) {
     return false
   }
@@ -567,6 +567,6 @@ function workspaceRecognizedByGround(groundDir: string, workspaceDir: string, no
   return true
 }
 
-function inProject(project: ProjectIdentity, workspaceDir: string, nowMs: int): bool uses files, shell {
+function inProject(project: ProjectIdentity, workspaceDir: string, nowMs: int): bool uses files, shell, clock {
   return workspaceDir.length > 0 && workspaceRecognizedByGround(project.dir, workspaceDir, nowMs)
 }

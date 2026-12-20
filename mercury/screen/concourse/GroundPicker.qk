@@ -6,7 +6,7 @@ const WIDTH = 74
 
 type GroundRow = { dir: string, base: string, isBoot: bool }
 
-function groundRows(bootGround: string, nowMs: int): GroundRow[] uses files, shell {
+function groundRows(bootGround: string, nowMs: int): GroundRow[] uses files, shell, clock {
   let out: GroundRow[] = [{ dir: bootGround, base: bootCardFacts.projectDisplayName(bootGround), isBoot: true }]
   for (const p of bootCardFacts.workedInProjects("", nowMs)) {
     if (!out.some(r => r.dir == p.dir)) {

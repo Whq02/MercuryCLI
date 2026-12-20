@@ -454,7 +454,7 @@ type Home = {
   motion: bool
 }
 
-function readHome(cwd: string, host: string, now: int): Home uses files, shell, secrets {
+function readHome(cwd: string, host: string, now: int): Home uses files, shell, secrets, clock {
   const motion = motionGovernor.readMotion()
   return {
     facts: bootCardFacts.scanBootFaceFacts(cwd, host, now),

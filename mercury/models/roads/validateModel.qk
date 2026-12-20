@@ -54,12 +54,13 @@ function validateModel(model: string): validateModelResult.ValidateModelResult u
   if (modelAliases.isModelAlias(lowered) || trimmed == flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION")) {
     return validateModelResult.valid()
   }
-  if (idSpaces.recognizeModelId(trimmed).kind == "unrecognised") {
+  const recognition = idSpaces.recognizeModelId(trimmed)
+  if (recognition.kind == "unrecognised") {
     for (const family of LIVE_LIST_FAMILIES) {
       validateModelResult.pending(family)
     }
   }
-  const road = routeLaw.declaredRouteOf(trimmed)
+  const road = recognition.kind == "declared" ? recognition.route : routeLaw.declaredRouteOf(trimmed)
   if (road != null && road != "anthropic") {
     return validateNonAnthropicModel(road, trimmed)
   }

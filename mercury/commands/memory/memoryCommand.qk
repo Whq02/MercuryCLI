@@ -72,7 +72,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     chat.popup(InstructionFileSelector.opening(true, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS))
     return "done"
   }
-  MemoryCentreView.opening(localtime.load(), lineage.sessionHere())
+  MemoryCentreView.opening(localtime.load(), focusedConnector.conversationIdHere())
   chat.popup(centrePopup())
   MemoryCentreView.obey()
   return "done"

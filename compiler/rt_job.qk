@@ -1395,7 +1395,7 @@ function parks(h: int, operation: int, a: int, b: int): bool {
     case 104:
       return load(b) > 0 && a > 0 && load(load(state + CURRENT) + TICKET) == a && park(h, state, TIMER, -1, load(b), operation, a, b)
     case 12:
-      return a > 0 && park(h, state, TIMER, -1, a, operation, a, b)
+      return a >= 0 && park(h, state, TIMER, -1, a, operation, a, b)
     case 45: {
       const native = rt_network.listener(h, a)
       return native >= 0 && load(b) > 0 && park(h, state, SOCKET, native, load(b), operation, a, b)

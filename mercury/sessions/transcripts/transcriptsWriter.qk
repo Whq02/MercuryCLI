@@ -771,7 +771,7 @@ function saveSwitch(record: string, name: string, on: bool): bool uses files, sh
 
 type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null, advisor: bool | null }
 
-function sessionFacts(record: string): SessionFacts uses files {
+function sessionFacts(record: string): SessionFacts uses files, clock {
   let facts: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null }
   if (record == "") {
     return facts
@@ -782,6 +782,7 @@ function sessionFacts(record: string): SessionFacts uses files {
   let seen: string[] = []
   const lines = whole.split("\n")
   for (let i = lines.length - 1; i >= 0 && seen.length < 4; i -= 1) {
+    if (i % 4096 == 0) clock.sleep(0)
     if (!lines[i].includes("\"metaKind\":\"session-brief") && !lines[i].includes("\"metaKind\":\"code-mode\"") && !lines[i].includes("\"metaKind\":\"advisor-switch\"")) {
       continue
     }
