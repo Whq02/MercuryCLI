@@ -1,7 +1,7 @@
 function arity(name: string): int {
   if (name == "rt_vector.expandHalf" || name == "rt_vector.expandQ5" || name == "rt_vector.expandQ8" || name == "rt_vector.expandQ8Win" || name == "rt_vector.dotQ5" || name == "rt_vector.dotQ8") { return 4 }
   if (name == "rt_vector.argmax") { return 3 }
-  if (name == "rt_vector.softmax") { return 4 }
+  if (name == "rt_vector.softmax" || name == "rt_vector.softmax64") { return 4 }
   if (name == "rt_vector.gemvQ5" || name == "rt_vector.gemvQ5Win") { return 1 }
   if (name == "rt_vector.gemm" || name == "rt_vector.gemm64") { return 12 }
   if (name == "rt_vector.dot32" || name == "rt_vector.dot64") { return 4 }
@@ -9,6 +9,10 @@ function arity(name: string): int {
 }
 
 function arm(mut a: schema.Code, name: string): bool {
+  if (name == "rt_vector.softmax64") {
+    doubleKernels.softmaxArm(a)
+    return true
+  }
   if (name == "rt_vector.gemm64") {
     doubleKernels.arm(a)
     return true
@@ -142,6 +146,10 @@ function arm(mut a: schema.Code, name: string): bool {
 }
 
 function intel(mut a: schema.Code, name: string): bool {
+  if (name == "rt_vector.softmax64") {
+    doubleKernels.softmaxIntel(a)
+    return true
+  }
   if (name == "rt_vector.gemm64") {
     doubleKernels.intel(a)
     return true

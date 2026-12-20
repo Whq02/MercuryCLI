@@ -14,3 +14,7 @@ door function gemm(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, l
 door function matmul(a: int, b: int, out: int, m: int, n: int, k: int) uses files, shell {
   gemm(a, b, out, m, n, k, k, k, n, true, 1.0)
 }
+
+door function softmax(x: int, n: int, rows: int = 1) uses shell {
+  system.softmax64(x, n, rows)
+}
