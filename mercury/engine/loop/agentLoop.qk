@@ -109,7 +109,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if ((request.seat ?? "") == "") {
         forkedAgent.recordSentRequest(processState.getSessionId(), asking)
       }
-      thinkingRound.opening(request)
+      thinkingRound.opening(request, session)
       const ask = request.yieldAsk == true ? structuredResult.yieldAsk(request.history) : "over"
       if (ask == "given up") {
         structuredResult.settleFinalTurn(request.seat ?? "", { forced: false, why: structuredResult.FINAL_TURN_GIVEN_UP })
