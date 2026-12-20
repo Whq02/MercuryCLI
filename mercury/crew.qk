@@ -1285,7 +1285,7 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
     return { model: selector, systemPrompt: own, history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: "hook_agent", strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
   }
   const context = requestContext.getSystemContext(name)
-  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
+  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, selector, offered.map(tool => tool.name)), context, selector, ""), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
 }
 
 type Timeline = { wave: string, chat: boardStore.Chat, lines: Line[] }

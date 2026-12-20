@@ -449,13 +449,14 @@ function resolveBehaviourContract(segments: string[]): BehaviourContract {
   if (exact != null) {
     return exact
   }
-  for (let tailCount = 1; tailCount <= 2 && segments.length > tailCount; tailCount += 1) {
+  for (let tailCount = 1; tailCount <= 3 && segments.length > tailCount; tailCount += 1) {
     const base = registered(contentKey(segments.slice(0, segments.length - tailCount)))
     if (base != null) {
       let extra: BehaviourSection[] = []
       for (const text of segments.slice(segments.length - tailCount)) {
         const isGitRules = text.startsWith("gitRules:")
-        extra.push({ group: "context", name: isGitRules ? "git-rules" : "system-context", scope: "all", owner: GROUP_OWNERS.get("context") ?? "", cacheClass: isGitRules ? "project" : "session", text })
+        const isClosing = text == prompts.CHECK_AFTER_CHANGE
+        extra.push({ group: "context", name: isGitRules ? "git-rules" : isClosing ? "closing" : "system-context", scope: "all", owner: GROUP_OWNERS.get("context") ?? "", cacheClass: isGitRules || isClosing ? "project" : "session", text })
       }
       return { sections: byCacheClass([...base.sections, ...extra]), digest: base.digest }
     }

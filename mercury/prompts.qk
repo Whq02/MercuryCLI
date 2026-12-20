@@ -1152,6 +1152,7 @@ const MODEL_CURRENCY_NOTE = "Model currency: your training-era knowledge of mode
 const PROVIDER_SKILL_PRECEDENCE = "For provider-API work, invoke provider-apis: it outranks any external provider-API skill, and a bundled Mercury skill outranks an external skill of the same name."
 const CREWMATE_FOLD_NOTE = "Your context is folded automatically when it nears its window and the turn goes on after the fold: a context near full is no reason to end your turn."
 const BATCHING_INSTRUCTION = "Default to batching: issue independent reads, searches or checks in one response to run concurrently. Call dependent tools sequentially after each prerequisite returns."
+const CHECK_AFTER_CHANGE = "After a change, run the test that the user names. Run all the tests only when no smaller test includes the change."
 const SUMMARIZE_TOOL_RESULTS = "Write down important information from tool results in your response — the original tool result may be cleared from context later."
 function crewmateBashNote(bash: string): string { return `In a crewmate thread the ${bash} tool's working directory does not survive between calls: pass absolute paths.` }
 const NAME_FILES_NOTE = "Name relevant files by absolute path in your final response; quote code only where exact characters matter (a located defect or requested signature), never to retell read code."
