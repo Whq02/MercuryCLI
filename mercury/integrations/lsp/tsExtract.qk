@@ -335,16 +335,29 @@ function outputDeclaration(mut w: lspServerManager.World, t: tsNative.Source, ex
   return `${keyword} ${binding}${annotation}`
 }
 
+function statementText(t: tsNative.Source, target: Target, semi: string, omitReturn: bool): string {
+  let body = ""
+  let after = t.nodes[target.first].start
+  for (let i = target.first; i <= target.last; i = t.nodes[i].after) {
+    const n = t.nodes[i]
+    if (omitReturn && i == target.last) break
+    body += t.text.slice(after, n.start) + tsEdits.rendered(t, i, i)
+    if (semi != "" && ["ExpressionStatement", "VariableStatement", "ReturnStatement", "ThrowStatement"].includes(n.kind) && !body.endsWith(semi)) body += semi
+    after = n.end
+  }
+  return body
+}
+
 function statementFlow(mut w: lspServerManager.World, t: tsNative.Source, target: Target, exposed: Exposed[], writes: string[], call: string, original: string, semi: string): { result: string, body: string } uses files, shell, network, clock fails lspServerManager.LspError {
   const last = t.nodes[target.last]
   const returns = last.kind == "ReturnStatement"
-  if (writes.length == 0 && exposed.length == 0) return { result: returns ? `return ${call}${semi}` : `${call}${semi}`, body: original }
+  const hasOutput = writes.length > 0 || exposed.length > 0
+  const body = target.statements ? statementText(t, target, semi, hasOutput && returns) : original
+  if (!hasOutput) return { result: returns ? `return ${call}${semi}` : `${call}${semi}`, body }
   let names = exposed.map(out => tsNative.code(t, out.node)).concat(writes)
   let statements: string[] = []
-  let body = original
   let returned = ""
   if (returns) {
-    body = tsEdits.rendered(t, target.first, t.nodes[last.parent].children[t.nodes[last.parent].children.indexOf(target.last) - 1])
     const expression = tsNative.child(t, target.last, "expression")
     if (expression != 0) {
       returned = tsEdits.unique(t, "__return")
@@ -431,7 +444,7 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
   }
   const call = `${asyncUse ? "await " : ""}${generator ? "yield* " : ""}${receiver}${name}${bound ? ".call" : ""}(${args.join(", ")})`
   let result = call
-  let original = tsEdits.rendered(t, target.first, target.last)
+  let original = target.statements ? "" : tsEdits.rendered(t, target.first, target.last)
   let start = n.start
   let end = last.end
   let annotation = ""

@@ -134,9 +134,14 @@ function rendered(t: tsNative.Source, first: int, last: int): string {
         text = text.slice(0, end) + ";" + text.slice(end)
       }
     }
-    if (node.kind != "NumericLiteral") continue
-    const number = tsNative.code(t, j)
-    if (number.includes("_")) text = text.slice(0, node.start - start) + number.split("_").join("") + text.slice(node.end - start)
+    const at = node.start - start
+    if (node.kind == "NumericLiteral") {
+      const number = tsNative.code(t, j)
+      if (number.includes("_")) text = text.slice(0, at) + number.split("_").join("") + text.slice(node.end - start)
+    }
+    if (at > 0 && node.kind != "OmittedExpression" && t.nodes[node.parent].kind == "ArrayLiteralExpression" && text[at - 1] == ",") {
+      text = text.slice(0, at) + " " + text.slice(at)
+    }
   }
   return text
 }
