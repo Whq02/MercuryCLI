@@ -7,7 +7,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   }
   runTurnObserver.observeTurnStart(request.history, request.querySource ?? null, seat)
   if (seat == "") {
-    advisorRoads.advisorMainTurnOpened()
+    advisorRoads.advisorMainTurnOpened(request.history)
   }
   let ended: Ended = { reason: "completed" }
   if (seat == "") {

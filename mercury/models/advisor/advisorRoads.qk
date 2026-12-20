@@ -127,8 +127,9 @@ function advisorMainRound(rows: dialog.Turn[]) uses files, shell, screen, networ
   advisorRound(processState.getSessionId(), rows, "main")
 }
 
-function advisorMainTurnOpened() {
+function advisorMainTurnOpened(rows: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
   openTurn()
+  advisorMainRound(rows)
 }
 
 function advisorMainTurnSettled(rows: dialog.Turn[], reachedModel: bool) uses files, shell, screen, network, clock, random, secrets {
