@@ -110,9 +110,21 @@ function nextPendingTask(mission: tasks.Task[]): tasks.Task | null {
   return pending.length > 0 ? pending[0] : null
 }
 
+let drawnVerb: { began: int, at: int, verb: string } | null = null
+
+door function heldVerb(l: streamToScreen.Live, elapsedMs: int): string {
+  const drawn = drawnVerb
+  if (drawn != null && drawn.began == l.began && elapsedMs >= drawn.at && elapsedMs - drawn.at < WHIMSY_ROTATE_MS) {
+    return drawn.verb
+  }
+  const verb = spinnerVerbs.sampleSpinnerVerb(spinnerVerbs.spinnerVerbTags(l.mode, elapsedMs, toolVerb.lastToolKind(l)), l.began + elapsedMs / WHIMSY_ROTATE_MS)
+  drawnVerb = { began: l.began, at: elapsedMs, verb }
+  return verb
+}
+
 function messageFor(l: streamToScreen.Live, elapsedMs: int): string {
   const label = l.label != "" ? l.label : toolVerb.activeToolVerb(l)
-  const rawMessage = label != "" ? label : spinnerVerbs.sampleSpinnerVerb(spinnerVerbs.spinnerVerbTags(l.mode, elapsedMs, toolVerb.lastToolKind(l)), l.began + elapsedMs / WHIMSY_ROTATE_MS)
+  const rawMessage = label != "" ? label : heldVerb(l, elapsedMs)
   const message = rawMessage.endsWith("\u{2026}") ? rawMessage : `${rawMessage}\u{2026}`
   return message
 }
