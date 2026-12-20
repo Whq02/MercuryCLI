@@ -1,4 +1,4 @@
-const DESCRIPTION = { today: "Finds files by glob pattern and returns the matching paths, newest modification first. Ignore files apply; the result ends with a count of the matches they hid, and naming an ignored folder as the path searches inside it.", text: "Find file paths by glob pattern in reverse order of modification time. The final count gives matches that ignore files hide. To search an ignored directory, specify its path." }
+const DESCRIPTION = { today: "Finds files by glob pattern and returns the matching paths, newest modification first. Ignore files apply; the result ends with a count of the matches they hid, and naming an ignored folder as the path searches inside it.", text: "Find file paths by glob pattern in reverse order of modification time. To search an ignored directory, specify its path." }
 
 const FIELD_PATTERN = { today: "The glob expression files must match", text: "The glob pattern for the files." }
 

@@ -12,6 +12,6 @@ const IN_BLOCK = { today: " The result carries the complete definition of each m
 
 const DESCRIPTION = { today: "Loads the full definitions of deferred tools so they become callable.\n\n{location}{tail}", text: "Load complete definitions to call deferred tools.\n\n{location}{tail}" }
 
-const FIELD_QUERY = { today: "What to load: exact names as \"select:<name>,<name>\"; or keywords ranked against the deferred roster, where \"+word\" requires the word (in a tool's name, description or search words) and the other words only rank.", text: "Use exact names (\"select:<name>,<name>\") or keywords. \"+word\" requires that word in the tool name, description or search words. Other keywords only set rank." }
+const FIELD_QUERY = { today: "What to load: exact names as \"select:<name>,<name>\"; or keywords ranked against the deferred roster, where \"+word\" requires the word (in a tool's name, description or search words) and the other words only rank.", text: "Exact names (\"select:<name>,<name>\") or keywords. \"+word\" requires that word." }
 
 const FIELD_MAX_RESULTS = { today: "Maximum number of results to return (default: 5)", text: "Maximum results (default 5)." }
