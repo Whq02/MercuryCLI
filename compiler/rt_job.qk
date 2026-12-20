@@ -38,8 +38,6 @@ const STDOUT = 728
 const STDERR = 744
 const EMPTY_TICK = STDERR + 16
 const SIMULATION = EMPTY_TICK + 8
-const RESCUE = SIMULATION + 8
-const RESCUE_BYTES = 0x4000
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -279,7 +277,7 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
   if (simulate || namedRoots == 0 || first != 0 && rt_text.alike(first, literal("--record")) != 0) {
     input = rt_journal.begin(h, args, program, simulate)
   }
-  const state = rt_heap.alloc(h, RESCUE + 8)
+  const state = rt_heap.alloc(h, SIMULATION + 8)
   store(state + SIMULATION, simulate ? 1 : 0)
   store(state + EMPTY_TICK, -1)
   store(h + STATE, state)
@@ -1440,23 +1438,9 @@ function faults(h: int, shape: int): int {
 }
 
 function landing(h: int): int {
-  const state = load(h + STATE)
-  const buf = rt_heap.alloc(h, 104 + RESCUE_BYTES)
-  store(state + RESCUE, buf + 104)
-  store(state + LAND, buf)
+  const buf = rt_heap.alloc(h, 104)
+  store(load(h + STATE) + LAND, buf)
   return buf
-}
-
-function rescue(h: int, state: int) {
-  while (load(h + layout.ARENA) != 0) {
-    rt_arena.close(h, 0, 0)
-  }
-  const spare = load(state + RESCUE)
-  if (spare != 0 && load(h + layout.LIMIT) - load(h + layout.NEXT) < RESCUE_BYTES) {
-    store(state + RESCUE, 0)
-    rt_arena.jump(h, spare, spare)
-    store(h + layout.LIMIT, spare + RESCUE_BYTES)
-  }
 }
 
 function faulted(h: int, state: int, what: int, at: int): int {
