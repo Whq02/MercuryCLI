@@ -1,4 +1,4 @@
-type Choices = { source: tsNative.Source, target: tsExtract.Target, refs: tsExtract.Capture[], inline: tsEdits.Edit[], actions: json.Value[] }
+type Choices = { source: tsNative.Source, target: tsExtract.Target, flow: tsExtract.Flow, inline: tsEdits.Edit[], actions: json.Value[] }
 
 function native(w: lspServerManager.World, i: int): bool {
   return i >= 0 && w.servers[i].name == builtinServers.MERCURY_TS_SERVER_NAME && w.servers[i].config.pullIsPush
@@ -36,14 +36,14 @@ function list(mut w: lspServerManager.World, path: string, source: string, range
       offer(actions, only, "refactor.rewrite.arrow.braces.remove", "Add or remove braces in an arrow function: Remove braces from arrow function", body)
     }
   }
-  let refs: tsExtract.Capture[] = []
+  let flow: tsExtract.Flow = { refs: [], exposed: [], valid: true }
   if (target.first != 0 && (only == "" || only == "refactor" || only.startsWith("refactor.extract"))) {
-    if (!tsExtract.typeNode(t, target.first)) refs = tsExtract.captures(w, t, target)
-    for (const choice of tsExtract.choices(t, target, refs)) {
+    if (!tsExtract.typeNode(t, target.first)) flow = tsExtract.captures(w, t, target)
+    if (flow.valid) for (const choice of tsExtract.choices(t, target, flow.refs)) {
       offer(actions, only, choice.kind, choice.title, choice.scope)
     }
   }
-  return { source: t, target, refs, inline, actions }
+  return { source: t, target, flow, inline, actions }
 }
 
 function selected(action: json.Value, intent: string): bool {
@@ -77,7 +77,7 @@ function prepare(mut w: lspServerManager.World, choices: Choices, action: json.V
   } else if (kind == "refactor.extract.constant") {
     changes = tsExtract.declaration(t, target, scope, given, namedAction)
   } else if (kind == "refactor.extract.function") {
-    changes = tsExtract.functionEdits(w, t, target, choices.refs, scope, given)
+    changes = tsExtract.functionEdits(w, t, target, choices.flow, scope, given)
   } else if (kind == "refactor.extract.type" || kind == "refactor.extract.interface") {
     changes = tsExtract.typeEdits(t, target, kind == "refactor.extract.interface")
   } else if (kind == "refactor.rewrite.arrow.braces.add") {

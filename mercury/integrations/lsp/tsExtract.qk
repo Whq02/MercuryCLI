@@ -4,6 +4,8 @@ const CONTAINERS = ["SourceFile", "ModuleBlock", "Block", "CaseClause", "Default
 
 type Target = { first: int, last: int, statements: bool }
 type Capture = { name: string, node: int, binding: int, scope: int, written: bool }
+type Exposed = { node: int, firstUse: int, keyword: string }
+type Flow = { refs: Capture[], exposed: Exposed[], valid: bool }
 type Choice = { kind: string, title: string, scope: int }
 
 function external(t: tsNative.Source): bool {
@@ -99,27 +101,64 @@ function scoped(t: tsNative.Source, scope: int, c: Capture): bool {
   return c.scope == scope || encloses(t, c.scope, scope) || c.scope == body
 }
 
-function captures(mut w: lspServerManager.World, t: tsNative.Source, target: Target): Capture[] uses files, shell, network, clock fails lspServerManager.LspError {
-  let result: Capture[] = []
-  let known: Set<string> = new Set()
+function writesBinding(t: tsNative.Source, i: int): bool {
+  const n = t.nodes[i]
+  const parent = t.nodes[n.parent]
+  if (parent.kind == "PostfixUnaryExpression") return true
+  if (parent.kind == "PrefixUnaryExpression") return ["++", "--"].includes(t.text.slice(parent.start, parent.start + 2))
+  if (parent.kind != "BinaryExpression" || n.field != "left") return false
+  const op = tsNative.code(t, tsNative.child(t, n.parent, "operatorToken"))
+  return ["=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "|=", "^=", "&&=", "||=", "??="].includes(op)
+}
+
+function outsideUse(mut w: lspServerManager.World, t: tsNative.Source, node: int, first: int, stop: int): int uses files, shell, network, clock fails lspServerManager.LspError {
+  let found = 0
+  for (const link of tsEdits.locations(w, t, node, "documentHighlight")) {
+    const ref = tsEdits.linkedNode(t, link)
+    if (ref < first || ref >= stop) {
+      if (found == 0 || ref < found) found = ref
+    }
+  }
+  return found
+}
+
+function captures(mut w: lspServerManager.World, t: tsNative.Source, target: Target): Flow uses files, shell, network, clock fails lspServerManager.LspError {
+  let refs: Capture[] = []
+  let exposed: Exposed[] = []
+  let known: Map<string, int> = new Map()
   const stop = t.nodes[target.last].after
   for (let i = target.first; i < stop; i += 1) {
     const n = t.nodes[i]
+    if (n.kind != "Identifier" || n.field == "propertyName" || n.field == "typeName") continue
     const parent = t.nodes[n.parent]
-    if (n.kind != "Identifier" || n.field == "name" && parent.kind != "ShorthandPropertyAssignment" || n.field == "propertyName" || n.field == "typeName") continue
+    if (n.field == "name" && parent.kind != "ShorthandPropertyAssignment") {
+      if (!target.statements || !["VariableDeclaration", "BindingElement", "FunctionDeclaration", "ClassDeclaration", "InterfaceDeclaration", "TypeAliasDeclaration", "EnumDeclaration"].includes(parent.kind)) continue
+      const firstUse = outsideUse(w, t, i, target.first, stop)
+      if (firstUse == 0) continue
+      const list = t.nodes[parent.parent]
+      if (parent.kind != "VariableDeclaration" || list.kind != "VariableDeclarationList") return { refs: [], exposed: [], valid: false }
+      const keyword = t.text.startsWith("const", list.start) ? "const" : t.text.startsWith("let", list.start) ? "let" : "var"
+      exposed.push({ node: i, firstUse, keyword })
+      continue
+    }
     const name = tsNative.code(t, i)
-    if (known.has(name)) continue
-    known.add(name)
+    const written = writesBinding(t, i)
+    const prior = known.get(name)
+    if (prior != null && (!written || refs[prior].written)) continue
     const binding = tsEdits.declared(w, t, i)
     if (binding == 0 || binding >= target.first && binding < stop) continue
+    if (prior != null) {
+      if (binding == refs[prior].binding) refs[prior].written = true
+      continue
+    }
     const owner = t.nodes[binding].parent
     const scope = scopeOf(t, owner)
     if (scope == 1 || t.nodes[owner].kind == "PropertyDeclaration") continue
-    const op = tsNative.code(t, tsNative.child(t, n.parent, "operatorToken"))
-    const written = n.field == "left" && ["=", "+=", "-=", "*=", "/=", "&&=", "||=", "??="].includes(op) || parent.kind == "PostfixUnaryExpression" || parent.kind == "PrefixUnaryExpression" && ["++", "--"].includes(t.text.slice(parent.start, n.start))
-    result.push({ name, node: i, binding, scope, written })
+    known.set(name, refs.length)
+    refs.push({ name, node: i, binding, scope, written })
   }
-  return result
+  exposed.sort((a, b) => a.firstUse - b.firstUse)
+  return { refs, exposed, valid: true }
 }
 
 function choices(t: tsNative.Source, target: Target, refs: Capture[]): Choice[] {
@@ -171,24 +210,29 @@ function enclosing(t: tsNative.Source, i: int, scope: int): int {
   return n
 }
 
-function typeText(mut w: lspServerManager.World, t: tsNative.Source, c: Capture): string uses files, shell, network, clock fails lspServerManager.LspError {
-  const decl = t.nodes[c.binding].parent
+function typeText(mut w: lspServerManager.World, t: tsNative.Source, node: int, binding: int): string uses files, shell, network, clock fails lspServerManager.LspError {
+  const decl = t.nodes[binding].parent
   const annotation = tsNative.child(t, decl, "type")
   if (annotation != 0) return tsNative.code(t, annotation)
-  const hover = tsEdits.message(w, t, c.node, "hover")
+  const hover = tsEdits.message(w, t, node, "hover")
   const contents = wirecore.at(hover, "contents")
   let raw = wirecore.text(contents, "value")
   if (contents != null && contents.kind == "string") raw = contents
-  const token = `${c.name}: `
+  const name = tsNative.code(t, node)
+  const token = `${name}: `
   const at = raw.indexOf(token)
   if (at >= 0) {
     const type = raw.slice(at + token.length).split("```")[0].trim()
     if (type.startsWith("\"") || type.startsWith("'")) return "string"
     if (type == "false" || type == "true") return "boolean"
     if (int(type, 10) != null) return "number"
+    if (type.startsWith("{\n") && type.endsWith("\n}")) {
+      const members = type.split("\n").map(line => line.trim()).join(" ")
+      return members.split("; }").join(" }")
+    }
     if (type != "") return type
   }
-  return `typeof ${c.name}`
+  return `typeof ${name}`
 }
 
 function declaration(t: tsNative.Source, target: Target, scope: int, given: string, namedAction: bool): tsEdits.Edit[] {
@@ -273,7 +317,60 @@ function typeEdits(t: tsNative.Source, target: Target, asInterface: bool): tsEdi
   return [tsEdits.insert(at, `${margin}${line}\n\n`), tsEdits.replace(t, i, use)]
 }
 
-function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target: Target, refs: Capture[], scope: int, given: string): tsEdits.Edit[] uses files, shell, network, clock fails lspServerManager.LspError {
+function outputDeclaration(mut w: lspServerManager.World, t: tsNative.Source, exposed: Exposed[]): string uses files, shell, network, clock fails lspServerManager.LspError {
+  const keyword = exposed.every(out => out.keyword == exposed[0].keyword) ? exposed[0].keyword : "var"
+  const typed = exposed.some(out => tsNative.child(t, t.nodes[out.node].parent, "type") != 0)
+  let names: string[] = []
+  let annotations: string[] = []
+  for (const out of exposed) {
+    const name = tsNative.code(t, out.node)
+    names.push(name)
+    if (typed) {
+      const type = typeText(w, t, out.node, out.node)
+      annotations.push(exposed.length == 1 ? type : `${name}: ${type}`)
+    }
+  }
+  const binding = names.length == 1 ? names[0] : `{ ${names.join(", ")} }`
+  const annotation = !typed ? "" : names.length == 1 ? `: ${annotations[0]}` : `: { ${annotations.join("; ")} }`
+  return `${keyword} ${binding}${annotation}`
+}
+
+function statementFlow(mut w: lspServerManager.World, t: tsNative.Source, target: Target, exposed: Exposed[], writes: string[], call: string, original: string, semi: string): { result: string, body: string } uses files, shell, network, clock fails lspServerManager.LspError {
+  const last = t.nodes[target.last]
+  const returns = last.kind == "ReturnStatement"
+  if (writes.length == 0 && exposed.length == 0) return { result: returns ? `return ${call}${semi}` : `${call}${semi}`, body: original }
+  let names = exposed.map(out => tsNative.code(t, out.node)).concat(writes)
+  let statements: string[] = []
+  let body = original
+  let returned = ""
+  if (returns) {
+    body = tsEdits.rendered(t, target.first, t.nodes[last.parent].children[t.nodes[last.parent].children.indexOf(target.last) - 1])
+    const expression = tsNative.child(t, target.last, "expression")
+    if (expression != 0) {
+      returned = tsEdits.unique(t, "__return")
+      names = [returned, ...names]
+      statements.push(`let ${returned}`)
+    }
+  }
+  const binding = names.length == 1 ? names[0] : `{ ${names.join(", ")} }`
+  if (writes.length == 0 && !returns) {
+    statements.push(`${outputDeclaration(w, t, exposed)} = ${call}`)
+  } else {
+    for (const out of exposed) {
+      const type = tsNative.child(t, t.nodes[out.node].parent, "type")
+      const annotation = type == 0 ? "" : `: ${tsNative.code(t, type)} | undefined`
+      statements.push(`${out.keyword == "var" ? "var" : "let"} ${tsNative.code(t, out.node)}${annotation}`)
+    }
+    statements.push(names.length == 1 ? `${binding} = ${call}` : `(${binding} = ${call})`)
+    if (returns) statements.push(returned == "" ? "return" : `return ${returned}`)
+  }
+  if (returned != "") names[0] = `${returned}: ${tsNative.code(t, tsNative.child(t, target.last, "expression"))}`
+  const value = returned == "" ? binding : `{ ${names.join(", ")} }`
+  const margin = tsEdits.indent(t, t.nodes[target.first].start)
+  return { result: statements.join(`${semi}\n${margin}`) + semi, body: `${body}\nreturn ${value}${semi}` }
+}
+
+function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target: Target, flow: Flow, scope: int, given: string): tsEdits.Edit[] uses files, shell, network, clock fails lspServerManager.LspError {
   const n = t.nodes[target.first]
   const last = t.nodes[target.last]
   const s = t.nodes[scope]
@@ -284,10 +381,10 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
   let params: string[] = []
   let args: string[] = []
   let writes: string[] = []
-  for (const ref of refs) {
+  for (const ref of flow.refs) {
     if (scoped(t, scope, ref)) continue
     args.push(ref.name)
-    const type = js ? "" : `: ${typeText(w, t, ref)}`
+    const type = js ? "" : `: ${typeText(w, t, ref.node, ref.binding)}`
     params.push(`${ref.name}${type}`)
     if (ref.written) writes.push(ref.name)
   }
@@ -362,13 +459,9 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
       end = p.end
       original = tsNative.code(t, n.parent)
     }
-    if (last.kind == "ReturnStatement") result = `return ${call}`
-    if (writes.length > 0) {
-      const returned = writes.length == 1 ? writes[0] : `{ ${writes.join(", ")} }`
-      original += `\nreturn ${returned}${semi}`
-      result = writes.length == 1 ? `${returned} = ${call}` : `(${returned} = ${call})`
-    }
-    result += semi
+    const statements = statementFlow(w, t, target, flow.exposed, writes, call, original, semi)
+    original = statements.body
+    result = statements.result
   } else {
     original = `return ${original}${semi}`
     if (p.kind == "JsxElement" || p.kind == "JsxFragment" || p.kind == "JsxAttribute") result = `{${result}}`
