@@ -76,6 +76,16 @@ door function chipped(found: Map<string, string>) {
 door function chipShot(): Map<string, string> {
   return chips
 }
+
+let refusals: Map<string, string[]> = new Map()
+
+door function refused(found: Map<string, string[]>) {
+  refusals = found
+}
+
+door function refusalShot(): Map<string, string[]> {
+  return refusals
+}
 let adding: compatCardWords.AddEndpointState = { step: "address", baseUrl: "", name: "", key: "", model: "", note: "", found: "" }
 
 door function addShot(): compatCardWords.AddEndpointState {
@@ -1682,13 +1692,20 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   if (view.level == "idle") {
     const all = shownRows(view.filter)
     const total = loginFamilyRows.loginFamilyRows().length
-    if (!geometry.compact) {
+    const refusedRows = refusalShot()
+    const oneLine = geometry.compact || refusedRows.size > 0
+    if (!oneLine) {
       rows.push(INTRO)
       rows.push("")
     }
     const described = chipShot()
-    const lines = idleLines(all, geometry.compact ? new Map() : described, rows.length)
-    const budget = listed(geometry) + rows.length
+    const focusedRefusal = view.cursor < all.length ? refusedRows.get(all[view.cursor].value) : null
+    let refusalLines: string[] = []
+    if (focusedRefusal != null && focusedRefusal[1] != "") {
+      plainWrapped(refusalLines, focusedRefusal[1], inner, "")
+    }
+    const lines = idleLines(all, oneLine ? new Map() : described, rows.length)
+    const budget = max(1, listed(geometry) - refusalLines.length) + rows.length
     const scrolls = lines.length > budget
     const top = idleTop(lines, view.cursor, view.offset, budget)
     const room = scrolls ? inner - 1 : inner
@@ -1705,9 +1722,13 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
       } else if (at > 0 && lines[at - 1] == i) {
         rows.push(clickable(compositor.fit("    " + style.paint(wrap.clip(described.get(all[i].value) ?? "", max(0, room - 4), "\u{2026}"), ThemedText.dim()), room) + mark, i))
       } else {
-        const chip = geometry.compact ? described.get(all[i].value) ?? "" : ""
-        rows.push(clickable(selectRow(chip == "" ? all[i].label : `${all[i].label}${itemGap.GAP}${chip}`, i == view.cursor, room) + mark, i))
+        const chip = oneLine ? described.get(all[i].value) ?? "" : ""
+        const refusedRow = refusedRows.get(all[i].value)
+        rows.push(clickable(selectRow(refusedRow != null ? refusedRow[0] : chip == "" ? all[i].label : `${all[i].label}${itemGap.GAP}${chip}`, i == view.cursor, room) + mark, i))
       }
+    }
+    for (const line of refusalLines) {
+      rows.push(color.paint(line, tok.textMuted))
     }
     const line = menuFold.MenuFilterLine(view.searching, view.filter, view.searching ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER, tok.accent, tok.textMuted, tok.textPrimary, inner, "")
     const parts = view.searching ? [SEARCH_SELECT, "pgup/pgdn page", SEARCH_TYPING, "\u{21b5} sign in", SEARCH_TO_ROWS] : [SEARCH_SELECT, "pgup/pgdn page", "\u{21b5} sign in", SEARCH_TO_SEARCH]
