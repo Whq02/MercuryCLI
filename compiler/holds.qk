@@ -190,7 +190,7 @@ function counting(p: schema.Piece): schema.Piece {
   ilist.heap(q)
   ilist.number(q, layout.COUNTED)
   ilist.binary(q, "+")
-  ilist.number(q, 1)
+  ilist.number(q, 2)
   ilist.put(q)
   for (const word of p.ops) {
     ilist.copy(q, p, word)
