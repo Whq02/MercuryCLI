@@ -47,7 +47,7 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
   if (callbacks) {
     const head = nt + 280 + 40 * sections.length
     text(out, head, ".bss")
-    put(out, head + 8, 4, callbackAbi.SIZE)
+    put(out, head + 8, 4, callbackAbi.BIND + 8)
     put(out, head + 12, 4, image)
     put(out, head + 36, 4, 0xc0000080)
     callbackAbi.bind(a, target, image - PAGE + FILE)

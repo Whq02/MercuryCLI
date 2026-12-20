@@ -54,6 +54,7 @@ function protect(mut a: schema.Code, size: int, old: int) {
 function bind(mut a: schema.Code, target: schema.Target) {
   const size = 8 * target.slots
   const missing = assembly.fresh(a, 1)
+  const unlock = assembly.fresh(a, 1)
   assembly.place(a, assembly.named(a, "windows.bind"))
   for (const step of [0xa9b97bfd, 0xa90107e0, 0xa9020fe2, 0xa90317e4, 0xa9041fe6, 0xa90527e8]) { word(a, step) }
   pointed(a, size, 0xb980056c)
@@ -63,13 +64,21 @@ function bind(mut a: schema.Code, target: schema.Target) {
   pointed(a, size, 0xb980016c)
   for (const step of [0x8b0c0141, 0x91000821]) { word(a, step) }
   through(a, winapi.FIND, missing, 0xb4000000)
-  for (const step of [0xf90033e0, 0xf9402fe9]) { word(a, step) }
+  word(a, 0xf90033e0)
+  locate(a, assembly.named(a, callbackAbi.ROOT), 11)
+  for (const step of [0x91000000 | (callbackAbi.BIND << 10) | (11 << 5) | 11, 0x5280002c, 0x885ffd6d, 0x3400006d, 0xd503203f, 0x17fffffd, 0x880e7d6c, 0x35ffff6e, 0xf9402fe9]) { word(a, step) }
   locate(a, assembly.IMPORTS, 10)
+  for (const step of [0xf94033ed, 0xf869794e, 0xeb0d01df]) { word(a, step) }
+  fixup(a, assembly.BRANCH19, unlock, 0x54000000)
   for (const step of [0x8b090d40, 0xd2800101, 0xd2800802, 0x9101a3e3]) { word(a, step) }
   through(a, winapi.PROTECT, missing, 0x34000000)
   word(a, 0xf9402fe9)
   locate(a, assembly.IMPORTS, 10)
   for (const step of [0xf94033ed, 0xf829794d, 0x8b090d40, 0xd2800101, 0xb9406be2, 0x9101a3e3, 0xf9400150 | (winapi.PROTECT << 10), 0xd63f0200]) { word(a, step) }
+  assembly.place(a, unlock)
+  locate(a, assembly.named(a, callbackAbi.ROOT), 11)
+  word(a, 0x91000000 | (callbackAbi.BIND << 10) | (11 << 5) | 11)
+  word(a, 0x889ffd7f)
   for (const step of [0xf94033f0, 0xa94527e8, 0xa9441fe6, 0xa94317e4, 0xa9420fe2, 0xa94107e0, 0xa8c77bfd, 0xd61f0200]) { word(a, step) }
   assembly.place(a, missing)
   word(a, 0xd28008c0)
