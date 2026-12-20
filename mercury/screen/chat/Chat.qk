@@ -219,9 +219,11 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : focusedConnector.hasFocusedSession() && submitLine.runsInSession(words) ? "raw" : submitLine.commanded(chatting, words)
     chat.commandRan()
     if (ran == "close") {
-      const last = chat.draftDue(clock.now(), true)
+      const last = act.kind == "close" ? chat.draftDue(clock.now(), true) : null
       if (last != null) {
         promptDraft.saveDraft(promptDraft.owner(), last)
+      } else if (act.kind != "close") {
+        promptDraft.deleteDraft(promptDraft.owner())
       }
       useChatFocusedSeat.left(clock.now())
       chat.end()
