@@ -2,7 +2,7 @@ const FRAME_UNREAD = "the shell has not read this command\n"
 
 type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, backgroundIntent?: bool, seat: string, powershell: string | null }
 
-type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string>, frame?: string } | { kind: "engine", options: engineSession.Options }
+type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "bash", argv: string[], env: Map<string, string>, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string>, frame?: string } | { kind: "engine", options: engineSession.Options }
 
 type Prepared = { refused: string, modelRefused?: string, launch: Launch, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
 
@@ -213,10 +213,9 @@ function invocation(record: shellRecord.ShellRecord | null, shellPath: string, f
     return { kind: "program", argv: argv.concat(["-c", command]), cwd: folder, env }
   }
   const streams = options.onStdout ? `2>>${q(options.output)}` : `>${q(options.output)} 2>&1`
-  const flags = record.origin == "engine" ? `${engineSession.ENGINE_FLAGS.join(" ")} ` : ""
-  const run = `${q(shellPath)} ${flags}-c ${q(built.commandString)}`
-  const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; unset OLDPWD; exec ${run}`
-  return { kind: "shell", line, env, pump: options.onStdout }
+  const flags = record.origin == "engine" ? engineSession.ENGINE_FLAGS : []
+  const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; unset OLDPWD; ${built.commandString}`
+  return { kind: "bash", argv: [shellPath, ...flags, "-c", line], env, pump: options.onStdout }
 }
 
 function dropped(path: string | null) uses files {
