@@ -228,7 +228,10 @@ function seek(mut re: Scanner, text: string, from: int): regex.Match | null {
       low = home(text, end, low)
     }
   }
-  let m = pike(re, text, low)
+  let m = end >= 0 && re.lead && !re.anchored ? pike(re, text, low, true) : null
+  if (m == null) {
+    m = pike(re, text, low)
+  }
   while (m != null && m.end == m.start && m.start < text.length && (text.charCodeAt(m.start) & 192) == 128) {
     m = pike(re, text, forward(text, m.start))
   }
@@ -598,7 +601,7 @@ function folded(needle: string, text: string, at: int): bool {
   return true
 }
 
-function pike(mut re: Scanner, text: string, from: int): regex.Match | null {
+function pike(mut re: Scanner, text: string, from: int, pinned: bool = false): regex.Match | null {
   const n = text.length
   const slots = re.slots
   for (let j = 0; j < slots; j += 1) {
@@ -607,7 +610,7 @@ function pike(mut re: Scanner, text: string, from: int): regex.Match | null {
   re.lens[0] = 0
   re.lens[1] = 0
   re.mark += 1
-  add(re, 0, re.anchored ? re.start : re.search, from, re.loose ? left(re, text, from) : before(text, from), re.loose ? right(re, text, from) : after(text, from))
+  add(re, 0, pinned || re.anchored ? re.start : re.search, from, re.loose ? left(re, text, from) : before(text, from), re.loose ? right(re, text, from) : after(text, from))
   let half = 0
   let found = false
   let i = from

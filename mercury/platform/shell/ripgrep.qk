@@ -99,7 +99,7 @@ function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: str
       } else if (text.includes("\0")) {
         whole(run, re, target, text)
       } else {
-        streamed(run, re, target, text, true)
+        streamed(run, re, target, text, -1, true)
       }
       watch(run)
     }
@@ -837,7 +837,7 @@ function file(mut run: Run, mut re: regexscan.Scanner, path: string, explicit: b
     }
     return
   }
-  streamed(run, re, path, head)
+  streamed(run, re, path, head, first)
 }
 
 function labelled(run: Run, path: string, mark: string): string {
@@ -987,7 +987,7 @@ function tallied(mut run: Run, path: string, count: int) {
   }
 }
 
-function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: string, complete: bool = false) uses files, clock {
+function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: string, first: int, complete: bool = false) uses files, clock {
   const o = run.opts
   let st = fresh()
   let text = head
@@ -997,8 +997,10 @@ function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: s
   let more = !complete && head.length == PIECE
   let fills: Fills = { end: 0, term: 0, room: BUFFER }
   let binary = -1
+  let known = first
   while (true) {
-    const nul = text.indexOf("\0", fed)
+    const nul = known >= -1 ? known : text.indexOf("\0", fed)
+    known = -2
     let end = more ? text.lastIndexOf("\n") + 1 : text.length
     if (nul >= 0) {
       binary = base + nul

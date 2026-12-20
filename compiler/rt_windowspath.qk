@@ -694,7 +694,7 @@ function reading(h: int, path: int, size: int): int {
 function readUntil(h: int, path: int, size: int, stop: int): int {
   if (stop != 0 && load(stop) != 0) { return -4 }
   const fd = rt_os.openRead(h, path + layout.TEXT)
-  return fd < 0 || away(h, fd, path) ? fd : shut(fd, REFUSED)
+  return fd < 0 || away(h, fd, size) ? fd : shut(fd, REFUSED)
 }
 
 function stopRead(h: int, handle: int, stop: int): int {
@@ -702,7 +702,7 @@ function stopRead(h: int, handle: int, stop: int): int {
   return handle < 0 ? 0 : rt_os.cancelSync(handle)
 }
 
-function away(h: int, fd: int, path: int): bool {
+function away(h: int, fd: int, size: int): bool {
   const block = rt_heap.alloc(h, BLOCK)
   if (!describe(block, fd)) {
     return false
@@ -710,6 +710,8 @@ function away(h: int, fd: int, path: int): bool {
   if ((load(block + INFO) & 0x10) != 0) {
     return true
   }
+  const bytes = (load(block + INFO + 32) & 0xffffffff) << 32 | load(block + INFO + 36) & 0xffffffff
+  store(size, bytes > 0 ? bytes : -1)
   const volume = serial(block)
   const links = rt_heap.alloc(h, LINKS)
   const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff

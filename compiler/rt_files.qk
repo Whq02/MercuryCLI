@@ -124,18 +124,20 @@ function part(h: int, path: int, at: int, most: int): int {
   if (fd < 0) {
     return fd
   }
-  const placed = rt_os.seek(fd, at)
-  const text = placed < 0 ? placed : upto(h, fd, most)
+  const known = load(size)
+  const placed = at == 0 ? 0 : rt_os.seek(fd, at)
+  const text = placed < 0 ? placed : upto(h, fd, most, known < 0 ? -1 : known > at ? known - at : 0)
   rt_os.close(fd)
   return text
 }
 
-function upto(h: int, fd: int, most: int): int {
-  let room = most < CHUNK ? most : CHUNK
+function upto(h: int, fd: int, most: int, left: int): int {
+  const want = left >= 0 && left < most ? left : most
+  let room = left >= 0 ? want : most < CHUNK ? most : CHUNK
   let text = rt_text.make(h, room)
   let size = 0
   let got = 1
-  while (got > 0 && size < most) {
+  while (got > 0 && size < want) {
     if (size == room) {
       const wider = room * 2 < most ? room * 2 : most
       text = rt_heap.resize(h, text, layout.TEXT + room + 1, layout.TEXT + wider + 1)
