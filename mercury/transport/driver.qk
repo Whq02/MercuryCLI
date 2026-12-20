@@ -179,6 +179,7 @@ function requestBody(request: dialog.Request, target: route.Target, road: anthro
     case "connectwire":
       wired.set("content-type", "application/connect+proto")
       wired.set("connect-protocol-version", "1")
+      wired.set("accept-encoding", "identity")
       wired.set("connect-accept-encoding", "gzip")
       wired.set("accept", "*/*")
       return connectwire.body(request)
