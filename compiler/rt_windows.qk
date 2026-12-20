@@ -139,6 +139,7 @@ function sender(address: int): int {
 }
 
 const REGION = 192
+const TOP_FILTER = 193
 
 function unwound(): int {
   return outside(heap(), 0, 0, 0, 0, 0)
@@ -148,6 +149,23 @@ function outside(h: int, pc: int, code: number, sp: int, address: int, where: in
   const line = stackBytes(640)
   const size = housed(line, rt_fault.described(line, code, address, where), where)
   return rt_fault.written(h, line, size, pc - 4, sp, literal(", called at "))
+}
+
+function filtered(h: int, entry: int): int {
+  syscall(TOP_FILTER, entry, 0, 0, 0, 0, 0)
+  return h - h
+}
+
+function strayed(): int {
+  return stray(0, 0, 0)
+}
+
+function stray(code: number, address: int, where: int): int {
+  const line = stackBytes(640)
+  const size = housed(line, rt_fault.described(line, code, address, where), where)
+  store8(line + size, 10)
+  syscall(LWRITE, syscall(GET_STD_HANDLE, -12, 0, 0, 0, 0, 0), line, size + 1, 0, 0, 0)
+  return quit(70)
 }
 
 function housed(line: block, size: number, where: int): int {

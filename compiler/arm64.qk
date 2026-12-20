@@ -111,6 +111,11 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   word(a, 0xaa1c03e0)
   locate(a, assembly.named(a, "rt_fault.caught"), 1)
   call(a, "rt_os.faulty")
+  if (target.system == "windows") {
+    word(a, 0xaa1c03e0)
+    locate(a, assembly.named(a, "rt_os.strayed"), 1)
+    call(a, "rt_os.filtered")
+  }
   word(a, 0xaa1c03e0)
   call(a, "rt_os.begin")
   const arguments = reachable.arguments(program)
@@ -172,7 +177,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (p.name == "rt_arena.clear" && p.argc == 2) {
     for (const zeroing of [0xd53b00f0, 0xf100121f, 0x54000261, 0xf240141f, 0x540000a0, 0xeb01001f, 0x540001e2, 0xf800841f, 0x17fffffb, 0xd1040030, 0xeb10001f, 0x54000148, 0xd50b7420, 0x91010011, 0xd50b7431, 0x91020011, 0xd50b7431, 0x91030011, 0xd50b7431, 0x91040000, 0x17fffff6]) { word(a, zeroing) }
   }
-  if (p.name.startsWith("rt_fault.") || p.name == "rt_os.unwound") { fault(a, p, target) }
+  if (p.name.startsWith("rt_fault.") || p.name == "rt_os.unwound" || p.name == "rt_os.strayed") { fault(a, p, target) }
   if (p.name.startsWith("rt_native.")) { native(a, p, target) }
   if (p.name == "rt_segment.tick" && p.argc == 0) {
     word(a, 0xd53be040)
@@ -1464,6 +1469,10 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
   } else if (p.name == "rt_os.unwound" && p.argc == 0 && target.system == "windows") {
     for (const w of [0xf9401469, 0xf940753c, 0xb9400002, 0xf9401404, 0xf9400805, 0xf9400069, 0xd1004023, 0xaa0903e1, 0xaa1c03e0]) { word(a, w) }
     call(a, "rt_os.outside")
+    word(a, 0xd4200000)
+  } else if (p.name == "rt_os.strayed" && p.argc == 0 && target.system == "windows") {
+    for (const w of [0xf9400009, 0xf81f0fff, 0xd1400000 | (layout.STACK_LOW >> 12) << 10 | 31 << 5 | 28, 0xd1000000 | (layout.STACK_LOW & 0xfff) << 10 | 28 << 5 | 28, 0xb9400120, 0xf9401521, 0xf9400922]) { word(a, w) }
+    call(a, "rt_os.stray")
     word(a, 0xd4200000)
   }
 }

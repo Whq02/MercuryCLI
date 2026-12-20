@@ -14,6 +14,8 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   number(w, "rt_os.faulty", true)
   if (t.target.system == "windows") {
     number(w, "rt_os.unwound", true)
+    number(w, "rt_os.strayed", true)
+    number(w, "rt_os.filtered", true)
   }
   number(w, "rt_os.begin", true)
   if (arguments(lowered)) {

@@ -37,6 +37,12 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   rel(a, 0x1058d48, assembly.named(a, "rt_fault.caught"))
   out(a, 0x150)
   x64call.direct(a, "rt_os.faulty")
+  if (target.system == "windows") {
+    out(a, 0x15741)
+    rel(a, 0x1058d48, assembly.named(a, "rt_os.strayed"))
+    out(a, 0x150)
+    x64call.direct(a, "rt_os.filtered")
+  }
   out(a, 0x15741)
   x64call.direct(a, "rt_os.begin")
   const arguments = reachable.arguments(program)
@@ -259,6 +265,15 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     out(a, 0x11071ff)
     x64call.direct(a, "rt_os.outside")
     out(a, 0x10b0f)
+  } else if (f.name == "rt_os.strayed" && f.argc == 0 && target.system == "windows") {
+    move(a, 0x18b, RAX, RCX, 0)
+    out(a, 0x1006a)
+    move(a, 0x18d, HEAP, RSP, 0 - layout.STACK_LOW)
+    out(a, 0x151088b)
+    out(a, 0x12870ff)
+    out(a, 0x11070ff)
+    x64call.direct(a, "rt_os.stray")
+    out(a, 0x10b0f)
   } else {
     return false
   }
@@ -310,7 +325,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     out(a, 0x1c3d231d00948)
     return s
   }
-  if ((f.name.startsWith("rt_fault.") || f.name == "rt_os.unwound") && fault(a, f, target)) { return s }
+  if ((f.name.startsWith("rt_fault.") || f.name == "rt_os.unwound" || f.name == "rt_os.strayed") && fault(a, f, target)) { return s }
   if (f.name == "rt_native.image" && f.argc == 0 && target.system == "macos") {
     out(a, 0x1058d48)
     imm(a, 0 - (a.size + a.stage.length + 4), 4)
