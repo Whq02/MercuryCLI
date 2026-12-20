@@ -108,7 +108,7 @@ src/daemon/control/reconcileRecords.ts -> mercury/daemon/control/reconcileRecord
 src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (undelivered session work keeps a live row)
 src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk
 src/daemon/session-seat/facts.ts -> mercury/daemon/session-seat/seatFacts.qk
-src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSession.qk (the admit is answered before the chat is pointed at the session, where today's paints first; missing: launch words on a live hop and the recap's rows for them, the retained-schedules warning on a reactivation, /clear into a fresh session; the recap counts the work the chat shows, not a fold's carried work)
+src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSession.qk (the admit is answered before the chat is pointed at the session, where today's paints first; missing: launch words on a live hop and the recap's rows for them, the retained-schedules warning on a reactivation; the recap counts the work the chat shows, not a fold's carried work)
 src/daemon/session-seat/stream.ts -> mercury/daemon/session-seat/seatStream.qk
 src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
 src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded)
@@ -211,7 +211,7 @@ src/daemon/concourse-workers/storeLock.ts -> mercury/daemon/concourse-workers/st
 src/daemon/concourse-workers/queries.ts -> mercury/daemon/concourse-workers/queries.qk
 src/daemon/concourse-workers/sessionKind.ts -> mercury/daemon/concourse-workers/sessionKind.qk
 src/daemon/concourse-workers/workerIdentity.ts -> mercury/daemon/concourse-workers/workerIdentity.qk (the board reads cached starts and refreshes in the background; control operations probe directly)
-src/daemon/switchboard/sessionReceipts.ts -> mercury/daemon/switchboard/sessionReceipts.qk (missing: the /clear model and note receipts)
+src/daemon/switchboard/sessionReceipts.ts -> mercury/daemon/switchboard/sessionReceipts.qk (the source session, model and note on /clear)
 src/daemon/saturn/saturnAccount.ts -> mercury/daemon/saturn/saturnAccount.qk
 src/daemon/runner/projectQuery.ts -> mercury/daemon/runner/projectQuery.qk (NotYet inside: a saved session's rows wait for sessions/transcripts/transcriptReader readTranscriptChainSince)
 src/daemon/runner-link/warmRunner.ts -> mercury/daemon/runner-link/warmRunner.qk (a second ensure for a folder waits for the first to end, then runs, where today's queues one trailing ensure)
@@ -263,7 +263,7 @@ src/daemon/runner/boot/bindTurnInputs.ts -> mercury/daemon/runner/inputDoor.qk, 
 src/daemon/runner/boot/bindTurnTools.ts -> mercury/daemon/runner/turnDriver.qk (folded: the turn's tools; missing: per-turn MCP elicitation handlers)
 src/daemon/runner/boot/bindRelaunch.ts -> missing: the relaunch context of a side question in the runner
 src/daemon/runner/boot/routeOutput.ts -> mercury/daemon/runner/structuredIO.qk (folded: rows go to the peer or to stdout)
-src/daemon/runner/boot/seatSession.ts -> mercury/daemon/runner/claimSession.qk (folded: the session's model choice and received ids; missing: the clear-birth model and note settled into a fresh session)
+src/daemon/runner/boot/seatSession.ts -> mercury/daemon/runner/claimSession.qk, mercury/daemon/runner/runnerPorts.qk (folded: model choice, received ids and the receipts at the start of a fresh session)
 src/daemon/runner/boot/wireSession.ts -> mercury/daemon/runner/claimSession.qk (folded: the queue held until the claim, and the crew identity booted for a hosted session; missing: the wards guard and the mission re-armed)
 src/daemon/runner/boot/settleBriefs.ts -> mercury/daemon/runner/runLaunch.qk (folded: turnPrompt.readBriefFlags; missing: the brief saved to the session and --code-mode's notice)
 src/daemon/runner/boot/loadSession.ts -> mercury/daemon/runner/runLaunch.qk (folded: the record read on --resume and --session-id)

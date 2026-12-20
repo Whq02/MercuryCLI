@@ -126,6 +126,36 @@ function clearOriginOf(home: string, sessionId: string): string | null uses file
   return null
 }
 
+function settleClear(home: string, sessionId: string, kind: string, text: string, model: string | null) uses files, clock, random {
+  const at = dates.iso(clock.now())
+  let fields: Map<string, json.Value> = new Map()
+  if (model != null) {
+    fields.set("effectiveModel", jsonvalue.text(model))
+  }
+  if (text != "") {
+    fields.set("message", entryCodec.value({ type: "system", subtype: "seat_receipt", content: text, level: model != null ? "warning" : "info", uuid: uuid.randomUUID(), timestamp: at, isMeta: false }))
+  }
+  appendSessionReceipt(home, sessionId, { at, by: "runner", kind, summary: text, details: fields.size == 0 ? null : entryCodec.value(fields) })
+}
+
+function settleClearBirth(record: string, sessionId: string, model: string) uses files, shell, clock, random {
+  const home = paths.dirname(gitRoot.style(), record)
+  const rows = readSessionReceipts(home, sessionId)
+  const origin = rows.find(row => row.kind == "clear-origin")
+  if (origin == null) return
+  if (!rows.some(row => row.kind == "clear-model")) {
+    const previous = origin.summary
+    const words = previous == model ? "" : `the model this chat ran on (${previous}) is no longer reachable \u{2014} this fresh chat starts on the default model instead; /model picks another`
+    settleClear(home, sessionId, "clear-model", words, model)
+  }
+  if (!rows.some(row => row.kind == "clear-note")) {
+    const key = mnemePaths.mnemeProjectKey()
+    const path = key == null ? null : mnemePaths.lineagePath(key)
+    const note = path == null ? null : lineage.noteGivenFor(path, sessionId, clock.now())
+    settleClear(home, sessionId, "clear-note", note ?? "", null)
+  }
+}
+
 function units(text: string): int {
   let n = 0
   for (const piece of text) {

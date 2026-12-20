@@ -39,6 +39,7 @@ type Seat = {
   fold: daemonFold.State,
   work: work.State,
   delivery: Delivery,
+  clearSettled?: bool,
   version: int
 }
 
@@ -708,11 +709,32 @@ door function versionOf(sessionId: string): int {
   return seat == null ? -1 : seat.version
 }
 
+door function readClearBirth(sessionId: string, now: int) uses files {
+  const found = seats.get(sessionId)
+  if (found == null || found.clearSettled == true) return
+  const rows = sessionReceipts.readSessionReceipts(found.record.home, sessionId) catch { return }
+  if (rows.some(row => row.kind == "clear-origin") && (!rows.some(row => row.kind == "clear-model") || !rows.some(row => row.kind == "clear-note"))) return
+  let seat = found
+  seat.clearSettled = true
+  let notices: daemonTranscript.DisplayRow[] = []
+  for (const row of rows) {
+    if (row.summary == "" || !(row.kind == "clear-model" || row.kind == "clear-note")) continue
+    const atMs = dates.parse(row.at) catch { now }
+    notices.push({ anchor: 0, parts: 0, row: { kind: "seat_receipt", content: row.summary, level: row.kind == "clear-model" ? "warning" : "info", previous: "", applied: "", atMs } })
+  }
+  if (notices.length > 0) {
+    seat.transcript.displayRows = notices.concat(seat.transcript.displayRows)
+    paintSeat(seat)
+  }
+  seats.set(sessionId, seat)
+}
+
 function beat(sessionId: string, now: int): bool uses files, shell, network, clock, random, screen {
   if (!hasSeat(sessionId) || !attachedSessionIds().includes(sessionId)) {
     return false
   }
   const before = versionOf(sessionId)
+  readClearBirth(sessionId, now)
   const factsPath = seatProjections.sessionFactsPath(sessionId, null)
   if (projectionFeed.tick(factsPath)) {
     const next = seatProjections.readSessionFacts(sessionId, null)

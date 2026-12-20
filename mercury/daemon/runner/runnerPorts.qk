@@ -99,7 +99,14 @@ door function moded(mode: string) {
   live.allowed = mode == "sovereign" || mode == "dontAsk"
 }
 
-door function seated(sessionId: string, record: string, title: string) {
+door function seated(sessionId: string, record: string, title: string) uses files, shell, clock, random, screen {
+  if (live.wire) {
+    try {
+      sessionReceipts.settleClearBirth(record, sessionId, live.selector)
+    } catch (e: FileError) {
+      debugLog.logForDebugging(`[runner] ${sessionId}: the clear receipts could not be saved: ${e}`, "debug")
+    }
+  }
   if (live.sessionId != sessionId) live.recoveredCommandIds = []
   live.sessionId = sessionId
   live.record = record
