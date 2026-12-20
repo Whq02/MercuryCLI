@@ -159,7 +159,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     }
     chat.untoast("landing-hold", clock.now())
   }
-  chat.entitled(transcriptReader.past(chatting.kept.record).title)
+  chat.entitled(landing ? "" : transcriptReader.past(chatting.kept.record).title)
   follow()
   index()
   pullRequests()
@@ -793,7 +793,7 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = permissionContext.mode
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
-  showHistory(state, transcriptReader.past(record), selector)
+  showHistory(state, landing ? transcriptReader.empty() : transcriptReader.past(record), selector)
   const initial = landing ? earlyInput.openingDraft() : earlyInput.consumeEarlyInput()
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), initial)
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
