@@ -123,7 +123,6 @@ const TAPE = 6
 const LATE = 7
 const CUT = 8
 const SLICE = 10
-const LONGEST = 0x7fffffff
 const NEVER = 0x7fffffffffffffff
 const ROUSE = 8
 const FELL = 2
@@ -1088,7 +1087,7 @@ function note(h: int, state: int, operation: int, path: int, line: int): bool {
   store(data + LOST_INTENT, 0)
   const handle = startWorker(h, state, data, rt_heap.begin())
   if (handle < 0) { flush(data) }
-  park(h, state, DISK, handle, handle < 0 ? 0 : LONGEST, operation, path, line)
+  park(h, state, DISK, handle, handle < 0 ? 0 : layout.NO_DEADLINE, operation, path, line)
   store(load(load(state + CURRENT) + PARK) + FENCE, data)
   return true
 }
@@ -1123,7 +1122,7 @@ function writeStream(h: int, state: int, operation: int, text: int): bool {
   store(data + WRITE_LENGTH, length)
   rt_bytes.copy(data + WRITE_BYTES, text + layout.TEXT, size)
   if (call != 15) { store8(data + WRITE_BYTES + size, 10) }
-  park(h, state, PRINT, -1, LONGEST, operation, text, 0)
+  park(h, state, PRINT, -1, layout.NO_DEADLINE, operation, text, 0)
   const record = load(task + PARK)
   store(data + WRITE_RECORD, record)
   store(record + FENCE, data)
@@ -1178,7 +1177,7 @@ function readFile(h: int, state: int, operation: int, path: int): bool {
   const handle = startWorker(h, state, data, heap)
   if (handle < 0) { store(data + OUTCOME, -11) }
   store(data + READ_HANDLE, handle)
-  park(h, state, DISK, handle, handle < 0 ? 0 : LONGEST, operation, path, 0)
+  park(h, state, DISK, handle, handle < 0 ? 0 : layout.NO_DEADLINE, operation, path, 0)
   store(load(load(state + CURRENT) + PARK) + FENCE, data)
   return true
 }
@@ -1249,7 +1248,7 @@ function parks(h: int, operation: int, a: int, b: int): bool {
       return child >= 0 && load(b) > 0 && park(h, state, OUTPUT, child, load(b), operation, a, b)
     }
     case LINE:
-      return (queued(state) || !rt_screen.held(rt_screen.state(h))) && park(h, state, INPUT, 0, LONGEST, operation, a, b)
+      return (queued(state) || !rt_screen.held(rt_screen.state(h))) && park(h, state, INPUT, 0, layout.NO_DEADLINE, operation, a, b)
     case 56:
       return a > 0 && !rt_screen.buffered(h) && park(h, state, INPUT, 0, a, operation, a, b)
   }
@@ -1265,7 +1264,7 @@ function park(h: int, state: int, kind: int, handle: int, limit: int, operation:
   }
   store(record + KIND, kind)
   store(record + HANDLE, handle)
-  store(record + END, limit < LONGEST ? rt_clock.deadline(h, limit) : NEVER)
+  store(record + END, limit < layout.NO_DEADLINE ? rt_clock.deadline(h, limit) : NEVER)
   store(record + CALL, operation)
   store(record + FIRST, a)
   store(record + SECOND, b)
@@ -1327,7 +1326,7 @@ function resumed(h: int, record: int): int {
   const operation = word & layout.OPERATION
   const a = load(record + FIRST)
   const b = load(record + SECOND)
-  const left = load(record + END) == NEVER ? LONGEST : rt_clock.remaining(h, load(record + END))
+  const left = load(record + END) == NEVER ? layout.NO_DEADLINE : rt_clock.remaining(h, load(record + END))
   const limit = left > 0 ? left : 0
   switch (operation) {
     case 4, 5, 15: {

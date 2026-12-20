@@ -1,4 +1,3 @@
-const STREAM_IDLE_MS = 2147483647
 const REPLY_POLL_MS = 2
 
 type Link = { url: string, endpoint: string, opened: bool, ended: bool, auth: bool, why: string, lines: network.Lines | null }
@@ -141,7 +140,7 @@ function dispatch(name: string, url: string, event: string, data: string) uses f
 
 function reader(name: string, url: string, headers: Map<string, string>): int uses files, shell, network, clock, random, secrets {
   try {
-    const s = network.stream({ method: "GET", url, headers, timeoutMs: STREAM_IDLE_MS })
+    const s = network.stream({ method: "GET", url, headers, timeoutMs: clock.NO_DEADLINE })
     if (s.status == 401) {
       let lines = s.lines
       network.stop(lines)
@@ -376,7 +375,7 @@ function served(name: string, data: string) uses files, shell, network, clock, r
 
 function standalone(name: string, url: string, headers: Map<string, string>): int uses files, shell, network, clock, random, secrets {
   try {
-    const s = network.stream({ method: "GET", url, headers, timeoutMs: STREAM_IDLE_MS })
+    const s = network.stream({ method: "GET", url, headers, timeoutMs: clock.NO_DEADLINE })
     let lines = s.lines
     if (s.status < 200 || s.status >= 300) {
       network.stop(lines)

@@ -357,7 +357,7 @@ door function leaveClones() {
 function clonefileEach(jobs: HelperJob[], answerBoundMs: int): int[] | null uses files, shell, clock, random, screen {
   const ticket = joinClones()
   if (ticket != 0) {
-    clock.wait(ticket, 2147483647)
+    clock.wait(ticket, clock.NO_DEADLINE)
   }
   try {
     return clonefileBatch(jobs, answerBoundMs)

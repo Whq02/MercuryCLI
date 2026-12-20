@@ -132,7 +132,7 @@ function acquireModelPermit(req: PermitRequest, seat: string, onWait: ((words: s
     }
     spoken = words
     if (!crew.halted(seat)) {
-      clock.wait(attempt.ticket, 2147483647)
+      clock.wait(attempt.ticket, clock.NO_DEADLINE)
     }
   }
   left(req.callId)

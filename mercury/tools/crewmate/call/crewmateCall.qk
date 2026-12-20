@@ -243,7 +243,7 @@ function waited(callId: string, done: crew.Launch): dialog.Part uses files, shel
     if (state.kind != "waiting") {
       break
     }
-    clock.wait(state.ticket, 2147483647)
+    clock.wait(state.ticket, clock.NO_DEADLINE)
   }
   return dialog.result(callId, prompts.UNKNOWN_ERROR, true)
 }

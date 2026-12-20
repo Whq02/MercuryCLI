@@ -146,7 +146,7 @@ function idle(mut w: sessionShapes.World) uses files, network, shell, clock, ran
   if (live.length == 0) {
     const ticket = rpcMail.watch(address(w.owner))
     if (ticket != 0) {
-      clock.wait(ticket, 2147483647)
+      clock.wait(ticket, clock.NO_DEADLINE)
     }
   } else {
     const step = IDLE_STEP / live.length

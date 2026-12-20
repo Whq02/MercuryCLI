@@ -14,7 +14,6 @@ const SAY_WITHIN_MS = 20000
 const ACT_WITHIN_MS = 10000
 
 const DOOR_CALLS_AT_ONCE = 8
-const NO_DEADLINE_MS = 2147483647
 let calling = 0
 let waiting: int[] = []
 
@@ -44,7 +43,7 @@ door function releaseCall() {
 
 function rpc(profile: int, op: string, raw: Map<string, json.Value>): Reply uses files, shell, screen, network, clock, random, secrets {
   const ticket = reserveCall()
-  if (ticket != 0) clock.wait(ticket, NO_DEADLINE_MS)
+  if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
   try {
     const reply = callDaemon(profile, op, raw)
     releaseCall()

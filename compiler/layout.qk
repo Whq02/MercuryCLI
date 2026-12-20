@@ -62,6 +62,7 @@ const VECTOR_LEVEL = STACK_LOW + 8
 const FAULT_STACK = 0x10000
 const REALS = 0x7E0
 const COPIES = 0xFE0
+const NO_DEADLINE = 0x7fffffff
 const OPERATION = 127
 const WORD = 0x80
 const PAIR = 0x100
