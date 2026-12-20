@@ -245,40 +245,8 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
       return checked.code
     }
   }
-  const old = units(runtime)
-  if (old.size == 0) {
-    screen.error("this quick carries no runtime catalogue to climb from")
-    return 1
-  }
-  let given: Map<string, string> = new Map()
-  for (const name of inputs.catalogue()) {
-    const text = old.get(name)
-    if (name != "layout" && text != null) {
-      given.set(`compiler/${name}.qk`, text)
-    }
-  }
-  for (const path of mercurySources.compiler()) {
-    const name = path.slice(9, path.length - 3)
-    if (name == "layout" || (!fresh.includes(name) && !old.has(name))) {
-      given.set(path, files.read(path))
-    }
-  }
-  const entry = given.get("compiler/main.qk")
-  const at = entry == null ? -1 : entry.indexOf("files.catalog()")
-  if (entry == null || at < 0 || entry.indexOf("files.catalog()", at + 1) >= 0) {
-    screen.error("compiler/main.qk no longer calls files.catalog() once")
-    return 1
-  }
-  given.set("compiler/main.qk", entry.slice(0, at) + "\"\"" + entry.slice(at + 15, entry.length))
-  let packed: string[] = []
-  for (const name of inputs.catalogue()) {
-    const text = name == "layout" ? given.get("compiler/layout.qk") : old.get(name)
-    if (text == null) {
-      screen.error(`compiler/${name}.qk is missing from the hybrid compiler`)
-      return 1
-    }
-    packed.push(`${text.length}:${text}`)
-  }
+  const image = bridge(runtime, host, fresh)
+  if (image == null) { return 1 }
   const end = host.system == "windows" ? ".exe" : ""
   const place = ".mercury/climb"
   clear(place)
@@ -286,9 +254,6 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
   const hybrid = `${place}/h1${end}`
   const first = `${place}/g1${end}`
   const second = `${place}/g2${end}`
-  let paths = given.keys()
-  paths.sort()
-  const image = compiled(paths, given, packed.join(""), host, false)
   if (image.error != "") {
     screen.error(image.error)
     clear(place)
@@ -311,6 +276,50 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
   keep()
   clear(place)
   return 0
+}
+
+function bridge(runtime: string, host: schema.Target, fresh: string[]): schema.Image | null uses files, screen, clock fails NotFound | Denied {
+  if (inputs.catalogue() == fresh) {
+    const paths = mercurySources.compiler()
+    return compiled(paths, contents(paths), "", host, false)
+  }
+  const old = units(runtime)
+  if (old.size == 0) {
+    screen.error("this quick carries no runtime catalogue to climb from")
+    return null
+  }
+  let given: Map<string, string> = new Map()
+  for (const name of inputs.catalogue()) {
+    const text = old.get(name)
+    if (name != "layout" && text != null) {
+      given.set(`compiler/${name}.qk`, text)
+    }
+  }
+  for (const path of mercurySources.compiler()) {
+    const name = path.slice(9, path.length - 3)
+    if (name == "layout" || (!fresh.includes(name) && !old.has(name))) {
+      given.set(path, files.read(path))
+    }
+  }
+  const entry = given.get("compiler/main.qk")
+  const at = entry == null ? -1 : entry.indexOf("files.catalog()")
+  if (entry == null || at < 0 || entry.indexOf("files.catalog()", at + 1) >= 0) {
+    screen.error("compiler/main.qk no longer calls files.catalog() once")
+    return null
+  }
+  given.set("compiler/main.qk", entry.slice(0, at) + "\"\"" + entry.slice(at + 15, entry.length))
+  let packed: string[] = []
+  for (const name of inputs.catalogue()) {
+    const text = name == "layout" ? given.get("compiler/layout.qk") : old.get(name)
+    if (text == null) {
+      screen.error(`compiler/${name}.qk is missing from the hybrid compiler`)
+      return null
+    }
+    packed.push(`${text.length}:${text}`)
+  }
+  let paths = given.keys()
+  paths.sort()
+  return compiled(paths, given, packed.join(""), host, false)
 }
 
 function units(runtime: string): Map<string, string> {
