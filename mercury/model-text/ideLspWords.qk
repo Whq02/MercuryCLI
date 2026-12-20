@@ -168,7 +168,7 @@ const lspNoDiagnosticsPartly: resultText.Pair = { today: "No diagnostics from th
 
 const lspClean: resultText.Pair = { today: "No diagnostics — {display} is clean. {provenance}", text: "No diagnostics. {display} is clean. {provenance}" }
 
-const lspApplyIndeterminate: resultText.Pair = { today: "Apply INDETERMINATE: {reason}. Diverged: {diverged}; landed: {landed}. Re-read these files before relying on their contents.", text: "Apply status unknown: {reason}. Different from plan and original: {diverged}. Applied: {landed}.\n\nRead these files again before use." }
+const lspApplyIndeterminate: resultText.Pair = { today: "Apply INDETERMINATE: {reason}. Diverged: {diverged}; landed: {landed}. Re-read these files before relying on their contents.", text: "Apply status unknown: {reason}. Different from the plan: {diverged}. Applied: {landed}.\n\nRead these files again before use." }
 
 const lspStartFailed: resultText.Pair = { today: "The {operation} operation was not run: {title} did not start — {cause}.{help}", text: "{operation} did not run. {title} failed to start: {cause}.{help}" }
 
