@@ -426,7 +426,7 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
     if (key.text == "") {
       return { composer: { ...c, pasting: true }, act: "clipboardPaste", text: "" }
     }
-    if (useComposerAttachments.hasImageCandidate(key.text, facts.system == "windows")) {
+    if (useComposerAttachments.hasImageCandidate(key.text, facts.system == "windows") || (facts.system == "linux" && imagePath.windowsCandidate(key.text))) {
       return { composer: { ...c, pasting: true }, act: "imagePaths", text: key.text }
     }
     return edited(useComposerAttachments.handleTextPaste({ ...c, typeahead: useTypeahead.start() }, key.text, rows))

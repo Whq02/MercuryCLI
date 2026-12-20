@@ -109,7 +109,7 @@ function splitPasteCandidates(text: string): string[] {
         at += 1
       }
       const rest = line.slice(at)
-      const pathStart = rest.startsWith("/") || rest.startsWith("\\\\") || (rest.length >= 3 && ((rest.charCodeAt(0) | 32) >= 97 && (rest.charCodeAt(0) | 32) <= 122) && rest[1] == ":" && (rest[2] == "\\" || rest[2] == "/"))
+      const pathStart = rest.startsWith("/") || imagePath.windowsPathStart(rest)
       if (pathStart) {
         parts.push(line.slice(start, i))
         start = end

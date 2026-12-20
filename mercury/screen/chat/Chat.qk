@@ -565,9 +565,15 @@ function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, 
     }
     const windows = files.system() == "windows"
     const candidates = useComposerAttachments.splitPasteCandidates(wanted.text)
+    const wsl = files.system() == "linux" && candidates.some(imagePath.windowsCandidate) && environmentEnv.isWslEnvironment()
     let handled = 0
+    let translated = false
     let remaining: string[] = []
-    for (const candidate of candidates) {
+    for (const raw of candidates) {
+      const path = wsl ? imagePath.inWsl(raw) : null
+      if (generation != chat.generation()) return
+      const candidate = path ?? raw
+      if (path != null) translated = true
       if (!imagePath.isImageFilePath(candidate, windows)) {
         remaining.push(candidate)
         continue
@@ -585,7 +591,7 @@ function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, 
       handled += 1
       attachImage(found.image, paths.basename(windows ? "windows" : "posix", found.path), found.path)
     }
-    if (handled > 0) {
+    if (handled > 0 || translated) {
       chat.textPasted(remaining.join("\n"))
       return
     }
