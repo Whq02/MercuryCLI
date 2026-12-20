@@ -120,7 +120,7 @@ function getSkillsPath(source: string, dir: string): string uses files, shell {
     case "policySettings":
       return joined(managedPath.getManagedFilePath(), `.mercury/${dir}`)
     case "projectSettings", "localSettings":
-      return joined(filesCwd.getOriginalCwd(), `.quicksilver/${dir}`)
+      return joined(filesCwd.getOriginalCwd(), `${projectConfig.MERCURY_PROJECT_DIR}/${dir}`)
     case "extension":
       return "extension"
   }
