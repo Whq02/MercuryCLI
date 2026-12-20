@@ -306,12 +306,15 @@
  @i @n L [ @p @i + q @k = [ @p @i + #8 + R ] ]
  #0 !i
  (
-  @i @n = [ #2 rtstop ] @p @i + q @k = [ @i @h s @p @i + #8 + R ] @i #10 + !i #1
+  @i @n = [ #0 R ] @p @i + q @k = [ @i @h s @p @i + #8 + R ] @i #10 + !i #1
  )
 ;
 
-:rtfield rtfieldptr q ;
-:rtfieldref !k q rtunique @k rtfieldptr ;
+:rtfield rtfieldptr D [ q ] ;
+:rtfieldref
+ !k q rtunique !a @a @k rtfieldptr !p @p [ @p R ]
+ @a rtextend !p @k @p s #0 @p #8 + s @p #8 +
+;
 
 :rtsize
  !k !a @a [ @a q #4 = [ @a @k rtfield R ] ]
