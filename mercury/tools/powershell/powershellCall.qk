@@ -223,11 +223,17 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
       if (!p.auto) {
         shellTaskState.stopping(p.id, "timeout")
       } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
-        return answered(toolUseId, { ...blankOut(), backgroundTaskId: p.id, timeoutAutoBackgroundedAfterMs: p.effective }, p, resultBlock.noNotices())
+        let out = blankOut()
+        out.backgroundTaskId = p.id
+        out.timeoutAutoBackgroundedAfterMs = p.effective
+        return answered(toolUseId, out, p, resultBlock.noNotices())
       }
     } else if (backgroundRequest.requested(p.id)) {
       if (shellTask.backgroundTask(p.id, 0)) {
-        return answered(toolUseId, { ...blankOut(), backgroundTaskId: p.id, backgroundedByUser: true }, p, resultBlock.noNotices())
+        let out = blankOut()
+        out.backgroundTaskId = p.id
+        out.backgroundedByUser = true
+        return answered(toolUseId, out, p, resultBlock.noNotices())
       }
     } else if (crew.halted(p.seat)) {
       shellTaskState.stopping(p.id, "interrupt")

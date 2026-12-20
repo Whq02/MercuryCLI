@@ -585,7 +585,11 @@ function walkBlock(mut t: Walk, mut r: total.Reading, text: string, frame: total
       }
       lineAt += 1
     }
-    const unitFrame: total.Frame = { ...frame, line, background: frame.background || sep == "&", gates: chainGates, maybes: chainMaybes }
+    let unitFrame = frame
+    unitFrame.line = line
+    unitFrame.background = frame.background || sep == "&"
+    unitFrame.gates = chainGates
+    unitFrame.maybes = chainMaybes
     const before = r.commands.length
     walkUnit(t, r, text, unit.start, unit.end, unitFrame, caseStack, loopStack)
     if (caseStack.length > 0 && sep == ";" && (charAt(text, unit.next) == ";" || charAt(text, unit.next) == "&")) {

@@ -43,7 +43,7 @@ function walk(at: string, real: string, parts: string[], mut seen: string[], mut
   names.sort()
   for (const name of names) {
     const childAt = paths.join(style(), at, name)
-    let childParts = parts.slice(0)
+    let childParts = parts
     childParts.push(name)
     let childReal = ""
     let stat: files.Stat = { kind: "other", size: 0, modified: 0, mode: 0, accessed: 0, changed: 0, created: 0, device: 0, inode: 0, links: 0, owner: 0, blocks: 0 }

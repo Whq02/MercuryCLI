@@ -433,7 +433,7 @@ function contentRulesReadAsBash(context: permissions.ToolPermissionContext, tool
   function projectMap(map: Map<string, string[]>): Map<string, string[]> {
     let out: Map<string, string[]> = new Map()
     for (const [source, written] of map) {
-      let projected = written.slice(0)
+      let projected = written
       for (const raw of written) {
         const parsed = permissionRuleParser.permissionRuleValueFromString(raw)
         const content = parsed.ruleContent

@@ -199,7 +199,7 @@ function selectAffected(graph: workspaceGraph.Graph, changed: string[], uses: st
       chosen.push(file)
       if (basis == null || basis == "package" || basis == "declared") {
         basis = "declared"
-        through = areas.slice()
+        through = areas
         explicit.add(file)
       }
     }

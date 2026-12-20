@@ -54,10 +54,10 @@ function mcpToolsAnswerOf(server: string, tools: McpToolFacts[]): wireMethods.Mc
   for (const index of smallestFirst) {
     const grows = schemaBytes[index] - 2 - WITHHELD_MARK_BYTES
     if (used + grows <= MCP_TOOLS_ANSWER_BYTES) {
-      entries[index] = { ...entries[index], input_schema: tools[index].inputSchema }
+      entries[index].input_schema = tools[index].inputSchema
       used += grows
     } else {
-      entries[index] = { ...entries[index], schema_withheld_bytes: schemaBytes[index] }
+      entries[index].schema_withheld_bytes = schemaBytes[index]
     }
   }
   return { server, state: "connected", tools: entries, omitted: tools.length - entries.length }

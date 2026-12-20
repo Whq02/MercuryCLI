@@ -330,7 +330,9 @@ function following(run: SeatRun, live: Live): int uses files, shell, screen, net
             }
             const said = type == "outcome" ? wirecore.text(row, "result") : type == "text" ? wirecore.text(row, "text") : ""
             if (said.trim() != "") {
-              keepProgress(agentId, { ...progressOf(agentId), lastText: said })
+              let progress = progressOf(agentId)
+              progress.lastText = said
+              keepProgress(agentId, progress)
             }
           }
         }

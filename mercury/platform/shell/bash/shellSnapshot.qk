@@ -133,12 +133,18 @@ function runBounded(line: string, env: Map<string, string>, timeoutMs: int, logi
     const left = deadline - clock.now()
     if (left <= 0) {
       shell.stop(child)
-      return { ...run, stdout: "", stderr: "", killed: true }
+      run.stdout = ""
+      run.stderr = ""
+      run.killed = true
+      return run
     }
     const piece = shell.read(child, left) catch {
       TimedOut => {
         shell.stop(child)
-        return { ...run, stdout: "", stderr: "", killed: true }
+        run.stdout = ""
+        run.stderr = ""
+        run.killed = true
+        return run
       }
       Closed => {
         run.exitCode = 1

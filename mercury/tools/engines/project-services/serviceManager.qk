@@ -551,9 +551,10 @@ function waitForReady(cwd: string, name: string, timeoutMs: int): Ready uses fil
     }
     const left = deadline - clock.now()
     if (left <= 0) {
-      const updated: serviceContracts.ServiceRecord = { ...lastRecord, readiness: lastStatuses, updatedAt: clock.now() }
-      writeRecord(cwd, updated)
-      return { ready: false, statuses: lastStatuses, record: updated, error: "" }
+      lastRecord.readiness = lastStatuses
+      lastRecord.updatedAt = clock.now()
+      writeRecord(cwd, lastRecord)
+      return { ready: false, statuses: lastStatuses, record: lastRecord, error: "" }
     }
     clock.sleep(min(250, left))
   }

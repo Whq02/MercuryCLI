@@ -931,7 +931,7 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
       rows.push({ value: "cancel", label: llmhostWords.word("cancel") })
       let question: llmHost.LlmHostQuestion = { step: "offers", title: vendor == "runpod" ? llmhostWords.word("shapes") : `Choose a GPU shape \u{b7} live ${label} stock`, found: `${placementFailure != "" ? `${placementFailure}\n` : ""}${title} \u{b7} ${modelOffers.length > 0 ? llmhostWords.word("offersHelp") : "no stock now"}`, willRun: "", rows }
       if (modelOffers.length > 0) {
-        question = { ...question, initial: "0" }
+        question.initial = "0"
       }
       const selectedShape = ask(question)
       placementFailure = ""
@@ -1007,16 +1007,16 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
     let record: hostStore.HostRecord = hostCluster.withCluster({ vendor, id: pod.id, name: pod.name, recipe: taken.recipe.id, weightsSource: source, price: taken.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sessionId: processState.getSessionId(), workspace: processState.getOriginalCwd() }, pod)
     const machine = hostReliability.hostMachineOf(vendor, taken.machineId)
     if (machine != null) {
-      record = { ...record, machineId: machine }
+      record.machineId = machine
     }
     if (managed) {
-      record = { ...record, recipeRow: taken.recipe }
+      record.recipeRow = taken.recipe
     }
     if (volume != null) {
-      record = { ...record, volumeId: volume.id }
+      record.volumeId = volume.id
     }
     if (sshKey != null) {
-      record = { ...record, sshKey: sshKey.path }
+      record.sshKey = sshKey.path
     }
     const queued = catch hostJobs.queueHostSetup(record)
     if (queued.ok) {
@@ -1349,7 +1349,11 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     run = { ...run, pod: stopped.value }
     const kept = run.record
     if (kept != null) {
-      const written: hostStore.HostRecord = managed ? { ...kept, status: stopped.value.status, step: "Paused \u{b7} no compute bills" } : { ...kept, status: stopped.value.status }
+      let written: hostStore.HostRecord = kept
+      written.status = stopped.value.status
+      if (managed) {
+        written.step = "Paused \u{b7} no compute bills"
+      }
       hostStore.writeHostRecord(written) catch {
       }
       run = { ...run, record: written }
@@ -1574,10 +1578,10 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       let given: hostStore.HostRecord = { id, name: watchRecipe.label, recipe: watchRecipe.id, price: limit, maxPrice: limit, watchVendors: connected, weightsSource: watchSource, startedAt: dates.iso(clock.now()), status: "WATCHING", workspace: processState.getOriginalCwd() }
       const session = processState.getSessionId()
       if (session != "") {
-        given = { ...given, sessionId: session }
+        given.sessionId = session
       }
       if (sshKey != null) {
-        given = { ...given, sshKey }
+        given.sshKey = sshKey
       }
       const record = hostJobs.queueHostWatch(given)
       if (record.id != id) {

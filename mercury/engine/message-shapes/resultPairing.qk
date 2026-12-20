@@ -33,10 +33,10 @@ function resultsAnsweredOnce(parts: dialog.Part[], called: string[]): dialog.Par
 }
 
 function detachedUser(turn: dialog.Turn, first: bool): dialog.Turn | null {
-  const kept = turn.parts.filter(part => part.kind != "result")
-  if (kept.length == turn.parts.length) {
+  if (!turn.parts.some(part => part.kind == "result")) {
     return turn
   }
+  const kept = turn.parts.filter(part => part.kind != "result")
   if (kept.length == 0) {
     return first ? { ...turn, parts: [dialog.text(prompts.ORPHANED_TOOL_RESULT_REMOVED)] } : null
   }
@@ -139,6 +139,22 @@ function orderToolResultsByUse(history: dialog.Turn[]): dialog.Turn[] {
       out.push(turn)
       continue
     }
+    let atPlace = 0
+    let orderedAlready = true
+    for (let i = 0; i < turn.parts.length; i += 1) {
+      const part = turn.parts[i]
+      if (part.kind == "result") {
+        if (i != atPlace || atPlace >= places.length || places[atPlace] != part.id) {
+          orderedAlready = false
+          break
+        }
+        atPlace += 1
+      }
+    }
+    if (orderedAlready && atPlace == places.length) {
+      out.push(turn)
+      continue
+    }
     let results: dialog.Part[] = []
     let others: dialog.Part[] = []
     for (const part of turn.parts) {
@@ -185,9 +201,15 @@ function foldSplitTurnsForWire(history: dialog.Turn[]): dialog.Turn[] {
     const at = out.length - 1
     const id = turn.id ?? ""
     if (at >= 0 && turn.role == "assistant" && out[at].role == "assistant" && id != "" && out[at].id == id) {
-      out[at] = { ...out[at], parts: [...out[at].parts, ...turn.parts], stop: turn.stop ?? out[at].stop, usage: turn.usage ?? out[at].usage }
+      out[at].parts.push(...turn.parts)
+      if (turn.stop != null) {
+        out[at].stop = turn.stop
+      }
+      if (turn.usage != null) {
+        out[at].usage = turn.usage
+      }
     } else if (at >= 0 && turn.role == "user" && out[at].role == "user" && resultsAlone(out[at]) && resultsAlone(turn)) {
-      out[at] = { ...out[at], parts: [...out[at].parts, ...turn.parts] }
+      out[at].parts.push(...turn.parts)
     } else {
       out.push(turn)
     }

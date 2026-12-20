@@ -324,17 +324,19 @@ function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answ
   let i = 0
   while (i < s.displayRows.length) {
     const at = min(s.displayRows[i].anchor, s.history.length)
-    rows = rows.concat(s.history.slice(from, at))
+    for (let pos = from; pos < at; pos += 1) {
+      rows.push(s.history[pos])
+    }
     from = at
     const last = at > 0 && s.history[at - 1].role == "user" ? s.history[at - 1] : null
     let used = -1
     const first = s.displayRows[i].parts
     if (last != null && first > 0 && first < last.parts.length) {
-      rows[rows.length - 1] = { ...last, parts: last.parts.slice(0, first) }
+      rows[rows.length - 1].parts = last.parts.slice(0, first)
       used = first
     }
     if (at == s.history.length) {
-      rows = rows.concat(answered)
+      rows.push(...answered)
       answeredIn = true
     }
     while (i < s.displayRows.length && min(s.displayRows[i].anchor, s.history.length) == at) {
@@ -354,11 +356,15 @@ function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answ
       rows.push({ ...last, parts: last.parts.slice(used) })
     }
   }
-  rows = rows.concat(s.history.slice(from))
-  if (!answeredIn) {
-    rows = rows.concat(answered)
+  for (let pos = from; pos < s.history.length; pos += 1) {
+    rows.push(s.history[pos])
   }
-  s.painted = rows.concat(held, afterTail)
+  if (!answeredIn) {
+    rows.push(...answered)
+  }
+  rows.push(...held)
+  rows.push(...afterTail)
+  s.painted = rows
   s.shown = shown
   s.rowsAfterTail = afterTail.length
 }

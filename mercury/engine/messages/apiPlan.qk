@@ -53,7 +53,9 @@ function reorderedRun(run: dialog.Turn[]): dialog.Turn[] {
     const answers = turn.parts.some(part => part.kind == "result")
     for (const part of turn.parts) {
       if (part.kind == "result") {
-        out = out.concat(attachments, rest, [part])
+        out.push(...attachments)
+        out.push(...rest)
+        out.push(part)
         attachments = []
         rest = []
       } else if (answers || rowKind(part) == "attachment") {
@@ -77,7 +79,11 @@ function reorderAttachmentsForAPI(history: dialog.Turn[]): dialog.Turn[] {
         end += 1
       }
     }
-    out = out.concat(end - at > 1 ? reorderedRun(history.slice(at, end)) : [history[at]])
+    if (end - at > 1) {
+      out.push(...reorderedRun(history.slice(at, end)))
+    } else {
+      out.push(history[at])
+    }
     at = end
   }
   return out
@@ -244,11 +250,11 @@ function modelTurn(turn: dialog.Turn): dialog.Turn {
   for (const part of turn.parts) {
     const hooks: dialog.HookRow[] = part.kind == "result" ? part.hooks ?? [] : []
     for (const hook of hooks) {
-      parts = parts.concat(hookNotice(hook, false))
+      parts.push(...hookNotice(hook, false))
     }
     parts.push(forModel(part))
     for (const hook of hooks) {
-      parts = parts.concat(hookNotice(hook, true))
+      parts.push(...hookNotice(hook, true))
     }
   }
   return { ...turn, parts }
@@ -256,16 +262,19 @@ function modelTurn(turn: dialog.Turn): dialog.Turn {
 
 const BOUND_PREFIX_ATTACHMENT = "bound_prefix"
 
-function withoutBoundPrefixRows(history: dialog.Turn[]): dialog.Turn[] {
+function visibleForRequest(history: dialog.Turn[]): dialog.Turn[] {
   let out: dialog.Turn[] = []
   for (const turn of history) {
-    if (!turn.parts.some(part => part.kind == "text" && part.attachment == BOUND_PREFIX_ATTACHMENT)) {
+    if (turn.apiError == true) {
+      continue
+    }
+    if (!turn.parts.some(part => part.kind == "text" && (part.attachment == BOUND_PREFIX_ATTACHMENT || part.virtual == true))) {
       out.push(turn)
       continue
     }
-    const kept = turn.parts.filter(part => part.kind != "text" || part.attachment != BOUND_PREFIX_ATTACHMENT)
-    if (kept.length > 0) {
-      out.push({ ...turn, parts: kept })
+    const parts = turn.parts.filter(part => part.kind != "text" || part.attachment != BOUND_PREFIX_ATTACHMENT && part.virtual != true)
+    if (parts.length > 0) {
+      out.push({ ...turn, parts })
     }
   }
   return out
@@ -287,7 +296,7 @@ function withoutVirtualParts(history: dialog.Turn[]): dialog.Turn[] {
 }
 
 function planned(history: dialog.Turn[]): dialog.Turn[] {
-  return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(withoutVirtualParts(withoutBoundPrefixRows(history)).filter(turn => turn.apiError != true)))).map(modelTurn))
+  return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(visibleForRequest(history)))).map(modelTurn))
 }
 
 function projectForAnthropic(history: dialog.Turn[], scoped: bool): dialog.Turn[] {
@@ -299,18 +308,24 @@ function projectForAnthropic(history: dialog.Turn[], scoped: bool): dialog.Turn[
     const last = out.length - 1
     if (turn.role != "user") {
       out.push(turn)
-    } else if (last >= 0 && out[last].role == "user") {
-      let content = out[last].parts
-      for (const row of rowsOf(turn.parts)) {
-        content = joined(content, row, scoped)
-      }
-      out[last] = { ...out[last], parts: content }
     } else {
-      let content: dialog.Part[] = []
+      const merge = last >= 0 && out[last].role == "user"
+      if (!merge && turn.parts.length == 1) {
+        const only = turn.parts[0]
+        if (!capsuleReceipt(only) && (only.kind != "result" || (only.references ?? []).length == 0)) {
+          out.push(turn)
+          continue
+        }
+      }
+      let content: dialog.Part[] = merge ? out[last].parts : []
       for (const row of rowsOf(turn.parts)) {
         content = joined(content, row, scoped)
       }
-      out.push({ ...turn, parts: content })
+      if (merge) {
+        out[last].parts = content
+      } else {
+        out.push({ ...turn, parts: content })
+      }
     }
   }
   return out

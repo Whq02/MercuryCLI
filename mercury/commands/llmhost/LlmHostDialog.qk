@@ -87,11 +87,11 @@ function hostListRows(list: llmHost.LlmHostList, searching: bool): ListRows {
     let heading: modelPickerGroups.ProviderHeading = { name: group.name, doors: [], status: searching ? "" : group.status }
     const trailing = group.trailing
     if (trailing != null && !searching) {
-      heading = { ...heading, trailing }
+      heading.trailing = trailing
     }
     const act = group.act
     if (act != null) {
-      heading = { ...heading, act }
+      heading.act = act
     }
     headings.set(group.id, heading)
     for (const row of group.rows) {
@@ -289,10 +289,11 @@ door function pickerPressed(geometry: settingsPopup.SettingsPopupGeometry, key: 
     }
     for (const event of out.events) {
       if (event.kind == "select") {
-        if (event.id == "refresh") {
-          hosting = { ...hosting, answer: "refresh", answered: true }
-        } else {
-          hosting = { ...hosting, answer: event.id, answered: true, value: "", question: null }
+        hosting.answer = event.id
+        hosting.answered = true
+        if (event.id != "refresh") {
+          hosting.value = ""
+          hosting.question = null
         }
       } else if (event.kind == "close") {
         closing = true
