@@ -13,6 +13,7 @@ let ended = false
 let loginsKeptAt = 0
 let loginsWanted = false
 let recordSeen = ""
+let opening = false
 let standingFor = 0
 let unheardPid = 0
 let standbyHeardPid = 0
@@ -67,8 +68,12 @@ door function loginsKept(now: int) {
   loginsKeptAt = now
 }
 
+door function settingUp(active: bool) {
+  opening = active
+}
+
 door function recordMoved(stamp: string): bool {
-  if (stamp == recordSeen) {
+  if (opening || stamp == recordSeen) {
     return false
   }
   recordSeen = stamp
@@ -410,7 +415,12 @@ function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, por
   const looked = reach.request("on")
   if (looked.state != "on" || looked.address == "") {
     const lack = lackOf(looked, "")
-    if (stood) {
+    if (stood || looked.retry == true) {
+      if (!now.on && looked.retry == true) {
+        record.writeDoorRecord(held, { on: "on" })
+        keeper.tellTheFamily()
+        wantLogins()
+      }
       let m = openAt()
       m.set("unreachable", lack)
       return answered({ kind: "map", map: m }, null)
@@ -442,6 +452,7 @@ function open(agreed: bool, app: string | null, port: int | null): Answer uses f
     return refused(TURNING_ON)
   }
   let out = refused(DOOR_IS_CLOSED)
+  settingUp(true)
   try {
     const host = hostOf(record.readDoorRecord(folder()))
     out = host != null ? keptElsewhere(host) : opened(held, agreed, app, port)
@@ -450,6 +461,7 @@ function open(agreed: bool, app: string | null, port: int | null): Answer uses f
   } catch (e: durablePublish.DurablePublishError) {
     out = refused("The phone\u{2019}s door could not be turned on: its record could not be written.")
   }
+  settingUp(false)
   record.releaseDoorLock(held)
   return out
 }
