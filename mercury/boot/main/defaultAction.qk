@@ -22,7 +22,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     screen.error(`unknown command: ${argv[0]} \u{2014} ${product.binaryName()} --help lists every command; to send it as a prompt: ${product.binaryName()} run -- "${argv[0]}"`)
     return 2
   }
-  for (const refusal of [commandLine.on(opts, "multiplex") && !opts.has("worktree") ? "--multiplex requires --worktree" : "", bootFlags.refuseResumeClashes(opts, runMode), bootFlags.refuseModelAndBriefClashes(opts), bootFlags.readRunFormats(opts, runMode), turnPrompt.readBriefFlags(opts)]) {
+  for (const refusal of [commandLine.on(opts, "multiplex") && !opts.has("worktree") ? "--multiplex requires --worktree" : "", bootFlags.refuseResumeClashes(opts, runMode), bootFlags.refuseModelAndBriefClashes(opts), bootFlags.readRunFormats(opts, runMode), bootFlags.refuseSchemaFlag(opts, runMode), turnPrompt.readBriefFlags(opts)]) {
     if (refusal != "") {
       screen.error(refusal)
       return 2

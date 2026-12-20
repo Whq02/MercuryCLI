@@ -1,11 +1,24 @@
 const LOOSE = "{\"type\":\"object\"}"
 
+const DEFAULT_MAX_STRUCTURED_OUTPUT_RETRIES = 5
+
 let required: json.Value | null = null
 let supplied: json.Value | null = null
+let attempts = 0
 
 door function beginTurn(schema: json.Value | null) {
   required = schema
   supplied = null
+  attempts = 0
+}
+
+door function unmetAfter(parts: dialog.Part[]): int uses shell {
+  if (required == null || supplied != null) return 0
+  for (const part of parts) {
+    if (part.kind == "call" && part.name == StructuredOutputTool.TOOL.name) attempts += 1
+  }
+  const limit = parseInt(flagRegistry.flagEnv("MERCURY_STRUCTURED_OUTPUT_RETRIES") ?? `${DEFAULT_MAX_STRUCTURED_OUTPUT_RETRIES}`)
+  return attempts > 0 && attempts >= limit ? attempts : 0
 }
 
 door function turnSchema(): json.Value | null {

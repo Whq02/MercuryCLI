@@ -46,6 +46,15 @@ function promptSchemaRefusal(row: json.Value): string {
   return `the prompt row${id == "" ? "" : " " + id} carries a schema that is not a JSON schema — ${compiled.error}`
 }
 
+function schemaFlagRefusal(text: string): string {
+  const parsed = json.parse(text) catch (e) {
+    return `--schema is not JSON \u{2014} ${e}`
+  }
+  if (parsed == null || parsed.kind != "map") return "--schema must be a JSON object: the JSON schema the answer has to satisfy"
+  const compiled = jsonSchemaEngine.compileJsonSchema(parsed)
+  return compiled.ok ? "" : `--schema is not a JSON schema \u{2014} ${compiled.error}`
+}
+
 function inputRefusal(row: json.Value): string {
   const type = wirecore.text(row, "type")
   if (type == "") {

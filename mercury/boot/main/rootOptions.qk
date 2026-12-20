@@ -6,7 +6,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--lean", words: "Minimal session: skips hooks, LSP, extensions, attribution, memory, background discovery, keychain reads and automatic project instructions. Supply context with --brief, --brief-add, --mcp and --allowed-tools; supply API-key settings with --config." },
   { flags: "--format <format>", words: "Answer format for run: text, one JSON result, or JSON-line rows", choices: ["text", "json", "rows"] },
   { flags: "--input <format>", words: "Read JSON-line rows from stdin with run", choices: ["rows"] },
-  { flags: "--schema <schema>", words: "JSON schema for structured output", waits: "daemon/runner/structuredIO" },
+  { flags: "--schema <schema>", words: "JSON schema for structured output" },
   { flags: "--partial", words: "Include partial rows while run streams" },
   { flags: "--sovereign", words: "Start in sovereign mode: no permission prompts at all (a deny rule still refuses)", also: ["--yolo"] },
   { flags: "--allow-sovereign", words: "Let the session switch into running without permission prompts (sovereign mode) later; it does not start there" },

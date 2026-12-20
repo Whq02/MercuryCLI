@@ -181,7 +181,11 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   const input = commandLine.text(given, "input") == "rows"
   processState.setHeadlessOneShot(!input)
   if (prompt != null && prompt.trim() != "") {
-    runnerPorts.enqueue({ id: uuid.randomUUID(), kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now(), literal: said != null && prompt == said })
+    const schemaText = commandLine.text(given, "schema")
+    const schema = schemaText == null ? null : json.parse(schemaText) catch {
+      return 2
+    }
+    runnerPorts.enqueue({ id: uuid.randomUUID(), kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now(), literal: said != null && prompt == said, schema })
   }
   if (!input) {
     runnerPorts.closeInput()

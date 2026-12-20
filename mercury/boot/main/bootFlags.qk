@@ -46,6 +46,11 @@ function readRunFormats(opts: Map<string, string[]>, runMode: bool): string {
   return ""
 }
 
+function refuseSchemaFlag(opts: Map<string, string[]>, runMode: bool): string {
+  const schema = runMode ? commandLine.text(opts, "schema") : null
+  return schema == null ? "" : structuredIO.schemaFlagRefusal(schema)
+}
+
 function refuseSwallowedPrompt(opts: Map<string, string[]>, last: string): string {
   const multi = [["--allowed-tools", "allowedTools"], ["--block-tools", "blockTools"], ["--toolset", "toolset"], ["--mcp", "mcp"], ["--provider-preview", "providerPreview"]].filter(pair => commandLine.list(opts, pair[1]).length >= 2)
   if (multi.length == 0) {
