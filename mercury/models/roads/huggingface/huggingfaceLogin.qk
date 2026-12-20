@@ -1,3 +1,13 @@
+type DeviceBoard = {
+  show: (lines: string[]) => void uses screen, clock, files, shell,
+  waited: (phase: string, code: string, url: string, expiresAt: int, note: string, polls: int) => void,
+  offer: (url: string) => void,
+  visit: (url: string, code: string) => void uses screen,
+  closed: (ms: int) => bool uses files, shell, screen, clock,
+  late: () => bool,
+  landed: (receipt: string, ok: bool) => int uses screen, clock, files, shell
+}
+
 function storeHuggingfaceTokenLogin(token: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const probe = huggingfaceAccounts.fetchHuggingfaceIdentity(token)
   if (probe.state == "refused") {
@@ -42,58 +52,76 @@ function catalogueNote(): string {
   return snapshot != null && snapshot.models.length > 0 ? ` \u{b7} live catalogue: ${snapshot.models.length} model(s)` : ""
 }
 
+function signInBoard(): DeviceBoard {
+  return {
+    show: lines => {
+      SignInFlow.show(lines)
+    },
+    waited: (phase, code, url, expiresAt, note, _polls) => SignInFlow.waited(phase, code, url, expiresAt, note),
+    offer: url => SignInFlow.offer(url),
+    visit: (url, code) => SignInFlow.visit(url, code),
+    closed: ms => SignInFlow.closed(ms),
+    late: () => SignInFlow.asked().cancel,
+    landed: (receipt, ok) => SignInFlow.landed(receipt, ok)
+  }
+}
+
 door function runHuggingfaceDeviceLogin(): int uses files, screen, shell, network, clock, random, secrets {
-  SignInFlow.show([HUGGINGFACE_CONNECT_TITLE, "Requesting a device code from huggingface.co\u{2026}"])
+  return runHuggingfaceDevice(signInBoard())
+}
+
+function runHuggingfaceDevice(board: DeviceBoard): int uses files, screen, shell, network, clock, random, secrets {
+  board.show([HUGGINGFACE_CONNECT_TITLE, "Requesting a device code from huggingface.co\u{2026}"])
   const started = huggingfaceAccounts.startHuggingfaceDeviceAuth(clock.now())
   const start = started.start
   if (start == null) {
-    return SignInFlow.landed(`Hugging Face sign-in could not start: ${started.error} \u{2014} retry from /logins, or paste a token.`, false)
+    return board.landed(`Hugging Face sign-in could not start: ${started.error} \u{2014} retry from /logins, or paste a token.`, false)
   }
   const address = start.verificationUriComplete != "" ? start.verificationUriComplete : start.verificationUri
   const expires = slotSwitch.timeWords(start.expiresAtMs)
-  SignInFlow.offer(address)
-  SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
-  SignInFlow.show(huggingfaceWaitLines(start, address, 0, "", expires))
-  SignInFlow.visit(start.verificationUri, start.userCode)
+  board.offer(address)
+  board.waited("waiting", start.userCode, address, start.expiresAtMs, "", 0)
+  board.show(huggingfaceWaitLines(start, address, 0, "", expires))
+  board.visit(start.verificationUri, start.userCode)
   authCodeListener.openBrowser(address)
   let intervalSec = start.intervalSec
   let polls = 0
   while (true) {
     if (clock.now() >= start.expiresAtMs) {
-      return SignInFlow.landed(HUGGINGFACE_EXPIRED_RECEIPT, false)
+      return board.landed(HUGGINGFACE_EXPIRED_RECEIPT, false)
     }
-    if (SignInFlow.closed(intervalSec * 1000)) {
-      return SignInFlow.landed(HUGGINGFACE_CONNECT_STOPPED_RECEIPT, false)
+    if (board.closed(intervalSec * 1000)) {
+      return board.landed(HUGGINGFACE_CONNECT_STOPPED_RECEIPT, false)
     }
     polls += 1
     const result = huggingfaceAccounts.pollHuggingfaceDeviceToken(start, clock.now())
     switch (result.state) {
       case "unreachable":
         const note = `the Hub did not answer (${result.message}) \u{2014} still trying until the code expires`
-        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, note)
-        SignInFlow.show(huggingfaceWaitLines(start, address, polls, note, expires))
+        board.waited("waiting", start.userCode, address, start.expiresAtMs, note, polls)
+        board.show(huggingfaceWaitLines(start, address, polls, note, expires))
         continue
       case "pending":
-        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
-        SignInFlow.show(huggingfaceWaitLines(start, address, polls, "", expires))
+        board.waited("waiting", start.userCode, address, start.expiresAtMs, "", polls)
+        board.show(huggingfaceWaitLines(start, address, polls, "", expires))
         continue
       case "slow-down":
         intervalSec += RFC_SLOW_DOWN_STEP_SEC
-        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
-        SignInFlow.show(huggingfaceWaitLines(start, address, polls, "", expires))
+        board.waited("waiting", start.userCode, address, start.expiresAtMs, "", polls)
+        board.show(huggingfaceWaitLines(start, address, polls, "", expires))
         continue
       case "denied":
-        return SignInFlow.landed(result.code == "expired_token" ? HUGGINGFACE_EXPIRED_RECEIPT : result.code == "access_denied" ? "Hugging Face sign-in was denied on the Hub \u{2014} nothing stored." : `Hugging Face sign-in refused (${result.code}${result.description != "" ? `: ${result.description}` : ""}) \u{2014} nothing stored.`, false)
+        return board.landed(result.code == "expired_token" ? HUGGINGFACE_EXPIRED_RECEIPT : result.code == "access_denied" ? "Hugging Face sign-in was denied on the Hub \u{2014} nothing stored." : `Hugging Face sign-in refused (${result.code}${result.description != "" ? `: ${result.description}` : ""}) \u{2014} nothing stored.`, false)
       case "authorized":
         const tokens = result.tokens
-        SignInFlow.waited("finishing", start.userCode, address, start.expiresAtMs, "")
-        SignInFlow.show([HUGGINGFACE_CONNECT_TITLE, "Authorized \u{2014} reading your Hub identity and the live catalogue\u{2026}"])
-        const late = SignInFlow.asked().cancel
+        board.waited("finishing", start.userCode, address, start.expiresAtMs, "", polls)
+        board.show([HUGGINGFACE_CONNECT_TITLE, "Authorized \u{2014} reading your Hub identity and the live catalogue\u{2026}"])
+        const late = board.late()
         const probe = late ? null : huggingfaceAccounts.fetchHuggingfaceIdentity(tokens.accessToken)
         const identity = probe != null && probe.state == "confirmed" ? probe.identity : null
         const trouble = huggingfaceAccounts.writeHuggingfaceTokens(tokens, identity, clock.now())
         if (trouble != "") {
-          return SignInFlow.landed(`Hugging Face authorized but the tokens could not be stored: ${trouble} \u{2014} retry from /logins.`, false)
+          return board.landed(`Hugging Face authorized but the tokens could not be stored: ${trouble} \u{2014} retry from /logins.`, false)
         }
         signInLedger.recordSignIn("huggingface", "oauth")
         compatRoadCatalogue.forget()
@@ -102,7 +130,7 @@ door function runHuggingfaceDeviceLogin(): int uses files, screen, shell, networ
           return 0
         }
         compatRoadCatalogue.refresh("huggingface", true, clock.now())
-        return SignInFlow.landed(`Hugging Face connected${identity != null ? ` as ${identity.username}` : ""} (OAuth device flow${tokens.refreshToken != "" ? ", refresh token stored" : ""})${catalogueNote()}. The rows join /model; /accounts manages the sign-in.`, true)
+        return board.landed(`Hugging Face connected${identity != null ? ` as ${identity.username}` : ""} (OAuth device flow${tokens.refreshToken != "" ? ", refresh token stored" : ""})${catalogueNote()}. The rows join /model; /accounts manages the sign-in.`, true)
     }
   }
 }

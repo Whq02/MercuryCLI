@@ -156,10 +156,10 @@ function connect(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit
     if (hostVendors.vendorKey(vendor) == null) {
       const choice = ask({ step: "huggingface-signin", title: "Hugging Face sign-in", found: "Inference Endpoints permission and model access required.", willRun: "", rows: [{ value: "login", label: "Sign in" }, { value: "saved", label: "Use saved sign-in" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
       if (choice == "login") {
-        emit({ title: "Hugging Face sign-in", words: "not built yet \u{2014} waits for src/models/sign-in/flow-cards/HuggingfaceConnect.tsx in /llmhost; /logins huggingface signs in" })
-        return false
-      }
-      if (choice != "saved") {
+        HuggingfaceConnect.launch()
+        ask({ step: HuggingfaceConnect.STEP, title: "Hugging Face sign-in", found: "", willRun: "" })
+        HuggingfaceConnect.cancel()
+      } else if (choice != "saved") {
         return false
       }
     }
