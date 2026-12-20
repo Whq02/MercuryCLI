@@ -400,6 +400,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   if (!completed && !schemaFailed) {
     notice.landedWrites = landedWritesOf(stretch)
   }
+  crew.landOutput(agent.id)
   runnerRows.taskEnded(agent.id, crew.parentCall(name), tokens, toolUses, now - began, crewmateTask.summaryOf(notice), settledOutcome.status, crew.outputFile(name), now)
   if (!hushed) {
     restartCarry.rememberCompletion(systemNotice.task(crewmateTask.crewmateNotification(notice)), now)

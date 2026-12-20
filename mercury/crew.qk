@@ -32,6 +32,7 @@ let talks: Map<string, Kept> = new Map()
 cache(256) let inked: Map<string, int> = new Map()
 let recorded = ""
 let agents: Map<string, Agent> = new Map()
+let awaitingTranscripts: Map<string, string> = new Map()
 let ids: Map<string, string> = new Map()
 growing with agentOutcomes let outcomes: Map<string, Outcome> = new Map()
 let queued: Map<string, string> = new Map()
@@ -455,10 +456,35 @@ function linkOutput(name: string) uses files, shell, random {
     return
   }
   const path = diskOutput.getTaskOutputPath(agent.id)
-  files.symlink(crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name), path) catch {
-    return
+  const transcript = crewmateTranscriptReader.crewmateTranscriptFileIn(attached(), name)
+  const linked = catch files.symlink(transcript, path)
+  if (!linked.ok) {
+    files.write(path, "") catch {
+      return
+    }
+    awaitTranscript(path, transcript)
   }
   outputAt(name, path)
+}
+
+function landOutput(taskId: string) uses files, shell, random {
+  const path = diskOutput.getTaskOutputPath(taskId)
+  const transcript = awaitedTranscript(path)
+  if (transcript == "") {
+    return
+  }
+  const written = catch files.stat(transcript)
+  if (!written.ok) {
+    return
+  }
+  files.remove(path) catch {}
+  const linked = catch files.link(transcript, path)
+  if (!linked.ok) {
+    files.copy(transcript, path) catch {
+      return
+    }
+  }
+  transcriptLanded(path)
 }
 
 door function attach(record: string) {
@@ -872,6 +898,18 @@ door function seatOfCall(callId: string): string {
     }
   }
   return ""
+}
+
+door function awaitTranscript(output: string, transcript: string) {
+  awaitingTranscripts.set(output, transcript)
+}
+
+door function awaitedTranscript(output: string): string {
+  return awaitingTranscripts.get(output) ?? ""
+}
+
+door function transcriptLanded(output: string) {
+  awaitingTranscripts.delete(output)
 }
 
 door function agentNamed(name: string): Agent | null {
