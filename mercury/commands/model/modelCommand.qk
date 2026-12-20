@@ -72,7 +72,9 @@ function focusedSwitchSentence(receipt: connectorTypes.ModelSwitchReceiptV1, lab
   }
 }
 
-function seated(session: string, direct: Direct, effort: string): string uses files, shell, screen, network, clock, secrets, random {
+type Seated = { words: string, applied: bool }
+
+function seated(session: string, direct: Direct, effort: string): Seated uses files, shell, screen, network, clock, secrets, random {
   const before = focusedConnector.modelFacts()
   const messagesBefore = focusedConnector.records()
   const opened = direct.opened
@@ -83,15 +85,15 @@ function seated(session: string, direct: Direct, effort: string): string uses fi
   const receipt = dials.setModel(session, direct.setting, direct.words, choice.replacedDefault, now)
   if (receipt.state == "refused") {
     persistModelChoice.restoreModelChoice(choice)
-    return focusedSwitchSentence(receipt, label, "")
+    return { words: focusedSwitchSentence(receipt, label, ""), applied: false }
   }
   const base = focusedSwitchSentence(receipt, label, choice.sentence)
   if (receipt.state == "no-op") {
-    return base
+    return { words: base, applied: false }
   }
   const cross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(target) ? modelTransition.crossProviderNote(target) : ""
   const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, target, now))
-  return `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`
+  return { words: `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`, applied: receipt.state == "applied" }
 }
 
 function seatReadout(): string uses files, shell, secrets {
@@ -118,7 +120,12 @@ function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashC
   const said = choice.said
   const args = choice.args
   if (session != "") {
-    return processSlashCommand.closed("model", args, `${said}${seated(session, choice, chatting.effort)}`, "user", false, chatting)
+    const outcome = seated(session, choice, chatting.effort)
+    if (outcome.applied && chat.screened()) {
+      chat.setAppState(state => ({ ...state, composer: { ...state.composer, effortBaseline: "" } }))
+      return "done"
+    }
+    return processSlashCommand.closed("model", args, `${said}${outcome.words}`, "user", false, chatting)
   }
   const result = settled(current(chatting), next, chatting.effort)
   if (result.changed) {
