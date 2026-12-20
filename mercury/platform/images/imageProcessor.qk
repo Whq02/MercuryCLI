@@ -418,7 +418,7 @@ function cropPixels(p: Pixels, left: int, top: int, width: int, height: int): Pi
 function cropAndScale(buffer: string, box: int[], scale: float): string fails ProcessorFault {
   const image = decodeImage(buffer)
   if (box.length != 4 || box[0] < 0 || box[1] < 0 || box[0] >= box[2] || box[1] >= box[3] || box[2] > image.width || box[3] > image.height) {
-    fail ProcessorFault { message: prompts.cropOutside(`${box}`, image.width, image.height) }
+    fail ProcessorFault { message: prompts.cropOutside(`[${box.join(", ")}]`, image.width, image.height) }
   }
   if (!Number.isFinite(scale) || scale < 1.0) {
     fail ProcessorFault { message: prompts.SCALE_AT_LEAST_ONE }

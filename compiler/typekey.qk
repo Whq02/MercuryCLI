@@ -15,6 +15,8 @@ const FUNCTION = -5
 const JOB = -6
 const ALIAS = "="
 const OMITTED = "?"
+const FAILURE = "!"
+const SECRETS = ["secrets.Exposed", "secrets.Denied"]
 
 type Signature = { params: int[], result: int, doors: string[], failures: int[] }
 
@@ -306,8 +308,10 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (spelling == "files.Part") {
     return "rt_fileops.Part"
   }
-  if (spelling == "secrets.Exposed" || spelling == "secrets.Denied") {
-    return syntax.named("rt_secrets", spelling.slice(dot + 1, spelling.length))
+  for (const secret of SECRETS) {
+    if (spelling == secret) {
+      return syntax.named("rt_secrets", spelling.slice(dot + 1, spelling.length))
+    }
   }
   return written
 }
@@ -616,6 +620,14 @@ function attach(mut t: schema.Tree, mut b: schema.Table, id: int, site: int) {
 }
 
 function settle(mut t: schema.Tree, mut b: schema.Table) {
+  for (const names of [doors(), SECRETS]) {
+    for (const door of names) {
+      const decl = b.symbols.get(qualifiedName(t, b, "", door))
+      if (decl != null) {
+        t.nodes[decl].target = FAILURE
+      }
+    }
+  }
   for (const event of b.signatures) {
     const id = event < 0 ? -1 - event : event
     const kind = t.nodes[id].tag
@@ -702,7 +714,15 @@ function clauses(mut t: schema.Tree, mut b: schema.Table, id: int, module: strin
     if (failures.has(ty) || !failnames.failure(t, b, t.types[ty])) {
       diag.reject(t, b, failure, `fails takes record types, each once: fix ${t.nodes[failure].text}`)
     }
+    failed(t, b, ty)
     failures.set(ty, true)
+  }
+}
+
+function failed(mut t: schema.Tree, b: schema.Table, ty: int) {
+  const decl = b.symbols.get(t.types[ty])
+  if (decl != null) {
+    t.nodes[decl].target = FAILURE
   }
 }
 

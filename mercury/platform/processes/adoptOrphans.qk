@@ -1,13 +1,12 @@
 const SETTLE_MS = 1000
 
-function childZombies(): string[] uses files, shell {
+function childZombies(): string[] uses files {
   let zombies: string[] = []
-  const own = `/proc/${shell.self()}/task`
-  const tasks = files.list(own) catch {
+  const tasks = files.list("/proc/self/task") catch {
     return zombies
   }
   for (const task of tasks) {
-    const children = files.read(`${own}/${task.name}/children`) catch {
+    const children = files.read(`/proc/self/task/${task.name}/children`) catch {
       continue
     }
     for (const pid of children.trim().split(" ").filter(word => word != "")) {

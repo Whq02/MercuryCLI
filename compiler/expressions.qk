@@ -100,7 +100,11 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.TEMPLATE:
       actual = typekey.STRING
       for (const part of t.nodes[id].kids) {
-        shown(t, b, s, part, "interpolate")
+        const ty = shown(t, b, s, part, "interpolate")
+        const words = spelled(t, b, part, ty)
+        if (words != "") {
+          diag.reject(t, b, part, words)
+        }
       }
     case tag.UNARY:
       if (t.nodes[id].text == "spawn" || t.nodes[id].text == "await") {
@@ -962,7 +966,7 @@ function handed(mut t: schema.Tree, mut b: schema.Table, id: int): int {
   return 0
 }
 
-function shown(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, verb: string) {
+function shown(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, verb: string): int {
   const found = infer(t, b, s, id, 0)
   const ty = jsonform.shown(t, b, id, t.types[found]) == syntax.STRING ? typekey.STRING : found
   if (!lower.plain(t, b, ty)) {
@@ -970,4 +974,39 @@ function shown(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     const bound = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
     diag.reject(t, b, id, t.types[ty] == "" && bound >= 0 && t.nodes[bound].tag == tag.CATCH ? `drop the catch that binds ${t.nodes[id].text}: no failure reaches it, so ${t.nodes[id].text} holds nothing` : `${verb} plain data, not ${t.types[ty]}${job ? `: await it first, as in await ${t.nodes[id].tag == tag.NAME ? t.nodes[id].text : "job"}` : ""}`)
   }
+  return ty
+}
+
+function spelled(t: schema.Tree, b: schema.Table, id: int, ty: int): string {
+  const each = typekey.base(t, t.plains[ty])
+  const shape = t.forms[each]
+  const named = vows.shown(t, id)
+  const x = named == "it" ? "value" : named
+  const whole = `a template takes texts and numbers, not ${t.types[each]}`
+  if (shape == typekey.LIST) {
+    return `${whole}: put one item in it, as \${${x}[0]}, or json.stringify(${x}) for the whole list`
+  }
+  if (shape == typekey.MAP) {
+    return `${whole}: put one value in it, as \${${x}.get(key)}, or json.stringify(${x}) for the whole map`
+  }
+  if (shape != typekey.NAMED) {
+    return ""
+  }
+  if (t.unions[each]) {
+    for (const key of syntax.members(t.types[each])) {
+      const member = typekey.find(t, key)
+      if (member >= 0 && spelled(t, b, id, member) != "") {
+        return `${whole}: put a field of it in the template, or json.stringify(${x}) for the whole value`
+      }
+    }
+    return ""
+  }
+  const decl = b.symbols.get(t.types[each])
+  if (decl == null || t.nodes[decl].target == typekey.FAILURE || !failnames.failure(t, b, t.types[each])) {
+    return ""
+  }
+  const arms = ast.typeDeclArms(t, decl)
+  const fields = arms.length == 0 ? [] : t.nodes[arms[0]].kids
+  const field = fields.length == 0 ? "" : t.nodes[fields[0]].text
+  return field == "" ? `${whole}: write json.stringify(${x}) for the whole record` : `${whole}: put a field of it in the template, as \${${x}.${field}}, or json.stringify(${x}) for the whole record`
 }
