@@ -385,10 +385,17 @@ type Compiler = { root: string, session: tsNative.Session, parsed: Map<string, P
 
 let parked: Compiler | null = null
 
-door function acquire(root: string): Compiler uses files, shell, network, clock fails grammarFacility.Unavailable {
-  let old = parked
+door function unpark(): Compiler | null {
+  const old = parked
   parked = null
-  if (old != null) {
+  return old
+}
+
+function acquire(root: string): Compiler uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const held = unpark()
+  if (held != null) {
+    let old = held
+    rpcChild.pump(old.session.channel, 1)
     if (old.root == root && !old.session.channel.ended && old.session.confined == toolExecution.confined()) {
       return old
     }

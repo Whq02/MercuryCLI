@@ -1,3 +1,5 @@
+const ANSWER_DEADLINE_MS = 30000
+
 type Session = { channel: rpcChild.Channel, id: int, confined: bool, retained: bool, recent: Source | null }
 type Node = { index: int, kind: string, field: string, pos: int, start: int, end: int, parent: int, children: int[], flags: int, after: int }
 type Source = { path: string, text: string, lines: int[], nodes: Node[] }
@@ -30,9 +32,13 @@ function stop(mut w: lspServerManager.World) uses shell, network {
 
 function take(mut w: lspServerManager.World): Session uses files, shell, network, clock fails lspServerManager.LspError {
   const held = w.compiler
-  if (held != null && !held.channel.ended && held.confined == toolExecution.confined()) {
-    w.compiler = null
-    return held
+  if (held != null) {
+    let live = held
+    rpcChild.pump(live.channel, 1)
+    if (!live.channel.ended && live.confined == toolExecution.confined()) {
+      w.compiler = null
+      return live
+    }
   }
   stop(w)
   let s = open(w.cwd)
@@ -55,8 +61,13 @@ function request(mut s: Session, method: string, params: string): json.Value use
   s.id += 1
   const body = `{"jsonrpc":"2.0","id":${s.id},"method":${json.stringify(method)},"params":${params}}`
   if (rpcChild.send(s.channel, body)) {
+    const deadline = clock.now() + ANSWER_DEADLINE_MS
     while (!s.channel.ended) {
-      const read = rpcChild.pump(s.channel, 1000)
+      if (clock.now() > deadline) {
+        rpcChild.close(s.channel)
+        fail lspServerInstance.timedOut(method, builtinServers.MERCURY_TS_SERVER_NAME, ANSWER_DEADLINE_MS)
+      }
+      const read = rpcChild.pump(s.channel, 250)
       for (const frame of read.frames) {
         const reply = json.parse(frame) catch {
           fail lspServerManager.failure("invalid TypeScript API response")
