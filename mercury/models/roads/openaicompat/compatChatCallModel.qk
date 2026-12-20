@@ -146,7 +146,7 @@ function cacheDomainKeyOf(target: route.Target, request: dialog.Request): string
     }
   }
   const contract = behaviourContract.resolveBehaviourContract(request.systemPrompt.filter(segment => segment != ""))
-  return cacheDomain.mintCacheDomainKey({ providerScope: target.family, servedModel: target.model, projectPath: filesystem.getStartingCwd(), behaviorContractDigest: behaviourContract.stableBehaviourDigest(contract), toolSchemaDigest: cacheDomain.digest(`[${tools.join(",")}]`, 16), profileId: "" })
+  return cacheDomain.mintCacheDomainKey({ providerScope: target.family, servedModel: target.model, behaviorContractDigest: behaviourContract.stableBehaviourDigest(contract), toolSchemaDigest: cacheDomain.digest(`[${tools.join(",")}]`, 16), profileId: "" })
 }
 
 function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {

@@ -139,7 +139,6 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road, domain: P
   return cacheDomain.mintCacheDomainKey({
     providerScope: `openai:${road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key"}`,
     servedModel: request.model,
-    projectPath: filesystem.getStartingCwd(),
     behaviorContractDigest: behaviourContract.stableBehaviourDigest(domain.contract),
     toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16),
     profileId: domain.profileId
