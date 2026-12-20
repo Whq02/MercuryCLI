@@ -16,7 +16,7 @@ type Serve = { address: string, login: string, addresses: string[], id: string, 
 
 type Owned = { kind: string, login: string, address: string, target: string }
 
-type Status = { state: "off" | "on" | "busy" | "unavailable" | "consent" | "lacking" | "lost", address: string, reason: string, consent: string, lacks: string }
+type Status = { retry?: bool, state: "off" | "on" | "busy" | "unavailable" | "consent" | "lacking" | "lost", address: string, reason: string, consent: string, lacks: string }
 
 type Occupied = { description: string, remedy: string, holdsPhone: bool }
 
@@ -37,6 +37,10 @@ let ended = true
 let last: phoneDoorGlance.PhoneGlance | null = null
 let busy = false
 let idleAt = 0
+const TRIES_AGAIN_EVERY_MS = 1000
+const TRIES_AGAIN_FOR_MS = 90000
+let retryAt = 0
+let retryUntil = 0
 let folder = ""
 let localOrigin = ""
 let servePort = 443
@@ -390,6 +394,8 @@ door function begin(at: string, origin: string, port: int) {
   last = null
   busy = false
   idleAt = 0
+  retryAt = 0
+  retryUntil = 0
 }
 
 door function seed(saved: Owned | null) {
@@ -401,6 +407,8 @@ door function seed(saved: Owned | null) {
 door function finish() {
   ended = true
   idleAt = 0
+  retryAt = 0
+  retryUntil = 0
 }
 
 door function current(): Serve | null {
@@ -534,7 +542,7 @@ function update(action: "on" | "off" | "look"): Status uses files, shell, clock,
       if (regex.test(CERTS_OFF, message)) {
         return status("unavailable", "HTTPS certificates are off for this Tailscale network. On the DNS page of the Tailscale admin console, under HTTPS Certificates, select Enable HTTPS, then type /phone on again.")
       }
-      return published.kind == "occupied" ? blockedOn(published.occupied) : status("unavailable", "Tailscale did not publish the phone\u{2019}s address: type /phone on again in a moment.")
+      return published.kind == "occupied" ? blockedOn(published.occupied) : { ...status("unavailable", "Tailscale did not publish the phone\u{2019}s address: type /phone on again in a moment."), retry: true }
     }
     kind = "tcp"
   }
@@ -558,11 +566,26 @@ function webRemains(previous: Owned | null, node: Self, login: string, origin: s
   return { ...status("on", "The earlier address still works. Each browser needs its own code until Tailscale can identify the phone."), address: node.address }
 }
 
-function request(action: "on" | "off" | "look"): Status uses files, shell, clock, random, network {
+door function retryDue(now: int): bool {
+  return !ended && !busy && retryAt != 0 && now >= retryAt && now <= retryUntil
+}
+
+door function publicationAttempt(retrying: bool, now: int): bool {
+  if (retrying && (ended || retryAt == 0 || now < retryAt || now > retryUntil)) return false
+  retryAt = 0
+  if (!retrying) retryUntil = now + TRIES_AGAIN_FOR_MS
+  return true
+}
+
+door function retryAfter(now: int) {
+  if (!ended && now + TRIES_AGAIN_EVERY_MS <= retryUntil) retryAt = now + TRIES_AGAIN_EVERY_MS
+}
+
+function request(action: "on" | "off" | "look", retrying?: bool): Status uses files, shell, clock, random, network {
   while (!take()) {
     clock.sleep(20)
   }
-  if (facts().ended) {
+  if (facts().ended || (action != "look" && !publicationAttempt(retrying == true, clock.now()))) {
     give()
     return status("off", "")
   }
@@ -583,6 +606,7 @@ function request(action: "on" | "off" | "look"): Status uses files, shell, clock
   if (action == "on") {
     note({ enabled: savedIn(at) != null })
     if (state.state != "on") switchTo(null)
+    if (state.retry == true) retryAfter(clock.now())
   }
   if (action == "off" && savedIn(at) == null) note({ clearOwner: true })
   settled({ at: clock.now(), reach: reachAtGlance(state) }, clock.now())
