@@ -1,10 +1,10 @@
 type SearchTier = "chromium" | "keyless"
 
-type SearchBackendId = "google" | "duckduckgo" | "duckduckgo-lite"
+type SearchBackendId = "google" | "duckduckgo" | "brave" | "duckduckgo-lite"
 
-type SearchVia = "none" | "google" | "duckduckgo" | "duckduckgo-lite"
+type SearchVia = "none" | "google" | "duckduckgo" | "brave" | "duckduckgo-lite"
 
-const SEARCH_BACKEND_IDS: SearchBackendId[] = ["google", "duckduckgo", "duckduckgo-lite"]
+const SEARCH_BACKEND_IDS: SearchBackendId[] = ["google", "duckduckgo", "brave", "duckduckgo-lite"]
 
 const TOOL_SUMMARY_MAX_LENGTH = 50
 
@@ -14,6 +14,8 @@ function searchBackendLabel(id: SearchBackendId): string {
       return "Google"
     case "duckduckgo":
       return "DuckDuckGo"
+    case "brave":
+      return "Brave Search"
     case "duckduckgo-lite":
       return "DuckDuckGo (lite)"
   }

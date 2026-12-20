@@ -155,3 +155,25 @@ const TERMS_ARXIV: resultText.Pair = { today: "structured via arXiv export API (
 const TERMS_STACKOVERFLOW: resultText.Pair = { today: "structured via Stack Exchange API (keyless public Q&A; CC BY-SA attribution required: https://stackexchange.com/legal/api-terms-of-use)", text: "Structured via Stack Exchange API: keyless public Q&A. CC BY-SA requires attribution: https://stackexchange.com/legal/api-terms-of-use" }
 
 const UNSUPPORTED_ENCODING: resultText.Pair = { today: "The \"{label}\" encoding is not supported", text: "Unsupported character set: {label}" }
+
+const CHROMIUM_READ: resultText.Pair = { today: "read in Chromium: {why}", text: "Read in Chromium: {why}." }
+
+const CHROMIUM_RENDER: resultText.Pair = { today: "the page needed a browser to render", text: "the page needs a browser to show its text" }
+
+const CHROMIUM_REFUSED: resultText.Pair = { today: "the site refused the plain request with HTTP {code}", text: "the site refused the plain request with HTTP {code}" }
+
+const CHROMIUM_ROBOTS: resultText.Pair = { today: "robots.txt disallows this path for crawlers, and a browser reads it", text: "robots.txt blocks this path for crawlers, and a browser reads it" }
+
+const CHROMIUM_CHECK: resultText.Pair = { today: "the plain request met the site's browser check", text: "the plain request got the browser check of the site" }
+
+const CHROMIUM_CONSENT: resultText.Pair = { today: "Chromium closed a consent wall ({label})", text: "Chromium closed a consent screen ({label})." }
+
+const CHROMIUM_TEASER: resultText.Pair = { today: "this page is paywalled; below is the part shown without a subscription", text: "This page has a paywall. The text below is the part that shows without a subscription." }
+
+const CHROMIUM_WALL: resultText.Pair = { today: "Chromium met the site's check ({wall}) and it did not clear", text: "Chromium got the check of the site ({wall}). It did not clear." }
+
+const CHROMIUM_STATUS: resultText.Pair = { today: "Chromium got HTTP {code} too", text: "Chromium also got HTTP {code}." }
+
+const CHROMIUM_THIN: resultText.Pair = { today: "Chromium read only {count} characters", text: "Chromium read only {count} characters." }
+
+const CHROMIUM_FAILED: resultText.Pair = { today: "Chromium could not read the page: {error}", text: "Chromium did not read the page: {error}." }

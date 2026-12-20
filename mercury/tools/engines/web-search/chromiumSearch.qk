@@ -2,15 +2,36 @@ const SEARCH_RATE: searchPacing.SearchRatePolicy = { intervalMs: 3000, why: "Spa
 const OWNER_PREFIX = "web-search:"
 const GOOGLE_READY = "#search a[href] h3, #rso a[href] h3, #captcha-form, #topstuff .card-section, form[action*=sorry]"
 const DUCKDUCKGO_READY = "article[data-testid=result] a[data-testid=result-title-a][href], .anomaly-modal__modal, #challenge-form"
+const BRAVE_READY = "div.snippet[data-type=web] a[href], #captcha, form[action*=captcha]"
+const ENGINES: Engine[] = ["google", "duckduckgo", "brave"]
 
-type Engine = "google" | "duckduckgo"
+type Engine = "google" | "duckduckgo" | "brave"
 
 const RESULTS = `function results(engine, query, ready) {
   const google = engine === 'google';
-  const site = google ? 'www.google.com' : 'duckduckgo.com';
-  if (location.hostname !== site || location.pathname !== (google ? '/search' : '/') || document.querySelector('#captcha-form, form[action*=sorry], .anomaly-modal__modal, #challenge-form')) return {refused:true};
+  const site = google ? 'www.google.com' : engine === 'brave' ? 'search.brave.com' : 'duckduckgo.com';
+  if (location.hostname !== site || location.pathname !== (engine === 'duckduckgo' ? '/' : '/search') || document.querySelector('#captcha-form, form[action*=sorry], .anomaly-modal__modal, #challenge-form, #captcha, form[action*=captcha]')) return {refused:true};
   if (!document.querySelector(ready)) return {waiting:true};
   if (new URL(location.href).searchParams.get('q') !== query) return {hits:[]};
+  if (engine === 'brave') {
+    const found = [];
+    for (const box of document.querySelectorAll('div.snippet[data-type="web"]')) {
+      const link = box.querySelector('a[href]');
+      const heading = box.querySelector('.search-snippet-title, .title');
+      if (!link || !heading) continue;
+      let url = null;
+      try { const direct = new URL(link.href); if (direct.hostname !== site && ['http:', 'https:'].includes(direct.protocol)) url = direct; } catch {}
+      const cite = box.querySelector('cite');
+      if (!url && cite) {
+        const parts = cite.textContent.split('\u203a').map(part => part.trim()).filter(Boolean);
+        try { url = new URL(parts.length > 1 ? parts[0] + '/' + parts.slice(1).join('/') : parts[0]); } catch {}
+      }
+      if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hostname === site) continue;
+      const body = box.querySelector('.generic-snippet .content, .snippet-description, .content');
+      found.push({title: heading.getAttribute('title') || heading.innerText || heading.textContent, url: url.href, snippet: body ? body.innerHTML : ''});
+    }
+    return {hits: found};
+  }
   const headings = document.querySelectorAll(google ? '#rso a[href] h3, #search a[href] h3' : 'article[data-testid=result] a[data-testid=result-title-a][href]');
   function destination(a) {
     const url = new URL(a.href);
@@ -61,9 +82,9 @@ function refused(engine: Engine): searchContract.SearchOutcome uses clock, rando
 
 function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout {
   const google = engine == "google"
-  const base = google ? "https://www.google.com/search" : "https://duckduckgo.com/"
+  const base = google ? "https://www.google.com/search" : engine == "brave" ? "https://search.brave.com/search" : "https://duckduckgo.com/"
   const query = searchContract.operatorSearchQuery(request)
-  const url = `${base}?q=${searchContract.encodeComponent(query)}${google ? "&hl=en" : "&ia=web"}`
+  const url = `${base}?q=${searchContract.encodeComponent(query)}${google ? "&hl=en" : engine == "brave" ? "&source=web" : "&ia=web"}`
   const until = clock.now() + duckduckgo.REQUEST_TIMEOUT_MS
   const response = sessionNavigation.firstNavigation(w, tab, url, "domcontentloaded", duckduckgo.REQUEST_TIMEOUT_MS)
   if (response != null && response.status >= 400) {
@@ -79,7 +100,7 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
   if (!w.holds[at.h].pages[at.p].url.startsWith(`${base}?`)) {
     return refused(engine)
   }
-  const selector = google ? GOOGLE_READY : DUCKDUCKGO_READY
+  const selector = google ? GOOGLE_READY : engine == "brave" ? BRAVE_READY : DUCKDUCKGO_READY
   const args = [cdpPage.value(cdp.quote(engine)), cdpPage.value(cdp.quote(query)), cdpPage.value(cdp.quote(selector))]
   let data: json.Value = null
   while (clock.now() < until) {
@@ -138,14 +159,20 @@ function attempt(mut w: sessionShapes.World, engine: Engine, request: searchCont
 }
 
 function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  if (body.startsWith(chromiumRead.MARK)) {
+    return chromiumRead.serve(w, body.slice(chromiumRead.MARK.length))
+  }
   const request = json.parse<searchContract.SearchRequest>(body) catch {
     return ""
   }
   owners.beginBrowserActivity(w)
-  let outcome = attempt(w, "google", request)
-  const failure = outcome.failure
-  if (failure != null && failure.kind != "aborted" && failure.kind != "no-backend") {
-    outcome = attempt(w, "duckduckgo", request)
+  let outcome = attempt(w, ENGINES[0], request)
+  for (const engine of ENGINES.slice(1)) {
+    const failure = outcome.failure
+    if (failure == null || failure.kind == "aborted" || failure.kind == "no-backend") {
+      break
+    }
+    outcome = attempt(w, engine, request)
   }
   owners.endBrowserActivity(w)
   return json.stringify(outcome)

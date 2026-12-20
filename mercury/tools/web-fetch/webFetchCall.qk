@@ -18,9 +18,26 @@ function redirectPhrase(status: int): string {
   return "Found"
 }
 
-function fetchSingle(input: Single, maxPageBytes: int): FetchResult uses files, shell, screen, network, clock, random, secrets fails fetchErrors.FetchRefused | fetchTransport.Egress | pageBudget.PageRange {
+function gotPage(url: string, use: tool.Use): fetchContent.Got uses files, shell, network, clock, random, secrets fails fetchErrors.FetchRefused | fetchTransport.Egress {
+  try {
+    return fetchContent.getURLMarkdownContent(url, use)
+  } catch (e: fetchErrors.FetchRefused) {
+    if (!chromiumRead.rescues(e.code)) {
+      fail e
+    }
+    const rendered = chromiumRead.read(url, use, chromiumRead.refusedWhy(e.code, e.message), chromiumRead.LEAST_TEXT)
+    const page = rendered.page
+    if (page == null) {
+      fail fetchErrors.FetchRefused { code: e.code, message: rendered.note.today == "" ? e.message : webResultText.join([e.message, rendered.note], " ") }
+    }
+    fetchContent.remember(fetchContent.cacheKey(url), page, clock.now())
+    return { redirect: null, page }
+  }
+}
+
+function fetchSingle(input: Single, maxPageBytes: int, use: tool.Use): FetchResult uses files, shell, screen, network, clock, random, secrets fails fetchErrors.FetchRefused | fetchTransport.Egress | pageBudget.PageRange {
   const startTime = clock.now()
-  const got = fetchContent.getURLMarkdownContent(input.url)
+  const got = gotPage(input.url, use)
   const moved = got.redirect
   if (moved != null) {
     const phrase = redirectPhrase(moved.status)
@@ -153,7 +170,7 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
     if (single != null) {
       const url = text(single)
       try {
-        return answered(use, fetchSingle({ url, from, prompt }, 0), [])
+        return answered(use, fetchSingle({ url, from, prompt }, 0, use), [])
       } catch (e: fetchErrors.FetchRefused) {
         return answered(use, refusedRow(url, e.code, e.message, clock.now() - callStart), [])
       }
@@ -184,7 +201,7 @@ function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files,
       const approvedUrl = wirecore.text(approved, "url")
       let row = refusedRow(approvedUrl, 0, webResultText.raw(""), 0)
       try {
-        row = fetchSingle({ url: approvedUrl, from: whole(wirecore.at(approved, "from")), prompt: wirecore.text(approved, "prompt") }, BATCH_PAGE_BYTES)
+        row = fetchSingle({ url: approvedUrl, from: whole(wirecore.at(approved, "from")), prompt: wirecore.text(approved, "prompt") }, BATCH_PAGE_BYTES, use)
       } catch (e: fetchErrors.FetchRefused) {
         row = refusedRow(approvedUrl, e.code, e.message, clock.now() - callStart)
       } catch (e: fetchTransport.Egress) {

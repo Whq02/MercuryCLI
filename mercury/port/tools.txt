@@ -210,10 +210,10 @@ src/tools/context-left/call.ts -> mercury/tools/context-left/contextLeftCall.qk
 src/tools/context-left/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/names/contextLeft.ts -> mercury/tools/kit/names/namesContextLeft.qk
 src/tools/web-fetch/WebFetchTool.ts -> mercury/tools/web-fetch/WebFetchTool.qk
-src/tools/web-fetch/call.ts -> mercury/tools/web-fetch/webFetchCall.qk
+src/tools/web-fetch/call.ts -> mercury/tools/web-fetch/webFetchCall.qk (a page the plain request cannot get, by robots.txt for crawlers, an HTTP refusal or a browser check, is read in Chromium on this machine, chromiumRead.qk, and the refusal stands with what Chromium met only when that read fails too; today's returns the refusal)
 src/tools/web-fetch/prompt.ts -> mercury/prompts.qk (folded: WEB_FETCH_* and webFetch* lines)
 src/tools/web-fetch/extractHtml.ts -> mercury/tools/web-fetch/extractHtml.qk
-src/tools/web-fetch/fetchContent.ts -> mercury/tools/web-fetch/fetchContent.qk
+src/tools/web-fetch/fetchContent.ts -> mercury/tools/web-fetch/fetchContent.qk (a page whose text only a browser shows is read in Chromium before the hosted reader, which keeps the case Chromium cannot read; today's sends it to the hosted reader)
 src/tools/web-fetch/fetchErrors.ts -> mercury/tools/web-fetch/fetchErrors.qk
 src/tools/web-fetch/fetchPacing.ts -> mercury/tools/web-fetch/fetchPacing.qk
 src/tools/web-fetch/fetchTransport.ts -> mercury/tools/web-fetch/fetchTransport.qk
@@ -289,7 +289,7 @@ src/tools/engines/web-search/duckduckgo.ts -> mercury/tools/engines/web-search/d
 src/tools/engines/web-search/brave.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/engines/web-search/tavily.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/engines/web-search/officialSearch.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
-src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google and DuckDuckGo's results page in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
+src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (the results pages of Google, DuckDuckGo and Brave Search in chromiumSearch.qk, each asked when the one before refuses; searchExcerpts.qk reads the permitted pages with WebFetch)
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
 src/tools/engines/web-search/nativeSearchFamily.ts -> not in this port: the provider's own search does not come back
 src/tools/engines/web-search/nativeSearchRequest.ts -> not in this port: the provider's own search does not come back

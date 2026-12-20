@@ -1,0 +1,302 @@
+const MARK = "read:"
+const TAB = "read"
+const NAVIGATION_MS = 20000
+const SETTLE_MS = 8000
+const LEAST_SETTLE_MS = 1500
+const QUIET_MS = 4000
+const CHALLENGE_MS = 20000
+const CONSENT_SETTLE_MS = 3000
+const LEAST_TEXT = 200
+
+type ReadRequest = { url: string }
+
+type Rendered = { status: int, url: string, title: string, html: string, wall: string, cleared: bool, closed: string, error: string }
+
+type Settled = { state: json.Value, challenged: bool }
+
+type Read = { page: fetchContent.FetchedContent | null, note: resultText.Pair }
+
+const STATE = `function state() {
+  var title = document.title || '';
+  var t = title.toLowerCase();
+  var body = document.body;
+  var length = body ? (body.innerText || '').length : 0;
+  var named = /just a moment|checking your browser|checking if the site connection is secure|attention required|verify(ing)? you are (a )?human|are you a robot|one more step|please wait while|ddos-guard|security check/.test(t);
+  var hard = !!document.querySelector('#challenge-form, #challenge-stage, #challenge-running, #cf-challenge-running, .cf-browser-verification, [id^="cf-chl"], iframe[src*="challenges.cloudflare.com"], #px-captcha, iframe[src*="captcha-delivery.com"], #sec-cpt-if, form#captcha-form');
+  var soft = length < 400 && !!document.querySelector('.g-recaptcha, .h-captcha, iframe[src*="recaptcha"], iframe[src*="hcaptcha"]');
+  var moving = /[?&]js_challenge=/.test(location.search);
+  return {title: title, length: length, challenge: named || hard || soft || moving, ready: document.readyState, url: location.href};
+}`
+
+const CONSENT = `function consent() {
+  var reject = ['#onetrust-reject-all-handler', '.ot-pc-refuse-all-handler', '#didomi-notice-disagree-button', '.didomi-continue-without-agreeing', '#CybotCookiebotDialogBodyButtonDecline', '#truste-consent-required', '.qc-cmp2-summary-buttons button[mode="secondary"]', 'button[data-testid="uc-deny-all-button"]', '.cmpboxbtnno', '.sp_choice_type_REJECT_ALL', 'button.fc-cta-do-not-consent', '#tarteaucitronAllDenied2', '.cc-deny', 'button[aria-label="Reject all"]'];
+  var accept = ['#onetrust-accept-btn-handler', '#didomi-notice-agree-button', '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll', '#truste-consent-button', '.qc-cmp2-summary-buttons button[mode="primary"]', 'button[data-testid="uc-accept-all-button"]', '.cmpboxbtnyes', '.sp_choice_type_11', 'button.fc-cta-consent', '.cc-allow', '.cc-dismiss', 'button[aria-label="Accept all"]'];
+  var no = /^(reject|decline|deny|refuse|disagree)( all)?( optional| non-essential| additional)?( cookies)?$|^(allow |use |accept )?(only )?(necessary|essential|required|strictly necessary)( cookies)?( only)?$|^continue without (accepting|agreeing)|^(alle ablehnen|ablehnen|nur notwendige|tout refuser|refuser|continuer sans accepter|rechazar todo|rechazar|rifiuta tutto|rifiuta|alles weigeren|weigeren|odrzuć wszystkie)$/i;
+  var yes = /^(accept all|accept all cookies|accept cookies|accept|agree|i agree|agree and continue|allow all|allow all cookies|got it|alle akzeptieren|akzeptieren|tout accepter|accepter|aceptar todo|aceptar|accetta tutto|accetta|alles accepteren|accepteren|zaakceptuj wszystkie)$/i;
+  var boxes = /cookie|consent|gdpr|privacy|cmp|onetrust|didomi|truste|usercentrics|banner|notice/i;
+  var whole = /(^|\\.)consent\\.|^guce\\.|(^|\\.)cmp\\./.test(location.hostname);
+  function visible(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+  function roots() {
+    var out = [document];
+    document.querySelectorAll('*').forEach(function (el) { if (el.shadowRoot) out.push(el.shadowRoot); });
+    document.querySelectorAll('iframe').forEach(function (f) { try { if (f.contentDocument) out.push(f.contentDocument); } catch (e) {} });
+    return out;
+  }
+  function label(el) { return (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim(); }
+  function press(list) {
+    var rs = roots();
+    for (var i = 0; i < list.length; i++) for (var j = 0; j < rs.length; j++) {
+      var el = rs[j].querySelector(list[i]);
+      if (el && visible(el)) { var said = label(el) || list[i]; el.click(); return said.slice(0, 60); }
+    }
+    return '';
+  }
+  function boxed(el) {
+    for (var p = el; p && p !== document.body; p = p.parentElement) {
+      if (boxes.test((p.id || '') + ' ' + (typeof p.className === 'string' ? p.className : ''))) return true;
+      if (p.getAttribute && (p.getAttribute('role') === 'dialog' || p.getAttribute('aria-modal') === 'true')) return true;
+    }
+    return false;
+  }
+  function scan(words) {
+    var rs = roots();
+    for (var j = 0; j < rs.length; j++) {
+      var els = rs[j].querySelectorAll('button, [role="button"], a, input[type="button"], input[type="submit"]');
+      for (var k = 0; k < els.length; k++) {
+        var el = els[k];
+        var said = label(el);
+        if (!said || said.length > 40 || !words.test(said) || !visible(el)) continue;
+        if (rs[j] === document && !whole && !boxed(el)) continue;
+        el.click();
+        return said.slice(0, 60);
+      }
+    }
+    return '';
+  }
+  return press(reject) || scan(no) || press(accept) || scan(yes);
+}`
+
+const PAGE = `function page() {
+  var keep = {H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, P: 1, A: 1, UL: 1, OL: 1, LI: 1, PRE: 1, CODE: 1, TABLE: 1, THEAD: 1, TBODY: 1, TFOOT: 1, TR: 1, TD: 1, TH: 1, CAPTION: 1, BLOCKQUOTE: 1, STRONG: 1, B: 1, EM: 1, I: 1, DL: 1, DT: 1, DD: 1, FIGURE: 1, FIGCAPTION: 1, ARTICLE: 1, MAIN: 1, SECTION: 1, HEADER: 1, FOOTER: 1, NAV: 1, ASIDE: 1, TIME: 1, SUP: 1, SUB: 1, DEL: 1, KBD: 1, MARK: 1};
+  var skip = {SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, SVG: 1, CANVAS: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, VIDEO: 1, AUDIO: 1, SOURCE: 1, TRACK: 1, LINK: 1, META: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, OPTION: 1, MAP: 1, AREA: 1, NAV: 1, ASIDE: 1};
+  var aside = {navigation: 1, complementary: 1, banner: 1, contentinfo: 1, search: 1};
+  var out = [];
+  var left = 3000000;
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function quote(s) { return esc(s).replace(/"/g, '&quot;'); }
+  function kids(node) {
+    var list = [];
+    var from = node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes;
+    for (var i = 0; i < from.length; i++) {
+      var c = from[i];
+      if (c.nodeType === 1 && c.tagName === 'SLOT') {
+        var given = c.assignedNodes({flatten: true});
+        var use = given.length ? given : c.childNodes;
+        for (var j = 0; j < use.length; j++) list.push(use[j]);
+      } else {
+        list.push(c);
+      }
+    }
+    return list;
+  }
+  function walk(node, held) {
+    if (left <= 0) return;
+    if (node.nodeType === 3) { left -= node.nodeValue.length; out.push(esc(node.nodeValue)); return; }
+    if (node.nodeType !== 1) return;
+    var tag = node.tagName.toUpperCase();
+    if (skip[tag] || node.hidden || node.getAttribute('aria-hidden') === 'true') return;
+    var role = node.getAttribute('role') || '';
+    if (node !== root && (aside[role] || !held && (tag === 'HEADER' || tag === 'FOOTER'))) return;
+    var style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden') return;
+    var open = '';
+    var close = '';
+    if (tag === 'IMG') {
+      var alt = (node.getAttribute('alt') || '').trim();
+      if (alt) out.push('<img alt="' + quote(alt) + '" src="' + quote(node.currentSrc || node.src || '') + '">');
+      return;
+    }
+    if (tag === 'BR' || tag === 'HR') { out.push('<' + tag.toLowerCase() + '>'); return; }
+    if (tag === 'A') {
+      open = node.href ? '<a href="' + quote(node.href) + '">' : '<a>';
+      close = '</a>';
+    } else if (keep[tag]) {
+      open = '<' + tag.toLowerCase() + '>';
+      close = '</' + tag.toLowerCase() + '>';
+    } else if (/^(block|flex|grid|list-item|table|flow-root)/.test(style.display)) {
+      open = '<div>';
+      close = '</div>';
+    }
+    out.push(open);
+    var inner = held || tag === 'ARTICLE' || tag === 'MAIN' || tag === 'SECTION' || role === 'main' || role === 'article';
+    var list = kids(node);
+    for (var i = 0; i < list.length; i++) walk(list[i], inner);
+    out.push(close);
+  }
+  var root = document.body || document.documentElement;
+  var whole = root ? (root.innerText || '').length : 0;
+  var best = null;
+  var most = 0;
+  document.querySelectorAll('main, [role="main"], article').forEach(function (c) { var n = (c.innerText || '').length; if (n > most) { most = n; best = c; } });
+  if (best && most >= whole / 4) root = best;
+  if (root) walk(root, root !== document.body);
+  var title = document.title || '';
+  return {html: '<html><head><title>' + esc(title) + '</title></head><body>' + out.join('') + '</body></html>', title: title, url: location.href};
+}`
+
+function blank(error: string): Rendered {
+  return { status: 0, url: "", title: "", html: "", wall: "", cleared: false, closed: "", error }
+}
+
+function evaluated(mut w: sessionShapes.World, tab: int, script: string, until: int): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = page.where(w, tab)
+  if (at.p < 0) {
+    return null
+  }
+  const frame = cdpPage.mainFrame(w, at.h, at.p)
+  return cdp.field(cdpPage.evaluate(w, at.h, at.target, frame, "main", script, [], true, until), "value")
+}
+
+function settle(mut w: sessionShapes.World, tab: int, started: int, settleUntil: int, challengeUntil: int): Settled uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  let seen: Settled = { state: null, challenged: false }
+  let last = -1.0
+  let lastUrl = ""
+  let steady = 0
+  while (true) {
+    const challenged = seen.state != null && cdp.flag(seen.state, "challenge")
+    if (clock.now() >= (challenged ? challengeUntil : settleUntil)) {
+      return seen
+    }
+    let state: json.Value = null
+    try {
+      state = evaluated(w, tab, STATE, challengeUntil)
+    } catch (e: cdpPage.Detached | cdpPage.Thrown) {
+      state = null
+    }
+    const at = page.where(w, tab)
+    if (at.p < 0) {
+      return seen
+    }
+    if (state != null) {
+      seen = { state, challenged: seen.challenged || cdp.flag(state, "challenge") }
+      const length = cdp.number(state, "length")
+      const url = cdp.text(state, "url")
+      steady = !cdp.flag(state, "challenge") && length > 0.0 && length == last && url == lastUrl ? steady + 1 : 0
+      last = length
+      lastUrl = url
+      const quiet = cdpPage.lifecycleDone(w, at.h, at.p, cdpPage.mainFrame(w, at.h, at.p), ["networkAlmostIdle"]) || clock.now() >= started + QUIET_MS
+      if (steady >= 3 && quiet && cdp.text(state, "ready") == "complete" && clock.now() >= started + LEAST_SETTLE_MS) {
+        return seen
+      }
+    }
+    cdp.pump(w, at.h, math.min(challengeUntil, clock.now() + 250))
+  }
+  return seen
+}
+
+function render(mut w: sessionShapes.World, url: string): Rendered uses files, network, shell, clock, random, secrets {
+  try {
+    const session = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: TAB, births: true, downloads: null })
+    if (session.tab < 0) {
+      return blank(session.state)
+    }
+    sessionNavigation.bringTabToFront(w, session.tab)
+    const started = clock.now()
+    let response: cdpPage.Response | null = null
+    try {
+      response = sessionNavigation.firstNavigation(w, session.tab, url, "domcontentloaded", NAVIGATION_MS)
+    } catch (e: cdp.Protocol) {
+      if (!e.message.includes("net::ERR_ABORTED")) {
+        fail e
+      }
+    }
+    let settled = settle(w, session.tab, started, started + SETTLE_MS, started + CHALLENGE_MS)
+    let closed = ""
+    if (settled.state != null && !cdp.flag(settled.state, "challenge")) {
+      const said = evaluated(w, session.tab, CONSENT, clock.now() + CONSENT_SETTLE_MS)
+      closed = said != null && said.kind == "string" ? said.string : ""
+      if (closed != "") {
+        const at = page.where(w, session.tab)
+        if (at.p >= 0) {
+          cdp.pump(w, at.h, clock.now() + 1000)
+        }
+        const now = clock.now()
+        const after = settle(w, session.tab, now - LEAST_SETTLE_MS, now + CONSENT_SETTLE_MS, now + CONSENT_SETTLE_MS)
+        settled = { state: after.state ?? settled.state, challenged: settled.challenged }
+      }
+    }
+    const state = settled.state
+    const blocked = state != null && cdp.flag(state, "challenge")
+    const got = evaluated(w, session.tab, PAGE, clock.now() + 5000)
+    return { status: response == null ? 0 : response.status, url: cdp.text(got, "url"), title: cdp.text(got, "title"), html: cdp.text(got, "html"), wall: blocked ? cdp.text(state, "title") : "", cleared: settled.challenged && !blocked, closed, error: "" }
+  } catch (e: cdp.Halted) {
+    return blank("halted")
+  } catch (e: cdp.Protocol) {
+    return blank(e.message)
+  } catch (e: cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout) {
+    return blank(e.message)
+  }
+}
+
+function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  const request = json.parse<ReadRequest>(body) catch {
+    return json.stringify(blank("unread request"))
+  }
+  owners.beginBrowserActivity(w)
+  const rendered = render(w, request.url)
+  owners.endBrowserActivity(w)
+  return json.stringify(rendered)
+}
+
+function rendered(url: string, use: tool.Use): Rendered uses files, network, shell, clock, random, secrets {
+  const owner = resolveOwner.processOwnerForLane(use.seat)
+  const reply = browserActor.ask(chromiumSearch.ownerFor(owner), BrowserTool.lane(use.seat), `${MARK}${json.stringify({ url })}`, use.seat) catch (e: rpcMail.Fell) {
+    return blank(`${e.what} at ${e.at}`)
+  }
+  return json.parse<Rendered>(reply) catch {
+    return blank("the reply was not read")
+  }
+}
+
+function rescues(code: int): bool {
+  return code == 200 || code == 999 || code >= 400 && code < 600 && code != 404 && code != 410 && code != 501 && code != 505
+}
+
+function read(url: string, use: tool.Use, why: resultText.Pair, least: int): Read uses files, network, shell, clock, random, secrets {
+  if (!chromiumSearch.available()) {
+    return { page: null, note: webResultText.raw("") }
+  }
+  const got = rendered(url, use)
+  if (got.error != "") {
+    return { page: null, note: resultText.format(webFetchResultWords.CHROMIUM_FAILED, [["error", got.error]]) }
+  }
+  if (got.wall != "") {
+    return { page: null, note: resultText.format(webFetchResultWords.CHROMIUM_WALL, [["wall", got.wall]]) }
+  }
+  if (got.status >= 400 && !got.cleared) {
+    return { page: null, note: resultText.format(webFetchResultWords.CHROMIUM_STATUS, [["code", `${got.status}`]]) }
+  }
+  const content = jsSpace.trim(turndown.turndown(got.html))
+  if (content.length < least) {
+    return { page: null, note: resultText.format(webFetchResultWords.CHROMIUM_THIN, [["count", `${content.length}`]]) }
+  }
+  let notes = [webResultText.compose(webFetchResultWords.CHROMIUM_READ, [["why", why]])]
+  if (got.closed != "") {
+    notes.push(resultText.format(webFetchResultWords.CHROMIUM_CONSENT, [["label", got.closed]]))
+  }
+  if (pageAccess.paywalled(got.html) || pageAccess.freeNo(got.html)) {
+    notes.push(webFetchResultWords.CHROMIUM_TEASER)
+  }
+  const page: fetchContent.FetchedContent = { bytes: got.html.length, code: 200, codeText: "OK", content, contentType: "text/html", notice: webResultText.join(notes, " "), persistedPath: "", persistedSize: 0 }
+  return { page, note: webResultText.raw("") }
+}
+
+function refusedWhy(code: int, message: resultText.Pair): resultText.Pair {
+  if (message.today == webFetchResultWords.ROBOTS_DISALLOWS.today) {
+    return webFetchResultWords.CHROMIUM_ROBOTS
+  }
+  if (code == 200) {
+    return webFetchResultWords.CHROMIUM_CHECK
+  }
+  return resultText.format(webFetchResultWords.CHROMIUM_REFUSED, [["code", `${code}`]])
+}
