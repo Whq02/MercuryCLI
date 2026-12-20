@@ -291,12 +291,23 @@ function healWords(v: DaemonHandshakeVerdict): string {
   return v.live > 0 ? `${liveNoun(v.live, v.liveSessions)} \u{2014} restart pending` : "restart pending"
 }
 
+let keeperWaiting = 0
+
+door function listenForKeeper(ticket: int) {
+  keeperWaiting = ticket
+}
+
 door function publish(v: DaemonHandshakeVerdict) {
   const pid = v.daemon?.pid
   if (handoverInFlight != 0 && pid != null && pid != handoverInFlight) {
     handoverInFlight = 0
   }
+  const moved = last?.state != v.state || last?.daemon?.pid != pid
   last = v
+  if (moved && keeperWaiting != 0) {
+    jobs.wake(keeperWaiting)
+    keeperWaiting = 0
+  }
 }
 
 door function lastDaemonHandshake(): DaemonHandshakeVerdict | null {

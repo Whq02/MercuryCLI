@@ -17,6 +17,7 @@ type VitalsSnapshots = {
 
 const TRANSCRIPT_DEBOUNCE_MS = 500
 const HEARTBEAT_MS = 15000
+const STALE_MS = 5000
 
 let snapshots: VitalsSnapshots = { sessions: { state: "unavailable", rows: [] }, git: null, tasks: [], fleet: { state: "off", crew: null, conflicts: 0, drifting: 0 }, fleetFull: null, trace: null, refreshedAt: 0, version: 0 }
 let pokedAt = 0
@@ -26,9 +27,48 @@ door function getVitals(): VitalsSnapshots {
   return snapshots
 }
 
+let vitalsWaiting = 0
+
 door function pokeVitals(now: int) {
   if (pokedAt == 0) {
     pokedAt = now
+    rouse()
+  }
+}
+
+door function listen(): int {
+  vitalsWaiting = jobs.signal()
+  return vitalsWaiting
+}
+
+door function rouse() {
+  if (vitalsWaiting != 0) {
+    jobs.wake(vitalsWaiting)
+    vitalsWaiting = 0
+  }
+}
+
+door function untilDue(now: int): int {
+  return max(1, pokedAt != 0 ? pokedAt + TRANSCRIPT_DEBOUNCE_MS - now : refreshedAt + HEARTBEAT_MS - now)
+}
+
+function certMoves(watch: int, mine: int): int uses files, clock, screen {
+  while (chat.alive() && chat.generation() == mine) {
+    const changed = files.changes(watch, STALE_MS) catch {
+      return 0
+    }
+    if (changed.length > 0) {
+      rouse()
+    }
+  }
+  files.unwatch(watch) catch {}
+  return 0
+}
+
+door function watchCert(path: string, mine: int) uses files, shell, clock, screen {
+  const watched = catch files.watch(paths.dirname(gitRoot.style(), path), false)
+  if (watched.ok) {
+    jobs.kept(spawn certMoves(watched.value, mine))
   }
 }
 
@@ -88,6 +128,7 @@ door function watchVitals(): int uses files, shell, screen, clock, random {
 function refreshing(mine: int): int uses files, shell, screen, clock, random {
   const path = healthReport.lastCertPath()
   let stamp = ""
+  watchCert(path, mine)
   while (chat.alive() && chat.generation() == mine) {
     const now = clock.now()
     const next = healthCertSnapshot.certificateStamp(path)
@@ -99,7 +140,8 @@ function refreshing(mine: int): int uses files, shell, screen, clock, random {
     if ((due(now) && refreshOnce(now)) || changed) {
       chat.repaint(clock.now())
     }
-    clock.sleep(TRANSCRIPT_DEBOUNCE_MS)
+    const ticket = listen()
+    if (ticket != 0) clock.wait(ticket, untilDue(clock.now()))
   }
   return 0
 }

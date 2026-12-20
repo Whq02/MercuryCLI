@@ -2,7 +2,6 @@ const PR_STATUS_POLL_MS = 60000
 const PR_STATUS_IDLE_MS = 1000
 const NAP = 20
 const LISTEN = 500
-const METER = 250
 const WORK_REST = 5000
 
 type Asked = { act: chat.Act, released: bool }
@@ -1050,7 +1049,8 @@ function metering(mine: int): int uses files, screen, shell, network, clock, ran
         nextRead = clock.now() + usageFreshness.USAGE_POLL_TTL_MS
       }
     }
-    clock.sleep(METER)
+    const ticket = chat.listenForMeter()
+    if (ticket != 0 && chat.meterModel(mine) == shown) clock.wait(ticket, max(1, nextRead - clock.now()))
   }
 }
 
