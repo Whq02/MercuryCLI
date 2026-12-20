@@ -78,7 +78,8 @@ function readyProfileDir(w: sessionShapes.World, profileDir: string, downloads: 
   const root = profileDir.slice(0, profileDir.lastIndexOf(sep))
   folders.make(profileDir) catch {}
   if (files.system() != "windows") {
-    shell.run(`chmod 700 ${owners.shellQuoted(root)} ${owners.shellQuoted(profileDir)}`)
+    files.chmod(root, 0o700) catch {}
+    files.chmod(profileDir, 0o700) catch {}
   }
   if (browserActor.profileHeldElsewhere(w.owner, profileDir)) {
     return
