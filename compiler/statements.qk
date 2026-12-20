@@ -538,6 +538,16 @@ function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   expressions.test(t, b, s, condition)
   if (vows.marked(t, id)) {
     vows.pure(t, b, condition)
+  } else if (b.error == "" && t.nodes[condition].tag == tag.BINARY) {
+    const op = t.nodes[condition].text
+    const pair = t.nodes[condition].kids
+    if ((op == "<" || op == "<=" || op == ">" || op == ">=") && t.nodes[pair[0]].ty == typekey.INT && t.nodes[pair[1]].ty == typekey.INT) {
+      const tok = t.nodes[condition].tok
+      const unit = syntax.unit(t, tok)
+      if (t.files[unit].supplied && t.files[unit].path.endsWith(".qk")) {
+        t.orderedTests.set(id, s.fn)
+      }
+    }
   }
   const top = s.top
   const before = s.narrow

@@ -184,6 +184,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   const patches = a.patches.length
   const sites = a.trace.sites.length
   const marks = a.trace.marks.length
+  const guards = a.trace.guards.length
   const rows = a.rows.length
   const steps = a.steps.length
   if (!body(a, p, target, codes, a.debug)) {
@@ -194,6 +195,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     while (a.patches.length > patches) { a.patches.pop() }
     while (a.trace.sites.length > sites) { a.trace.sites.pop() }
     while (a.trace.marks.length > marks) { a.trace.marks.pop() }
+    while (a.trace.guards.length > guards) { a.trace.guards.pop() }
     while (a.rows.length > rows) { a.rows.pop() }
     while (a.steps.length > steps) { a.steps.pop() }
     for (let k = 0; k < p.labels; k += 1) { a.labels[assembly.local(a, k)] = -1 }
@@ -297,7 +299,10 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   if (a.debug) { a.homes = [] }
   for (let k = 0; k < named.length; k += 1) { a.homes.push(s.homes[k] == -1 ? (home(s, k) >> 5) << 3 : dwarfvalues.NOWHERE) }
   for (let k = 0; k < p.labels; k += 1) { s.modes.push(0) }
+  let previous = 0
   for (const op of p.ops) {
+    const last = previous
+    previous = op
     const code = op & 127
     const n = op >> 32
     if (!s.live && code != opcode.LABEL) { continue }
@@ -332,7 +337,10 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       case opcode.SAVE:
         if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
-      case opcode.ZERO: branch(a, s, n)
+      case opcode.ZERO:
+        const patch = a.patches.length
+        branch(a, s, n)
+        if (a.trace.active) { relink.guard(a, last, patch) }
       case opcode.DROP: drop(a, s)
       case opcode.DUP: dup(a, s)
       case opcode.HEAP: hold(s, VALUE | (28 << 4))

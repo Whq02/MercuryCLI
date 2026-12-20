@@ -1,13 +1,38 @@
 type Origin = { files: schema.Source[], starts: int[], carried: Map<string, string>, stamp: int }
-type Trace = { active: bool, stamp: int, sites: int[], marks: int[] }
+type Trace = { active: bool, stamp: int, sites: int[], marks: int[], guards: int[] }
 type ObjectFile = { active: bool, stamp: int, base: int, relocation: int[], literals: string[], header: int[], mark: int, table: int, callbacks: bool, start: int, iat: int, slots: int }
 
 function trace(active: bool, stamp: int): Trace {
-  return { active: active, stamp: stamp, sites: [], marks: [] }
+  return { active: active, stamp: stamp, sites: [], marks: [], guards: [] }
 }
 
 function empty(active: bool, stamp: int): ObjectFile {
   return { active: active, stamp: stamp, base: 0, relocation: [], literals: [], header: [], mark: -1, table: -1, callbacks: false, start: 0, iat: 0, slots: 0 }
+}
+
+function guard(mut a: schema.Code, test: int, patch: int) {
+  if ((test & 127) == opcode.BINARY && test >> 32 > 0 && a.patches.length == patch + 1) {
+    a.trace.guards.push(test >> 32)
+    a.trace.guards.push(patch)
+  }
+}
+
+function guards(mut object: ObjectFile, a: schema.Code, arm: bool) {
+  for (let i = 0; i < a.trace.guards.length; i += 2) {
+    const patch = a.patches[a.trace.guards[i + 1]]
+    const kind = patch & 7
+    const at = (patch >> 32) - (arm ? 0 : 1)
+    if (at < 0 || at >= object.base) { continue }
+    const byte = (a.words[at >> 2] >> (8 * (at & 3))) & 255
+    if (arm) {
+      if (kind != assembly.BRANCH19 || (a.words[at >> 2] & 0xff000010) != 0x54000000 || (byte & 15) < 10 || (byte & 15) > 13) { continue }
+    } else if ((kind != assembly.REL32 && kind != assembly.REL8) || (byte & 15) < 12 || (byte >> 4) != (kind == assembly.REL8 ? 7 : 8)) {
+      continue
+    }
+    object.relocation.push(at)
+    object.relocation.push(-2 - byte)
+    object.relocation.push(a.trace.guards[i])
+  }
 }
 
 function wide(stamp: int, arm: bool): bool {
@@ -64,6 +89,7 @@ function capture(mut object: ObjectFile, a: schema.Code, scheduled: bool, target
   object.callbacks = callback != null
   object.literals = a.texts
   object.base = a.labels[a.pooled[first]]
+  guards(object, a, target.chip == "arm64")
 }
 
 function restore(mut a: schema.Code, mark: int, stamp: int, arm: bool) {
@@ -113,6 +139,13 @@ function bind(object: ObjectFile, words: int[], changes: Map<int, string>, stamp
     const at = object.relocation[i]
     const index = object.relocation[i + 1]
     const source = object.relocation[i + 2]
+    if (index < -1) {
+      const shift = (at & 3) << 3
+      const original = -2 - index
+      const byte = changes.has(-source) ? original ^ (arm ? 6 : 2) : original
+      a.words[at >> 2] = (a.words[at >> 2] & (0xffffffff ^ (255 << shift))) | (byte << shift)
+      continue
+    }
     let label = root
     if (index >= 0) {
       if (index == object.table) {
