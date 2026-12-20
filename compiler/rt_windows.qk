@@ -603,12 +603,20 @@ function lookup(h: int, host: int, end: int, six: int, bag: int): int {
 }
 
 function netSend(fd: int, ptr: int, size: int): int {
+  const pipe = named(fd)
+  if (pipe != 0) {
+    return namedWrite(pipe, ptr, size, 0xffffffff)
+  }
   return socketResult(syscall(SEND, fd, ptr, size, 0, 0, 0))
 }
 
 function netWrite(h: int, fd: int, ptr: int, size: int, limit: int): int {
   if (limit <= 0) {
     return -110
+  }
+  const pipe = named(fd)
+  if (pipe != 0) {
+    return namedWrite(pipe, ptr, size, limit)
   }
   const waited = ready(h, fd, limit, 1)
   if (waited < 0) {
@@ -627,6 +635,10 @@ function netWrite(h: int, fd: int, ptr: int, size: int, limit: int): int {
 }
 
 function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
+  const pipe = named(fd)
+  if (pipe != 0) {
+    return namedRead(h, pipe, ptr, size, limit)
+  }
   const waited = ready(h, fd, limit, 0)
   if (waited < 0) {
     return waited
@@ -635,6 +647,10 @@ function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
 }
 
 function netClose(fd: int): int {
+  const pipe = named(fd)
+  if (pipe != 0) {
+    return namedClose(heap(), pipe)
+  }
   return socketResult(syscall(CLOSE_SOCKET, fd, 0, 0, 0, 0, 0))
 }
 
@@ -687,6 +703,10 @@ function netPort(h: int, s: int): int {
 }
 
 function netAccept(h: int, s: int, limit: int): int {
+  const pipe = named(s)
+  if (pipe != 0) {
+    return namedAccept(h, pipe, limit)
+  }
   const end = rt_clock.deadline(h, limit)
   let peer = -10035
   while (peer == -10035 || peer == -10053 || peer == -10054) {
@@ -2089,6 +2109,10 @@ const NEW_EVENT = 165
 const SOCKET_EVENT = 167
 
 function waitEntry(fd: int, pipe: bool): int {
+  const state = pipe ? 0 : named(fd)
+  if (state != 0 && load(state + NAMED_KIND) != 0) {
+    return load(state + NAMED_EVENT) | EVENT
+  }
   return pipe ? load(fd + PIPE_EVENT) | EVENT : fd
 }
 
@@ -2192,6 +2216,10 @@ function readyGroup(h: int, cells: int, count: int, total: int, wait: int): bool
 function arrived(h: int, cell: int, fd: int, ms: int): int {
   if (fd == 0) {
     return awaited(h, ms)
+  }
+  const pipe = named(fd)
+  if (pipe != 0) {
+    return load(pipe + NAMED_KIND) == 0 || (syscall(WAIT, load(pipe + NAMED_EVENT), ms, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
   }
   if ((fd & EVENT) != 0) {
     return (syscall(WAIT, fd - EVENT, ms, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
@@ -2304,7 +2332,288 @@ function local(cell: int, path: int): int {
   return cell
 }
 
+const WRITE_FILE = 187
+const CONNECT_NAMED_PIPE = 188
+const PIPE_CLIENT_PROCESS = 189
+const PIPE_SERVER_PROCESS = 190
+const NAMED = 0x2000000000000000
+const NAMED_BYTES = 512
+const NAMED_OVERLAPPED = 8
+const NAMED_EVENT = 32
+const NAMED_STATUS = 40
+const NAMED_KIND = 48
+const NAMED_NAME = 64
+const NAMED_SERVED = 1
+const NAMED_REACHED = 2
+const NAMED_LISTENS = 3
+
+function piped(path: int): bool {
+  const prefix = literal("\\\\.\\pipe\\")
+  const size = load(prefix + layout.LENGTH)
+  return load(path + layout.LENGTH) > size && rt_bytes.compare(path + layout.TEXT, prefix + layout.TEXT, size) == 0
+}
+
+function named(fd: int): int {
+  return fd > 0 && (fd & NAMED) != 0 ? fd - NAMED : 0
+}
+
+function namedState(h: int, kind: int): int {
+  let state = load(h + layout.NAMED_PIPES)
+  if (state == 0) {
+    const block = reserve(65536)
+    if (block == 0) {
+      return 0
+    }
+    for (let at = 0; at < 65536; at += NAMED_BYTES) {
+      store(block + at, state)
+      state = block + at
+    }
+  }
+  const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
+  if (event == 0) {
+    store(h + layout.NAMED_PIPES, state)
+    return 0
+  }
+  store(h + layout.NAMED_PIPES, load(state))
+  store(state, -1)
+  store(state + NAMED_EVENT, event)
+  store(state + NAMED_STATUS, 0)
+  store(state + NAMED_KIND, kind)
+  return state
+}
+
+function namedDrop(h: int, state: int) {
+  close(load(state + NAMED_EVENT))
+  store(state + NAMED_KIND, 0)
+  store(state, load(h + layout.NAMED_PIPES))
+  store(h + layout.NAMED_PIPES, state)
+}
+
+function namedBegin(state: int): int {
+  const event = load(state + NAMED_EVENT)
+  syscall(RESET_EVENT, event, 0, 0, 0, 0, 0)
+  store(state + NAMED_OVERLAPPED, 0)
+  store(state + NAMED_OVERLAPPED + 8, 0)
+  store(state + NAMED_OVERLAPPED + 16, 0)
+  return event
+}
+
+function namedSettle(state: int, status: int) {
+  store(state + NAMED_STATUS, status)
+  if (status != IO_PENDING) {
+    syscall(SET_EVENT, load(state + NAMED_EVENT), 0, 0, 0, 0, 0)
+  }
+}
+
+function namedArm(state: int) {
+  namedBegin(state)
+  const ok = syscall(READ_FILE, load(state), state + NAMED_NAME, 0, 0, state + NAMED_OVERLAPPED, 0) & 0xffffffff
+  namedSettle(state, ok != 0 ? 0 : failure())
+}
+
+function namedListen(state: int) {
+  namedBegin(state)
+  const ok = syscall(CONNECT_NAMED_PIPE, load(state), state + NAMED_OVERLAPPED, 0, 0, 0, 0) & 0xffffffff
+  const status = ok != 0 ? 0 : failure()
+  namedSettle(state, status == -535 ? 0 : status)
+}
+
+function namedInstance(state: int, first: bool): int {
+  const made = syscall(CREATE_NAMED_PIPE, state + NAMED_NAME, first ? 0x40080003 : 0x40000003, 8, 255, 65536, 65536, 0, 0)
+  return made == -1 ? failure() : made
+}
+
+function namedWaited(state: int, count: int): int {
+  const status = load(state + NAMED_STATUS)
+  if (status != IO_PENDING) {
+    return status
+  }
+  const ok = syscall(OVERLAPPED_RESULT, load(state), state + NAMED_OVERLAPPED, count, 0, 0, 0) & 0xffffffff
+  return ok != 0 ? 0 : failure()
+}
+
+function namedGone(status: int): bool {
+  return status == -109 || status == -232 || status == -233 || status == -38
+}
+
+function namedServe(h: int, path: int): int {
+  const size = load(path + layout.LENGTH)
+  if (size >= NAMED_BYTES - NAMED_NAME) {
+    return -36
+  }
+  const state = namedState(h, NAMED_LISTENS)
+  if (state == 0) {
+    return -12
+  }
+  rt_bytes.copy(state + NAMED_NAME, path + layout.TEXT, size)
+  store8(state + NAMED_NAME + size, 0)
+  const made = namedInstance(state, true)
+  if (made < 0) {
+    namedDrop(h, state)
+    return made == -5 || made == -231 ? -98 : linux(-made)
+  }
+  store(state, made)
+  namedListen(state)
+  return NAMED | state
+}
+
+function namedAccept(h: int, state: int, limit: int): int {
+  if (load(state + NAMED_KIND) != NAMED_LISTENS) {
+    return -9
+  }
+  const end = rt_clock.deadline(h, limit)
+  const count = stackBytes(8)
+  while (true) {
+    if (load(state) == -1) {
+      const made = namedInstance(state, false)
+      if (made < 0) {
+        return linux(-made)
+      }
+      store(state, made)
+      namedListen(state)
+    }
+    const left = rt_clock.remaining(h, end)
+    if ((syscall(WAIT, load(state + NAMED_EVENT), left > 0 ? left : 0, 0, 0, 0, 0) & 0xffffffff) != 0) {
+      return -110
+    }
+    const status = namedWaited(state, count)
+    const taken = load(state)
+    const next = namedInstance(state, false)
+    store(state, next < 0 ? -1 : next)
+    if (next >= 0) {
+      namedListen(state)
+    }
+    if (status != 0) {
+      close(taken)
+    } else {
+      const peer = namedState(h, NAMED_SERVED)
+      if (peer == 0) {
+        close(taken)
+        return -12
+      }
+      store(peer, taken)
+      namedArm(peer)
+      return NAMED | peer
+    }
+  }
+  return -9
+}
+
+function namedReach(h: int, path: int, limit: int): int {
+  const end = rt_clock.deadline(h, limit)
+  let made = -231
+  while (made == -231) {
+    const raw = syscall(CREATE_FILE, path + layout.TEXT, 0xc0000000, 0, 0, 3, 0x40110000, 0)
+    made = raw == -1 ? failure() : raw
+    if (made == -231) {
+      if (rt_clock.remaining(h, end) <= 0) {
+        return -110
+      }
+      syscall(SLEEP, 2, 0, 0, 0, 0, 0)
+    }
+  }
+  if (made < 0) {
+    return linux(-made)
+  }
+  const state = namedState(h, NAMED_REACHED)
+  if (state == 0) {
+    close(made)
+    return -12
+  }
+  store(state, made)
+  namedArm(state)
+  return NAMED | state
+}
+
+function namedRead(h: int, state: int, ptr: int, size: int, limit: int): int {
+  if (load(state + NAMED_KIND) == 0) {
+    return -9
+  }
+  const end = rt_clock.deadline(h, limit)
+  const count = stackBytes(8)
+  while (true) {
+    const left = rt_clock.remaining(h, end)
+    if ((syscall(WAIT, load(state + NAMED_EVENT), left > 0 ? left : 0, 0, 0, 0, 0) & 0xffffffff) != 0) {
+      return -110
+    }
+    const status = namedWaited(state, count)
+    if (status != 0) {
+      store(state + NAMED_STATUS, status)
+      return namedGone(status) ? 0 : linux(-status)
+    }
+    namedBegin(state)
+    store(count, 0)
+    const ok = syscall(READ_FILE, load(state), ptr, size, 0, state + NAMED_OVERLAPPED, 0) & 0xffffffff
+    const begun = ok != 0 ? 0 : failure()
+    const read = begun != 0 && begun != IO_PENDING ? begun : (syscall(OVERLAPPED_RESULT, load(state), state + NAMED_OVERLAPPED, count, 1, 0, 0) & 0xffffffff) != 0 ? load(count) & 0xffffffff : failure()
+    if (read < 0) {
+      namedSettle(state, read)
+      return namedGone(read) ? 0 : linux(-read)
+    }
+    namedArm(state)
+    if (read > 0) {
+      return read
+    }
+  }
+  return -9
+}
+
+function namedWrite(state: int, ptr: int, size: int, limit: int): int {
+  if (load(state + NAMED_KIND) == 0) {
+    return -9
+  }
+  const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
+  if (event == 0) {
+    return failure()
+  }
+  const cell = stackBytes(40)
+  store(cell, 0)
+  store(cell + 8, 0)
+  store(cell + 16, 0)
+  store(cell + 24, event)
+  store(cell + 32, 0)
+  const ok = syscall(WRITE_FILE, load(state), ptr, size, 0, cell, 0) & 0xffffffff
+  const begun = ok != 0 ? 0 : failure()
+  if (begun == IO_PENDING && (syscall(WAIT, event, limit, 0, 0, 0, 0) & 0xffffffff) != 0) {
+    syscall(CANCEL_IO, load(state), cell, 0, 0, 0, 0)
+  }
+  const wrote = begun != 0 && begun != IO_PENDING ? begun : (syscall(OVERLAPPED_RESULT, load(state), cell, cell + 32, 1, 0, 0) & 0xffffffff) != 0 ? load(cell + 32) & 0xffffffff : failure()
+  close(event)
+  return wrote == -995 ? -110 : namedGone(wrote) ? -32 : wrote < 0 ? linux(-wrote) : wrote
+}
+
+function namedClose(h: int, state: int): int {
+  if (load(state + NAMED_KIND) == 0) {
+    return -9
+  }
+  const held = load(state)
+  if (held != -1) {
+    if (load(state + NAMED_STATUS) == IO_PENDING) {
+      syscall(CANCEL_IO, held, state + NAMED_OVERLAPPED, 0, 0, 0, 0)
+      syscall(OVERLAPPED_RESULT, held, state + NAMED_OVERLAPPED, stackBytes(8), 1, 0, 0)
+    }
+    close(held)
+  }
+  namedDrop(h, state)
+  return 0
+}
+
+function namedPeer(state: int, out: int) {
+  const kind = load(state + NAMED_KIND)
+  const cell = stackBytes(8)
+  store(cell, 0)
+  if (kind == NAMED_SERVED || kind == NAMED_REACHED) {
+    if ((syscall(kind == NAMED_SERVED ? PIPE_CLIENT_PROCESS : PIPE_SERVER_PROCESS, load(state), cell, 0, 0, 0, 0) & 0xffffffff) != 0) {
+      store(out, load(cell) & 0xffffffff)
+      store(out + 8, 0)
+    }
+  }
+}
+
 function netServe(h: int, path: int): int {
+  if (piped(path)) {
+    return namedServe(h, path)
+  }
   const up = startup(h)
   if (up != 0) {
     return up
@@ -2348,6 +2657,9 @@ function netServe(h: int, path: int): int {
 }
 
 function netReach(h: int, path: int, limit: int): int {
+  if (piped(path)) {
+    return namedReach(h, path, limit)
+  }
   const up = startup(h)
   if (up != 0) {
     return up
@@ -2649,6 +2961,11 @@ function died(process: int): int {
 }
 
 function netPeer(h: int, s: int, out: int): int {
+  const pipe = named(s)
+  if (pipe != 0) {
+    namedPeer(pipe, out)
+    return 0
+  }
   const cell = stackBytes(40)
   store(cell, 0)
   store(cell + 8, 0)

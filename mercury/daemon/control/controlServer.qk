@@ -161,7 +161,7 @@ function unpublishOwnPlane() uses files, shell, clock, random, screen {
   }
   const own = boundAt()
   if (own == plane) {
-    if (controlSocket.ownsControlPlaneSync()) {
+    if (!controlSocket.planeShared() && controlSocket.ownsControlPlaneSync()) {
       daemonHome.removed(plane)
     }
     return

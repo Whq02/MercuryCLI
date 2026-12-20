@@ -1,4 +1,5 @@
 const SUN_PATH_SAFE_MAX = 100
+const PIPE_HEAD = "\\\\.\\pipe\\hermes-daemon-"
 
 failure ControlFolder { words: string, retry?: bool }
 
@@ -47,9 +48,6 @@ function controlTempFolder(): string uses files, shell fails ControlFolder {
   if (entry.kind != "folder") {
     fail ControlFolder { words: `Cannot use the control socket folder ${folder}: it must be a real directory, not a link or a file.` }
   }
-  if (files.system() == "windows") {
-    return folder
-  }
   if (entry.owner != shell.uid()) {
     fail ControlFolder { words: `Cannot use the control socket folder ${folder}: it belongs to another user.` }
   }
@@ -60,19 +58,26 @@ function controlTempFolder(): string uses files, shell fails ControlFolder {
 }
 
 function controlPathIn(dir: string): string uses files, shell fails ControlFolder {
+  if (planeShared()) {
+    return `${PIPE_HEAD}${numerals.hex(shaone.digest(directoryIdentity.directoryIdentity(dir).key.bytes())).slice(0, 12)}`
+  }
   const preferred = `${dir}/control.sock`
-  if (preferred.length <= SUN_PATH_SAFE_MAX) {
+  if (preferred.bytes().length <= SUN_PATH_SAFE_MAX) {
     return preferred
   }
   const fallback = `${controlTempFolder()}/hermes-daemon-${numerals.hex(shaone.digest(dir.bytes())).slice(0, 12)}.sock`
-  if (fallback.length > SUN_PATH_SAFE_MAX) {
+  if (fallback.bytes().length > SUN_PATH_SAFE_MAX) {
     fail ControlFolder { words: `Cannot place the control socket: ${preferred} and ${fallback} are both longer than the ${SUN_PATH_SAFE_MAX} characters a socket path may have. Move the Mercury home or the temp folder to a shorter path.` }
   }
   return fallback
 }
 
 function controlSockPath(): string uses files, shell fails ControlFolder {
-  return controlPathIn(daemonDir())
+  const dir = daemonDir()
+  if (planeShared()) {
+    daemonHome.ensureDaemonHomeDir(dir)
+  }
+  return controlPathIn(dir)
 }
 
 function planeShared(): bool uses files {
@@ -98,7 +103,7 @@ function planeHomeHash(plane: string): string | null uses files {
 
 function predecessorSockPathOf(pid: int, plane: string): string uses files {
   const path = `${plane}.${pid}`
-  if (planeShared() || path.length <= SUN_PATH_SAFE_MAX) {
+  if (planeShared() || path.bytes().length <= SUN_PATH_SAFE_MAX) {
     return path
   }
   const hash = planeHomeHash(plane)
@@ -139,14 +144,29 @@ function predecessorSockPidOf(entry: string, plane: string): int | null uses fil
   return digitsOnly(entry.slice(head.length, entry.length - 5))
 }
 
+function localControlPath(path: string): bool uses files {
+  if (!planeShared()) {
+    return path.startsWith("/")
+  }
+  if (!path.startsWith(PIPE_HEAD) || path.length != PIPE_HEAD.length + 12) {
+    return false
+  }
+  for (let i = PIPE_HEAD.length; i < path.length; i += 1) {
+    if (!"0123456789abcdef".includes(path[i])) {
+      return false
+    }
+  }
+  return true
+}
+
 function controlConnectPath(): string uses files, shell fails ControlFolder {
   return controlConnectPathIn(daemonDir())
 }
 
 function controlConnectPathIn(dir: string): string uses files, shell fails ControlFolder {
   const state = daemonHome.readDaemonStateIn(dir)
-  if (state != null && paths.isAbsolute(filesPath.style(), state.controlSock) && state.pid > 0 && shell.alive(state.pid)) {
-    return state.controlSock
+  if (state != null && localControlPath(state.controlSock) && state.pid > 0 && shell.alive(state.pid)) {
+    return !planeShared() && planeHomeHash(state.controlSock) != null ? controlPathIn(dir) : state.controlSock
   }
   return controlPathIn(dir)
 }
@@ -336,6 +356,9 @@ function framed(frame: Map<string, json.Value>): string {
 }
 
 function unreachable(path: string): protocol.DaemonReply uses files {
+  if (planeShared()) {
+    return protocol.refused("ENOCONN", "daemon unreachable (ENOENT)")
+  }
   try {
     files.lstat(path)
   } catch (e: NotFound) {

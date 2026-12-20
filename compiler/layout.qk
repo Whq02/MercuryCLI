@@ -34,6 +34,7 @@ const STATIC = -1
 const PENDING_LOOKUP = 104
 const WORKSPACE = 128
 const WATCH = 136
+const NAMED_PIPES = 136
 const MEMORY = 144
 const SPENT = 152
 const ARENA = 160
