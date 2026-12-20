@@ -138,6 +138,9 @@ function attempt(mut w: sessionShapes.World, engine: Engine, request: searchCont
 }
 
 function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  if (body.startsWith(chromiumRead.MARK)) {
+    return chromiumRead.serve(w, body.slice(chromiumRead.MARK.length))
+  }
   const request = json.parse<searchContract.SearchRequest>(body) catch {
     return ""
   }

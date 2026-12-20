@@ -181,13 +181,17 @@ function binary(bytes: string, contentType: string, response: fetchTransport.Fet
   return { bytes: bytes.length, code: response.status, codeText: response.statusText, content, contentType, notice, persistedPath: persisted.filepath, persistedSize: persisted.size }
 }
 
-function getURLMarkdownContent(url: string): Got uses files, shell, network, clock, random fails fetchErrors.FetchRefused | fetchTransport.Egress {
+function cacheKey(url: string): string uses shell {
+  return `${reader.fetchReaderEnabled() ? 1 : 0}:${url}`
+}
+
+function getURLMarkdownContent(url: string, use: tool.Use): Got uses files, shell, network, clock, random, secrets fails fetchErrors.FetchRefused | fetchTransport.Egress {
   const parsed = parseValidUrl(url)
   if (parsed == null) {
     fail fetchTransport.Egress { message: webFetchResultWords.INVALID_URL }
   }
-  const cacheKey = `${reader.fetchReaderEnabled() ? 1 : 0}:${url}`
-  const hit = cached(cacheKey, clock.now())
+  const key = cacheKey(url)
+  const hit = cached(key, clock.now())
   if (hit != null) {
     return { redirect: null, page: hit }
   }
@@ -198,7 +202,7 @@ function getURLMarkdownContent(url: string): Got uses files, shell, network, clo
   }
   const structured = structuredHosts.tryStructuredFetch(fetchUrl)
   if (structured != null) {
-    remember(cacheKey, structured, clock.now())
+    remember(key, structured, clock.now())
     return { redirect: null, page: structured }
   }
   const response = fetchTransport.fetchPage(fetchUrl, false, 0)
@@ -210,7 +214,7 @@ function getURLMarkdownContent(url: string): Got uses files, shell, network, clo
   const contentType = pdf ? "application/pdf" : fetchTransport.header(response.headers, "content-type").toLowerCase()
   if (mcpOutputStorage.isBinaryContentType(contentType)) {
     const page = binary(raw, contentType, response)
-    remember(cacheKey, page, clock.now())
+    remember(key, page, clock.now())
     return { redirect: null, page }
   }
   const decoded = decodeText(raw, contentType)
@@ -225,10 +229,16 @@ function getURLMarkdownContent(url: string): Got uses files, shell, network, clo
     const extracted = extractHtml.extractMainHtml(decoded)
     content = jsSpace.trim(turndown.turndown(extracted.html))
     if (extracted.sparse) {
+      const rendered = chromiumRead.read(response.url, use, webFetchResultWords.CHROMIUM_RENDER, 1)
+      const shown = rendered.page
+      if (shown != null) {
+        remember(key, shown, clock.now())
+        return { redirect: null, page: shown }
+      }
       const page = webUrl.parse(response.url)
       if (page != null) {
         const read = reader.readHostedPage(page)
-        notice = read.notice
+        notice = rendered.note.today == "" ? read.notice : webResultText.join([rendered.note, read.notice], " ")
         if (read.read) {
           content = read.content
         } else {
@@ -239,7 +249,7 @@ function getURLMarkdownContent(url: string): Got uses files, shell, network, clo
   }
   const page: FetchedContent = { bytes: raw.length, code: response.status, codeText: response.statusText, content, contentType, notice, persistedPath: "", persistedSize: 0 }
   if (cacheable) {
-    remember(cacheKey, page, clock.now())
+    remember(key, page, clock.now())
   }
   return { redirect: null, page }
 }
