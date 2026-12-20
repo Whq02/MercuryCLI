@@ -74,7 +74,7 @@ if ! same_builder; then
     set_builder
     mv -f "$builder.next" "$builder"
     rm -rf "$saved"
-    if [ "$from" != compiler ]; then
+    if [ "$from" != compiler ] || [ "$quick" = "$d/seed/quick" ]; then
         mkdir -p "$saved/library" "$saved/tools"
         cp build "$saved/recipe"
         cp "$quick" "$saved/quick"
