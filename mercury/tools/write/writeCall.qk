@@ -160,7 +160,9 @@ function write(filePath: string, given: string, use: tool.Use, input: json.Value
     writtenContent = finished.finalContent
     writtenGeneration = finished.generation
   } else {
-    filesFile.writeTextContent(expandedPath, shaped, meta.encoding, "LF", hadBom)
+    filesFile.writeTextContent(expandedPath, shaped, meta.encoding, "LF", hadBom) catch (e: filesFile.AtomicWriteRefusal) {
+      fail Refusal { message: e.message }
+    }
     writtenAt = files.stat(expandedPath).modified / 1000000
     writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, meta.encoding == "utf16le" ? filesFile.encodeUtf16le(producedContent) : producedContent)
   }
