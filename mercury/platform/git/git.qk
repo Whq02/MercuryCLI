@@ -263,18 +263,24 @@ function readClean(cwd: string, mode: string): bool uses files, shell, clock, ra
   return clean
 }
 
-function getGitState(cwd: string, options: GitStateOptions): GitRepoState | null uses files, shell, clock, random, screen {
+type WorkingTree = { branchName: string, commitHash: string, isClean: bool }
+
+function workingTree(cwd: string, mode: string): WorkingTree | null uses files, shell, clock, random, screen {
   const commitHash = gitFilesystem.getCachedHead(cwd)
   const branchName = gitFilesystem.getCachedBranch(cwd)
   if (commitHash == "" && (branchName == "" || branchName == "HEAD")) {
     return null
   }
+  return { branchName, commitHash, isClean: readClean(cwd, mode) }
+}
+
+function getGitState(cwd: string, options: GitStateOptions): GitRepoState | null uses files, shell, clock, random, screen {
   const mode = options.untrackedFiles ?? (options.fresh == true ? "all" : "normal")
+  const tree = workingTree(cwd, mode)
+  if (tree == null) return null
   const upstream = readUpstream(cwd)
   return {
-    branchName,
-    commitHash,
-    isClean: readClean(cwd, mode),
+    ...tree,
     isHeadOnRemote: upstream.hasUpstream,
     remoteUrl: getRemoteUrl(cwd),
     unpushedCount: upstream.unpushed,

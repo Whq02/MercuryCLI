@@ -33,18 +33,20 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
   if (trust.isPathTrusted(cwd)) {
     projectConsent.sealProjectSettings(cwd)
     const changes = projectConsent.pendingProjectChanges(cwd)
-    const inside = operatorCaller.callerInsideMercury() catch {
-      null
-    }
-    if (changes.length > 0 && inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
-      screen.write(enterSetup())
-      const approved = projectSettingsCard(cwd, changes)
-      screen.write(leaveSetup())
-      screen.cooked()
-      if (approved && projectConsent.approveProjectChanges(changes).length > 0) {
-        settings.resetSettingsCache()
-        hooksConfigSnapshot.refreshHooksSnapshot()
-        permissionDoor.setToolPermissionContext(permissionDoor.syncPermissionRulesFromDisk(permissionDoor.toolPermissionContext(), permissionsLoader.loadAllPermissionRulesFromDisk()))
+    if (changes.length > 0) {
+      const inside = operatorCaller.callerInsideMercury() catch {
+        null
+      }
+      if (inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+        screen.write(enterSetup())
+        const approved = projectSettingsCard(cwd, changes)
+        screen.write(leaveSetup())
+        screen.cooked()
+        if (approved && projectConsent.approveProjectChanges(changes).length > 0) {
+          settings.resetSettingsCache()
+          hooksConfigSnapshot.refreshHooksSnapshot()
+          permissionDoor.setToolPermissionContext(permissionDoor.syncPermissionRulesFromDisk(permissionDoor.toolPermissionContext(), permissionsLoader.loadAllPermissionRulesFromDisk()))
+        }
       }
     }
   }
