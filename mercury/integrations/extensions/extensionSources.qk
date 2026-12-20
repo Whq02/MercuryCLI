@@ -138,10 +138,6 @@ function readSourceCatalogue(label: string, record: Map<string, json.Value>): Ca
   return { ok: false, catalogue: null, root, error: read.reason }
 }
 
-function quoted(text: string): string {
-  return `'${text.split("'").join("'\\''")}'`
-}
-
 function hostLabel(url: string): string {
   const host = extensionBlocklist.hostOf(url)
   return host ?? url
@@ -175,12 +171,20 @@ function gitEnv(): Map<string, string> uses shell {
 }
 
 function cloneGit(url: string, ref: string | null, into: string): Materialised uses files, shell {
-  const probe = catch shell.run({ command: "git --version", timeout: 10000 })
+  const probe = catch shell.run(["git", "--version"], { timeout: 10000 })
   if (!probe.ok || probe.value.code != 0) {
     return { ok: false, root: "", commit: null, step: "git", reason: "git is not on PATH \u{2014} install git, or add a folder or archive source" }
   }
-  const branch = ref != null ? ` --branch ${quoted(ref)}` : ""
-  const cloned = catch shell.run({ command: `git clone --depth 1 --quiet${branch} -- ${quoted(url)} ${quoted(into)} </dev/null`, timeout: SOURCE_FETCH_TIMEOUT_MS, env: gitEnv() })
+  let args = files.system() == "windows" ? ["git", "-c", "core.longpaths=true"] : ["git"]
+  args.push("clone")
+  args.push("--depth")
+  args.push("1")
+  args.push("--quiet")
+  if (ref != null) {
+    args.push("--branch")
+    args.push(ref)
+  }
+  const cloned = catch shell.run([...args, "--", url, into], { timeout: SOURCE_FETCH_TIMEOUT_MS, env: gitEnv() })
   if (!cloned.ok || cloned.value.code != 0) {
     folders.remove(into) catch {}
     if (!cloned.ok) {
@@ -188,7 +192,7 @@ function cloneGit(url: string, ref: string | null, into: string): Materialised u
     }
     return { ok: false, root: "", commit: null, step: "clone", reason: gitFailureLine(cloned.value.stderr, url) }
   }
-  const head = catch shell.run({ command: `cd ${quoted(into)} && git rev-parse HEAD`, timeout: 10000, env: gitEnv() })
+  const head = catch shell.run(["git", "rev-parse", "HEAD"], { cwd: into, timeout: 10000, env: gitEnv() })
   return { ok: true, root: into, commit: head.ok && head.value.code == 0 ? head.value.stdout.trim() : null, step: "", reason: "" }
 }
 
@@ -276,7 +280,7 @@ function extractArchive(where: string, remote: bool, format: string, into: strin
     const style = filesPath.style()
     const archivePath = paths.join(style, paths.dirname(style, into), `${paths.basename(style, into)}.tgz`)
     files.write(archivePath, bytes)
-    const untar = catch shell.run({ command: `cd ${quoted(paths.dirname(style, into))} && tar -xzf ${quoted(paths.basename(style, archivePath))} -C ${quoted(paths.basename(style, into))}`, timeout: SOURCE_FETCH_TIMEOUT_MS })
+    const untar = catch shell.run(["tar", "-xzf", paths.basename(style, archivePath), "-C", paths.basename(style, into)], { cwd: paths.dirname(style, into), timeout: SOURCE_FETCH_TIMEOUT_MS })
     folders.remove(archivePath) catch {}
     if (!untar.ok || untar.value.code != 0) {
       folders.remove(into) catch {}

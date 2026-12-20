@@ -1797,12 +1797,20 @@ function mkdir(h: int, path: int): int {
 function entry(path: int, state: int): int {
   const found = state + 16
   if (load(state) == 0) {
-    const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, path, -1, state + 1536, 3324) & 0xffffffff
-    if (units < 2) {
-      return -2
+    const length = rt_bytes.strlen(path)
+    let name = state + 1536
+    if (length + 2 >= 248) {
+      const pattern = rt_heap.scratch(heap(), length + 8)
+      rt_bytes.copy(pattern, path, length)
+      store(pattern + length, 0x2a5c)
+      name = pathName(heap(), pattern)
+      if (name == 0) { return -2 }
+    } else {
+      const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, path, -1, name, 3324) & 0xffffffff
+      if (units < 2) { return -2 }
+      store(name + units * 2 - 2, 0x2a005c)
     }
-    store(state + 1534 + units * 2, 0x2a005c)
-    const search = syscall(FIND_FIRST_FILE, state + 1536, 1, found, 0, 0, 2)
+    const search = syscall(FIND_FIRST_FILE, name, 1, found, 0, 0, 2)
     if (search == -1) {
       const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
       return error == 2 ? 0 : linux(error)
