@@ -8,6 +8,9 @@ const INSTALL_OPTIONS: commandLine.Option[] = [
   { flags: "--json", words: "JSON output" },
   { flags: "--packs <from>", words: "Lay out the carried packs from a release folder or URL, and nothing else", hidden: true },
   { flags: "--collect-packs <folder>", words: "Write every carried pack's archives, for every system, into a release folder, and nothing else", hidden: true },
+  { flags: "--refresh-nix-release-pins <folder>", words: "Verify a finalized release and replace the Nix release pins", hidden: true },
+  { flags: "--release-base <url>", words: "Release download URL", hidden: true },
+  { flags: "--pins-out <path>", words: "Nix release file", hidden: true },
 ]
 
 function installPage(): commandLine.Page {
@@ -144,11 +147,20 @@ function packsAction(from: string): int uses files, shell, network, clock, scree
   return failed ? 1 : 0
 }
 
-function collectAction(folder: string): int uses files, shell, network, screen {
+function collectAction(folder: string, dryRun: bool): int uses files, shell, network, screen, clock, random {
+  const plan = releasePacks.plan() catch (e: optionalAdapters.AdapterInstall) {
+    screen.error(e.message)
+    return 1
+  }
+  if (dryRun) {
+    screen.print(plan)
+    return 0
+  }
   const written = optionalAdapters.collect(folder) catch (e: optionalAdapters.AdapterInstall) {
     screen.error(e.message)
     return 1
   }
+  if (!releasePacks.writeIndex(paths.join(filesPath.style(), folder, "index.json"), plan)) { return 1 }
   screen.print(prompts.packsCollected(written, folder))
   return 0
 }
@@ -177,9 +189,13 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   if (packs != null) {
     return packsAction(packs)
   }
+  const release = commandLine.text(parsed.given, "refreshNixReleasePins")
+  if (release != null) {
+    return releasePacks.refresh(release, commandLine.text(parsed.given, "releaseBase") ?? "", commandLine.text(parsed.given, "pinsOut") ?? "nix/release.json")
+  }
   const collected = commandLine.text(parsed.given, "collectPacks")
   if (collected != null) {
-    return collectAction(collected)
+    return collectAction(collected, commandLine.on(parsed.given, "dryRun"))
   }
   const dryRun = commandLine.on(parsed.given, "dryRun")
   const removing = commandLine.on(parsed.given, "uninstall")
