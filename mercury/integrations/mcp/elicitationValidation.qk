@@ -240,13 +240,13 @@ function validateElicitationInput(stringValue: string, schema: json.Value): Vali
   fail Unsupported { message: `Unsupported elicitation schema: ${json.stringify(schema)}` }
 }
 
-function validateElicitationInputAsync(stringValue: string, schema: json.Value, target: route.Target): ValidationResult uses files, shell, screen, network, clock, random, secrets fails Unsupported {
+function validateElicitationInputAsync(stringValue: string, schema: json.Value): ValidationResult uses files, shell, screen, network, clock, random, secrets fails Unsupported {
   const syncResult = validateElicitationInput(stringValue, schema)
   if (syncResult.isValid || !isDateTimeSchema(schema) || dateTimeParser.looksLikeISO8601(stringValue)) {
     return syncResult
   }
   const format = wirecore.text(schema, "format") == "date-time" ? "date-time" : "date"
-  const parsed = dateTimeParser.parseNaturalLanguageDateTime(stringValue, format, target)
+  const parsed = dateTimeParser.parseNaturalLanguageDateTime(stringValue, format)
   if (!parsed.success) {
     return syncResult
   }
