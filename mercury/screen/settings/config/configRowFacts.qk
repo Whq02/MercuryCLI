@@ -1,6 +1,6 @@
 const LOCAL_PULL_RECOMMENDATION = "ollama pull qwen3.5:9b (tool-capable, ~6.6 GB; qwen3.5:27b for 48 GB and up)"
 
-const CONFIG_PROVIDER_ORDER = ["anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "openai-compat", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const CONFIG_PROVIDER_ORDER = ["anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "openai-compat", "huggingface", "local", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
 type Presentation = { label: string, absent: string, manage: string }
 
