@@ -94,28 +94,41 @@ function preferKey(on: bool) uses files, shell, clock {
   keep(PREFERS_FIELD, on ? { kind: "bool", bool: true } : null)
 }
 
+function storable(tokens: oauthShapesTypes.OAuthTokens): bool {
+  return oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes) && tokens.refreshToken != ""
+}
+
+function noteGrant(tokens: oauthShapesTypes.OAuthTokens) uses files, shell, clock {
+  keep(SCOPES_FIELD, { kind: "string", string: tokens.scopes.join(" ") })
+  if (tokens.subscriptionType != "") {
+    keepPlan(tokens.subscriptionType)
+  }
+}
+
 door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
-  if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes) || tokens.refreshToken == "") {
+  if (!storable(tokens)) {
     return false
   }
   secrets.set(ACCESS, tokens.accessToken)
   secrets.set(REFRESH, tokens.refreshToken)
   secrets.remove(SHARED)
-  keep(SCOPES_FIELD, { kind: "string", string: tokens.scopes.join(" ") })
-  if (tokens.subscriptionType != "") {
-    keepPlan(tokens.subscriptionType)
-  }
+  noteGrant(tokens)
   expiresAt = tokens.expiresAt
   refreshedAt = 0
   account = tokens.accountUuid
   return true
 }
 
-door function takenOver(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
-  if (!saveOAuthTokensIfNeeded(tokens)) {
+door function takenOver(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets fails secrets.Exposed | secrets.Denied {
+  if (!storable(tokens)) {
     return false
   }
+  secrets.set(ACCESS, tokens.accessToken)
+  secrets.set(REFRESH, tokens.refreshToken)
   secrets.set(SHARED, tokens.refreshToken)
+  expiresAt = tokens.expiresAt
+  refreshedAt = 0
+  account = tokens.accountUuid
   return true
 }
 
