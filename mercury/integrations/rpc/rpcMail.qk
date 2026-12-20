@@ -21,6 +21,14 @@ door function post(actor: string, owner: string, body: string): int {
   return serials
 }
 
+door function nudge(actor: string) {
+  const ticket = idle.get(actor)
+  if (ticket != null) {
+    idle.delete(actor)
+    jobs.wake(ticket)
+  }
+}
+
 door function watch(actor: string): int {
   if (letters.some(letter => letter.actor == actor)) return 0
   const ticket = jobs.signal()
