@@ -30,14 +30,17 @@ const CACHE = 200
 const EVERY = 128
 const FLUSH = 5000000000
 const WAYS = 256
-const WAY = 24
+const WAY = 32
 const TABLE = CACHE + WAYS * WAY
 const NAMES = TABLE + ROWS * ROW
 const KNOWN = 128
 const BUDGETS = NAMES + KNOWN * 16
 const PLACES = 16
 const PLACE = 56
-const SIZE = BUDGETS + PLACES * PLACE
+const SLOTS = 1024
+const SLOT = 32
+const DOORS = BUDGETS + PLACES * PLACE
+const SIZE = DOORS + SLOTS * SLOT
 const BEGIN = 1
 const WAIT = 2
 const WAKE = 3
@@ -153,6 +156,7 @@ function closed(h: int, alive: bool) {
     if (load(at) != task) { store(at + 16, 0) }
     store(at, task)
     store(at + 8, site)
+    store(at + 24, now)
     if (alive) { store(at + 16, ident(task)) }
   }
   store(r + OWN, load(r + OWN) + tick() - now)
@@ -177,6 +181,12 @@ function opened(h: int, alive: bool) {
   const r = load(h + layout.SEGMENTS)
   if (r <= OFF) { return }
   const now = tick()
+  const task = current(h)
+  const at = way(r, task)
+  if (task != 0 && load(at) == task && load(at + 24) != 0) {
+    inside(r, load(at + 8), now - load(at + 24))
+    store(at + 24, 0)
+  }
   store(r + DEPTH, load(r + DEPTH) > 0 ? load(r + DEPTH) - 1 : 0)
   store(r + START, now)
   store(r + TASK, alive ? ident(current(h)) : known(r, current(h)))
@@ -244,6 +254,22 @@ function woken(h: int) {
   store(r + START, now)
   store(r + FROM, WAKE)
   store(r + TASK, known(r, current(h)))
+}
+
+function inside(r: int, site: int, ticks: int) {
+  let slot = (site >> 2) & (SLOTS - 1)
+  for (let probe = 0; probe < SLOTS; probe += 1) {
+    const at = r + DOORS + slot * SLOT
+    if (load(at) == site || load(at) == 0) {
+      store(at, site)
+      store(at + 8, load(at + 8) + 1)
+      store(at + 16, load(at + 16) + ticks)
+      if (ticks > load(at + 24)) { store(at + 24, ticks) }
+      store(r + DIRTY, 1)
+      return
+    }
+    slot = (slot + 1) & (SLOTS - 1)
+  }
 }
 
 function note(r: int, ticks: int, from: int, to: int, id: int) {
@@ -345,12 +371,36 @@ function report(h: int) {
     out = rt_text.append(h, out, named(h, r, load(at + 40)))
     out = rt_text.append(h, out, literal("\n"))
   }
+  out = doors(h, r, out, rate)
   store(r + DIRTY, 0)
   const file = rt_text.append(h, rt_text.append(h, rt_text.append(h, rt_text.make(h, 0), load(r + PATH)), literal(".")), rt_num.text(h, rt_os.self(h)))
   written(h, file, out)
   rt_heap.free(h, file)
   rt_heap.free(h, out)
   store(r + SPENT, load(r + SPENT) + tick() - now)
+}
+
+function doors(h: int, r: int, text: int, rate: int): int {
+  let out = rt_text.append(h, text, literal("\ninside ms\tcalls\tlongest ms\tdoor\n"))
+  let below = 0x7fffffffffffffff
+  for (let row = 0; row < ROWS; row += 1) {
+    let best = 0
+    for (let i = 0; i < SLOTS; i += 1) {
+      const at = r + DOORS + i * SLOT
+      if (load(at) != 0 && load(at + 16) < below && (best == 0 || load(at + 16) > load(best + 16))) { best = at }
+    }
+    if (best == 0) { return out }
+    below = load(best + 16)
+    out = rt_text.append(h, out, millis(h, (load(best + 16) * rate) >> 16))
+    out = rt_text.append(h, out, literal("\t"))
+    out = rt_text.append(h, out, rt_num.text(h, load(best + 8)))
+    out = rt_text.append(h, out, literal("\t"))
+    out = rt_text.append(h, out, millis(h, (load(best + 24) * rate) >> 16))
+    out = rt_text.append(h, out, literal("\t"))
+    out = rt_text.append(h, out, named(h, r, load(best)))
+    out = rt_text.append(h, out, literal("\n"))
+  }
+  return out
 }
 
 function written(h: int, path: int, out: int) {
