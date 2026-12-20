@@ -673,7 +673,8 @@ function reordered(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
   let rest: Map<string, json.Value>[] = []
   for (const row of rows) {
     if (anchor(row)) {
-      out = out.concat(attachments, rest)
+      for (const attachment of attachments) out.push(attachment)
+      for (const other of rest) out.push(other)
       out.push(row)
       attachments = []
       rest = []

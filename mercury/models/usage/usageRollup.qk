@@ -96,14 +96,9 @@ function scanned(path: string): Scanned uses files {
   if (!there.ok) {
     return { rows: [], read: false }
   }
-  const head = historyParts.historyHead(path)
-  const text = historyParts.historyRange(head, 0, head.before + head.end - head.start)
   let byUuid: Map<string, CountedRow> = new Map()
   let seq = 0
-  for (const line of text.split("\n")) {
-    if (line == "") {
-      continue
-    }
+  historyParts.allHistoryLines(path, line => {
     for (const entry of transcriptDecode.decodeTranscriptBuffer(line).entries) {
       seq += 1
       if (entryCodec.str(entry.get("type")) != "assistant") {
@@ -116,6 +111,9 @@ function scanned(path: string): Scanned uses files {
         byUuid.set(row.uuid, row)
       }
     }
+    return false
+  }) catch {
+    return { rows: [], read: false }
   }
   let byResponse: Map<string, CountedRow> = new Map()
   for (const row of byUuid.values()) {
