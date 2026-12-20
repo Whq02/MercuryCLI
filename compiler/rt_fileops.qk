@@ -128,7 +128,7 @@ function known(h: block, kind: number, size: number, modified: int): text {
   return packed
 }
 
-function put(packed: text, at: int, value: int): text {
+function put(packed: text, at: block, value: int): text {
   store(packed + layout.TEXT + at, value)
   return packed
 }
@@ -153,7 +153,7 @@ function parted(texts: (string | null)[]): Part[] {
   return found
 }
 
-function word(packed: string, at: int): int {
+function word(packed: string, at: block): int {
   let value = 0
   for (let i = 7; i >= 0; i -= 1) {
     value = value << 8 | packed.charCodeAt(at + i)
@@ -216,14 +216,14 @@ function kept(h: block, fd: handle, named: text): handle {
   return fd
 }
 
-function lockRange(h: block, path: text, at: int, size: number, exclusive: int): int {
+function lockRange(h: block, path: text, at: block, size: number, exclusive: int): int {
   const recording = rt_job.active(h) != 0
   const actual = recording && load(load(h + rt_journal.STATE) + rt_journal.SIMULATION) != 0 ? 0 : !plain(path) ? -2 : at < 0 || size <= 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lockRange(h, path + layout.TEXT, at, size, exclusive)
   const fd = recording ? rt_journal.lockResult(h, path, at, size, exclusive, actual) : actual
   return fd < 0 ? fd : kept(h, fd, rt_text.from(h, path + layout.TEXT, 0))
 }
 
-function writeAt(h: block, path: text, at: int, text: text): int {
+function writeAt(h: block, path: text, at: block, text: text): int {
   const fd = !plain(path) ? -2 : at < 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openPlace(h, path + layout.TEXT)
   if (fd < 0) {
     return fd
@@ -313,7 +313,7 @@ function link(h: block, existing: text, path: text): int {
   return !plain(existing) || !plain(path) ? -2 : !rt_ospath.abroad(h, existing, false) || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.link(h, existing + layout.TEXT, path + layout.TEXT)
 }
 
-function fresh(h: block, path: text, text: text, asked: int): int {
+function fresh(h: block, path: text, text: text, asked: number): int {
   const bits = asked == 0x7fffffffffffffff ? rt_os.fresh(h) : asked & 0xfff
   const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openNew(h, path + layout.TEXT, bits)
   if (fd < 0) {

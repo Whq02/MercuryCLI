@@ -1,4 +1,4 @@
-function say(first: int, second: int, third: int, size: number): int {
+function say(first: number, second: number, third: number, size: number): int {
   const page = rt_os.reserve(24)
   if (page != 0) {
     store(page, first)
@@ -35,7 +35,7 @@ function stop(reason: int): int {
   return rt_fault.raise(heap(), why(reason), 0, rt_fault.sp())
 }
 
-function why(reason: int): int {
+function why(reason: int): text {
   switch (reason) {
     case 1:
       return literal("unknown door operation")

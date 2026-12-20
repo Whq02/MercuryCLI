@@ -1,4 +1,4 @@
-function make(h: block, heap: int, capacity: number): list {
+function make(h: block, heap: block, capacity: number): list {
   const ptr: list = rt_heap.alloc(h, layout.ITEMS + capacity * 8)
   store(ptr + layout.SHAPE, heap != 0 ? h + layout.REFS_SHAPE : h + layout.INTS_SHAPE)
   store(ptr + layout.CAPACITY, capacity)

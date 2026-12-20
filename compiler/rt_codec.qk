@@ -45,11 +45,11 @@ function issued(h: block): int {
   return load(book(h) + LIST)
 }
 
-function listed(h: block, entry: int, form: int): int {
+function listed(h: block, entry: block, form: number): int {
   return insert(h, book(h), entry, form, -1)
 }
 
-function insert(h: block, cell: int, entry: int, form: int, index: int): int {
+function insert(h: block, cell: block, entry: block, form: number, index: number): int {
   const entries = load(cell + LIST)
   const at = index < 0 ? load(entries + layout.LENGTH) : index
   if (at == load(entries + layout.LENGTH)) {
@@ -69,7 +69,7 @@ function insert(h: block, cell: int, entry: int, form: int, index: int): int {
   return placed(table, form == RAW ? load(entry + layout.TEXT) : form == INTS ? packed(entry + layout.TEXT, 8) : packed(entry + layout.TEXT + 8, 16), at * 4 + form + 1)
 }
 
-function widened(h: block, old: int): int {
+function widened(h: block, old: int): block {
   const room = old == 0 ? 64 : load(old) * 2
   const table = rt_heap.alloc(h, SLOTS + room * 16)
   store(table, room)
@@ -85,7 +85,7 @@ function widened(h: block, old: int): int {
   return table
 }
 
-function placed(table: int, key: int, tag: int): int {
+function placed(table: block, key: number, tag: number): int {
   const mask = load(table) - 1
   let i = spot(key) & mask
   while (load(table + SLOTS + i * 16 + 8) != 0) {
@@ -97,11 +97,11 @@ function placed(table: int, key: int, tag: int): int {
   return 0
 }
 
-function spot(key: int): int {
+function spot(key: number): int {
   return (key * 0x9E3779B97F4A7C15) >> 29
 }
 
-function packed(at: int, stride: int): int {
+function packed(at: block, stride: int): int {
   let key = 0
   for (let j = 0; j < 8; j += 1) {
     key = key | (load(at + j * stride) & 255) << (j * 8)
@@ -109,7 +109,7 @@ function packed(at: int, stride: int): int {
   return key
 }
 
-function small(at: int, stride: int): bool {
+function small(at: block, stride: int): bool {
   for (let j = 1; j < 8; j += 1) {
     if ((load(at + j * stride) & -256) != 0) {
       return false
@@ -118,7 +118,7 @@ function small(at: int, stride: int): bool {
   return true
 }
 
-function guard(h: block, ptr: int, size: int): int {
+function guard(h: block, ptr: block, size: number): int {
   const cell = load(h + ISSUED)
   if (cell == 0) {
     return 0
@@ -130,7 +130,7 @@ function guard(h: block, ptr: int, size: int): int {
   return result
 }
 
-function check(cell: int, ptr: int, size: int): int {
+function check(cell: block, ptr: block, size: number): int {
   const entries = load(cell + LIST)
   if (load(cell + SHORT) != 0) {
     for (let i = 0; i < load(entries + layout.LENGTH); i += 1) {
@@ -165,7 +165,7 @@ function check(cell: int, ptr: int, size: int): int {
   return 0
 }
 
-function met(table: int, entries: int, key: int, form: int, at: int, left: int): bool {
+function met(table: block, entries: int, key: number, form: number, at: block, left: int): bool {
   const mask = load(table) - 1
   let i = spot(key) & mask
   let tag = load(table + SLOTS + i * 16 + 8)
@@ -192,7 +192,7 @@ function private(): int {
   return site != 0 && load(site + layout.LENGTH) != 0 ? rt_fault.thrown(h, what, site) : rt_fault.raise(h, what, 0, rt_fault.sp())
 }
 
-function hide(h: block, bytes: int, socket: bool): int {
+function hide(h: block, bytes: number, socket: bool): int {
   const count = load(bytes + layout.LENGTH)
   const data = load(bytes + layout.DATA)
   const raw = rt_text.make(h, count)
@@ -218,7 +218,7 @@ function hide(h: block, bytes: int, socket: bool): int {
   return at + 1
 }
 
-function attach(h: block, native: int, handle: int) {
+function attach(h: block, native: int, handle: handle) {
   rt_map.set(h, load(book(h) + SOCKETS), native, handle)
 }
 
@@ -248,7 +248,7 @@ function recording(h: block, change: int) {
   }
 }
 
-function forget(h: block, cell: int, handle: int) {
+function forget(h: block, cell: block, handle: handle) {
   const table = load(cell + DRAWS + TABLE)
   const entries = load(cell + DRAWS + LIST)
   const key = load(rt_list.get(entries, handle - 1) + layout.TEXT)
@@ -260,7 +260,7 @@ function forget(h: block, cell: int, handle: int) {
   rt_list.push(h, load(cell + FREE), handle)
 }
 
-function erase(table: int, key: int, tag: int) {
+function erase(table: block, key: number, tag: number) {
   const mask = load(table) - 1
   let i = spot(key) & mask
   while (load(table + SLOTS + i * 16 + 8) != tag) {
@@ -283,7 +283,7 @@ function erase(table: int, key: int, tag: int) {
   }
 }
 
-function start(h: block, key: int): int {
+function start(h: block, key: number): list {
   const data = rt_list.make(h, 0, 0)
   const text = rt_text.make(h, 128)
   store(text + layout.TEXT, key)
@@ -293,7 +293,7 @@ function start(h: block, key: int): int {
   return data
 }
 
-function bytes(h: block, data: int): int {
+function bytes(h: block, data: block): int {
   const ptr = load(data + layout.DATA)
   const size = load(data + layout.LENGTH) * 8
   guard(h, ptr, size)
@@ -302,11 +302,11 @@ function bytes(h: block, data: int): int {
   return ptr - layout.TEXT
 }
 
-function shapeAt(arms: int, index: int): int {
+function shapeAt(arms: int, index: number): number {
   return arms + load(arms + 8 + index * 8)
 }
 
-function ordinal(h: block, shape: int): int {
+function ordinal(h: block, shape: block): int {
   const arms = rt_job.registry(h)
   let low = 0
   let high = load(arms)
@@ -323,7 +323,7 @@ function ordinal(h: block, shape: int): int {
   return damaged()
 }
 
-function put(h: block, out: int, value: int, heap: int): int {
+function put(h: block, out: block, value: int, heap: block): int {
   const used = load(out + layout.LENGTH)
   const total = used + walk(h, 0, value, heap, LIMIT - used)
   if (total > LIMIT) {
@@ -342,7 +342,7 @@ function put(h: block, out: int, value: int, heap: int): int {
 
 const FRAME = 80
 
-function walk(h: block, at: int, value: int, heap: int, room: int): int {
+function walk(h: block, at: block, value: int, heap: block, room: int): int {
   const whole = leaf(h, at, value, heap)
   if (whole > 0) {
     return whole
@@ -389,7 +389,7 @@ function walk(h: block, at: int, value: int, heap: int, room: int): int {
   return total
 }
 
-function begin(h: block, f: int, at: int, value: int, base: int, room: int) {
+function begin(h: block, f: int, at: block, value: int, base: number, room: int) {
   const shape = load(value + layout.SHAPE)
   const kind = rt_share.kind(value)
   store(f, value)
@@ -466,7 +466,7 @@ function chosen(f: int, item: int, flag: int): int {
   return 0
 }
 
-function leaf(h: block, at: int, value: int, heap: int): int {
+function leaf(h: block, at: block, value: int, heap: block): int {
   if (heap == 0) {
     if (at != 0) {
       store(at, WORD)
@@ -524,7 +524,7 @@ function damaged(): int {
   return rt_journal.stop(0x203a64726f636572, 0x756c617620646162, 0xa65, 18)
 }
 
-function take(cursor: int): int {
+function take(cursor: block): int {
   const p = load(cursor)
   if (p >= load(cursor + 8)) {
     return damaged()
@@ -535,7 +535,7 @@ function take(cursor: int): int {
 
 const OPEN = 64
 
-function unpack(h: block, cursor: int, heap: int): int {
+function unpack(h: block, cursor: block, heap: block): int {
   const stack = stackBytes(24)
   store(stack, 0)
   store(stack + 8, 0)
@@ -557,7 +557,7 @@ function unpack(h: block, cursor: int, heap: int): int {
   return value
 }
 
-function opened(h: block, cursor: int, heap: int, stack: int): int {
+function opened(h: block, cursor: block, heap: block, stack: int): int {
   const kind = take(cursor)
   if (heap == 0) {
     return kind == WORD ? take(cursor) : damaged()
@@ -605,7 +605,7 @@ function opened(h: block, cursor: int, heap: int, stack: int): int {
   return damaged()
 }
 
-function deeper(h: block, stack: int, value: int, kind: int, count: int, about: int, keys: int): int {
+function deeper(h: block, stack: int, value: int, kind: number, count: number, about: int, keys: int): int {
   if (count == 0) {
     return value
   }
@@ -682,7 +682,7 @@ function failed(answer: int): int {
   return load(answer + layout.TEXT)
 }
 
-function value(h: block, answer: int, heap: int): int {
+function value(h: block, answer: int, heap: block): int {
   const reader = rt_heap.alloc(h, 16)
   store(reader, answer + layout.TEXT + 8)
   store(reader + 8, answer + layout.TEXT + load(answer + layout.LENGTH))

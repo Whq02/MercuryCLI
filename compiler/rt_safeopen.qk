@@ -129,7 +129,7 @@ function released(h: block, linux: number, fd: handle): int {
   return found < 0 ? 0 : unmark(load(block + MARKS), device(linux, found), inode(linux, found))
 }
 
-function unmark(marks: list, first: int, second: int): int {
+function unmark(marks: list, first: number, second: number): int {
   const last = load(marks + layout.LENGTH) - 2
   for (let i = 0; i <= last; i += 2) {
     const at = load(marks + layout.DATA) + i * 8
@@ -143,7 +143,7 @@ function unmark(marks: list, first: int, second: int): int {
   return 0
 }
 
-function journal(linux: number, dir: handle, name: block, first: bool): int {
+function journal(linux: number, dir: handle, name: block, first: bool): number {
   const fd = spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, name, linux == 0 ? (first ? MAC_FIRST : MAC_JOURNAL) : (first ? LINUX_FIRST : LINUX_JOURNAL), OWNER, 0))
   if (fd < 0 || linux == 0) {
     return fd
@@ -461,7 +461,7 @@ function account(h: block, linux: number): int {
   return load(block + ACCOUNT)
 }
 
-function listed(h: block, linux: number): int {
+function listed(h: block, linux: number): text {
   const name = rt_heap.noted(h, rt_text.make(h, 11))
   store(name + layout.TEXT, 0x7361702f6374652f)
   store(name + layout.TEXT + 3, 0x6477737361702f63)
@@ -616,7 +616,7 @@ function same(h: block, linux: number, fd: handle, found: block): bool {
   return opened >= 0 && sole(h, linux, opened) && device(linux, opened) == device(linux, found) && inode(linux, opened) == inode(linux, found)
 }
 
-function metadata(dir: handle, name: block, flags: number, mask: number, facts: block): int {
+function metadata(dir: handle, name: block, flags: number, mask: number, facts: block): number {
   const status = retry(LINUX_STATX, dir, name, flags, mask, facts)
   if (status != -38) {
     return status
@@ -654,7 +654,7 @@ function look(h: block, linux: number, dir: handle, name: block): int {
   return done < 0 ? spelled(linux, done) : buffer
 }
 
-function fresh(linux: number): int {
+function fresh(linux: number): number {
   const mask = retry(linux == 0 ? MAC_UMASK : LINUX_UMASK, 0, 0, 0, 0, 0)
   retry(linux == 0 ? MAC_UMASK : LINUX_UMASK, mask, 0, 0, 0, 0)
   return PLAIN - (PLAIN & mask)
@@ -671,7 +671,7 @@ function describe(h: block, linux: number, fd: handle): int {
   return done < 0 ? spelled(linux, done) : buffer
 }
 
-function measured(linux: number, fd: handle, buffer: block): int {
+function measured(linux: number, fd: handle, buffer: block): number {
   return linux == 0 ? retry(MAC_STAT, fd, buffer, 0, 0, 0) : metadata(fd, buffer + STAT - 8, LINUX_EMPTY, LINUX_TIMED, buffer)
 }
 
@@ -708,24 +708,24 @@ function stamp(h: block): block {
   return temp
 }
 
-function beneath(linux: number, word: int): int {
+function beneath(linux: number, word: number): int {
   const spelling = spelled(linux, word)
   return spelling == -40 || spelling == NOT_FOLDER ? REFUSED : spelling
 }
 
-function spelled(linux: number, word: int): int {
+function spelled(linux: number, word: number): int {
   if (linux != 0) {
     return word
   }
   return word == -62 ? -40 : word == -63 ? -36 : word
 }
 
-function shut(fd: handle, word: int): int {
+function shut(fd: handle, word: number): number {
   rt_os.close(fd)
   return word
 }
 
-function retry(n: int, a: int, b: int, c: int, d: int, e: int): int {
+function retry(n: number, a: int, b: int, c: int, d: int, e: int): int {
   let result = syscall(n, a, b, c, d, e, 0)
   while (result == INTERRUPTED) {
     result = syscall(n, a, b, c, d, e, 0)

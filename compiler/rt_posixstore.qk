@@ -1,4 +1,4 @@
-function secret(h: block, linux: number, op: int, dir: text, name: text, value: int): int {
+function secret(h: block, linux: number, op: number, dir: text, name: text, value: int): int {
   switch (op) {
     case rt_secrets.ROOT:
       return root(h)
@@ -12,7 +12,7 @@ function secret(h: block, linux: number, op: int, dir: text, name: text, value: 
   return env(h, name)
 }
 
-function root(h: block): int {
+function root(h: block): text {
   const key = rt_heap.scratch(h, 8)
   store(key, 0x454d4f48)
   const entry = lookup(h, key, 4, false)
@@ -22,7 +22,7 @@ function root(h: block): int {
   return under(h, entry + 5, rt_bytes.strlen(entry + 5))
 }
 
-function under(h: block, home: block, size: number): int {
+function under(h: block, home: block, size: number): text {
   const path = rt_text.make(h, size + 21)
   rt_bytes.copy(path + layout.TEXT, home, size)
   store(path + layout.TEXT + size, 0x736b636975712e2f)
@@ -31,7 +31,7 @@ function under(h: block, home: block, size: number): int {
   return path
 }
 
-function env(h: block, name: text): int {
+function env(h: block, name: text): text {
   const size = load(name + layout.LENGTH)
   let entry = kept(h, name + layout.TEXT, size, true)
   if (entry == 0) {
@@ -40,7 +40,7 @@ function env(h: block, name: text): int {
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
 }
 
-function names(h: block): int {
+function names(h: block): list {
   const found = rt_list.make(h, 1, 4)
   const start = load(h + layout.ENVIRONMENT)
   let at = start
@@ -60,13 +60,13 @@ function names(h: block): int {
   return found
 }
 
-function handed(h: block, name: text): int {
+function handed(h: block, name: text): text {
   const size = load(name + layout.LENGTH)
   const entry = lookup(h, name + layout.TEXT, size, true)
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
 }
 
-function variable(h: block, name: text): int {
+function variable(h: block, name: text): text {
   const size = load(name + layout.LENGTH)
   const entry = current(h, name + layout.TEXT, size, false)
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
@@ -272,7 +272,7 @@ function ownerless(h: block, linux: number, fd: handle): bool {
   return kind == 0x6a656a63 || kind == 0x65735546 || kind == 0x1021997 || kind == 0x4d44 || kind == 0x2011bab0
 }
 
-function contents(h: block, fd: handle, size: number): int {
+function contents(h: block, fd: handle, size: number): text {
   const text = rt_text.make(h, size)
   let got = 0
   let part = 1
@@ -304,7 +304,7 @@ function make(h: block, linux: number, dir: text): int {
   return refused ? -1 : 0
 }
 
-function mkdir(linux: number, path: block, sealed: block): int {
+function mkdir(linux: number, path: block, sealed: block): number {
   return linux == 0 ? syscall(292, path, 0xffffff9b, 0xffffff9b, 448, sealed, 0) : call(linux, 475, 0x220102, -100, path, 448, 0, 0)
 }
 
@@ -431,7 +431,7 @@ function lockIndex(h: block, linux: number): int {
   return opened
 }
 
-function lock(linux: number, fd: handle, how: int): int {
+function lock(linux: number, fd: handle, how: number): int {
   let got = call(linux, 131, 0x200049, fd, how, 0, 0, 0)
   while (got == -4) {
     got = call(linux, 131, 0x200049, fd, how, 0, 0, 0)
@@ -439,7 +439,7 @@ function lock(linux: number, fd: handle, how: int): int {
   return got
 }
 
-function flush(linux: number, fd: handle): int {
+function flush(linux: number, fd: handle): number {
   return linux == 0 && call(0, 92, 0, fd, 51, 0, 0, 0) == 0 ? 0 : call(linux, 95, 0x52004a, fd, 0, 0, 0, 0)
 }
 
@@ -447,7 +447,7 @@ function call(linux: number, mac: int, packed: int, a: int, b: int, c: int, d: i
   return syscall(linux == 0 ? mac : packed, a, b, c, d, e, 0)
 }
 
-function all(h: block): int {
+function all(h: block): text {
   const start = load(h + layout.ENVIRONMENT)
   let size = 0
   let count = 0
@@ -523,7 +523,7 @@ function counted(start: block, from: int): int {
   return n
 }
 
-function ours(h: block, data: block, live: number, at: int, start: block, from: int, mine: int): int {
+function ours(h: block, data: block, live: number, at: block, start: block, from: int, mine: int): int {
   let kept = at
   for (let i = 0; i < mine; i += 1) {
     const own = load(start + (from + i) * 8)
@@ -538,7 +538,7 @@ function ours(h: block, data: block, live: number, at: int, start: block, from: 
   return kept
 }
 
-function listed(data: block, count: number, entry: int): bool {
+function listed(data: block, count: number, entry: block): bool {
   for (let i = 0; i < count; i += 1) {
     if (load(data + i * 8) == entry) {
       return true

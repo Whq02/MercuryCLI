@@ -26,7 +26,7 @@ const SMALLEST_BLOB = 48
 const LARGEST_BLOB = 0x20000
 const LONGEST_WAIT = 1000
 
-function secret(h: block, op: int, dir: text, name: text, value: int): int {
+function secret(h: block, op: number, dir: text, name: text, value: int): int {
   switch (op) {
     case rt_secrets.ROOT:
       return root(h)
@@ -40,7 +40,7 @@ function secret(h: block, op: int, dir: text, name: text, value: int): int {
   return env(h, name)
 }
 
-function root(h: block): int {
+function root(h: block): text {
   const wide = rt_heap.scratch(h, 520)
   if (!listed(h, wide) && (syscall(GET_FOLDER_PATH, 0, 0x801c, 0, 0, wide, 0) & 0xffffffff) != 0) {
     return -2
@@ -92,12 +92,12 @@ function unit(wide: block, at: number): int {
   return load8(wide + 2 * at) | load8(wide + 2 * at + 1) << 8
 }
 
-function env(h: block, name: text): int {
+function env(h: block, name: text): text {
   const known = kept(h, name)
   return known != 0 ? known : variable(h, name, true)
 }
 
-function variable(h: block, name: text, take: bool): int {
+function variable(h: block, name: text, take: bool): text {
   const wide = widen(h, name + layout.TEXT)
   const units = wide < 0 ? 0 : syscall(GET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff
   if (units == 0) {
@@ -126,7 +126,7 @@ function variable(h: block, name: text, take: bool): int {
   return text
 }
 
-function names(h: block): int {
+function names(h: block): list {
   const found = rt_list.make(h, 1, 4)
   const list = load(h + layout.ENVIRONMENT)
   for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
@@ -136,7 +136,7 @@ function names(h: block): int {
   return found
 }
 
-function handed(h: block, name: text): int {
+function handed(h: block, name: text): text {
   const known = kept(h, name)
   return known != 0 ? known : variable(h, name, false)
 }
@@ -165,7 +165,7 @@ function asked(h: block): int {
   return value
 }
 
-function kept(h: block, name: text): int {
+function kept(h: block, name: text): text {
   const list = load(h + layout.ENVIRONMENT)
   for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
     if (rt_text.compare(rt_list.get(list, i), name) == 0) {
@@ -175,7 +175,7 @@ function kept(h: block, name: text): int {
   return 0
 }
 
-function copyText(h: block, text: text): int {
+function copyText(h: block, text: text): text {
   return rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
@@ -242,7 +242,7 @@ function write(h: block, dir: text, name: text, value: text): int {
   return done
 }
 
-function remove(h: block, dir: text, name: text): int {
+function remove(h: block, dir: text, name: text): block {
   const path = place(h, dir, name)
   if (path <= 0) {
     return path
@@ -253,7 +253,7 @@ function remove(h: block, dir: text, name: text): int {
   return -2
 }
 
-function place(h: block, dir: text, name: text): int {
+function place(h: block, dir: text, name: text): block {
   const size = load(dir + layout.LENGTH)
   if (!named(name) || size == 0 || rt_bytes.strlen(dir + layout.TEXT) != size) {
     return -2
@@ -285,7 +285,7 @@ function folder(h: block, dir: text, name: text, create: bool): int {
   return cut(h, path, size)
 }
 
-function private(h: block, fd: handle): int {
+function private(h: block, fd: handle): handle {
   const owner = user(h)
   const need = rt_heap.scratch(h, 8)
   let size = 512
@@ -307,7 +307,7 @@ function user(h: block): int {
   return (syscall(QUERY_TOKEN, -4, 1, info, 120, info + 120, 0) & 0xffffffff) == 0 ? load(info) : 0
 }
 
-function descriptor(h: block, owner: block, inherit: number): int {
+function descriptor(h: block, owner: block, inherit: number): block {
   const size = 8 + 4 * load8(owner + 1)
   const sd = rt_heap.scratch(h, 72 + 2 * size)
   const list = sd + 20 + size
@@ -325,7 +325,7 @@ function descriptor(h: block, owner: block, inherit: number): int {
   return sd
 }
 
-function attributes(h: block, sd: int): int {
+function attributes(h: block, sd: int): block {
   const sa = rt_heap.scratch(h, 24)
   store(sa, 24)
   store(sa + 8, sd)
@@ -368,7 +368,7 @@ function named(name: text): bool {
   return true
 }
 
-function contents(h: block, fd: handle): int {
+function contents(h: block, fd: handle): block {
   const info = rt_heap.scratch(h, 56)
   if ((syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0) {
     return -2
@@ -393,7 +393,7 @@ function contents(h: block, fd: handle): int {
   return blobs
 }
 
-function replace(h: block, path: block, data: int, size: number): int {
+function replace(h: block, path: block, data: block, size: number): int {
   const target = widen(h, path)
   const end = rt_bytes.strlen(path)
   const noise = rt_heap.scratch(h, 8)
@@ -479,7 +479,7 @@ function clear(wide: block): bool {
   return fd == -1 ? missing() : rt_os.close(fd) == 0
 }
 
-function cut(h: block, path: block, at: number): int {
+function cut(h: block, path: block, at: number): block {
   const byte = load8(path + at)
   store8(path + at, 0)
   const wide = widen(h, path)
@@ -487,7 +487,7 @@ function cut(h: block, path: block, at: number): int {
   return wide
 }
 
-function widen(h: block, bytes: block): int {
+function widen(h: block, bytes: block): block {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, bytes, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return -2

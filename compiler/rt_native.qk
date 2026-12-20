@@ -3,7 +3,7 @@ const FLOATS = 208
 const COPIES = 216
 const STACK = 224
 
-function call(fn: int, block: int): int {
+function call(fn: int, block: block): int {
   return fn - fn + block - block
 }
 
@@ -23,7 +23,7 @@ function positional(): int {
   return 0
 }
 
-function missing(word: int, name: string): int fails faults.Missing {
+function missing(word: number, name: string): int fails faults.Missing {
   fail faults.Missing { name }
 }
 
@@ -37,7 +37,7 @@ function find(h: block, library: int, name: text): int {
   return found == 0 ? -2 : found
 }
 
-function direct(h: block, fn: int, a: int, b: int, c: int): int {
+function direct(h: block, fn: block, a: int, b: int, c: int): int {
   const block = rt_heap.alloc(h, STACK)
   store(block, a)
   store(block + 8, b)
@@ -46,17 +46,17 @@ function direct(h: block, fn: int, a: int, b: int, c: int): int {
   return rt_heap.freed(h, block, load(block + 152))
 }
 
-function ints(h: block, fn: int, shape: text, args: int): int {
+function ints(h: block, fn: int, shape: text, args: block): int {
   const block = made(h, fn, shape, args, 0)
   return rt_heap.freed(h, block, whole(block, result(shape)))
 }
 
-function mixed(h: block, fn: int, shape: text, args: int, given: int): int {
+function mixed(h: block, fn: int, shape: text, args: block, given: int): int {
   const block = made(h, fn, shape, args, given)
   return rt_heap.freed(h, block, whole(block, result(shape)))
 }
 
-function reals(h: block, fn: int, shape: text, args: int, given: int): int {
+function reals(h: block, fn: int, shape: text, args: block, given: int): int {
   const block = made(h, fn, shape, args, given)
   const kind = result(shape)
   const count = kind == 50 ? 2 : kind == 52 ? 4 : kind == 102 || kind == 100 ? 1 : 0
@@ -78,7 +78,7 @@ function result(shape: text): int {
   return size > 1 && load8(shape + layout.TEXT + size - 2) == 62 ? load8(shape + layout.TEXT + size - 1) : 0
 }
 
-function made(h: block, fn: int, shape: text, args: int, given: int): int {
+function made(h: block, fn: int, shape: text, args: block, given: int): block {
   const size = load(shape + layout.LENGTH) - 2
   const text = shape + layout.TEXT
   const count = args == 0 ? 0 : load(args + layout.LENGTH)
@@ -255,11 +255,11 @@ function mapFile(h: block, path: text, size: number): int {
   return address
 }
 
-function unmap(h: block, address: int, size: number): int {
+function unmap(h: block, address: block, size: number): int {
   return address == 0 || size <= 0 ? 0 : rt_os.unmap(h, address, size)
 }
 
-function expandQ8(h: block, source: int, output: int, count: number, entry: int): int {
+function expandQ8(h: block, source: block, output: block, count: number, entry: block): int {
   if (count <= 0) { return 0 }
   const blocks = (count - 1) / 32 + 1
   const group = rt_heap.alloc(h, 24)
@@ -287,7 +287,7 @@ function expandQ8(h: block, source: int, output: int, count: number, entry: int)
   return rt_heap.freed(h, group, 0)
 }
 
-function gemvQ5(h: block, x: int, weights: int, out: int, rows: number, width: number, entry: int): int {
+function gemvQ5(h: block, x: int, weights: number, out: block, rows: number, width: number, entry: block): int {
   if (width <= 0 || width % 32 != 0) { return 0 }
   return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, 4, entry)
 }
@@ -297,19 +297,19 @@ const ROW_GELU = 2
 const ROW_SOFTMAX = 3
 const ROW_BYTES = 80
 
-function normalize(h: block, src: int, output: int, weights: int, bias: int, rows: number, n: number, epsilon: int, entry: int): int {
+function normalize(h: block, src: int, output: block, weights: number, bias: int, rows: number, n: number, epsilon: int, entry: block): int {
   return runRows(h, src, output, weights, bias, rows, n, epsilon, entry, ROW_NORM)
 }
 
-function activate(h: block, x: int, length: number, entry: int): int {
+function activate(h: block, x: int, length: number, entry: block): int {
   return runRows(h, x, 0, 0, 0, length, 1, 0, entry, ROW_GELU)
 }
 
-function probabilities(h: block, x: int, n: number, rows: number, entry: int): int {
+function probabilities(h: block, x: int, n: number, rows: number, entry: block): int {
   return runRows(h, x, 0, 0, 0, rows, n, 0, entry, ROW_SOFTMAX)
 }
 
-function runRows(h: block, src: int, output: int, weights: int, bias: int, rows: number, n: number, epsilon: int, entry: int, kind: number): int {
+function runRows(h: block, src: int, output: block, weights: number, bias: int, rows: number, n: number, epsilon: int, entry: block, kind: number): int {
   if (rows <= 0 || n <= 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
   const unit = kind == ROW_GELU ? 64 : 1
@@ -354,7 +354,7 @@ function runRows(h: block, src: int, output: int, weights: int, bias: int, rows:
 
 const MATRIX_WORDS = 112
 
-function matrixInputs(data: block, a: int, b: int, out: int, rows: int, cols: number, depth: number, left: number, right: number, stride: number, transposed: int, scale: number) {
+function matrixInputs(data: block, a: int, b: int, out: block, rows: int, cols: number, depth: number, left: number, right: number, stride: number, transposed: int, scale: number) {
   store(data, 0)
   store(data + 8, a)
   store(data + 16, b)
@@ -376,7 +376,7 @@ function joinMatrix(h: block, group: block, records: block, count: number) {
   }
 }
 
-function gemvBatch(h: block, x: int, weights: int, out: int, cols: number, depth: number, right: number, batches: number, xStep: number, weightStep: number, scale: number, entry: int): int {
+function gemvBatch(h: block, x: int, weights: number, out: block, cols: number, depth: number, right: number, batches: number, xStep: number, weightStep: number, scale: number, entry: block): int {
   if (cols <= 0 || depth < 0 || batches <= 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
   const work = batches * cols * depth
@@ -401,7 +401,7 @@ function gemvBatch(h: block, x: int, weights: int, out: int, cols: number, depth
   return rt_heap.freed(h, group, 0)
 }
 
-function matrix(h: block, a: int, b: int, out: int, rows: number, cols: number, depth: number, left: number, right: number, stride: number, transposed: int, scale: number, elementBytes: number, entry: int): int {
+function matrix(h: block, a: int, b: int, out: block, rows: number, cols: number, depth: number, left: number, right: number, stride: number, transposed: int, scale: number, elementBytes: number, entry: block): int {
   if (rows <= 0 || cols <= 0 || depth < 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
   const columns = rows < 4 && transposed != 0
@@ -446,15 +446,15 @@ function memory(h: block, size: number): int {
   return size < 0 ? 0 : rt_os.borrow(h, size)
 }
 
-function release(h: block, address: int): int {
+function release(h: block, address: block): int {
   return address == 0 ? 0 : rt_os.repay(h, address)
 }
 
-function read(h: block, address: int, size: number): int {
+function read(h: block, address: block, size: number): text {
   return rt_text.from(h, address, size < 0 ? 0 : size)
 }
 
-function write(h: block, address: int, bytes: text): int {
+function write(h: block, address: block, bytes: text): int {
   rt_bytes.copy(address, bytes + layout.TEXT, load(bytes + layout.LENGTH))
   return 0
 }
@@ -474,16 +474,16 @@ function setWord(h: block, address: block, size: number, value: int): int {
   return 0
 }
 
-function real(h: block, address: int, size: number): int {
+function real(h: block, address: block, size: number): int {
   if (size == 2) { return widenHalf(word(h, address, 2)) }
   return size == 4 ? widen(word(h, address, 4)) : load(address)
 }
 
-function setReal(h: block, address: int, size: number, bits: number): int {
+function setReal(h: block, address: block, size: number, bits: number): int {
   if (size == 2) { return setWord(h, address, 2, narrowHalf(bits)) }
   return setWord(h, address, size == 4 ? 4 : 8, size == 4 ? narrow(bits) : bits)
 }
 
-function text(h: block, address: int): int {
+function text(h: block, address: block): text {
   return rt_text.from(h, address, rt_bytes.strlen(address))
 }

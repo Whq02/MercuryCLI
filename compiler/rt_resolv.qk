@@ -109,7 +109,7 @@ function address(at: block, end: block): int {
   return -1
 }
 
-function contents(h: block, first: int, second: int, size: number): int {
+function contents(h: block, first: number, second: number, size: number): int {
   const path = rt_text.make(h, size)
   store(path + layout.TEXT, first)
   store(path + layout.TEXT + 8, second)
@@ -118,7 +118,7 @@ function contents(h: block, first: int, second: int, size: number): int {
   return text > 0 ? text : rt_text.make(h, 0)
 }
 
-function line(at: int, end: int, mark: int): int {
+function line(at: block, end: number, mark: int): int {
   let i = at
   while (i < end && load8(i) != 10 && load8(i) != mark) {
     i += 1
@@ -126,7 +126,7 @@ function line(at: int, end: int, mark: int): int {
   return i
 }
 
-function skip(at: int, end: int, blank: bool): int {
+function skip(at: block, end: number, blank: bool): int {
   let i = at
   while (i < end && (load8(i) <= 32) == blank) {
     i += 1
@@ -134,7 +134,7 @@ function skip(at: int, end: int, blank: bool): int {
   return i
 }
 
-function number(at: int, end: int, high: int): int {
+function number(at: block, end: number, high: int): int {
   let value = 0
   let i = at
   while (i < end && value <= high && load8(i) >= 48 && load8(i) <= 57) {
@@ -144,7 +144,7 @@ function number(at: int, end: int, high: int): int {
   return value < 1 ? 1 : value > high ? high : value
 }
 
-function same(at: int, end: int, other: block, last: block): bool {
+function same(at: block, end: number, other: block, last: block): bool {
   if (end - at != last - other) {
     return false
   }

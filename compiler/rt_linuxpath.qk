@@ -48,11 +48,11 @@ function readUntil(h: block, path: text, size: slot, stop: block): int {
   return rt_safeopen.reading(h, 1, path, size, stop)
 }
 
-function shelf(h: block, at: block, cut: int): int {
+function shelf(h: block, at: block, cut: number): int {
   return rt_safeopen.shelf(h, 1, at, cut)
 }
 
-function unshelve(token: int): int {
+function unshelve(token: block): int {
   return rt_os.close(token)
 }
 
@@ -60,11 +60,11 @@ function guarded(h: block): int {
   return 0
 }
 
-function fetch(h: block, dir: handle, path: block, cut: int, most: number, guard: block): int {
+function fetch(h: block, dir: handle, path: block, cut: number, most: number, guard: block): int {
   return rt_safeopen.fetch(h, 1, dir, path + cut, most)
 }
 
-function stopRead(h: block, handle: int, stop: slot): int {
+function stopRead(h: block, handle: handle, stop: slot): int {
   store(stop, 1)
   return 0
 }

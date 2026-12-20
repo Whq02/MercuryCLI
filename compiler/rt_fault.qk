@@ -1,13 +1,13 @@
 const ESCAPED = 2008
 
-function origin(h: block, at: int): int {
+function origin(h: block, at: block): int {
   const state = load(h + rt_job.STATE)
   const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
   store(task == 0 ? h + ESCAPED : task + rt_job.ORIGIN, at)
   return 0
 }
 
-function suffix(h: block): int {
+function suffix(h: block): text {
   const at = load(h + ESCAPED)
   return at == 0 ? literal("") : rt_text.join(h, literal(" at "), at)
 }
@@ -20,7 +20,7 @@ function arm(buf: block): int {
   return buf - buf
 }
 
-function land(buf: int, value: int): int {
+function land(buf: block, value: int): int {
   return rt_os.leave(70 + buf - buf + value - value)
 }
 
@@ -28,7 +28,7 @@ function sp(): int {
   return 0
 }
 
-function stack(h: block, size: number): int {
+function stack(h: block, size: number): block {
   const bytes = size > 0 && size < layout.STACK_BYTES ? size : layout.STACK_BYTES
   store(h + layout.STACK_LOW, load(h + layout.FLOOR) - bytes + layout.FAULT_STACK)
   return h
@@ -42,7 +42,7 @@ function caught(): int {
   return signalled(heap(), 0, 0, 0, 0)
 }
 
-function signalled(h: block, pc: int, signal: int, sp: int, address: int): int {
+function signalled(h: block, pc: block, signal: int, sp: block, address: block): int {
   const number = signal & 0xffffffff
   const line = stackBytes(640)
   if (rt_os.posted(signal)) {
@@ -59,7 +59,7 @@ function signalled(h: block, pc: int, signal: int, sp: int, address: int): int {
   return struck(h, line, described(line, number, address, pc), pc, sp)
 }
 
-function described(line: int, number: number, address: int, pc: int): int {
+function described(line: int, number: number, address: block, pc: block): int {
   const access = number == 7 || number == 10 || number == 11 || number == 0xc0000005 || number == 0xc0000006
   let size = worded(line, 0, !access ? literal("the processor stopped the program") : address >= 0 && address < 4096 ? literal("a field or an item of nothing was read") : literal("memory the program does not hold was read"))
   size = worded(line, size, number > 255 ? literal(" (exception ") : literal(" (signal "))
@@ -68,14 +68,14 @@ function described(line: int, number: number, address: int, pc: int): int {
   return worded(line, size, literal(")"))
 }
 
-function struck(h: block, line: block, size: number, pc: int, sp: int): int {
+function struck(h: block, line: block, size: number, pc: block, sp: block): int {
   if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0) {
     return raise(h, rt_text.from(h, line, size), pc, sp)
   }
   return written(h, line, size, pc, sp, literal(" at "))
 }
 
-function written(h: block, line: block, size: number, pc: int, sp: int, joint: text): int {
+function written(h: block, line: block, size: number, pc: block, sp: block, joint: text): int {
   rt_screen.cooked(h)
   const found = stackBytes(24)
   let end = size
@@ -147,7 +147,7 @@ function nested(h: block, what: text, status: number): int {
   return rt_os.quit(status)
 }
 
-function raise(h: block, what: text, pc: int, sp: int): int {
+function raise(h: block, what: text, pc: block, sp: block): int {
   entered(h, what, 70)
   return throwing(h, what, place(h, pc, sp))
 }
@@ -225,7 +225,7 @@ function tell(text: text): int {
   return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
-function place(h: block, pc: int, sp: int): int {
+function place(h: block, pc: block, sp: block): text {
   const found = stackBytes(24)
   if (!sought(h, pc, sp, found)) {
     return literal("")
@@ -234,7 +234,7 @@ function place(h: block, pc: int, sp: int): int {
   return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, load(found + 16)))
 }
 
-function sought(h: block, pc: int, sp: int, found: int): bool {
+function sought(h: block, pc: block, sp: block, found: int): bool {
   if (pc != 0 && spot(h, pc, found)) {
     return true
   }
@@ -264,7 +264,7 @@ function uleb(cell: slot): int {
   return value | (byte << shift)
 }
 
-function spot(h: block, pc: int, found: block): bool {
+function spot(h: block, pc: block, found: block): bool {
   const table = literal("@places")
   const size = load(table + layout.LENGTH)
   const text = table + layout.TEXT

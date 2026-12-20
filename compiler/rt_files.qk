@@ -11,11 +11,11 @@ const WIDEST = 12
 const SHELVES = 64
 const BUDGET = 0x4000000
 
-function unwatched(word: int, watch: int): int fails NotFound {
+function unwatched(word: number, watch: int): int fails NotFound {
   fail NotFound { path: `watch ${watch}` }
 }
 
-function denialCode(word: int): string {
+function denialCode(word: number): string {
   switch (word) {
     case -1:
       return "EPERM"
@@ -95,7 +95,7 @@ function denialCode(word: int): string {
   return "UNKNOWN"
 }
 
-function fault(word: int, path: string): int fails NotFound | Denied {
+function fault(word: number, path: string): int fails NotFound | Denied {
   if (word == -2 || word == -20) {
     fail NotFound { path }
   }
@@ -120,7 +120,7 @@ function readUntil(h: block, path: text, stop: block): int {
   return text
 }
 
-function part(h: block, path: text, at: int, most: number): int {
+function part(h: block, path: text, at: block, most: number): int {
   if (at < 0 || most < 0) {
     return REFUSED
   }
@@ -417,7 +417,7 @@ function whole(fd: handle, at: block, most: number): int {
   return size
 }
 
-function notesFrom(h: block, path: text, asked: int): int {
+function notesFrom(h: block, path: text, asked: number): int {
   if (asked < 0) {
     return REFUSED
   }
@@ -439,7 +439,7 @@ function notesFrom(h: block, path: text, asked: int): int {
   return shut(fd, packed == MOVED ? REFUSED : packed)
 }
 
-function gathered(h: block, fd: handle, asked: int): int {
+function gathered(h: block, fd: handle, asked: number): int {
   const stop = ending(h, fd, false)
   if (stop < 0) {
     return stop
@@ -573,7 +573,7 @@ function laid(h: block, fd: handle, list: block, size: number): int {
   return failed
 }
 
-function publish(h: block, path: text, bits: number, from: block, size: number, form: int): int {
+function publish(h: block, path: text, bits: number, from: block, size: number, form: number): int {
   const raw = path + layout.TEXT
   let cut = load(path + layout.LENGTH)
   while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
@@ -628,14 +628,14 @@ function pack(h: block, fd: handle, words: block, count: number): int {
   return failed
 }
 
-function taken(word: int, path: string): int fails NotFound | Denied | Exists {
+function taken(word: number, path: string): int fails NotFound | Denied | Exists {
   if (word == -17) {
     fail Exists { path }
   }
   return fault(word, path)
 }
 
-function locking(word: int, path: string): int fails NotFound | Denied | Locked {
+function locking(word: number, path: string): int fails NotFound | Denied | Locked {
   if (word == -11) {
     fail Locked { path }
   }

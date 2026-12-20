@@ -26,7 +26,7 @@ function consoleBuffer(h: block, size: number): int {
   return load(cell)
 }
 
-function line(h: block): int {
+function line(h: block): text {
   const state = rt_screen.state(h)
   if (load(state + 16) == 0) {
     store(state + 16, CHUNK)
@@ -127,7 +127,7 @@ function asking(h: block): int {
   return rt_os.screen(0, saved, 0) < 0 || rt_os.screen(2, saved, 0) < 0 ? 0 : 1
 }
 
-function secret(h: block): int {
+function secret(h: block): text {
   const saved = hide(h)
   if (saved == 0) {
     return 0
@@ -174,7 +174,7 @@ function hide(h: block): int {
   return saved
 }
 
-function capture(h: block, saved: int): int {
+function capture(h: block, saved: int): text {
   const bytes = rt_heap.alloc(h, CHUNK)
   const cell = saved + 152
   let size = 0
@@ -328,7 +328,7 @@ function heard(h: block): int {
   return 0
 }
 
-function keys(h: block, limit: number): int {
+function keys(h: block, limit: number): text {
   const state = rt_screen.state(h)
   if (load(state + 16) == 0) {
     store(state + 16, CHUNK)

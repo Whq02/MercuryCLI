@@ -79,7 +79,7 @@ function sure(h: block, text: text): int {
   return rt_num.unordered(value) ? rt_fail.unread(text) : value
 }
 
-function whole(h: block, text: text): int {
+function whole(h: block, text: text): block {
   let at = text + layout.TEXT
   const end = at + load(text + layout.LENGTH)
   if (at < end && (load8(at) == 43 || load8(at) == 45)) at += 1
@@ -103,7 +103,7 @@ function whole(h: block, text: text): int {
   return digits == 0 || at != end ? 0 : maybe(h, text)
 }
 
-function maybe(h: block, text: text): int {
+function maybe(h: block, text: text): block {
   const value = parse(h, text)
   return rt_num.unordered(value) ? 0 : rt_heap.box(h, value)
 }
@@ -204,12 +204,12 @@ function put(end: block, value: int, size: number, dot: int): int {
   return at
 }
 
-function finish(h: block, sign: int, at: block, end: block): int {
+function finish(h: block, sign: int, at: block, end: block): text {
   store8(at - 1, 45)
   return rt_text.from(h, at - sign, end - at + sign)
 }
 
-function decimal(h: block, sign: int, value: int, place: int): int {
+function decimal(h: block, sign: int, value: int, place: block): text {
   const end = h + layout.REALS + 64
   let m = value
   let k = end - put(end, m, 1, 0)
@@ -229,7 +229,7 @@ function decimal(h: block, sign: int, value: int, place: int): int {
   return finish(h, sign, at, end)
 }
 
-function text(h: block, bits: number): int {
+function text(h: block, bits: number): text {
   const exp = (bits >> 52) & 2047
   const raw = bits & (ONE - 1)
   const sign = bits < 0 ? 1 : 0

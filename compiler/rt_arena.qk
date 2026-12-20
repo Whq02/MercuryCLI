@@ -48,7 +48,7 @@ function open(h: block): int {
   return 0
 }
 
-function close(h: block, value: int, refs: int): int {
+function close(h: block, value: int, refs: block): int {
   const r = load(h + layout.ARENA)
   const chain = load(r + NEWEST)
   const origin = load(h + layout.ROOM)
@@ -86,7 +86,7 @@ function take(h: block, need: number): int {
   return fresh
 }
 
-function clear(at: int, end: int): int {
+function clear(at: block, end: number): int {
   let p = at
   while (p + 64 <= end) {
     store(p, 0)
@@ -106,11 +106,11 @@ function clear(at: int, end: int): int {
   return 0
 }
 
-function inside(origin: int, value: int): bool {
+function inside(origin: block, value: int): bool {
   return value != 0 && load(value + layout.SHARED) >= 0 && (load(value - 8) & -rt_heap.WIDE) == origin
 }
 
-function move(h: block, origin: int, value: int): int {
+function move(h: block, origin: block, value: int): int {
   const s = rt_list.make(h, 0, 16)
   const kept = forward(h, s, origin, value)
   while (load(s + layout.LENGTH) != 0) {
@@ -122,7 +122,7 @@ function move(h: block, origin: int, value: int): int {
   return kept
 }
 
-function forward(h: block, s: list, origin: int, v: int): int {
+function forward(h: block, s: list, origin: block, v: int): int {
   const shape = load(v)
   if (shape == MOVED) {
     return load(v + layout.SHARED)
@@ -139,7 +139,7 @@ function forward(h: block, s: list, origin: int, v: int): int {
   return q
 }
 
-function relocated(h: block, v: int, shape: int, text: bool, kind: number): int {
+function relocated(h: block, v: int, shape: block, text: bool, kind: number): block {
   const size = text ? layout.TEXT + load(v + layout.LENGTH) + 1 : kind < 0 ? layout.FIELDS + 8 : layout.FIELDS + kind * 8
   const q = rt_heap.spare(h, size)
   if (size > 64) {
@@ -158,7 +158,7 @@ function relocated(h: block, v: int, shape: int, text: bool, kind: number): int 
   return q
 }
 
-function fields(h: block, s: list, origin: int, q: int, shape: block, kind: number): int {
+function fields(h: block, s: list, origin: block, q: int, shape: block, kind: number): int {
   let later = false
   for (let i = 0; i < kind; i += 1) {
     const v = load(shape + 16 + i * 16) != 0 ? load(q + layout.FIELDS + i * 8) : 0
@@ -179,7 +179,7 @@ function fields(h: block, s: list, origin: int, q: int, shape: block, kind: numb
   return 0
 }
 
-function slots(h: block, s: list, origin: int, at: int, count: number): int {
+function slots(h: block, s: list, origin: block, at: block, count: number): int {
   const end = at + count * 8
   let p = at
   while (p < end) {
@@ -192,7 +192,7 @@ function slots(h: block, s: list, origin: int, at: int, count: number): int {
   return 0
 }
 
-function scan(h: block, s: list, origin: int, q: int): int {
+function scan(h: block, s: list, origin: block, q: int): int {
   const shape = load(q)
   const kind = load(shape)
   if (kind > 0) {
@@ -214,7 +214,7 @@ function scan(h: block, s: list, origin: int, q: int): int {
   return 0
 }
 
-function copied(h: block, s: list, v: int, shape: int, kind: number): int {
+function copied(h: block, s: list, v: int, shape: block, kind: number): int {
   let q = 0
   if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const length = load(v + layout.LENGTH)
@@ -249,7 +249,7 @@ function copied(h: block, s: list, v: int, shape: int, kind: number): int {
   return q
 }
 
-function pause(h: block): int {
+function pause(h: block): block {
   if (load(h + TEAM) > 0) { return 0 }
   const r = load(h + layout.ARENA)
   if (r == 0) {
@@ -286,7 +286,7 @@ function resume(h: block, token: block): int {
   return 0
 }
 
-function outermost(r: int): int {
+function outermost(r: block): int {
   let outer = r
   while (load(outer + PARENT) != 0) {
     outer = load(outer + PARENT)
@@ -345,7 +345,7 @@ function discard(h: block): int {
   return rt_os.unreserve(h, rt_heap.BIG)
 }
 
-function batch(h: block, output: list, input: int, jobs: int, work: int, entry: int, refs: int): int {
+function batch(h: block, output: list, input: int, jobs: int, work: int, entry: block, refs: block): int {
   const count = load(jobs + layout.LENGTH)
   if (count == 0) { return 0 }
   const items = load(jobs + layout.DATA)
