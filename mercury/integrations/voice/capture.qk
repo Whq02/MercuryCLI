@@ -10,7 +10,7 @@ type CaptureResult = { durationMs: int, silent: bool, autoStopped: bool, backend
 
 type CaptureHandle = { id: int, backend: CaptureBackendKind, startedAt: int }
 
-type Recording = { id: int, kind: string, startedAt: int, bytes: int, silent: bool, stderr: string, ending: bool, ended: bool, startError: string, autoStopped: bool, settled: bool, cancelled: bool }
+type Recording = { startedAt: int, bytes: int, silent: bool, stderr: string, ending: "record" | "finish" | "cancel", ended: bool, waiter: int, autoStopped: bool }
 
 const CAPTURE_BOUND_MS = 300000
 
@@ -152,9 +152,9 @@ function recorderArgv(kind: CaptureBackendKind, exe: string, env: Map<string, st
   return ["-hide_banner", "-loglevel", "error", "-nostats", ...input, "-ar", VOICE_SAMPLE_RATE, "-ac", "1", "-f", "s16le", "-"]
 }
 
-door function opened(kind: string, now: int): int {
+door function opened(now: int): int {
   started += 1
-  recordings.set(started, { id: started, kind, startedAt: now, bytes: 0, silent: true, stderr: "", ending: false, ended: false, startError: "", autoStopped: false, settled: false, cancelled: false })
+  recordings.set(started, { startedAt: now, bytes: 0, silent: true, stderr: "", ending: "record", ended: false, waiter: 0, autoStopped: false })
   return started
 }
 
@@ -174,35 +174,47 @@ door function heard(id: int, stdout: string, stderr: string) {
   recordings.set(id, r)
 }
 
-door function closed(id: int, startError: string) {
+door function closed(id: int) {
   const r = recordings.get(id)
-  if (r != null) {
-    r.ended = true
-    r.startError = startError
-    recordings.set(id, r)
+  if (r == null) { return }
+  if (r.ending == "cancel") {
+    recordings.delete(id)
+    return
   }
+  r.ended = true
+  recordings.set(id, r)
+  if (r.waiter != 0) { jobs.wake(r.waiter) }
 }
 
 door function endAsked(id: int): bool {
   const r = recordings.get(id)
-  return r == null || r.ending
+  return r == null || r.ending != "record"
 }
 
-door function askEnd(id: int, cancelled: bool): bool {
+door function askEnd(id: int, reason: "finish" | "cancel"): bool {
   const r = recordings.get(id)
-  if (r == null || r.settled) {
-    return false
+  if (r == null || r.ending != "record") { return false }
+  if (reason == "cancel" && r.ended) {
+    recordings.delete(id)
+  } else {
+    r.ending = reason
+    recordings.set(id, r)
   }
-  r.ending = true
-  r.settled = true
-  r.cancelled = cancelled
-  recordings.set(id, r)
   return true
+}
+
+door function waitForEnd(id: int): int {
+  const r = recordings.get(id)
+  if (r == null || r.ended) { return 0 }
+  const ticket = jobs.signal()
+  r.waiter = ticket
+  recordings.set(id, r)
+  return ticket
 }
 
 door function boundPassed(id: int, now: int): bool {
   const r = recordings.get(id)
-  if (r == null || r.settled || now - r.startedAt < CAPTURE_BOUND_MS) {
+  if (r == null || r.ending != "record" || now - r.startedAt < CAPTURE_BOUND_MS) {
     return false
   }
   r.autoStopped = true
@@ -232,7 +244,7 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
       seen = shell.read(child, READ_NAP)
     } catch (e: shell.TimedOut) {
     } catch (e: shell.Closed) {
-      closed(id, "")
+      closed(id)
       return 0
     }
     if (seen == null) {
@@ -243,13 +255,13 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
     heard(id, split[0], seen.stderr)
     if (split[0] != "") { sink(split[0]) }
     if (seen.code != -1) {
-      closed(id, "")
+      closed(id)
       return 0
     }
   }
   try {
     const r = look(id)
-    shell.write(child, vendored && (r == null || r.cancelled) ? "x\n" : "q\n")
+    shell.write(child, vendored && (r == null || r.ending == "cancel") ? "x\n" : "q\n")
   } catch (e: shell.Closed) {
   }
   const signal = processes.killSignalForChild("INT")
@@ -269,7 +281,7 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
     heard(id, split[0], rest.stderr)
     if (split[0] != "") { sink(split[0]) }
   }
-  closed(id, "")
+  closed(id)
   return 0
 }
 
@@ -302,7 +314,7 @@ function startCapture(env: Map<string, string>, backend: CaptureBackendResolutio
     { state: "ok", kind } => {
       const child = recorder(kind, env)
       const now = clock.now()
-      const id = opened(kind, now)
+      const id = opened(now)
       watch(id, child, kind == "vendored", sink)
       return { id, backend: kind, startedAt: now }
     }
@@ -310,23 +322,20 @@ function startCapture(env: Map<string, string>, backend: CaptureBackendResolutio
 }
 
 function settledOf(handle: CaptureHandle): bool {
-  const r = look(handle.id)
-  return r == null || r.settled
+  return endAsked(handle.id)
 }
 
 function stop(handle: CaptureHandle): CaptureResult uses files, clock fails CaptureError {
   const kind = handle.backend
-  if (!askEnd(handle.id, false)) {
-    const r = look(handle.id)
-    if (r != null && r.cancelled) {
-      fail CaptureError { kind, message: "the take was cancelled \u{2014} nothing to stop" }
-    }
+  if (!askEnd(handle.id, "finish")) {
+    fail CaptureError { kind, message: "the take was cancelled \u{2014} nothing to stop" }
   }
-  let r = look(handle.id)
-  while (r != null && !r.ended) {
-    clock.sleep(READ_NAP)
-    r = look(handle.id)
+  let ticket = waitForEnd(handle.id)
+  while (ticket != 0) {
+    clock.wait(ticket, END_GRACE_MS)
+    ticket = waitForEnd(handle.id)
   }
+  const r = look(handle.id)
   forget(handle.id)
   if (r == null) {
     fail CaptureError { kind, message: "the take was cancelled \u{2014} nothing to stop" }
@@ -346,22 +355,6 @@ function stop(handle: CaptureHandle): CaptureResult uses files, clock fails Capt
   return { durationMs: wav.durationForBytes(r.bytes, 16000, 1), silent: r.silent, autoStopped: r.autoStopped, backend: kind, streamErrors: errors }
 }
 
-function cancel(handle: CaptureHandle) uses clock {
-  if (askEnd(handle.id, true)) {
-    forgetWhenEnded(handle.id)
-  }
-}
-
-door function forgetWhenEnded(id: int) uses clock {
-  jobs.kept(spawn ending(id))
-}
-
-function ending(id: int): int uses clock {
-  let r = look(id)
-  while (r != null && !r.ended) {
-    clock.sleep(READ_NAP)
-    r = look(id)
-  }
-  forget(id)
-  return 0
+function cancel(handle: CaptureHandle) {
+  askEnd(handle.id, "cancel")
 }
