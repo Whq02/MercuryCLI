@@ -70,7 +70,11 @@ function warnedBeforeTurn() uses files, shell, screen, clock, random {
   }
   const record = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
   for (const line of [...faultNotices.untoldSettingsFaultLines(), ...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...consent.lines, ...(record == null || record == "" ? [] : missingHistory.untoldMissingHistoryLines(record))]) {
-    chat.warned(line, clock.now())
+    if (processState.getIsNonInteractiveSession()) {
+      warnAtBoot.warn(line)
+    } else {
+      chat.warned(line, clock.now())
+    }
   }
 }
 

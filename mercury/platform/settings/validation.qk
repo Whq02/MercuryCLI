@@ -305,6 +305,9 @@ function wordingOf(found: Issue, path: string): ValidationError {
       return { path, message: `Expected ${found.expected == "" ? "a different type" : found.expected}, received ${found.received}`, invalidValue: found.received }
     }
     case "unrecognized_keys":
+      if (path.startsWith("events.hooks.") && found.path.length == 4) {
+        return { path, message: `entry: ${found.message}`, unknownKeys: found.keys }
+      }
       return { path, message: `Unrecognized ${found.keys.length == 1 ? "field" : "fields"}: ${found.keys.join(", ")}`, unknownKeys: found.keys }
     case "too_small":
       return { path, message: `Value must be at least ${found.bound == "" ? "0" : found.bound}`, expected: found.bound == "" ? "0" : found.bound }
