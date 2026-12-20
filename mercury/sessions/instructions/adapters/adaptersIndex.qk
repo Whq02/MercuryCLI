@@ -1,4 +1,4 @@
-type Own = { start: string, home: string }
+type Own = { start: string, home: string, configHomes: string[] }
 
 function isFile(path: string): bool uses files {
   return discovery.kindOf(path) == "file"
@@ -12,8 +12,24 @@ function isPersonalGuide(convention: instructionContracts.InstructionConvention,
   return nativeSource.userFiles(convention).some(personal => resolvedSpelling(path) == resolvedSpelling(personal))
 }
 
+function configHomesNow(): string[] uses files, shell {
+  return envUtils.homesGuarded().map(home => resolvedSpelling(home))
+}
+
+function insideFolder(path: string, folder: string): bool uses files {
+  const sep = nativeSource.sep()
+  return path == folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`)
+}
+
+function crossesIntoConfigHome(configHomes: string[], dir: string, path: string): bool uses files {
+  const spelledPath = resolvedSpelling(path)
+  const spelledDir = resolvedSpelling(dir)
+  return configHomes.some(home => insideFolder(spelledPath, home) && !insideFolder(spelledDir, home))
+}
+
 function projectGuidesAt(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files, shell {
-  return nativeSource.projectDirFiles(convention, dir).filter(path => isFile(path) && !isPersonalGuide(convention, path))
+  const configHomes = configHomesNow()
+  return nativeSource.projectDirFiles(convention, dir).filter(path => isFile(path) && !isPersonalGuide(convention, path) && !crossesIntoConfigHome(configHomes, dir, path))
 }
 
 function hasPrimaryProjectFile(conventions: instructionContracts.InstructionConvention[], dirs: string[]): bool uses files, shell {
@@ -124,11 +140,11 @@ function folderSources(start: string): Own uses files, shell {
   const home = filesPath.homedir()
   const known = resolvedHome(home)
   if (known != null) {
-    return { start, home: known }
+    return { start, home: known, configHomes: configHomesNow() }
   }
   const resolved = fsOperations.safeResolvePath(home).resolvedPath
   keepHome(home, resolved)
-  return { start, home: resolved }
+  return { start, home: resolved, configHomes: configHomesNow() }
 }
 
 function reachOf(own: Own, convention: instructionContracts.InstructionConvention, dir: string): string uses files {
@@ -155,7 +171,8 @@ function kept(own: Own, convention: instructionContracts.InstructionConvention, 
   if (reaches == "none") {
     return []
   }
-  return reaches == "own" ? found.filter(path => paths.dirname(fsOperations.style(), path) == dir) : found
+  const projectFound = found.filter(path => !crossesIntoConfigHome(own.configHomes, dir, path))
+  return reaches == "own" ? projectFound.filter(path => paths.dirname(fsOperations.style(), path) == dir) : projectFound
 }
 
 function reads(own: Own, convention: instructionContracts.InstructionConvention, dir: string): bool uses files {
