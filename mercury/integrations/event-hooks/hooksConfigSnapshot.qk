@@ -167,10 +167,6 @@ function refreshHooksSnapshot() uses files, shell {
   captureHooksSnapshot()
 }
 
-function hooksSettingsUnreadErrors(): HookSettingsReadError[] uses files, shell {
-  return hooksSnapshot().unreadErrors
-}
-
 function hooksSettingsFaults(): string[] uses files, shell {
   return hooksSnapshot().faults
 }

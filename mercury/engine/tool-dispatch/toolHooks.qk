@@ -12,9 +12,9 @@ door function firstNotice(key: string): bool {
   return true
 }
 
-function unreadHookSettings(scope: sessionHooks.HookScope): string[] uses files, shell {
+function unreadHookSettings(scope: sessionHooks.HookScope, settings: hooksConfigSnapshot.HooksSnapshot): string[] {
   let lines: string[] = []
-  for (const unread of hooksConfigSnapshot.hooksSettingsUnreadErrors()) {
+  for (const unread of settings.unreadErrors) {
     if (firstNotice(`${scope.sessionId}\n${unread.path}`)) {
       lines.push(`hook settings at ${unread.path} could not be read (${unread.error}), so no hook runs \u{2014} fix the file to bring them back`)
     }
@@ -24,11 +24,16 @@ function unreadHookSettings(scope: sessionHooks.HookScope): string[] uses files,
 
 function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
   const scope = hookFire.scopeOf(seat)
+  const settings = hooksConfigSnapshot.hooksSnapshot()
+  for (const line of unreadHookSettings(scope, settings)) {
+    chat.told(seat, line)
+  }
   let fields: Map<string, json.Value> = new Map()
   fields.set("tool", tool)
   fields.set("input", input)
   fields.set("call_id", callId)
-  return hookFire.fireHooks("tool.before", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" })
+  const prepared = hookFire.prepareHooks("tool.before", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" }, settings)
+  return hookFire.runPrepared(prepared)
 }
 
 function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
@@ -184,9 +189,6 @@ function shown(seat: string, result: hookFire.HookFireResult) uses screen {
 function around(part: dialog.Part, input: json.Value, seat: string, mode: string, call: (given: json.Value) => dialog.Part uses files, shell, screen, network, clock, random, secrets): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
-  for (const line of unreadHookSettings(hookFire.scopeOf(seat))) {
-    chat.told(seat, line)
-  }
   const before = beforeToolHooks(part.name, part.id, input, seat, mode)
   shown(seat, before)
   const outcome = hookPermissionOutcomeOf(before, part.name)

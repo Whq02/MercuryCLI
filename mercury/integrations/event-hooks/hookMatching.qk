@@ -134,8 +134,8 @@ door function claimOnceHook(id: string, scope: sessionHooks.HookScope): bool {
   return true
 }
 
-function hooksFor(event: string, scope: sessionHooks.HookScope): hooksConfigSnapshot.LayeredHook[] uses files, shell {
-  const settings = hooksConfigSnapshot.hooksSnapshot()
+function hooksFor(event: string, scope: sessionHooks.HookScope, captured?: hooksConfigSnapshot.HooksSnapshot): hooksConfigSnapshot.LayeredHook[] uses files, shell {
+  const settings = captured ?? hooksConfigSnapshot.hooksSnapshot()
   if (settings.disabled) {
     return []
   }
