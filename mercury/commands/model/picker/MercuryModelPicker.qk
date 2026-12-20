@@ -665,6 +665,9 @@ function landed(props: Props, before: View, mut state: State, mut events: Event[
 function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed uses files, shell {
   let s = state
   s.touched = true
+  if (props.frame != null && !pressedOutside && key.name == "mouse" && key.text.startsWith(modelPickerRenderLine.FRAMED_ACTION)) {
+    return clicked(props, s, key.text.slice(modelPickerRenderLine.FRAMED_ACTION.length), slot)
+  }
   const v = derive(props, s, slot)
   let events: Event[] = []
   const k = modelPickerKeys.decoded(key, pressedOutside)

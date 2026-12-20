@@ -1,5 +1,6 @@
-const ROW_ACTION = "model row"
-const FILTER_ACTION = "model filter"
+const MODEL_ACTION = "model "
+const FRAMED_ACTION = `${popupList.ROW_ACTION}model `
+const FILTER_ACTION = `${MODEL_ACTION}filter`
 
 type LineArgs = {
   i: int,
@@ -51,8 +52,8 @@ function spareOf(a: LineArgs, cells: modelPickerGroups.PickerColumns): int {
   return max(0, cells.tail - (a.compact ? 1 : 0))
 }
 
-function action(idx: int): string {
-  return `${ROW_ACTION} ${idx}`
+function action(framed: bool, idx: int): string {
+  return `${framed ? FRAMED_ACTION : MODEL_ACTION}row ${idx}`
 }
 
 function counts(live: int, matched: int | null, total: int | null): modelPickerGroups.Counts {
@@ -88,13 +89,13 @@ function renderLine(a: LineArgs, line: modelPickerGroups.PickerLine, idx: int): 
       const name = cut < 0 ? words : words.slice(0, cut)
       const rest = cut < 0 ? "" : words.slice(cut)
       const head = lead(a, on, line.fold == "folded" ? menuFold.foldClosedLead() : menuFold.foldOpenLead()) + color.bold(name, a.tokens.info) + color.paint(rest, mercuryPalette.FAINT)
-      return InteractiveRow.InteractiveRow([wrap.clip(head, a.inner, "\u{2026}")], a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
+      return InteractiveRow.InteractiveRow([wrap.clip(head, a.inner, "\u{2026}")], a.inner, InteractiveRow.row(on, false), action(a.framed, idx), a.tokens)
     case "door":
       const door = (headingOf(a, line.group)?.doors ?? []).find(candidate => candidate.door == line.door)
       return [color.paint(wrap.clip(`  ${modelPickerGroups.doorWords(door ?? { door: line.door }, counts(line.live, line.matched, line.total), a.inner - 2)}`, a.inner, "\u{2026}"), a.tokens.textSecondary)]
     case "more":
       const more = lead(a, on, "  ") + color.paint(modelPickerGroups.moreLineWords(line.hidden, line.reach), mercuryPalette.FAINT)
-      return InteractiveRow.InteractiveRow([wrap.clip(more, a.inner, "\u{2026}")], a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
+      return InteractiveRow.InteractiveRow([wrap.clip(more, a.inner, "\u{2026}")], a.inner, InteractiveRow.row(on, false), action(a.framed, idx), a.tokens)
     case "row":
       return renderRow(a, line.row, line.key, idx, on)
   }
@@ -133,7 +134,7 @@ function renderRow(a: LineArgs, m: modelPickerChoice.ModelChoice, key: string, i
         rows.push(`${repeat(" ", left + 2).join("")}${row}`)
       }
     }
-    return InteractiveRow.InteractiveRow(rows, a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
+    return InteractiveRow.InteractiveRow(rows, a.inner, InteractiveRow.row(on, false), action(a.framed, idx), a.tokens)
   }
   const cells = m.cells
   if (cells != null) {
@@ -144,7 +145,7 @@ function renderRow(a: LineArgs, m: modelPickerChoice.ModelChoice, key: string, i
       color.paint(cell(cells.state.text, a.columns.state), cellInk(a, cells.state, dim, "secondary")) +
       color.paint(cell(m.ctx, a.columns.ctx), mercuryPalette.FAINT) +
       color.paint(glyphs.truncateToWidth(cells.tail.text, a.columns.tail), cellInk(a, cells.tail, dim, "ivory"))
-    return InteractiveRow.InteractiveRow([padded(text, 0, a.inner)], a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
+    return InteractiveRow.InteractiveRow([padded(text, 0, a.inner)], a.inner, InteractiveRow.row(on, false), action(a.framed, idx), a.tokens)
   }
   const stated = stateWordOf(a, m, key)
   const model = modelPickerGroups.isModelRow(m)
@@ -168,7 +169,7 @@ function renderRow(a: LineArgs, m: modelPickerChoice.ModelChoice, key: string, i
       rows.push(`${repeat(" ", left + modelPickerGeometry.TAG_LEAD).join("")}${color.paint(row, mercuryPalette.SAND)}`)
     }
   }
-  return InteractiveRow.InteractiveRow(rows, a.inner, InteractiveRow.row(on, gated || pending), action(idx), a.tokens)
+  return InteractiveRow.InteractiveRow(rows, a.inner, InteractiveRow.row(on, gated || pending), action(a.framed, idx), a.tokens)
 }
 
 function cellInk(a: LineArgs, own: modelPickerChoice.PickerCell, dim: bool, tone: RowCard.CardTone): int {

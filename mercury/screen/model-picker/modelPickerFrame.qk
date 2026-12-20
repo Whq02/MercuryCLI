@@ -68,7 +68,7 @@ function useFramePublish(frame: modelPickerChoice.PickerFrame, focusedLine: mode
 }
 
 function FramedPickerBody(frame: modelPickerChoice.PickerFrame, inner: int, filter: string, filterFocus: bool, accent: int, compact: bool, markersOn: bool, win: paneWindow.PaneWindow, pinned: string[], slack: int, body: string[]): string[] {
-  let rows = [menuFold.MenuFilterLine(filterFocus, truncate.truncateStartToWidth(filter, inner - 2), filterFocus ? frame.words.searching : frame.words.search, accent, mercuryPalette.FAINT, mercuryPalette.IVORY, inner, modelPickerRenderLine.FILTER_ACTION)]
+  let rows = [menuFold.MenuFilterLine(filterFocus, truncate.truncateStartToWidth(filter, inner - 2), filterFocus ? frame.words.searching : frame.words.search, accent, mercuryPalette.FAINT, mercuryPalette.IVORY, inner, `${modelPickerRenderLine.FRAMED_ACTION}filter`)]
   if (!compact) {
     rows.push("")
   }

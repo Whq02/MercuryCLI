@@ -314,28 +314,6 @@ door function pressed(geometry: settingsPopup.SettingsPopupGeometry, key: keys.K
   }
 }
 
-door function clicked(geometry: settingsPopup.SettingsPopupGeometry, action: string, now: int) uses files, shell {
-  const props = list.props
-  const state = list.picker
-  if (props == null || state == null) {
-    return
-  }
-  const slot = slotOf(geometry)
-  try {
-    const out = MercuryModelPicker.clicked(props, state, action, slot)
-    list.picker = out.state
-    for (const event of out.events) {
-      if (event.kind == "select") {
-        selected(list, event.id, now)
-      } else if (event.kind == "close") {
-        list.closing = true
-      }
-    }
-    told(list, props, out.state, slot)
-  } catch {
-  }
-}
-
 door function taken(): Taken {
   const out: Taken = { picked: list.picked, closing: list.closing }
   list.picked = null
