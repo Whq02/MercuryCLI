@@ -49,17 +49,17 @@ function fits(c: int): bool {
   return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95
 }
 
-function ask(h: int, server: int, area: int, length: int, end: int, six: int): int {
+function ask(h: int, server: int, area: int, length: int, end: int, six: int, bag: int): int {
   const fd = rt_os.datagram(h, server, PORT)
   if (fd < 0) {
     return fd
   }
-  const result = exchange(h, fd, area, length, end, six)
+  const result = exchange(h, fd, area, length, end, six, bag)
   if (load(six + 32) == 0) rt_os.netClose(fd)
   return result
 }
 
-function exchange(h: int, fd: int, area: int, length: int, end: int, six: int): int {
+function exchange(h: int, fd: int, area: int, length: int, end: int, six: int, bag: int): int {
   const seeded = rt_os.randomFill(area, 2)
   const sent = seeded < 0 ? seeded : rt_os.netSend(fd, area, length)
   if (sent != length) {
@@ -73,13 +73,18 @@ function exchange(h: int, fd: int, area: int, length: int, end: int, six: int): 
   while (fourth == STRAY || sixth == STRAY) {
     const left = rt_clock.remaining(h, end)
     const got = left <= 0 ? EXPIRED : rt_os.netRead(h, fd, area + REPLY, DATAGRAM, left)
-    if (got < 0) return fourth == STRAY ? got : fourth
+    if (got < 0) return bag != 0 || fourth == STRAY ? got : fourth
     if (got < length) continue
     if (pair(area + REPLY + length - 4) == 28 && sixth == STRAY) {
       rt_bytes.copy(other + REPLY, area + REPLY, got)
-      sixth = answer(other, length, got, six)
+      sixth = answer(other, length, got, six, bag)
     } else if (fourth == STRAY) {
-      fourth = answer(area, length, got, 0)
+      fourth = answer(area, length, got, 0, bag)
+    }
+    if (bag != 0) {
+      if (fourth < 0 && fourth != STRAY && fourth != NO_ADDRESS) { return fourth }
+      if (sixth < 0 && sixth != STRAY && sixth != NO_ADDRESS) { return sixth }
+      continue
     }
     if (fourth == NOT_FOUND) return fourth
     if (fourth >= 0 && sixth == STRAY || sixth >= 0 && fourth == STRAY) {
@@ -91,10 +96,10 @@ function exchange(h: int, fd: int, area: int, length: int, end: int, six: int): 
       return fourth
     }
   }
-  return fourth
+  return bag != 0 && sixth >= 0 ? 0 : fourth
 }
 
-function answer(area: int, length: int, size: int, six: int): int {
+function answer(area: int, length: int, size: int, six: int, bag: int): int {
   const reply = area + REPLY
   const flags = pair(reply + 2)
   if (size < length || pair(reply) != pair(area) || (flags & 0xf800) != 0x8000 || pair(reply + 4) != 1 || !alike(reply + 12, area + 12, length - 12)) {
@@ -110,13 +115,14 @@ function answer(area: int, length: int, size: int, six: int): int {
   if (code != 0) {
     return BROKEN
   }
-  return follow(area, size, length, pair(reply + 6), six)
+  return follow(area, size, length, pair(reply + 6), six, bag)
 }
 
-function follow(area: int, size: int, start: int, count: int, six: int): int {
+function follow(area: int, size: int, start: int, count: int, six: int, bag: int): int {
   const reply = area + REPLY
   const target = area + TARGET
   const owner = area + OWNER
+  let found = false
   let width = decode(reply, size, 12, target)
   let at = start
   for (let i = 0; i < count; i += 1) {
@@ -132,13 +138,17 @@ function follow(area: int, size: int, start: int, count: int, six: int): int {
     }
     if (pair(reply + fields + 2) == 1 && seen == width && rt_bytes.compare(owner, target, width) == 0) {
       const kind = pair(reply + fields)
-      if (six != 0 && kind == 28 && extent == 16) {
-        store(six, 1)
-        rt_bytes.copy(six + 8, reply + data, 16)
-        return 0
-      }
-      if (six == 0 && kind == 1 && extent == 4) {
-        return load8(reply + data) | load8(reply + data + 1) << 8 | load8(reply + data + 2) << 16 | load8(reply + data + 3) << 24
+      if (six != 0 && kind == 28 && extent == 16 || six == 0 && kind == 1 && extent == 4) {
+        if (bag != 0) {
+          rt_network.addAddress(bag, reply + data, extent)
+          found = true
+        } else if (six != 0) {
+          store(six, 1)
+          rt_bytes.copy(six + 8, reply + data, 16)
+          return 0
+        } else {
+          return load8(reply + data) | load8(reply + data + 1) << 8 | load8(reply + data + 2) << 16 | load8(reply + data + 3) << 24
+        }
       }
       if (kind == 5) {
         width = skip(reply, size, data) == data + extent ? decode(reply, size, data, target) : -1
@@ -146,7 +156,7 @@ function follow(area: int, size: int, start: int, count: int, six: int): int {
     }
     at = data + extent
   }
-  return width < 0 ? MALFORMED : NO_ADDRESS
+  return width < 0 ? MALFORMED : found ? 0 : NO_ADDRESS
 }
 
 function decode(message: int, size: int, start: int, out: int): int {
@@ -214,7 +224,7 @@ function alike(a: int, b: int, size: int): bool {
   return true
 }
 
-function lookup(h: int, host: int, end: int, six: int): int {
+function lookup(h: int, host: int, end: int, six: int, bag: int): int {
   const name = host + layout.TEXT
   const whole = load(host + layout.LENGTH)
   const size = whole > 1 && load8(name + whole - 1) == 46 ? whole - 1 : whole
@@ -228,10 +238,10 @@ function lookup(h: int, host: int, end: int, six: int): int {
     rt_bytes.copy(six + 8, spare, 16)
     return rt_heap.freed(h, spare, NO_ADDRESS)
   }
-  const listed = rt_resolv.host(h, name, name + size, six, spare)
+  const listed = rt_resolv.host(h, name, name + size, six, spare, bag)
   rt_heap.free(h, spare)
   if (listed >= 0 || load(six) != 0) {
-    return listed >= 0 ? listed : NO_ADDRESS
+    return bag != 0 ? 0 : listed >= 0 ? listed : NO_ADDRESS
   }
   if (size == 9 && (load(name) | 0x2020202020202020) == 0x736f686c61636f6c && (load8(name + 8) | 32) == 116) {
     store(six, 1)
@@ -251,8 +261,8 @@ function lookup(h: int, host: int, end: int, six: int): int {
   let last = SILENT
   for (let k = 0; k < tries && rt_clock.remaining(h, end) > 0; k += 1) {
     const stop = rt_clock.deadline(h, timeout)
-    const result = ask(h, load(settings + 8 + 8 * (k % count)), area, length, stop < end ? stop : end, six)
-    if (result >= 0 || load(six) != 0 || result == NOT_FOUND || result == NO_ADDRESS) {
+    const result = ask(h, load(settings + 8 + 8 * (k % count)), area, length, stop < end ? stop : end, six, bag)
+    if (result >= 0 || load(six) != 0 || result == NOT_FOUND || result == NO_ADDRESS || bag != 0 && load(load(bag + 8) + layout.LENGTH) > 0) {
       return result
     }
     last = result == EXPIRED ? SILENT : result

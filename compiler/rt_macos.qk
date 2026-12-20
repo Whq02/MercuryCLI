@@ -775,8 +775,8 @@ function poll(h: int, fd: int, events: int, limit: int): int {
   return ready > 0 ? 0 : ready == 0 ? -110 : ready
 }
 
-function resolve(h: int, host: int, end: int, six: int): int {
-  return rt_dns.lookup(h, host, end, six)
+function resolve(h: int, host: int, end: int, six: int, bag: int): int {
+  return rt_dns.lookup(h, host, end, six, bag)
 }
 
 function first(h: int, a: int, b: int, left: int, reading: bool): int {

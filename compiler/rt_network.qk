@@ -75,7 +75,7 @@ function start(h: int, host: int, port: int, end: int, other: int): int {
   store(other, -1)
   store(other + 8, 0)
   store(other + 40, 0)
-  const address = rt_os.resolve(h, host, end, other + 8)
+  const address = rt_os.resolve(h, host, end, other + 8, 0)
   if (rt_clock.remaining(h, end) <= 0) return -110
   const first = address < 0 ? address : rt_os.stream(h, address, port, 0)
   if (load(other + 8) == 0) return first
@@ -126,7 +126,7 @@ function choose(h: int, fd: int, pair: int, port: int, end: int, limit: int): in
       }
     } else {
       const got = rt_os.netRead(h, dns, area + rt_dns.REPLY, rt_dns.DATAGRAM, rt_clock.remaining(h, end))
-      const address = got < 0 ? got : rt_dns.answer(area, length, got, six)
+      const address = got < 0 ? got : rt_dns.answer(area, length, got, six, 0)
       if (got >= 0 && address == rt_dns.STRAY) continue
       rt_os.netClose(dns)
       const next = address < 0 ? address : rt_os.stream(h, address, port, six)
@@ -461,19 +461,70 @@ function who(packed: string): Peer {
   return { pid: rt_fileops.word(packed, 0), uid: rt_fileops.word(packed, 8), port: rt_fileops.word(packed, 16), address: host(packed, rt_fileops.word(packed, 24)) }
 }
 
+function addAddress(bag: int, data: int, size: int) {
+  const h = load(bag)
+  const piece = rt_text.make(h, 17)
+  store8(piece + layout.TEXT, size)
+  rt_bytes.copy(piece + layout.TEXT + 1, data, size)
+  store(bag + 8, rt_text.append(h, load(bag + 8), piece))
+  rt_share.lose(h, piece)
+}
+
+function addresses(h: int, name: int): int {
+  const length = load(name + layout.LENGTH)
+  if (length == 0 || rt_bytes.strlen(name + layout.TEXT) != length) { return -22 }
+  const bag = rt_heap.alloc(h, 16)
+  store(bag, h)
+  store(bag + 8, rt_text.make(h, 0))
+  const area = rt_heap.alloc(h, 56)
+  const at = name + layout.TEXT
+  if (quad(at, at + length, area)) {
+    addAddress(bag, area, 4)
+  } else if (sixteen(at, at + length, area)) {
+    addAddress(bag, area, 16)
+  } else {
+    const found = rt_os.resolve(h, name, rt_clock.deadline(h, 10000), area, bag)
+    if (found < 0) {
+      rt_share.lose(h, load(bag + 8))
+      rt_heap.free(h, area)
+      return rt_heap.freed(h, bag, found)
+    }
+    if (load(load(bag + 8) + layout.LENGTH) == 0) {
+      store(area + 40, found)
+      addAddress(bag, area + 40, 4)
+      if (load(area) != 0) { addAddress(bag, area + 8, 16) }
+    }
+  }
+  rt_heap.free(h, area)
+  return rt_heap.freed(h, bag, load(bag + 8))
+}
+
+function resolved(packed: string): string[] {
+  let names: string[] = []
+  for (let at = 0; at + 17 <= packed.length; at += 17) {
+    const addressText = hostAt(packed, at + 1, packed.charCodeAt(at))
+    if (addressText != "" && names.indexOf(addressText) < 0) { names.push(addressText) }
+  }
+  return names
+}
+
 function host(packed: string, size: int): string {
+  return hostAt(packed, 32, size)
+}
+
+function hostAt(packed: string, at: int, size: int): string {
   if (size == 4) {
-    return dotted(packed, 32)
+    return dotted(packed, at)
   }
   if (size != 16) {
     return ""
   }
   let groups: int[] = []
   for (let i = 0; i < 16; i += 2) {
-    groups.push(packed.charCodeAt(32 + i) << 8 | packed.charCodeAt(33 + i))
+    groups.push(packed.charCodeAt(at + i) << 8 | packed.charCodeAt(at + 1 + i))
   }
   if (groups[0] == 0 && groups[1] == 0 && groups[2] == 0 && groups[3] == 0 && groups[4] == 0 && groups[5] == 0xffff) {
-    return "::ffff:" + dotted(packed, 44)
+    return "::ffff:" + dotted(packed, at + 12)
   }
   let best = -1
   let most = 1

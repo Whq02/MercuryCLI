@@ -56,6 +56,8 @@ function done(h: int, operation: int, a: int, b: int): int {
       return rt_stream.line(h, 2, a)
     case 6:
       return rt_random.bytes(h, a)
+    case 105:
+      return rt_network.addresses(h, a)
     case 7:
       return rt_network.open(h, a, load(b), load(b + 8))
     case 8:

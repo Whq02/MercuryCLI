@@ -80,6 +80,7 @@ function doors(): string[] {
     "4 screen.print(shown): void quiet",
     "5 screen.error(shown): void quiet",
     "6 random.bytes(int): int[] word quiet",
+    "105 network.resolve(string): string[] raise rt_netfail.resolving then rt_network.resolved quiet",
     "7 network.open(string, int, int): int raise rt_netfail.opening last pair scalar issues",
     "8 network.send(int, int[]): int raise rt_netfail.sending ask rt_door.sending word scalar link",
     "8 network.send.timed(int, int[], int): int raise rt_netfail.reading last ask rt_door.sending word scalar link",
