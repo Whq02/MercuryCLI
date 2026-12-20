@@ -277,6 +277,8 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   runnerMethods.bindRunnerMethods(p)
   structuredIO.open(p)
   const status = turnDriver.drive(p)
+  const record = runnerPorts.state().record
+  lineage.close(status, record == "" ? "" : transcriptReader.past(record).title, clock.now())
   engineSession.endAll()
   dapActor.reap()
   lspActor.reap()
