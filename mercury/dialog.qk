@@ -133,6 +133,7 @@ type Request = {
   toolSteps?: ToolStep[],
   toolRosterKey?: string,
   toolChoice?: string,
+  toolChoiceNone?: bool,
   pdfSupported?: bool,
   toolChoiceWire?: string,
   enablePromptCaching?: bool,
