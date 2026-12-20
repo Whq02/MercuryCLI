@@ -22,7 +22,7 @@ function textCarriesReminder(text: string): bool {
 }
 
 function contextCarriesReminder(history: dialog.Turn[]): bool {
-  for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
+  for (const turn of checkpointRewind.projectRewoundWindows(systemMessages.getMessagesAfterFoldBoundary(history))) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == "file") {
         const content = wirecore.at(part.fields ?? null, "content")

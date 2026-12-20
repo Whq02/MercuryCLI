@@ -323,8 +323,9 @@ function isReferenceResult(said: string): bool {
 }
 
 function earlierResultStillWhole(history: dialog.Turn[], toolUseID: string, digest: string): bool {
-  for (let at = history.length - 1; at >= 0; at -= 1) {
-    for (const part of history[at].parts) {
+  const seen = checkpointRewind.projectRewoundWindows(history)
+  for (let at = seen.length - 1; at >= 0; at -= 1) {
+    for (const part of seen[at].parts) {
       if (part.kind == "result" && part.id == toolUseID) {
         return !part.failed && requestGauge.sha(json.stringify(part.text)) == digest
       }
