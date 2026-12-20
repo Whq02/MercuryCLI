@@ -1,6 +1,8 @@
 type Usage = { resident: int, footprint: int, peak: int, started: int }
 
 const CLOSED = -9
+const EXIT_TAG = 2
+const BORROWS = 40
 const EXPIRED = -110
 const FULL = -11
 const LIVE = -1
@@ -78,11 +80,36 @@ function write(h: int, id: int, text: int): int {
   return done
 }
 
+function ended(native: int): bool {
+  return native < 0 && (-native & 7) == EXIT_TAG
+}
+
+function again(h: int, id: int, late: bool): int {
+  const native = rt_handles.held(h, id)
+  return !ended(native) ? CLOSED : late ? EXPIRED : blank(h, -native >> 11)
+}
+
+function borrow(child: int): int {
+  store(child + BORROWS, load(child + BORROWS) + 1)
+  return child
+}
+
+function settled(h: int, id: int, child: int, result: int): int {
+  const code = load(child + 24)
+  if ((code != LIVE || load(child + 32) != 0) && rt_handles.held(h, id) == -child) {
+    const status = code == LIVE ? CLOSED : -(code << 11 | (rt_os.died(load(child)) & 255) << 3 | EXIT_TAG)
+    rt_handles.replace(h, id, status)
+    release(h, child, 0)
+  }
+  return release(h, child, result)
+}
+
 function read(h: int, id: int, limit: int): int {
   const child = held(h, id)
-  if (child < 0) {
-    return child
-  }
+  return child < 0 ? again(h, id, limit < 0) : settled(h, id, child, readChild(h, borrow(child), limit))
+}
+
+function readChild(h: int, child: int, limit: int): int {
   if (limit < 0) {
     return EXPIRED
   }
@@ -106,19 +133,26 @@ function read(h: int, id: int, limit: int): int {
 
 function wait(h: int, id: int, limit: int): int {
   const child = held(h, id)
-  return child < 0 ? child : gather(h, child, limit)
+  return child < 0 ? again(h, id, limit < 1) : settled(h, id, child, gather(h, borrow(child), limit))
 }
 
 function stop(h: int, id: int): int {
   const child = held(h, id)
   if (child >= 0) {
-    rt_os.finish(h, load(child), load(child + 48) != 0)
-    store(child + 32, 1)
+    rt_handles.replace(h, id, CLOSED)
+    end(h, child)
+  } else if (ended(rt_handles.held(h, id))) {
+    rt_handles.replace(h, id, CLOSED)
   }
   return 0
 }
 
 function release(h: int, child: int, result: int): int {
+  const extra = load(child + BORROWS)
+  if (extra > 0) {
+    store(child + BORROWS, extra - 1)
+    return result
+  }
   rt_share.lose(h, load(child + 8))
   rt_share.lose(h, load(child + 16))
   rt_heap.free(h, load(child))
@@ -458,7 +492,8 @@ function resize(h: int, id: int, cols: int, rows: int): int {
 
 function died(h: int, id: int): int {
   const child = held(h, id)
-  const number = child < 0 ? 0 : rt_os.died(load(child))
+  const native = rt_handles.held(h, id)
+  const number = child >= 0 ? rt_os.died(load(child)) : ended(native) ? (-native >> 3) & 255 : 0
   if (number == 0) {
     return 0
   }

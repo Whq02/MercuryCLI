@@ -44,9 +44,14 @@ function release(h: int, id: int): int {
   const index = id - rt_job.inside(h)
   const native = find(h, index)
   if (native >= 0) {
-    store(load(load(rt_job.handles(h)) + layout.DATA) + index * 8 - 8, CLOSED)
+    replace(h, id, CLOSED)
   }
   return native
+}
+
+function replace(h: int, id: int, native: int) {
+  const index = id - rt_job.inside(h)
+  store(load(load(rt_job.handles(h)) + layout.DATA) + index * 8 - 8, native)
 }
 
 function count(h: int): int {
@@ -60,7 +65,9 @@ function closeFrom(h: int, first: int): int {
     const data = load(table + layout.DATA)
     for (let i = first; i < load(table + layout.LENGTH); i += 1) {
       const native = load(data + i * 8)
-      if (native >= 0 || (native & 7) == 0) {
+      if (rt_heldprocess.ended(native)) {
+        store(data + i * 8, CLOSED)
+      } else if (native >= 0 || (native & 7) == 0) {
         store(data + i * 8, CLOSED)
         if (native >= rt_fileops.WATCHER && native < rt_network.LISTENER) {
           rt_os.watchClose(h, native - rt_fileops.WATCHER)
@@ -76,14 +83,19 @@ function closeFrom(h: int, first: int): int {
 }
 
 function park(h: int, id: int): int {
-  const child = rt_heldprocess.held(h, id)
-  if (child < 0 || rt_os.randomFill(child + 40, 8) != 0) {
+  const native = held(h, id)
+  if (!rt_heldprocess.ended(native) && rt_heldprocess.held(h, id) < 0) {
     return CLOSED
   }
-  const token = (load(child + 40) & 0x3fffffffffffffff) | 0x4000000000000000
-  store(child + 40, token)
-  store(load(load(rt_job.handles(h)) + layout.DATA) + (id - rt_job.inside(h)) * 8 - 8, CLOSED)
-  add(h, h + layout.KEPT, -child)
+  const saved = rt_heap.alloc(h, 16)
+  if (rt_os.randomFill(saved, 8) != 0) {
+    return rt_heap.freed(h, saved, CLOSED)
+  }
+  const token = (load(saved) & 0x3fffffffffffffff) | 0x4000000000000000
+  store(saved, token)
+  store(saved + 8, native)
+  replace(h, id, CLOSED)
+  add(h, h + layout.KEPT, -saved)
   return token
 }
 
@@ -93,13 +105,13 @@ function resume(h: int, token: int): int {
     const data = load(table + layout.DATA)
     for (let i = load(table + layout.LENGTH) - 1; i >= 0; i -= 1) {
       const native = load(data + i * 8)
-      if (native < 0 && (native & 7) == 0 && load(40 - native) == token) {
+      if (native < 0 && (native & 7) == 0 && load(-native) == token) {
         if (i + 1 == load(table + layout.LENGTH)) {
           rt_list.pop(h, table, 0)
         } else {
           store(data + i * 8, CLOSED)
         }
-        return open(h, native)
+        return open(h, rt_heap.freed(h, -native, load(8 - native)))
       }
     }
   }
