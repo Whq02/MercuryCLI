@@ -61,7 +61,21 @@ function resumeConcourseWorker(runnerId: string): ConcoursePauseOutcome uses fil
   return out
 }
 
-function settleConcourseWorker(runnerId: string): bool uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+function reapSettledWorktree(rec: concourseRecord.ConcourseWorkerRecordV1) uses files, shell, clock, random, screen fails storeLock.LockBusy {
+  const path = rec.worktreePath
+  if (path == null) return
+  const result = concourseWorktrees.reapWorkerWorktree(rec.workspaceId, rec.runnerId, rec.branchName, path)
+  if (result.outcome != "retained") return
+  const filesHeld = result.files
+  const ahead = result.committedAhead ?? 0
+  const branch = rec.branchName
+  const extra = filesHeld.length == 0 ? "" : ` + ${filesHeld.length} uncommitted file(s)`
+  const detail = ahead > 0 ? `fork retained at settle \u{2014} ${ahead} commit(s) ahead on ${branch ?? "its branch"}${extra}` : `worktree retained at settle \u{2014} authored work present (${filesHeld.length} file(s)) at ${path}`
+  const holder: collisions.Holder = { workerId: rec.runnerId, sessionId: rec.sessionId, isolation: rec.isolation }
+  collisions.recordCollisionEvidence({ schema: 1, kind: "authored-work-retained", workspaceId: rec.workspaceId, holders: [holder], observedAt: clock.now(), detail, files: filesHeld.slice(0, 20), branchName: branch })
+}
+
+function settleConcourseWorker(runnerId: string): bool uses files, shell, clock, random, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
   let settledRec: concourseRecord.ConcourseWorkerRecordV1 | null = null
   const now = clock.now()
   concourseStore.updateConcourseWorkers(held => {
@@ -86,9 +100,7 @@ function settleConcourseWorker(runnerId: string): bool uses files, shell, clock,
       screen.error(`[daemon] ${runnerId}: the settle close receipts of session ${rec.sessionId} were not written: ${e.path} could not be written`)
     }
   }
-  if (rec.worktreePath != null) {
-    screen.error(`[daemon] ${runnerId}: its worktree ${rec.worktreePath} is kept: ${cli.notBuilt("reaping a settled session's worktree", "daemon/concourse-workers/concourseWorktrees")}`)
-  }
+  reapSettledWorktree(rec)
   seatProjections.retireSeatProjections(rec.sessionId)
   scratchpad.sweepScratchpadDir(filesystem.scratchpadDirFor(rec.worktreePath ?? rec.workspaceId, rec.sessionId))
   return true

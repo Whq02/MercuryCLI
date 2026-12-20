@@ -59,7 +59,7 @@ function safeSessionDir(transcriptPath: string, sessionId: string): string | nul
   return paths.join(style, paths.dirname(style, transcriptPath), sessionId)
 }
 
-function settleParkedRecordsOf(sessionId: string) uses files, shell, clock, screen {
+function settleParkedRecordsOf(sessionId: string) uses files, shell, clock, random, screen {
   for (const rec of concourseStore.readSessionWorkers().values()) {
     if (rec.sessionId == sessionId && rec.parkedAt != null && rec.endedAt == null) {
       settle.settleConcourseWorker(rec.runnerId) catch { }
