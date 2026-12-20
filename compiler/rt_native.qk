@@ -290,7 +290,7 @@ function expandQ8(h: int, source: int, output: int, count: int, entry: int): int
 
 function gemvQ5(h: int, x: int, weights: int, out: int, rows: int, width: int, entry: int): int {
   if (width <= 0 || width % 32 != 0) { return 0 }
-  return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, entry)
+  return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, 4, entry)
 }
 
 const ROW_NORM = 1
@@ -402,7 +402,7 @@ function gemvBatch(h: int, x: int, weights: int, out: int, cols: int, depth: int
   return rt_heap.freed(h, group, 0)
 }
 
-function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int, entry: int): int {
+function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int, elementBytes: int, entry: int): int {
   if (rows <= 0 || cols <= 0 || depth < 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
   const columns = rows < 4 && transposed != 0
@@ -422,7 +422,7 @@ function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: i
     const end = i + 1 == count ? span : (i + 1) * tiles / count * tile
     const row = columns ? 0 : base
     const col = columns ? base : 0
-    matrixInputs(data, a + row * left * 4, b + col * right * 4, out + (row * stride + col) * 4, columns ? rows : end - base, columns ? end - base : cols, depth, left, right, stride, transposed, scale)
+    matrixInputs(data, a + row * left * elementBytes, b + col * right * elementBytes, out + (row * stride + col) * elementBytes, columns ? rows : end - base, columns ? end - base : cols, depth, left, right, stride, transposed, scale)
     const worker = i + 1 == count ? 0 : rt_os.matrixStart(h, group, entry, data)
     store(data + 96, worker)
     if (worker == 0) { direct(h, entry, data, 0, 0) }

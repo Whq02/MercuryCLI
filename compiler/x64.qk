@@ -137,7 +137,7 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
     assembly.enter(a, f.name, 0)
     if (target.system == "linux" && (f.name == "rt_vector.norm" || f.name == "rt_vector.gelu" || f.name == "rt_vector.softmax")) {
       x64avx.rows(a, vector.arity(f.name))
-    } else if (f.name == "rt_vector.gemm") {
+    } else if (f.name == "rt_vector.gemm" || f.name == "rt_vector.gemm64") {
       if (target.system == "windows") {
         for (const step of [
           0x10000a8ec8148, 0x10f2434110f00, 0x10f4410247c11, 0x10f4420244411, 0x10f4430244c11, 0x10f4440245411, 0x10f4450245c11, 0x10f4460246411,
