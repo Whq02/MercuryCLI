@@ -1,5 +1,4 @@
 const ECONOMY_DEFERRED = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch"]
-const MESSAGE_DEFERRED = ["Edit", "Write", "Grep", "Glob", "Eval"]
 const LOCAL_CORE = ["Bash", "PowerShell", "Read", "Edit", "Write", "Glob", "Grep", "ToolSearch", "StructuredOutput"]
 const ANNOUNCED_WITH_PURPOSE = ["Crewmate", "Skill", "Test", "LspRead", "AstSearch", "Eval", "ChangeSet"]
 const ANNOUNCEMENT_LINE_HINT_LIMIT = 100
@@ -32,7 +31,7 @@ function onCloudRoute(model: string): bool {
 }
 
 function loadsInFullFor(t: tool.Tool, model: string): bool {
-  return t.loadInFullOnCloud == true && onCloudRoute(model)
+  return t.loadInFullOnCloud == true && onCloudRoute(model) && (t.name != CrewBoardTool.TOOL.name || boardStore.hasCrew())
 }
 
 function defersOnCloudFor(t: tool.Tool, model: string): bool {
@@ -59,12 +58,6 @@ function deferredAtStart(t: tool.Tool, model: string, form: string): bool uses s
   }
   if (form == "openai-native") {
     return !responseGroups.eager(t.name) && t.alwaysLoad != true
-  }
-  if (form == "block") {
-    if (MESSAGE_DEFERRED.includes(t.name)) return t.alwaysLoad != true
-    if (t.name == CrewBoardTool.TOOL.name || t.name == ChangeSetTool.TOOL.name) {
-      return isDeferredTool(t) && !crewBoardInUse(t.name)
-    }
   }
   return (isDeferredTool(t) && !loadsInFullFor(t, model)) || defersOnCloudFor(t, model) || defersOnLocalFor(t, model)
 }

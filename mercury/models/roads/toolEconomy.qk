@@ -328,8 +328,8 @@ function planRoster(request: dialog.Request, asked: string, decides: bool): Tool
       }
     }
   }
-  if (!inline && enabled && (wire.form == "openai-native" || wire.form == "block")) {
-    deferredNames = deferredNames.filter(name => !toolSearchPrompt.crewBoardInUse(name))
+  if (!inline && enabled) {
+    deferredNames = deferredNames.filter(name => !(toolSearchPrompt.crewBoardInUse(name) && tools.some(t => t.name == name && t.deferred != true)))
   }
   if (latched == null && enabled && deferredNames.length == 0 && !lateOnly) {
     enabled = false
