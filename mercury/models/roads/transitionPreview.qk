@@ -84,7 +84,7 @@ function buildTransitionPlan(messages: dialog.Turn[], from: string | null, to: s
     if (m.role == "assistant") {
       let thinkingBlocks = 0
       for (const part of m.parts) {
-        if (part.kind == "thinking" && (targetRoute != "anthropic" || !part.binding.startsWith("anthropic/anthropic/"))) {
+        if (part.kind == "thinking" && (targetRoute != "anthropic" || thinkingBinding.unsigned(part))) {
           thinkingBlocks += 1
         }
       }
