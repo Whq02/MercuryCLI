@@ -365,7 +365,7 @@ function searched(c: useComposerState.Composer, key: keys.Key, bound: string, fa
       }
       return submitted({ ...done.composer, pastedContents: entry.pastedContents, input: { ...done.composer.input, text: entry.display, at: entry.display.length, goal: -1 } }, facts.now)
   }
-  return edited(useHistorySearch.typed(c, key, composerFrame.textColumnsOf(rows, columns, composerFrame.compactBudgetOf(facts, rows, columns)), BaseTextInput.look("", "", 1, 0)))
+  return edited(useHistorySearch.typed(c, key, composerFrame.textColumnsOf(columns, composerFrame.compactBudgetOf(facts, rows, columns)), BaseTextInput.look("", "", 1, 0)))
 }
 
 function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts: useComposerState.Facts, columns: int, rows: int): Pressed uses files, shell {
@@ -428,7 +428,7 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
     }
     return edited(useComposerAttachments.handleTextPaste({ ...c, typeahead: useTypeahead.start() }, key.text, rows))
   }
-  const width = composerFrame.textColumnsOf(rows, columns, composerFrame.compactBudgetOf(facts, rows, columns))
+  const width = composerFrame.textColumnsOf(columns, composerFrame.compactBudgetOf(facts, rows, columns))
   const typed = key.name == "text" && !key.ctrl && !key.alt
   const ranged = composerSelection.key(c, key)
   if (ranged.done) {
