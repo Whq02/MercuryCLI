@@ -1,4 +1,4 @@
-function send(fd: int, ptr: int, size: int): int {
+function send(fd: handle, ptr: block, size: int): int {
   let done = 0
   while (done < size) {
     const wrote = rt_os.write(fd, ptr + done, size - done)
@@ -10,7 +10,7 @@ function send(fd: int, ptr: int, size: int): int {
   return 0
 }
 
-function line(h: int, fd: int, text: int): int {
+function line(h: int, fd: handle, text: text): int {
   let sent = send(fd, text + layout.TEXT, load(text + layout.LENGTH))
   if (sent == 0) {
     sent = send(fd, literal("\n") + layout.TEXT, 1)
@@ -18,6 +18,6 @@ function line(h: int, fd: int, text: int): int {
   return written(fd, sent)
 }
 
-function written(fd: int, sent: int): int {
+function written(fd: handle, sent: int): int {
   return sent != 0 && fd == 1 ? rt_fail.unwritten() : 0
 }

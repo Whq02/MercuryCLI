@@ -1,11 +1,11 @@
-function make(h: int, stringKeys: int, heap: int): int {
+function make(h: int, stringKeys: int, heap: int): map {
   const ptr = rt_heap.alloc(h, layout.HOLES + 8)
   store(ptr + layout.SHAPE, h + (heap == 1 ? layout.MAP_REFS_SHAPE : layout.MAP_INTS_SHAPE))
   store(ptr + layout.STRING_KEYS, stringKeys)
   return ptr
 }
 
-function cached(h: int, ptr: int, key: int, value: int, limit: int): int {
+function cached(h: int, ptr: map, key: int, value: int, limit: int): int {
   if (load(ptr + layout.LENGTH) >= limit && load(rt_hash.find(ptr, key, 0)) == 0) {
     const first = load(load(settle(ptr) + layout.DATA))
     erase(h, ptr, first)
@@ -13,7 +13,7 @@ function cached(h: int, ptr: int, key: int, value: int, limit: int): int {
   return set(h, ptr, key, value)
 }
 
-function set(h: int, ptr: int, key: int, value: int): int {
+function set(h: int, ptr: map, key: int, value: int): int {
   let used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
   if (used == load(ptr + layout.CAPACITY) && load(rt_hash.find(ptr, key, 0)) == 0) {
     settle(ptr)
@@ -41,7 +41,7 @@ function set(h: int, ptr: int, key: int, value: int): int {
   return 0
 }
 
-function erase(h: int, ptr: int, key: int): int {
+function erase(h: int, ptr: map, key: int): int {
   const found = rt_hash.drop(ptr, key)
   if (found < 0) {
     return 0
@@ -65,7 +65,7 @@ function erase(h: int, ptr: int, key: int): int {
   return 1
 }
 
-function settle(ptr: int): int {
+function settle(ptr: map): int {
   const holes = load(ptr + layout.HOLES)
   if (holes == 0) {
     return ptr
@@ -88,7 +88,7 @@ function settle(ptr: int): int {
   return compact(rt_heap.lent(copy))
 }
 
-function compact(ptr: int): int {
+function compact(ptr: map): int {
   const used = load(ptr + layout.LENGTH) + load(ptr + layout.HOLES)
   const keys = load(ptr + layout.DATA)
   const values = load(ptr + layout.VALUES)
@@ -110,7 +110,7 @@ function compact(ptr: int): int {
   return ptr
 }
 
-function copy(h: int, source: int): int {
+function copy(h: int, source: map): map {
   const ptr = settle(source)
   const count = load(ptr + layout.LENGTH)
   if (load(ptr + layout.STRING_KEYS) != 0) {

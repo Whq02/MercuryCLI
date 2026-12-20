@@ -1,4 +1,4 @@
-function make(h: int, heap: int, capacity: int): int {
+function make(h: int, heap: int, capacity: int): list {
   const ptr = rt_heap.alloc(h, layout.ITEMS + capacity * 8)
   store(ptr + layout.SHAPE, heap != 0 ? h + layout.REFS_SHAPE : h + layout.INTS_SHAPE)
   store(ptr + layout.CAPACITY, capacity)
@@ -6,7 +6,7 @@ function make(h: int, heap: int, capacity: int): int {
   return ptr
 }
 
-function spread(h: int, ptr: int, from: int): int {
+function spread(h: int, ptr: list, from: list): int {
   const count = load(from + layout.LENGTH)
   if (count > 1) {
     const old = load(ptr + layout.CAPACITY)
@@ -17,18 +17,18 @@ function spread(h: int, ptr: int, from: int): int {
   return extend(h, ptr, from)
 }
 
-function get(ptr: int, index: int): int {
+function get(ptr: list, index: int): int {
   return load(spot(ptr, index))
 }
 
-function spot(ptr: int, index: int): int {
+function spot(ptr: list, index: int): slot {
   if (index < 0 || index >= load(ptr + layout.LENGTH)) {
     return rt_fail.bounds(index, load(ptr + layout.LENGTH))
   }
   return load(ptr + layout.DATA) + index * 8
 }
 
-function set(ptr: int, index: int, value: int): int {
+function set(ptr: list, index: int, value: int): int {
   const at = spot(ptr, index)
   const old = load(at)
   store(at, value)
@@ -38,11 +38,11 @@ function set(ptr: int, index: int, value: int): int {
   return 0
 }
 
-function push(h: int, ptr: int, value: int): int {
+function push(h: int, ptr: list, value: int): int {
   return add(ptr, value, h)
 }
 
-function add(ptr: int, value: int, h: int): int {
+function add(ptr: list, value: int, h: int): int {
   const length = load(ptr + layout.LENGTH)
   if (length == load(ptr + layout.CAPACITY)) {
     const capacity = length * 2 + 8
@@ -54,7 +54,7 @@ function add(ptr: int, value: int, h: int): int {
   return 0
 }
 
-function kept(ptr: int, value: int, h: int, limit: int): int {
+function kept(ptr: list, value: int, h: int, limit: int): int {
   const length = load(ptr + layout.LENGTH)
   if (length == limit) {
     const data = load(ptr + layout.DATA)
@@ -66,7 +66,7 @@ function kept(ptr: int, value: int, h: int, limit: int): int {
   return add(ptr, value, h)
 }
 
-function keptAll(h: int, ptr: int, from: int, limit: int): int {
+function keptAll(h: int, ptr: list, from: int, limit: int): int {
   const count = load(from + layout.LENGTH)
   const take = count > limit ? limit : count
   const length = load(ptr + layout.LENGTH)
@@ -90,7 +90,7 @@ function keptAll(h: int, ptr: int, from: int, limit: int): int {
   return 0
 }
 
-function pop(h: int, ptr: int, scalar: int): int {
+function pop(h: int, ptr: list, scalar: int): int {
   const length = load(ptr + layout.LENGTH)
   if (length == 0) {
     return 0
@@ -103,7 +103,7 @@ function pop(h: int, ptr: int, scalar: int): int {
   return value
 }
 
-function copy(h: int, ptr: int): int {
+function copy(h: int, ptr: list): list {
   const length = load(ptr + layout.LENGTH)
   const capacity = load(ptr + layout.CAPACITY)
   const out = make(h, refs(ptr), capacity > 0 ? capacity : 8)
@@ -112,7 +112,7 @@ function copy(h: int, ptr: int): int {
   return out
 }
 
-function fill(ptr: int, at: int, from: int, count: int): int {
+function fill(ptr: list, at: block, from: block, count: int): int {
   rt_bytes.copy(at, from, count * 8)
   if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
     for (let i = 0; i < count; i += 1) {
@@ -122,11 +122,11 @@ function fill(ptr: int, at: int, from: int, count: int): int {
   return 0
 }
 
-function refs(ptr: int): int {
+function refs(ptr: list): int {
   return load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 1 : 0
 }
 
-function extend(h: int, ptr: int, from: int): int {
+function extend(h: int, ptr: list, from: list): int {
   const length = load(ptr + layout.LENGTH)
   const count = load(from + layout.LENGTH)
   const at = room(h, ptr, length + count) + length * 8
@@ -135,7 +135,7 @@ function extend(h: int, ptr: int, from: int): int {
   return 0
 }
 
-function codes(h: int, ptr: int, text: int): int {
+function codes(h: int, ptr: list, text: text): int {
   const length = load(ptr + layout.LENGTH)
   const count = load(text + layout.LENGTH)
   const at = room(h, ptr, length + count) + length * 8
@@ -144,7 +144,7 @@ function codes(h: int, ptr: int, text: int): int {
   return 0
 }
 
-function room(h: int, ptr: int, need: int): int {
+function room(h: int, ptr: list, need: int): block {
   const capacity = load(ptr + layout.CAPACITY)
   if (need > capacity) {
     const doubled = capacity * 2 + 8
@@ -155,7 +155,7 @@ function room(h: int, ptr: int, need: int): int {
   return load(ptr + layout.DATA)
 }
 
-function find(ptr: int, value: int, from: int, text: int): int {
+function find(ptr: list, value: int, from: int, text: int): int {
   const length = load(ptr + layout.LENGTH)
   const data = load(ptr + layout.DATA)
   let i = from

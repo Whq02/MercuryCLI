@@ -1,17 +1,17 @@
-function make(h: int, size: int): int {
+function make(h: int, size: int): text {
   const out = rt_heap.alloc(h, layout.TEXT + size + 1)
   store(out + layout.SHAPE, h + layout.STRING_SHAPE)
   store(out + layout.LENGTH, size)
   return out
 }
 
-function from(h: int, ptr: int, size: int): int {
+function from(h: int, ptr: block, size: int): text {
   const out = make(h, size)
   rt_bytes.copy(out + layout.TEXT, ptr, size)
   return out
 }
 
-function join(h: int, left: int, right: int): int {
+function join(h: int, left: text, right: text): text {
   const a = load(left + layout.LENGTH)
   const b = load(right + layout.LENGTH)
   if (a == 0) {
@@ -26,20 +26,20 @@ function join(h: int, left: int, right: int): int {
   return out
 }
 
-function joined(h: int, left: int, right: int): int {
+function joined(h: int, left: text, right: text): text {
   const out = join(h, left, right)
   rt_share.lose(h, left)
   rt_share.lose(h, right)
   return out
 }
 
-function appended(h: int, text: int, piece: int): int {
+function appended(h: int, text: text, piece: text): text {
   const out = append(h, text, piece)
   rt_share.lose(h, piece)
   return out
 }
 
-function append(h: int, text: int, piece: int): int {
+function append(h: int, text: text, piece: text): text {
   const size = load(text + layout.LENGTH)
   const more = load(piece + layout.LENGTH)
   if (more == 0) {
@@ -65,7 +65,7 @@ function append(h: int, text: int, piece: int): int {
   return out
 }
 
-function compare(left: int, right: int): int {
+function compare(left: text, right: text): int {
   if (left == right) {
     return 0
   }
@@ -79,7 +79,7 @@ function compare(left: int, right: int): int {
   return order != 0 ? order : a - b
 }
 
-function alike(left: int, right: int): int {
+function alike(left: text, right: text): int {
   if (left == right) {
     return 1
   }
@@ -98,7 +98,7 @@ function alike(left: int, right: int): int {
   return i == end || ((load(left + i) ^ load(right + i)) & ((1 << ((end - i) * 8)) - 1)) == 0 ? 1 : 0
 }
 
-function same(text: int, length: int, word: int): int {
+function same(text: text, length: int, word: int): int {
   if (load(text + layout.LENGTH) != length) {
     return 0
   }
@@ -106,7 +106,7 @@ function same(text: int, length: int, word: int): int {
   return (length == 8 ? first : first & ((1 << (length * 8)) - 1)) == word ? 1 : 0
 }
 
-function differ(left: int, right: int): int {
+function differ(left: text, right: text): int {
   return left == 0 || right == 0 ? left - right : compare(left, right)
 }
 
@@ -118,7 +118,7 @@ function clip(index: int, size: int): int {
   return at < size ? at : size
 }
 
-function slice(h: int, text: int, start: int, end: int): int {
+function slice(h: int, text: text, start: int, end: int): text {
   const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
@@ -126,7 +126,7 @@ function slice(h: int, text: int, start: int, end: int): int {
   return b <= a ? literal("") : from(h, text + layout.TEXT + a, b - a)
 }
 
-function codes(h: int, list: int, start: int, end: int): int {
+function codes(h: int, list: list, start: int, end: int): text {
   const size = load(list + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
@@ -144,7 +144,7 @@ function codes(h: int, list: int, start: int, end: int): int {
   return out
 }
 
-function bytes(h: int, text: int, start: int, end: int): int {
+function bytes(h: int, text: text, start: int, end: int): list {
   const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
@@ -155,7 +155,7 @@ function bytes(h: int, text: int, start: int, end: int): int {
   return out
 }
 
-function replaceCodes(list: int, text: int, count: int): int {
+function replaceCodes(list: list, text: text, count: int): int {
   if (count <= 0) { return 1 }
   if (load(list + layout.SHARED) != 0 || count > load(list + layout.LENGTH) || count > load(text + layout.LENGTH)) {
     return 0
@@ -164,7 +164,7 @@ function replaceCodes(list: int, text: int, count: int): int {
   return 1
 }
 
-function expand(data: int, from: int, count: int) {
+function expand(data: block, from: block, count: int) {
   let i = 0
   while (i <= count - 8) {
     const dst = data + i * 8
@@ -186,7 +186,7 @@ function expand(data: int, from: int, count: int) {
   }
 }
 
-function cased(h: int, text: int, first: int): int {
+function cased(h: int, text: text, first: int): text {
   const size = load(text + layout.LENGTH)
   let out = text
   for (let i = 0; i < size; i += 1) {
@@ -202,7 +202,7 @@ function cased(h: int, text: int, first: int): int {
   return out == text ? rt_share.gain(text) : out
 }
 
-function trim(h: int, text: int, sides: int): int {
+function trim(h: int, text: text, sides: int): text {
   const base = text + layout.TEXT
   const size = load(text + layout.LENGTH)
   let end = size
@@ -220,7 +220,7 @@ function trim(h: int, text: int, sides: int): int {
   return end - start == size ? rt_share.gain(text) : from(h, base + start, end - start)
 }
 
-function blankAt(at: int, end: int): int {
+function blankAt(at: block, end: block): int {
   if (at >= end) {
     return 0
   }
@@ -234,7 +234,7 @@ function blankAt(at: int, end: int): int {
   return at + 2 < end && blankThree(c, load8(at + 1), load8(at + 2)) ? 3 : 0
 }
 
-function blankBefore(start: int, at: int): int {
+function blankBefore(start: block, at: block): int {
   if (at <= start) {
     return 0
   }
@@ -255,7 +255,7 @@ function blankThree(a: int, b: int, c: int): bool {
   return a == 0xe1 && b == 0x9a && c == 0x80 || a == 0xe3 && b == 0x80 && c == 0x80 || a == 0xef && b == 0xbb && c == 0xbf
 }
 
-function quote(h: int, text: int): int {
+function quote(h: int, text: text): text {
   const first = text + layout.TEXT
   const end = first + load(text + layout.LENGTH)
   let size = 2
@@ -313,7 +313,7 @@ function jsonEscape(c: int): int {
   return c == 10 ? 110 : c == 9 ? 116 : c == 13 ? 114 : c == 8 ? 98 : c == 12 ? 102 : 0
 }
 
-function jsonWidth(text: int, base: int, length: int): int {
+function jsonWidth(text: text, base: block, length: int): int {
   let size = length + 2
   let i = 0
   while (i < length) {
@@ -338,7 +338,7 @@ function jsonWidth(text: int, base: int, length: int): int {
   return size
 }
 
-function jsonToken(h: int, text: int): int {
+function jsonToken(h: int, text: text): text {
   const base = text + layout.TEXT
   const length = load(text + layout.LENGTH)
   const out = make(h, jsonWidth(text, base, length))

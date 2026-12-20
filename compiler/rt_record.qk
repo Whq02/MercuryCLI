@@ -1,28 +1,28 @@
-function make(h: int, shape: int): int {
+function make(h: int, shape: int): record {
   const ptr = rt_heap.alloc(h, layout.FIELDS + load(shape) * 8)
   store(ptr + layout.SHAPE, shape)
   return ptr
 }
 
-function get(ptr: int, key: int): int {
+function get(ptr: record, key: int): int {
   return load(ptr + layout.FIELDS + slot(ptr, key) * 8)
 }
 
-function optional(h: int, ptr: int, key: int): int {
+function optional(h: int, ptr: record, key: int): int {
   const i = slot(ptr, key)
   const value = load(ptr + layout.FIELDS + i * 8)
   return load(load(ptr + layout.SHAPE) + 16 + i * 16) == 0 ? rt_heap.box(h, value) : value
 }
 
-function spot(ptr: int, key: int): int {
+function spot(ptr: record, key: int): slot {
   return ptr + layout.FIELDS + slot(ptr, key) * 8
 }
 
-function set(ptr: int, key: int, value: int): int {
+function set(ptr: record, key: int, value: int): int {
   return put(ptr, slot(ptr, key), value)
 }
 
-function copy(h: int, ptr: int): int {
+function copy(h: int, ptr: record): record {
   const shape = load(ptr + layout.SHAPE)
   const out = make(h, shape)
   const end = out + layout.FIELDS + load(shape) * 8
@@ -38,7 +38,7 @@ function copy(h: int, ptr: int): int {
   return out
 }
 
-function slot(ptr: int, key: int): int {
+function slot(ptr: record, key: int): int {
   if (ptr == 0) {
     return rt_fail.stop(2)
   }
@@ -54,7 +54,7 @@ function slot(ptr: int, key: int): int {
   return rt_fail.stop(6)
 }
 
-function put(ptr: int, i: int, value: int): int {
+function put(ptr: record, i: int, value: int): int {
   const at = ptr + layout.FIELDS + i * 8
   const old = load(at)
   store(at, value)

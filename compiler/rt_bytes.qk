@@ -1,4 +1,4 @@
-function copy(dst: int, src: int, size: int): int {
+function copy(dst: block, src: block, size: int): int {
   if (size < 8) {
     for (let i = 0; i < size; i += 1) {
       store8(dst + i, load8(src + i))
@@ -26,7 +26,7 @@ function copy(dst: int, src: int, size: int): int {
   return dst
 }
 
-function compare(left: int, right: int, size: int): int {
+function compare(left: block, right: block, size: int): int {
   let i = 0
   while (i + 8 <= size && load(left + i) == load(right + i)) {
     i += 8
@@ -41,7 +41,7 @@ function compare(left: int, right: int, size: int): int {
   return 0
 }
 
-function strlen(ptr: int): int {
+function strlen(ptr: block): int {
   let n = 0
   while (load8(ptr + n) != 0) {
     n += 1

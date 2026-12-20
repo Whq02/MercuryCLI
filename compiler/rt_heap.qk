@@ -70,12 +70,12 @@ function begin(): int {
   return h
 }
 
-function alloc(h: int, size: int): int {
+function alloc(h: int, size: int): block {
   if (load(h + HANDOFF) != 0) trimIdle(h)
   return clearedBlock(h, size)
 }
 
-function clearedBlock(h: int, size: int): int {
+function clearedBlock(h: int, size: int): block {
   const total = (size + 15) & -8
   if ((size - 1 | total | (SMALL - total)) >= 0) {
     const bin = load(h + layout.SHELF) + total
@@ -98,7 +98,7 @@ function clearedBlock(h: int, size: int): int {
   return grow(h, size, 1)
 }
 
-function spare(h: int, size: int): int {
+function spare(h: int, size: int): block {
   if (load(h + HANDOFF) != 0) trimIdle(h)
   const total = (size + 15) & -8
   if ((size - 1 | total | (SMALL - total)) < 0) {
@@ -393,11 +393,11 @@ function clear(block: int, total: int): int {
   return block
 }
 
-function free(h: int, ptr: int): int {
+function free(h: int, ptr: block): int {
   return load(h + layout.COUNTED) == 0 ? 0 : file(h, ptr)
 }
 
-function file(h: int, ptr: int): int {
+function file(h: int, ptr: block): int {
   const word = load(ptr - 8)
   const born = word & -WIDE
   const total = word - born
@@ -429,11 +429,11 @@ function file(h: int, ptr: int): int {
   return 0
 }
 
-function scratch(h: int, size: int): int {
+function scratch(h: int, size: int): block {
   return noted(h, alloc(h, size))
 }
 
-function noted(h: int, ptr: int): int {
+function noted(h: int, ptr: block): int {
   let log = load(h + layout.SCRATCHED)
   if (log == 0) {
     log = rt_list.make(h, 0, 16)
@@ -465,17 +465,17 @@ function lent(ptr: int): int {
   return ptr
 }
 
-function freed(h: int, ptr: int, value: int): int {
+function freed(h: int, ptr: block, value: int): int {
   free(h, ptr)
   return value
 }
 
-function fits(ptr: int, size: int): bool {
+function fits(ptr: block, size: int): bool {
   const word = load(ptr - 8)
   return span(size) <= word - (word & -WIDE)
 }
 
-function resize(h: int, ptr: int, old: int, size: int): int {
+function resize(h: int, ptr: block, old: int, size: int): block {
   if (size <= old || fits(ptr, size)) {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
@@ -484,7 +484,7 @@ function resize(h: int, ptr: int, old: int, size: int): int {
   return out
 }
 
-function regrow(h: int, list: int, old: int, size: int): int {
+function regrow(h: int, list: list, old: int, size: int): block {
   const ptr = load(list + layout.DATA)
   const inline = ptr == list + layout.ITEMS
   if (size <= old || (inline ? fits(list, layout.ITEMS + size) : fits(ptr, size))) {
@@ -497,7 +497,7 @@ function regrow(h: int, list: int, old: int, size: int): int {
   return out
 }
 
-function trim(h: int, ptr: int, old: int, size: int): int {
+function trim(h: int, ptr: block, old: int, size: int): block {
   const word = load(ptr - 8)
   const born = word & -WIDE
   const slack = word - born - sized(size)
