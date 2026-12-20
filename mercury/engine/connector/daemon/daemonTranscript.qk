@@ -326,6 +326,10 @@ function addDisplayRow(mut s: State, row: daemonShared.DisplayRowV1) {
   s.displayRows = [...kept, { row, anchor: s.history.length, parts: last != null && last.role == "user" ? last.parts.length : 0 }]
 }
 
+function asksAReply(turn: dialog.Turn): bool {
+  return turn.role == "user" && !turn.parts.some(p => p.kind == "result") && !turn.parts.every(p => p.kind == "text" && p.attachment != null)
+}
+
 function endedRunResults(s: State, facts: seatProjections.SessionFactsV1 | null, carrierGone: bool): dialog.Turn[] {
   if (!carrierGone && facts?.transcriptStoreFailing != null) {
     return []
@@ -341,7 +345,7 @@ function endedRunResults(s: State, facts: seatProjections.SessionFactsV1 | null,
   }
   const history = s.history
   let start = history.length
-  while (start > 0 && !(history[start - 1].role == "user" && !history[start - 1].parts.some(p => p.kind == "result"))) {
+  while (start > 0 && !asksAReply(history[start - 1])) {
     start -= 1
   }
   let answered: string[] = []
