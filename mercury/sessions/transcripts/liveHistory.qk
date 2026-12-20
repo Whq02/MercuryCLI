@@ -1,5 +1,3 @@
-type Before = { turn: int, open: bool, text: string, past: transcriptReader.Past | null }
-
 type Cursor = {
   record: string,
   at: string,
@@ -9,22 +7,6 @@ type Cursor = {
   open: bool,
   asking: transcriptsFold.Ask | null,
   past: transcriptReader.Past
-}
-
-let current: Cursor | null = null
-
-door function watching(record: string): bool {
-  const cursor = current
-  return cursor != null && cursor.record == record
-}
-
-door function held(record: string, at: string): Cursor | null {
-  const cursor = current
-  return cursor != null && cursor.record == record && at != "" && cursor.at == at ? cursor : null
-}
-
-door function remember(cursor: Cursor | null) {
-  current = cursor
 }
 
 type Projection = { past: transcriptReader.Past, cursor: Cursor | null }
@@ -40,46 +22,6 @@ function project(record: string, at: string, entries: Map<string, json.Value>[])
     cursor = { record, at, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past }
   }
   return { past: seen.past, cursor }
-}
-
-function loaded(record: string, at: string, text: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
-  const projection = project(record, at, transcriptDecode.decodeTranscriptBuffer(text).entries)
-  remember(projection.cursor)
-  return projection.past
-}
-
-function before(record: string): Before | null uses files, shell, screen, clock, random {
-  const at = transcriptsWriter.standing(record)
-  const cached = held(record, at)
-  if (cached != null) {
-    return { turn: cached.turn, open: cached.open, text: "", past: cached.past }
-  }
-  const read = transcriptReader.read(record)
-  if (read == null) {
-    return null
-  }
-  const past = loaded(record, at, read.text) catch (e) {
-    return { turn: read.turn, open: read.begun != "", text: read.text, past: null }
-  }
-  return { turn: read.turn, open: read.begun != "", text: "", past }
-}
-
-function history(record: string): dialog.Turn[] uses files {
-  const at = transcriptsWriter.standing(record)
-  const cached = held(record, at)
-  if (cached != null) {
-    return cached.past.history
-  }
-  const text = files.notes(record) catch (e) {
-    return []
-  }
-  if (text == null) {
-    return []
-  }
-  const past = loaded(record, at, text) catch (e) {
-    return []
-  }
-  return past.history
 }
 
 function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[]): Cursor | null fails json.BadJson | json.Mismatch {
@@ -114,15 +56,4 @@ function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[])
     state.past.history = transcriptMessages.appendRows(state.past.history, prior.lastId, chain)
   }
   return { record: prior.record, at, tip, lastId, turn: state.turns, open: state.turnOpen, asking: state.asking, past: state.past }
-}
-
-function appended(prior: Cursor, at: string, text: string, count: int) {
-  const batch = transcriptDecode.decodeTranscriptBuffer(text)
-  if (batch.entries.length != count) {
-    return
-  }
-  const next = extended(prior, at, batch.entries) catch (e) {
-    return
-  }
-  remember(next)
 }

@@ -23,11 +23,13 @@ function displayedContextWindowOf(model: string): int uses files, shell {
   return resolveDisplayedContextWindow(model).effectiveWindow
 }
 
-function contextFillView(history: dialog.Turn[], model: string, kept: bool = true): ContextFillView uses files, shell {
+function contextFillView(history: dialog.Turn[], model: string): ContextFillView uses files, shell {
+  return displayedFill(model, contextTokenCount.contextFill(history, model), history.some(turn => turn.role == "assistant"))
+}
+
+function displayedFill(model: string, fill: messageContextFill.ContextFill, hasResponse: bool): ContextFillView uses files, shell {
   const resolution = resolveDisplayedContextWindow(model)
   const window = resolution.effectiveWindow
-  const fill = contextTokenCount.contextFill(history, model, kept)
-  const hasResponse = history.some(turn => turn.role == "assistant")
   let usedTokens: int | null = null
   if (fill.source == "usage" || hasResponse) {
     usedTokens = fill.tokens

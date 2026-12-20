@@ -2,11 +2,11 @@ type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string, i
 
 function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, input: operatorInput.Input | null, given: dialog.Part[], id: string, submittedAt?: int): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const line = input == null ? "" : operatorInput.line(input)
-  const found = liveHistory.before(kept.record)
+  const found = transcriptReader.read(kept.record)
   if (found == null) {
     return null
   }
-  if (found.open) {
+  if (found.begun != "") {
     chat.say("another turn is in progress")
     return null
   }
@@ -33,10 +33,10 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   if (!transcriptsWriter.keep(kept.record, begun)) {
     return null
   }
-  return pick(target, selector, allowed, kept, found, begun, line)
+  return pick(target, selector, allowed, kept, found.text, begun, line)
 }
 
-door function keptTurn(target: route.Target, selector: string, allowed: bool, record: string, before: liveHistory.Before, begun: string): int uses files, shell, screen, network, clock, random, secrets {
+door function keptTurn(target: route.Target, selector: string, allowed: bool, record: string, before: string, begun: string): int uses files, shell, screen, network, clock, random, secrets {
   return jobs.kept(spawn useChatSession.turn(target, selector, allowed, record, before, begun))
 }
 
@@ -48,7 +48,7 @@ door function turned(token: int): string uses files, shell, screen, network, clo
   return await job
 }
 
-function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, before: liveHistory.Before, begun: string, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, before: string, begun: string, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
     const began: Begin = json.parse(begun)
     try {

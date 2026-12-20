@@ -36,8 +36,44 @@ function observedAnthropic(mut out: Map<string, json.Value>, now: int) uses file
   }
 }
 
-function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock, secrets, screen, random {
-  const fill = contextWindowContextFill.contextFillView(history, model, false)
+type CommittedFill = {
+  record: string,
+  at: string,
+  model: string,
+  fill: messageContextFill.ContextFill,
+  hasResponse: bool,
+}
+
+let latestFill: CommittedFill | null = null
+
+function measure(record: string, at: string, model: string, history: dialog.Turn[], kept: bool): CommittedFill {
+  return { record, at, model, fill: contextTokenCount.contextFill(history, model, kept), hasResponse: history.some(turn => turn.role == "assistant") }
+}
+
+door function committed(record: string, history: dialog.Turn[], through: int) uses files {
+  const prior = latestFill
+  if (prior == null || prior.record != record || record == "") {
+    return
+  }
+  const turns = through == history.length ? history : history.slice(0, through)
+  latestFill = measure(record, transcriptsWriter.standing(record), prior.model, turns, true)
+}
+
+door function atRecord(record: string, model: string): CommittedFill uses files {
+  const at = record == "" ? "" : transcriptsWriter.standing(record)
+  const prior = latestFill
+  if (prior != null && at != "" && prior.record == record && prior.at == at && prior.model == model) {
+    return prior
+  }
+  const history: dialog.Turn[] = record == "" ? [] : transcriptReader.history(record)
+  const reading = measure(record, at, model, history, false)
+  latestFill = reading
+  return reading
+}
+
+function usageFacts(record: string, model: string): json.Value uses files, shell, clock, secrets, screen, random {
+  const reading = atRecord(record, model)
+  const fill = contextWindowContextFill.displayedFill(model, reading.fill, reading.hasResponse)
   let context: Map<string, json.Value> = new Map()
   context.set("model", jsonvalue.text(model))
   const filled = valueOf(json.stringify(fill))
@@ -202,12 +238,11 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     row.set("priority", jsonvalue.text(cmd.priority ?? "next"))
     queue.push({ kind: "map", map: row })
   }
-  const history: dialog.Turn[] = live.record == "" ? [] : liveHistory.history(live.record)
   const override = processState.getEngineModelOverride()
   let out: Map<string, json.Value> = new Map()
   out.set("model", { kind: "map", map: { effective: jsonvalue.text(live.selector), setting: override == null ? null : jsonvalue.text(override) } })
   factsCapabilities.noteStatedContextWindow(live.selector)
-  out.set("usage", usageFacts(history, live.selector))
+  out.set("usage", usageFacts(live.record, live.selector))
   const account = openaiCatalogue.resolveOpenaiAccount()
   const catalogue = openaiCatalogue.catalogueForSessionFacts(account)
   if (catalogue != null && catalogue.models.length > 0 && catalogue.fetchedAtMs > 0) {

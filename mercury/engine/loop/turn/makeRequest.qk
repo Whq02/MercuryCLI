@@ -60,12 +60,14 @@ function flush(request: dialog.Request, mut session: chat.Session, upTo: int) us
   if (upTo > session.fold.recorded) {
     session.fold.submitted = null
     session.fold.recorded = upTo
+    sessionFactsArm.committed(session.fold.record, request.history, upTo)
   }
 }
 
-function noted(session: chat.Session, note: string) uses files, shell, screen, clock, random {
-  if (session.fold.record != "") {
-    transcriptsWriter.keep(session.fold.record, note)
+function noted(session: chat.Session, note: string, history: dialog.Turn[], through: int) uses files, shell, screen, clock, random {
+  const record = session.fold.record
+  if (record != "" && transcriptsWriter.keep(record, note)) {
+    sessionFactsArm.committed(record, history, through)
   }
 }
 
@@ -104,7 +106,7 @@ function planContext(mut request: dialog.Request, mut session: chat.Session, hea
   let cleared = 0
   if (projected != null) {
     flush(request, session, head)
-    noted(session, pruneToolResults.pruneNote(now, projected.replacements))
+    noted(session, pruneToolResults.pruneNote(now, projected.replacements), projected.messages, head)
     request.history = projected.messages
     freed = projected.tokensSaved
     cleared = projected.cleared
@@ -121,7 +123,7 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
   postFoldCleanup.runPostFoldCleanup(seat, result.history)
   const history = result.history
   const entries = result.entries
-  noted(session, foldResult.foldNote(now, result))
+  noted(session, foldResult.foldNote(now, result), history, history.length)
   const openerAt = session.fold.openerAt
   session.fold.openerAt = carry.length > 0 ? history.length : openerAt >= result.folded ? openerAt - result.folded + 1 : result.ask.length > 0 ? 0 : -1
   session.fold.entries = entries

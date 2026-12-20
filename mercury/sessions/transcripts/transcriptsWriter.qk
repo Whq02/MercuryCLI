@@ -37,7 +37,7 @@ door function fault(record: string, line: string): string uses files, shell, clo
       return "the record is damaged"
     }
     if (!written.some(each => sealPart.isFoldBoundary(each) != null)) {
-      const receipt = appended(record, written, held.at, true)
+      const receipt = appended(record, written, true)
       const at = receipt.at
       if (at == "") {
         tails.delete(record)
@@ -70,7 +70,7 @@ door function fault(record: string, line: string): string uses files, shell, clo
     for (const each of written) {
       const boundary = sealPart.isFoldBoundary(each)
       if (boundary != null) {
-        const refused = appended(record, batch, null, false).fault
+        const refused = appended(record, batch, false).fault
         if (refused != "") {
           return refused
         }
@@ -86,7 +86,7 @@ door function fault(record: string, line: string): string uses files, shell, clo
       }
       batch.push(each)
     }
-    const receipt = appended(record, batch, null, part)
+    const receipt = appended(record, batch, part)
     if (receipt.fault != "") {
       return receipt.fault
     }
@@ -106,20 +106,16 @@ function standing(record: string): string uses files {
 
 type AppendReceipt = { fault: string, at: string }
 
-function appended(record: string, rows: string[], verifiedAt: string | null, trackTail: bool): AppendReceipt uses files {
+function appended(record: string, rows: string[], trackTail: bool): AppendReceipt uses files {
   if (rows.length == 0) {
     return { fault: "", at: trackTail ? standing(record) : "" }
   }
-  const prior = liveHistory.watching(record) ? liveHistory.held(record, verifiedAt ?? standing(record)) : null
   const text = rows.join("\n")
   files.note(record, text) catch {
     files.NotFound => return { fault: "no such file or directory", at: "" }
     files.Denied => return { fault: "permission denied", at: "" }
   }
-  const at = trackTail || prior != null ? standing(record) : ""
-  if (prior != null) {
-    liveHistory.appended(prior, at, text, rows.length)
-  }
+  const at = trackTail ? standing(record) : ""
   return { fault: "", at }
 }
 
