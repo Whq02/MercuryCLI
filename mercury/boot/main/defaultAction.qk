@@ -75,8 +75,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (runMode && prompt == "-") {
     prompt = null
   }
-  const rowsOut = runMode && (commandLine.text(opts, "format") == "rows" || commandLine.text(opts, "format") == "json")
-  const rowsIn = rowsOut && commandLine.text(opts, "format") == "rows" && commandLine.text(opts, "input") == "rows"
+  const rowsIn = runMode && commandLine.text(opts, "format") == "rows" && commandLine.text(opts, "input") == "rows"
   if (headless && !screen.canAsk() && !rowsIn) {
     const collected = runPrompt.readStdinWithPeek(!runMode ? 3000 : prompt == null ? -1 : 1000)
     if (collected == null && prompt == null) {
@@ -122,7 +121,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     screen.error(prompts.codeModeFlagRefused(permissionMode.permissionModeTitle(bootMode)))
     return 2
   }
-  if (rowsOut && (rowsIn || (prompt != null && prompt.trim() != ""))) {
+  if (runMode && (rowsIn || (prompt != null && prompt.trim() != ""))) {
     if (worktreeAsk.enabled) {
       const entered = sessionSetup.enterSessionWorktree(filesCwd.getOriginalCwd(), worktreeAsk, true)
       if (entered.refusal != "") {
