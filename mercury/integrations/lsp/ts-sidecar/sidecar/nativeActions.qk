@@ -1,5 +1,22 @@
 const TITLES: Map<string, string> = { "source.organizeImports": "Organize imports", "source.removeUnusedImports": "Remove unused imports", "source.addMissingImports": "Add all missing imports", "source.removeUnused": "Remove all unused declarations" }
 
+function changes(edit: json.Value): bool {
+  const byFile = wirecore.at(edit, "changes")
+  if (byFile != null && byFile.kind == "map") {
+    for (const edits of byFile.map.values()) {
+      if (edits != null && edits.kind == "list" && edits.list.length > 0) {
+        return true
+      }
+    }
+  }
+  for (const change of wirecore.list(edit, "documentChanges")) {
+    if (wirecore.list(change, "edits").length > 0 || wirecore.text(change, "kind") != "") {
+      return true
+    }
+  }
+  return false
+}
+
 function list(response: json.Value): json.Value {
   if (response == null || response.kind != "list") {
     return response
@@ -11,6 +28,9 @@ function list(response: json.Value): json.Value {
     const title = TITLES.get(key)
     if (title == null || action == null || action.kind != "map") {
       actions.push(action)
+      continue
+    }
+    if (!changes(wirecore.at(action, "edit"))) {
       continue
     }
     let row = action.map
