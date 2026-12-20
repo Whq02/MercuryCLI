@@ -472,12 +472,8 @@ function again(block: int, dir: int, access: int): int {
 }
 
 function rooted(h: int, block: int, raw: int): int {
-  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, raw, -1, 0, 0) & 0xffffffff
-  if (units == 0) {
-    return MISSING
-  }
-  const wide = rt_heap.alloc(h, units * 2)
-  syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, raw, -1, wide, units)
+  const wide = rt_os.pathName(h, raw)
+  if (wide == 0) return MISSING
   const fd = syscall(CREATE_FILE, wide, FOLDER, 7, 0, 3, 0x2000000, 0)
   if (fd == -1) {
     return missing()
@@ -700,7 +696,7 @@ function reading(h: int, path: int, size: int): int {
 
 function readUntil(h: int, path: int, size: int, stop: int): int {
   if (stop != 0 && load(stop) != 0) { return -4 }
-  const fd = rt_os.openRead(path + layout.TEXT)
+  const fd = rt_os.openRead(h, path + layout.TEXT)
   return fd < 0 || away(h, fd, path) ? fd : shut(fd, REFUSED)
 }
 

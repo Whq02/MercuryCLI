@@ -189,7 +189,7 @@ function write(fd: int, ptr: int, size: int): int {
   return retrying(WRITE, fd, ptr, size, 0)
 }
 
-function openRead(path: int): int {
+function openRead(h: int, path: int): int {
   return retrying(OPEN, HERE, path, PRIVATE, 0)
 }
 
@@ -1679,7 +1679,7 @@ function scheduler(h: int, startRunner: int): int {
   if (project == 0 || load(project) == 0 || load(h + rt_journal.STATE) != 0) {
     return -1
   }
-  const fd = openRead(literal(".") + layout.TEXT)
+  const fd = openRead(h, literal(".") + layout.TEXT)
   if (fd < 0) {
     return -1
   }
