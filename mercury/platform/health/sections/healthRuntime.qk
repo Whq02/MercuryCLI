@@ -106,11 +106,8 @@ function terminalColor(): healthReport.CheckResult uses files, shell, screen {
 }
 
 function localMedia(): healthReport.CheckResult uses files, shell {
-  const on = wirecore.at(wirecore.at(settings.getInitialSettings(), "media"), "enabled")
-  if (on == null || on.kind != "bool" || !on.bool) {
-    return { status: "off", evidence: "off" }
-  }
-  return { status: "info", evidence: "on" }
+  const health = mediaSettings.mediaHealth(mediaSettings.readMediaSettings())
+  return { status: health.status, evidence: health.evidence, fix: health.fix }
 }
 
 function resources(): healthReport.CheckResult uses files, shell {
