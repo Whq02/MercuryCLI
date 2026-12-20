@@ -504,10 +504,15 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
     return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, fresh, "[]", given.replace_all, true, null), effect: { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the computed result is byte-identical to the current entry", startedAt, completedAt: clock.now(), details: editCall.editDetails(fresh, false) } }
   }
   const bytes = writeZipEntry(target.hostPath, target.entryName, plan.updatedFile, state)
-  recordWritten(seat, target, plan.updatedFile)
-  const parseError = parseCheck.checkIntroducedParseError(path, state.exists ? fresh : null, plan.updatedFile, false)
+  const saved = readZipEntryState(target.hostPath, target.entryName)
+  if (saved.exists) {
+    recordWritten(seat, target, saved.text)
+  } else {
+    fileStateCache.delete(seat, path)
+  }
+  const parseError = parseCheck.checkIntroducedParseError(path, state.exists ? fresh : null, saved.text, false)
   const what = state.exists ? `${plan.occurrences} occurrence${plan.occurrences == 1 ? "" : "s"} replaced` : "file created"
-  const built = editResult.buildEditedLines(plan.updatedFile, plan.patch, what, plan.occurrences, path, null, "", plan.updatedFile)
+  const built = editResult.buildEditedLines(plan.updatedFile, plan.patch, what, plan.occurrences, path, null, "", saved.text)
   const planned: editCall.Planned = editCall.planned(plan.updatedFile, plan.patch, askedOld, askedNew, what)
   const words = editCall.answer(path, planned, fresh, built.editedLines, parseError)
   return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, fresh, diff.hunksJson(plan.patch), given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: `${state.exists ? "edited" : "created"} zip entry ${target.entryName} in ${target.hostPath} (${bytes} bytes)`, startedAt, completedAt: clock.now(), details: editCall.editDetails(plan.updatedFile, false) } }
