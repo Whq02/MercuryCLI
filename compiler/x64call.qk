@@ -209,6 +209,7 @@ function memory(mut a: schema.Code, mut s: x64.Stack, store: bool, text: string)
     x64.release(s, x64.cell(x64.REG, where))
     x64.release(s, x64.cell(x64.REG, p))
     x64.release(s, x64.cell(x64.REG, v))
+    x64.derive(a, s)
     s.cells.push(x64.cell(x64.IMM, 0))
   } else {
     s.cells.push(x64.cell(x64.REG, p))

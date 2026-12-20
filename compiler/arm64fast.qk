@@ -7,6 +7,8 @@ const OWN = 6
 const PUSH = 7
 const LOSE = 8
 const POKE = 9
+const VREAD = 10
+const VPOKE = 11
 const KIND = 15
 
 function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): bool {
@@ -31,10 +33,15 @@ function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): b
     access(a, s, SPOT)
   } else if (n == 2 && text == "rt_search.code") {
     access(a, s, CODE)
+  } else if (n == 3 && count >= 3 && text == "wasm.read" && sized(s, s.items[count - 1]) && s.view >= 0 && s.items[count - 3] == (arm64.VALUE | (arm64.preserved(s.vk) << 4))) {
+    viewRead(a, s)
+  } else if (n == 4 && count >= 4 && text == "wasm.poke" && sized(s, s.items[count - 2]) && s.view >= 0 && s.items[count - 4] == (arm64.VALUE | (s.homes[s.view] << 4))) {
+    viewPoke(a, s)
   } else if (n == 3 && count >= 3 && text == "wasm.read" && sized(s, s.items[count - 1])) {
     read(a, s)
   } else if (n == 4 && count >= 4 && text == "wasm.poke" && sized(s, s.items[count - 2])) {
     poke(a, s)
+    arm64.derive(a, s)
   } else if (n == 2 && count >= 2 && (text == "rt_share.unique" || text == "rt_share.own") && s.items[count - 2] == (arm64.VALUE | (28 << 4))) {
     unique(a, s, text == "rt_share.own" ? OWN : UNIQUE)
   } else if (n == 3 && count >= 1 && text == "rt_list.add" && s.items[count - 1] == (arm64.VALUE | (28 << 4))) {
@@ -143,6 +150,45 @@ function poke(mut a: schema.Code, mut s: arm64.Stack) {
   arm64.word(a, 0xb7f80080 | i)
   field(a, 0xf9400010, layout.DATA, 16)
   arm64.word(a, (size == 1 ? 0x38206a00 : size == 2 ? 0x78206a00 : size == 4 ? 0xb8206a00 : 0xf8206a00) | (i << 16) | v)
+  arm64.word(a, 0x14000002)
+  arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+  arm64.hold(s, arm64.NUMBER)
+}
+
+function scale(size: int): int {
+  return size == 1 ? 0 : size == 2 ? 1 : size == 4 ? 2 : 3
+}
+
+function viewRead(mut a: schema.Code, mut s: arm64.Stack) {
+  const size = arm64.amount(s, arm64.take(a, s, 0))
+  const index = arm64.take(a, s, 0)
+  arm64.take(a, s, arm64.mask(index))
+  arm64.flags(a, s, arm64.mask(index))
+  const i = arm64.value(a, s, index, 0)
+  const r = arm64.dest(a, s, i, i)
+  const code = site(VREAD, s.homes[s.view], i, scale(size) | (s.vk << 2), r, arm64.busy(s) & arm64.POOL)
+  note(a, s, code)
+  arm64.word(a, 0xeb00001f | (arm64.preserved(s.vk + 2) << 16) | (i << 5))
+  arm64.word(a, 0x54000062)
+  arm64.word(a, (size == 1 ? 0x38606800 : size == 2 ? 0x78606800 : size == 4 ? 0xb8606800 : 0xf8606800) | (i << 16) | (arm64.preserved(s.vk + 1) << 5) | r)
+  arm64.word(a, 0x14000002)
+  arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+  arm64.hold(s, arm64.VALUE | (r << 4))
+}
+
+function viewPoke(mut a: schema.Code, mut s: arm64.Stack) {
+  const item = arm64.take(a, s, 0)
+  const size = arm64.amount(s, arm64.take(a, s, arm64.mask(item)))
+  const index = arm64.take(a, s, arm64.mask(item))
+  arm64.take(a, s, arm64.mask(item) | arm64.mask(index))
+  arm64.flags(a, s, arm64.mask(item) | arm64.mask(index))
+  const v = arm64.operand(a, s, item, arm64.mask(index))
+  const i = arm64.value(a, s, index, v == 31 ? 0 : 1 << v)
+  const code = site(VPOKE, s.homes[s.view], i, scale(size) | (s.vk << 2), v, arm64.busy(s) & arm64.POOL)
+  note(a, s, code)
+  arm64.word(a, 0xeb00001f | (arm64.preserved(s.vk + 2) << 16) | (i << 5))
+  arm64.word(a, 0x54000062)
+  arm64.word(a, (size == 1 ? 0x38206800 : size == 2 ? 0x78206800 : size == 4 ? 0xb8206800 : 0xf8206800) | (i << 16) | (arm64.preserved(s.vk + 1) << 5) | v)
   arm64.word(a, 0x14000002)
   arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
   arm64.hold(s, arm64.NUMBER)
@@ -390,6 +436,31 @@ function stub(mut a: schema.Code, code: int) {
   }
   arm64.push(a, 30)
   for (let k = 0; k < saved.length; k += 2) { cell(a, saved, k, 0xa9bf03e0, 0xf81f0fe0) }
+  if (kind == VREAD || kind == VPOKE) {
+    const k = at >> 2
+    const size = 1 << (at & 3)
+    if (kind == VREAD) {
+      arm64.word(a, 0xaa0003e1 | (i << 16))
+      arm64.word(a, 0xaa0003e0 | (arm64.preserved(k) << 16))
+    } else {
+      arm64.word(a, 0xaa0003f0 | (i << 16))
+      arm64.word(a, 0xaa0003f1 | (d << 16))
+      arm64.word(a, 0xaa0003e0 | (l << 16))
+      arm64.word(a, 0xaa1003e1)
+      arm64.word(a, 0xaa1103e3)
+    }
+    arm64.move(a, 2, size)
+    arm64.call(a, kind == VREAD ? "wasm.read" : "wasm.poke")
+    arm64.word(a, 0xaa0003f1)
+    arm64.view(a, l, k)
+    for (let j = ((saved.length + 1) >> 1) * 2 - 2; j >= 0; j -= 2) { cell(a, saved, j, 0xa8c103e0, 0xf84107e0) }
+    if (kind == VREAD) {
+      arm64.word(a, 0xaa1103e0 | d)
+    }
+    arm64.pop(a, 30)
+    arm64.word(a, 0xd65f03c0)
+    return
+  }
   if (kind == POKE) {
     arm64.word(a, 0xaa0003f0 | (l << 16))
     arm64.word(a, 0xaa0003f1 | (i << 16))

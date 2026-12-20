@@ -13,7 +13,7 @@ const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
 
-type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[] }
+type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -204,7 +204,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [] }
+  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [], view: -1, vk: 0 }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -230,6 +230,12 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   for (const each of p.locals) { named[each.slot] = true }
   let pins = 0
   let free = 7
+  let room = limit
+  if (limit == 17) {
+    let any: int[] = []
+    for (let k = 0; k < p.slots; k += 1) { any.push(0) }
+    if (x64.viewed(p, any) >= 0) { room = limit - 3 }
+  }
   for (let j = 0; j < p.slots; j += 1) {
     const key = order.length == 0 ? 0 : order[j]
     const k = order.length == 0 ? j : 0xfffff - (key & 0xfffff)
@@ -243,7 +249,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     } else if (seen > 0 && pins < (leaf ? 4 : 3) && k >= p.argc && leaf && free >= p.argc) {
       to = free
       free -= 1
-    } else if (seen > 0 && weight > (k < p.argc ? 1 : 2) && s.kept < limit) {
+    } else if (seen > 0 && weight > (k < p.argc ? 1 : 2) && s.kept < room) {
       to = preserved(s.kept)
       s.kept += 1
     }
@@ -253,6 +259,14 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     }
     s.homes[k] = to
     framed = framed || to == -1
+  }
+  if (room < limit) {
+    const view = x64.viewed(p, s.homes)
+    if (view >= 0 && s.homes[view] >= 16) {
+      s.view = view
+      s.vk = s.kept
+      s.kept += 3
+    }
   }
   if (limit == 9) { s.kept = 17 }
   if (leaf) {
@@ -297,6 +311,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   if (a.debug) { a.homes = [] }
   for (let k = 0; k < named.length; k += 1) { a.homes.push(s.homes[k] == -1 ? (home(s, k) >> 5) << 3 : dwarfvalues.NOWHERE) }
   for (let k = 0; k < p.labels; k += 1) { s.modes.push(0) }
+  derive(a, s)
   for (const op of p.ops) {
     const code = op & 127
     const n = op >> 32
@@ -320,9 +335,15 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
           }
           call(a, name)
           hold(s, VALUE)
+          derive(a, s)
         }
       case opcode.BINARY: binary(a, s, p.texts[op >> 8 & 0xffffff])
       case opcode.READ:
+        if (n == 0 && s.view >= 0 && s.held > 0 && s.items[s.held - 1] == (VALUE | (s.homes[s.view] << 4))) {
+          s.held -= 1
+          hold(s, VALUE | (preserved(s.vk) << 4))
+          continue
+        }
         if (n != 0) {
           const base = take(a, s, 0)
           if ((base & 7) == NUMBER) { hold(s, number(s, amount(s, base) + n)) } else { offset(a, s, base, n) }
@@ -348,7 +369,9 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       case opcode.UNARY: unary(a, s, p.texts[op >> 8 & 0xffffff])
       case opcode.SWAP: swap(a, s)
       case opcode.ADDR: point(a, claim(a, s), home(s, n))
-      case opcode.INTR: intrinsic(a, s, n, p.texts[op >> 8 & 0xffffff], target)
+      case opcode.INTR:
+        intrinsic(a, s, n, p.texts[op >> 8 & 0xffffff], target)
+        if (p.texts[op >> 8 & 0xffffff] == "syscall" || p.texts[op >> 8 & 0xffffff] == "invoke") { derive(a, s) }
       case opcode.SHAPE: page(a, s, assembly.shape(a, n))
       case opcode.CHECK: check(a, s, n)
       case opcode.RAISE:
@@ -590,6 +613,25 @@ function weights(p: schema.Piece, homes: int[]): int[] {
     order[j] = key
   }
   return order
+}
+
+function derive(mut a: schema.Code, s: Stack) {
+  if (s.view >= 0) { view(a, s.homes[s.view], s.vk) }
+}
+
+function view(mut a: schema.Code, p: int, k: int) {
+  const h = preserved(k)
+  const d = preserved(k + 1)
+  const l = preserved(k + 2)
+  word(a, 0xf9400000 | (p << 5) | h)
+  word(a, 0xf9400800 | (h << 5) | l)
+  word(a, 0xd37df000 | (l << 5) | l)
+  word(a, 0xf1001c00 | (l << 5) | l)
+  word(a, 0x9a9fa000 | (l << 5) | l)
+  word(a, 0xf9400410 | (h << 5))
+  word(a, 0xf100021f)
+  word(a, 0x9a9f0000 | (l << 5) | l)
+  word(a, 0xf9401000 | (h << 5) | d)
 }
 
 function preserved(k: int): int {

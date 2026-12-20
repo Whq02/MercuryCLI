@@ -695,11 +695,14 @@ function viewed(f: schema.Piece, homes: int[]): int {
         stack[k] = -1
       }
     } else if (code == opcode.CALL || code == opcode.INTR) {
+      const text = ilist.text(f, op)
       let first = -1
       for (let k = 0; k < n; k += 1) {
         first = popped(stack)
+        if (first >= 0 && (code == opcode.INTR || text.startsWith("rt_"))) {
+          bad[first] = 1
+        }
       }
-      const text = ilist.text(f, op)
       if (code == opcode.CALL && text == "wasm.read" && n == 3 && first <= -2) {
         uses[-2 - first] += 1
       } else if (code == opcode.CALL && text == "wasm.poke" && n == 4 && first >= 0) {
