@@ -389,6 +389,7 @@ function source(m: tensor.Model, cl: bool): string {
 type Active = { file: int, core: computePlan.Pipeline, logits: int, caches: int, cross: int }
 
 let cache: Active | null = null
+let crossIn = "cpu"
 
 door function release() uses shell {
   const old = cache
@@ -418,7 +419,7 @@ door function open(m: tensor.Model): Active | null uses files, shell fails tenso
   return { file: m.file, core, logits: plan.logits, caches: plan.caches, cross: plan.cross }
 }
 
-door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: int, index: int, left: int, count: int, language: int): int uses files, shell fails tensor.ModelFault {
+door function opened(m: tensor.Model): Active | null uses files, shell fails tensor.ModelFault {
   let active = cache
   if (active == null || active.file != m.file) {
     if (active != null) { computePlan.release(active.core) }
@@ -426,6 +427,30 @@ door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: 
     active = open(m)
     cache = active
   }
+  return active
+}
+
+door function bank(m: tensor.Model): int uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
+  if (active == null || active.core.backend != "metal") { return 0 }
+  return active.core.state + active.cross
+}
+
+door function wrote(where: string) {
+  crossIn = where
+}
+
+door function cpuCross(m: tensor.Model, s: speechnet.State) uses shell {
+  const active = cache
+  if (crossIn != "bank" || active == null || active.file != m.file) { return }
+  const bank = m.frames * m.layers * 4 * m.dim
+  computePlan.copy(active.core, s.crossK, active.core.state + active.cross, bank)
+  computePlan.copy(active.core, s.crossV, active.core.state + active.cross + bank, bank)
+  crossIn = "both"
+}
+
+door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: int, index: int, left: int, count: int, language: int): int uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
   if (active == null) { return 0 }
   const p = active.core
   const stride = 4 * m.dim
@@ -446,10 +471,13 @@ door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: 
       computePlan.copy(p, p.state + active.caches + kv, s.value, kv)
       writes.push({ offset: active.caches, length: 2 * kv })
     }
-    const bank = m.frames * bytes
-    computePlan.copy(p, p.state + active.cross, s.crossK, bank)
-    computePlan.copy(p, p.state + active.cross + bank, s.crossV, bank)
-    writes.push({ offset: active.cross, length: 2 * bank })
+    if (p.backend != "metal" || crossIn == "cpu") {
+      const bank = m.frames * bytes
+      computePlan.copy(p, p.state + active.cross, s.crossK, bank)
+      computePlan.copy(p, p.state + active.cross + bank, s.crossV, bank)
+      writes.push({ offset: active.cross, length: 2 * bank })
+      if (p.backend == "metal") { crossIn = "both" }
+    }
   }
   system.setWord(p.control, 4, offset)
   system.setWord(p.control + 4, 4, left)

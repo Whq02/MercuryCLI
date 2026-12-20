@@ -40,6 +40,21 @@ door function shed() uses shell {
   expanded = new Map()
 }
 
+door function settle(model: Model, path: string) uses files, shell {
+  if (files.system() != "macos") { return }
+  const lib = system.open("/usr/lib/libSystem.B.dylib") catch (e: system.Missing) { return }
+  const opening = system.find(lib, "open") catch (e: system.Missing) { return }
+  const mapping = system.find(lib, "mmap") catch (e: system.Missing) { return }
+  const closing = system.find(lib, "close") catch (e: system.Missing) { return }
+  const name = system.memory(path.length + 1)
+  system.write(name, path + "\x00")
+  const fd = system.call(opening, "pp>p", [name, 0]) & 4294967295
+  system.release(name)
+  if (fd >= 2147483648) { return }
+  system.call(mapping, "pppppp>p", [model.file, model.size, 1, 18, fd, 0])
+  system.call(closing, "p>p", [fd])
+}
+
 door function read(ptr: int, size: int): Model uses shell fails ModelFault {
   if (size < 56 || system.word(ptr, 4) != 1734831468 || system.word(ptr + 44, 4) % 1000 != 9) {
     fail ModelFault { reason: "expected a q5_1 whisper model" }
