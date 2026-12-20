@@ -260,7 +260,7 @@ src/engine/rows/turn/cut.ts -> mercury/engine/loop/agentLoop.qk (folded: open ca
 src/engine/rows/turn/end.ts -> mercury/daemon/runner/runnerRows.qk (folded: settled writes the outcome, held while crewmates still run)
 src/engine/rows/turn/guards.ts -> mercury/engine/loop/agentLoop.qk (folded: the run-stop guard is armed per turn; the wards guard is permissions/guards/wardsGuard's; missing: the structured-output guard and the worker parent watch)
 src/engine/rows/turn/ledgerMark.ts -> mercury/daemon/runner/runnerRows.qk (folded: cost and unpriced turns since the turn began, in settled; missing: per-model usage when a turn changed engine)
-src/engine/rows/turn/messageRows.ts -> mercury/engine/rows/project.qk (folded: itemRowsOf, fed by runnerRows.replied)
+src/engine/rows/turn/messageRows.ts -> mercury/engine/rows/turn/messageRows.qk (cell result previews; project.itemRowsOf supplies message items)
 src/engine/rows/turn/modelRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: the stream's block starts and deltas in relay, the step row in replied; missing: partial-block rows beyond text, reasoning and tool input)
 src/engine/rows/turn/outcome.ts -> mercury/daemon/runner/runnerRows.qk (folded: settled builds the outcome's facts; missing: api_ms and recoveries)
 src/engine/rows/turn/state.ts -> mercury/daemon/runner/runnerRows.qk (folded: the Flight a turn keeps in door memory)

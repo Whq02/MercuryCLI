@@ -465,6 +465,14 @@ door function nestedCall(parent: string, part: dialog.Part, now: int) {
   emitRow(rows, project.stamp(project.toolStartRow(scope, part.id), now))
 }
 
+door function nestedResult(parent: string, result: dialog.Part, now: int) {
+  if (!armed) {
+    return
+  }
+  const scope = crewScope(session, flight, parent)
+  emitRow(rows, project.stamp(messageRows.cellResultRow(scope, result), now))
+}
+
 door function running(parent: string, callId: string, now: int) {
   const f = flight
   if (armed && f != null && parent == "") {
