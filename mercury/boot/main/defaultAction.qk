@@ -46,6 +46,11 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       screen.error(cli.notBuilt(s.long == "" ? s.short : s.long, waits))
       return 1
     }
+    const moved = each.moved
+    if (moved != null && opts.has(s.key)) {
+      screen.error(`${s.long} is gone: ${moved}`)
+      return 2
+    }
   }
   if (commandLine.on(opts, "chat")) {
     surfaceRoute.markChatBoot()

@@ -240,6 +240,15 @@ door function waitingFor(seat: string): bool {
   return owners.includes(seat)
 }
 
+door function owed(seat: string): bool {
+  for (const task of tasks.values()) {
+    if (task.seat == seat && task.kind == "bash" && task.backgrounded && task.status != "running" && task.status != "starting" && task.stop != "operator" && task.stop != "agent-end" && task.delivered != true && !endings.includes(task.id)) {
+      return true
+    }
+  }
+  return false
+}
+
 door function drain(seat: string): systemNotice.Notice[] uses clock {
   let taken: systemNotice.Notice[] = []
   let keptOwners: string[] = []
