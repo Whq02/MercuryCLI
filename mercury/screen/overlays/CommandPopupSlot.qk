@@ -2,7 +2,9 @@ type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
 
 function commandPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, claim: commandPopup.CommandPopupClaim): PopupGutter.PopupGeometry {
   const width = geometry.panelWidth(host.columns, claim.shape.cap, claim.shape.reserve, claim.shape.least)
-  const rows = max(0, min(commandPopup.rowsOf(claim, terminalRows), host.rows - 2 * PopupGutter.POPUP_GUTTER))
+  const requested = commandPopup.rowsOf(claim, terminalRows)
+  const height = claim.shape.view == McpPopup.VIEW ? max(requested, McpPopup.rosterRows()) : requested
+  const rows = max(0, min(height, host.rows - 2 * PopupGutter.POPUP_GUTTER))
   return PopupGutter.popupGeometry(host, width, rows, null, true)
 }
 

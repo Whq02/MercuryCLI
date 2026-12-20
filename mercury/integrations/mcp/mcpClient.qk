@@ -28,6 +28,7 @@ type Failed = { message: string }
 let conns: Map<string, Conn> = new Map()
 let begun = false
 let beganAt = 0
+let rosterReady = false
 let launched = false
 let toolDefs: Map<string, ToolDef[]> = new Map()
 let resourceLists: Map<string, json.Value[]> = new Map()
@@ -49,18 +50,22 @@ door function begin(now: int): bool {
   return first
 }
 
+door function listedRoster() {
+  rosterReady = true
+}
+
 door function settleLaunch() {
   launched = true
 }
 
-door function launchPendingSince(): int {
-  return begun && !launched ? beganAt : -1
+door function launchPendingSince(rosterOnly: bool): int {
+  return begun && !launched && (!rosterOnly || !rosterReady) ? beganAt : -1
 }
 
-function awaitLaunch() uses shell, clock {
+function awaitLaunch(rosterOnly?: bool) uses shell, clock {
   const budget = mcpLimits.mcpLaunchBudgetMs()
   while (true) {
-    const since = launchPendingSince()
+    const since = launchPendingSince(rosterOnly == true)
     if (since < 0 || clock.now() - since >= budget) {
       return
     }
@@ -846,22 +851,33 @@ function joinConnections(work: Job<int>[]) uses files, network, shell, clock, ra
 }
 
 function connectConfigured() uses files, network, shell, clock, random, secrets, screen {
-  if (!begin(clock.now())) {
-    return
+  if (begin(clock.now())) launchConfigured()
+}
+
+function launchConfigured() uses files, network, shell, clock, random, secrets, screen {
+  try {
+    connectRoster()
+  } finally {
+    settleLaunch()
   }
+}
+
+function connectRoster() uses files, network, shell, clock, random, secrets, screen {
   anthropicConnectors.fetchAnthropicConnectorsIfEligible()
   const fenced = bulkParts.fenceMcpPrefixCollisions(serverConfigs.getAllMcpConfigs().servers)
   for (const each of fenced.collided) {
     keep(failedConn(each.name, each.config, each.error))
   }
+  for (const [name, config] of fenced.survivors) {
+    keep(fresh(name, config, membership.isMcpCatalogueMember(name) ? "pending" : "disabled"))
+  }
+  const internal = mercuryServerConfig.isMercuryServerEnabled()
+  if (internal) keep(fresh(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig(), "pending"))
+  listedRoster()
   const size = mcpLimits.getMcpServerConnectionBatchSize()
   let batch: Job<int>[] = []
   for (const [name, config] of fenced.survivors) {
-    if (!membership.isMcpCatalogueMember(name)) {
-      keep(fresh(name, config, "disabled"))
-      continue
-    }
-    keep(fresh(name, config, "pending"))
+    if (connection(name)?.type != "pending") continue
     batch.push(spawn connectAndDiscover(name, config))
     if (batch.length >= size) {
       joinConnections(batch)
@@ -869,11 +885,10 @@ function connectConfigured() uses files, network, shell, clock, random, secrets,
     }
   }
   joinConnections(batch)
-  if (mercuryServerConfig.isMercuryServerEnabled()) {
+  if (internal) {
     connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
     discover(mercuryServerConfig.MERCURY_SERVER_NAME)
   }
-  settleLaunch()
   watchLists()
   let initial: Map<string, mcpServerRecords.ServerConfig> = new Map()
   for (const row of connections()) {
@@ -897,7 +912,7 @@ function callServed(tool: string, args: json.Value, inputSchema: json.Value, sea
 }
 
 function connectedInBackground(): int uses files, network, shell, clock, random, secrets, screen {
-  connectConfigured()
+  launchConfigured()
   return 0
 }
 
@@ -1003,7 +1018,7 @@ function listWatch(): int uses files, network, shell, clock, random, secrets, sc
 }
 
 door function startConnecting() uses files, network, shell, clock, random, secrets, screen {
-  if (!begun) {
+  if (begin(clock.now())) {
     jobs.kept(spawn connectedInBackground())
   }
 }

@@ -60,6 +60,11 @@ function mcpPopupShapeFor(serverCount: int): commandPopup.CommandPopupShape {
   return { view: VIEW, cap: WIDTH, reserve: 2, least: 24, rows: MCP_POPUP_CHROME_ROWS + max(1, serverCount) + MCP_POPUP_UNFOLD_ROWS }
 }
 
+function rosterRows(): int {
+  const h = kept()
+  return h == null || h.view != null ? 0 : mcpPopupShapeFor(mcpRoute.rosterOf(h.session).length).rows
+}
+
 function loadingWords(loading: string): string {
   if (loading == "deferred") {
     return "deferred \u{b7} schema loads on demand"
