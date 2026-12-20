@@ -16,7 +16,7 @@ type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history
 type Review = { receipt: string, worktree: string }
 type SeatConfig = { effort?: string, permissionMode?: string, maxTurns?: int }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
-type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, stoppedByUser?: bool, compactOnResume?: bool, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
+type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, launchName?: string, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, stoppedByUser?: bool, compactOnResume?: bool, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, modelText?: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { notice: systemNotice.Notice, at: int }
@@ -1202,13 +1202,20 @@ door function forkDropped(name: string) {
   cuts.delete(name)
 }
 
-door function start(name: string, prompt: SeatTurn): int uses files, shell, screen, network, clock, random, secrets {
+door function start(name: string, prompt: SeatTurn, granted: string | null): int uses files, shell, screen, network, clock, random, secrets {
   const agent = agentNamed(name)
   if (agent != null) {
     boardSeam.running(agent.id, name)
-    launchGrants.set(name, leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, laneSettle.untilSettled(agent)))
+    if (granted != null) {
+      launchGrants.set(name, granted)
+    }
   }
   return jobs.kept(spawn runCrewmate.seatTurn(name, prompt))
+}
+
+function launchLeasesOf(name: string): string | null uses files, shell, clock, random, screen {
+  const agent = agentNamed(name)
+  return agent == null ? null : leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, agent.launchName ?? "", laneSettle.untilSettled(agent))
 }
 
 door function launchGrant(name: string): string | null {
@@ -1223,7 +1230,7 @@ function begin(name: string, prompt: string) uses files, shell, screen, network,
     return
   }
   crewmateLifecycle.disarm(name)
-  hold(name, start(name, { kind: "message", text: prompt }))
+  hold(name, start(name, { kind: "message", text: prompt }, launchLeasesOf(name)))
 }
 
 function wake(name: string, packet: systemNotice.Notice) uses files, shell, screen, network, clock, random, secrets {
@@ -1234,7 +1241,7 @@ function wake(name: string, packet: systemNotice.Notice) uses files, shell, scre
   }
   resumedBy(name, "")
   crewmateLifecycle.disarm(name)
-  hold(name, start(name, { kind: "wake", notices: [packet] }))
+  hold(name, start(name, { kind: "wake", notices: [packet] }, null))
 }
 
 function urgent(name: string): resultText.Pair | null uses files, shell, screen, network, clock, random, secrets {
