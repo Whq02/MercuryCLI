@@ -166,8 +166,6 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
   let seen = seenProjections()
   let beatAt = 0
   let shown = -1
-  let modelAt = 0
-  let effortAt = 0
   let awaitingEffort = true
   let prepared = ""
   let presented: string[] = []
@@ -215,23 +213,6 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       boardFor = id
     }
     if (version != shown) {
-      const projection = daemonConnector.seatOf(id)?.facts?.facts
-      const settled = projection?.modelSettled
-      const effort = projection?.effortSettled
-      if (shown >= 0 && effort != null && effort.atMs > effortAt) {
-        chat.toast({ key: "effort-transition-applied", text: `${effort.value} applied \u{2014} queued during the turn`, priority: "immediate", timeoutMs: 4000 }, now)
-      }
-      if (shown < 0) effortAt = 0
-      if (effort != null) effortAt = max(effortAt, effort.atMs)
-      if (shown >= 0 && settled != null && settled.atMs > modelAt) {
-        const label = settled.to == "" ? "Default" : engineModel.renderModelName(settled.to)
-        const prior = settled.from == "" ? null : settled.from
-        const next = settled.to == "" ? null : settled.to
-        const cross = modelTransition.providerFamilyOfSetting(prior) != modelTransition.providerFamilyOfSetting(next) ? modelTransition.crossProviderNote(next) : ""
-        chat.toast({ key: "model-transition-applied", text: `${label} applied \u{2014} queued during the turn${cross}`, priority: "immediate", timeoutMs: 4000 }, now)
-      }
-      if (shown < 0) modelAt = 0
-      if (settled != null) modelAt = max(modelAt, settled.atMs)
       shown = version
       const facts = daemonConnector.modelFacts(id)
       const seatedMode = chat.seated(facts.effective, useDisplayedSessionModel.pendingWords(facts.pendingSwitch), useDisplayedSessionModel.focusedEffortLabelOf(facts, effortCommand.session()), daemonConnector.permissionMode(id), chosen, awaitingEffort)
