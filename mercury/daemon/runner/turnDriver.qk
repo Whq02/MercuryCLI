@@ -280,7 +280,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   } else if (cut != null) {
     runnerRows.settled("failed", cut, clock.now(), crew.working())
   } else if (status == 130 || runnerPorts.interrupted()) {
-    runnerRows.settled("interrupted", null, clock.now(), crew.working())
+    runnerRows.settled("interrupted", project.outcomeError("Interrupted", "interrupt"), clock.now(), crew.working())
   } else if (status == 0 || input?.mode == "bash" && ran != null) {
     runnerRows.settled("completed", null, clock.now(), crew.working())
   } else if (directTool && ran != null) {

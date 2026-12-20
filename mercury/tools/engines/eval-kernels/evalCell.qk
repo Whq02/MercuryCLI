@@ -72,7 +72,7 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
       const stdout = procKernel.deliver(cell.out, seen.stdout, mark)
       const stderr = procKernel.deliver(cell.err, seen.stderr, mark)
       if (stdout != "" || stderr != "") {
-        bridgeProgress.output(use.id, stdout + stderr, clock.now())
+        bridgeProgress.output(use.id, stdout + stderr)
       }
       flow = seen.stdout != "" || seen.stderr != ""
       if (seen.code != -1) {

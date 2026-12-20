@@ -16,14 +16,11 @@ door function started(id: string, limit: int, now: int) {
   live.set(id, { start: now, limit, tail: "", count: 0, recent: [], last: 0, tick: 0 })
 }
 
-door function output(id: string, text: string, now: int) {
+door function output(id: string, text: string) {
   const state = live.get(id)
   if (state != null) {
     const tail = state.tail + text
     state.tail = tail.slice(outputSink.after(tail, max(0, tail.length - 2000)))
-    if (now - state.last >= 300) {
-      state.last = 0
-    }
     live.set(id, state)
   }
 }
@@ -31,7 +28,6 @@ door function output(id: string, text: string, now: int) {
 door function called(id: string, nested: string, name: string, target: string, now: int) {
   const state = live.get(id)
   if (state != null) {
-    state.last = 0
     state.count += 1
     state.recent.push({ id: nested, name, target, at: now, done: 0, failed: false })
     state.recent = state.recent.slice(-4)
@@ -44,7 +40,6 @@ door function settled(id: string, nested: string, failed: bool, now: int) {
   if (state != null) {
     for (let i = 0; i < state.recent.length; i += 1) {
       if (state.recent[i].id == nested) {
-        state.last = 0
         state.recent[i].done = now
         state.recent[i].failed = failed
       }
