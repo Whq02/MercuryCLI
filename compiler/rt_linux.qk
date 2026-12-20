@@ -2142,12 +2142,7 @@ function watchOpen(h: int, path: int, recursive: int): int {
   store(state + 56, 1024)
   store(state + 64, -1)
   store(state + 128, now(h))
-  store(state + 144, watchesCap(h))
   const empty = literal("") + layout.TEXT
-  if (inotifyHeld(h) >= instancesCap(h)) {
-    watchSpill(h, state, empty, 0, true)
-    return state
-  }
   const fd = high(syscall(WATCH_START, 0x80800, 0, 0, 0, 0, 0))
   if (fd < 0) {
     watchSpill(h, state, empty, 0, true)
@@ -2185,42 +2180,6 @@ function procNumber(path: int): int {
     value = value * 10 + digit - 48
   }
   return got > 0 ? value : -1
-}
-
-function instancesCap(h: int): int {
-  const limit = procNumber(literal("/proc/sys/fs/inotify/max_user_instances") + layout.TEXT)
-  return limit < 0 ? 2 : limit / 64 < 1 ? 1 : limit / 64
-}
-
-function watchesCap(h: int): int {
-  const limit = procNumber(literal("/proc/sys/fs/inotify/max_user_watches") + layout.TEXT)
-  const share = limit < 0 ? 256 : limit / 256
-  return share < 16 ? 16 : share > 1024 ? 1024 : share
-}
-
-function inotifyHeld(h: int): int {
-  const folder = syscall(OPEN, HERE, literal("/proc/self/fd") + layout.TEXT, 0x90000, 0, 0, 0)
-  if (folder < 0) {
-    return 0
-  }
-  const kind = literal("anon_inode:inotify") + layout.TEXT
-  const list = stackBytes(8192)
-  const link = stackBytes(64)
-  let held = 0
-  let got = syscall(LIST, folder, list, 8192, 0, 0, 0)
-  while (got > 0) {
-    let at = 0
-    while (at < got) {
-      const record = list + at
-      at += load(record + 16) & 0xffff
-      if (syscall(READ_LINK, folder, record + 19, link, 63, 0, 0) == 18 && rt_bytes.compare(link, kind, 18) == 0) {
-        held += 1
-      }
-    }
-    got = syscall(LIST, folder, list, 8192, 0, 0, 0)
-  }
-  close(folder)
-  return held
 }
 
 function watchAppend(h: int, state: int, at: int, from: int, size: int) {
@@ -2401,9 +2360,6 @@ function watchRest(h: int, state: int) {
 }
 
 function watchWake(h: int, state: int) {
-  if (inotifyHeld(h) >= instancesCap(h)) {
-    return
-  }
   const fd = high(syscall(WATCH_START, 0x80800, 0, 0, 0, 0, 0))
   if (fd < 0) {
     return
@@ -2440,11 +2396,6 @@ function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
   rt_bytes.copy(full, root, base)
   store8(full + base, length == 0 ? 0 : 47)
   rt_bytes.copy(full + base + 1, held + 8, length + 1)
-  if (length > 0 && load(state + 120) >= load(state + 144)) {
-    watchSpill(h, state, held + 8, length, true)
-    rt_heap.free(h, full)
-    return rt_heap.freed(h, held, -28)
-  }
   const watch = syscall(WATCH_ADD, load(state), full, length == 0 ? 0xfc6 : 0x3000fc6, 0, 0, 0)
   if (watch < 0) {
     if (length > 0 && (watch == -28 || watch == -12 || watch == -24)) {
