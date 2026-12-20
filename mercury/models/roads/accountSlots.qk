@@ -180,8 +180,9 @@ door function readAccounts(claudePlan: string, claudeEmail: string) uses files, 
     }
     groups.push({ family, credentialed: slots.some(slot => slot.signedIn), identity, slots })
   }
-  if (groups != held.groups || claudePlan != held.plan) {
-    held = { groups, epoch: held.epoch + 1, plan: claudePlan }
+  const plan = oauthLifecycle.subscriptionType() ?? claudePlan
+  if (groups != held.groups || plan != held.plan) {
+    held = { groups, epoch: held.epoch + 1, plan }
   }
 }
 
