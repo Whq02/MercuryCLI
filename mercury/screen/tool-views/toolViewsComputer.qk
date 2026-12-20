@@ -1,5 +1,5 @@
 function clip(text: string, cap: int): string {
-  return text.length > cap ? `${text.slice(0, cap)}\u{2026}` : text
+  return computerSchema.utf16Length(text) > cap ? `${text.slice(0, workspaceEditApply.unitsToBytes(text, 0, text.length, cap))}\u{2026}` : text
 }
 
 function optional(value: json.Value, key: string): string | null {
@@ -68,7 +68,7 @@ function renderToolUseMessage(raw: json.Value): string | null {
       const text = wirecore.at(input, "text")
       if (text != null && text.kind == "string") {
         const quoted = json.stringify(text)
-        parts.push(`"${clip(quoted.slice(1, quoted.length - 1), 30)}" (${text.string.length} chars)`)
+        parts.push(`"${clip(quoted.slice(1, quoted.length - 1), 30)}" (${computerSchema.utf16Length(text.string)} chars)`)
       }
     }
     case "key":
