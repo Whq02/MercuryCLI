@@ -213,27 +213,20 @@ function stepCommand(step: journeyContracts.JourneyStep, ctx: StepContext): Step
   const command = step.command ?? ""
   const timeout = step.timeoutMs ?? defaultStepTimeout("command.run")
   const cwd = step.cwd ?? ctx.root
-  let lines: string[] = []
-  for (const [k, v] of subprocessEnv.subprocessEnv(false)) {
-    lines.push(`export ${k}=${shellQuote.quoteOne(v)}`)
-  }
-  lines.push(`cd ${shellQuote.quoteOne(cwd)} || exit 126`)
-  lines.push(`command -v ${shellQuote.quoteOne(command)} >/dev/null 2>&1 || { printf 'ENOENT' >&2; exit 127; }`)
   let argv = [command]
   argv.push(...(step.args ?? []))
-  lines.push(`exec ${shellQuote.quote(argv)} </dev/null`)
   let done: shell.Output = { code: 0, stdout: "", stderr: "" }
   try {
-    done = shell.run(lines.join("\n"), { timeout })
+    done = shell.run(argv, { cwd, timeout, env: subprocessEnv.subprocessEnv(false) })
   } catch (e: shell.TimedOut) {
     return { ok: false, detail: `command timed out after ${timeout}ms (killed)` }
   } catch (e: shell.NotStarted) {
     return { ok: false, detail: `exit ENOENT ≠ expected ${commandExpectCode(step)} — ` }
   }
-  const exitCode = done.code == 127 && done.stderr == "ENOENT" ? "ENOENT" : `${done.code}`
+  const exitCode = `${done.code}`
   const wanted = commandExpectCode(step)
   if (exitCode != `${wanted}`) {
-    return { ok: false, detail: `exit ${exitCode} ≠ expected ${wanted} — ${bounded(done.stderr != "" && exitCode != "ENOENT" ? done.stderr : exitCode == "ENOENT" ? "" : done.stdout)}` }
+    return { ok: false, detail: `exit ${exitCode} ≠ expected ${wanted} — ${bounded(done.stderr != "" ? done.stderr : done.stdout)}` }
   }
   const includes = wirecore.at(expected(step), "stdoutIncludes")
   if (includes != null && includes.kind == "string" && !done.stdout.includes(includes.string)) {

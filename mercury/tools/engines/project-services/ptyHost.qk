@@ -10,8 +10,8 @@ function encodePtyFrame(frame: Frame): string {
   return `${json.stringify(frame)}\n`
 }
 
-function hostCommand(spec: serviceContracts.ServiceSpec, logFile: string, inputFile: string, exitFile: string): string uses shell {
-  return shellQuote.quote([shell.program(), "pty-host", "--cols", `${PTY_HOST_COLS}`, "--rows", `${PTY_HOST_ROWS}`, "--log", logFile, "--input", inputFile, "--exit", exitFile, "--", spec.command, ...spec.args])
+function hostArgv(spec: serviceContracts.ServiceSpec, logFile: string, inputFile: string, exitFile: string): string[] uses shell {
+  return [shell.program(), "pty-host", "--cols", `${PTY_HOST_COLS}`, "--rows", `${PTY_HOST_ROWS}`, "--log", logFile, "--input", inputFile, "--exit", exitFile, "--", spec.command, ...spec.args]
 }
 
 function bytesOf(frame: Frame): string | null {
@@ -137,7 +137,7 @@ function ptyHostMain(rest: string[]): int uses files, shell, clock, screen {
 function hosted(argv: string[], cols: int, rows: int, logFile: string, inputFile: string): int uses files, shell, clock {
   let child = -1
   try {
-    child = shell.start(`exec ${shellQuote.quote(argv)}`, { pty: { cols, rows } })
+    child = shell.start(argv, { pty: { cols, rows } })
   } catch (e: shell.NotStarted) {
     try {
       files.append(logFile, prompts.ptyHostCannotStart(argv[0]))
