@@ -485,7 +485,9 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   seat.carrier = carrierPart342
   let factsPart343 = seat.facts
   const taken = daemonFacts.take(factsPart343, next, held)
-  openaiLimitState.adoptRunnerUsage(held.usage?.openaiObserved ?? null)
+  if (openaiLimitState.adoptRunnerUsage(held.usage?.openaiObserved ?? null)) {
+    anthropicUsageState.recordMoved()
+  }
   openaiLimitState.adoptOpenaiWindowFact(held.usage?.openaiWindow ?? null)
   seat.facts = factsPart343
   let admissionPart344 = seat.admission
