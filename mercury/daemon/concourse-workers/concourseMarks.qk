@@ -1,5 +1,14 @@
 type PidFields = { pid?: int, procStart?: string }
 
+door function markDeliveryBehind(runnerId: string): int uses files, shell, clock, screen {
+  return jobs.kept(spawn markedDelivery(runnerId))
+}
+
+function markedDelivery(runnerId: string): int uses files, shell, clock, screen {
+  markConcourseWorkerDelivery(runnerId)
+  return 0
+}
+
 function markConcourseWorkerDelivery(runnerId: string) uses files, shell, clock, screen {
   const now = clock.now()
   try {
