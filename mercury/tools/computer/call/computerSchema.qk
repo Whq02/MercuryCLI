@@ -317,9 +317,31 @@ function tableRefusal(given: json.Value, framed: bool): resultText.Pair | null u
     if (steps.length == 0) {
       return computerResultWords.STEPS
     }
-    const problem = computerProgram.blockRefusal(stepsOf(given), input, framed, false)
-    if (problem != null) {
-      return problem
+    const raw = stepsOf(given)
+    let sawDefiniteShot = false
+    for (let index = 0; index < raw.length; index += 1) {
+      const label = `sequence step ${index + 1}`
+      const checked = toolErrors.checked(namesComputer.COMPUTER_TOOL_NAME, prompts.COMPUTER_PARSE_SCHEMA, raw[index])
+      const step = checked.problem == "" ? computerSchemaStep(checked.value) : null
+      if (step == null || (!ACT_ACTIONS.includes(step.action) && !STEP_ACTIONS.includes(step.action))) {
+        return resultText.format(computerResultWords.STEP_ACTION, [["label", label]])
+      }
+      if (step.action != "screenshot" && (step.capture != null || step.region != null || step.settleMs != null || step.scale != null)) {
+        return resultText.format(computerResultWords.STEP_CAPTURE, [["label", label]])
+      }
+      if (step.action == "wait" && step.label != null) {
+        return resultText.format(computerResultWords.STEP_LABEL, [["label", label]])
+      }
+      const refusal = tableRefusal(checked.value, framed)
+      if (refusal != null) {
+        return computerResult.join([label, ": ", refusal])
+      }
+      if (sawDefiniteShot && usesScreenshotPixels(step)) {
+        return computerResult.join([label, ": ", computerResult.reason(computerResultWords.REFUSED, step.action, computerResultWords.UNSEEN)])
+      }
+      if (definitelyTakesImage(step, input)) {
+        sawDefiniteShot = true
+      }
     }
   }
   if (POINT_ACTIONS.includes(action) && input.target == null && input.ref == null && !(finite(input.x) && finite(input.y)) && !(framed && scrollsAtCentre(input))) {
