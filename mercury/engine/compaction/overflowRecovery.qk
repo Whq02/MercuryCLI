@@ -1,3 +1,4 @@
+const FAILED_TO_FIT = "The turn failed: the conversation no longer fits the model's context window and compaction could not make it fit"
 const PROMPT_TOO_LONG_ERROR_MESSAGE = "Prompt is too long"
 const PRUNE_COVER_MARGIN_TENTHS = 12
 
@@ -104,7 +105,7 @@ function tried(why: string, detail: string | null, nonInteractive: bool): string
 
 function overflowRefusalText(signal: overflowSignal.OverflowSignal, why: string, detail: string | null, nonInteractive: bool, s: autoFoldWindow.Seated): string {
   if (nonInteractive && signal.source != "estimate" && why != "compaction-off") {
-    return "The turn failed: the conversation no longer fits the model's context window and compaction could not make it fit"
+    return FAILED_TO_FIT
   }
   const who = overflowSignal.overflowWhoClause(signal)
   const refusedBy = signal.source == "estimate" ? `the request is over the window (${who})` : `the request overflowed the window (${who})`

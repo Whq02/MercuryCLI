@@ -239,6 +239,10 @@ function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
   return scoped(scope, fields)
 }
 
+function contextOverflow(detail: string): json.Value {
+  return { kind: "map", map: { message: jsonvalue.text(overflowRecovery.FAILED_TO_FIT), class: jsonvalue.text("context_overflow"), detail: entryCodec.list([jsonvalue.text(detail)]) } }
+}
+
 function outcomeError(message: string, errorClass: vocabulary.ErrorClass): json.Value {
   return { kind: "map", map: { message: jsonvalue.text(message), class: jsonvalue.text(errorClass) } }
 }

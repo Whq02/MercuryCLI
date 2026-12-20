@@ -217,7 +217,7 @@ function relayNote(note: string) uses screen, clock, files, shell {
 }
 
 function statedWindow(model: string, fault: dialog.Fault, target: route.Target) uses shell, screen, files {
-  const signal = overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: fault.code ?? "", message: fault.message, measured: null })
+  const signal = overflowSignal.providerFault(target.family, fault, null)
   const limit = signal?.limitTokens
   if (signal == null || signal.source != "provider" || limit == null) {
     return
@@ -281,7 +281,7 @@ function oneShotNoticeWords(fault: dialog.Fault, sawFirstEvent: bool, cutReissue
 }
 
 function overflowed(target: route.Target, fault: dialog.Fault): bool {
-  return fault.kind == "context_length" || overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: "", message: fault.message, measured: null }) != null
+  return overflowSignal.providerFault(target.family, fault, null) != null
 }
 
 function refusalWords(target: route.Target, model: string): string uses shell, random, files {

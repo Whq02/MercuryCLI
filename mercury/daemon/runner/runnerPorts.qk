@@ -25,6 +25,7 @@ type Live = {
   inputClosed: bool,
   interrupted: bool,
   cutWords: string | null,
+  overflow: json.Value,
   idleCut: bool,
   heldModel: string,
   heldWords: string,
@@ -60,6 +61,7 @@ growing(live.received) with receivedMessages let live: Live = {
   inputClosed: false,
   interrupted: false,
   cutWords: null,
+  overflow: null,
   idleCut: false,
   heldModel: "",
   heldWords: "",
@@ -225,6 +227,7 @@ door function flying(turnId: string) {
   live.turnId = turnId
   live.interrupted = false
   live.cutWords = null
+  live.overflow = null
   live.idleCut = false
 }
 
@@ -233,6 +236,7 @@ door function landed() {
   live.turnId = ""
   live.interrupted = false
   live.cutWords = null
+  live.overflow = null
   live.idleCut = false
 }
 
@@ -258,6 +262,16 @@ door function expire(words: string) {
 
 door function interrupted(): bool {
   return live.interrupted
+}
+
+door function refusedForLength(detail: string) {
+  if (live.inFlight) {
+    live.overflow = project.contextOverflow(detail)
+  }
+}
+
+door function overflowError(): json.Value {
+  return live.overflow
 }
 
 door function cutError(): json.Value | null {

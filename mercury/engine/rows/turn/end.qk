@@ -45,7 +45,7 @@ function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files,
   } else if (why != null) {
     fields.set("error", why)
   } else if (status == "failed") {
-    fields.set("error", project.outcomeError(turn.error == "" ? "the turn failed" : turn.error, "model"))
+    fields.set("error", runnerPorts.overflowError() ?? project.outcomeError(turn.error == "" ? "the turn failed" : turn.error, "model"))
   }
   if (cut) {
     const reason = runnerPorts.cutOf() ?? turnCut.turnCutOf(crew.haltReason(""))
