@@ -566,6 +566,14 @@ function attachImage(image: imagePaste.ImageWithDimensions, filename: string | n
 function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
   const model = chat.readAppState(state => state.model) ?? ""
   try {
+    if (wanted.kind == "text") {
+      const text = imagePaste.readClipboardText()
+      if (generation != chat.generation()) return
+      if (text != "") {
+        chat.textPasted(text)
+        return
+      }
+    }
     if (wanted.kind != "paths") {
       const image = imagePaste.getImageFromClipboard(model)
       if (generation != chat.generation()) return

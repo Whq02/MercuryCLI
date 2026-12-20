@@ -13,7 +13,7 @@ const TERMINAL_RESERVED: ReservedShortcut[] = [
 
 const WINDOWS_RESERVED: ReservedShortcut[] = [
   { key: "ctrl+z", reason: "Windows shells read ctrl+z as end-of-input; not a suspend", severity: "warning" },
-  { key: "ctrl+v", reason: "Windows console paste (the host delivers the clipboard, not the chord)", severity: "warning" },
+  { key: "ctrl+v", reason: "Windows paste (Windows Terminal pastes on it, and in the console host Mercury reads the clipboard on it)", severity: "warning" },
   { key: "ctrl+shift+c", reason: "Windows Terminal copy (arrives as plain ctrl+c)", severity: "warning" },
   { key: "ctrl+shift+v", reason: "Windows Terminal paste", severity: "warning" },
   { key: "ctrl+shift+t", reason: "Windows Terminal new tab", severity: "warning" },

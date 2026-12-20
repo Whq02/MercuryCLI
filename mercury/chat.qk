@@ -12,7 +12,7 @@ type Completing = { input: string, at: int }
 
 type Drafted = { seen: string, changedAt: int, saved: string }
 
-type Imaging = { kind: "chord" | "empty" | "paths", text: string, at: int, prefix: string, ask?: string, questionId?: string }
+type Imaging = { kind: "chord" | "empty" | "paths" | "text", text: string, at: int, prefix: string, ask?: string, questionId?: string }
 
 type TypedLine = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent>, landingId?: string }
 

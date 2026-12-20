@@ -9,7 +9,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route" | "tasks" | "killAgents"
+type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "clipboardText" | "imagePaths" | "shellComplete" | "transcript" | "route" | "tasks" | "killAgents"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -414,6 +414,9 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
   }
   if (c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && key.alt && !key.ctrl && (key.name == "left" || key.name == "right")) {
     return { composer: c, act: "order", text: `${sessionsCommand.ORDER}${sessionsCommand.FLIP}` }
+  }
+  if (facts.system == "windows" && key.ctrl && !key.alt && key.name == "text" && key.text == "v") {
+    return { composer: { ...c, pasting: true }, act: "clipboardText", text: "" }
   }
   if (key.name == "paste") {
     if (key.text == "") {
