@@ -1,4 +1,5 @@
 const FILE = "settings.json"
+const LOCAL_FILE = "settings.local.json"
 
 type Parsed = { settings: json.Value, errors: validation.ValidationError[] }
 
@@ -53,9 +54,9 @@ function getSettingsFilePathForSource(source: settingSources.SettingSource): str
       return folder == null ? null : paths.join(filesPath.style(), folder, FILE)
     }
     case "projectSettings":
-      return projectFileRead("settings.json")
+      return projectFileRead(FILE)
     case "localSettings":
-      return projectFileRead("settings.local.json")
+      return projectFileRead(LOCAL_FILE)
     case "policySettings":
       return paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json")
     case "flagSettings":
@@ -263,6 +264,16 @@ function stampOf(path: string): Stamp uses files {
 function freshStamps(): Stamp[] uses files, shell {
   let out: Stamp[] = []
   for (const source of settingSources.SETTING_SOURCES) {
+    if (source == "projectSettings" || source == "localSettings") {
+      const name = source == "projectSettings" ? FILE : LOCAL_FILE
+      const found = projectConfig.locateProjectConfig(processState.getOriginalCwd(), name)
+      if (found == null) {
+        out.push({ path: projectFile(name), seen: "" })
+      } else {
+        out.push({ path: found.path, seen: `${found.modified}:${found.size}` })
+      }
+      continue
+    }
     const path = getSettingsFilePathForSource(source)
     if (path != null) {
       out.push(stampOf(path))
