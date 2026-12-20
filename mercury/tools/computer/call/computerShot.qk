@@ -49,15 +49,6 @@ function windowArea(bounds: desktopDriver.DesktopBounds): float {
   return bounds.width * bounds.height
 }
 
-function scaledPng(capture: desktopDriver.DesktopCapture, factor: float): string fails imageProcessor.ProcessorFault {
-  if (factor == 1.0) {
-    return capture.png
-  }
-  const width = max(1, Math.round(capture.width * factor))
-  const height = max(1, Math.round(capture.height * factor))
-  return imageProcessor.encodePng(imageProcessor.lanczosResize(imageProcessor.decodeImage(capture.png), width, height), false)
-}
-
 function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, history: dialog.Turn[], model: string, ask: ShotAsk): Shot uses files, shell, clock, screen, secrets, random {
   const displays = driver.displays()
   if (displays.state != "ok") {
@@ -174,13 +165,7 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   const inverse = 1.0 / display.scale
   const rounded: float = Math.round(inverse * 10000.0)
   const factor: float = ask.requestedScale ?? (frame == null ? null : frame.scale) ?? (region != null ? 1.0 : rounded / 10000.0)
-  const scaled = scaledPng(capture, factor) catch (e: imageProcessor.ProcessorFault) {
-    return failedShot(`screenshot failed: ${e.message}`)
-  }
-  const dimensions = imageProcessorJs.imageDimensionsFromHeader(scaled)
-  if (dimensions == null) {
-    return failedShot(computerResultWords.SIZE_MISSING)
-  }
+  const dimensions = imageResizer.scaled(capture.width, capture.height, factor)
   const file = desktopSession.screenshotPath(ask.label ?? `display-${display.index}`) catch {
     return failedShot(computerResultWords.SHOT_FOLDER)
   }
@@ -193,7 +178,7 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
   let inlinePath: string | null = null
   let inlineMediaType: string | null = null
   if (factsCapabilities.modelReceivesImageBlocks(model)) {
-    const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(scaled, scaled.length, "png", { role: "tool-result", model, imagesInRequest: 0 }) catch (e: imageResizer.ImageResizeError) {
+    const resized = imageResizer.desktopScreenshot(capture.png, dimensions, region != null, model) catch (e: imageResizer.ImageResizeError | imageProcessor.ProcessorFault) {
       return failedShot(resultText.format(computerResultWords.SHOT_PREPARE, [["reason", e.message]]))
     }
     const header = imageProcessorJs.imageDimensionsFromHeader(resized.buffer)
