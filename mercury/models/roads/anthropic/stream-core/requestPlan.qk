@@ -17,10 +17,10 @@ function wireRequestOf(request: dialog.Request, model: string, road: anthropicCl
   const crewSession = enablePromptCaching && (request.seat ?? "") != "" ? processState.sessionIdSoFar() : null
   const laid = headFirst.lay(cacheAndUsage.buildTurnSystemBlocks(attributionLine, request.systemPrompt, enablePromptCaching, crewSession), request.history)
   const system = laid.system
-  const binding = thinkingPolicy.bindingBehavior()
+  const rides = thinkingPolicy.thinkingCarryRides()
   const digest = thinkingBinding.thinkingPrefixDigest(system, offered)
-  const current = thinkingPolicy.thinkingCarryRides() ? digest : null
-  const own = disabled ? thinkingBinding.stripThinkingFromIndex(laid.history, 0) : binding == null ? thinkingBinding.stripThinkingBoundElsewhere(laid.history, digest) : laid.history
+  const current = rides ? digest : null
+  const own = disabled ? thinkingBinding.stripThinkingFromIndex(laid.history, 0) : rides ? laid.history : thinkingBinding.stripThinkingBoundElsewhere(laid.history, digest)
   const carried = thinkingBinding.stripThinkingFromOtherModels(own, model, current, new Map())
   const retired = screenshotRetention.retireOlderScreenshots(carried.filter(turn => turn.parts.length > 0), rosterOwnerKey, null)
   return {

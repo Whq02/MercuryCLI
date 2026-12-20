@@ -893,7 +893,7 @@ function settleDroppedThinking(owner: string, rosterOwner: string, turnOwning: b
     const lawful = outcome.kind == "lawful"
     debugLog.logForDebugging(`preserved thinking: ${lawful ? "note" : "warning"}: ${dropNotice}`, "debug")
     chat.noticed(lawful ? "info" : "warning", dropNotice)
-  } else if (rewrite != null && outcome.kind == "none" && !(thinkingPolicy.bindingBehavior() == null && (rewrite.path.startsWith("system") || rewrite.path.startsWith("tools")))) {
+  } else if (rewrite != null && outcome.kind == "none" && !(!thinkingPolicy.thinkingCarryRides() && (rewrite.path.startsWith("system") || rewrite.path.startsWith("tools")))) {
     const rewriteNotice = describePrefixRewrite(rewrite.part, rewrite.path)
     if (turnOwning) {
       recordPrefixRewriteLedger(rewrite.part, rewrite.path, model, rewriteNotice)
