@@ -191,7 +191,11 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     if (stats.kind != "file" && stats.kind != "folder") {
       fail textLane.Failed { message: regularFile.notAFileRefusal(split.rawPath, regularFile.notAFileKind(stats)) }
     }
-  } catch (e: NotFound | Denied) {
+  } catch (e: files.Denied) {
+    if (e.code == "ELOOP") {
+      fail textLane.Failed { message: "ELOOP: too many symbolic links encountered, open '" + e.path + "'" }
+    }
+  } catch (e: files.NotFound) {
   }
   const entry = fileStateCache.shown(seat, fullFilePath)
   if (request.calledByProgram != true && unchanged(entry, request, fullFilePath)) {
