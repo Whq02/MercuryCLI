@@ -68,7 +68,7 @@ function run(kernel: procKernel.Kernel, input: evalCall.Input, use: tool.Use, cw
     bridgeProgress.tick(use.id, clock.now())
     let flow = false
     try {
-      const seen = shell.read(kernel.child, closed || doneAt >= 0 ? 20 : 1)
+      const seen = shell.read(kernel.child, closed || doneAt >= 0 ? 20 : 0)
       const stdout = procKernel.deliver(cell.out, seen.stdout, mark)
       const stderr = procKernel.deliver(cell.err, seen.stderr, mark)
       if (stdout != "" || stderr != "") {

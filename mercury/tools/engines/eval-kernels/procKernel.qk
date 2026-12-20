@@ -112,7 +112,7 @@ function dispose(kernel: Kernel) uses shell, network {
 function alive(kernel: Kernel): bool uses shell {
   while (shell.pid(kernel.child) != 0) {
     try {
-      if (shell.read(kernel.child, 1).code != -1) {
+      if (shell.read(kernel.child, 0).code != -1) {
         return false
       }
     } catch (e: shell.TimedOut) {

@@ -157,41 +157,47 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
   return invokeWith(part, seat, allowed, target, model, offered, history, null, "")
 }
 
-function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
+function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
   for (const t of all(seat)) {
     if (t.name == part.name) {
-      try {
-        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
-        if (checked.problem != "") {
-          return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: checked.problem, text: checked.problem })
-        }
-        const validate = t.validateInput
-        if (validate != null) {
-          const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history, program })
-          const original = typeof invalid == "string" ? invalid : invalid.today
-          if (original != "") {
-            if (typeof invalid != "string" && invalid.schemaIssue == true) {
-              return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: invalid.today, text: invalid.text })
-            }
-            const modelText = typeof invalid == "string" ? null : cut(prompts.toolUseError(invalid.text))
-            return dialog.result(part.id, cut(prompts.toolUseError(original)), true, modelText)
-          }
-        }
-        const seen = observable(t.name, checked.value, seat)
-        const refused = guardRefusal(part, seen, seat, offered, history)
-        if (refused != null) {
-          return refused
-        }
-        const path = t.name == namesRead.READ_TOOL_NAME ? offeredInput.backfilledPath(checked.value, seen) : null
-        return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, path, given, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
-      } catch (e: json.BadJson) {
-        return dialog.result(part.id, prompts.unreadable(e.at), true)
-      }
+      return invokeNamed(t, part, seat, allowed, target, model, offered, history, keeps, changed)
     }
   }
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
+}
+
+function invokeNamed(t: tool.Tool, part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
+  try {
+    const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
+    if (checked.problem != "") {
+      return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: checked.problem, text: checked.problem })
+    }
+    const validate = t.validateInput
+    if (validate != null) {
+      const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history, program })
+      const original = typeof invalid == "string" ? invalid : invalid.today
+      if (original != "") {
+        if (typeof invalid != "string" && invalid.schemaIssue == true) {
+          return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: invalid.today, text: invalid.text })
+        }
+        const modelText = typeof invalid == "string" ? null : cut(prompts.toolUseError(invalid.text))
+        return dialog.result(part.id, cut(prompts.toolUseError(original)), true, modelText)
+      }
+    }
+    const seen = observable(t.name, checked.value, seat)
+    const refused = guardRefusal(part, seen, seat, offered, history)
+    if (refused != null) {
+      return refused
+    }
+    const path = t.name == namesRead.READ_TOOL_NAME ? offeredInput.backfilledPath(checked.value, seen) : null
+    return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, path, given, { id: part.id, seat, allowed, target, model, offered, history, program }, keeps, changed))
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
+  }
 }
 
 function observable(name: string, input: json.Value, seat: string): json.Value uses files, shell {
