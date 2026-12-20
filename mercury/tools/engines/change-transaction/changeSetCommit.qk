@@ -59,11 +59,16 @@ function journalPath(name: string): string uses files, shell {
   return `${changeSetContracts.changeSetJournalDir()}/${name}.json`
 }
 
-function writeJournal(entry: JournalEntry) uses files, shell {
+function writeJournal(entry: JournalEntry): string uses files, shell {
+  const dir = changeSetContracts.changeSetJournalDir()
+  tools.parents(dir)
   try {
-    tools.parents(changeSetContracts.changeSetJournalDir())
     files.write(journalPath(entry.operationId), json.stringify(entry))
+    return ""
   } catch (e: files.NotFound | files.Denied) {
+    const blocked = catch files.stat(dir)
+    if (blocked.ok && blocked.value.kind == "file") return `EEXIST: file already exists, mkdir '${dir}'`
+    return `the operation journal could not be written at ${e.path}`
   }
 }
 
@@ -153,8 +158,9 @@ function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses
       }
     }
     if (planned == entry.targets.length) {
-      writeJournal({ ...entry, state: "committed", changedPaths: entry.targets.map(t => t.path), note: "recovered: every target had landed", at: clock.now() })
-      summary.rolledForward.push(entry.operationId)
+      const failure = writeJournal({ ...entry, state: "committed", changedPaths: entry.targets.map(t => t.path), note: "recovered: every target had landed", at: clock.now() })
+      if (failure == "") summary.rolledForward.push(entry.operationId)
+      else summary.unrecoverable.push(entry.operationId)
       continue
     }
     let unresolved: string[] = []
@@ -165,8 +171,9 @@ function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses
     }
     if (unresolved.length == 0) {
       removeEmptyParents(entry.made)
-      writeJournal({ ...entry, state: "compensated", note: original == entry.targets.length ? "recovered: nothing had landed" : "recovered: every landed target was put back", at: clock.now() })
-      summary.compensated.push(entry.operationId)
+      const failure = writeJournal({ ...entry, state: "compensated", note: original == entry.targets.length ? "recovered: nothing had landed" : "recovered: every landed target was put back", at: clock.now() })
+      if (failure == "") summary.compensated.push(entry.operationId)
+      else summary.unrecoverable.push(entry.operationId)
     } else {
       const note = `unresolved: bytes at ${unresolved.join(", ")} match neither the original nor the planned output — recovery will not overwrite them; re-read those files and settle by hand (bundle retained: ${entry.bundleDir})`
       if (entry.state != "unresolved" || entry.note != note) {
@@ -322,9 +329,11 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
     return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${e.path} — nothing was written` }
   }
   let entry: JournalEntry = { operationId, kind: TEXT_CHANGE_SET_KIND, idempotencyKey: effectiveKey, ownerKey: req.ownerKey, writerPid: shell.self(), state: "running", source: req.source, planDigest: req.planDigest, bundleDir, targets: journalTargets, made: [], changedPaths: [], note: "", at: clock.now() }
-  writeJournal(entry)
+  let failure = writeJournal(entry)
+  if (failure != "") {
+    return { ...outcome("failed-restored"), reason: `${failure} \u{2014} every touched path verified back at its original bytes` }
+  }
   let made: string[] = []
-  let failure = ""
   let touched: JournalTarget[] = []
   for (let i = 0; i < req.targets.length && failure == ""; i += 1) {
     const t = req.targets[i]
@@ -337,9 +346,13 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
         files.remove(t.canonicalPath)
       } else {
         if (t.kind == "create") {
+          const before = made.length
           makeParents(t.canonicalPath, made)
-          entry = { ...entry, made }
-          writeJournal(entry)
+          if (made.length != before) {
+            entry = { ...entry, made }
+            failure = writeJournal(entry)
+            if (failure != "") break
+          }
         }
         files.write(t.canonicalPath, t.plannedBytes)
       }
@@ -364,13 +377,11 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
     }
   }
   if (failure == "") {
-    let changedPaths: string[] = []
-    for (const t of req.targets) {
-      changedPaths.push(t.canonicalPath)
-    }
-    writeJournal({ ...entry, state: "committed", changedPaths, at: clock.now() })
+    failure = writeJournal({ ...entry, state: "committed", changedPaths: landed, at: clock.now() })
+  }
+  if (failure == "") {
     compactChangeSetBundles(req.planDigest.slice(0, 16))
-    return { ...outcome("committed"), changedPaths, operationId, leasesWrittenThrough: leasesWrittenThrough.length == 0 ? null : leasesWrittenThrough }
+    return { ...outcome("committed"), changedPaths: landed, operationId, leasesWrittenThrough: leasesWrittenThrough.length == 0 ? null : leasesWrittenThrough }
   }
   let unrestored: string[] = []
   for (let i = touched.length - 1; i >= 0; i -= 1) {
