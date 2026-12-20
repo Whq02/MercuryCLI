@@ -84,12 +84,7 @@ function callTargetOf(name: string, input: json.Value, seat: string): string use
 }
 
 function callId(): string uses random {
-  let hex = ""
-  for (const byte of random.bytes(12)) {
-    hex += "0123456789abcdef"[byte >> 4]
-    hex += "0123456789abcdef"[byte & 15]
-  }
-  return `evalb_${hex}`
+  return `evalb_${uuid.randomUUID()}`
 }
 
 function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): Reentry uses files, shell, screen, network, clock, random, secrets {

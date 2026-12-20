@@ -537,6 +537,15 @@ door function noticed(level: "warning" | "error", text: string, code: string, no
   }
 }
 
+door function denied(callId: string, toolName: string, input: json.Value) {
+  const f = flight
+  if (armed && f != null) {
+    let g: Flight = f
+    g.denials.push({ kind: "map", map: { tool: { kind: "string", string: toolName }, call_id: { kind: "string", string: callId }, input } })
+    flight = g
+  }
+}
+
 door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: int, agents: int) {
   const f = flight
   if (!armed || f == null) {

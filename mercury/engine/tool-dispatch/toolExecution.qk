@@ -214,9 +214,7 @@ function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions
   const decided = decidedCall(t, given, use) catch {
     return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
   }
-  if (use.seat == "" && unansweredAsk.askNobodyAnswered(decided)) {
-    noteUnansweredAsk(use.id, { tool: t.name, input: given })
-  }
+  noteDecision(t, given, use, decided)
   return decided
 }
 
@@ -235,10 +233,20 @@ function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permission
 
 function canUseToolDecided(t: tool.Tool, given: json.Value, use: tool.Use, forced: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   const decided = askedCall(t, given, use, forced)
-  if (use.seat == "" && unansweredAsk.askNobodyAnswered(decided)) {
+  noteDecision(t, given, use, decided)
+  return decided
+}
+
+function noteDecision(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult) {
+  if (use.seat != "") {
+    return
+  }
+  if (decided.behavior != "allow") {
+    runnerRows.denied(use.id, t.name, given)
+  }
+  if (unansweredAsk.askNobodyAnswered(decided)) {
     noteUnansweredAsk(use.id, { tool: t.name, input: given })
   }
-  return decided
 }
 
 function askedCall(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
