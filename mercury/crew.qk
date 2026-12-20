@@ -27,6 +27,7 @@ let roster: Map<string, helmLanesModelTypes.CrewSeat> = new Map()
 let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
 let cuts: Map<string, bool> = new Map()
+let launchGrants: Map<string, string> = new Map()
 let talks: Map<string, Kept> = new Map()
 cache(256) let inked: Map<string, int> = new Map()
 let recorded = ""
@@ -1205,8 +1206,15 @@ door function start(name: string, prompt: SeatTurn): int uses files, shell, scre
   const agent = agentNamed(name)
   if (agent != null) {
     boardSeam.running(agent.id, name)
+    launchGrants.set(name, leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, laneSettle.untilSettled(agent)))
   }
   return jobs.kept(spawn runCrewmate.seatTurn(name, prompt))
+}
+
+door function launchGrant(name: string): string | null {
+  const granted = launchGrants.get(name)
+  launchGrants.delete(name)
+  return granted
 }
 
 function begin(name: string, prompt: string) uses files, shell, screen, network, clock, random, secrets {
