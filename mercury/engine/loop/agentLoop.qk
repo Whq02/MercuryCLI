@@ -65,6 +65,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
   }
   while (true) {
     try {
+      wireProcess.settingsTaken()
       target = skillTurn.apply(target, request)
       crew.parked(session.crew, "")
       boarded(request)

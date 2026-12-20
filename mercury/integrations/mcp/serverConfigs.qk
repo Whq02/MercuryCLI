@@ -144,15 +144,18 @@ function parseMcpConfig(configObject: json.Value, expandVars: bool, scope: strin
 }
 
 function parseMcpConfigFromFilePath(filePath: string, expandVars: bool, scope: string): ScopeRead uses files, shell {
-  let raw = ""
+  let found: string | null = null
   try {
-    raw = files.read(filePath)
+    found = files.read(filePath)
   } catch (e: files.NotFound) {
-    return emptyRead()
   } catch (e: files.Denied) {
     let read = emptyRead()
     read.errors.push(problem(filePath, "", `Failed to read MCP configuration file: EACCES: permission denied, open '${filePath}'`, scope, "", "fatal", "Check the file permissions and try again"))
     return read
+  }
+  const raw = projectConsent.consentedText(filePath, found)
+  if (raw == null) {
+    return emptyRead()
   }
   const text = raw.startsWith("\xef\xbb\xbf") ? raw.slice(3) : raw
   try {
@@ -463,7 +466,7 @@ type SkippedLine = { name: string, line: string }
 
 failure ConfigFault { message: string }
 
-const PROJECT_MCP_FILE_SPELLING = ".quicksilver/.mcp.json"
+const PROJECT_MCP_FILE_SPELLING = ".quicksilver/mcp.json"
 const SERVER_NAME = regex.compile("^[a-zA-Z0-9_-]+$", "")
 
 function getMcpConfigsByScope(scope: string): ScopeRead uses files, shell {
