@@ -262,7 +262,7 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
   let shedPointers: string[] = healthShed ? ["/health"] : []
   let sections: VitalsSectionSpec[] = [{ key: "usage", glyph: "", label: "usage", count: "", open: "/usage", rows: aligned(usageRows) }]
   if (healthBuilt && !healthShed) {
-    sections.push({ key: "health", glyph: glyphs.GLYPH.check, label: "health", count: live && certChip.data.verdict != null ? age : "", open: "/health", rows: healthRows })
+    sections.push({ key: "health", glyph: certMark(live ? certChip.data.verdict : null), label: "health", count: live && certChip.data.verdict != null ? age : "", open: "/health", rows: healthRows })
   }
   let paintedRows = 0
   let kept: VitalsSectionSpec[] = []
@@ -313,4 +313,8 @@ function rowOf(spec: VitalsRowSpec): helmFocus.HelmRow | null {
     case "health":
       return spec.row
   }
+}
+
+function certMark(verdict: healthCertCore.CertVerdict | null): string {
+  return verdict == null ? glyphs.GLYPH.read : verdict == "certified" ? glyphs.GLYPH.check : verdict == "caution" ? glyphs.GLYPH.warn : glyphs.GLYPH.failed
 }
