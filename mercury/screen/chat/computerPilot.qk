@@ -149,6 +149,7 @@ function dropHost() uses files, shell, network, clock, random, screen {
     keepPilot({ ...p, open: false })
   }
   companionHost.disposeCompanionHost()
+  desktopClaim.expectPilot(false)
 }
 
 function connect() uses files, shell, network, clock, random, screen, secrets {
@@ -194,12 +195,14 @@ function prepare(p: Pilot) uses files, shell, network, clock, random, screen, se
   const live = daemonConnector.sessionLive(p.session)
   if (!live.inFlight) {
     companionHost.cancelPreparation()
+    desktopClaim.expectPilot(false)
     return
   }
   if (!live.inProgressToolUseIDs.some(id => live.calls.get(id)?.tool == namesComputer.COMPUTER_TOOL_NAME)) { return }
   if (!turnStartedHere(daemonConnector.records(p.session), p.session) || !companionData.companionOn(p.id)) { return }
   connect()
   companionHost.prepareCompanion()
+  desktopClaim.expectPilot(true)
 }
 
 function settle() uses files, shell, network, clock, random, screen, secrets {

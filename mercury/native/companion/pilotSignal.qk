@@ -141,6 +141,11 @@ door function camera(view: View, active: bool) uses shell {
   system.setWord(view.address + 3, 1, active ? 1 : 0)
 }
 
+door function barUp(): bool uses shell {
+  const view = publisher
+  return view != null && system.word(view.address + 2, 1) != 0
+}
+
 door function capturing(view: View): bool uses shell {
   return system.word(view.address + 3, 1) != 0
 }
