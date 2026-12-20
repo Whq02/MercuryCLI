@@ -357,6 +357,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   }
   const posts: crew.Line[] = follow ? [...byEvent.values()] : []
   let sent = 0
+  if (follow && fold != null && history.length > 0 && systemMessages.isFoldBoundaryMessage(history[0])) {
+    const foldedAt = history[0].at ?? 0
+    while (sent < posts.length && posts[sent].at < foldedAt) sent += 1
+  }
   let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots, posted: new Set(), thoughts: 0, launchedAt }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
@@ -412,17 +416,23 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
               if (post != null) showPost(w, post, post.at)
             }
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
+            const waking = part.text.startsWith(text.TASK_NOTICE_OPENING)
+            if (waking && !settled) {
+              settle(w, tally)
+              w.anchored = true
+              settled = true
+            }
             const from = w.rows.length
             const when = transcriptMessages.sentAtOf(fields) ?? turn.at
             if (queued != null && wirecore.text(fields, "commandMode") == "task-notification") {
-              noticeText(w, board, systemNotice.task(queued), when)
+              noticeText(w, board, systemNotice.task(queued), waking ? wakeTime(fields, when) : when)
             } else if (queued != null && userText(w, board, queued, false, when)) {
               w.rows.push({ kind: "fold", text: queued })
               break
             }
             for (let i = from; i < w.rows.length; i += 1) {
               const row = w.rows[i]
-              if (row.kind == "task") {
+              if (row.kind == "task" && !waking) {
                 w.rows[i] = { ...row, attached: true }
               } else if (row.kind == "prompt") {
                 w.rows[i] = { ...row, drained: true }
@@ -498,7 +508,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           turnReceipt.countToolUse(tally, part.id, part.name)
           const result = results.get(part.id)
           if (grouped.length == 0 || !grouped.some(member => dialog.idOf(member.call) == part.id)) {
-            w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), hook: live.hooks.get(part.id), withheld: false })
+            w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id) && (result == null || live.hooks.has(part.id)), started: streamToScreen.since(live, part.id), hook: live.hooks.get(part.id), withheld: false })
             w.work = w.rows.length - 1
           } else if (dialog.idOf(grouped[0].call) == part.id) {
             w.rows.push({ kind: "crewgroup", at: turn.at, members: grouped, withheld: false })
@@ -808,6 +818,12 @@ function noticeRow(notice: Notice): Row {
 function reminderOnly(said: string): bool {
   const trimmed = said.trim()
   return trimmed.startsWith("<system-reminder>") && trimmed.endsWith("</system-reminder>")
+}
+
+function wakeTime(fields: json.Value, sent: int | null): int | null {
+  return dates.parse(wirecore.text(fields, "deliveredAt")) catch {
+    return sent
+  }
 }
 
 function noticeText(mut w: Walk, board: crew.Line[] | null, notice: systemNotice.Notice, at: int | null, held: bool = false) {
