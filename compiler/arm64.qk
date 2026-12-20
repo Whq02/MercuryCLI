@@ -13,7 +13,7 @@ const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
 
-type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int }
+type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int, gone: bool[], to: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -204,7 +204,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [], view: -1, vk: 0 }
+  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: -1, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, spilled: false, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [], view: -1, vk: 0, gone: a.debug ? [] : x64.dead(p), to: x64.thread(p) }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -312,7 +312,8 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   for (let k = 0; k < named.length; k += 1) { a.homes.push(s.homes[k] == -1 ? (home(s, k) >> 5) << 3 : dwarfvalues.NOWHERE) }
   for (let k = 0; k < p.labels; k += 1) { s.modes.push(0) }
   derive(a, s)
-  for (const op of p.ops) {
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const op = p.ops[i]
     const code = op & 127
     const n = op >> 32
     if (!s.live && code != opcode.LABEL) { continue }
@@ -351,9 +352,16 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
         read(a, s, 0xf9400000)
       case opcode.LABEL: here(a, s, n)
       case opcode.SAVE:
-        if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
+        if (s.gone.length > 0 && s.gone[i]) { drop(a, s) }
+        else if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
-      case opcode.ZERO: branch(a, s, n)
+      case opcode.ZERO:
+        if (i + 2 < p.ops.length && (p.ops[i + 1] & 127) == opcode.JUMP && (p.ops[i + 2] & 127) == opcode.LABEL && p.ops[i + 2] >> 32 == n) {
+          invert(a, s, s.to[p.ops[i + 1] >> 32])
+          i += 1
+        } else {
+          branch(a, s, s.to[n])
+        }
       case opcode.DROP: drop(a, s)
       case opcode.DUP: dup(a, s)
       case opcode.HEAP: hold(s, VALUE | (28 << 4))
@@ -361,7 +369,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       page(a, s, assembly.literal(a, p.texts[op >> 8 & 0xffffff]))
       if (a.trace.active) { a.trace.sites.push(n) }
       case opcode.PUT: put(a, s, 0xf9000000)
-      case opcode.JUMP: jump(a, s, n)
+      case opcode.JUMP: jump(a, s, s.to[n])
       case opcode.RETURN:
         settle(a, s, 0)
         if (s.clears) { word(a, 0xaa1f03e1) }
@@ -967,6 +975,22 @@ function compare(mut a: schema.Code, mut s: Stack, left: int, right: int, cond: 
     compare(a, s, right, left, mirror(cond))
     return
   }
+  if ((left & 7) == SCALED && ((left >> 9) & 63) == 32 && ((right & 7) == SCALED && ((right >> 9) & 63) == 32 || (right & 7) == NUMBER && (amount(s, right) & 0xffffffff) == 0)) {
+    flags(a, s, mask(left) | mask(right))
+    const l = (left >> 4) & 31
+    const c = (right & 7) == NUMBER ? amount(s, right) >> 32 : 0
+    if ((right & 7) == SCALED) {
+      word(a, 0x6b00001f | (((right >> 4) & 31) << 16) | (l << 5))
+    } else if (c >= 0 && c < 4096) {
+      word(a, 0x7100001f | (c << 10) | (l << 5))
+    } else if (c < 0 && c > -4096) {
+      word(a, 0x3100001f | ((0 - c) << 10) | (l << 5))
+    } else {
+      word(a, 0x6b00001f | (value(a, s, number(s, c), 1 << l) << 16) | (l << 5))
+    }
+    hold(s, FLAG | (cond << 15))
+    return
+  }
   if (right == NUMBER && cond < 2) {
     hold(s, TEST | (value(a, s, left, 0) << 4) | (cond << 15))
     return
@@ -1001,12 +1025,28 @@ function flags(mut a: schema.Code, mut s: Stack, avoid: int) {
 function logic(mut a: schema.Code, mut s: Stack, left: int, right: int, op: int, immediate: int) {
   if ((left & 7) == NUMBER) {
     logic(a, s, right, left, op, immediate)
+  } else if (op == 0x8a000000 && (right & 7) == NUMBER && amount(s, right) == 0xffffffff && narrowed(a, s, left)) {
+    hold(s, left)
   } else {
     const m = (right & 7) == NUMBER ? bitmask(amount(s, right)) : -1
     if (m >= 0) { single(a, s, left, immediate | m, 5) }
     else if (op == 0xca000000 && (right & 7) == NUMBER && amount(s, right) == -1) { single(a, s, left, 0xaa2003e0, 16) }
     else { plain(a, s, left, right, op) }
   }
+}
+
+function narrowed(mut a: schema.Code, s: Stack, item: int): bool {
+  const r = (item >> 4) & 31
+  if ((item & 7) != VALUE || item >> 9 != 0 || r >= 8 || s.made != a.size || a.size < 4) { return false }
+  const at = (a.size - 4) >> 2
+  const w = a.words[at]
+  const top = (w >> 24) & 255
+  const plain = (top == 0x8b || top == 0xcb || top == 0x8a || top == 0xaa || top == 0xca) && ((w >> 21) & 7) == 0 && ((w >> 15) & 1) == 0
+  const fused = top == 0x91 || top == 0xd1 || top == 0x9b && ((w >> 21) & 7) == 0 && ((w >> 15) & 1) == 0
+  const extended = (w & 0xffff0000) == 0x93400000 && (((w >> 10) & 63) == 7 || ((w >> 10) & 63) == 15)
+  if ((w & 31) != r || !(plain || fused || extended)) { return false }
+  a.words[at] = extended ? 0x13000000 | (w & 0xffff) : w & 0x7fffffff
+  return true
 }
 
 function flip(mut a: schema.Code, mut s: Stack, kept: int, flipped: int, operator: string) {
@@ -1046,6 +1086,9 @@ function shift(mut a: schema.Code, mut s: Stack, left: int, right: int, op: int)
     hold(s, left)
   } else if (op == 0x9ac02000) {
     widen(a, s, left, n)
+  } else if ((left & 7) == SCALED && ((left >> 9) & 63) == n && (n == 56 || n == 48 || n == 32)) {
+    const r = (left >> 4) & 31
+    result(a, s, r, r, 0x93400000 | ((63 - n) << 10) | (r << 5))
   } else {
     single(a, s, left, 0x9340fc00 | (n << 16), 5)
   }
@@ -1119,10 +1162,18 @@ function jump(mut a: schema.Code, mut s: Stack, label: int) {
 }
 
 function branch(mut a: schema.Code, mut s: Stack, label: int) {
+  decide(a, s, label, false)
+}
+
+function invert(mut a: schema.Code, mut s: Stack, label: int) {
+  decide(a, s, label, true)
+}
+
+function decide(mut a: schema.Code, mut s: Stack, label: int, when: bool) {
   let test = take(a, s, 0)
   const kind = test & 7
   if (kind == NUMBER) {
-    if (test == NUMBER) { jump(a, s, label) }
+    if ((test == NUMBER) != when) { jump(a, s, label) }
     return
   }
   if (kind != VALUE && kind != FLAG && kind != TEST) { test = VALUE | (value(a, s, test, 0) << 4) }
@@ -1136,7 +1187,8 @@ function branch(mut a: schema.Code, mut s: Stack, label: int) {
   }
   conform(a, s, label)
   const n = test >> 15
-  fixup(a, assembly.BRANCH19, assembly.local(a, label), (test & 7) == FLAG ? 0x54000000 | (n ^ 1) : ((test & 7) == TEST && n == 0 ? 0xb5000000 : 0xb4000000) | ((test >> 4) & 31))
+  const zero = (test & 7) == TEST && n == 0 ? when : !when
+  fixup(a, assembly.BRANCH19, assembly.local(a, label), (test & 7) == FLAG ? 0x54000000 | (when ? n : n ^ 1) : (zero ? 0xb4000000 : 0xb5000000) | ((test >> 4) & 31))
 }
 
 function check(mut a: schema.Code, mut s: Stack, handler: int) {

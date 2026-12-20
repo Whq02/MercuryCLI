@@ -1020,19 +1020,19 @@ function numeric(mut g: Gen, op: int) {
   } else if (op == 71 || op == 82) {
     binary(g, "A != B", true)
   } else if (op == 72) {
-    binary(g, "(A ^ 2147483648) < (B ^ 2147483648)", true)
+    binary(g, "(A << 32) < (B << 32)", true)
   } else if (op == 73) {
     binary(g, "A < B", true)
   } else if (op == 74) {
-    binary(g, "(A ^ 2147483648) > (B ^ 2147483648)", true)
+    binary(g, "(A << 32) > (B << 32)", true)
   } else if (op == 75) {
     binary(g, "A > B", true)
   } else if (op == 76) {
-    binary(g, "(A ^ 2147483648) <= (B ^ 2147483648)", true)
+    binary(g, "(A << 32) <= (B << 32)", true)
   } else if (op == 77) {
     binary(g, "A <= B", true)
   } else if (op == 78) {
-    binary(g, "(A ^ 2147483648) >= (B ^ 2147483648)", true)
+    binary(g, "(A << 32) >= (B << 32)", true)
   } else if (op == 79) {
     binary(g, "A >= B", true)
   } else if (op == 83) {

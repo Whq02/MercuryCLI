@@ -5,6 +5,7 @@ const SUM = 3
 const TEST = 4
 const PIN = 5
 const VIEW = 6
+const HIGH = 7
 const RAX = 0
 const RCX = 1
 const RDX = 2
@@ -19,7 +20,7 @@ const VIEW_LENGTH = 10
 
 type Cell = { kind: int, n: int, k: int }
 
-type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[], pins: int, homes: int[], entry: int[], view: int }
+type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[], pins: int, homes: int[], entry: int[], view: int, shifted: int, through: bool, to: int[], gone: bool[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -212,7 +213,7 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
 }
 
 function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
-  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [], joins: [], pins: 0, homes: [], entry: [], view: -1 }
+  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [], joins: [], pins: 0, homes: [], entry: [], view: -1, shifted: -1, through: true, to: thread(f), gone: a.debug ? [] : dead(f) }
   for (let k = 0; k < f.labels; k += 1) {
     s.depths.push(-1)
   }
@@ -426,10 +427,14 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       mark(a, s, assembly.local(a, n))
     case opcode.JUMP:
       settled(a, s)
-      aim(a, s, n, a.depth)
-      branch(a, s, -1, assembly.local(a, n))
+      aim(a, s, s.to[n], a.depth)
+      branch(a, s, -1, assembly.local(a, s.to[n]))
       s.live = false
     case opcode.ZERO:
+      if (i + 2 < f.ops.length && (f.ops[i + 1] & 127) == opcode.JUMP && (f.ops[i + 2] & 127) == opcode.LABEL && f.ops[i + 2] >> 32 == n) {
+        skip(a, s, n, f.ops[i + 1] >> 32)
+        return 2
+      }
       zero(a, s, n)
     case opcode.CALL:
       if (!x64call.inline(a, s, n, text)) {
@@ -583,6 +588,7 @@ function pin(mut s: Stack, f: schema.Piece, debug: bool) {
       cost += weight
     }
   }
+  s.through = debug || cost > 0
   let regs: int[] = []
   for (const r of PINNABLE) {
     if (!(debug && r == RBP)) {
@@ -747,6 +753,105 @@ function refresh(mut a: schema.Code, p: int) {
   move(a, 0x18b, VIEW_DATA, VIEW_DATA, layout.DATA)
 }
 
+function dead(f: schema.Piece): bool[] {
+  let gone: bool[] = []
+  for (let i = 0; i < f.ops.length; i += 1) {
+    gone.push(false)
+  }
+  let taken: bool[] = []
+  for (let k = 0; k < f.slots; k += 1) {
+    taken.push(false)
+  }
+  for (const op of f.ops) {
+    if ((op & 127) == opcode.ADDR) {
+      taken[op >> 32] = true
+    }
+  }
+  let block: int[] = []
+  let firsts: int[] = [0]
+  let labels: int[] = []
+  for (let k = 0; k < f.labels; k += 1) {
+    labels.push(-1)
+  }
+  for (let i = 0; i < f.ops.length; i += 1) {
+    const code = f.ops[i] & 127
+    if (code == opcode.LABEL && i > firsts[firsts.length - 1]) {
+      firsts.push(i)
+    }
+    block.push(firsts.length - 1)
+    if (code == opcode.LABEL) {
+      labels[f.ops[i] >> 32] = firsts.length - 1
+    }
+    if ((code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK || code == opcode.RETURN || code == opcode.RAISE) && i + 1 < f.ops.length && (f.ops[i + 1] & 127) != opcode.LABEL) {
+      firsts.push(i + 1)
+    }
+  }
+  const count = firsts.length
+  for (let base = 0; base < f.slots; base += 62) {
+    let uses: int[] = []
+    let defs: int[] = []
+    let ins: int[] = []
+    let outs: int[] = []
+    for (let b = 0; b < count; b += 1) {
+      uses.push(0)
+      defs.push(0)
+      ins.push(0)
+      outs.push(0)
+    }
+    for (let i = 0; i < f.ops.length; i += 1) {
+      const code = f.ops[i] & 127
+      const k = (f.ops[i] >> 32) - base
+      if ((code == opcode.LOAD || code == opcode.SAVE) && k >= 0 && k < 62) {
+        const b = block[i]
+        if (code == opcode.LOAD && ((defs[b] >> k) & 1) == 0) {
+          uses[b] = uses[b] | (1 << k)
+        } else if (code == opcode.SAVE) {
+          defs[b] = defs[b] | (1 << k)
+        }
+      }
+    }
+    let changed = true
+    while (changed) {
+      changed = false
+      for (let b = count - 1; b >= 0; b -= 1) {
+        const last = b + 1 < count ? firsts[b + 1] - 1 : f.ops.length - 1
+        const code = f.ops[last] & 127
+        const n = f.ops[last] >> 32
+        let out = 0
+        if (code != opcode.JUMP && code != opcode.RETURN && code != opcode.RAISE && b + 1 < count) {
+          out = ins[b + 1]
+        }
+        if ((code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) && n >= 0 && n < labels.length && labels[n] >= 0) {
+          out = out | ins[labels[n]]
+        }
+        const into = uses[b] | (out & (defs[b] ^ -1))
+        if (out != outs[b] || into != ins[b]) {
+          outs[b] = out
+          ins[b] = into
+          changed = true
+        }
+      }
+    }
+    for (let b = 0; b < count; b += 1) {
+      let live = outs[b]
+      const last = b + 1 < count ? firsts[b + 1] - 1 : f.ops.length - 1
+      for (let i = last; i >= firsts[b]; i -= 1) {
+        const code = f.ops[i] & 127
+        const k = (f.ops[i] >> 32) - base
+        if (code == opcode.LOAD && k >= 0 && k < 62) {
+          live = live | (1 << k)
+        } else if (code == opcode.SAVE && k >= 0 && k < 62) {
+          if (((live >> k) & 1) == 0 && !taken[k + base] && i > 0 && (f.ops[i - 1] & 127) == opcode.CONST) {
+            gone[i] = true
+          }
+          live = live & ((1 << k) ^ -1)
+        }
+      }
+    }
+  }
+  return gone
+}
+
 function interference(f: schema.Piece, picked: int[]): int[] {
   let index: int[] = []
   for (let k = 0; k < f.slots; k += 1) {
@@ -887,13 +992,19 @@ function reload(mut a: schema.Code, s: Stack, f: schema.Piece) {
 function save(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
   const n = f.ops[i] >> 32
   const c = take(a, s)
+  if (s.gone.length > 0 && s.gone[i]) {
+    release(s, c)
+    return 1
+  }
   detach(a, s, true, n)
   const v = settle(a, s, c)
   const home = s.homes.length > 0 ? s.homes[n] : -1
   if (home >= 0) {
     if (v.kind != PIN || v.k != n) {
       fill(a, home, v)
-      store(a, cell(REG, home), slot(a, f, n), false)
+      if (s.through) {
+        store(a, cell(REG, home), slot(a, f, n), false)
+      }
     }
     release(s, v)
     return 1
@@ -920,7 +1031,7 @@ function detach(mut a: schema.Code, mut s: Stack, slots: bool, n: int) {
   let last = -1
   for (let i = 0; i < s.cells.length; i += 1) {
     const c = s.cells[i]
-    if (slots ? c.kind == SLOT && (n < 0 || c.n == n) || c.kind == VIEW && n < 0 || c.kind == PIN && n >= 0 && s.homes.length > 0 && c.n == s.homes[n] : held(c) && (n < 0 || c.n == n)) {
+    if (slots ? c.kind == SLOT && (n < 0 || c.n == n) || c.kind == VIEW && n < 0 || (c.kind == PIN || c.kind == HIGH && c.k == 1) && n >= 0 && s.homes.length > 0 && c.n == s.homes[n] : held(c) && (n < 0 || c.n == n)) {
       last = i
     }
   }
@@ -1058,6 +1169,26 @@ function binary(mut a: schema.Code, mut s: Stack, operator: string) {
   const right = take(a, s)
   const left = take(a, s)
   const k = digit == 5 ? 0 - right.n : right.n
+  if (digit == 4 && right.kind == IMM && right.n == 4294967295 && (left.kind == REG && left.n != HEAP || left.kind == PIN || left.kind == SLOT || left.kind == SUM)) {
+    const r = held(left) ? left.n : fresh(a, s)
+    narrow(a, left.kind == SUM ? 0x18d : 0x18b, r, left)
+    hold(s, r)
+    return
+  }
+  if (digit == 12 && right.kind == IMM && right.n == 32 && left.kind != IMM && left.kind != HIGH) {
+    s.cells.push(left.kind == PIN ? { kind: HIGH, n: left.n, k: 1 } : { kind: HIGH, n: own(a, s, left), k: 0 })
+    return
+  }
+  if (digit == 15 && right.kind == IMM && right.n == 32 && left.kind == HIGH) {
+    const r = left.k == 0 ? left.n : fresh(a, s)
+    pair(a, 0x163, r, left.n)
+    hold(s, r)
+    return
+  }
+  if (digit == 15 && right.kind == IMM && (right.n == 56 || right.n == 48 || right.n == 32) && mine(left) && s.shifted == a.size + a.stage.length && extend(a, left.n, right.n)) {
+    hold(s, left.n)
+    return
+  }
   if (cc >= 0) {
     const flags = compare(a, s, left, right, cc)
     s.cells.push(cell(TEST, flags))
@@ -1072,6 +1203,34 @@ function binary(mut a: schema.Code, mut s: Stack, operator: string) {
   } else {
     arithmetic(a, s, digit, left, right)
   }
+}
+
+function narrow(mut a: schema.Code, code: int, r: int, c: Cell) {
+  const base = c.kind == SLOT ? RSP : c.n
+  const rex = 0x40 + ((r >> 3) << 2) + (base >> 3)
+  if (rex != 0x40) {
+    a.stage.push(rex)
+  }
+  out(a, code)
+  if (c.kind == SLOT || c.kind == SUM) {
+    memory(a, r, base, c.kind == SLOT ? c.k + a.depth : c.k)
+  } else {
+    a.stage.push(0xc0 + (r & 7) * 8 + (base & 7))
+  }
+}
+
+function extend(mut a: schema.Code, r: int, bits: int): bool {
+  const at = a.stage.length - 4
+  if (at < 0 || a.stage[at] != 0x48 + (r >> 3) || a.stage[at + 1] != 0xc1 || a.stage[at + 2] != 0xe0 + (r & 7) || a.stage[at + 3] != bits) {
+    return false
+  }
+  for (let k = 0; k < 4; k += 1) {
+    a.stage.pop()
+  }
+  a.stage.push(0x48 + ((r >> 3) << 2) + (r >> 3))
+  out(a, bits == 56 ? 0x1be0f : bits == 48 ? 0x1bf0f : 0x163)
+  a.stage.push(0xc0 + (r & 7) * 9)
+  return true
 }
 
 function arithmetic(mut a: schema.Code, mut s: Stack, digit: int, left: Cell, right: Cell) {
@@ -1090,6 +1249,9 @@ function arithmetic(mut a: schema.Code, mut s: Stack, digit: int, left: Cell, ri
       fill(a, r, x)
     }
     operate(a, digit, cell(REG, r), y)
+    if (digit == 12 && y.kind == IMM) {
+      s.shifted = a.size + a.stage.length
+    }
   }
   release(s, y)
   hold(s, r)
@@ -1173,6 +1335,10 @@ function divide(mut a: schema.Code, mut s: Stack, remainder: bool) {
 }
 
 function compare(mut a: schema.Code, mut s: Stack, left: Cell, right: Cell, cc: int): int {
+  const low = left.kind == HIGH || right.kind == HIGH ? halves(a, s, left, right, cc) : -1
+  if (low >= 0) {
+    return low
+  }
   let x = settle(a, s, left)
   let y = settle(a, s, right)
   let flags = cc
@@ -1197,13 +1363,81 @@ function compare(mut a: schema.Code, mut s: Stack, left: Cell, right: Cell, cc: 
   return flags
 }
 
+function thread(f: schema.Piece): int[] {
+  let to: int[] = []
+  for (let k = 0; k < f.labels; k += 1) {
+    to.push(k)
+  }
+  for (let i = 0; i < f.ops.length; i += 1) {
+    if ((f.ops[i] & 127) == opcode.LABEL) {
+      let j = i + 1
+      while (j < f.ops.length && ((f.ops[j] & 127) == opcode.LINE || (f.ops[j] & 127) == opcode.LABEL)) {
+        j += 1
+      }
+      if (j < f.ops.length && (f.ops[j] & 127) == opcode.JUMP) {
+        to[f.ops[i] >> 32] = f.ops[j] >> 32
+      }
+    }
+  }
+  for (let k = 0; k < f.labels; k += 1) {
+    let t = to[k]
+    for (let guard = 0; guard < 16 && to[t] != t; guard += 1) {
+      t = to[t]
+    }
+    to[k] = t
+  }
+  return to
+}
+
+function skip(mut a: schema.Code, mut s: Stack, past: int, label: int) {
+  const c = take(a, s)
+  settled(a, s)
+  const t = c.kind == TEST || c.kind == IMM ? c : cell(TEST, compare(a, s, c, cell(IMM, 0), 5))
+  aim(a, s, past, a.depth)
+  aim(a, s, s.to[label], a.depth)
+  if (t.kind == TEST || t.n != 0) {
+    branch(a, s, t.kind == TEST ? t.n : -1, assembly.local(a, s.to[label]))
+    s.live = t.kind == TEST
+  }
+  s.used = 0
+}
+
+function halves(mut a: schema.Code, mut s: Stack, left: Cell, right: Cell, cc: int): int {
+  const swap = left.kind != HIGH
+  const x = swap ? right : left
+  const y = swap ? left : right
+  if (y.kind != HIGH && !(y.kind == IMM && (y.n & 0xffffffff) == 0)) {
+    return -1
+  }
+  if (y.kind == HIGH) {
+    const rex = 0x40 + ((y.n >> 3) << 2) + (x.n >> 3)
+    if (rex != 0x40) {
+      a.stage.push(rex)
+    }
+    a.stage.push(0x39)
+    a.stage.push(0xc0 + (y.n & 7) * 8 + (x.n & 7))
+  } else {
+    const v = y.n >> 32
+    const near = v >= -128 && v < 128
+    if (x.n >= 8) {
+      a.stage.push(0x41)
+    }
+    a.stage.push(near ? 0x83 : 0x81)
+    a.stage.push(0xf8 + (x.n & 7))
+    imm(a, v, near ? 1 : 4)
+  }
+  release(s, x)
+  release(s, y)
+  return !swap ? cc : cc >= 12 ? 27 - cc : cc == 2 || cc == 3 || cc == 6 || cc == 7 ? 9 - cc : cc
+}
+
 function zero(mut a: schema.Code, mut s: Stack, label: int) {
   const c = take(a, s)
   settled(a, s)
   const t = negation(a, s, c)
-  aim(a, s, label, a.depth)
+  aim(a, s, s.to[label], a.depth)
   if (t.kind == TEST || t.n != 0) {
-    branch(a, s, t.kind == TEST ? t.n : -1, assembly.local(a, label))
+    branch(a, s, t.kind == TEST ? t.n : -1, assembly.local(a, s.to[label]))
     s.live = t.kind == TEST
   }
   s.used = 0
@@ -1316,7 +1550,7 @@ function own(mut a: schema.Code, mut s: Stack, c: Cell): int {
 }
 
 function settle(mut a: schema.Code, mut s: Stack, c: Cell): Cell {
-  if (c.kind == SUM || c.kind == TEST || c.kind == VIEW || c.kind == IMM && !wide(c.n)) {
+  if (c.kind == SUM || c.kind == TEST || c.kind == VIEW || c.kind == HIGH || c.kind == IMM && !wide(c.n)) {
     return cell(REG, own(a, s, c))
   }
   return c
@@ -1340,6 +1574,12 @@ function fill(mut a: schema.Code, r: int, c: Cell) {
       }
     case VIEW:
       move(a, 0x18b, r, c.n, 0)
+    case HIGH:
+      if (c.n != r) {
+        pair(a, 0x189, c.n, r)
+      }
+      pair(a, 0x1c1, 4, r)
+      a.stage.push(32)
     default:
       out(a, r >= 4 ? 0x140c0900f40 + (r >> 3) + (c.n << 16) + ((r & 7) << 24) + ((r >> 3) * 5 << 32) : 0x1c0900f + (c.n << 8) + (r << 16))
       out(a, 0x1c0b60f + ((r & 7) * 9 << 16))
@@ -1367,7 +1607,7 @@ function fresh(mut a: schema.Code, mut s: Stack): int {
 }
 
 function held(c: Cell): bool {
-  return (c.kind == REG || c.kind == SUM) && c.n != HEAP
+  return (c.kind == REG || c.kind == SUM || c.kind == HIGH && c.k == 0) && c.n != HEAP
 }
 
 function release(mut s: Stack, c: Cell) {

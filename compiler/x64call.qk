@@ -295,7 +295,7 @@ function pushable(mut a: schema.Code, c: x64.Cell): x64.Cell {
   if (c.kind == x64.PIN) {
     return x64.cell(x64.REG, c.n)
   }
-  const r = c.kind == x64.SUM ? c.n : x64.R11
+  const r = c.kind == x64.SUM || c.kind == x64.HIGH && c.k == 0 ? c.n : x64.R11
   x64.fill(a, r, c)
   return x64.cell(x64.REG, r)
 }
