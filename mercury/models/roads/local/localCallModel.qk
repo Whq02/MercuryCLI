@@ -210,16 +210,20 @@ function settleWindow(record: localDiscovery.LocalModelRecord, request: dialog.R
   return { refusal: "", record: localCatalogue.localRecordFor(name) ?? record }
 }
 
-function admit(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+function admit(target: route.Target, request: dialog.Request, now: int, show: bool): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
   const model = nameOf(target)
   let record = localCatalogue.localRecordFor(model)
   if (record == null) {
     localDiscovery.refreshLocalDiscovery(true, now)
     record = localCatalogue.localRecordFor(model)
   }
-  const loading = record == null ? engineLoading.engineLoading(target.model, now) : null
+  const loading = record == null ? engineLoading.engineLoading(target.model, clock.now()) : null
   if (loading != null) {
-    const refused = engineLoading.engineLoaded(loading, null)
+    const publish = show && request.oneShot != true && runnerRows.isArmed()
+    if (publish) engineLoading.reportLoading(loading)
+    const refused = engineLoading.engineLoaded(loading, request)
+    if (publish) runnerRows.waited(clock.now())
+    if (withRetry.stopped(request)) return { refusal: "", kind: "", target }
     if (refused != null) {
       return { refusal: refused, kind: "server_error", target }
     }

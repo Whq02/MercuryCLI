@@ -54,10 +54,18 @@ function engineLoading(wire: string, now: int): EngineLoading | null uses files,
   return null
 }
 
-function engineLoaded(loading: EngineLoading, stopped: (() => bool) | null): string | null uses files, shell, network, clock, random, screen, secrets {
+function reportLoading(loading: EngineLoading) uses screen {
+  runnerRows.loading(loading.model, 1, loading.sinceMs, loading.budgetMs, 0, false, 0, loading.sinceMs, false)
+  if (!runnerPorts.state().wire) {
+    const line = streamIdleBudget.loadingDeadlineLine({ kind: "first-byte", cold: false, promptTokens: 0, model: loading.model, budgetMs: loading.budgetMs, sinceMs: loading.sinceMs, attempt: 1, phase: "loading" })
+    if (line != null) screen.error(line)
+  }
+}
+
+function engineLoaded(loading: EngineLoading, request: dialog.Request): string | null uses files, shell, network, clock, random, screen, secrets {
   const until = clock.now() + loading.budgetMs
   while (clock.now() < until) {
-    if (stopped != null && stopped()) {
+    if (withRetry.stopped(request)) {
       return null
     }
     const answer = health(loading.root)

@@ -441,17 +441,19 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
       if (!modelAllowlist.isModelAllowed(id)) {
         return { ok: false, reason: "not-runnable:not-allowed", detail: `'${id}' is outside this organization's engine.roster`, action: unrecognisedRefusalAction() }
       }
-      const arms = composeArms(id, readCredentialPresences(), road)
-      const verdict = arm == "session" ? arms.session : arms.crew
-      if (verdict.availability != "available") {
-        return refusedBy(verdict)
-      }
-      return { ok: true, entry: entryOf(id, id, arms), spareDefault: spare }
+      entry = entryOf(id, id, composeArms(id, readCredentialPresences(), road))
     }
   }
   const verdict = armOf(entry, arm)
   if (verdict.availability != "available") {
     const refusal = verdict.refusal ?? ""
+    if (refusal == "unreachable:local" && entry.modelId == id && id.startsWith(localCatalogue.LOCAL_MODEL_PREFIX) && modelAllowlist.isModelAllowed(id)) {
+      const loading = engineLoading.engineLoading(localCatalogue.localWireId(id), clock.now())
+      if (loading != null) {
+        const ready = both({ availability: "available" })
+        return { ok: true, entry: { ...entry, session: ready.session, crew: ready.crew }, spareDefault: spare }
+      }
+    }
     if (unnamed) {
       const decision = computedDefault.computedDefault()
       if (refusal.startsWith("no-credential:") && decision.provider == null && !providerUsage.anyProviderSignedIn()) {

@@ -394,8 +394,8 @@ door function waitingFields(fields: Map<string, json.Value>, now: int) {
   rows.push(project.stamp(project.scoped(scopeOf(session, f.turn), out), now))
 }
 
-function loading(model: string, attempt: int, since: int, budget: int, checked: int, cold: bool, tokens: int, now: int) {
-  let fields: Map<string, json.Value> = { state: jsonvalue.text("loading"), model: jsonvalue.text(model), attempt: jsonvalue.number(attempt), cold: { kind: "bool", bool: cold }, prompt_tokens_estimate: jsonvalue.number(tokens), budget_ms: jsonvalue.number(budget), since_ms: jsonvalue.number(since), promise: { kind: "bool", bool: true } }
+function loading(model: string, attempt: int, since: int, budget: int, checked: int, cold: bool, tokens: int, now: int, promised: bool = true) {
+  let fields: Map<string, json.Value> = { state: jsonvalue.text("loading"), model: jsonvalue.text(model), attempt: jsonvalue.number(attempt), cold: { kind: "bool", bool: cold }, prompt_tokens_estimate: jsonvalue.number(tokens), budget_ms: jsonvalue.number(budget), since_ms: jsonvalue.number(since), promise: { kind: "bool", bool: promised } }
   if (checked > 0) fields.set("checked_ms", jsonvalue.number(checked))
   waitingFields(fields, now)
 }

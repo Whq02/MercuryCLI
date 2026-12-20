@@ -29,7 +29,8 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       return problem("bad_request", `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refusal}`)
     }
   }
-  const admitted = compatChatCallModel.admit(target, request, clock.now())
+  const admitted = compatChatCallModel.admit(target, request, clock.now(), show)
+  if (stopped(request)) return { parts: [], stop: "end_turn", usage: wirecore.unknown(), fault: null }
   if (admitted.refusal != "") {
     return problem(admitted.kind, apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)
   }

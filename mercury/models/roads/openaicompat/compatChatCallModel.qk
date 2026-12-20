@@ -8,7 +8,7 @@ function road(lane: string): laneRoad.LaneRoad | null {
   return laneRoads.LANE_ROADS.find(each => each.lane == lane)
 }
 
-door function admit(target: route.Target, request: dialog.Request, now: int): Admitted uses files, shell, network, clock, random, screen, secrets {
+door function admit(target: route.Target, request: dialog.Request, now: int, show: bool): Admitted uses files, shell, network, clock, random, screen, secrets {
   if (target.family == "openai-compat") {
     if (carriesImage(request.history)) {
       compatProbe.refreshCompatModelImageReading(request.model)
@@ -16,7 +16,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int): Ad
     return compatCallModel.admit(target, request, now)
   }
   if (target.family == "local" && target.port == 0) {
-    return localCallModel.admit(target, request, now)
+    return localCallModel.admit(target, request, now, show)
   }
   if (target.family == "qwen") {
     return qwenCallModel.admit(target, now)
