@@ -10,15 +10,13 @@ type VersionProbe = { version: string | null, reason: string | null }
 
 type VersionMemo = { at: int, stamp: string | null, result: VersionProbe }
 
-type Remembered = { at: int, key: string, has: bool }
-
 type ContextProfile = { state: "ok", from: string, blendFiles: BlendDiscovery, blender?: BlenderLocation, version?: string, pinError?: string, detail: string }
 
 const EXTENSION_NAME = "blender"
 
 const EXTENSION_ID = "blender@mercury"
 
-const INSTALL_REMEDY = "install Blender (blender.org/download \u{2014} /Applications/Blender.app is the normal Mac install, nothing lands on PATH) or pin a binary with MERCURY_BLENDER_BIN. Mercury never installs or enables Blender, and starts it only with no window, when the Blender tool is called."
+const INSTALL_REMEDY = "install Blender (blender.org/download \u{2014} /Applications/Blender.app is the normal Mac install, nothing lands on PATH) or pin a binary with MERCURY_BLENDER_BIN. Mercury never installs or enables Blender, and starts it only with no window, when a tool of its MCP server is called."
 
 const LANE_SOURCE = "blender location census (pin > PATH > app bundle > Program Files)"
 
@@ -27,8 +25,6 @@ const BLEND_FILE_CAP = 50
 const DIR_VISIT_CAP = 4000
 
 const SKIP_DIRS = [".git", "node_modules", "__pycache__"]
-
-const CONTEXT_CACHE_TTL_MS = 30000
 
 const VERSION_CACHE_TTL_MS = 30000
 
@@ -40,9 +36,7 @@ const DIGITS = regex.compile("\\d+", "")
 
 let versions: Map<string, VersionMemo> = new Map()
 
-let blendContext: Remembered | null = null
-
-let located: Remembered | null = null
+let served: string | null = null
 
 door function versionMemo(bin: string): VersionMemo | null {
   return versions.get(bin)
@@ -52,20 +46,12 @@ door function keepVersion(bin: string, memo: VersionMemo) {
   versions.set(bin, memo)
 }
 
-door function blendContextMemo(): Remembered | null {
-  return blendContext
+door function serveFrom(root: string) {
+  served = root
 }
 
-door function keepBlendContext(memo: Remembered) {
-  blendContext = memo
-}
-
-door function locatedMemo(): Remembered | null {
-  return located
-}
-
-door function keepLocated(memo: Remembered) {
-  located = memo
+door function servedFrom(): string | null {
+  return served
 }
 
 function activeExtension(): activeExtensions.ActiveExtension | null {
@@ -78,7 +64,11 @@ function activeExtension(): activeExtensions.ActiveExtension | null {
 }
 
 function blenderExtensionOn(): bool {
-  return activeExtension() != null
+  return servedFrom() != null || activeExtension() != null
+}
+
+function extensionRoot(): string | null {
+  return servedFrom() ?? activeExtension()?.root
 }
 
 function configuredPort(): int | null uses shell {
@@ -240,30 +230,6 @@ function probeBlenderVersion(bin: string): VersionProbe uses files, shell, clock
   }
   keepVersion(bin, { at: clock.now(), stamp: null, result })
   return result
-}
-
-function hasBlendContext(cwd: string): bool uses files, clock {
-  const memo = blendContextMemo()
-  if (memo != null && memo.key == cwd && clock.now() - memo.at < CONTEXT_CACHE_TTL_MS) {
-    return memo.has
-  }
-  const has = discoverBlendFiles(cwd).total > 0
-  keepBlendContext({ at: clock.now(), key: cwd, has })
-  return has
-}
-
-function hasLocatedApp(): bool uses files, shell, clock {
-  const memo = locatedMemo()
-  if (memo != null && clock.now() - memo.at < CONTEXT_CACHE_TTL_MS) {
-    return memo.has
-  }
-  const has = locateBlender().blender != null
-  keepLocated({ at: clock.now(), key: "", has })
-  return has
-}
-
-function toolCatalogEnabled(): bool uses files, shell, clock {
-  return blenderExtensionOn() && (hasBlendContext(filesCwd.getCwd("")) || hasLocatedApp())
 }
 
 function contextProfile(from: string): ContextProfile uses files, shell, clock {

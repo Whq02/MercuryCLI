@@ -77,7 +77,7 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
           }
         }
         config.type = "stdio"
-        config.command = carried ? extensionContributions.nodeCommand() : substitute(ext, declared)
+        config.command = carried ? extensionContributions.nodeCommand() : declared == extensionContributions.PROGRAM_TEMPLATE ? shell.program() : substitute(ext, declared)
         config.args = extensionManifest.strings(server.config.get("args")).map(arg => substitute(ext, arg))
         config.env = env
       } else {

@@ -695,9 +695,9 @@ src/tools/change-set/ChangeSetTool.ts -> mercury/model-text/changeSetWords.qk (t
 src/tools/tool-search/ToolSearchTool.ts -> mercury/model-text/toolSearchWords.qk (tool and parameter text)
 src/tools/tool-search/prompt.ts -> mercury/model-text/toolSearchWords.qk (tool and parameter text)
 src/crew/board/implementation.ts -> mercury/model-text/crewBoardWords.qk (tool and parameter text)
-src/tools/blender/BlenderTool.ts -> mercury/tools/blender/BlenderTool.qk (the blender@mercury bundled extension, off until the operator turns it on, is the gate in place of MERCURY_BLENDER)
-src/tools/blender/call.ts -> mercury/tools/blender/blenderCall.qk
-src/tools/blender/prompt.ts -> mercury/tools/blender/BlenderTool.qk (folded: the words are in mercury/model-text/blenderWords.qk)
-src/tools/blender/show.ts -> mercury/tools/blender/blenderCall.qk (folded)
-src/tools/kit/meta/blender.ts -> mercury/tools/blender/blenderCall.qk (folded)
-src/tools/kit/names/blender.ts -> mercury/tools/blender/BlenderTool.qk (folded)
+src/tools/blender/BlenderTool.ts -> mercury/integrations/blender/blenderServer.qk (each op is a tool of the MCP server of the blender@mercury bundled extension, off until the operator turns it on in /extensions or /mcp, in place of MERCURY_BLENDER)
+src/tools/blender/call.ts -> mercury/integrations/blender/blenderServer.qk
+src/tools/blender/prompt.ts -> mercury/integrations/blender/blenderServer.qk (folded: the words are in mercury/model-text/blenderWords.qk)
+src/tools/blender/show.ts -> mercury/integrations/blender/blenderServer.qk (folded)
+src/tools/kit/meta/blender.ts -> mercury/integrations/blender/blenderServer.qk (folded: the read and change classes are the tools' annotations)
+src/tools/kit/names/blender.ts -> mercury/integrations/blender/blenderServer.qk (folded)

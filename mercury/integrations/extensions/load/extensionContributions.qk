@@ -221,6 +221,8 @@ function envSet(name: string): bool uses shell {
   return value != null && value != ""
 }
 
+const PROGRAM_TEMPLATE = "${MERCURY_PROGRAM}"
+
 function nodeCommand(): string uses files, shell {
   return optionalAdapters.carriedPack("node")?.entry ?? ""
 }
@@ -341,9 +343,10 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     if (transport == "stdio") {
       const declaredCommand = extensionRecords.textOr(raw.map, "command")
       const carried = declaredCommand == "${MERCURY_NODE}"
-      const command = carried ? nodeCommand() : extensionOptions.substituteRootAndData(declaredCommand, root, id)
+      const own = declaredCommand == PROGRAM_TEMPLATE
+      const command = carried ? nodeCommand() : own ? shell.program() : extensionOptions.substituteRootAndData(declaredCommand, root, id)
       const isPath = command.includes("/") || command.includes("\\")
-      if (carried ? command == "" : isPath ? !exists(content, command) : !onPath(command)) {
+      if (!own && (carried ? command == "" : isPath ? !exists(content, command) : !onPath(command))) {
         result.defects.push(`server ${key}: ${command} not on PATH`)
         continue
       }

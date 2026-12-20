@@ -14,7 +14,7 @@ const ENV_LINE = regex.compile("^(?:export\\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\
 const LINE_BREAK = regex.compile("\\r?\\n", "")
 const DIGITS = regex.compile("^\\d+$", "")
 const BLEND_PROFILE_FILE_CAP = 10
-const BLENDER_ORDER_NOTE = "blender arguments execute IN ORDER (output is set before the frame renders \u{2014} reversed, the render lands in the wrong place); runs are yours to start: these profiles are printed, never run for you (the Blender tool starts Blender itself, with no window)."
+const BLENDER_ORDER_NOTE = "blender arguments execute IN ORDER (output is set before the frame renders \u{2014} reversed, the render lands in the wrong place); runs are yours to start: these profiles are printed, never run for you (the blender server starts Blender itself, with no window)."
 const BLENDER_HERMETIC_NOTE = "hermetic run: --factory-startup skips the user startup.blend; --python-exit-code 1 makes a raised Python exception exit 1 (zero disables \u{2014} the doc string). Runs are yours to start."
 
 type LaunchProfileSource = "vscode" | "python-tests" | "cmake" | "blender" | "runners"
