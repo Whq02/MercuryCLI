@@ -3,11 +3,14 @@ const REFRESH = "claude-subscription-refresh"
 const PREFERS_KEY = "anthropic-prefers-key"
 const PLAN = "claude-subscription-plan"
 const SCOPES = "claude-subscription-scopes"
+const SHARED = "claude-subscription-shared"
 const PLAN_FIELD = "oauthSubscriptionType"
 const SCOPES_FIELD = "oauthScopes"
 const PREFERS_FIELD = "anthropicPrefersKey"
 const REFRESH_SETTLE_MS = 30000
 const MAX_LOCK_RETRIES = 5
+const SHARED_LOCK_WAIT_MS = 1000
+const STILL_REFRESHING = "The Claude sign-in is still refreshing in another session."
 
 let expiresAt = 0
 let refreshedAt = 0
@@ -91,16 +94,38 @@ function preferKey(on: bool) uses files, shell, clock {
   keep(PREFERS_FIELD, on ? { kind: "bool", bool: true } : null)
 }
 
-door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
-  if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes) || tokens.refreshToken == "") {
-    return false
-  }
-  secrets.set(ACCESS, tokens.accessToken)
-  secrets.set(REFRESH, tokens.refreshToken)
+function storable(tokens: oauthShapesTypes.OAuthTokens): bool {
+  return oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes) && tokens.refreshToken != ""
+}
+
+function noteGrant(tokens: oauthShapesTypes.OAuthTokens) uses files, shell, clock {
   keep(SCOPES_FIELD, { kind: "string", string: tokens.scopes.join(" ") })
   if (tokens.subscriptionType != "") {
     keepPlan(tokens.subscriptionType)
   }
+}
+
+door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
+  if (!storable(tokens)) {
+    return false
+  }
+  secrets.set(ACCESS, tokens.accessToken)
+  secrets.set(REFRESH, tokens.refreshToken)
+  secrets.remove(SHARED)
+  noteGrant(tokens)
+  expiresAt = tokens.expiresAt
+  refreshedAt = 0
+  account = tokens.accountUuid
+  return true
+}
+
+door function takenOver(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets fails secrets.Exposed | secrets.Denied {
+  if (!storable(tokens)) {
+    return false
+  }
+  secrets.set(ACCESS, tokens.accessToken)
+  secrets.set(REFRESH, tokens.refreshToken)
+  secrets.set(SHARED, tokens.refreshToken)
   expiresAt = tokens.expiresAt
   refreshedAt = 0
   account = tokens.accountUuid
@@ -108,7 +133,7 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
 }
 
 door function forget() uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
-  for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN, SCOPES]) {
+  for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN, SCOPES, SHARED]) {
     secrets.remove(name)
   }
   globalConfig.updateGlobalConfig(config => {
@@ -173,7 +198,7 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
         return result
       } catch (e: files.Locked) {
         if (attempt >= MAX_LOCK_RETRIES) {
-          return "The Claude sign-in is still refreshing in another session."
+          return STILL_REFRESHING
         }
         attempt += 1
         clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
@@ -193,14 +218,111 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
   }
 }
 
+door function settledAt(): int {
+  return refreshedAt
+}
+
+door function landed(expires: int, now: int) {
+  expiresAt = expires
+  refreshedAt = now
+}
+
+door function refreshDied() {
+  refreshDead = true
+}
+
+door function expiry(): int {
+  return expiresAt
+}
+
 door function refreshUnderLock(token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets {
-  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
+  const settled = settledAt()
+  if (settled > 0 && now - settled < REFRESH_SETTLE_MS && settled - now < REFRESH_SETTLE_MS) {
     return ""
   }
   try {
     if (secrets.get(REFRESH) != token || secrets.get(ACCESS) != access) {
       return ""
     }
+    const seen = secrets.get(SHARED)
+    const home = seen == null ? null : theirStore.home()
+    return home == null || seen == null ? exchanged(token, access, now) : shared(home, seen, token, access, now)
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+door function shared(home: string, seen: string, token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets fails secrets.Exposed | secrets.Denied {
+  let dir = theirStore.lock(home, now)
+  for (let attempt = 0; dir == null && attempt < MAX_LOCK_RETRIES; attempt += 1) {
+    clock.sleep(SHARED_LOCK_WAIT_MS)
+    dir = theirStore.lock(home, clock.now())
+  }
+  if (dir == null) {
+    const theirs = newer(theirStore.read(home), home, seen, token)
+    if (theirs == null || oauthShapesScopes.isOAuthTokenExpired(theirs.expiresAt, clock.now())) {
+      return STILL_REFRESHING
+    }
+    follow(theirs)
+    landed(theirs.expiresAt, clock.now())
+    return ""
+  }
+  try {
+    const record = theirStore.read(home)
+    if (record == null || theirStore.pairOf(record) == null || strangers(home)) {
+      secrets.remove(SHARED)
+      return exchanged(token, access, now)
+    }
+    let mine = token
+    let held = access
+    const theirs = newer(record, home, seen, token)
+    if (theirs != null) {
+      follow(theirs)
+      if (!oauthShapesScopes.isOAuthTokenExpired(theirs.expiresAt, now)) {
+        landed(theirs.expiresAt, now)
+        return ""
+      }
+      mine = theirs.refreshToken
+      held = theirs.accessToken
+    }
+    const refused = exchanged(mine, held, now)
+    if (refused != "") {
+      return refused
+    }
+    const fresh = secrets.get(REFRESH) ?? ""
+    if (theirStore.write(home, record, theirStore.withPair(record, { accessToken: secrets.get(ACCESS) ?? "", refreshToken: fresh, expiresAt: expiry() }))) {
+      secrets.set(SHARED, fresh)
+    }
+    return ""
+  } finally {
+    theirStore.unlock(dir)
+  }
+}
+
+function strangers(home: string): bool uses files, shell {
+  const theirs = theirStore.account(home)
+  const mine = accountUuid()
+  return theirs != "" && mine != "" && theirs != mine
+}
+
+function newer(record: theirStore.Record | null, home: string, seen: string, token: string): theirStore.Pair | null uses files, shell {
+  const theirs = record == null ? null : theirStore.pairOf(record)
+  if (theirs == null || theirs.refreshToken == token || theirs.refreshToken == seen || strangers(home)) {
+    return null
+  }
+  return theirs
+}
+
+door function follow(theirs: theirStore.Pair) uses secrets fails secrets.Exposed | secrets.Denied {
+  secrets.set(ACCESS, theirs.accessToken)
+  secrets.set(REFRESH, theirs.refreshToken)
+  secrets.set(SHARED, theirs.refreshToken)
+}
+
+door function exchanged(token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets {
+  try {
     const refreshed = oauthRefresh.refreshOAuthToken(token, [], storedPlan())
     if (secrets.get(REFRESH) != token || secrets.get(ACCESS) != access) {
       return ""
@@ -208,7 +330,7 @@ door function refreshUnderLock(token: string, access: string | null, now: int): 
     const data = refreshed.exchanged
     if (data == null) {
       if (refreshed.invalidGrant) {
-        refreshDead = true
+        refreshDied()
       }
       return refreshed.error
     }
@@ -225,8 +347,7 @@ door function refreshUnderLock(token: string, access: string | null, now: int): 
     if (rotated != null && rotated != "") {
       secrets.set(REFRESH, rotated)
     }
-    expiresAt = now + data.expires_in * 1000
-    refreshedAt = now
+    landed(now + data.expires_in * 1000, now)
     return ""
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."
