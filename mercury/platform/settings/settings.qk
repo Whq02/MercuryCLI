@@ -106,6 +106,10 @@ function readSettingsFileUncached(filePath: string): Parsed uses files, shell {
   } catch (e: Denied) {
     return { settings: null, errors: [validation.fault(filePath, "", `settings file unreadable: EACCES: permission denied, open '${filePath}'`)] }
   }
+  return settingsFromRead(filePath, raw)
+}
+
+function settingsFromRead(filePath: string, raw: string): Parsed uses files, shell {
   const approved = projectConsent.consentedText(filePath, raw)
   if (approved == null) {
     return { settings: null, errors: [] }
@@ -127,12 +131,18 @@ function settingsFromText(filePath: string, raw: string): Parsed uses files, she
 }
 
 function parseSettingsFile(filePath: string): Parsed uses files, shell {
-  const key = `${filePath}\u{0}${stampOf(filePath).seen}`
+  let raw = ""
+  try {
+    raw = files.read(filePath)
+  } catch (e: NotFound | Denied) {
+    return readSettingsFileUncached(filePath)
+  }
+  const key = `${filePath}\u{0}${hash.sha256Hex(raw)}`
   const kept = parsedFile(key)
   if (kept != null) {
     return kept
   }
-  const parsed = readSettingsFileUncached(filePath)
+  const parsed = settingsFromRead(filePath, raw)
   keepParsedFile(key, parsed)
   return parsed
 }
