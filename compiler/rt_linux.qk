@@ -484,9 +484,20 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   shed(h, 3)
   syscall(SESSION, 0, 0, 0, 0, 0, 0)
   syscall(PROCESS_OPTION, 15, literal("terminal-keeper") + layout.TEXT, 0, 0, 0, 0)
+  const tty = stackBytes(4096)
+  const named = syscall(READ_LINK, HERE, literal("/proc/self/fd/0") + layout.TEXT, tty, 4095, 0, 0)
+  if (named <= 0) {
+    syscall(EXIT, 0, 0, 0, 0, 0, 0)
+  }
+  store8(tty + named, 0)
+  const quiet = retrying(OPEN, HERE, literal("/dev/null") + layout.TEXT, 2, 0)
+  syscall(MOVE, quiet, 0, 0, 0, 0, 0)
+  syscall(MOVE, quiet, 1, 0, 0, 0, 0)
+  close(quiet)
   if (read(2, cell, 1) == 0) {
-    write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
-    retrying(IOCTL, 0, 0x5402, saved, 0)
+    const back = retrying(OPEN, HERE, tty, 0x102, 0)
+    write(back, leave + layout.TEXT, load(leave + layout.LENGTH))
+    retrying(IOCTL, back, 0x5402, saved, 0)
   }
   syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }

@@ -466,15 +466,24 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   syscall(90, fd, 2, 0, 0, 0, 0)
   shed(h, 3)
   syscall(147, 0, 0, 0, 0, 0, 0)
-  keeper(h, saved, leave)
+  const tty = stackBytes(1024)
+  if (syscall(92, 0, 50, tty, 0, 0, 0) < 0) {
+    syscall(1, 0, 0, 0, 0, 0, 0)
+  }
+  const quiet = syscall(5, literal("/dev/null") + layout.TEXT, 2, 0, 0, 0, 0)
+  syscall(90, quiet, 0, 0, 0, 0, 0)
+  syscall(90, quiet, 1, 0, 0, 0, 0)
+  close(quiet)
+  keeper(h, saved, leave, tty)
   if (read(2, cell, 1) == 0) {
-    write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
-    retry(54, 0, 0x80487414, saved)
+    const back = syscall(5, tty, 0x20002, 0, 0, 0, 0)
+    write(back, leave + layout.TEXT, load(leave + layout.LENGTH))
+    retry(54, back, 0x80487414, saved)
   }
   syscall(1, 0, 0, 0, 0, 0, 0)
 }
 
-function keeper(h: block, saved: block, leave: text) {
+function keeper(h: block, saved: block, leave: text, tty: block) {
   const size = load(leave + layout.LENGTH)
   const text = rt_heap.alloc(h, size + 1)
   rt_bytes.copy(text, leave + layout.TEXT, size)
@@ -506,15 +515,16 @@ function keeper(h: block, saved: block, leave: text) {
   at = noted(modes, at, literal(":ospeed="), load(saved + 64), 10)
   store8(modes + at, 0)
   const shell = literal("/bin/bash") + layout.TEXT
-  const argv = stackBytes(56)
+  const argv = stackBytes(64)
   store(argv, shell)
   store(argv + 8, literal("-c") + layout.TEXT)
-  store(argv + 16, literal("IFS= read -r -n 1 -d '' x <&2 || { printf %s \"$1\"; /bin/stty \"$2\"; }") + layout.TEXT)
+  store(argv + 16, literal("IFS= read -r -n 1 -d '' x <&2 || { printf %s \"$1\" > \"$3\"; /bin/stty \"$2\" < \"$3\"; }") + layout.TEXT)
   store(argv + 24, literal("terminal-keeper") + layout.TEXT)
   store(argv + 32, text)
   store(argv + 40, modes)
-  store(argv + 48, 0)
-  syscall(59, shell, argv, argv + 48, 0, 0, 0)
+  store(argv + 48, tty)
+  store(argv + 56, 0)
+  syscall(59, shell, argv, argv + 56, 0, 0, 0)
 }
 
 function noted(out: block, at: int, name: text, value: int, base: number): int {
