@@ -4,7 +4,7 @@ type ToolUpdateFacts = { callId: string, tick: int, source: "shell" | "powershel
 
 type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], skills: string[], extensions: json.Value[], toolsWithheld?: json.Value[] }
 
-type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, structured?: json.Value, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[] }
+type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, structured?: json.Value, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[], recoveries?: json.Value[] }
 
 let seq = 0
 
@@ -235,6 +235,10 @@ function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
   fields.set("denials", { kind: "list", list: facts.denials })
   if (facts.notices.length > 0) {
     fields.set("notices", { kind: "list", list: facts.notices })
+  }
+  const recoveries = facts.recoveries ?? []
+  if (recoveries.length > 0) {
+    fields.set("recoveries", { kind: "list", list: recoveries })
   }
   return scoped(scope, fields)
 }
