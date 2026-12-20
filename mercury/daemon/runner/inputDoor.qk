@@ -48,7 +48,7 @@ function queuedWords(cmd: commandQueue.OperatorCommand): runnerPorts.InputItem {
       parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content, stored: paste.stored })
     }
   }
-  return { id: cmd.uuid ?? "", kind: "input", input: cmd.value, parts, priority: cmd.priority ?? "next", at: cmd.sentAt ?? 0 }
+  return { id: cmd.uuid ?? "", kind: "input", input: cmd.value, parts, schema: cmd.schema, priority: cmd.priority ?? "next", at: cmd.sentAt ?? 0 }
 }
 
 function missionLineOf(text: string): string | null {
@@ -84,7 +84,7 @@ function acceptWords(row: json.Value, input: operatorInput.Input, parts: dialog.
   const when = restartCarry.sentTime(wirecore.text(row, "sent_at"))
   const origin = wirecore.text(wirecore.at(row, "origin"), "kind")
   const local = input.mode == "bash" || input.text.trim().startsWith("/")
-  commandQueue.enqueue({ value: input, priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? uuid.randomUUID() : id, sentAt: when ?? now, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts) }, now)
+  commandQueue.enqueue({ value: input, schema: wirecore.at(row, "schema"), priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? uuid.randomUUID() : id, sentAt: when ?? now, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts) }, now)
   turnDriver.queueRows()
   if (!local && runnerPorts.state().inFlight && priority != "later" && !commandQueue.queuedWordsWaitForTurnEnd()) {
     crew.handOverForegroundCrewmatesToQueuedMessage()
@@ -98,6 +98,12 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
   const priority = wirecore.text(row, "priority")
   const now = clock.now()
   if (kind == "prompt") {
+    const problem = structuredIO.promptSchemaRefusal(row)
+    if (problem != "") {
+      const issue: json.Value = { kind: "map", map: { path: { kind: "list", list: [jsonvalue.text("schema")] }, message: jsonvalue.text(problem) } }
+      const refusal = wireErrors.invalidParams("queue/add", { kind: "list", list: [issue] })
+      fail refusal
+    }
     const parts = contentParts(wirecore.at(row, "content"))
     const text = contentText(parts)
     const sessionId = processState.getSessionId()

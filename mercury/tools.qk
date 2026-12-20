@@ -57,14 +57,21 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
     const enabled = tool.on(t, model) catch {
       continue
     }
-    if (enabled) pool.push(t)
+    if (enabled) {
+      if (t.name == StructuredOutputTool.TOOL.name) {
+        const schema = structuredOutputCall.turnSchema()
+        if (seat == "" && schema != null) pool.push({ ...t, schema: json.stringify(schema) })
+      } else {
+        pool.push(t)
+      }
+    }
   }
   const form = deferralWire.deferralWireFormFor(model).form
   let deferred: string[] = []
   let searching = deferralWire.supportsToolDeferral(model, form) && toolSearchOn(model, pool, form)
   if (searching) {
     for (const t of pool) {
-      if (toolSearchPrompt.deferredAtStart(t, model, form)) {
+      if (t.name != StructuredOutputTool.TOOL.name && toolSearchPrompt.deferredAtStart(t, model, form)) {
         deferred.push(t.name)
       }
     }

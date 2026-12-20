@@ -144,6 +144,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       screen.error(rowsRefused.message)
       return rowsRefused.code
     }
+    startupProfiler.profileCheckpoint("run_options_ready")
     return main.ended(runLaunch.rows(opts, prompt, record, resumeOf))
   }
   const request = main.launch(opts)
