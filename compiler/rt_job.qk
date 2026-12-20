@@ -609,6 +609,9 @@ function settle(h: block, state: block, task: block, value: int): int {
   }
   store(task + WAITING, 0)
   disown(h, task)
+  const owner = load(task + OWNER)
+  store(task + OWNER, 0)
+  rt_share.lose(h, owner)
   if (load(task + FAULT) != 0 && load(task + SEEN) == 0 && task != load(state + ROOT)) {
     store(task + LOST, load(state + FAILED))
     store(state + FAILED, task)
