@@ -343,7 +343,7 @@ function requestEffort(target: route.Target, appStateEffortValue: string): strin
 
 function forRequest(target: route.Target, truth: EffortResolution): string {
   const pending = !truth.supportsEffort && compatChatCallModel.road(target.family)?.efforts != null
-  return pending || target.family == "openai" || target.family == "openai-compat" ? truth.requested : truth.wire
+  return pending || target.family == "openai" || target.family == "openai-compat" || target.family == "local" ? truth.requested : truth.wire
 }
 
 function resolveStampedEffortTruth(target: route.Target, stamped: string, context: EffortTruthContext): EffortResolution {
