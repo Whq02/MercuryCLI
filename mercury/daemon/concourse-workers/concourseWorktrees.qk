@@ -68,8 +68,8 @@ function git(cwd: string, args: string[]): GitAnswer uses files, shell {
   }
   env.set("GIT_OPTIONAL_LOCKS", "0")
   try {
-    const answer = shell.run(shellQuote.quote([gitExe.gitExe()].concat(argv)), { timeout: 30000, env })
-    return { ok: answer.code == 0, stdout: answer.stdout, stderr: answer.stderr.slice(0, 400), unavailable: answer.code == 127 }
+    const answer = shell.run([gitExe.gitExe()].concat(argv), { timeout: 30000, env })
+    return { ok: answer.code == 0, stdout: answer.stdout, stderr: answer.stderr.slice(0, 400), unavailable: false }
   } catch (e: shell.NotStarted) {
     return { ok: false, stdout: "", stderr: `git unavailable: ${e.command} did not start`.slice(0, 400), unavailable: true }
   } catch (e: shell.TimedOut) {
