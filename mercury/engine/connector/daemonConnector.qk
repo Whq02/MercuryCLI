@@ -729,6 +729,12 @@ door function readClearBirth(sessionId: string, now: int) uses files {
   seats.set(sessionId, seat)
 }
 
+function followTail(sessionId: string, now: int) uses files, shell {
+  if (projectionFeed.tick(seatProjections.sessionTailPath(sessionId, null))) {
+    tailTaken(sessionId, seatProjections.readSessionTail(sessionId, null), now)
+  }
+}
+
 function beat(sessionId: string, now: int): bool uses files, shell, network, clock, random, screen {
   if (!hasSeat(sessionId) || !attachedSessionIds().includes(sessionId)) {
     return false
@@ -743,9 +749,7 @@ function beat(sessionId: string, now: int): bool uses files, shell, network, clo
   if (projectionFeed.tick(seatProjections.sessionAsksPath(sessionId, null))) {
     asksTaken(sessionId, seatProjections.readSessionAsks(sessionId, null))
   }
-  if (projectionFeed.tick(seatProjections.sessionTailPath(sessionId, null))) {
-    tailTaken(sessionId, seatProjections.readSessionTail(sessionId, null), now)
-  }
+  followTail(sessionId, now)
   if (projectionFeed.tick(seatProjections.sessionProgressPath(sessionId, null))) {
     const progress = seatProjections.readSessionProgress(sessionId, null)
     if (progress != null) {

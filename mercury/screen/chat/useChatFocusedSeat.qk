@@ -128,6 +128,8 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     if (moved || now - beatAt >= projectionFeed.HEARTBEAT_MS) {
       beatAt = now
       daemonConnector.follow(id, now)
+    } else if (displayedLive(id).inFlight) {
+      daemonConnector.followTail(id, now)
     }
     hopIntoSession.resumeRecapTick(id)
     chat.seatSeen(displayedLive(id), daemonConnector.status(id, now))
@@ -196,7 +198,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       const feedback = answer.feedback == "" ? null : answer.feedback
       daemonConnector.answerAsk(id, done.id, answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback, updatedInput: answer.input, permissionUpdates: answer.rules, contentBlocks: answer.contentBlocks })
     }
-    moved = projectionMoved(watched, displayedLive(id).inFlight && boardStamp != "" ? ChatKeys.TICK : NAP)
+    moved = projectionMoved(watched, displayedLive(id).inFlight ? ChatKeys.TICK : NAP)
   }
   const w = watched
   if (w != null) {
