@@ -127,7 +127,11 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
       }
       const ticket = awaitWords()
       const resting = agents == 0 && settleAt == 0 && shellTaskState.owned("").length == 0 && crew.pendingNotes().length == 0
-      if (ticket != 0) clock.wait(ticket, resting ? REST_NAP : IDLE_NAP)
+      if (ticket != 0) {
+        ownSignals.restsNow(resting)
+        clock.wait(ticket, resting ? REST_NAP : IDLE_NAP)
+        ownSignals.restsNow(false)
+      }
       continue
     }
     runnerRows.agentsWaiting(0, false, clock.now())
