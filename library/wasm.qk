@@ -1,6 +1,6 @@
-type Trap = { reason: string }
+failure Trap { reason: string }
 
-type BadModule = { at: int, reason: string }
+failure BadModule { at: int, reason: string }
 
 type Import = { from: string, name: string, kind: int, sig: int }
 

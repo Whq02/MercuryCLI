@@ -13,7 +13,7 @@ function health(root: string): Health | null uses files, shell, network, clock, 
   let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
   const key = localApiKey.resolveLocalApiKey()
   if (key != null) {
-    headers.set("authorization", `Bearer ${key}`)
+    headers.set("authorization", `Bearer ${key.key}`)
   }
   let c = localFetch.request(port, "GET", "/health", fetchDeadline.withFetchDefaults(headers), "", localDiscovery.LOCAL_PROBE_TIMEOUT_MS)
   let parts: string[] = []

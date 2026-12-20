@@ -472,6 +472,6 @@ function page(mut w: lspServerManager.World, mut st: Reach, limit: int): Page {
       shown.push(use)
     }
   }
-  const descriptions = st.projects.map(row => `${row.label}: ${row.state}${row.state == prompts.IMPACT_NOT_READ_YET ? `: ${next}` : ""}`)
+  const descriptions = st.projects.map(row => `${row.label}: ${row.state}${row.state == prompts.IMPACT_NOT_READ_YET ? `: ${next.today}` : ""}`)
   return { shown, continuing: closed.continuing, gaps: st.gaps, projects: descriptions }
 }

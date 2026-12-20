@@ -1,6 +1,6 @@
 type Interrupted = { door: string, call: string }
 
-type Fault = { what: string, at: string }
+failure Fault { what: string, at: string }
 
 type Error = { message: string }
 

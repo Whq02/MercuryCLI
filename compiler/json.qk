@@ -2,7 +2,7 @@ type Value = null | bool | int | string | Value[] | Map<string, Value> | { kind:
 
 type Open = Value[] | Map<string, Value>
 
-type BadJson = { at: int }
+failure BadJson { at: int }
 
 failure Mismatch
 

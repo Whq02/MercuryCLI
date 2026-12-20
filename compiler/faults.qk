@@ -1,21 +1,21 @@
-type NotFound = { path: string }
+failure NotFound { path: string }
 
-type Denied = { path: string, code: string }
+failure Denied { path: string, code: string }
 
-type Locked = { path: string }
+failure Locked { path: string }
 
-type Exists = { path: string }
+failure Exists { path: string }
 
-type Missing = { name: string }
+failure Missing { name: string }
 
-type Unreachable = { host: string, code: string }
+failure Unreachable { host: string, code: string }
 
-type TimedOut = { ms: int }
+failure TimedOut { ms: int }
 
-type Closed = { fd: int }
+failure Closed { fd: int }
 
-type Untrusted = { host: string, reason: string }
+failure Untrusted { host: string, reason: string }
 
-type Taken = { port: int }
+failure Taken { port: int }
 
-type Status = { status: int }
+failure Status { status: int }

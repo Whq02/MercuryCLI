@@ -307,7 +307,7 @@ function background(target: route.Target, selector: string, allowed: bool, recor
     return 1
   }
   if (state == 2) {
-    const owner = `${clock.now()} ${random.bytes(12)}`
+    const owner = `${clock.now()} ${numerals.hex(random.bytes(12))}`
     try {
       files.writeIn(".", RUNNER, owner)
     } catch (e: NotFound | Denied) {

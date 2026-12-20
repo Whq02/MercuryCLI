@@ -22,7 +22,7 @@ const CAP = 255
 
 type Program = { kinds: int[], xs: int[], ys: int[], lows: int[], highs: int[], targets: int[], start: int, search: int, slots: int, classes: int[], needle: string, fold: bool, lead: bool }
 
-type TooBig = { size: int, limit: int }
+failure TooBig { size: int, limit: int }
 
 type Build = { kinds: int[], xs: int[], ys: int[], lows: int[], highs: int[], targets: int[], lines: bool, words: bool }
 

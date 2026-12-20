@@ -119,7 +119,8 @@ function sizeImage(ctx: Context, image: dialog.Picture, tool: bool): Edit | null
   if (imageResizer.fitDimensions(dims.width, dims.height, caps) == null && data.length <= (caps.rawBytes / 3) * 4) return null
   if (digest == "") digest = hash.sha256Hex(data)
   const edge = side ?? max(dims.width, dims.height)
-  const key = `${ctx.limits.family}:${edge}:${caps.longEdgePx}:${caps.rawBytes}:${caps.patches}:${data.length}:${digest}`
+  const patches = caps.patches == null ? "none" : `${caps.patches.patchPx}x${caps.patches.count}`
+  const key = `${ctx.limits.family}:${edge}:${caps.longEdgePx}:${caps.rawBytes}:${patches}:${data.length}:${digest}`
   const cachedImage = cached(key)
   if (cachedImage != null) {
     remember(ctx.owner, digest, data.length, edge)
