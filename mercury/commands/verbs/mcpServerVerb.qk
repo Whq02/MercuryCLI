@@ -19,7 +19,7 @@ const MCP_SERVER: subcommands.Sub = {
     { flags: "--origin <url>", words: "Allow this HTTPS tunnel origin" },
     { flags: "--port <port>", words: "HTTP listen port (default: 8787)" },
     { flags: "--token-file <file>", words: "Read client tokens and their reach from a private JSON file" },
-    { flags: "--transport <transport>", words: "stdio or HTTP", choices: ["stdio", "http"], initial: "stdio" },
+    { flags: "--transport <transport>", words: "stdio or HTTP", choices: ["stdio", "http"], initial: "\"stdio\"" },
   ],
   run: mcpServerAction,
 }
