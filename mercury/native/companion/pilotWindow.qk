@@ -60,8 +60,7 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
   let scene = pilotUi.begin(pane, hello.edge, hello.fraction, hello.shortcut ?? null, access)
   const x = d.x + Math.round((scene.x.value + 220.0) * d.unit)
   const y = d.y + Math.round((scene.y.value + 22.0) * d.unit)
-  const first = state.point
-  if (first != null) { pilotSignal.attached(first, true) }
+  let shown = false
   send({ type: "ready", input: access, x, y })
   pilotInput.start()
   let due: float | null = 0.0
@@ -82,7 +81,7 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
         state.hidden = false
         state.point = frame.active ? pilotSignal.open(pointFile, false) : null
         const following = state.point
-        if (following != null) { pilotSignal.attached(following, true) }
+        if (following != null && shown) { pilotSignal.attached(following, true) }
       }
     }
     const hidden = capture(pane, state, scene)
@@ -93,6 +92,11 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
       due = p.next
       try {
         window.present(pane, p.frame, p.x, p.y)
+        if (!shown) {
+          shown = true
+          const first = state.point
+          if (first != null) { pilotSignal.attached(first, true) }
+        }
         if (pane.platform == "linux") state.exposure = pilotX11.exposure(pane, scene, p)
       } catch (e: system.Missing) {
         canvas.drop(p.frame)
