@@ -74,7 +74,7 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
   const print = loadSkillsDir.directoryPrint(cwd)
   const refresh = state.skillPrint != null && state.skillPrint != print
   const suppress = state.suppressNextSkills || state.sentSkillNames.length == 0 && systemMessages.getMessagesAfterFoldBoundary(request.history).some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "skill_listing"))
-  const listing = skillListing.getSkillListingAttachments(skills, state.sentSkillNames, seat, factsCapabilities.getContextWindowForModel(request.model), suppress && !refresh, refresh)
+  const listing = skillListing.getSkillListingAttachments(skills, state.sentSkillNames, seat, request.model, suppress && !refresh, refresh)
   if (listing == null) {
     return []
   }

@@ -94,11 +94,18 @@ function getToolSchemaDeltaAttachment(request: dialog.Request): contextCapsule.R
   if (recorded.size == 0) {
     return []
   }
+  const candidates = request.tools.filter(tool => {
+    const sent = recorded.get(tool.name)
+    return sent != null && sent != definitionOf(tool)
+  })
+  if (candidates.length == 0) {
+    return []
+  }
   const referenced = referencedNamesOf(request.history)
   const announced = announcedDigests(request.history)
-  const records = tools.records(request.tools.map(tool => tool.name), request.seat)
+  const records = tools.records(candidates.map(tool => tool.name), request.seat)
   let changes: Change[] = []
-  for (const tool of request.tools) {
+  for (const tool of candidates) {
     const sent = recorded.get(tool.name)
     const record = records.find(each => each.name == tool.name)
     if (sent == null || record == null || (toolSearchPrompt.isDeferredToolFor(record, request.model) && !referenced.includes(tool.name))) {
