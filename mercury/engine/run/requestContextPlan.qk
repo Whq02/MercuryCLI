@@ -7,6 +7,17 @@ door function freshRemovedReads(owner: string, removed: string[]): string[] {
   return fresh
 }
 
+door function retainRemovedReads(owner: string, live: Set<string>) {
+  const handled = removedReadResults.get(owner)
+  if (handled == null) return
+  const kept = handled.filter(id => live.has(id))
+  if (kept.length == 0) {
+    removedReadResults.delete(owner)
+  } else {
+    removedReadResults.set(owner, kept)
+  }
+}
+
 function resultBodies(turns: dialog.Turn[]): Map<string, string> {
   let results: Map<string, string> = new Map()
   for (const turn of turns) {
@@ -70,8 +81,7 @@ function plannedHistory(seat: string, history: dialog.Turn[], offered: string[],
   if (pruning) {
     contextSelection.keepCandidateIndex(owner, staged.index)
   }
-  const held = toolResultStorage.budgetStateFor(seat)
-  let state = pruning ? held : toolResultStorage.cloneContentReplacementState(held)
+  let state = toolResultStorage.budgetStateFor(seat)
   if (!pruning) {
     state.budgetChars = toolResultStorage.UNBOUNDED
   }

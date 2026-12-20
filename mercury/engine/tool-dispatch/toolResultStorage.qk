@@ -254,16 +254,21 @@ function createContentReplacementState(): ContentReplacementState {
   return { seenIds: new Map(), replacements: new Map() }
 }
 
-function cloneContentReplacementState(source: ContentReplacementState): ContentReplacementState {
-  let seen: Map<string, bool> = new Map()
-  for (const [id, was] of source.seenIds) {
-    seen.set(id, was)
+door function retainBudgetResults(seat: string, live: Set<string>) {
+  const held = budgetStates.get(seat)
+  if (held == null) return
+  let state = held
+  for (const id of state.seenIds.keys()) {
+    if (!live.has(id)) {
+      state.seenIds.delete(id)
+      state.replacements.delete(id)
+    }
   }
-  let held: Map<string, string> = new Map()
-  for (const [id, text] of source.replacements) {
-    held.set(id, text)
+  if (state.seenIds.size == 0 && state.budgetChars == null) {
+    budgetStates.delete(seat)
+  } else {
+    budgetStates.set(seat, state)
   }
-  return { ...source, seenIds: seen, replacements: held }
 }
 
 function candidatesOf(turn: dialog.Turn): BudgetCandidate[] {

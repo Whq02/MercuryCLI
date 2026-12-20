@@ -28,7 +28,7 @@ function buildContextInspectionPlan(seat: string, history: dialog.Turn[], offere
   const held = toolResultStorage.heldBudgetState(seat)
   let view = staged.view
   if (held != null) {
-    let state = toolResultStorage.cloneContentReplacementState(held)
+    let state = held
     state.budgetChars = toolResultStorage.UNBOUNDED
     const unbounded = tools.records(offered).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
     view = toolResultStorage.applyToolResultBudget(staged.view, state, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], model)
