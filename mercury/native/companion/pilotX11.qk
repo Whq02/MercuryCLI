@@ -7,7 +7,7 @@ const STRIPE_WIDTH = 396
 
 door function exposure(pane: window.X11, scene: pilotUi.Scene, paint: pilotPaint.Painting): Exposure | null uses shell {
   const x = Math.round(scene.x.value) + 22
-  const y = Math.round(scene.y.value) + 28
+  const y = Math.round(scene.y.value) + 22
   const column = x - Math.round(paint.x)
   const line = y - Math.round(paint.y)
   const frame = paint.frame
@@ -24,10 +24,13 @@ door function covers(pane: window.X11, panel: Exposure): bool uses shell fails s
   const row = system.read(system.word(image + 16, 8), system.word(image + 44, 4))
   system.call(destroy, "p>i", [image])
   if (row.length != panel.stripe.length) return false
+  let ink = false
   for (let i = 0; i < row.length; i += 4) {
+    if (panel.stripe.charCodeAt(i + 3) < 127) continue
+    ink = true
     if (row.charCodeAt(i) != panel.stripe.charCodeAt(i) || row.charCodeAt(i + 1) != panel.stripe.charCodeAt(i + 1) || row.charCodeAt(i + 2) != panel.stripe.charCodeAt(i + 2)) return false
   }
-  return true
+  return ink
 }
 
 door function xi(name: string): int uses shell fails system.Missing {
