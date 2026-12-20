@@ -6,11 +6,11 @@ type CaptureBackendResolution = { state: "ok", kind: CaptureBackendKind, detail:
 
 type CaptureStreamErrors = { transient: int, lastTransient: string | null, fatal: string | null }
 
-type CaptureResult = { wav: string, durationMs: int, silent: bool, autoStopped: bool, backend: CaptureBackendKind, streamErrors: CaptureStreamErrors }
+type CaptureResult = { durationMs: int, silent: bool, autoStopped: bool, backend: CaptureBackendKind, streamErrors: CaptureStreamErrors }
 
 type CaptureHandle = { id: int, backend: CaptureBackendKind, startedAt: int }
 
-type Recording = { id: int, kind: string, startedAt: int, chunks: string[], stderr: string, ending: bool, ended: bool, startError: string, autoStopped: bool, settled: bool, cancelled: bool }
+type Recording = { id: int, kind: string, startedAt: int, bytes: int, silent: bool, quiet: int, stderr: string, ending: bool, ended: bool, startError: string, autoStopped: bool, settled: bool, cancelled: bool }
 
 const CAPTURE_BOUND_MS = 300000
 
@@ -22,7 +22,7 @@ const NO_STREAM_ERRORS: CaptureStreamErrors = { transient: 0, lastTransient: nul
 
 const VOICE_SAMPLE_RATE = "16000"
 
-const READ_NAP = 8
+const READ_NAP = 4
 
 const END_GRACE_MS = 3000
 
@@ -145,7 +145,7 @@ function recorderArgv(kind: CaptureBackendKind, exe: string, env: Map<string, st
     return ["-q", "-d", "-t", "raw", "-r", VOICE_SAMPLE_RATE, "-c", "1", "-b", "16", "-e", "signed-integer", "-"]
   }
   if (kind == "arecord") {
-    return ["-q", "-f", "S16_LE", "-r", VOICE_SAMPLE_RATE, "-c", "1", "-t", "raw", "-"]
+    return ["-q", "--period-time=20000", "-f", "S16_LE", "-r", VOICE_SAMPLE_RATE, "-c", "1", "-t", "raw", "-"]
   }
   const system = files.system()
   const input = system == "macos" ? ["-f", "avfoundation", "-i", ":0"] : system == "windows" ? ["-f", "dshow", "-i", `audio=${firstDshowAudioDevice(exe, env) ?? "default"}`] : ["-f", "alsa", "-i", "default"]
@@ -154,7 +154,7 @@ function recorderArgv(kind: CaptureBackendKind, exe: string, env: Map<string, st
 
 door function opened(kind: string, now: int): int {
   started += 1
-  recordings.set(started, { id: started, kind, startedAt: now, chunks: [], stderr: "", ending: false, ended: false, startError: "", autoStopped: false, settled: false, cancelled: false })
+  recordings.set(started, { id: started, kind, startedAt: now, bytes: 0, silent: true, quiet: 0, stderr: "", ending: false, ended: false, startError: "", autoStopped: false, settled: false, cancelled: false })
   return started
 }
 
@@ -164,7 +164,10 @@ door function heard(id: int, stdout: string, stderr: string) {
     return
   }
   if (stdout != "") {
-    r.chunks.push(stdout)
+    r.bytes += stdout.length
+    const tail = wav.quietTailBytes(stdout)
+    r.quiet = tail == stdout.length ? r.quiet + tail : tail
+    if (tail < stdout.length) { r.silent = false }
   }
   if (stderr != "") {
     const tail = r.stderr + stderr
@@ -237,14 +240,10 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
     if (seen == null) {
       continue
     }
-    heard(id, seen.stdout, seen.stderr)
-    if (seen.stdout != "") {
-      const split = wholeSamples(half, seen.stdout)
-      half = split[1]
-      if (split[0] != "") {
-        sink(split[0])
-      }
-    }
+    const split = wholeSamples(half, seen.stdout)
+    half = split[1]
+    heard(id, split[0], seen.stderr)
+    if (split[0] != "") { sink(split[0]) }
     if (seen.code != -1) {
       closed(id, "")
       return 0
@@ -257,7 +256,28 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
   }
   const signal = processes.killSignalForChild("INT")
   if (!vendored && signal != null) {
-    shell.signal(shell.pid(child), signal)
+    const pid = shell.pid(child)
+    if (pid > 1) { shell.signal(pid, signal) }
+  }
+  if (!vendored && half == "") {
+    while (true) {
+      const pending = look(id)
+      if (pending == null || pending.quiet < wav.ENDPOINT_BYTES) { break }
+      const available = shell.read(child, READ_NAP) catch (e: shell.TimedOut | shell.Closed) {
+        closed(id, "")
+        reapRecorder(child)
+        return 0
+      }
+      const split = wholeSamples(half, available.stdout)
+      half = split[1]
+      heard(id, split[0], available.stderr)
+      if (split[0] != "") { sink(split[0]) }
+      if (available.code != -1) {
+        closed(id, "")
+        return 0
+      }
+      if (half != "") { break }
+    }
   }
   let rest: shell.Output | null = null
   try {
@@ -267,16 +287,21 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
   if (rest == null) {
     shell.stop(child)
   } else {
-    heard(id, rest.stdout, rest.stderr)
-    if (rest.stdout != "") {
-      const split = wholeSamples(half, rest.stdout)
-      if (split[0] != "") {
-        sink(split[0])
-      }
-    }
+    const split = wholeSamples(half, rest.stdout)
+    heard(id, split[0], rest.stderr)
+    if (split[0] != "") { sink(split[0]) }
   }
   closed(id, "")
   return 0
+}
+
+function reapRecorder(child: int) uses shell {
+  try {
+    shell.wait(child, END_GRACE_MS)
+  } catch (e: shell.TimedOut) {
+    shell.stop(child)
+  } catch (e: shell.Closed) {
+  }
 }
 
 door function watch(id: int, child: int, vendored: bool, sink: (pcm: string) => void uses shell) uses files, shell, clock {
@@ -344,14 +369,12 @@ function stop(handle: CaptureHandle): CaptureResult uses files, clock fails Capt
   if (kind == "vendored" && r.stderr.startsWith("ready\n")) {
     errors = json.parse<CaptureStreamErrors>(r.stderr.slice(6)) catch { NO_STREAM_ERRORS }
   }
-  const pcm = r.chunks.join("")
-  if (pcm == "") {
+  if (r.bytes == 0) {
     const said = r.stderr.trim()
     const last = said == "" ? "" : ` (${said.split("\n").at(-1) ?? ""})`
     fail CaptureError { kind, message: `${kind} produced no audio${last} \u{2014} ${microphonePermissionHint()}` }
   }
-  const even = pcm.slice(0, pcm.length - (pcm.length % 2))
-  return { wav: wav.encodeWav(even, 16000, 1), durationMs: wav.pcmDurationMs(even, 16000, 1), silent: wav.pcmIsSilent(even, 8), autoStopped: r.autoStopped, backend: kind, streamErrors: errors }
+  return { durationMs: wav.durationForBytes(r.bytes, 16000, 1), silent: r.silent, autoStopped: r.autoStopped, backend: kind, streamErrors: errors }
 }
 
 function cancel(handle: CaptureHandle) uses clock {

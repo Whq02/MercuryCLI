@@ -84,18 +84,28 @@ function isVoiceWavShape(header: WavHeader): bool {
   return header.sampleRate == VOICE_SAMPLE_RATE && header.channels == VOICE_CHANNELS && header.bitsPerSample == VOICE_BITS_PER_SAMPLE
 }
 
-function pcmDurationMs(pcm: string, sampleRate: int = 16000, channels: int = 1): int {
-  const samples: float = pcm.length / 2
+function durationForBytes(bytes: int, sampleRate: int, channels: int): int {
+  const samples: float = bytes / 2
   return Math.round(samples * 1000 / (channels * sampleRate))
 }
 
-function pcmIsSilent(pcm: string, peak: int = 8): bool {
+function pcmDurationMs(pcm: string, sampleRate: int = 16000, channels: int = 1): int {
+  return durationForBytes(pcm.length, sampleRate, channels)
+}
+
+const ENDPOINT_BYTES = 5120
+
+function quietTailBytes(pcm: string, peak: int = 8): int {
   const samples = pcm.length / 2
-  for (let i = 0; i < samples; i += 1) {
-    const v = sample(pcm, i)
-    if (v > peak || v < -peak) {
-      return false
-    }
+  let i = samples
+  while (i > 0) {
+    const v = sample(pcm, i - 1)
+    if (v > peak || v < -peak) { break }
+    i -= 1
   }
-  return true
+  return (samples - i) * 2
+}
+
+function pcmIsSilent(pcm: string, peak: int = 8): bool {
+  return quietTailBytes(pcm, peak) == pcm.length - pcm.length % 2
 }

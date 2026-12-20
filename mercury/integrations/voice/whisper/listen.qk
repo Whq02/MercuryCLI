@@ -19,8 +19,6 @@ function release(model: tensor.Model, state: speechnet.State, plan: acoustic.Pla
   tensor.release(model)
 }
 
-const ENDPOINT_BYTES = 6400
-
 door function recognize(model: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], live: bool): recognizer.Result uses files, shell, screen, clock fails tensor.ModelFault {
   let chunks: string[] = []
   let partial: recognizer.Result | null = null
@@ -37,15 +35,16 @@ door function recognize(model: tensor.Model, state: speechnet.State, plan: acous
     half = joined.slice(end)
     chunks.push(pcm)
     if (!live) { continue }
-    if (!wav.pcmIsSilent(pcm)) {
+    const trailing = wav.quietTailBytes(pcm)
+    if (trailing < pcm.length) {
       speaking = true
       partial = null
-      quiet = 0
-    } else if (speaking && partial == null) {
+      quiet = trailing
+    } else {
       quiet += pcm.length
-      if (quiet >= ENDPOINT_BYTES) {
-        partial = recognizer.decode(model, state, plan, blocked, chunks.join(""))
-      }
+    }
+    if (speaking && partial == null && quiet >= wav.ENDPOINT_BYTES) {
+      partial = recognizer.decode(model, state, plan, blocked, chunks.join(""))
     }
   }
   if (partial != null) { return partial }
