@@ -484,7 +484,7 @@ function layoutOf(view: DialogState, geometry: settingsPopup.SettingsPopupGeomet
   const fixed = detailLines.length + hostLines.length + searchLines + (question != null && !compact ? 1 : 0) + (detailMarker ? 1 : 0)
   const detailsFit = !full || (!compact && budget >= fixed + rowsHeight)
   const step = question?.step ?? ""
-  const allHistory = compact || scrollDetails || step == "rent-confirm" || step.startsWith("tune-") ? nothing : view.history.filter(row => result == null || row.words != result.words).flatMap(row => plainLines(row.words, width))
+  const allHistory = compact || scrollDetails || step == "rent-confirm" || step.startsWith("tune-") ? nothing : view.history.filter(row => (result == null || row.words != result.words) && row.words.trim() != "").flatMap(row => plainLines(row.words, width))
   const historyBudget = max(0, budget - fixed - minimumChoices - 2)
   const maxLogOffset = max(0, allHistory.length - historyBudget)
   const logEnd = max(historyBudget, allHistory.length - min(view.logOffset, maxLogOffset))
