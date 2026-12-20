@@ -13,7 +13,7 @@ function AssistantThinkingMessage(theme: themeTheme.Theme, thinking: string, sig
     return [thinkingGrammar.ThinkingLabel(theme, 0, " " + CtrlOToExpand.CtrlOToExpand(true))]
   }
   let out = [thinkingGrammar.ThinkingLabel(theme, 0, "")]
-  for (const row of messagesMarkdown.Markdown(theme, compositor.kept(thinking), "", theme.subtle, max(1, width - 2))) {
+  for (const row of messagesMarkdown.Markdown(theme, thinking, "", theme.subtle, max(1, width - 2))) {
     out.push(`  ${row}`)
   }
   return out
@@ -28,7 +28,7 @@ function AssistantThinkingRun(theme: themeTheme.Theme, thoughts: string[], verbo
     if (i > 0) {
       out.push("")
     }
-    for (const row of messagesMarkdown.Markdown(theme, compositor.kept(thoughts[i]), "", theme.subtle, max(1, width - 2))) {
+    for (const row of messagesMarkdown.Markdown(theme, thoughts[i], "", theme.subtle, max(1, width - 2))) {
       out.push(`  ${row}`)
     }
   }

@@ -87,7 +87,7 @@ function frame(l: Layout, look: Look, previous: Frame): Frame {
       painted += style.paint(placeholder, look.quiet)
       used += cells.width(placeholder, wrap.joinerCells())
     } else {
-      painted += style.paint(compositor.kept(l.shown.slice(r.start + r.lead, r.end)), look.ink)
+      painted += style.paint(l.shown.slice(r.start + r.lead, r.end), look.ink)
       if (k + 1 == total && l.at == l.shown.length && look.hint != "" && drawn < l.room) {
         const hint = wrap.clip(safe(look.hint), l.room - drawn, "")
         painted += style.paint(hint, look.quiet)
