@@ -64,7 +64,12 @@ function heap(mut p: schema.Piece) {
 }
 
 function data(mut p: schema.Piece, literal: string) {
-  p.ops.push(opcode.DATA | p.texts.length << 8)
+  dataAt(p, literal, 0)
+}
+
+function dataAt(mut p: schema.Piece, literal: string, site: int) {
+  const source = site > 0 && site < 0x80000000 ? site : 0
+  p.ops.push(opcode.DATA | p.texts.length << 8 | source << 32)
   p.texts.push(literal)
 }
 

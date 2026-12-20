@@ -17,7 +17,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         emitexpr.value(t, b, p, t.nodes[entry].kids[1])
         holds.keep(t, p, t.nodes[entry].kids[1])
       } else {
-        ilist.data(p, t.nodes[entry].text)
+        ilist.dataAt(p, t.nodes[entry].text, (t.nodes[entry].tok >> 3) + 1)
       }
       emitexpr.value(t, b, p, t.nodes[entry].kids[0])
       holds.keep(t, p, t.nodes[entry].kids[0])
