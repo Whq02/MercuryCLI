@@ -24,7 +24,7 @@ function findSlackClient(clients: mcpClient.Conn[]): mcpClient.Conn | null {
 }
 
 function hasSlackMcpServer(): bool {
-  return mcpRoute.rosterOf(focusedConnector.focusedSessionId()).some(client => client.type == "connected" && client.name.toLowerCase().includes("slack"))
+  return findSlackClient(mcpClient.connections()) != null
 }
 
 door function recordKnownChannels(channels: string[]) {
@@ -159,12 +159,6 @@ door function settled(query: string, channels: string[]) {
 }
 
 function fetchSlackChannels(query: string): string[] uses files, network, shell, clock, random, secrets, screen {
-  const session = focusedConnector.focusedSessionId()
-  if (session != "") return dials.slackChannels(session, query)
-  return localSlackChannels(query)
-}
-
-function localSlackChannels(query: string): string[] uses files, network, shell, clock, random, secrets, screen {
   const client = findSlackClient(mcpClient.connections())
   if (client == null) {
     return []

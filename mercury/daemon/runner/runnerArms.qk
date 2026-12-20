@@ -299,7 +299,6 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/set_mode": return setMode(asked.params)
     case "session/set_kit": return mcpArms.setSessionKit(asked.params)
     case "mcp/action": return wirecore.parse(json.stringify(mcpArms.mcpAction(wirecore.text(asked.params, "name"), wirecore.text(asked.params, "action"))))
-    case "mcp/slack_channels": return { channels: boardStore.strings(slackChannelSuggestions.localSlackChannels(wirecore.text(asked.params, "query"))) }
     case "mcp/tools":
       const model = runnerPorts.state().selector
       return wirecore.parse(json.stringify(mcpArms.mcpTools(wirecore.text(asked.params, "name"), model == "" ? engineModel.getEngineModel() : model)))
@@ -320,4 +319,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "mcp/slack_channels", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/resume"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/record", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/set_kit", "mcp/action", "mcp/tools", "shell/background", "session/send_now", "session/pause_gate", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query", "session/board_post", "agent/stop", "agent/compact", "agent/resume"]

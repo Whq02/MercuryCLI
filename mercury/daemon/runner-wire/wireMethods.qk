@@ -56,10 +56,6 @@ type McpActionParams = { name: string, action: "authenticate" | "reconnect" | "c
 
 type McpActionResult = { outcome: "applied" | "refused", detail?: string }
 
-type SlackChannelsParams = { query: string }
-
-type SlackChannelsResult = { channels: string[] }
-
 type McpToolsParams = { name: string }
 
 type McpToolEntry = { name: string, registered_as: string, description: string, description_cut?: bool, input_schema: Map<string, json.Value>, schema_withheld_bytes?: int, loading: "deferred" | "listed" | "held" }
@@ -200,7 +196,6 @@ function paramsFit(name: string, params: json.Value): bool {
     case "session/set_mode": return v is SetModeParams
     case "session/set_spawn_switch": return spawnSwitch(v, false) && v is SetSpawnSwitchParams
     case "mcp/action": return nonEmpty(v, "name", 200) && v is McpActionParams
-    case "mcp/slack_channels": return v is SlackChannelsParams
     case "mcp/tools": return nonEmpty(v, "name", 200) && v is McpToolsParams
     case "session/set_kit": return v is SetKitParams
     case "session/rewind": return v is RewindParams
@@ -250,7 +245,6 @@ function resultFits(name: string, result: json.Value): bool {
     case "session/set_mode": return v is SetModeResult
     case "session/set_spawn_switch": return spawnSwitch(v, false) && v is SetSpawnSwitchResult
     case "mcp/action": return v is McpActionResult
-    case "mcp/slack_channels": return v is SlackChannelsResult
     case "mcp/tools": return v is McpToolsResult
     case "session/set_kit": return v is SetKitResult
     case "session/pause_gate": return v is PauseGateResult

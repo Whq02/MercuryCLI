@@ -285,18 +285,6 @@ function actOnSessionMcp(sessionId: string, name: string, action: string): SeatV
   }
 }
 
-function slackChannels(sessionId: string, query: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
-  const rec = seatState.liveRecordBySession(sessionId)
-  if (rec == null) return said("refused", UNKNOWN_SESSION_DETAIL)
-  let params: Map<string, json.Value> = new Map()
-  params.set("query", query)
-  const reply = asked(rec, params, { verb: "slackChannels", label: "Slack channels", deadlineMs: null, refreshFacts: false, olderDetail: null })
-  if (!reply.ok) return said("refused", reply.failure.words)
-  let out = said("applied", "")
-  out.more.set("channels", wirecore.at(reply.result, "channels"))
-  return out
-}
-
 function listSessionMcpTools(sessionId: string, name: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
   const rec = seatState.liveRecordBySession(sessionId)
   if (rec == null) {
