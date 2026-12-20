@@ -93,7 +93,36 @@ function check(tool: string, schema: string, given: json.Value): string {
   return checked(tool, schema, given).problem
 }
 
-function checked(tool: string, schema: string, given: json.Value): Checked {
+const KEEP_EMPTY_INPUTS: Map<string, string[]> = {
+  Browser: ["files"],
+  Debug: ["lines", "breakpoints", "functions", "dataBreakpoints", "instructionBreakpoints"],
+  AstEdit: ["rewrite"],
+  LspRead: ["filePath", "paths"],
+  Edit: ["old_string", "new_string"]
+}
+
+function dropEmptyOptionalArgs(tool: string, schema: json.Value, given: json.Value): json.Value {
+  if (given == null || given.kind != "map") {
+    return given
+  }
+  const fields = node(schema, "properties")
+  if (fields == null || fields.kind != "map") {
+    return given
+  }
+  const required = node(schema, "required")
+  const keep = KEEP_EMPTY_INPUTS.get(tool) ?? []
+  let items = given.map
+  for (const [name, value] of given.map) {
+    if (value != null && (value.kind == "string" && value.string == "" || value.kind == "list" && value.list.length == 0) && fields.map.has(name) && !keep.includes(name)) {
+      if (required == null || required.kind != "list" || !required.list.some(key => key != null && key.kind == "string" && key.string == name)) {
+        items.delete(name)
+      }
+    }
+  }
+  return { kind: "map", map: items }
+}
+
+function checked(tool: string, schema: string, given: json.Value, modelCall: bool = false): Checked {
   let root: json.Value = null
   try {
     root = json.parse(schema)
@@ -101,7 +130,7 @@ function checked(tool: string, schema: string, given: json.Value): Checked {
     return { problem: "", value: given }
   }
   let w: Walk = { tool, lines: [], typed: [] }
-  const value = walk(w, root, given, "", "")
+  const value = walk(w, root, modelCall ? dropEmptyOptionalArgs(tool, root, given) : given, "", "")
   return { problem: issues(tool, w.lines), value }
 }
 
@@ -296,14 +325,22 @@ function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, 
   const v = preprocess(w, shape, given)
   const options = node(schema, "anyOf")
   if (options != null && options.kind == "list") {
+    let issues: string[][] = []
     for (const option of options.list) {
       let trial: Walk = { tool: w.tool, lines: [], typed: [] }
       const kept = walk(trial, option, v, path, shape)
       if (trial.lines.length == 0) {
         return kept
       }
+      if (trial.typed.length == 0 && node(option, "const") == null && node(option, "enum") == null) {
+        issues.push(trial.lines)
+      }
     }
     const custom = node(schema, "errorMessage")
+    if (custom == null && issues.length == 1) {
+      w.lines.push(...issues[0])
+      return v
+    }
     w.lines.push(prompts.toolErrorInvalid(path, custom != null && custom.kind == "string" ? custom.string : "Invalid input"))
     return v
   }

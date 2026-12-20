@@ -163,7 +163,7 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
   for (const t of all(seat)) {
     if (t.name == part.name) {
       try {
-        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text))
+        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text), t.mcpInfo == null && program == null)
         if (checked.problem != "") {
           return schemaNotSentHint.refusal(part.id, t, history, offered, model, program == null && target.wire == "responses" && target.family == "openai", { today: checked.problem, text: checked.problem })
         }
