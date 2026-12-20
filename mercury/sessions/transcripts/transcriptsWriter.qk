@@ -495,7 +495,7 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
         folds(line, note, past.history, source.prefix ?? null, tail, now, out)
       } else {
         const prefix = note.fromMessageId == null ? null : transcriptsFold.fold(text, note.fromMessageId).prefix
-        folds(line, note, fold.history, prefix ?? null, tail, now, out)
+        folds(line, note, anchored(text, fold.history), prefix ?? null, tail, now, out)
       }
     case "rewound":
       tail.parent = note.turn
@@ -715,6 +715,30 @@ function closeAsksLeftStanding(record: string): int uses files, shell, clock, ra
     }
   }
   return closed
+}
+
+function anchored(text: string, history: dialog.Turn[]): dialog.Turn[] {
+  let anchors: Map<string, dialog.RequestGaugeAnchor> = new Map()
+  for (const raw of text.split("\n")) {
+    if (!raw.includes("\"contextGauge\"")) {
+      continue
+    }
+    const parsed = json.parse(raw) catch {
+      continue
+    }
+    const row = entryCodec.object(parsed)
+    if (row == null || !transcriptDecode.validLine(raw, parsed)) {
+      continue
+    }
+    const anchor = requestGauge.anchorOf(row.get("contextGauge") ?? null)
+    if (anchor != null) {
+      anchors.set(rowGraph.messageIdOf(row), anchor)
+    }
+  }
+  return history.map(turn => {
+    const anchor = turn.role == "assistant" && turn.contextGauge == null ? anchors.get(turn.id ?? "") : null
+    return anchor == null ? turn : { ...turn, contextGauge: anchor }
+  })
 }
 
 function folds(line: string, note: transcriptEntries.Note, history: dialog.Turn[], prefix: string[] | null, mut tail: Tail, now: int, mut out: string[]) uses files, shell, random fails json.BadJson | json.Mismatch
