@@ -415,12 +415,7 @@ function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, por
   const looked = reach.request("on")
   if (looked.state != "on" || looked.address == "") {
     const lack = lackOf(looked, "")
-    if (stood || looked.retry == true) {
-      if (!now.on && looked.retry == true) {
-        record.writeDoorRecord(held, { on: "on" })
-        keeper.tellTheFamily()
-        wantLogins()
-      }
+    if (stood) {
       let m = openAt()
       m.set("unreachable", lack)
       return answered({ kind: "map", map: m }, null)
