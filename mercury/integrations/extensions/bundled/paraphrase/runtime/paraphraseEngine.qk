@@ -67,7 +67,10 @@ function runScribbrParaphrase(text: string, options: ParaphraseEngineOptions, se
     loadTimeoutMs: options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS,
     rewriteTimeoutMs: options.rewriteTimeoutMs ?? DEFAULT_REWRITE_TIMEOUT_MS,
   }
-  const reply = browserActor.ask(owner, "paraphrase", json.stringify(letter), seat)
+  const reply = browserActor.ask(owner, "paraphrase", json.stringify(letter), seat) catch (e: rpcMail.Fell) {
+    const reason = `${e.what} at ${e.at}`
+    return { ok: false, text: "", sentence: reason, halted: false }
+  }
   browserActor.disposeOwner(owner)
   return json.parse<ParaphraseAnswer>(reply) catch {
     return { ok: false, text: "", sentence: paraphraseErrors.SESSION_REFUSED_SENTENCE, halted: false }

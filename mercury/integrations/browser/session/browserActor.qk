@@ -1,85 +1,22 @@
-type Letter = { serial: int, owner: string, body: string }
-
-type Posted = { serial: int, alive: bool }
-
 type Census = { owner: string, lane: string, url: string | null, live: bool }
 
 const IDLE_STEP = 40
 const DISPOSE = "dispose"
 
-let letters: Letter[] = []
-let replies: Map<int, string> = new Map()
 let enlisted: string[] = []
-let halts: string[] = []
 let census: Census[] = []
 let profiles: Map<string, string> = new Map()
-let serials = 0
 
-door function post(owner: string, body: string): Posted {
-  serials += 1
-  letters.push({ serial: serials, owner, body })
-  return { serial: serials, alive: enlisted.includes(owner) }
-}
-
-door function take(owner: string): Letter | null {
-  for (let i = 0; i < letters.length; i += 1) {
-    if (letters[i].owner == owner) {
-      const found = letters[i]
-      let kept: Letter[] = []
-      for (let k = 0; k < letters.length; k += 1) {
-        if (k != i) {
-          kept.push(letters[k])
-        }
-      }
-      letters = kept
-      return found
-    }
-  }
-  return null
-}
-
-door function answer(serial: int, body: string) {
-  replies.set(serial, body)
-}
-
-door function collect(serial: int): string | null {
-  const body = replies.get(serial)
-  if (body != null) {
-    replies.delete(serial)
-  }
-  return body
+function address(owner: string): string {
+  return `browser:${owner}`
 }
 
 door function enlistedOwners(): string[] {
   return enlisted
 }
 
-door function enlist(owner: string): bool {
-  if (enlisted.includes(owner)) {
-    return false
-  }
-  enlisted.push(owner)
-  return true
-}
-
-door function halt(owner: string) {
-  if (!halts.includes(owner)) {
-    halts.push(owner)
-  }
-}
-
-door function unhalt(owner: string) {
-  let kept: string[] = []
-  for (const o of halts) {
-    if (o != owner) {
-      kept.push(o)
-    }
-  }
-  halts = kept
-}
-
-door function halting(owner: string): bool {
-  return halts.includes(owner)
+function halting(owner: string): bool {
+  return rpcMail.halting(address(owner), owner)
 }
 
 door function report(row: Census, cap?: int): string[] {
@@ -124,17 +61,30 @@ door function profileHeldElsewhere(owner: string, dir: string): bool {
   return held != null && held != owner
 }
 
-door function summon(owner: string, lane: string): int uses files, network, shell, clock, random, secrets {
-  return jobs.kept(spawn run(owner, lane))
+door function summon(actor: string, owner: string, lane: string) uses files, network, shell, clock, random, secrets {
+  if (!rpcMail.alive(actor)) {
+    if (!enlisted.includes(owner)) {
+      enlisted.push(owner)
+    }
+    rpcMail.enlist(actor, jobs.kept(spawn run(actor, owner, lane)))
+  }
+}
+
+door function abandon(owner: string) {
+  census = census.filter(row => row.owner != owner)
+  for (const key of profiles.keys()) {
+    if (profiles.get(key) == owner) {
+      profiles.delete(key)
+    }
+  }
 }
 
 function disposeOwner(owner: string) uses clock {
-  if (!enlistedOwners().includes(owner)) {
-    return
-  }
-  const posted = post(owner, DISPOSE)
-  while (collect(posted.serial) == null) {
-    clock.sleep(5)
+  const actor = address(owner)
+  if (rpcMail.alive(actor)) {
+    rpcMail.wait(actor, owner, rpcMail.post(actor, owner, DISPOSE), "") catch (e: rpcMail.Fell) {
+      abandon(owner)
+    }
   }
 }
 
@@ -142,26 +92,23 @@ function liveBrowserSessionCensus(): Census[] {
   return rows()
 }
 
-function run(owner: string, lane: string): int uses files, network, shell, clock, random, secrets {
-  if (!enlist(owner)) {
-    return 0
-  }
+function run(actor: string, owner: string, lane: string): int uses files, network, shell, clock, random, secrets {
   let w = sessionShapes.world(owner, lane)
   while (true) {
-    const letter = take(owner)
+    const letter = rpcMail.take(actor)
     if (letter != null && letter.body == DISPOSE) {
       owners.disposeBrowserOwner(w)
       w = sessionShapes.world(owner, lane)
       reportWorld(w)
-      answer(letter.serial, "")
+      rpcMail.answer(letter.serial, "")
     } else if (letter != null) {
-      unhalt(owner)
+      rpcMail.unhalt(actor, owner)
       w.halted = false
       owners.compact(w)
       const reply = owner.startsWith(chromiumSearch.OWNER_PREFIX) ? chromiumSearch.serve(w, letter.body) : BrowserTool.serve(w, letter.body)
       owners.compact(w)
       reportWorld(w)
-      answer(letter.serial, reply)
+      rpcMail.answer(letter.serial, reply)
     } else {
       idle(w)
     }
@@ -197,7 +144,10 @@ function idle(mut w: sessionShapes.World) uses files, network, shell, clock, ran
     }
   }
   if (live.length == 0) {
-    clock.sleep(IDLE_STEP)
+    const ticket = rpcMail.watch(address(w.owner))
+    if (ticket != 0) {
+      clock.wait(ticket, 2147483647)
+    }
   } else {
     const step = IDLE_STEP / live.length
     for (const h of live) {
@@ -217,22 +167,12 @@ function idle(mut w: sessionShapes.World) uses files, network, shell, clock, ran
   owners.compact(w)
 }
 
-function ask(owner: string, lane: string, body: string, seat: string): string uses files, network, shell, clock, random, secrets {
-  const posted = post(owner, body)
-  if (!posted.alive) {
-    summon(owner, lane)
+function ask(owner: string, lane: string, body: string, seat: string): string uses files, network, shell, clock, random, secrets fails rpcMail.Fell {
+  const actor = address(owner)
+  const serial = rpcMail.post(actor, owner, body)
+  summon(actor, owner, lane)
+  return rpcMail.wait(actor, owner, serial, seat) catch (e: rpcMail.Fell) {
+    abandon(owner)
+    fail e
   }
-  let halted = false
-  while (true) {
-    const reply = collect(posted.serial)
-    if (reply != null) {
-      return reply
-    }
-    if (!halted && crew.halted(seat)) {
-      halt(owner)
-      halted = true
-    }
-    clock.sleep(5)
-  }
-  return ""
 }
