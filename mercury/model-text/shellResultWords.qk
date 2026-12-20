@@ -78,7 +78,7 @@ const ENV: resultText.Pair = { today: "[session env scrubbed: {names} — Mercur
 
 const ENV_SHORT: resultText.Pair = { today: "[session env scrubbed: {names}]", text: "[Removed session variables: {names}.]" }
 
-const PERSISTED: resultText.Pair = { today: "Output of {size}, too large to carry whole. Full output saved to: {path} ({road})", text: "Large output ({size}). Full output: {path} ({road})" }
+const PERSISTED: resultText.Pair = { today: "Output of {size}, too large to carry whole. Full output saved to: {path} ({road})", text: "Output ({size}) exceeds the result limit. Full output saved to {path} ({road})" }
 
 const PREVIEW: resultText.Pair = { today: "Preview (head + tail, ~{chars} chars):", text: "First and last parts (about {chars} characters):" }
 
