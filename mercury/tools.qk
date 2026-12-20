@@ -259,8 +259,8 @@ function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPa
     return answer
   } catch (e: Refused) {
     crewmateWatch.toolEnded(use.seat, t.name, clock.now())
-    const modelText = e.modelWhy == null ? null : cut(prompts.toolUseError(e.modelWhy))
-    return dialog.result(use.id, cut(prompts.toolUseError(e.why)), true, modelText)
+    const modelText = e.modelWhy == null ? null : cut(prompts.toolUseError(errorWords(e.modelWhy)))
+    return dialog.result(use.id, cut(prompts.toolUseError(errorWords(e.why))), true, modelText)
   }
 }
 
@@ -387,6 +387,17 @@ door function attach(path: string): dialog.Part uses files fails Refused {
     fail Refused { why: "Choose a PNG, JPEG, GIF or WebP file in the project." }
   }
   return { kind: "image", media: mime, data: wirebase64.encode(httpwire.bytes(data)) }
+}
+
+function errorWords(why: string): string {
+  const combined = why.trim()
+  if (combined == "") {
+    return prompts.COMMAND_FAILED_NO_OUTPUT
+  }
+  if (combined.length <= cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
+    return combined
+  }
+  return cutOutput.cut(combined, { maxChars: cutOutput.ERROR_SPILL_THRESHOLD_CHARS, headShare: cutOutput.PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: 0, noun: "error output", path: "", road: "", note: "", totalBytes: -1 }).text
 }
 
 function cut(text: string): string {
