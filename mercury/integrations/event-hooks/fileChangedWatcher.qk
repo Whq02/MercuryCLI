@@ -5,6 +5,7 @@ type Pending = { path: string, change: string, size: int, stableSince: int, due:
 const STABILITY_THRESHOLD_MS = 500
 
 const POLL_INTERVAL_MS = 200
+const STALE_MS = 5000
 
 let initialized = false
 let currentCwd = ""
@@ -219,7 +220,7 @@ function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, 
   let present = presentIn(arm)
   let pending: Pending[] = []
   while (initializedNow() && generationNow() == seen) {
-    let limit = POLL_INTERVAL_MS
+    let limit = pending.length > 0 ? POLL_INTERVAL_MS : STALE_MS
     for (const p of pending) {
       limit = Math.min(limit, Math.max(0, p.due - clock.now()))
     }
@@ -229,6 +230,9 @@ function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, 
     }
     if (read.gone) {
       return 0
+    }
+    if (!(initializedNow() && generationNow() == seen)) {
+      break
     }
     for (const change of read.changes) {
       if (change.name == "" || change.name.includes("/") || change.name.includes("\\") || !(arm.every || arm.names.includes(change.name))) {
