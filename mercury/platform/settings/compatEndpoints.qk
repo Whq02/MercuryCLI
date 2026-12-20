@@ -14,8 +14,32 @@ type CompatEndpoint = {
 
 failure CompatSettingsError { message: string }
 
+let globalHeld = false
+let heldGlobalBlock: json.Value = null
+
+door function holdGlobalBlock(block: json.Value) {
+  globalHeld = true
+  heldGlobalBlock = block
+}
+
+door function globalBlockHeld(): bool {
+  return globalHeld
+}
+
+door function heldGlobal(): json.Value {
+  return heldGlobalBlock
+}
+
+function globalConfigBlock(): json.Value uses files, shell {
+  return globalBlockHeld() ? heldGlobal() : globalConfig.getGlobalConfigRaw().get("compatProvider") ?? null
+}
+
+function holdGlobalConfigEndpoints() uses files, shell {
+  holdGlobalBlock(globalConfigBlock())
+}
+
 function configBlock(): json.Value uses files, shell {
-  let block: json.Value = globalConfig.getGlobalConfigRaw().get("compatProvider") ?? null
+  let block: json.Value = globalConfigBlock()
   for (const source of ["userSettings", "flagSettings", "policySettings"]) {
     const settingsOf = source == "userSettings" ? settings.getSettingsForSource("userSettings") : source == "flagSettings" ? settings.getSettingsForSource("flagSettings") : settings.getSettingsForSource("policySettings")
     const value = wirecore.at(settingsOf, "compatProvider")

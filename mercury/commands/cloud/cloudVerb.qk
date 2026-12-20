@@ -1,10 +1,10 @@
-type CloudOptions = { cwd: string | null, mode: string | null, stopped: (() => bool) | null, print: ((text: string) => void uses files, shell, network, clock, random, secrets, screen) | null, write: ((line: string) => void uses files, shell, clock, screen) | null, confirm: ((question: string) => bool uses files, shell, network, clock, random, secrets, screen) | null, out: presentation.CloudStream | null, tell: presentation.Tell | null }
+type CloudOptions = { cwd: string | null, mode: string | null, stopped: (() => bool) | null, print: ((text: string) => void uses files, shell, network, clock, random, secrets, screen) | null, write: ((line: string) => void uses files, shell, clock, screen) | null, confirm: ((question: string) => bool uses files, shell, network, clock, random, secrets, screen) | null, out: presentation.CloudStream | null, tell: presentation.Tell | null, holdSettings: bool }
 
 failure CloudRefused { message: string }
 
 
 function options(): CloudOptions {
-  return { cwd: null, mode: null, stopped: null, print: null, write: null, confirm: null, out: null, tell: null }
+  return { cwd: null, mode: null, stopped: null, print: null, write: null, confirm: null, out: null, tell: null, holdSettings: false }
 }
 
 function userMode(): string uses files, shell {
@@ -308,6 +308,9 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
     forget()
     say(`Runner ${id} is down.`)
     return 0
+  }
+  if (o.holdSettings && (action == "ci" || action == "agent" || action == "attach")) {
+    readOnce.holdSettingsForThisProcess()
   }
   if (action == "ci") {
     const first = rest.at(0)
