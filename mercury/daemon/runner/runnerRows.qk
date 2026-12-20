@@ -1,3 +1,5 @@
+type OutcomeHold = "waiting" | "released" | "draining"
+
 type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark }
 
 let armed = false
@@ -9,7 +11,7 @@ let flight: Flight | null = null
 let rows: json.Value[] = []
 let waitOpen = false
 let held: json.Value[] = []
-let holdReleased = false
+let hold: OutcomeHold = "waiting"
 let ended: json.Value[] = []
 let announced = 0
 let lastTurnId = ""
@@ -239,34 +241,37 @@ door function holdsTurn(id: string): bool {
   return id == lastTurnId && held.length > 0
 }
 
-door function releaseHold() {
-  if (flight == null && held.length == 0 && announced == 0) {
-    return
+door function interruptHold(closing: bool) {
+  if (closing) {
+    hold = "draining"
+  } else if (flight != null || held.length > 0 || announced != 0) {
+    hold = "released"
   }
-  holdReleased = true
 }
 
 door function awaitOperator() {
-  holdReleased = true
+  hold = "released"
 }
 
 door function noticesAwaitOperator(): bool {
-  return holdReleased
+  return hold != "waiting"
+}
+
+function canRelease(state: OutcomeHold, ready: bool): bool {
+  if (state == "released") return true
+  return ready && (state != "draining" || parkRefusal.backgroundCount() == 0)
 }
 
 door function agentsWaiting(agents: int, release: bool, now: int) {
   if (!armed) {
     return
   }
-  if (holdReleased) {
-    agents = 0
-    release = true
-  }
+  if (hold == "released") agents = 0
   if (agents != announced) {
     announced = agents
     emitRow(rows, project.stamp(project.turnWaitingRow({ session_id: session, turn: turns, parent_call_id: "" }, lastTurnId, agents), now))
   }
-  if (release) {
+  if (held.length > 0 && canRelease(hold, release)) {
     for (const row of held) {
       emitRow(rows, row)
     }
@@ -282,7 +287,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   if (!armed) {
     return
   }
-  holdReleased = false
+  hold = "waiting"
   hostAskLiveness.begin()
   waitOpen = false
   lastTurnId = turnId
@@ -520,7 +525,7 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   lastOutcome = status
   const billed = project.modelUsageRows(f.atStart, f.usage.reasoning)
   const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, structured: status == "completed" ? structuredOutputCall.turnResult() : null, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, notices: f.notices }), now)
-  if (agents > 0 && !holdReleased) {
+  if (!canRelease(hold, agents == 0)) {
     held.push(outcome)
   } else {
     for (const row of held) {
