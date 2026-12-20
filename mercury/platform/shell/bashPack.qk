@@ -162,7 +162,7 @@ function laidOut(platform: string): BashPackResolution uses files, shell {
   }
   const dir = paths.join(filesPath.style(), paths.join(filesPath.style(), home, BASH_PACK_PATH), `${platform}-${manifest.binarySha256.slice(0, 16)}`)
   const ready = checkBashPackDir(dir, true, false, platform)
-  if (ready.state == "ok") {
+  if (ready.state == "ok" && ready.manifest?.treeDigest == manifest.treeDigest) {
     return { state: "ok", dir, binaryPath: ready.binaryPath, note: "", manifest: ready.manifest }
   }
   try {

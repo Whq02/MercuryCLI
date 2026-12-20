@@ -1,4 +1,4 @@
-type InstallProvenanceKind = "nix" | "managed" | "development" | "unknown"
+type InstallProvenanceKind = "nix" | "managed" | "development" | "standalone" | "unknown"
 
 type CoResident = { root: string, current: string | null }
 
@@ -69,6 +69,14 @@ function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 us
   const checkout = f.devCheckoutRoot
   if (checkout != null) {
     return { kind: "development", version: f.version, activeRoot: checkout, invokedPath: f.invokedPath, updateOwner: "source-build", evidence: ["build + mercury/ + .git above the entry \u{2014} a confirmed source checkout (IP-04)"], disagreements: [], managedCoResident: null }
+  }
+  const target = releaseTarget.releaseTargetOfThisSystem()
+  const name = paths.basename(filesPath.style(), f.invokedPath)
+  if (target != null && !f.entryManifestPresent && (name == releaseTarget.commandFileFor(target) || name == releaseTarget.archiveNameFor(target))) {
+    const entry: files.Stat | null = files.stat(f.invokedPath) catch { null }
+    if (entry != null && entry.kind == "file") {
+      return { kind: "standalone", version: f.version, activeRoot: dirOf, invokedPath: f.invokedPath, updateOwner: "none-known", evidence: [`native executable ${f.invokedPath} for ${target} outside a managed layout`], disagreements: [], managedCoResident: f.managedCoResident }
+    }
   }
   return { kind: "unknown", version: f.version, activeRoot: f.invokedPath != "" ? dirOf : "", invokedPath: f.invokedPath, updateOwner: "none-known", evidence: [f.invokedPath != "" ? "no managed layout, no dev markers, no complete release payload beside the entry" : "no entry path to classify"], disagreements: [], managedCoResident: f.managedCoResident }
 }
@@ -144,6 +152,7 @@ function provenanceGuidance(p: InstallProvenanceV1): string {
     "nix" => nixInstallRoot.UPDATE_WORDS,
     "managed" => `update with \`${cli} update\` (check: \`${cli} update --check\`; rollback: \`${cli} update --rollback\`)`,
     "development" => "rebuild with `git pull && ./build`",
+    "standalone" => `replace the standalone executable or adopt the managed layout with \`${cli} install\``,
     "unknown" => `installation shape unrecognized \u{2014} adopt the managed layout with \`${cli} install\` for update support`
   }
 }
