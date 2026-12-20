@@ -981,8 +981,10 @@ function waitTogether(h: int, state: int, count: int, grouped: int, over: bool, 
         const process = load(handle)
         const out = load(process)
         const err = load(process + 8)
-        if (out < 0 && err < 0) {
-          return rt_heap.freed(h, cells, 0)
+        const exit = out < 0 && err < 0 ? rt_os.exitEntry(h, process) : -1
+        if (exit >= 0) {
+          store(cells + used * 8, exit)
+          used += 1
         }
         if (out >= 0) {
           store(cells + used * 8, rt_os.waitEntry(out, true))
