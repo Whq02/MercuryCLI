@@ -16,8 +16,8 @@ function decideRunnerEnd(signal: string, longLived: bool, turnActive: bool, wait
   return !turnActive && waitingOnAgents == 0 && inputOpen ? "close-input" : "kill"
 }
 
-function killGroup(child: int, pid: int, signal: string) uses shell {
-  if (plainSignal(signal) == "KILL" || pid <= 0) {
+function killGroup(child: int, pid: int, signal: string) uses files, shell {
+  if (!processes.supportsGracefulSigterm() || plainSignal(signal) == "KILL" || pid <= 1) {
     shell.stop(child)
     return
   }
