@@ -210,7 +210,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   const departed = servedModel.departure(target, reply)
   if (departed != null && departed.blocked) {
-    reply.fault = { kind: "refusal", message: servedModel.line(departed, processState.getIsNonInteractiveSession() ? "" : servedModel.way()), retryMs: -1, error: "invalid_request" }
+    reply.fault = { kind: "refusal", message: servedModel.line(departed, show && servedNotice.attended() ? servedModel.way() : ""), retryMs: -1, error: "invalid_request" }
   }
   return reply
 }
