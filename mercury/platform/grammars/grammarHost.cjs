@@ -10,7 +10,8 @@
   function encode(tree, text, language, fresh, types) {
     const root = tree.rootNode
     const check = root.hasError
-    const words = new Uint32Array(root.descendantCount * 8)
+    const valid = !check && types.length === 1 && types[0] === 'ERROR'
+    const words = new Uint32Array(valid ? 8 : root.descendantCount * 8)
     let offsets
     if (Buffer.byteLength(text) !== text.length) {
       offsets = new Uint32Array(text.length + 1)
@@ -55,7 +56,9 @@
         cursor.delete()
       }
     }
-    if (check || !types.length || types.includes(root.type)) {
+    if (valid) {
+      write(root, 0, 0)
+    } else if (check || !types.length || types.includes(root.type)) {
       subtree(root, 0)
     } else {
       write(root, 0, 0)

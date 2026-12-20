@@ -12,7 +12,7 @@ type Unreadable = { path: string, error: string }
 
 type Discovered = { files: DiscoveredFile[], scanned: int, skippedUnsupported: int, truncatedWalk: bool, skippedNoGrammar: Map<string, int>, skippedUnreadable: int, firstUnreadable: Unreadable | null }
 
-type FileGlob = { literal: string, test: regex.Regex | null }
+type FileGlob = { literal: string, prefix: string, test: regex.Regex | null }
 
 type Walk = { root: string, rules: IgnoreRules, globs: FileGlob[] | null, langFilter: grammarRegistry.GrammarRegistryEntry | null, trackLinks: bool, found: Discovered }
 
@@ -126,8 +126,7 @@ function escapeGlobPiece(piece: string): string {
 
 function compileGlob(glob: string): FileGlob | null {
   if (!glob.includes("*")) {
-    const literal = glob.endsWith("/") ? glob.slice(0, glob.length - 1) : glob
-    return { literal, test: null }
+    return { literal: glob, prefix: glob.endsWith("/") ? glob : `${glob}/`, test: null }
   }
   let parts: string[] = []
   for (const part of glob.split("**/")) {
@@ -140,7 +139,7 @@ function compileGlob(glob: string): FileGlob | null {
   const re = regex.compile(`^${parts.join("(?:.*/)?")}$`, "") catch {
     return null
   }
-  return { literal: "", test: re }
+  return { literal: "", prefix: "", test: re }
 }
 
 function compileGlobs(globs: string[] | null): FileGlob[] | null {
@@ -157,7 +156,7 @@ function admitsPolyglotFile(rel: string, globs: FileGlob[] | null): bool {
   if (globs == null) return true
   for (const g of globs) {
     const test = g.test
-    if (test == null ? rel == g.literal || rel.startsWith(`${g.literal}/`) : regex.test(test, rel)) return true
+    if (test == null ? rel == g.literal || rel.startsWith(g.prefix) : regex.test(test, rel)) return true
   }
   return false
 }
