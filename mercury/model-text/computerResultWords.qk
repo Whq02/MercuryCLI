@@ -82,6 +82,16 @@ const ONE_CONDITION: resultText.Pair = { today: "until takes one element, title,
 
 const GONE: resultText.Pair = { today: "until.gone needs an element target or dialog: true", text: "For until.gone, give an element target or \`dialog: true\`." }
 
+const STEP_FIELD: resultText.Pair = { today: "{label}: {action} does not take {key}", text: "{label}: {action} does not accept {key}." }
+
+const STEP_BODY: resultText.Pair = { today: "{label}: {action} requires nonempty steps", text: "{label}: Give {action} one or more steps." }
+
+const STEP_COUNT: resultText.Pair = { today: "{label}: repeat requires a positive whole count", text: "{label}: repeat needs a positive whole count." }
+
+const STEP_UNTIL: resultText.Pair = { today: "{label}: if requires until", text: "{label}: if requires until." }
+
+const STEP_OTHER: resultText.Pair = { today: "{label}: otherwise requires steps", text: "{label}: otherwise requires steps." }
+
 const STEP_ACTION: resultText.Pair = { today: "{label} must be an act, tree, find, fields, wait, screenshot, read or focusApp; no nested sequence", text: "{label}: Use an act, tree, find, fields, wait, screenshot, read or focusApp. Do not nest sequence." }
 
 const STEP_CAPTURE: resultText.Pair = { today: "{label}: put capture, region, scale and settleMs on the sequence", text: "{label}: Put capture, region, scale and settleMs on sequence." }

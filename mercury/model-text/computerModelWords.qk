@@ -64,4 +64,4 @@ const FIELD_CAPTCHA = { today: "Ask operator before acting on a visible challeng
 
 const FIELD_PATH = { today: "file: absolute path for native file dialog.", text: "`file`: absolute path for the native file dialog." }
 
-const FIELD_STEPS = { today: "Non-nested sequence; stops on failure or wait-until timeout. Put capture/region/scale/settleMs on sequence.", text: "No nested sequence. Failure or `until` timeout stops the sequence. Set `capture`, `region`, `scale` and `settleMs` on the sequence." }
+const FIELD_STEPS = { today: "Non-nested sequence; stops on failure or wait-until timeout. Put capture/region/scale/settleMs on sequence. repeat runs steps count times ({{i}} in text or names starts at 1). if tests until now and runs steps or otherwise.", text: "No nested sequence. Failure or `until` timeout stops the sequence. Set `capture`, `region`, `scale` and `settleMs` on the sequence. `repeat` runs `steps` `count` times (`{{i}}` in text or names starts at 1). `if` checks `until` now and runs `steps` or `otherwise`." }
