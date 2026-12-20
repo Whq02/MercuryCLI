@@ -349,55 +349,69 @@ function clampByte(v: float): int {
 function lanczosResize(p: Pixels, width: int, height: int): Pixels {
   const across = taps(p.width, width)
   const down = taps(p.height, height)
-  let rows: string[] = []
-  for (let y = 0; y < p.height; y += 1) {
-    let wide: int[] = []
-    for (let x = 0; x < width; x += 1) {
-      let r = 0.0
-      let g = 0.0
-      let b = 0.0
-      let a = 0.0
-      const row = across.weights[x]
-      const start = (y * p.width + across.first[x]) * 4
-      for (let k = 0; k < row.length; k += 1) {
-        const o = start + k * 4
-        const alpha = p.rgba.charCodeAt(o + 3)
-        const w = row[k]
-        const wa = w * alpha / 255.0
-        r += p.rgba.charCodeAt(o) * wa
-        g += p.rgba.charCodeAt(o + 1) * wa
-        b += p.rgba.charCodeAt(o + 2) * wa
-        a += alpha * w
-      }
-      wide.push(clampByte(r), clampByte(g), clampByte(b), clampByte(a))
-    }
-    rows.push(String.fromCharCode(...wide))
+  let span = 1
+  for (let y = 0; y < height; y += 1) {
+    span = Math.max(span, down.weights[y].length)
+  }
+  let rows: float[][] = []
+  let indices: int[] = []
+  for (let i = 0; i < span; i += 1) {
+    let empty: float[] = []
+    rows.push(empty)
+    indices.push(-1)
   }
   let resized: string[] = []
   for (let y = 0; y < height; y += 1) {
     let out: int[] = []
     const row = down.weights[y]
     const start = down.first[y]
+    let active: float[][] = []
+    for (let k = 0; k < row.length; k += 1) {
+      const source = start + k
+      const slot = source % span
+      if (indices[slot] != source) {
+        let wide: float[] = []
+        for (let x = 0; x < width; x += 1) {
+          let r = 0.0
+          let g = 0.0
+          let b = 0.0
+          let a = 0.0
+          const weights = across.weights[x]
+          const offset = (source * p.width + across.first[x]) * 4
+          for (let j = 0; j < weights.length; j += 1) {
+            const o = offset + j * 4
+            const wa = weights[j] * p.rgba.charCodeAt(o + 3)
+            r += p.rgba.charCodeAt(o) * wa
+            g += p.rgba.charCodeAt(o + 1) * wa
+            b += p.rgba.charCodeAt(o + 2) * wa
+            a += wa
+          }
+          wide.push(r, g, b, a)
+        }
+        rows[slot] = wide
+        indices[slot] = source
+      }
+      active.push(rows[slot])
+    }
     for (let x = 0; x < width; x += 1) {
       let r = 0.0
       let g = 0.0
       let b = 0.0
       let a = 0.0
+      const o = x * 4
       for (let k = 0; k < row.length; k += 1) {
-        const wide = rows[start + k]
-        const o = x * 4
+        const wide = active[k]
         const w = row[k]
-        r += wide.charCodeAt(o) * w
-        g += wide.charCodeAt(o + 1) * w
-        b += wide.charCodeAt(o + 2) * w
-        a += wide.charCodeAt(o + 3) * w
+        r += wide[o] * w
+        g += wide[o + 1] * w
+        b += wide[o + 2] * w
+        a += wide[o + 3] * w
       }
       const alpha = clampByte(a)
       if (alpha == 0) {
         out.push(0, 0, 0, 0)
       } else {
-        const f: float = alpha
-        const back = 255.0 / f
+        const back = 1.0 / a
         out.push(clampByte(r * back), clampByte(g * back), clampByte(b * back), alpha)
       }
     }
