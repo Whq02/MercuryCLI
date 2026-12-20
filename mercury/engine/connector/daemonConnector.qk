@@ -986,8 +986,16 @@ function workRoster(id: string): connectorTypes.WorkRosterV1 {
   return seatOf(id)?.work?.work ?? noSessionConnector.EMPTY_WORK
 }
 
-function checkpointFacts(id: string): connectorTypes.CheckpointFactsV1 {
-  return seatOf(id)?.work?.checkpoints ?? work.UNKNOWN_CHECKPOINTS
+function checkpointFacts(id: string): connectorTypes.CheckpointFactsV1 uses files, shell {
+  const seat = seatOf(id)
+  if (seat == null) return work.UNKNOWN_CHECKPOINTS
+  let current = seat.work
+  const next = seatProjections.readSessionFacts(id, null)
+  if (next != null && next.sessionId == id && next.atMs >= (seat.facts.facts?.atMs ?? 0)) {
+    let admission = seat.admission
+    if (daemonAdmission.factsArrive(admission, next.atMs)) work.refreshCheckpoints(current, next)
+  }
+  return current.checkpoints
 }
 
 function permissionMode(id: string): permissionMode.PermissionMode | null {
