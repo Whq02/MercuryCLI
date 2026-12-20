@@ -332,8 +332,11 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
         }
       }
     }
-    clock.sleep(NAP)
-    waited += NAP
+    const ticket = chat.listenForInput()
+    if (ticket != null) {
+      clock.wait(ticket, NAP)
+      waited += NAP
+    }
     act = chat.taken()
   }
   return { act, released }

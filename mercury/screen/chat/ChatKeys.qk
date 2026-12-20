@@ -59,6 +59,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
       }
     } else {
       s.lines.push({ input, pastedContents, landingId })
+      chat.inputQueued()
     }
     if (useComposerSubmit.seatedInSession(forward)) {
       s.state.composer.submits += 1

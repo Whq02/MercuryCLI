@@ -978,6 +978,25 @@ door function queueWith(input: operatorInput.Input, pastes: Map<int, configSchem
   }
 }
 
+let inputTicket = 0
+
+function readyLine(lines: TypedLine[]): bool {
+  return lines.length > 0 && (lines[0].landingId == null || (!bornSession.firstBirthPending() && focusedConnector.hasFocusedSession()))
+}
+
+door function listenForInput(): int | null {
+  if (app == null || app.closing || app.state.order != "" || readyLine(app.lines)) return null
+  inputTicket = jobs.signal()
+  return inputTicket
+}
+
+door function inputQueued() {
+  if (inputTicket != 0) {
+    jobs.wake(inputTicket)
+    inputTicket = 0
+  }
+}
+
 door function taken(): Act {
   if (app == null || app.closing) {
     return { kind: "close" }
@@ -987,13 +1006,10 @@ door function taken(): Act {
     app.state.order = ""
     return { kind: "order", text: order }
   }
-  if (app.lines.length == 0) {
+  if (!readyLine(app.lines)) {
     return { kind: "none" }
   }
   const line = app.lines[0]
-  if (line.landingId != null && (bornSession.firstBirthPending() || !focusedConnector.hasFocusedSession())) {
-    return { kind: "none" }
-  }
   app.lines = app.lines.slice(1)
   return { kind: "submit", input: line.input, pastedContents: line.pastedContents, landingId: line.landingId }
 }
