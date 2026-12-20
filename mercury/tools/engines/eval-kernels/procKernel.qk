@@ -88,11 +88,11 @@ function launch(language: string, interpreter: string, cwd: string, confined: bo
   }
 }
 
-door function start(language: string, interpreter: string, cwd: string, confined: bool): Started uses files, shell, clock, network, random {
-  const ticket = jobs.kept(spawn launch(language, interpreter, cwd, confined))
-  while (!jobs.ended(ticket)) {
-    clock.sleep(2)
-  }
+door function starting(language: string, interpreter: string, cwd: string, confined: bool): int uses files, shell, clock, network, random {
+  return jobs.kept(spawn launch(language, interpreter, cwd, confined))
+}
+
+door function started(ticket: int, interpreter: string): Started uses files, shell, clock, network, random {
   const job: Job<Started> | null = jobs.taken(ticket)
   if (job != null) {
     return await job
