@@ -102,9 +102,10 @@ function foldOldestIntoParts(s: summarise.Summariser, rows: dialog.Turn[], budge
     if (measure(current, ratio) <= budgetTokens) {
       return current
     }
-    const groups = ladder.rounds(current)
+    const input = summariserInput.withoutPtlMarkers(current)
+    const groups = ladder.rounds(input)
     if (groups.length < 2) {
-      const text = ladder.foldAllAsText(s, current, promptText, steps)
+      const text = ladder.foldAllAsText(s, input, promptText, steps)
       return text ?? current
     }
     let take = 0

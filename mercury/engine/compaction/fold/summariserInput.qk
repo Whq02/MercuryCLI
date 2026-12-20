@@ -1,0 +1,16 @@
+function isPtlMarker(part: dialog.Part): bool {
+  return part.kind == "text" && part.meta == true && (part.text == foldLimits.PTL_TRUNCATION_MARKER || part.text == foldLimits.LEGACY_PTL_TRUNCATION_MARKER)
+}
+
+function withoutPtlMarkers(messages: dialog.Turn[]): dialog.Turn[] {
+  let input: dialog.Turn[] = []
+  for (const turn of messages) {
+    if (turn.role != "user" || !turn.parts.some(isPtlMarker)) {
+      input.push(turn)
+    } else {
+      const parts = turn.parts.filter(part => !isPtlMarker(part))
+      if (parts.length > 0) input.push({ ...turn, parts })
+    }
+  }
+  return input
+}
