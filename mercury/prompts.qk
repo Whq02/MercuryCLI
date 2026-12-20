@@ -170,6 +170,7 @@ const FIELDS = "pass one JSON object with exactly the fields the tool lists"
 function asString(name: string): string { return `pass ${name} as a string` }
 
 function cut(kept: string, more: int): string { return `${kept}\ncut: ${more} more bytes` }
+const COMMAND_FAILED_NO_OUTPUT = "The command failed and produced no output."
 
 const NUL_PATH_MESSAGE = "Path contains null bytes"
 
