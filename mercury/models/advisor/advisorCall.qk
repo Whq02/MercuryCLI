@@ -38,7 +38,7 @@ function liveAdvisorCall(args: AdvisorCallArgs): AdvisorReply uses files, shell,
   const text = said.trim()
   const fault = reply.fault
   if (fault != null) {
-    const shown = fault.message.trim() == "" ? "" : apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`
+    const shown = fault.message.trim() == "" ? "" : fault.error != null || apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`
     const reason = shown == "" ? prompts.ADVISOR_PROVIDER_REFUSED : shown
     debugLog.logForDebugging(`advisor: ${args.model} refused \u{2014} ${reason}`, "debug")
     return { ok: false, text: "", reason, empty: false }
