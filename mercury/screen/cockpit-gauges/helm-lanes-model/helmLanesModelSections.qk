@@ -14,7 +14,6 @@ type SectionFacts = {
   runsShown: helmLanesModelTypes.RunRow[],
   runsMore: int,
   runsLive: int,
-  work: helmLanesModelTypes.WorkDigest | null,
   viewingChild: bool,
   mainChatTint: int,
   workbenchRows: string[] | null,
@@ -285,18 +284,6 @@ function formatSpan(ms: int): string {
     return h < 10 ? `${tenths / 10}.${tenths % 10}h` : `${Math.round(h)}h`
   }
   return `${Math.round(h / 24)}d`
-}
-
-function workSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
-  const work = facts.work
-  if (work == null) {
-    return null
-  }
-  let rows: helmLanesModelTypes.LanesRowSpec[] = []
-  for (let i = 0; i < work.rows.length; i += 1) {
-    rows.push({ kind: "text", key: `work:${i}`, text: `  ${work.rows[i].text}`, color: work.rows[i].color })
-  }
-  return { key: "work", glyph: work.terminal ? glyphs.GLYPH.done : glyphs.GLYPH.busy, label: "work", count: work.total > 0 ? `${work.doneCount}/${work.total}` : null, open: "/workbench", rows }
 }
 
 function runsSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {

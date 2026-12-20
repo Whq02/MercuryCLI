@@ -174,11 +174,11 @@ function sectionHeader(label: string, count: string | null, width: int, tok: mer
   return glyphs.truncateToWidth(color.bold(label, tok.info) + tail, width)
 }
 
-type LanesFacts = { tasks: helmLanesModelTypes.RunRow[], roster: connectorTypes.WorkRowV1[], ledger: helmLanesModelTypes.WorkLedgerRow[], mission: string | null, workRunSnap: runKernel.RunSnapshot | null, wakeGlance: saturn.SaturnWakeGlanceV1 | null, wakeAt: int }
+type LanesFacts = { tasks: helmLanesModelTypes.RunRow[], roster: connectorTypes.WorkRowV1[], mission: string | null, wakeGlance: saturn.SaturnWakeGlanceV1 | null, wakeAt: int }
 
 const WAKE_GLANCE_FLOOR_MS = 15000
 
-let lanesHeld: LanesFacts = { tasks: [], roster: [], ledger: [], mission: null, workRunSnap: null, wakeGlance: null, wakeAt: 0 }
+let lanesHeld: LanesFacts = { tasks: [], roster: [], mission: null, wakeGlance: null, wakeAt: 0 }
 
 door function heldLanes(): LanesFacts {
   return lanesHeld
@@ -212,10 +212,8 @@ function lanesTick(now: int) uses files, shell, clock, random {
   next.tasks = localRuns()
   const roster = focusedConnector.workRoster()
   next.roster = roster.rows
-  next.ledger = focusedConnector.hasFocusedSession() ? roster.mission.map(row => ({ id: row.id, status: row.status, blockedBy: row.blockedBy ?? [] })) : []
   const card = roster.missionCard
   next.mission = card != null && (card.state == "armed" || card.state == "paused") ? card.goal : null
-  next.workRunSnap = flagRegistry.flagEnabled("MERCURY_WORK_LANE") ? runCoordinator.getRunSnapshot(resolveOwner.processMainOwner()) : null
   if (next.wakeAt == 0 || now - next.wakeAt >= WAKE_GLANCE_FLOOR_MS) {
     next.wakeGlance = wakeGlanceNow()
     next.wakeAt = now
@@ -255,8 +253,6 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     mainChatTaskId: state.mainChatTaskId,
     tasks: held.tasks,
     roster: held.roster,
-    workRunSnap: held.workRunSnap,
-    ledger: held.ledger,
     lastSentPrompt: promptsPanelRows.lastPromptText(state.history, state.queued),
     recent: state.recent,
     filesOff: false,

@@ -14,12 +14,6 @@ type CrewRow = { id: string, label: string, status: string, facts: crewFacts.Cre
 
 type CrewEntry = { kind: "task", row: CrewRow }
 
-type WorkLedgerRow = { id: string, status: string, blockedBy: string[] }
-
-type WorkLine = { text: string, color: int }
-
-type WorkDigest = { rows: WorkLine[], doneCount: int, total: int, terminal: bool }
-
 type GlanceReads = {
   sessionModel: string,
   usage: providerUsage.ActiveSourceUsage,
@@ -52,8 +46,6 @@ type LanesInput = {
   mainChatTaskId: string | null,
   tasks: RunRow[],
   roster: connectorTypes.WorkRowV1[],
-  workRunSnap: runKernel.RunSnapshot | null,
-  ledger: WorkLedgerRow[],
   lastSentPrompt: string | null,
   recent: transcriptEntries.SessionListing[] | null,
   filesOff: bool,
