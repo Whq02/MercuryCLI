@@ -2,11 +2,11 @@ const SEARCH = { today: "", text: "Find and load tools by name or purpose. Use s
 
 const SERVER = { today: "", text: "Use tools from the {server} MCP server." }
 
-const CREW = { today: "", text: "Run crewmates and skills. Read or post messages with CrewBoard. Ask a user or an advisor." }
+const CREW = { today: "", text: "Run crewmates and skills. Ask a user or an advisor." }
 
 const LANGUAGE = { today: "", text: "Use language servers for navigation, diagnostics, refactors and formatting." }
 
-const SYNTAX = { today: "", text: "Search syntax trees. Edit code and notebook cells. Use ChangeSet for atomic file changes." }
+const SYNTAX = { today: "", text: "Search syntax trees. Edit code and notebook cells." }
 
 const CHECKS = { today: "", text: "Run tests, builds, applications and the debugger." }
 
