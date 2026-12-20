@@ -77,7 +77,7 @@ function runs(node) {
     return nodes(node).map(runs).join('');
 }
 const clean = (s)=>s.replace(/\n{3,}/g, '\n\n').trim();
-const cell = (s)=>s.replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim();
+const cell = (s)=>s.replace(/(?<!\s)\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim();
 function officeWord(xml, styles = '') {
     const styleMap = new Map(all(parse(styles), 'style').map((s)=>[
             s.attrs.styleId,
@@ -179,30 +179,24 @@ function officeOdf(xml) {
     }
     return clean(walk(parse(xml)));
 }
-function officeSpreadsheet(xml, shared) {
-    const root = parse(xml);
-    const rows = all(root, 'row').map((row)=>{
-        const cells = [];
-        for (const c of nodes(row).filter((n)=>n.name === 'c')){
-            const reference = /^([A-Z]+)\d+$/.exec(c.attrs.r ?? '')?.[1];
-            const index = reference ? [
-                ...reference
-            ].reduce((n, letter)=>n * 26 + letter.charCodeAt(0) - 64, 0) - 1 : cells.length;
-            if (index > 16383) throw new Error('The spreadsheet row exceeds 16384 columns.');
-            while(cells.length < index)cells.push('');
-            const raw = text(first(c, 'v') ?? {
-                name: '',
-                attrs: {},
-                children: []
-            });
-            const value = c.attrs.t === 's' ? shared[Number(raw)] ?? raw : c.attrs.t === 'inlineStr' ? all(c, 't').map(text).join('') : raw;
-            const formula = first(c, 'f');
-            cells[index] = `${cell(value)}${formula ? ` [=${text(formula)}]` : ''}`;
-        }
-        return cells.join('\t');
-    }).join('\n');
-    const merges = all(root, 'mergeCell').map((node)=>node.attrs.ref).filter(Boolean);
-    return rows + (merges.length ? `\n[Merged cells: ${merges.join(', ')}]` : '');
+function workbookCell(c, cells, shared) {
+    const reference = /^([A-Z]+)\d+$/.exec(c.attrs.r ?? '')?.[1];
+    const index = reference ? [
+        ...reference
+    ].reduce((n, letter)=>n * 26 + letter.charCodeAt(0) - 64, 0) - 1 : cells.length;
+    if (index > 16383) throw new Error('The spreadsheet row exceeds 16384 columns.');
+    while(cells.length < index)cells.push('');
+    const raw = text(first(c, 'v') ?? {
+        name: '',
+        attrs: {},
+        children: []
+    });
+    const value = c.attrs.t === 's' ? shared.get(Number(raw)) ?? raw : c.attrs.t === 'inlineStr' ? all(c, 't').map(text).join('') : raw;
+    const formula = first(c, 'f');
+    const result = `${cell(value)}${formula ? ` [=${text(formula)}]` : ''}`;
+    const delta = result.length - (cells[index]?.length ?? 0);
+    cells[index] = result;
+    return delta;
 }
 function officeRelationships(xml) {
     return new Map(all(parse(xml), 'Relationship').map((n)=>[
@@ -276,29 +270,6 @@ function extractDocxText(buf, filePath) {
 }
 function officeTarget(base, target) {
     return posix.normalize(target.startsWith('/') ? target.slice(1) : posix.join(base, target));
-}
-function extractXlsxText(buf, filePath) {
-    const entries = readSelectedZipEntries(buf, filePath, (name)=>name === 'xl/sharedStrings.xml' || name === 'xl/workbook.xml' || name === 'xl/_rels/workbook.xml.rels' || /^xl\/worksheets\/[^/]+\.xml$/.test(name));
-    const sharedStrings = [
-        ...(entries.get('xl/sharedStrings.xml')?.toString('utf8') ?? '').matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)
-    ].map((si)=>[
-            ...si[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)
-        ].map((t)=>decodeXmlEntities(t[1])).join(''));
-    const names = officeSheetNames(entries.get('xl/workbook.xml')?.toString('utf8') ?? '');
-    const rels = officeRelationships(entries.get('xl/_rels/workbook.xml.rels')?.toString('utf8') ?? '');
-    const keys = [
-        ...entries.keys()
-    ].filter((k)=>/^xl\/worksheets\/[^/]+\.xml$/.test(k)).sort((a, b)=>a.localeCompare(b, 'en', {
-            numeric: true
-        }));
-    const ordered = names.length ? names.map((sheet, i)=>({
-            name: sheet.name,
-            key: rels.has(sheet.id) ? officeTarget('xl', rels.get(sheet.id)) : keys[i]
-        })) : keys.map((key, i)=>({
-            key,
-            name: `Sheet${i + 1}`
-        }));
-    return ordered.map(({ name, key })=>key && entries.has(key) ? `## ${name}\n${officeSpreadsheet(entries.get(key).toString('utf8'), sharedStrings)}` : '').filter(Boolean).join('\n\n');
 }
 function extractPptxText(buf, filePath) {
     const entries = readSelectedZipEntries(buf, filePath, (name)=>name === 'ppt/presentation.xml' || name === 'ppt/_rels/presentation.xml.rels' || /^ppt\/(?:slides|notesSlides|comments)\/(?:_rels\/)?[^/]+\.(?:xml|rels)$/.test(name));
@@ -523,6 +494,9 @@ function extractRtfText(rtf, filePath) {
     if (stack.length) throw new Error(`${filePath}: RTF has unbalanced groups.`);
     return out.join('').replace(/(?<![ \t])[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+function officeImages(entries) {
+    return entries.filter((entry)=>!entry.isDirectory && /^(?:word|xl|ppt)\/media\//.test(entry.name) && /\.(?:png|jpe?g|gif|svg|webp|bmp|tiff?|emf|wmf)$/i.test(entry.name)).map((entry)=>`[Image: ${entry.name.replace(/[\r\n\t]/g, ' ')}]`);
+}
 function renderDocumentBytes(buf, ext, filePath = `document.${ext}`) {
     if (buf.length > RICH_CONTAINER_MAX_BYTES) throw new Error(`Container file (${formatFileSize(buf.length)}) exceeds the maximum allowed container size (${formatFileSize(RICH_CONTAINER_MAX_BYTES)}): ${filePath}`);
     if (ext !== 'rtf' && findEocdOffset(buf) === -1) throw new Error(`${filePath}: truncated ZIP; central directory is missing.`);
@@ -530,9 +504,6 @@ function renderDocumentBytes(buf, ext, filePath = `document.${ext}`) {
     switch(ext){
         case 'docx':
             body = extractDocxText(buf, filePath);
-            break;
-        case 'xlsx':
-            body = extractXlsxText(buf, filePath);
             break;
         case 'pptx':
             body = extractPptxText(buf, filePath);
@@ -551,11 +522,10 @@ function renderDocumentBytes(buf, ext, filePath = `document.${ext}`) {
     }
     if ([
         'docx',
-        'xlsx',
         'pptx'
     ].includes(ext)) {
-        const images = readZipEntries(buf, filePath).filter((entry)=>!entry.isDirectory && /^(?:word|xl|ppt)\/media\//.test(entry.name) && /\.(?:png|jpe?g|gif|svg|webp|bmp|tiff?|emf|wmf)$/i.test(entry.name));
-        if (images.length) body += `\n\n${images.map((entry)=>`[Image: ${entry.name.replace(/[\r\n\t]/g, ' ')}]`).join('\n')}`;
+        const images = officeImages(readZipEntries(buf, filePath));
+        if (images.length) body += `\n\n${images.join('\n')}`;
     }
     return `(document: ${ext})\n${body}`.trimEnd();
 }
@@ -590,10 +560,10 @@ async function* documents() {
         }
     }
 }
-for await (const { data, file, ext } of documents()) {
+for await (const { data, file, ext, job } of documents()) {
     try {
-        const text = renderDocumentBytes(data, ext, file);
-        process.stdout.write(JSON.stringify({ text }) + '\n');
+        const reply = ext === 'xlsx' ? await renderWorkbook(file, data, job) : { text: renderDocumentBytes(data, ext, file) };
+        process.stdout.write(JSON.stringify(reply) + '\n');
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         process.stdout.write(JSON.stringify({ text: '', error: message }) + '\n');

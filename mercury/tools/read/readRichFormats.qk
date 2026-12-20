@@ -431,12 +431,46 @@ function numericCompare(a: string, b: string): int {
   return (a.length - i) - (b.length - j)
 }
 
-const OFFICE = carried("mercury/tools/read/richZip.mjs") + "\n" + carried("mercury/tools/read/officeText.mjs")
+const OFFICE = carried("mercury/tools/read/richZip.mjs") + "\n" + carried("mercury/tools/read/workbookText.mjs") + "\n" + carried("mercury/tools/read/officeText.mjs")
 const SQLITE = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + carried("mercury/tools/read/sqliteRead.mjs")
 
-type OfficeReply = { text: string, error?: string }
+type SheetRange = { offset: int, limit: int }
+type SheetWindow = { count: int, content: string }
+type Workbook = { totalLines: int, windows: SheetWindow[] }
+type OfficeReply = { text: string, error?: string, book?: Workbook }
 
-function renderDocumentBytes(mut reader: rpcChild.Channel, buf: string, ext: string, filePath: string, seat?: string): string uses files, shell, network, clock fails RichRefusal {
+function workbookRequest(mut reader: rpcChild.Channel, path: string, buf: string, ranges: SheetRange[], maxBytes: int, seat?: string): OfficeReply uses files, shell, clock, random, network fails RichRefusal {
+  const root = toolResultStorage.getToolResultsDir() ?? documentHost.home() catch (e: documentHost.Failed) {
+    fail RichRefusal { message: e.message }
+  }
+  const workspace = paths.join(filesPath.style(), root, `sheet-${oauthLifecycle.uuid(random.bytes(16))}`)
+  folders.make(workspace)
+  try {
+    const request = json.stringify({ file: path, ext: "xlsx", bytes: buf.length, job: { workspace, ranges, maxBytes } })
+    return renderOffice(reader, request, buf, seat)
+  } finally {
+    folders.remove(workspace) catch {}
+  }
+}
+
+function readWorkbook(path: string, ranges: SheetRange[], maxBytes: int, seat: string): Workbook uses files, shell, clock, random, network fails RichRefusal {
+  let reader = rpcChild.closed("line")
+  try {
+    const answer = workbookRequest(reader, path, "", ranges, maxBytes, seat)
+    if (answer.book != null && answer.book.windows.length == ranges.length) return answer.book
+    fail RichRefusal { message: prompts.DOCUMENT_READER_NO_RESULT, modelMessage: documentResultWords.DOCUMENT_READER_NO_RESULT.text }
+  } finally {
+    rpcChild.close(reader)
+  }
+}
+
+function renderDocumentBytes(mut reader: rpcChild.Channel, buf: string, ext: string, filePath: string, seat?: string): string uses files, shell, network, clock, random fails RichRefusal {
+  if (ext == "xlsx") return workbookRequest(reader, filePath, buf, [], sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES, seat).text
+  const request = json.stringify({ file: filePath, ext, bytes: buf.length })
+  return renderOffice(reader, request, buf, seat).text
+}
+
+function renderOffice(mut reader: rpcChild.Channel, request: string, buf: string, seat?: string): OfficeReply uses files, shell, network, clock fails RichRefusal {
   if (reader.ended) {
     rpcChild.close(reader)
     reader = rpcChild.closed("line")
@@ -445,7 +479,6 @@ function renderDocumentBytes(mut reader: rpcChild.Channel, buf: string, ext: str
     }
     reader.ended = false
   }
-  const request = json.stringify({ file: filePath, ext, bytes: buf.length })
   try {
     shell.write(reader.child, `${request}\n${buf}`)
     while (!reader.ended) {
@@ -457,7 +490,7 @@ function renderDocumentBytes(mut reader: rpcChild.Channel, buf: string, ext: str
       if (response.frames.length > 0) {
         const reply = json.parse<OfficeReply>(response.frames[0])
         if (reply.error != null) fail RichRefusal { message: reply.error }
-        return reply.text
+        return reply
       }
     }
   } catch (e: shell.Closed | JsonError) {

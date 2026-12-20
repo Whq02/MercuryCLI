@@ -297,7 +297,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     return pdfLane.readPdfLane(resolvedPath, keyPath, request, parsedRanges, seat, declared, model)
   }
   if (richTarget != null) {
-    const lane = richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget))
+    const lane = richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget, request, parsedRanges, declared, seat))
     return richTarget.subtarget != "" && lane.type == "text" ? { type: "text", file: lane.file, shown: { ...lane.shown, withoutProfileHint: true } } : lane
   }
   if (parsedRanges.length > 0) {
