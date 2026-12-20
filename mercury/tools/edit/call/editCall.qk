@@ -515,18 +515,25 @@ function answer(expandedPath: string, plan: Planned, original: string, edited: e
   const first = resultText.format(editResultWords.UPDATED, [["path", expandedPath]])
   const size = edited.lineCount == 0 ? editResultWords.EMPTY : resultText.format(edited.lineCount == 1 ? editResultWords.ONE : editResultWords.MANY, [["count", `${edited.lineCount}`]])
   const last = edited.lineCount == 0 || edited.endsWithNewline ? resultText.data("") : editResultWords.NO_NEWLINE
-  const head = resultText.compose([first, edited.what, edited.where == "" ? "" : `; ${edited.where}`, " (", size, last, ").", feedback])
-  let parts: resultText.Words[] = [head]
+  const where = edited.where == "" ? "" : `; ${edited.where}`
+  const head = resultText.compose([first, edited.what, where, " (", size, last, ").", feedback])
+  let today = [head.today]
+  let model = [`${edited.what}${where}${edited.lineCount == 0 ? ` (${size.text})` : last.text}.${feedback}`]
   if (edited.body.today != "") {
-    parts.push(edited.body)
+    today.push(edited.body.today)
+  }
+  if (edited.body.text != "") {
+    model.push(edited.body.text)
   }
   if (edited.readBack == "same") {
-    parts.push(editResultWords.CLOSE)
+    today.push(editResultWords.CLOSE.today)
+    model.push(editResultWords.CLOSE.text)
   }
   if (parseError != null) {
-    parts.push(parseError)
+    today.push(parseError)
+    model.push(parseError)
   }
-  return resultText.compose(parts, "\n")
+  return { today: today.join("\n"), text: model.join("\n") }
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets fails tools.Refused {

@@ -256,20 +256,31 @@ function buildEditedLines(written: string, patch: diff.StructuredPatchHunk[], wh
   let body = resultText.data(freshAnchors)
   if (freshAnchors == "") {
     let parts: resultText.Words[] = []
+    let modelParts: string[] = []
     if (through != null) {
       parts.push(through.sentence)
     } else if (shown.length > 0) {
       const spelled = readThrough.spellLineRanges(shownRanges)
-      parts.push(readBack == "differs" ? resultText.format(editResultWords.CHANGED, [["spelled", spelled]]) : wholeFile && shownRanges.length == 1 && shownRanges[0].start == 1 && shownRanges[0].end == lineCount ? editResultWords.WHOLE : resultText.format(editResultWords.LINES, [["spelled", spelled]]))
+      if (readBack == "differs") {
+        const changedAgain = resultText.format(editResultWords.CHANGED, [["spelled", spelled]])
+        parts.push(changedAgain)
+        modelParts.push(changedAgain.text)
+      } else {
+        parts.push(wholeFile && shownRanges.length == 1 && shownRanges[0].start == 1 && shownRanges[0].end == lineCount ? editResultWords.WHOLE : resultText.format(editResultWords.LINES, [["spelled", spelled]]))
+      }
     }
     if (shown.length > 0) {
-      parts.push(renderShownWindows(windows))
+      const rows = renderShownWindows(windows)
+      parts.push(rows)
+      modelParts.push(rows)
     }
     if (notShown.length > 0) {
       const next = readNext(notShown[0], lineCount)
-      parts.push(resultText.format(editResultWords.NOT_SHOWN, [["ranges", spellNamedRanges(notShown)], ["offset", `${next.offset}`], ["limit", `${next.limit}`]]))
+      const unseen = resultText.format(editResultWords.NOT_SHOWN, [["ranges", spellNamedRanges(notShown)], ["offset", `${next.offset}`], ["limit", `${next.limit}`]])
+      parts.push(unseen)
+      modelParts.push(unseen.text)
     }
-    body = resultText.compose(parts, "\n")
+    body = { today: resultText.compose(parts, "\n").today, text: modelParts.join("\n") }
   }
   return { editedLines: { what, where, occurrences, changes, lineCount, endsWithNewline, shown, notShown, readBack, body }, windows }
 }
