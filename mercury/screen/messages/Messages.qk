@@ -564,17 +564,25 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (retry != null) {
     w.rows.push({ kind: "retry", retry })
   }
-  if (follow && board != null) {
-    for (const line of board) {
-      if (line.posting == true) showPost(w, line, line.at)
-    }
-  }
+  const posts: crew.Line[] = follow && board != null ? board.filter(line => line.posting == true) : []
+  let sent = 0
   for (let rest = noticed; rest < notices.length; rest += 1) {
-    if (notices[rest].system != null || notices[rest].pending != null) {
+    const pending = notices[rest].pending
+    if (pending != null) {
+      while (sent < posts.length && posts[sent].at <= pending.sentAt) {
+        showPost(w, posts[sent], posts[sent].at)
+        sent += 1
+      }
+    }
+    if (notices[rest].system != null || pending != null) {
       placeNotice(w, tally, notices[rest], board)
     } else {
       w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
     }
+  }
+  while (sent < posts.length) {
+    showPost(w, posts[sent], posts[sent].at)
+    sent += 1
   }
   if (live.view != "") {
     w.rows.push({ kind: "view", text: live.view })
