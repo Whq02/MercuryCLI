@@ -70,7 +70,7 @@ type ChangeSetPlan = {
   operationId: string | null
 }
 
-type ChangeSetMemberFailure = { path: string, code: string, message: string }
+type ChangeSetMemberFailure = { path: string, code: string, message: string, modelMessage?: string }
 
 type ChangeSetRefusal = { code: string, message: string, failures: ChangeSetMemberFailure[], recovery: string }
 

@@ -80,17 +80,17 @@ function planContext(use: tool.Use, cwd: string, lowered: anchorPatchLower.Lower
         }
         touched = lines.length == 0 ? null : lines
       }
-      let refused = ""
+      let refused = resultText.data("")
       for (const path of [target.canonicalPath, filesPath.expandPath(target.requestedPath, cwd)]) {
         const verdict = readKnowledge.readKnowledgeRefusal(seat, path, target.requestedPath, target.content, target.expectedAnchor ?? "", touched, matched == null ? "read" : "current")
-        if (verdict == "") {
+        if (verdict.today == "") {
           return { ok: true, message: "" }
         }
-        if (refused == "") {
+        if (refused.today == "") {
           refused = verdict
         }
       }
-      return { ok: false, message: refused }
+      return { ok: false, message: refused.today, modelMessage: refused.text }
     },
     scopeCheck: (canonicalPath, rules) => writeDenial(canonicalPath, rules, seat),
     lastRead: (canonicalPath, requestedPath) => {
@@ -145,7 +145,7 @@ function replacementLineCount(span: editHunks.HunkSpan): int {
   return (span.replace.endsWith("\n") ? span.replace.slice(0, span.replace.length - 1) : span.replace).split("\n").length
 }
 
-type OpResult = { op: ChangeSetTool.Op, result: string, failed: bool, outcome?: dialog.ToolEffectOutcome, changedPaths?: string[] }
+type OpResult = { op: ChangeSetTool.Op, result: resultText.Words, failed: bool, outcome?: dialog.ToolEffectOutcome, changedPaths?: string[] }
 
 type Road = { answer: OpResult | null, plan: changeSetContracts.ChangeSetPlan | null, bytes: Map<string, changeSetContracts.ChangeSetTargetBytes>, lowered?: anchorPatchLower.LoweredPatch, stalePaths?: string[] }
 
@@ -266,7 +266,7 @@ function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpR
   const plan = planned.plan
   const refusal = planned.refusal
   if (plan == null || refusal != null) {
-    return { op: "preview", result: refusal == null ? "" : changeSetPlan.formatChangeSetRefusal(refusal), failed: true }
+    return { op: "preview", result: refusal == null ? "" : changeSetPlan.refusalWords(refusal), failed: true }
   }
   changeSetStore.rememberChangeSetPlan(use.seat, plan)
   if (lowered != null) {
@@ -400,7 +400,7 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     const planned = changeSetPlan.planChangeSet(members, planContext(use, cwd, lowered), clock.now())
     const refusal = planned.refusal
     if (planned.plan == null || refusal != null) {
-      return { op: "apply", result: refusal == null ? "" : changeSetPlan.formatChangeSetRefusal(refusal), failed: true }
+      return { op: "apply", result: refusal == null ? "" : changeSetPlan.refusalWords(refusal), failed: true }
     }
     plan = planned.plan
     bytes = planned.bytes
@@ -701,7 +701,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       done = runDiscard(input, use)
   }
   const outcome: dialog.ToolEffectOutcome = done.outcome ?? (done.failed ? "failed" : "no-change")
-  return { kind: "result", id: use.id, text: done.result, failed: outcome == "failed", effect: { outcome, operation: input.op == "apply" ? "file.changeSet" : `changeset.${input.op}`, changedPaths: done.changedPaths ?? [], evidence: done.result.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
+  const words = resultText.pair(done.result)
+  return { kind: "result", id: use.id, text: words.today, modelText: resultText.changed(words.today, words.text), failed: outcome == "failed", effect: { outcome, operation: input.op == "apply" ? "file.changeSet" : `changeset.${input.op}`, changedPaths: done.changedPaths ?? [], evidence: words.today.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
 }
 
 function writeDenial(path: string, rules: permissions.ToolPermissionContext, seat: string): string | null uses files, shell, clock, random, screen {

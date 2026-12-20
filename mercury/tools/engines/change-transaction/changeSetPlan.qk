@@ -2,7 +2,7 @@ type ExactTarget = { canonicalPath: string, requestedPath: string, expectedAncho
 
 type EvidenceTarget = { canonicalPath: string, requestedPath: string, expectedAnchor: string | null, content: string, hunks: editHunks.EditHunkInput[], matched: changeSetContracts.MatchedEdit[] | null }
 
-type Verdict = { ok: bool, message: string }
+type Verdict = { ok: bool, message: string, modelMessage?: string }
 
 type PlanContext = {
   ownerKey: string,
@@ -54,13 +54,17 @@ function refusal(code: string, message: string, recovery: string, failures: chan
   return { code, message, failures, recovery }
 }
 
-function formatChangeSetRefusal(r: changeSetContracts.ChangeSetRefusal): string {
-  let lines = [`ChangeSet refused (${r.code}): ${r.message}`]
+function refusalWords(r: changeSetContracts.ChangeSetRefusal): resultText.Pair {
+  let lines = [resultText.compose([resultText.format(coverageResultWords.REFUSED, [["code", r.code]]), r.message])]
   for (const f of r.failures) {
-    lines.push(`  ${f.path}: [${f.code}] ${f.message}`)
+    lines.push(resultText.compose([`  ${f.path}: [${f.code}] `, { today: f.message, text: f.modelMessage ?? f.message }]))
   }
-  lines.push(`Nothing was written. ${r.recovery}`)
-  return lines.join("\n")
+  lines.push(resultText.compose([coverageResultWords.NOT_WRITTEN, r.recovery]))
+  return resultText.join(lines, "\n")
+}
+
+function formatChangeSetRefusal(r: changeSetContracts.ChangeSetRefusal): string {
+  return refusalWords(r).today
 }
 
 function lineStartsOf(body: string): int[] {
@@ -440,7 +444,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
       continue
     }
     if (encoding == "utf16le" || !utf8.valid(raw)) {
-      failures.push({ path: member.file_path, code: "encoding", message: editResultWords.LOSSY.today })
+      failures.push({ path: member.file_path, code: "encoding", message: editResultWords.LOSSY.today, modelMessage: editResultWords.LOSSY.text })
       continue
     }
     const lineEndings = syncFileRead.detectLineEndingsForString(raw.slice(0, 4096))
@@ -477,7 +481,7 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     }
     const ev = ctx.readEvidence({ canonicalPath: canonical, requestedPath: member.file_path, expectedAnchor: member.expected_anchor, content, hunks: memberHunks, matched: placed == null ? null : placed.matched })
     if (!ev.ok) {
-      failures.push({ path: member.file_path, code: "not-read", message: ev.message })
+      failures.push({ path: member.file_path, code: "not-read", message: ev.message, modelMessage: ev.modelMessage })
       continue
     }
     const expected = member.expected_anchor
