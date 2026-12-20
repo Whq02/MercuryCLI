@@ -69,7 +69,7 @@ function unaryWords(status: int, connect: devinFrames.ConnectError | null): stri
   return `HTTP ${status}${tail}`
 }
 
-function devinUnaryCall(base: string, path: string, token: string, identity: "cli" | "catalogue"): string uses files, network fails DevinUnaryError {
+function devinUnaryCall(base: string, path: string, token: string, identity: "cli" | "catalogue"): string uses shell, files, network fails DevinUnaryError {
   const headers = devinHeaders(token, "application/proto")
   const answered = fetchDeadline.fetchWithProviderDeadline("devin", UNARY_TIMEOUT_MS, "POST", `${base}${path}`, headers, devinCodec.devinUnaryRequest(token, identity))
   if (answered.status == 0) {

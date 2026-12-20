@@ -151,7 +151,7 @@ function relayed(r: dialog.Request, target: route.Target, link: relayArm.RelayLi
 }
 
 function localWith(r: dialog.Request, target: route.Target, wait: Windows): Stream uses files, clock, network, random, secrets {
-  const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
+  const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16), connectwire.VERSION) : connectwire.empty()
   return begin(r, target, new Map(), wait, sender, anthropicClient.keyRoad(), new Map(), null)
 }
 

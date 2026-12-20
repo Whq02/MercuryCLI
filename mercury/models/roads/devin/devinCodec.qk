@@ -1,4 +1,3 @@
-const DEVIN_CLI_VERSION = "3000.15.14"
 const DEVIN_CATALOGUE_VERSION = "0.0.0-dev"
 const DEVIN_CLIENT = "chisel"
 const DEVIN_CATALOGUE_DISPLAYS = [3, 4, 6, 7, 8]
@@ -25,14 +24,14 @@ function hostOsFamily(): string uses files {
   return system.startsWith("windows-") ? "windows" : system.startsWith("macos-") ? "darwin" : "linux"
 }
 
-function devinMetadata(token: string, identity: "cli" | "catalogue"): string uses files {
+function devinMetadata(token: string, identity: "cli" | "catalogue"): string uses shell, files {
   const cli = identity == "cli"
-  const version = cli ? DEVIN_CLI_VERSION : DEVIN_CATALOGUE_VERSION
+  const version = cli ? slotClientRelease.presentedRelease("devin") : DEVIN_CATALOGUE_VERSION
   const last = cli ? str(28, DEVIN_CLIENT) : protobuf.message(30, DEVIN_CATALOGUE_DISPLAYS.map(value => protobuf.base128(value)).join(""))
   return str(1, cli ? "devin-cli" : DEVIN_CLIENT) + str(2, version) + str(3, devinAccounts.devinWireCredential(token)) + str(4, "en") + str(5, hostOsFamily()) + str(7, version) + str(12, DEVIN_CLIENT) + last
 }
 
-function devinUnaryRequest(token: string, identity: "cli" | "catalogue"): string uses files {
+function devinUnaryRequest(token: string, identity: "cli" | "catalogue"): string uses shell, files {
   return protobuf.message(1, devinMetadata(token, identity))
 }
 

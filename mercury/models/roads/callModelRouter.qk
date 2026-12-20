@@ -207,7 +207,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
       headers.set("authorization", `Bearer ${key}`)
     } else if (target.auth == "basic") {
       const wired = devinAccounts.devinWireCredential(key)
-      sender = connectwire.client(files.target(), wired, random.bytes(16))
+      sender = connectwire.client(files.target(), wired, random.bytes(16), slotClientRelease.presentedRelease("devin"))
       headers.set("authorization", `Basic ${wired}-${wired}`)
     } else if (target.family == "anthropic" && target.auth == "x-api-key") {
       for (const [name, value] of credentialsAuth.anthropicApiKeyHeaders(key)) {
