@@ -160,18 +160,27 @@ door function startBackgroundCacheRefresh(now: int): bool {
   return true
 }
 
-door function buildIndexFrom(paths: string[], now: int) {
+function buildIndexFrom(paths: string[], now: int) uses clock {
   let seen: Map<string, bool> = new Map()
   let directories: string[] = []
-  for (const file of paths) {
+  let started = clock.ticks()
+  for (let i = 0; i < paths.length; i += 1) {
+    const file = paths[i]
     let cut = file.lastIndexOf("/")
     while (cut > 0 && !seen.has(file.slice(0, cut + 1))) {
-      seen.set(file.slice(0, cut + 1), true)
-      directories.push(file.slice(0, cut + 1))
+      const directory = file.slice(0, cut + 1)
+      seen.set(directory, true)
+      directories.push(directory)
       cut = file.slice(0, cut).lastIndexOf("/")
     }
+    started = fileIndex.yieldIfDue(i, started)
   }
-  index = fileIndex.loadFromFileList([...paths, ...directories])
+  const fresh = fileIndex.loadFromFileList([...paths, ...directories])
+  publishIndex(fresh, paths, now)
+}
+
+door function publishIndex(fresh: fileIndex.FileIndex, paths: string[], now: int) {
+  index = fresh
   indexedFiles = paths
   lastRefreshAt = now
   builds += 1

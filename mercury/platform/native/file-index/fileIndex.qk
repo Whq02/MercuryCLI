@@ -6,6 +6,13 @@ type Scored = { path: string, score: int }
 
 const MAX_QUERY_LENGTH = 64
 const TOP_LEVEL_CAP = 100
+const CHUNK_MS = 4
+
+function yieldIfDue(position: int, started: int): int uses clock {
+  if ((position & 255) != 255 || clock.ticks() - started < CHUNK_MS * 1000000) return started
+  clock.sleep(1)
+  return clock.ticks()
+}
 
 function normalizeSeparators(value: string): string {
   return value.includes("\\") ? value.split("\\").join("/") : value
@@ -28,10 +35,13 @@ function boundary(code: int): bool {
   return code == 47 || code == 92 || code == 45 || code == 95 || code == 46 || code == 32
 }
 
-function topLevelOf(unique: string[]): string[] {
+function topLevelOf(unique: string[], start: int): string[] uses clock {
+  let started = start
   let seen: Map<string, bool> = new Map()
   let segments: string[] = []
-  for (const entry of unique) {
+  for (let i = 0; i < unique.length; i += 1) {
+    started = yieldIfDue(i, started)
+    const entry = unique[i]
     const slash = entry.indexOf("/")
     const backslash = entry.indexOf("\\")
     const sep = slash >= 0 && backslash >= 0 ? min(slash, backslash) : max(slash, backslash)
@@ -48,22 +58,24 @@ function topLevelOf(unique: string[]): string[] {
   return segments.sorted((a, b) => a.length != b.length ? a.length - b.length : (a < b ? -1 : (a > b ? 1 : 0)))
 }
 
-function loadFromFileList(list: string[]): FileIndex {
+function loadFromFileList(list: string[]): FileIndex uses clock {
   let seen: Map<string, bool> = new Map()
   let paths: string[] = []
   let lowerPaths: string[] = []
   let bitmaps: int[] = []
-  for (const entry of list) {
-    if (entry == "" || seen.has(entry)) {
-      continue
+  let started = clock.ticks()
+  for (let i = 0; i < list.length; i += 1) {
+    const entry = list[i]
+    if (entry != "" && !seen.has(entry)) {
+      seen.set(entry, true)
+      const lower = normalizeSeparators(entry.toLowerCase())
+      paths.push(entry)
+      lowerPaths.push(lower)
+      bitmaps.push(asciiLetterBitmap(lower))
     }
-    seen.set(entry, true)
-    const lower = normalizeSeparators(entry.toLowerCase())
-    paths.push(entry)
-    lowerPaths.push(lower)
-    bitmaps.push(asciiLetterBitmap(lower))
+    started = yieldIfDue(i, started)
   }
-  return { paths, lowerPaths, bitmaps, topLevel: topLevelOf(paths) }
+  return { paths, lowerPaths, bitmaps, topLevel: topLevelOf(paths, started) }
 }
 
 function scoreOf(original: string, haystack: string, needle: string): int | null {
