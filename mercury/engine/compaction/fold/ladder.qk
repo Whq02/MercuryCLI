@@ -197,7 +197,8 @@ function foldAllAsText(s: summarise.Summariser, input: dialog.Turn[], promptText
 }
 
 function foldHeadIntoCapsule(s: summarise.Summariser, messages: dialog.Turn[], gap: int | null, promptText: string, mut ladder: FoldLadder): dialog.Turn[] | null uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  const groups = rounds(messages)
+  const input = summariserInput.withoutPtlMarkers(messages)
+  const groups = rounds(input)
   if (groups.length >= 2) {
     const ahead = flat(groups, 0, groups.length - 1)
     const coverable = gap == null || pruneToolResults.estimateContextTokens(workingOf(ahead)) >= gap
@@ -224,7 +225,7 @@ function foldHeadIntoCapsule(s: summarise.Summariser, messages: dialog.Turn[], g
       }
     }
   }
-  return foldAllAsText(s, messages, promptText, ladder)
+  return foldAllAsText(s, input, promptText, ladder)
 }
 
 function summarizeWithPtlRetry(s: summarise.Summariser, initialMessages: dialog.Turn[], promptText: string, mut ladder: FoldLadder): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
