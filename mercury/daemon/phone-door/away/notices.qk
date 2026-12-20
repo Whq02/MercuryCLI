@@ -30,7 +30,7 @@ door function isClosing(): bool {
 }
 
 function end() uses files, shell, screen, network, clock, random, secrets {
-  for (const token of closingNow()) {
+  for (const token of door.finishedWithin(closingNow())) {
     reapedSend(token)
   }
 }

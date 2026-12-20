@@ -7,6 +7,7 @@ const FIRST_DIRECTORY_WITHIN_MS = 3000
 const JUDGED_AT_ONCE = 4
 const WAITING_AT_MOST = 32
 const SEND_WITHIN_MS = 30000
+const END_WAIT_MS = 3000
 const NOT_FINISHED = "A part of the phone\u{2019}s door did not finish closing."
 
 type Machine = { id: string, name: string }
@@ -27,6 +28,7 @@ let waiting = 0
 let openedAt = 0
 let lastHoldsLook = 0
 let serving: Map<int, int> = new Map()
+let connections: Map<int, int> = new Map()
 let finished: int[] = []
 let served = 0
 let checkingVoice = false
@@ -107,6 +109,7 @@ door function pairedCount(): int {
 }
 
 door function settle(serial: int) {
+  connections.delete(serial)
   finished.push(serial)
 }
 
@@ -121,6 +124,13 @@ door function settledTokens(): int[] {
   }
   finished = []
   return out
+}
+
+door function closeRemaining() uses network {
+  for (const fd of connections.values()) {
+    network.close(fd)
+  }
+  connections = new Map()
 }
 
 door function allTokens(): int[] {
@@ -174,7 +184,12 @@ door function holdsDue(now: int): bool {
 }
 
 door function spawnConnection(fd: int, doorPort: int) uses files, shell, screen, network, clock, random, secrets {
+  if (!running || ending) {
+    network.close(fd)
+    return
+  }
   served += 1
+  connections.set(served, fd)
   serving.set(served, jobs.kept(spawn connection(fd, doorPort, served)))
 }
 
@@ -421,6 +436,27 @@ function setUpAddress(): string uses files, shell, clock, random, network {
   return `${originOf()}/${record.SET_UP_PAGE}${fragment == null ? "" : `#${fragment}`}`
 }
 
+door function partEnded(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function cancelPart(token: int): bool {
+  return jobs.cancel(token)
+}
+
+function finishedWithin(tokens: int[]): int[] uses files, shell, network, clock, random, screen {
+  const until = clock.now() + END_WAIT_MS
+  for (const token of tokens) {
+    while (!partEnded(token) && clock.now() < until) {
+      clock.sleep(5)
+    }
+    if (!partEnded(token) && cancelPart(token)) {
+      debugLog.logForDebugging(NOT_FINISHED, "warn")
+    }
+  }
+  return tokens
+}
+
 function ended(why: string): string[] uses files, shell, screen, network, clock, random, secrets {
   if (!isOpen()) {
     return []
@@ -431,9 +467,10 @@ function ended(why: string): string[] uses files, shell, screen, network, clock,
   if (listening >= 0) {
     network.close(listening)
   }
-  for (const token of allTokens()) {
+  for (const token of finishedWithin(allTokens())) {
     reaped(token)
   }
+  closeRemaining()
   directory.stop()
   chatPart.end()
   phoneVoice.end()
