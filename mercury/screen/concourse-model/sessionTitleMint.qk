@@ -114,7 +114,27 @@ function focusedTurnActive(): bool {
   return id != "" && daemonConnector.turnActive(id)
 }
 
-function sweep(mut attempted: Map<string, int>): int uses files, shell, screen, network, clock, random, secrets {
+let attempted: Map<string, int> = new Map()
+
+door function lastAttempt(sessionId: string): int | null {
+  return attempted.get(sessionId) ?? null
+}
+
+door function noteAttempt(sessionId: string, at: int) {
+  attempted.set(sessionId, at)
+}
+
+door function forgetAttempts(kept: string[]) {
+  if (attempted.size > SWEEP_CAP * 4) {
+    for (const id of [...attempted.keys()]) {
+      if (!kept.includes(id)) {
+        attempted.delete(id)
+      }
+    }
+  }
+}
+
+function sweep(): int uses files, shell, screen, network, clock, random, secrets {
   let nextRetryAt = 0
   let recs: concourseRecord.ConcourseWorkerRecordV1[] = []
   for (const rec of concourseStore.readSessionWorkers().values()) {
@@ -129,7 +149,7 @@ function sweep(mut attempted: Map<string, int>): int uses files, shell, screen, 
     if (!sessionNaming.shouldMintTitle(rec.title, rec.titleMintedAt, rec.endedAt, 1073741824) || agyModel.isAgyModel(rec.modelKey)) {
       continue
     }
-    const last = attempted.get(rec.sessionId)
+    const last = lastAttempt(rec.sessionId)
     if (last != null && clock.now() - last < RETRY_MS) {
       nextRetryAt = nextRetryAt == 0 ? last + RETRY_MS : min(nextRetryAt, last + RETRY_MS)
       continue
@@ -144,18 +164,12 @@ function sweep(mut attempted: Map<string, int>): int uses files, shell, screen, 
       continue
     }
     const attemptedAt = clock.now()
-    attempted.set(rec.sessionId, attemptedAt)
+    noteAttempt(rec.sessionId, attemptedAt)
     if (!mintOne(rec, facts.description)) {
       nextRetryAt = nextRetryAt == 0 ? attemptedAt + RETRY_MS : min(nextRetryAt, attemptedAt + RETRY_MS)
     }
   }
-  if (attempted.size > SWEEP_CAP * 4) {
-    for (const id of [...attempted.keys()]) {
-      if (!recs.some(r => r.sessionId == id)) {
-        attempted.delete(id)
-      }
-    }
-  }
+  forgetAttempts(recs.map(r => r.sessionId))
   return nextRetryAt
 }
 
@@ -169,7 +183,6 @@ function workersStamp(): string uses files, shell {
 }
 
 function watching(): int uses files, shell, screen, network, clock, random, secrets {
-  let attempted: Map<string, int> = new Map()
   let stamp = ""
   let retryAt = 0
   while (chat.alive() && concourseStore.daemonHome() == null) {
@@ -181,7 +194,7 @@ function watching(): int uses files, shell, screen, network, clock, random, secr
     const seen = workersStamp()
     if (seen != stamp || (retryAt > 0 && clock.now() >= retryAt)) {
       stamp = seen
-      retryAt = sweep(attempted)
+      retryAt = sweep()
     }
     if (watcher.ok && live) {
       const moved = catch files.changes(watcher.value, BEAT_MS)
