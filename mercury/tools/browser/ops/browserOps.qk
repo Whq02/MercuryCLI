@@ -138,7 +138,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
           if (secret != null) {
             const resolved = browserSecrets.resolveBrowserSecret(secret, answers)
             if (resolved.state != "ok") {
-              return { result: browserActionText.viewportRefused(webResultText.raw(resolved.note)), outcome: "failed" }
+              return { result: browserActionText.viewportRefused(resolved.note), outcome: "failed" }
             }
             browserSecrets.holdSecret(w, secret, resolved.value)
           }
@@ -176,7 +176,7 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
         approval = webResultText.join([webResultText.raw(" ("), page.errorPageWords(w, s), webResultText.raw(")")], "")
       }
       const at = page.where(w, s)
-      let active: string[] = []
+      let active: resultText.Pair[] = []
       if (at.p >= 0) {
         active = browserEmulation.emulationLines(w, at.h, at.p)
       }

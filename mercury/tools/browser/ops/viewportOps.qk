@@ -45,11 +45,11 @@ function viewportEmulationOp(mut w: sessionShapes.World, s: int, run: browserOps
   const paired = cdp.maybe(cdp.field(request, "credentials"), "secret")
   let failedCredentials = false
   for (const line of applied.failures) {
-    if (line.startsWith("credentials")) {
+    if (line.today.startsWith("credentials")) {
       failedCredentials = true
     }
   }
-  if (paired != null && applied.refusal == "" && !failedCredentials) {
+  if (paired != null && applied.refusal.today == "" && !failedCredentials) {
     owners.approveSecretPairing(w, paired, answers)
   }
   return viewportAnswer(w, s, run, held, applied)
@@ -57,7 +57,7 @@ function viewportEmulationOp(mut w: sessionShapes.World, s: int, run: browserOps
 
 function viewportAnswer(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, held: browserEmulation.Held | null, applied: browserEmulation.Outcome): browserOps.OpDone {
   const input = run.input
-  if (applied.refusal != "") {
+  if (applied.refusal.today != "") {
     return { result: browserActionText.viewportRefusedNothing(applied.refusal), outcome: "failed" }
   }
   const at = page.where(w, s)
@@ -83,17 +83,17 @@ function viewportAnswer(mut w: sessionShapes.World, s: int, run: browserOps.OpRu
   }
   if (input.emulationGiven) {
     for (const line of applied.lines) {
-      lines.push(webResultText.raw(line))
+      lines.push(line)
     }
   }
   for (const line of applied.failures) {
-    lines.push(webResultText.raw(line))
+    lines.push(line)
   }
   if (applied.stale) {
     lines.push(browserActionResultWords.STALE_AGENT)
   }
   for (const note of applied.notes) {
-    lines.push(browserActionText.noteLine(webResultText.raw(note)))
+    lines.push(browserActionText.noteLine(note))
   }
   let out: resultText.Pair[] = [browserActionText.viewportAnswer(page.viewportWords(w, s), page.pageWhere(w, s), applied.reloaded)]
   for (const line of lines) {

@@ -4,7 +4,7 @@ function megabytes(bytes: int): int {
 }
 
 function statusText(): string uses files, shell {
-  let lines: string[] = [prompts.BROWSER_DRIVER_LINE]
+  let lines: string[] = [browserPageResultWords.DRIVER_LINE.today]
   const r = browserResolver.resolveBrowser()
   const ok = r.ok
   const missing = r.unavailable
@@ -22,11 +22,11 @@ function statusText(): string uses files, shell {
     lines.push("installed: none found")
   }
   for (const b of installed) {
-    lines.push(`installed: ${b.label} (${b.executablePath}) \u{2014} ${prompts.BROWSER_INSTALLED_NOT_DRIVEN}`)
+    lines.push(`installed: ${b.label} (${b.executablePath}) \u{2014} ${browserPageResultWords.INSTALLED_NOT_DRIVEN.today}`)
   }
   const managed = browserResolver.listManagedBrowsers()
   lines.push(managed.length > 0 ? `managed cache: ${managed.map(m => `${m.buildId} (${megabytes(m.sizeBytes)} MB)`).join(" \u{b7} ")}` : "managed cache: empty \u{2014} /browser install downloads Chrome for Testing once with your consent")
-  lines.push(prompts.BROWSER_APPROVAL_RULE_LINE)
+  lines.push(browserPageResultWords.APPROVAL_RULE_LINE.today)
   return lines.join("\n")
 }
 

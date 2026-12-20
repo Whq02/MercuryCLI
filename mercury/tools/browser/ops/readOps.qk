@@ -1,6 +1,6 @@
 
 function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets {
-  return { result: webResultText.raw(page.statusReport(w, run.input)), outcome: "no-change" }
+  return { result: page.statusReport(w, run.input), outcome: "no-change" }
 }
 
 function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, scope: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
@@ -60,7 +60,7 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
   }
   const at = page.where(w, s)
   const where = !opsSchema.frameGiven(input) ? page.pageWhere(w, s) : cdpPage.frameUrl(w, at.h, at.p, root == null ? surface : root.frame)
-  return { result: webResultText.raw(page.capExtract(prompts.browserExtractHeader(text, scope, where), `${page.frameListing(w, s)}\n${value}`, input.offset ?? 0.0)), outcome: "no-change" }
+  return { result: page.capExtract(prompts.browserExtractHeader(text, scope, where), `${page.frameListing(w, s)}\n${value}`, input.offset ?? 0.0), outcome: "no-change" }
 }
 
 function consoleOp(w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, shell {
@@ -82,7 +82,7 @@ function consoleOp(w: sessionShapes.World, s: int, run: browserOps.OpRun): brows
   return { result: webResultText.join(lines, "\n"), outcome: "no-change" }
 }
 
-function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: resultText.Pair, active: string[]): browserOps.OpDone uses files, network, shell, clock, random, secrets {
+function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: resultText.Pair, active: resultText.Pair[]): browserOps.OpDone uses files, network, shell, clock, random, secrets {
   const pendingUrl = opsSettle.pending(w, s, false)
   const wired = opsSettle.wiringOf(w, s)
   let target: string | null = null
@@ -97,7 +97,7 @@ function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: re
   if (active.length > 0) {
     lines.push(browserActionResultWords.EMULATION_HEAD)
     for (const line of active) {
-      lines.push(webResultText.raw(`  ${line}`))
+      lines.push({ today: `  ${line.today}`, text: `  ${line.text}` })
     }
   }
   const at = page.where(w, s)

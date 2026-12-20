@@ -194,10 +194,10 @@ function popupWords(mut w: sessionShapes.World, t: int, since: int): resultText.
     }
     if (carried != null) {
       for (const line of carried.failures) {
-        notes.push(browserActionText.tabNote(w.tabs[kept].tab, webResultText.raw(line)))
+        notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
       }
       for (const line of carried.notes) {
-        notes.push(browserActionText.tabNote(w.tabs[kept].tab, webResultText.raw(line)))
+        notes.push(browserActionText.tabNote(w.tabs[kept].tab, line))
       }
     }
   }

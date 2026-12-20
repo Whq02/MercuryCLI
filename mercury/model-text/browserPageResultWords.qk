@@ -1,0 +1,101 @@
+const APPROVAL_RULE_LINE: resultText.Pair = { today: "approvals: an origin you approve is driven for the session (every page on it); pages it links or redirects to are read without asking and the first act on one asks; a new origin opened by address asks by name", text: "approvals: Approval covers actions on all pages of the origin for this session. No approval for reads after links or redirects. The first action there needs approval. A new origin opened by address asks by name." }
+
+const ATTACHED_RULE_LINE: resultText.Pair = { today: "approvals: this is the user's own browser — an origin you approve is read and driven for the session; every other origin asks before its first read and its first act", text: "approvals: This is the user's browser. Approval covers reads and actions on an origin for this session. Other origins ask before the first read and first action." }
+
+const INSTALLED_NOT_DRIVEN: resultText.Pair = { today: "not launched: it is your app; the tool drives Chrome for Testing", text: "No launch of your app. The tool uses Chrome for Testing." }
+
+const DRIVER_LINE: resultText.Pair = { today: "driver: built in (DevTools protocol over loopback)", text: "driver: built in (DevTools protocol over loopback)" }
+
+const SESSION_NONE: resultText.Pair = { today: "session: none", text: "session: none" }
+
+const MORE_TABS: resultText.Pair = { today: "  … {left} more — continue with offset: {next}", text: "  … {left} more. Continue with offset: {next}" }
+
+const SANDBOX_DOWNGRADED: resultText.Pair = { today: "  sandbox: DISABLED (running as uid 0 — container mode; --no-sandbox appended)", text: "  sandbox: DISABLED (uid 0, container mode, --no-sandbox added)" }
+
+const APPROVED_ORIGINS: resultText.Pair = { today: "approved origins (this session): {grants}", text: "Approved origins for this session: {grants}" }
+
+const EXTRACT_WHOLE: resultText.Pair = { today: "{header} — {length} chars\n{body}", text: "{header} — {length} chars\n{body}" }
+
+const DETAIL_CREDENTIALS: resultText.Pair = { today: "; the site asks for basic credentials (op:\"viewport\" with emulation.credentials sets them)", text: ". The site requests basic credentials. Set them with op:\"viewport\" and emulation.credentials." }
+
+const DETAIL_DOWN: resultText.Pair = { today: "; the server is down or refusing connections", text: ". Server down or connections refused." }
+
+const PIN_MISSING: resultText.Pair = { today: "MERCURY_BROWSER_PATH is set to {pin}, which does not exist", text: "MERCURY_BROWSER_PATH points to {pin}, which does not exist." }
+
+const PIN_REMEDY: resultText.Pair = { today: "fix or unset MERCURY_BROWSER_PATH", text: "Correct or unset MERCURY_BROWSER_PATH." }
+
+const NO_MANAGED: resultText.Pair = { today: "no managed browser — your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent", text: "No managed browser. Mercury never starts your installed apps. With your approval, /browser install downloads Chrome for Testing once." }
+
+const REMEDY_PROVISION: resultText.Pair = { today: "op:\"provision\" — a consented download of a Chrome-for-Testing build into the managed cache (the ask names the build and disk cost; /browser install is the same road by hand)", text: "op:\"provision\" requests approval to download Chrome for Testing to the managed cache. The request shows the version and disk space. Use /browser install for the same manual operation." }
+
+const REMEDY_INSTALL: resultText.Pair = { today: "/browser install — the operator's one-time consent step; a headless request cannot approve the download", text: "/browser install needs operator approval once. A headless request cannot approve the download." }
+
+const AT_CAPACITY: resultText.Pair = { today: "{live} of {cap} child browser sessions are live in this parent session ({lanes}); the lead has a separate slot. Close a finished session with op:\"close\", wait for its 5-minute idle lease to expire, or raise MERCURY_BROWSER_MAX_SESSIONS.", text: "This parent session has {live} of {cap} child browser sessions active ({lanes}). The lead has a separate slot. Close a finished session with op:\"close\", wait for 5 idle minutes, or increase MERCURY_BROWSER_MAX_SESSIONS." }
+
+const TORN_DOWN: resultText.Pair = { today: "the owner was torn down while its browser launch was in flight — the child was closed, nothing is open", text: "The owner ended during browser launch. Mercury closed the child browser. Nothing open." }
+
+const RELOAD_FOR_VIEWPORT: resultText.Pair = { today: "the size is set, and the reload the browser needs for mobile and touch failed: {message} — op:\"reload\" tries it again", text: "Size set. The required reload for mobile and touch failed: {message}. Retry with op:\"reload\"." }
+
+const GRANT_FAILED_LINE: resultText.Pair = { today: "geolocation: location permission could not be granted to {origin} ({message}) — emulated location may not apply on that origin", text: "geolocation: Cannot grant location access to {origin} ({message}). The emulated location possibly has no effect on that origin." }
+
+const NOT_PUT_BACK: resultText.Pair = { today: "{aspect}: the earlier value could not be put back either ({message}) — the next emulation call applies it again", text: "{aspect}: The earlier value also failed to return ({message}). The next emulation call applies it again." }
+
+const REMEMBERED_CREDENTIALS: resultText.Pair = { today: "credentials: {origin} — answered by the browser's memory until it closes", text: "credentials: The browser keeps its reply for {origin} until it closes." }
+
+const FORM_POST_HELD: resultText.Pair = { today: "its size, mobile and touch did not come: this tab holds the answer to a form post, and applying them reloads the page, which would send the form again — op:\"viewport\" on this tab applies them when that is safe", text: "Size, mobile and touch not applied. This tab shows a form response. A reload to apply these settings sends the form again. When you can send the form again, use op:\"viewport\" on this tab to apply them." }
+
+const SECRET_NOT_REGISTERED: resultText.Pair = { today: "secret {ref} is not registered — set {variable}, or add \"{ref}\" to {file} (owner-only file mode)", text: "No registered secret {ref}. Set {variable} or add \"{ref}\" to {file} (owner-only file mode)." }
+
+const SECRETS_UNREADABLE: resultText.Pair = { today: "{file} could not be read ({detail}) — check its permissions and try again; the secret was not read", text: "Cannot read {file} ({detail}). No secret read. Verify file permissions. Retry." }
+
+const SECRETS_NOT_JSON: resultText.Pair = { today: "{file} is not valid JSON — expected a flat {\"NAME\": \"value\"} object", text: "Invalid JSON in {file}. Use a flat {\"NAME\": \"value\"} object." }
+
+const SECRET_UNREADABLE_STORE: resultText.Pair = { today: "secret {ref} could not be read from the keychain ({detail}) — check keychain access and try again", text: "Cannot read secret {ref} from the keychain ({detail}). Verify keychain access. Retry." }
+
+const SECRET_STORE_NOT_JSON: resultText.Pair = { today: "secret {ref} in the keychain is not valid JSON ({detail}) — save it again and try again", text: "Invalid JSON for secret {ref} in the keychain ({detail}). Save it again. Retry." }
+
+const RESOLUTION: resultText.Pair = { today: "resolution: {source} — {label}{version}\n  executable: {executable}", text: "resolution: {source} — {label}{version}\n  executable: {executable}" }
+
+const ATTACHED_LINE: resultText.Pair = { today: "attached: {endpoint}{product} — the user's own browser; op:\"close\" detaches and leaves it open", text: "attached: {endpoint}{product}. This is the user browser. op:\"close\" ends the connection and leaves the browser open." }
+
+const LAYER_NOTE: resultText.Pair = { today: "\n  note: a layer covers most of the viewport: {element}{words}", text: "\n  note: A layer covers most of the viewport: {element}{words}" }
+
+const GEOLOCATION_LINE: resultText.Pair = { today: "geolocation: {latitude}, {longitude}{accuracy}; the browser's own location permission is granted to {grants}", text: "geolocation: {latitude}, {longitude}{accuracy}. Browser location permission: {grants}." }
+
+const CREDENTIALS_LINE: resultText.Pair = { today: "credentials: {username} answers {origin} only ({secret}); once answered, the browser answers {origin} in every tab until it closes", text: "credentials: {username} answers only {origin} ({secret}). After the first reply, the browser answers {origin} in all tabs until it closes." }
+
+const NOT_APPLIED: resultText.Pair = { today: "{aspect} NOT applied ({fields}): {message} — the earlier value stays", text: "{aspect} NOT applied ({fields}): {message}. The earlier value stays." }
+
+const NO_DEVICE: resultText.Pair = { today: "no device named {name} in {tables}{near} — op:\"devices\" lists the {count} names", text: "No device {name} in {tables}{near}. Use op:\"devices\" to list all {count} names." }
+
+const INSTALLED: resultText.Pair = { today: "installed: {found} — {rule}", text: "installed: {found}. {rule}" }
+
+const NONE_INSTALLED: resultText.Pair = { today: "installed: none found at the standard locations", text: "installed: None at usual locations." }
+
+const CACHE: resultText.Pair = { today: "managed cache: {entries} — remove one with /browser remove {first}", text: "managed cache: {entries}. Remove one with /browser remove {first}." }
+
+const NO_CACHE: resultText.Pair = { today: "managed cache: empty — /browser install is the explicit consented download path", text: "managed cache: Empty. Use /browser install to approve the download." }
+
+const OTHER: resultText.Pair = { today: "other live sessions: {count} ({lanes}); {cap}idle lease: 5 minutes; grants never cross owners", text: "Other live sessions: {count} ({lanes}). {cap}Idle lease: 5 minutes. Each owner has separate grants." }
+
+const CAP: resultText.Pair = { today: "cap: {n} children per parent session, plus the lead slot; ", text: "Limit: {n} children per parent session plus the lead slot. " }
+
+const WINDOW: resultText.Pair = { today: "{header} — chars {start}-{end} of {length}{more}\n{window}", text: "{header} — chars {start}-{end} of {length}{more}\n{window}" }
+
+const CONTINUE: resultText.Pair = { today: ", TRUNCATED to {cap} (continue with offset: {end}, or narrow with selector)", text: ", TRUNCATED to {cap}. Continue with offset: {end} or narrow with selector." }
+
+const NO_BODY: resultText.Pair = { today: "; the server answered {status} with no page body", text: ". Server response: {status}, no page body." }
+
+const FAILED_NAVIGATION: resultText.Pair = { today: "{op} failed: {failure} — the browser shows its own error page ({url}), not the site{detail}", text: "{op} failed: {failure}. Browser error page ({url}), not the site{detail}" }
+
+const NOT_LOADED: resultText.Pair = { today: "{wanted} did not load", text: "{wanted} did not load" }
+
+const CHALLENGES_OFF: resultText.Pair = { today: "this tab no longer answers new challenges; what the browser already answered for {origin} stays answered in every tab until it closes", text: "This tab no longer answers new challenges. The browser keeps previous answers for {origin} in every tab until it closes." }
+
+const CHALLENGES_NEW: resultText.Pair = { today: "this tab answers new challenges with the new credentials; what the browser already answered for {origin} stays answered in every tab until it closes", text: "This tab uses the new credentials for new challenges. The browser keeps previous answers for {origin} in every tab until it closes." }
+
+const SECRETS_EXPOSED: resultText.Pair = { today: "{file} is readable beyond its owner (mode {mode}) — chmod 600 it; the secret was not read", text: "Other users can read {file} (mode {mode}). No secret read. Use chmod 600 on the file." }
+
+const UNAVAILABLE: resultText.Pair = { today: "resolution: UNAVAILABLE — {reason}", text: "resolution: UNAVAILABLE — {reason}" }
+
+const REMEDY: resultText.Pair = { today: "  remedy: {step}", text: "  remedy: {step}" }

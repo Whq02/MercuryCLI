@@ -94,7 +94,7 @@ function clickOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): bro
     }
     if (refusal.words.today != "" && !(force && refusal.covered)) {
       const stood = gate == null || gate.clear ? webResultText.raw("") : gate.stood
-      return { result: browserActionText.clickRefused(selector, refusal.words, stood, refusal.covered ? page.coveringLayerNote(w, s) : ""), outcome: "failed" }
+      return { result: browserActionText.clickRefused(selector, refusal.words, stood, refusal.covered ? page.coveringLayerNote(w, s) : webResultText.raw("")), outcome: "failed" }
     }
     if (force && refusal.words.today != "") {
       opsTargets.onFound(w, s, handle, FORCE_CLICK, [])
@@ -106,7 +106,7 @@ function clickOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): bro
       }
       const atPress = human.humanClickPoint(w, s, pt.x, pt.y, recheck)
       if (atPress.words.today != "") {
-        return { result: browserActionText.clickRefusedAtPress(selector, atPress.words, atPress.covered ? page.coveringLayerNote(w, s) : ""), outcome: "failed" }
+        return { result: browserActionText.clickRefusedAtPress(selector, atPress.words, atPress.covered ? page.coveringLayerNote(w, s) : webResultText.raw("")), outcome: "failed" }
       }
     }
     opsTargets.rememberClick(w, s, handle)

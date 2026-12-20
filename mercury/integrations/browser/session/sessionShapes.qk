@@ -174,7 +174,7 @@ const BROWSER_PROTOCOL_TIMEOUT_MS = 90000
 const NAVIGATION_CAP_MS = 90000
 const BROWSER_IDLE_MS = 300000
 
-type Ensured = { tab: int, state: string, note: string }
+type Ensured = { tab: int, state: string, note: string, modelNote?: string }
 
 type EnsureBrowserSessionOptions = { origin: string | null, headless: bool | null, tab: string, births: bool, downloads: DownloadHome | null }
 

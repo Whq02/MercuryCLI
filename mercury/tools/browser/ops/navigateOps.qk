@@ -58,7 +58,8 @@ function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.O
     const home: sessionShapes.DownloadHome = { home: filesystem.joinWithSep(scratch, "browser-downloads"), staging: filesystem.joinWithSep(scratch, "browser-uploads"), agent: agent ?? "" }
     const ensured = sessionLaunch.ensureBrowserSession(w, { origin: target, headless: null, tab: run.tab, births: true, downloads: home })
     if (ensured.tab < 0) {
-      return { result: ensured.state == "unavailable" ? browserActionText.unavailableOpen(ensured.note) : browserActionText.sessionRefused(ensured.note), outcome: "failed" }
+      const message: resultText.Pair = { today: ensured.note, text: ensured.modelNote ?? ensured.note }
+      return { result: ensured.state == "unavailable" ? browserActionText.unavailableOpen(message) : browserActionText.sessionRefused(message), outcome: "failed" }
     }
     s = ensured.tab
   }
@@ -170,7 +171,7 @@ function carriedEmulation(mut w: sessionShapes.World, s: int, run: browserOps.Op
       const now = page.where(w, s)
       environment = browserActionText.emulationCarried(browserEmulation.emulationSummary(w, now.h, now.p))
       for (const line of carried.failures) {
-        environment = webResultText.join([environment, browserActionText.note(webResultText.raw(line))], "")
+        environment = webResultText.join([environment, browserActionText.note(line)], "")
       }
     }
   } else {

@@ -66,12 +66,12 @@ function errorPageAt(errorText: string, url: string): resultText.Pair {
   return resultText.format(browserActionResultWords.ERROR_PAGE_AT, [["errorText", errorText], ["url", url]])
 }
 
-function unavailableOpen(note: string): resultText.Pair {
-  return resultText.format(browserActionResultWords.UNAVAILABLE_OPEN, [["note", note]])
+function unavailableOpen(note: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.UNAVAILABLE_OPEN, [["note", note]])
 }
 
-function sessionRefused(note: string): resultText.Pair {
-  return resultText.format(browserActionResultWords.SESSION_REFUSED, [["note", note]])
+function sessionRefused(note: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.SESSION_REFUSED, [["note", note]])
 }
 
 function openBlank(tab: string, source: string, label: string, lease: resultText.Pair): resultText.Pair {
@@ -94,8 +94,8 @@ function openStillNavigating(url: string, navigating: resultText.Pair): resultTe
   return webResultText.compose(browserActionResultWords.OPEN_STILL_NAVIGATING, [["url", webResultText.raw(url)], ["navigating", navigating]])
 }
 
-function opened(url: string, statusBit: string, title: string, source: string, label: string, crossed: resultText.Pair, census: resultText.Pair, layer: string, lease: resultText.Pair, recovered: resultText.Pair): resultText.Pair {
-  return webResultText.compose(browserActionResultWords.OPENED, [["url", webResultText.raw(url)], ["statusBit", webResultText.raw(statusBit)], ["title", webResultText.raw(title)], ["source", webResultText.raw(source)], ["label", webResultText.raw(label)], ["crossed", crossed], ["census", census], ["layer", webResultText.raw(layer)], ["lease", lease], ["recovered", recovered]])
+function opened(url: string, statusBit: string, title: string, source: string, label: string, crossed: resultText.Pair, census: resultText.Pair, layer: resultText.Pair, lease: resultText.Pair, recovered: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.OPENED, [["url", webResultText.raw(url)], ["statusBit", webResultText.raw(statusBit)], ["title", webResultText.raw(title)], ["source", webResultText.raw(source)], ["label", webResultText.raw(label)], ["crossed", crossed], ["census", census], ["layer", layer], ["lease", lease], ["recovered", recovered]])
 }
 
 function childFrameHolds(index: int, url: string): resultText.Pair {
@@ -214,8 +214,8 @@ function moved(op: string, judged: string, live: string): resultText.Pair {
   return resultText.format(browserActionResultWords.MOVED, [["op", op], ["judged", judged], ["live", live]])
 }
 
-function neverVisible(selector: string, deadline: int, hidden: string, layer: string): resultText.Pair {
-  return resultText.format(browserActionResultWords.NEVER_VISIBLE, [["selector", selector], ["deadline", `${deadline}`], ["hidden", hidden], ["layer", layer]])
+function neverVisible(selector: string, deadline: int, hidden: string, layer: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.NEVER_VISIBLE, [["selector", webResultText.raw(selector)], ["deadline", webResultText.raw(`${deadline}`)], ["hidden", webResultText.raw(hidden)], ["layer", layer]])
 }
 
 function framedTarget(selector: string, frameUrl: string): resultText.Pair {
@@ -230,8 +230,8 @@ function inShadow(host: string, selector: string): resultText.Pair {
   return resultText.format(browserActionResultWords.IN_SHADOW, [["host", host], ["selector", selector]])
 }
 
-function noElement(selector: string, deadline: int, absentNote: string, where: resultText.Pair, layer: string): resultText.Pair {
-  return webResultText.compose(browserActionResultWords.NO_ELEMENT, [["selector", webResultText.raw(selector)], ["deadline", webResultText.raw(`${deadline}`)], ["absentNote", webResultText.raw(absentNote)], ["where", where], ["layer", webResultText.raw(layer)]])
+function noElement(selector: string, deadline: int, absentNote: string, where: resultText.Pair, layer: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.NO_ELEMENT, [["selector", webResultText.raw(selector)], ["deadline", webResultText.raw(`${deadline}`)], ["absentNote", webResultText.raw(absentNote)], ["where", where], ["layer", layer]])
 }
 
 function noElementPlain(selector: string, deadline: int): resultText.Pair {
@@ -294,12 +294,12 @@ function navigatedWhileWaiting(first: string): resultText.Pair {
   return resultText.format(browserActionResultWords.NAVIGATED_WHILE_WAITING, [["first", first]])
 }
 
-function clickRefused(selector: string, refusal: resultText.Pair, stood: resultText.Pair, layer: string): resultText.Pair {
-  return webResultText.compose(browserActionResultWords.CLICK_REFUSED, [["selector", webResultText.raw(selector)], ["refusal", refusal], ["stood", stood], ["layer", webResultText.raw(layer)]])
+function clickRefused(selector: string, refusal: resultText.Pair, stood: resultText.Pair, layer: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.CLICK_REFUSED, [["selector", webResultText.raw(selector)], ["refusal", refusal], ["stood", stood], ["layer", layer]])
 }
 
-function clickRefusedAtPress(selector: string, refusal: resultText.Pair, layer: string): resultText.Pair {
-  return webResultText.compose(browserActionResultWords.CLICK_REFUSED_AT_PRESS, [["selector", webResultText.raw(selector)], ["refusal", refusal], ["layer", webResultText.raw(layer)]])
+function clickRefusedAtPress(selector: string, refusal: resultText.Pair, layer: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.CLICK_REFUSED_AT_PRESS, [["selector", webResultText.raw(selector)], ["refusal", refusal], ["layer", layer]])
 }
 
 function clickOutside(x: float, y: float, width: int, height: int): resultText.Pair {
@@ -354,8 +354,8 @@ function secretNotCredential(desc: string): resultText.Pair {
   return resultText.format(browserActionResultWords.SECRET_NOT_CREDENTIAL, [["desc", desc]])
 }
 
-function typeRefused(note: string): resultText.Pair {
-  return resultText.format(browserActionResultWords.TYPE_REFUSED, [["note", note]])
+function typeRefused(note: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.TYPE_REFUSED, [["note", note]])
 }
 
 function fillMoved(desc: string): resultText.Pair {
@@ -410,8 +410,8 @@ function viewportRefused(words: resultText.Pair): resultText.Pair {
   return webResultText.compose(browserActionResultWords.VIEWPORT_REFUSED, [["words", words]])
 }
 
-function viewportRefusedNothing(words: string): resultText.Pair {
-  return resultText.format(browserActionResultWords.VIEWPORT_REFUSED_NOTHING, [["words", words]])
+function viewportRefusedNothing(words: resultText.Pair): resultText.Pair {
+  return webResultText.compose(browserActionResultWords.VIEWPORT_REFUSED_NOTHING, [["words", words]])
 }
 
 function credentialsNeedWeb(origin: string): resultText.Pair {

@@ -328,15 +328,12 @@ function itSaid(words: string): string { return ` It said: ${words}${words.endsW
 
 const BROWSER_EMULATION_FIELD_WORDS = "device (a name from devices), userAgent, mobile, touch, landscape, timezone, locale, cpuSlowdown, network (slow3g, fast3g, slow4g, fast4g or {download, upload, latency} in bytes/s and ms), offline, geolocation {latitude, longitude, accuracy}, colorScheme (dark, light, no-preference), reducedMotion, headers (every request, including other origins), credentials {username, password or secret (a registered name)}, reset"
 
-const BROWSER_APPROVAL_RULE_LINE = "approvals: an origin you approve is driven for the session (every page on it); pages it links or redirects to are read without asking and the first act on one asks; a new origin opened by address asks by name"
 
 const BROWSER_ATTACH_SEES = "Mercury will see the titles and addresses of that browser's open tabs"
 
 const BROWSER_ATTACH_SCOPE_WORDS = "It is your own browser, signed in as you. Each site asks again before Mercury first reads it or acts on it, and close detaches without closing the browser or your tabs."
 
-const BROWSER_ATTACHED_RULE_LINE = "approvals: this is the user's own browser \u{2014} an origin you approve is read and driven for the session; every other origin asks before its first read and its first act"
 
-const BROWSER_INSTALLED_NOT_DRIVEN = "not launched: it is your app; the tool drives Chrome for Testing"
 
 const BROWSER_EXITED = "is gone (its browser process exited)"
 const BROWSER_IDLE_ENDED = "was closed after 5 minutes idle"
@@ -383,37 +380,26 @@ function browserNotYet(what: string): string { return `not built here yet: ${wha
 
 
 
-const BROWSER_DRIVER_LINE = "driver: built in (DevTools protocol over loopback)"
 
-function browserResolution(source: string, label: string, version: string, executable: string): string { return `resolution: ${source} \u{2014} ${label}${version == "" ? "" : ` (${version})`}\n  executable: ${executable}` }
 
-function browserUnavailable(note: string, remedies: string[]): string { let lines: string[] = [`resolution: UNAVAILABLE \u{2014} ${note}`]; for (const r of remedies) { lines.push(`  remedy: ${r}`) }; return lines.join("\n") }
 
-function browserInstalled(found: string[], notDriven: string): string { return found.length > 0 ? `installed: ${found.join(" \u{b7} ")} \u{2014} ${notDriven}` : "installed: none found at the standard locations" }
 
 function browserManagedEntry(buildId: string, megabytes: string): string { return `Chrome for Testing ${buildId} (${megabytes} MB)` }
 
-function browserManagedCache(entries: string[], first: string): string { return entries.length > 0 ? `managed cache: ${entries.join(" \u{b7} ")} \u{2014} remove one with /browser remove ${first}` : "managed cache: empty \u{2014} /browser install is the explicit consented download path" }
 
-function browserAttachedLine(endpoint: string, product: string): string { return `attached: ${endpoint}${product == "" ? "" : ` (${product})`} \u{2014} the user's own browser; op:"close" detaches and leaves it open` }
 
 function browserViewportFact(width: int, height: int): string { return width < 0 ? "viewport undefinedxundefined" : `viewport ${width}x${height}` }
 
 function browserSessionOpen(url: string, width: int, height: int, crashed: bool): string { const size = width < 0 ? "undefinedxundefined" : `${width}x${height}`; return `session: OPEN at ${url} (viewport ${size}${crashed ? "; crashed" : ""})` }
 
-const BROWSER_SESSION_NONE = "session: none"
 
 function browserSessionTabs(count: int, from: int): string { return `session: OPEN \u{2014} ${count} tab${count == 1 ? "" : "s"}${from > 0 ? `, from ${from}` : ""}` }
 
-function browserMoreTabs(left: int, next: int): string { return `  \u{2026} ${left} more \u{2014} continue with offset: ${next}` }
 
 function browserTabLine(tab: string, where: string, title: string, serial: int, viewport: string, device: string, persist: bool, crashed: bool): string { let facts: string[] = [`page ${serial}`]; if (viewport != "") { facts.push(viewport) }; if (device != "") { facts.push(`device ${device}`) }; facts.push(persist ? "persist" : "idle lease"); if (crashed) { facts.push("crashed") }; return `${tab}: ${where}${title == "" ? "" : ` \u{2014} ${title}`} (${facts.join("; ")})` }
 
-const BROWSER_SANDBOX_DOWNGRADED = "  sandbox: DISABLED (running as uid 0 \u{2014} container mode; --no-sandbox appended)"
 
-function browserApprovedOrigins(grants: string[]): string { return `approved origins (this session): ${grants.join(" \u{b7} ")}` }
 
-function browserOtherSessions(lanes: string[], cap: int | null): string { return `other live sessions: ${lanes.length} (${lanes.join(", ")}); ${cap == null ? "" : `cap: ${cap} children per parent session, plus the lead slot; `}idle lease: 5 minutes; grants never cross owners` }
 
 const BROWSER_EMPTY_TREE = "(empty accessibility tree)"
 
@@ -421,9 +407,7 @@ function browserAriaToken(name: string, role: string): string { return `  \u{219
 
 const BROWSER_FRAME_BELOW = "  (frame content below: use frame with its index or URL substring to target it)"
 
-function browserExtractWhole(header: string, length: int, body: string): string { return `${header} \u{2014} ${length} chars\n${body}` }
 
-function browserExtractWindow(header: string, start: int, end: int, length: int, cap: int, window: string): string { return `${header} \u{2014} chars ${start}-${end} of ${length}${end < length ? `, TRUNCATED to ${cap} (continue with offset: ${end}, or narrow with selector)` : ""}\n${window}` }
 
 function browserExtractHeader(text: bool, scope: string, where: string): string { return `extract ${text ? "text" : "tree"} (${scope}) at ${where}` }
 
@@ -432,17 +416,12 @@ function browserExtractHeader(text: bool, scope: string, where: string): string 
 
 function browserFrames(parts: string[]): string { return `\nFrames: ${parts.join("; ")}` }
 
-function browserLayerNote(element: string, words: string): string { return `\n  note: a layer covers most of the viewport: ${element}${words == "" ? "" : ` ${words}`}` }
 
 
 
-const BROWSER_DETAIL_CREDENTIALS = "; the site asks for basic credentials (op:\"viewport\" with emulation.credentials sets them)"
 
-function browserDetailStatus(status: int): string { return `; the server answered ${status >= 400 ? `HTTP ${status}` : "an HTTP error status"} with no page body` }
 
-const BROWSER_DETAIL_DOWN = "; the server is down or refusing connections"
 
-function browserFailedNavigation(op: string, failure: string, wanted: string, url: string, detail: string): string { return `${op} failed: ${failure != "" ? failure : `${wanted} did not load`} \u{2014} the browser shows its own error page (${url}), not the site${detail}` }
 
 
 const BROWSER_WINDOW_SIZE = "viewport: the browser window's own size"
@@ -633,22 +612,15 @@ function browserAttachedActAsk(act: string, acting: bool): string { return `${ac
 
 function browserCrossedAsk(act: string, unloaded: bool): string { return `${act} \u{2014} ${unloaded ? "its address did not load" : "reached by navigation"}, not yet approved this session` }
 
-function browserPinMissing(pin: string): string { return `MERCURY_BROWSER_PATH is set to ${pin}, which does not exist` }
 
-const BROWSER_PIN_REMEDY = "fix or unset MERCURY_BROWSER_PATH"
 const BROWSER_PIN_LABEL = "operator pin"
 
 function browserManagedLabel(buildId: string): string { return `Chrome for Testing ${buildId}` }
 
-const BROWSER_NO_MANAGED = "no managed browser \u{2014} your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent"
 
-const BROWSER_REMEDY_PROVISION = "op:\"provision\" \u{2014} a consented download of a Chrome-for-Testing build into the managed cache (the ask names the build and disk cost; /browser install is the same road by hand)"
 
-const BROWSER_REMEDY_INSTALL = "/browser install \u{2014} the operator's one-time consent step; a headless request cannot approve the download"
 
-function browserAtCapacity(live: int, cap: int, lanes: string): string { return `${live} of ${cap} child browser sessions are live in this parent session (${lanes}); the lead has a separate slot. Close a finished session with op:"close", wait for its 5-minute idle lease to expire, or raise MERCURY_BROWSER_MAX_SESSIONS.` }
 
-const BROWSER_TORN_DOWN = "the owner was torn down while its browser launch was in flight \u{2014} the child was closed, nothing is open"
 
 function browserMetadataRefused(host: string): string { return `Cloud metadata destination ${host} is refused in every permission mode.` }
 
@@ -666,9 +638,7 @@ function browserOperatorRuns(root: bool, aptGet: string): string { return `the o
 
 const BROWSER_NO_PACKAGE_LIST = "\n  apt holds no package list on this machine, so the same call names the packages to install only after "
 
-function browserLacksUnzip(beside: string, line: string): string { return `this machine lacks unzip, which unpacks the browser's archive${beside}${line}` }
 
-function browserUnzipLibraries(libraries: int): string { return libraries == 0 ? "" : `, and ${libraries} ${libraries == 1 ? "package" : "packages"} of libraries the browser loads` }
 
 function browserAndMore(count: int): string { return ` and ${count} more` }
 
@@ -735,7 +705,6 @@ function browserFieldShape(name: string): string { switch (name) { case "device"
 
 function browserAspect(aspect: string): string { return aspect == "identity" ? "user agent" : aspect }
 
-function browserReloadForViewport(message: string): string { return `the size is set, and the reload the browser needs for mobile and touch failed: ${message} \u{2014} op:"reload" tries it again` }
 
 function browserThrottle(preset: string, download: string, upload: string, latency: string): string { return `${preset == "" ? "" : `${preset}: `}${download} B/s down, ${upload} B/s up, ${latency} ms latency` }
 
@@ -759,15 +728,12 @@ function browserCpuLine(rate: string): string { return `cpu: ${rate}x slowdown` 
 
 function browserNetworkLine(words: string): string { return `network: ${words}` }
 
-function browserGeolocationLine(latitude: string, longitude: string, accuracy: string, grants: string[]): string { return `geolocation: ${latitude}, ${longitude}${accuracy == "" ? "" : ` (\u{b1}${accuracy} m)`}; the browser's own location permission is granted to ${grants.length > 0 ? grants.join(", ") : "no web origin yet"}` }
 
-function browserGrantFailedLine(origin: string, message: string): string { return `geolocation: location permission could not be granted to ${origin} (${message}) \u{2014} emulated location may not apply on that origin` }
 
 function browserMediaLine(features: string): string { return `media: ${features}` }
 
 function browserHeadersLine(names: string[]): string { return `headers: ${names.length == 0 ? "none" : names.join(", ")}` }
 
-function browserCredentialsLine(username: string, origin: string, secret: string): string { return `credentials: ${username} answers ${origin} only (${secret == "" ? "password withheld" : `secret ${secret}`}); once answered, the browser answers ${origin} in every tab until it closes` }
 
 const BROWSER_CREDENTIALS_CLEARED = "credentials cleared"
 const BROWSER_HEADERS_CLEARED = "headers cleared"
@@ -776,15 +742,10 @@ function browserCredentialsOf(username: string): string { return `credentials of
 
 function browserHeadersOf(names: string[]): string { return `headers ${names.join(",")}` }
 
-function browserNotPutBack(aspect: string, message: string): string { return `${aspect}: the earlier value could not be put back either (${message}) \u{2014} the next emulation call applies it again` }
 
-function browserNotApplied(aspect: string, fields: string[], message: string): string { return `${aspect} NOT applied (${fields.length == 0 ? "unchanged fields" : fields.join(", ")}): ${message} \u{2014} the earlier value stays` }
 
-function browserChallengesChanged(cleared: bool, origin: string): string { return `${cleared ? "this tab no longer answers new challenges" : "this tab answers new challenges with the new credentials"}; what the browser already answered for ${origin} stays answered in every tab until it closes` }
 
-function browserNoDevice(name: string, tables: string, near: string[], count: int): string { return `no device named ${name} in ${tables}${near.length > 0 ? ` (near: ${near.join(", ")})` : ""} \u{2014} op:"devices" lists the ${count} names` }
 
-function browserRememberedCredentials(origin: string): string { return `credentials: ${origin} \u{2014} answered by the browser's memory until it closes` }
 
 function browserSummaryDevice(device: string): string { return `device ${device}` }
 
@@ -799,7 +760,6 @@ function browserSummaryGeolocation(latitude: string, longitude: string): string 
 
 function browserSummaryCredentials(origin: string): string { return `credentials for ${origin}` }
 
-const BROWSER_FORM_POST_HELD = "its size, mobile and touch did not come: this tab holds the answer to a form post, and applying them reloads the page, which would send the form again \u{2014} op:\"viewport\" on this tab applies them when that is safe"
 
 const BROWSER_WINDOW_OWN_SIZE = "the browser window's own size"
 
@@ -2149,10 +2109,6 @@ function resumeDirectWords(text: string): string { return `${text.length > 400 ?
 function crewmateCwdAsk(dir: string): string { return `Allow the crewmate to start in ${dir}, outside this session's starting folder?` }
 
 function crewmateCwdReason(dir: string): string { return `The crewmate would start in ${dir}` }
-function browserSecretNotRegistered(ref: string, variable: string, file: string): string { return `secret ${ref} is not registered \u{2014} set ${variable}, or add "${ref}" to ${file} (owner-only file mode)` }
-function browserSecretsExposed(file: string, mode: int): string { let octal = ""; let rest = mode; while (rest > 0) { octal = `${rest % 8}${octal}`; rest = rest / 8 }; return `${file} is readable beyond its owner (mode ${octal == "" ? "0" : octal}) \u{2014} chmod 600 it; the secret was not read` }
-function browserSecretsUnreadable(file: string, detail: string): string { return `${file} could not be read (${detail}) \u{2014} check its permissions and try again; the secret was not read` }
-function browserSecretsNotJson(file: string): string { return `${file} is not valid JSON \u{2014} expected a flat {"NAME": "value"} object` }
 function browserUploadCopyFailed(path: string, failed: string): string { return `EACCES: permission denied, open '${failed == "" ? path : failed}'` }
 function browserUploadNoStaging(root: string): string { return `ENOENT: no such file or directory, mkdtemp '${root}/u-XXXXXX'` }
 const BROWSER_NO_FILE = "no file"
@@ -2334,8 +2290,6 @@ function killedToolLine(toolName: string): string { return `Permission to use ${
 function killedToolReason(toolName: string): string { return `Capability '${toolName}' has been switched off for this agent by the operator.` }
 function uncheckedToolLine(toolName: string, error: string): string { return `The permission check for ${toolName} could not run, so this call could not be checked: ${error}` }
 function flowAskSentence(subject: string, why: string): string { return `Flow asks before ${subject}: ${why}.` }
-function browserSecretUnreadableStore(ref: string, detail: string): string { return `secret ${ref} could not be read from the keychain (${detail}) \u{2014} check keychain access and try again` }
-function browserSecretStoreNotJson(ref: string, detail: string): string { return `secret ${ref} in the keychain is not valid JSON (${detail}) \u{2014} save it again and try again` }
 
 
 
@@ -2422,7 +2376,6 @@ function browserSocketTimedOut(port: int): string { return `connect ETIMEDOUT 12
 const BROWSER_SOCKET_HANG_UP = "socket hang up"
 const BROWSER_SOCKET_RESET = "read ECONNRESET"
 const BROWSER_SOCKET_BAD_ACCEPT = "Invalid Sec-WebSocket-Accept header"
-function browserCommandFailed(command: string): string { return `Command failed: ${command}` }
 function browserPermissionDenied(call: string, path: string): string { return `EACCES: permission denied, ${call} '${path}'` }
 const BROWSER_THE_SAME_CALL = "the same call"
 const BROWSER_PROXY_UPGRADE_TARGET = "The browser upgrade target is not an HTTP or WebSocket URL."
@@ -2578,7 +2531,7 @@ const BOARD_OWNER_PROMPT_FOR_MAIN = "Use the prompt line for main."
 const BOARD_OWNER_NAME_ONE = "Name one enrolled crewmate."
 
 const BOARD_OWNER_CHANNELS = "Use general, team or whisper."
-function browserInstalledDiscovery(label: string, path: string): string { return `${label} (${path}) \u{2014} ${BROWSER_INSTALLED_NOT_DRIVEN}` }
+function browserInstalledDiscovery(label: string, path: string, rule: string): string { return `${label} (${path}) \u{2014} ${rule}` }
 function browserReadyPin(path: string): string { return `operator pin ${path}` }
 function browserReadyManaged(buildId: string, cache: string): string { return `drives Chrome for Testing ${buildId} (managed cache ${cache})` }
 function browserReadyExecutable(path: string): string { return `executable: ${path}` }

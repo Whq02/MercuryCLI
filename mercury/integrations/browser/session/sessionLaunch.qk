@@ -4,8 +4,8 @@ type Closed = { outcome: string, closed: string[], open: string[] }
 
 const IGNORED_DEFAULTS = ["--enable-automation", "--disable-extensions", "--disable-default-apps", "--disable-component-extensions-with-background-pages"]
 
-function refused(state: string, note: string): sessionShapes.Ensured {
-  return { tab: -1, state, note }
+function refused(state: string, note: resultText.Pair): sessionShapes.Ensured {
+  return { tab: -1, state, note: note.today, modelNote: note.text }
 }
 
 function browserProfileDirForOrigin(w: sessionShapes.World, urlOrOrigin: string): string | null uses files, shell {
@@ -365,13 +365,13 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
         }
       }
       if (others.length >= cap) {
-        return refused("at-capacity", prompts.browserAtCapacity(others.length, cap, others.join(", ")))
+        return refused("at-capacity", browserPageText.atCapacity(others.length, cap, others.join(", ")))
       }
     }
     const found = browserResolver.resolveBrowser()
     const missing = found.unavailable
     if (missing != null) {
-      return refused("unavailable", `${missing.note} \u{2014} ${missing.remedies.join("; ")}`)
+      return refused("unavailable", webResultText.join([missing.report, webResultText.join(missing.steps, "; ")], " — "))
     }
     resolution = found.ok
   }
@@ -485,7 +485,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
     }
     if (w.disposed) {
       finishPlacing(w, -1, movingName)
-      return refused("torn-down", prompts.BROWSER_TORN_DOWN)
+      return refused("torn-down", browserPageResultWords.TORN_DOWN)
     }
     w.goneAt = 0
     if (w.holds[h].attached == null) {

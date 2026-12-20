@@ -89,7 +89,7 @@ type Where = { h: int, p: int, target: string }
 
 type LayerSeen = { tag: string, id: string, cls: string, words: string }
 
-type Face = { title: string, layer: string }
+type Face = { title: string, layer: resultText.Pair }
 
 function bodyText(tail: string): string {
   return `(shadowWords) => { const body = document.querySelector('body'); if (!body) throw new Error('failed to find element matching selector "body"'); return (${DEEP_TEXT_OF})(body, shadowWords)${tail}; }`
@@ -205,21 +205,21 @@ function tabLine(mut w: sessionShapes.World, t: int): string uses files, network
   return prompts.browserTabLine(w.tabs[t].tab, pageWhere(w, t), title, w.tabs[t].serial, viewport, device, w.tabs[t].persist, w.tabs[t].crashed)
 }
 
-function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): string uses files, network, shell, clock, random, secrets {
-  let lines: string[] = [prompts.BROWSER_DRIVER_LINE]
+function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): resultText.Pair uses files, network, shell, clock, random, secrets {
+  let lines: resultText.Pair[] = [browserPageResultWords.DRIVER_LINE]
   const resolution = browserResolver.resolveBrowser()
   const ok = resolution.ok
   const missing = resolution.unavailable
   if (ok != null) {
-    lines.push(prompts.browserResolution(ok.source, ok.label, browserResolver.browserVersionOf(ok.executablePath) ?? "", ok.executablePath))
+    lines.push(browserPageText.resolution(ok.source, ok.label, browserResolver.browserVersionOf(ok.executablePath) ?? "", ok.executablePath))
   } else if (missing != null) {
-    lines.push(prompts.browserUnavailable(missing.note, missing.remedies))
+    lines.push(browserPageText.unavailable(missing.report, missing.steps))
   }
   let installed: string[] = []
   for (const b of browserResolver.detectInstalledBrowsers()) {
     installed.push(`${b.label} (${b.executablePath})`)
   }
-  lines.push(prompts.browserInstalled(installed, prompts.BROWSER_INSTALLED_NOT_DRIVEN))
+  lines.push(browserPageText.installed(installed, browserPageResultWords.INSTALLED_NOT_DRIVEN))
   let managed: string[] = []
   let first = ""
   for (const m of browserResolver.listManagedBrowsers()) {
@@ -228,11 +228,11 @@ function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): strin
     }
     managed.push(prompts.browserManagedEntry(m.buildId, bytesMegabytes(m.sizeBytes)))
   }
-  lines.push(prompts.browserManagedCache(managed, first))
+  lines.push(browserPageText.managedCache(managed, first))
   sessionAttach.refreshAttachedTabs(w)
   const attached = owners.attachedBrowser(w)
   if (attached != null) {
-    lines.push(prompts.browserAttachedLine(attached.endpoint, attached.product))
+    lines.push(browserPageText.attachedLine(attached.endpoint, attached.product))
   }
   const tabs = owners.browserTabs(w)
   const live = attached == null && tabs.length == 1 && w.tabs[tabs[0]].tab == sessionShapes.MAIN_TAB ? tabs[0] : -1
@@ -240,9 +240,9 @@ function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): strin
     if (live >= 0) {
       const at = where(w, live)
       const vp = viewportOf(w, at)
-      lines.push(prompts.browserSessionOpen(url(w, live), vp == null ? -1 : vp.width, vp == null ? -1 : vp.height, w.tabs[live].crashed))
+      lines.push(webResultText.raw(prompts.browserSessionOpen(url(w, live), vp == null ? -1 : vp.width, vp == null ? -1 : vp.height, w.tabs[live].crashed)))
     } else {
-      lines.push(prompts.BROWSER_SESSION_NONE)
+      lines.push(browserPageResultWords.SESSION_NONE)
     }
   } else {
     const offset = input.offset ?? 0.0
@@ -250,12 +250,12 @@ function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): strin
     const start = clamp(Math.floor(offset), 0, tabs.length)
     const count = Math.floor(limit) < 1 ? 1 : Math.floor(limit)
     const shown = tabs.slice(start, start + count)
-    lines.push(prompts.browserSessionTabs(tabs.length, start))
+    lines.push(webResultText.raw(prompts.browserSessionTabs(tabs.length, start)))
     for (const t of shown) {
-      lines.push(`  ${tabLine(w, t)}`)
+      lines.push(webResultText.raw(`  ${tabLine(w, t)}`))
     }
     if (start + shown.length < tabs.length) {
-      lines.push(prompts.browserMoreTabs(tabs.length - start - shown.length, start + shown.length))
+      lines.push(browserPageText.moreTabs(tabs.length - start - shown.length, start + shown.length))
     }
   }
   let sandbox = false
@@ -266,13 +266,13 @@ function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): strin
     }
   }
   if (sandbox) {
-    lines.push(prompts.BROWSER_SANDBOX_DOWNGRADED)
+    lines.push(browserPageResultWords.SANDBOX_DOWNGRADED)
   }
   const grants = owners.approvedOriginList(w)
   if (grants.length > 0) {
-    lines.push(prompts.browserApprovedOrigins(grants))
+    lines.push(browserPageText.approvedOrigins(grants))
   }
-  lines.push(attached == null ? prompts.BROWSER_APPROVAL_RULE_LINE : prompts.BROWSER_ATTACHED_RULE_LINE)
+  lines.push(attached == null ? browserPageResultWords.APPROVAL_RULE_LINE : browserPageResultWords.ATTACHED_RULE_LINE)
   let others: string[] = []
   for (const row of browserActor.liveBrowserSessionCensus()) {
     if (row.owner != w.owner) {
@@ -280,9 +280,9 @@ function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): strin
     }
   }
   if (others.length > 0) {
-    lines.push(prompts.browserOtherSessions(others, sessionCap.browserSessionCap()))
+    lines.push(browserPageText.otherSessions(others, sessionCap.browserSessionCap()))
   }
-  return lines.join("\n")
+  return webResultText.join(lines, "\n")
 }
 
 function clamp(n: int, low: int, high: int): int {
@@ -336,16 +336,16 @@ function walkAx(n: cdpAccessibility.Serialized, depth: int, framed: bool, mut li
   }
 }
 
-function capExtract(header: string, body: string, offset: float): string {
+function capExtract(header: string, body: string, offset: float): resultText.Pair {
   const clean = body.trim()
   const length = wiring.utf16Length(clean)
   const start = clamp(Math.floor(offset), 0, length)
   if (start == 0 && length <= opsSchema.EXTRACT_CAP) {
-    return prompts.browserExtractWhole(header, length, clean)
+    return browserPageText.extractWhole(header, length, clean)
   }
   const window = sliceUnits(clean, start, start + opsSchema.EXTRACT_CAP)
   const end = start + wiring.utf16Length(window)
-  return prompts.browserExtractWindow(header, start, end, length, opsSchema.EXTRACT_CAP, window)
+  return browserPageText.extractWindow(header, start, end, length, opsSchema.EXTRACT_CAP, window)
 }
 
 function sliceUnits(text: string, from: int, to: int): string {
@@ -549,7 +549,7 @@ function layerOf(mut w: sessionShapes.World, t: int, world: string): Face | null
     const value = cdp.field(got, "value")
     const layer = cdp.field(value, "layer")
     if (layer == null) {
-      return { title: cdp.text(value, "title"), layer: "" }
+      return { title: cdp.text(value, "title"), layer: webResultText.raw("") }
     }
     return { title: cdp.text(value, "title"), layer: layerNote(cdp.text(layer, "tag"), cdp.text(layer, "id"), cdp.text(layer, "cls"), cdp.text(layer, "words")) }
   } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
@@ -557,13 +557,13 @@ function layerOf(mut w: sessionShapes.World, t: int, world: string): Face | null
   }
 }
 
-function layerNote(tag: string, id: string, cls: string, words: string): string {
-  return prompts.browserLayerNote(elementName(tag, id, cls), words == "" ? "" : cdp.quote(pageWords(words)))
+function layerNote(tag: string, id: string, cls: string, words: string): resultText.Pair {
+  return browserPageText.layerNote(elementName(tag, id, cls), words == "" ? "" : cdp.quote(pageWords(words)))
 }
 
-function coveringLayerNote(mut w: sessionShapes.World, t: int): string uses files, network, shell, clock, random, secrets {
+function coveringLayerNote(mut w: sessionShapes.World, t: int): resultText.Pair uses files, network, shell, clock, random, secrets {
   const seen = layerOf(w, t, "main")
-  return seen == null ? "" : seen.layer
+  return seen == null ? webResultText.raw("") : seen.layer
 }
 
 function titleAndLayerNote(mut w: sessionShapes.World, t: int): Face uses files, network, shell, clock, random, secrets {
@@ -571,7 +571,7 @@ function titleAndLayerNote(mut w: sessionShapes.World, t: int): Face uses files,
   if (seen != null) {
     return seen
   }
-  return { title: titleOf(w, t, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), layer: "" }
+  return { title: titleOf(w, t, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), layer: webResultText.raw("") }
 }
 
 function errorPageWords(w: sessionShapes.World, t: int): resultText.Pair {
@@ -588,17 +588,17 @@ function pageWhere(w: sessionShapes.World, t: int): string {
 function failedNavigationWords(op: string, w: sessionShapes.World, t: int, wanted: string, status: int): resultText.Pair {
   const at = where(w, t)
   const failed = navFailureOf(w, at)
-  let detail = ""
+  let detail = webResultText.raw("")
   if (failed != null) {
     if (failed.errorText == "net::ERR_INVALID_AUTH_CREDENTIALS") {
-      detail = prompts.BROWSER_DETAIL_CREDENTIALS
+      detail = browserPageResultWords.DETAIL_CREDENTIALS
     } else if (failed.errorText == "net::ERR_HTTP_RESPONSE_CODE_FAILURE") {
-      detail = prompts.browserDetailStatus(status)
+      detail = browserPageText.detailStatus(status)
     } else if (["net::ERR_CONNECTION_REFUSED", "net::ERR_CONNECTION_TIMED_OUT", "net::ERR_ADDRESS_UNREACHABLE"].includes(failed.errorText)) {
-      detail = prompts.BROWSER_DETAIL_DOWN
+      detail = browserPageResultWords.DETAIL_DOWN
     }
   }
-  return webResultText.raw(prompts.browserFailedNavigation(op, failed == null ? "" : `${failed.errorText} at ${failed.url}`, wanted, url(w, t), detail))
+  return browserPageText.failedNavigation(op, failed == null ? "" : `${failed.errorText} at ${failed.url}`, wanted, url(w, t), detail)
 }
 
 function navigatingWords(w: sessionShapes.World, t: int, deadline: int, waits: string): resultText.Pair {

@@ -4,7 +4,11 @@ type InstalledBrowser = { family: string, label: string, executablePath: string 
 
 type ManagedBrowser = { buildId: string, executablePath: string, sizeBytes: int }
 
-type Unavailable = { note: string, remedies: string[], pinned: bool }
+type Unavailable = { note: string, remedies: string[], pinned: bool, report: resultText.Pair, steps: resultText.Pair[] }
+
+function unavailable(report: resultText.Pair, steps: resultText.Pair[], pinned: bool): Unavailable {
+  return { note: report.today, remedies: webResultText.lines(steps), report, steps, pinned }
+}
 
 type Resolved = { ok: sessionShapes.Resolution | null, unavailable: Unavailable | null }
 
@@ -217,7 +221,7 @@ function resolveBrowser(): Resolved uses files, shell {
     if (folders.exists(pin)) {
       return { ok: { state: "ok", source: "operator-pin", family: "chrome", label: prompts.BROWSER_PIN_LABEL, executablePath: pin, buildId: "" }, unavailable: null }
     }
-    return { ok: null, unavailable: { note: prompts.browserPinMissing(pin), remedies: [prompts.BROWSER_PIN_REMEDY], pinned: true } }
+    return { ok: null, unavailable: unavailable(browserPageText.pinMissing(pin), [browserPageResultWords.PIN_REMEDY], true) }
   }
   const managed = listManagedBrowsers()
   if (managed.length > 0) {
@@ -226,7 +230,7 @@ function resolveBrowser(): Resolved uses files, shell {
   }
   return {
     ok: null,
-    unavailable: { note: prompts.BROWSER_NO_MANAGED, remedies: [prompts.BROWSER_REMEDY_PROVISION, prompts.BROWSER_REMEDY_INSTALL], pinned: false }
+    unavailable: unavailable(browserPageResultWords.NO_MANAGED, [browserPageResultWords.REMEDY_PROVISION, browserPageResultWords.REMEDY_INSTALL], false)
   }
 }
 
@@ -236,7 +240,7 @@ function describeBrowserReadiness(): BrowserReadiness uses files, shell {
   let discovery: string[] = []
   let labels: string[] = []
   for (const b of installed) {
-    discovery.push(prompts.browserInstalledDiscovery(b.label, b.executablePath))
+    discovery.push(prompts.browserInstalledDiscovery(b.label, b.executablePath, browserPageResultWords.INSTALLED_NOT_DRIVEN.today))
     labels.push(b.label)
   }
   const ok = resolution.ok
@@ -248,7 +252,7 @@ function describeBrowserReadiness(): BrowserReadiness uses files, shell {
     }
     return { ready: true, line, detail: detail.join("\n"), fix: null }
   }
-  const missing = resolution.unavailable ?? { note: "", remedies: [], pinned: false }
+  const missing = resolution.unavailable ?? unavailable(webResultText.raw(""), [], false)
   const apps = installed.length > 0 ? prompts.browserAppsNeverLaunched(labels.join(" \u{b7} "), installed.length == 1) : prompts.BROWSER_INSTALLED_APPS_NEVER_LAUNCHED
   let detail: string[] = []
   for (const part of [missing.note, discovery.join("\n")].concat(missing.remedies)) {
@@ -260,7 +264,7 @@ function describeBrowserReadiness(): BrowserReadiness uses files, shell {
     ready: false,
     line: missing.pinned ? missing.note : prompts.browserNoManagedReadiness(apps),
     detail: detail.join("\n"),
-    fix: missing.pinned ? prompts.BROWSER_PIN_REMEDY : prompts.BROWSER_INSTALL_FIX
+    fix: missing.pinned ? browserPageResultWords.PIN_REMEDY.today : prompts.BROWSER_INSTALL_FIX
   }
 }
 
