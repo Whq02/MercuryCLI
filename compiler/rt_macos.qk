@@ -1,6 +1,19 @@
+const BACKING = 0x800000
+
 function reserve(size: int): int {
   const got = syscall(197, 0, size, 3, 0x1002, -1, 0)
-  return got < 0 ? 0 : got
+  if (got <= 0) return 0
+  if (size > BACKING) {
+    for (let offset = 0; offset < size; offset += BACKING) {
+      const part = size - offset < BACKING ? size - offset : BACKING
+      const at = got + offset
+      if (syscall(197, at, part, 3, 0x1012, -1, 0) != at) {
+        unreserve(got, size)
+        return 0
+      }
+    }
+  }
+  return got
 }
 
 function discardPages(base: int, size: int): int {
