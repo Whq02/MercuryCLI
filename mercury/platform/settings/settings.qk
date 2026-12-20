@@ -9,6 +9,7 @@ type Stamp = { path: string, seen: string }
 
 let mergedCache: Parsed | null = null
 let mergedStamps: Stamp[] = []
+cache(32) let parsedFiles: Map<string, Parsed> = new Map()
 
 function homePin(): string | null uses shell {
   const pin = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
@@ -126,7 +127,22 @@ function settingsFromText(filePath: string, raw: string): Parsed uses files, she
 }
 
 function parseSettingsFile(filePath: string): Parsed uses files, shell {
-  return readSettingsFileUncached(filePath)
+  const key = `${filePath}\u{0}${stampOf(filePath).seen}`
+  const kept = parsedFile(key)
+  if (kept != null) {
+    return kept
+  }
+  const parsed = readSettingsFileUncached(filePath)
+  keepParsedFile(key, parsed)
+  return parsed
+}
+
+door function parsedFile(key: string): Parsed | null {
+  return parsedFiles.get(key)
+}
+
+door function keepParsedFile(key: string, parsed: Parsed) {
+  parsedFiles.set(key, parsed)
 }
 
 function settingsMerge(mut target: Map<string, json.Value>, source: Map<string, json.Value>) {
@@ -296,6 +312,7 @@ door function keepMerged(stamps: Stamp[], merged: Parsed) {
 door function resetSettingsCache() {
   mergedCache = null
   mergedStamps = []
+  parsedFiles = new Map()
 }
 
 function getSettingsWithErrors(): Parsed uses files, shell {
