@@ -26,7 +26,7 @@ function advisorQuietWords(quiet: AdvisorQuiet): string {
   if (quiet.empty || quiet.reason == prompts.ADVISOR_EMPTY_TWICE_REASON) {
     return `${ADVISOR_QUIET_HEAD} \u{2014} ${ADVISOR_QUIET_EMPTY_TAIL}`
   }
-  const flat = flattened(quiet.reason)
+  const flat = quiet.reason.split(itemGap.GAP).map(item => flattened(item)).filter(item => item != "").join(itemGap.GAP)
   const clipped = flat.length > ADVISOR_QUIET_REASON_CLIP ? `${flat.slice(0, ADVISOR_QUIET_REASON_CLIP)}\u{2026}` : flat
   return clipped == "" ? ADVISOR_QUIET_HEAD : `${ADVISOR_QUIET_HEAD} \u{2014} ${clipped}`
 }
