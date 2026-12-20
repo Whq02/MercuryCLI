@@ -147,12 +147,12 @@ function ElicitationDialog(s: State, columns: int, termRows: int, exitNotice: st
   return Dialog.Dialog(title, s.request.message, elicitationForm.formLines(s.form, columns, termRows, now), columns, false, exitNotice != "" ? exitNotice : guide, t)
 }
 
-door function startResolve(key: string, name: string, text: string, schema: json.Value, target: route.Target) uses files, shell, screen, network, clock, random, secrets {
-  resolving = jobs.kept(spawn resolved(key, name, text, schema, target))
+door function startResolve(key: string, name: string, text: string, schema: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  resolving = jobs.kept(spawn resolved(key, name, text, schema))
 }
 
-function resolved(key: string, name: string, text: string, schema: json.Value, target: route.Target): Resolved uses files, shell, screen, network, clock, random, secrets {
-  const result = elicitationValidation.validateElicitationInputAsync(text, schema, target) catch (e: elicitationValidation.Unsupported) {
+function resolved(key: string, name: string, text: string, schema: json.Value): Resolved uses files, shell, screen, network, clock, random, secrets {
+  const result = elicitationValidation.validateElicitationInputAsync(text, schema) catch (e: elicitationValidation.Unsupported) {
     return { key, name, result: { isValid: false, value: null, error: e.message } }
   }
   return { key, name, result }
@@ -214,11 +214,7 @@ function dueResolve(s: State, now: int): State uses files, shell, screen, networ
   }
   for (const field of s.form.fields) {
     if (field.resolveAt > 0 && now >= field.resolveAt) {
-      const target = chat.aimed()
-      if (target == null) {
-        return { ...s, form: elicitationForm.put(s.form, { ...field, resolveAt: 0 }) }
-      }
-      startResolve(s.request.key, field.name, field.text, field.schema, target)
+      startResolve(s.request.key, field.name, field.text, field.schema)
       return { ...s, form: elicitationForm.put(s.form, { ...field, resolveAt: 0, resolving: true, typedSince: false }) }
     }
   }
