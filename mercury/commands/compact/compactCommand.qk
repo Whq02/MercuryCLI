@@ -66,24 +66,7 @@ function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string)
   const previous = past.entries.length == 0 ? null : past.entries[past.entries.length - 1].retired ?? null
   const rows = foldLedger.rowsOf(history)
   const memoryText = foldRetirement.previewFoldMemoryText({ history, rows, previous, owner, epoch: max(contextEpochs.getContextEpoch(owner).epoch, priorLedger == null ? 0 : priorLedger.epoch) + 1, records: foldLedger.totalsThrough(priorLedger).records + rows.length, aborted: false, crewmate: "" })
-  const projected = partial ? null : projection.projectManualFold(history, meter, past.now, memoryText, {
-    keepTail: verbatimTail.isMercuryFoldKeepTailEnabled(),
-    tokenBudget,
-    density,
-    ask: null,
-    selectTail: opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits }),
-    fitsUnder: foldConversation.makeFitsUnder({ messages: history, turnAsk: null, density }),
-    base: 0,
-    landing: verbatimTail.foldLandingCeiling(ceiling, history, density, meter.density.residuals, autoFoldWindow.getTurnReserveTokens(seated)),
-    ceiling,
-    wall: null
-  })
-  if (projected != null && (refold ? projection.manualFoldHasNothingToFold(projected) : projected.workingRoundsFolded == 0 || projected.after >= projected.before)) {
-    return refused(args, chatting, foldLimits.nothingToFoldLine(projected.context, projection.nothingToFoldReason(projected, refold)))
-  }
-  const started = clock.now()
-  foldStatusAndRestore.began("", "manual", started)
-  const result = foldConversation.foldConversation({
+  const input: foldConversation.FoldInput = {
     target: chatting.target,
     selector: chatting.selector,
     seat: "",
@@ -102,12 +85,42 @@ function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string)
     refold: { isRefold: false, turnsSincePreviousFold: -1, autoFoldThreshold: ceiling, previousFoldTurnId: "", mustShrink: !partial },
     overflow: null,
     zone: localtime.load()
-  }) catch (e: foldLimits.Failed) {
+  }
+  const notes = args.trim() == "" && !partial ? sessionNotesFold.notesFold(history) : null
+  if (notes != null) {
+    foldStatusAndRestore.began("", "manual", clock.now())
+    const fromNotes = catch foldConversation.foldConversation({ ...input, notes })
+    if (fromNotes.ok) {
+      return landedFold(fromNotes.value, args, chatting, past, fromMessageId)
+    }
+  }
+  const projected = partial ? null : projection.projectManualFold(history, meter, past.now, memoryText, {
+    keepTail: verbatimTail.isMercuryFoldKeepTailEnabled(),
+    tokenBudget,
+    density,
+    ask: null,
+    selectTail: opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits }),
+    fitsUnder: foldConversation.makeFitsUnder({ messages: history, turnAsk: null, density }),
+    base: 0,
+    landing: verbatimTail.foldLandingCeiling(ceiling, history, density, meter.density.residuals, autoFoldWindow.getTurnReserveTokens(seated)),
+    ceiling,
+    wall: null
+  })
+  if (projected != null && (refold ? projection.manualFoldHasNothingToFold(projected) : projected.workingRoundsFolded == 0 || projected.after >= projected.before)) {
+    return refused(args, chatting, foldLimits.nothingToFoldLine(projected.context, projection.nothingToFoldReason(projected, refold)))
+  }
+  const started = clock.now()
+  foldStatusAndRestore.began("", "manual", started)
+  const result = foldConversation.foldConversation(input) catch (e: foldLimits.Failed) {
     const line = failureLine(e)
     foldStatusAndRestore.ended("", e.cause == "abort" ? "cancelled" : "failed", clock.now(), line, null)
     chat.settled(past.history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
     return refused(args, chatting, line)
   }
+  return landedFold(result, args, chatting, past, fromMessageId)
+}
+
+function landedFold(result: foldResult.FoldResult, args: string, mut chatting: chat.Chatting, past: transcriptReader.Past, fromMessageId?: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const now = clock.now()
   const keptRows = result.ledger.keptRecordIds.length
   const landed: foldResult.FoldResult = { ...result, fromMessageId, facts: { ...result.facts, live: { summarized: max(0, result.handedIn - keptRows), kept: keptRows, focus: args.trim() } } }

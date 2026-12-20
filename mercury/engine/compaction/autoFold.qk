@@ -105,13 +105,6 @@ function tryAdvanceTrigger(mut advance: foldPolicy.FoldPolicyState, effectiveTok
   return decision.action == "compact"
 }
 
-function notesFold(a: Asking, autoFoldThreshold: int): foldResult.FoldResult | null {
-  const found = sessionNotesFold.trySessionNotesFold(a.head, a.seat, autoFoldThreshold, "auto") catch (e: sessionNotesFold.NotYet) {
-    return null
-  }
-  return found
-}
-
 function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, snipTokensFreed: int, overflow: overflowSignal.OverflowSignal | null, mut advance: foldPolicy.FoldPolicyState): AutoFolded uses files, shell, screen, network, clock, random, secrets {
   let priorFailures: int | null = null
   if (tracking != null) {
@@ -179,15 +172,8 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
   const started = clock.now()
   foldStatusAndRestore.began(a.seat, manual ? "manual" : "auto", started)
   try {
-    if (!manual && sessionNotesFold.shouldUseSessionNotesFold()) {
-      const fromNotes = notesFold(a, refold.autoFoldThreshold)
-      if (fromNotes != null) {
-        foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", fromNotes.preFoldTokenCount)
-        return { result: fromNotes, consecutiveFailures: priorFailures, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
-      }
-    }
     foldBound.sealOnDispatch(a.seat, a.record)
-    const result = foldConversation.foldConversation({
+    const input: foldConversation.FoldInput = {
       target: a.target,
       selector: foldModelFor(s.model),
       seat: a.seat,
@@ -205,7 +191,16 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
       refold,
       overflow,
       zone: a.zone
-    })
+    }
+    const notes = sessionNotesFold.notesFold(a.head)
+    if (notes != null) {
+      const fromNotes = catch foldConversation.foldConversation({ ...input, notes })
+      if (fromNotes.ok) {
+        foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", fromNotes.value.preFoldTokenCount, forced)
+        return { result: fromNotes.value, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
+      }
+    }
+    const result = foldConversation.foldConversation(input)
     foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", result.preFoldTokenCount, forced)
     return { result, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
   } catch (e: foldLimits.Failed) {

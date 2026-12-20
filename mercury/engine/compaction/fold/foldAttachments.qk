@@ -204,6 +204,13 @@ function dropped(attached: dialog.Part[], kind: string, lead: string): dialog.Pa
   return out
 }
 
+function notesAttachments(request: dialog.Request, held: HeldReads, preserved: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
+  const seat = request.seat ?? ""
+  restorePreservedReads(seat, held, preserved)
+  const roster = agentRoster.agentRosterText(seat)
+  return roster == "" ? [] : [{ kind: "text", id: "", text: roster, meta: true, attachment: "agent_roster", row: transcriptMessages.mint() }]
+}
+
 function assembleAttachments(request: dialog.Request, held: HeldReads, preserved: dialog.Turn[], standing: dialog.Turn[]): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const seat = request.seat ?? ""
   let attached = createPostFoldFileAttachments(seat, held, preserved)
