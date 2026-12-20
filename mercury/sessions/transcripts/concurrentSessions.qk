@@ -169,6 +169,10 @@ function recordedWindows(): RecordedWindow[] uses files, shell {
   return windows
 }
 
+function forgetWindow(pid: int) uses files, shell {
+  unlinkQuietly(recordPathOf(pid))
+}
+
 door function shellsNoted(pids: int[]): bool {
   const first = ownShells.length == 0
   for (const pid of pids) {

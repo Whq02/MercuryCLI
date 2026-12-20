@@ -345,6 +345,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   clientPresence.tableOpened(startedAt)
   let nextSessionless = startedAt + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
   let nextOwner = startedAt + ownerWatch.OWNER_WATCH_INTERVAL_MS
+  let nextWindows = startedAt + owner.DEAD_WINDOW_BEAT_MS
   let nextArmed = startedAt + restart.ARMED_RESTART_BEAT_MS
   let observedWrites = concourseStore.writeCount()
   let nextReconcile = startedAt + sweep.RECONCILE_TICK_MS
@@ -423,6 +424,10 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
         owner.settleAfterAWindow(watch.ownerPid, why, `daemon:${why}`, "")
       }
       nextOwner = now + ownerWatch.OWNER_WATCH_INTERVAL_MS
+    }
+    if (now >= nextWindows) {
+      owner.settleDeadWindows()
+      nextWindows = now + owner.DEAD_WINDOW_BEAT_MS
     }
   }
   return 0
