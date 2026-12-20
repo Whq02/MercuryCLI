@@ -116,7 +116,7 @@ function emitted(hadForeignWrite: bool) {
   }
 }
 
-function settled(watched: watchRoot.WatchedRoot, root: string, hadForeignWrite: bool): bool uses files, clock {
+function settled(watched: watchRoot.WatchedRoot, root: string, hadForeignWrite: bool): bool uses files, shell, clock, random, screen {
   let outside = hadForeignWrite
   let window = STABILITY_THRESHOLD_MS
   while (true) {
