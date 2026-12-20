@@ -170,12 +170,27 @@ door function searchRefused(model: string): bool {
   return refusedSearch.includes(model)
 }
 
-door function refuseSearch(model: string, fault: dialog.Fault): bool {
-  if (fault.inStream == true || (fault.status != 400 && fault.status != 422)) return false
+door function noteUnsupported(name: string) {
+  if (!refusedSearch.includes(name)) refusedSearch.push(name)
+}
+
+sealed type SearchRetry = { request: dialog.Request, status: int, reason: "namespace" | "unsupported" }
+
+function retryWithoutSearch(request: dialog.Request, fault: dialog.Fault): SearchRetry | null uses files, shell, clock, random, screen {
+  const status = fault.status ?? 0
+  if (request.deferral == "text-late" || fault.inStream == true || (status != 400 && status != 422)) return null
   const message = (fault.wire ?? fault.message).toLowerCase()
-  if (!message.includes("tool_search") && !message.includes("defer_loading") && !message.includes("namespace")) return false
-  const name = route.bare("openai", model)
-  if (refusedSearch.includes(name)) return false
-  refusedSearch.push(name)
-  return true
+  const namespace = message.includes("namespace")
+  if (!namespace && !message.includes("tool_search") && !message.includes("defer_loading")) return null
+  if (!request.tools.some(t => t.deferred == true) || deferralWireFormFor(request.model).form != "openai-native") return null
+  const retry: SearchRetry = { request: { ...request, deferral: "text-late" }, status, reason: namespace ? "namespace" : "unsupported" }
+  debugLog.logForDebugging(`Responses tool search refused for ${request.model} (HTTP ${retry.status}, ${retry.reason}). Retrying with full tool definitions. ${fault.message}`, "debug")
+  if (retry.reason == "unsupported") noteUnsupported(route.bare("openai", request.model))
+  return retry
+}
+
+function formForRequest(request: dialog.Request, model: string): DeferralWireVerdict uses files, shell, clock {
+  const wire = deferralWireFormFor(model)
+  if (request.deferral == "text-late" && wire.form == "openai-native") return { form: "text-late", why: "tool-search-refused" }
+  return wire
 }
