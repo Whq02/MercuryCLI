@@ -1,6 +1,7 @@
-const CARRIED = [".mercury.json", "settings.json"]
+const CARRIED = ["settings.json", ".mercury.json"]
+const KEY_SUFFIX = "ApiKey"
 
-function takeOver() uses files, shell {
+function takeOver() uses files, shell, clock, random, screen, secrets {
   const ours = settings.home()
   const user = filesPath.homedir()
   if (ours == null || user == "" || folders.exists(globalConfig.getGlobalMercuryFile())) {
@@ -8,6 +9,10 @@ function takeOver() uses files, shell {
   }
   const style = filesPath.style()
   const theirs = paths.join(style, user, ".mercury")
+  if (!folders.exists(theirs)) {
+    return
+  }
+  savedKeys(paths.join(style, theirs, ".provider-secrets.json"))
   for (const name of CARRIED) {
     const to = paths.join(style, ours, name)
     if (folders.exists(to)) {
@@ -23,6 +28,36 @@ function takeOver() uses files, shell {
       files.chmod(to, 0o600)
     } catch (e: NotFound | Denied) {
       return
+    }
+  }
+}
+
+function savedKeys(path: string) uses files, shell, clock, random, screen, secrets {
+  const text = files.read(path) catch {
+    return
+  }
+  const held = json.parse(text) catch {
+    return
+  }
+  if (held.kind != "map") {
+    return
+  }
+  const ids = route.accounts().map(row => row[0])
+  for (const [field, value] of held.map) {
+    if (!field.endsWith(KEY_SUFFIX) || value.kind != "string" || value.string.trim() == "") {
+      continue
+    }
+    const key = value.string.trim()
+    const id = field.slice(0, field.length - KEY_SUFFIX.length)
+    if (id == "qwen") {
+      const base = wirecore.text(held, "qwenKeyBase")
+      providerSecrets.writeStoredQwenApiKey(key, base == "" ? null : base)
+    } else if (id == "local") {
+      providerSecrets.writeStoredLocalApiKey(key)
+    } else if (id == "typesafe") {
+      jevKey.storeJevApiKey(key)
+    } else if (ids.includes(id)) {
+      signin.kept(id, key)
     }
   }
 }
