@@ -7,12 +7,20 @@ const THINKING_READ_BY_ALL: string[] = cataloguePins.THINKING_READ_BY_ALL.value
 const THINKING_READ_BY: Map<string, string[]> = cataloguePins.THINKING_READ_BY.value
 
 function isSameModel(a: string, b: string): bool uses files, shell {
-  return modelNames.getCanonicalName(a) == modelNames.getCanonicalName(b)
+  if (a == b) {
+    return true
+  }
+  const pins = pinnedModelIds.readOverrides()
+  return modelNames.getCanonicalName(a, pins) == modelNames.getCanonicalName(b, pins)
 }
 
 function readsThinkingOf(target: string, writer: string): bool uses files, shell {
-  const to = modelNames.getCanonicalName(target)
-  const from = modelNames.getCanonicalName(writer)
+  if (target == writer) {
+    return true
+  }
+  const pins = pinnedModelIds.readOverrides()
+  const to = modelNames.getCanonicalName(target, pins)
+  const from = modelNames.getCanonicalName(writer, pins)
   if (to == from) {
     return true
   }

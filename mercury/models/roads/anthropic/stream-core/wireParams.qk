@@ -8,19 +8,25 @@ type Wire = {
   thinkingPrefix: string | null
 }
 
-function thinkingParam(model: string, effort: string, config: thinking.ThinkingConfig, display: thinkingDisplay.ThinkingDisplay | null, maxTokens: int): string uses files, shell {
-  if (config.type == "disabled") {
-    return factsCapabilities.modelThinkingOffIsBetweenTools(model, effort) ? "{\"type\":\"between_tools\"}" : ""
+function thinkingPlan(model: string, config: thinking.ThinkingConfig): thinking.ThinkingConfig uses files, shell {
+  if (config.type == "disabled" || !factsCapabilities.modelSupportsThinking(model)) {
+    return thinking.disabled()
   }
-  if (!factsCapabilities.modelSupportsThinking(model)) {
-    return ""
+  if (factsCapabilities.modelSupportsAdaptiveThinking(model)) {
+    return { type: "adaptive" }
+  }
+  return config.type == "enabled" ? config : { type: "enabled", budgetTokens: factsCapabilities.getMaxThinkingTokensForModel(model) }
+}
+
+function thinkingParam(plan: thinking.ThinkingConfig, betweenTools: bool, display: thinkingDisplay.ThinkingDisplay | null, maxTokens: int): string {
+  if (plan.type == "disabled") {
+    return betweenTools ? "{\"type\":\"between_tools\"}" : ""
   }
   const shown = display == null ? "" : `,"display":"${display}"`
-  if (factsCapabilities.modelSupportsAdaptiveThinking(model)) {
+  if (plan.type == "adaptive") {
     return `{"type":"adaptive"${shown}}`
   }
-  const budget = config.type == "enabled" ? config.budgetTokens : factsCapabilities.getMaxThinkingTokensForModel(model)
-  return `{"budget_tokens":${min(budget, maxTokens - 1)},"type":"enabled"${shown}}`
+  return `{"budget_tokens":${min(plan.budgetTokens, maxTokens - 1)},"type":"enabled"${shown}}`
 }
 
 function fixedTokens(system: dialog.TextBlockParam[], tools: dialog.Tool[]): int {
@@ -63,7 +69,8 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const scoped = target.family == "anthropic" && factsCapabilities.modelSupportsMidConversationSystem(target.model)
   const request = { ...given, history: thinkingBinding.stripUnsignedThinkingBlocks(apiPlan.requestConversationPlan(given.history, scoped)) }
   const config = request.thinking == "" ? thinking.disabled() : thinking.sessionThinkingConfig()
-  const display = thinkingDisplay.applyThinkingDisplay(target, road, config, summaries)
+  const reasoning = thinkingPlan(target.model, config)
+  const display = reasoning.type == "disabled" ? null : thinkingDisplay.applyThinkingDisplay(target, road, summaries)
   const model = engineModel.parseUserSpecifiedModel(request.model)
   const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
   const plan = toolEconomy.planToolPayload(request, model)
@@ -71,9 +78,10 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const offered = eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools
   const planned = requestPlan.wireRequestOf(request, model, road, rosterOwnerKey, { ...request, tools: offered, deferral: plan.form }, config.type == "disabled")
   const messages = apiPlan.scopeMessages(planned.messagesForAPI, scoped)
-  const asked = request.maxOutput == 0 ? getMaxOutputTokensForModel(target.model) : request.maxOutput
-  const plannedBudget = config.type != "disabled" && factsCapabilities.modelSupportsThinking(target.model) && !factsCapabilities.modelSupportsAdaptiveThinking(target.model) ? (config.type == "enabled" ? config.budgetTokens : factsCapabilities.getMaxThinkingTokensForModel(target.model)) : 0
-  const fit = outputFit.fitOutputTokensForRequest(asked, given.history, target.model, fixedTokens(planned.system, request.tools), plannedBudget + 1)
+  const limits = request.maxOutput == 0 ? factsCapabilities.modelLimits(target.model) : null
+  const asked = limits == null ? request.maxOutput : configuredOutput(limits.output)
+  const plannedBudget = reasoning.type == "enabled" ? reasoning.budgetTokens : 0
+  const fit = outputFit.fitOutputTokensForRequest(asked, given.history, target.model, fixedTokens(planned.system, request.tools), plannedBudget + 1, limits?.window)
   if (fit.clamped) {
     debugLog.logForDebugging(outputFit.outputFitWords(fit, target.model), "debug")
   }
@@ -104,7 +112,7 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   if (effortSteps.length > 0) {
     betas.added(requested, betaHeaders.MESSAGE_EFFORT_BETA_HEADER)
   }
-  const sent = thinkingParam(target.model, request.effort, config, display, maxTokens)
+  const sent = thinkingParam(reasoning, betweenTools, display, maxTokens)
   const bound = config.type == "disabled" ? sent : thinkingPolicy.applyThinkingBinding(sent, requested)
   const keepThinking = target.family == "anthropic" && (road.kind == "key" || road.kind == "claude") && config.type != "disabled" && bound != "" &&
     cataloguePins.KEEP_PRIOR_THINKING.value.includes(target.model)

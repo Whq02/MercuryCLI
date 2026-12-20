@@ -14,8 +14,8 @@ function fitOutputTokens(asked: int, room: PromptRoom, least: int): OutputFit {
   return { tokens, asked, room: left, clamped: tokens < asked }
 }
 
-function promptRoomOf(history: dialog.Turn[], model: string, fixedTokens: int): PromptRoom uses files, shell {
-  const window = factsCapabilities.getContextWindowForModel(model)
+function promptRoomOf(history: dialog.Turn[], model: string, fixedTokens: int, resolved: int | null = null): PromptRoom uses files, shell {
+  const window = resolved ?? factsCapabilities.getContextWindowForModel(model)
   const gauge = requestGauge.readRequestGauge(history, model)
   if (gauge != null) {
     return { window, promptTokens: gauge.tokens }
@@ -29,8 +29,8 @@ function outputRoomOf(history: dialog.Turn[], model: string, fixedTokens: int): 
   return room.window - room.promptTokens - OUTPUT_FIT_HEADWAY_TOKENS
 }
 
-function fitOutputTokensForRequest(asked: int, history: dialog.Turn[], model: string, fixedTokens: int, least: int): OutputFit uses files, shell {
-  return fitOutputTokens(asked, promptRoomOf(history, model, fixedTokens), least)
+function fitOutputTokensForRequest(asked: int, history: dialog.Turn[], model: string, fixedTokens: int, least: int, resolved: int | null = null): OutputFit uses files, shell {
+  return fitOutputTokens(asked, promptRoomOf(history, model, fixedTokens, resolved), least)
 }
 
 function outputFitWords(fit: OutputFit, model: string): string {
