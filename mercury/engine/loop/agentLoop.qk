@@ -253,11 +253,11 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         fields.set("cycle", { kind: "list", list: cycle })
         fields.set("message", guarded.stopText)
-        results.push({ kind: "text", id: "", text: text.wrapInSystemReminder(guarded.stopText), meta: true, attachment: "loop_stopped", fields: { kind: "map", map: fields } })
+        results.push({ kind: "text", id: "", text: text.wrapInSystemReminder(guarded.stopText), modelText: text.wrapInSystemReminder(guarded.modelStopText ?? guarded.stopText), meta: true, attachment: "loop_stopped", fields: { kind: "map", map: fields } })
       } else if (guarded.reminder != "") {
         let fields: Map<string, json.Value> = new Map()
         fields.set("content", guarded.reminder)
-        results.push({ kind: "text", id: "", text: attachmentText.reminder(guarded.reminder), meta: true, attachment: "critical_system_reminder", fields: { kind: "map", map: fields } })
+        results.push({ kind: "text", id: "", text: attachmentText.reminder(guarded.reminder), modelText: attachmentText.reminder(guarded.modelReminder ?? guarded.reminder), meta: true, attachment: "critical_system_reminder", fields: { kind: "map", map: fields } })
       }
       if (guarded.row != "" && session.crew.name == crew.LEAD) {
         chat.noticed(guarded.rowLevel, guarded.row)
