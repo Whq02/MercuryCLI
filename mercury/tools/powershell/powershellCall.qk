@@ -280,7 +280,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (spilled) {
     const kept = shellCall.scratchCopy(p.output, size, p.id, redactor, "")
     persistedPath = kept.path
-    persistedSize = size
+    persistedSize = min(size, shellCall.MAX_OUTPUT_BYTES)
     copyNotice = resultBlock.copyNotice(kept.why, false)
   } else if (interpretation.isError && !interruptedByUser && out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
     const kept = shellCall.scratchWrite(out, p.id)
