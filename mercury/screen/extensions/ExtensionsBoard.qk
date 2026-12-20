@@ -382,13 +382,13 @@ function ExtensionsBoard(s: State, cols: int, termRows: int, compact: bool, g: L
       const entry = entryOf(s, s.view.id)
       const facts = s.ext
       if (entry != null && facts != null) {
-        return ExtensionView.ExtensionView(entry, healthOf(s, entry.id), facts, s.kb, s.scroll, cols, termRows)
+        return ExtensionView.ExtensionView(entry, healthOf(s, entry.id), facts, s.kb, s.scroll, cols, termRows, compact)
       }
     }
     case "card": {
       const built = s.card
       if (built != null) {
-        return ApprovalCardView.ApprovalCardView(s.view.card, built, s.scroll, cols, termRows)
+        return ApprovalCardView.ApprovalCardView(s.view.card, built, s.scroll, cols, termRows, compact)
       }
     }
   }

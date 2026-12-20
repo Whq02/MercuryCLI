@@ -338,9 +338,9 @@ function framed(header: string, body: string[], footer: string, cols: int, termR
   return compositor.box(rows, cols, rows.length + 2, color.ink(t.accent), 1)
 }
 
-function headerRow(subtitle: string, right: string, inner: int, t: mercuryTokens.Tokens): string {
+function headerRow(subtitle: string, right: string, inner: int, plain: bool, t: mercuryTokens.Tokens): string {
   const room = max(0, inner - wrap.width(right) - 1)
-  const lockup = widgetsComponents.ProductLockup("extensions", subtitle, " \u{2014} ", false, t)
+  const lockup = widgetsComponents.ProductLockup("extensions", subtitle, " \u{2014} ", plain, t)
   return compositor.fit(wrap.lines(lockup, max(1, room))[0] ?? "", room) + " " + right
 }
 
@@ -348,12 +348,12 @@ function reach(bodyRows: int, termRows: int): int {
   return max(0, bodyRows - max(3, termRows - 6))
 }
 
-function ExtensionView(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, facts: Facts, kb: extensionBindings.ExtensionsBindings, scroll: int, cols: int, termRows: int): string[] {
+function ExtensionView(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, facts: Facts, kb: extensionBindings.ExtensionsBindings, scroll: int, cols: int, termRows: int, compact: bool): string[] {
   const t = useMercuryTokens.tokens()
   const inner = max(10, cols - 4)
   const body = bodyLines(entry, health, facts, inner, t)
   const top = min(scroll, reach(body.length, termRows))
-  const header = headerRow(`${entry.name} ${entry.version}`, color.paint(`from ${entry.home == "project" ? "this project" : entry.label}`, t.textMuted), inner, t)
+  const header = headerRow(`${entry.name} ${entry.version}`, color.paint(`from ${entry.home == "project" ? "this project" : entry.label}`, t.textMuted), inner, compact, t)
   const footer = wrap.clip(color.paint(footerHint.packFooter(footerWords(entry, facts, kb), inner), t.textMuted), inner, "\u{2026}")
   return framed(header, body.slice(top), footer, cols, termRows, t)
 }

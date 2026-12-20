@@ -91,7 +91,7 @@ function modelLineOf(props: Props): string {
   return props.model.startsWith("compat/") ? `this server has no effort dial \u{b7} ${name}` : `${name} \u{b7} takes no effort setting`
 }
 
-function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, tok: mercuryTokens.Tokens): string[] {
+function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, plain: bool, tok: mercuryTokens.Tokens): string[] {
   const inner = max(8, width - 4)
   const cursorIndex = min(cursor, max(0, props.rows.length - 1))
   const layout = effortPopupLayout(frameRows, props.rows.length, props.envLine != null)
@@ -99,7 +99,7 @@ function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, tok:
   const scrolls = win.above > 0 || win.below > 0
   const listWidth = inner - (scrolls ? 1 : 0)
   const descriptionWidth = max(1, listWidth - LEAD_COLUMN - WORD_COLUMN - STATE_COLUMN)
-  let rows = [widgetsComponents.ProductLockup(EFFORT_POPUP_VIEW, "", " \u{b7} ", false, tok)]
+  let rows = [widgetsComponents.ProductLockup(EFFORT_POPUP_VIEW, "", " \u{b7} ", plain, tok)]
   if (layout.modelLine) {
     rows.push(color.paint(wrap.clip(modelLineOf(props), inner, "\u{2026}"), tok.textMuted))
   }
@@ -154,12 +154,12 @@ door function view(): Held | null {
   return held
 }
 
-door function drawn(width: int, frameRows: int, tok: mercuryTokens.Tokens): string[] {
+door function drawn(width: int, frameRows: int, plain: bool, tok: mercuryTokens.Tokens): string[] {
   if (held == null) {
     return []
   }
   held.listRows = effortPopupLayout(frameRows, held.props.rows.length, held.props.envLine != null).listRows
-  return EffortPopup(held.props, held.cursor, width, frameRows, tok)
+  return EffortPopup(held.props, held.cursor, width, frameRows, plain, tok)
 }
 
 door function pressed(key: keys.Key): Outcome {
