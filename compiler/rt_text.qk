@@ -98,7 +98,7 @@ function alike(left: text, right: text): int {
   return i == end || ((load(left + i) ^ load(right + i)) & ((1 << ((end - i) * 8)) - 1)) == 0 ? 1 : 0
 }
 
-function same(text: text, length: int, word: int): int {
+function same(text: text, length: number, word: int): int {
   if (load(text + layout.LENGTH) != length) {
     return 0
   }

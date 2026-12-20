@@ -1,6 +1,6 @@
 const MULTI_BYTE_TO_WIDE_CHAR = 35
 
-function vector(h: block, count: int, vector: int): int {
+function vector(h: block, count: int, vector: block): int {
   const list = rt_list.make(h, 1, count)
   for (let i = 1; i < count; i += 1) {
     const ptr = load(vector + i * 8)
@@ -83,7 +83,7 @@ function blanked(h: block, text: text): int {
   return rt_heap.freed(h, text, 0)
 }
 
-function spent(h: block, env: int, vector: int): int {
+function spent(h: block, env: int, vector: block): int {
   const live = load(vector - 8)
   for (let i = 0; i < live; i += 1) {
     blanked(h, load(vector + i * 8) - layout.TEXT)
@@ -91,7 +91,7 @@ function spent(h: block, env: int, vector: int): int {
   return rt_heap.freed(h, vector - 8, 0)
 }
 
-function block(h: block, env: map, system: int, size: int, temp: int, given: int): int {
+function block(h: block, env: map, system: int, size: number, temp: text, given: text): int {
   const count = load(rt_map.settle(env) + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
@@ -153,7 +153,7 @@ function cleared(h: block, buffer: int, result: int): int {
   return result
 }
 
-function piece(vars: int, at: int, text: int): int {
+function piece(vars: int, at: int, text: text): int {
   return at + wide(vars + at, text)
 }
 
@@ -162,7 +162,7 @@ function copied(vars: int, at: int, from: int, bytes: int): int {
   return at + bytes
 }
 
-function ended(vars: int, start: int, at: int): int {
+function ended(vars: block, start: int, at: int): int {
   store8(vars + at, 0)
   store8(vars + at + 1, 0)
   return repeated(vars, start) ? start : at + 2
@@ -193,7 +193,7 @@ function same(left: int, right: int): bool {
   return unit(left + i) == 61 && unit(right + i) == 61
 }
 
-function unit(at: int): int {
+function unit(at: block): int {
   return load8(at) + load8(at + 1) * 256
 }
 

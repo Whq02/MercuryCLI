@@ -53,7 +53,7 @@ function plan(h: block, args: list): int {
   return state
 }
 
-function selectPoint(h: block, j: int) {
+function selectPoint(h: block, j: block) {
   const state = load(j + rt_journal.SIMULATION)
   if (state == 0 || load(state + POINT) != -1) return
   const start = load(j + rt_journal.AT)
@@ -93,7 +93,7 @@ function report(h: block, why: text): int {
   return rt_stream.line(h, 2, why)
 }
 
-function refuse(h: block, why: int): int {
+function refuse(h: block, why: text): int {
   report(h, why)
   return rt_segment.exit(70)
 }
@@ -103,7 +103,7 @@ function unrecorded(h: block, call: int): int {
   return refuse(h, literal(" outside record"))
 }
 
-function request(h: block, j: int, past: int, frame: int, size: int): bool {
+function request(h: block, j: block, past: int, frame: block, size: int): bool {
   const state = load(j + rt_journal.SIMULATION)
   const index = load(state + STEP) + 1
   store(state + STEP, index)
@@ -136,7 +136,7 @@ function request(h: block, j: int, past: int, frame: int, size: int): bool {
   return false
 }
 
-function checkCut(h: block, j: int, state: int, past: int, call: int) {
+function checkCut(h: block, j: block, state: block, past: int, call: int) {
   const end = load(j + rt_journal.LIMIT)
   const at = load(j + rt_journal.AT)
   const chain = load(j + rt_journal.CHAIN)
@@ -156,7 +156,7 @@ function checkCut(h: block, j: int, state: int, past: int, call: int) {
   store(state + CHECKED, load(state + CHECKED) + 1)
 }
 
-function choose(task: int): int {
+function choose(task: block): int {
   const group = load(task + rt_job.GROUP)
   const journal = group == 0 ? 0 : load(group)
   const state = journal == 0 ? 0 : load(journal + rt_journal.SIMULATION)
@@ -176,7 +176,7 @@ function choose(task: int): int {
   return before
 }
 
-function complete(h: block, j: int) {
+function complete(h: block, j: block) {
   const state = load(j + rt_journal.SIMULATION)
   if (load(state + POINT) > load(state + STEP)) refuse(h, literal(" point not reached"))
   if (load(state + CHOOSE) != 0) refuse(h, literal(" no independent runnable job"))

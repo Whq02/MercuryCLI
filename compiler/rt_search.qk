@@ -1,4 +1,4 @@
-function at(h: block, text: int, index: int): int {
+function at(h: block, text: text, index: int): int {
   return character(h, code(text, index))
 }
 
@@ -35,7 +35,7 @@ function starts(text: text, prefix: text): int {
   return 0
 }
 
-function find(text: int, part: int): int {
+function find(text: text, part: text): int {
   return findFrom(text, part, 0)
 }
 
@@ -133,7 +133,7 @@ function findLast(text: text, part: text, index: int): int {
   return back < 0 ? -1 : i - back
 }
 
-function twoWay(base: int, length: int, needle: int, size: int, from: int, step: int): int {
+function twoWay(base: block, length: int, needle: block, size: int, from: int, step: number): int {
   const up = suffix(needle, size, 1, step)
   const down = suffix(needle, size, -1, step)
   const pick = up >> 32 > down >> 32 ? up : down
@@ -168,7 +168,7 @@ function twoWay(base: int, length: int, needle: int, size: int, from: int, step:
   return -1
 }
 
-function suffix(needle: int, size: int, order: int, step: int): int {
+function suffix(needle: block, size: int, order: number, step: number): int {
   let ms = -1
   let j = 0
   let k = 1

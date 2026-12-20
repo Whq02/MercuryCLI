@@ -815,7 +815,7 @@ function beside(h: block, linux: int, block: block, there: block, folder: block)
   return true
 }
 
-function waitPipe(h: block, linux: int, fd: int, found: int, stop: int): int {
+function waitPipe(h: block, linux: int, fd: handle, found: int, stop: int): int {
   if (stop == 0 || found < 0 || mark(linux, found) != 1) { return fd }
   const wait = rt_heap.scratch(h, 64)
   while (load(stop) == 0 && rt_os.arrived(h, wait, fd, 50) == 0) {}
@@ -931,7 +931,7 @@ function unlinked(h: block, linux: int, found: block): bool {
   return (held < 0 || alone(h, linux, found, 0, held)) && alone(h, linux, found, load(h + rt_secrets.STORE), -1) && alone(h, linux, found, house(h), -1) && alone(h, linux, found, account(h, linux), -1)
 }
 
-function alone(h: block, linux: int, found: block, dir: text, fd: int): bool {
+function alone(h: block, linux: int, found: block, dir: text, fd: handle): bool {
   if (fd < 0 && dir <= 0) {
     return true
   }

@@ -8,14 +8,14 @@ const FULL = -11
 const LIVE = -1
 const MOST = 0x7fffffff
 
-function run(h: block, command: int, limit: int, vars: int, confined: int, keep: bool): int {
+function run(h: block, command: text, limit: int, vars: int, confined: int, keep: bool): int {
   if (limit < 1) {
     return keep ? blank(h, EXPIRED) : EXPIRED
   }
   return conclude(h, begin(h, command, vars, confined), limit, keep)
 }
 
-function launch(h: block, command: int, vars: int, confined: int): int {
+function launch(h: block, command: text, vars: int, confined: int): int {
   const child = begin(h, command, vars, confined)
   if (child >= 0) {
     hush(load(child))
@@ -27,7 +27,7 @@ function progress(h: block, child: int, wait: int): int {
   return collect(h, child, wait, false)
 }
 
-function collect(h: block, child: int, wait: int, first: bool): int {
+function collect(h: block, child: block, wait: int, first: bool): int {
   const process = load(child)
   let got = rt_os.output(h, process, wait)
   while (got > 0) {
@@ -45,7 +45,7 @@ function collect(h: block, child: int, wait: int, first: bool): int {
   return got == EXPIRED ? 0 : 1
 }
 
-function conclude(h: block, child: int, limit: int, keep: bool): int {
+function conclude(h: block, child: block, limit: int, keep: bool): int {
   if (child < 0) {
     return child
   }
@@ -56,7 +56,7 @@ function conclude(h: block, child: int, limit: int, keep: bool): int {
   return release(h, child, keep && result == EXPIRED ? take(h, child, EXPIRED) : result)
 }
 
-function start(h: block, command: int, vars: int, confined: int): int {
+function start(h: block, command: text, vars: int, confined: int): int {
   return opened(h, begin(h, command, vars, confined))
 }
 
@@ -92,12 +92,12 @@ function again(h: block, id: int, late: bool): int {
   return !ended(native) ? CLOSED : late ? EXPIRED : blank(h, -native >> 11)
 }
 
-function borrow(child: int): int {
+function borrow(child: block): int {
   store(child + BORROWS, load(child + BORROWS) + 1)
   return child
 }
 
-function settled(h: block, id: int, child: int, result: int): int {
+function settled(h: block, id: int, child: block, result: int): int {
   const code = load(child + 24)
   if ((code != LIVE || load(child + 32) != 0) && rt_handles.held(h, id) == -child) {
     const status = code == LIVE ? CLOSED : -(code << 11 | (rt_os.died(load(child)) & 255) << 3 | EXIT_TAG)
@@ -112,7 +112,7 @@ function read(h: block, id: int, limit: int): int {
   return child < 0 ? again(h, id, limit < 0) : settled(h, id, child, readChild(h, borrow(child), limit))
 }
 
-function readChild(h: block, child: int, limit: int): int {
+function readChild(h: block, child: block, limit: int): int {
   if (limit < 0) {
     return EXPIRED
   }
@@ -150,7 +150,7 @@ function stop(h: block, id: int): int {
   return 0
 }
 
-function release(h: block, child: int, result: int): int {
+function release(h: block, child: block, result: int): int {
   const extra = load(child + BORROWS)
   if (extra > 0) {
     store(child + BORROWS, extra - 1)
@@ -162,7 +162,7 @@ function release(h: block, child: int, result: int): int {
   return rt_heap.freed(h, child, result)
 }
 
-function end(h: block, child: int): int {
+function end(h: block, child: block): int {
   return child < 0 ? child : release(h, child, rt_os.finish(h, load(child), load(child + 48) != 0))
 }
 
@@ -202,7 +202,7 @@ function word(packed: string, at: int): int {
   return value
 }
 
-function begin(h: block, command: text, vars: int, confined: int): int {
+function begin(h: block, command: text, vars: map, confined: int): int {
   const skip = placed(command + layout.TEXT, load(command + layout.LENGTH))
   const at = command + layout.TEXT + skip
   const parts = counted(at, load(command + layout.LENGTH) - skip)
@@ -214,11 +214,11 @@ function begin(h: block, command: text, vars: int, confined: int): int {
   return child
 }
 
-function placed(text: int, size: int): int {
+function placed(text: block, size: int): int {
   return size < 4 || load8(text) != 0 || load8(text + 1) != 0 ? 0 : 3 + rt_bytes.strlen(text + 2)
 }
 
-function counted(at: int, size: int): int {
+function counted(at: block, size: int): int {
   let parts = 1
   for (let i = 1; i < size; i += 1) {
     if (load8(at + i) == 0) {
@@ -231,7 +231,7 @@ function counted(at: int, size: int): int {
   return size > 1 && load8(at + 1) != 0 && parts < 0x7fff ? parts : -1
 }
 
-function vector(argv: int, command: int, parts: int) {
+function vector(argv: block, command: int, parts: number) {
   let at = command
   for (let i = 0; i < parts; i += 1) {
     store(argv + 8 * i, at)
@@ -240,7 +240,7 @@ function vector(argv: int, command: int, parts: int) {
   store(argv + 8 * parts, 0)
 }
 
-function located(h: block, program: int, vars: int): int {
+function located(h: block, program: block, vars: int): int {
   const size = rt_bytes.strlen(program)
   for (let i = 0; i < size; i += 1) {
     if (load8(program + i) == 47) {
@@ -324,7 +324,7 @@ function held(h: block, id: int): int {
   return -native
 }
 
-function hush(process: int): int {
+function hush(process: block): int {
   if (load(process + 40) >= 0) {
     rt_os.close(load(process + 40))
     store(process + 40, -1)
@@ -332,7 +332,7 @@ function hush(process: int): int {
   return 0
 }
 
-function gather(h: block, child: int, limit: int): int {
+function gather(h: block, child: block, limit: int): int {
   const process = load(child)
   hush(process)
   if (limit < 1) {
@@ -368,7 +368,7 @@ function next(h: block, process: int, begun: int, limit: int): int {
   return got > 0 ? EXPIRED : got
 }
 
-function reap(h: block, child: int, begun: int, limit: int): int {
+function reap(h: block, child: block, begun: int, limit: int): int {
   const process = load(child)
   let exited = limit == 0 ? rt_os.ended(h, process, 0) : 0
   let rest = left(h, begun, limit)
@@ -393,11 +393,11 @@ function left(h: block, begun: int, limit: int): int {
   return rest < MOST ? rest : MOST
 }
 
-function waiting(child: int): bool {
+function waiting(child: block): bool {
   return load(load(child + 8) + layout.LENGTH) > 0 || load(load(child + 16) + layout.LENGTH) > 0
 }
 
-function take(h: block, child: int, code: int): int {
+function take(h: block, child: block, code: int): int {
   const empty = rt_text.make(h, 0)
   const outs = load(child + 8)
   const errs = load(child + 16)
@@ -457,7 +457,7 @@ function asked(h: block): int {
   return number == 15 ? literal("TERM") : number == 2 ? literal("INT") : number == 1 ? literal("HUP") : number == 21 ? literal("BREAK") : 0
 }
 
-function detach(h: block, command: text, options: int): int {
+function detach(h: block, command: text, options: block): int {
   const vars = load(options + 16)
   const size = load(command + layout.LENGTH)
   const text = command + layout.TEXT
@@ -472,15 +472,15 @@ function detach(h: block, command: text, options: int): int {
   return rt_os.detach(h, at + (parts > 0 ? 1 : 0), vars, parts, skip == 0 ? 0 : text + prefix + 2, log)
 }
 
-function childOnly(confined: int, one: int): int {
+function childOnly(confined: int, one: number): int {
   return confined | one << 4
 }
 
-function apart(confined: int, session: int): int {
+function apart(confined: int, session: number): int {
   return confined | session << 1
 }
 
-function ours(confined: int, inherit: int): int {
+function ours(confined: int, inherit: number): int {
   return confined | inherit << 3
 }
 
@@ -508,6 +508,6 @@ function died(h: block, id: int): int {
   return rt_text.from(h, at, load8(at + 3) == 32 ? 3 : 4)
 }
 
-function readable(h: block, child: int, wait: int): bool {
+function readable(h: block, child: block, wait: int): bool {
   return load(child + 24) != LIVE || waiting(child) || collect(h, child, wait, true) != 0
 }

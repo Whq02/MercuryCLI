@@ -229,7 +229,7 @@ function shelve(h: block, names: block, size: int, tasks: int, count: int, dirs:
   return shelves
 }
 
-function spread(h: block, slots: int, tasks: block, count: int, most: int, guard: block): int {
+function spread(h: block, slots: int, tasks: block, count: number, most: int, guard: block): int {
   let shelved = 0
   for (let k = 0; k < count; k += 1) {
     shelved += load(tasks + k * TASK) >= 0 ? 1 : 0

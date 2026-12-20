@@ -14,7 +14,7 @@ const MALFORMED = -74
 const TRUNCATED = -90
 const EXPIRED = -110
 
-function question(name: int, size: int, out: int): int {
+function question(name: block, size: int, out: block): int {
   if (size > 253) {
     return INVALID
   }
@@ -49,7 +49,7 @@ function fits(c: int): bool {
   return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95
 }
 
-function ask(h: block, server: int, area: int, length: int, end: int, six: int, bag: int): int {
+function ask(h: block, server: int, area: int, length: int, end: int, six: block, bag: int): int {
   const fd = rt_os.datagram(h, server, PORT)
   if (fd < 0) {
     return fd
@@ -59,7 +59,7 @@ function ask(h: block, server: int, area: int, length: int, end: int, six: int, 
   return result
 }
 
-function exchange(h: block, fd: int, area: int, length: int, end: int, six: int, bag: int): int {
+function exchange(h: block, fd: int, area: int, length: int, end: int, six: block, bag: int): int {
   const seeded = rt_os.randomFill(area, 2)
   const sent = seeded < 0 ? seeded : rt_os.netSend(fd, area, length)
   if (sent != length) {
@@ -121,7 +121,7 @@ function answer(area: int, length: int, size: int, six: int, bag: int): int {
   return follow(area, size, length, pair(reply + 6), six, bag)
 }
 
-function follow(area: int, size: int, start: int, count: int, six: int, bag: int): int {
+function follow(area: int, size: int, start: int, count: int, six: slot, bag: int): int {
   const reply = area + REPLY
   const target = area + TARGET
   const owner = area + OWNER
@@ -162,7 +162,7 @@ function follow(area: int, size: int, start: int, count: int, six: int, bag: int
   return width < 0 ? MALFORMED : found ? 0 : NO_ADDRESS
 }
 
-function decode(message: int, size: int, start: int, out: int): int {
+function decode(message: block, size: int, start: int, out: block): int {
   let at = start
   let floor = start
   let width = 0
@@ -192,7 +192,7 @@ function decode(message: int, size: int, start: int, out: int): int {
   return -1
 }
 
-function skip(message: int, size: int, start: int): int {
+function skip(message: block, size: int, start: int): int {
   let at = start
   while (at < size) {
     const label = load8(message + at)
@@ -210,7 +210,7 @@ function skip(message: int, size: int, start: int): int {
   return -1
 }
 
-function pair(ptr: int): int {
+function pair(ptr: block): int {
   return load8(ptr) << 8 | load8(ptr + 1)
 }
 
@@ -227,7 +227,7 @@ function alike(a: int, b: int, size: int): bool {
   return true
 }
 
-function lookup(h: block, host: text, end: int, six: int, bag: int): int {
+function lookup(h: block, host: text, end: int, six: block, bag: block): int {
   const name = host + layout.TEXT
   const whole = load(host + layout.LENGTH)
   const size = whole > 1 && load8(name + whole - 1) == 46 ? whole - 1 : whole

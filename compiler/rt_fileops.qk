@@ -234,7 +234,7 @@ function writeAt(h: block, path: text, at: int, text: text): int {
   return sent < 0 ? sent : closed
 }
 
-function held(h: block, path: int): int {
+function held(h: block, path: text): int {
   let cell = load(h + layout.LOCKS)
   while (cell != 0 && (load(cell) < 0 || rt_text.compare(load(cell + 16), path) != 0)) {
     cell = load(cell + 8)
@@ -459,7 +459,7 @@ function digest(h: block, path: text): int {
   return text
 }
 
-function turn(x: int, n: int): int {
+function turn(x: int, n: number): int {
   return (x >> n | x << (32 - n)) & 0xffffffff
 }
 

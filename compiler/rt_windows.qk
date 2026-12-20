@@ -196,7 +196,7 @@ function console(h: block): int {
   return rt_screen.consoleBuffer(h, SCRATCH + 64)
 }
 
-function shown(out: int, scratch: int, ptr: int, size: int): int {
+function shown(out: int, scratch: int, ptr: block, size: int): int {
   let take = size < SCRATCH / 2 ? size : SCRATCH / 2
   while (take < size && take > SCRATCH / 2 - 4 && (load8(ptr + take) & 0xc0) == 0x80) {
     take -= 1
@@ -258,7 +258,7 @@ function screen(fd: int, saved: int, how: int): int {
   return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & (how == 1 ? 0xfffffff8 : 0xffffffff), 0, 0, 0, 0))
 }
 
-function raw(fd: int, saved: int): int {
+function raw(fd: int, saved: block): int {
   const failed = done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & 0xffffffb0 | 0x290, 0, 0, 0, 0))
   const out = handle(1)
   if (failed == 0 && (syscall(GET_CONSOLE_MODE, out, saved + 8, 0, 0, 0, 0) & 0xffffffff) != 0) {
@@ -271,7 +271,7 @@ function raw(fd: int, saved: int): int {
   return failed
 }
 
-function typed(scratch: int, ptr: int, size: int): int {
+function typed(scratch: block, ptr: int, size: number): int {
   const most = size / 3 < SCRATCH / 2 ? size / 3 - 1 : SCRATCH / 2 - 1
   const units = most < 1 ? 1 : most
   const cell = scratch + SCRATCH + 8
@@ -372,7 +372,7 @@ function args(h: block, count: int, vector: int): int {
   return listed
 }
 
-function unit(wide: int, at: int): int {
+function unit(wide: block, at: number): int {
   return load8(wide + 2 * at) | load8(wide + 2 * at + 1) << 8
 }
 
@@ -560,7 +560,7 @@ function first(h: block, a: int, b: int, left: int, reading: bool): int {
   return n <= 0 ? (n == 0 ? -110 : n) : (load(sets) & 0xffffffff) != 0 ? load(sets + 8) : load(sets + 32)
 }
 
-function stream(h: block, address: int, port: int, six: int): int {
+function stream(h: block, address: int, port: int, six: slot): int {
   return wire(opened(h, 1, address, port, six))
 }
 
@@ -707,7 +707,7 @@ function netClose(fd: int): int {
   return socketResult(syscall(CLOSE_SOCKET, fd, 0, 0, 0, 0, 0))
 }
 
-function netListen(h: block, address: int, size: int, port: int): int {
+function netListen(h: block, address: int, size: int, port: number): int {
   const up = startup(h)
   if (up != 0) {
     return up
@@ -801,7 +801,7 @@ function startup(h: block): int {
   return -(syscall(WSA_STARTUP, 0x202, stackBytes(408), 0, 0, 0, 0) & 0xffffffff)
 }
 
-function opened(h: block, kind: int, address: int, port: int, six: slot): int {
+function opened(h: block, kind: int, address: int, port: number, six: slot): int {
   const s = syscall(SOCKET, six == 0 ? 2 : 23, kind, 0, 0, 0, 0)
   if (s == -1) {
     return failure()
@@ -817,7 +817,7 @@ function opened(h: block, kind: int, address: int, port: int, six: slot): int {
   return s
 }
 
-function linked(s: int, target: int, six: int): int {
+function linked(s: int, target: block, six: int): int {
   store(target + 16, 1)
   const mode = socketResult(syscall(IOCTL_SOCKET, s, 0x8004667e, target + 16, 0, 0, 0))
   if (mode < 0) {
@@ -827,7 +827,7 @@ function linked(s: int, target: int, six: int): int {
   return started == -10035 ? 0 : started
 }
 
-function ready(h: block, s: int, wait: int, connecting: int): int {
+function ready(h: block, s: int, wait: number, connecting: number): int {
   const sets = stackBytes(48)
   store(sets, 1)
   store(sets + 8, s)
@@ -938,7 +938,7 @@ function add(h: block, pool: int, cert: int, cell: int): bool {
   return added
 }
 
-function chained(cells: int, leaf: int, pool: int): int {
+function chained(cells: block, leaf: int, pool: int): int {
   store(cells, 32)
   store(cells + 16, 1)
   store(cells + 24, cells + 32)
@@ -952,7 +952,7 @@ function chained(cells: int, leaf: int, pool: int): int {
   return load(cells + 64)
 }
 
-function trusted(cells: int, context: int): bool {
+function trusted(cells: block, context: int): bool {
   store(cells + 80, 16)
   store(cells + 88, cells + 96)
   store(cells + 96, 24 | 2 << 32)
@@ -961,7 +961,7 @@ function trusted(cells: int, context: int): bool {
   return (load(cells + 120) >> 32 & 0xffffffff) == 0
 }
 
-function path(h: block, out: list, chain: int, context: int) {
+function path(h: block, out: list, chain: list, context: block) {
   const simple = load(load(context + 16))
   const count = load(simple + 8) >> 32 & 0xffffffff
   if ((load(context + 8) >> 32 & 0xffffffff) != 1 || count == 0) return
@@ -973,7 +973,7 @@ function path(h: block, out: list, chain: int, context: int) {
   rt_list.push(h, out, der(h, load(load(elements + 8 * count - 8) + 8)))
 }
 
-function sent(chain: list, cert: int): bool {
+function sent(chain: list, cert: block): bool {
   const size = load(cert + 16) & 0xffffffff
   const bytes = load(cert + 8)
   const count = load(chain + layout.LENGTH)
@@ -984,14 +984,14 @@ function sent(chain: list, cert: int): bool {
   return false
 }
 
-function same(words: int, bytes: int, size: int): bool {
+function same(words: block, bytes: block, size: int): bool {
   for (let i = 0; i < size; i += 1) {
     if (load(words + i * 8) != load8(bytes + i)) return false
   }
   return true
 }
 
-function der(h: block, cert: int): int {
+function der(h: block, cert: block): int {
   const size = load(cert + 16) & 0xffffffff
   const bytes = load(cert + 8)
   const list = rt_list.make(h, 0, size)
@@ -1041,7 +1041,7 @@ const ATTRIBUTE_LIST = 149
 const SET_ATTRIBUTE = 150
 const SOCKET_CONTROL = 152
 
-function start(h: block, command: int, env: int, boxed: int, folder: int): int {
+function start(h: block, command: int, env: int, boxed: number, folder: int): int {
   const tty = (boxed & 4) != 0
   const place = folder == 0 ? 0 : pathName(h, folder)
   const confined = boxed & 1
@@ -1228,7 +1228,7 @@ function spelled(h: block, command: int, parts: int): int {
   return rt_heap.freed(h, bytes, wide)
 }
 
-function order(h: block, command: int, units: int): int {
+function order(h: block, command: int, units: number): int {
   const head = literal("\"set \"QUICKSILVER_COMMAND=\" & ")
   const given = rt_heap.alloc(h, 2 * units + 2 * load(head + layout.LENGTH) + 16)
   const at = rt_args.piece(given, 0, head)
@@ -1237,7 +1237,7 @@ function order(h: block, command: int, units: int): int {
   return given
 }
 
-function outer(h: block, system: int, size: int): int {
+function outer(h: block, system: int, size: number): int {
   const line = rt_heap.alloc(h, 4 * size + 256)
   const chcp = rt_args.copied(line, rt_args.piece(line, 0, literal("cmd.exe /d /v:on /s /c \"\"")), system, 2 * size)
   const inner = rt_args.copied(line, rt_args.piece(line, chcp, literal("\\chcp.com\" 65001 >nul 2>nul & \"")), system, 2 * size)
@@ -1255,7 +1255,7 @@ function confine(h: block): int {
   return done
 }
 
-function fenced(h: block, given: int, home: int): int {
+function fenced(h: block, given: text, home: text): int {
   if (shared(h, given) || shared(h, home)) {
     return -31
   }
@@ -1316,7 +1316,7 @@ function shared(h: block, folder: text): bool {
   return false
 }
 
-function label(h: block, path: text, level: int, mask: int): int {
+function label(h: block, path: text, level: int, mask: number): int {
   const wide = path <= 0 ? 0 : pathName(h, path + layout.TEXT)
   if (wide == 0 || level == LOW && labelled(h, wide, LOW, 1)) {
     return 0
@@ -1413,7 +1413,7 @@ function closed(h: block, rights: int): int {
   return thread >= 0x80000000 ? -5 : 0
 }
 
-function input(h: block, process: int, ptr: int, size: int): int {
+function input(h: block, process: block, ptr: int, size: int): int {
   return write(load(process + 40), ptr, size)
 }
 
@@ -1475,7 +1475,7 @@ function outputPipe(h: block, reader: slot, writer: slot, security: int): bool {
   return true
 }
 
-function armPipe(state: int) {
+function armPipe(state: block) {
   const event = load(state + PIPE_EVENT)
   syscall(RESET_EVENT, event, 0, 0, 0, 0, 0)
   for (let i = PIPE_OVERLAPPED; i < PIPE_EVENT; i += 8) store(state + i, 0)
@@ -1500,7 +1500,7 @@ function closePipe(h: block, at: slot) {
   rt_heap.free(h, state)
 }
 
-function pipeResult(h: block, process: int, slot: int): int {
+function pipeResult(h: block, process: block, slot: number): int {
   const state = load(process + slot)
   store(process + 24, slot / 8 + 1)
   let status = load(state + PIPE_ERROR)
@@ -1518,7 +1518,7 @@ function pipeResult(h: block, process: int, slot: int): int {
   return text
 }
 
-function output(h: block, process: int, limit: int): int {
+function output(h: block, process: block, limit: int): int {
   const out = load(process)
   const err = load(process + 8)
   if (out < 0 && err < 0) return 0
@@ -1541,12 +1541,12 @@ function output(h: block, process: int, limit: int): int {
   return failure()
 }
 
-function ended(h: block, process: int, limit: int): int {
+function ended(h: block, process: block, limit: int): int {
   const waited = syscall(WAIT, load(process + 16), limit, 0, 0, 0, 0) & 0xffffffff
   return waited == 0 ? 1 : waited == 258 ? 0 : failure()
 }
 
-function exitEntry(_h: int, process: int): int {
+function exitEntry(_h: int, process: block): int {
   return load(process + 16) == -1 ? -1 : load(process + 16) | EVENT
 }
 
@@ -1844,7 +1844,7 @@ function readlink(h: block, path: int): int {
   return named
 }
 
-function setTimes(h: block, path: int, accessed: int, modified: int): int {
+function setTimes(h: block, path: int, accessed: number, modified: number): int {
   const name = pathName(h, path)
   if (name == 0) {
     return -2
@@ -1909,7 +1909,7 @@ function mkdir(h: block, path: int): int {
   return name == 0 ? -2 : answered(syscall(CREATE_DIRECTORY, name, 0, 0, 0, 0, 0))
 }
 
-function entry(path: int, state: int): int {
+function entry(path: int, state: block): int {
   const found = state + 16
   if (load(state) == 0) {
     const length = rt_bytes.strlen(path)
@@ -1944,7 +1944,7 @@ function entry(path: int, state: int): int {
   return state + 609
 }
 
-function variable(h: block, name: int): int {
+function variable(h: block, name: text): int {
   return rt_winstore.variable(h, name, false)
 }
 
@@ -1991,7 +1991,7 @@ function shaUpdate(h: block, state: int, bytes: int, size: int): bool {
   return (syscall(HASH_DATA, load(state + 8), bytes, size, 0, 0, 0) & 0xffffffff) == 0
 }
 
-function shaFinish(h: block, state: int, out: int): bool {
+function shaFinish(h: block, state: block, out: int): bool {
   const result = syscall(FINISH_HASH, load(state + 8), out, 32, 0, 0, 0)
   syscall(DESTROY_HASH, load(state + 8), 0, 0, 0, 0, 0)
   syscall(CLOSE_ALGORITHM, load(state), 0, 0, 0, 0, 0)
@@ -2143,7 +2143,7 @@ function begin(h: block): int {
   return h
 }
 
-function guardian(h: block, told: int) {
+function guardian(h: block, told: block) {
   closed(h, 0x101000)
   const cell = stackBytes(8)
   if (read(0, cell, 1) <= 0) {
@@ -2176,7 +2176,7 @@ function waitEntry(fd: int, pipe: bool): int {
   return pipe ? load(fd + PIPE_EVENT) | EVENT : fd
 }
 
-function waitMany(h: block, cells: int, count: int, ms: int): int {
+function waitMany(h: block, cells: int, count: number, ms: int): int {
   const handles = rt_heap.alloc(h, 8 * count + 16)
   let size = 0
   let sockets = 0
@@ -2273,7 +2273,7 @@ function readyGroup(h: block, cells: int, count: int, total: int, wait: int): bo
   return true
 }
 
-function arrived(h: block, cell: int, fd: int, ms: int): int {
+function arrived(h: block, cell: int, fd: int, ms: number): int {
   if (fd == 0) {
     return awaited(h, ms)
   }
@@ -2385,7 +2385,7 @@ const PROCESS_ID = 125
 const ENVIRONMENT_STRINGS = 126
 const FREE_ENVIRONMENT_STRINGS = 127
 
-function local(cell: int, path: text): int {
+function local(cell: block, path: text): int {
   const size = load(path + layout.LENGTH)
   if (size == 0 || size > 107) {
     return 0
@@ -2446,14 +2446,14 @@ function namedState(h: block, kind: int): int {
   return state
 }
 
-function namedDrop(h: block, state: int) {
+function namedDrop(h: block, state: block) {
   close(load(state + NAMED_EVENT))
   store(state + NAMED_KIND, 0)
   store(state, load(h + layout.NAMED_PIPES))
   store(h + layout.NAMED_PIPES, state)
 }
 
-function namedBegin(state: int): int {
+function namedBegin(state: block): int {
   const event = load(state + NAMED_EVENT)
   syscall(RESET_EVENT, event, 0, 0, 0, 0, 0)
   store(state + NAMED_OVERLAPPED, 0)
@@ -2462,7 +2462,7 @@ function namedBegin(state: int): int {
   return event
 }
 
-function namedSettle(state: int, status: int) {
+function namedSettle(state: block, status: int) {
   store(state + NAMED_STATUS, status)
   if (status != IO_PENDING) {
     syscall(SET_EVENT, load(state + NAMED_EVENT), 0, 0, 0, 0, 0)
@@ -2487,7 +2487,7 @@ function namedInstance(state: int, first: bool): int {
   return made == -1 ? failure() : made
 }
 
-function namedWaited(state: int, count: int): int {
+function namedWaited(state: block, count: int): int {
   const status = load(state + NAMED_STATUS)
   if (status != IO_PENDING) {
     return status
@@ -2521,7 +2521,7 @@ function namedServe(h: block, path: text): int {
   return NAMED | state
 }
 
-function namedAccept(h: block, state: int, limit: int): int {
+function namedAccept(h: block, state: block, limit: int): int {
   if (load(state + NAMED_KIND) != NAMED_LISTENS) {
     return -9
   }
@@ -2589,7 +2589,7 @@ function namedReach(h: block, path: text, limit: int): int {
   return NAMED | state
 }
 
-function namedRead(h: block, state: int, ptr: int, size: int, limit: int): int {
+function namedRead(h: block, state: block, ptr: int, size: int, limit: int): int {
   if (load(state + NAMED_KIND) == 0) {
     return -9
   }
@@ -2622,7 +2622,7 @@ function namedRead(h: block, state: int, ptr: int, size: int, limit: int): int {
   return -9
 }
 
-function namedWrite(state: int, ptr: int, size: int, limit: int): int {
+function namedWrite(state: block, ptr: int, size: int, limit: int): int {
   if (load(state + NAMED_KIND) == 0) {
     return -9
   }
@@ -2646,7 +2646,7 @@ function namedWrite(state: int, ptr: int, size: int, limit: int): int {
   return wrote == -995 ? -110 : namedGone(wrote) ? -32 : wrote < 0 ? linux(-wrote) : wrote
 }
 
-function namedClose(h: block, state: int): int {
+function namedClose(h: block, state: block): int {
   if (load(state + NAMED_KIND) == 0) {
     return -9
   }
@@ -2662,7 +2662,7 @@ function namedClose(h: block, state: int): int {
   return 0
 }
 
-function namedPeer(state: int, out: int) {
+function namedPeer(state: block, out: block) {
   const kind = load(state + NAMED_KIND)
   const cell = stackBytes(8)
   store(cell, 0)
@@ -2720,7 +2720,7 @@ function netServe(h: block, path: text): int {
   return failed < 0 ? failed : s
 }
 
-function netReach(h: block, path: int, limit: int): int {
+function netReach(h: block, path: text, limit: int): int {
   if (piped(path)) {
     return namedReach(h, path, limit)
   }
@@ -2807,7 +2807,7 @@ function unlock(fd: int): int {
 
 const LOCK_FILE_EX = 154
 
-function lockRange(h: block, path: int, at: int, size: int, exclusive: int): int {
+function lockRange(h: block, path: int, at: int, size: number, exclusive: int): int {
   const name = pathName(h, path)
   if (name == 0) {
     return -2
@@ -2852,7 +2852,7 @@ function program(h: block): int {
   return rt_heap.freed(h, bytes, rt_text.from(h, bytes, rt_bytes.strlen(bytes)))
 }
 
-function pid(process: int): int {
+function pid(process: block): int {
   const child = load(process + 16)
   return child == -1 ? 0 : syscall(PROCESS_ID, child, 0, 0, 0, 0, 0) & 0xffffffff
 }
@@ -2898,7 +2898,7 @@ function signalled(h: block): int {
 
 const DELETE_ATTRIBUTES = 181
 
-function detachedStreams(h: block, cell: int, log: int): int {
+function detachedStreams(h: block, cell: block, log: int): int {
   const input = openRead(h, literal("NUL") + layout.TEXT)
   if (input < 0) {
     return input
@@ -2930,7 +2930,7 @@ function detachedStreams(h: block, cell: int, log: int): int {
   return failed
 }
 
-function closeDetachedStreams(h: block, cell: int) {
+function closeDetachedStreams(h: block, cell: block) {
   if (load(cell + 104) != 0) {
     syscall(DELETE_ATTRIBUTES, load(cell + 104), 0, 0, 0, 0, 0)
     rt_heap.free(h, load(cell + 104))
@@ -2939,7 +2939,7 @@ function closeDetachedStreams(h: block, cell: int) {
   close(load(cell + 88))
 }
 
-function detach(h: block, command: int, env: int, parts: int, folder: int, log: int): int {
+function detach(h: block, command: int, env: map, parts: int, folder: int, log: int): int {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return failure()
@@ -3026,7 +3026,7 @@ function died(process: int): int {
   return 0
 }
 
-function netPeer(h: block, s: int, out: int): int {
+function netPeer(h: block, s: int, out: block): int {
   const pipe = named(s)
   if (pipe != 0) {
     namedPeer(pipe, out)
@@ -3127,7 +3127,7 @@ function watchOpen(h: block, path: int, recursive: int): int {
   return state
 }
 
-function watchArm(state: int) {
+function watchArm(state: block) {
   store(state + 32, 0)
   store(state + 40, 0)
   store(state + 48, 0)
@@ -3135,7 +3135,7 @@ function watchArm(state: int) {
   store(state + 64, syscall(READ_CHANGES, load(state), load(state + 24), 65536, load(state + 8), 0x17f, 0, state + 32, 0) & 0xffffffff)
 }
 
-function watchRead(h: block, state: int, limit: int): int {
+function watchRead(h: block, state: block, limit: int): int {
   if (load(state + 64) == 0) {
     watchArm(state)
   }
@@ -3178,11 +3178,11 @@ function watchRead(h: block, state: int, limit: int): int {
   return packed
 }
 
-function watchWait(state: int): int {
+function watchWait(state: block): int {
   return load(state + 80) != 0 || load(state + 64) == 0 ? -1 : load(state + 16) | EVENT
 }
 
-function watchClose(h: block, state: int): int {
+function watchClose(h: block, state: block): int {
   if (load(state + 64) != 0) {
     syscall(CANCEL_IO, load(state), state + 32, 0, 0, 0, 0)
     syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 1, 0, 0)
@@ -3200,7 +3200,7 @@ function startSync(h: block, data: int, entry: int): int {
   return worker == 0 ? -1 : worker + EVENT
 }
 
-function notifySync(data: int): int {
+function notifySync(data: block): int {
   const input = load(data + rt_job.FILE_INPUT)
   if (input == rt_job.CONNECT_INPUT || input == rt_job.RESOLVE_INPUT) {
     const heap = load(data + rt_job.PRIVATE_HEAP)

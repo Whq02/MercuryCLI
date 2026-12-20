@@ -26,7 +26,7 @@ const SMALLEST_BLOB = 48
 const LARGEST_BLOB = 0x20000
 const LONGEST_WAIT = 1000
 
-function secret(h: block, op: int, dir: int, name: int, value: int): int {
+function secret(h: block, op: int, dir: int, name: text, value: int): int {
   switch (op) {
     case rt_secrets.ROOT:
       return root(h)
@@ -88,11 +88,11 @@ function listed(h: block, wide: int): bool {
   return (drive || shared) && unit(wide, at - 1) != 92 && kind != 0xffffffff && (kind & 16) != 0
 }
 
-function unit(wide: int, at: int): int {
+function unit(wide: block, at: number): int {
   return load8(wide + 2 * at) | load8(wide + 2 * at + 1) << 8
 }
 
-function env(h: block, name: int): int {
+function env(h: block, name: text): int {
   const known = kept(h, name)
   return known != 0 ? known : variable(h, name, true)
 }
@@ -136,7 +136,7 @@ function names(h: block): int {
   return found
 }
 
-function handed(h: block, name: int): int {
+function handed(h: block, name: text): int {
   const known = kept(h, name)
   return known != 0 ? known : variable(h, name, false)
 }
@@ -179,7 +179,7 @@ function copyText(h: block, text: text): int {
   return rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
-function remember(h: block, name: int, text: int): int {
+function remember(h: block, name: text, text: text): int {
   if (load(h + layout.ENVIRONMENT) == 0) {
     store(h + layout.ENVIRONMENT, rt_list.make(h, 1, 2))
   }
@@ -187,7 +187,7 @@ function remember(h: block, name: int, text: int): int {
   return rt_list.push(h, load(h + layout.ENVIRONMENT), copyText(h, text))
 }
 
-function read(h: block, dir: int, name: text): int {
+function read(h: block, dir: text, name: text): int {
   const path = place(h, dir, name)
   if (path <= 0) {
     return path
@@ -221,7 +221,7 @@ function read(h: block, dir: int, name: text): int {
   return text
 }
 
-function write(h: block, dir: int, name: text, value: text): int {
+function write(h: block, dir: text, name: text, value: text): int {
   const count = load(value + layout.LENGTH)
   const path = count > rt_secrets.LARGEST ? -2 : place(h, dir, name)
   if (path < 0) {
@@ -242,7 +242,7 @@ function write(h: block, dir: int, name: text, value: text): int {
   return done
 }
 
-function remove(h: block, dir: int, name: int): int {
+function remove(h: block, dir: text, name: text): int {
   const path = place(h, dir, name)
   if (path <= 0) {
     return path
@@ -265,7 +265,7 @@ function place(h: block, dir: text, name: text): int {
   return path
 }
 
-function folder(h: block, dir: int, name: int, create: bool): int {
+function folder(h: block, dir: text, name: text, create: bool): int {
   const path = place(h, dir, name)
   if (path < 0) {
     return path
@@ -307,7 +307,7 @@ function user(h: block): int {
   return (syscall(QUERY_TOKEN, -4, 1, info, 120, info + 120, 0) & 0xffffffff) == 0 ? load(info) : 0
 }
 
-function descriptor(h: block, owner: int, inherit: int): int {
+function descriptor(h: block, owner: block, inherit: number): int {
   const size = 8 + 4 * load8(owner + 1)
   const sd = rt_heap.scratch(h, 72 + 2 * size)
   const list = sd + 20 + size
@@ -332,7 +332,7 @@ function attributes(h: block, sd: int): int {
   return sa
 }
 
-function sole(sd: int, owner: int): bool {
+function sole(sd: block, owner: int): bool {
   const at = load(sd + 4) & 0xffffffff
   const list = load(sd + 16) & 0xffffffff
   if ((load(sd) >> 16 & 0x1004) != 0x1004 || at == 0 || list == 0 || !same(sd + at, owner)) {
@@ -350,7 +350,7 @@ function sole(sd: int, owner: int): bool {
   return true
 }
 
-function same(sid: int, owner: int): bool {
+function same(sid: block, owner: block): bool {
   return load8(sid + 1) == load8(owner + 1) && rt_bytes.compare(sid, owner, 8 + 4 * load8(owner + 1)) == 0
 }
 
@@ -393,7 +393,7 @@ function contents(h: block, fd: int): int {
   return blobs
 }
 
-function replace(h: block, path: int, data: int, size: int): int {
+function replace(h: block, path: block, data: int, size: int): int {
   const target = widen(h, path)
   const end = rt_bytes.strlen(path)
   const noise = rt_heap.scratch(h, 8)
@@ -457,7 +457,7 @@ function tidy(h: block, dir: text, wait: bool): int {
   return swept && ended ? 0 : -2
 }
 
-function stale(found: int): int {
+function stale(found: block): int {
   let length = 0
   while (length < 2 * LONGEST_NAME + 18 && (load(found + 44 + 2 * length) & 0xffff) != 0) {
     length += 1
@@ -479,7 +479,7 @@ function clear(wide: int): bool {
   return fd == -1 ? missing() : rt_os.close(fd) == 0
 }
 
-function cut(h: block, path: int, at: int): int {
+function cut(h: block, path: block, at: int): int {
   const byte = load8(path + at)
   store8(path + at, 0)
   const wide = widen(h, path)
@@ -502,7 +502,7 @@ function missing(): bool {
   return error == 2 || error == 3
 }
 
-function hex(at: int, source: int, count: int) {
+function hex(at: block, source: block, count: int) {
   for (let i = 0; i < count; i += 1) {
     const byte = load8(source + i)
     store8(at + 2 * i, digit(byte >> 4))

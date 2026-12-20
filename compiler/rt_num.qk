@@ -28,11 +28,11 @@ function boolean(h: block, value: int): int {
   return out
 }
 
-function parse(h: block, text: int, radix: int): int {
+function parse(h: block, text: text, radix: int): int {
   return radix == 0 || radix > 1 && radix < 37 ? read(h, text, radix) : 0
 }
 
-function sure(h: block, text: int, radix: int): int {
+function sure(h: block, text: text, radix: int): int {
   const found = parse(h, text, radix)
   return found == 0 ? rt_fail.unread(text) : unboxed(h, found)
 }
@@ -41,12 +41,12 @@ function absent(value: int, real: int): bool {
   return value == 0 || real == 1 && unordered(load(value + layout.FIELDS))
 }
 
-function number(h: block, text: int): int {
+function number(h: block, text: text): int {
   const found = read(h, text, -1)
   return found == 0 ? rt_fail.stop(11) : unboxed(h, found)
 }
 
-function checked(h: block, text: int): int fails NotANumber {
+function checked(h: block, text: text): int fails NotANumber {
   const found = read(h, text, -1)
   if (found == 0) {
     fail NotANumber {}
@@ -165,7 +165,7 @@ function blank(c: int): bool {
   return c == 32 || c >= 9 && c <= 13
 }
 
-function divide(left: int, right: int): int {
+function divide(left: number, right: number): int {
   if (right == 0) {
     return rt_fail.stop(3)
   }
@@ -175,7 +175,7 @@ function divide(left: int, right: int): int {
   return left / right
 }
 
-function remain(left: int, right: int): int {
+function remain(left: number, right: number): int {
   if (right == 0) {
     return rt_fail.stop(3)
   }

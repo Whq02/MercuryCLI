@@ -1,4 +1,4 @@
-function keep(h: block, token: int, at: int, count: int, value: int): int {
+function keep(h: block, token: int, at: number, count: number, value: int): int {
   let roots = load(h + layout.CONSTS)
   if (roots == 0) {
     roots = rt_heap.alloc(h, count * 8)
@@ -44,7 +44,7 @@ function fix(h: block, value: int): int {
   return 0
 }
 
-function each(h: block, pending: list, at: int, count: int): int {
+function each(h: block, pending: list, at: block, count: int): int {
   for (let i = 0; i < count; i += 1) {
     rt_list.push(h, pending, load(at + i * 8))
   }

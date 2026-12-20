@@ -1,4 +1,4 @@
-function secret(h: block, linux: int, op: int, dir: int, name: int, value: int): int {
+function secret(h: block, linux: int, op: int, dir: int, name: text, value: int): int {
   switch (op) {
     case rt_secrets.ROOT:
       return root(h)
@@ -156,7 +156,7 @@ function take(h: block, name: int, size: int): int {
   return copy + layout.TEXT
 }
 
-function named(entry: int, name: int, size: int, folded: bool): bool {
+function named(entry: block, name: block, size: int, folded: bool): bool {
   let i = 0
   while (i < size && (folded ? fold(load8(entry + i)) : load8(entry + i)) == load8(name + i)) {
     i += 1
@@ -168,7 +168,7 @@ function fold(c: int): int {
   return c >= 65 && c <= 90 ? c + 32 : c
 }
 
-function read(h: block, linux: int, dir: int, name: int): int {
+function read(h: block, linux: int, dir: text, name: text): int {
   const folder = opened(h, linux, dir, name)
   if (folder < 0) {
     return folder == -3 ? 0 : folder
@@ -185,7 +185,7 @@ function read(h: block, linux: int, dir: int, name: int): int {
   return text
 }
 
-function write(h: block, linux: int, dir: int, name: int, value: int): int {
+function write(h: block, linux: int, dir: text, name: text, value: int): int {
   let folder = load(value + layout.LENGTH) > rt_secrets.LARGEST ? -2 : opened(h, linux, dir, name)
   if (folder == -3) {
     folder = make(h, linux, dir) < 0 ? -1 : opened(h, linux, dir, name)
@@ -199,7 +199,7 @@ function write(h: block, linux: int, dir: int, name: int, value: int): int {
   return done
 }
 
-function remove(h: block, linux: int, dir: int, name: text): int {
+function remove(h: block, linux: int, dir: text, name: text): int {
   const folder = opened(h, linux, dir, name)
   if (folder < 0) {
     return folder == -3 ? 0 : folder
@@ -242,7 +242,7 @@ function open(linux: int, at: int, path: text, flags: int): int {
   return fd == -2 ? -3 : fd == (linux == 0 ? -62 : -40) ? -1 : -2
 }
 
-function check(h: block, linux: int, fd: int, kind: int): int {
+function check(h: block, linux: int, fd: handle, kind: int): int {
   const area = rt_heap.alloc(h, 264)
   store(area + 144, 44)
   const read = linux == 0 ? call(linux, 343, 0, fd, area, area + 152, area + 144, area) : rt_safeopen.metadata(fd, area + 256, 0x1000, 0x20b, area)
@@ -382,7 +382,7 @@ function tidy(h: block, linux: int, folder: int, wait: bool): int {
   return 0
 }
 
-function stale(entry: int): bool {
+function stale(entry: block): bool {
   const size = rt_bytes.strlen(entry)
   if (size < 19 || size > 82 || load8(entry) != 46 || load8(entry + size - 17) != 46) {
     return false
@@ -396,7 +396,7 @@ function stale(entry: int): bool {
   return true
 }
 
-function nameSlot(h: block, path: int): int {
+function nameSlot(h: block, path: block): int {
   const size = rt_bytes.strlen(path)
   let start = size
   while (start > 0 && load8(path + start - 1) != 47) { start -= 1 }
@@ -409,7 +409,7 @@ function nameSlot(h: block, path: int): int {
   return foldName(parent * 1099511628211, path + start, size - start) & 0x3fffffffffffffff
 }
 
-function foldName(seed: int, bytes: int, length: int): int {
+function foldName(seed: int, bytes: block, length: int): int {
   let value = seed
   for (let i = 0; i < length; i += 1) {
     value = (value ^ load8(bytes + i)) * 1099511628211
@@ -515,7 +515,7 @@ function set(h: block, name: text, value: text): int {
   return 0
 }
 
-function counted(start: int, from: int): int {
+function counted(start: block, from: int): int {
   let n = 0
   while (load(start + (from + n) * 8) != 0) {
     n += 1
@@ -523,7 +523,7 @@ function counted(start: int, from: int): int {
   return n
 }
 
-function ours(h: block, data: int, live: int, at: int, start: int, from: int, mine: int): int {
+function ours(h: block, data: block, live: int, at: int, start: block, from: int, mine: int): int {
   let kept = at
   for (let i = 0; i < mine; i += 1) {
     const own = load(start + (from + i) * 8)
@@ -538,7 +538,7 @@ function ours(h: block, data: int, live: int, at: int, start: int, from: int, mi
   return kept
 }
 
-function listed(data: int, count: int, entry: int): bool {
+function listed(data: block, count: int, entry: int): bool {
   for (let i = 0; i < count; i += 1) {
     if (load(data + i * 8) == entry) {
       return true

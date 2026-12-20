@@ -34,7 +34,7 @@ function read(h: block): int {
   return rt_heap.freed(h, text, conf)
 }
 
-function host(h: block, name: int, last: int, six: int, spare: slot, bag: int): int {
+function host(h: block, name: int, last: int, six: slot, spare: slot, bag: int): int {
   const text = contents(h, 0x736f682f6374652f, 0x7374, 10)
   let at = text + layout.TEXT
   const end = at + load(text + layout.LENGTH)

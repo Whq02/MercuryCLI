@@ -28,7 +28,7 @@ function find(h: block, id: int): int {
   return at(rt_job.handles(h), id)
 }
 
-function at(place: int, id: int): int {
+function at(place: int, id: number): int {
   const table = load(place)
   if (table == 0 || id < 1 || id > load(table + layout.LENGTH)) {
     return CLOSED
@@ -127,7 +127,7 @@ function keep(h: block, id: int): int {
   return add(h, h + layout.KEPT, native)
 }
 
-function take(h: block, token: int): int {
+function take(h: block, token: number): int {
   const native = at(h + layout.KEPT, token)
   if (native < 0) {
     return CLOSED

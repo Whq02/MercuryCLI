@@ -34,7 +34,7 @@ function unit(h: block, text: text, at: int): int {
   return rt_text.from(h, text + layout.TEXT + at, found < 0 ? 0 - found : found & 7)
 }
 
-function point(text: int, at: int): int {
+function point(text: text, at: int): int {
   if (at < 0 || at >= load(text + layout.LENGTH)) {
     return rt_fail.bounds(at, load(text + layout.LENGTH))
   }

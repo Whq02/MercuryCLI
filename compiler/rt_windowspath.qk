@@ -309,7 +309,7 @@ function reserved(name: block, length: int): bool {
   return c == 0xc2 && (d == 0xb9 || d == 0xb2 || d == 0xb3)
 }
 
-function spells(at: block, code: int): bool {
+function spells(at: block, code: number): bool {
   return (load8(at) | 32) == code >> 16 && (load8(at + 1) | 32) == (code >> 8 & 0xff) && (load8(at + 2) | 32) == (code & 0xff)
 }
 
@@ -589,7 +589,7 @@ function openAt(block: block, parent: handle, name: block, length: int, access: 
   return fd
 }
 
-function replace(h: block, block: block, parent: handle, units: int, text: text, kept: int, exclusive: bool): int {
+function replace(h: block, block: block, parent: handle, units: number, text: text, kept: int, exclusive: bool): int {
   const target = rt_heap.scratch(h, 24 + units * 2)
   store(target, exclusive ? 0 : 1)
   store(target + 8, parent)
@@ -628,7 +628,7 @@ function replace(h: block, block: block, parent: handle, units: int, text: text,
   return done
 }
 
-function aim(block: block, parent: handle, units: int, flags: int) {
+function aim(block: block, parent: handle, units: number, flags: int) {
   store(block + NAME, units * 2 | units * 2 << 16)
   store(block + NAME + 8, block + WIDE)
   store(block + ATTRIBUTES, 48)
@@ -753,7 +753,7 @@ function guarded(h: block): block {
   return out
 }
 
-function remembered(h: block, out: block, n: int, dir: text): int {
+function remembered(h: block, out: block, n: number, dir: text): int {
   if (dir <= 0) {
     return n
   }

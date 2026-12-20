@@ -40,7 +40,7 @@ function split(h: block, text: text, sep: text, limit: int): int {
   return out
 }
 
-function ends(text: int, suffix: int): int {
+function ends(text: text, suffix: text): int {
   return rt_search.startsAt(text, suffix, load(text + layout.LENGTH) - load(suffix + layout.LENGTH))
 }
 

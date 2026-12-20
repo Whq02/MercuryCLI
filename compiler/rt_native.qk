@@ -46,17 +46,17 @@ function direct(h: block, fn: int, a: int, b: int, c: int): int {
   return rt_heap.freed(h, block, load(block + 152))
 }
 
-function ints(h: block, fn: int, shape: int, args: int): int {
+function ints(h: block, fn: int, shape: text, args: int): int {
   const block = made(h, fn, shape, args, 0)
   return rt_heap.freed(h, block, whole(block, result(shape)))
 }
 
-function mixed(h: block, fn: int, shape: int, args: int, given: int): int {
+function mixed(h: block, fn: int, shape: text, args: int, given: int): int {
   const block = made(h, fn, shape, args, given)
   return rt_heap.freed(h, block, whole(block, result(shape)))
 }
 
-function reals(h: block, fn: int, shape: int, args: int, given: int): int {
+function reals(h: block, fn: int, shape: text, args: int, given: int): int {
   const block = made(h, fn, shape, args, given)
   const kind = result(shape)
   const count = kind == 50 ? 2 : kind == 52 ? 4 : kind == 102 || kind == 100 ? 1 : 0
@@ -68,7 +68,7 @@ function reals(h: block, fn: int, shape: int, args: int, given: int): int {
   return rt_heap.freed(h, block, found)
 }
 
-function whole(block: int, kind: int): int {
+function whole(block: block, kind: int): int {
   const value = load(block + 152)
   return kind == 112 ? value : kind == 105 ? (value & 0xffffffff ^ 0x80000000) - 0x80000000 : kind == 117 ? value & 0xffffffff : kind == 104 ? (value & 0xffff ^ 0x8000) - 0x8000 : kind == 98 ? value & 0xff : 0
 }
@@ -131,7 +131,7 @@ function made(h: block, fn: int, shape: text, args: int, given: int): int {
   return block
 }
 
-function general(block: int, value: int) {
+function general(block: block, value: int) {
   const at = load(block + GENERAL)
   if (at < (positional() != 0 ? 4 : sysv() != 0 ? 6 : 8)) {
     store(block + 8 * at, value)
@@ -141,7 +141,7 @@ function general(block: int, value: int) {
   store(block + GENERAL, at + 1)
 }
 
-function floating(block: int, bits: int) {
+function floating(block: block, bits: int) {
   if (positional() != 0) {
     const at = load(block + GENERAL)
     if (at < 4) {
@@ -162,18 +162,18 @@ function floating(block: int, bits: int) {
   }
 }
 
-function spill(block: int, value: int) {
+function spill(block: block, value: int) {
   const count = load(block + 136)
   store(block + STACK + 8 * count, value)
   store(block + 136, count + 1)
 }
 
-function rounded(part: int, shift: int): int {
+function rounded(part: number, shift: number): int {
   if (shift > 53) { return 0 }
   return (part + (1 << (shift - 1)) - 1 + (part >> shift & 1)) >> shift
 }
 
-function narrowHalf(bits: int): int {
+function narrowHalf(bits: number): int {
   const sign = (bits >> 63 & 1) << 15
   const power = bits >> 52 & 0x7ff
   const part = bits & 0xfffffffffffff
@@ -183,7 +183,7 @@ function narrowHalf(bits: int): int {
   return sign | ((e << 10) + rounded(part, 42))
 }
 
-function widenHalf(bits: int): int {
+function widenHalf(bits: number): int {
   const sign = (bits >> 15 & 1) << 63
   const power = bits >> 10 & 31
   let part = bits & 1023
@@ -198,7 +198,7 @@ function widenHalf(bits: int): int {
   return sign | e << 52 | (part & 1023) << 42
 }
 
-function narrow(bits: int): int {
+function narrow(bits: number): int {
   const sign = (bits >> 63 & 1) << 31
   const power = bits >> 52 & 0x7ff
   const part = bits & 0xfffffffffffff
@@ -216,7 +216,7 @@ function narrow(bits: int): int {
   return sign | ((e << 23) + rounded(part, 29))
 }
 
-function widen(bits: int): int {
+function widen(bits: number): int {
   const sign = (bits >> 31 & 1) << 63
   const power = bits >> 23 & 0xff
   let part = bits & 0x7fffff
@@ -237,7 +237,7 @@ function widen(bits: int): int {
   return sign | e << 52 | (part & 0x7fffff) << 29
 }
 
-function mapFile(h: block, path: int, size: int): int {
+function mapFile(h: block, path: text, size: int): int {
   if (size <= 0 || !rt_fileops.plain(path)) { return 0 }
   const length = stackBytes(8)
   store(length, -1)
@@ -287,7 +287,7 @@ function expandQ8(h: block, source: int, output: int, count: int, entry: int): i
   return rt_heap.freed(h, group, 0)
 }
 
-function gemvQ5(h: block, x: int, weights: int, out: int, rows: int, width: int, entry: int): int {
+function gemvQ5(h: block, x: int, weights: int, out: int, rows: int, width: number, entry: int): int {
   if (width <= 0 || width % 32 != 0) { return 0 }
   return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, 4, entry)
 }
@@ -309,7 +309,7 @@ function probabilities(h: block, x: int, n: int, rows: int, entry: int): int {
   return runRows(h, x, 0, 0, 0, rows, n, 0, entry, ROW_SOFTMAX)
 }
 
-function runRows(h: block, src: int, output: int, weights: int, bias: int, rows: int, n: int, epsilon: int, entry: int, kind: int): int {
+function runRows(h: block, src: int, output: int, weights: int, bias: int, rows: number, n: number, epsilon: int, entry: int, kind: int): int {
   if (rows <= 0 || n <= 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
   const unit = kind == ROW_GELU ? 64 : 1
@@ -354,7 +354,7 @@ function runRows(h: block, src: int, output: int, weights: int, bias: int, rows:
 
 const MATRIX_WORDS = 112
 
-function matrixInputs(data: int, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int) {
+function matrixInputs(data: block, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int) {
   store(data, 0)
   store(data + 8, a)
   store(data + 16, b)
@@ -369,14 +369,14 @@ function matrixInputs(data: int, a: int, b: int, out: int, rows: int, cols: int,
   store(data + 88, scale)
 }
 
-function joinMatrix(h: block, group: int, records: int, count: int) {
+function joinMatrix(h: block, group: int, records: block, count: int) {
   for (let i = 0; i + 1 < count; i += 1) {
     const worker = load(records + i * MATRIX_WORDS + 96)
     if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
   }
 }
 
-function gemvBatch(h: block, x: int, weights: int, out: int, cols: int, depth: int, right: int, batches: int, xStep: int, weightStep: int, scale: int, entry: int): int {
+function gemvBatch(h: block, x: int, weights: int, out: int, cols: number, depth: number, right: int, batches: number, xStep: number, weightStep: number, scale: int, entry: int): int {
   if (cols <= 0 || depth < 0 || batches <= 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
   const work = batches * cols * depth
@@ -401,7 +401,7 @@ function gemvBatch(h: block, x: int, weights: int, out: int, cols: int, depth: i
   return rt_heap.freed(h, group, 0)
 }
 
-function matrix(h: block, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int, elementBytes: int, entry: int): int {
+function matrix(h: block, a: int, b: int, out: int, rows: number, cols: number, depth: number, left: number, right: number, stride: number, transposed: int, scale: int, elementBytes: number, entry: int): int {
   if (rows <= 0 || cols <= 0 || depth < 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
   const columns = rows < 4 && transposed != 0
@@ -459,7 +459,7 @@ function write(h: block, address: int, bytes: text): int {
   return 0
 }
 
-function word(h: block, address: int, size: int): int {
+function word(h: block, address: block, size: int): int {
   let value = 0
   for (let i = (size == 1 || size == 2 || size == 4 ? size : 8) - 1; i >= 0; i -= 1) {
     value = value << 8 | load8(address + i)
@@ -467,7 +467,7 @@ function word(h: block, address: int, size: int): int {
   return value
 }
 
-function setWord(h: block, address: int, size: int, value: int): int {
+function setWord(h: block, address: block, size: int, value: int): int {
   for (let i = 0; i < (size == 1 || size == 2 || size == 4 ? size : 8); i += 1) {
     store8(address + i, value >> 8 * i)
   }

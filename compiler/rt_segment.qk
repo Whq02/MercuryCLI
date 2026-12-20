@@ -94,11 +94,11 @@ function current(h: block): int {
   return jobs == 0 ? 0 : load(jobs + rt_job.CURRENT)
 }
 
-function ident(task: int): int {
+function ident(task: block): int {
   return task == 0 ? 0 : load(task + rt_job.ID) + 1
 }
 
-function way(r: int, task: int): int {
+function way(r: int, task: number): int {
   return r + CACHE + ((task >> 4) & (WAYS - 1)) * WAY
 }
 
@@ -107,7 +107,7 @@ function known(r: int, task: int): int {
   return task != 0 && load(at) == task ? load(at + 16) : 0
 }
 
-function budget(h: block, ms: int): int {
+function budget(h: block, ms: number): int {
   const r = state(h)
   if (r == OFF || ms <= 0) { return 0 }
   const now = tick()
@@ -127,21 +127,21 @@ function budget(h: block, ms: int): int {
   return 0
 }
 
-function due(r: int, now: int, to: int) {
+function due(r: block, now: int, to: int) {
   if (load(r + LIMIT) == 0) { return }
   const ticks = now - load(r + SINCE)
   if (ticks > load(r + LIMIT)) { broke(r, ticks, load(r + STATED), to, ident(load(r + OWNER))) }
   store(r + LIMIT, 0)
 }
 
-function stopped(r: int, task: int, now: int) {
+function stopped(r: block, task: int, now: int) {
   if (load(r + LIMIT) != 0 && load(r + OWNER) == task) {
     const at = way(r, task)
     due(r, now, load(at) == task ? load(at + 8) : WAIT)
   }
 }
 
-function broke(r: int, ticks: int, from: int, to: int, id: int) {
+function broke(r: block, ticks: int, from: int, to: int, id: int) {
   const site = load(r + STATED)
   const count = load(r + BROKEN)
   let at = 0
@@ -288,7 +288,7 @@ function woken(h: block) {
   store(r + TASK, known(r, current(h)))
 }
 
-function inside(r: int, site: int, ticks: int, held: bool) {
+function inside(r: block, site: number, ticks: int, held: bool) {
   let slot = (site >> 2) & (SLOTS - 1)
   for (let probe = 0; probe < SLOTS; probe += 1) {
     const at = r + DOORS + slot * SLOT
@@ -305,7 +305,7 @@ function inside(r: int, site: int, ticks: int, held: bool) {
   }
 }
 
-function note(r: int, ticks: int, from: int, to: int, id: int) {
+function note(r: block, ticks: int, from: int, to: int, id: int) {
   store(r + COUNT, load(r + COUNT) + 1)
   store(r + SUM, load(r + SUM) + ticks)
   const kept = load(r + KEPT)
@@ -414,7 +414,7 @@ function report(h: block) {
   store(r + SPENT, load(r + SPENT) + tick() - now)
 }
 
-function doors(h: block, r: int, text: text, rate: int): int {
+function doors(h: block, r: int, text: text, rate: number): int {
   let out = rt_text.append(h, text, literal("\ninside ms\tcalls\tlongest ms\theld ms\tdoor\n"))
   let below = 0x7fffffffffffffff
   for (let row = 0; row < ROWS; row += 1) {
@@ -456,7 +456,7 @@ function written(h: block, path: text, out: text) {
   rt_heap.free(h, temp)
 }
 
-function named(h: block, r: int, site: int): int {
+function named(h: block, r: block, site: int): int {
   const count = load(r + NAMED)
   for (let i = 0; i < count; i += 1) {
     if (load(r + NAMES + i * 16) == site) { return load(r + NAMES + i * 16 + 8) }
@@ -492,7 +492,7 @@ function place(h: block, site: int): int {
   return found == 0 ? literal("?") : found
 }
 
-function where(h: block, r: int, pc: int): int {
+function where(h: block, r: block, pc: int): int {
   const table = literal("@places")
   const size = load(table + layout.LENGTH)
   const text = table + layout.TEXT
@@ -549,7 +549,7 @@ function where(h: block, r: int, pc: int): int {
   return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, foundLine))
 }
 
-function indexed(h: block, r: int, first: int, end: int) {
+function indexed(h: block, r: block, first: int, end: int) {
   const cell = r + CURSOR
   let rows = 0
   store(cell, first)
@@ -597,7 +597,7 @@ function indexed(h: block, r: int, first: int, end: int) {
   store(r + INDEX, index)
 }
 
-function millis(h: block, nanos: int): int {
+function millis(h: block, nanos: number): int {
   const whole = nanos / 1000000
   const part = (nanos / 1000) % 1000
   const pad = part < 10 ? literal(".00") : part < 100 ? literal(".0") : literal(".")

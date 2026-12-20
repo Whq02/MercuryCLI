@@ -43,7 +43,7 @@ function drop(ptr: int, todo: int): int {
   return ptr
 }
 
-function each(at: int, count: int, todo: int): int {
+function each(at: int, count: number, todo: int): int {
   let list = todo
   const end = at + count * 8
   for (let p = at; p < end; p += 8) {
@@ -141,7 +141,7 @@ function same(a: int, b: int): int {
   return result
 }
 
-function level(cell: int, a: int, b: text): int {
+function level(cell: slot, a: int, b: text): int {
   if (a == b) {
     return 1
   }
@@ -188,7 +188,7 @@ function level(cell: int, a: int, b: text): int {
   return 1
 }
 
-function fields(cell: int, a: int, b: int, count: int): int {
+function fields(cell: slot, a: int, b: int, count: int): int {
   const left = load(a + layout.SHAPE)
   const right = load(b + layout.SHAPE)
   let i = 0

@@ -79,7 +79,7 @@ function query(fd: int, cell: int, linux: bool, set: bool): int {
   return result
 }
 
-function reclaim(fd: int, cell: int, linux: bool): int {
+function reclaim(fd: int, cell: block, linux: bool): int {
   const own = syscall(linux ? 0x9b0079 : 81, 0, 0, 0, 0, 0, 0)
   const previous = load(cell) & 0xffffffff
   if (own <= 0) {
@@ -145,7 +145,7 @@ function show(h: block, prompt: text): int {
   return saved
 }
 
-function connecting(h: block, prompt: int, host: int, port: int, limit: int): int {
+function connecting(h: block, prompt: text, host: int, port: int, limit: int): int {
   let saved = rt_journal.hidden(h)
   if (saved == 0) {
     if (asking(h) == 0) {
@@ -209,7 +209,7 @@ function capture(h: block, saved: int): int {
   return text
 }
 
-function held(state: int): bool {
+function held(state: block): bool {
   const data = load(state + 24)
   for (let at = load(state); at < load(state + 8); at += 1) {
     if (load8(data + at) == 10) {
@@ -295,7 +295,7 @@ function back(h: block, less: int): int {
   return 0
 }
 
-function stopped(h: block, state: int) {
+function stopped(h: block, state: block) {
   const number = load(state + WATCHING) == 0 ? 0 : heard(h)
   if (number != 0) {
     cooked(h)
@@ -370,7 +370,7 @@ function viewport(h: block, field: int): int {
   return current
 }
 
-function newSize(h: block, screen: int): int {
+function newSize(h: block, screen: block): int {
   const previous = load(screen + VIEWPORT)
   if (previous == 0) {
     return 0
@@ -380,7 +380,7 @@ function newSize(h: block, screen: int): int {
   return previous == current ? 0 : current
 }
 
-function sizeChanged(h: block, screen: int): bool {
+function sizeChanged(h: block, screen: block): bool {
   const current = newSize(h, screen)
   if (current == 0) {
     return false
@@ -389,7 +389,7 @@ function sizeChanged(h: block, screen: int): bool {
   return true
 }
 
-function inputReady(h: block, scratch: int, handle: int, wait: int): bool {
+function inputReady(h: block, scratch: slot, handle: int, wait: int): bool {
   const current = state(h)
   if (buffered(h) || newSize(h, current) != 0) {
     return true

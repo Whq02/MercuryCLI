@@ -68,7 +68,7 @@ function described(line: int, number: int, address: int, pc: int): int {
   return worded(line, size, literal(")"))
 }
 
-function struck(h: block, line: int, size: int, pc: int, sp: int): int {
+function struck(h: block, line: block, size: int, pc: int, sp: int): int {
   if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0) {
     return raise(h, rt_text.from(h, line, size), pc, sp)
   }
@@ -111,7 +111,7 @@ function counted(line: int, size: int, value: int): int {
   return size + digits
 }
 
-function hexed(line: int, size: int, value: int): int {
+function hexed(line: block, size: int, value: int): int {
   let digits = 1
   let rest = value >> 4 & 0x0fffffffffffffff
   while (rest != 0) {
@@ -129,7 +129,7 @@ function hexed(line: int, size: int, value: int): int {
   return size + digits + 2
 }
 
-function entered(h: block, what: int, status: int): int {
+function entered(h: block, what: text, status: int): int {
   if (h == 0) {
     return 0
   }
@@ -181,7 +181,7 @@ function thrown(h: block, what: int, at: int): int {
   return throwing(h, what, at)
 }
 
-function throwing(h: block, what: int, at: int): int {
+function throwing(h: block, what: text, at: text): int {
   const task = load(h + rt_arena.TEAM)
   if (task > 0) {
     store(task + rt_arena.FAILURE, what)
@@ -210,7 +210,7 @@ function throwing(h: block, what: int, at: int): int {
   return land(buf, 1)
 }
 
-function ended(h: block, what: int, at: int): int {
+function ended(h: block, what: text, at: text): int {
   rt_screen.cooked(h)
   tell(what)
   if (load(at + layout.LENGTH) > 0) {
@@ -264,7 +264,7 @@ function uleb(cell: slot): int {
   return value | (byte << shift)
 }
 
-function spot(h: block, pc: int, found: int): bool {
+function spot(h: block, pc: int, found: block): bool {
   const table = literal("@places")
   const size = load(table + layout.LENGTH)
   const text = table + layout.TEXT

@@ -54,7 +54,7 @@ function slot(ptr: record, key: int): int {
   return rt_fail.stop(6)
 }
 
-function put(ptr: record, i: int, value: int): int {
+function put(ptr: record, i: number, value: int): int {
   const at = ptr + layout.FIELDS + i * 8
   const old = load(at)
   store(at, value)

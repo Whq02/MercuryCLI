@@ -18,7 +18,7 @@ function same(ptr: int): int {
   return ptr
 }
 
-function twin(h: block, ptr: int): int {
+function twin(h: block, ptr: map): int {
   const held = load(ptr + layout.SHARED)
   if (held < 0 && load(h + rt_arena.TEAM) != -1) {
     return ptr
@@ -90,7 +90,7 @@ function inside(h: block, block: int, rest: int): int {
   return todo
 }
 
-function each(h: block, at: int, count: int, rest: int): int {
+function each(h: block, at: int, count: number, rest: int): int {
   let todo = rest
   const end = at + count * 8
   for (let p = at; p < end; p += 8) {

@@ -1,4 +1,4 @@
-function make(h: block, heap: int, capacity: int): list {
+function make(h: block, heap: int, capacity: number): list {
   const ptr: list = rt_heap.alloc(h, layout.ITEMS + capacity * 8)
   store(ptr + layout.SHAPE, heap != 0 ? h + layout.REFS_SHAPE : h + layout.INTS_SHAPE)
   store(ptr + layout.CAPACITY, capacity)
@@ -21,7 +21,7 @@ function get(ptr: list, index: int): int {
   return load(spot(ptr, index))
 }
 
-function spot(ptr: list, index: int): slot {
+function spot(ptr: list, index: number): slot {
   if (index < 0 || index >= load(ptr + layout.LENGTH)) {
     return rt_fail.bounds(index, load(ptr + layout.LENGTH))
   }
@@ -112,7 +112,7 @@ function copy(h: block, ptr: list): list {
   return out
 }
 
-function fill(ptr: list, at: block, from: block, count: int): int {
+function fill(ptr: list, at: block, from: block, count: number): int {
   rt_bytes.copy(at, from, count * 8)
   if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
     for (let i = 0; i < count; i += 1) {
