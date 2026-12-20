@@ -380,7 +380,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       continue
     }
     terminalQuerier.applyGroundReply()
-    holdToTalk.tick(clock.now())
+    holdToTalk.tick(frameAt)
     useComposerVoice.useComposerVoiceReceipt(clock.now())
     wait = useComposerVoice.holdWait(wait)
     toolExecution.followShownMode()

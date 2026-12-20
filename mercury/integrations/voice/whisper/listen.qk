@@ -69,7 +69,7 @@ door function recognize(model: tensor.Model, state: speechnet.State, plan: acous
   let input: Input = { pending: "", closed: false }
   let chunks: string[] = []
   let size = 0
-  let projected = ""
+  let prepared: recognizer.Prepared | null = null
   const second = wav.VOICE_SAMPLE_RATE * 2
   let nextWindow = second
   while (true) {
@@ -81,12 +81,12 @@ door function recognize(model: tensor.Model, state: speechnet.State, plan: acous
     size += piece.length
     if (framed && size >= nextWindow && nextWindow <= model.frames * 2 * 160 * 2) {
       const pcm = chunks.join("")
-      projected = acoustic.project(model, state, plan, pcm.slice(0, size - size % 2), projected)
+      prepared = recognizer.prepare(model, state, plan, blocked, pcm.slice(0, size - size % 2), prepared)
       nextWindow = (size / second + 1) * second
     }
   }
   const pcm = chunks.join("")
-  return recognizer.decode(model, state, plan, blocked, pcm.length % 2 == 0 ? pcm : pcm.slice(0, pcm.length - 1), projected)
+  return recognizer.decode(model, state, plan, blocked, pcm.length % 2 == 0 ? pcm : pcm.slice(0, pcm.length - 1), prepared)
 }
 
 function mainOfWorker(args: string[]): int uses files, shell, screen, clock {
