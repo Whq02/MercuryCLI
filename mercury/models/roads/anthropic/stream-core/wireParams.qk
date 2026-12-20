@@ -61,7 +61,7 @@ function getMaxOutputTokensForModel(model: string): int uses files, shell {
   return configuredOutput(factsCapabilities.getModelMaxOutputTokens(model))
 }
 
-function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets {
+function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets, network {
   if (target.wire != "anthropic") {
     return { request: given, display: null, turnOwning: false, prefixKey: "", prefixOwner: "", thinkingPrefix: null }
   }
@@ -73,6 +73,10 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const model = engineModel.parseUserSpecifiedModel(request.model)
   const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
   const plan = toolEconomy.planToolPayload(request, model)
+  const gateway = plan.wireWhy == "gateway-unprobed" ? deferralWire.gatewayHost() : null
+  if (gateway != null && toolSearch.modelSupportsToolReference(target.model) && toolSearch.isToolSearchEnabledOptimistic() && toolSearch.isToolSearchToolAvailable(request.tools.map(tool => tool.name))) {
+    deferralProbe.startGatewayProbe(gateway, target.model, road)
+  }
   const eager = providers.isFirstPartyAnthropicBaseUrl()
   const offered = eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools
   const planned = requestPlan.wireRequestOf(request, model, road, rosterOwnerKey, { ...request, tools: offered, deferral: plan.form }, config.type == "disabled")
