@@ -10,7 +10,7 @@ type CaptureResult = { durationMs: int, silent: bool, autoStopped: bool, backend
 
 type CaptureHandle = { id: int, backend: CaptureBackendKind, startedAt: int }
 
-type Recording = { id: int, kind: string, startedAt: int, bytes: int, silent: bool, quiet: int, stderr: string, ending: bool, ended: bool, startError: string, autoStopped: bool, settled: bool, cancelled: bool }
+type Recording = { id: int, kind: string, startedAt: int, bytes: int, silent: bool, stderr: string, ending: bool, ended: bool, startError: string, autoStopped: bool, settled: bool, cancelled: bool }
 
 const CAPTURE_BOUND_MS = 300000
 
@@ -154,7 +154,7 @@ function recorderArgv(kind: CaptureBackendKind, exe: string, env: Map<string, st
 
 door function opened(kind: string, now: int): int {
   started += 1
-  recordings.set(started, { id: started, kind, startedAt: now, bytes: 0, silent: true, quiet: 0, stderr: "", ending: false, ended: false, startError: "", autoStopped: false, settled: false, cancelled: false })
+  recordings.set(started, { id: started, kind, startedAt: now, bytes: 0, silent: true, stderr: "", ending: false, ended: false, startError: "", autoStopped: false, settled: false, cancelled: false })
   return started
 }
 
@@ -165,9 +165,7 @@ door function heard(id: int, stdout: string, stderr: string) {
   }
   if (stdout != "") {
     r.bytes += stdout.length
-    const tail = wav.quietTailBytes(stdout)
-    r.quiet = tail == stdout.length ? r.quiet + tail : tail
-    if (tail < stdout.length) { r.silent = false }
+    if (r.silent && !wav.pcmIsSilent(stdout)) { r.silent = false }
   }
   if (stderr != "") {
     const tail = r.stderr + stderr
@@ -259,26 +257,6 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
     const pid = shell.pid(child)
     if (pid > 1) { shell.signal(pid, signal) }
   }
-  if (!vendored && half == "") {
-    while (true) {
-      const pending = look(id)
-      if (pending == null || pending.quiet < wav.ENDPOINT_BYTES) { break }
-      const available = shell.read(child, READ_NAP) catch (e: shell.TimedOut | shell.Closed) {
-        closed(id, "")
-        reapRecorder(child)
-        return 0
-      }
-      const split = wholeSamples(half, available.stdout)
-      half = split[1]
-      heard(id, split[0], available.stderr)
-      if (split[0] != "") { sink(split[0]) }
-      if (available.code != -1) {
-        closed(id, "")
-        return 0
-      }
-      if (half != "") { break }
-    }
-  }
   let rest: shell.Output | null = null
   try {
     rest = shell.wait(child, END_GRACE_MS)
@@ -293,15 +271,6 @@ function recording(id: int, child: int, vendored: bool, sink: (pcm: string) => v
   }
   closed(id, "")
   return 0
-}
-
-function reapRecorder(child: int) uses shell {
-  try {
-    shell.wait(child, END_GRACE_MS)
-  } catch (e: shell.TimedOut) {
-    shell.stop(child)
-  } catch (e: shell.Closed) {
-  }
 }
 
 door function watch(id: int, child: int, vendored: bool, sink: (pcm: string) => void uses shell) uses files, shell, clock {
