@@ -9,7 +9,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string }
+type Line = { eventId?: string, posting?: bool, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string, owner?: bool, kept?: bool, waiting?: string, agent?: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
@@ -1203,7 +1203,7 @@ function boardLines(): Line[] uses files, shell {
     const view: boardStore.Selection = window < windows.length ? { filter: windows[window].filter, team: windows[window].team } : { filter: chat.filter, team: chat.team }
     const parked = event.post.lifecycle.kind == "parked"
     const filtered = !parked && event.authorRole != "owner" && !party.partyAdmits(event, view)
-    let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" }
+    let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "", agent: event.agent }
     if (!filtered && !event.mirror && event.agent != LEAD && event.post.lifecycle.kind == "" && (event.authorRole == "peer" || event.authorRole == "cloud")) {
       line.posting = true
     }
@@ -1254,7 +1254,7 @@ function hearing(text: string): Line[] {
     const result = element(block, "result")
     const said = result != "" ? result : element(block, "message")
     const details = said != "" ? said : [summary, element(block, "command"), element(block, "output-file")].filter(part => part != "").join("\n")
-    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: element(block, "status"), text: details, at: 0, via: VIA_REPLY, described: describedIn(summary), kept: result != "" })
+    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: element(block, "status"), text: details, at: 0, via: VIA_REPLY, described: describedIn(summary), kept: result != "", agent: element(block, "task-id") })
     at = end < 0 ? -1 : text.indexOf("<task-notification>", end)
   }
   let head = text.indexOf("crew-board-event:")
@@ -1286,8 +1286,10 @@ function hearing(text: string): Line[] {
 function origin(board: Line[], heard: Line): Line {
   for (let i = board.length - 1; i >= 0; i -= 1) {
     const row = board[i]
-    if (heard.eventId != null ? row.eventId == heard.eventId : row.from == heard.from && row.text == heard.text) {
-      return { ...heard, at: row.at, to: row.to, filtered: row.filtered, cloud: row.cloud, owner: row.owner, waiting: row.waiting }
+    const agent = heard.agent
+    const replied = heard.via == VIA_REPLY && row.via == VIA_REPLY && agent != null && agent != "" && row.agent == agent && row.text == heard.text
+    if (heard.eventId != null ? row.eventId == heard.eventId : replied || (row.from == heard.from && row.text == heard.text)) {
+      return { ...heard, from: heard.from == "" ? row.from : heard.from, at: row.at, to: row.to, filtered: row.filtered, cloud: row.cloud, owner: row.owner, waiting: row.waiting }
     }
   }
   return heard
