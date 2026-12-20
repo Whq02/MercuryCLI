@@ -414,7 +414,7 @@ function opened(held: record.HeldDoorLock, recordId: string, doorPort: int, app:
   } catch (e: network.Taken) {
     return { kind: "taken", port: doorPort }
   } catch (e: network.Untrusted) {
-    return { kind: "failed", why: "the phone\u{2019}s door could not listen on this computer" }
+    return { kind: "failed", why: `listen ${e.reason} ${e.host}:${doorPort}` }
   }
   begin(at, recordId, machines.machineName(), listening, doorPort, clock.now())
   requests.serving(originOf(), app)
