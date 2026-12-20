@@ -11,7 +11,7 @@ function commandPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, 
 function body(view: string, width: int, rows: int, now: int, plain: bool, tokens: mercuryTokens.Tokens): string[] {
   switch (view) {
     case "effort":
-      return EffortPopup.drawn(width, rows, tokens)
+      return EffortPopup.drawn(width, rows, plain, tokens)
     case "mcp":
       return McpPopup.drawn(width, rows, now, plain, tokens)
     default:
