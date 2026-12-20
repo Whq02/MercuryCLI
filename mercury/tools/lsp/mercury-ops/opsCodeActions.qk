@@ -328,8 +328,9 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     kind = (input.kind ?? "").trim()
   }
   const where = `${display}:${input.line ?? 1}:${input.character ?? 1}${kind != "" ? ` for kind ${kind}` : ""}`
+  const nativeRefactor = native && (kind == "refactor" || kind.startsWith("refactor."))
   let contextDiagnostics: json.Value[] = []
-  if (intent == "") {
+  if (intent == "" && !nativeRefactor) {
     try {
       const pulled = opsPull.pullFileDiagnostics(w, env.absolutePath, false, -1)
       if (pulled.kind == "fresh" || pulled.kind == "unchanged") {
@@ -348,11 +349,11 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   const uri = hostPaths.documentUri(env.absolutePath)
   const params = actionParams(uri, range, contextDiagnostics, kind)
   let actions: json.Value[] = []
-  if (!native || kind != "refactor" && !kind.startsWith("refactor.")) {
+  if (!nativeRefactor) {
     actions = fetchCodeActions(w, env, params, "")
   }
   let choices: tsRefactors.Choices | null = null
-  if (native && (kind == "" || kind == "refactor" || kind.startsWith("refactor."))) {
+  if (nativeRefactor || native && kind == "") {
     choices = tsRefactors.list(w, env.absolutePath, source, range, kind)
     actions = actions.concat(choices.actions)
   }
