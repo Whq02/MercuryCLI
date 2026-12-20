@@ -12,6 +12,8 @@ type TailAt = { at: string, tail: Tail }
 
 let tails: Map<string, TailAt> = new Map()
 
+let unlanded: Map<string, string[]> = new Map()
+
 function keep(record: string, line: string, fold?: foldResult.FoldResult): bool uses files, shell, screen, clock, random {
   const fault = fault(record, line, fold)
   if (fault != "") {
@@ -62,6 +64,75 @@ door function keepTail(record: string, at: string, tail: Tail) {
   if (at != "") tails.set(record, { at, tail })
 }
 
+door function heldRows(record: string): string[] {
+  return unlanded.get(record) ?? []
+}
+
+door function holdRows(record: string, rows: string[]) uses files, clock {
+  const fresh = !unlanded.has(record)
+  unlanded.set(record, rows)
+  if (fresh) {
+    jobs.kept(spawn retryHeld(record))
+  }
+}
+
+door function landedRows(record: string) {
+  unlanded.delete(record)
+}
+
+type StandingText = { text: string, fault: string }
+
+function standingText(record: string): StandingText uses files {
+  const had = files.notes(record) catch {
+    files.NotFound => return { text: "", fault: "no such file or directory" }
+    files.Denied => return readOnlyText(record)
+  }
+  return { text: (had ?? "") + heldText(record), fault: "" }
+}
+
+function readOnlyText(record: string): StandingText uses files {
+  const view = files.notesFrom(record, 0) catch {
+    files.NotFound => return { text: "", fault: "no such file or directory" }
+    files.Denied => return { text: "", fault: "permission denied" }
+  }
+  return { text: view.text + heldText(record), fault: "" }
+}
+
+function heldText(record: string): string {
+  return heldRows(record).map(row => `${row}\n`).join("")
+}
+
+function retryHeld(record: string): int uses files, clock {
+  let streak = 1
+  while (heldRows(record).length > 0) {
+    clock.sleep(Math.min(100 * 2 ** Math.min(streak, 6), 5000))
+    let ticket = claimWriter(record)
+    while (ticket != 0) {
+      clock.wait(ticket, clock.NO_DEADLINE)
+      ticket = claimWriter(record)
+    }
+    try {
+      const rows = heldRows(record)
+      if (rows.length > 0 && landed(record, rows)) {
+        landedRows(record)
+        storeHealth.setStoreHealth({ failing: false, sentence: null })
+      }
+    } finally {
+      releaseWriter(record)
+    }
+    streak += 1
+  }
+  return 0
+}
+
+function landed(record: string, rows: string[]): bool uses files, clock {
+  diskFlush.note(record, rows.join("\n")) catch {
+    files.NotFound => return false
+    files.Denied => return false
+  }
+  return true
+}
+
 function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
   if (processState.isSessionPersistenceDisabled()) return ""
   let ticket = claimWriter(record)
@@ -87,11 +158,11 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
   if ((part && (current != null || multiple)) || (closing && current != null && current.asksClear)) {
     let prior = ""
     if (current == null) {
-      const previous = files.notes(record) catch {
-        files.NotFound => return "no such file or directory"
-        files.Denied => return "permission denied"
+      const previous = standingText(record)
+      if (previous.fault != "") {
+        return previous.fault
       }
-      prior = previous ?? ""
+      prior = previous.text
     }
     let tail = current ?? tailOf(record, prior)
     let written: string[] = []
@@ -107,11 +178,11 @@ function writeNotes(record: string, line: string, fold?: foldResult.FoldResult):
       return receipt.fault
     }
   }
-  const had = files.notes(record) catch {
-    files.NotFound => return "no such file or directory"
-    files.Denied => return "permission denied"
+  const had = standingText(record)
+  if (had.fault != "") {
+    return had.fault
   }
-  let text = had ?? ""
+  let text = had.text
   let tail = current ?? tailOf(record, text)
   let first = true
   for (const note of notes) {
@@ -167,16 +238,25 @@ function standing(record: string): string uses files {
 type AppendReceipt = { fault: string, at: string }
 
 function appended(record: string, rows: string[], trackTail: bool): AppendReceipt uses files, clock {
-  if (rows.length == 0) {
+  const waiting = heldRows(record)
+  const all = waiting.length == 0 ? rows : waiting.concat(rows)
+  if (all.length == 0) {
     return { fault: "", at: trackTail ? standing(record) : "" }
   }
-  const text = rows.join("\n")
-  diskFlush.note(record, text) catch {
-    files.NotFound => return { fault: "no such file or directory", at: "" }
-    files.Denied => return { fault: "permission denied", at: "" }
+  diskFlush.note(record, all.join("\n")) catch {
+    files.NotFound => return queued(record, all, "no such file or directory")
+    files.Denied => return queued(record, all, "permission denied")
+  }
+  if (waiting.length > 0) {
+    landedRows(record)
   }
   const at = trackTail ? standing(record) : ""
   return { fault: "", at }
+}
+
+function queued(record: string, rows: string[], fault: string): AppendReceipt uses files, clock {
+  holdRows(record, rows)
+  return { fault, at: "" }
 }
 
 function migrated(record: string, notes: string): string | null uses files, shell, screen, clock, random {

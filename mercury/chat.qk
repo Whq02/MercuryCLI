@@ -1058,6 +1058,11 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
     return
   }
   app.state.history = history
+  const open = app.state.composer.surface
+  if (open != null && open.kind == "rewind") {
+    const kept = RewindPicker.withHistory(open.rewind, history)
+    app.state.composer.surface = kept == null ? null : { kind: "rewind", rewind: kept }
+  }
   app.state.shown = shown
   app.state.fold = fold
   app.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, app.state.model).usedPct
