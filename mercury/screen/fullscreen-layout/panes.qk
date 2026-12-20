@@ -1,6 +1,5 @@
 type Modal =
   | { kind: "help", help: Help.State }
-  | { kind: "palette", palette: picker.Picker }
   | { kind: "sessions", sessions: SessionManagerView.State }
   | { kind: "agents", agents: AgentStudio.State }
   | { kind: "critter", critter: CritterSelect.State }
@@ -26,10 +25,6 @@ function help(opened: Help.Opened): Modal {
   return { kind: "help", help: Help.open(opened) }
 }
 
-function palette(p: picker.Picker): Modal {
-  return { kind: "palette", palette: p }
-}
-
 function pane(rows: string[]): composerSurface.Surface {
   return { rows, row: -1, column: 0 }
 }
@@ -37,7 +32,6 @@ function pane(rows: string[]): composerSurface.Surface {
 function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): composerSurface.Surface uses files, shell {
   switch (modal.kind) {
     case "help": return pane(Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice))
-    case "palette": return pane(picker.pane(modal.palette, columns, slotRows, facts.compact))
     case "sessions": return pane(SessionManagerView.SessionManagerView(modal.sessions, columns, slotRows, facts.compact, facts.now, facts.reducedMotion))
     case "agents": return pane(agentStudioParts.AgentStudioView(modal.agents, columns, slotRows, facts.compact))
     case "critter": return pane(CritterSelect.CritterSelect(modal.critter, facts.motionState, facts.now, columns, slotRows, facts.compact))
@@ -62,7 +56,6 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
 function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int): Pressed uses files, shell {
   switch (modal.kind) {
     case "help": return Help.panePressed(modal, key, facts, columns, termRows, slotRows)
-    case "palette": return picker.panePressed(modal, key)
     case "skills": return { modal: key.name == "escape" ? null : modal, act: "none", text: "" }
     case "sessionSkills": return SessionSkillsDial.panePressed(modal, key, termRows)
     case "critter": return CritterSelect.panePressed(modal, key)
@@ -87,7 +80,6 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
 function clicked(modal: Modal, verb: string, index: int): Modal {
   switch (modal.kind) {
     case "help": return { kind: "help", help: Help.clicked(modal.help, verb, index) }
-    case "palette": return modal
     case "sessions": return { kind: "sessions", sessions: SessionManagerView.clicked(modal.sessions, index) }
     case "agents": return modal
     case "critter": return { kind: "critter", critter: CritterSelect.clicked(modal.critter, index) }

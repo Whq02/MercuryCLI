@@ -229,19 +229,3 @@ function draw(p: Picker, hostColumns: int, hostRows: int, plain: bool): Drawn {
   const lines = [widgetsComponents.ProductLockup(p.view, "", " \u{2014} ", plain, tok), ...inside(p, inner, max(1, hostRows - 2 * PopupGutter.POPUP_GUTTER - 4 - foot.length), tok), "", ...foot]
   return { rows: compositor.box(lines, width, lines.length + 2, color.ink(tok.borderStrong), 1), width }
 }
-
-function pane(p: Picker, columns: int, slotRows: int, isCompact: bool): string[] {
-  const tok = useMercuryTokens.tokens()
-  const count = results(p).length
-  const center: widgetsComponents.Center = { view: p.view, subtitle: "", footer: count > 0 ? `\u{2191}\u{2193} select${itemGap.GAP}\u{21b5} run${itemGap.GAP}type to filter` : `type to filter${itemGap.GAP}backspace to widen`, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
-  return widgetsComponents.CommandCenter(center, inside(p, isCompact ? max(1, columns) : max(1, columns - 4), max(1, slotRows - 5), tok), columns, slotRows, isCompact, tok)
-}
-
-function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
-  if (modal.kind != "palette") {
-    return { modal, act: "none", text: "" }
-  }
-  const chosen = press(modal.palette, key)
-  const open = chosen.picker
-  return { modal: open == null ? null : { kind: "palette", palette: open }, act: chosen.run == "" ? "none" : "run", text: chosen.run }
-}

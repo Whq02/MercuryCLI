@@ -1,11 +1,5 @@
 function refreshed(state: AppStateStore.AppState, list: commands.Command[]): AppStateStore.AppState {
-  let composer = state.composer
-  const modal = composer.modal
-  if (modal != null && modal.kind == "palette") {
-    const next = PaletteView.PaletteView(list)
-    composer.modal = panes.palette(picker.settled({ ...modal.palette, rows: next.rows }))
-  }
-  return { ...state, commands: list, composer }
+  return { ...state, commands: list }
 }
 
 function watch(cwd: string, generation: int): int uses files, shell, clock, screen {

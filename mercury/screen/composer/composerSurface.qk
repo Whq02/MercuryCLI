@@ -1,26 +1,13 @@
 type Surface = { rows: string[], row: int, column: int }
 
-type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "capOffer", capOffer: CapOfferCard.State } | { kind: "slotOffer", slotOffer: SlotOfferCard.State } | { kind: "crashResume", crashResume: CrashResumeDialog.State } | { kind: "worktreeExit", worktreeExit: WorktreeExitDialog.State } | { kind: "cloudSeatAsk", cloudSeatAsk: CloudSeatAskCard.State }
+type Open = { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "capOffer", capOffer: CapOfferCard.State } | { kind: "slotOffer", slotOffer: SlotOfferCard.State } | { kind: "crashResume", crashResume: CrashResumeDialog.State } | { kind: "worktreeExit", worktreeExit: WorktreeExitDialog.State } | { kind: "cloudSeatAsk", cloudSeatAsk: CloudSeatAskCard.State }
 
 type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order", text: string }
 
-type Found = { total: int, items: MercuryCommandPalette.PaletteItem[] }
-
 const EXTERNAL_EDITOR_TEXT = "editing in your external editor \u{2014} save and close to continue"
-
-function actions(): MercuryCommandPalette.PaletteAction[] {
-  return [
-    { label: "open a file", detail: "", run: "app:fileOpen", kind: "open", action: "app:fileOpen", context: "Global" },
-    { label: "search file contents", detail: "", run: "app:contentSearch", kind: "open", action: "app:contentSearch", context: "Global" },
-    { label: "reverse history search", detail: "", run: "action history:search", kind: "open", action: "", context: "" },
-    { label: "open the model picker", detail: "", run: "/model", kind: "open", action: "chat:modelPicker", context: "Chat" }
-  ]
-}
 
 function opened(action: string): Open | null {
   switch (action) {
-    case "app:commandPalette":
-      return { kind: "commandPalette", palette: MercuryCommandPalette.open() }
     case "app:fileOpen":
       return { kind: "fileOpen", fileOpen: MercuryFileOpen.open() }
     case "app:contentSearch":
@@ -30,32 +17,8 @@ function opened(action: string): Open | null {
   }
 }
 
-function found(query: string, facts: useComposerState.Facts): Found {
-  const system = facts.system
-  const bindings = KeybindingProviderSetup.bindings(system)
-  const platform = shortcutFormat.platformOf(system)
-  const items = MercuryCommandPalette.commandItems(facts.commands)
-  const graph: MercuryCommandPalette.PaletteItem[] = query.trim() == "" ? [] : MercuryCommandPalette.graphItems(bindings, platform)
-  return { total: items.length, items: MercuryCommandPalette.filtered(query, items, MercuryCommandPalette.actionItems(actions(), bindings, platform), graph) }
-}
-
 function files(query: string, facts: useComposerState.Facts): fileSuggestions.SuggestionItem[] {
   return fileSuggestions.generateFileSuggestions(query, true, facts.system == "windows", facts.home)
-}
-
-function ran(pressed: MercuryCommandPalette.Pressed): Pressed {
-  const state = pressed.state
-  if (pressed.act == "run") {
-    const next = opened(pressed.text)
-    if (next != null) {
-      return { surface: next, act: "none", text: "" }
-    }
-  }
-  return { surface: state == null ? null : { kind: "commandPalette", palette: state }, act: pressed.act, text: pressed.text }
-}
-
-function unreachable(open: Open | null, action: string): Open | null {
-  return open != null && open.kind == "commandPalette" ? { kind: "commandPalette", palette: { ...open.palette, unreachable: action } } : open
 }
 
 function inserted(pressed: MercuryFileOpen.Pressed): Pressed {
@@ -70,8 +33,6 @@ function grepped(pressed: MercuryContentSearch.Pressed): Pressed {
 
 function press(open: Open, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
   switch (open.kind) {
-    case "commandPalette":
-      return ran(MercuryCommandPalette.press(open.palette, key, found(open.palette.query.text, facts).items, rows, !facts.compact))
     case "fileOpen":
       return inserted(MercuryFileOpen.press(open.fileOpen, key, files(open.fileOpen.query.text, facts), rows, !facts.compact))
     case "contentSearch":
@@ -114,15 +75,6 @@ function rewound(pressed: RewindPicker.Pressed): Pressed {
 
 function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed {
   switch (open.kind) {
-    case "commandPalette":
-      const listed = found(open.palette.query.text, facts).items
-      if (index < 0 || index >= listed.length) {
-        return { surface: open, act: "none", text: "" }
-      }
-      if (index != min(open.palette.sel, listed.length - 1)) {
-        return { surface: { kind: "commandPalette", palette: { ...open.palette, sel: index, unreachable: "" } }, act: "none", text: "" }
-      }
-      return ran(MercuryCommandPalette.chosen(open.palette, listed, index))
     case "fileOpen":
       return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
     case "contentSearch":
@@ -152,9 +104,6 @@ function composerSurface(c: useComposerState.Composer, facts: useComposerState.F
     return null
   }
   switch (open.kind) {
-    case "commandPalette":
-      const listed = found(open.palette.query.text, facts)
-      return MercuryCommandPalette.MercuryCommandPalette(open.palette, listed.total, listed.items, columns, rows, !facts.compact, facts.compact)
     case "fileOpen":
       return MercuryFileOpen.MercuryFileOpen(open.fileOpen, files(open.fileOpen.query.text, facts), fileSuggestions.scanning(), columns, rows, !facts.compact, facts.compact)
     case "contentSearch":

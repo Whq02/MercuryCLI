@@ -22,6 +22,21 @@ type Pressed = { state: State | null, order: string }
 
 type Listed = { inspected: string, rows: atlas.AtlasRow[], filtered: atlas.AtlasRow[] }
 
+const QUERY_MAX_LENGTH = 200
+
+function capped(text: string): string {
+  const flat = text.split("\r\n").join(" ").split("\n").join(" ").split("\r").join(" ").split("\t").join(" ")
+  let end = 0
+  while (end < flat.length) {
+    const next = grapheme.next(flat, end)
+    if (next > QUERY_MAX_LENGTH) {
+      break
+    }
+    end = next
+  }
+  return flat.slice(0, end)
+}
+
 function allContexts(system: string): string[] {
   let out: string[] = []
   for (const name of keysSchema.KEYBINDING_CONTEXTS) {
@@ -168,7 +183,7 @@ function press(given: State, key: keys.Key, system: string, termRows: int, cockp
     return { state: { ...s, sel }, order: "" }
   }
   const step = input.apply(s.query, key, QUERY_WIDTH, BaseTextInput.look(PLACEHOLDER, "", 1, useMercuryTokens.tokens().textPrimary))
-  const text = MercuryCommandPalette.capped(step.input.text)
+  const text = capped(step.input.text)
   if (text == s.query.text) {
     return { state: { ...s, sel, query: { ...step.input, text, at: min(step.input.at, text.length) } }, order: "" }
   }
