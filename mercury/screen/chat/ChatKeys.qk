@@ -2,7 +2,9 @@ const TICK = 16
 const HELD = 30
 const IDLE = 250
 const PASTE_HELD = 500
-const CSI_HELD = 150
+const SEQUENCE_TIMEOUT_MS = 50
+const CSI_HOLD_FLUSHES = 2
+const CSI_HELD = SEQUENCE_TIMEOUT_MS * (CSI_HOLD_FLUSHES + 1)
 const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
@@ -79,6 +81,7 @@ function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, c
 function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses files, shell, clock, network, random {
   s.state.now = now
   let reader = s.reader
+  reader.extended = s.keyboard.on != ""
   let found: keys.Key[] = []
   if (bytes != "") {
     found = keys.feed(reader, bytes)

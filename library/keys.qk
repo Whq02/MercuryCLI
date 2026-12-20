@@ -11,7 +11,7 @@ type Action = "press" | "release" | "move" | "wheelup" | "wheeldown" | "wheellef
 
 type Button = "left" | "middle" | "right" | "back" | "forward" | "none"
 
-type Reader = { pending: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool }
+type Reader = { pending: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool, extended: bool }
 
 const PASTED = "\x1b[201~"
 const CONTINUED = "\x1b_quicksilver:continue\x1b\\"
@@ -25,7 +25,7 @@ const SCROLLING = "\x1b[?1007h"
 const UNSCROLLING = "\x1b[?1007l"
 
 function start(limit: int): Reader {
-  return { pending: "", pasting: false, pasted: [], size: 0, limit: limit, cursor: false }
+  return { pending: "", pasting: false, pasted: [], size: 0, limit: limit, cursor: false, extended: false }
 }
 
 function asking(mut r: Reader, on: bool) {
@@ -111,7 +111,7 @@ function run(mut r: Reader, s: string, ended: bool): Key[] {
         }
         size = cut(s, at)
       }
-      const k = r.cursor && position(s, at, size) ? key("reply", s.slice(at, at + size), false, false, false) : decode(s, at, size)
+      const k = r.cursor && position(s, at, size) ? key("reply", s.slice(at, at + size), false, false, false) : decode(s, at, size, r.extended)
       at += size
       if (k != null) {
         if (k.name == "paste") {
@@ -315,12 +315,12 @@ function numeric(s: string, from: int, to: int): bool {
   return to > from
 }
 
-function decode(s: string, at: int, size: int): Key | null
+function decode(s: string, at: int, size: int, extended: bool): Key | null
   requires at >= 0 && at < s.length
 {
   const b = s.charCodeAt(at)
   if (b == 27) {
-    return escaped(s, at, size)
+    return escaped(s, at, size, extended)
   }
   if (b < 32 || b == 127) {
     return control(b)
@@ -331,13 +331,13 @@ function decode(s: string, at: int, size: int): Key | null
   return key("text", utf8.point(s, at) == 0xfffd ? "\ufffd" : s.slice(at, at + size), false, false, false)
 }
 
-function escaped(s: string, at: int, size: int): Key | null {
+function escaped(s: string, at: int, size: int, extended: bool): Key | null {
   if (size == 1) {
     return key("escape", "", false, false, false)
   }
   const c = s.charCodeAt(at + 1)
   if (size > 2 && c == 91) {
-    return csi(s, at, size)
+    return csi(s, at, size, extended)
   }
   if (size > 2 && c == 79) {
     return ss3(s, at, size)
@@ -348,7 +348,7 @@ function escaped(s: string, at: int, size: int): Key | null {
   if (size > 2 && (c == 93 || c == 80)) {
     return key("reply", s.slice(at, at + size), false, false, false)
   }
-  const inner = decode(s, at + 1, size - 1)
+  const inner = decode(s, at + 1, size - 1, extended)
   if (inner == null) {
     return null
   }
@@ -374,7 +374,7 @@ function control(b: int): Key {
   return key("text", String.fromCharCode(b < 27 ? b + 96 : b + 64), true, false, false)
 }
 
-function csi(s: string, at: int, size: int): Key | null {
+function csi(s: string, at: int, size: int, extended: bool): Key | null {
   const end = at + size - 1
   const last = s.charCodeAt(end)
   const lead = s.charCodeAt(at + 2)
@@ -427,6 +427,9 @@ function csi(s: string, at: int, size: int): Key | null {
       }
     }
     return coded(s, at, size, code, m)
+  }
+  if (last == 80 && !extended) {
+    return modified("delete", "", m)
   }
   if (last == 90) {
     return { ...modified("tab", "", m), shift: true }
