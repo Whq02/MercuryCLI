@@ -1,4 +1,4 @@
-type InstallOutcome = { state: "installed" | "refused", stage: string, reason: string, remedy: string, version: string, versionDir: string, changed: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, path: installPath.PathEntryOutcome | null, unsignedOverride: bool }
+type InstallOutcome = { state: "installed" | "refused", stage: string, reason: string, remedy: string, version: string, versionDir: string, changed: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, path: installPath.PathEntryOutcome | null, unsignedOverride: bool, receiptPath: string | null }
 
 const INSTALL_OPTIONS: commandLine.Option[] = [
   { flags: "--allow-unsigned", words: "Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse" },
@@ -20,7 +20,7 @@ function installPage(): commandLine.Page {
 }
 
 function refusedInstall(stage: string, reason: string, remedy: string): InstallOutcome {
-  return { state: "refused", stage, reason, remedy, version: "", versionDir: "", changed: false, pruned: [], left: [], shim: null, path: null, unsignedOverride: false }
+  return { state: "refused", stage, reason, remedy, version: "", versionDir: "", changed: false, pruned: [], left: [], shim: null, path: null, unsignedOverride: false, receiptPath: null }
 }
 
 function describePathOutcome(path: installPath.PathEntryOutcome, isWindows: bool, repeat: bool): string uses files, shell {
@@ -49,6 +49,23 @@ function describePathOutcome(path: installPath.PathEntryOutcome, isWindows: bool
 }
 
 function performInstall(roots: installLayout.LayoutRoots, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
+  const startedAt = dates.format(clock.now()) ?? ""
+  let outcome = attemptInstall(roots, progress, force, allowUnsigned)
+  let receipt: Map<string, json.Value> = { schema: 1, txn: `${shell.self()}-${startedAt}`, startedAt, finishedAt: dates.format(clock.now()) ?? "", outcome: outcome.state, operation: "install", allowUnsigned, stage: outcome.stage }
+  if (outcome.state == "installed") {
+    receipt.set("signature", "unsigned")
+    receipt.set("unsignedOverride", outcome.unsignedOverride)
+    receipt.set("version", outcome.version)
+    receipt.set("activated", true)
+  } else {
+    receipt.set("reason", outcome.reason)
+    receipt.set("retryable", false)
+  }
+  outcome.receiptPath = updateService.writeReceipt(roots, "install", receipt)
+  return outcome
+}
+
+function attemptInstall(roots: installLayout.LayoutRoots, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
   const roots0 = roots
   const provenance = update.resolveInstallProvenance(roots0)
   const program = shell.program()
@@ -97,7 +114,7 @@ function installTransaction(roots: installLayout.LayoutRoots, progress: updateSe
   const pruned = installLayout.pruneSupersededVersions(roots, program)
   const path = shim.state == "refused-foreign" ? installPath.refusal(roots, "the stable command was not written") : installPath.ensureBinDirOnPath(roots)
   progress("complete", changed ? version : `${version} (already present \u{2014} no bytes changed)`)
-  return { state: "installed", stage: "complete", reason: "", remedy: "", version, versionDir: installLayout.versionDir(roots, version), changed, pruned: pruned.removed, left: pruned.left, shim, path, unsignedOverride: true }
+  return { state: "installed", stage: "complete", reason: "", remedy: "", version, versionDir: installLayout.versionDir(roots, version), changed, pruned: pruned.removed, left: pruned.left, shim, path, unsignedOverride: true, receiptPath: null }
 }
 
 function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, screen {
@@ -241,10 +258,11 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
   const result = performInstall(roots, progress, commandLine.on(parsed.given, "force"), commandLine.on(parsed.given, "allowUnsigned"))
   if (asJson) {
     const out: Map<string, json.Value> = { mode: "install", state: result.state, stage: result.stage, reason: result.reason, remedy: result.remedy, version: result.version, versionDir: result.versionDir, changed: result.changed }
+    if (result.receiptPath != null) out.set("receiptPath", result.receiptPath)
     return update.emitJson(out, result.state == "installed" ? 0 : 1)
   }
   if (result.state != "installed") {
-    screen.error(`install refused${result.stage != "" ? ` at ${result.stage}` : ""}: ${result.reason}\n  ${result.remedy}`)
+    screen.error(`install refused${result.stage != "" ? ` at ${result.stage}` : ""}: ${result.reason}\n  ${result.remedy}${result.receiptPath != null ? `\n  receipt: ${result.receiptPath}` : ""}`)
     return 1
   }
   let lines = [`installed: ${result.version} \u{2192} ${result.versionDir}${result.changed ? "" : " (already present \u{2014} no bytes changed)"}`, `active version: ${result.version} (pointer: ${roots.versionsDir})`]
@@ -255,6 +273,9 @@ function installAction(rest: string[]): int uses files, shell, network, clock, r
     lines.push(`older versions not removed whole (a file in them is still in use, or could not be deleted; the next install tries again): ${result.left.join(", ")}`)
   }
   lines.push(`signature: unsigned${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}`)
+  if (result.receiptPath != null) {
+    lines.push(`receipt: ${result.receiptPath}`)
+  }
   const shim = result.shim
   if (shim != null) {
     lines.push(shim.state == "refused-foreign" ? `stable command NOT written: ${shim.note}` : shim.state == "unchanged" ? `stable command: ${shim.path} (already current)` : `stable command: ${shim.path}`)
