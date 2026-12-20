@@ -539,10 +539,14 @@ function applyBootMenuEnv(): BootEnvApplyResult | null uses files, shell {
     result.refused.push({ key: "(file)", reason: shape.reason })
     return surfaced(result, path)
   }
+  const theirs = path != bootEnvPath()
   let values: Map<string, string> = new Map()
   for (const key of shape.env.keys()) {
     const row = allSettingRows().find(r => r.env == key)
     const value = shape.env.get(key) ?? ""
+    if (theirs && (row == null || !offers(row, value))) {
+      continue
+    }
     if (row == null) {
       result.refused.push({ key, reason: "not a startup-menu row (anti-smuggling: unregistered keys are never applied)" })
     } else if (!offers(row, value)) {
