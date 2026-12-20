@@ -374,7 +374,7 @@ function settled(answer: Answer): json.Value fails Failed {
     fail Failed { message: "interrupted" }
   }
   if (answer.kind == "closed") {
-    fail Failed { message: "MCP error -32000: Connection closed" }
+    fail Failed { message: "Connection closed" }
   }
   if (answer.kind == "ended") {
     fail Failed { message: "the server closed the response stream before answering" }

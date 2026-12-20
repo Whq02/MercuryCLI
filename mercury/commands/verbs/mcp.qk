@@ -52,7 +52,7 @@ function renderStatus(result: Probe): string {
     case "needs-authentication": return "- needs authentication"
     case "disabled": return "- disabled (enable from /mcp)"
   }
-  return `${glyphs.GLYPH.failed} failed to connect${reason}`
+  return `${glyphs.GLYPH.failed} connection error${reason}`
 }
 
 function normalizeScope(scope: string | null, fallback: string): string | null {
