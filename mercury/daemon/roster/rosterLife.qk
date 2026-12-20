@@ -65,6 +65,7 @@ function handleExit(short: string, generation: int, exitCode: int) uses files, s
   }
   runnerConnection.close(short, "the runner exited")
   if (plan.kind == "stopped") {
+    daemonLogStamp.say(`[daemon] ${short} ended as asked (code=${code == null ? "null" : statusWords(code)} sig=${signal == null ? "null" : `SIG${signal}`})${plan.keptText != "" ? ` \u{2014} ${plan.keptText}` : ""}`)
     completeIntentionalStop(short)
     return
   }
@@ -82,7 +83,7 @@ function handleExit(short: string, generation: int, exitCode: int) uses files, s
   const action = plan.kind == "respawn" ? "respawn" : "degrade"
   const crashed = `[daemon] long-lived ${short} crashed (code=${codeWords} sig=${signalWords}); ${action} (${plan.respawns}/${plan.maxRespawns})`
   rosterSpawn.log(crashed)
-  screen.error(`${crashed}${plan.keptText != "" ? ` — ${plan.keptText}` : ""}`)
+  daemonLogStamp.say(`${crashed}${plan.keptText != "" ? ` \u{2014} ${plan.keptText}` : ""}`)
   if (plan.kind == "degraded") {
     degrade(short, plan.reason)
     return

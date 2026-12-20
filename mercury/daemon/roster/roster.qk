@@ -6,7 +6,7 @@ type RowEdge = { settled: bool, concourse: bool }
 
 type ExitPlan =
   | { kind: "none" }
-  | { kind: "stopped" }
+  | { kind: "stopped", keptText: string }
   | { kind: "respawn", delayMs: int, token: int, keptText: string, respawns: int, maxRespawns: int, reconfigure: bool, turnWasActive: bool }
   | { kind: "degraded", reason: string, keptText: string, respawns: int, maxRespawns: int, turnWasActive: bool }
 
@@ -427,7 +427,7 @@ door function settleExit(short: string, generation: int, now: int): ExitPlan {
     h.stopping = short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)
     h.longLived = ll
     settledExit(h, short, handles)
-    return { kind: "stopped" }
+    return { kind: "stopped", keptText }
   }
   if (ll.reconfiguring == true) {
     ll.reconfiguring = false

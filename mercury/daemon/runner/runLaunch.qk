@@ -331,5 +331,19 @@ function runner(rest: string[], root: Map<string, string[]>): int uses files, sh
     screen.error(commandLine.excess("runner", 0, parsed.operands))
     return 2
   }
-  return runLaunch(commandLine.merged(root, parsed.given))
+  const code = runLaunch(commandLine.merged(root, parsed.given))
+  screen.error(`[runner] leaves with ${code}: ${leaving()}`)
+  return code
+}
+
+function leaving(): string {
+  const signalled = ownSignals.signalled()
+  if (signalled != 0) {
+    return signalled == 130 ? "SIGINT" : signalled == 129 ? "SIGHUP" : signalled == 149 ? "SIGBREAK" : "SIGTERM"
+  }
+  const live = runnerPorts.state()
+  if (live.exitCode >= 0) {
+    return `asked to end with ${live.exitCode}`
+  }
+  return live.inputClosed ? "its input closed: the daemon's end is gone" : "no road said why"
 }
