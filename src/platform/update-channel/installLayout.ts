@@ -1690,6 +1690,33 @@ export function uninstallLayout(roots: LayoutRoots, commands: readonly string[] 
   return { removedVersionsDir, removedVersionMembers, leftVersionMembers, preservedVersionsDir, removedShim, removedSetMembers, leftSetMembers, afterExit: [], setAside: asides.map(row => ({ ...row, watched })), preservedForeign, preservedConfigHome }
 }
 
+export function retireShimSet(roots: LayoutRoots): { removed: string[]; left: string[] } {
+  const record = readNativeRecord(roots)
+  const removed: string[] = []
+  const left: string[] = []
+  const held: string[] = []
+  for (const path of shimSetPathsOf(roots)) {
+    if (roots.isWindows) sweepLeftovers(path)
+    let ours: boolean
+    try {
+      ours = shimKindOf(path, roots.isWindows) === 'native' ? isOwnLauncher(roots, record, readFileSync(path)) : isManagedCommand(readFileSync(path, 'utf8'))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') left.push(path)
+      continue
+    }
+    if (!ours) continue
+    try {
+      const aside = removeOrSetAside(path)
+      if (aside !== null) held.push(aside)
+      removed.push(path)
+    } catch {
+      left.push(path)
+    }
+  }
+  if (held.length > 0) removeAfterExitOnWindows([], [], held)
+  return { removed, left }
+}
+
 function versionsDirLine(roots: LayoutRoots, report: UninstallReport): string {
   if (report.removedVersionsDir) return `removed: ${roots.versionsDir}`
   if (report.afterExit.some(path => liesInside(roots.versionsDir, path, roots.isWindows))) return `removed once this command has ended (this Mercury runs from it until then): the Mercury versions in ${roots.versionsDir}${report.preservedVersionsDir ? ' (its other files are left as found)' : ''}`

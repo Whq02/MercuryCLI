@@ -295,6 +295,10 @@ export async function listChannelReleases(slug: string, installed: PrivateVersio
   return listed.state === 'refused' && latest !== null ? { state: 'ok', road: 'anonymous', releases: [latest.release] } : listed
 }
 
+export async function listEveryRelease(slug: string): Promise<ChannelListing> {
+  return listReleaseRecords(slug, await resolveChannelRoad())
+}
+
 async function listReleaseRecords(slug: string, road: ChannelRoad): Promise<ChannelListing> {
   if (road.road === 'anonymous') {
     const listed = await anonymousListReleases(slug, road)

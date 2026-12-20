@@ -420,7 +420,7 @@ function extractorEnv(shell: string, archivePath: string, destDir: string): Node
   return env
 }
 
-async function extractArchive(archivePath: string, destDir: string, isWindows: boolean, ceilings: UpdateCeilings): Promise<ExtractOutcome> {
+export async function extractArchive(archivePath: string, destDir: string, isWindows: boolean, ceilings: UpdateCeilings): Promise<ExtractOutcome> {
   const listed = await checkArchiveBeforeUnpack(archivePath, isWindows ? 'zip' : 'tar.gz', ceilings)
   if (listed.state === 'refused') return listed
   if (listed.state === 'unreadable') return { state: 'failed', note: listed.note }

@@ -70,6 +70,11 @@ there, call `~/.local/bin/mercury` by its full path.
 
 ### Updates
 
+Mercury 1.1.11 is the last version of this line. Its first start asks once:
+Stay, Ask me later or Port over. Until you answer, `mercury update` only points
+at the question. After Stay, updates are off. After Port over, `mercury update`
+follows the new Mercury's line.
+
 Use `mercury update` with any installation method.
 
 On 1.0.0-rc.1 or 1.0.0? Run the installer once (`curl -fsSL https://mercury-cli.ai/install | sh`

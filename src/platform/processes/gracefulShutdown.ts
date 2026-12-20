@@ -104,6 +104,12 @@ function runResumeHint(): void {
 
 let failsafeTimer: NodeJS.Timeout | undefined
 
+let handover: (() => number) | null = null
+
+export function handOverAtExit(run: () => number): void {
+  handover = run
+}
+
 function forceExit(exitCode: number): void {
   if (failsafeTimer !== undefined) {
     stopTimeout(failsafeTimer)
@@ -112,6 +118,15 @@ function forceExit(exitCode: number): void {
   if (!terminalIsGone()) {
     try {
       restorationAtHand()?.drainStdinForExit()
+    } catch (error) {
+      passedOver(error)
+    }
+  }
+  const run = handover
+  handover = null
+  if (run !== null) {
+    try {
+      exitCode = run()
     } catch (error) {
       passedOver(error)
     }

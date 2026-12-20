@@ -9,7 +9,7 @@ import { getEssentialTrafficOnlyReason } from '../../models/roads/privacyLevel.j
 import { comparePrivateVersions, parsePrivateVersion } from './channelCore.js'
 import { readCurrentVersion, resolveLayoutRoots, type LayoutRoots } from './installLayout.js'
 import { firstProfileHome, reconcileManagedCommands } from '../profiles/profiles.js'
-import { checkForUpdate, type CheckOutcome } from './updateService.js'
+import { checkNewLine, portOverChoice } from './portOver.js'
 import { nixInstallRoot } from './installProvenance.js'
 import { passedOver } from '../errors/passedOver.js'
 import { hostEnv } from '../environment/hostEnv.js'
@@ -97,7 +97,7 @@ function decideFaceNotice(
 }
 
 export function takeFaceUpdateNotice(): string | null {
-  if (!flagEnabled('MERCURY_UPDATE_NOTICE') || nixInstallRoot() !== null) return null
+  if (!flagEnabled('MERCURY_UPDATE_NOTICE') || nixInstallRoot() !== null || portOverChoice() !== 'port-over') return null
   const cache = readUpdateNoticeCache()
   const version = decideFaceNotice(cache, MACRO.VERSION, installedVersionFor(resolveLayoutRoots()))
   if (version === null || cache === null) return null
@@ -144,8 +144,16 @@ function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1): void {
   }
 }
 
+type QuietCheckOutcome = { state: 'update-available'; version: string; tag: string } | { state: 'current' } | { state: 'unavailable'; note: string }
+
+async function checkNewLineQuietly(): Promise<QuietCheckOutcome> {
+  const check = await checkNewLine()
+  if (check.state === 'available') return { state: 'update-available', version: check.version, tag: check.tag }
+  return check.state === 'not-yet' ? { state: 'current' } : { state: 'unavailable', note: check.access.note }
+}
+
 interface QuietCheckDeps {
-  check: () => Promise<CheckOutcome>
+  check: () => Promise<QuietCheckOutcome>
   readCache: () => UpdateNoticeCacheV1 | null
   writeCache: (cache: UpdateNoticeCacheV1) => void
   notify: (text: string, version: string) => void
@@ -166,7 +174,7 @@ async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResu
     return 'notified-from-cache'
   }
   const deadline = armInactivityDeadline({ seam: 'quiet update check', limitMs: UPDATE_NOTICE_CHECK_LIMIT_MS })
-  let outcome: CheckOutcome
+  let outcome: QuietCheckOutcome
   try {
     outcome = await deadline.within(deps.check())
   } catch (error) {
@@ -181,11 +189,11 @@ async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResu
     deps.notify(updateNoticeText(outcome.version), outcome.version)
     return 'notified'
   }
-  if (outcome.state === 'update-available' || outcome.state === 'current' || outcome.state === 'no-releases') {
+  if (outcome.state === 'update-available' || outcome.state === 'current') {
     deps.writeCache({ schema: 1, checkedAtMs, runningVersion: deps.runningVersion, ...carried })
     return 'current'
   }
-  logForDebugging(`update notice: check unavailable (${outcome.state}) — silent`)
+  logForDebugging(`update notice: check unavailable (${outcome.note}) — silent`)
   return 'failed'
 }
 
@@ -246,8 +254,9 @@ export function scheduleQuietUpdateNotice(
   const timer = startTimeout(() => {
     const roots = resolveLayoutRoots()
     void reconcileManagedCommands(roots)
+    if (portOverChoice() !== 'port-over') return
     void runQuietUpdateCheck({
-      check: () => checkForUpdate(roots, () => {}),
+      check: checkNewLineQuietly,
       readCache: () => readUpdateNoticeCache(),
       writeCache: cache => writeUpdateNoticeCache(cache),
       notify: (text, version) => {

@@ -126,6 +126,7 @@ type BootRecord = {
   firstStartTime?: string
   hasCompletedOnboarding?: boolean
   lastOnboardingVersion?: string
+  portOverChoice?: 'stay' | 'port-over'
   lastReleaseNotesSeen?: string
   fileCheckpointingEnabled: boolean
   hasHomeTrustDialogAccepted?: boolean

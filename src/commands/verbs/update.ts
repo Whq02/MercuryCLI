@@ -25,6 +25,7 @@ import {
   type Progress,
 } from 'src/platform/update-channel/updateService.js'
 import { describeChannelRoad } from 'src/platform/update-channel/channelTransport.js'
+import { checkNewLine, portOver, portOverChoice } from 'src/platform/update-channel/portOver.js'
 import { updateReinstallCommand } from 'src/platform/update-channel/updateRemedy.js'
 import { formatBootResidueWarning, readBootAttemptResidue } from 'src/platform/substrate/bootBeacon.js'
 import { machineJsonText } from 'src/platform/text/machineJson.js'
@@ -209,6 +210,48 @@ async function installerRoad(
 
 const shellCommandWords = (lines: [fact: string, fix: string] | null): string => (lines ? `\n  ${lines[0]}\n  ${lines[1]}` : '')
 
+const AWAITING_ANSWER_WORDS = 'update waits for your answer: start `mercury` and choose Stay, Ask me later or Port over'
+
+function portOverGate(options: UpdateCliOptions): Promise<never> | null {
+  const mode = options.status ? 'status' : options.check ? 'check' : options.rollback ? 'rollback' : 'update'
+  const choice = portOverChoice()
+  if (choice === null) return options.json ? failJson({ mode, state: 'awaiting-answer', installed: MACRO.VERSION, reason: AWAITING_ANSWER_WORDS }) : cliError(AWAITING_ANSWER_WORDS)
+  if (choice === 'stay') {
+    const words = `updates are off: you chose to stay on ${MACRO.VERSION}`
+    return options.json ? emitJson({ mode, state: 'stayed', installed: MACRO.VERSION, reason: words }) : cliOk(words)
+  }
+  return mode === 'check' || mode === 'update' ? followNewLine(options) : null
+}
+
+async function followNewLine(options: UpdateCliOptions): Promise<never> {
+  if (options.check) {
+    const check = await checkNewLine()
+    if (options.json) return check.state === 'access-unavailable' ? failJson({ mode: 'check', ...check }) : emitJson({ mode: 'check', installed: MACRO.VERSION, ...check })
+    switch (check.state) {
+      case 'available':
+        return cliOk(`update available: ${check.tag} (installed: ${MACRO.VERSION})\n  channel: ${check.channelRepo} (${describeChannelRoad(check.road)})\nrun \`mercury update\` to port over to it`)
+      case 'not-yet':
+        return cliOk(`the new Mercury is not on ${check.channelRepo} yet (${describeChannelRoad(check.road)}); installed: ${MACRO.VERSION}`)
+      case 'access-unavailable':
+        return cliError(`update check unavailable: ${check.access.note}\n  ${check.access.remedy}`)
+    }
+  }
+  const outcome = await portOver(
+    { step: words => console.error(words), output: options.json ? line => process.stderr.write(`${line}\n`) : 'inherit' },
+    { allowUnsigned: options.allowUnsigned },
+  )
+  if (options.json) return outcome.state === 'refused' ? failJson({ mode: 'update', ...outcome }) : emitJson({ mode: 'update', ...outcome })
+  switch (outcome.state) {
+    case 'ported':
+      return cliOk(`ported over: ${outcome.from} → ${outcome.to}\n  the new Mercury takes over your settings and sign-ins when it starts: run \`mercury\``)
+    case 'not-yet':
+    case 'by-hand':
+      return cliOk(outcome.note)
+    case 'refused':
+      return cliError(`port over refused at ${outcome.stage}: ${outcome.reason}\n  ${outcome.remedy}`)
+  }
+}
+
 export async function update(options: UpdateCliOptions = {}): Promise<never> {
   const roots = resolveLayoutRoots()
   const provenance = resolveInstallProvenance()
@@ -224,6 +267,10 @@ export async function update(options: UpdateCliOptions = {}): Promise<never> {
   if (picked > 1) {
     console.error(`mercury update: --check, --status and --rollback are mutually exclusive\n${reinstallCommand}`)
     process.exit(2)
+  }
+  if (provenance.kind !== 'development') {
+    const gated = portOverGate(options)
+    if (gated !== null) return gated
   }
   const provenanceRecord = {
     kind: provenance.kind,
