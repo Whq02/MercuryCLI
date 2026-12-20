@@ -203,7 +203,7 @@ function send(h: int, fd: int, bytes: int, limit: int): int {
   return rt_heap.freed(h, raw, size)
 }
 
-function receive(h: int, fd: int, max: int, limit: int): int {
+function receive(h: int, fd: int, max: int, limit: int, packed: bool): int {
   if (max < 1) {
     return rt_fail.stop(8)
   }
@@ -229,6 +229,9 @@ function receive(h: int, fd: int, max: int, limit: int): int {
   const got = rt_os.netRead(h, native, raw, room, left > 0 ? left : 1)
   if (got < 0) {
     return rt_heap.freed(h, raw, got)
+  }
+  if (packed) {
+    return rt_heap.freed(h, raw, rt_text.from(h, raw, got))
   }
   const list = rt_list.make(h, 0, got)
   const words = load(list + layout.DATA)

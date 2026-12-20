@@ -475,9 +475,21 @@ function capture(display: X11Display, index: int): png.Pixels32 uses files, shel
   const g = x.lsbFirst ? 1 : 2
   const b = x.lsbFirst ? 0 : 3
   let parts: string[] = []
-  for (let offset = 0; offset < expected; offset += WIRE_CHUNK) {
-    const bytes = receiveExactly(x.fd, x.pending, min(WIRE_CHUNK, expected - offset))
-    parts.push(String.fromCharCode(...bytes))
+  const buffered = min(expected, x.pending.length)
+  if (buffered > 0) {
+    parts.push(String.fromCharCode(...x.pending.slice(0, buffered)))
+    x.pending = x.pending.slice(buffered)
+  }
+  let left = expected - buffered
+  while (left > 0) {
+    const bytes = network.receiveText(x.fd, left, REPLY_MS) catch {
+      fail X11Fault { note: "the X server stopped answering" }
+    }
+    if (bytes.length == 0) {
+      fail X11Fault { note: "the X server closed the connection" }
+    }
+    parts.push(bytes)
+    left -= bytes.length
   }
   skipBody(x, size - expected)
   returned(x)

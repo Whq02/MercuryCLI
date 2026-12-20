@@ -63,7 +63,9 @@ function done(h: int, operation: int, a: int, b: int): int {
     case 8:
       return rt_network.send(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
     case 9:
-      return rt_network.receive(h, a, load(b), load(b + 8))
+      return rt_network.receive(h, a, load(b), load(b + 8), false)
+    case 107:
+      return rt_network.receive(h, a, load(b), load(b + 8), true)
     case 10:
       return rt_network.close(h, a)
     case 11:
