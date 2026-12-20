@@ -381,3 +381,49 @@ function fetchXaiUsage(apiKey: string, managementKey: string, now: int): XaiUsag
   const keepsInvoice = invoiceUsd != null && (previewLimit == null || (previewLimit ?? 0.0) > 0.0 || (invoiceUsd ?? 0.0) > 0.0)
   return { state: "confirmed", usage: { observedAtMs: now, prepaidBalanceUsd: balance ?? 0.0, cycle, usageUsd: series.usd, partial: series.partial, postpaidInvoiceUsd: keepsInvoice ? invoiceUsd : null, postpaidLimitUsd }, failure: null }
 }
+
+type TeamObservation = { usage: XaiObservedUsage | null, failure: XaiUsageFailure | null }
+
+let teamIdentity = ""
+let teamRead: TeamObservation = { usage: null, failure: null }
+let teamNextReadAtMs = 0
+let teamInFlight = false
+
+function teamKey(apiKey: string, managementKey: string): string uses shell {
+  return json.stringify([xaiAccounts.xaiApiBase(), xaiAccounts.xaiManagementBase(), credentialIdentity.credentialFingerprint(apiKey), credentialIdentity.credentialFingerprint(managementKey)])
+}
+
+door function observedTeam(identity: string): TeamObservation {
+  return identity == teamIdentity ? teamRead : { usage: null, failure: null }
+}
+
+door function beginTeam(identity: string, force: bool, now: int): bool {
+  if (identity != teamIdentity) {
+    teamIdentity = identity
+    teamRead = { usage: null, failure: null }
+    teamNextReadAtMs = 0
+    teamInFlight = false
+  }
+  if (teamInFlight || (!force && now < teamNextReadAtMs)) return false
+  teamInFlight = true
+  teamNextReadAtMs = now + usageFreshness.USAGE_POLL_TTL_MS
+  return true
+}
+
+door function settleTeam(identity: string, probe: XaiUsageProbe) {
+  if (identity != teamIdentity) return
+  teamInFlight = false
+  teamRead = { usage: probe.usage, failure: probe.failure }
+}
+
+function refreshTeamUsage(force: bool): bool uses shell, secrets, clock, network {
+  const api = xaiAccounts.resolveXaiApiKey()
+  if (api == null) return false
+  const management = xaiAccounts.resolveXaiManagementApiKey()
+  if (management == null) return false
+  const identity = teamKey(api.key, management.key)
+  const now = clock.now()
+  if (!beginTeam(identity, force, now)) return false
+  settleTeam(identity, fetchXaiUsage(api.key, management.key, now))
+  return true
+}

@@ -77,3 +77,45 @@ function grokSubscriptionUsage(): providerUsage.ActiveSourceUsage uses files, sh
     absence: pool != null && windows.length == 0 ? XAI_POOL_UNSTATED_WORDS : null
   }
 }
+
+function teamFigures(used: xaiUsageState.XaiObservedUsage): providerUsage.UsageFigureView[] {
+  const observedAtMs = used.observedAtMs
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  const partial = used.partial ? " (partial)" : ""
+  const month = used.cycle.month < 10 ? `0${used.cycle.month}` : `${used.cycle.month}`
+  let figures: providerUsage.UsageFigureView[] = [
+    { key: "cycle-usage", label: `usage ${used.cycle.year}-${month}`, value: `USD ${spendSpelling.fixed(used.usageUsd, 2)}${partial}`, observedAtMs, source: "endpoint", freshForMs }
+  ]
+  const invoice = used.postpaidInvoiceUsd
+  if (invoice != null) {
+    figures.push({ key: "postpaid-invoice", label: "postpaid invoice preview", value: `USD ${spendSpelling.fixed(invoice, 2)}`, observedAtMs, source: "endpoint", freshForMs })
+  }
+  const limit = used.postpaidLimitUsd
+  if (limit != null) {
+    figures.push({ key: "postpaid-limit", label: "postpaid spending limit", value: `USD ${spendSpelling.fixed(limit, 2)}`, observedAtMs, source: "endpoint", freshForMs })
+  }
+  return figures
+}
+
+door function xaiApiUsage(): providerUsage.ActiveSourceUsage uses shell, secrets {
+  const base = providerUsage.keyUsage("xai")
+  const api = xaiAccounts.resolveXaiApiKey()
+  if (api == null) return base
+  const management = xaiAccounts.resolveXaiManagementApiKey()
+  if (management == null) {
+    return { ...base, credits: { state: "unreported", reason: xaiUsageState.XAI_MANAGEMENT_KEY_HINT, compact: "needs management" } }
+  }
+  const read = xaiUsageState.observedTeam(xaiUsageState.teamKey(api.key, management.key))
+  const usage = read.usage
+  if (usage == null) {
+    const failure = read.failure
+    const note = failure == null ? "not read yet" : xaiUsageState.xaiUsageFailureWords(failure)
+    return { ...base, credits: { state: "unreported", reason: note, compact: failure == null ? "not read yet" : "not read" } }
+  }
+  const balance = spendSpelling.fixed(usage.prepaidBalanceUsd, 2)
+  return {
+    ...base,
+    credits: { state: "reported", display: `USD ${balance} prepaid`, compact: `${balance} prepaid`, source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs: usageFreshness.usageStaleAfterMs() },
+    figures: teamFigures(usage)
+  }
+}

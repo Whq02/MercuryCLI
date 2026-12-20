@@ -542,8 +542,8 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "openai" && openaiAccounts.subscribed()) {
     return openaiSubscriptionUsage()
   }
-  if (provider == "xai" && xaiOauth.subscribed()) {
-    return providerUsageXai.grokSubscriptionUsage()
+  if (provider == "xai") {
+    return xaiOauth.subscribed() ? providerUsageXai.grokSubscriptionUsage() : providerUsageXai.xaiApiUsage()
   }
   if (provider == "moonshot" && moonshotAccounts.subscribed()) {
     return providerUsageMoonshot.kimiUsage()
@@ -788,7 +788,7 @@ function refreshFamilyUsage(family: string | null, model: string, reason: anthro
   const force = paced != "open"
   const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(paced)
   const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(paced)
-  const grok = (reason != "open" || family == "xai") && xaiUsageState.refreshXaiSubscriptionCredits(paced)
+  const grok = (reason != "open" || family == "xai") && (xaiOauth.subscribed() ? xaiUsageState.refreshXaiSubscriptionCredits(paced) : xaiUsageState.refreshTeamUsage(force))
   const kimi = (reason != "open" || family == "moonshot") && (moonshotAccounts.subscribed() ? moonshotUsageState.refreshKimiManagedUsage(force) : moonshotUsageState.refreshMoonshotBalance(force) != null)
   const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(force)
   const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(force)
