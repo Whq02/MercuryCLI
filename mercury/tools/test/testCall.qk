@@ -1249,9 +1249,6 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return reproduceCall(input, use, here, startedAt)
   } else {
     const ran = runTestOperation(input, here, use.seat)
-    if (crew.halted(use.seat)) {
-      fail tools.Refused { why: turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(use.seat)), "Test") }
-    }
     const taken = ran.record
     if (taken != null && input.op != "report") {
       observedLedger.noteObservedTestRun(use.seat, taken)
