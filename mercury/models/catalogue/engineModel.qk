@@ -57,6 +57,21 @@ function getPublicModelDisplayName(model: string): string | null {
   if (base != null) {
     return hasContext1mSuffix(model) ? `${base} (1M context)` : base
   }
+  const id = bare.toLowerCase()
+  if (id.startsWith("grok-")) return xaiPins.xaiDisplayPin(bare)?.displayName
+  if (id.startsWith("muse-")) return metaPins.metaDisplayPin(bare)?.displayName
+  if (mistralPins.isMistralModelId(bare)) return mistralPins.mistralDisplayPin(bare)?.displayName
+  if (id.startsWith("minimax-")) return minimaxPins.minimaxDisplayPin(bare)?.displayName
+  if (coherePins.isCohereModelId(bare)) return coherePins.cohereDisplayPin(bare)?.displayName
+  if (qwenPins.isQwenModelId(bare)) return qwenPins.qwenDisplayPin(bare)?.displayName
+  if (id.startsWith("together/")) return togetherPins.togetherDisplayPin(bare)?.displayName
+  if (id.startsWith("orcarouter/")) return orcarouterCatalogue.orcarouterListedModel(bare)?.displayName
+  if (id.startsWith("gemini-")) return geminiCatalogue.held()?.models.find(row => row.id.toLowerCase() == id)?.displayName
+  if (id.startsWith("groq/")) return groqPins.groqDisplayPin(bare)?.displayName
+  if (id.startsWith("cerebras/")) return cerebrasPins.cerebrasDisplayPin(bare)?.displayName
+  if (id.startsWith("devin/")) return devinCatalogue.devinListedModel(devinCatalogue.getCachedDevinCatalogue(), bare)?.label
+  if (id.startsWith("bedrock/")) return bedrockPins.bedrockDisplayPin(bare)?.displayName
+  if (id.startsWith("fireworks/")) return fireworksPins.fireworksDisplayPin(bare)?.displayName
   return gptDisplayName(bare)
 }
 

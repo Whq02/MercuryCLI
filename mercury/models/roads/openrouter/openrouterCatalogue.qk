@@ -168,13 +168,23 @@ function getCachedOpenrouterCatalogue(keySource: string): OpenrouterCatalogueSna
   return cached(catalogueIdentity(keySource))
 }
 
-function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets {
-  const identity = catalogueIdentity(keySource)
+function readGate(keySource: string, identity: string): bool uses files, shell, secrets {
   const refused = openrouterAccounts.openrouterKeyRefusal()
   const verdict = catalogueGate.catalogueTrafficVerdict("openrouter")
   noted(keySource, identity, refused == null ? "" : openrouterAccounts.openrouterRefusalNote(refused), overrideBase(), verdict.why == "traffic-off" ? verdict.reason ?? "" : "")
+  return verdict.allowed
+}
+
+function readOfflineAvailability() uses files, shell, secrets {
+  if (!privacyLevel.isEssentialTrafficOnly()) return
+  const account = activeAccount()
+  if (account != null) readGate(account.keySource, catalogueIdentity(account.keySource))
+}
+
+function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets {
+  const identity = catalogueIdentity(keySource)
   const before = cached(identity)
-  if (!verdict.allowed) {
+  if (!readGate(keySource, identity)) {
     return before
   }
   const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0

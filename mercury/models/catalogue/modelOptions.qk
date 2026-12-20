@@ -124,6 +124,7 @@ function withRefusalWords(options: ModelOption[]): ModelOption[] {
 }
 
 function read() uses files, shell, secrets {
+  openrouterCatalogue.readOfflineAvailability()
   let disabled: string[] = []
   for (const item of wirecore.list(wirecore.at(settings.getInitialSettings(), "engine"), "disabledProviders")) {
     if (item != null && item.kind == "string" && item.string.trim() != "") {

@@ -72,14 +72,15 @@ function focusedSwitchSentence(receipt: connectorTypes.ModelSwitchReceiptV1, lab
   }
 }
 
-function seated(session: string, opened: callModelRouter.Opened, words: string | null, effort: string): string uses files, shell, screen, network, clock, secrets, random {
+function seated(session: string, direct: Direct, effort: string): string uses files, shell, screen, network, clock, secrets, random {
   const before = focusedConnector.modelFacts()
   const messagesBefore = focusedConnector.records()
+  const opened = direct.opened
   const target = opened.selector
   const label = renderModelLabel(opened)
   const now = clock.now()
-  const choice = persistModelChoice.persistModelChoice(target)
-  const receipt = dials.setModel(session, target, words, choice.replacedDefault, now)
+  const choice = persistModelChoice.persistModelChoice(direct.setting)
+  const receipt = dials.setModel(session, direct.setting, direct.words, choice.replacedDefault, now)
   if (receipt.state == "refused") {
     persistModelChoice.restoreModelChoice(choice)
     return focusedSwitchSentence(receipt, label, "")
@@ -109,7 +110,7 @@ function setting(target: route.Target, selector: string, allowed: bool): string 
   return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
 }
 
-type Direct = { args: string, opened: callModelRouter.Opened, words: string | null, said: string }
+type Direct = { args: string, setting: string | null, opened: callModelRouter.Opened, words: string | null, said: string }
 
 function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
   const session = focusedConnector.focusedSessionId()
@@ -117,7 +118,7 @@ function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashC
   const said = choice.said
   const args = choice.args
   if (session != "") {
-    return processSlashCommand.closed("model", args, `${said}${seated(session, next, choice.words, chatting.effort)}`, "user", false, chatting)
+    return processSlashCommand.closed("model", args, `${said}${seated(session, choice, chatting.effort)}`, "user", false, chatting)
   }
   const result = settled(current(chatting), next, chatting.effort)
   if (result.changed) {
@@ -176,7 +177,8 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   try {
     const next = callModelRouter.open(asked, chatting.effort)
-    const choice: Direct = { args, opened: next, words: trimmed != next.selector ? trimmed : null, said }
+    const setting = lowered == "default" ? null : modelAliases.isModelAlias(lowered) ? trimmed : next.selector
+    const choice: Direct = { args, setting, opened: next, words: trimmed != next.selector ? trimmed : null, said }
     if (chat.screened()) {
       const from = session != "" ? focusedConnector.modelFacts().effective : current(chatting).selector
       if (from != next.selector && mercuryModel.previewCommand(chatting, from, choice)) {
