@@ -89,7 +89,7 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
   }
   const truncation = listing.truncated ? json.stringify({ budgetChars: listing.budgetChars, nameOnly: listing.nameOnly, withheld: listing.withheld }) : "null"
   const fields = wirecore.parse(`{"content":${json.stringify(listing.content)},"skillCount":${listing.skillCount},"isInitial":${listing.isInitial},"removedNames":${json.stringify(listing.removedNames)},"truncation":${truncation}}`)
-  return [{ type: "skill_listing", text: attachmentText.reminder(listing.text), fields }]
+  return [{ type: "skill_listing", text: attachmentText.reminder(`## ${capsuleKinds.SKILLS}\n\n${listing.text}`), fields }]
 }
 
 function firstUserPrompt(history: dialog.Turn[]): string {

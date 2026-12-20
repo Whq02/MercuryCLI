@@ -105,11 +105,11 @@ type MessageEffortStep = { after: int, effort: string }
 
 type CacheControl = { type: string, ttl?: string }
 
-type TextBlockParam = { text: string, cacheControl: CacheControl | null }
+type TextBlockParam = { text: string, cacheControl: CacheControl | null, session?: bool }
 
 type CacheMarker = { turn: int, part: int, cacheControl: CacheControl }
 
-type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null }
+type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null, head?: CacheMarker | null }
 
 type Request = {
   responseMedia?: string[],
