@@ -109,7 +109,7 @@ function lineCount(text: string): int {
   return lines[lines.length - 1] == "" ? lines.length - 1 : lines.length
 }
 
-type SettledHead = { verb: string, count: int, words: string }
+type SettledHead = { verb: string, count: int, words: string, note: string }
 
 function settledToolUseHead(name: string, input: json.Value, output: json.Value): SettledHead | null {
   switch (name) {
@@ -124,7 +124,7 @@ function settledToolUseHead(name: string, input: json.Value, output: json.Value)
         return null
       }
       const n = toolViewsWrite.countActualLines(wirecore.text(output, "content"))
-      return { verb: "Wrote", count: n, words: `${n == 1 ? "line" : "lines"} to` }
+      return { verb: "Wrote", count: n, words: `${n == 1 ? "line" : "lines"} to`, note: checkpointNote(output) }
     }
   }
   return null
@@ -132,7 +132,11 @@ function settledToolUseHead(name: string, input: json.Value, output: json.Value)
 
 function updatedHead(verb: string, output: json.Value): SettledHead | null {
   const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(output))
-  return added == 0 && removed == 0 ? null : { verb, count: -1, words: "" }
+  return added == 0 && removed == 0 ? null : { verb, count: -1, words: "", note: checkpointNote(output) }
+}
+
+function checkpointNote(output: json.Value): string {
+  return sqliteRowTarget.isSqliteRowTarget(wirecore.text(output, "filePath")) ? "not checkpointed" : ""
 }
 
 function hasResultView(name: string): bool {

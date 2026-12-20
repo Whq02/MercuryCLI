@@ -1323,7 +1323,7 @@ function answerTrustAsk(mut b: Board, trusted: bool, now: int) uses files, shell
 function answerCapacityAsk(mut b: Board, allowed: bool) uses files, shell, clock, random, screen {
   b.capacityAsk = false
   const decided = capacityCheck.recordCapacityDecision(allowed)
-  b.note = { tone: "muted", text: capacityCheck.capacityDecisionReceipt(allowed, decided.recommendedSeats) }
+  b.note = decided.saved ? { tone: "muted", text: capacityCheck.capacityDecisionReceipt(allowed, decided.recommendedSeats) } : { tone: "warning", text: "capacity answer not saved \u{2014} the board will ask again next time" }
 }
 
 function deliberate(key: keys.Key, letter: string): bool {
