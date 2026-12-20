@@ -309,9 +309,11 @@ function restingLook(given: Map<string, string>): string {
 }
 
 const REFRESH_GRANTS = ["grant_type=refresh_token", "\"grant_type\", \"refresh_token\"", "grant_type: \"refresh_token\"", "\"grant_type\":\"refresh_token\"", "\\\"grant_type\\\":\\\"refresh_token\\\"", "x-nous-refresh-token"]
-const OWN_REFRESH_LOCK = ["mercury/models/sign-in/oauth/oauthRefresh.qk"]
+const OWN_REFRESH_LOCK: [string, string][] = [
+  ["mercury/models/sign-in/oauth/oauthRefresh.qk", "mercury/models/sign-in/lifecycle/oauthLifecycle.qk"],
+  ["mercury/integrations/mcp/mcpOAuthSdk.qk", "mercury/integrations/mcp/mcpOAuth.qk"]
+]
 const REFRESH_UNTURNED = [
-  "mercury/integrations/mcp/mcpOAuthSdk.qk",
   "mercury/models/roads/gemini/geminiAccounts.qk",
   "mercury/models/roads/gemini/geminiAiPlan.qk",
   "mercury/models/sign-in/slot/cursor/cursorSignIn.qk",
@@ -320,8 +322,13 @@ const REFRESH_UNTURNED = [
 ]
 
 function refreshGrant(given: Map<string, string>): string {
+  for (const [sender, holder] of OWN_REFRESH_LOCK) {
+    if (!(given.get(holder) ?? "").includes("files.lock(")) {
+      return `${holder}:1:1: OWN_REFRESH_LOCK in library/builder.qk says this file holds the lock under which ${sender} sends its refresh grant, and it takes no files.lock: send the grant through refreshTurn.taken and remove the row`
+    }
+  }
   for (const [path, text] of given) {
-    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.includes(path) || REFRESH_UNTURNED.includes(path) || text.includes("refreshTurn.taken(")) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || OWN_REFRESH_LOCK.some(row => row[0] == path) || REFRESH_UNTURNED.includes(path) || text.includes("refreshTurn.taken(")) {
       continue
     }
     for (const grant of REFRESH_GRANTS) {
