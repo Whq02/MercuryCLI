@@ -82,8 +82,6 @@ const STALE_PATH: resultText.Pair = { today: "DRIFTED since plan", text: "DRIFTE
 
 const UNCHANGED: resultText.Pair = { today: " · already satisfied", text: " · already correct" }
 
-const NOT_WRITTEN: resultText.Pair = { today: "\nNothing was written.", text: "\nNothing written." }
-
 const ONE: resultText.Pair = { today: "apply takes one of changes (the fast path), patch (the dialect string), or plan_id (a previewed plan); got ", text: "For `apply`, supply one: `changes` (fast path), `patch` (dialect string) or `plan_id` (a plan from `preview`). " }
 
 const NONE: resultText.Pair = { today: "this call provided none of them (empty values count as absent).", text: "No value supplied. Empty values count as absent." }
