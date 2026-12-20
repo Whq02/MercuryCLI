@@ -11,7 +11,7 @@ door function affine(src: int, dst: int, m: tensor.Model, key: string, rows: int
   if (rows == 1 && w.kind == 7 && files.system() != "macos") {
     system.gemvQ5(src, w.raw, dst, w.rows, w.cols)
   } else {
-    f32.matmul(src, w.data, dst, rows, w.rows, w.cols)
+    f32.matmul(src, tensor.data(w), dst, rows, w.rows, w.cols)
   }
   listen.note("net:f32.matmul", clock.ticks() - began2)
   if (!key.endsWith(".key")) {

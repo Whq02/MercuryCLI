@@ -315,23 +315,23 @@ kernel void pickToken(ARGS) {
 
 type Plan = { calls: computePlan.Call[], constants: computePlan.Weight[], bytes: int, capacity: int, logits: int, caches: int, cross: int }
 
-function put(mut plan: Plan, m: tensor.Model, key: string, packed: bool = false): int fails tensor.ModelFault {
+function put(mut plan: Plan, m: tensor.Model, key: string, packed: bool = false): int uses shell fails tensor.ModelFault {
   const tensorInfo = m.tensors.get(key)
   if (tensorInfo == null) { fail tensor.ModelFault { reason: "missing tensor " + key } }
   const at = plan.bytes
   const bytes = packed ? tensorInfo.rows * tensorInfo.cols / 32 * 24 : tensorInfo.rows * tensorInfo.cols * 4
-  plan.constants.push({ ptr: packed ? tensorInfo.raw : tensorInfo.data, bytes })
+  plan.constants.push({ ptr: packed ? tensorInfo.raw : tensor.data(tensorInfo), bytes })
   plan.bytes += (bytes + 15) / 16 * 16
   return at / 4
 }
 
-function norm(mut plan: Plan, m: tensor.Model, prefix: string) fails tensor.ModelFault {
+function norm(mut plan: Plan, m: tensor.Model, prefix: string) uses shell fails tensor.ModelFault {
   const w = put(plan, m, prefix + ".weight")
   const b = put(plan, m, prefix + ".bias")
   plan.calls.push({ name: "normalizeRow", count: m.dim, width: m.dim, arguments: [w, b] })
 }
 
-function linear(mut plan: Plan, m: tensor.Model, prefix: string, mode: int, layer: int) fails tensor.ModelFault {
+function linear(mut plan: Plan, m: tensor.Model, prefix: string, mode: int, layer: int) uses shell fails tensor.ModelFault {
   const p = mode == 0 ? prefix + ".query" : prefix
   const mat = put(plan, m, p + ".weight", true)
   const bias = put(plan, m, p + ".bias")
@@ -352,7 +352,7 @@ function attend(mut plan: Plan, m: tensor.Model, layer: int, cross: bool) {
   plan.calls.push({ name: "mergeAttention", count: m.heads * 32, width: 128, arguments: args })
 }
 
-function prepare(m: tensor.Model): Plan fails tensor.ModelFault {
+function prepare(m: tensor.Model): Plan uses shell fails tensor.ModelFault {
   const cache = 8 * m.dim
   const cross = cache + 2 * m.layers * m.text * m.dim
   const parts = cross + 2 * m.layers * m.frames * m.dim

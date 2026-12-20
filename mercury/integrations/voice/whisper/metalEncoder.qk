@@ -5,7 +5,9 @@ let compiled: Program | null = null
 door function affine(m: tensor.Model, g: int, x: int, key: string): int uses shell fails tensor.ModelFault {
   const w = m.tensors.get(key + ".weight")
   if (w == null) { fail tensor.ModelFault { reason: "missing " + key + ".weight" } }
-  const matrix = graphMac.weight(g, w.data, [w.rows, w.cols])
+  const values = w.kind == 0 ? w.data : tensor.expand(w)
+  const matrix = graphMac.weight(g, values, [w.rows, w.cols])
+  if (w.kind != 0) { system.release(values) }
   const y = graphMac.times(g, x, graphMac.transpose(g, matrix, 0, 1))
   if (key.endsWith(".key")) { return y }
   const bias = graphMac.weight(g, tensor.weight(m, key + ".bias"), [w.rows])

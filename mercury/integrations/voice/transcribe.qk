@@ -16,7 +16,9 @@ type PreparedTranscriber = { local: LocalTranscriberRead, downloaded: Downloaded
 
 type Transcript = { text: string, kind: "local", model: string, engine: "whisper" | "parakeet" | null, ms: int, segments: transcriberEngine.TranscriptSegment[] }
 
-type Stream = { recorder: transcriberEngine.Recorder, model: string, fedBytes: int }
+type LiveWords = { confirmed: string, tail: string }
+
+type Stream = { recorder: transcriberEngine.Recorder, model: string, fedBytes: int, held: string, words: LiveWords }
 
 const SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES = 201
 
@@ -202,7 +204,7 @@ function transcribeWav(take: string, deadlineMs: int | null, cancelled: () => bo
       const late = queued ? `the on-device transcriber is still decoding the previous take \u{2014} this one waited ${seconds(limit)}s for it (${name})` : `the on-device transcriber did not answer within ${seconds(limit)}s (${name})`
       const child = transcriberEngine.launch(path, language == "en" ? "en" : "auto", "file")
       transcriberEngine.send(child, read.pcm)
-      const answer = transcriberEngine.finish({ child, path: "", epoch: 0 }, limit, late, cancelled)
+      const answer = transcriberEngine.finish({ child, path: "", epoch: 0, stale: 0 }, "", limit, late, cancelled)
       return { text: stripNonSpeechMarkers(answer.text), kind: "local", model: name, engine: answer.engine, ms: answer.ms, segments: stripped(answer.timedSegments) }
     },
     { note } => {
@@ -217,10 +219,26 @@ door function openLocalStream(choice: TranscriberChoice): int uses files, shell 
     { state: "ok", path, language } => {
       const recorder = transcriberEngine.acquire(path, language == "en" ? "en" : "auto")
       opened += 1
-      streams.set(opened, { recorder, model: choice.model, fedBytes: 0 })
+      streams.set(opened, { recorder, model: choice.model, fedBytes: 0, held: "", words: { confirmed: "", tail: "" } })
       return opened
     }
   }
+}
+
+function words(text: string): string[] {
+  return text == "" ? [] : text.split(" ")
+}
+
+function settle(before: LiveWords, partial: string): LiveWords {
+  const heard = stripNonSpeechMarkers(partial)
+  const shown = before.confirmed == "" ? before.tail : before.tail == "" ? before.confirmed : before.confirmed + " " + before.tail
+  const now = words(heard)
+  const kept = before.confirmed != "" && (heard == before.confirmed || heard.startsWith(before.confirmed + " ")) ? words(before.confirmed).length : 0
+  const prior = words(shown)
+  let same = 0
+  while (same < prior.length && same < now.length && prior[same] == now[same]) { same += 1 }
+  const fixed = Math.max(kept, same)
+  return { confirmed: now.slice(0, fixed).join(" "), tail: now.slice(fixed).join(" ") }
 }
 
 door function feed(id: int, pcm: string) uses shell {
@@ -232,13 +250,29 @@ door function feed(id: int, pcm: string) uses shell {
   const frame = stream.recorder.path == "" ? pcm : String(pcm.length) + "\n" + pcm
   shell.write(stream.recorder.child, frame) catch (e: shell.Closed) { return }
   stream.fedBytes += pcm.length
+  if (stream.recorder.path != "") {
+    const heard = transcriberEngine.listened(stream.recorder, stream.held)
+    stream.held = heard.held
+    stream.recorder = { ...stream.recorder, stale: heard.stale }
+    const partial = heard.partial
+    if (partial != null) { stream.words = settle(stream.words, partial) }
+  }
   streams.set(id, stream)
+}
+
+door function liveWords(id: int): LiveWords | null {
+  const stream = streams.get(id)
+  if (stream == null) { return null }
+  return stream.words
 }
 
 door function cancelStream(id: int) uses shell {
   const stream = takeStream(id)
-  if (stream != null) {
+  if (stream == null) { return }
+  if (stream.recorder.path == "") {
     shell.stop(stream.recorder.child)
+  } else {
+    transcriberEngine.discard(stream.recorder)
   }
 }
 
@@ -254,11 +288,11 @@ function finish(id: int, audioMs: int): Transcript uses files, shell, clock fail
     fail TranscribeError { message: CANCELLED }
   }
   if (stream.fedBytes < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) {
-    shell.stop(stream.recorder.child)
+    if (stream.recorder.path == "") { shell.stop(stream.recorder.child) } else { transcriberEngine.discard(stream.recorder) }
     return { text: "", kind: "local", model: stream.model, engine: null, ms: 0, segments: [] }
   }
   const limit = localTranscribeDeadlineMs(audioMs)
   const late = `the on-device transcriber did not answer within ${seconds(limit)}s (${stream.model})`
-  const answer = transcriberEngine.finish(stream.recorder, limit, late, () => false)
+  const answer = transcriberEngine.finish(stream.recorder, stream.held, limit, late, () => false)
   return { text: stripNonSpeechMarkers(answer.text), kind: "local", model: stream.model, engine: answer.engine, ms: answer.ms, segments: stripped(answer.timedSegments) }
 }

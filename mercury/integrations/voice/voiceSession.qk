@@ -271,6 +271,44 @@ function refuse(text: string): VoiceToggleOutcome uses files, shell {
   return { kind: "refused", text }
 }
 
+function preroll() uses files, shell, clock, random, screen {
+  if (activeTake() != null || current().phase != "idle" || !voiceInputEnabled() || transcribe.localDecodesInFlight() > 0) {
+    return
+  }
+  const env = hostEnv.hostEnv()
+  const backend = capture.resolveCaptureBackend(env)
+  match (backend) {
+    { state: "none" } => {
+      return
+    },
+    _ => {}
+  }
+  match (transcribe.resolveTranscriber()) {
+    { state: "ok", choice } => {
+      const stream = transcribe.openLocalStream(choice) catch (e: transcribe.TranscribeError) { return }
+      const handle = capture.startCapture(env, backend, pcm => transcribe.feed(stream, pcm)) catch (e: capture.CaptureError) {
+        transcribe.cancelStream(stream)
+        return
+      }
+      setActive({ capture: handle, stream, transcriber: choice.label })
+      armCleanup()
+    },
+    _ => {}
+  }
+}
+
+function dropPreroll() uses files, shell, clock {
+  if (activeTake() != null && current().phase == "idle") {
+    cancelVoiceCapture(false)
+  }
+}
+
+door function liveWords(): transcribe.LiveWords | null {
+  const take = active
+  if (take == null || snapshot.phase != "recording") { return null }
+  return transcribe.liveWords(take.stream)
+}
+
 function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shell, clock, random, screen {
   const env = hostEnv.hostEnv()
   const phase = current().phase
@@ -281,6 +319,13 @@ function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shel
   if (phase == "recording" && activeTake() != null) {
     receipt(ALREADY_RECORDING_RECEIPT, "info")
     return { kind: "busy", text: ALREADY_RECORDING_RECEIPT }
+  }
+  const rolling = activeTake()
+  if (road == "hold" && rolling != null) {
+    publish(voiceInputEnabled(), "recording", rolling.capture.startedAt, rolling.capture.backend)
+    watchBound(rolling)
+    debugLog.logForDebugging(`voice: capture started on ${rolling.capture.backend} at the press; transcriber on-device (${rolling.transcriber})`, "debug")
+    return { kind: "started", text: `recording \u{2014} release space to stop, esc cancels (${rolling.transcriber} transcribes)` }
   }
   if (!voiceInputEnabled()) {
     return refuse(VOICE_OFF_RECEIPT)
