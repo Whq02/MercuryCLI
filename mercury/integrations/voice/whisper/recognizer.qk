@@ -52,7 +52,7 @@ door function pick(m: tensor.Model, x: int, blocked: int[], sequence: int[], tim
   return { id: stamp ? position : textId, logprob: Math.log(stamp ? ts / mass : best), noise }
 }
 
-door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], pcm: string): Result uses files, shell fails tensor.ModelFault {
+door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Plan, blocked: int[], pcm: string, projected: string = ""): Result uses files, shell fails tensor.ModelFault {
   const began1 = clock.ticks()
   const mel = acoustic.spectrogram(plan, m, pcm)
   listen.note("rec:acoustic.spectrogram", clock.ticks() - began1)
@@ -67,7 +67,9 @@ door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Pla
   try {
     while (seek + 10 < frames) {
       const began2 = clock.ticks()
-      acoustic.encode(m, state, mel, seek)
+      if (seek != 0 || projected == "" || projected != acoustic.inputWindow(m, mel)) {
+        acoustic.encode(m, state, mel, seek)
+      }
       listen.note("rec:acoustic.encode", clock.ticks() - began2)
       if (seek + 500 >= frames) { previous = [] }
       let offset = 0
