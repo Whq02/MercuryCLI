@@ -362,6 +362,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
       continue
     }
     const input = screen.keys(max(0, wait - (clock.now() - frameAt)))
+    if (input != null && input != "") clock.budget(16)
     frameAt = clock.now()
     wait = chat.pass(input, frameAt)
     if (chat.generation() != mine) {

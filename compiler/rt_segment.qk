@@ -26,7 +26,9 @@ const STATES = 168
 const INDEX = 176
 const ENTRIES = 184
 const CURSOR = 192
-const CACHE = 200
+const OWNER = 200
+const SINCE = 208
+const CACHE = 216
 const EVERY = 128
 const FLUSH = 5000000000
 const WAYS = 256
@@ -38,7 +40,7 @@ const BUDGETS = NAMES + KNOWN * 16
 const PLACES = 16
 const PLACE = 56
 const SLOTS = 1024
-const SLOT = 32
+const SLOT = 40
 const DOORS = BUDGETS + PLACES * PLACE
 const SIZE = DOORS + SLOTS * SLOT
 const BEGIN = 1
@@ -107,12 +109,31 @@ function budget(h: int, ms: int): int {
   const spanTicks = now - load(r + TICK)
   const spanNanos = rt_os.steady(h) - load(r + NANOS)
   if (spanTicks <= 0 || spanNanos <= 0) { return 0 }
-  store(r + LIMIT, ((ms * 1000000) << 16) / ((spanNanos << 16) / spanTicks + 1))
-  store(r + STATED, load(h + layout.SITE))
-  store(r + ASKED, ms)
+  const limit = ((ms * 1000000) << 16) / ((spanNanos << 16) / spanTicks + 1)
+  if (load(r + LIMIT) == 0 || load(r + OWNER) != current(h) || now + limit < load(r + SINCE) + load(r + LIMIT)) {
+    store(r + LIMIT, limit)
+    store(r + STATED, load(h + layout.SITE))
+    store(r + ASKED, ms)
+    store(r + OWNER, current(h))
+    store(r + SINCE, now)
+  }
   store(r + STATES, load(r + STATES) + 1)
   store(r + OWN, load(r + OWN) + tick() - now)
   return 0
+}
+
+function due(r: int, now: int, to: int) {
+  if (load(r + LIMIT) == 0) { return }
+  const ticks = now - load(r + SINCE)
+  if (ticks > load(r + LIMIT)) { broke(r, ticks, load(r + STATED), to, ident(load(r + OWNER))) }
+  store(r + LIMIT, 0)
+}
+
+function stopped(r: int, task: int, now: int) {
+  if (load(r + LIMIT) != 0 && load(r + OWNER) == task) {
+    const at = way(r, task)
+    due(r, now, load(at) == task ? load(at + 8) : WAIT)
+  }
 }
 
 function broke(r: int, ticks: int, from: int, to: int, id: int) {
@@ -168,6 +189,8 @@ function settling(h: int, task: int) {
   const now = tick()
   const at = way(r, task)
   const site = load(at) == task ? load(at + 8) : RESUME
+  if (load(at) == task && load(at + 24) > 0) { store(at + 24, 0 - load(at + 24)) }
+  stopped(r, task, now)
   if (load(r + OPEN) != 0) {
     note(r, now - load(r + START), load(r + FROM), site, load(r + TASK))
     store(r + OPEN, 0)
@@ -183,8 +206,9 @@ function opened(h: int, alive: bool) {
   const now = tick()
   const task = current(h)
   const at = way(r, task)
-  if (task != 0 && load(at) == task && load(at + 24) != 0) {
-    inside(r, load(at + 8), now - load(at + 24))
+  const entered = task != 0 && load(at) == task ? load(at + 24) : 0
+  if (entered != 0) {
+    inside(r, load(at + 8), entered > 0 ? now - entered : now + entered, entered > 0)
     store(at + 24, 0)
   }
   store(r + DEPTH, load(r + DEPTH) > 0 ? load(r + DEPTH) - 1 : 0)
@@ -198,6 +222,7 @@ function resumed(h: int, task: int) {
   const r = load(h + layout.SEGMENTS)
   if (r <= OFF) { return }
   const now = tick()
+  if (load(r + OWNER) != task) { stopped(r, load(r + OWNER), now) }
   if (load(r + OPEN) != 0) {
     note(r, now - load(r + START), load(r + FROM), SWITCH, load(r + TASK))
   }
@@ -218,6 +243,7 @@ function yielded(h: int) {
   const r = load(h + layout.SEGMENTS)
   if (r <= OFF) { return }
   const now = tick()
+  stopped(r, current(h), now)
   if (load(r + OPEN) != 0) {
     note(r, now - load(r + START), load(r + FROM), YIELD, load(r + TASK))
   }
@@ -232,6 +258,7 @@ function waiting(h: int) {
   const r = load(h + layout.SEGMENTS)
   if (r <= OFF) { return }
   const now = tick()
+  stopped(r, load(r + OWNER), now)
   if (load(r + OPEN) != 0) {
     note(r, now - load(r + START), load(r + FROM), WAIT, load(r + TASK))
     store(r + OPEN, 0)
@@ -256,7 +283,7 @@ function woken(h: int) {
   store(r + TASK, known(r, current(h)))
 }
 
-function inside(r: int, site: int, ticks: int) {
+function inside(r: int, site: int, ticks: int, held: bool) {
   let slot = (site >> 2) & (SLOTS - 1)
   for (let probe = 0; probe < SLOTS; probe += 1) {
     const at = r + DOORS + slot * SLOT
@@ -265,6 +292,7 @@ function inside(r: int, site: int, ticks: int) {
       store(at + 8, load(at + 8) + 1)
       store(at + 16, load(at + 16) + ticks)
       if (ticks > load(at + 24)) { store(at + 24, ticks) }
+      if (held && ticks > load(at + 32)) { store(at + 32, ticks) }
       store(r + DIRTY, 1)
       return
     }
@@ -273,10 +301,6 @@ function inside(r: int, site: int, ticks: int) {
 }
 
 function note(r: int, ticks: int, from: int, to: int, id: int) {
-  if (load(r + LIMIT) != 0) {
-    if (ticks > load(r + LIMIT)) { broke(r, ticks, from, to, id) }
-    store(r + LIMIT, 0)
-  }
   store(r + COUNT, load(r + COUNT) + 1)
   store(r + SUM, load(r + SUM) + ticks)
   const kept = load(r + KEPT)
@@ -381,7 +405,7 @@ function report(h: int) {
 }
 
 function doors(h: int, r: int, text: int, rate: int): int {
-  let out = rt_text.append(h, text, literal("\ninside ms\tcalls\tlongest ms\tdoor\n"))
+  let out = rt_text.append(h, text, literal("\ninside ms\tcalls\tlongest ms\theld ms\tdoor\n"))
   let below = 0x7fffffffffffffff
   for (let row = 0; row < ROWS; row += 1) {
     let best = 0
@@ -396,6 +420,8 @@ function doors(h: int, r: int, text: int, rate: int): int {
     out = rt_text.append(h, out, rt_num.text(h, load(best + 8)))
     out = rt_text.append(h, out, literal("\t"))
     out = rt_text.append(h, out, millis(h, (load(best + 24) * rate) >> 16))
+    out = rt_text.append(h, out, literal("\t"))
+    out = rt_text.append(h, out, millis(h, (load(best + 32) * rate) >> 16))
     out = rt_text.append(h, out, literal("\t"))
     out = rt_text.append(h, out, named(h, r, load(best)))
     out = rt_text.append(h, out, literal("\n"))
