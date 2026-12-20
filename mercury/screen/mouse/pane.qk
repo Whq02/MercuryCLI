@@ -1,12 +1,12 @@
 const BACK = "[ back to the bottom \u{b7} alt+\u{2193} ]"
 const BOTTOM = "bottom"
 
-type Pane = { top: int, left: int, width: int, height: int, lead: int, items: int[], lines: int[], rows: string[], scroll: int, hold: pointer.Hold | null }
+type Pane = { top: int, left: int, width: int, height: int, lead: int, items: int[], lines: int[], rows: string[], scroll: int, scrollable: bool, hold: pointer.Hold | null }
 
 type Drawn = { rows: string[], pane: Pane }
 
 function idle(): Pane {
-  return { top: 0, left: 0, width: 0, height: 0, lead: 0, items: [], lines: [], rows: [], scroll: 0, hold: null }
+  return { top: 0, left: 0, width: 0, height: 0, lead: 0, items: [], lines: [], rows: [], scroll: 0, scrollable: false, hold: null }
 }
 
 function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
@@ -20,11 +20,18 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
     const blank: Pane = { ...idle(), width, height }
     return state.chrome.cockpit ? { rows: [...band, ...note], pane: { ...blank, lead: band.length } } : { rows: compositor.block(note, width, height), pane: blank }
   }
-  const asked = max(0, state.messages.scroll)
+  const requested = max(0, state.messages.scroll)
+  const pinned = requested > 0 ? state.pointer.hold : null
+  const body = max(1, height - 1)
+  let found = Messages.pieces(state, width, max(body + 1, height + requested), pinned == null ? Messages.TOP : pinned.item)
+  let available = 0
+  for (const piece of found) {
+    available += piece.rows.length
+  }
+  const asked = min(requested, max(0, available - body))
   const pill = asked > 0 && height >= 2
   const room = pill ? height - 1 : height
-  const held = asked > 0 ? state.pointer.hold : null
-  let found = Messages.pieces(state, width, height + asked, held == null ? Messages.TOP : held.item)
+  const held = asked > 0 ? pinned : null
   let scroll = asked
   if (held != null) {
     const below = after(found, held.item, held.line)
@@ -57,7 +64,7 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
   }
   if (rows.length == 0 && state.chrome.cockpit) {
     const home = MercuryHome.MercuryHome(state, width, state.columns, state.rows).slice(0, room)
-    const quiet: Pane = { top: 0, left: 0, width, height, lead: band.length, items: [], lines: [], rows: home, scroll: 0, hold: null }
+    const quiet: Pane = { top: 0, left: 0, width, height, lead: band.length, items: [], lines: [], rows: home, scroll: 0, scrollable: false, hold: null }
     return { rows: [...band, ...home], pane: quiet }
   }
   const notices = StatusNotices.StatusNotices(state.statusNotices, width, useMercuryTokens.tokens())
@@ -77,7 +84,7 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
   const newest = items.length > 0 ? items[items.length - 1] : -1
   const under = items.slice(bottom).filter(item => item >= 0).length
   const hold: pointer.Hold | null = bottom < rows.length && bottom > 0 ? { item: items[from], line: lines[from], scroll: items.slice(from + 1).filter(item => item >= 0).length, height, last: held == null ? newest : held.last } : null
-  const seen: Pane = { top: 0, left: 0, width, height, lead: 0, items: items.slice(from, last), lines: lines.slice(from, last), rows: rows.slice(from, last), scroll: under, hold }
+  const seen: Pane = { top: 0, left: 0, width, height, lead: 0, items: items.slice(from, last), lines: lines.slice(from, last), rows: rows.slice(from, last), scroll: under, scrollable: available > body, hold }
   let shown = marked(state, seen)
   if (pill) {
     const theme = useMercuryTokens.theme()
@@ -166,9 +173,6 @@ function word(p: Pane, row: int, column: int): [int, int] {
   return [min(max(reach[0], click.gutter(drawn)), p.width - 1), min(reach[1], p.width - 1)]
 }
 
-function reach(state: AppStateStore.AppState, width: int, height: int): int {
-  return Messages.reach(state, width, max(1, height - 1))
-}
 
 function text(state: AppStateStore.AppState, width: int): string {
   const chosen = state.pointer.selection

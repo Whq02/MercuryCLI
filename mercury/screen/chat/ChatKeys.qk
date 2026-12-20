@@ -102,7 +102,6 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
   let notches = 0
   let dragged = 0
   let rolled = 0
-  let scrolled = false
   let rest: keys.Key[] = []
   for (const heard of found) {
     if (s.routing != "") {
@@ -376,16 +375,13 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       case "other":
         const bound = keysResolver.resolveKeyWithChordState(key, ["Scroll"], KeybindingProviderSetup.bindings(s.system), [])
         if (bound.type == "match") {
-          const view = CrewmateTranscript.TranscriptSwap(s.state)
           const crewOpen = crewView.isCrewViewOpen(s.state)
           let messages = s.state.messages
-          const outcome = scrollKeyHandlers.scrollKeyHandlersOf(bound.action, { pageStep: max(1, height - Messages.PAGE_OVERLAP_ROWS), viewport: height, modalUp: covered, topOverlayOwnsPageKeys: covered, crewViewOpen: crewOpen, wheelYieldsToTopOverlay: covered || crewOpen, scrollable: pane.reach({ ...view, messages: { ...view.messages, scroll: 1 } }, s.pane.width, height) > 0 }, messages)
+          const outcome = scrollKeyHandlers.scrollKeyHandlersOf(bound.action, { pageStep: max(1, height - Messages.PAGE_OVERLAP_ROWS), viewport: height, modalUp: covered, topOverlayOwnsPageKeys: covered, crewViewOpen: crewOpen, wheelYieldsToTopOverlay: covered || crewOpen, scrollable: s.pane.scrollable }, messages)
           s.state.messages = messages
-          if (outcome == "scrolled") {
-            scrolled = true
-          } else if (outcome == "copy") {
+          if (outcome == "copy") {
             if (selection.held(s.state.pointer.selection)) {
-              s.copying = pane.text(view, s.pane.width)
+              s.copying = pane.text(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width)
             } else if (composerSelection.text(s.state.composer) != "") {
               s.copying = composerSelection.text(s.state.composer)
               s.state.composer.selection = composerSelection.idle()
@@ -427,12 +423,11 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
   let hand = s.state.pointer
   dragged += pointer.drift(hand, s.pane, now)
   s.state.pointer = hand
-  if (notches != 0 || dragged != 0 || rolled != 0 || scrolled) {
+  if (notches != 0 || dragged != 0 || rolled != 0) {
     let messages = s.state.messages
     Messages.wheel(messages, notches, height)
     messages.scroll = max(0, messages.scroll + dragged + rolled)
     s.state.messages = messages
-    s.state.messages.scroll = pane.reach(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width, height)
   }
 }
 
