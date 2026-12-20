@@ -48,7 +48,10 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const paths = mercurySources.application()
   const given = contents(paths)
   times.mark(timing, "inputs")
-  const issue = sourceIssue(given, host)
+  const basis = ready ? "" : key(host, runtime)
+  const prior = ready ? null : snapshot(paths, given, basis)
+  times.mark(timing, "snapshot")
+  const issue = prior == null ? sourceIssue(given, host) : editedIssue(given, prior.dirty, host)
   times.mark(timing, "policy")
   if (issue != "") {
     screen.error(issue)
@@ -59,11 +62,11 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   }
   times.mark(timing, "models")
   if (cross) {
-    return application(".mercury/bin/quicksilver", paths, given, runtime, host, timing) ? 0 : 1
+    return application(".mercury/bin/quicksilver", paths, given, runtime, host, timing, basis, prior) ? 0 : 1
   }
   if (!ready) {
     const app = `.mercury/bin/quicksilver${end}`
-    if (!application(app, paths, given, runtime, host, timing) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
+    if (!application(app, paths, given, runtime, host, timing, basis, prior) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
     folders("quicksilver/references")
@@ -118,16 +121,22 @@ function sharedInput(path: string): bool {
 
 function changedIssue(given: Map<string, string>, prior: Map<string, string>, host: schema.Target): string {
   if (prior.size == 0 || given.size != prior.size) { return sourceIssue(given, host) }
-  let changed: Map<string, string> = new Map()
+  let dirty: Map<string, string> = new Map()
   for (const [path, text] of given) {
     const before = prior.get(path)
     if (before == null) { return sourceIssue(given, host) }
-    if (before != text) {
-      if (sharedInput(path)) { return sourceIssue(given, host) }
-      changed.set(path, text)
-    }
+    if (before != text) { dirty.set(path, before) }
   }
-  if (changed.size == 0) { return "" }
+  return editedIssue(given, dirty, host)
+}
+
+function editedIssue(given: Map<string, string>, dirty: Map<string, string>, host: schema.Target): string {
+  if (dirty.size == 0) { return "" }
+  let changed: Map<string, string> = new Map()
+  for (const path of dirty.keys()) {
+    if (sharedInput(path)) { return sourceIssue(given, host) }
+    changed.set(path, given[path])
+  }
   for (const [path, text] of given) {
     if (sharedInput(path)) { changed.set(path, text) }
   }
@@ -969,10 +978,14 @@ function independent(path: string, old: string, given: Map<string, string>, runt
   return checked.error == "" && checked.lacks == ""
 }
 
-function relinked(cache: string, path: string, paths: string[], given: Map<string, string>, basis: string, host: schema.Target, runtime: string): Rebuilt | null uses files, clock fails InvalidUnit {
-  const receipt = kept(cache + ".key")
+const CACHE = ".mercury/application"
+
+type Snapshot = { receipt: string, digest: string, saved: Saved, dirty: Map<string, string> }
+
+function snapshot(paths: string[], given: Map<string, string>, basis: string): Snapshot | null uses files {
+  const receipt = kept(CACHE + ".key")
   if (receipt == "") { return null }
-  const data = kept(cache + ".data")
+  const data = kept(CACHE + ".data")
   const digest = checksum(data)
   if (data == "" || !receipt.startsWith(digest + ":")) { return null }
   let saved = unpacked(data)
@@ -986,6 +999,15 @@ function relinked(cache: string, path: string, paths: string[], given: Map<strin
       dirty.set(path, old)
     }
   }
+  return { receipt: receipt, digest: digest, saved: saved, dirty: dirty }
+}
+
+function relinked(path: string, given: Map<string, string>, host: schema.Target, runtime: string, prior: Snapshot | null): Rebuilt | null uses files, clock fails InvalidUnit {
+  if (prior == null) { return null }
+  let saved = prior.saved
+  const dirty = prior.dirty
+  const digest = prior.digest
+  const receipt = prior.receipt
   const supplied = shelf.get(saved.meta)
   let stamp = 0xcbf29ce484222325
   let offsets: Map<string, int> = new Map()
@@ -1008,7 +1030,7 @@ function relinked(cache: string, path: string, paths: string[], given: Map<strin
     assets.push(bytes)
   }
   const object = readObject(saved, assets)
-  if (saved.data.at != data.length) { return null }
+  if (saved.data.at != saved.data.data.length) { return null }
   let sites: Map<int, string> = new Map()
   for (let i = 0; i < object.relocation.length; i += 3) {
     const source = object.relocation[i + 2]
@@ -1036,18 +1058,16 @@ function storeObject(cache: string, image: schema.Image, object: relink.ObjectFi
   files.write(cache + ".key", imageKey(image.words, object.base, checksum(data)))
 }
 
-function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter): bool uses files, screen, clock fails NotFound | Denied {
+function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter, basis: string, prior: Snapshot | null): bool uses files, screen, clock fails NotFound | Denied {
   let timing = started
-  const cache = ".mercury/application"
-  const basis = key(host, runtime)
-  const linked = relinked(cache, path, paths, given, basis, host, runtime) catch (issue: InvalidUnit) {
+  const linked = relinked(path, given, host, runtime, prior) catch (issue: InvalidUnit) {
     screen.error(issue.message)
     return false
   }
   times.mark(timing, "restore")
   if (linked != null && linked.image.error == "") {
     if (!written(path, linked.image)) { return false }
-    files.write(cache + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
+    files.write(CACHE + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
     times.mark(timing, "write")
     times.report(timing)
     return true
@@ -1067,7 +1087,7 @@ function application(path: string, paths: string[], given: Map<string, string>, 
   times.mark(timing, "write")
   if (object.base > 0) {
     const data = archive(paths, given, basis, origin, object)
-    storeObject(cache, image, object, data) catch { return true }
+    storeObject(CACHE, image, object, data) catch { return true }
   }
   times.mark(timing, "store")
   times.report(timing)
