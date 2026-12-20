@@ -1190,7 +1190,10 @@ function stoppedPod(api: hostVendors.HostVendor, id: string, confirming: hostRet
 
 function terminated(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostPod, weightsChoice: string, volumeId: string | null, control: modal.ModalControl | null, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
   const record = run.record
+  hostSsh.closeHostTunnel(pod.id)
   forgetProviders(pod, record)
+  const restored = record != null ? worker.restoreRentingSessionOutcome(record) : null
+  const restoreNote = restored != null && restored.state == "failed" ? ` \u{b7} this session stays on a model that is gone (${restored.detail}) \u{2014} run /model ${record?.sessionModelBefore ?? ""}` : ""
   hostStore.removeHostRecord(pod.id) catch {
   }
   const managed = managedOf(api)
@@ -1199,14 +1202,14 @@ function terminated(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostP
     if (!deleted.ok) {
       const detail = `${llmhostWords.word("terminatedPod")} \u{b7} weights disk ${volumeId} deletion is not verified and it may still bill. Machines I\u{2019}m paying for \u{2192} Delete. ${hostVendors.failureWords(() => {
         fail deleted.failure
-      })}`
+      })}${restoreNote}`
       emit({ title: llmhostWords.word("manage"), words: detail, host: { id: pod.id, price: 0.0, startedAt: pod.createdAt, status: "TERMINATED" } })
       return { ok: false, words: detail }
     }
   }
   const spent = hostCosts.hostSpendSoFar([{ status: "RUNNING", cost: pod.cost, startedAt: pod.startedAt, createdAt: pod.createdAt }], clock.now())
   const ended = llmhostWords.word("terminatedPod")
-  const endedWords = control != null ? control.terminateEnded + "." : managed ? `${hostVendors.vendorResourceWord(run.vendor)} terminated \u{b7} no compute bills.` : `${ended.endsWith(".") ? ended.slice(0, ended.length - 1) : ended} \u{b7} ~$${spendSpelling.fixed(spent, 2)} + storage.`
+  const endedWords = (control != null ? control.terminateEnded + "." : managed ? `${hostVendors.vendorResourceWord(run.vendor)} terminated \u{b7} no compute bills.` : `${ended.endsWith(".") ? ended.slice(0, ended.length - 1) : ended} \u{b7} ~$${spendSpelling.fixed(spent, 2)} + storage.`) + restoreNote
   emit({ title: llmhostWords.word("manage"), words: endedWords, host: { id: pod.id, managed, price: 0.0, startedAt: pod.createdAt, status: "TERMINATED" } })
   const saved = run.saved
   return saved != null ? { ...saved, words: endedWords } : { ok: true, words: endedWords }
