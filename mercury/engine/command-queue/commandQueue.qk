@@ -300,7 +300,7 @@ door function logOperation(operation: messageQueueTypes.QueueOperation, cmd: Que
 
 door function takeQueueOperations(): messageQueueTypes.QueueOperationMessage[] {
   const taken = operations
-  operations = []
+  if (taken.length > 0) operations = []
   return taken
 }
 

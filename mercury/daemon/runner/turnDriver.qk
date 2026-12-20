@@ -100,11 +100,12 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
 }
 
 function queueRows() uses files, shell, screen, clock, random {
+  const pending = commandQueue.takeQueueOperations()
+  if (pending.length == 0) return
   const record = runnerPorts.state().record
-  for (const queueOp of commandQueue.takeQueueOperations()) {
-    if (record != "") {
-      transcriptsWriter.recordQueueOperation(record, queueOp)
-    }
+  if (record == "") return
+  for (const queueOp of pending) {
+    transcriptsWriter.recordQueueOperation(record, queueOp)
   }
 }
 

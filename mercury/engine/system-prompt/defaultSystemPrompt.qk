@@ -259,6 +259,7 @@ function scratchpadSpec(local: bool): systemPromptSections.SystemPromptSection {
 
 function prepareForRunner(model: string) uses files, shell, clock, random, screen {
   if (model == "" || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE")) || turnPrompt.briefs().custom != null) return
+  tools.builtins()
   const local = localPromptProfile.localPromptProfileApplies(model)
   systemPromptSections.resolveSystemPromptSections([languageSpec(), memorySection(), environmentSection(model, local), contractSection(), scratchpadSpec(local)])
 }

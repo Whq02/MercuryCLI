@@ -72,7 +72,7 @@ src/daemon/runner/model.ts -> mercury/daemon/runner/runnerModel.qk
 src/daemon/runner/interruptArm.ts -> mercury/daemon/runner/interruptArm.qk (the interrupt releases held outcomes and stops foreground shell and Eval work for the lead only)
 src/daemon/runner/structuredIO.ts -> mercury/daemon/runner/structuredIO.qk (missing: schema refusals of input rows, the broken-pipe exit)
 src/daemon/runner/inputDoor.ts -> mercury/daemon/runner/inputDoor.qk (missing: local wake, task notification frames)
-src/daemon/runner/turnDriver.ts -> mercury/daemon/runner/turnDriver.qk (notification batches, held work and prompt order)
+src/daemon/runner/turnDriver.ts -> mercury/daemon/runner/turnDriver.qk (notification batches, held work and prompt order) · Read the active session for the queue only when it has operations to record.
 src/daemon/runner/runnerDriver.ts -> mercury/daemon/runner/turnDriver.qk (folded)
 src/daemon/runner/runnerTurn.ts -> mercury/daemon/runner/turnDriver.qk (folded: withheld-tool notices; missing: per-turn MCP handlers)
 src/daemon/runner-link/headlessRun.ts -> mercury/daemon/runner-link/headlessRun.qk (one-shot deadline, termination grace, output buffer, argv and process stamps; missing: identity argv)

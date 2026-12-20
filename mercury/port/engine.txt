@@ -46,7 +46,7 @@ src/engine/run-owner/resolveOwner.ts -> mercury/engine/run-owner/resolveOwner.qk
 src/engine/run/requestGauge.ts -> mercury/engine/run/requestGauge.qk (one live prefix and its checkpoints; 3aa6ac0ab)
 src/engine/system-prompt/behaviourContract.ts -> mercury/engine/system-prompt/behaviourContract.qk
 src/engine/system-prompt/codeMode.ts -> mercury/engine/system-prompt/codeMode.qk
-src/engine/system-prompt/defaultSystemPrompt.ts -> mercury/engine/system-prompt/defaultSystemPrompt.qk · Prepare the scratchpad section for the active session. Use a separate key for each session.
+src/engine/system-prompt/defaultSystemPrompt.ts -> mercury/engine/system-prompt/defaultSystemPrompt.qk · Prepare the scratchpad section for the active session. Use a separate key for each session. · Build the tool order once before the first model request.
 src/engine/system-prompt/recordedComposition.ts -> mercury/engine/system-prompt/recordedComposition.qk
 src/engine/task-framework/diskOutput.ts -> mercury/engine/task-framework/diskOutput.qk
 src/engine/task-framework/tasks.ts -> mercury/engine/task-framework/tasks.qk
@@ -141,7 +141,7 @@ src/engine/connector/daemon/verbs.ts -> mercury/engine/connector/daemon/daemonVe
 src/engine/connector/daemon/dials.ts -> mercury/engine/connector/daemon/dials.qk
 src/engine/run/contextCalibration.ts -> mercury/engine/run/contextCalibration.qk
 src/engine/run/contextEpochs.ts -> mercury/engine/run/contextEpochs.qk
-src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/commandQueue.qk (the drain takes its commands in one step, so markDraining has nothing to mark; the queue-operation record rows wait for sessions/transcripts/writer.recordQueueOperation, the consumption listeners for their subscribers)
+src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/commandQueue.qk (the drain takes its commands in one step, so markDraining has nothing to mark; the queue-operation record rows wait for sessions/transcripts/writer.recordQueueOperation, the consumption listeners for their subscribers) · Leave the empty list in place until the next operation.
 src/engine/user-input/processBashCommand.ts -> mercury/engine/user-input/processBashCommand.qk
 src/engine/attachments/contextCapsule.ts -> mercury/engine/attachments/contextCapsule.qk (ordered text and image blocks, kept on resume)
 src/engine/attachments/fileAttachments.ts -> mercury/engine/attachments/fileAttachments.qk (image mentions follow image limits, not a text cap; a PDF over ten pages becomes a reference)
@@ -201,7 +201,7 @@ src/engine/loop/budget-guard.ts -> mercury/engine/loop/budgetGuard.qk (holds the
 src/engine/rows/turn/prompt.ts -> mercury/engine/rows/turn/turnPrompt.qk (the brief, the added brief and the host's note, settled as daemon/runner/boot/settleBriefs.ts does each time a session is joined; the memory mechanics behind a brief wait for sessions/mneme)
 src/daemon/runner/boot/settleBriefs.ts -> mercury/engine/rows/turn/turnPrompt.qk (folded; a main agent's own prompt waits for --agent)
 src/engine/connector/workRoster.ts -> mercury/engine/connector/workRoster.qk (crewmates and shells; a crewmate's cost, context fill, phase and pause, a monitor's own kind and workflow rows are not carried yet)
-src/engine/tool-dispatch/toolPool.ts -> mercury/tools.qk (folded: tools.all orders the pool)
+src/engine/tool-dispatch/toolPool.ts -> mercury/tools.qk (folded: tools.all orders the pool) · Prepare the fixed order of built-in tools when the runner starts. Apply the current model rules and server tools when a request needs them.
 src/engine/tool-dispatch/withheldTools.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk (folded there; the tools a deny rule withholds are tools.toolsWithheldByDeny)
 src/daemon/runner/boot/watchMode.ts -> mercury/engine/posture/runtimePosture.qk (folded: noteOperatorMode, takeModeNotice; the mode row is runnerRows')
 src/engine/system-prompt/apolloMode.ts -> not in this port: the mode was removed by the user (a resumed record that was in it is told it ended: prompts.exitedApollo)
