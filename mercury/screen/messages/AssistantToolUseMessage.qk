@@ -55,6 +55,9 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       editMeta = ThemedText.dimColor(" \u{b7} ") + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)
     }
   }
+  if (settled != null && settled.note != "") {
+    editMeta += ThemedText.dimColor(" \u{b7} ") + settled.note
+  }
   const invalidInput = errored && !verbose && result != null && toolErrors.isSchemaValidationRefusal(call.name, dialog.textOf(result))
   const summary = invalidInput ? "\u{b7} invalid input" : showCompactMeta ? toolResultSummary.summarizeToolResult(call.name, rawResult, input) : ""
   const summaryWidth = wrap.width(summary)

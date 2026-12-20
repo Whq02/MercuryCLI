@@ -20,6 +20,10 @@ function summary(theme: themeTheme.Theme, added: int, removed: int): string {
   return out
 }
 
+function noted(summary: string, filePath: string): string {
+  return sqliteRowTarget.isSqliteRowTarget(filePath) ? `${summary} \u{b7} not checkpointed` : summary
+}
+
 function boxed(theme: themeTheme.Theme, title: string, rows: string[], inner: int): string[] {
   const edge = theme.subtle
   const label = glyphs.truncateToWidth(title, max(0, inner))
@@ -39,7 +43,7 @@ function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: di
   const inner = railed ? max(1, columns - 14) : columns - 12
   let body: string[] = []
   if (!(headSettles && hasChanges)) {
-    body.push(summary(theme, added, removed))
+    body.push(noted(summary(theme, added, removed), filePath))
   }
   if (hasChanges) {
     const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner, filePath)
