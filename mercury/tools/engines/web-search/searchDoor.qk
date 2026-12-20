@@ -123,15 +123,22 @@ function describeSearchDoorPlan(plan: SearchDoorPlan): string {
   }
   const walk = labels.length > 0 ? labels.join(" → ") : "no source selected for this query"
   const pinned = plan.override == "auto" ? "" : ` [MERCURY_SEARCH_BACKEND=${plan.override}]`
-  const closed = plan.closed.length > 0 ? ` · not in the walk: ${webResultText.lines(plan.closed).join("; ")}` : ""
-  return `${walk}${pinned}${closed}`
+  return `${walk}${pinned}${notInWalk(plan)}`
 }
 
-function searchDoorFact(plan: SearchDoorPlan): string uses files, shell, clock, secrets {
+function notInWalk(plan: SearchDoorPlan): string {
+  return plan.closed.length > 0 ? ` · not in the walk: ${webResultText.lines(plan.closed).join("; ")}` : ""
+}
+
+function searchDoorTail(): string uses files, shell, clock {
   const configured = searxngInstances.liveSearxngInstances()
   const error = configured.error
   const metasearch = error != null ? ` · ${error.today}` : configured.instances.length > 0 ? ` · ${configured.instances.length} metasearch instance(s) configured` : ""
-  return `WebSearch: ${describeSearchDoorPlan(plan)} · official APIs selected by query shape${metasearch}`
+  return ` · official APIs selected by query shape${metasearch}`
+}
+
+function searchDoorFact(plan: SearchDoorPlan): string uses files, shell, clock, secrets {
+  return `WebSearch: ${describeSearchDoorPlan(plan)}${searchDoorTail()}`
 }
 
 function openDoor(d: SearchDoor, request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, shell, screen, network, clock, random, secrets {
