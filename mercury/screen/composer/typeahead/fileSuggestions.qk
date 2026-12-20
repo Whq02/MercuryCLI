@@ -1,4 +1,4 @@
-type SuggestionItem = { id: string, displayText: string, description: string }
+type SuggestionItem = { id: string, displayText: string, description: string, score?: float }
 
 const RESULT_CAP = 15
 const GIT_TRACKED_TIMEOUT_MS = 5000
@@ -57,7 +57,7 @@ function searched(held: fileIndex.FileIndex, partialPath: string, windows: bool,
   if (query == "~" || query.startsWith("~/")) {
     query = canonicalizeSuggestionPath(home, windows) + query.slice(1)
   }
-  return fileIndex.search(held, query, RESULT_CAP).map(result => ({ id: `file-${result.path}`, displayText: displaySuggestionPath(result.path, windows), description: "" }))
+  return fileIndex.search(held, query, RESULT_CAP).map(result => ({ id: `file-${result.path}`, displayText: displaySuggestionPath(result.path, windows), description: "", score: result.score }))
 }
 
 door function generateFileSuggestions(partialPath: string, showOnEmpty: bool, windows: bool, home: string): SuggestionItem[] {
@@ -160,7 +160,34 @@ door function startBackgroundCacheRefresh(now: int): bool {
   return true
 }
 
-function buildIndexFrom(paths: string[], now: int) uses clock {
+function configMarkdown(mut out: string[], dir: string, depth: int, windows: bool) uses files {
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const entry of entries) {
+    const path = paths.join(filesPath.style(), dir, entry.name)
+    if (entry.kind == "folder") {
+      if (depth < 3) {
+        configMarkdown(out, path, depth + 1, windows)
+      }
+    } else if (entry.name.endsWith(".md")) {
+      out.push(canonicalizeSuggestionPath(path, windows))
+    }
+  }
+}
+
+function configFiles(windows: bool): string[] uses files, shell {
+  let out: string[] = []
+  const home = settings.home()
+  if (home != null) {
+    for (const name of ["agents", "skills"]) {
+      configMarkdown(out, paths.join(filesPath.style(), home, name), 0, windows)
+    }
+  }
+  return out
+}
+
+function buildIndexFrom(paths: string[], extra: string[], now: int) uses clock {
   let seen: Map<string, bool> = new Map()
   let directories: string[] = []
   let started = clock.ticks()
@@ -175,7 +202,7 @@ function buildIndexFrom(paths: string[], now: int) uses clock {
     }
     started = fileIndex.yieldIfDue(i, started)
   }
-  const fresh = fileIndex.loadFromFileList([...paths, ...directories])
+  const fresh = fileIndex.loadFromFileList([...paths, ...directories, ...extra])
   publishIndex(fresh, paths, now)
 }
 
@@ -273,13 +300,16 @@ function walkFiles(windows: bool): string[] uses files, shell, clock {
 
 function refresh() uses files, shell, clock {
   const windows = files.system() == "windows"
+  const extra = configFiles(windows)
+  const agents = loadAgentsDir.getAgentDefinitionsWithOverrides(filesCwd.getCwd(""), processState.getIsNonInteractiveSession())
+  unifiedSuggestions.noteAgents(agents.activeAgents)
   const root = shell.run("git rev-parse --show-toplevel", GIT_TRACKED_TIMEOUT_MS) catch {
-    buildIndexFrom(walkFiles(windows), clock.now())
+    buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
     settled()
     return
   }
   if (root.code != 0) {
-    buildIndexFrom(walkFiles(windows), clock.now())
+    buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
     settled()
     return
   }
@@ -289,12 +319,12 @@ function refresh() uses files, shell, clock {
     return
   }
   if (tracked.code != 0) {
-    buildIndexFrom(surviving(walkFiles(windows), patterns), clock.now())
+    buildIndexFrom(surviving(walkFiles(windows), patterns), extra, clock.now())
     settled()
     return
   }
   const trackedOnly = surviving(listed(tracked.stdout, windows), patterns)
-  buildIndexFrom(trackedOnly, clock.now())
+  buildIndexFrom(trackedOnly, extra, clock.now())
   const others = shell.run(honourGitignore() ? "git -c core.quotepath=false ls-files --others --exclude-standard" : "git -c core.quotepath=false ls-files --others", GIT_UNTRACKED_TIMEOUT_MS) catch {
     settled()
     return
@@ -312,7 +342,7 @@ function refresh() uses files, shell, clock {
         merged.push(path)
       }
     }
-    buildIndexFrom(merged, clock.now())
+    buildIndexFrom(merged, extra, clock.now())
   }
   settled()
 }
