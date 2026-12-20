@@ -179,7 +179,7 @@ function toolJson(r: dialog.Request, tool: dialog.Tool, mark: string, mut out: s
   out.push(",\"description\":")
   json.quote(tool.description, out)
   out.push(",\"input_schema\":")
-  if (!object(tool.schema)) {
+  if (!schemaObject(tool.schema)) {
     return false
   }
   out.push(tool.schema)
@@ -317,6 +317,26 @@ function control(held: dialog.CacheControl): string {
   }
   out.push("}")
   return out.join("")
+}
+
+cache(512) let schemaShapes: Map<string, bool> = new Map()
+
+door function schemaShapeKnown(schema: string): bool | null {
+  return schemaShapes.get(schema)
+}
+
+door function keepSchemaShape(schema: string, shaped: bool) {
+  schemaShapes.set(schema, shaped)
+}
+
+function schemaObject(schema: string): bool {
+  const known = schemaShapeKnown(schema)
+  if (known != null) {
+    return known
+  }
+  const shaped = object(schema)
+  keepSchemaShape(schema, shaped)
+  return shaped
 }
 
 function object(raw: string): bool {
