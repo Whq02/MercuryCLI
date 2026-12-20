@@ -254,7 +254,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       SignInFlow.agyRan(run.ok, run.lines)
       if (run.ok) {
         chat.hopTo(daemonConnector.recordPathOf(run.sessionId))
-        chat.hopDue("route:hop")
+        chat.orderDue("route:hop")
       }
       legs()
     } else if (want.way == "switch" && want.id == "gemini") {

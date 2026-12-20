@@ -9,6 +9,11 @@ const INDEX = 100
 type Asked = { act: chat.Act, released: bool }
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const preview = chat.adoptOpening(record)
+  if (preview != null) {
+    chat.presentRootWindow(preview, clock.now())
+    watch()
+  }
   const landing = bornSession.firstBirthPending()
   const hosted = landing || focusedConnector.hasFocusedSession()
   const opened = hosted ? joinedRecord(record, setting) : conversationRecovery.open(record, setting)
@@ -124,7 +129,6 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   const landing = bornSession.firstBirthPending()
   const made = fresh(chatting, landing)
   chat.hold(false)
-  chat.adoptOpening(chatting.kept.record)
   if (chat.dressed(made, clock.now())) {
     watch()
   }

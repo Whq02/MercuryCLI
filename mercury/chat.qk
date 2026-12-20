@@ -71,8 +71,8 @@ function rootFits(root: RootWindow | null): bool uses screen {
   return root != null && root.window.columns == screen.columns() && root.window.rows == screen.rows()
 }
 
-let openingFrame: compositor.Frame | null = null
-let openingRecord = ""
+type Opening = { record: string, root: RootWindow }
+let opening: Opening | null = null
 
 door function presentOpening(record: string, root: RootWindow, now: int): bool uses screen, clock {
   const draw = root.draw
@@ -80,18 +80,20 @@ door function presentOpening(record: string, root: RootWindow, now: int): bool u
     return false
   }
   renderer.present(draw, now)
-  openingFrame = root.window.previous
-  openingRecord = record
+  opening = { record, root }
   return true
 }
 
-door function adoptOpening(record: string) {
-  const frame = openingFrame
-  if (app != null && frame != null && openingRecord == record) {
-    app.previous = frame
+door function adoptOpening(record: string): RootWindow | null uses screen, shell {
+  const ready = opening
+  opening = null
+  if (ready == null || ready.record != record || app != null) {
+    return null
   }
-  openingFrame = null
-  openingRecord = ""
+  if (!transferring && !oasisBg.takeTerminal(terminalLeave(ready.root.window.keyboard))) {
+    return null
+  }
+  return { ...ready.root, draw: null }
 }
 
 door function presentRootWindow(root: RootWindow, now: int) uses screen, clock {
@@ -803,12 +805,7 @@ door function regained() uses screen {
 door function orderDue(order: string) {
   if (app != null) {
     app.state.order = order
-  }
-}
-
-door function hopDue(order: string) {
-  if (app != null) {
-    app.state.order = order
+    inputQueued()
   }
 }
 
