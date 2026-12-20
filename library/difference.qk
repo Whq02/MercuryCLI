@@ -23,7 +23,26 @@ function between(before: string, after: string): Difference {
   return { before: was, after: now, changes: changes(was, now) }
 }
 
+function betweenWithin(before: string, after: string, ms: int): Difference | null {
+  const was = lines(before)
+  const now = lines(after)
+  const found = changesWithin(was, now, ms)
+  return found == null ? null : { before: was, after: now, changes: found }
+}
+
 function changes(before: string[], after: string[]): Change[] {
+  return changesBy(before, after, 0) ?? []
+}
+
+function changesWithin(before: string[], after: string[], ms: int): Change[] | null {
+  return changesBy(before, after, stopwatch() + ms * 1000000)
+}
+
+door function stopwatch(): int {
+  return clock.ticks()
+}
+
+function changesBy(before: string[], after: string[], deadline: int): Change[] | null {
   const n = before.length
   const m = after.length
   let gone: bool[] = []
@@ -76,7 +95,9 @@ function changes(before: string[], after: string[]): Change[] {
       pb.push(j)
     }
   }
-  compare(xa, xb, pa, pb, gone, came)
+  if (!compare(xa, xb, pa, pb, gone, came, deadline)) {
+    return null
+  }
   shift(before, gone, came)
   shift(after, came, gone)
   let out: Change[] = []
@@ -112,7 +133,7 @@ function intern(mut ids: Map<string, int>, mut sides: int[], line: string, side:
   return known
 }
 
-function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], mut came: bool[])
+function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], mut came: bool[], deadline: int): bool
   requires pa.length == xa.length && pb.length == xb.length
 {
   const n = xa.length
@@ -127,6 +148,7 @@ function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], m
   }
   let boxes: int[] = [0, n, 0, m]
   let depth = 4
+  let steps = 0
   while (depth > 0) {
     depth -= 4
     let xoff = boxes[depth]
@@ -164,6 +186,10 @@ function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], m
       let xmid = -1
       let ymid = -1
       while (xmid < 0) {
+        steps += 1
+        if (deadline > 0 && steps % 1024 == 0 && stopwatch() > deadline) {
+          return false
+        }
         if (fmin > dmin) {
           fmin -= 1
           fd[fmin - 1 + off] = -1
@@ -241,6 +267,7 @@ function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], m
       depth += 8
     }
   }
+  return true
 }
 
 function shift(text: string[], mut changed: bool[], other: bool[])
