@@ -43,6 +43,10 @@ function acquire(path: string, where: string): Held uses files, clock fails Lock
       parentCreated = true
       continue
     } catch (e: Denied) {
+      const held = catch files.stat(lockDir)
+      if (!held.ok) {
+        fail LockBusy { path, words: `${where} at ${path} were not updated: its folder cannot be written (permission denied)` }
+      }
       reclaimStaleLock(lockDir)
     }
     if (clock.now() >= deadline) {
