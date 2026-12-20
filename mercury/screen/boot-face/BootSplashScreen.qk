@@ -37,6 +37,7 @@ type Face = {
   loginsBack: bool,
   picker: DefaultPicker.DefaultPick | null,
   pickerZones: click.Zone[],
+  pickerAt: PopupGutter.PopupGeometry | null,
   updateLine: string | null,
   updateAt: int,
   warnSeq: int,
@@ -179,10 +180,12 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
     lines.push(placed)
   }
   const picker = f.picker
+  f.pickerAt = null
   if (picker != null) {
     const placed = pickerGeometry()
     const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: placed.rows, columns, width: placed.width } }, useMercuryTokens.tokens())
     lines = PopupGutter.PopupGutter(lines, drawn.rows, placed)
+    f.pickerAt = PopupGutter.shown(drawn.rows, placed)
   }
   if (f.exitUntil > now && rows > 0) {
     lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
@@ -276,8 +279,10 @@ function pickerSlot(): MercuryModelPicker.Slot uses screen {
 
 function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: keys.Key, now: int) uses files, shell, screen, clock, secrets {
   const m = key.mouse
-  if (m == null) {
-    DefaultPicker.press(picker, key, useMercuryTokens.tokens(), now)
+  if (PopupGutter.outside(key, f.pickerAt)) {
+    DefaultPicker.press(picker, PopupGutter.OUTSIDE_PRESS, true, useMercuryTokens.tokens(), now)
+  } else if (m == null) {
+    DefaultPicker.press(picker, key, false, useMercuryTokens.tokens(), now)
   } else if (m.action == "press" && m.button == "left") {
     const action = click.hit(f.pickerZones, m.row, m.column)
     if (action != "") {
@@ -512,6 +517,7 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     warnSeq: seatReceipts.latestWarningSnapshot()?.seq ?? 0,
     warnInitial: seatReceipts.recentWarningReceipt() != null || seatReceipts.hasQueuedWarningReceipt(),
     pickerZones: [],
+    pickerAt: null,
     overChat,
     root: null,
     chatBoot: surfaceRoute.chatBootMarked(),

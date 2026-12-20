@@ -7,7 +7,6 @@ const CSI_HOLD_FLUSHES = 2
 const CSI_HELD = SEQUENCE_TIMEOUT_MS * (CSI_HOLD_FLUSHES + 1)
 const CREW = 80
 const COMMAND_HOLD_MS = 2000
-const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
 function awaitingMouse(s: chat.Screen): bool {
@@ -167,8 +166,8 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       rolled += heard.name == "up" ? step : -step
       continue
     }
-    const beyond = covered && pointer.outside(heard, s.popup)
-    let key = beyond ? ESCAPE : Messages.notch(heard) != 0 && (covered || composer.suggesting(s.state.composer, useComposerState.facts(s.state))) ? keysMatch.wheelArrow(heard) : heard
+    const beyond = covered && PopupGutter.outside(heard, s.popup)
+    let key = beyond ? PopupGutter.OUTSIDE_PRESS : Messages.notch(heard) != 0 && (covered || composer.suggesting(s.state.composer, useComposerState.facts(s.state))) ? keysMatch.wheelArrow(heard) : heard
     if (key.name == "mouse") {
       const m = key.mouse
       notches += Messages.notch(key)
