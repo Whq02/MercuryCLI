@@ -16,6 +16,7 @@ type Facts = {
   traffic: promptsPanelRows.CrewRow[],
   saved: SavedRow[],
   problem: string | null,
+  reading: bool,
   limits: promptsPanelRows.RecordLimits,
   zone: localtime.Zone,
   folder: string,
@@ -257,7 +258,7 @@ function sectionsOf(f: Facts): NavigablePanes.SectionDef<Row>[] {
   return [
     { id: "prompts", label: "PROMPTS", count: null, rows: f.prompts.map(row => { const r: Row = row; return r }), emptyHint: "no prompts sent in this chat yet \u{2014} the roll fills as you send" },
     { id: "crew", label: "Crew chat", count: crewCount, rows: f.crew, emptyHint: "no crewmate traffic this session" },
-    { id: "saved", label: "SAVED PROMPTS", count: null, rows: f.saved.map(row => { const r: Row = row; return r }), emptyHint: problem != null ? `the saved-prompts file could not be read (${glyphs.truncateToWidth(problem, 40)}) \u{2014} a writes a fresh list; the damaged copy is kept beside it` : "no saved prompts yet \u{2014} a writes one" }
+    { id: "saved", label: "SAVED PROMPTS", count: null, rows: f.saved.map(row => { const r: Row = row; return r }), emptyHint: problem != null ? `the saved-prompts file could not be read (${glyphs.truncateToWidth(problem, 40)}) \u{2014} a writes a fresh list; the damaged copy is kept beside it` : f.reading ? "reading saved prompts\u{2026}" : "no saved prompts yet \u{2014} a writes one" }
   ]
 }
 
