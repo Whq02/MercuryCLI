@@ -1,7 +1,7 @@
 type Frame = { width: int, height: int, scale: float, pixels: int }
 type Rect = { x: float, y: float, width: float, height: float }
 type Point = { x: float, y: float }
-type Font = { size: float, weight: float }
+type Font = { size: float, weight: float, mono?: bool }
 type Label = { text: string, x: float, center: float, font: Font, rgb: int, alpha: float, left: float, right: float }
 
 door function create(width: float, height: float, scale: float): Frame uses shell
