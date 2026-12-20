@@ -115,7 +115,7 @@ function readUntil(h: int, path: int, stop: int): int {
   if (fd < 0) {
     return fd
   }
-  const known = load(size)
+  const known = load(size) > 0 ? load(size) : -1
   const room = known > 0 ? known : CHUNK
   const text = fill(h, fd, rt_text.make(h, room), 0, known, room, stop)
   rt_os.close(fd)
