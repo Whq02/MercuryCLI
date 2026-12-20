@@ -134,6 +134,7 @@ type Request = {
   toolSteps?: ToolStep[],
   toolRosterKey?: string,
   toolChoice?: string,
+  yieldAsk?: bool,
   toolChoiceNone?: bool,
   pdfSupported?: bool,
   toolChoiceWire?: string,
