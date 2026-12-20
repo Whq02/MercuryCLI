@@ -1,5 +1,22 @@
 type LibraryPage = { name: string, raw: string, doc: mnemeTopicDocs.MnemeTopicDoc }
 
+type ParsedPages = { dir: string, prefix: string, pages: Map<string, LibraryPage> }
+let primaryPages: ParsedPages | null = null
+let historyPages: ParsedPages | null = null
+
+door function previousPages(dir: string, prefix: string): Map<string, LibraryPage> {
+  const saved = prefix == mnemeTopicDocs.ARCHIVE_PREFIX ? historyPages : primaryPages
+  return saved != null && saved.dir == dir && saved.prefix == prefix ? saved.pages : new Map()
+}
+
+door function rememberPages(snapshot: ParsedPages) {
+  if (snapshot.prefix == mnemeTopicDocs.ARCHIVE_PREFIX) {
+    historyPages = snapshot
+  } else {
+    primaryPages = snapshot
+  }
+}
+
 function listPages(dir: string, prefix: string): LibraryPage[] uses files {
   const entries = files.list(dir) catch {
     return []
@@ -11,15 +28,28 @@ function listPages(dir: string, prefix: string): LibraryPage[] uses files {
     }
   }
   names.sort()
+  const previous = previousPages(dir, prefix)
+  let pages: Map<string, LibraryPage> = new Map()
   let out: LibraryPage[] = []
   for (const name of names) {
     const raw = files.read(paths.join(gitRoot.style(), dir, name)) catch {
       continue
     }
+    const held = previous.get(name)
+    if (held != null && held.raw == raw) {
+      pages.set(name, held)
+      out.push(held)
+      continue
+    }
     const doc = mnemeTopicDocs.parseTopicDoc(raw)
     if (doc != null) {
-      out.push({ name, raw, doc })
+      const page: LibraryPage = { name, raw, doc }
+      pages.set(name, page)
+      out.push(page)
     }
+  }
+  if (out.length > 0 || previous.size > 0) {
+    rememberPages({ dir, prefix, pages })
   }
   return out
 }
