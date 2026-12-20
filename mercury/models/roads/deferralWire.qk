@@ -191,6 +191,9 @@ function retryWithoutSearch(request: dialog.Request, fault: dialog.Fault): Searc
 
 function formForRequest(request: dialog.Request, model: string): DeferralWireVerdict uses files, shell, clock {
   const wire = deferralWireFormFor(model)
+  if (wire.form == "meta-native" && request.tools.some(tool => tool.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME)) {
+    return { form: "text", why: "client-tool-search" }
+  }
   if (request.deferral == "text-late" && wire.form == "openai-native") return { form: "text-late", why: "tool-search-refused" }
   return wire
 }

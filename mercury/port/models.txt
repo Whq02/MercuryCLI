@@ -392,7 +392,7 @@ src/models/roads/cohere/cohereCallModel.ts -> mercury/models/roads/cohere/cohere
 src/models/roads/together/togetherAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/together/togetherCallModel.ts -> mercury/models/roads/together/togetherCallModel.qk (the list note rides dialog.Reply.notes)
 src/models/roads/meta/metaAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/meta/metaCallModel.ts -> mercury/models/roads/meta/metaCallModel.qk and mercury/wires/responses.qk (hosted tool search uses Responses with deferred schemas, encrypted reasoning and replay of both search items; other turns use Chat Completions. https://dev.meta.ai/docs/tool-calling and https://dev.meta.ai/docs/protocols/responses, 2026-12-19)
+src/models/roads/meta/metaCallModel.ts -> mercury/models/roads/meta/metaCallModel.qk and mercury/wires/responses.qk (a client ToolSearch roster uses chat completions; hosted tool search uses Responses with deferred schemas, encrypted reasoning and replay of both search items; other turns use Chat Completions. https://dev.meta.ai/docs/tool-calling and https://dev.meta.ai/docs/protocols/responses, 2026-12-19)
 src/models/roads/minimax/minimaxAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/minimax/minimaxCallModel.ts -> mercury/models/roads/minimax/minimaxCallModel.qk (the after-turn plan read is providerUsageMinimax.minimaxSeen; the list note rides dialog.Reply.notes)
 src/models/roads/mistral/mistralAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
