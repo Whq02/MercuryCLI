@@ -850,13 +850,13 @@ function usageObservationAccount(provider: string, view: ActiveSourceUsage): str
   return `${view.sourceKind}:${view.identity != "" ? view.identity : "unidentified"}:${record == null ? "untimed" : `${record.at}`}`
 }
 
-function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {
+function recordRateHeaders(road: string, headers: Map<string, string>, answered: bool, now: int): bool {
   let stated: Map<string, string> = new Map()
   for (const name of headers.keys()) {
     stated.set(name.toLowerCase(), headers[name])
   }
   if (road == "claude") {
-    return anthropicLimits.foldUtilizationFromHeaders(stated, now)
+    return answered && anthropicLimits.foldUtilizationFromHeaders(stated, now)
   }
   return road == "chatgpt" && openaiLimitState.recordOpenaiRateHeaders(stated, now)
 }

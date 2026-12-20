@@ -154,7 +154,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     hostAskLiveness.promised(0)
   }
   crewmateWatch.closed(crewmate)
-  providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
+  providerUsage.recordRateHeaders(road.kind, stream.headers, stream.fault == null, clock.now())
   const settled = driver.finish(stream)
   const reply = { ...settled, sentOn: sentOn ?? settled.sentOn }
   const post = stream.cachePost
