@@ -43,9 +43,9 @@ function familyOfStore(id: string): string {
   return id.startsWith("compat-") ? "openai-compat" : id.startsWith("qwen-") ? "qwen" : id
 }
 
-function keySlot(family: string, id: string, slot: signin.Slot, envHeld: bool): AccountSlot {
+function keySlot(family: string, id: string, slot: signin.Slot, envHeld: bool, owner: string): AccountSlot {
   const env = slot.kind == "env"
-  return { family, id: accountSlotsKeyLane.keyLaneId(family, id, env), name: "api-key", kind: "api-key", kindLabel: `${family == "huggingface" ? "token" : "API key"}${env ? `${itemGap.GAP}env` : ""}`, keyFingerprint: slot.fingerprint, identity: [env ? `${slot.label} (env)` : "stored key (auth-scoped)", slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true, stateNote: slot.note ?? (!env && envHeld ? accountSlotsKeyLane.SHADOWED_BY_ENV : null), removal: env ? { kind: "env", envVar: slot.label } : accountSlotsShapes.storedKeyRemoval(family, id) }
+  return { family, id: accountSlotsKeyLane.keyLaneId(family, id, env), name: "api-key", kind: "api-key", kindLabel: `${family == "huggingface" ? "token" : "API key"}${env ? `${itemGap.GAP}env` : ""}`, keyFingerprint: slot.fingerprint, identity: [env ? `${slot.label} (env)` : family == "huggingface" ? "stored token (auth-scoped)" : "stored key (auth-scoped)", owner, slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true, stateNote: slot.note ?? (!env && envHeld ? accountSlotsKeyLane.SHADOWED_BY_ENV : null), removal: env ? { kind: "env", envVar: slot.label } : accountSlotsShapes.storedKeyRemoval(family, id) }
 }
 
 function slotsOfStore(family: string, id: string, plan: string): AccountSlot[] uses files, shell, secrets {
@@ -58,7 +58,7 @@ function slotsOfStore(family: string, id: string, plan: string): AccountSlot[] u
     if (family == "openrouter" && slot.kind == "oauth") {
       out.push({ family, id: "openrouter:oauth-key", name: "oauth", kind: "oauth", kindLabel: slot.label, keyFingerprint: slot.fingerprint, identity: [slot.identity, slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note , removal: { kind: "signed", route: "openrouter-oauth-key" } })
     } else if (slot.kind != "subscription") {
-      out.push(keySlot(family, id, slot, envHeld))
+      out.push(keySlot(family, id, slot, envHeld, family == "huggingface" ? huggingfaceAccounts.huggingfaceTailOwner(slot.tail ?? "") : ""))
     } else if (family == "moonshot") {
       out.push({ family, id: "moonshot:oauth", name: "kimi", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note , removal: { kind: "signed", route: "moonshot-oauth" } })
     } else if (family == "huggingface") {

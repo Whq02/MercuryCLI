@@ -96,10 +96,18 @@ function readFile(family: string, home: string): RefusalFile | null uses files {
   return { generation: generation.string, refusal: { status, at, identity: identity.string, message: serviceMessage(wirecore.text(raw, "message")), credential: noun == "key" ? "key" : noun == "sign-in" ? "sign-in" : null } }
 }
 
+function openrouterKeyProbeRefusal(): SignInRefusal | null uses files, shell, secrets {
+  const refused = openrouterAccounts.openrouterKeyRefusal()
+  if (refused == null || (refused.status != 401 && refused.status != 403)) {
+    return null
+  }
+  return { status: refused.status, at: refused.observedAtMs, message: serviceMessage(refused.message), credential: "key", remedy: refused.source == "env" ? "update OPENROUTER_API_KEY" : null }
+}
+
 function readSignInRefusal(family: string): SignInRefusal | null uses files, shell, secrets {
   const record = readFile(family, settings.home() ?? ".")?.refusal
   if (record == null || record.identity != currentCredential(family)?.identity) {
-    return null
+    return family == "openrouter" ? openrouterKeyProbeRefusal() : null
   }
   return { status: record.status, at: record.at, message: record.message, credential: record.credential }
 }

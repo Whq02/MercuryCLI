@@ -18,7 +18,8 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   const claude = claudeSubscription(theirs)
   chatgptSubscription(paths.join(style, theirs, ".openai-auth.json"))
   googleSignIn(paths.join(style, theirs, ".gemini-auth.json"))
-  openrouterSignIn(paths.join(style, theirs, ".openrouter-auth.json"))
+  openrouterSignIn(paths.join(style, theirs, ".openrouter-auth.json"), clock.now())
+  huggingfaceSignIn(paths.join(style, theirs, ".huggingface-auth.json"), clock.now())
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
   for (const name of CARRIED) {
@@ -140,6 +141,9 @@ function savedKeys(path: string) uses files, shell, clock, random, screen, secre
       signin.kept(id, key)
     }
   }
+  if (wirecore.text(held, "zaiKeyPlan") == "coding" && wirecore.text(held, "zaiApiKey").trim() != "") {
+    zaiCatalogue.keepStoredZaiKeyPlan("coding")
+  }
 }
 
 function claudeSubscription(theirs: string): oauthShapesTypes.OAuthTokens | null uses files, shell, secrets {
@@ -174,11 +178,18 @@ function chatgptSubscription(path: string) uses files, shell, clock, secrets {
   }
 }
 
-function openrouterSignIn(path: string) uses files, shell, secrets {
+function openrouterSignIn(path: string, now: int) uses files, shell, secrets {
   const text = files.read(path) catch {
     return
   }
-  openrouterAccounts.takenOver(text)
+  openrouterAccounts.takenOver(text, now)
+}
+
+function huggingfaceSignIn(path: string, now: int) uses files, shell, secrets {
+  const text = files.read(path) catch {
+    return
+  }
+  huggingfaceAccounts.takenOver(text, now)
 }
 
 function googleSignIn(path: string) uses files, shell, secrets {

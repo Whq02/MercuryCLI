@@ -152,7 +152,7 @@ function markOpenrouterMintedKeyExpired(expected: MintedKey, message: string): b
   return writeAuthFile({ ...file, minted: { ...current.facts, expiredMessage: said } })
 }
 
-function takenOver(text: string): bool uses files, shell, secrets {
+function takenOver(text: string, now: int): bool uses files, shell, secrets {
   const whole = wirecore.parse(text)
   const minted = wirecore.at(whole, "minted")
   const key = wirecore.text(minted, "key").trim()
@@ -175,7 +175,8 @@ function takenOver(text: string): bool uses files, shell, secrets {
   const named = wirecore.text(refused, "source")
   const source: KeySource | null = named == "env" ? "env" : named == "oauth" ? "oauth" : named == "stored" ? "stored" : null
   if (fingerprint != "" && source != null) {
-    file.refused = { fingerprint, source, status: wirecore.number(refused, "status"), message: wirecore.text(refused, "message"), observedAtMs: wirecore.number(refused, "observedAtMs") }
+    const seen = wirecore.number(refused, "observedAtMs")
+    file.refused = { fingerprint, source, status: wirecore.number(refused, "status"), message: wirecore.text(refused, "message"), observedAtMs: seen > 0 ? seen : now }
   }
   return (file.minted != null || file.refused != null) && writeAuthFile(file)
 }

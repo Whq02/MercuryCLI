@@ -104,6 +104,11 @@ function huggingfaceStoredTokenIdentity(key: string | null): HuggingfaceIdentity
   return { username: stored.username, fullName: stored.fullName, observedAtMs: stored.observedAtMs }
 }
 
+function huggingfaceTailOwner(tail: string): string uses files, shell {
+  const stored = readAuthFile().tokenIdentity
+  return stored != null && tail != "" && `\u{2026}${stored.keyTail}` == tail ? stored.username : ""
+}
+
 function huggingfaceOauthIdentity(): HuggingfaceIdentity | null uses files, shell {
   return readAuthFile().identity
 }
@@ -158,6 +163,64 @@ door function keep(tokens: HuggingfaceStoredTokens, identity: HuggingfaceIdentit
   }
   const kept = readAuthFile()
   return writeAuthFile({ ...kept, accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs, scope: tokens.scope, clientId: tokens.clientId, identity: signedNow ? identity : kept.identity, lastRefreshMs: now }) ? "" : "the Hugging Face auth file could not be written"
+}
+
+function identityOf(value: json.Value | null): HuggingfaceIdentity | null {
+  const username = wirecore.text(value, "username").trim()
+  if (username == "") {
+    return null
+  }
+  let identity: HuggingfaceIdentity = { username, observedAtMs: max(0, wirecore.number(value, "observedAtMs")) }
+  const fullName = wirecore.text(value, "fullName")
+  if (fullName != "") {
+    identity.fullName = fullName
+  }
+  return identity
+}
+
+function takenOver(text: string, now: int): bool uses files, shell, secrets {
+  const whole = wirecore.parse(text)
+  const tokens = wirecore.at(whole, "tokens")
+  const access = wirecore.text(tokens, "accessToken").trim()
+  if (access != "") {
+    let kept: HuggingfaceStoredTokens = { accessToken: access, refreshToken: wirecore.text(tokens, "refreshToken").trim() }
+    const expires = wirecore.number(tokens, "accessTokenExpiresAtMs")
+    if (expires >= 0) {
+      kept.accessTokenExpiresAtMs = expires
+    }
+    const scope = wirecore.text(tokens, "scope")
+    if (scope != "") {
+      kept.scope = scope
+    }
+    const clientId = wirecore.text(tokens, "clientId")
+    if (clientId != "") {
+      kept.clientId = clientId
+    }
+    keep(kept, identityOf(wirecore.at(whole, "identity")), true, now)
+  }
+  let file = readAuthFile()
+  const tied = wirecore.at(whole, "tokenIdentity")
+  const owner = identityOf(tied)
+  const tail = wirecore.text(tied, "keyTail")
+  if (owner != null && tail != "") {
+    let identity: TokenIdentity = { username: owner.username, observedAtMs: owner.observedAtMs, keyTail: tail }
+    if (owner.fullName != null) {
+      identity.fullName = owner.fullName
+    }
+    file.tokenIdentity = identity
+  }
+  const client = wirecore.at(whole, "registeredClient")
+  const registered = wirecore.text(client, "clientId")
+  const hubBase = wirecore.text(client, "hubBase")
+  if (registered != "" && hubBase != "") {
+    let entry: RegisteredClient = { clientId: registered, hubBase, issuedAtMs: max(0, wirecore.number(client, "issuedAtMs")) }
+    const scope = wirecore.text(client, "scope")
+    if (scope != "") {
+      entry.scope = scope
+    }
+    file.registeredClient = entry
+  }
+  return (access != "" || file.tokenIdentity != null || file.registeredClient != null) && writeAuthFile(file)
 }
 
 door function disconnectHuggingfaceOauth() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
