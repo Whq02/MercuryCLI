@@ -137,7 +137,19 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
       blocked.set(row.label, match.by)
     }
   }
-  return { entries: set.roster.entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), cwd()), now }
+  const kit = daemonConnector.stampedKit(focusedConnector.focusedSessionId())
+  const states = kit?.extensions ?? new Map()
+  let chatOff: string[] = []
+  let entries: extensionRoster.RosterEntry[] = []
+  for (const entry of set.roster.entries) {
+    if (entry.switchedOn && states.get(entry.name) == "off") {
+      chatOff.push(entry.name)
+      entries.push({ ...entry, switchedOn: false })
+    } else {
+      entries.push(entry)
+    }
+  }
+  return { entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), cwd()), now, chatOff }
 }
 
 function heldFacts(): ExtensionsBoard.Facts uses files, shell, clock, random, secrets {
@@ -316,9 +328,19 @@ function openUninstallConfirm(s: ExtensionsBoard.State, entry: extensionRoster.R
   return { ...s, slot: { kind: "uninstall", id: entry.id, name: entry.name, version: preview?.version ?? entry.version, label: entry.label, dataBytes: preview?.dataBytes ?? 0, inPlace: entry.home == "project" } }
 }
 
-function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, describeOn: bool): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, describeOn: bool): ExtensionsBoard.State uses files, shell, network, screen, clock, random, secrets {
   if (!entry.approved || entry.changedSinceApproval) {
     return openCardForEntry(s, entry, { section: "installed", row: `ext:${entry.id}` })
+  }
+  const session = focusedConnector.focusedSessionId()
+  if (session != "" && (entry.switchedOn || s.facts.chatOff.includes(entry.name))) {
+    const on = !entry.switchedOn
+    const receipt = dials.setKit(session, { kind: "map", map: { extensions: { kind: "list", list: [{ kind: "map", map: { name: jsonvalue.text(entry.name), on: { kind: "bool", bool: on } } }] } } })
+    if (receipt.outcome == "refused") {
+      return ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, entry.name))
+    }
+    kitStore.setExtensionStateForWorkspace(focusedConnector.workspace().projectRoot, entry.name, on)
+    return refreshed(ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, `${entry.name} ${on ? "on" : "off"}`)))
   }
   const refused = extensionInstall.setSwitch(entry.id, !entry.switchedOn, entry.switchScope == "project" ? "project" : "everywhere", "board")
   if (refused != "") {
