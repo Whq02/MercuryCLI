@@ -110,11 +110,28 @@ function nextPendingTask(mission: tasks.Task[]): tasks.Task | null {
   return pending.length > 0 ? pending[0] : null
 }
 
-function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, compact: bool, inWorkCapsule: bool, reduced: bool, tail: SpinnerTail | null): string[] {
-  const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
+function messageFor(l: streamToScreen.Live, elapsedMs: int): string {
   const label = l.label != "" ? l.label : toolVerb.activeToolVerb(l)
   const rawMessage = label != "" ? label : spinnerVerbs.sampleSpinnerVerb(spinnerVerbs.spinnerVerbTags(l.mode, elapsedMs, toolVerb.lastToolKind(l)), l.began + elapsedMs / WHIMSY_ROTATE_MS)
   const message = rawMessage.endsWith("\u{2026}") ? rawMessage : `${rawMessage}\u{2026}`
+  return message
+}
+
+function quietFrameWait(l: streamToScreen.Live, now: int, smooth: int): int {
+  const tick = motionGovernor.frameWait(now, liveGlyphs.FOCAL_TICK_MS)
+  if (l.mode == "tool-use") return tick
+  if (l.mode != "requesting" || l.retry != null) return smooth
+  const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
+  const cycle = elapsedMs % SHIMMER_ROLL_INTERVAL_MS
+  if (elapsedMs >= SHIMMER_ROLL_INTERVAL_MS && cycle < shimmerRollDurationMs(wrap.width(messageFor(l, elapsedMs)))) {
+    return smooth
+  }
+  return min(tick, SHIMMER_ROLL_INTERVAL_MS - cycle)
+}
+
+function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, compact: bool, inWorkCapsule: bool, reduced: bool, tail: SpinnerTail | null): string[] {
+  const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
+  const message = messageFor(l, elapsedMs)
   const isWorkMode = l.mode != "requesting"
   const messageColor = isWorkMode ? theme.brand : theme.info
   const shimmerColor = isWorkMode ? theme.brandShimmer : theme.infoShimmer
