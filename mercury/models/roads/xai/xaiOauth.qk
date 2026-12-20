@@ -184,6 +184,17 @@ function pollXaiDeviceToken(start: XaiDeviceAuthStart, now: int): Polled uses sh
   return { state: "refused", tokens: null }
 }
 
+function takenOver(text: string): bool uses files, shell, secrets {
+  const whole = wirecore.parse(text)
+  const tokens = wirecore.at(whole, "tokens")
+  const access = wirecore.text(tokens, "accessToken").trim()
+  const refresh = wirecore.text(tokens, "refreshToken").trim()
+  if (access == "" || refresh == "") {
+    return false
+  }
+  return store({ accessToken: access, refreshToken: refresh, expiresAtMs: max(0, wirecore.number(tokens, "expiresAtMs")), email: wirecore.text(tokens, "email") }) == ""
+}
+
 door function store(tokens: XaiTokens): string uses files, shell, secrets {
   refreshedAt = 0
   try {

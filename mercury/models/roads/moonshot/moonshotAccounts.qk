@@ -168,6 +168,26 @@ function subscribed(): bool uses secrets, files, shell {
   return stored.held && !stored.expired && !stored.env
 }
 
+function takenOver(text: string, now: int): bool uses files, shell, secrets {
+  const whole = wirecore.parse(text)
+  const tokens = wirecore.at(whole, "tokens")
+  const access = wirecore.text(tokens, "accessToken").trim()
+  if (access == "") {
+    return false
+  }
+  let kept: MoonshotStoredTokens = { accessToken: access, refreshToken: wirecore.text(tokens, "refreshToken").trim() }
+  const expires = wirecore.number(tokens, "accessTokenExpiresAtMs")
+  if (expires >= 0) {
+    kept.accessTokenExpiresAtMs = expires
+  }
+  const scope = wirecore.text(tokens, "scope")
+  if (scope != "") {
+    kept.scope = scope
+  }
+  const region = wirecore.text(whole, "region")
+  return keep(kept, KIMI_REGIONS.includes(region) ? region : "global", now) == ""
+}
+
 door function store(tokens: MoonshotStoredTokens, region: string, now: int): string uses files, shell, secrets {
   refreshedAt = 0
   return keep(tokens, region, now)
