@@ -120,7 +120,14 @@ function anonymousGet(url: string, accept: string, limitMs: int, follow: bool): 
   for (let hop = 0; hop <= MOST_REDIRECTS; hop += 1) {
     const got = catch network.request({ method: "GET", url: at, headers: anonymousHeaders(accept), timeoutMs: limitMs })
     if (!got.ok) {
-      return { state: "unreachable", note: `${got.failure}` }
+      const failure = got.failure
+      if (failure.kind == "Unreachable") {
+        return { state: "unreachable", note: failure.code }
+      }
+      if (failure.kind == "Untrusted") {
+        return { state: "unreachable", note: failure.reason }
+      }
+      return { state: "unreachable", note: failure.kind }
     }
     const status = got.value.status
     if (follow && status >= 300 && status < 400) {
