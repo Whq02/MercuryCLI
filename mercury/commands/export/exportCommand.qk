@@ -8,6 +8,8 @@ type ExportSession = { id: string, started: string | null, cwd: string, models: 
 
 type TranscriptExport = { session: ExportSession, messages: ExportMessage[] }
 
+type CrewLine = { at: int, text: string }
+
 function stamp(at: int | null): string {
   if (at == null) {
     return ""
@@ -27,7 +29,21 @@ function said(part: dialog.Part): bool {
   return part.kind == "text" && !(part.meta ?? false) && part.attachment == null
 }
 
-function transcriptExport(history: dialog.Turn[], id: string, cwd: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
+function crewLines(history: dialog.Turn[], record: string): CrewLine[] uses files, shell {
+  const text = files.read(boardSeam.boardFileOf(record)) catch {
+    return []
+  }
+  const saved = crew.savedLines(text)
+  let lines: CrewLine[] = []
+  for (const row of Messages.transcriptRows(history, streamToScreen.idle(), [], saved.lines, false, false, saved.launchedAt, null, true, false, true)) {
+    if (row.kind == "crew") {
+      lines.push({ at: row.at ?? (lines.length > 0 ? lines[lines.length - 1].at : 0), text: row.words })
+    }
+  }
+  return lines
+}
+
+function transcriptExport(history: dialog.Turn[], crewSaid: CrewLine[], id: string, cwd: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
   const redactor = redactSecrets.createSecretRedactor([])
   function redacted(text: string): string {
     return redactSecrets.redact(redactor, text)
@@ -44,7 +60,12 @@ function transcriptExport(history: dialog.Turn[], id: string, cwd: string): Tran
   let rows: ExportMessage[] = []
   let started: string | null = null
   let models: string[] = []
+  let told = 0
   for (const turn of history) {
+    while (told < crewSaid.length && turn.at != null && crewSaid[told].at < turn.at) {
+      rows.push({ role: "system", at: stamp(crewSaid[told].at), text: redacted(crewSaid[told].text), tools: [] })
+      told += 1
+    }
     const used = turn.model
     if (turn.role == "assistant" && used != null && used != "" && !models.includes(used)) {
       models.push(used)
@@ -80,6 +101,10 @@ function transcriptExport(history: dialog.Turn[], id: string, cwd: string): Tran
     if (text != "" || used.length > 0) {
       rows.push({ role: turn.role, at, text, tools: used })
     }
+  }
+  while (told < crewSaid.length) {
+    rows.push({ role: "system", at: stamp(crewSaid[told].at), text: redacted(crewSaid[told].text), tools: [] })
+    told += 1
   }
   return { session: { id, started, cwd, models }, messages: rows }
 }
@@ -244,7 +269,8 @@ function sessionName(record: string): string {
 
 function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell, clock {
   const cwd = shell.env("PWD") ?? "."
-  const document = transcriptExport(transcriptReader.history(chatting.kept.record), sessionName(chatting.kept.record), cwd) catch {
+  const history = transcriptReader.history(chatting.kept.record)
+  const document = transcriptExport(history, crewLines(history, chatting.kept.record), sessionName(chatting.kept.record), cwd) catch {
     return null
   }
   return asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document)
