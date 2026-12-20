@@ -1100,19 +1100,6 @@ function withdrawnChoiceWords(modelId: string, chosen: string): string uses file
   return `${signOutLabel(modelId, counted)} was signed out after ${chosen} was chosen, and ${counted?.variable ?? "its key variable"} is set, not a sign-in`
 }
 
-function passedOverDefaultWords(modelId: string): string uses files, shell, secrets {
-  const counted = signOutCounted(modelId)
-  return `${counted?.variable ?? "its key variable"} is set, not a sign-in, and no pick of ${signOutLabel(modelId, counted)} is recorded since it was signed out`
-}
-
-function savedDefaultWithdrawn(setting: string): bool uses files, shell, secrets {
-  let counted = endpointCounted(setting)
-  if (counted == null && credentialEnvSpellings.sharedCredentialEnvVars().some(name => (shell.env(name) ?? "").trim() != "")) {
-    counted = familyCounted(setting)
-  }
-  return counted != null && signedOutSinceChoice(counted, signInLedger.defaultPickCount(counted.name))
-}
-
 type FamilyPresence = { id: string, available: bool, reason?: string, credentialed: bool, credentialLabel?: string, identity?: string }
 
 function presenceIdentityWords(presence: FamilyPresence, shown: bool): string | null {

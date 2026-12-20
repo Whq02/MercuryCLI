@@ -41,30 +41,6 @@ function operatorFacingBirthReason(reason: string): string {
   return regex.replace(NEWEST_ROW, regex.replace(ASK_THE_OPERATOR, reason, ""), "/model \$1 picks its newest row")
 }
 
-function savedModel(): string uses files, shell {
-  return wirecore.text(wirecore.at(settings.getInitialSettings(), "engine"), "model")
-}
-
-function fallbackOf(decision: computedDefault.ComputedDefault): bootBirthFacts.Fallback | null {
-  const provider = decision.provider
-  return decision.source == "keyless" || provider == null ? null : { setting: decision.setting, family: provider, row: decision.row }
-}
-
-function passedOverDefaultNote(): string | null uses files, shell, secrets {
-  if (processState.getEngineModelOverride() != null || (flagRegistry.flagEnv("MERCURY_MODEL") ?? "") != "") {
-    return null
-  }
-  const saved = savedModel()
-  if (saved.trim() == "") {
-    return null
-  }
-  const family = routeLaw.declaredRouteOf(saved)
-  if (family == null || !providerUsage.savedDefaultWithdrawn(saved)) {
-    return null
-  }
-  return bootBirthFacts.passedOverDefaultReceipt(saved, defaultProviderRung.defaultProviderWord(family), providerUsage.passedOverDefaultWords(saved), fallbackOf(computedDefault.computedDefault()))
-}
-
 function admitFields(req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, waitForSeatMs: int): Map<string, json.Value> {
   let asked: Map<string, json.Value> = new Map()
   asked.set("op", jsonvalue.text("sessionAdmit"))
@@ -161,7 +137,7 @@ door function seatWaitLanded(): BirthOutcome | null uses files, shell, network, 
   }
 }
 
-function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, fallbackNote: string | null): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
   const birthKey = oauthLifecycle.uuid(random.bytes(16))
   let reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, 0), { timeoutMs: 60000 })
   if (!reply.ok && reply.code == "ENOCONN" && ensureDaemon.ensureOwnedDaemon()) {
@@ -171,10 +147,10 @@ function admitAndEnter(req: BirthRequest, model: string | null, title: string | 
     seatReceipts.mintImmediateReceipt(`\u{25b2} ${seatWaitWords(reply)}`, "warning", null)
     reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, SEAT_WAIT_MS), { timeoutMs: 60000 })
   }
-  return entered(req, reply, fallbackNote)
+  return entered(req, reply)
 }
 
-function entered(req: BirthRequest, reply: protocol.DaemonReply, fallbackNote: string | null): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+function entered(req: BirthRequest, reply: protocol.DaemonReply): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
   const sessionId = protocol.text(reply.fields, "sessionId")
   if (!reply.ok || sessionId == "") {
     if (reply.code == "ENOCONN" || reply.code == "ETIMEDOUT") {
@@ -195,9 +171,6 @@ function entered(req: BirthRequest, reply: protocol.DaemonReply, fallbackNote: s
   if (note != "") {
     daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${note}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
   }
-  if (fallbackNote != null && fallbackNote != "" && focusedConnector.focusedSessionId() == sessionId) {
-    seatReceipts.mintImmediateReceipt(fallbackNote, fallbackNote.startsWith("\u{25b2}") ? "warning" : "info", null)
-  }
   return { ok: true, sessionId, title: hop.title, reason: "", modelRefused: false }
 }
 
@@ -212,7 +185,6 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   }
   const shown = bootBirthFacts.screenBirthModel()
   const resolved = shown == null && !agyModel.isAgyModel(req.model ?? "") ? null : bootBirthFacts.birthModelOf(facts, req.model, shown)
-  const passedOver = screenRoad ? passedOverDefaultNote() : null
   const saved = modelEffort.getInitialEffortSetting()
   const effort = facts.effort ?? (saved == "" ? null : saved)
   bootBirthFacts.armLandingWords({ model: resolved, effort, permissionMode: req.permissionMode ?? facts.permissionMode })
@@ -224,7 +196,7 @@ function birth(req: BirthRequest): BirthOutcome uses files, shell, network, cloc
   }
   const given = (req.title ?? "").trim()
   const title = req.titleGiven ? given == "" ? null : given : bootBirthFacts.takeBootTitle()
-  const outcome = admitAndEnter(req, resolved, title, effort, bootBirthFacts.takeWornPresetKit(), facts, passedOver)
+  const outcome = admitAndEnter(req, resolved, title, effort, bootBirthFacts.takeWornPresetKit(), facts)
   bootBirthFacts.settleLandingWords()
   return outcome
 }

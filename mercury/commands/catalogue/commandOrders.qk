@@ -28,7 +28,6 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == MercuryFilesMenu.ORDER) return MercuryFilesMenu.obey()
   if (order == CostThresholdDialog.ORDER) return CostThresholdDialog.obey()
   if (order.startsWith(CrashResumeDialog.ORDER)) return useChatDialogs.crashResumed(order.slice(CrashResumeDialog.ORDER.length))
-  if (order.startsWith(useComposerModelDoors.ORDER)) return composerModelDoorsParts.obey(order.slice(useComposerModelDoors.ORDER.length), chatting)
   if (order.startsWith(contextCommand.ORDER)) return contextCommand.obey(order.slice(contextCommand.ORDER.length), chatting)
   if (order.startsWith(CloudSeatAskCard.ORDER)) return useChatCloudSeatAsk.obeyed(order.slice(CloudSeatAskCard.ORDER.length))
   if (order == MemoryCentreView.ORDER) return MemoryCentreView.obey()
