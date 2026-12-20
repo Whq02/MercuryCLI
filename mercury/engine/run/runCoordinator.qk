@@ -13,7 +13,7 @@ type RunReconcileResult =
 
 type Applied = { snapshot: runKernel.RunSnapshot, save: bool }
 
-let runs: Map<string, runKernel.RunSnapshot> = new Map()
+growing with activeSessions let runs: Map<string, runKernel.RunSnapshot> = new Map()
 let unsaved: string[] = []
 let resumeFoldNotice: ResumeFoldNotice | null = null
 
@@ -34,6 +34,10 @@ function save(owner: string, snapshot: runKernel.RunSnapshot) uses files, shell,
 }
 
 door function applied(owner: string, snapshot: runKernel.RunSnapshot, immediate: bool): bool {
+  const prior = runs.get(owner)
+  if (prior != null && prior.runId != snapshot.runId) {
+    runStopAdapter.retireDelivery(prior.runId)
+  }
   runs.set(owner, snapshot)
   if (!shouldPersist(owner, snapshot)) {
     return false

@@ -115,10 +115,12 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   if (outlineBody == null && lineAnchors.changeTransactionEnabled() && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
     anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(anchoredContent) : snapshotAnchor.mintRangeAnchor(anchoredContent, lineOffset + 1, shown.count)
   }
-  if (outlineBody == null && shown.count > 0) {
+  let view = readSchema.plain()
+  if (outlineBody == null && (shown.count > 0 || coveredWholeFile)) {
     const generation = seenLines.fileGeneration(resolvedPath)
     if (generation != null) {
-      seenLines.recordDisplayedLines(seat, resolvedPath, generation, lineOffset + 1, shown.content, input.lossless ? LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS)
+      const ranges = shown.count > 0 ? seenLines.recordDisplayedLines(seat, resolvedPath, generation, lineOffset + 1, shown.content, input.lossless ? LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS) : []
+      view.readBack = { ranges, totalLines }
     }
     if (anchor != "" && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
       snapshotRing.rememberAnchoredSnapshot(seat, anchor, anchoredContent, resolvedPath, clock.now())
@@ -128,5 +130,5 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   file.anchor = anchor
   file.lossless = input.lossless
   file.overCap = overCap
-  return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && shown.count > 0, outlineBody } }
+  return { type: "text", file, shown: { ...view, lineAnchors: anchored && shown.count > 0, outlineBody } }
 }

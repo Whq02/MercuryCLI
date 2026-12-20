@@ -5,7 +5,7 @@ type ElicitationRequest = { key: string, serverName: string, requestId: string, 
 
 let answerers = 0
 let queue: ElicitationRequest[] = []
-let completedIds: string[] = []
+ring(256) let completedIds: string[] = []
 let outcomes: Map<string, string> = new Map()
 let serial = 0
 

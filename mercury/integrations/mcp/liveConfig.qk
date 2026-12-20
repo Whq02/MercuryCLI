@@ -3,7 +3,7 @@ const CONFIGURED_SCOPES = ["user", "local", "project", "enterprise"]
 
 let watching = false
 let previous: Map<string, mcpServerRecords.ServerConfig> = new Map()
-let refused: string[] = []
+ring(256) let refused: string[] = []
 let added: Map<string, int> = new Map()
 
 door function begin(initial: Map<string, mcpServerRecords.ServerConfig>): bool {
@@ -20,6 +20,11 @@ door function previousConfigs(): Map<string, mcpServerRecords.ServerConfig> {
 }
 
 door function keepPrevious(next: Map<string, mcpServerRecords.ServerConfig>) {
+  for (const name of previous.keys()) {
+    if (!next.has(name)) {
+      added.delete(name)
+    }
+  }
   previous = next
 }
 

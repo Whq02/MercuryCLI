@@ -123,7 +123,9 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
   postFoldCleanup.runPostFoldCleanup(seat, result.history)
   const history = result.history
   const entries = result.entries
-  noted(session, foldResult.foldNote(now, result), history, history.length)
+  if (session.fold.record != "" && foldResult.folded(session.fold.record, now, result)) {
+    sessionFactsArm.committed(session.fold.record, history, history.length)
+  }
   const openerAt = session.fold.openerAt
   session.fold.openerAt = carry.length > 0 ? history.length : openerAt >= result.folded ? openerAt - result.folded + 1 : result.ask.length > 0 ? 0 : -1
   session.fold.entries = entries
@@ -158,6 +160,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   if (pending == null || pending.rung != "prune") {
     let advance = session.fold.advance
     asked = autoFold.autoFoldIfNeeded({
+      record: session.fold.record,
       target,
       seated,
       seat,

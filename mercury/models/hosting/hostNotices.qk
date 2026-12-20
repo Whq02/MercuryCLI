@@ -5,7 +5,7 @@ type NoticeRow = { id: string, sessionId: string, words: string }
 type Queued = { path: string, words: string }
 
 let queued: Queued[] = []
-let damaged: string[] = []
+ring(256) let damaged: string[] = []
 type NoticeWatch = { directory: watchRoot.WatchedRoot | null, sessionId: string, nextLook: int }
 
 door function queuedNotices(): Queued[] {

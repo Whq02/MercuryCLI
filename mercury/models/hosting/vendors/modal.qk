@@ -158,9 +158,9 @@ const TOKEN_DENIED = "Modal knows this token but gives it no access to this work
 const TOKEN_SILENT = "Modal did not answer in 30 s. Nothing was saved. Check the connection and paste the token again."
 
 let servers: Map<string, ModalServer> = new Map()
-let errorsReadAt: Map<string, int> = new Map()
-let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-let placements: Map<string, bool> = new Map()
+cache(64) let errorsReadAt: Map<string, int> = new Map()
+cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+cache(32) let placements: Map<string, bool> = new Map()
 
 door function serverKnown(client: int, id: string): ModalServer | null {
   return servers.get(`${client}:${id}`)

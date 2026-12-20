@@ -97,13 +97,7 @@ door function launch(name: string, serial: int, at: network.Target, headers: Map
 }
 
 door function close(name: string) {
-  const held = links.get(name)
-  if (held != null && !held.ended) {
-    let link = held
-    link.ended = true
-    link.why = "WebSocket closed"
-    links.set(name, link)
-  }
+  links.delete(name)
 }
 
 function failure(s: websocket.Socket): string {
@@ -230,7 +224,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
   while (true) {
     const link = linkOf(name)
     if (link == null || link.ended) {
-      mcpClient.keep(mcpClient.failedConn(name, config, link == null ? "WebSocket closed" : link.why))
+      mcpClient.keep(mcpClient.connectFailedConn(name, config, link == null ? "WebSocket closed" : link.why))
       return
     }
     if (link.opened) {
@@ -238,7 +232,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     }
     if (clock.now() >= deadline) {
       close(name)
-      mcpClient.keep(mcpClient.failedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "ws", timeoutMs, null)))
+      mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "ws", timeoutMs, null)))
       return
     }
     clock.sleep(10)
@@ -255,6 +249,6 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     mcpClient.handshake(conn, deadline)
   } catch (e: mcpClient.Failed) {
     close(name)
-    mcpClient.keep(mcpClient.failedConn(name, config, e.message))
+    mcpClient.keep(mcpClient.connectFailedConn(name, config, e.message))
   }
 }

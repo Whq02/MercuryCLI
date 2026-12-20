@@ -133,7 +133,11 @@ door function takeAnswer(conn: int, id: int): json.Value | null {
   const value = found.answers.get(id)
   if (value != null) {
     found.answers.delete(id)
-    conns.set(conn, found)
+    if (found.closed != null && found.waiting.length == 0 && found.answers.size == 0) {
+      conns.delete(conn)
+    } else {
+      conns.set(conn, found)
+    }
   }
   return value
 }
@@ -141,14 +145,23 @@ door function takeAnswer(conn: int, id: int): json.Value | null {
 door function requestDropped(conn: int, id: int) {
   const found = conns.get(conn)
   if (found != null) {
-    conns.set(conn, { ...found, waiting: found.waiting.filter(each => each != id) })
+    const waiting = found.waiting.filter(each => each != id)
+    if (found.closed != null && waiting.length == 0 && found.answers.size == 0) {
+      conns.delete(conn)
+    } else {
+      conns.set(conn, { ...found, waiting })
+    }
   }
 }
 
 door function closeConn(conn: int, reason: string) {
   const found = conns.get(conn)
   if (found != null && found.closed == null) {
-    conns.set(conn, { ...found, closed: reason, waiting: [] })
+    if (found.waiting.length == 0 && found.answers.size == 0) {
+      conns.delete(conn)
+    } else {
+      conns.set(conn, { ...found, closed: reason })
+    }
   }
 }
 
@@ -241,6 +254,7 @@ function request(conn: int, method: string, params: json.Value, deadlineMs: int 
     }
     const closed = connClosed(conn)
     if (closed != null) {
+      requestDropped(conn, id)
       fail AcpFailed { message: closed, rpc: null }
     }
     if (until >= 0 && clock.now() >= until) {
@@ -1043,6 +1057,10 @@ function cancelTurn(tid: int): seatBridge.SeatDeliveryOutcome uses files, shell,
   return { result: "accepted", disposition: "steered-current", attachments: [], adapterOutcome: "acp:session/cancel" }
 }
 
+door function retired(tid: int) {
+  transports.delete(tid)
+}
+
 function detach(tid: int) uses files, shell, screen, network, clock, random, secrets fails seatBridge.TransportFailed {
   const state = stateOf(tid)
   if (state == null) {
@@ -1059,8 +1077,10 @@ function detach(tid: int) uses files, shell, screen, network, clock, random, sec
     settleTurn(tid, turn.turnId, "cancelled", null, "seat detached")
   }
   stopChild(tid, state.child, state.conn, state.childGen) catch (e: ndjsonChild.NotExited) {
+    retired(tid)
     fail seatBridge.TransportFailed { message: e.message }
   }
+  retired(tid)
 }
 
 function transportOf(tid: int, adapterKind: string, displayName: string): seatBridge.ExternalSeatTransport {

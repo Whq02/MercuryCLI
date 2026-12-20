@@ -1,5 +1,5 @@
-let modules: Map<string, int> = new Map()
-let functions: Map<string, int> = new Map()
+growing with loadedModules let modules: Map<string, int> = new Map()
+cache(256) let functions: Map<string, int> = new Map()
 
 door function load(path: string): int uses shell fails system.Missing {
   const known = modules.get(path)

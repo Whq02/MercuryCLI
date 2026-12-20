@@ -23,7 +23,7 @@ type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | nu
 
 type HealthSectionRows = { id: string, title: string, checks: () => CheckSpec[] uses files, shell, clock, random, screen, secrets, network }
 
-const EARLY_FAST_CHECKS = ["build-fresh", "ide-plane-fast", "mercury-processes", "session-scratch", "local-engine", "iface-computer-use", "shell"]
+const EARLY_FAST_CHECKS = ["instruction-profile", "provider-slots", "iface-voice", "extensions", "build-fresh", "ide-plane-fast", "mercury-processes", "session-scratch", "local-engine", "iface-computer-use", "shell"]
 
 const QUIT_FIRST_WORDS = "quit every Mercury window and its background process (sign out and back in on Windows if unsure)"
 
@@ -122,23 +122,22 @@ door function finishedProbe(token: int): CheckResult uses files, clock, shell, s
   return { status: "unknown", evidence: "probe threw: health run cancelled \u{2014} no evidence either way" }
 }
 
-function boundedProbe(spec: CheckSpec): CheckResult uses files, clock, shell, screen, random, secrets, network {
-  const timeoutMs = spec.timeoutMs ?? (spec.depth == "deep" ? 60000 : 10000)
-  const end = clock.ticks() + timeoutMs * 1000000
-  const token = beginProbe(spec)
-  while (!probeReady(token)) {
-    const left = end - clock.ticks()
-    if (left <= 0) {
-      expireProbe(token)
-      return { status: "unknown", evidence: `probe threw: check timed out after ${timeoutMs}ms \u{2014} no evidence either way` }
-    }
-    clock.sleep(min(5, (left + 999999) / 1000000))
-  }
-  return finishedProbe(token)
+type Watch = { id: string, title: string, spec: CheckSpec }
+type Probe = { item: Watch, started: int, deadline: int, timeoutMs: int, token: int }
+
+function startedProbe(item: Watch): Probe uses files, clock, shell, screen, random, secrets, network {
+  const timeoutMs = item.spec.timeoutMs ?? (item.spec.depth == "deep" ? 60000 : 10000)
+  const started = clock.now()
+  const deadline = clock.ticks() + timeoutMs * 1000000
+  return { item, started, deadline, timeoutMs, token: beginProbe(item.spec) }
 }
 
-function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses files, clock, shell, screen, random, secrets, network {
-  const result = boundedProbe(spec)
+function timedOutProbe(work: Probe): CheckResult {
+  expireProbe(work.token)
+  return { status: "unknown", evidence: `probe threw: check timed out after ${work.timeoutMs}ms \u{2014} no evidence either way` }
+}
+
+function ran(spec: CheckSpec, started: int, result: CheckResult): healthCertCore.HealthCheck uses clock {
   const now = clock.now()
   return {
     id: spec.id,
@@ -183,68 +182,11 @@ door function noteProgress(turn: int, id: string, title: string, check: healthCe
   pending.current = check.label
 }
 
-const HEALTH_CONCURRENCY = 8
-
-type QueueCursor = { next: int, done: int }
-
-let checkTicket = 0
-let checkCursors: Map<string, QueueCursor> = new Map()
-
-door function beginChecks(completed: int): string {
-  checkTicket += 1
-  const key = `${checkTicket}`
-  checkCursors.set(key, { next: 0, done: completed })
-  return key
-}
-
-door function takeCheck(key: string): int {
-  const cursor = checkCursors.get(key)
-  if (cursor == null) {
-    return -1
-  }
-  checkCursors.set(key, { ...cursor, next: cursor.next + 1 })
-  return cursor.next
-}
-
-door function recordCheck(key: string): int {
-  const cursor = checkCursors.get(key)
-  if (cursor == null) {
-    return 0
-  }
-  checkCursors.set(key, { ...cursor, done: cursor.done + 1 })
-  return cursor.done + 1
-}
-
-door function endChecks(key: string) {
-  checkCursors.delete(key)
-}
-
-type Watch = { id: string, title: string, spec: CheckSpec }
-
-function checksWorker(key: string, queue: Watch[], turn: int, report: bool, total: int): healthCertCore.HealthCheck[] uses files, clock, shell, screen, random, secrets, network {
-  let results: healthCertCore.HealthCheck[] = []
-  while (true) {
-    const i = takeCheck(key)
-    if (i < 0 || i >= queue.length) {
-      return results
-    }
-    const item = queue[i]
-    const check = ran(item.spec, clock.now())
-    results.push(check)
-    const done = recordCheck(key)
-    if (turn != 0) {
-      noteProgress(turn, item.id, item.title, check, done, total)
-    }
-    if (report) {
-      screen.error(`[health] ${done}/${total} ${check.id}: ${check.status}`)
-    }
-  }
-  return results
-}
+const HEALTH_CONCURRENCY = 12
 
 function runHealthReport(depth: string, report: bool, turn: int = 0): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
   const t0 = clock.now()
-  const context = healthContext()
+  const contextJob = spawn healthContext()
   let specs: HealthSectionRows[] = []
   let lists: CheckSpec[][] = []
   let total = 0
@@ -280,19 +222,50 @@ function runHealthReport(depth: string, report: bool, turn: int = 0): healthCert
     if (queue.length == 0) {
       continue
     }
-    const key = beginChecks(results.size)
-    let workers: Job<healthCertCore.HealthCheck[] fails files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
-    for (let i = 0; i < min(HEALTH_CONCURRENCY, queue.length); i += 1) {
-      workers.push(spawn checksWorker(key, queue, turn, report, total))
-    }
-    for (const worker of workers) {
-      const done = await worker
-      for (const check of done) {
+    let active: Probe[] = []
+    let next = 0
+    let pause = 1
+    while (next < queue.length || active.length > 0) {
+      while (active.length < HEALTH_CONCURRENCY && next < queue.length) {
+        active.push(startedProbe(queue[next]))
+        next += 1
+      }
+      let waitMs = pause
+      let i = 0
+      while (i < active.length) {
+        const work = active[i]
+        const ready = probeReady(work.token)
+        if (!ready) {
+          const left = work.deadline - clock.ticks()
+          if (left > 0) {
+            waitMs = min(waitMs, (left + 999999) / 1000000)
+            i += 1
+            continue
+          }
+        }
+        const result = ready ? finishedProbe(work.token) : timedOutProbe(work)
+        const item = work.item
+        const check = ran(item.spec, work.started, result)
         results.set(check.id, check)
+        if (turn != 0) {
+          noteProgress(turn, item.id, item.title, check, results.size, total)
+        }
+        if (report) {
+          screen.error(`[health] ${results.size}/${total} ${check.id}: ${check.status}`)
+        }
+        active[i] = active[active.length - 1]
+        active.pop()
+        waitMs = 0
+      }
+      if (waitMs > 0) {
+        clock.sleep(waitMs)
+        pause = min(5, pause + 1)
+      } else {
+        pause = 1
       }
     }
-    endChecks(key)
   }
+  const context = await contextJob
   let sections: healthCertCore.HealthSection[] = []
   for (let i = 0; i < specs.length; i += 1) {
     let checks: healthCertCore.HealthCheck[] = []

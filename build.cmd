@@ -8,19 +8,8 @@ if exist .mercury\quick.exe if exist .mercury\quick.src\main.qk (
     set quick=.mercury\quick.exe
     set from=.mercury\quick.src
 )
-set stale=
-if /i not "!from!"=="compiler" for %%f in (!from!\*.qk) do if not exist "compiler\%%~nxf" set stale=1
-if /i not "!from!"=="compiler" for %%f in (compiler\rt_*.qk) do if not exist "!from!\%%~nxf" set stale=1
-if defined stale (
-    set quick=quick.exe
-    set from=compiler
-)
 set list=
-for %%f in (compiler\*.qk) do (
-  set name=%%~nxf
-  if /i not "!name!"=="main.qk" if /i not "!name:~0,3!"=="rt_" if /i not "!name!"=="layout.qk" if /i not "!name!"=="shell.qk" if /i not "!name!"=="faults.qk" set list=!list! %%f
-)
-for %%f in (!from!\rt_*.qk !from!\layout.qk !from!\faults.qk !from!\shell.qk) do if exist "%%f" set list=!list! %%f
+for %%f in (!from!\*.qk) do if /i not "%%~nxf"=="main.qk" set list=!list! %%f
 set helpers=library\builder.qk library\mercurySources.qk library\seedstop.qk library\modelCatalogue.qk library\ste100.qk library\steWords.qk
 set saved=.mercury\builder.src
 set builder=.mercury\bin\builder.exe
@@ -39,17 +28,20 @@ if "!rebuild!"=="0" (
     for %%f in (!saved!\tools\*.qk) do if not exist "!from!\%%~nxf" set rebuild=1
 )
 if "!rebuild!"=="1" (
-    !quick! .mercury\bin\builder-next.exe !helpers! !list! || exit /b 1
-    move /y .mercury\bin\builder-next.exe "!builder!" >nul || exit /b 1
+    !quick! .mercury\bin\builder-next.exe !helpers! !list! || goto :failed
+    move /y .mercury\bin\builder-next.exe "!builder!" >nul || goto :failed
     if exist "!saved!" rmdir /s /q "!saved!"
     if /i not "!from!"=="compiler" (
-        mkdir "!saved!\library" "!saved!\tools" || exit /b 1
-        copy /y "!quick!" "!saved!\quick.exe" >nul || exit /b 1
-        copy /y "!builder!" "!saved!\builder.exe" >nul || exit /b 1
-        copy /y "!from!\*.qk" "!saved!\tools\" >nul || exit /b 1
-        for %%f in (!helpers!) do copy /y "%%f" "!saved!\library\" >nul || exit /b 1
-        copy /y build.cmd "!saved!\recipe" >nul || exit /b 1
+        mkdir "!saved!\library" "!saved!\tools" || goto :failed
+        copy /y "!quick!" "!saved!\quick.exe" >nul || goto :failed
+        copy /y "!builder!" "!saved!\builder.exe" >nul || goto :failed
+        copy /y "!from!\*.qk" "!saved!\tools\" >nul || goto :failed
+        for %%f in (!helpers!) do copy /y "%%f" "!saved!\library\" >nul || goto :failed
+        copy /y build.cmd "!saved!\recipe" >nul || goto :failed
     )
 )
 "!builder!" %*
 if "%errorlevel%"=="75" if "%~1"=="check" if "%~2"=="--watch" .mercury\climb\builder.exe %*
+exit /b %errorlevel%
+:failed
+exit /b 1

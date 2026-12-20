@@ -116,9 +116,11 @@ function boundWorkspaceSymbols(symbols: json.Value[], limit: int): Shown {
   return { shown, total: sorted.length, truncated: sorted.length > shown.length }
 }
 
+type SourceLocation = { index: int, line: int }
+
 function readLocationSourceLines(locations: json.Value[]): Map<int, string> uses files, shell {
   let snippets: Map<int, string> = new Map()
-  let reads: Map<string, string> = new Map()
+  let groups: Map<string, SourceLocation[]> = new Map()
   let taken = 0
   for (const i of validLocations(locations)) {
     if (taken >= SNIPPET_MAX_LOCATIONS) {
@@ -138,22 +140,31 @@ function readLocationSourceLines(locations: json.Value[]): Map<int, string> uses
     if (filesPath.controlCharacterPathRefusal(filePath) != null) {
       continue
     }
-    const key = `${filePath}\u{0}${line}`
-    if (!reads.has(key)) {
-      try {
-        const info = files.stat(filePath)
-        if (info.kind != "file" || info.size > SNIPPET_MAX_FILE_BYTES) {
-          continue
-        }
-        const read = readFileInRange.readFileInRange(filePath, line, 1, -1)
-        reads.set(key, utf16Slice(read.content.trim(), SNIPPET_MAX_CHARS))
-      } catch (e: FileError | readFileInRange.FileTooLarge | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
-        continue
+    let group = groups.get(filePath) ?? []
+    group.push({ index: i, line })
+    groups.set(filePath, group)
+  }
+  for (const [filePath, group] of groups) {
+    try {
+      const info = files.stat(filePath)
+      if (info.kind != "file" || info.size > SNIPPET_MAX_FILE_BYTES) continue
+      let first = group[0].line
+      let last = first
+      for (const loc of group) {
+        first = math.min(first, loc.line)
+        last = math.max(last, loc.line)
       }
-    }
-    const text = reads.get(key) ?? ""
-    if (text != "") {
-      snippets.set(i, text)
+      if (first > info.size) continue
+      const read = readFileInRange.readFileInRange(filePath, first, math.min(last, info.size) - first + 1, SNIPPET_MAX_FILE_BYTES)
+      const lines = read.content.split("\n")
+      for (const loc of group) {
+        const offset = loc.line - first
+        if (offset >= lines.length) continue
+        const text = utf16Slice(lines[offset].trim(), SNIPPET_MAX_CHARS)
+        if (text != "") snippets.set(loc.index, text)
+      }
+    } catch (e: FileError | readFileInRange.FileTooLarge | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+      continue
     }
   }
   return snippets

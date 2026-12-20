@@ -9,6 +9,7 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     w.doors.push(number(w, name, false))
   }
   number(w, "rt_heap.begin", true)
+  number(w, "rt_fault.overflow", true)
   if (t.target.system == "macos") {
     number(w, "rt_fault.caught", true)
     number(w, "rt_os.faulty", true)
@@ -112,7 +113,7 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   for (const n of made) {
     order.push(n)
   }
-  return { functions: closed(w, order, start), shapes: lowered.shapes, scheduled: lowered.scheduled, own: lowered.own, views: lowered.views }
+  return { functions: placed(t, closed(w, order, start)), shapes: lowered.shapes, scheduled: lowered.scheduled, own: lowered.own, views: lowered.views, checkedRecursion: stackUse.requested(t, b) }
 }
 
 function number(mut w: Web, name: string, wanted: bool): int {
@@ -484,4 +485,64 @@ function live(mut w: Web, mut p: schema.Piece, k: int) {
     w.calls.push(-1)
     p.ops = next
   }
+}
+
+function placed(t: schema.Tree, pieces: schema.Piece[]): schema.Piece[] {
+  let rank: Map<string, int> = new Map()
+  let groups: int[][] = []
+  for (const path of t.carried.keys()) {
+    if (!path.endsWith(".qkorder")) { continue }
+    const data = t.carried.get(path)
+    if (data == null) { continue }
+    for (const row of data.split("\n")) {
+      const words = row.split(" ")
+      for (let i = 1; i < words.length; i += 1) {
+        if (words[i] != "") { rank.set(words[0] + "." + words[i], groups.length) }
+      }
+      groups.push([])
+    }
+  }
+  if (rank.size == 0) { return pieces }
+  let slots: Map<string, int> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.GLOBAL && ast.home(t, root) >= 0) {
+      const index = rank.get(bindings.moduleOf(t, root) + "." + t.nodes[root].text)
+      if (index != null) { rank.set(constants.READ + String(ast.home(t, root)), index) }
+    }
+  }
+  let assigned: bool[] = []
+  for (let i = 0; i < pieces.length; i += 1) {
+    const name = pieces[i].name
+    let end = 0
+    while (end < name.length && name.charCodeAt(end) != 35 && name.charCodeAt(end) != 36 && name.charCodeAt(end) != 60 && name.charCodeAt(end) != 91) { end += 1 }
+    const at = rank.get(end == name.length ? name : name.slice(0, end))
+    assigned.push(at != null)
+    if (at != null) {
+      groups[at].push(i)
+    } else if (name.startsWith("json.") || name.startsWith(closures.ARROW) || name.startsWith("@")) {
+      slots.set(name, i)
+    }
+  }
+  let ordered: schema.Piece[] = []
+  for (const group of groups) {
+    let batch = group
+    for (let i = 0; i < batch.length; i += 1) {
+      const p = pieces[batch[i]]
+      ordered.push(p)
+      if (p.name == jobs.STEP) { continue }
+      for (const word of p.ops) {
+        const code = word & 127
+        if (code != opcode.CALL && code != opcode.FUNC) { continue }
+        const id = slots.get(ilist.text(p, word))
+        if (id != null && !assigned[id]) {
+          assigned[id] = true
+          batch.push(id)
+        }
+      }
+    }
+  }
+  for (let i = 0; i < pieces.length; i += 1) {
+    if (!assigned[i]) { ordered.push(pieces[i]) }
+  }
+  return ordered
 }

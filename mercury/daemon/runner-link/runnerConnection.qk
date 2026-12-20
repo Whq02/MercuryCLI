@@ -198,7 +198,7 @@ function writer(short: string, p: int, child: int, hooks: RunnerHooks): int uses
       if (current == null || current.peer != p || current.closed) return 0
       const mark = current.mark
       if (current.logs.length == 0) {
-        const wait = mark == null ? 2147483647 : min(2147483647, max(1, mark.since + slowBootMarkMs(mark.marks) - clock.now()))
+        const wait = mark == null ? clock.NO_DEADLINE : min(clock.NO_DEADLINE, max(1, mark.since + slowBootMarkMs(mark.marks) - clock.now()))
         clock.wait(ticket, wait)
       }
     }

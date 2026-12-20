@@ -1,6 +1,6 @@
 type LookupWorld = { platform: string, path: string }
 
-let foundExecutables: Map<string, string> = new Map()
+cache(256) let foundExecutables: Map<string, string> = new Map()
 
 function spawnableSpellings(command: string): string[] uses files {
   return programs.spawnableCommandSpellings(command, files.system())

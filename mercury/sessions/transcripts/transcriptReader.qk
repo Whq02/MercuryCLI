@@ -18,7 +18,7 @@ type Past = {
   ledger: foldLedger.FoldLedger | null,
 }
 
-let toldDamaged: Set<string> = new Set()
+cache(256) let toldDamaged: Set<string> = new Set()
 
 door function firstTelling(record: string): bool {
   if (toldDamaged.has(record)) {
@@ -46,11 +46,21 @@ function empty(): Past {
   }
 }
 
+function recordText(record: string): string | null uses files fails files.NotFound | files.Denied {
+  if (!processState.isSessionPersistenceDisabled()) return files.notes(record)
+  try {
+    const view = files.notesFrom(record, 0)
+    return view.text
+  } catch (e: NotFound) {
+    return ""
+  }
+}
+
 function opened(record: string): string | null uses files, shell, screen, clock, random {
   let found: string | null = ""
   let text = ""
   try {
-    found = files.notes(record)
+    found = recordText(record)
   } catch (e: NotFound) {
     chat.say(`cannot open the record: the folder for ${record} does not exist`)
     return null
@@ -68,6 +78,7 @@ function opened(record: string): string | null uses files, shell, screen, clock,
     text = found
   }
   if (text == "") {
+    if (processState.isSessionPersistenceDisabled()) return ""
     if (!transcriptsWriter.keep(record, "{\"kind\":\"chat\"}")) {
       return null
     }
@@ -187,7 +198,7 @@ function readPast(record: string): Past uses files fails files.NotFound | files.
   const view = resumeSnapshot.read(record, false)
   if (view != null) return view.result
   const empty = empty()
-  const text = files.notes(record)
+  const text = recordText(record)
   if (text == null) {
     return empty
   }

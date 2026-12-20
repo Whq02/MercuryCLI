@@ -4,6 +4,25 @@ const ERROR_MESSAGE_FOLD_TIMEOUT = "The summary call stalled and was stopped; th
 type FoldBound = { firstByteMs: int, stallMs: int, lastAt: int, contentSeen: bool, timedOut: bool, chars: int }
 
 let bounds: Map<string, FoldBound> = new Map()
+let pendingSeals: Map<string, string> = new Map()
+let seals: Map<string, sealPart.Prepared> = new Map()
+
+door function sealOnDispatch(seat: string, record: string) from autoFold {
+  if (record != "") pendingSeals.set(seat, record)
+}
+
+door function dispatched(seat: string) uses files from readStream {
+  const record = pendingSeals.get(seat)
+  if (record == null) return
+  pendingSeals.delete(seat)
+  const layout = sealPart.prepare(record)
+  if (layout != null) seals.set(seat, layout)
+}
+
+door function preparedSeal(seat: string): sealPart.Prepared | null from foldConversation {
+  return seals.get(seat)
+}
+
 
 function foldStallMsFor(route: string): int uses files, shell {
   return max(FOLD_STALL_MS, streamIdleBudget.streamIdleTimeoutMsForRoute(route, null))
@@ -63,5 +82,7 @@ door function chars(seat: string): int {
 }
 
 door function dispose(seat: string) {
+  pendingSeals.delete(seat)
+  seals.delete(seat)
   bounds.delete(seat)
 }

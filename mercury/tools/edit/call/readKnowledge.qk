@@ -286,7 +286,7 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
   failed.push(coverageResultWords.COVERAGE)
   const neverRead = unread && !read.earlier
   const words = readKnowledgeWords(displayPath, read, unread ? null : addressed, named == null ? coverageResultWords.OLD : named.missing)
-  const why = neverRead ? resultText.append(coverageResultWords.UNREAD, coverageResultWords.AFTER_REASON) : read.earlier ? coverageResultWords.CHANGED : resultText.data("")
+  const why = neverRead ? coverageResultWords.UNREAD : read.earlier ? coverageResultWords.CHANGED : resultText.data("")
   const others = why.today == "" ? resultText.data("") : otherSession.liveSessions()
   const normal = unread || (!anchorFailed && !outsideBound)
   const opening = normal ? resultText.append(coverageResultWords.BEFORE, why) : anchorFailed ? coverageResultWords.MISMATCH : resultText.format(coverageResultWords.BOUND, [["ranges", boundWords(bound)]])
@@ -416,10 +416,10 @@ function knowledgeBeforeWrite(owner: string, expandedPath: string, displayPath: 
   return readThrough.coalesceLineRanges(ranges)
 }
 
-function noMatchWords(owner: string, expandedPath: string, displayPath: string, expectedAnchor: string, currentContent: string, oldString: string, newString: string): string uses files, shell, random {
+function noMatchWords(owner: string, expandedPath: string, displayPath: string, expectedAnchor: string, currentContent: string, oldString: string, newString: string): resultText.Pair uses files, shell, random {
   const read = knowledgeBeforeWrite(owner, expandedPath, displayPath, currentContent, expectedAnchor, seenLines.fileGeneration(expandedPath), seenLines.seenLinesOf(owner, expandedPath, null))
   const hint = editResult.noMatchHint(currentContent, oldString, newString, read, expandedPath)
-  return hint == "" ? "" : `\n${hint}`
+  return hint.today == "" ? hint : resultText.compose(["\n", hint])
 }
 
 function authoredLinesOf(hunks: diff.StructuredPatchHunk[]): readThrough.LineRange[] {

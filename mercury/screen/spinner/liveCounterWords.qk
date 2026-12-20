@@ -70,13 +70,8 @@ function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
     count = "\u{2193} 0"
   }
   const retry = l.retry
-  const wait = l.wait
-  if (retry != null || wirecore.text(wait, "kind") == "retry") {
-    const reconnecting = retry != null ? retry.reconnecting == true : entryCodec.yes(wirecore.at(wait, "reconnecting"))
-    const phase = reconnecting ? "reconnecting" : RETRY_PHASE_WORD
-    const attempt = retry?.attempt ?? wirecore.number(wait, "attempt")
-    const total = retry?.total ?? wirecore.number(wait, "of")
-    return { count, clock: formatDuration(max(0, now - l.began)), phase, promise: `${phase} ${attempt} of ${total}` }
+  if (retry != null) {
+    return { count, clock: formatDuration(max(0, now - l.began)), phase: RETRY_PHASE_WORD, promise: `${RETRY_PHASE_WORD} ${retry.attempt} of ${retry.total}` }
   }
   const waiting = liveCounterPhaseOf(l.mode) == "waiting" || (l.mode == "thinking" && l.first == 0 && total == 0)
   return { count, clock: formatDuration(max(0, now - l.began)), phase: waiting ? "waiting for the first token" : liveCounterPhaseOf(l.mode), promise: "" }

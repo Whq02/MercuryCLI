@@ -6,13 +6,15 @@ const COLLATION = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789aAbBcCdDeEfFgGhH
 
 type IgnoreRules = { dirs: string[], anchored: string[], suffixes: string[] }
 
-type DiscoveredFile = { rel: string, lang: grammarRegistry.GrammarRegistryEntry, throughLink: bool }
+type DiscoveredFile = { abs: string, rel: string, lang: grammarRegistry.GrammarRegistryEntry, throughLink: bool }
 
 type Unreadable = { path: string, error: string }
 
 type Discovered = { files: DiscoveredFile[], scanned: int, skippedUnsupported: int, truncatedWalk: bool, skippedNoGrammar: Map<string, int>, skippedUnreadable: int, firstUnreadable: Unreadable | null }
 
-type Walk = { root: string, rules: IgnoreRules, globs: string[] | null, langFilter: grammarRegistry.GrammarRegistryEntry | null, trackLinks: bool, found: Discovered }
+type FileGlob = { literal: string, prefix: string, test: regex.Regex | null }
+
+type Walk = { root: string, rules: IgnoreRules, globs: FileGlob[] | null, langFilter: grammarRegistry.GrammarRegistryEntry | null, trackLinks: bool, found: Discovered }
 
 type Compiled = { pattern: structurePattern.CompiledPattern | null, note: string, textOnly: bool }
 
@@ -30,6 +32,7 @@ function primary(c: string): int {
 function localeCompare(a: string, b: string): int {
   const n = math.min(a.length, b.length)
   for (let i = 0; i < n; i += 1) {
+    if (a.charCodeAt(i) == b.charCodeAt(i)) continue
     const x = primary(a.slice(i, i + 1))
     const y = primary(b.slice(i, i + 1))
     if (x != y) {
@@ -121,13 +124,9 @@ function escapeGlobPiece(piece: string): string {
   return out
 }
 
-function matchesGlob(value: string, glob: string): bool {
+function compileGlob(glob: string): FileGlob | null {
   if (!glob.includes("*")) {
-    let bare = glob
-    if (bare.endsWith("/")) {
-      bare = bare.slice(0, bare.length - 1)
-    }
-    return value == glob || value.startsWith(`${bare}/`)
+    return { literal: glob, prefix: glob.endsWith("/") ? glob : `${glob}/`, test: null }
   }
   let parts: string[] = []
   for (const part of glob.split("**/")) {
@@ -138,19 +137,26 @@ function matchesGlob(value: string, glob: string): bool {
     parts.push(pieces.join(".*"))
   }
   const re = regex.compile(`^${parts.join("(?:.*/)?")}$`, "") catch {
-    return false
+    return null
   }
-  return regex.test(re, value)
+  return { literal: "", prefix: "", test: re }
 }
 
-function admitsPolyglotFile(rel: string, globs: string[] | null): bool {
-  if (globs == null) {
-    return true
-  }
+function compileGlobs(globs: string[] | null): FileGlob[] | null {
+  if (globs == null) return null
+  let compiled: FileGlob[] = []
   for (const g of globs) {
-    if (matchesGlob(rel, g)) {
-      return true
-    }
+    const rule = compileGlob(g)
+    if (rule != null) compiled.push(rule)
+  }
+  return compiled
+}
+
+function admitsPolyglotFile(rel: string, globs: FileGlob[] | null): bool {
+  if (globs == null) return true
+  for (const g of globs) {
+    const test = g.test
+    if (test == null ? rel == g.literal || rel.startsWith(g.prefix) : regex.test(test, rel)) return true
   }
   return false
 }
@@ -235,7 +241,7 @@ function walk(mut w: Walk, dir: string, throughLink: bool) uses files {
         w.found.skippedUnsupported += 1
         continue
       }
-      w.found.files.push({ rel, lang, throughLink: w.trackLinks && linked })
+      w.found.files.push({ abs: full, rel, lang, throughLink: w.trackLinks && linked })
     }
   }
 }
@@ -249,7 +255,7 @@ function discoverPolyglotFiles(root: string, fileGlobs: string[] | null, langFil
       rootLinked = true
     }
   }
-  let w: Walk = { root, rules: loadRootIgnoreRules(root), globs: structureScanPaths.normalizeFileGlobs(fileGlobs), langFilter, trackLinks, found: { files: [], scanned: 0, skippedUnsupported: 0, truncatedWalk: false, skippedNoGrammar: new Map(), skippedUnreadable: 0, firstUnreadable: null } }
+  let w: Walk = { root, rules: loadRootIgnoreRules(root), globs: compileGlobs(structureScanPaths.normalizeFileGlobs(fileGlobs)), langFilter, trackLinks, found: { files: [], scanned: 0, skippedUnsupported: 0, truncatedWalk: false, skippedNoGrammar: new Map(), skippedUnreadable: 0, firstUnreadable: null } }
   walk(w, root, rootLinked)
   w.found.files.sort((a, b) => localeCompare(a.rel, b.rel))
   return w.found

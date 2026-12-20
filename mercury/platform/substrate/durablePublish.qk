@@ -16,7 +16,7 @@ type DurablePublishHealth = { budgetExhausted: { count: int, last: Exhausted | n
 failure DurablePublishError { phase: string, targetPath: string, fsCode: string, attempts: int, elapsedMs: int, tempCleanup: string, message: string }
 
 let health: DurablePublishHealth = { budgetExhausted: { count: 0, last: null }, retriedSuccesses: { count: 0, last: null } }
-let sweptDirs: string[] = []
+ring(256) let sweptDirs: string[] = []
 
 door function durablePublishHealth(): DurablePublishHealth {
   return health

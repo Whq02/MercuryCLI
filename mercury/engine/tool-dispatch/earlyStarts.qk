@@ -89,6 +89,9 @@ function offerCall(seat: string, event: dialog.Event, usage: dialog.Usage | null
   if (resultRoom.windowHoldsNoWholeResult(seated)) {
     return
   }
+  if (event.name == "Eval" && round.claims.length == 0 && round.offered.some(t => t.name == "Eval")) {
+    kernelManager.prepare(event.text, { id: event.id, seat, allowed: round.allowed, target: round.target, model: round.model, offered: round.offered.map(t => t.name), history: round.history })
+  }
   const claim = toolBatching.batchClaimOf(part, round.offered.map(t => t.name), seat)
   if (admitted(round, part, claim)) {
     const parent: dialog.Turn = { role: "assistant", model: round.model, parts: [part], usage }

@@ -1,11 +1,14 @@
+const CHECKED_RECURSION = true
+
 function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
   const runtime = files.catalog()
+  const compiler = args.length == 1 && args[0] == "compiler"
   const deploy = args.length == 1 && args[0] == "deploy"
   const ready = args.length == 3 && args[0] == "ready"
   const cross = args.length == 2 && args[0] == "--target"
   const watch = args.length == 2 && args[0] == "check" && args[1] == "--watch"
   const checking = watch || args.length == 1 && args[0] == "check"
-  if (args.length != 0 && !ready && !cross && !checking && !deploy) {
+  if (args.length != 0 && !compiler && !ready && !cross && !checking && !deploy) {
     screen.error("usage: build | build deploy | build ready FOLDER URL")
     return 2
   }
@@ -33,11 +36,13 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (ready) {
       again = `${again} ready ${quote(host, args[1])} ${quote(host, args[2])}`
     }
+    if (compiler) { again += " compiler" }
     if (watch) { return 75 }
     if (deploy) { again += " deploy" }
     if (checking) { again += " check" }
     return said(shell.run(again))
   }
+  if (compiler) { return 0 }
   if (checking) { return checked(runtime, host, watch) }
   const mode = shell.env("QK_BUILD_TIMES")
   let timing = times.start(mode == "1" || mode == "files")
@@ -45,7 +50,10 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const paths = mercurySources.application()
   const given = contents(paths)
   times.mark(timing, "inputs")
-  const issue = sourceIssue(given, host)
+  const basis = ready ? "" : key(host, runtime)
+  const prior = ready ? null : snapshot(paths, given, basis)
+  times.mark(timing, "snapshot")
+  const issue = prior == null ? sourceIssue(given, host) : editedIssue(given, prior.dirty, host)
   times.mark(timing, "policy")
   if (issue != "") {
     screen.error(issue)
@@ -56,11 +64,11 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   }
   times.mark(timing, "models")
   if (cross) {
-    return application(".mercury/bin/quicksilver", paths, given, runtime, host, timing) ? 0 : 1
+    return application(".mercury/bin/quicksilver", paths, given, runtime, host, timing, basis, prior) ? 0 : 1
   }
   if (!ready) {
     const app = `.mercury/bin/quicksilver${end}`
-    if (!application(app, paths, given, runtime, host, timing) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
+    if (!application(app, paths, given, runtime, host, timing, basis, prior) || !languageServer(`.mercury/bin/quickls${end}`, runtime, host, quick)) {
       return 1
     }
     folders("quicksilver/references")
@@ -115,16 +123,22 @@ function sharedInput(path: string): bool {
 
 function changedIssue(given: Map<string, string>, prior: Map<string, string>, host: schema.Target): string {
   if (prior.size == 0 || given.size != prior.size) { return sourceIssue(given, host) }
-  let changed: Map<string, string> = new Map()
+  let dirty: Map<string, string> = new Map()
   for (const [path, text] of given) {
     const before = prior.get(path)
     if (before == null) { return sourceIssue(given, host) }
-    if (before != text) {
-      if (sharedInput(path)) { return sourceIssue(given, host) }
-      changed.set(path, text)
-    }
+    if (before != text) { dirty.set(path, before) }
   }
-  if (changed.size == 0) { return "" }
+  return editedIssue(given, dirty, host)
+}
+
+function editedIssue(given: Map<string, string>, dirty: Map<string, string>, host: schema.Target): string {
+  if (dirty.size == 0) { return "" }
+  let changed: Map<string, string> = new Map()
+  for (const path of dirty.keys()) {
+    if (sharedInput(path)) { return sourceIssue(given, host) }
+    changed.set(path, given[path])
+  }
   for (const [path, text] of given) {
     if (sharedInput(path)) { changed.set(path, text) }
   }
@@ -183,9 +197,21 @@ function fresh(path: string, key: string, image: string): bool uses files {
   return key != "" && image != "" && kept(path + ".built") == key + image
 }
 
-function remember(path: string, key: string, image: string) uses files fails NotFound | Denied {
+function memo(path: string, data: string) uses files, clock fails NotFound | Denied {
+  const task = `memo-${clock.ticks()}`
+  const stage = `.mercury/${task}`
+  files.mkdir(stage)
+  try {
+    files.appendIn(files.realpath(".mercury"), `${task}/value`, data)
+    files.rename(`${stage}/value`, path)
+  } finally {
+    clear(stage)
+  }
+}
+
+function remember(path: string, key: string, image: string) uses files, clock fails NotFound | Denied {
   if (key != "") {
-    files.write(path + ".built", key + image)
+    memo(path + ".built", key + image)
   }
 }
 
@@ -204,7 +230,7 @@ function languageServer(path: string, runtime: string, host: schema.Target, quic
   return true
 }
 
-function current(runtime: string, host: schema.Target, quick: string): bool uses files, clock fails NotFound | Denied {
+function current(runtime: string, host: schema.Target, quick: string): bool uses files, screen, clock fails NotFound | Denied {
   const saved = kept(quick)
   if (saved == "") {
     return false
@@ -229,7 +255,8 @@ function current(runtime: string, host: schema.Target, quick: string): bool uses
 }
 
 function climb(runtime: string, host: schema.Target, quick: string): int uses files, screen, shell, clock fails NotFound | Denied {
-  if (host.system != "windows") {
+  const fresh = catalogued(files.read("compiler/inputs.qk"))
+  if (host.system != "windows" && inputs.catalogue() == fresh) {
     const checked = shell.run("seed/build check")
     if (checked.code != 0) {
       const stop = checked.stderr.split("\n")[0]
@@ -241,41 +268,8 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
       return checked.code
     }
   }
-  const old = units(runtime)
-  if (old.size == 0) {
-    screen.error("this quick carries no runtime catalogue to climb from")
-    return 1
-  }
-  const fresh = catalogued(files.read("compiler/inputs.qk"))
-  let given: Map<string, string> = new Map()
-  for (const name of inputs.catalogue()) {
-    const text = old.get(name)
-    if (name != "layout" && text != null) {
-      given.set(`compiler/${name}.qk`, text)
-    }
-  }
-  for (const path of mercurySources.compiler()) {
-    const name = path.slice(9, path.length - 3)
-    if (name == "layout" || (!fresh.includes(name) && !old.has(name))) {
-      given.set(path, files.read(path))
-    }
-  }
-  const entry = given.get("compiler/main.qk")
-  const at = entry == null ? -1 : entry.indexOf("files.catalog()")
-  if (entry == null || at < 0 || entry.indexOf("files.catalog()", at + 1) >= 0) {
-    screen.error("compiler/main.qk no longer calls files.catalog() once")
-    return 1
-  }
-  given.set("compiler/main.qk", entry.slice(0, at) + "\"\"" + entry.slice(at + 15, entry.length))
-  let packed: string[] = []
-  for (const name of inputs.catalogue()) {
-    const text = name == "layout" ? given.get("compiler/layout.qk") : old.get(name)
-    if (text == null) {
-      screen.error(`compiler/${name}.qk is missing from the hybrid compiler`)
-      return 1
-    }
-    packed.push(`${text.length}:${text}`)
-  }
+  const image = bridge(runtime, host, fresh)
+  if (image == null) { return 1 }
   const end = host.system == "windows" ? ".exe" : ""
   const place = ".mercury/climb"
   clear(place)
@@ -283,9 +277,6 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
   const hybrid = `${place}/h1${end}`
   const first = `${place}/g1${end}`
   const second = `${place}/g2${end}`
-  let paths = given.keys()
-  paths.sort()
-  const image = compiled(paths, given, packed.join(""), host, false)
   if (image.error != "") {
     screen.error(image.error)
     clear(place)
@@ -308,6 +299,51 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
   keep()
   clear(place)
   return 0
+}
+
+function bridge(runtime: string, host: schema.Target, fresh: string[]): schema.Image | null uses files, screen, clock fails NotFound | Denied {
+  const old = units(runtime)
+  if (old.size == 0) {
+    screen.error("this quick carries no runtime catalogue to climb from")
+    return null
+  }
+  let given: Map<string, string> = new Map()
+  for (const name of inputs.catalogue()) {
+    const text = old.get(name)
+    if (name != "layout" && text != null) {
+      given.set(`compiler/${name}.qk`, text)
+    }
+  }
+  for (const path of mercurySources.compiler()) {
+    const name = path.slice(9, path.length - 3)
+    if (name == "layout" || (!fresh.includes(name) && !old.has(name))) {
+      given.set(path, files.read(path))
+    }
+  }
+  const entry = given.get("compiler/main.qk")
+  const at = entry == null ? -1 : entry.indexOf("files.catalog()")
+  if (entry == null || at < 0 || entry.indexOf("files.catalog()", at + 1) >= 0) {
+    screen.error("compiler/main.qk no longer calls files.catalog() once")
+    return null
+  }
+  given.set("compiler/main.qk", entry.slice(0, at) + "\"\"" + entry.slice(at + 15, entry.length))
+  let packed: string[] = []
+  for (const name of inputs.catalogue()) {
+    const text = name == "layout" ? given.get("compiler/layout.qk") : old.get(name)
+    if (text == null) {
+      screen.error(`compiler/${name}.qk is missing from the hybrid compiler`)
+      return null
+    }
+    packed.push(`${text.length}:${text}`)
+  }
+  let paths = given.keys()
+  paths.sort()
+  const linked = compiled(paths, given, packed.join(""), host, false)
+  if (linked.error == "" || inputs.catalogue() != fresh || old.get("layout") == given.get("compiler/layout.qk")) {
+    return linked
+  }
+  const sources = mercurySources.compiler()
+  return compiled(sources, contents(sources), "", host, false)
 }
 
 function units(runtime: string): Map<string, string> {
@@ -350,7 +386,7 @@ function keep() uses files fails NotFound | Denied {
   clear(next)
   folders(next)
   for (const path of mercurySources.compiler()) {
-    files.write(`${next}/${path.slice(9, path.length)}`, files.read(path))
+    files.copy(path, `${next}/${path.slice(9, path.length)}`)
   }
   clear(".mercury/quick.src")
   files.rename(next, ".mercury/quick.src")
@@ -370,8 +406,8 @@ function stands(runtime: string, host: schema.Target): bool uses files, screen, 
     screen.error(door.error)
     return false
   }
-  files.write(list, names)
-  files.write(stamp, current)
+  memo(list, names)
+  memo(stamp, current)
   return true
 }
 
@@ -404,7 +440,7 @@ function written(path: string, image: schema.Image): bool uses files, screen fai
   return true
 }
 
-function compiled(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target, carrying: bool): schema.Image uses files, clock fails NotFound | Denied {
+function compiled(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target, carrying: bool): schema.Image uses files, screen, clock fails NotFound | Denied {
   const built = build.program(paths, given, target, runtime, true, carrying, false, false, times.start(false))
   if (built.error != "") {
     return { words: [], size: 0, error: built.error }
@@ -823,12 +859,10 @@ function localFunction(t: schema.Tree, id: int, first: int): bool {
   if (id < 0 || t.nodes[id].tag != tag.FN || t.nodes[id].text == "main" || ast.isDoor(t, id)) { return false }
   for (let i = first; i < t.nodes.length; i += 1) {
     const kind = t.nodes[i].tag
-    if (kind == tag.TYPE_NAME) {
-      const name = t.nodes[i].text
-      if (name != "int" && name != "string" && name != "float" && name != "bool" && name != "void") { return false }
-    } else if (kind == tag.DOOR || kind == tag.MUT_PARAM || kind == tag.FIELD || kind == tag.ARROW || kind == tag.GENERIC || kind == tag.CALL || kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.FAIL_STMT || kind == tag.TRY_STMT || kind == tag.CATCH || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.MATCH || kind == tag.NAMED || kind == tag.TEMPLATE) {
+    if (kind == tag.DOOR || kind == tag.MUT_PARAM || kind == tag.FIELD || kind == tag.ARROW || kind == tag.GENERIC || kind == tag.FAIL_STMT || kind == tag.TRY_STMT || kind == tag.CATCH || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.MATCH || kind == tag.NAMED) {
       return false
     }
+    if (kind == tag.UNARY && (t.nodes[i].text == "spawn" || t.nodes[i].text == "await")) { return false }
   }
   return true
 }
@@ -836,6 +870,10 @@ function localFunction(t: schema.Tree, id: int, first: int): bool {
 function parametersOnly(t: schema.Tree, id: int, first: int): bool {
   const params = t.nodes[t.nodes[id].kids[0]].kids
   for (let i = first; i < t.nodes.length; i += 1) {
+    if (t.nodes[i].tag == tag.TYPE_NAME) {
+      const name = t.nodes[i].text
+      if (name != "int" && name != "string" && name != "float" && name != "bool" && name != "void") { return false }
+    }
     if (t.nodes[i].tag == tag.NAME) {
       let found = false
       for (const param of params) {
@@ -886,9 +924,38 @@ function localOnly(parts: UnitPart[], first: int, end: int, mut names: Map<strin
   return true
 }
 
+function declarationSlice(parts: UnitPart[], first: int, end: int, source: string): string {
+  let selected: Map<int, bool> = new Map()
+  let pending: int[] = []
+  for (let i = first; i < end; i += 1) {
+    selected.set(i, true)
+    pending.push(i)
+  }
+  for (let next = 0; next < pending.length; next += 1) {
+    const text = parts[pending[next]].text
+    for (let i = 0; i < parts.length; i += 1) {
+      if (!selected.has(i) && parts[i].name != "" && freshcheck.mentioned(text, parts[i].name)) {
+        selected.set(i, true)
+        pending.push(i)
+      }
+    }
+  }
+  let chunks: string[] = []
+  let from = 0
+  for (let i = 0; i < parts.length; i += 1) {
+    if (selected.has(i)) {
+      const start = parts[i].start
+      const gap = source.slice(from, start).split("\n")
+      chunks.push("\n".repeat(gap.length - 1) + " ".repeat(gap[gap.length - 1].length))
+      from = partition(parts, i + 1, source)
+      chunks.push(source.slice(start, from))
+    }
+  }
+  return chunks.join("")
+}
+
 function independent(path: string, old: string, given: Map<string, string>, runtime: string, host: schema.Target): bool uses files, clock fails InvalidUnit {
   const now = given[path]
-  if (now.includes("carried(\"") || old.includes("carried(\"")) { return false }
   const before = partsOf(path, old, host)
   const after = partsOf(path, now, host)
   if (before == null || after == null) { return false }
@@ -904,18 +971,18 @@ function independent(path: string, old: string, given: Map<string, string>, runt
   if (!localOnly(before, first, left, names) || !localOnly(after, first, right, names) || names.size == 0) { return false }
   const start = partition(after, first, now)
   const end = partition(after, right, now)
+  const prior = old.slice(partition(before, first, old), partition(before, left, old))
+  if (prior.includes("carried(\"") || now.slice(start, end).includes("carried(\"")) { return false }
   const retained = now.slice(0, start) + " " + now.slice(end, now.length)
-  const group = now.slice(start, end)
   for (const name of names.keys()) {
     if (freshcheck.mentioned(retained, name)) { return false }
     for (const [file, source] of given) {
       if (file != path && freshcheck.mentioned(source, name)) { return false }
     }
   }
-  if (group == "") { return true }
+  if (first == right) { return true }
   let isolated: Map<string, string> = new Map()
-  const prefix = now.slice(0, start).split("\n")
-  isolated.set(path, "\n".repeat(prefix.length - 1) + " ".repeat(prefix[prefix.length - 1].length) + group)
+  isolated.set(path, declarationSlice(after, first, right, now))
   const checked = build.program([path], isolated, host, runtime, false, false, true, false, times.start(false)) catch { return false }
   if (checked.error != "" && checked.lacks == "" && checked.error.startsWith(path + ":")) {
     for (let i = first; i < right; i += 1) {
@@ -926,10 +993,14 @@ function independent(path: string, old: string, given: Map<string, string>, runt
   return checked.error == "" && checked.lacks == ""
 }
 
-function relinked(cache: string, path: string, paths: string[], given: Map<string, string>, basis: string, host: schema.Target, runtime: string): Rebuilt | null uses files, clock fails InvalidUnit {
-  const receipt = kept(cache + ".key")
+const CACHE = ".mercury/application"
+
+type Snapshot = { receipt: string, digest: string, saved: Saved, dirty: Map<string, string> }
+
+function snapshot(paths: string[], given: Map<string, string>, basis: string): Snapshot | null uses files {
+  const receipt = kept(CACHE + ".key")
   if (receipt == "") { return null }
-  const data = kept(cache + ".data")
+  const data = kept(CACHE + ".data")
   const digest = checksum(data)
   if (data == "" || !receipt.startsWith(digest + ":")) { return null }
   let saved = unpacked(data)
@@ -943,6 +1014,15 @@ function relinked(cache: string, path: string, paths: string[], given: Map<strin
       dirty.set(path, old)
     }
   }
+  return { receipt: receipt, digest: digest, saved: saved, dirty: dirty }
+}
+
+function relinked(path: string, given: Map<string, string>, host: schema.Target, runtime: string, prior: Snapshot | null): Rebuilt | null uses files, screen, clock fails InvalidUnit {
+  if (prior == null) { return null }
+  let saved = prior.saved
+  const dirty = prior.dirty
+  const digest = prior.digest
+  const receipt = prior.receipt
   const supplied = shelf.get(saved.meta)
   let stamp = 0xcbf29ce484222325
   let offsets: Map<string, int> = new Map()
@@ -965,7 +1045,7 @@ function relinked(cache: string, path: string, paths: string[], given: Map<strin
     assets.push(bytes)
   }
   const object = readObject(saved, assets)
-  if (saved.data.at != data.length) { return null }
+  if (saved.data.at != saved.data.data.length) { return null }
   let sites: Map<int, string> = new Map()
   for (let i = 0; i < object.relocation.length; i += 3) {
     const source = object.relocation[i + 2]
@@ -988,23 +1068,21 @@ function relinked(cache: string, path: string, paths: string[], given: Map<strin
   return { image: image, base: object.base, digest: digest }
 }
 
-function storeObject(cache: string, image: schema.Image, object: relink.ObjectFile, data: string) uses files fails NotFound | Denied {
-  files.write(cache + ".data", data)
-  files.write(cache + ".key", imageKey(image.words, object.base, checksum(data)))
+function storeObject(cache: string, image: schema.Image, object: relink.ObjectFile, data: string) uses files, clock fails NotFound | Denied {
+  memo(cache + ".data", data)
+  memo(cache + ".key", imageKey(image.words, object.base, checksum(data)))
 }
 
-function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter): bool uses files, screen, clock fails NotFound | Denied {
+function application(path: string, paths: string[], given: Map<string, string>, runtime: string, host: schema.Target, started: times.Meter, basis: string, prior: Snapshot | null): bool uses files, screen, clock fails NotFound | Denied {
   let timing = started
-  const cache = ".mercury/application"
-  const basis = key(host, runtime)
-  const linked = relinked(cache, path, paths, given, basis, host, runtime) catch (issue: InvalidUnit) {
+  const linked = relinked(path, given, host, runtime, prior) catch (issue: InvalidUnit) {
     screen.error(issue.message)
     return false
   }
   times.mark(timing, "restore")
   if (linked != null && linked.image.error == "") {
     if (!written(path, linked.image)) { return false }
-    files.write(cache + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
+    memo(CACHE + ".key", imageKey(linked.image.words, linked.base, linked.digest)) catch { return true }
     times.mark(timing, "write")
     times.report(timing)
     return true
@@ -1024,7 +1102,7 @@ function application(path: string, paths: string[], given: Map<string, string>, 
   times.mark(timing, "write")
   if (object.base > 0) {
     const data = archive(paths, given, basis, origin, object)
-    storeObject(cache, image, object, data) catch { return true }
+    storeObject(CACHE, image, object, data) catch { return true }
   }
   times.mark(timing, "store")
   times.report(timing)

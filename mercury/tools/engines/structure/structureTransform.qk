@@ -208,7 +208,7 @@ function buildPreview(owner: string, queryResult: structureContracts.StructureQu
     if (totalBytes > PREVIEW_BYTES) {
       fail PreviewRefused { reason: ideStructureWords.LARGE }
     }
-    const planned = structureQuery.plan(queryResult.root, rel, text, queryResult.query, wanted, transform) catch (e: grammarFacility.Unavailable) {
+    const planned = structureQuery.plan(queryResult.root, rel, text, queryResult.query, fileMatches.map(m => m.id), transform) catch (e: grammarFacility.Unavailable) {
       fail PreviewRefused { reason: ideResult.verbatim(e.note) }
     }
     if (planned.parseError != "") {

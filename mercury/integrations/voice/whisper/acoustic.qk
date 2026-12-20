@@ -155,6 +155,23 @@ door function convolve(m: tensor.Model, src: int, dst: int, matrix: int, key: st
   listen.note("fft:f32.gelu", clock.ticks() - began5)
 }
 
+door function inputWindow(m: tensor.Model, mel: int): string uses shell {
+  return system.read(mel, m.frames * 2 * 80 * 4)
+}
+
+door function project(m: tensor.Model, s: speechnet.State, plan: Plan, pcm: string, previous: string): string uses files, shell fails tensor.ModelFault {
+  const mel = spectrogram(plan, m, pcm)
+  const window = inputWindow(m, mel)
+  if (window != previous) {
+    encode(m, s, mel, 0) catch (e: tensor.ModelFault) {
+      system.release(mel)
+      fail e
+    }
+  }
+  system.release(mel)
+  return window
+}
+
 door function encode(m: tensor.Model, s: speechnet.State, mel: int, offset: int) uses files, shell fails tensor.ModelFault {
   const input = mel + offset * 80 * 4
   if (files.system() == "macos") {

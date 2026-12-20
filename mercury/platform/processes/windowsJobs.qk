@@ -55,26 +55,11 @@ const OBJECT_ATTRIBUTES_SIZE = 48
 const PROCESS_BASIC_INFORMATION_SIZE = 48
 const PARENT_AT = 40
 
-let libraries: Map<string, int> = new Map()
-let symbols: Map<string, int> = new Map()
-let jobs: int[] = []
+growing with nativeJobs let jobs: int[] = []
 let handed: Handed[] = []
 
 door function fn(library: string, name: string): int uses shell fails system.Missing {
-  const key = `${library}!${name}`
-  const found = symbols.get(key)
-  if (found != null) {
-    return found
-  }
-  let opened = libraries.get(library)
-  if (opened == null) {
-    const made = system.open(library)
-    libraries.set(library, made)
-    opened = made
-  }
-  const address = system.find(opened, name)
-  symbols.set(key, address)
-  return address
+  return windowNative.symbol(library, name)
 }
 
 door function kernel(name: string, shape: string, args: int[]): int uses shell fails system.Missing {

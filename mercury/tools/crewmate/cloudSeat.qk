@@ -34,13 +34,13 @@ const WAIT_MS = 200
 
 const BLANK: Progress = { tokens: 0, toolUses: 0, costUSD: 0.0, unpriced: 0, reported: false, context: 0, lastText: "", offset: 0, head: "", ref: "", commits: 0, log: [], steers: [], links: [], collides: [], controlChars: [], uninspected: "" }
 
-let seatRecords: Map<string, CloudSeatRecord> = new Map()
+growing with activeSessions let seatRecords: Map<string, CloudSeatRecord> = new Map()
 
 let activeSeats: Map<string, bool> = new Map()
 
 let liveLeases: Map<string, bool> = new Map()
 
-let progress: Map<string, Progress> = new Map()
+cache(256) let progress: Map<string, Progress> = new Map()
 
 door function cloudSeatRecordOf(agentId: string): CloudSeatRecord | null {
   return seatRecords.get(agentId)

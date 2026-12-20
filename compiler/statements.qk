@@ -1,13 +1,16 @@
 type Sight = { name: int, call: int, param: int, calls: int, bound: Map<int, bool> }
 
-function check(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Meter) uses clock {
+function check(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Meter): int[] uses clock {
+  let retry: int[] = []
   let found: string[] = []
   let lacks = ""
   for (let i = 0; i < b.functions.length && found.length < 12 && b.error == ""; i += 1) {
     const kept = b.locals.length
     if (freshcheck.retained(t, b.functions[i])) { continue }
     const began = timing.detail ? clock.ticks() : 0
+    const deferred = b.empties.length
     judge(t, b, b.functions[i])
+    if (deferred != b.empties.length || b.error != "" || b.more.length > 0) { retry.push(b.functions[i]) }
     floats.keep(t, b)
     if (timing.detail) {
       const unit = syntax.unit(t, t.nodes[b.functions[i]].tok)
@@ -36,6 +39,51 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Meter)
     b.error = found.join("\n")
     b.lacks = lacks
   }
+  return retry
+}
+
+function revisit(tree: schema.Tree, mut table: schema.Table, retry: int[], floated: Map<int, int>) {
+  if (retry.length == 0 || table.inferred.size == 0) { return }
+  let t = tree
+  let b = table
+  t.floated = floated
+  b.closing = true
+  for (const fn of retry) {
+    if (t.nodes[fn].tag != tag.FN || t.nodes[fn].ref >= 0) { continue }
+    const body = t.nodes[fn].kids[3]
+    if (body < 0 || t.nodes[body].tag != tag.BLOCK) { continue }
+    const tok = t.nodes[body].tok
+    const unit = syntax.unit(t, tok)
+    if (unit >= t.kept.length) { continue }
+    const words = t.kept[unit]
+    let first = 0
+    let end = words.length
+    while (first < end) {
+      const k = (first + end) >> 1
+      if ((words[k] >> 24) < tok) { first = k + 1 } else { end = k }
+    }
+    if (first == words.length || (words[first] >> 24) != tok || (words[first] & 16777215) != lex.LC) { continue }
+    t.error = ""
+    lexer.body(t, unit, first)
+    t.nodes[fn].kids[3] = stmtparse.block(t)
+    if (t.error != "") { continue }
+    for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+      if (t.changing.has(t.nodes[param].tok)) { t.nodes[param].tag = tag.MUT_PARAM }
+    }
+    b.error = ""
+    b.more = []
+    b.locals = []
+    b.needed = []
+    b.pending = []
+    b.misfit = -1
+    b.wanted = 0
+    b.open = -1
+    b.wide = -1
+    judge(t, b, fn)
+  }
+  b.closing = false
+  needs.close(t, b)
+  table.inferred = b.inferred
 }
 
 function passed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, item: int, mark: int, held: int): bool {

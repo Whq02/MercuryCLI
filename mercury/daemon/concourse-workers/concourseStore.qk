@@ -16,7 +16,7 @@ type Reading =
 
 const SESSION_RECORDS = "the session records"
 
-let lastPublished: Map<string, string> = new Map()
+cache(64) let lastPublished: Map<string, string> = new Map()
 let unread: Map<string, int> = new Map()
 let unstampedRunnerPids: Map<string, Map<string, concourseMarks.PidFields>> = new Map()
 

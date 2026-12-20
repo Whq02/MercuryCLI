@@ -7,7 +7,7 @@ const ORDER = "memory-files:"
 const OPEN_MEMORY = "::open:memory"
 const INSTRUCTION_FILES_CLOSED = "Closed memory files"
 
-let selector: Selector | null = null
+growing(selector.select.inputs) with menuChoices let selector: Selector | null = null
 let lastSelectedPath: string | null = null
 
 function importDepthOf(entry: instructionContracts.InstructionSourceEntry, byPath: Map<string, instructionContracts.InstructionSourceEntry>): int {

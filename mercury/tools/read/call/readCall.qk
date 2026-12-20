@@ -195,6 +195,9 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     if (e.code == "ELOOP") {
       fail textLane.Failed { message: "ELOOP: too many symbolic links encountered, open '" + e.path + "'" }
     }
+    if (e.code == "ENAMETOOLONG") {
+      fail textLane.Failed { message: "ENAMETOOLONG: name too long, open '" + e.path + "'" }
+    }
   } catch (e: files.NotFound) {
   }
   const entry = fileStateCache.shown(seat, fullFilePath)

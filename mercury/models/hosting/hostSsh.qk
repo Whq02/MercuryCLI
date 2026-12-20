@@ -97,7 +97,7 @@ type SshGpu = { name: string, memory: int }
 
 type SshHardware = { gpus: SshGpu[], docker: bool, facts: string | null }
 
-let openSshFolders: Map<string, string> = new Map()
+cache(64) let openSshFolders: Map<string, string> = new Map()
 
 door function openSshFolderOf(key: string): string | null {
   return openSshFolders.get(key)

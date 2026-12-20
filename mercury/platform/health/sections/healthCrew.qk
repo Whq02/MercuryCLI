@@ -13,17 +13,50 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "mercury-processes", label: "Mercury processes", run: () => mercuryProcesses() },
     { id: "history", label: "Prompt history appends", run: () => historyAppends() },
     { id: "boot-beacon", label: "Boots complete", run: () => bootBeaconCheck() },
+    { id: "launch-spine", label: "Boot milestones", run: () => bootMilestones() },
+    { id: "invocation-record", label: "Invocation record", run: () => invocation() },
     { id: "invocation-trace", label: "Trace appends", run: () => traceAppends() },
     { id: "cache-clock", label: "Usage metering", run: () => usageMetering() },
+    { id: "activity", label: "Activity counts", run: () => activityCounts() },
     { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
     { id: "permission-posture", label: "Sovereign mode", run: () => sovereignMode() },
     { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
     { id: "image-decode", label: "Inline image decode", run: () => imageDecode() },
     { id: "agent-definitions", label: "Agent definitions", run: () => agentDefinitions() },
     { id: "seats", label: "Seats", run: () => seatsRow() },
+    { id: "swarm", label: "Swarm", run: () => swarm() },
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
     { id: "spawn-switches", label: "Crewmates", run: () => crewmatesSwitch() },
   ]
+}
+
+function bootMilestones(): healthReport.CheckResult {
+  const launch = startupProfiler.currentLaunch()
+  if (launch.ready == 0) return { status: "off", evidence: "no interactive boot recorded yet" }
+  if (launch.entered == 0 || launch.routed < launch.entered || launch.ready < launch.routed) {
+    return { status: "warn", evidence: "interactive boot milestones are incomplete or out of order" }
+  }
+  return { status: "ok", evidence: `runtime-entry \u{b7} route-ready +${launch.routed - launch.entered} ms \u{b7} input-live +${launch.ready - launch.entered} ms` }
+}
+
+function invocation(): healthReport.CheckResult {
+  const launch = startupProfiler.currentLaunch()
+  if (launch.ready == 0) return { status: "off", evidence: "no invocation recorded yet" }
+  return { status: "ok", evidence: `${launch.entry} \u{b7} ${launch.platform} \u{b7} ${launch.surface} \u{b7} stdout ${launch.terminal ? "tty" : "pipe"}` }
+}
+
+function activityCounts(): healthReport.CheckResult {
+  const launch = startupProfiler.currentLaunch()
+  if (launch.routed == 0) return { status: "off", evidence: "no invocation recorded yet" }
+  const kind = launch.surface
+  const headless = kind == "interactive" ? "" : ` \u{b7} last headless ${dates.format(launch.routed) ?? ""} (${kind})`
+  return { status: "ok", evidence: `interactive boots ${launch.ready > 0 ? 1 : 0} \u{b7} print ${kind == "print" ? 1 : 0} \u{b7} sdk ${kind == "sdk" ? 1 : 0} \u{b7} verbs ${kind.startsWith("verb:") ? 1 : 0}${headless}` }
+}
+
+function swarm(): healthReport.CheckResult uses files, shell {
+  const posts = crew.boardLines().filter(line => line.posting == true)
+  const visible = posts.filter(line => line.filtered != true)
+  return { status: "ok", evidence: "crew chat messages shown for this session", detail: `${visible.length} visible posts` }
 }
 
 function historyAppends(): healthReport.CheckResult uses files, shell {

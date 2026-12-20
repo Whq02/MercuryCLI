@@ -25,9 +25,8 @@ type Serving = { api: hostVendors.HostVendor, recipe: recipes.HostRecipe, endpoi
 
 type Answer = { ok: bool, why: string }
 
-let jobSecrets: Map<string, string[]> = new Map()
-let jobStops: Map<string, bool> = new Map()
-let jobsOver: Map<string, bool> = new Map()
+growing(jobSecrets, jobSecrets[]) with redactions let jobSecrets: Map<string, string[]> = new Map()
+let runningJobs: Map<string, bool> = new Map()
 let jobTargets: Map<string, hostSsh.SshTarget> = new Map()
 let keyRefusals: Map<string, string> = new Map()
 
@@ -45,20 +44,31 @@ door function secretsOf(id: string): string[] {
   return jobSecrets.get(id) ?? []
 }
 
+door function beginJob(id: string) {
+  runningJobs.set(id, true)
+}
+
 door function stopJob(id: string) {
-  jobStops.set(id, true)
+  if (runningJobs.has(id)) {
+    runningJobs.set(id, false)
+  }
 }
 
 door function jobStopped(id: string): bool {
-  return jobStops.get(id) ?? false
+  return runningJobs.get(id) != true
 }
 
 door function endJob(id: string) {
-  jobsOver.set(id, true)
+  runningJobs.delete(id)
+  watchRuns.delete(id)
+  neededInput.delete(id)
+  engineLogs.delete(id)
+  keyRefusals.delete(id)
+  jobTargets.delete(id)
 }
 
 door function jobOver(id: string): bool {
-  return jobsOver.get(id) ?? false
+  return !runningJobs.has(id)
 }
 
 door function keepTarget(id: string, target: hostSsh.SshTarget) {
@@ -1358,6 +1368,7 @@ function runHostJob(id: string, generation: string) uses files, shell, network, 
   if (initial == null || initial.generation != generation || !(initial.jobState == "queued" || initial.jobState == "starting")) {
     return
   }
+  beginJob(id)
   const vendor = initial.vendor ?? "runpod"
   const original = recipesFile.hostRecipeOfRecord(initial.recipe, initial.recipeRow)
   const timeout = hostCosts.hostSetupTimeout(original) + (BANK_UPLOAD_VENDORS.includes(vendor) ? keepSafe.bankUploadBudget(original) : 0)

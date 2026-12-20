@@ -380,7 +380,7 @@ const STOP_WAIT_MS = 120000
 const CONSENT = "Billing starts now and continues after closing. Setup failures pause; Resume or Terminate."
 const PAID = "/llmhost \u{2192} Machines I\u{2019}m paying for"
 
-let sources: Map<string, weightsSource.WeightsSource> = new Map()
+growing with hostedJobs let sources: Map<string, weightsSource.WeightsSource> = new Map()
 let rental: runpod.HostOffer | null = null
 let recordWatch = 0
 

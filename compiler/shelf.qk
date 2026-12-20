@@ -215,10 +215,22 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
       }
     }
   }
+  let specific: Map<string, int> = new Map()
+  specific.set("rt_os", 1)
+  specific.set("rt_ospath", 1)
+  let before = 0
+  while (before != specific.size) {
+    before = specific.size
+    for (const node of t.nodes) {
+      if (node.tag == tag.MEMBER && node.ref >= 0 && t.nodes[node.ref].tag == tag.GLOBAL && specific.has(bindings.moduleOf(t, node.ref))) {
+        specific.set(t.files[syntax.unit(t, node.tok)].name, 1)
+      }
+    }
+  }
   let start = 0
   for (let unit = 0; unit < t.files.length; unit += 1) {
     const name = t.files[unit].name
-    const system = name == "rt_os" || name == "rt_ospath"
+    const system = specific.has(name)
     if (first || system) {
       stringOut(bytes, system ? target.system : name.startsWith("rt_") ? "" : "*")
       stringOut(bytes, name)

@@ -167,16 +167,23 @@ function handshake(cid: int): seatBridge.SeatHandshakeResult uses files, shell, 
   return { protocol: "codex-app-server@jsonrpc-initialize", revision: userAgent ?? "unknown-revision", declared: codexDeclaredCapabilities(), raw: { kind: "map", map: raw } }
 }
 
+door function retired(cid: int) {
+  states.delete(cid)
+}
+
 function detach(cid: int) uses files, shell, screen, network, clock, random, secrets fails seatBridge.TransportFailed {
   const state = stateOf(cid)
   if (state == null || state.child == 0) {
+    retired(cid)
     return
   }
   const child = state.child
   childCleared(cid, child)
   ndjsonChild.killAndWait(child, ndjsonChild.KILL_ESCALATION_GRACE_MS) catch (e: ndjsonChild.NotExited) {
+    retired(cid)
     fail seatBridge.TransportFailed { message: e.message }
   }
+  retired(cid)
 }
 
 function transportOf(cid: int): seatBridge.ExternalSeatTransport {

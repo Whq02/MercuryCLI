@@ -195,8 +195,16 @@ function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): Mneme
   return { ran: true, trigger, reason, failure, consolidated: r.consolidated, entries: r.entries, docsTouched: r.docsTouched, wallMs }
 }
 
-function scheduleMnemeMaintenance(trigger: MnemeMaintenanceTrigger) uses files, shell, clock, random {
+function scheduleMnemeMaintenance(trigger: MnemeMaintenanceTrigger) uses files, shell, clock, random, screen {
   if (mnemePaths.isMnemeEnabled()) {
+    const home = trigger == "boot" ? mnemePaths.getMnemeHome() : null
+    if (home != null && mnemeHandover.handoverDue(home)) {
+      const intake = mnemeHandover.takeNotesIn()
+      const problem = intake.problem
+      if (problem != null) {
+        debugLog.logForDebugging(`memory intake failed: ${problem}`, "debug")
+      }
+    }
     runDueMaintenance(trigger, false)
   }
 }

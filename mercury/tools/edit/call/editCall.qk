@@ -235,12 +235,12 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
       const refusedUnread = knowledge.verdict == "refused" && knowledge.unread
       if (located.kind != "none" && !refusedUnread) {
         const notUnique = exactMatch.notUniqueRefusal(content, oldString, given.replace_all, located)
-        if (notUnique != "") {
-          fail Refusal { message: notUnique }
+        if (notUnique.today != "") {
+          fail refusedWords(notUnique)
         }
       }
       if (knowledge.verdict == "refused") {
-        const words = located.kind == "none" && !knowledge.unread ? readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString) : ""
+        const words = located.kind == "none" && !knowledge.unread ? readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString) : resultText.data("")
         fail refusedWords(resultText.compose([knowledge.message, words]))
       }
       const entry = fileStateCache.get(seat, expandedPath)
@@ -261,7 +261,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
       }
     }
     if (mode == "exact" && located.kind != "found") {
-      fail Refusal { message: exactMatch.notFoundMessage(oldString, readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString)) }
+      fail refusedWords(exactMatch.notFoundMessage(oldString, readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString)))
     }
   }
   if (!checking && remote == null) {
@@ -425,7 +425,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
     const bom = content.slice(0, content.length - bomless.length)
     const hunkPlan = editHunks.planHunks(bomless, given.hunks, given.expected_anchor == "" ? null : given.expected_anchor)
     if (!hunkPlan.ok) {
-      fail Refusal { message: hunkPlan.outcomes.length > 1 ? prompts.nothingWrittenOutcomes(hunkPlan.message, editHunks.formatHunkOutcomes(hunkPlan.outcomes)) : prompts.nothingWritten(hunkPlan.message) }
+      fail refusedWords(editHunks.refusalText(hunkPlan))
     }
     const updatedFile = bom + editHunks.applyHunks(bomless, hunkPlan)
     let anchored = ""
@@ -462,7 +462,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
     }
     const section = sectionEdit.planSectionEdit(content, given.section, given.append != "" ? null : given.new_string ?? "", given.append != "" ? given.append : null)
     if (!section.ok) {
-      fail Refusal { message: prompts.nothingWritten(section.message) }
+      fail refusedWords(resultText.append({ today: section.message, text: section.modelMessage ?? section.message }, hunkResultWords.NOT_WRITTEN))
     }
     const heading = sectionEdit.sectionHeadingOf(given.section)
     let out = planned(section.updated, patchOf(expandedPath, content, section.updated), section.sectionText, given.append != "" ? given.append : given.new_string ?? "", given.append != "" ? prompts.appendedInside(heading) : prompts.sectionReplaced(heading))

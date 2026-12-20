@@ -24,7 +24,9 @@ function resolve(model: string, effort: string): Opened uses shell fails Refused
     return { target: CHOOSE_A_MODEL_TARGET, selector: chooseAModel.CHOOSE_A_MODEL_ID, effort: "", label: "", adjustedFrom: "" }
   }
   const selector = engineModel.parseUserSpecifiedModel(named(model))
-  const target = route.pick(selector) ?? homeLaneOf(selector)
+  const declared = route.pick(selector)
+  const gateway = declared?.family == "bedrock" && !bedrockPins.isBedrockModelId(selector) && deferralWire.gatewayHost() != null
+  const target = gateway ? anthropicfamily.homeLane(selector) : declared ?? homeLaneOf(selector)
   if (target == null) {
     fail Refused { kind: "model", model: model.trim(), effort, login: "" }
   }

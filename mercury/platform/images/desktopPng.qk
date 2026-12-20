@@ -1,7 +1,7 @@
 function encode(frame: png.Pixels32, photo: bool): string uses shell {
   const bytes = native(frame, photo) catch { null }
   if (bytes != null && desktopPreview.sized(bytes, "png", frame.width, frame.height)) return bytes
-  return png.encode32(frame, true)
+  return png.encode32(frame, true, "fast")
 }
 
 door function native(frame: png.Pixels32, photo: bool): string | null uses shell fails system.Missing {

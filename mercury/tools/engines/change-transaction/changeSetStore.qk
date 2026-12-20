@@ -1,6 +1,6 @@
 type OwnerPlans = { plans: Map<string, changeSetContracts.ChangeSetPlan>, order: string[], evicted: string[] }
 
-let owned: Map<string, OwnerPlans> = new Map()
+growing with activeSessions let owned: Map<string, OwnerPlans> = new Map()
 
 door function rememberChangeSetPlan(owner: string, plan: changeSetContracts.ChangeSetPlan) {
   let mine: OwnerPlans = owned.get(owner) ?? { plans: new Map(), order: [], evicted: [] }

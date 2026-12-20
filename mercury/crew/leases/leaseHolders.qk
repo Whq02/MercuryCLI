@@ -65,7 +65,7 @@ function startTokenOf(pid: int): string | null uses files, shell, clock {
   if (pid == shell.self()) {
     const ticket = waitForOwnToken(pid)
     if (ticket > 0) {
-      clock.wait(ticket, 2147483647)
+      clock.wait(ticket, clock.NO_DEADLINE)
     }
     return ownToken(clock.now())?.token
   }

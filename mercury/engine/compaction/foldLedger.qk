@@ -58,7 +58,7 @@ function rowsOf(history: dialog.Turn[]): Map<string, json.Value>[] uses random {
     if (entries.length > 0 && ladder.isFoldCapsule(turn)) {
       entries[0].set("isCompactSummary", true)
     }
-    rows = rows.concat(entries)
+    for (const entry of entries) rows.push(entry)
   }
   return rows
 }

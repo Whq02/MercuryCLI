@@ -22,7 +22,11 @@ door function plansOf(owner: string): Map<string, ResolutionPlan> {
 }
 
 door function keepPlans(owner: string, plans: Map<string, ResolutionPlan>) {
-  plansByOwner.set(owner, plans)
+  if (plans.size == 0) {
+    plansByOwner.delete(owner)
+  } else {
+    plansByOwner.set(owner, plans)
+  }
 }
 
 function conflictBlockLines(text: string): [int, int][] {

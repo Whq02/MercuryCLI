@@ -53,7 +53,7 @@ door function keepSnapshot(path: string | null) {
 function snapshotFor(record: shellRecord.ShellRecord): string | null uses files, shell, clock, random {
   const ticket = watchSnapshot(record)
   if (ticket > 0) {
-    clock.wait(ticket, 2147483647)
+    clock.wait(ticket, clock.NO_DEADLINE)
   }
   const kept = snapshotKept()
   if (kept != null && !folders.exists(kept)) {

@@ -1,6 +1,7 @@
 function bare(selector: string): dialog.Request uses shell, random, files, clock, network, secrets, screen {
   mcpClient.connectConfigured()
   mcpClient.awaitLaunch()
+  if (runtimePosture.isUnattendedRun()) tellMcpNotices.tellFailedMcpServers(false)
   return { model: selector, systemPrompt: [], history: [], tools: tools.catalogue(selector, ""), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
 }
 
@@ -70,11 +71,15 @@ function warnedBeforeTurn() uses files, shell, screen, clock, random {
   }
   const record = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
   for (const line of [...faultNotices.untoldSettingsFaultLines(), ...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...consent.lines, ...(record == null || record == "" ? [] : missingHistory.untoldMissingHistoryLines(record))]) {
-    chat.warned(line, clock.now())
+    if (processState.getIsNonInteractiveSession()) {
+      warnAtBoot.warn(line)
+    } else {
+      chat.warned(line, clock.now())
+    }
   }
 }
 
-function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | null uses files, shell, screen, clock, random, network, secrets {
+function promptHooks(prompt: dialog.Part[], mut turn: end.Turn): dialog.Part[] | null uses files, shell, screen, clock, random, network, secrets {
   warnedBeforeTurn()
   let words: string[] = []
   for (const part of prompt) {
@@ -82,7 +87,7 @@ function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | nul
       words.push(part.text)
     }
   }
-  const started = processUserInput.turnStartHooks(words.join("\n"), turnId, "")
+  const started = processUserInput.turnStartHooks(words.join("\n"), turn, "")
   if (started.blocked != "") {
     if (processState.getIsNonInteractiveSession()) {
       chat.say(started.block)
@@ -115,14 +120,16 @@ function once(target: route.Target, selector: string, allowCommands: bool, wake:
   sessionStart.runSessionStartHooks("new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()
   const prompt = attachmentDrain.noticeParts(hooked == null ? [wake] : [hooked, wake], clock.now())
-  const started = promptHooks(prompt, "")
+  let turn = end.open()
+  const started = promptHooks(prompt, turn)
   if (started == null) {
+    end.finish(turn, 0, true)
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
     return 0
   }
   request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...prompt, ...started] })
   makeRequest.opened(session, request.history)
-  const status = agentLoop.answer(target, request, session, allowCommands)
+  const status = agentLoop.answer(target, request, session, allowCommands, turn)
   crew.close()
   dapActor.reap()
   lspActor.reap()
@@ -145,9 +152,11 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
   if (note.parts.length == 0 && processBashCommand.written(note.line)) {
     status = processBashCommand.direct(note.line, note.id ?? "", request, session, allowed, target)
   } else {
-    const started = promptHooks(note.parts, `${note.turn}`)
+    let turn = end.open()
+    const started = promptHooks(note.parts, turn)
     if (started == null) {
-      const nothing: dialog.Turn[] = []
+      const rows = end.finish(turn, 0, true)
+      const nothing: dialog.Turn[] = rows.length == 0 ? [] : [{ role: "user", parts: rows, at: clock.now() }]
       return transcriptsWriter.ended(note.turn, 0, nothing, session.user, session.model)
     }
     const ended = shellTaskState.drain("")
@@ -166,7 +175,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
       session.fold.submitted = { id: submitted, extra: beforeInput.concat(started) }
     }
     makeRequest.opened(session, request.history)
-    status = agentLoop.answer(target, request, session, allowed)
+    status = agentLoop.answer(target, request, session, allowed, turn)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
       request.history.pop()
       for (const raw of ended) {

@@ -45,11 +45,11 @@ type HfManaged = { pod: runpod.HostPod, baseUrl: string | null }
 type HfSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
 
 let clients = 0
-let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-let namespaces: Map<int, string> = new Map()
-let catalogues: Map<int, HfHardware[]> = new Map()
-let placements: Map<string, HfHardware> = new Map()
-let rejected: string[] = []
+cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+cache(32) let namespaces: Map<int, string> = new Map()
+cache(16) let catalogues: Map<int, HfHardware[]> = new Map()
+cache(32) let placements: Map<string, HfHardware> = new Map()
+ring(256) let rejected: string[] = []
 
 door function nextClient(): int {
   clients += 1

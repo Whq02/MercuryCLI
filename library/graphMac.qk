@@ -8,8 +8,8 @@ let named = 0
 let enter = 0
 let leave = 0
 let deviceFactory = 0
-let selectors: Map<string, int> = new Map()
-let classes: Map<string, int> = new Map()
+cache(256) let selectors: Map<string, int> = new Map()
+cache(256) let classes: Map<string, int> = new Map()
 
 door function open() uses shell fails system.Missing {
   if (deviceFactory != 0) { return }

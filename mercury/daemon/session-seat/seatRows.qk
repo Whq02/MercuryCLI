@@ -33,7 +33,8 @@ function seatWaitOf(row: json.Value): json.Value {
   }
   if (state == "retry") {
     wait.set("kind", jsonvalue.text("retry"))
-    if (seatStream.flag(row, "reconnecting")) wait.set("reconnecting", yes())
+    const detail = seatStream.text(row, "detail")
+    if (detail != null) wait.set("detail", jsonvalue.text(detail))
     wait.set("attempt", jsonvalue.number(seatStream.number(row, "attempt") ?? 1))
     wait.set("of", jsonvalue.number(seatStream.number(row, "of") ?? 1))
     wait.set("reason", jsonvalue.text(seatStream.text(row, "reason") ?? ""))
@@ -257,7 +258,7 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
   const sessionId = seatState.liveRecordByShort(short)?.sessionId
   let seat = seatState.seatOf(short)
   seat.lastAnswer = null
-  seat.generation += 1
+  seat.generation = seatState.newGeneration()
   seat.heldModel = null
   seat.heldEffort = null
   seat.heldSpawnSwitches = new Map()
@@ -286,7 +287,6 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
   }
   seatStream.clearSeatProgress(seat, now)
   seatState.putSeat(seat)
-  seatState.setGeneration(short, seat.generation)
   seatStream.drain()
   try {
     seatKit.drainPendingKitDials(short)

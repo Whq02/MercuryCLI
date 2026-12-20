@@ -62,9 +62,9 @@ function installed(h: int): int {
 }
 
 function kernel(h: int): int {
-  const facts = rt_heap.alloc(h, 400)
+  const facts = stackBytes(400)
   const read = syscall(UNAME, facts, 0, 0, 0, 0, 0)
-  return rt_heap.freed(h, facts, rt_text.from(h, facts + 130, read < 0 ? 0 : rt_bytes.strlen(facts + 130)))
+  return rt_text.from(h, facts + 130, read < 0 ? 0 : rt_bytes.strlen(facts + 130))
 }
 
 function available(h: int): int {
@@ -166,13 +166,16 @@ function numbered(from: int, end: int, nth: int): int {
 }
 
 function begin(h: int): int {
-  const action = rt_heap.alloc(h, 32)
+  const action = stackBytes(32)
+  const soft = syscall(0xa30061, 3, action, 0, 0, 0, 0) == 0 ? load(action) : 0
+  const bound = soft > 0 && soft < layout.STACK_BYTES ? soft : layout.STACK_BYTES
+  rt_fault.stack(h, bound - (bound >> 2))
   store(action, 1)
   store(action + 8, 0)
   store(action + 16, 0)
   store(action + 24, 0)
   syscall(ACTION, 13, action, 0, 8, 0, 0)
-  return rt_heap.freed(h, action, h)
+  return h
 }
 
 function faulty(h: int, entry: int): int {
@@ -209,15 +212,15 @@ function link(h: int, existing: int, path: int): int {
 }
 
 function spare(h: int, path: int): int {
-  const facts = rt_heap.alloc(h, 120)
+  const facts = stackBytes(120)
   const found = retrying(0x2b0089, path, facts, 0, 0)
-  return rt_heap.freed(h, facts, found < 0 ? found : load(facts + 32) * load(facts + 8))
+  return found < 0 ? found : load(facts + 32) * load(facts + 8)
 }
 
 function runnable(h: int, path: int): int {
-  const facts = rt_heap.alloc(h, 256)
+  const facts = stackBytes(256)
   const described = syscall(DESCRIBE, HERE, path, 0, KIND_ONLY, facts, 0)
-  return rt_heap.freed(h, facts, described < 0 ? described : load8(facts + 29) >> 4 != 8 ? -13 : retrying(ACCESS, HERE, path, 1, 0))
+  return described < 0 ? described : load8(facts + 29) >> 4 != 8 ? -13 : retrying(ACCESS, HERE, path, 1, 0)
 }
 
 function permission(h: int, path: int): int {
@@ -228,25 +231,25 @@ function permission(h: int, path: int): int {
   if (allowed < 0) {
     return allowed
   }
-  const facts = rt_heap.alloc(h, 256)
+  const facts = stackBytes(256)
   const found = syscall(DESCRIBE, HERE, path, 0, 2, facts, 0)
   return found < 0 ? found : load(facts + 28) & 0x1ff
 }
 
 function stat(h: int, path: int): int {
-  const facts = rt_heap.alloc(h, 256)
+  const facts = stackBytes(256)
   const found = syscall(DESCRIBE, HERE, path, 0, 0xfff, facts, 0)
   return found < 0 ? found : described(h, facts)
 }
 
 function lstat(h: int, path: int): int {
-  const facts = rt_heap.alloc(h, 256)
+  const facts = stackBytes(256)
   const found = syscall(DESCRIBE, HERE, path, NO_FOLLOW, 0xfff, facts, 0)
   return found < 0 ? found : described(h, facts)
 }
 
 function stated(h: int, fd: int): int {
-  const facts = rt_heap.alloc(h, 256)
+  const facts = stackBytes(256)
   const found = syscall(DESCRIBE, fd, literal("") + layout.TEXT, 0x1000, 0xfff, facts, 0)
   return found < 0 ? found : described(h, facts)
 }
@@ -314,7 +317,7 @@ function symlink(h: int, target: int, path: int): int {
 }
 
 function setTimes(h: int, path: int, accessed: int, modified: int): int {
-  const cell = rt_heap.alloc(h, 32)
+  const cell = stackBytes(32)
   store(cell, accessed / 1000000000)
   store(cell + 8, accessed % 1000000000)
   store(cell + 16, modified / 1000000000)
@@ -410,12 +413,12 @@ function reclaim(h: int): int {
 }
 
 function window(h: int): int {
-  const cell = rt_heap.alloc(h, 8)
+  const cell = stackBytes(8)
   return retrying(IOCTL, 1, 0x5413, cell, 0) < 0 ? 0 : load(cell)
 }
 
 function guard(h: int, saved: int, leave: int): int {
-  const cell = rt_heap.alloc(h, 8)
+  const cell = stackBytes(8)
   if (syscall(COUPLE, 1, STREAM, 0, cell, 0, 0) < 0) {
     return 0
   }
@@ -434,7 +437,7 @@ function guard(h: int, saved: int, leave: int): int {
 }
 
 function guardian(h: int, fd: int, saved: int, leave: int) {
-  const cell = rt_heap.alloc(h, 32)
+  const cell = stackBytes(32)
   store(cell, 1)
   let signals = 0x1615140f0d030201
   while (signals != 0) {
@@ -455,16 +458,16 @@ function unguard(h: int, held: int): int {
   if (held == 0) {
     return 0
   }
-  const cell = rt_heap.alloc(h, 16)
+  const cell = stackBytes(16)
   retrying(SEND, held & 0xffffffff, cell, 1, NO_SIGNAL)
   close(held & 0xffffffff)
   return retrying(REAP, held >> 32, cell, 0, 0)
 }
 
 function awaited(h: int, ms: int): int {
-  const cell = rt_heap.alloc(h, 24)
+  const cell = stackBytes(24)
   store(cell, 1 << 32)
-  return rt_heap.freed(h, cell, waitMany(h, cell, 1, ms) > 0 ? 1 : 0)
+  return waitMany(h, cell, 1, ms) > 0 ? 1 : 0
 }
 
 function waitEntry(fd: int, _pipe: bool): int {
@@ -500,6 +503,7 @@ function close(fd: int): int {
 
 function args(h: int, count: int, vector: int): int {
   store(h + layout.ENVIRONMENT, vector + 8 * count + 8)
+  acceptActivation(h, load(h + layout.ENVIRONMENT))
   return rt_args.vector(h, count, vector)
 }
 
@@ -509,7 +513,7 @@ const AARCH64 = 0x34366863726161
 const X86_64 = 0x34365f363878
 
 function machine(h: int, built: int): int {
-  const names = rt_heap.alloc(h, 390)
+  const names = stackBytes(390)
   if (syscall(UNAME, names, 0, 0, 0, 0, 0) != 0) {
     return built
   }
@@ -571,20 +575,18 @@ function steady(h: int): int {
 }
 
 function nanos(h: int, source: int): int {
-  const time = rt_heap.alloc(h, 16)
+  const time = stackBytes(16)
   syscall(TIME, source, time, 0, 0, 0, 0)
-  return rt_heap.freed(h, time, load(time) * 1000000000 + load(time + 8))
+  return load(time) * 1000000000 + load(time + 8)
 }
 
 function pause(h: int, ms: int): int {
-  const time = span(h, ms, 1000000)
+  const time = span(stackBytes(16), ms, 1000000)
   syscall(NAP, time, 0, 0, 0, 0, 0)
-  rt_heap.free(h, time)
   return steady(h) / 1000000
 }
 
-function span(h: int, ms: int, unit: int): int {
-  const time = rt_heap.alloc(h, 16)
+function span(time: int, ms: int, unit: int): int {
   store(time, ms / 1000)
   store(time + 8, ms % 1000 * unit)
   return time
@@ -686,13 +688,78 @@ function netClose(fd: int): int {
   return close(fd)
 }
 
+function activationNumber(value: int): int {
+  let p = value
+  let n = 0
+  while (load8(p) != 0) {
+    const digit = load8(p) - 48
+    if (digit < 0 || digit > 9 || n > (0x7fffffff - digit) / 10) return -1
+    n = n * 10 + digit
+    p += 1
+  }
+  return n
+}
+
+function acceptActivation(h: int, env: int) {
+  let process = 0
+  let count = 0
+  let at = env
+  while (load(at) != 0) {
+    const entry = load(at)
+    if (rt_posixstore.named(entry, literal("LISTEN_PID") + layout.TEXT, 10, false)) {
+      process = activationNumber(entry + 11)
+    } else if (rt_posixstore.named(entry, literal("LISTEN_FDS") + layout.TEXT, 10, false)) {
+      count = activationNumber(entry + 11)
+    }
+    at += 8
+  }
+  if (count <= 0 || process != self(h)) return
+  let fd = FIRST_ACTIVATED_FD
+  while (fd - FIRST_ACTIVATED_FD < count) {
+    if (syscall(CONTROL, fd, SET_DESCRIPTOR_FLAGS, CLOSE_ON_EXEC, 0, 0, 0) < 0) return
+    fd += 1
+  }
+  store(h + layout.ACTIVATED_LISTENERS, FIRST_ACTIVATED_FD)
+  store(h + layout.ACTIVATED_LISTENERS + 8, fd)
+}
+
+const FIRST_ACTIVATED_FD = 3
+const SET_DESCRIPTOR_FLAGS = 2
+const CLOSE_ON_EXEC = 1
+const ACCEPTING_CONNECTIONS = 30
+
+function activatedLoopback(h: int, address: int, size: int, port: int): int {
+  const slot = h + layout.ACTIVATED_LISTENERS
+  let fd = load(slot)
+  if (fd == 0 || size != 4 || port != 0 || (load(address) & 0xffffffff) != 0x0100007f) return -1
+  const record = stackBytes(24)
+  while (fd < load(slot + 8)) {
+    store(slot, fd + 1)
+    store(record, 16)
+    const got = syscall(SOCKET_NAME, fd, record + 8, record, 0, 0, 0)
+    if (got == 0 && (load(record + 8) & 0xffffffff0000ffff) == 0x0100007f00000002) {
+      store(record, 4)
+      store(record + 8, 0)
+      if (syscall(GET_OPTION, fd, SOCKET_LEVEL, ACCEPTING_CONNECTIONS, record + 8, record, 0) == 0 && load(record + 8) != 0) {
+        const flags = syscall(CONTROL, fd, SET_FLAGS, NONBLOCKING, 0, 0, 0)
+        return settle(fd, flags)
+      }
+    }
+    fd += 1
+  }
+  store(slot, 0)
+  return -1
+}
+
 function netListen(h: int, address: int, size: int, port: int): int {
+  const activated = activatedLoopback(h, address, size, port)
+  if (activated >= 0) return activated
   const six = size == 16
   const fd = syscall(SOCKET, six ? INET6 : INET, STREAM | NONBLOCKING, 0, 0, 0, 0)
   if (fd < 0) {
     return fd
   }
-  const cell = rt_heap.alloc(h, 40)
+  const cell = stackBytes(40)
   store(cell, 1)
   store(cell + 8, (six ? INET6 : INET) | (port >> 8 & 255) << 16 | (port & 255) << 24)
   store(cell + 16, 0)
@@ -706,7 +773,6 @@ function netListen(h: int, address: int, size: int, port: int): int {
   if (done == 0) {
     done = syscall(BIND, fd, cell + 8, six ? 28 : 16, 0, 0, 0)
   }
-  rt_heap.free(h, cell)
   if (done == 0) {
     done = syscall(LISTEN, fd, 128, 0, 0, 0, 0)
   }
@@ -714,12 +780,12 @@ function netListen(h: int, address: int, size: int, port: int): int {
 }
 
 function netPort(h: int, fd: int): int {
-  const cell = rt_heap.alloc(h, 40)
+  const cell = stackBytes(40)
   store(cell, 28)
   store(cell + 8, 0)
   const named = syscall(SOCKET_NAME, fd, cell + 8, cell, 0, 0, 0)
   const family = load8(cell + 8) | load8(cell + 9) << 8
-  return rt_heap.freed(h, cell, named == 0 && (family == INET || family == INET6) ? load8(cell + 10) << 8 | load8(cell + 11) : 0)
+  return named == 0 && (family == INET || family == INET6) ? load8(cell + 10) << 8 | load8(cell + 11) : 0
 }
 
 function netAccept(h: int, fd: int, limit: int): int {
@@ -742,28 +808,28 @@ function datagram(h: int, address: int, port: int): int {
 
 function limited(h: int, fd: int, option: int, limit: int): int {
   if (limit <= 0) { return EXPIRED }
-  const time = span(h, limit, 1000)
-  return rt_heap.freed(h, time, syscall(SET_OPTION, fd, SOCKET_LEVEL, option, time, 16, 0))
+  const time = span(stackBytes(16), limit, 1000)
+  return syscall(SET_OPTION, fd, SOCKET_LEVEL, option, time, 16, 0)
 }
 
 function waited(h: int, fd: int, events: int, limit: int): int {
   if (limit <= 0) {
     return EXPIRED
   }
-  const cell = rt_heap.alloc(h, 24)
+  const cell = stackBytes(24)
   store(cell, fd | events)
-  const ready = rt_heap.freed(h, cell, waitMany(h, cell, 1, limit))
+  const ready = waitMany(h, cell, 1, limit)
   return ready == 0 ? EXPIRED : ready < 0 ? ready : 0
 }
 
 function reach(h: int, fd: int, address: int, port: int): int {
-  const peer = rt_heap.alloc(h, 16)
+  const peer = stackBytes(16)
   store(peer, INET | (port >> 8 & 255) << 16 | (port & 255) << 24 | address << 32)
   return syscall(CONNECT, fd, peer, 16, 0, 0, 0)
 }
 
 function failure(h: int, fd: int): int {
-  const cell = rt_heap.alloc(h, 16)
+  const cell = stackBytes(16)
   store(cell + 8, 4)
   const asked = syscall(GET_OPTION, fd, SOCKET_LEVEL, SOCKET_ERROR, cell, cell + 8, 0)
   return asked < 0 ? asked : 0 - load(cell)
@@ -778,13 +844,13 @@ function resolve(h: int, host: int, end: int, six: int, bag: int): int {
 }
 
 function first(h: int, a: int, b: int, left: int, reading: bool): int {
-  const cell = rt_heap.alloc(h, 32)
+  const cell = stackBytes(32)
   store(cell, a | 4 << 32)
   store(cell + 8, b | (reading ? 1 : 4) << 32)
   const ready = waitMany(h, cell, 2, left)
   const second = reading && load(cell + 8) >> 48 != 0
   const selected = !second && load(cell) >> 48 != 0 ? a : b
-  return rt_heap.freed(h, cell, ready <= 0 ? (ready == 0 ? -110 : ready) : selected)
+  return ready <= 0 ? (ready == 0 ? -110 : ready) : selected
 }
 
 function stream(h: int, address: int, port: int, six: int): int {
@@ -856,13 +922,13 @@ const NEW_PID = 0x20000000
 const OWN_PIDS = -3
 
 function resize(h: int, process: int, cols: int, rows: int): int {
-  const cell = rt_heap.alloc(h, 8)
+  const cell = stackBytes(8)
   store(cell, rows & 0xffff | (cols & 0xffff) << 16)
-  return rt_heap.freed(h, cell, load(process) < 0 ? -9 : syscall(IOCTL, load(process), WINDOW_SIZE, cell, 0, 0, 0))
+  return load(process) < 0 ? -9 : syscall(IOCTL, load(process), WINDOW_SIZE, cell, 0, 0, 0)
 }
 
 function terminal(h: int, process: int, cols: int, rows: int): int {
-  const cell = rt_heap.alloc(h, 16)
+  const cell = stackBytes(16)
   store(cell, 0x6d74702f7665642f)
   store(cell + 8, 0x78)
   const master = retrying(OPEN, HERE, cell, 0x80102, 0)
@@ -879,13 +945,13 @@ function terminal(h: int, process: int, cols: int, rows: int): int {
     }
     store(process, -1)
     store(process + 40, -1)
-    return rt_heap.freed(h, cell, twin)
+    return twin
   }
   store(cell, rows & 0xffff | (cols & 0xffff) << 16)
   syscall(IOCTL, slave, WINDOW_SIZE, cell, 0, 0, 0)
   store(process + 40, master)
   store(process, twin)
-  return rt_heap.freed(h, cell, high(slave))
+  return high(slave)
 }
 
 function start(h: int, command: int, env: int, confined: int, folder: int): int {
@@ -1068,7 +1134,7 @@ function keep(h: int, plan: int) {
   if (syscall(SELF, 0, 0, 0, 0, 0, 0) != 1) {
     syscall(EXIT, 127, 0, 0, 0, 0, 0)
   }
-  const cell = rt_heap.alloc(h, 64)
+  const cell = stackBytes(64)
   store(cell, 1)
   let signals = 0x110f0d030201
   while (signals != 0) {
@@ -1131,7 +1197,7 @@ function there(h: int, path: int): int {
   if (path == 0) {
     return 0
   }
-  const facts = rt_heap.alloc(h, 256)
+  const facts = stackBytes(256)
   return syscall(DESCRIBE, HERE, path + layout.TEXT, 0, KIND_ONLY, facts, 0) == 0 && load8(facts + 29) >> 4 == 4 ? path + layout.TEXT : 0
 }
 
@@ -1144,7 +1210,7 @@ function runtime(h: int): int {
 }
 
 function scoped(h: int, scopes: int): int {
-  const attr = rt_heap.alloc(h, 24)
+  const attr = stackBytes(24)
   store(attr + 16, scopes)
   const fd = syscall(RULESET, attr, 24, 0, 0, 0, 0)
   return fd < 0 ? -1 : fd
@@ -1152,7 +1218,7 @@ function scoped(h: int, scopes: int): int {
 
 function fence(h: int, abi: int, first: int, second: int): int {
   const handled = (1 << (abi == 1 ? 13 : abi == 2 ? 14 : abi < 5 ? 15 : 16)) - 1
-  const attr = rt_heap.alloc(h, 24)
+  const attr = stackBytes(24)
   store(attr, handled)
   store(attr + 16, abi >= 6 ? 3 : 0)
   const ruleset = syscall(RULESET, attr, abi >= 6 ? 24 : abi >= 4 ? 16 : 8, 0, 0, 0, 0)
@@ -1176,7 +1242,7 @@ function walls(h: int, ruleset: int, handled: int, place: int, first: int, secon
 }
 
 function siblings(h: int, ruleset: int, handled: int, folder: int, first: int, second: int) {
-  const state = rt_heap.alloc(h, 8192)
+  const state = stackBytes(8192)
   let name = entry(folder + layout.TEXT, state)
   while (name > 0) {
     const kind = load8(name - 1)
@@ -1220,7 +1286,7 @@ function walled(path: int, place: int): bool {
 function allow(h: int, ruleset: int, path: int, rights: int) {
   const fd = syscall(OPEN, HERE, path + layout.TEXT, PATH_ONLY, 0, 0, 0)
   if (fd >= 0) {
-    const beneath = rt_heap.alloc(h, 16)
+    const beneath = stackBytes(16)
     store(beneath, rights)
     store(beneath + 8, fd)
     syscall(RULE, ruleset, 1, beneath, 0, 0, 0)
@@ -1266,7 +1332,7 @@ function linked(h: int, folder: int): bool {
   if (folder == 0) {
     return false
   }
-  const state = rt_heap.alloc(h, 8192)
+  const state = stackBytes(8192)
   let name = entry(folder + layout.TEXT, state)
   while (name > 0) {
     if (load8(name - 1) != 4 && syscall(DESCRIBE, load(state) - 1, name, NO_FOLLOW, 5, state + DETAILS, 0) == 0 && (load(state + DETAILS + 16) & 0xffffffff) > 1) {
@@ -1283,7 +1349,7 @@ function shield(h: int): int {
 }
 
 function pipe(h: int, at: int, ours: int): int {
-  const ends = rt_heap.alloc(h, 16)
+  const ends = stackBytes(16)
   const made = syscall(PIPE, ends, PRIVATE, 0, 0, 0, 0)
   store(at, made < 0 ? -1 : (load(ends) >> ours) & 0xffffffff)
   return made < 0 ? made : high((load(ends) >> (32 - ours)) & 0xffffffff)
@@ -1294,7 +1360,7 @@ function input(h: int, process: int, ptr: int, size: int): int {
   if (fd < 0) {
     return -9
   }
-  const masks = rt_heap.alloc(h, 32)
+  const masks = stackBytes(32)
   store(masks, 0x1000)
   syscall(SIGNAL_MASK, 0, masks, masks + 8, 8, 0, 0)
   const sent = retrying(WRITE, fd, ptr, size, 0)
@@ -1318,12 +1384,12 @@ function output(h: int, process: int, limit: int): int {
   if (load(process) < 0 && load(process + 8) < 0) {
     return 0
   }
-  const cells = rt_heap.alloc(h, 32)
+  const cells = stackBytes(32)
   store(cells, load(process) & 0xffffffff | READABLE)
   store(cells + 8, load(process + 8) & 0xffffffff | READABLE)
   const ready = waitMany(h, cells, 2, limit)
   if (ready <= 0) {
-    return rt_heap.freed(h, cells, ready == 0 ? EXPIRED : ready)
+    return ready == 0 ? EXPIRED : ready
   }
   const slot = load(cells + 8) >> 48 != 0 && (load(process + 24) == 1 || load(cells) >> 48 == 0) ? 8 : 0
   const fd = load(process + slot)
@@ -1331,7 +1397,6 @@ function output(h: int, process: int, limit: int): int {
   store(asked, 0)
   syscall(ASK, fd, 0x541b, asked, 0, 0, 0)
   const size = load(asked) < 65536 ? load(asked) : 65536
-  rt_heap.free(h, cells)
   const text = rt_text.make(h, size)
   store(process + 24, slot / 8 + 1)
   if (size == 0) {
@@ -1344,9 +1409,9 @@ function output(h: int, process: int, limit: int): int {
 }
 
 function ended(h: int, process: int, limit: int): int {
-  const cell = rt_heap.alloc(h, 24)
+  const cell = stackBytes(24)
   store(cell, load(process + 32) | READABLE)
-  return rt_heap.freed(h, cell, waitMany(h, cell, 1, limit))
+  return waitMany(h, cell, 1, limit)
 }
 
 function stopGroup(group: int) {
@@ -1368,7 +1433,7 @@ function finish(h: int, process: int, childOnly: bool): int {
       stopGroup(pid)
     }
     forget(h, pid)
-    const status = rt_heap.alloc(h, 16)
+    const status = stackBytes(16)
     retrying(REAP, pid, status, 0, 0)
     close(load(process))
     close(load(process + 8))
@@ -1441,7 +1506,7 @@ function matrixCores(h: int, group: int): int {
     return load(h + rt_heap.MATRIX_TEAM + 8)
   }
   if (!threadApi(h, group)) { return 1 }
-  const mask = rt_heap.alloc(h, 128)
+  const mask = stackBytes(128)
   const bytes = syscall(0x7b00cc, 0, 128, mask, 0, 0, 0)
   let cores = 0
   for (let offset = 0; offset < bytes; offset += 8) {
@@ -1452,7 +1517,7 @@ function matrixCores(h: int, group: int): int {
     }
   }
   store(h + rt_heap.MATRIX_TEAM + 8, cores)
-  return rt_heap.freed(h, mask, cores)
+  return cores
 }
 
 function matrixRelay(entry: int, lane: int, data: int): int {
@@ -1523,7 +1588,7 @@ function secret(h: int, op: int, dir: int, name: int, value: int): int {
 
 function watch(h: int): int {
   const watched = load(h + layout.WATCH)
-  const cell = rt_heap.alloc(h, 32)
+  const cell = stackBytes(32)
   if (watched != 0) {
     store(cell, watched & 0xffffffff | READABLE)
     if (retrying(POLL, cell, 1, cell + 16, 0) == 0) {
@@ -1571,14 +1636,14 @@ function enroll(fd: int, at: int): int {
 function forget(h: int, pid: int) {
   const watched = load(h + layout.WATCH)
   if (watched != 0) {
-    const cell = rt_heap.alloc(h, 8)
+    const cell = stackBytes(8)
     store(cell, -pid)
     retrying(SEND, watched & 0xffffffff, cell, 8, NO_SIGNAL)
   }
 }
 
 function warden(h: int, fd: int) {
-  const cell = rt_heap.alloc(h, 64)
+  const cell = stackBytes(64)
   store(cell, 1)
   let signals = 0x1615140f0d030201
   while (signals != 0) {
@@ -1592,7 +1657,7 @@ function warden(h: int, fd: int) {
   shed(h, 1)
   syscall(PROCESS_OPTION, 15, literal("command-keeper") + layout.TEXT, 0, 0, 0, 0)
   write(0, cell, 8)
-  const words = rt_heap.alloc(h, 4096)
+  const words = stackBytes(4096)
   let groups = rt_heap.alloc(h, 512)
   let room = 64
   let count = 0
@@ -1639,7 +1704,7 @@ function shed(h: int, first: int) {
   if (syscall(CLOSE_ALL, first, -1, 0, 0, 0, 0) >= 0) {
     return
   }
-  const cell = rt_heap.alloc(h, 4096)
+  const cell = stackBytes(4096)
   store(cell, 0x65732f636f72702f)
   store(cell + 8, 0x64662f666c)
   const dir = retrying(OPEN, HERE, cell, PRIVATE, 0)
@@ -1717,12 +1782,11 @@ function scheduler(h: int, startRunner: int): int {
 const SESSION = 0x9d0070
 const SIGNAL_FD = 0x4a0121
 
-function local(h: int, path: int): int {
+function local(cell: int, path: int): int {
   const size = load(path + layout.LENGTH)
   if (size == 0 || size > 107) {
     return 0
   }
-  const cell = rt_heap.alloc(h, 112)
   store(cell, 1)
   rt_bytes.copy(cell + 2, path + layout.TEXT, size)
   store8(cell + 2 + size, 0)
@@ -1730,7 +1794,7 @@ function local(h: int, path: int): int {
 }
 
 function netServe(h: int, path: int): int {
-  const name = local(h, path)
+  const name = local(stackBytes(112), path)
   if (name == 0) {
     return -36
   }
@@ -1761,7 +1825,7 @@ function netServe(h: int, path: int): int {
 }
 
 function netReach(h: int, path: int, limit: int): int {
-  const name = local(h, path)
+  const name = local(stackBytes(112), path)
   if (name == 0) {
     return -36
   }
@@ -1797,13 +1861,12 @@ function lockRange(h: int, path: int, at: int, size: int, exclusive: int): int {
 function lockSpan(h: int, opened: int, at: int, size: int, exclusive: int): int {
   const fd = high(opened)
   if (fd < 0) { return fd }
-  const span = rt_heap.alloc(h, 32)
+  const span = stackBytes(32)
   store(span, exclusive != 0 ? 1 : 0)
   store(span + 8, at)
   store(span + 16, size)
   store(span + 24, 0)
   const held = syscall(CONTROL, fd, 37, span, 0, 0, 0)
-  rt_heap.free(h, span)
   return settle(fd, held)
 }
 
@@ -1841,7 +1904,7 @@ function signal(h: int, pid: int, number: int): int {
 }
 
 function signalled(h: int): int {
-  const cell = rt_heap.alloc(h, 136)
+  const cell = stackBytes(136)
   let fd = load(h + layout.ASKED) - 1
   if (fd < 0) {
     store(cell, 0x384003)
@@ -1926,13 +1989,13 @@ function died(process: int): int {
 }
 
 function netPeer(h: int, fd: int, out: int): int {
-  const cell = rt_heap.alloc(h, 24)
+  const cell = stackBytes(24)
   store(cell + 16, 12)
   if (syscall(GET_OPTION, fd, SOCKET_LEVEL, 17, cell, cell + 16, 0) == 0) {
     store(out, load(cell) & 0xffffffff)
     store(out + 8, load(cell) >> 32 & 0xffffffff)
   }
-  const name = rt_heap.alloc(h, 40)
+  const name = stackBytes(40)
   store(name, 28)
   if (syscall(0xcd0034, fd, name + 8, name, 0, 0, 0) == 0) {
     const family = load8(name + 8)
@@ -1976,7 +2039,7 @@ function suspend(h: int, number: int): int {
 
 function unwatch(h: int) {
   if (load(h + layout.ASKED) != 0) {
-    const cell = rt_heap.alloc(h, 8)
+    const cell = stackBytes(8)
     store(cell, 0x384003)
     close(load(h + layout.ASKED) - 1)
     store(h + layout.ASKED, 0)
@@ -1985,15 +2048,15 @@ function unwatch(h: int) {
 }
 
 function room(h: int, process: int, ms: int): int {
-  const cell = rt_heap.alloc(h, 40)
+  const cell = stackBytes(40)
   store(cell, load(process + 40) & 0xffffffff | 4 << 32)
   store(cell + 8, load(process) & 0xffffffff | 1 << 32)
   store(cell + 16, load(process + 8) & 0xffffffff | 1 << 32)
   if (waitMany(h, cell, 3, ms) <= 0) {
-    return rt_heap.freed(h, cell, 0)
+    return 0
   }
   const mask = (load(cell) >> 48 != 0 ? 1 : 0) | ((load(cell + 8) >> 48 | load(cell + 16) >> 48) != 0 ? 2 : 0)
-  return rt_heap.freed(h, cell, mask)
+  return mask
 }
 
 const WATCH_START = 0x1a0126
@@ -2069,7 +2132,7 @@ function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
   store(spot, held)
   if (load(state + 8) != 0) {
     const reader = syscall(OPEN, HERE, full, 0x80000, 0, 0, 0)
-    const list = rt_heap.alloc(h, 8192)
+    const list = stackBytes(8192)
     let got = reader < 0 ? 0 : syscall(LIST, reader, list, 8192, 0, 0, 0)
     while (got > 0) {
       let at = 0
@@ -2087,7 +2150,6 @@ function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
     if (reader >= 0) {
       close(reader)
     }
-    rt_heap.free(h, list)
   }
   rt_heap.free(h, full)
   return watch
@@ -2123,7 +2185,6 @@ function watchReset(h: int, state: int, scratch: int): int {
     rt_bytes.copy(next, scratch, 64)
     watchClose(h, next)
   }
-  rt_heap.free(h, scratch)
   store(state + 48, 0)
   store(load(state + 40), 99)
   return rt_text.from(h, load(state + 40), 2)
@@ -2131,7 +2192,7 @@ function watchReset(h: int, state: int, scratch: int): int {
 
 function watchRead(h: int, state: int, limit: int): int {
   if (load(state + 48) == 0) {
-    const events = rt_heap.alloc(h, 65536)
+    const events = stackBytes(65536)
     waited(h, load(state), READABLE, limit)
     let got = read(load(state), events, 65536)
     while (got > 0) {
@@ -2160,7 +2221,6 @@ function watchRead(h: int, state: int, limit: int): int {
       }
       got = read(load(state), events, 65536)
     }
-    rt_heap.free(h, events)
   }
   const packed = rt_text.from(h, load(state + 40), load(state + 48))
   store(state + 48, 0)

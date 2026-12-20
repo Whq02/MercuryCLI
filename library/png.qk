@@ -184,7 +184,7 @@ function encode(width: int, height: int, rgba: string): string {
   return encode32({ width, height, bytes: rgba, stride: width * 4, red: 0, green: 1, blue: 2 }, opaque)
 }
 
-function encode32(frame: Pixels32, opaque: bool): string {
+function encode32(frame: Pixels32, opaque: bool, compression: zlib.Level = "normal"): string {
   const width = frame.width
   const height = frame.height
   const r = frame.red
@@ -272,7 +272,7 @@ function encode32(frame: Pixels32, opaque: bool): string {
   head.push(0)
   let parts = ["\x89PNG\r\n\x1a\n"]
   chunk(parts, "IHDR", String.fromCharCode(...head))
-  chunk(parts, "IDAT", zlib.deflate(rows.join("")))
+  chunk(parts, "IDAT", zlib.deflate(rows.join(""), compression))
   chunk(parts, "IEND", "")
   return parts.join("")
 }

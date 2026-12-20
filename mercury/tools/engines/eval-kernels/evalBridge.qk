@@ -102,11 +102,15 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): 
   const rawInput = json.stringify(input)
   const part = dialog.call(id, name, rawInput)
   runnerRows.nestedCall(use.id, part, began)
+  if (use.seat != "") {
+    chat.crewed(crew.nestedToolStarted(use.seat))
+    crew.rowed(use.seat, part, began)
+  }
   bridgeProgress.called(use.id, id, name, target, began)
-  const t = tool.findToolByName(tools.records(use.offered, use.seat), name)
-  const result = t == null ? dialog.result(id, prompts.UNKNOWN_TOOL, true) : tools.invokeWith(dialog.call(id, t.name, rawInput), use.seat, use.allowed, use.target, use.model, use.offered, use.history, null, "", { parent: use.id, raw })
+  const t = tools.all(use.seat).find(candidate => tool.toolMatchesName(candidate, name) && use.offered.includes(candidate.name))
+  const result = t == null ? dialog.result(id, prompts.UNKNOWN_TOOL, true) : tools.invokeNamed(t, dialog.call(id, t.name, rawInput), use.seat, use.allowed, use.target, use.model, use.offered, use.history, null, "", { parent: use.id, raw })
   const now = clock.now()
-  runnerRows.finished(use.id, result, now)
+  runnerRows.nestedResult(use.id, result, now)
   bridgeProgress.settled(use.id, id, dialog.failedOf(result), now)
   const text = dialog.textOf(result)
   const failed = dialog.failedOf(result)

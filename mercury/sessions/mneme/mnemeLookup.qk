@@ -96,12 +96,14 @@ function lookupTokens(raw: string): string[] {
   return out
 }
 
-function candidates(dirs: string[]): LookupCandidate[] uses files {
+function candidates(readings: mnemeRetrieval.LibraryRead[]): LookupCandidate[] {
   let out: LookupCandidate[] = []
-  for (const dir of dirs) {
-    const pins = mnemeUsage.readPins(dir).map(pin => pin.seq)
-    const usage = mnemeUsage.readUsage(dir)
-    for (const doc of mnemeLibrary.listTopicDocs(dir)) {
+  for (const reading of readings) {
+    const dir = reading.dir
+    const pins = reading.pins.map(pin => pin.seq)
+    const usage = reading.usage
+    for (const page of reading.topics) {
+      const doc = page.doc
       for (const section of doc.sections) {
         for (const entry of section.entries) {
           const pinned = pins.includes(entry.seq)
@@ -110,7 +112,7 @@ function candidates(dirs: string[]): LookupCandidate[] uses files {
         }
       }
     }
-    for (const row of mnemeBuffer.pendingRows(dir)) {
+    for (const row of reading.pending) {
       out.push({ id: `pending:${row.ts}`, text: row.text, signature: `[unconsolidated, ${row.ts}, ${row.source}]`, slug: row.topicHint ?? "general", dir, seq: -1, pending: true, time: row.ts, pinned: false, kind: "pending", useCount: 0 })
     }
   }
@@ -128,12 +130,35 @@ function recencyOf(candidate: LookupCandidate, now: int): float {
   return Math.exp(-(age / RECENCY_TAU_MS))
 }
 
-function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scored[] {
-  const total = pool.length
+type Posting = { at: int, count: int }
+type LexicalIndex = { texts: string[], lengths: int[], holders: Map<string, Posting[]>, average: float, digests: string[] }
+let lastLexicon: LexicalIndex | null = null
+
+door function matchingLexicon(pool: LookupCandidate[]): LexicalIndex | null {
+  const held = lastLexicon
+  if (held == null || pool.length != held.texts.length) {
+    return null
+  }
+  for (let i = 0; i < pool.length; i += 1) {
+    if (pool[i].text != held.texts[i]) {
+      return null
+    }
+  }
+  return held
+}
+
+door function retainLexicon(index: LexicalIndex) {
+  lastLexicon = index
+}
+
+function lexicon(pool: LookupCandidate[]): LexicalIndex {
+  const held = matchingLexicon(pool)
+  if (held != null) {
+    return held
+  }
   let lengths: int[] = []
-  let frequencies: Map<string, int>[] = []
-  let holders: Map<string, int[]> = new Map()
-  let sum = 0
+  let holders: Map<string, Posting[]> = new Map()
+  let sum: float = 0
   for (let at = 0; at < pool.length; at += 1) {
     const terms = lookupTerms(pool[at].text)
     let counts: Map<string, int> = new Map()
@@ -142,28 +167,36 @@ function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scor
     }
     for (const term of counts.keys()) {
       let list = holders.get(term) ?? []
-      list.push(at)
+      list.push({ at, count: counts.get(term) ?? 0 })
       holders.set(term, list)
     }
-    frequencies.push(counts)
     lengths.push(terms.length)
     sum += terms.length
   }
-  const average = total == 0 || sum == 0 ? ONE : sum / total
+  const average = pool.length == 0 || sum == 0 ? ONE : sum / pool.length
+  const index: LexicalIndex = { texts: pool.map(c => c.text), lengths, holders, average, digests: pool.map(c => mnemeIndex.textDigest(c.text)) }
+  retainLexicon(index)
+  return index
+}
+
+function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scored[] {
+  const total = pool.length
+  const index = lexicon(pool)
   let bm25: float[] = pool.map(_ => ZERO)
   let discriminating: bool[] = pool.map(_ => false)
   let discriminatingStems: int[] = pool.map(_ => 0)
   let rareStems: int[] = pool.map(_ => 0)
   let maxIdf: float[] = pool.map(_ => ZERO)
   for (const token of lookupTokens(query)) {
-    const holding = holders.get(token)
+    const holding = index.holders.get(token)
     if (holding == null) {
       continue
     }
     const n = holding.length
     const idf = Math.log(ONE + (total - n + 0.5) / (n + 0.5))
-    for (const at of holding) {
-      const frequency = frequencies[at].get(token) ?? 0
+    for (const posting of holding) {
+      const at = posting.at
+      const frequency = posting.count
       if (idf >= 1.5 || n == 1) {
         discriminatingStems[at] = discriminatingStems[at] + 1
       }
@@ -173,7 +206,7 @@ function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scor
       if (idf > maxIdf[at]) {
         maxIdf[at] = idf
       }
-      bm25[at] = bm25[at] + idf * frequency * (BM25_K1 + ONE) / (frequency + BM25_K1 * (ONE - BM25_B + BM25_B * lengths[at] / average))
+      bm25[at] = bm25[at] + idf * frequency * (BM25_K1 + ONE) / (frequency + BM25_K1 * (ONE - BM25_B + BM25_B * index.lengths[at] / index.average))
       if (n < total || total == 1) {
         discriminating[at] = true
       }
@@ -257,9 +290,11 @@ function semanticRead(query: string, pool: LookupCandidate[], dir: string): Sema
     digests.set(row.key, row.h)
   }
   let byKey: Map<string, string> = new Map()
-  for (const candidate of pool) {
+  const corpus = lexicon(pool)
+  for (let pos = 0; pos < pool.length; pos += 1) {
+    const candidate = pool[pos]
     const key = candidate.seq >= 0 ? `seq:${candidate.seq}` : candidate.id
-    if (digests.get(key) == mnemeIndex.textDigest(candidate.text)) {
+    if (digests.get(key) == corpus.digests[pos]) {
       byKey.set(key, candidate.id)
     }
   }
@@ -364,9 +399,11 @@ function automaticSemanticScores(query: string, pool: LookupCandidate[], dir: st
   for (const row of index.rows) {
     rows.set(row.key, row.h)
   }
-  for (const candidate of pool) {
+  const corpus = lexicon(pool)
+  for (let pos = 0; pos < pool.length; pos += 1) {
+    const candidate = pool[pos]
     const score = scores.get(candidate.id)
-    if (rows.get(candidate.id) == mnemeIndex.textDigest(candidate.text) && score != null) {
+    if (rows.get(candidate.id) == corpus.digests[pos] && score != null) {
       valid.set(candidate.id, score)
     }
   }

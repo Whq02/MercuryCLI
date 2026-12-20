@@ -7,7 +7,7 @@ type FolderFile = { path: string, size: int, mtimeNs: string }
 
 type Remembered = { fingerprint: string, result: BankManifest }
 
-let memo: Map<string, Remembered> = new Map()
+cache(16) let memo: Map<string, Remembered> = new Map()
 
 door function recalled(key: string, fingerprint: string): BankManifest | null {
   const held = memo.get(key)

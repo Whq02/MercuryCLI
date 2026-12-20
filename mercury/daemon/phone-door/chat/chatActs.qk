@@ -43,7 +43,7 @@ door function releaseCall() {
 
 function rpc(profile: int, op: string, raw: Map<string, json.Value>): Reply uses files, shell, screen, network, clock, random, secrets {
   const ticket = reserveCall()
-  if (ticket != 0) clock.wait(ticket, 2147483647)
+  if (ticket != 0) clock.wait(ticket, clock.NO_DEADLINE)
   try {
     const reply = callDaemon(profile, op, raw)
     releaseCall()

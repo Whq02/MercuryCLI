@@ -108,7 +108,7 @@ function call(args: string, mut chatting: chat.Chatting, fromMessageId?: string)
   const now = clock.now()
   const keptRows = result.ledger.keptRecordIds.length
   const landed: foldResult.FoldResult = { ...result, fromMessageId, facts: { ...result.facts, live: { summarized: max(0, result.handedIn - keptRows), kept: keptRows, focus: args.trim() } } }
-  if (!foldResult.folded(chatting.kept, now, landed)) {
+  if (!foldResult.folded(chatting.kept.record, now, landed)) {
     foldStatusAndRestore.ended("", "failed", now, "the record could not be written", null)
     chat.settled(past.history, providerUsage.activeSourceUsage(chatting.selector), now)
     return refused(args, chatting, "Error during compaction: the record could not be written")

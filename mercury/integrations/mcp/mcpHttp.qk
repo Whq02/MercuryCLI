@@ -347,11 +347,11 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
   }
   if (probe.kind == "http" && probe.status >= 500 || probe.kind == "timeout") {
     const why = probe.kind == "timeout" ? `Version negotiation probe timed out after ${timeoutMs + 1000}ms` : `Version negotiation failed: the server answered the probe with HTTP ${probe.status}`
-    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(why, "http", "", config.url, "")))
+    mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpUtils.describeMcpConnectFailure(why, "http", "", config.url, "")))
     return
   }
   if (probe.kind == "http" && probe.status == 0) {
-    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(failureText(probe), "http", "", config.url, "")))
+    mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpUtils.describeMcpConnectFailure(failureText(probe), "http", "", config.url, "")))
     return
   }
   try {
@@ -362,7 +362,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     if (latest != null && latest.type == "needs-auth") {
       return
     }
-    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(e.message, "http", "", config.url, "")))
+    mcpClient.keep(mcpClient.connectFailedConn(name, config, mcpUtils.describeMcpConnectFailure(e.message, "http", "", config.url, "")))
   }
 }
 

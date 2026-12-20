@@ -52,7 +52,7 @@ function progressInterval(limit: int): int {
 }
 
 door function remainingMs(): int {
-  if (started == 0 || limitMs <= 0) return 2147483647
+  if (started == 0 || limitMs <= 0) return clock.NO_DEADLINE
   const now = clock.ticks() / 1000000
   const until = parked > 0 ? touched + progressInterval(limitMs) : now < promiseUntil ? min(promiseUntil, touched + progressInterval(limitMs)) : touched + limitMs
   return max(1, until - now)

@@ -4,7 +4,7 @@ const MAX_SYMBOL_LENGTH = 30
 const LSP_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"]
 const SYMBOL_ORIENTED_OPERATIONS = ["goToDefinition", "findReferences", "hover", "goToImplementation"]
 
-let symbols: Map<string, string> = new Map()
+cache(1024) let symbols: Map<string, string> = new Map()
 
 door function symbolAt(key: string): string | null {
   return symbols.get(key) ?? null

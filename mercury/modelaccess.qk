@@ -22,7 +22,7 @@ function variables(id: string): string[] {
   return name == null ? [] : [name]
 }
 
-type Unsigned = { why: string }
+type Unsigned = { why: string, missing?: bool }
 
 door function credential(id: string, preferred: bool): string uses secrets fails Unsigned {
   try {
@@ -36,7 +36,7 @@ door function credential(id: string, preferred: bool): string uses secrets fails
     }
     const kept = secrets.get(id)
     if (kept == null) {
-      fail Unsigned { why: prompts.signInWith(loginName(id)) }
+      fail Unsigned { why: prompts.signInWith(loginName(id)), missing: true }
     }
     return kept
   } catch (e: secrets.Exposed) {

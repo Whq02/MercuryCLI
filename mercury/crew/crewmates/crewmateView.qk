@@ -15,7 +15,3 @@ function setMainChat(mut state: AppStateStore.AppState, taskId: string) {
 function clearMainChat(mut state: AppStateStore.AppState) {
   state.mainChatTaskId = null
 }
-
-function stopOrDismissCrewmate(mut state: AppStateStore.AppState, taskId: string) {
-  state.crewOrders.push(`cut ${taskId}`)
-}

@@ -8,7 +8,7 @@ type SidecarFile = { schema: int, writeSeq: int, writerEpoch?: int, writerId?: s
 
 type SidecarHead = { schema: int | null, writeSeq: int | null, snapshot: json.Value }
 
-let writeSeqByOwner: Map<string, int> = new Map()
+cache(256) let writeSeqByOwner: Map<string, int> = new Map()
 
 function runSidecarPath(owner: string): string | null uses files, shell {
   const id = ownerKey.parseOwnerKey(owner) catch {

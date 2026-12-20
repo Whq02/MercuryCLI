@@ -1,8 +1,8 @@
 type Heading = { line: int, level: int, heading: string }
 
-type Found = { ok: bool, start: int, end: int, message: string }
+type Found = { ok: bool, start: int, end: int, message: string, modelMessage?: string }
 
-type SectionPlan = { ok: bool, updated: string, start: int, end: int, sectionText: string, endingChange: filesFile.EndingChange, message: string }
+type SectionPlan = { ok: bool, updated: string, start: int, end: int, sectionText: string, endingChange: filesFile.EndingChange, message: string, modelMessage?: string }
 
 type Fence = { char: string, length: int }
 
@@ -145,7 +145,8 @@ function findSection(content: string, heading: string): Found {
   const wanted = sectionHeadingOf(heading)
   const depth = atxLevel(wanted)
   if (depth == 0) {
-    return { ok: false, start: 0, end: 0, message: prompts.sectionNotHeading(json.stringify({ kind: "string", string: heading })) }
+    const words = resultText.format(hunkResultWords.HEADING, [["quoted", json.stringify({ kind: "string", string: heading })]])
+    return { ok: false, start: 0, end: 0, message: words.today, modelMessage: words.text }
   }
   let lines = content.split("\n")
   if (content.endsWith("\n")) {
@@ -168,10 +169,12 @@ function findSection(content: string, heading: string): Found {
   }
   const quoted = json.stringify({ kind: "string", string: wanted })
   if (hits.length == 0) {
-    return { ok: false, start: 0, end: 0, message: prompts.sectionNotFound(quoted) }
+    const words = resultText.format(hunkResultWords.MISSING, [["quoted", quoted]])
+    return { ok: false, start: 0, end: 0, message: words.today, modelMessage: words.text }
   }
   if (hits.length > 1) {
-    return { ok: false, start: 0, end: 0, message: prompts.sectionNotUnique(quoted, hits.length, joined(hits)) }
+    const words = resultText.format(hunkResultWords.DUPLICATE, [["quoted", quoted], ["count", `${hits.length}`], ["lines", joined(hits)]])
+    return { ok: false, start: 0, end: 0, message: words.today, modelMessage: words.text }
   }
   const start = hits[0]
   let end = lines.length
@@ -196,7 +199,7 @@ function planSectionEdit(content: string, heading: string, replace: string | nul
   const found = findSection(content, heading)
   const nothing: filesFile.EndingChange = { start: 0, removed: 0, added: 0 }
   if (!found.ok) {
-    return { ok: false, updated: "", start: 0, end: 0, sectionText: "", endingChange: nothing, message: found.message }
+    return { ok: false, updated: "", start: 0, end: 0, sectionText: "", endingChange: nothing, message: found.message, modelMessage: found.modelMessage }
   }
   const hadTrailingNL = content.endsWith("\n")
   const bom = content.startsWith("\u{feff}") ? "\u{feff}" : ""
@@ -211,7 +214,8 @@ function planSectionEdit(content: string, heading: string, replace: string | nul
     lines = lines.slice(0, change.start).concat(additions, lines.slice(change.start + change.removed))
   } else {
     if (append == "") {
-      return { ok: false, updated: "", start: 0, end: 0, sectionText: "", endingChange: nothing, message: prompts.SECTION_APPEND_EMPTY }
+      const words = hunkResultWords.NO_APPEND
+      return { ok: false, updated: "", start: 0, end: 0, sectionText: "", endingChange: nothing, message: words.today, modelMessage: words.text }
     }
     let last = found.end
     while (last > found.start && lines[last - 1].trim() == "") {

@@ -4,6 +4,21 @@ type Centre = { rows: string[], pane: pane.Pane, band: int }
 
 type Args = { state: AppStateStore.AppState, columns: int, rows: int, cockpit: bool, isCompact: bool, plan: helmGeometry.RailPlan }
 
+type ChatBox = { width: int, height: int, edge: style.Style, joiner: int, input: string[], result: string[] }
+
+let lastBox: ChatBox | null = null
+
+door function chatBox(rows: string[], width: int, height: int, edge: style.Style): string[] {
+  const box = lastBox
+  const joiner = wrap.joinerCells()
+  if (box != null && box.width == width && box.height == height && box.edge == edge && box.joiner == joiner && box.input == rows) {
+    return box.result
+  }
+  const result = compositor.box(rows, width, height, edge, 1)
+  lastBox = { width, height, edge, joiner, input: rows, result }
+  return result
+}
+
 function centre(a: Args, shown: AppStateStore.AppState, width: int, height: int): Centre {
   if (!a.cockpit) {
     const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
@@ -17,7 +32,7 @@ function centre(a: Args, shown: AppStateStore.AppState, width: int, height: int)
   const lead = max(0, min(2, inner - drawn.rows.length))
   const head = drawn.pane.lead
   const padded = [...drawn.rows.slice(0, head), ...repeat("", lead), ...drawn.rows.slice(head)]
-  return { rows: compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead), band: 0 }
+  return { rows: chatBox(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong)), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead), band: 0 }
 }
 
 let previousPaint: compositor.Painted | null = null
@@ -124,7 +139,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     raised = { left: 0, top, width: a.columns, rows: laid.length }
   }
   const row = caret != null ? caret.row : below.row < 0 || card != null ? -1 : height + below.overlay.length + working.length + band.length + below.row
-  const drawn = click.read(rows)
+  const drawn = click.readScreen(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
   const framed = raster(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, depth), depth)
   const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }

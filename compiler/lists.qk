@@ -104,7 +104,13 @@ function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (single) {
     ilist.heap(p)
   }
-  ilist.call(p, single ? "rt_list.add" : "rt_list.extend", 3)
+  const limit = retention.bound(t, list)
+  if (limit > 0) {
+    ilist.number(p, limit)
+    ilist.call(p, single ? "rt_list.kept" : "rt_list.keptAll", 4)
+  } else {
+    ilist.call(p, single ? "rt_list.add" : "rt_list.extend", 3)
+  }
 }
 
 function pushed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, list: int, args: int[], single: bool) {

@@ -10,7 +10,7 @@ type RecordedWindow = { pid: int, folder: string, recordedAtMs: int }
 
 const PRIVATE_FILE = 0o600
 
-let ownShells: int[] = []
+growing with activeProcesses let ownShells: int[] = []
 let ownRecordStaysUntil: cleanupRegistry.Cleanup | null = null
 
 door function keepOwnRecordUntil(settled: cleanupRegistry.Cleanup) {
@@ -51,6 +51,10 @@ function patchOwnRecord(key: string, value: string) uses files, shell {
   try {
     const current = json.parse(files.read(recordPathOf(shell.self())))
     if (current.kind == "map") {
+      const prior = current.map.get(key)
+      if (prior != null && prior.kind == "string" && prior.string == value) {
+        return
+      }
       current.map.set(key, { kind: "string", string: value })
       writeOwnRecord(current.map)
     }

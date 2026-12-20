@@ -1,6 +1,6 @@
-type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found, links?: string[], receipt?: freshcheck.Receipt, origin?: relink.Origin }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found, links?: string[], receipt?: freshcheck.Receipt, origin?: relink.Origin, copyNotes?: string, seat?: string }
 
-type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool }
+type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool, notes: string[] }
 
 type Turn = { front: Front, again: schema.Tree, more: bool }
 
@@ -153,6 +153,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       out.push(arena checked(base, job))
     }
     times.mark(timing, "unit")
+    let notes: string[] = []
     for (const o of out) {
       if (o.whole) {
         let next = t
@@ -162,6 +163,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       for (const piece of o.pieces) {
         pieces.push(piece)
       }
+      for (const note of o.notes) { notes.push(note) }
       b.claims = b.claims || o.claims
     }
     const held = lower.finish(pieces, tree.target.own)
@@ -169,15 +171,16 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     const lowered = lower.close(tree, b, pieces, timing)
     times.mark(timing, "lower")
     if (check) {
-      return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [] })
+      return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [], copyNotes: notes.join("\n") })
     }
     program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
     times.mark(timing, "reach")
-    return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) })
+    return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), copyNotes: notes.join("\n") })
   }
+  let retry: int[] = []
   if (b.error == "") {
-    statements.check(tree, b, timing)
-    if (b.error == "" && tree.shared.size > t.shared.size) {
+    retry = statements.check(tree, b, timing)
+    if (tree.shared.size > t.shared.size) {
       propagate(tree, b)
     }
     times.mark(timing, "check")
@@ -196,6 +199,8 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       }
     }
     needs.close(tree, b)
+    statements.revisit(tree, b, retry, next.floated)
+    times.mark(timing, "infer")
     for (const site of b.inferred.keys()) {
       const added = b.inferred.get(site)
       const held = next.inferred.get(site)
@@ -222,6 +227,10 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (b.error == "" && b.locals.length > 0) {
     statements.finish(tree, b)
   }
+  if (b.error == "" && ask.seat == true) {
+    const rows = arena seatTable.report(tree, b)
+    return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: [], seat: rows })
+  }
   let lowered = program
   if (b.error == "") {
     tree.stamp = jobemit.fingerprint(tree)
@@ -238,12 +247,12 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     if (ask.links == true && b.error == "") {
       return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [], links: probe.links(tree, parsed) })
     }
-    return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [] })
+    return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], copyNotes: copied.notes(tree, b).join("\n") })
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   times.mark(timing, "reach")
   const origin: relink.Origin = { files: tree.files, starts: tree.starts, carried: tree.carried, stamp: tree.stamp }
-  return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), origin: origin })
+  return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), origin: origin, copyNotes: counting ? copied.notes(tree, b).join("\n") : "" })
 }
 
 function doors(t: schema.Tree, b: schema.Table): string[] {
@@ -282,11 +291,11 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
     statements.judge(tree, table, table.functions[i])
   }
   if (tree.error != "" || table.error != "" || table.issued.length > 0 || table.misfit >= 0 || table.floating.size > 0 || table.effectError != "" || table.owed.size > 0 || table.more.length > 0 || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
-    return { pieces: pieces, whole: true, claims: false }
+    return { pieces: pieces, whole: true, claims: false, notes: [] }
   }
   arenas.verify(tree, table)
   for (let i = from; i < to; i += 1) {
     pieces.push(lower.lowered(tree, table, table.functions[i]))
   }
-  return { pieces: pieces, whole: false, claims: table.claims }
+  return { pieces: pieces, whole: false, claims: table.claims, notes: copied.notes(tree, table) }
 }

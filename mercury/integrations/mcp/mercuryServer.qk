@@ -13,7 +13,7 @@ function served(name: string, config: mcpServerRecords.ServerConfig): mcpClient.
   info.set("name", name)
   info.set("title", "Mercury")
   info.set("version", "0")
-  return { name, type: "connected", config, key: mcpServerRecords.cacheKey(name, config), capabilities: { kind: "map", map: capabilities }, serverInfo: { kind: "map", map: info }, instructions: prompts.MERCURY_SERVER_INSTRUCTIONS, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0 }
+  return { name, type: "connected", config, key: mcpServerRecords.cacheKey(name, config), capabilities: { kind: "map", map: capabilities }, serverInfo: { kind: "map", map: info }, instructions: prompts.MERCURY_SERVER_INSTRUCTIONS, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0, connectError: false }
 }
 
 function received(value: json.Value): string {

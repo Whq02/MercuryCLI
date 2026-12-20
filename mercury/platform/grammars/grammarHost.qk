@@ -4,13 +4,15 @@ const RUNTIME = carried("vendor/treesitter/tree-sitter.wasm")
 
 type Language = { name: string, types: string[], fields: string[] }
 
-type Projection = { name: string, kinds: string[], tree: treesitter.Tree }
+const PROJECTION_BUDGET = 8388608
 
-type Worker = { projection: Projection | null, engine: grammarFacility.LoadedEngine, confined: bool, channel: rpcChild.Channel, languages: Map<string, Language> }
+type Projection = { name: string, kinds: string[], tree: treesitter.Tree, weight: int }
+
+type Worker = { projections: Projection[], weight: int, engine: grammarFacility.LoadedEngine, confined: bool, channel: rpcChild.Channel, languages: Map<string, Language> }
 
 let idle: Worker | null = null
-let auditioned: string[] = []
-let quarantined: Map<string, string> = new Map()
+ring(256) let auditioned: string[] = []
+growing with grammarPacks let quarantined: Map<string, string> = new Map()
 
 door function quarantineOf(name: string): string | null {
   return quarantined.get(name) ?? null
@@ -73,7 +75,7 @@ function start(engine: grammarFacility.LoadedEngine, confined: bool): Worker use
     fail grammarFacility.Unavailable { note: prompts.lspSpawnFailed(node, `failed (${e.code})`) }
   }
   channel.ended = false
-  return { engine, confined, channel, languages: new Map(), projection: null }
+  return { engine, confined, channel, languages: new Map(), projections: [], weight: 0 }
 }
 
 function word(data: string, at: int): int {
@@ -108,14 +110,21 @@ function parse(engine: grammarFacility.LoadedEngine, lang: grammarRegistry.Gramm
   const confined = toolExecution.confined()
   let session = checkout(engine, confined) ?? start(engine, confined)
   try {
-    const prior = session.projection
-    if (prior != null && prior.name == lang.name && prior.tree.text == source && prior.kinds.length == candidates.length && candidates.every((kind, i) => kind == prior.kinds[i])) {
-      release(session)
-      return prior.tree
+    for (const prior of session.projections) {
+      if (prior.name == lang.name && prior.tree.text == source && prior.kinds.length == candidates.length && candidates.every((kind, i) => kind == prior.kinds[i])) {
+        release(session)
+        return prior.tree
+      }
     }
     const tree = request(session, lang, source, candidates)
-    if (candidates.length > 0) {
-      session.projection = { name: lang.name, kinds: candidates, tree }
+    const weight = source.length + tree.nodes.length * 192
+    if (weight <= PROJECTION_BUDGET) {
+      while (session.weight + weight > PROJECTION_BUDGET || session.projections.length >= 32) {
+        session.weight -= session.projections[0].weight
+        session.projections = session.projections.slice(1)
+      }
+      session.projections.push({ name: lang.name, kinds: candidates, tree, weight })
+      session.weight += weight
     }
     release(session)
     return tree

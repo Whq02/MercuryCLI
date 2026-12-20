@@ -6,7 +6,7 @@ type OverCapNote = { tokens: int, maxTokens: int, nextOffset: int, nextLimit: in
 
 type TextFile = { filePath: string, content: string, numLines: int, startLine: int, totalLines: int, reminder: string | null, anchor: string, memoryUpdatedAt: int | null, lossless: bool, overCap: OverCapNote | null }
 
-type Shown = { lineAnchors: bool, outlineBody: string | null, resolvedName: string, preRendered: string | null, modelRendered?: string, modelContent?: string, withoutProfileHint: bool }
+type Shown = { readBack?: verificationState.ReadCoverage, lineAnchors: bool, outlineBody: string | null, resolvedName: string, preRendered: string | null, modelRendered?: string, modelContent?: string, withoutProfileHint: bool }
 
 type NotebookOutput = { output_type: string, text: string | null, image: dialog.Picture | null }
 

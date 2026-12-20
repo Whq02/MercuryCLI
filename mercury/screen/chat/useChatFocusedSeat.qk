@@ -141,6 +141,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       saved = savedSeats(daemonConnector.recordPathOf(id))
       shown = -1
     }
+    const previousBoard = boardStamp
     if (version != shown || boardFor != id || beatAt == now || displayedLive(id).inFlight) {
       boardStamp = boardSeam.follow(daemonConnector.recordPathOf(id), boardStamp, boardFor != id)
       boardFor = id
@@ -185,6 +186,8 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       if (CostThresholdDialog.costThresholdDue()) {
         chat.surface(CostThresholdDialog.opened())
       }
+    } else if (boardStamp != "" && boardStamp != previousBoard) {
+      chat.repaint(now)
     }
     seat = seatViewed(id, chat.viewingCrewmate(), seat)
     const asks = daemonConnector.asks(id)

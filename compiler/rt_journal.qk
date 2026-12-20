@@ -92,6 +92,7 @@ function begin(h: int, args: int, program: int, simulate: bool): int {
       }
       rt_heap.free(h, head)
       store(j + KINDS, table(h))
+      if (simulate) rt_simulation.selectPoint(h, j)
       return users(h, past)
     }
     if (simulate) return damaged()
@@ -445,6 +446,10 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
     return strayed(operation)
   }
   rt_heap.free(h, ask)
+  return afterIntent(h, j, operation)
+}
+
+function afterIntent(h: int, j: int, operation: int): int {
   const after = take(h, j)
   if (after != 0 && (load(after) & 7) == ANSWER) {
     return after
@@ -507,7 +512,7 @@ function read(j: int): int {
 function pass(j: int, frame: int): int {
   const state = load(j + SIMULATION)
   if (state != 0 && load(state + rt_simulation.ACTION) == rt_simulation.SWEEP && (load(frame) & 7) == ASK) {
-    store(state + rt_simulation.EVENTS, load(j + CHAIN))
+    store(state + rt_simulation.PREVIOUS, load(j + CHAIN))
   }
   store(j + AT, edge(frame) + 8)
   store(j + CHAIN, load(edge(frame)))

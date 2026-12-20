@@ -336,7 +336,7 @@ function columnCutsOf(owner: string, path: string, generation: string | null): C
   return entry.generation == generation || sameBytes ? entry.cuts : []
 }
 
-function recordDisplayedLines(owner: string, path: string, generation: string, start: int, content: string, maxChars: int) {
+function recordDisplayedLines(owner: string, path: string, generation: string, start: int, content: string, maxChars: int): SeenRange[] {
   const lines = content.split("\n")
   let cuts: ColumnCut[] = []
   for (let i = 0; i < lines.length; i += 1) {
@@ -345,6 +345,7 @@ function recordDisplayedLines(owner: string, path: string, generation: string, s
     }
   }
   recordSeenLines(owner, path, generation, start, lines.length, cuts)
+  return withoutCutLines([{ start, end: start + lines.length - 1 }], cuts)
 }
 
 function heldKey(owner: string, toolUseId: string): string {

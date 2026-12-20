@@ -44,6 +44,11 @@ door function keep(next: Held | null) {
 }
 
 door function kept(): Held | null {
+  const popup = held
+  if (popup == null || popup.session != "") return popup
+  const session = focusedConnector.focusedSessionId()
+  if (session == "") return popup
+  held = { ...popup, session }
   return held
 }
 

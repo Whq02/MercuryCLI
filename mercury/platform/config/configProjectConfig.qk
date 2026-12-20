@@ -86,12 +86,16 @@ function getProjectConfigForWorkspace(workspaceDir: string): Map<string, json.Va
   return readProjectRecord(projectConfigKeyOf(workspaceDir))
 }
 
-function writeProjectSlice(key: string, updater: (record: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {
-  return globalConfig.updateGlobalConfig(config => {
+function projectUpdate(key: string, updater: globalConfig.Updater): globalConfig.Updater {
+  return config => {
     const before = recordOf(config, key)
     const after = updater(before)
     return after == before ? config : withRecordReplaced(config, key, after)
-  })
+  }
+}
+
+function writeProjectSlice(key: string, updater: globalConfig.Updater): string uses files, shell, clock {
+  return globalConfig.updateGlobalConfig(projectUpdate(key, updater))
 }
 
 function saveCurrentProjectConfig(updater: (record: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {

@@ -1,3 +1,5 @@
+const NATIVE_ORDER = carried("mercury/boot/launch.qkorder")
+
 type Launch = {
   given: Map<string, string[]>, confining: bool, account: string | null, message: string | null,
   starting: bool, scheduling: bool, at: int, fixed: bool, opening?: string
@@ -124,7 +126,10 @@ function cfUserTextEncoding(): string uses files, shell {
   return `${uid}:${kept.trim() != "" ? kept.trim() : "0x0:0x0"}`
 }
 
+const CHECKED_RECURSION = true
+
 function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  product.startedAs(shell.program(), files.system() == "windows")
   if (files.system() == "windows" && given.at(0) == sessionJobName.HOLD_SESSION_JOB) {
     holdSessionJob.keepSessionJob(given.at(1))
     return 0
@@ -227,6 +232,9 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   stampEntrypoint(argv)
   startupProfiler.profileCheckpoint("main_before_run")
   const found = commandHelp.term(parsed.operands.at(0) ?? "")
+  const dispatched = found == null ? "" : commandHelp.nameOf(found.term)
+  const surface = dispatched == "run" ? "print" : dispatched == "sdk" ? "sdk" : dispatched == "" ? "interactive" : `verb:${dispatched}`
+  startupProfiler.dispatch(surface, files.system(), paths.basename(filesPath.style(), shell.program()), screen.isTerminal("out"), clock.now())
   if (found?.term != "version" && found?.term != "help [command...]" && !commandLine.helpAsked(parsed.unknown)) {
     const broken = globalConfig.configParseFailure()
     if (broken != null) {
@@ -239,6 +247,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     return 2
   }
   if (found != null) {
+    processState.setSessionExtensions(commandLine.list(parsed.given, "extension"))
     return commanded(found, parsed.unknown, parsed.given)
   }
   if (commandLine.helpAsked(parsed.unknown)) {

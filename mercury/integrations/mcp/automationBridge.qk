@@ -295,9 +295,13 @@ door function exited(key: string, why: string) {
   const found = children.get(key)
   if (found != null) {
     let c: Child = found
-    c.dead = true
-    c.exit = why
-    children.set(key, c)
+    if (c.closing) {
+      children.delete(key)
+    } else {
+      c.dead = true
+      c.exit = why
+      children.set(key, c)
+    }
     for (const [id, held] of live) {
       if (held.key == key) {
         live.delete(id)
@@ -473,6 +477,10 @@ door function markClosing(key: string): int {
   const found = children.get(key)
   if (found == null) {
     return -1
+  }
+  if (found.dead) {
+    children.delete(key)
+    return found.peer
   }
   let c: Child = found
   c.closing = true

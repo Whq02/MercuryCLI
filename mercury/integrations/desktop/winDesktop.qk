@@ -155,28 +155,8 @@ const COINIT_MULTITHREADED = 0
 const CLSCTX_INPROC_SERVER = 1
 const FORMAT_MESSAGE_SYSTEM = 0x1200
 
-let windowsLibraries: Map<string, int> = new Map()
-let windowsSymbols: Map<string, int> = new Map()
-
-door function lib(name: string): int uses shell fails system.Missing {
-  const held = windowsLibraries.get(name)
-  if (held != null) {
-    return held
-  }
-  const opened = system.open(name)
-  windowsLibraries.set(name, opened)
-  return opened
-}
-
 door function fn(library: string, name: string): int uses shell fails system.Missing {
-  const key = `${library}!${name}`
-  const held = windowsSymbols.get(key)
-  if (held != null) {
-    return held
-  }
-  const found = system.find(lib(library), name)
-  windowsSymbols.set(key, found)
-  return found
+  return windowNative.symbol(library, name)
 }
 
 door function wide(text: string): int uses shell {

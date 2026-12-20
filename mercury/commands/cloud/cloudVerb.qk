@@ -222,7 +222,10 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
       if (inside != null) {
         fail CloudRefused { message: ownTerminal(inside) }
       }
-      const confirm = o.confirm
+      let confirm = o.confirm
+      if (confirm == null && screen.isTerminal("in") && screen.isTerminal("error")) {
+        confirm = (words: string) => installerUpgrade.askYesNo(words)
+      }
       if (confirm == null) {
         fail CloudRefused { message: "Turning on cloud runners needs your confirmation. Run mercury cloud mode " + mode + " at your terminal." }
       }

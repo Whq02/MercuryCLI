@@ -1,4 +1,4 @@
-type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, costAtStart: float, unpricedAtStart: int }
+type Flight = { turn: int, turnId: string, message: int, named: string, block: int, open: string, callId: string, steps: int, startedAt: int, apiMs: int, answer: string, stop: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, atStart: ledgerMark.LedgerMark }
 
 let armed = false
 let partial = false
@@ -289,7 +289,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   waitOpen = false
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, apiMs: 0, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, atStart: ledgerMark.ledgerMark() }
   emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
@@ -423,11 +423,13 @@ function loading(model: string, attempt: int, since: int, budget: int, checked: 
   waitingFields(fields, now)
 }
 
-function retrying(fault: dialog.Fault, delayMs: int, attempt: int, total: int, now: int, reconnecting: bool) {
+function retrying(fault: dialog.Fault, delayMs: int, attempt: int, total: int, now: int) {
   const status = fault.status
   let fields: Map<string, json.Value> = { state: jsonvalue.text("retry"), attempt: jsonvalue.number(attempt), of: jsonvalue.number(total), since_ms: jsonvalue.number(now), reason: jsonvalue.text(streamIdleBudget.retryReasonWords(status, fault.message)), delay_ms: jsonvalue.number(delayMs) }
-  if (status != null) fields.set("http_status", jsonvalue.number(status))
-  if (reconnecting) fields.set("reconnecting", { kind: "bool", bool: true })
+  if (status != null) {
+    fields.set("http_status", jsonvalue.number(status))
+    fields.set("detail", jsonvalue.text(apiErrorDetails.retryDetail(fault)))
+  }
   waitingFields(fields, now)
 }
 
@@ -461,6 +463,14 @@ door function nestedCall(parent: string, part: dialog.Part, now: int) {
     emitRow(rows, project.stamp(row, now))
   }
   emitRow(rows, project.stamp(project.toolStartRow(scope, part.id), now))
+}
+
+door function nestedResult(parent: string, result: dialog.Part, now: int) {
+  if (!armed) {
+    return
+  }
+  const scope = crewScope(session, flight, parent)
+  emitRow(rows, project.stamp(messageRows.cellResultRow(scope, result), now))
 }
 
 door function running(parent: string, callId: string, now: int) {
@@ -510,12 +520,8 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     waitOpen = false
   }
   lastOutcome = status
-  let models: Map<string, json.Value> = new Map()
-  models.set(f.model, vocabulary.usageOf(f.usage))
-  const spent = processState.getTotalCostUSD() - f.costAtStart
-  const costKnown = processState.getTotalUnpricedTurns() == f.unpricedAtStart || spent > 0.0
-  const costUsd: float | null = costKnown ? Math.max(0.0, spent) : null
-  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now)
+  const billed = project.modelUsageRows(f.atStart, f.usage.reasoning)
+  const outcome = project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: f.stop == "" ? null : f.stop, answer: f.answer, structured: status == "completed" ? structuredOutputCall.turnResult() : null, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: f.apiMs > 0 ? f.apiMs : -1, costUsd: billed.costUsd, usage: billed.usage, models: billed.models, denials: f.denials, notices: f.notices }), now)
   if (agents > 0 && !holdReleased) {
     held.push(outcome)
   } else {

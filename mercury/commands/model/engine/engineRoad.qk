@@ -52,7 +52,7 @@ door function released(key: string) {
 
 door function switchAsked(model: string) {
   road.switched = null
-  chat.hopDue(`${ORDER}${model}`)
+  chat.orderDue(`${ORDER}${model}`)
 }
 
 door function switchedTo(outcome: setupTypes.SessionSwitch) {

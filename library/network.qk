@@ -23,7 +23,7 @@ const CONNECT = 30000
 
 let held: Map<int, Held> = new Map()
 let cuts: Map<int, linecut.Cut> = new Map()
-let reads: Map<int, int> = new Map()
+growing with responseCursors let reads: Map<int, int> = new Map()
 let born = 0
 let made = 0
 

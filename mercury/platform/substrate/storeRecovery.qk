@@ -10,7 +10,7 @@ const MAX_LEDGER_ROWS = 500
 
 const ASIDE_NAMES_TRIED = 64
 
-let refusedNamed: string[] = []
+ring(256) let refusedNamed: string[] = []
 
 door function firstRefusal(key: string): bool {
   if (refusedNamed.includes(key)) {

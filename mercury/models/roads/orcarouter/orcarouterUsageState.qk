@@ -5,7 +5,7 @@ type BillingSnapshot = { observedAtMs: int, attemptedAtMs: int, usedUSD?: float,
 
 type Billing = { body: json.Value, error: string }
 
-let cache: Map<string, BillingSnapshot> = new Map()
+cache(32) let cache: Map<string, BillingSnapshot> = new Map()
 
 door function snapshotOf(id: string): BillingSnapshot | null {
   return cache.get(id)

@@ -224,6 +224,18 @@ function embedIndexStamp(dir: string): string uses files {
   return `${st.modified}:${st.size}`
 }
 
+function publishIndex(dir: string, file: EmbeddingIndexFile): bool uses files, shell, clock, random {
+  const path = indexPath(dir)
+  if (!mnemeLibrary.publishLibraryFile(path, json.stringify(file))) {
+    return false
+  }
+  const stamp = embedIndexStamp(dir)
+  if (stamp != "") {
+    cache({ path, stamp, file })
+  }
+  return true
+}
+
 function readEmbedIndex(dir: string): EmbeddingIndexFile | null uses files {
   const path = indexPath(dir)
   const stamp = embedIndexStamp(dir)
@@ -360,7 +372,7 @@ function rebuildNow(dir: string, facts: IndexedFact[]): RebuildOutcome uses file
   }
   rows.sort(byKey)
   const file: EmbeddingIndexFile = { version: INDEX_VERSION, model: load.model, dimension: load.dimension, rows }
-  if (!mnemeLibrary.publishLibraryFile(indexPath(dir), json.stringify(file))) {
+  if (!publishIndex(dir, file)) {
     return { built: false, rows: 0, ms: clock.now() - t0, reason: `the index write failed: ${indexPath(dir)} could not be written` }
   }
   return { built: true, rows: rows.length, ms: clock.now() - t0, reason: todo.length > 0 ? `embedded ${todo.length} fact(s), kept ${rows.length - todo.length}` : `kept ${rows.length} fact(s)` }
@@ -398,7 +410,7 @@ function appendFactToEmbedIndex(dir: string, fact: IndexedFact): bool uses files
   rows.push({ key: fact.key, h: textDigest(fact.text), v })
   rows.sort(byKey)
   const file: EmbeddingIndexFile = { version: INDEX_VERSION, model: current.model, dimension: current.dimension, rows }
-  return mnemeLibrary.publishLibraryFile(indexPath(dir), json.stringify(file))
+  return publishIndex(dir, file)
 }
 
 door function appendFactInBackground(dir: string, fact: IndexedFact) uses files, shell, clock, random {

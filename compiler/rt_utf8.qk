@@ -36,7 +36,7 @@ function unit(h: int, text: int, at: int): int {
 
 function point(text: int, at: int): int {
   if (at < 0 || at >= load(text + layout.LENGTH)) {
-    return rt_fail.stop(1)
+    return rt_fail.bounds(at, load(text + layout.LENGTH))
   }
   const found = decode(text, at)
   return found < 0 ? 0xfffd : found >> 3

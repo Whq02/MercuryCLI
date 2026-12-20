@@ -11,7 +11,7 @@ type GatewayProbeClassification = { kind: "verdict" | "indeterminate", verdict: 
 
 type GatewayProbeSend = (body: string, betaHeader: string) => GatewayProbeAnswer uses network, clock, random, secrets
 
-let attempted: string[] = []
+ring(256) let attempted: string[] = []
 
 type ProbeStoreFile = { version: int, hosts: Map<string, GatewayProbeRecord> }
 

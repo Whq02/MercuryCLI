@@ -49,8 +49,8 @@ const GPUS: Map<string, HsGpu> = {
 }
 
 let clients = 0
-let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
-let placements: Map<string, HsPlacement> = new Map()
+cache(16) let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+cache(32) let placements: Map<string, HsPlacement> = new Map()
 
 door function nextClient(): int {
   clients += 1

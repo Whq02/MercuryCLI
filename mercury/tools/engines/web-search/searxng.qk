@@ -1,4 +1,4 @@
-let failed: Map<string, resultText.Pair> = new Map()
+cache(32) let failed: Map<string, resultText.Pair> = new Map()
 let cursor = 0
 
 door function failedWhy(url: string): resultText.Pair | null {

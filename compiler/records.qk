@@ -333,6 +333,12 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (file && !optional) {
     return bindings.resolve(t, b, s, id)
   }
+  if (!optional && name == "NO_DEADLINE" && t.nodes[receiver].tag == tag.NAME && t.nodes[receiver].text == "clock" && scopes.local(t, s, ast.key(t, receiver)) < 0 && bindings.found(b, syntax.named(s.module, "clock")) < 0) {
+    t.nodes[id].tag = tag.INTEGER
+    t.nodes[id].text = String(layout.NO_DEADLINE)
+    t.nodes[id].kids = []
+    return typekey.INT
+  }
   let whole = file ? typekey.id(t, b, t.nodes[receiver].text) : expressions.receiver(t, b, s, receiver, optional)
   const said = nulls.declared(t, receiver)
   if (optional && t.nulls[whole] != whole && t.nulls[said] != said) {

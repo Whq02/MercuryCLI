@@ -51,7 +51,8 @@ function UnifiedRow(item: fileSuggestions.SuggestionItem, columns: int, selected
   const display = truncate.truncatePathMiddle(item.displayText, max(8, columns - 2 - 4 - 3 - (item.description == "" ? 0 : 20)))
   const collapsed = item.description.split("\n").join(" ").trim()
   const description = collapsed == "" ? "" : style.paint(` \u{2013} ${glyphs.truncateToWidth(collapsed, max(0, columns - 2 - glyphs.displayWidth(display) - 3 - 4))}`, quiet)
-  const text = `${glyphs.GLYPH.read} ${display}`
+  const mark = item.id.startsWith("agent-") ? glyphs.GLYPH.spark : glyphs.GLYPH.read
+  const text = `${mark} ${display}`
   if (!selected) {
     return style.paint(text, quiet) + description
   }
@@ -75,7 +76,7 @@ function UnifiedSuggestions(suggestions: fileSuggestions.SuggestionItem[], selec
   let rows: string[] = []
   for (let i = start; i < min(suggestions.length, start + visibleCount); i += 1) {
     const item = suggestions[i]
-    const drawn = item.id.startsWith("file-") ? UnifiedRow(item, columns, i == selected, tokens, theme) : StandardRow(item.displayText, item.description, "", columns, nameColumn, i == selected, tokens, theme)
+    const drawn = item.id.startsWith("file-") || item.id.startsWith("agent-") ? UnifiedRow(item, columns, i == selected, tokens, theme) : StandardRow(item.displayText, item.description, "", columns, nameColumn, i == selected, tokens, theme)
     rows.push(click.zone(" \u{258f}" + drawn, `suggest ${i}`))
   }
   if (hasOverflow) {

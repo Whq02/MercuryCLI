@@ -1,6 +1,5 @@
 const HOOK_OUTPUT_MAX_BYTES = 10485760
 const TRUNCATION_NOTE = "\n[hook output truncated at 10MB]"
-const ENV_FILE_EVENTS = ["session.start", "file.changed"]
 const SH_HEAD = regex.compile("^(\"[^\"]*\\.sh\"|'[^']*\\.sh'|\\S+\\.sh)(?:\\s|$)", "")
 
 type Ending = { status: "ok" | "failed", class: string, exit_code: int, detail: string | null }
@@ -86,8 +85,8 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
   if (!powershell && prefix != null && prefix != "") {
     command = shellPrefix.formatShellPrefixCommand(prefix, windows ? command : shellPrefix.shStartLine(command))
   }
-  if (!powershell && ENV_FILE_EVENTS.includes(run.event)) {
-    flagRegistry.stampFlagOnEnv(env, "MERCURY_ENV_FILE", hookEnvFilePath(run.event, run.index, sessionId))
+  if (!powershell && sessionEnvironment.hookEventWritesEnvFile(run.event)) {
+    flagRegistry.stampFlagOnEnv(env, "MERCURY_ENV_FILE", sessionEnvironment.getHookEnvFilePath(run.event, run.index, sessionId))
   }
   const wanted = run.cwd != "" ? run.cwd : filesCwd.getOriginalCwd()
   const cwd = folders.folder(wanted) ? wanted : filesCwd.getOriginalCwd()
@@ -95,11 +94,6 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
     debugLog.logForDebugging(`hook cwd ${wanted} is gone; running in ${cwd} instead`, "warn")
   }
   return { command, env, cwd, secrets: subprocessEnv.handedOnSecrets(true) }
-}
-
-function hookEnvFilePath(event: string, index: int, sessionId: string): string uses files, shell {
-  const base = settings.home() ?? filesPath.homedir()
-  return `${base}/session-env/${sessionId}/${event.split(".").join("-")}-hook-${index}.sh`
 }
 
 function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files, shell, clock, random fails Unprepared, NotHandedOver, shell.NotStarted {

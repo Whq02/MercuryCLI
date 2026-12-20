@@ -79,7 +79,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     return { behavior: "allow", message: "", updatedInput: given }
   }
   const driver = resolution.driver
-  const front = withCursor ? driver.frontmostWithCursor() : driver.frontmostApplication()
+  const front = withCursor ? driver.sequenceFront(true) : driver.frontmostApplication()
   if (front.state != "ok") {
     return denied(resultText.format(computerResultWords.FRONT_UNKNOWN, [["action", input.action], ["why", front.error.note]]), "the application in front is unknown")
   }

@@ -273,6 +273,13 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   if (f.name == "rt_native.positional" && f.argc == 0 && target.system == "windows") {
     for (const each of [0xb8, 0x01, 0x00, 0x00, 0x00, 0x31, 0xd2, 0xc3]) { a.stage.push(each) }
   }
+  if (!f.name.startsWith("rt_")) {
+    const need = 8 * (f.slots - f.argc + jobs.peak(f) + (a.debug ? 2 : 1))
+    if (!stackUse.frame(a, f.name, need)) { return s }
+    move(a, 0x18d, R11, RSP, 0 - need)
+    move(a, 0x13b, R11, HEAP, layout.STACK_LOW)
+    rel(a, 0x1820f, assembly.named(a, "rt_fault.overflow"))
+  }
   if (a.debug) {
     out(a, 0x155)
     dwarf.step(a, dwarf.CFA, 7, 16)

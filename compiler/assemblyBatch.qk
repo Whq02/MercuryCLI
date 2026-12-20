@@ -69,6 +69,7 @@ function rows(mut a: schema.Code, block: schema.Code, base: int) {
 
 function join(mut a: schema.Code, block: schema.Code) {
   if (a.error == "") { a.error = block.error }
+  for (const name of block.frameBytes.keys()) { a.frameBytes.set(name, block.frameBytes[name]) }
   bytebuf.flush(a)
   const base = a.size
   let ids: int[] = [assembly.IMPORTS]

@@ -23,16 +23,13 @@ function get(ptr: int, index: int): int {
 
 function spot(ptr: int, index: int): int {
   if (index < 0 || index >= load(ptr + layout.LENGTH)) {
-    return rt_fail.stop(1)
+    return rt_fail.bounds(index, load(ptr + layout.LENGTH))
   }
   return load(ptr + layout.DATA) + index * 8
 }
 
 function set(ptr: int, index: int, value: int): int {
-  if (index < 0 || index >= load(ptr + layout.LENGTH)) {
-    return rt_fail.stop(1)
-  }
-  const at = load(ptr + layout.DATA) + index * 8
+  const at = spot(ptr, index)
   const old = load(at)
   store(at, value)
   if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
@@ -54,6 +51,42 @@ function add(ptr: int, value: int, h: int): int {
   }
   store(load(ptr + layout.DATA) + length * 8, value)
   store(ptr + layout.LENGTH, length + 1)
+  return 0
+}
+
+function kept(ptr: int, value: int, h: int, limit: int): int {
+  const length = load(ptr + layout.LENGTH)
+  if (length == limit) {
+    const data = load(ptr + layout.DATA)
+    if (refs(ptr) != 0) { rt_share.lose(h, load(data)) }
+    rt_bytes.copy(data, data + 8, (length - 1) * 8)
+    store(data + (length - 1) * 8, value)
+    return 0
+  }
+  return add(ptr, value, h)
+}
+
+function keptAll(h: int, ptr: int, from: int, limit: int): int {
+  const count = load(from + layout.LENGTH)
+  const take = count > limit ? limit : count
+  const length = load(ptr + layout.LENGTH)
+  const keep = length > limit - take ? limit - take : length
+  if (ptr == from && keep == 0) { return 0 }
+  const src = ptr == from && keep < length ? copy(h, from) : from
+  if (keep < length) {
+    const data = load(ptr + layout.DATA)
+    if (refs(ptr) != 0) {
+      for (let i = 0; i < length - keep; i += 1) { rt_share.lose(h, load(data + i * 8)) }
+    }
+    rt_bytes.copy(data, data + (length - keep) * 8, keep * 8)
+    store(ptr + layout.LENGTH, keep)
+  }
+  const shared = refs(src) != 0
+  for (let i = count - take; i < count; i += 1) {
+    const value = get(src, i)
+    add(ptr, shared ? rt_share.gain(value) : value, h)
+  }
+  if (src != from) { rt_share.lose(h, src) }
   return 0
 }
 
@@ -106,9 +139,7 @@ function codes(h: int, ptr: int, text: int): int {
   const length = load(ptr + layout.LENGTH)
   const count = load(text + layout.LENGTH)
   const at = room(h, ptr, length + count) + length * 8
-  for (let i = 0; i < count; i += 1) {
-    store(at + i * 8, load8(text + layout.TEXT + i))
-  }
+  rt_text.expand(at, text + layout.TEXT, count)
   store(ptr + layout.LENGTH, length + count)
   return 0
 }

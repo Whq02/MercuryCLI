@@ -28,11 +28,11 @@ let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
 let cuts: Map<string, bool> = new Map()
 let talks: Map<string, Kept> = new Map()
-let inked: Map<string, int> = new Map()
+cache(256) let inked: Map<string, int> = new Map()
 let recorded = ""
 let agents: Map<string, Agent> = new Map()
 let ids: Map<string, string> = new Map()
-let outcomes: Map<string, Outcome> = new Map()
+growing with crewEvents let outcomes: Map<string, Outcome> = new Map()
 let queued: Map<string, string> = new Map()
 let pulses: Map<string, systemNotice.Notice[]> = new Map()
 let notes: Note[] = []
@@ -60,7 +60,7 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, clock, s
   if (bare != null && bare.bare == true) {
     const names = bare.kitNames ?? []
     let read = pool.filter(each => names.includes(each.name))
-    read.push({ name: StructuredOutputTool.TOOL.name, description: StructuredOutputTool.TOOL.description, schema: contractOf(name).schema })
+    read.push({ name: StructuredOutputTool.TOOL.name, description: structuredOutputWords.DESCRIPTION.text, schema: structuredOutputContract.modelSchema(contractOf(name)) })
     return read
   }
   const definition = definitionOf(name)
@@ -73,7 +73,7 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, clock, s
     return pool
   }
   let offered = pool.filter(each => !each.name.startsWith("mcp__")).sorted((a, b) => tools.localeOrder(a.name, b.name)).concat(pool.filter(each => each.name.startsWith("mcp__")))
-  offered.push({ name: StructuredOutputTool.TOOL.name, description: StructuredOutputTool.TOOL.description, schema: contractOf(name).schema })
+  offered.push({ name: StructuredOutputTool.TOOL.name, description: structuredOutputWords.DESCRIPTION.text, schema: structuredOutputContract.modelSchema(contractOf(name)) })
   const reviewed = reviewOf(name) == null ? offered : reviewerPolicy.restrictReviewerTools(offered)
   return isScout(name) ? scoutPolicy.restrictScoutTools(reviewed) : reviewed
 }
@@ -243,9 +243,14 @@ door function spent(name: string, input: int, output: int, source: crewBilling.S
   return seat
 }
 
-function spoken(crew: Crew, history: dialog.Turn[]) uses files {
+function postOnly(parts: dialog.Part[]): bool {
+  return parts.length > 0 && parts.every(part => part.kind == "call" && part.name == crewBoard.CREW_BOARD_TOOL_NAME && wirecore.text(wirecore.parse(part.text), "op") == "post")
+}
+
+function spoken(crew: Crew, history: dialog.Turn[], awaitingResult: dialog.Part[] = []) uses files {
   if (crew.name != LEAD && record(crew.name, history)) {
     chat.talked(crew.name, history)
+    if (postOnly(awaitingResult)) return
     const record = attached()
     if (record == "") {
       return
@@ -566,6 +571,16 @@ door function enrol(name: string, model: string, effort: string, selector: strin
   const seat: helmLanesModelTypes.CrewSeat = { name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, costUSD: 0.0, unpriced: 0, phase: null, reason: "", wait: "", next: "", description, cleared: false }
   roster.set(name, seat)
   return seat
+}
+
+door function nestedToolStarted(name: string): helmLanesModelTypes.CrewSeat | null {
+  const seat = roster.get(name)
+  if (seat == null) {
+    return null
+  }
+  const next: helmLanesModelTypes.CrewSeat = { ...seat, tools: seat.tools + 1 }
+  roster.set(name, next)
+  return next
 }
 
 door function worked(name: string, doing: string, counted: bool, now: int, did: renderToolActivity.ToolActivity | null): helmLanesModelTypes.CrewSeat | null {
@@ -1185,15 +1200,15 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
   const agentType = agent == null ? crewmate.MERCURY_CREW_AGENT_TYPE : agent.agentType
   const own = agent?.prompt
   if (own != null) {
-    return { model: selector, systemPrompt: own, history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: "hook_agent", strictTool: { name: StructuredOutputTool.TOOL.name, schema: contractOf(name).schema } }
+    return { model: selector, systemPrompt: own, history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: "hook_agent", strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
   }
   const context = requestContext.getSystemContext(name).filter(pair => agentType != crewmate.MERCURY_SCOUT_AGENT_TYPE || !pair[0].toLowerCase().includes("gitstatus"))
-  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: contractOf(name).schema } }
+  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
 }
 
 type Timeline = { wave: string, chat: boardStore.Chat, lines: Line[] }
 
-let timeline: Timeline | null = null
+growing(timeline.lines) with crewEvents let timeline: Timeline | null = null
 
 function boardLines(): Line[] uses files, shell {
   return projectedLines(boardStore.lineSource())

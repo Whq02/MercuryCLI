@@ -3,7 +3,7 @@ const REFRESH_SKEW_MS = 120000
 type Fresh = { login: slotSignIn.Login | null, source: string, trouble: string, refusal: string }
 
 
-let dead: Map<string, string> = new Map()
+growing with credentials let dead: Map<string, string> = new Map()
 
 door function buried(token: string): string | null {
   return dead.get(credentialIdentity.credentialFingerprint(token))
@@ -24,7 +24,7 @@ function fresh(login: slotSignIn.Login, now: int): bool {
 
 const EXCHANGE_DEADLINE_MS = 15000
 
-let renewing: lockedRefresh.LockedRefresh<slotSignIn.Login> = { unsaved: new Map(), dead: new Map(), ownStamps: new Map() }
+growing(renewing.dead) with credentials let renewing: lockedRefresh.LockedRefresh<slotSignIn.Login> = { unsaved: new Map(), dead: new Map(), ownStamps: new Map() }
 
 function tokensOf(login: slotSignIn.Login): lockedRefresh.RefreshablePair {
   return { accessToken: login.accessToken, refreshToken: login.refreshToken ?? login.accessToken }

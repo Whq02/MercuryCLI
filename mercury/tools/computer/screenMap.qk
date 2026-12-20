@@ -21,7 +21,7 @@ const SPACES = regex.compile("\\s+", "g")
 const AROUND_ROWS = 3
 const TREE_REFS_KEPT = 2000
 
-let treeRefsByOwner: Map<string, TreeRefs> = new Map()
+cache(64) let treeRefsByOwner: Map<string, TreeRefs> = new Map()
 
 function finite(x: float): bool {
   return Number.isFinite(x)

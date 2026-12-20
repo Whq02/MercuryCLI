@@ -29,9 +29,9 @@ const WRITER_LOCK = ".writer.lock"
 let closed = false
 let grantsRequested = false
 let heldNow: desktopDriver.DesktopHeld = { buttons: [], keys: [] }
-let webRequests: Map<string, WebAsk> = new Map()
-let pageWindows: string[] = []
-let pageApplications: string[] = []
+cache(256) let webRequests: Map<string, WebAsk> = new Map()
+ring(256) let pageWindows: string[] = []
+ring(256) let pageApplications: string[] = []
 let spans: Map<string, bool> = new Map()
 
 door function isClosed(): bool {
@@ -457,6 +457,28 @@ function application(raw: nativeHost.HostApp): desktopDriver.DesktopApplication 
     made.webEngine = engine
   }
   return made
+}
+
+function sequenceFront(withCursor: bool): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen, network {
+  if (!nativeHost.onLinux()) {
+    return nativeFrontmostApplication(withCursor)
+  }
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  if (desktopHandoff.check() || desktopTransport.interrupted()) {
+    return { state: "error", error: classifyThrown("aborted") }
+  }
+  try {
+    const raw = withCursor ? nativeHost.frontWithCursor() : nativeHost.backendFrontmost()
+    if (desktopTransport.interrupted()) {
+      return { state: "error", error: classifyThrown("aborted") }
+    }
+    return { state: "ok", value: application(raw) }
+  } catch (e: nativeHost.HostFault) {
+    return { state: "error", error: { kind: "display", note: e.note } }
+  }
 }
 
 function nativeFrontmostApplication(withCursor: bool = false): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen {
@@ -1175,7 +1197,7 @@ function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
     findApplication: nativeFindApplication,
     activateApplication: nativeActivateApplication,
     frontmostApplication: () => nativeFrontmostApplication(),
-    frontmostWithCursor: () => nativeFrontmostApplication(true),
+    sequenceFront,
     ownTerminalApplication: nativeOwnTerminalApplication,
     accessibilityTree: nativeAccessibilityTree,
     cursor: nativeCursor,

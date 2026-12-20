@@ -76,6 +76,10 @@ function evaluateStopAttempt(history: dialog.Turn[], opts: RunStopAdapterOptions
 
 let deliveredRuns: Set<string> = new Set()
 
+door function retireDelivery(runId: string) {
+  deliveredRuns.delete(runId)
+}
+
 door function firstDelivery(runId: string): bool {
   if (deliveredRuns.has(runId)) {
     return false
