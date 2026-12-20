@@ -1,8 +1,7 @@
-const POLL_MS = 1000
 const DEBOUNCE_MS = 300
 
 type Arm = { watched: watchRoot.WatchedRoot, recursive: bool }
-type Detector = { cwd: string, stream: directoryEvents.MacStream | null, arms: Arm[], roots: string[], print: string, probeAt: int, pendingAt: int }
+type Detector = { cwd: string, stream: directoryEvents.MacStream | null, arms: Arm[], roots: string[], print: string, pendingAt: int }
 
 function roots(cwd: string): string[] uses files, shell {
   const all = loadSkillsDir.getUserSkillDirs().concat(projectConfig.skillDirsIn(cwd), loadSkillsDir.getProjectSkillDirs(cwd))
@@ -45,12 +44,12 @@ function macStream(dirs: string[]): directoryEvents.MacStream | null uses files,
   return directoryEvents.openMac(targets)
 }
 
-function open(cwd: string): Detector uses files, shell, clock {
+function open(cwd: string): Detector uses files, shell {
   loadSkillsDir.watchingSkills(cwd, 1)
   const dirs = roots(cwd)
   const stream = macStream(dirs)
   const arms: Arm[] = stream == null ? arm(dirs) : []
-  return { cwd, stream, arms, roots: dirs, print: loadSkillsDir.fingerprint(dirs), probeAt: clock.now() + POLL_MS, pendingAt: 0 }
+  return { cwd, stream, arms, roots: dirs, print: loadSkillsDir.fingerprint(dirs), pendingAt: 0 }
 }
 
 function close(detector: Detector) uses files, shell {
@@ -95,7 +94,7 @@ function changed(mut detector: Detector): bool uses files, shell, clock, random,
       }
     }
   }
-  if (!rearm && now < detector.probeAt && (detector.pendingAt == 0 || now < detector.pendingAt)) {
+  if (!rearm && (detector.pendingAt == 0 || now < detector.pendingAt)) {
     return false
   }
   const dirs = roots(detector.cwd)
@@ -108,7 +107,6 @@ function changed(mut detector: Detector): bool uses files, shell, clock, random,
     detector.arms = detector.stream == null ? arm(dirs) : []
   }
   detector.pendingAt = 0
-  detector.probeAt = now + POLL_MS
   detector.print = print
   if (different) {
     loadSkillsDir.clearSkillCaches()

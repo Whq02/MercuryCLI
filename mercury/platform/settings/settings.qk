@@ -9,6 +9,7 @@ type Stamp = { path: string, seen: string }
 
 let mergedCache: Parsed | null = null
 let mergedStamps: Stamp[] = []
+let watcherTrusted = false
 cache(32) let parsedFiles: Map<string, Parsed> = new Map()
 
 function homePin(): string | null uses shell {
@@ -319,6 +320,14 @@ door function keepMerged(stamps: Stamp[], merged: Parsed) {
   mergedStamps = stamps
 }
 
+door function trustWatcher() {
+  watcherTrusted = true
+}
+
+door function trustedMerged(): Parsed | null {
+  return watcherTrusted ? mergedCache : null
+}
+
 door function resetSettingsCache() {
   mergedCache = null
   mergedStamps = []
@@ -326,6 +335,10 @@ door function resetSettingsCache() {
 }
 
 function getSettingsWithErrors(): Parsed uses files, shell {
+  const trusted = trustedMerged()
+  if (trusted != null) {
+    return trusted
+  }
   const stamps = freshStamps()
   const cached = cachedMerged(stamps)
   if (cached != null) {

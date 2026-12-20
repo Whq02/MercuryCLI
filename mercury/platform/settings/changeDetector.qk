@@ -228,6 +228,12 @@ function initialize() uses files, shell, clock {
     if (source == "flagSettings") {
       continue
     }
+    if (source == "projectSettings" || source == "localSettings") {
+      for (const configDir of projectConfig.projectConfigDirs(processState.getOriginalCwd())) {
+        targets.push({ path: paths.join(filesPath.style(), configDir, source == "projectSettings" ? settings.FILE : settings.LOCAL_FILE), source })
+      }
+      continue
+    }
     const path = settings.getSettingsFilePathForSource(source)
     if (path != null && path != "") {
       targets.push({ path, source })
@@ -252,6 +258,7 @@ function initialize() uses files, shell, clock {
   const mdm = json.stringify({ mdm: mdmSettings.getMdmSettings().settings, hkcu: mdmSettings.getHkcuSettings().settings })
   const id = begin(targets, dir, stamps, mdm, clock.now())
   settings.resetSettingsCache()
+  settings.trustWatcher()
   keepWatch(id)
 }
 
