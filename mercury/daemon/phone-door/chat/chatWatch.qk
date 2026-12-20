@@ -490,7 +490,7 @@ function spoke(chat: string, line: string): Spoke | null uses files, shell, cloc
     if (clock.now() >= until) {
       return null
     }
-    clock.sleep(KNOWN_LOOK_MS)
+    pace.beat(KNOWN_LOOK_MS, "the phone chat watch looks for chats it knows")
   }
   return null
 }

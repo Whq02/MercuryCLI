@@ -27,7 +27,7 @@ function startInstalledDaemon(installed: handover.DeployedRuntimeV1): handshake.
       return verdict
     }
     rounds += 1
-    clock.sleep(250)
+    pace.beat(250, "the restart waits for the new daemon to answer")
   }
 }
 

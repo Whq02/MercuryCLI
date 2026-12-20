@@ -843,7 +843,7 @@ function startAgent(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next us
   const run = agentStarted(args, repo, ask)
   let launch = takeLaunch(run)
   while (launch == null) {
-    clock.sleep(100)
+    pace.beat(100, "the cloud launch the user started has no wake of its own")
     launch = takeLaunch(run)
   }
   const id = launch.runner

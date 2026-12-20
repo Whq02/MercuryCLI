@@ -101,7 +101,7 @@ function working() uses files, shell, network, clock, random, screen, secrets {
   while (chat.alive() && chat.popupOpen("localsetup")) {
     const action = nextAction()
     if (action == null) {
-      clock.sleep(WORK_NAP_MS)
+      pace.beat(WORK_NAP_MS, "the local setup popup takes its next action while it is open")
       continue
     }
     match (action) {

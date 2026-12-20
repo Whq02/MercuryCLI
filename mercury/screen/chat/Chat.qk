@@ -357,7 +357,7 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
   let viewSaved = chat.expandedView()
   while (wait >= 0 && chat.generation() == mine) {
     if (chat.held()) {
-      clock.sleep(NAP)
+      pace.beat(NAP, "the window is held by a hop")
       continue
     }
     const input = screen.keys(max(0, wait - (clock.now() - frameAt)))

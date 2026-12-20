@@ -95,7 +95,7 @@ function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses files, 
       }
       return answer
     }
-    clock.sleep(POLL_MS)
+    pace.beat(POLL_MS, "the seats' asks while the chat lives")
   }
   return { outcome: "deny", feedback: "" }
 }

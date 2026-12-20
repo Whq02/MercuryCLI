@@ -211,7 +211,7 @@ function pendingNotice(notice: systemNotice.Notice, sentAt: int): json.Value {
 
 function answerSessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets {
   while (runnerPorts.state().settling) {
-    clock.sleep(5)
+    pace.beat(5, "the runner's settling ends on its own time")
   }
   mcpClient.awaitLaunch(true)
   const live = runnerPorts.state()

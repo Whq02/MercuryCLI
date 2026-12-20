@@ -58,7 +58,7 @@ function watchSignals(): int uses files, shell, clock, random {
     if (ticket != 0) {
       clock.wait(ticket, SIGNAL_REST_MS)
     } else {
-      clock.sleep(SIGNAL_NAP_MS)
+      pace.beat(SIGNAL_NAP_MS, "a signal comes with no wake of its own")
     }
   }
   return 0

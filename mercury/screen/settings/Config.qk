@@ -394,7 +394,7 @@ function watching(): int uses files, shell, screen, clock, memory, random, netwo
     chat.repaint(clock.now())
   }
   while (isOpen() && chat.alive()) {
-    clock.sleep(WATCH_MS)
+    pace.beat(WATCH_MS, "the config popup follows the settings while it is open")
     if (!chat.popupOpen(VIEW)) {
       settled(abandoned())
       return 0

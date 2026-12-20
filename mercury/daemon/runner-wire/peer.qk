@@ -515,7 +515,7 @@ function requestUnless(p: int, method: string, params: json.Value, aborted: () =
       cancel(p, id, "aborted")
     } else {
       const ticket = awaitSettled(p, id)
-      if (ticket != 0) clock.wait(ticket, ANSWER_NAP_MOST)
+      if (ticket != 0) pace.within(ticket, ANSWER_NAP_MOST, "a runner's answer wakes the ticket; the nap bounds a lost wake")
     }
   }
   return null
@@ -1051,7 +1051,7 @@ function runLane(p: int, scope: sessionVerbs.MethodScope): int uses files, shell
       return 0
     }
     if (next.kind == "drop") {
-      clock.sleep(5)
+      pace.beat(5, "a dropped peer frame settles")
     } else {
       runRequest(p, next.id, next.method, next.params)
     }

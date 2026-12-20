@@ -89,7 +89,7 @@ function finishFirstBirth() uses files, shell, screen, network, clock, random, s
   while (chat.alive() && bornSession.firstBirthPending()) {
     seatWaitTick()
     if (bornSession.firstBirthPending()) {
-      clock.sleep(ChatKeys.TICK)
+      pace.beat(ChatKeys.TICK, "the first session's birth draws frame by frame")
     }
   }
 }

@@ -522,7 +522,7 @@ function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Val
         }
       }
     }
-    clock.sleep(ASK_BEAT_MS)
+    pace.beat(ASK_BEAT_MS, "a permission answer comes from another process")
   }
 }
 
@@ -719,7 +719,7 @@ function holdCloudSeatAsk(short: string, params: json.Value, wireId: int): json.
         }
       }
     }
-    clock.sleep(ASK_BEAT_MS)
+    pace.beat(ASK_BEAT_MS, "a permission answer comes from another process")
   }
 }
 

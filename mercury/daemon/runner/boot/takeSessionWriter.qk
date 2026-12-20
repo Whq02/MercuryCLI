@@ -12,7 +12,7 @@ function take(record: string): string | null uses files, clock, shell, screen {
       if (!waiting) screen.error(`[runner] the session writer for ${record} could not be opened; waiting for file access to return`)
       waiting = true
       if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return `could not open ${record}`
-      clock.sleep(250)
+      pace.beat(250, "another runner holds the session's writer")
     }
   }
   return null

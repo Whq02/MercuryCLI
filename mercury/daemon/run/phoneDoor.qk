@@ -261,7 +261,7 @@ function standbyAnswered() uses files, shell, screen, network, clock, random, se
 
 function standby() uses files, shell, screen, network, clock, random, secrets {
   while (door.isOpen() && !hasEnded()) {
-    clock.sleep(100)
+    pace.beat(100, "the phone door runs while it is open")
   }
   unclaim(null)
 }

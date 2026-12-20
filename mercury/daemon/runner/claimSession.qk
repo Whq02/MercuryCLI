@@ -59,7 +59,7 @@ function recordExists(record: string): bool uses files, shell, screen, clock {
       if (!waiting) screen.error(`[runner] the session record ${record} could not be checked; waiting for file access to return`)
       waiting = true
       if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return false
-      clock.sleep(250)
+      pace.beat(250, "another runner holds the session")
     }
   }
   return false
@@ -180,7 +180,7 @@ function readHistory(record: string): transcriptReader.Past uses files, shell, s
     if (!waiting) screen.error(`[runner] the session record ${record} could not be read; waiting for file access to return`)
     waiting = true
     if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return transcriptReader.empty()
-    clock.sleep(250)
+    pace.beat(250, "another runner holds the session")
   }
   return transcriptReader.empty()
 }

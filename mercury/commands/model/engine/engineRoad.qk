@@ -95,7 +95,7 @@ function switchSession(model: string): setupTypes.SessionSwitch uses files, shel
     if (outcome != null) {
       return outcome
     }
-    clock.sleep(SWITCH_STEP_MS)
+    pace.beat(SWITCH_STEP_MS, "the engine switch the user asked for has no wake of its own")
   }
   return { settled: "unavailable", settledBy: "none", saved: "" }
 }

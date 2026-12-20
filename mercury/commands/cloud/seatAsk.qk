@@ -178,7 +178,7 @@ function askOperatorForCloudSeat(sessionId: string, card: CloudSeatCardPlan, sto
         dropLocal(id)
         return { outcome: "declined", reason: DECLINED }
       }
-      clock.sleep(ASK_POLL_MS)
+      pace.beat(ASK_POLL_MS, "a cloud seat's answer comes from another machine")
     }
   }
   const door = askDoor()

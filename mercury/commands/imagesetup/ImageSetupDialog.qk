@@ -126,7 +126,7 @@ function progressOf(title: string): (event: mediaSetup.MediaProgress) => void us
 function consent(plan: mediaSetup.MediaPullPlan): bool uses clock {
   asked(plan)
   while (answer() == 0 && !stopped()) {
-    clock.sleep(50)
+    pace.beat(50, "the user's answer on the image setup card")
   }
   return answer() > 0
 }

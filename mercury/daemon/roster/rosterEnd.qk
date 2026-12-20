@@ -60,6 +60,6 @@ function killAfterBound(short: string, child: int): int uses shell, clock {
 
 function askedSettled() uses clock {
   while (roster.askedCount() > 0 || roster.stopsStanding() > 0) {
-    clock.sleep(20)
+    pace.beat(20, "asks and stops standing in the roster end on their own time")
   }
 }

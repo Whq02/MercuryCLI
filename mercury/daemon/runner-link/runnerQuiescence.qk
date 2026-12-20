@@ -180,7 +180,7 @@ function waitPending(short: string): RetirementResult uses clock {
     if (!f.pending) {
       return f.result ?? { outcome: "refused", reason: "new demand", fenced: isFenced(f) }
     }
-    clock.sleep(5)
+    pace.beat(5, "a runner goes quiet on its own time")
   }
   return { outcome: "refused", reason: "new demand", fenced: false }
 }

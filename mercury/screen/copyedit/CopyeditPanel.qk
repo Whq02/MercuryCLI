@@ -112,7 +112,7 @@ function running() uses files, shell, network, clock, random, screen, secrets {
       activate(index)
       chat.repaint(clock.now())
     } else {
-      clock.sleep(NAP)
+      pace.beat(NAP, "the copyedit panel follows its job while it is open")
     }
   }
   if (current().busy) {

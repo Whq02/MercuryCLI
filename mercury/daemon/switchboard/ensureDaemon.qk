@@ -373,7 +373,7 @@ function ensureOwnedDaemonInner(allowRetry: bool, limitMs: int, reentered: bool)
 
 function ensureOwnedDaemonWithOutcome(allowRetry: bool): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets, screen {
   while (!beginEnsuring()) {
-    clock.sleep(50)
+    pace.beat(50, "another window is starting the daemon")
     if (!isEnsuring()) {
       return lastEnsured()
     }
