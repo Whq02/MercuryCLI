@@ -21,6 +21,32 @@ function hasPrimaryProjectFile(conventions: instructionContracts.InstructionConv
 }
 
 cache(4) let homes: Map<string, string> = new Map()
+let batching = false
+cache(4096) let present: Map<string, bool> = new Map()
+
+door function openBatch() {
+  batching = true
+  present = new Map()
+}
+
+door function closeBatch() {
+  batching = false
+  present = new Map()
+}
+
+door function presentAt(key: string): int {
+  if (!batching) {
+    return -1
+  }
+  const known = present.get(key)
+  return known == null ? -1 : known ? 1 : 0
+}
+
+door function keepPresent(key: string, held: bool) {
+  if (batching) {
+    present.set(key, held)
+  }
+}
 
 door function resolvedHome(home: string): string | null {
   return homes.get(home)
@@ -48,7 +74,12 @@ function reachOf(own: Own, convention: instructionContracts.InstructionConventio
   }
   const sep = nativeSource.sep()
   const personal = filesystem.pathInWorkingPath(own.home, dir) || own.home.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`)
-  const held = names.some(name => folders.exists(nativeSource.join(dir, [name])))
+  const key = `${dir}\u{0}${names.join("\u{0}")}`
+  const known = presentAt(key)
+  const held = known >= 0 ? known == 1 : names.some(name => folders.exists(nativeSource.join(dir, [name])))
+  if (known < 0) {
+    keepPresent(key, held)
+  }
   if ((personal && dir != own.start) || !held) {
     return "none"
   }
