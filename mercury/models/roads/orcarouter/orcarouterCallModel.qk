@@ -22,6 +22,21 @@ function orcarouterHeaders(_conversationKey: string, sessionKey: string): Map<st
   return headers
 }
 
+function observed(reply: dialog.Reply, headers: Map<string, string>): dialog.Reply {
+  const fallback = (retryAfter.headerValue(headers, "x-orca-fallback-model") ?? "").trim()
+  const served = fallback != "" ? fallback : (retryAfter.headerValue(headers, "x-orca-resolved-model") ?? "").trim()
+  const fault = reply.fault
+  if (fault == null) return served == "" ? reply : { ...reply, wireModel: served }
+  const code = (fault.code ?? "").toLowerCase()
+  if (code == "api-insufficient_user_quota") {
+    return { ...reply, fault: { ...fault, kind: "billing", retryable: false, retryMs: -1 } }
+  }
+  if (fault.status == 403 || code == "api-budget_exceeded" || code == "api-pre_consume_token_quota_failed" || code == "api-access_denied" || code == "api-free_quota_exhausted" || code == "api-model_not_yet_available" || code.startsWith("api-byok_") || code == "api-violation_fee.grok.csam") {
+    return { ...reply, fault: { ...fault, kind: "bad_request", retryable: false, retryMs: -1 } }
+  }
+  return reply
+}
+
 function orcarouterPolicyFaultNote(fault: dialog.Fault): string {
   if (fault.code == "api-budget_exceeded") {
     return " Ask the workspace administrator to raise the member or agent budget."

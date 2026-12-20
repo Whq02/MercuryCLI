@@ -304,7 +304,7 @@ src/models/catalogue/modelAllowlist.ts -> mercury/models/catalogue/modelAllowlis
 src/models/facts/settingResolution.ts -> skipped (the allowlist calls engineModel.parseUserSpecifiedModel itself)
 src/models/catalogue/agyModel.ts -> mercury/models/catalogue/agyModel.qk
 src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk
-src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (the served-model header and its fault codes wait on the lane's fault table) (Replay the original tool call extra_content. https://docs.orcarouter.ai/advanced/tool-calling, 2026-12-19)
+src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (resolved and fallback models from headers; billing, access and budget errors from provider codes) (Replay the original tool call extra_content. https://docs.orcarouter.ai/advanced/tool-calling, 2026-12-19)
 src/models/roads/orcarouter/orcarouterAccounts.ts -> mercury/models/roads/laneList.qk
 src/models/roads/orcarouter/orcarouterAdapter.ts -> mercury/models/roads/laneRoads.qk
 src/models/roads/emptyStreamRetry.ts -> mercury/models/roads/emptyStreamRetry.qk
@@ -340,7 +340,7 @@ src/models/roads/openai/qualificationStore.ts -> mercury/models/roads/openai/qua
 src/models/roads/openai/call-model/faults.ts -> mercury/models/roads/openai/call-model/openaiFaults.qk (named apart from compiler/faults.qk; apiErrorMessage's row fields wait)
 src/models/roads/openai/call-model/faultReissue.ts -> mercury/models/roads/openai/call-model/faultReissue.qk (trimResumedTranscript runs once in withRetry.receive after the turn's own retries, as today's reissues the turn)
 src/models/roads/openai/openaiCallModel.ts -> mercury/models/roads/openai/openaiCallModel.qk (the words a spent fault ends in; the loop itself is engine/requests/withRetry.qk; the rejected request's capture file and its `(request captured: …)` words wait)
-src/models/roads/moonshot/moonshotAccounts.ts -> mercury/models/roads/moonshot/moonshotAccounts.qk (the tokens live in the secrets store; region, expiry and the served-model table in moonshot-auth.json; MOONSHOT key by providerKeyCommand waits)
+src/models/roads/moonshot/moonshotAccounts.ts -> mercury/models/roads/moonshot/moonshotAccounts.qk (the tokens live in the secrets store; region, expiry and the served-model table in moonshot-auth.json; providerKeyCommand resolves a configured key)
 src/models/roads/moonshot/moonshotLogin.ts -> mercury/models/roads/moonshot/moonshotLogin.qk
 src/models/roads/moonshot/moonshotUsageState.ts -> mercury/models/roads/moonshot/moonshotUsageState.qk
 src/models/roads/provider-usage/moonshot.ts -> mercury/models/roads/provider-usage/providerUsageMoonshot.qk (the Kimi sign-in's view; the key's balance view stays in providerUsage.keyUsage)
@@ -348,18 +348,18 @@ src/models/roads/account-slots/moonshot.ts -> mercury/signin.qk (slots) and merc
 src/models/sign-in/flow-cards/KimiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the region leg and the device card; folded)
 src/models/roads/nous/nousOauth.ts -> mercury/models/roads/nous/nousOauth.qk (the tokens live in the secrets store; expiry, scope, the inference base, the account id and a refusal in nous-auth.json; a dead grant drops the refresh token)
 src/models/roads/nous/nousClientContract.ts -> mercury/models/roads/nous/nousClientContract.qk
-src/models/roads/nous/nousAccounts.ts -> mercury/models/roads/nous/nousOauth.qk (wins, nousApiBase, nousSigninIdentity) and nousUsageState.qk (nousPortalBase, nousAccountIdentity); NOUS key by providerKeyCommand waits
+src/models/roads/nous/nousAccounts.ts -> mercury/models/roads/nous/nousOauth.qk (wins, nousApiBase, nousSigninIdentity) and nousUsageState.qk (nousPortalBase, nousAccountIdentity); providerKeyCommand resolves a configured key
 src/models/roads/nous/nousLogin.ts -> mercury/models/roads/nous/nousLogin.qk
 src/models/roads/provider-usage/nous.ts -> mercury/models/roads/provider-usage/providerUsageNous.qk
 src/models/sign-in/flow-cards/NousConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
-src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (the tokens live in the secrets store; expiry, scope, the client id, the identity and the registered client in .huggingface-auth.json; HF token by providerKeyCommand and the expired-sign-in note on a key turn wait)
+src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (the tokens live in the secrets store; expiry, scope, the client id, the identity and the registered client in .huggingface-auth.json; providerKeyCommand resolves a configured token; the expired-sign-in note on a key turn waits)
 src/models/roads/huggingface/huggingfaceLogin.ts -> mercury/models/roads/huggingface/huggingfaceLogin.qk
-src/models/roads/huggingface/huggingfaceUsageState.ts -> mercury/models/roads/huggingface/huggingfaceUsageState.qk (the account facts; the rate headers and the credit wall wait)
-src/models/roads/provider-usage/huggingface.ts -> mercury/models/roads/provider-usage/providerUsageHuggingface.qk (the plan figure; the rate figure waits with the rate headers)
+src/models/roads/huggingface/huggingfaceUsageState.ts -> mercury/models/roads/huggingface/huggingfaceUsageState.qk (account facts, rate headers and the credit wall)
+src/models/roads/provider-usage/huggingface.ts -> mercury/models/roads/provider-usage/providerUsageHuggingface.qk (plan and observed rate figures)
 src/models/roads/account-slots/huggingface.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
 src/models/sign-in/flow-cards/HuggingfaceConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
 
-src/models/roads/meta/metaAccounts.ts -> mercury/models/roads/meta/metaAccounts.qk (the minted key and the account token live in the secrets store; the plan facts in .meta-auth.json; META key by providerKeyCommand waits)
+src/models/roads/meta/metaAccounts.ts -> mercury/models/roads/meta/metaAccounts.qk (the minted key and the account token live in the secrets store; the plan facts in .meta-auth.json; providerKeyCommand resolves a configured key)
 src/models/roads/meta/metaLogin.ts -> mercury/models/roads/meta/metaLogin.qk
 src/models/roads/meta/metaUsageState.ts -> mercury/models/roads/meta/metaUsageState.qk
 src/models/roads/provider-usage/meta.ts -> mercury/models/roads/provider-usage/providerUsageMeta.qk
@@ -388,7 +388,7 @@ src/models/roads/provider-usage/mistral.ts -> mercury/models/roads/provider-usag
 src/models/roads/provider-usage/minimax.ts -> mercury/models/roads/provider-usage/providerUsageMinimax.qk (with the plan read after a turn that today's minimaxCallModel makes)
 src/models/roads/provider-usage/zen.ts -> mercury/models/roads/provider-usage/providerUsageZen.qk
 src/models/roads/cohere/cohereAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/cohere/cohereCallModel.ts -> mercury/models/roads/cohere/cohereCallModel.qk (response_format waits for a request that asks for an output format; the list note rides dialog.Reply.notes)
+src/models/roads/cohere/cohereCallModel.ts -> mercury/models/roads/cohere/cohereCallModel.qk (response_format uses json_object on a request with an output format; the list note rides dialog.Reply.notes)
 src/models/roads/together/togetherAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/together/togetherCallModel.ts -> mercury/models/roads/together/togetherCallModel.qk (the list note rides dialog.Reply.notes)
 src/models/roads/meta/metaAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
@@ -396,7 +396,7 @@ src/models/roads/meta/metaCallModel.ts -> mercury/models/roads/meta/metaCallMode
 src/models/roads/minimax/minimaxAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/minimax/minimaxCallModel.ts -> mercury/models/roads/minimax/minimaxCallModel.qk (the after-turn plan read is providerUsageMinimax.minimaxSeen; the list note rides dialog.Reply.notes)
 src/models/roads/mistral/mistralAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/mistral/mistralCallModel.ts -> mercury/models/roads/mistral/mistralCallModel.qk (response_format waits for a request that asks for an output format; the retirement and list notes ride dialog.Reply.notes)
+src/models/roads/mistral/mistralCallModel.ts -> mercury/models/roads/mistral/mistralCallModel.qk (response_format uses json_object on a request with an output format; the retirement and list notes ride dialog.Reply.notes)
 src/models/roads/zai/zaiUsageState.ts -> mercury/models/roads/zai/zaiUsageState.qk
 src/models/roads/provider-usage/zai.ts -> mercury/models/roads/provider-usage/providerUsageZai.qk (zaiAccountFacts is zaiCatalogue.zaiPlan)
 src/models/roads/zen/zenResponsesTransport.ts -> mercury/models/roads/zen/zenResponsesTransport.qk (the system text: a developer message and the session reminder before the input on an after-input model, else instructions; the body and the replayed items are wires/responses.qk's proxy family)

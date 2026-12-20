@@ -205,6 +205,11 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
     moonshotAccounts.recordMoonshotServedModel(target.model, served, now)
   }
   const headers = fault?.headers ?? reply.headers ?? new Map()
+  if (target.family == "huggingface") return huggingfaceUsageState.observeHub(reply, headers, now)
+  if (target.family == "orcarouter") return orcarouterCallModel.observed(reply, headers)
+  if (target.family == "melious" && fault != null && fault.code == "api-billing_hold_creation_failed") {
+    return { ...reply, fault: { ...fault, kind: "overloaded", retryable: reply.parts.length == 0 } }
+  }
   const seen = lane.seen
   const key = compatRoadAccounts.resolveApiKey(target.family)
   if (seen != null && key != null) {
@@ -271,7 +276,7 @@ type Recovered = { attempted: bool, fresh: bool }
 
 function credentialRefused(target: route.Target, reply: dialog.Reply): bool {
   const fault = reply.fault
-  return fault != null && fault.offMachine == null && reply.parts.length == 0 && (target.family == "devin" || target.family == "moonshot") && compatFaults.compatFaultToTypedError(fault) == "authentication_failed"
+  return fault != null && fault.offMachine == null && reply.parts.length == 0 && (target.family == "devin" || target.family == "moonshot" || compatRoadAccounts.commandKey(target.family) != null) && compatFaults.compatFaultToTypedError(fault) == "authentication_failed"
 }
 
 function recoverCredential(target: route.Target, now: int): Recovered uses files, shell, network, clock, random, screen, secrets {
@@ -378,6 +383,15 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
   if (fault.code == null) {
     return fault
   }
+  if (target.family == "orcarouter" && fault.code == "api-insufficient_user_quota") {
+    const said = fault.said ?? fault.message
+    return { ...fault, kind: "billing", retryable: false, message: `OrcaRouter reports the account out of credit: ${said}` }
+  }
+  if (target.family == "orcarouter" && fault.kind == "bad_request") {
+    const said = fault.said ?? fault.message
+    return { ...fault, message: `OrcaRouter: ${said}${orcarouterCallModel.orcarouterPolicyFaultNote(fault)}` }
+  }
+  if (target.family == "melious" && fault.code == "finish:blocked") return fault
   const wall = walled(target, fault, label, null, null, recovery, clock.now())
   if (wall != null) {
     return wall

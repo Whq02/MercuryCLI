@@ -7,11 +7,18 @@ function huggingfacePlanFigures(facts: huggingfaceUsageState.HuggingfaceAccountF
   return [{ key: "plan", label: pays == null ? "plan" : pays ? "plan \u{b7} payment method on file" : "plan \u{b7} no payment method", value: pro ? "PRO" : "free", observedAtMs: facts.observedAtMs, resetsAtMs: facts.periodEndMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }]
 }
 
-function huggingfaceUsageView(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+function huggingfaceUsageView(): providerUsage.ActiveSourceUsage uses files, shell, clock, secrets {
   const signedIn = huggingfaceAccounts.subscribed()
   const facts = huggingfaceUsageState.huggingfaceObservedAccountFacts()
   const failed = huggingfaceUsageState.huggingfaceAccountFactsFailure()
-  const figures = huggingfacePlanFigures(facts)
+  let figures = huggingfacePlanFigures(facts)
+  const rate = huggingfaceUsageState.hubAllowance(clock.now())
+  const restricted = rate?.creditWall == true
+  const remaining = rate?.remaining
+  const resetsAtMs = rate?.resetsAtMs
+  if (rate != null && remaining != null && resetsAtMs != null) {
+    figures.push({ key: "rate", label: "requests left", value: `${remaining}`, observedAtMs: rate.observedAtMs, resetsAtMs, source: "endpoint", freshForMs: resetsAtMs - rate.observedAtMs })
+  }
   const note = failed != null && (facts == null || failed.atMs > facts.observedAtMs) ? huggingfaceUsageState.huggingfaceAccountFactsFailureWords(failed) : null
   const username = huggingfaceAccounts.huggingfaceOauthIdentity()?.username
   const pro = facts?.isPro
@@ -23,7 +30,8 @@ function huggingfaceUsageView(): providerUsage.ActiveSourceUsage uses files, she
     shape: "api-spend",
     windows: [],
     pools: [],
-    credits: { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" },
+    limited: remaining == 0 && resetsAtMs != null ? { resetsAtMs, windowName: "requests" } : null,
+    credits: restricted ? { state: "unreported", reason: "Hugging Face reports the account out of credit", compact: "out of credit" } : { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" },
     spend: providerUsage.noSpend(),
     figures: figures.length > 0 ? figures : null,
     tier: !signedIn ? providerUsageNous.API_BILLING_TIER : pro == null ? "Hugging Face sign-in" : pro ? "Hugging Face PRO" : "Hugging Face free",

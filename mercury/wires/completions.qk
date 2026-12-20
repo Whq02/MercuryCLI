@@ -222,6 +222,9 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
   } else if (r.tools.length > 0 && extra != null && family != "bedrock") {
     out.push(',"tool_choice":"auto"')
   }
+  if ((r.outputFormat ?? "") != "" && (family == "mistral" || family == "cohere" || family == "meta")) {
+    out.push(',"response_format":{"type":"json_object"}')
+  }
   if (extra != null) {
     const inner = extra.slice(1, extra.length - 1)
     out.push(inner == "" ? ',"stream":true}' : `,${inner},"stream":true}`)
@@ -422,7 +425,8 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     }
     tallyFor(state, out, wirecore.at(choice, "usage"), family)
     const problem = wirecore.at(choice, "error")
-    const reason = wirecore.text(choice, "finish_reason")
+    const reason = finishReason(family, choice)
+    if (family == "melious" && reason == "blocked") return blockedMelious(state, out)
     if (problem != null) {
       reported = problem
       kind = sort(problem)
@@ -775,6 +779,20 @@ function later(seen: int, was: int): int {
   return seen < 0 ? was : seen
 }
 
+function finishReason(family: string, choice: json.Value): string {
+  const reason = wirecore.text(choice, "finish_reason")
+  return family == "melious" && reason == "blueprint_override" ? "stop" : reason
+}
+
+function blockedMelious(mut state: Stream, mut out: dialog.Event[]): dialog.Event[] {
+  const words = "Melious AI ended this response: blocked"
+  const fault: dialog.Fault = { kind: "provider-termination", code: "finish:blocked", message: words, said: words, retryMs: -1, retryable: false, inStream: true }
+  state.fault = fault
+  state.done = true
+  out.push({ ...wirecore.event("error", -1, "", "", ""), fault: fault })
+  return out
+}
+
 function ending(reason: string): string {
   switch (reason) {
     case "error":
@@ -965,7 +983,8 @@ function finite(mut state: Stream, text: string, family: string): dialog.Event[]
     return failed(state, out, sort(problem), problem)
   }
   const message = wirecore.at(choice, "message")
-  const reason = wirecore.text(choice, "finish_reason")
+  const reason = finishReason(family, choice)
+  if (family == "melious" && reason == "blocked") return blockedMelious(state, out)
   const usage = wirecore.at(reply, "usage")
   const words = wirecore.at(message, "content")
   const calls = wirecore.at(message, "tool_calls")

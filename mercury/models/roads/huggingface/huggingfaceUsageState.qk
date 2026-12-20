@@ -106,3 +106,53 @@ function refreshHuggingfaceAccountFacts(force: bool): bool uses files, shell, ne
   fetchHuggingfaceAccountFacts(key.key, identity)
   return true
 }
+
+type HubAllowance = { observedAtMs: int, resetsAtMs?: int, remaining?: int, creditWall?: bool }
+
+let allowance: HubAllowance | null = null
+let allowanceIdentity = ""
+
+function ratePart(value: string, field: string): int | null {
+  const prefix = field + "="
+  for (const part of value.split(";")) {
+    const text = part.trim()
+    if (text.startsWith(prefix)) {
+      const n = parseInt(text.slice(prefix.length))
+      if (n != null && n >= 0) return n
+    }
+  }
+  return null
+}
+
+door function hubAllowance(now: int): HubAllowance | null uses secrets {
+  const seen = allowance
+  if (seen == null || allowanceIdentity != activeCredentialIdentity()) return null
+  if (seen.creditWall == true || (seen.resetsAtMs ?? 0) > now) return seen
+  return null
+}
+
+door function observeHub(reply: dialog.Reply, headers: Map<string, string>, now: int): dialog.Reply uses secrets {
+  const identity = activeCredentialIdentity()
+  const fault = reply.fault
+  const rates = retryAfter.headerValue(headers, "ratelimit") ?? ""
+  const remaining = ratePart(rates, "r")
+  const seconds = ratePart(rates, "t")
+  const retry = retryAfter.retryAfterHeaderMs(retryAfter.headerValue(headers, "retry-after"), now)
+  const reset = retryAfter.rateLimitResetDelayMs(retryAfter.headerValue(headers, "x-ratelimit-reset"), now)
+  const wait = retry ?? (seconds == null ? reset : seconds * 1000)
+  if (identity != "none") {
+    if (identity != allowanceIdentity) {
+      allowance = null
+      allowanceIdentity = identity
+    }
+    if (fault != null && fault.status == 402) {
+      allowance = { observedAtMs: now, creditWall: true }
+    } else if (wait != null && (remaining != null || fault?.status == 429 || reset != null)) {
+      allowance = { observedAtMs: now, resetsAtMs: now + wait, remaining: remaining ?? (fault?.status == 429 ? 0 : null) }
+    } else if (fault == null) {
+      allowance = null
+    }
+  }
+  if (fault == null || fault.status != 429 || wait == null || fault.retryable != true) return reply
+  return { ...reply, fault: { ...fault, retryMs: wait, statedReset: true } }
+}

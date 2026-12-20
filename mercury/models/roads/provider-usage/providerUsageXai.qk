@@ -81,14 +81,14 @@ function grokSubscriptionUsage(): providerUsage.ActiveSourceUsage uses files, sh
 function teamFigures(used: xaiUsageState.XaiObservedUsage): providerUsage.UsageFigureView[] {
   const observedAtMs = used.observedAtMs
   const freshForMs = usageFreshness.usageStaleAfterMs()
-  const partial = used.partial ? " (partial)" : ""
+  const partial = used.partial ? ", partial" : ""
   const month = used.cycle.month < 10 ? `0${used.cycle.month}` : `${used.cycle.month}`
   let figures: providerUsage.UsageFigureView[] = [
-    { key: "cycle-usage", label: `usage ${used.cycle.year}-${month}`, value: `USD ${spendSpelling.fixed(used.usageUsd, 2)}${partial}`, observedAtMs, source: "endpoint", freshForMs }
+    { key: "cycle-usage", label: `team usage (${used.cycle.year}-${month}${partial})`, value: `USD ${spendSpelling.fixed(used.usageUsd, 2)}`, observedAtMs, source: "endpoint", freshForMs }
   ]
   const invoice = used.postpaidInvoiceUsd
   if (invoice != null) {
-    figures.push({ key: "postpaid-invoice", label: "postpaid invoice preview", value: `USD ${spendSpelling.fixed(invoice, 2)}`, observedAtMs, source: "endpoint", freshForMs })
+    figures.push({ key: "postpaid-invoice", label: "postpaid invoice preview (with VAT)", value: `USD ${spendSpelling.fixed(invoice, 2)}`, observedAtMs, source: "endpoint", freshForMs })
   }
   const limit = used.postpaidLimitUsd
   if (limit != null) {
@@ -116,6 +116,7 @@ door function xaiApiUsage(): providerUsage.ActiveSourceUsage uses shell, secrets
   return {
     ...base,
     credits: { state: "reported", display: `USD ${balance} prepaid`, compact: `${balance} prepaid`, source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs: usageFreshness.usageStaleAfterMs() },
-    figures: teamFigures(usage)
+    figures: teamFigures(usage),
+    readerNote: usage.partial ? "usage query returned only part of the results \u{2014} this is not a spending-limit signal" : null
   }
 }
