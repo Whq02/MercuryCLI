@@ -23,8 +23,8 @@ function plain(id: string): string {
   return name.replaceAll(".", "-")
 }
 
-function same(asked: string, served: string): bool {
-  return plain(asked) == plain(served)
+function same(family: string, asked: string, served: string): bool {
+  return plain(typedModelIds.currentId(family, asked)) == plain(typedModelIds.currentId(family, served))
 }
 
 function departure(target: route.Target, reply: dialog.Reply): Departure | null {
@@ -35,7 +35,7 @@ function departure(target: route.Target, reply: dialog.Reply): Departure | null 
   }
   const fallback = reply.fallback
   const served = fallback != null && fallback.to != "" ? fallback.to : reply.served ?? reply.wireModel ?? ""
-  if (served == "" || OWN_NAMES.includes(target.family) || ALIAS_ROADS.includes(target.family) || plain(target.model) == ROUTER || same(target.model, served)) {
+  if (served == "" || OWN_NAMES.includes(target.family) || ALIAS_ROADS.includes(target.family) || plain(target.model) == ROUTER || same(target.family, target.model, served)) {
     return null
   }
   return { asked: target.model, served, blocked: false, words: fallback == null || fallback.category == "" ? "" : `refusal: ${fallback.category}` }
