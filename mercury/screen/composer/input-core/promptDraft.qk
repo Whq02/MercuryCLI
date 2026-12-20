@@ -226,3 +226,56 @@ function saveDraft(sessionId: string, d: PromptDraft) uses files {
 function deleteDraft(sessionId: string) uses files {
   writePage(sessionId, { text: "", cursorOffset: 0, mode: "prompt", pastedContents: new Map(), missingPastes: [], savedAt: 0 })
 }
+
+function orphaned(key: string): bool uses files, shell {
+  const transcript = transcriptsPaths.getTranscriptPathForSession(key)
+  if (transcript == null) {
+    return false
+  }
+  try {
+    files.lstat(transcript)
+  } catch (e: files.NotFound) {
+    return true
+  }
+  const size = files.stat(transcript).size catch {
+    return false
+  }
+  return bootCardFacts.readHuskCheck(transcript, size).headerOnly == true
+}
+
+function migrateOrphanedDraft(sessionId: string) uses files, shell {
+  const [folder, root] = place()
+  if (sessionId == "" || folder == "") {
+    return
+  }
+  const path = draftFilePath(folder, root, files.system() == "windows")
+  const current = readFile(path)
+  if (current == null) {
+    return
+  }
+  const mine = current.get(sessionId)
+  if (mine != null && sanitizeDraft(mine) != null) {
+    return
+  }
+  let orphans: string[] = []
+  for (const [key, value] of current) {
+    if (!key.startsWith("_") && key != sessionId && sanitizeDraft(value) != null && orphaned(key)) {
+      orphans.push(key)
+    }
+  }
+  if (orphans.length != 1) {
+    return
+  }
+  const page = current.get(orphans[0])
+  if (page == null) {
+    return
+  }
+  let next = current
+  next.set(sessionId, page)
+  next.delete(orphans[0])
+  try {
+    files.write(path, json.stringify({ kind: "map", map: next }))
+  } catch {
+    return
+  }
+}

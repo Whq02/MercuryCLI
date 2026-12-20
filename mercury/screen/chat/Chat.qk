@@ -824,6 +824,9 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
   showHistory(state, landing ? transcriptReader.empty() : transcriptReader.past(record), selector)
   const initial = landing ? earlyInput.openingDraft() : earlyInput.consumeEarlyInput()
+  if (landing) {
+    promptDraft.migrateOrphanedDraft(promptDraft.owner())
+  }
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), initial)
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
