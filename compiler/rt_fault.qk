@@ -59,7 +59,7 @@ function signalled(h: block, pc: int, signal: int, sp: int, address: int): int {
   return struck(h, line, described(line, number, address, pc), pc, sp)
 }
 
-function described(line: int, number: int, address: int, pc: int): int {
+function described(line: int, number: number, address: int, pc: int): int {
   const access = number == 7 || number == 10 || number == 11 || number == 0xc0000005 || number == 0xc0000006
   let size = worded(line, 0, !access ? literal("the processor stopped the program") : address >= 0 && address < 4096 ? literal("a field or an item of nothing was read") : literal("memory the program does not hold was read"))
   size = worded(line, size, number > 255 ? literal(" (exception ") : literal(" (signal "))
@@ -90,13 +90,13 @@ function written(h: block, line: block, size: number, pc: int, sp: int, joint: t
   return rt_os.leave(70)
 }
 
-function worded(line: int, size: number, text: text): int {
+function worded(line: block, size: number, text: text): int {
   const length = load(text + layout.LENGTH)
   rt_bytes.copy(line + size, text + layout.TEXT, length)
   return size + length
 }
 
-function counted(line: int, size: number, value: int): int {
+function counted(line: block, size: number, value: int): int {
   let digits = 1
   let rest = value / 10
   while (rest != 0) {

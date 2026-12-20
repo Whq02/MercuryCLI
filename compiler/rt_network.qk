@@ -133,7 +133,7 @@ function choose(h: block, fd: handle, pair: block, port: number, end: int, limit
   }
 }
 
-function takeDial(h: block, host: text, port: int): int {
+function takeDial(h: block, host: text, port: number): int {
   const slot = pending(h)
   if (slot == 0) return 0
   if (load(slot + 16) != port || rt_text.compare(load(slot + 8), host) != 0) {
@@ -201,7 +201,7 @@ function openLimit(host: text, port: int, limit: number): int {
   return limit < LONGEST ? limit : LONGEST
 }
 
-function open(h: block, host: text, port: int, limit: number): int {
+function open(h: block, host: text, port: number, limit: number): int {
   const ms = openLimit(host, port, limit)
   const fd = ms < 0 ? ms : connect(h, host, port, ms)
   return fd < 0 ? fd : rt_handles.open(h, fd)

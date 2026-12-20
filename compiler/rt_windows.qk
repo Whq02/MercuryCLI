@@ -271,7 +271,7 @@ function raw(fd: int, saved: block): int {
   return failed
 }
 
-function typed(scratch: block, ptr: int, size: number): int {
+function typed(scratch: block, ptr: block, size: number): int {
   const most = size / 3 < SCRATCH / 2 ? size / 3 - 1 : SCRATCH / 2 - 1
   const units = most < 1 ? 1 : most
   const cell = scratch + SCRATCH + 8
@@ -599,7 +599,7 @@ function reapLookup(h: block) {
   }
 }
 
-function lookup(h: block, host: text, end: int, six: int, bag: int): int {
+function lookup(h: block, host: text, end: int, six: block, bag: block): int {
   if (load(h + layout.PENDING_LOOKUP) != 0) {
     return -10035
   }
@@ -755,7 +755,7 @@ function netPort(h: block, s: int): int {
   return named == 0 && (family == 2 || family == 23) ? load8(cell + 10) << 8 | load8(cell + 11) : 0
 }
 
-function netAccept(h: block, s: int, limit: number): int {
+function netAccept(h: block, s: handle, limit: number): int {
   const pipe = named(s)
   if (pipe != 0) {
     return namedAccept(h, pipe, limit)
@@ -827,7 +827,7 @@ function linked(s: int, target: block, six: slot): int {
   return started == -10035 ? 0 : started
 }
 
-function ready(h: block, s: int, wait: number, connecting: number): int {
+function ready(h: block, s: handle, wait: number, connecting: number): int {
   const sets = stackBytes(48)
   store(sets, 1)
   store(sets + 8, s)
@@ -1172,7 +1172,7 @@ function launched(h: block, given: int, vars: int, line: int, result: int): int 
   return rt_args.cleared(h, line, result)
 }
 
-function spelled(h: block, command: int, parts: number): int {
+function spelled(h: block, command: block, parts: number): int {
   let room = 1
   let at = command
   for (let i = 0; i < parts; i += 1) {
@@ -1228,7 +1228,7 @@ function spelled(h: block, command: int, parts: number): int {
   return rt_heap.freed(h, bytes, wide)
 }
 
-function order(h: block, command: int, units: number): int {
+function order(h: block, command: block, units: number): int {
   const head = literal("\"set \"QUICKSILVER_COMMAND=\" & ")
   const given = rt_heap.alloc(h, 2 * units + 2 * load(head + layout.LENGTH) + 16)
   const at = rt_args.piece(given, 0, head)
@@ -1237,7 +1237,7 @@ function order(h: block, command: int, units: number): int {
   return given
 }
 
-function outer(h: block, system: int, size: number): int {
+function outer(h: block, system: text, size: number): int {
   const line = rt_heap.alloc(h, 4 * size + 256)
   const chcp = rt_args.copied(line, rt_args.piece(line, 0, literal("cmd.exe /d /v:on /s /c \"\"")), system, 2 * size)
   const inner = rt_args.copied(line, rt_args.piece(line, chcp, literal("\\chcp.com\" 65001 >nul 2>nul & \"")), system, 2 * size)
@@ -2168,7 +2168,7 @@ const WAIT_MULTIPLE = 164
 const NEW_EVENT = 165
 const SOCKET_EVENT = 167
 
-function waitEntry(fd: int, pipe: bool): int {
+function waitEntry(fd: handle, pipe: bool): int {
   const state = pipe ? 0 : named(fd)
   if (state != 0 && load(state + NAMED_KIND) != 0) {
     return load(state + NAMED_EVENT) | EVENT
@@ -2589,7 +2589,7 @@ function namedReach(h: block, path: text, limit: number): int {
   return NAMED | state
 }
 
-function namedRead(h: block, state: block, ptr: int, size: number, limit: number): int {
+function namedRead(h: block, state: block, ptr: block, size: number, limit: number): int {
   if (load(state + NAMED_KIND) == 0) {
     return -9
   }
@@ -2622,7 +2622,7 @@ function namedRead(h: block, state: block, ptr: int, size: number, limit: number
   return -9
 }
 
-function namedWrite(state: block, ptr: int, size: number, limit: number): int {
+function namedWrite(state: block, ptr: block, size: number, limit: number): int {
   if (load(state + NAMED_KIND) == 0) {
     return -9
   }
@@ -2898,7 +2898,7 @@ function signalled(h: block): int {
 
 const DELETE_ATTRIBUTES = 181
 
-function detachedStreams(h: block, cell: block, log: int): int {
+function detachedStreams(h: block, cell: block, log: block): int {
   const input = openRead(h, literal("NUL") + layout.TEXT)
   if (input < 0) {
     return input
@@ -2939,7 +2939,7 @@ function closeDetachedStreams(h: block, cell: block) {
   close(load(cell + 88))
 }
 
-function detach(h: block, command: block, env: map, parts: int, folder: block, log: block): int {
+function detach(h: block, command: block, env: map, parts: number, folder: block, log: block): int {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return failure()
@@ -3026,7 +3026,7 @@ function died(process: int): int {
   return 0
 }
 
-function netPeer(h: block, s: int, out: block): int {
+function netPeer(h: block, s: handle, out: block): int {
   const pipe = named(s)
   if (pipe != 0) {
     namedPeer(pipe, out)

@@ -121,7 +121,7 @@ function answer(area: block, length: number, size: number, six: slot, bag: block
   return follow(area, size, length, pair(reply + 6), six, bag)
 }
 
-function follow(area: block, size: number, start: number, count: number, six: slot, bag: int): int {
+function follow(area: block, size: number, start: number, count: number, six: slot, bag: block): int {
   const reply = area + REPLY
   const target = area + TARGET
   const owner = area + OWNER

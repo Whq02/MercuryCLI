@@ -145,7 +145,7 @@ function show(h: block, prompt: text): int {
   return saved
 }
 
-function connecting(h: block, prompt: text, host: text, port: int, limit: number): int {
+function connecting(h: block, prompt: text, host: text, port: number, limit: number): int {
   let saved = rt_journal.hidden(h)
   if (saved == 0) {
     if (asking(h) == 0) {
