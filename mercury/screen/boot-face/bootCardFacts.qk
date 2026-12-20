@@ -385,7 +385,7 @@ function parkedSessionsOf(projectDir: string, excludeSessionId: string, cap: int
   const skip = excludeSessionId == "" ? "" : `${excludeSessionId}.jsonl`
   const since = withinMs >= 0 ? nowMs - withinMs : 0 - 9007199254740991
   const listed = files.list(home) catch {
-    return []
+    files.NotFound => return []
   }
   let candidates: Candidate[] = []
   for (const entry of listed) {

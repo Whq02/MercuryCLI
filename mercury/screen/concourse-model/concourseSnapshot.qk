@@ -305,7 +305,12 @@ function olderChatsRow(projectDir: string, projectLabel: string, older: int): co
 function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: string[], nowMs: int, excludeSessionId: string, mut notices: string[]): contracts.ConcourseRowV1[] uses files, shell, clock {
   let rows: contracts.ConcourseRowV1[] = []
   const projectLabel = olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(projectDir))
-  const listed = bootCardFacts.parkedSessionsOf(projectDir, excludeSessionId, bootCardFacts.PARKED_CAP + liveSessionIds.length + cleared.length + PARKED_SCAN_SLACK, bootCardFacts.PARKED_WEEK_MS, nowMs)
+  const listed = bootCardFacts.parkedSessionsOf(projectDir, excludeSessionId, bootCardFacts.PARKED_CAP + liveSessionIds.length + cleared.length + PARKED_SCAN_SLACK, bootCardFacts.PARKED_WEEK_MS, nowMs) catch {
+    files.Denied => {
+      notices.push(`Parked sessions could not be read \u{2014} refresh or check transcript folder permissions (EACCES: permission denied, scandir '${sessionStoragePortable.getProjectDir(projectDir) ?? projectDir}').`)
+      return rows
+    }
+  }
   for (const s of listed) {
     if (rows.length >= bootCardFacts.PARKED_CAP) {
       break
