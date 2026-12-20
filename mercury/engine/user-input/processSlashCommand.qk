@@ -188,7 +188,15 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     const sentence = surfaceRoute.concourseOffSentence()
     return failed(command.name, args, `The /${command.name} command opens a Session Manager surface \u{2014} ${sentence != "" ? sentence : "the Session Manager is off in this boot"}.`, chatting)
   }
-  if (!chat.screened() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" && commands.isCommandEnabled(command) && !commands.answersHeadless(command, args)) {
+  const headless = !chat.screened() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" && !commands.answersHeadless(command, args)
+  if (!commands.isCommandEnabled(command)) {
+    const off = commands.offWords(command)
+    if (off != null || !headless) {
+      chatting.status = 1
+      return failed(command.name, args, off ?? `The /${commands.getCommandName(command)} command exists but is not enabled in this session.`, chatting)
+    }
+  }
+  if (headless) {
     refuseUnavailable(command)
     return "done"
   }

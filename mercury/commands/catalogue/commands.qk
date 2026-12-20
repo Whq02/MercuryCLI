@@ -28,6 +28,20 @@ function isCommandEnabled(command: Command): bool uses files, shell {
   return true
 }
 
+function offWords(command: Command): string | null uses files, shell {
+  if (command.name != "computerpilot") {
+    return null
+  }
+  if (companionData.computerCompanionId() == null) {
+    return "Computer Pilot is offered on macOS and Windows only."
+  }
+  const screen = companionScreen.companionScreen()
+  switch (screen.state) {
+    case "ok": return "Computer Pilot is offered on macOS and Windows only."
+    case "refused": return screen.why
+  }
+}
+
 function commandSeat(command: Command): CommandSeat {
   if (command.type == "local-jsx") {
     return "screen"
