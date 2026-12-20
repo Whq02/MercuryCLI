@@ -66,11 +66,11 @@ function probeBuiltinPyright(cwd: string): PyrightProbe uses files, shell {
   return { available: false, source: "", entry: "", version: "", reason: prompts.LSP_NO_PYRIGHT }
 }
 
-function pyrightWorkspaceConfiguration(section: string): json.Value uses files, shell {
+function pyrightWorkspaceConfiguration(section: string): json.Value uses files, shell, clock {
   if (section == "python") {
-    const selection = dapAdapters.python(filesCwd.getCwd(""))
+    const selection = pythonProject.selectPythonInterpreter(filesCwd.getCwd(""))
     let answer: Map<string, json.Value> = new Map()
-    if (selection.ok) {
+    if (selection.state == "ok") {
       answer.set("pythonPath", selection.command)
     }
     return answer
