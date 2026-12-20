@@ -73,9 +73,11 @@ function applyHeld() uses files, shell, screen, network, clock, random, secrets 
   const held = runnerPorts.takeHeld()
   if (held.heldModel != "") {
     applySeatModel(held.heldModel, held.heldWords == "" ? null : held.heldWords, held.heldReplaced == "" ? null : held.heldReplaced)
+    runnerRows.sessionApplied({ kind: "map", map: new Map([["request_id", jsonvalue.number(held.heldModelRequest)], ["verb", jsonvalue.text("set_model")], ["model", jsonvalue.text(held.heldModel)]]) })
   }
   if (held.heldEffort != "") {
     applySeatEffort(held.heldEffort)
+    runnerRows.sessionApplied({ kind: "map", map: new Map([["request_id", jsonvalue.number(held.heldEffortRequest)], ["verb", jsonvalue.text("set_effort")], ["effort", jsonvalue.text(held.heldEffort)]]) })
   }
 }
 

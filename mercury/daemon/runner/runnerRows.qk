@@ -22,6 +22,7 @@ let foldStampedAt = 0
 let hookRowsArmed = false
 let factsMovedSince = false
 let lastLimits = ""
+let applied: json.Value[] = []
 cache(100) let updates: Map<string, Update> = new Map()
 
 const TOOL_UPDATE_BEAT_MS = 250
@@ -80,7 +81,7 @@ function emitRow(mut queue: json.Value[], row: json.Value) {
 }
 
 door function hasRows(): bool {
-  return rows.length != 0 || factsMovedSince
+  return rows.length != 0 || factsMovedSince || applied.length != 0
 }
 
 door function factsMoved() {
@@ -88,6 +89,17 @@ door function factsMoved() {
     factsMovedSince = true
     structuredIO.wakeWriter()
   }
+}
+
+door function sessionApplied(params: json.Value) {
+  applied.push(params)
+  structuredIO.wakeWriter()
+}
+
+door function takeApplied(): json.Value[] {
+  const out = applied
+  applied = []
+  return out
 }
 
 door function takeFactsMoved(): bool {

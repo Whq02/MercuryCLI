@@ -64,7 +64,7 @@ function modelFacts(s: State, awaitingRunner: bool, recordModel: string | null, 
   const setting: string | null = retained ?? facts?.model?.setting ?? recordModel
   const effort: string | null = retainedEffort ?? facts?.effort ?? recordEffort
   const queued = facts?.pendingModel
-  const pending = queued == effective || queued == setting ? null : queued
+  const pending = queued == effective ? null : queued
   let out: connectorTypes.ModelFactsV1 = { effective, effectiveSource: source, main: effective, setting, sessionPin: setting, effort, pendingSwitch: pending != null ? { setting: pending } : null }
   if (!awaitingRunner && facts != null) {
     out.effortSent = facts.effortSent

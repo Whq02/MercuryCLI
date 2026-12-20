@@ -95,7 +95,7 @@ function scheduleRoster(params: json.Value): json.Value uses clock {
   return { kind: "map", map: new Map() }
 }
 
-function setModel(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+function setModel(params: json.Value, requestId: int): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const wanted = wirecore.text(params, "model")
   const requested = wanted == "" || wanted == "default" ? engineModel.getEngineModel() : wanted
   const opened = callModelRouter.resolve(requested, "") catch (e: callModelRouter.Refused) {
@@ -105,7 +105,7 @@ function setModel(params: json.Value): json.Value uses files, shell, screen, net
   const words = wirecore.text(params, "words").trim()
   const replacedDefault = wirecore.text(params, "replaced_default").trim()
   if (runnerPorts.state().inFlight) {
-    runnerPorts.holdModel(opened.selector, words, replacedDefault)
+    runnerPorts.holdModel(opened.selector, words, replacedDefault, requestId)
     commandQueue.holdQueuedWordsForTurnEnd(true)
     return { kind: "map", map: { model: jsonvalue.text(opened.selector), at: jsonvalue.text(seatVerbAt(true)) } }
   }
@@ -113,14 +113,14 @@ function setModel(params: json.Value): json.Value uses files, shell, screen, net
   return { kind: "map", map: { model: jsonvalue.text(opened.selector), at: jsonvalue.text(seatVerbAt(false)) } }
 }
 
-function setEffort(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+function setEffort(params: json.Value, requestId: int): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const requested = wirecore.text(params, "effort")
   if (effortLadder.requestedLevel(requested) == null) {
     const refusal = wireErrors.refused(`effort refused ('${requested}' is not on the shared ladder)`, "effort", new Map())
     fail refusal
   }
   if (runnerPorts.state().inFlight) {
-    runnerPorts.holdEffort(requested)
+    runnerPorts.holdEffort(requested, requestId)
     commandQueue.holdQueuedWordsForTurnEnd(true)
     return { kind: "map", map: { effort: jsonvalue.text(requested), at: jsonvalue.text(seatVerbAt(true)) } }
   }
@@ -294,8 +294,8 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/facts": return sessionFacts()
     case "session/record": return sessionRecord(asked.params)
     case "schedule/roster": return scheduleRoster(asked.params)
-    case "session/set_model": return setModel(asked.params)
-    case "session/set_effort": return setEffort(asked.params)
+    case "session/set_model": return setModel(asked.params, asked.id)
+    case "session/set_effort": return setEffort(asked.params, asked.id)
     case "session/set_mode": return setMode(asked.params)
     case "session/set_kit": return mcpArms.setSessionKit(asked.params)
     case "mcp/action": return wirecore.parse(json.stringify(mcpArms.mcpAction(wirecore.text(asked.params, "name"), wirecore.text(asked.params, "action"))))
