@@ -256,6 +256,18 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
             return "unresolved runtime shape in " + p.name
           }
           bytebuf.put32(bytes, mark, bytes.length - mark - 4)
+          for (const other of targets.all()) {
+            if (other.name != target.name && (!system || other.system == target.system)) {
+              t.target = other
+              let again = [lower.lowered(t, b, root)]
+              let rival: int[] = []
+              const fits = holds.lower(again, false) == "" && body(rival, words, arms, order, again[0]) && same(bytes, mark + 4, rival)
+              t.target = target
+              if (!fits) {
+                return `${p.name} lowers differently for ${other.name} than for ${target.name}: the runtime is lowered once for every target that shares it, so lower a target-neutral op and resolve it in shelf.unfold`
+              }
+            }
+          }
         }
       }
       put(bytes, 0)
@@ -265,6 +277,18 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   put(bytes, 0)
   put(bytes, 0)
   return ""
+}
+
+function same(bytes: int[], from: int, rival: int[]): bool {
+  if (bytes.length - from != rival.length) {
+    return false
+  }
+  for (let i = 0; i < rival.length; i += 1) {
+    if (bytes[from + i] != rival[i]) {
+      return false
+    }
+  }
+  return true
 }
 
 function create(mut t: schema.Tree, raw: string): string uses files, clock fails NotFound | Denied {
