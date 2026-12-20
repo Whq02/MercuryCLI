@@ -1,10 +1,12 @@
-type Engine = { m: wasm.Machine, hosts: string[], takes: int[], gives: int[], ctors: int, main: int, room: int }
+type Engine = { m: wasm.Machine, hosts: string[], ctors: int, main: int, room: int }
 
 type Setting = { lang: string, zone: localtime.Zone }
 
-type Job = { m: wasm.Machine, hosts: string[], takes: int[], gives: int[], main: int, room: int, setting: Setting, words: string[], stage: int, open: int[], wanted: int, vectors: int, count: int, got: int, code: int }
+type Io = { read: (most: int) => string uses files, clock, write: (channel: int, bytes: string) => bool uses files, clock }
 
-type Step = { kind: "read" | "write" | "end", most: int, channel: int, bytes: string, code: int }
+type Job = { m: wasm.Machine, hosts: string[], room: int, setting: Setting, words: string[], open: int[], io: Io, stack: int, ended: bool, code: int }
+
+type Outcome = { code: int, memory: int }
 
 type Stamp = { year: int, month: int, day: int, hour: int, minute: int, second: int, weekday: int }
 
@@ -15,6 +17,7 @@ type Wanted = { year: int, month: int, day: int, hour: int, min: int, sec: int, 
 const BINARY = carried("vendor/json-query/dist/build/jq.wasm")
 const FIRST_PAGES = 256
 const MOST_PAGES = 32768
+const STACK_BYTES = 4194304
 const DAY = 86400000
 const FAR = 8640000000000000
 const DIRECTORY = 1
@@ -37,15 +40,13 @@ const ZONE_MARK = regex.compile("^((?:\\-|\\+)\\d\\d):?(\\d\\d)?", "")
 
 function load(): Engine fails wasm.BadModule | wasm.Trap {
   const mod = wasm.parse(BINARY)
-  let e: Engine = { m: wasm.machine(FIRST_PAGES, MOST_PAGES, 400000), hosts: [], takes: [], gives: [], ctors: -1, main: -1, room: -1 }
+  let e: Engine = { m: wasm.machine(FIRST_PAGES, MOST_PAGES, 0), hosts: [], ctors: -1, main: -1, room: -1 }
   let binds: int[] = []
   for (const each of mod.imports) {
     if (each.kind != 0) {
       fail wasm.BadModule { at: 0, reason: `an import this engine does not give: ${each.name}` }
     }
     e.hosts.push(each.name)
-    e.takes.push(mod.params[each.sig])
-    e.gives.push(mod.results[each.sig])
     binds.push(wasm.host(e.m, e.hosts.length - 1, mod.params[each.sig], mod.results[each.sig], mod.keys[each.sig]))
   }
   const made = wasm.link(e.m, mod, binds)
@@ -58,8 +59,8 @@ function load(): Engine fails wasm.BadModule | wasm.Trap {
   return e
 }
 
-function start(e: Engine, expression: string, flags: string[], setting: Setting): Job fails wasm.Trap {
-  let job: Job = { m: e.m, hosts: e.hosts, takes: e.takes, gives: e.gives, main: e.main, room: e.room, setting, words: ["./this.program"], stage: 0, open: [0, 1, 2], wanted: 0, vectors: 0, count: 0, got: 0, code: 0 }
+function run(e: Engine, expression: string, flags: string[], setting: Setting, io: Io): Outcome uses files, clock fails wasm.Trap {
+  let job: Job = { m: e.m, hosts: e.hosts, room: e.room, setting, words: ["./this.program"], open: [0, 1, 2], io, stack: STACK_BYTES, ended: false, code: 0 }
   if (!flags.includes("-M")) {
     job.words.push("-M")
   }
@@ -69,111 +70,75 @@ function start(e: Engine, expression: string, flags: string[], setting: Setting)
   job.words.push("--")
   job.words.push(expression)
   job.words.push("/dev/stdin")
-  wasm.enter(job.m, e.ctors, [])
-  return job
-}
-
-function memoryBytes(job: Job): int {
-  return job.m.pages * 65536
-}
-
-function next(mut job: Job, given: string): Step uses clock fails wasm.Trap {
-  if (job.stage == 2) {
-    filled(job, given)
-    job.stage = 1
-  }
-  while (job.stage < 3) {
-    const status = wasm.run(job.m)
-    if (status == 0) {
-      if (job.stage == 0) {
-        begin(job)
-      } else {
-        job.code = wasm.taken(job.m) & 0xff
-        job.stage = 3
-      }
-    } else {
-      const id = status - 1
-      const name = job.hosts[id]
-      if (name == "h") {
-        job.vectors = arg(job, id, 1)
-        job.count = arg(job, id, 2)
-        job.got = arg(job, id, 3)
-        job.wanted = id
-        let most = 0
-        for (let i = 0; i < job.count; i += 1) {
-          const size = word(job, job.vectors + 8 * i + 4)
-          most += size > 65536 ? 65536 : size
-        }
-        job.stage = 2
-        return { kind: "read", most, channel: 0, bytes: "", code: 0 }
-      }
-      if (name == "d") {
-        const channel = arg(job, id, 0)
-        const vectors = arg(job, id, 1)
-        const count = arg(job, id, 2)
-        let parts: string[] = []
-        let total = 0
-        for (let i = 0; i < count; i += 1) {
-          const size = word(job, vectors + 8 * i + 4)
-          parts.push(wasm.text(job.m, word(job, vectors + 8 * i), size))
-          total += size
-        }
-        wasm.write(job.m, arg(job, id, 3), 4, total)
-        wasm.answer(job.m, job.takes[id], [0])
-        return { kind: "write", most: 0, channel, bytes: parts.join(""), code: 0 }
-      }
-      if (name == "b" || name == "p") {
-        job.code = arg(job, id, 0) & 0xff
-        job.stage = 3
-      } else {
-        served(job, id, name)
-      }
+  try {
+    jqWasm.call(job, e.ctors, [])
+    const list = held(job, (job.words.length + 1) * 4)
+    for (let i = 0; i < job.words.length; i += 1) {
+      const at = held(job, job.words[i].length + 1)
+      wasm.put(job.m, at, job.words[i])
+      wasm.write(job.m, at + job.words[i].length, 1, 0)
+      wasm.write(job.m, list + 4 * i, 4, at)
+    }
+    wasm.write(job.m, list + 4 * job.words.length, 4, 0)
+    job.code = jqWasm.call(job, e.main, [job.words.length, list]) & 0xff
+  } catch (t: wasm.Trap) {
+    if (!job.ended) {
+      fail t
     }
   }
-  return { kind: "end", most: 0, channel: 0, bytes: "", code: job.code }
+  return { code: job.code, memory: job.m.pages * 65536 }
 }
 
-function begin(mut job: Job) fails wasm.Trap {
-  const list = held(job, (job.words.length + 1) * 4)
-  for (let i = 0; i < job.words.length; i += 1) {
-    const at = held(job, job.words[i].length + 1)
-    wasm.put(job.m, at, job.words[i])
-    wasm.write(job.m, at + job.words[i].length, 1, 0)
-    wasm.write(job.m, list + 4 * i, 4, at)
-  }
-  wasm.write(job.m, list + 4 * job.words.length, 4, 0)
-  wasm.enter(job.m, job.main, [job.words.length, list])
-  job.stage = 1
+function held(mut job: Job, size: int): int uses files, clock fails wasm.Trap {
+  return jqWasm.call(job, job.room, [size])
 }
 
-function held(mut job: Job, size: int): int fails wasm.Trap {
-  wasm.enter(job.m, job.room, [size])
-  if (wasm.run(job.m) != 0) {
-    fail wasm.Trap { reason: "the query engine asked for something while making room" }
-  }
-  return wasm.taken(job.m)
-}
-
-function filled(mut job: Job, given: string) {
-  let at = 0
-  let going = true
-  for (let i = 0; going && i < job.count; i += 1) {
-    const start = word(job, job.vectors + 8 * i)
-    const asked = word(job, job.vectors + 8 * i + 4)
-    const size = asked > 65536 ? 65536 : asked
-    if (size > 0) {
-      const length = given.length - at < size ? given.length - at : size
-      wasm.put(job.m, start, given.slice(at, at + length))
-      at += length
-      going = length == size
+function native(mut job: Job, id: int, args: int[]): int uses files, clock fails wasm.Trap {
+  const name = job.hosts[id]
+  if (name == "h") {
+    let most = 0
+    for (let i = 0; i < args[2]; i += 1) {
+      const size = word(job, args[1] + 8 * i + 4)
+      most += size > 65536 ? 65536 : size
     }
+    const given = job.io.read(most)
+    let at = 0
+    let going = true
+    for (let i = 0; going && i < args[2]; i += 1) {
+      const start = word(job, args[1] + 8 * i)
+      const asked = word(job, args[1] + 8 * i + 4)
+      const size = asked > 65536 ? 65536 : asked
+      if (size > 0) {
+        const length = given.length - at < size ? given.length - at : size
+        wasm.put(job.m, start, given.slice(at, at + length))
+        at += length
+        going = length == size
+      }
+    }
+    wasm.write(job.m, args[3], 4, at)
+    return 0
   }
-  wasm.write(job.m, job.got, 4, at)
-  wasm.answer(job.m, job.takes[job.wanted], [0])
-}
-
-function arg(job: Job, id: int, index: int): int {
-  return wasm.given(job.m, job.takes[id] - index)
+  if (name == "d") {
+    let parts: string[] = []
+    let total = 0
+    for (let i = 0; i < args[2]; i += 1) {
+      const size = word(job, args[1] + 8 * i + 4)
+      parts.push(wasm.text(job.m, word(job, args[1] + 8 * i), size))
+      total += size
+    }
+    if (job.io.write(args[0], parts.join(""))) {
+      job.ended = true
+      fail wasm.Trap { reason: "the query engine was stopped" }
+    }
+    wasm.write(job.m, args[3], 4, total)
+    return 0
+  }
+  if (name == "b" || name == "p") {
+    job.code = args[0] & 0xff
+    job.ended = true
+    fail wasm.Trap { reason: "the query engine exited" }
+  }
+  return served(job, name, args)
 }
 
 function word(job: Job, at: int): int {
@@ -184,70 +149,69 @@ function signed(value: int): int {
   return value << 32 >> 32
 }
 
-function served(mut job: Job, id: int, name: string) uses clock fails wasm.Trap {
+function served(mut job: Job, name: string, args: int[]): int uses files, clock fails wasm.Trap {
   let result = 0
   switch (name) {
     case "a", "E":
       fail wasm.Trap { reason: "the query engine stopped itself" }
     case "j":
-      environment(job, arg(job, id, 0), arg(job, id, 1))
+      environment(job, args[0], args[1])
     case "l": {
       let size = 0
       for (const each of strings(job)) {
         size += each.length + 1
       }
-      wasm.write(job.m, arg(job, id, 0), 4, strings(job).length)
-      wasm.write(job.m, arg(job, id, 1), 4, size)
+      wasm.write(job.m, args[0], 4, strings(job).length)
+      wasm.write(job.m, args[1], 4, size)
     }
     case "y":
-      result = facts(job, arg(job, id, 0), arg(job, id, 1))
+      result = facts(job, args[0], args[1])
     case "z":
-      wasm.fill(job.m, arg(job, id, 0), 0, arg(job, id, 1))
+      wasm.fill(job.m, args[0], 0, args[1])
     case "n":
-      result = arg(job, id, 1) == 0 ? -28 : arg(job, id, 1) < 2 ? -68 : 2
+      result = args[1] == 0 ? -28 : args[1] < 2 ? -68 : 2
       if (result == 2) {
-        wasm.write(job.m, arg(job, id, 0), 2, 47)
+        wasm.write(job.m, args[0], 2, 47)
       }
     case "m":
-      result = link(job, signed(arg(job, id, 0)), wasm.line(job.m, arg(job, id, 1)), arg(job, id, 2), signed(arg(job, id, 3)))
+      result = link(job, signed(args[0]), wasm.line(job.m, args[1]), args[2], signed(args[3]))
     case "C", "A":
-      result = stat(job, wasm.line(job.m, arg(job, id, 0)), arg(job, id, 1))
+      result = stat(job, wasm.line(job.m, args[0]), args[1])
     case "B":
-      result = stat(job, wasm.line(job.m, arg(job, id, 1)), arg(job, id, 2))
+      result = stat(job, wasm.line(job.m, args[1]), args[2])
     case "D":
-      result = job.open.includes(arg(job, id, 0)) ? stat(job, arg(job, id, 0) == 1 ? "/dev/stdout" : arg(job, id, 0) == 2 ? "/dev/stderr" : "/dev/stdin", arg(job, id, 1)) : -8
+      result = job.open.includes(args[0]) ? stat(job, args[0] == 1 ? "/dev/stdout" : args[0] == 2 ? "/dev/stderr" : "/dev/stdin", args[1]) : -8
     case "f":
-      result = opened(job, wasm.line(job.m, arg(job, id, 1)))
+      result = opened(job, wasm.line(job.m, args[1]))
     case "c": {
-      const fd = arg(job, id, 0)
+      const fd = args[0]
       result = job.open.includes(fd) ? 0 : 8
       job.open = job.open.filter(each => each != fd)
     }
     case "x":
-      result = job.open.includes(arg(job, id, 0)) ? 70 : 8
+      result = job.open.includes(args[0]) ? 70 : 8
     case "i":
-      result = job.open.includes(arg(job, id, 0)) ? (arg(job, id, 1) >= 21505 && arg(job, id, 1) <= 21524 ? -59 : -28) : -8
+      result = job.open.includes(args[0]) ? (args[1] >= 21505 && args[1] <= 21524 ? -59 : -28) : -8
     case "e":
-      result = control(job, arg(job, id, 0), arg(job, id, 1))
+      result = control(job, args[0], args[1])
     case "k":
-      result = resized(job, arg(job, id, 0)) ? 1 : 0
+      result = resized(job, args[0]) ? 1 : 0
     case "g":
       result = float.bits(0.0 + clock.now())
     case "r":
-      universal(job, arg(job, id, 0), arg(job, id, 1))
+      universal(job, args[0], args[1])
     case "s":
-      local(job, arg(job, id, 0), arg(job, id, 1))
+      local(job, args[0], args[1])
     case "t":
-      result = mktime(job, arg(job, id, 0))
+      result = mktime(job, args[0])
     case "u":
-      result = timegm(job, arg(job, id, 0))
+      result = timegm(job, args[0])
     case "v":
-      zones(job, arg(job, id, 0), arg(job, id, 1), arg(job, id, 2), arg(job, id, 3), clock.now())
+      zones(job, args[0], args[1], args[2], args[3], clock.now())
     case "w":
-      result = strptime(job, arg(job, id, 0), arg(job, id, 1), arg(job, id, 2))
+      result = strptime(job, args[0], args[1], args[2])
   }
-  const wide = name == "t" || name == "u" || name == "g"
-  wasm.answer(job.m, job.takes[id], job.gives[id] > 0 ? [wide ? result : result & 0xffffffff] : [])
+  return name == "t" || name == "u" || name == "g" ? result : result & 0xffffffff
 }
 
 function strings(job: Job): string[] {

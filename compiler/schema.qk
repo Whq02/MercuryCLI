@@ -173,6 +173,8 @@ type Piece = {
   labels: int,
   breakTo: int,
   continueTo: int,
+  aims: Map<string, int>,
+  held: int,
   handler: int,
   exits: Exit[],
   given: int[],

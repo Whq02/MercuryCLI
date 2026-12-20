@@ -116,13 +116,121 @@ function leave(t: schema.Tree, mut p: schema.Piece) {
 
 function block(t: schema.Tree, b: schema.Table, mut p: schema.Piece, kids: int[]) {
   const plan = carries(t, p, kids)
+  let named: string[] = []
+  let until = -1
   for (let i = 0; i < kids.length; i += 1) {
-    if (plan.length == 0 || plan[i] == 0) {
-      walk(t, b, p, kids[i])
-    } else {
+    if (i > until && declared(t, kids[i])) {
+      until = after(t, kids, i)
+      named = aimed(t, p, kids, i, until)
+    }
+    if (plan.length != 0 && plan[i] != 0) {
       fuse(t, b, p, kids[i], plan[i])
+    } else if (i + 1 < kids.length && t.nodes[kids[i + 1]].tag == tag.BREAK_STMT && raised(t, p, kids[i]) >= 0) {
+      ilist.jump(p, raised(t, p, kids[i]))
+      i += 1
+    } else if (!spared(t, p, kids[i])) {
+      walk(t, b, p, kids[i])
+    }
+    if (i == until) {
+      for (const name of named) {
+        p.aims.delete(name)
+      }
+      named = []
     }
   }
+}
+
+function declared(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.LET_DECL && flag(t, id) != ""
+}
+
+function after(t: schema.Tree, kids: int[], first: int): int {
+  let k = first
+  while (k < kids.length && declared(t, kids[k])) {
+    k += 1
+  }
+  return k
+}
+
+function aimed(t: schema.Tree, mut p: schema.Piece, kids: int[], first: int, loop: int): string[] {
+  let named: string[] = []
+  if (loop >= kids.length || !looped(t, kids[loop])) {
+    return named
+  }
+  for (let j = first; j < loop; j += 1) {
+    if (p.aims.has(flag(t, kids[j]))) {
+      return named
+    }
+  }
+  const done = ilist.label(p)
+  const again = ilist.label(p)
+  named.push(`end ${kids[loop]}`)
+  named.push(`again ${kids[loop]}`)
+  p.aims.set(`end ${kids[loop]}`, done)
+  p.aims.set(`again ${kids[loop]}`, again)
+  for (let j = first; j < loop; j += 1) {
+    const name = flag(t, kids[j])
+    named.push(name)
+    p.aims.set(name, name.startsWith("break ") ? done : again)
+  }
+  return named
+}
+
+function looped(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.WHILE_STMT) {
+    return direct(t, node.kids[1])
+  }
+  return node.tag == tag.FOR_STMT && direct(t, node.kids[3])
+}
+
+function flag(t: schema.Tree, id: int): string {
+  const node = t.nodes[id]
+  const text = node.tag == tag.NAME || node.tag == tag.LET_DECL ? node.text : ""
+  return text.startsWith("break ") || text.startsWith("continue ") ? text : ""
+}
+
+function direct(t: schema.Tree, id: int): bool {
+  if (id < 0) {
+    return true
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.FN || kind == tag.ARROW) {
+    return true
+  }
+  if (kind == tag.FOR_OF || kind == tag.TRY_STMT || kind == tag.MATCH) {
+    return false
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (!direct(t, kid)) {
+      return false
+    }
+  }
+  return true
+}
+
+function raised(t: schema.Tree, p: schema.Piece, id: int): int {
+  const node = t.nodes[id]
+  if (node.tag != tag.ASSIGN || node.kids.length < 2 || t.nodes[node.kids[1]].tag != tag.BOOL_LIT || t.nodes[node.kids[1]].text != "true") {
+    return -1
+  }
+  const aim = p.aims.get(flag(t, node.kids[0]))
+  return aim != null ? aim : -1
+}
+
+function spared(t: schema.Tree, p: schema.Piece, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.LET_DECL) {
+    return flag(t, id) != "" && p.aims.has(flag(t, id))
+  }
+  if (node.tag != tag.IF_STMT || node.kids[2] != -1) {
+    return false
+  }
+  const test = t.nodes[node.kids[0]]
+  if (test.tag == tag.BINARY && test.text == "||") {
+    return flag(t, test.kids[0]) != "" && p.aims.has(flag(t, test.kids[0])) && flag(t, test.kids[1]) != "" && p.aims.has(flag(t, test.kids[1]))
+  }
+  return flag(t, node.kids[0]) != "" && p.aims.has(flag(t, node.kids[0]))
 }
 
 function carries(t: schema.Tree, p: schema.Piece, kids: int[]): int[] {
