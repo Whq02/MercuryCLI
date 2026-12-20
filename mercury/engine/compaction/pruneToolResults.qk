@@ -72,7 +72,7 @@ function gapMinutesOf(messages: dialog.Turn[], now: int): int | null {
   return null
 }
 
-function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigger: PruneTrigger, config: timeBasedPruneConfig.TimeBasedPruneConfig, digesting: bool, now: int): Projected | null {
+function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigger: PruneTrigger, config: timeBasedPruneConfig.TimeBasedPruneConfig, now: int): Projected | null {
   let gapMinutes = 0
   if (!trigger.pressure) {
     if (!config.enabled || !mainThread) {
@@ -226,7 +226,7 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
         nextContent.push(block)
         continue
       }
-      const digest = digesting ? pruneDigest.digestOf(block.text) : prompts.PRUNE_CLEARED_PLACEHOLDER
+      const digest = pruneDigest.digestOf(block.text)
       const persistedRef = persistedReferenceOf(block.text)
       const replacement = persistedRef != null ? `${digest}\n${persistedRef}` : digest
       tokensSaved += supersededOnly ? max(0, originalTokens - roughTokenEstimation.estimateContentTokens(replacement)) : originalTokens
@@ -261,7 +261,7 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
 
 function pruneMessages(messages: dialog.Turn[], mainThread: bool, trigger: PruneTrigger, now: int): Projected | null uses shell {
   foldWarningSuppression.clearFoldWarningSuppression()
-  const projected = projectTimeBasedPrune(messages, mainThread, trigger, timeBasedPruneConfig.getTimeBasedPruneConfig(), pruneDigest.isPruneDigestEnabled(), now)
+  const projected = projectTimeBasedPrune(messages, mainThread, trigger, timeBasedPruneConfig.getTimeBasedPruneConfig(), now)
   if (projected != null) {
     foldWarningSuppression.suppressFoldWarning()
   }
