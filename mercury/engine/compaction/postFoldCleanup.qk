@@ -6,7 +6,10 @@ function runPostFoldCleanup(seat: string, preserved: dialog.Turn[]) uses files, 
     }
   }
   toolResultStorage.retainBudgetResults(seat, live)
-  requestContextPlan.retainRemovedReads(resolveOwner.processOwnerForLane(seat), live)
+  const owner = resolveOwner.processOwnerForLane(seat)
+  requestContextPlan.retainRemovedReads(owner, live)
+  toolEconomy.clearToolRosterLatches(owner)
+  boundPrefixRecord.forgetOwner(owner)
   if (seat != "") {
     boundPrefixRecord.restoreBoundPrefixFromMessages(preserved, { rosterOnly: true, fold: true })
     return
