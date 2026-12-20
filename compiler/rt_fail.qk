@@ -16,15 +16,11 @@ function bounds(index: int, length: int): int {
   return rt_fault.raise(h, what, 0, rt_fault.sp())
 }
 
-function depleted(): int {
-  rt_screen.cooked(heap())
-  rt_stream.send(2, literal("out of memory\n") + layout.TEXT, 14)
-  return rt_os.leave(71)
-}
-
 function stop(reason: int): int {
   if (reason == 4) {
-    return rt_fault.exhausted(heap())
+    rt_screen.cooked(heap())
+    rt_stream.send(2, literal("out of memory\n") + layout.TEXT, 14)
+    return rt_os.leave(71)
   }
   return rt_fault.raise(heap(), why(reason), 0, rt_fault.sp())
 }
