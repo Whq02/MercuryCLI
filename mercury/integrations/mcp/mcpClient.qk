@@ -883,17 +883,12 @@ function connectRoster() uses files, network, shell, clock, random, secrets, scr
   }
   keep(fresh(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig(), "pending"))
   listedRoster()
-  const size = mcpLimits.getMcpServerConnectionBatchSize()
-  let batch: Job<int>[] = []
+  let work: Job<int>[] = []
   for (const [name, config] of fenced.survivors) {
     if (connection(name)?.type != "pending") continue
-    batch.push(spawn connectAndDiscover(name, config))
-    if (batch.length >= size) {
-      joinConnections(batch)
-      batch = []
-    }
+    work.push(spawn connectAndDiscover(name, config))
   }
-  joinConnections(batch)
+  joinConnections(work)
   connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
   discover(mercuryServerConfig.MERCURY_SERVER_NAME)
   watchLists()
