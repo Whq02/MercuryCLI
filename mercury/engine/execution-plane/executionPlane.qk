@@ -18,6 +18,10 @@ failure ExecutionGenerationError { message: string }
 let owners: Map<string, OwnerExecutions> = new Map()
 let stopRequests: Map<string, bool> = new Map()
 
+door function ownerKeys(): string[] {
+  return owners.keys()
+}
+
 door function peek(owner: string): OwnerExecutions | null {
   return owners.get(owner)
 }

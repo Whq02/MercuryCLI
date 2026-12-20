@@ -10,6 +10,10 @@ type TransactionTransitionOptions = { effectRef?: string, evidenceRefs?: string[
 let owners: Map<string, OwnerTransactions> = new Map()
 let installed = false
 
+door function ownerKeys(): string[] {
+  return owners.keys()
+}
+
 door function peek(owner: string): OwnerTransactions | null {
   return owners.get(owner)
 }
