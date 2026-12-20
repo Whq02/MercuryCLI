@@ -300,8 +300,11 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   for (let k = 0; k < named.length; k += 1) { a.homes.push(s.homes[k] == -1 ? (home(s, k) >> 5) << 3 : dwarfvalues.NOWHERE) }
   for (let k = 0; k < p.labels; k += 1) { s.modes.push(0) }
   let previous = 0
+  let before = 0
   for (const op of p.ops) {
+    const operandWord = before
     const last = previous
+    before = previous
     previous = op
     const code = op & 127
     const n = op >> 32
@@ -339,8 +342,9 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
       case opcode.ZERO:
         const patch = a.patches.length
+        const start = a.size
         branch(a, s, n)
-        if (a.trace.active) { relink.guard(a, last, patch) }
+        if (a.trace.active) { relink.guard(a, last, patch, operandWord, start) }
       case opcode.DROP: drop(a, s)
       case opcode.DUP: dup(a, s)
       case opcode.HEAP: hold(s, VALUE | (28 << 4))

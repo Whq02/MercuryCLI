@@ -94,7 +94,9 @@ function branch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const site = (t.nodes[test].tok >> 3) + 1
   const at = p.ops.length - 2
   if (owner != null && !t.vowCalls.has(owner) && site > 0 && site < 0x80000000 && at >= 0 && (p.ops[at] & 127) == opcode.BINARY && ilist.text(p, p.ops[at]) == t.nodes[test].text) {
-    p.ops[at] = p.ops[at] | (site << 32)
+    const kids = t.nodes[test].kids
+    const literal = at >= 2 && t.nodes[kids[0]].tag == tag.NAME && t.nodes[kids[1]].tag == tag.INTEGER && (p.ops[at - 2] & 127) == opcode.LOAD && (p.ops[at - 1] & 255) == opcode.CONST
+    p.ops[at] = p.ops[at] | ((literal ? -site : site) << 32)
   }
   walk(t, b, p, t.nodes[id].kids[1])
   const other = t.nodes[id].kids[2]

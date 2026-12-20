@@ -408,8 +408,9 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       s.live = false
     case opcode.ZERO:
       const patch = a.patches.length
+      const start = a.size + a.stage.length
       zero(a, s, n)
-      if (a.trace.active && i > 0) { relink.guard(a, f.ops[i - 1], patch) }
+      if (a.trace.active && i > 0) { relink.guard(a, f.ops[i - 1], patch, i > 1 ? f.ops[i - 2] : 0, start + 2) }
     case opcode.CALL:
       if (!x64call.inline(a, s, n, text)) {
         settled(a, s)

@@ -839,37 +839,47 @@ function edited(previous: string, current: string, start: int, sites: Map<int, s
   return i == previous.length && j == current.length
 }
 
-function orderedEdit(path: string, old: string, now: string, start: int, guards: Map<int, bool>, host: schema.Target): int {
-  const grew = now.length == old.length + 1
-  if (!grew && now.length != old.length - 1) { return -1 }
-  const longer = grew ? now : old
-  const shorter = grew ? old : now
+function orderedEdit(path: string, old: string, now: string, start: int, guards: Map<int, int>, host: schema.Target, mut changes: Map<int, string>): bool {
   let at = 0
-  while (at < shorter.length && shorter.charCodeAt(at) == longer.charCodeAt(at)) { at += 1 }
-  if (at == 0 || at == shorter.length || longer.charCodeAt(at) != 61 || longer.slice(at + 1, longer.length) != shorter.slice(at, shorter.length)) { return -1 }
-  const op = shorter.slice(at - 1, at)
-  if (op != "<" && op != ">") { return -1 }
-  const site = start + at
-  if (!guards.has(site)) { return -1 }
+  while (at < old.length && at < now.length && old.charCodeAt(at) == now.charCodeAt(at)) { at += 1 }
   let t = schema.empty([{ name: inputs.stem(path), path: path, text: now, supplied: true }], host)
   lexer.begin(t, 0)
   lexer.ensure(t, now.length)
-  let found = false
   while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
     const first = t.nodes.length
     const decl = declparse.declaration(t)
     syntax.end(t)
-    if (t.error != "" || decl < 0) { return -1 }
+    if (t.error != "" || decl < 0) { return false }
+    if (t.nodes[decl].tag != tag.FN || (t.tokens[t.cursor] >> 27) <= at) { continue }
     for (let i = first; i < t.nodes.length; i += 1) {
       if (t.nodes[i].tag != tag.IF_STMT) { continue }
       const test = t.nodes[i].kids[0]
-      if (test >= 0 && t.nodes[test].tag == tag.BINARY && (t.nodes[test].tok >> 3) == at - 1 && t.nodes[test].text == (grew ? op + "=" : op)) {
-        if (t.nodes[decl].tag != tag.FN) { return -1 }
-        found = true
+      if (test < 0 || t.nodes[test].tag != tag.BINARY) { continue }
+      const pos = t.nodes[test].tok >> 3
+      const site = start + pos + 1
+      const bound = guards.get(site)
+      if (bound == null) { continue }
+      const op = t.nodes[test].text
+      if (op != "<" && op != "<=" && op != ">" && op != ">=") { continue }
+      if (at == pos + 1 && old == now.slice(0, at) + (op.length == 1 ? "=" : "") + now.slice(pos + op.length, now.length)) {
+        changes.set(-site, "")
+        return true
+      }
+      const rhs = t.nodes[test].kids[1]
+      if (bound <= 0 || t.nodes[rhs].tag != tag.INTEGER || t.nodes[t.nodes[test].kids[0]].tag != tag.NAME) { continue }
+      const value = t.nodes[rhs].text
+      const begin = t.nodes[rhs].tok >> 3
+      if (at < begin || at > begin + value.length || now.slice(begin, begin + value.length) != value) { continue }
+      const limit = parseInt(value)
+      if (limit == null || limit <= 0 || limit >= 4096 || (limit < 128) != (bound < 128)) { continue }
+      if (old == now.slice(0, begin) + String(bound) + now.slice(begin + value.length, now.length)) {
+        changes.set(-site, value)
+        return true
       }
     }
+    return false
   }
-  return found && t.error == "" ? site : -1
+  return false
 }
 
 type Rebuilt = { image: schema.Image, base: int, digest: string }
@@ -1084,21 +1094,21 @@ function relinked(path: string, given: Map<string, string>, host: schema.Target,
   const object = readObject(saved, assets)
   if (saved.data.at != saved.data.data.length) { return null }
   let sites: Map<int, string> = new Map()
-  let guards: Map<int, bool> = new Map()
+  let guards: Map<int, int> = new Map()
   for (let i = 0; i < object.relocation.length; i += 3) {
     const source = object.relocation[i + 2]
     const index = object.relocation[i + 1]
-    if (index < -1) { guards.set(source, true) }
+    if (index < -258) {
+      if (guards.get(source) == 0) { guards.set(source, -258 - index) }
+    } else if (index < -1) { guards.set(source, guards.has(source) ? -1 : 0) }
     else if (source > 0) { sites.set(source, object.literals[index]) }
   }
   let changes: Map<int, string> = new Map()
   for (const path of dirty.keys()) {
     const start = offsets.get(path)
     if (start == null) { return null }
-    if (!edited(dirty[path], given[path], start, sites, changes)) {
-      const test = orderedEdit(path, dirty[path], given[path], start, guards, host)
-      if (test > 0) { changes.set(-test, "") }
-      else if (dirty.size != 1 || changes.size != 0 || !independent(path, dirty[path], given, runtime, host)) { return null }
+    if (!edited(dirty[path], given[path], start, sites, changes) && !orderedEdit(path, dirty[path], given[path], start, guards, host, changes)) {
+      if (dirty.size != 1 || changes.size != 0 || !independent(path, dirty[path], given, runtime, host)) { return null }
     }
   }
   const previous = kept(path)
