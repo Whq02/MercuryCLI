@@ -456,6 +456,11 @@ function drained(h: int, value: int): int {
   return value
 }
 
+function finish(h: int): int {
+  drained(h, 0)
+  return rt_os.unreserve(h, BIG)
+}
+
 function freed(h: int, ptr: int, value: int): int {
   free(h, ptr)
   return value

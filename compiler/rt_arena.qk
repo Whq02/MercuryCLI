@@ -325,6 +325,7 @@ function dispose(chain: int): int {
 }
 
 function discard(h: int): int {
+  rt_heap.drained(h, 0)
   let at = load(h + layout.ARENA)
   while (at != 0) {
     const parent = load(at + PARENT)
