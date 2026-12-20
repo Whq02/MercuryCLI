@@ -22,7 +22,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
     forkedAgent.saveCompletedTurn(processState.getSessionId(), request.history)
   }
   const aborted = status == 130
-  if (aborted && crew.haltReason(seat) != null) {
+  if (aborted && seat == "" && crew.haltReason(seat) != null) {
     status = 1
   }
   const unanswered = seat == "" && status == 0 && processState.getSessionKind() != "oculus" ? toolExecution.unansweredAsksOfTurn() : []
