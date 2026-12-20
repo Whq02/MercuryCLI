@@ -53,7 +53,10 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   if (compatRoadAccounts.supportsKeyCommand(target.family) && !signin.preferred(target.family) && compatRoadAccounts.envKey(target.family) == null && !(target.family == "meta" && metaAccounts.wins())) {
     const key = providerKeyCommand.resolveProviderKeyCommand(target.family)
     const failure = providerKeyCommand.providerKeyCommandFailure(target.family)
-    if (key == null && failure != null) return { refusal: failure.message, kind: "auth", target }
+    if (key == null && failure != null) {
+      const absent = (line.credentialHint ?? "").split(" \u{2014} ")[0]
+      return { refusal: `the configured ${failure.message} \u{2014} ${absent}. Model '${request.model}' cannot run.`, kind: "auth", target }
+    }
   }
   if (!credentialed(target.family)) {
     return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id, request.model) } }
@@ -395,7 +398,6 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
   if (fault.code == null) {
     return fault
   }
-  if (target.family == "melious" && fault.code == "finish:blocked") return fault
   const wall = walled(target, fault, label, null, null, recovery, clock.now())
   if (wall != null) {
     return wall
