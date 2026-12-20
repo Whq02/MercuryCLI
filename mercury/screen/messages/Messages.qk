@@ -55,6 +55,7 @@ type Walk = {
   described: Map<string, string>,
   joined: Map<string, int>,
   slots: Map<string, int>,
+  posted: Set<string>,
   thoughts: int,
   launchedAt: int
 }
@@ -194,7 +195,10 @@ function anchorRows(mut state: AppStateStore.AppState) {
 function allRows(state: AppStateStore.AppState): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text" || block.round < state.live.round) } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
-  let list = compose(history, live, noticesOf(state), state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded, focusedConnector.hasFocusedSession() ? state.swarmLaunchedAt : boardStore.launchedAt(), state.fold, state.composer.asks.length == 0)
+  const hosted = focusedConnector.hasFocusedSession()
+  const board = state.crewmatePlate == null ? state.boardLines : null
+  const launchedAt = hosted ? state.swarmLaunchedAt : boardStore.launchedAt()
+  let list = transcriptRows(history, live, noticesOf(state), board, state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -291,7 +295,20 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
   return found.reverse()
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool): Row[] {
+type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool }
+
+let lastTranscript: { inputs: TranscriptInputs, list: Row[] } | null = null
+
+door function transcriptRows(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool): Row[] {
+  const inputs: TranscriptInputs = { history, live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 }, notices, board, verbose, launchedAt, fold, unblocked, follow }
+  const last = lastTranscript
+  if (last != null && last.inputs == inputs) return last.list
+  const list = compose(history, live, notices, board, verbose, launchedAt, fold, unblocked, follow)
+  lastTranscript = { inputs, list }
+  return list
+}
+
+function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
     if (turn.role == "user") {
@@ -308,14 +325,14 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   let calls: Map<string, dialog.Part> = new Map()
-  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map(), thoughts: 0, launchedAt }
+  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map(), posted: new Set(), thoughts: 0, launchedAt }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
   let called: string[] = []
   for (let at = 0; at < history.length; at += 1) {
     const turn = history[at]
     while (noticed < notices.length && notices[noticed].at <= at) {
-      placeNotice(w, tally, notices[noticed])
+      placeNotice(w, tally, notices[noticed], board)
       noticed += 1
     }
     const recoveryLine = turn.recoveryLine
@@ -481,7 +498,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       enlistRound = block.round
     }
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
-      placeNotice(w, tally, notices[noticed])
+      placeNotice(w, tally, notices[noticed], board)
       noticed += 1
     }
     if (block.kind == "thinking") {
@@ -524,10 +541,15 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     w.rows.push({ kind: "retry", retry })
   }
   for (let rest = noticed; rest < notices.length; rest += 1) {
-    if (notices[rest].system != null) {
-      placeNotice(w, tally, notices[rest])
+    if (notices[rest].system != null || notices[rest].pending != null) {
+      placeNotice(w, tally, notices[rest], board)
     } else {
       w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
+    }
+  }
+  if (follow && board != null) {
+    for (const line of board) {
+      if (line.posting == true) showPost(w, line, line.at)
     }
   }
   if (live.view != "") {
@@ -696,10 +718,10 @@ function noticesOf(state: AppStateStore.AppState): Notice[] {
   return out.concat(state.notices.slice(i))
 }
 
-function placeNotice(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts, notice: Notice) {
+function placeNotice(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts, notice: Notice, board: crew.Line[] | null) {
   const pending = notice.pending
   if (pending != null) {
-    noticeText(w, null, pending.value, pending.sentAt)
+    noticeText(w, board, pending.value, pending.sentAt)
     return
   }
   if (notice.system?.subtype == "away_summary") {
@@ -852,6 +874,16 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, a
   w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: team == "" ? party.JOINED : `${party.JOINED} \u{b7} team ${team}`, seat: launching ? "" : crew.seatOf(agent) == "" ? agent : crew.seatOf(agent), blocker: false })
 }
 
+function showPost(mut w: Walk, line: crew.Line, at: int | null) {
+  const id = line.eventId
+  if (id != null) {
+    if (w.posted.has(id)) return
+    w.posted.add(id)
+  }
+  const words = line.to.length == 0 ? line.text : line.owner == true ? `@${line.to[0]} ${line.text}` : party.addressedWords(line.text, line.to)
+  w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words, seat: "", blocker: line.kind == "blocker", owner: line.owner == true, cloud: line.cloud })
+}
+
 function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | null) {
   for (const line of crew.hearing(text)) {
     const origin = crew.origin(board, line)
@@ -865,7 +897,7 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
     if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
       w.rows.push({ kind: "task", at, delivered, block: line.from == "" ? noticeRows.summaryNoticeBlock(line.kind, line.text) : noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.kept == true ? line.text : "", line.text) })
     } else {
-      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: origin.owner == true && origin.to.length > 0 ? `@${origin.to[0]} ${line.text}` : party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker", owner: origin.owner == true, cloud: origin.cloud })
+      showPost(w, origin, at)
     }
   }
 }

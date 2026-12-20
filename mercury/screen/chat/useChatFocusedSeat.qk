@@ -119,7 +119,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     hopIntoSession.resumeRecapTick(id)
     chat.seatSeen(displayedLive(id), daemonConnector.status(id, now))
     const version = daemonConnector.versionOf(id)
-    if (version != shown || boardFor != id || beatAt == now) {
+    if (version != shown || boardFor != id || beatAt == now || displayedLive(id).inFlight) {
       boardStamp = boardSeam.follow(daemonConnector.recordPathOf(id), boardStamp, boardFor != id)
       boardFor = id
     }
