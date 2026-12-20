@@ -133,7 +133,7 @@ function create(mut w: dapClient.World, owner: string, id: string, adapterKey: s
   }
   const resolved = dapAdapters.resolveAdapter(adapterKey, opts.cwd)
   if (resolved == null) {
-    fail dapClient.DapFailed { message: prompts.dapUnknownAdapter(dapAdapters.envAdapterTableError(), adapterKey, dapAdapters.knownAdapterKeys(opts.cwd).join(", "), dapAdapters.dormantBuiltinAdapterHints(opts.cwd).join(" · ")) }
+    fail dapClient.DapFailed { message: prompts.dapUnknownAdapter(dapAdapters.envAdapterTableError(), adapterKey, dapAdapters.knownAdapterKeys(opts.cwd).join(", "), dapAdapters.dormantBuiltinAdapterHints(opts.cwd).join(itemGap.GAP)) }
   }
   const listening = opts.mode == "attach" && opts.port >= 0 && resolved.attachShape == "connect"
   const host = opts.host != "" ? opts.host : "127.0.0.1"

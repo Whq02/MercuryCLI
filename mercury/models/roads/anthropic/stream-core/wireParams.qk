@@ -1,7 +1,6 @@
 type Wire = {
   request: dialog.Request,
   display: thinkingDisplay.ThinkingDisplay | null,
-  cacheRequest: requestParams.CacheRequest | null,
   turnOwning: bool,
   prefixKey: string,
   prefixOwner: string,
@@ -38,7 +37,27 @@ function fixedTokens(system: dialog.TextBlockParam[], tools: dialog.Tool[]): int
   for (const tool of tools) {
     schemas.push(`{"name":${json.stringify(tool.name)},"description":${json.stringify(tool.description)},"input_schema":${tool.schema}}`)
   }
-  return roughTokenEstimation.estimateContentTokens(`{"system":[${blocks.join(",")}],"tools":[${schemas.join(",")}]}`)
+  return fixedEstimate(`{"system":[${blocks.join(",")}],"tools":[${schemas.join(",")}]}`)
+}
+
+cache(4) let fixedEstimates: Map<string, int> = new Map()
+
+door function fixedEstimateKnown(fixed: string): int | null {
+  return fixedEstimates.get(fixed)
+}
+
+door function keepFixedEstimate(fixed: string, tokens: int) {
+  fixedEstimates.set(fixed, tokens)
+}
+
+function fixedEstimate(fixed: string): int {
+  const known = fixedEstimateKnown(fixed)
+  if (known != null) {
+    return known
+  }
+  const tokens = roughTokenEstimation.estimateContentTokens(fixed)
+  keepFixedEstimate(fixed, tokens)
+  return tokens
 }
 
 function outsideMarkedPrefix(messages: dialog.Turn[]): int {
@@ -62,9 +81,9 @@ function getMaxOutputTokensForModel(model: string): int uses files, shell {
   return configuredOutput(factsCapabilities.getModelMaxOutputTokens(model))
 }
 
-function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets {
+function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets, network {
   if (target.wire != "anthropic") {
-    return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "", prefixOwner: "", thinkingPrefix: null }
+    return { request: given, display: null, turnOwning: false, prefixKey: "", prefixOwner: "", thinkingPrefix: null }
   }
   const scoped = target.family == "anthropic" && factsCapabilities.modelSupportsMidConversationSystem(target.model)
   const request = { ...given, history: thinkingBinding.stripUnsignedThinkingBlocks(apiPlan.requestConversationPlan(given.history, scoped)) }
@@ -74,7 +93,11 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const model = engineModel.parseUserSpecifiedModel(request.model)
   const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
   const plan = toolEconomy.planToolPayload(request, model)
-  const eager = providers.isFirstPartyAnthropicBaseUrl() && flagRegistry.flagEnabled("MERCURY_FGTS")
+  const gateway = plan.wireWhy == "gateway-unprobed" ? deferralWire.gatewayHost() : null
+  if (gateway != null && toolSearch.modelSupportsToolReference(target.model) && toolSearch.isToolSearchToolAvailable(request.tools.map(tool => tool.name))) {
+    deferralProbe.startGatewayProbe(gateway, target.model, road)
+  }
+  const eager = providers.isFirstPartyAnthropicBaseUrl()
   const offered = eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools
   const planned = requestPlan.wireRequestOf(request, model, road, rosterOwnerKey, { ...request, tools: offered, deferral: plan.form }, config.type == "disabled")
   const messages = apiPlan.scopeMessages(planned.messagesForAPI, scoped)
@@ -87,11 +110,11 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   }
   const maxTokens = fit.tokens
   const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
-  const cacheRequest: requestParams.CacheRequest | null = enablePromptCaching ? requestParams.startCacheRequest(rosterOwnerKey, planned.turnOwning ? planned.prefixKey : null, model) : null
-  const cacheControl = requestParams.getCacheControl(cacheRequest == null ? null : cacheRequest.ttl)
+  const headControl = requestParams.headCacheControl()
   const prefix: dialog.WirePrefix = {
-    system: cacheControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl } : block) : planned.system,
-    marker: cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, cacheControl, outsideMarkedPrefix(messages.turns))
+    system: headControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl: headControl } : block) : planned.system,
+    marker: cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, requestParams.CACHE_CONTROL, outsideMarkedPrefix(messages.turns)),
+    head: cacheAndUsage.headBreakpoint(messages.turns, planned.system, enablePromptCaching, headControl)
   }
   let requested = betas.getMergedBetas(request.model, road.kind == "claude", betas.isAgenticQuery(request.querySource ?? ""))
   if (messages.reminders.length > 0) betas.added(requested, firstPartyIds.TURN_SCOPE_BETA.value)
@@ -126,7 +149,6 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   return {
     request: wired,
     display,
-    cacheRequest,
     turnOwning: planned.turnOwning,
     prefixKey: planned.prefixKey,
     prefixOwner: rosterOwnerKey,

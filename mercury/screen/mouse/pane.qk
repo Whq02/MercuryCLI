@@ -1,4 +1,4 @@
-const BACK = "[ back to the bottom \u{b7} alt+\u{2193} ]"
+const BACK = `[ back to the bottom${itemGap.GAP}alt+\u{2193} ]`
 const BOTTOM = "bottom"
 
 type Pane = { top: int, left: int, width: int, height: int, lead: int, items: int[], lines: int[], rows: string[], scroll: int, scrollable: bool, hold: pointer.Hold | null }
@@ -90,7 +90,7 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
     const theme = useMercuryTokens.theme()
     const ground = state.pointer.hover == BOTTOM ? theme.infoShimmer : theme.info
     const count = hold == null ? 0 : unseen
-    const words = count == 0 ? BACK : `[ ${count} new ${count == 1 ? "message" : "messages"} \u{b7} alt+\u{2193} ]`
+    const words = count == 0 ? BACK : `[ ${count} new ${count == 1 ? "message" : "messages"}${itemGap.GAP}alt+\u{2193} ]`
     const label = click.bare(style.paint(words, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
     shown = [...compositor.block(shown, width, room), compositor.fit("", max(0, (width - wrap.width(words) + 1) / 2)) + label]
   }

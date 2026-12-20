@@ -26,14 +26,6 @@ function controlRefusal(action: string, raw: Map<string, json.Value>): string | 
       return "screen-companion requires { companion: { took: [1 to 64 times] } }"
     }
   }
-  const toggle = raw.get("spawnSwitch")
-  if (raw.has("spawnSwitch")) {
-    const kind = toggle != null && toggle.kind == "map" ? protocol.text(toggle.map, "kind") : ""
-    const on = toggle != null && toggle.kind == "map" ? toggle.map.get("on") : null
-    if ((kind != "subagents" && kind != "workflows") || on == null || on.kind != "bool") {
-      return "spawnSwitch refused \u{2014} { kind: subagents|workflows, on: boolean }"
-    }
-  }
   if (action == sessionVerbs.daemonAction("mcpAction")) {
     const m = raw.get("mcpAction")
     const name = m != null && m.kind == "map" ? protocol.text(m.map, "name") : ""
@@ -188,7 +180,7 @@ function tokensOf(argv: json.Value): string[] {
   return tokens
 }
 
-function dispatched(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+function dispatched(raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   const clientMessageId = protocol.text(raw, "clientMessageId")
   const prompt = protocol.text(raw, "prompt")
   const workspaceDir = protocol.text(raw, "workspaceDir")
@@ -217,9 +209,6 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
     if (refusal != null) {
       return refusedDispatch("EREFUSED", `runnerArgv refused \u{2014} ${refusal}`)
     }
-  }
-  if (raw.has("kitPreset") && protocol.text(raw, "kitPreset") == "") {
-    return refusedDispatch("EREFUSED", "kitPreset must be a saved preset name (a non-empty string)")
   }
   const conflict = requestedModelConflict(raw)
   if (conflict != null) {
@@ -256,7 +245,6 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
       vacatingSessionId: null,
       birthKey: null,
       kit: null,
-      kitPreset: named(raw, "kitPreset"),
       bypassConsent: false,
       by: named(raw, "by")
     }
@@ -264,6 +252,10 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
   let fields: Map<string, json.Value> = new Map()
   try {
     const r = concourseDispatch.dispatch(request)
+    const held = r.sessionId
+    if (phone != null && held != null && ((r.ok && r.replay == null) || r.unconfirmed == true)) {
+      phoneDoor.siblingLine(held, phone)
+    }
     const value = json.parse(json.stringify(r))
     const all = value != null && value.kind == "map" ? value.map : fields
     if (!r.ok) {
@@ -286,7 +278,7 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
     if (runnerId != null) {
       fields.set("workerId", { kind: "string", string: runnerId })
     }
-    for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "presetName", "presetNote", "liveHop"]) {
+    for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "liveHop"]) {
       const kept = all.get(key)
       if (kept != null) {
         fields.set(key, kept)
@@ -344,9 +336,6 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     }
     kit = verdict.kit
   }
-  if (raw.has("kitPreset") && protocol.text(raw, "kitPreset") == "") {
-    return protocol.refusal("EUNKNOWN", "kitPreset must be a saved preset name (a non-empty string)")
-  }
   const conflict = requestedModelConflict(raw)
   if (conflict != null) {
     return protocol.refusal("EUNKNOWN", `${conflict}; nothing was admitted`)
@@ -372,7 +361,6 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     bypassConsent: protocol.flag(raw, "bypassConsent"),
     resumedAtRest: resumeSessionId != null && !bornBlank,
     by: named(raw, "by"),
-    kitPreset: named(raw, "kitPreset"),
     vacatingSessionId: named(raw, "vacatingSessionId")
   }
   const until = clock.now() + waitForSeatMs
@@ -406,7 +394,7 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     }
     const value = json.parse(json.stringify(r))
     const all = value != null && value.kind == "map" ? value.map : fields
-    for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "presetName", "presetNote", "liveHop"]) {
+    for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "liveHop"]) {
       const kept = all.get(key)
       if (kept != null) {
         fields.set(key, kept)
@@ -458,7 +446,7 @@ function replay(raw: Map<string, json.Value>, prior: concourseDispatch.Concourse
   return json.stringify({ kind: "map", map: fields })
 }
 
-function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+function answer(op: string, raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   if (op == "sessionControl") {
     const action = protocol.text(raw, "action")
     const sessionId = protocol.text(raw, "sessionId")
@@ -472,15 +460,15 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
     }
   }
   const id = protocol.text(raw, "clientOpId")
-  if (id == "" || (op != "sessionControl" && op != "sessionRelease" && op != "concourseWithdraw")) return execute(op, raw)
+  if (id == "" || (op != "sessionControl" && op != "sessionRelease" && op != "concourseWithdraw")) return execute(op, raw, phone)
   const action = op == "sessionControl" ? protocol.text(raw, "action") : op
   const sessionId = op == "sessionRelease" ? protocol.text(raw, "runnerId") : op == "concourseWithdraw" ? protocol.text(raw, "clientMessageId") : protocol.text(raw, "sessionId")
-  if (sessionId == "" || action == "") return execute(op, raw)
+  if (sessionId == "" || action == "") return execute(op, raw, phone)
   while (!beginControl(id)) { clock.sleep(10) }
   try {
     const prior = concourseDispatch.readConcourseControlOps().get(id)
     if (prior != null && prior.action == action && prior.sessionId == sessionId) return replay(raw, prior)
-    const answer = execute(op, raw)
+    const answer = execute(op, raw, phone)
     const result = protocol.read(answer)
     if (!result.ok) return answer
     const fields = result.fields
@@ -498,12 +486,12 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
   }
 }
 
-function execute(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+function execute(op: string, raw: Map<string, json.Value>, phone: keeperDispatch.KeeperEpoch | null): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   if (op == "sessionAdmit") {
     return admitted(raw)
   }
   if (op == "sessionDispatch") {
-    return dispatched(raw)
+    return dispatched(raw, phone)
   }
   if (op == "concourseWithdraw") {
     const clientMessageId = protocol.text(raw, "clientMessageId")
@@ -612,7 +600,7 @@ function execute(op: string, raw: Map<string, json.Value>): string uses files, s
     const model = protocol.text(raw, "model")
     let seatModel: string | null = null
     if (model.trim() != "") {
-      const validated = workerModels.validateWorkerModelChoice(model.trim(), "session")
+      const validated = workerModels.validateWorkerModelChoice(model.trim(), "session", false)
       const entry = validated.entry
       if (!validated.ok || entry == null) return protocol.refusal("EUNKNOWN", `${admit.modelRefusalWords(validated)} (got ${json.stringify(model)})`)
       seatModel = entry.modelId

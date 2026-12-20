@@ -4,14 +4,14 @@ function landedWords(account: openaiCatalogue.OpenaiAccount): string {
   if (snapshot != null && snapshot.models.length > 0 && failed == null) {
     return `GPT catalogue landed: ${snapshot.models.length} model(s) from the ${account.label} \u{2014} pick one above`
   }
-  return `GPT catalogue unavailable \u{2014} \u{21b5} retries \u{b7} /logins shows readiness${failed != null && failed != "" ? ` (${failed})` : ""}`
+  return `GPT catalogue unavailable \u{2014} \u{21b5} retries${itemGap.GAP}/logins shows readiness${failed != null && failed != "" ? ` (${failed})` : ""}`
 }
 
 const KEY_ROADS = [["huggingface", "Hugging Face"], ["orcarouter", "OrcaRouter"], ["nous", "Nous Portal"], ["moonshot", "Moonshot"], ["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"], ["mistral", "Mistral"], ["meta", "Meta"], ["together", "Together AI"], ["melious", "Melious AI"], ["xai", "xAI"], ["deepseek", "DeepSeek"], ["zai", "Z.AI"], ["zen", "OpenCode Zen"]]
 
-function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+function keyRoadRefreshed(lane: string, force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
   if (compatChatCallModel.road(lane) != null) {
-    return compatRoadCatalogue.refresh(lane, true, now)
+    return compatRoadCatalogue.refresh(lane, force, now)
   }
   return "idle"
 }
@@ -37,7 +37,7 @@ function endpointActing(name: string, remove: bool): int uses files, shell, scre
 function refreshing(announce: bool): int uses files, shell, screen, network, clock, secrets, random {
   for (const door of anthropicCatalogue.anthropicDoors()) {
     const before = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
-    if (!anthropicCatalogue.refreshAnthropicCatalogue(door, true, clock.now())) {
+    if (!anthropicCatalogue.refreshAnthropicCatalogue(door, announce, clock.now())) {
       continue
     }
     const after = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
@@ -48,7 +48,7 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
   const account = openaiCatalogue.resolveOpenaiAccount()
   if (account != null) {
     const before = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
-    const moved = openaiCatalogue.refreshOpenaiCatalogue(account.kind, true, clock.now())
+    const moved = openaiCatalogue.refreshOpenaiCatalogue(account.kind, announce, clock.now())
     const after = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
     const changed = moved && before != null && before.models.length > 0 && after != null && after.lastError == null && openaiCatalogue.byPriority(before.models) != openaiCatalogue.byPriority(after.models)
     if (moved || announce) {
@@ -56,13 +56,16 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
       chat.repaint(clock.now())
     }
   }
-  for (const road of ["qwen", "devin"]) {
-    if (catalogueOnDemand.readCatalogueIfPending(road, true)) {
-      mercuryModel.refit(null)
-    }
+  const qwenWas = qwenCatalogue.getCachedQwenCatalogue()?.fetchedAtMs
+  if (catalogueGate.catalogueTrafficVerdict("qwen").allowed && qwenCatalogue.refreshQwenCatalogue(announce, clock.now())?.fetchedAtMs != qwenWas) {
+    mercuryModel.refit(null)
+  }
+  const devinWas = devinCatalogue.getCachedDevinCatalogue()?.fetchedAtMs
+  if (catalogueGate.catalogueTrafficVerdict("devin").allowed && devinCatalogue.refreshDevinCatalogue(announce)?.fetchedAtMs != devinWas) {
+    mercuryModel.refit(null)
   }
   const google = geminiCatalogue.held()
-  const read = geminiCatalogue.refreshGeminiCatalogue(true, clock.now())
+  const read = geminiCatalogue.refreshGeminiCatalogue(announce, clock.now())
   if (read != null && (google == null || google.models != read.models || google.lastError != read.lastError)) {
     mercuryModel.refit(google != null && google.models.length > 0 && read.lastError == null && google.models != read.models ? "Gemini \u{2014} the live list changed; rows updated" : null)
     chat.repaint(clock.now())
@@ -74,7 +77,7 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
   const router = openrouterAccounts.resolveOpenrouterAccount()
   if (router != null) {
     const was = openrouterCatalogue.getCachedOpenrouterCatalogue(router.keySource)
-    const now = openrouterCatalogue.refreshOpenrouterCatalogue(router.keySource, true, clock.now())
+    const now = openrouterCatalogue.refreshOpenrouterCatalogue(router.keySource, announce, clock.now())
     if (now != null && (was == null || was.models != now.models || was.lastError != now.lastError)) {
       mercuryModel.refit(was != null && was.models.length > 0 && now.lastError == null && was.models != now.models ? "OpenRouter \u{2014} the live list changed; rows updated" : null)
       chat.repaint(clock.now())
@@ -87,7 +90,7 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
     chat.repaint(clock.now())
   }
   for (const road of KEY_ROADS) {
-    const outcome = keyRoadRefreshed(road[0], clock.now())
+    const outcome = keyRoadRefreshed(road[0], announce, clock.now())
     if (outcome != "idle") {
       mercuryModel.refit(outcome == "changed" ? `${road[1]} \u{2014} the live list changed; rows updated` : null)
       chat.repaint(clock.now())

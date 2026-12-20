@@ -12,7 +12,7 @@ function StatusIcon(theme: themeTheme.Theme, status: StatusIconStatus, withSpace
     case "info":
       return color.paint(glyphs.GLYPH.info + tail, theme.suggestion)
     case "pending":
-      return style.paint("\u{25ef}" + tail, { ...style.plain(), dim: true })
+      return style.paint("\u{2824}" + tail, { ...style.plain(), dim: true })
   }
   return style.paint("\u{2026}" + tail, { ...style.plain(), dim: true })
 }

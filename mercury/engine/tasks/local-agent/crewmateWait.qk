@@ -137,7 +137,7 @@ function crewmateWaitWords(wait: CrewmateWaitV1 | null, nowMs: int | null): stri
     case "request-sent":
       return "request sent"
     case "first-byte":
-      return `waiting for the first byte${counter != null ? ` \u{b7} ${counter}` : ""}, limit ${crewmateWaitBudget(wait.budgetMs ?? 0)}`
+      return `waiting for the first byte${counter != null ? `${itemGap.GAP}${counter}` : ""}, limit ${crewmateWaitBudget(wait.budgetMs ?? 0)}`
     case "retry": {
       const ladder = wait.attempt != null ? ` (retry ${wait.attempt}${wait.of != null ? ` of ${wait.of}` : ""})` : ""
       return `retrying in ${crewmateWaitBudget(wait.budgetMs ?? 0)} \u{2014} ${wait.reason ?? "a provider fault"}${ladder}`
@@ -146,11 +146,11 @@ function crewmateWaitWords(wait: CrewmateWaitV1 | null, nowMs: int | null): stri
       return "first byte in, no tokens yet"
     case "reasoning": {
       const streamed = streamedTokensWords(wait.streamedChars)
-      return `reasoning${counter != null ? ` ${counter}` : ""}${streamed != null ? ` \u{b7} ${streamed}` : ", no tokens yet"}`
+      return `reasoning${counter != null ? ` ${counter}` : ""}${streamed != null ? `${itemGap.GAP}${streamed}` : ", no tokens yet"}`
     }
     case "streaming": {
       const streamed = streamedTokensWords(wait.streamedChars)
-      return streamed != null ? `streaming \u{b7} ${streamed}` : "streaming"
+      return streamed != null ? `streaming${itemGap.GAP}${streamed}` : "streaming"
     }
     case "tool":
       return null

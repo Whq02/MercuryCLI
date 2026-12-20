@@ -3,20 +3,26 @@ const CLOSED = "/logins closed \u{2014} no credential changed"
 function accounts(snapshot: loginsFacts.LoginsScreenFacts | null = null): Map<string, SignInFlow.AccountView> uses files, shell, clock, random, screen, secrets {
   const facts = snapshot ?? loginsFacts.collectLoginsScreenFacts(clock.now())
   let badges: Map<string, string> = new Map()
+  let refusing: Map<string, string[]> = new Map()
   let found: Map<string, SignInFlow.AccountView> = new Map()
   for (const arm of loginsFacts.loginsCatalogue()) {
     const state = loginsFacts.loginsRowStateOf(arm, facts)
     if (state.chip != "" && (state.signedIn || state.loud)) {
       badges.set(arm.row.value, state.chip)
     }
+    const refusal = facts.refusals.get(arm.familyId)
+    if (refusal != null) {
+      refusing.set(arm.row.value, [`${routeLaw.providerDisplayName(arm.familyId)}${itemGap.GAP}refused (HTTP ${refusal.status})`, state.chip])
+    }
     const slots = loginsFacts.loginsArmSlots(arm, loginsFacts.groupOf(facts, arm.familyId))
     if (slots.length == 0 || arm.row.value.startsWith("compat/")) {
       continue
     }
     const detail = loginsFacts.loginsDetailLines(arm, facts)
-    found.set(arm.row.value, { detail, heading: `${detail[0]} \u{b7} ${state.chip}`, refused: facts.refusals.get(arm.familyId) != null, slots, switchable: loginsFacts.loginsSwitchableFamily(arm, facts) })
+    found.set(arm.row.value, { detail, heading: `${detail[0]}${itemGap.GAP}${state.chip}`, refused: facts.refusals.get(arm.familyId) != null, slots, switchable: loginsFacts.loginsSwitchableFamily(arm, facts) })
   }
   SignInFlow.chipped(badges)
+  SignInFlow.refused(refusing)
   return found
 }
 

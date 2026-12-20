@@ -89,7 +89,7 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
   }
   const truncation = listing.truncated ? json.stringify({ budgetChars: listing.budgetChars, nameOnly: listing.nameOnly, withheld: listing.withheld }) : "null"
   const fields = wirecore.parse(`{"content":${json.stringify(listing.content)},"skillCount":${listing.skillCount},"isInitial":${listing.isInitial},"removedNames":${json.stringify(listing.removedNames)},"truncation":${truncation}}`)
-  return [{ type: "skill_listing", text: attachmentText.reminder(listing.text), fields }]
+  return [{ type: "skill_listing", text: attachmentText.reminder(`## ${capsuleKinds.SKILLS}\n\n${listing.text}`), fields }]
 }
 
 function firstUserPrompt(history: dialog.Turn[]): string {
@@ -232,18 +232,17 @@ function samplesRoadAttachment(input: string, history: dialog.Turn[]): contextCa
   if (!mentionsSamples(input)) {
     return []
   }
-  const on = flagRegistry.flagEnabled("MERCURY_SAMPLES")
   for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == "samples_road" && part.fields != null) {
         const was = wirecore.at(part.fields, "on")
-        if (was != null && was.kind == "bool" && was.bool == on) {
+        if (was != null && was.kind == "bool" && was.bool) {
           return []
         }
       }
     }
   }
-  return [{ type: "samples_road", text: attachmentText.reminder(on ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF), fields: wirecore.parse(json.stringify({ on })) }]
+  return [{ type: "samples_road", text: attachmentText.reminder(prompts.SAMPLES_ROAD_ON), fields: wirecore.parse(json.stringify({ on: true })) }]
 }
 
 function statusAlreadyThisTurn(history: dialog.Turn[], words: string): bool {
@@ -293,9 +292,8 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
       }
     }
   }
-  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat, request.model)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...(input == null ? [] : notice.remoteFilesNotice(input, request.history)), ...(input == null ? [] : mentionResolvers.processAgentMentions(input)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
+  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat, request.model)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...(input == null ? [] : notice.remoteFilesNotice(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...toolSchemaDelta.getToolSchemaDeltaAttachment(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input), ...(opens ? reminders.getTaskReminderAttachments(request.history, request.tools) : []), ...context]
   collected = collected.concat(toolManuals.getToolManualAttachments(request))
-  collected = collected.concat(sessionNotices.getCriticalSystemReminderAttachment(seat, request.history))
   if (seat == "") {
     collected = collected.concat(budgetGuard.getMaxBudgetUsdAttachment(processState.getTotalCostUSD()))
     collected = collected.concat(sessionNotices.getUsageLimitNoticeAttachment(request.model, request.history))

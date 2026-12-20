@@ -38,6 +38,51 @@ function parseAttachEndpoint(raw: string | null): AttachEndpoint {
   return { kind, address: `ws://${url.host}:${url.port}${url.path}`, refusal: webResultText.raw("") }
 }
 
+function profileHomes(): string[] uses files, shell {
+  const system = files.system()
+  if (system == "windows") {
+    const local = shell.env("LOCALAPPDATA") ?? ""
+    return local == "" ? [] : ["Google\\Chrome\\User Data", "Google\\Chrome Beta\\User Data", "Google\\Chrome Dev\\User Data", "Google\\Chrome SxS\\User Data", "Chromium\\User Data", "Microsoft\\Edge\\User Data", "BraveSoftware\\Brave-Browser\\User Data"].map(dir => `${local}\\${dir}`)
+  }
+  const home = shell.env("HOME") ?? ""
+  if (home == "") {
+    return []
+  }
+  if (system == "macos") {
+    return ["Google/Chrome", "Google/Chrome Beta", "Google/Chrome Dev", "Google/Chrome Canary", "Chromium", "Microsoft Edge", "BraveSoftware/Brave-Browser"].map(dir => `${home}/Library/Application Support/${dir}`)
+  }
+  return ["google-chrome", "google-chrome-beta", "google-chrome-unstable", "chromium", "microsoft-edge", "BraveSoftware/Brave-Browser"].map(dir => `${home}/.config/${dir}`)
+}
+
+function runningEndpoint(): AttachEndpoint uses files, shell {
+  let newest = -1
+  let found: AttachEndpoint = refused(browserValidationResultWords.ATTACH_NO_RUNNING)
+  for (const home of profileHomes()) {
+    const file = `${home}${files.system() == "windows" ? "\\" : "/"}DevToolsActivePort`
+    const info = files.stat(file) catch {
+      continue
+    }
+    const lines = files.read(file).split("\n") catch {
+      continue
+    }
+    const port = lines[0].trim()
+    const path = lines.length > 1 ? lines[1].trim() : ""
+    if (port == "" || !path.startsWith("/devtools/browser/") || info.modified <= newest) {
+      continue
+    }
+    const endpoint = parseAttachEndpoint(`ws://127.0.0.1:${port}${path}`)
+    if (endpoint.kind == "ws") {
+      newest = info.modified
+      found = endpoint
+    }
+  }
+  return found
+}
+
+function attachEndpoint(raw: string | null): AttachEndpoint uses files, shell {
+  return raw == null || raw.trim() == "" ? runningEndpoint() : parseAttachEndpoint(raw)
+}
+
 function portOf(address: string): int {
   const url = owners.parseUrl(address)
   if (url == null) {

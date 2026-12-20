@@ -16,7 +16,7 @@ function CompactSessionOverview(tok: mercuryTokens.Tokens, facts: useComposerSta
     kv("files", `+${processState.getTotalLinesAdded()} / -${processState.getTotalLinesRemoved()} lines`)
   ]
   if (git != null) {
-    rows.push(kv("repository", `${git.branchName} \u{b7} ${git.isClean ? "clean" : "changed"} \u{b7} ${git.unpushedCount} unpushed`))
+    rows.push(kv("repository", `${git.branchName}${itemGap.GAP}${git.isClean ? "clean" : "changed"}${itemGap.GAP}${git.unpushedCount} unpushed`))
   }
   if (billing) {
     rows.push(kv("cost", spendSpelling.formatSessionCost(processState.getTotalCostUSD(), processState.getTotalUnpricedTurns())))

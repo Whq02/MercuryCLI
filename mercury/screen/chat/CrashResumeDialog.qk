@@ -29,12 +29,12 @@ function press(s: State, key: keys.Key, columns: int): composerSurface.Pressed {
 
 function CrashResumeDialog(s: State, columns: int, rows: int, compact: bool): string[] {
   const t = useMercuryTokens.tokens()
-  const center: widgetsComponents.Center = { view: "previous session crashed", subtitle: "", footer: "\u{2191}\u{2193} move \u{b7} \u{21b5} choose \u{b7} esc dismisses", footerWarning: "", captureInput: true, closeKeys: "esc-arrow", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "previous session crashed", subtitle: "", footer: `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} choose${itemGap.GAP}esc dismisses`, footerWarning: "", captureInput: true, closeKeys: "esc-arrow", bodyScrolls: false }
   const width = max(1, columns - 4)
   const staged = s.staged
   const component = staged.component
   const what = `${staged.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${staged.message.slice(0, 80)}`
-  const which = `session ${staged.sessionId.slice(0, 8)}${s.where}${staged.moreCount > 0 ? ` \u{b7} +${staged.moreCount} more report(s) in /health` : ""}`
+  const which = `session ${staged.sessionId.slice(0, 8)}${s.where}${staged.moreCount > 0 ? `${itemGap.GAP}+${staged.moreCount} more report(s) in /health` : ""}`
   const body = [
     "",
     color.paint(glyphs.truncateToWidth(what, width), t.textPrimary),

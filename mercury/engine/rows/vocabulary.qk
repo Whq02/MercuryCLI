@@ -49,6 +49,12 @@ function stopWordOf(reason: string | null): string | null {
   if (reason == null) {
     return null
   }
+  if (reason == "pause_turn") {
+    return "pause"
+  }
+  if (reason == "stop_hook_prevented" || reason == "hook_stopped") {
+    return "hook"
+  }
   for (const word of STOP_WORDS) {
     if (word == reason) {
       return word

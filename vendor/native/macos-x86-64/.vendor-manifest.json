@@ -11,27 +11,11 @@
       "packs": [
         "voice"
       ]
-    },
-    {
-      "file": "mercury_native_whisper.darwin-x64.node",
-      "sha256": "89e00f68607f1fd58c2c54e3b2aae868817b428e4f05534b2c2d0daf7cd5bc6e",
-      "packs": [
-        "whisper"
-      ]
     }
   ],
   "packs": {
     "voice": {
       "version": "0.2.0"
-    },
-    "whisper": {
-      "version": "0.1.0",
-      "engine": {
-        "name": "whisper.cpp",
-        "version": "1.9.6"
-      },
-      "cpuFloor": "x86-64 with AVX2, FMA and F16C",
-      "gpu": "none"
     }
   },
   "crates": [
@@ -426,6 +410,6 @@
       "license": "MIT"
     }
   ],
-  "fileCount": 131,
-  "treeDigest": "61d32150e7cd4576db34b0ca45e3097c6c4d5c967d0a6c5bd77eb122c0a8d69f"
+  "fileCount": 127,
+  "treeDigest": "7aee44670e2969cc1536de8602b81850602ca82a0e15009f65f0639989e606a1"
 }

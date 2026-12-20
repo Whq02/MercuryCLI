@@ -33,7 +33,7 @@ function zaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null):
 }
 
 function zaiElsewhere(target: route.Target, fault: dialog.Fault): route.Target | null uses shell, secrets {
-  if (fault.code == "zai-1113" || (fault.kind != "auth" && fault.kind != "billing")) {
+  if (fault.kind != "auth" && fault.kind != "billing") {
     return null
   }
   const dispatch = zaiCatalogue.zaiPlan()

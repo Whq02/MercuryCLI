@@ -7,6 +7,7 @@ type Part = { text: string, color: int }
 type Measure = { lines: modelPickerGroups.PickerLine[], i: int, framed: bool, compact: bool, cardWidth: int, tagWidth: int, markersOn: bool, pinnedOn: bool }
 
 type GeometryArgs = {
+  top: int,
   inner: int,
   lines: modelPickerGroups.PickerLine[],
   compact: bool,
@@ -101,10 +102,10 @@ function pickerGeometry(a: GeometryArgs): Geometry {
   const tagWidth = max(1, a.inner - ROW_PAD_RIGHT - TAG_LEAD)
   const focused = a.focusedModel
   let reasonLines: string[] | null = null
-  if (focused != null && ((focused.gated ?? false) || (focused.pending ?? false))) {
+  if (focused != null && (focused.gated ?? false)) {
     const why = focused.gatedReason ?? ""
     if (why != "") {
-      reasonLines = BootHealthScreen.wrapPlain((focused.pending ?? false) ? `${focused.id} \u{b7} ${why}` : `${focused.id} \u{b7} ${why} \u{2014} not selectable`, a.inner)
+      reasonLines = BootHealthScreen.wrapPlain(`${focused.id}${itemGap.GAP}${why} \u{2014} not selectable`, a.inner)
     }
   }
   let pendingLine: Part[] | null = null
@@ -113,10 +114,10 @@ function pickerGeometry(a: GeometryArgs): Geometry {
     pendingLine = [
       { text: "current ", color: mercuryPalette.FAINT },
       { text: nameOf(a.listed, a.currentRow, a.current), color: mercuryPalette.TEAL },
-      { text: " \u{b7} ", color: mercuryPalette.FAINT },
+      { text: itemGap.GAP, color: mercuryPalette.FAINT },
       { text: `${glyphs.GLYPH.pending} next `, color: mercuryPalette.AMBER },
       { text: nameOf(a.listed, next, next), color: mercuryPalette.AMBER },
-      { text: " \u{b7} applies when the turn settles", color: mercuryPalette.FAINT }
+      { text: `${itemGap.GAP}applies when the turn settles`, color: mercuryPalette.FAINT }
     ]
   }
   let localWindowLine: string | null = null
@@ -161,7 +162,14 @@ function pickerGeometry(a: GeometryArgs): Geometry {
   const m: Measure = { lines: a.lines, i: a.i, framed: a.framed, compact: a.compact, cardWidth, tagWidth, markersOn: room >= 3, pinnedOn: room >= 4 }
   const total = a.totalLines
   const cursor = a.i
-  const win = paneWindow.fitMeasuredWindow(total, paintBudget, span => paneWindow.paneWindow(total, cursor, span), w => windowPaint(m, w))
+  const placed = (span: int): paneWindow.PaneWindow => a.top >= 0 && cursor >= a.top && cursor < a.top + span ? paneWindow.scrolledWindow(total, a.top, span) : paneWindow.paneWindow(total, cursor, span)
+  let win = paneWindow.fitMeasuredWindow(total, paintBudget + noticeLines.length, placed, w => windowPaint(m, w))
+  while (win.end - 1 > cursor && windowPaint(m, win) > paintBudget) {
+    win = { start: win.start, end: win.end - 1, above: win.above, below: win.below + 1 }
+  }
+  if (windowPaint(m, win) > paintBudget) {
+    win = paneWindow.fitMeasuredWindow(total, paintBudget, placed, w => windowPaint(m, w))
+  }
   const slack = win.above > 0 || win.below > 0 ? max(0, paintBudget - windowPaint(m, win)) : 0
   return { cardWidth, tagWidth, reasonLines, pendingLine, localWindowLine, noticeInk, noticeLines, shedPageHint, shedEffort, paintBudget, markersOn: m.markersOn, pinnedHeading: headingAbove(m, win), slack, win }
 }

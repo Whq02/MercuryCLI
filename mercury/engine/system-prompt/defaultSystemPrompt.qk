@@ -70,18 +70,12 @@ function languageSection(): string | null uses files, shell {
   return prompts.languageSection(language.string)
 }
 
-function shortSeat(blocks: string[]): string[] uses files, shell {
-  const scout = builtInAgents.buildScoutPrompt()
-  const isScout = blocks.includes(scout)
-  const note = isScout ? builtInAgents.searchToolGuidance().trim() : ""
+function shortSeat(blocks: string[]): string[] {
   let out: string[] = []
   for (const block of blocks) {
     if (block == mercuryContract.MERCURY_CONSTITUTION) {
-      out.push(isScout ? mercuryContract.MERCURY_SHORT_SCOUT : mercuryContract.MERCURY_SHORT_CREWMATE)
-      if (note != "") {
-        out.push(note)
-      }
-    } else if (!block.startsWith("<subagent-doctrine>") && block != scout) {
+      out.push(mercuryContract.MERCURY_SHORT_CREWMATE)
+    } else if (!block.startsWith("<subagent-doctrine>")) {
       out.push(block)
     }
   }
@@ -169,11 +163,7 @@ function localFirstTurnFacts(agentId: string | null, task: string): string[][] u
 
 function localRuntimePostureSection(): string | null uses files, shell, random {
   const full = runtimePosture.getRuntimePostureSection()
-  let killed = false
-  for (const [_, names] of capabilityGate.listCapabilityKills()) {
-    killed = killed || names.length > 0
-  }
-  if (full == null || killed || toolPolicy.isMcpPolicyActive()) {
+  if (full == null || toolPolicy.isMcpPolicyActive()) {
     return full
   }
   const words = !runtimePosture.canAnswerAsks() ? prompts.LOCAL_POSTURE_UNATTENDED : runtimePosture.sessionKindOf() == "oculus" ? prompts.LOCAL_POSTURE_OCULUS : prompts.LOCAL_POSTURE_HOST
@@ -231,7 +221,7 @@ function composed(law: string, liveHead: string, frozenHead: string | null, dyna
     resolved.push({ text: dynamicResolved[i] })
   }
   return systemPromptComposer.composeSystemPrompt({
-    staticSections: [{ name: "constitution", cacheClass: "product", text: law }, { name: "head", cacheClass: "project", text: frozenHead ?? liveHead }],
+    staticSections: [{ name: "constitution", cacheClass: "product", text: law }, { name: "head", cacheClass: "session", text: frozenHead ?? liveHead }],
     dynamicBoundary: [],
     dynamicSpecs: specs,
     dynamicResolved: resolved,
@@ -242,11 +232,11 @@ function composed(law: string, liveHead: string, frozenHead: string | null, dyna
 }
 
 function frozenHeadFor(model: string, liveHead: string): string | null uses files, clock, shell, screen, random {
-  return systemPromptSections.resolveSystemPromptSections([systemPromptSections.keyedSystemPromptSection("head", () => model, () => liveHead, "project")])[0]
+  return systemPromptSections.resolveSystemPromptSections([systemPromptSections.keyedSystemPromptSection("head", () => model, () => liveHead, "session")])[0]
 }
 
 function memorySection(): systemPromptSections.SystemPromptSection {
-  return systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "project")
+  return systemPromptSections.keyedSystemPromptSection("memory", memorySwitchKey, () => mnemeFrontPage.loadMemoryPrompt("all", "main"), "session")
 }
 
 function environmentSection(model: string, local: bool): systemPromptSections.SystemPromptSection {

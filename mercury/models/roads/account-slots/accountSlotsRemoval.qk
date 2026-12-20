@@ -109,7 +109,6 @@ function afterCredentialLeft(slot: accountSlots.AccountSlot) uses files, shell, 
   } else if (slot.family == "gemini") {
     geminiUsageState.clearGeminiUsageLimit()
   }
-  capFailover.clearCapHandoffForFamily(slot.family)
 }
 
 function forgot(outcome: signin.Outcome, note: string): RemovalOutcome {

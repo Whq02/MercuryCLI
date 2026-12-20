@@ -56,7 +56,7 @@ function words(parts: (string | null)[]): string {
       out.push(part)
     }
   }
-  return out.join(" \u{b7} ")
+  return out.join(itemGap.GAP)
 }
 
 function memory(recorded: string | null, own: string | null): string | null {
@@ -72,16 +72,16 @@ function scopeSlotTail(state: SlotSigninState, read: SlotIdentityRead | null, sl
     case "checking":
       return words([own, memory(snapshot, own), "verifying identity\u{2026}"])
     case "verified-live":
-      return `${read != null && read.state == "verified" ? read.email : "signed in"} \u{b7} verified live \u{b7} \u{21b5} opens Logins to re-login \u{b7} \u{232b} signs out`
+      return `${read != null && read.state == "verified" ? read.email : "signed in"}${itemGap.GAP}verified live${itemGap.GAP}\u{21b5} opens Logins to re-login${itemGap.GAP}\u{232b} signs out`
     case "expired":
       const recorded = memory(read != null && read.state == "expired" ? read.snapshotEmail : null, own)
       return words([`expired${own != null ? ` \u{2014} ${own}` : ""}${recorded != null ? ` (${recorded})` : ""}`, "not signed in", "\u{21b5} opens Logins to reauth"])
     case "signed-out":
-      return snapshot != null ? `snapshot ${snapshot} \u{2014} signed out \u{b7} \u{21b5} opens Logins to re-login \u{b7} \u{232b} clears the snapshot` : familyAbsentWords(slot.family)
+      return snapshot != null ? `snapshot ${snapshot} \u{2014} signed out${itemGap.GAP}\u{21b5} opens Logins to re-login${itemGap.GAP}\u{232b} clears the snapshot` : familyAbsentWords(slot.family)
     case "absent":
       return familyAbsentWords(slot.family)
     case "unverified":
-      return read != null && read.state == "unverified" ? words([`unverified \u{2014} ${read.note}`, own, memory(read.email, own), "not counted as signed in"]) : "unverified \u{b7} not counted as signed in"
+      return read != null && read.state == "unverified" ? words([`unverified \u{2014} ${read.note}`, own, memory(read.email, own), "not counted as signed in"]) : `unverified${itemGap.GAP}not counted as signed in`
     case "credential-present":
       return "credential present"
   }
@@ -89,7 +89,7 @@ function scopeSlotTail(state: SlotSigninState, read: SlotIdentityRead | null, sl
 
 function familyRouteWords(family: string): string {
   if (family == "local") {
-    return "Ollama \u{b7} LM Studio \u{b7} vLLM \u{b7} llama.cpp, or MERCURY_LOCAL_BASE_URL"
+    return `Ollama${itemGap.GAP}LM Studio${itemGap.GAP}vLLM${itemGap.GAP}llama.cpp, or MERCURY_LOCAL_BASE_URL`
   }
   const home = subModelSlots.subModelConnectHome(family)
   const command = home.command
@@ -102,7 +102,7 @@ function familyRouteWords(family: string): string {
 
 function familyAbsentWords(family: string): string {
   const state = family == "local" ? "no server discovered" : "not signed in"
-  return `${state} \u{b7} \u{21b5} names the route \u{2014} ${familyRouteWords(family)}`
+  return `${state}${itemGap.GAP}\u{21b5} names the route \u{2014} ${familyRouteWords(family)}`
 }
 
 function familySigninSummary(slots: accountSlots.AccountSlot[], identities: SlotIdentities): FamilySigninSummary {

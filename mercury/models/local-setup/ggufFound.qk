@@ -60,7 +60,7 @@ function foundRecipe(directory: string, quant: string, listed: hfRecipes.HfFile[
   const label = name.toUpperCase().endsWith(quant) ? regex.replace(TRAILING_MARKS, name.slice(0, name.length - quant.length), "") : name
   let recipe: recipes.HostRecipe = {
     image: template?.image ?? "", cuda: template?.cuda ?? "", engine: "llamacpp", gpu: "local", count: 1, vramGb: bytes / 1000000000, diskGb: Math.max(1, bytes / 1000000000),
-    id: `found-${hash.sha256Hex(`${directory}\n${first}`).slice(0, 20)}`, label: `${label} \u{b7} ${quant}`, model: paths.basename(filesPath.style(), directory), weightFile: first, include: first, weightsGb: ggufModels.gbOf(bytes),
+    id: `found-${hash.sha256Hex(`${directory}\n${first}`).slice(0, 20)}`, label: `${label}${itemGap.GAP}${quant}`, model: paths.basename(filesPath.style(), directory), weightFile: first, include: first, weightsGb: ggufModels.gbOf(bytes),
     source, verification: GGUF_FOUND_WORDS, verified: { by: "documented", source }, flags: []
   }
   const install = template?.install

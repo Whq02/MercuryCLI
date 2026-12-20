@@ -8,7 +8,7 @@ const KEYBINDINGS_RESERVED_WARNINGS = { today: "Warnings on this platform (may c
 
 const KEYBINDINGS_CROSS_PLATFORM = { today: "Cross-platform note: for shared project keybindings, also avoid macOS system \`cmd+*\` shortcuts and Windows Terminal \`ctrl+shift+*\`, \`alt+enter\`, and \`ctrl+tab\` chords.", text: "For shared project keybindings, also avoid macOS system \`cmd+*\` shortcuts and Windows Terminal \`ctrl+shift+*\`, \`alt+enter\` and \`ctrl+tab\` chords." }
 
-const DESCRIPTION = { today: "Use when changing Mercury keyboard shortcuts: rebind an action, add a chord sequence, bind a slash command, unbind a default, or fix /health keybinding errors. Not for settings.json or hooks.", text: "Use to change Mercury keyboard shortcuts: rebind actions, add chords, bind slash commands, remove defaults or fix \`/health\` keybinding errors. Not for \`settings.json\` or hooks." }
+const DESCRIPTION = { today: "Use when changing Mercury keyboard shortcuts: rebind an action, add a chord sequence, bind a slash command, unbind a default, or fix /health keybinding errors. Not for settings.json or hooks.", text: "Use to change Mercury keyboard shortcuts: set a different key for an action, add a chord sequence or bind a slash command. Also use to remove a default binding or to fix keybinding errors from /health. Not for settings.json or hooks." }
 
 const KEYBINDINGS_LAYERS_SECTION = { today: "Layers (lowest to highest; later appends, last binding on a chord wins): shipped defaults → extension keybindings → <config-home>/keybindings.json (", text: "Layers in append order (last binding per chord wins): defaults → extension keybindings → <config-home>/keybindings.json (" }
 

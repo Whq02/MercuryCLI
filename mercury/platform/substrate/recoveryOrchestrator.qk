@@ -78,7 +78,7 @@ function bootRecoveryStatusLine(s: BootRecoveryState): BootRecoveryStatusLine | 
   if (parts.length == 0) {
     return null
   }
-  return { text: `boot recovery: ${parts.join(" \u{b7} ")}`, tone: unrecoverable > 0 || r.errors.length > 0 ? "warn" : "ok" }
+  return { text: `boot recovery: ${parts.join(itemGap.GAP)}`, tone: unrecoverable > 0 || r.errors.length > 0 ? "warn" : "ok" }
 }
 
 function join(dir: string, name: string): string uses files {

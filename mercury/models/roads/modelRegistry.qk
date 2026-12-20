@@ -53,7 +53,7 @@ function unavailableReason(id: string): string {
   }
 }
 
-const LOCAL_PORTS = "Ollama :11434 \u{b7} LM Studio :1234 \u{b7} vLLM :8000 \u{b7} llama.cpp :8080"
+const LOCAL_PORTS = `Ollama :11434${itemGap.GAP}LM Studio :1234${itemGap.GAP}vLLM :8000${itemGap.GAP}llama.cpp :8080`
 
 function localRow(disabled: bool): ProviderRow uses files, shell, secrets {
   const probed = localDiscovery.getCachedLocalDiscovery() != null
@@ -61,7 +61,7 @@ function localRow(disabled: bool): ProviderRow uses files, shell, secrets {
   const keyed = localApiKey.localKeySource() != null
   const label = account?.label
   const described: ProviderAccount = account != null
-    ? keyed ? { kind: "api-key", label: label ?? "local server \u{b7} key" } : { kind: "keyless", label: label ?? "local server (keyless)" }
+    ? keyed ? { kind: "api-key", label: label ?? `local server${itemGap.GAP}key` } : { kind: "keyless", label: label ?? "local server (keyless)" }
     : !probed ? { kind: "none", label: `local servers not probed yet (${LOCAL_PORTS})` } : { kind: "none", label: `no local server discovered (${LOCAL_PORTS})` }
   if (disabled) {
     return { id: "local", available: false, reason: "disabled:local", account: described }

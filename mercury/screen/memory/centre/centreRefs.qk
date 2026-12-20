@@ -52,12 +52,12 @@ function noteColor(kind: NoteKind): int {
 
 function statusTone(status: memoryRefs.MemoryStatus): Tone {
   switch (status) {
-    case "current": return { glyph: "\u{25cf}", color: mercuryPalette.TEAL }
-    case "unconsolidated": return { glyph: "\u{25cc}", color: mercuryPalette.SECOND }
+    case "current": return { glyph: "\u{283f}", color: mercuryPalette.TEAL }
+    case "unconsolidated": return { glyph: "\u{2810}", color: mercuryPalette.SECOND }
     case "needs-review": return { glyph: "\u{25b2}", color: mercuryPalette.AMBER }
-    case "stale": return { glyph: "\u{25cc}", color: mercuryPalette.SECOND }
+    case "stale": return { glyph: "\u{2810}", color: mercuryPalette.SECOND }
   }
-  return { glyph: "\u{25cf}", color: mercuryPalette.TEAL }
+  return { glyph: "\u{283f}", color: mercuryPalette.TEAL }
 }
 
 function viewWords(view: View): string {
@@ -163,8 +163,8 @@ function pinnedRuleRow(row: mnemeFrontPage.Loaded, state: memoryRefs.FactState, 
   const size = mnemeFrontPage.pinnedLine(row.entry, row.pin).length + 1
   const asked = row.pin.asked ?? false
   return {
-    label: `${mnemeUsage.formatTextSize(size)} chars \u{b7} ${asked ? "asked for by you" : "pinned by Mercury"} \u{b7} ${row.entry.text}`,
-    ref: { ...factRef(row.entry, row.slug, state, zone), why: `pinned ${memoryCentreLayout.humanStamp(zone, row.pin.at)}${asked ? " \u{b7} asked for by you" : " \u{b7} by Mercury"}`, tier: 1 }
+    label: `${mnemeUsage.formatTextSize(size)} chars${itemGap.GAP}${asked ? "asked for by you" : "pinned by Mercury"}${itemGap.GAP}${row.entry.text}`,
+    ref: { ...factRef(row.entry, row.slug, state, zone), why: `pinned ${memoryCentreLayout.humanStamp(zone, row.pin.at)}${asked ? `${itemGap.GAP}asked for by you` : `${itemGap.GAP}by Mercury`}`, tier: 1 }
   }
 }
 
@@ -183,7 +183,7 @@ function factListRows(docs: mnemeTopicDocs.MnemeTopicDoc[], pins: int[], usage: 
     const ref = factRef(row.entry, row.slug, memoryRefs.factMemoryState(row.entry, records, usage, now, null), zone)
     return {
       id: `fact-${row.entry.seq}`,
-      label: `${memoryCentreLayout.humanStamp(zone, row.entry.time)}  ${pins.includes(row.entry.seq) ? "pinned \u{b7} " : ref.status == "stale" ? "stale \u{b7} " : ""}${row.entry.text}`,
+      label: `${memoryCentreLayout.humanStamp(zone, row.entry.time)}  ${pins.includes(row.entry.seq) ? `pinned${itemGap.GAP}` : ref.status == "stale" ? `stale${itemGap.GAP}` : ""}${row.entry.text}`,
       ref
     }
   })
@@ -199,7 +199,7 @@ function pendingRef(row: mnemeBuffer.MnemeObservation, index: int, zone: localti
     summary: row.text.length > 140 ? `${row.text.slice(0, utf8.start(row.text, 139))}\u{2026}` : row.text,
     source: row.source,
     capturedAt: row.ts,
-    why: `saved ${memoryCentreLayout.humanStamp(zone, row.ts)} ${sourceWords(row.source, "")} \u{b7} consolidates at the next maintenance pass`,
+    why: `saved ${memoryCentreLayout.humanStamp(zone, row.ts)} ${sourceWords(row.source, "")}${itemGap.GAP}consolidates at the next maintenance pass`,
     deref: "Recall",
     tier: 2
   }
@@ -208,7 +208,7 @@ function pendingRef(row: mnemeBuffer.MnemeObservation, index: int, zone: localti
 function refHeader(ref: memoryRefs.MemoryRef, pinned: bool, asked: bool): string {
   const seq = seqOf(ref)
   const id = seq != null ? `seq ${seq}` : ref.kind == "mneme-pending" ? "recent" : ref.kind == "mneme-topic" ? "topic" : ""
-  return [id, pinned ? "pinned" : "", asked ? "asked for by you" : ""].filter(part => part != "").join(" \u{b7} ")
+  return [id, pinned ? "pinned" : "", asked ? "asked for by you" : ""].filter(part => part != "").join(itemGap.GAP)
 }
 
 function refWhyLine(ref: memoryRefs.MemoryRef, pins: mnemeUsage.PinRecord[], zone: localtime.Zone): string {
@@ -227,15 +227,15 @@ function refWhyLine(ref: memoryRefs.MemoryRef, pins: mnemeUsage.PinRecord[], zon
   if (why.startsWith("content matches")) {
     why = `matches${why.slice("content matches".length)}`
   }
-  if (why.endsWith(" \u{b7} asked for by you")) {
-    why = why.slice(0, why.length - " \u{b7} asked for by you".length)
-  } else if (why.endsWith(" \u{b7} by Mercury")) {
-    why = why.slice(0, why.length - " \u{b7} by Mercury".length)
+  if (why.endsWith(`${itemGap.GAP}asked for by you`)) {
+    why = why.slice(0, why.length - `${itemGap.GAP}asked for by you`.length)
+  } else if (why.endsWith(`${itemGap.GAP}by Mercury`)) {
+    why = why.slice(0, why.length - `${itemGap.GAP}by Mercury`.length)
   }
   if (!why.startsWith("pinned ") && !why.startsWith("saved ")) {
     parts.push(why)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function statusWordsOf(ref: memoryRefs.MemoryRef): string {

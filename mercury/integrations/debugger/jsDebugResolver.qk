@@ -11,19 +11,9 @@ function resolveJsDebugServer(): JsDebug | null uses files, shell {
     }
   }
   const carried = optionalAdapters.carriedPack("js")
-  if (carried != null) {
-    return { path: carried.entry, source: "vendored" }
-  }
-  const home = shell.env("HOME") ?? ""
-  const unpacked = `${home}/.js-debug/src/dapDebugServer.js`
-  try {
-    files.stat(unpacked)
-    return { path: unpacked, source: "user-dir" }
-  } catch {
-    return null
-  }
+  return carried == null ? null : { path: carried.entry, source: "vendored" }
 }
 
 function jsDebugSourceLabel(source: string): string {
-  return source == "vendored" ? prompts.DAP_JS_VENDORED : source == "env-override" ? "MERCURY_JS_DEBUG_DAP" : prompts.DAP_JS_USER_DIR
+  return source == "env-override" ? "MERCURY_JS_DEBUG_DAP" : prompts.DAP_JS_VENDORED
 }

@@ -38,30 +38,30 @@ function extensionPaneLines(entry: extensionRoster.RosterEntry, health: extensio
     lines.push(line("", reason, tone))
   }
   if (addsParts.length > 0) {
-    lines.push(line("adds", addsParts.slice(0, 2).join(" \u{b7} "), null))
+    lines.push(line("adds", addsParts.slice(0, 2).join(itemGap.GAP), null))
     for (let i = 2; i < addsParts.length; i += 2) {
-      lines.push(line("", addsParts.slice(i, i + 2).join(" \u{b7} "), null))
+      lines.push(line("", addsParts.slice(i, i + 2).join(itemGap.GAP), null))
     }
   }
   const needs = wirecore.at(entry.manifest, "needs")
   const binaries = wirecore.list(needs, "binaries").filter(b => b != null && b.kind == "string").map(b => b == null || b.kind != "string" ? "" : b.string)
   const env = wirecore.list(needs, "env").filter(e => e != null && e.kind == "string").map(e => e == null || e.kind != "string" ? "" : e.string)
   if (binaries.length > 0) {
-    lines.push(line("needs", binaries.join(" \u{b7} "), null))
+    lines.push(line("needs", binaries.join(itemGap.GAP), null))
   }
   if (env.length > 0) {
-    lines.push(line(binaries.length > 0 ? "" : "needs", env.join(" \u{b7} "), null))
+    lines.push(line(binaries.length > 0 ? "" : "needs", env.join(itemGap.GAP), null))
   }
   const record = entry.record
   const approval = record == null ? null : extensionRecords.sub(record, "approval")
   if (approval != null) {
-    lines.push(line("approved", `${extensionRecords.textOr(approval, "at").slice(0, 10)} \u{b7} ${extensionRecords.textOr(approval, "version")}`, null))
+    lines.push(line("approved", `${extensionRecords.textOr(approval, "at").slice(0, 10)}${itemGap.GAP}${extensionRecords.textOr(approval, "version")}`, null))
   } else if (entry.home != "bundled") {
-    lines.push(line("approved", "not yet \u{b7} i approves", null))
+    lines.push(line("approved", `not yet${itemGap.GAP}i approves`, null))
   }
   lines.push(line("switch", extensionRowWords.switchWords(entry), null))
   if (entry.availableVersion != null) {
-    lines.push(line("update", `\u{2191} ${entry.availableVersion} \u{b7} U applies`, t.warning))
+    lines.push(line("update", `\u{2191} ${entry.availableVersion}${itemGap.GAP}U applies`, t.warning))
   }
   return lines
 }
@@ -101,18 +101,18 @@ function SourceSidePane(row: extensionSources.SourceRow, width: int, t: mercuryT
   const ref = extensionRecords.text(record, "ref")
   const commit = extensionRecords.text(record, "commit")
   const lastError = extensionRecords.text(record, "lastError")
-  let lines: PaneLine[] = [line("kind", `${extensionRecords.textOr(record, "kind")}${ref != null && ref != "" ? ` \u{b7} ${ref}` : ""}`, null), line("where", extensionRecords.textOr(record, "where"), null)]
+  let lines: PaneLine[] = [line("kind", `${extensionRecords.textOr(record, "kind")}${ref != null && ref != "" ? `${itemGap.GAP}${ref}` : ""}`, null), line("where", extensionRecords.textOr(record, "where"), null)]
   if (commit != null && commit != "") {
     lines.push(line("commit", commit.slice(0, 7), null))
   }
-  lines.push(line("checked", `${extensionRowWords.age(extensionRecords.text(record, "checkedAt"), now)} \u{b7} ${w.word}`, extensionRowWords.roleColor(t, w.role)))
+  lines.push(line("checked", `${extensionRowWords.age(extensionRecords.text(record, "checkedAt"), now)}${itemGap.GAP}${w.word}`, extensionRowWords.roleColor(t, w.role)))
   if (lastError != null && lastError != "") {
     lines.push(line("error", extensionRowWords.plainRowText(lastError), t.failure))
   }
   const reason = row.reason
   lines.push(line("offers", row.catalogue != null ? `${row.offered} extension${row.offered == 1 ? "" : "s"}` : reason != null ? extensionRowWords.plainRowText(reason) : "unknown", null))
   if (row.installed > 0 || row.updates > 0) {
-    lines.push(line("", `${row.installed} installed${row.updates > 0 ? ` \u{b7} ${row.updates} update${row.updates == 1 ? "" : "s"}` : ""}`, null))
+    lines.push(line("", `${row.installed} installed${row.updates > 0 ? `${itemGap.GAP}${row.updates} update${row.updates == 1 ? "" : "s"}` : ""}`, null))
   }
   lines.push(line("added", extensionRecords.textOr(record, "addedAt").slice(0, 10), null))
   let out = [wrap.clip(color.bold(row.label, t.accent), width, "\u{2026}")]

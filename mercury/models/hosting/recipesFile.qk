@@ -6,6 +6,7 @@ const HOST_RECIPES_REPOSITORY_PATH = "vendor/host/recipes.json"
 const HOST_RECIPES_FETCH_TTL_MS = 21600000
 const HOST_RECIPES_FETCH_TIMEOUT_MS = 5000
 const FETCHED_FACT_FIELDS = ["verified", "verification", "context", "contextPerSlot", "efforts"]
+const OLD_LABEL_MARK = "\u{b7}"
 const RECIPE_FIELDS = ["id", "label", "model", "gpu", "count", "nodes", "vramGb", "diskGb", "weightsGb", "image", "cuda", "flags", "source", "verification", "verified", "efforts", "pythonInstall", "context", "contextPerSlot", "kvBytesPerToken", "environment", "files", "engine", "imageSource", "install", "weightFile", "chatTemplateFile", "mmproj", "include", "weightManifest"]
 const VERIFICATION_KINDS = ["measured", "documented", "community", "unverified"]
 const EFFORT_WORDS = checkpointPins.EFFORT_WORDS.value
@@ -335,7 +336,7 @@ function validateRecipe(raw: json.Value): Checked {
     return { recipe: null, issues }
   }
   const id = stringField(raw, "id", "id", "id", false, issues)
-  const label = stringField(raw, "label", "label", "printable", false, issues)
+  const label = stringField(raw, "label", "label", "printable", false, issues)?.replaceAll(` ${OLD_LABEL_MARK} `, itemGap.GAP)
   const model = stringField(raw, "model", "model", "printable", false, issues)
   const gpu = stringField(raw, "gpu", "gpu", "printable", false, issues)
   const count = intField(raw, "count", "count", 1, 9007199254740991, false, issues)
@@ -609,7 +610,7 @@ function inspectPrivateHostRecipes(path: string): PrivateHostRecipes uses files 
   const envelope = envelopeOf(raw)
   if (envelope.issues.length > 0) {
     for (const issue of envelope.issues) {
-      result.errors.push(`File \u{b7} ${issue}`)
+      result.errors.push(`File${itemGap.GAP}${issue}`)
     }
     return result
   }
@@ -621,7 +622,7 @@ function inspectPrivateHostRecipes(path: string): PrivateHostRecipes uses files 
     const id = idInEntry(entry)
     const reason = recipe == null ? checked.issues.join("; ") : seen.includes(recipe.id) ? `id: duplicate ${recipe.id}` : ""
     if (reason != "" || recipe == null) {
-      result.errors.push(`Row ${index + 1}${id != "" ? ` (${id})` : ""} \u{b7} ${reason}`)
+      result.errors.push(`Row ${index + 1}${id != "" ? ` (${id})` : ""}${itemGap.GAP}${reason}`)
     } else {
       seen.push(recipe.id)
       result.recipes.push(recipe)

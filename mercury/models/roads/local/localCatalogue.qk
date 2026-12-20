@@ -180,9 +180,9 @@ function localUnloadedWindowWords(record: localDiscovery.LocalModelRecord): stri
       ? "LM Studio sets the window at load"
       : "the server sets the window at start"
   const most = record.modelMaxContext
-  const trained = most != null ? ` \u{b7} trained maximum ${fmtTokens(most)}` : ""
+  const trained = most != null ? `${itemGap.GAP}trained maximum ${fmtTokens(most)}` : ""
   const loaded = record.loaded
-  return `${loaded != null && !loaded ? "not loaded" : "window not stated"}${trained} \u{b7} ${chooser} \u{b7} read at first send`
+  return `${loaded != null && !loaded ? "not loaded" : "window not stated"}${trained}${itemGap.GAP}${chooser}${itemGap.GAP}read at first send`
 }
 
 function localWindowWords(record: localDiscovery.LocalModelRecord): string {
@@ -190,15 +190,15 @@ function localWindowWords(record: localDiscovery.LocalModelRecord): string {
   if (window == null) {
     return localUnloadedWindowWords(record)
   }
-  return `${fmtTokens(window.tokens)} ctx \u{b7} ${localContextSourceWords(window.source)}`
+  return `${fmtTokens(window.tokens)} ctx${itemGap.GAP}${localContextSourceWords(window.source)}`
 }
 
 function localPickerWindowNotice(model: string): string {
   const record = localRecordFor(model)
   if (record == null) {
-    return "context window unknown \u{b7} no local server lists this model \u{b7} not a toggle"
+    return `context window unknown${itemGap.GAP}no local server lists this model${itemGap.GAP}not a toggle`
   }
-  return `${localWindowWords(record)} \u{b7} not a toggle`
+  return `${localWindowWords(record)}${itemGap.GAP}not a toggle`
 }
 
 function localDiscoverySummary(): DiscoverySummary {

@@ -29,26 +29,26 @@ function judgeTypedIds(typed: string[], listed: string[], current: string): Type
 }
 
 function modelListFamilyLines(fact: ModelListFact, nowMs: int): string[] {
-  const head = `${fact.name} \u{b7} ${fact.source ?? "no credential"}`
+  const head = `${fact.name}${itemGap.GAP}${fact.source ?? "no credential"}`
   const list = fact.list
   const typed = fact.typed.length
   switch (list.kind) {
     case "list":
       const verdict = judgeTypedIds(fact.typed, list.ids ?? [], fact.current ?? "")
-      const line = `${head} \u{b7} served ${verdict.served.length} \u{b7} not served ${verdict.notServed.length} \u{b7} list from ${healthCertCore.formatAge(nowMs - (list.fetchedAtMs ?? 0))}`
-      return verdict.notServed.length == 0 ? [line] : [line, `${fact.name} not served: ${verdict.notServed.join(" \u{b7} ")}`]
+      const line = `${head}${itemGap.GAP}served ${verdict.served.length}${itemGap.GAP}not served ${verdict.notServed.length}${itemGap.GAP}list from ${healthCertCore.formatAge(nowMs - (list.fetchedAtMs ?? 0))}`
+      return verdict.notServed.length == 0 ? [line] : [line, `${fact.name} not served: ${verdict.notServed.join(itemGap.GAP)}`]
     case "unread":
       const failed = list.lastError
       if (failed == null) {
-        return [`${head} \u{b7} no list read in this process \u{2014} ${MODEL_LISTS_READ_HINT} \u{b7} ${notJudged(typed)}`]
+        return [`${head}${itemGap.GAP}no list read in this process \u{2014} ${MODEL_LISTS_READ_HINT}${itemGap.GAP}${notJudged(typed)}`]
       }
       const attempted = list.lastAttemptAtMs
       const when = attempted == null ? "" : ` ${healthCertCore.formatAge(nowMs - attempted)}`
-      return [`${head} \u{b7} the last list read failed${when} (${failed}) \u{b7} ${notJudged(typed)}`]
+      return [`${head}${itemGap.GAP}the last list read failed${when} (${failed})${itemGap.GAP}${notJudged(typed)}`]
     case "no-credential":
-      return [`${fact.name} \u{b7} no credential \u{b7} ${notJudged(typed)}`]
+      return [`${fact.name}${itemGap.GAP}no credential${itemGap.GAP}${notJudged(typed)}`]
     case "unreadable":
-      return [`${head} \u{b7} the cached list could not be read (${list.reason ?? ""}) \u{b7} ${notJudged(typed)}`]
+      return [`${head}${itemGap.GAP}the cached list could not be read (${list.reason ?? ""})${itemGap.GAP}${notJudged(typed)}`]
   }
 }
 
@@ -81,18 +81,18 @@ function composeModelListsRow(facts: ModelListFact[], nowMs: int): ModelListsRow
   const tally = `lists read ${listsRead} of ${facts.length}`
   const detail = lines.join("\n")
   if (notServed > 0) {
-    return { status: "warn", evidence: `served ${served} \u{b7} not served ${notServed} (${lacking.join(", ")}) \u{b7} ${tally}`, detail, fix: MODEL_LISTS_FIX }
+    return { status: "warn", evidence: `served ${served}${itemGap.GAP}not served ${notServed} (${lacking.join(", ")})${itemGap.GAP}${tally}`, detail, fix: MODEL_LISTS_FIX }
   }
   if (listsRead > 0) {
-    return { status: "ok", evidence: `served ${served} \u{b7} not served 0 \u{b7} ${tally}`, detail }
+    return { status: "ok", evidence: `served ${served}${itemGap.GAP}not served 0${itemGap.GAP}${tally}`, detail }
   }
   if (unreadable > 0) {
-    return { status: "unknown", evidence: `a cached list could not be read \u{b7} ${tally}`, detail }
+    return { status: "unknown", evidence: `a cached list could not be read${itemGap.GAP}${tally}`, detail }
   }
   if (unread > 0) {
-    return { status: "info", evidence: `${MODEL_LISTS_UNREAD_EVIDENCE} \u{b7} ${tally}`, detail }
+    return { status: "info", evidence: `${MODEL_LISTS_UNREAD_EVIDENCE}${itemGap.GAP}${tally}`, detail }
   }
-  return { status: "info", evidence: `no credential for a family with a live list \u{b7} ${tally}`, detail }
+  return { status: "info", evidence: `no credential for a family with a live list${itemGap.GAP}${tally}`, detail }
 }
 
 function cachedListSource(snapshot: CachedList | null): ModelListSource {

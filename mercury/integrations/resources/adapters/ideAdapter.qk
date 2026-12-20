@@ -30,13 +30,11 @@ function project(id: string, title: string, summary: string, body: string): reso
 }
 
 function typescript(cwd: string): resourceContracts.ResourceResult uses files, shell {
-  let row: resourceContracts.Resource = { ref: KNOWN[0].ref, kind: "ide", title: "TypeScript / JavaScript project", mutable: false, summary: "the language-server lane is disabled (MERCURY_LSP=0)" }
-  if (mercuryLsp.mercuryLspEnabled()) {
-    const probe = builtinServers.probeBuiltinTsServer(cwd)
-    const compiler = builtinServers.projectCompilerEvidence(probe) ?? `typescript ${probe.typescriptVersion != "" ? probe.typescriptVersion : "(version unknown)"}${probe.typescriptSource != "" ? ` (${probe.typescriptSource})` : ""}`
-    row.summary = probe.available ? `mercury-ts lane available · ${compiler} — diagnostics/definitions/references over .ts/.tsx/.js/.jsx via LspRead` : `mercury-ts lane unavailable — ${probe.reason != "" ? probe.reason : "no resolvable typescript package"}`
-    row.structured = wirecore.parse(json.stringify(probe))
-  }
+  let row: resourceContracts.Resource = { ref: KNOWN[0].ref, kind: "ide", title: "TypeScript / JavaScript project", mutable: false, summary: "" }
+  const probe = builtinServers.probeBuiltinTsServer(cwd)
+  const compiler = builtinServers.projectCompilerEvidence(probe) ?? `typescript ${probe.typescriptVersion != "" ? probe.typescriptVersion : "(version unknown)"}${probe.typescriptSource != "" ? ` (${probe.typescriptSource})` : ""}`
+  row.summary = probe.available ? `mercury-ts lane available · ${compiler} — diagnostics/definitions/references over .ts/.tsx/.js/.jsx via LspRead` : `mercury-ts lane unavailable — ${probe.reason != "" ? probe.reason : "no resolvable typescript package"}`
+  row.structured = wirecore.parse(json.stringify(probe))
   return resourceContracts.found(row)
 }
 

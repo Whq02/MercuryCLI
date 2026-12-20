@@ -54,7 +54,7 @@ function rowMatches(row: llmHost.LlmHostRow, query: string): bool {
   if (label.startsWith("\n")) {
     label = label.slice(1)
   }
-  return label.split(" \u{b7} ")[0].toLowerCase().includes(query.toLowerCase())
+  return label.split(itemGap.GAP)[0].toLowerCase().includes(query.toLowerCase())
 }
 
 function visibleRows(question: llmHost.LlmHostQuestion | null, query: string): llmHost.LlmHostRow[] {
@@ -109,13 +109,13 @@ function hostListRows(list: llmHost.LlmHostList, searching: bool): ListRows {
 
 function exitWords(host: llmHost.LlmHostHost | null): string {
   const active = host != null && host.status != "TERMINATED" && host.status != "EXITED"
-  return active ? host?.status == "WATCHING" ? "esc closes \u{b7} watch continues" : "esc closes \u{b7} billing continues" : "esc closes"
+  return active ? host?.status == "WATCHING" ? `esc closes${itemGap.GAP}watch continues` : `esc closes${itemGap.GAP}billing continues` : "esc closes"
 }
 
 function listProps(question: llmHost.LlmHostQuestion, list: llmHost.LlmHostList, query: string, host: llmHost.LlmHostHost | null, geometry: settingsPopup.SettingsPopupGeometry, face: HostDialogFace): MercuryModelPicker.Props {
   const width = max(1, geometry.inner)
   const rows = hostListRows(list, query.trim() != "")
-  const note = [question.found.replaceAll("\n", " \u{b7} "), question.search?.note ?? ""].filter(part => part != "").join(" \u{b7} ")
+  const note = [question.found.replaceAll("\n", itemGap.GAP), question.search?.note ?? ""].filter(part => part != "").join(itemGap.GAP)
   let frame: modelPickerChoice.PickerFrame = {
     width,
     rows: max(1, geometry.rowBudget),
@@ -394,17 +394,17 @@ function hostMeter(host: llmHost.LlmHostHost, now: int): string {
     return llmhostWords.word("stoppedDisk")
   }
   if (host.status == "WATCHING") {
-    return `Watching \u{2264} $${spendSpelling.fixed(host.price, 2)}/hr \u{b7} $0.00 while watching`
+    return `Watching \u{2264} $${spendSpelling.fixed(host.price, 2)}/hr${itemGap.GAP}$0.00 while watching`
   }
   const started = catch dates.parse(host.startedAt)
   if (!started.ok) {
-    return `$${spendSpelling.fixed(host.price, 2)}/hr \u{b7} elapsed time unknown`
+    return `$${spendSpelling.fixed(host.price, 2)}/hr${itemGap.GAP}elapsed time unknown`
   }
   const elapsed = max(0, now - started.value)
   const hourMs: float = 3600000
   const elapsedMs: float = elapsed
   const hours = elapsedMs / hourMs
-  return `$${spendSpelling.fixed(host.price, 2)}/hr \u{b7} ${textFormat.formatDuration(elapsed, false)} elapsed \u{b7} ~$${spendSpelling.fixed(host.price * hours, 2)} so far + storage`
+  return `$${spendSpelling.fixed(host.price, 2)}/hr${itemGap.GAP}${textFormat.formatDuration(elapsed, false)} elapsed${itemGap.GAP}~$${spendSpelling.fixed(host.price * hours, 2)} so far + storage`
 }
 
 type Layout = {
@@ -504,15 +504,15 @@ function hintOf(view: DialogState, shape: Layout): string {
   const keyActions = question != null && question.rows != null && question.search == null ? question.keys ?? [] : []
   const typedCard = question != null && question.rows == null
   const listed = (question?.rows ?? []).length > 0
-  let hint = listed ? `\u{2191}\u{2193} choose \u{b7} ${shape.choicesPage ? `${popupList.POPUP_PAGE_HINT} \u{b7} ` : ""}\u{21b5} continue \u{b7} ` : typedCard ? "\u{21b5} continue \u{b7} " : ""
+  let hint = listed ? `\u{2191}\u{2193} choose${itemGap.GAP}${shape.choicesPage ? `${popupList.POPUP_PAGE_HINT}${itemGap.GAP}` : ""}\u{21b5} continue${itemGap.GAP}` : typedCard ? `\u{21b5} continue${itemGap.GAP}` : ""
   for (const action of keyActions) {
-    hint += `${action.key} ${action.label ?? action.value} \u{b7} `
+    hint += `${action.key} ${action.label ?? action.value}${itemGap.GAP}`
   }
   if (question?.search != null) {
-    hint += "type to search \u{b7} "
+    hint += `type to search${itemGap.GAP}`
   }
   hint += question?.search != null && view.query != "" ? "esc clears the search" : exit
-  return hint + (shape.scrollDetails ? " \u{b7} pgup/pgdn details" : !shape.choicesPage && shape.maxLogOffset > 0 && shape.historyBudget > 0 ? " \u{b7} pgup/pgdn log" : "")
+  return hint + (shape.scrollDetails ? `${itemGap.GAP}pgup/pgdn details` : !shape.choicesPage && shape.maxLogOffset > 0 && shape.historyBudget > 0 ? `${itemGap.GAP}pgup/pgdn log` : "")
 }
 
 function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body uses files, shell {
@@ -540,10 +540,10 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
       out.push(color.paint(line, tok.textSecondary))
     }
     if (shape.detailMarker) {
-      out.push(color.paint(`Details ${shape.detailOffset + 1}\u{2013}${shape.detailOffset + shape.detailLines.length} of ${shape.details} \u{b7} pgup/pgdn`, tok.textMuted))
+      out.push(color.paint(`Details ${shape.detailOffset + 1}\u{2013}${shape.detailOffset + shape.detailLines.length} of ${shape.details}${itemGap.GAP}pgup/pgdn`, tok.textMuted))
     }
     if (!shape.detailsFit) {
-      for (const line of wrapped("Enlarge the terminal to see the full setup plan before confirming \u{b7} esc closes", width)) {
+      for (const line of wrapped(`Enlarge the terminal to see the full setup plan before confirming${itemGap.GAP}esc closes`, width)) {
         out.push(color.paint(line, tok.warning))
       }
     }

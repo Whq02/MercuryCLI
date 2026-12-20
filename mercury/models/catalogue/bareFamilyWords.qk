@@ -127,7 +127,7 @@ function listState(word: BareFamilyWord): BareFamilyListState uses files, shell,
     return { kind: "live", count: lane.source.count, fetchedAtMs: lane.source.fetchedAtMs }
   }
   if (word.route == "moonshot") {
-    return lane.source.kind == "pins" ? { kind: "pin", count: 0, fetchedAtMs: 0 } : { kind: "unread", count: 0, fetchedAtMs: 0, error: snapshot?.lastError }
+    return { kind: "unread", count: 0, fetchedAtMs: 0, error: snapshot?.lastError }
   }
   const error = gateError(word.route) ?? snapshot?.lastError
   if (word.route == "zai" || word.route == "deepseek") {

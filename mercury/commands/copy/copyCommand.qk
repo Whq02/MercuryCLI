@@ -76,12 +76,12 @@ function copied(text: string, system: string): string uses shell, screen {
   screen.write(receipt.sequence)
   const n = characters(text)
   if (receipt.settled.length > 0) {
-    return `copied \u{b7} ${n} characters`
+    return `copied${itemGap.GAP}${n} characters`
   }
   if (receipt.noRoad) {
     return "nothing copied: no clipboard tool answered and this terminal takes no clipboard writes"
   }
-  return `copied through the terminal \u{b7} ${n} characters (if nothing pastes, allow clipboard writes in your terminal)`
+  return `copied through the terminal${itemGap.GAP}${n} characters (if nothing pastes, allow clipboard writes in your terminal)`
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {

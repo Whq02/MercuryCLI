@@ -37,8 +37,8 @@ function familyPickOptions(pick: string): PickOption[] {
       { label: "Paste a token (Inference Providers permission; stored locally, mode 600)", value: "token" }
     ],
     "kimi-region" => [
-      { label: "Global \u{2014} kimi.ai (auth.kimi.ai \u{b7} api.kimi.ai/coding/v1)", value: "global" },
-      { label: "Mainland China \u{2014} kimi.com (auth.kimi.com \u{b7} api.kimi.com/coding/v1)", value: "mainland-cn" }
+      { label: `Global \u{2014} kimi.ai (auth.kimi.ai${itemGap.GAP}api.kimi.ai/coding/v1)`, value: "global" },
+      { label: `Mainland China \u{2014} kimi.com (auth.kimi.com${itemGap.GAP}api.kimi.com/coding/v1)`, value: "mainland-cn" }
     ],
     "openrouter" => [
       { label: "Sign in with the browser \u{2014} OAuth mints a scoped key", value: "browser" },
@@ -221,6 +221,6 @@ function keyPromptPaneLines(leg: string, note: string | null, draftLen: int, sto
     lines.push("")
     lines = [...lines, ...BootHealthScreen.wrapPlain(note, loginsFacts.DETAIL_W)]
   }
-  lines.push(storing ? "checking the key\u{2026}" : leg == "xai-management" || leg == "mistral-admin" ? "\u{21b5} stores \u{b7} empty/esc skips; API key stays" : leg == "xai" ? "\u{21b5} stores \u{b7} empty keeps existing \u{b7} esc back" : "\u{21b5} stores it \u{b7} esc back")
+  lines.push(storing ? "checking the key\u{2026}" : leg == "xai-management" || leg == "mistral-admin" ? `\u{21b5} stores${itemGap.GAP}empty/esc skips; API key stays` : leg == "xai" ? `\u{21b5} stores${itemGap.GAP}empty keeps existing${itemGap.GAP}esc back` : `\u{21b5} stores it${itemGap.GAP}esc back`)
   return lines
 }

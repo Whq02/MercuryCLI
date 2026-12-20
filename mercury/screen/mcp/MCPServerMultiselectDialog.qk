@@ -18,7 +18,7 @@ function multiCard(select: SelectMulti.State, serverNames: string[], columns: in
     content.push(line)
   }
   content.push("")
-  content.push(ThemedText.dimColor("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} space select \u{b7} \u{21b5} confirm \u{b7} esc reject all"))
+  content.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}space select${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc reject all`))
   return MCPServerApprovalDialog.boxed(content, columns, t.warning)
 }
 

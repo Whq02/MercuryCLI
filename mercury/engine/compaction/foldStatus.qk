@@ -149,7 +149,7 @@ function foldRowWords(status: FoldStatus, nowMs: int): FoldRowWords {
   if (exit != null) {
     stage = exit == "failed" && status.reason != "" ? `failed \u{2014} ${foldFailureClause(status.reason)}` : exitWords(exit)
   } else if (now != null) {
-    stage = status.attempt > 1 ? `${stageWords(now)} \u{b7} retry ${status.attempt}` : stageWords(now)
+    stage = status.attempt > 1 ? `${stageWords(now)}${itemGap.GAP}retry ${status.attempt}` : stageWords(now)
   }
   let tokens: string | null = null
   if (exit == null && now == "summarising") {

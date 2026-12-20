@@ -14,7 +14,7 @@ function minimaxPlanWindowViews(observation: minimaxUsageState.MinimaxPlanObserv
     const several = models.length > 1
     views.push({
       key: (window.name == "5 hour" ? "5h" : "wk") + (several ? ":" + window.model.toLowerCase() : ""),
-      label: "M Plan " + window.name + (several ? " \u{b7} " + window.model : ""),
+      label: "M Plan " + window.name + (several ? itemGap.GAP + window.model : ""),
       state: "live",
       usedPct: Math.min(100.0, Math.max(0.0, window.usedPercent)),
       resetsAtMs: window.resetsAtMs,

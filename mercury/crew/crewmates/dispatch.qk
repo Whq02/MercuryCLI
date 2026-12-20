@@ -282,7 +282,7 @@ function mirrored(draft: DispatchDraftV1, receipt: DeliveryReceiptV1, source: st
   try {
     if (receipt.state == "delivered") {
       const disposition = receipt.disposition
-      conversations.appendConversationEvent(source, { kind: "delivery", ref, label: disposition == null ? "delivered \u{b7} accepted" : `delivered \u{b7} ${disposition}` })
+      conversations.appendConversationEvent(source, { kind: "delivery", ref, label: disposition == null ? `delivered${itemGap.GAP}accepted` : `delivered${itemGap.GAP}${disposition}` })
       conversations.resolveEventByRef(source, "failure", ref)
     } else {
       conversations.upsertUnresolvedEvent(source, { kind: "failure", ref, label: `${receipt.state}${why == "" ? "" : ` \u{2014} ${why.slice(0, 80)}`}` })
@@ -330,9 +330,6 @@ function runDispatchTransaction(draft: DispatchDraftV1, retryDeclaredIdempotent:
 }
 
 function dispatchToAgent(draft: DispatchDraftV1, retryDeclaredIdempotent: bool): DeliveryReceiptV1 uses files, shell, screen, network, clock, random, secrets {
-  if (!crewIdentity.crewDirectoryEnabled()) {
-    return baseOf(draft, clock.now(), "not-delivered", "rejected", outcomes(draft, "rejected", "crew directory disabled"), "the crew directory is disabled (MERCURY_CREW_DIRECTORY=0)")
-  }
   while (!pendingTaken(draft.clientMessageId)) {
     clock.sleep(20)
   }

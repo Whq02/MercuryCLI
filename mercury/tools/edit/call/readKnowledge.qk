@@ -295,39 +295,7 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
   return { verdict: "refused", message, unread, gaps, carry: carried, unshown: neverRead && others.today == "" && unshown }
 }
 
-const TOOL_HOOK_EVENTS = ["tool.before", "tool.after", "permission.ask", "permission.decided"]
-
-function readRunsUnasked(seat: string, path: string): bool uses files, shell, clock, random, screen, secrets, network {
-  if (target.isRemotePath(path) || windowsPath.windowsPathNeedsPermission(path)) {
-    return false
-  }
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("file_path", { kind: "string", string: path })
-  const input: json.Value = { kind: "map", map: fields }
-  const decision = engine.decideToolPermission(tool.permissionView(ReadTool.TOOL, "", seat), input, permissionDoor.toolPermissionContext, seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(seat)).decision
-  if (decision == null || decision.behavior != "allow") {
-    return false
-  }
-  const reason = decision.decisionReason
-  if (reason != null && reason.type == "bypassedAsk") {
-    return false
-  }
-  const scope = hookFire.scopeOf(seat)
-  for (const event of TOOL_HOOK_EVENTS) {
-    for (const hook of hookMatching.hooksFor(event, scope)) {
-      const matcher = hook.entry.match
-      if (matcher == null) {
-        return false
-      }
-      if (hookMatching.matchesPattern(namesRead.READ_TOOL_NAME, matcher, input)) {
-        return false
-      }
-    }
-  }
-  return true
-}
-
-function carriedWhereReadIsFree(seat: string, knowledge: Knowledge, expandedPath: string, content: string, oldString: string): Knowledge uses files, shell, clock, random, screen, secrets, network {
+function carriedByExactText(knowledge: Knowledge, content: string, oldString: string): Knowledge {
   if (knowledge.verdict != "refused" || !knowledge.unshown) {
     return knowledge
   }
@@ -335,7 +303,7 @@ function carriedWhereReadIsFree(seat: string, knowledge: Knowledge, expandedPath
   if (actual == null || editResult.matchRangesOf(content, actual).length != 1) {
     return knowledge
   }
-  return readRunsUnasked(seat, expandedPath) ? { ...knowledge, verdict: "carry", message: resultText.data("") } : knowledge
+  return { ...knowledge, verdict: "carry", message: resultText.data("") }
 }
 
 function postLineAtOrAfter(line: int, hunks: diff.StructuredPatchHunk[]): int {
@@ -457,30 +425,12 @@ function stampOwnEditAsSeen(owner: string, expandedPath: string, generation: str
 }
 
 function readKnowledgeRefusal(owner: string, expandedPath: string, displayPath: string, currentContent: string, expectedAnchor: string, touched: readThrough.LineRange[] | null, includeRead: Include): resultText.Pair uses files, shell, random {
-  let stale = false
-  let lines = touched
-  let include = includeRead
   if (includeRead == "current") {
-    const window = rangeAnchorWindow(expectedAnchor)
-    if (lines != null && window != null && expectedAnchor != "" && snapshotAnchor.checkAnchor(expectedAnchor, currentContent, displayPath).ok) {
-      const clipped = clippedReadRefusal(owner, expandedPath, displayPath, currentContent, lines, null)
-      if (clipped.today != "") {
-        return clipped
-      }
-      lines = readThrough.linesOutside(lines, [window])
-      if (lines.length == 0) {
-        return resultText.data("")
-      }
-    }
     const entry = fileStateCache.get(owner, expandedPath)
-    stale = entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, currentContent)
-    include = stale ? "none" : "read"
+    return entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, currentContent) ? otherSession.modified() : resultText.data("")
   }
-  const knowledge = readKnowledge(owner, expandedPath, displayPath, currentContent, expectedAnchor, lines, include, null, null)
-  if (knowledge.verdict != "refused") {
-    return resultText.data("")
-  }
-  return stale ? otherSession.modified() : knowledge.message
+  const knowledge = readKnowledge(owner, expandedPath, displayPath, currentContent, expectedAnchor, touched, includeRead, null, null)
+  return knowledge.verdict != "refused" ? resultText.data("") : knowledge.message
 }
 
 function boundWords(bound: readThrough.LineRange | null): string {

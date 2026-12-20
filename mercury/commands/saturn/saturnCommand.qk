@@ -12,7 +12,6 @@ type Held = {
   entries: splashCore.BootMenuEntry[],
   atMs: int,
   models: string[],
-  presets: string[],
   projects: string[],
   mainModel: string,
   cwd: string,
@@ -66,7 +65,6 @@ function gather(previous: Held | null, mainModel: string): Held uses files, shel
     entries: facts.rows.map(row => BootSaturnScreen.saturnEntryOf(row, now)),
     atMs: now,
     models: BootSaturnScreen.liveModelOptions(),
-    presets: presetStore.listKitPresets(),
     projects: BootSaturnScreen.liveProjectDirs(processState.getSessionId(), now),
     mainModel,
     cwd: processState.getOriginalCwd(),
@@ -101,8 +99,7 @@ function pickTitle(field: string): string {
   return match (field) {
     "model" => "pick the model",
     "workspace" => "pick the project",
-    "opening" => "pick the opening mission",
-    _ => "pick the preset"
+    _ => "pick the opening mission"
   }
 }
 
@@ -120,13 +117,12 @@ function pickCurrent(form: BootSaturnScreen.SaturnFormStateV1, field: string, op
   return match (field) {
     "model" => form.modelKey == option,
     "workspace" => form.workspaceDir == option,
-    "opening" => BootSaturnScreen.saturnOpeningRowIsCurrent(option, form.opening),
-    _ => (form.kitPreset ?? "none") == option
+    _ => BootSaturnScreen.saturnOpeningRowIsCurrent(option, form.opening)
   }
 }
 
 function pickEntries(form: BootSaturnScreen.SaturnFormStateV1, pick: FormPick): splashCore.BootMenuEntry[] {
-  return pick.options.map(o => agentsFace.entryIn(pick.field == "workspace" && o != BootSaturnScreen.SATURN_WORKSPACE_CUSTOM_ROW ? `${bootCardFacts.projectDisplayName(o)}  ${BootSaturnScreen.clampText(o, 40)}` : o, pick.field, pickTitle(pick.field), pickSummary(pick.field, o), pickCurrent(form, pick.field, o) ? "current" : "", true, false))
+  return pick.options.map(o => BootSaturnScreen.entryIn(pick.field == "workspace" && o != BootSaturnScreen.SATURN_WORKSPACE_CUSTOM_ROW ? `${bootCardFacts.projectDisplayName(o)}  ${BootSaturnScreen.clampText(o, 40)}` : o, pick.field, pickTitle(pick.field), pickSummary(pick.field, o), pickCurrent(form, pick.field, o) ? "current" : "", true, false))
 }
 
 type Menu = { entries: splashCore.BootMenuEntry[], selIdx: int, status: string, legend: string, subtitle: string, empty: string[] }
@@ -140,11 +136,11 @@ function menuOf(board: Board, h: Held): Menu {
     }
     const prompt = board.prompt
     const promptLine = prompt != null ? `${prompt.field}: ${prompt.draft == "" ? "(type)" : prompt.draft}\u{258c}` : null
-    return { entries: BootSaturnScreen.saturnFormEntries(form), selIdx: prompt == null ? board.formSel : -1, status: promptLine ?? board.formNote ?? "the seven facts \u{2014} \u{21b5} edits a row", legend: BootSaturnScreen.saturnFormLegendOf(prompt != null, false), subtitle: "schedule a birth", empty: [] }
+    return { entries: BootSaturnScreen.saturnFormEntries(form), selIdx: prompt == null ? board.formSel : -1, status: promptLine ?? board.formNote ?? "the six facts \u{2014} \u{21b5} edits a row", legend: BootSaturnScreen.saturnFormLegendOf(prompt != null, false), subtitle: "schedule a birth", empty: [] }
   }
   const facts = h.facts
   const entries = h.entries
-  const subtitle = `${facts.rows.length} schedule${facts.rows.length == 1 ? "" : "s"}${facts.heldTotal > 0 ? ` \u{b7} ${facts.heldTotal} held` : ""}`
+  const subtitle = `${facts.rows.length} schedule${facts.rows.length == 1 ? "" : "s"}${facts.heldTotal > 0 ? `${itemGap.GAP}${facts.heldTotal} held` : ""}`
   return { entries, selIdx: entries.length > 0 ? board.sel : -1, status: board.note ?? BootSaturnScreen.saturnStatusLine(facts), legend: BootSaturnScreen.saturnLegendOf(false), subtitle, empty: BootSaturnScreen.saturnEmptyDetailLines(facts, h.system) }
 }
 
@@ -258,7 +254,6 @@ function committedPrompt(form: BootSaturnScreen.SaturnFormStateV1, field: string
 function cleared(form: BootSaturnScreen.SaturnFormStateV1, field: string): BootSaturnScreen.SaturnFormStateV1 {
   return match (field) {
     "when" => { ...form, when: "" },
-    "kit" => { ...form, kitPreset: null },
     "opening" => { ...form, opening: null },
     "title" => { ...form, title: null },
     "note" => { ...form, note: null },
@@ -291,7 +286,6 @@ function editRow(board: Board, form: BootSaturnScreen.SaturnFormStateV1, h: Held
     "model" => { ...at, pick: { field: "model", options: h.models }, pickSel: 0 },
     "workspace" => { ...at, pick: { field: "workspace", options: BootSaturnScreen.saturnWorkspacePickOptions(h.projects) }, pickSel: 0 },
     "presence" => { ...at, form: { ...form, presence: form.presence == "headless" ? "screen-present" : "headless" } },
-    "kit" => { ...at, pick: { field: "kit", options: ["none", ...h.presets] }, pickSel: 0 },
     "opening" => { ...at, pick: { field: "opening", options: BootSaturnScreen.saturnOpeningPickOptions() }, pickSel: 0 },
     "title" => { ...at, prompt: { field: "title", draft: form.title ?? "" } },
     _ => { ...at, prompt: { field: "note", draft: form.note ?? "" } }
@@ -313,7 +307,7 @@ function picked(board: Board, form: BootSaturnScreen.SaturnFormStateV1, pick: Fo
     const mission = r == BootSaturnScreen.SATURN_OPENING_AUDIT_ROW ? BootSaturnScreen.SATURN_AUDIT_MISSION : r == BootSaturnScreen.SATURN_OPENING_REVIEW_ROW ? BootSaturnScreen.SATURN_REVIEW_MISSION : null
     return { ...board, pick: null, form: { ...form, opening: mission } }
   }
-  const next = pick.field == "model" ? { ...form, modelKey: r } : pick.field == "workspace" ? { ...form, workspaceDir: r } : { ...form, kitPreset: r == "none" ? null : r }
+  const next = pick.field == "model" ? { ...form, modelKey: r } : { ...form, workspaceDir: r }
   return { ...board, pick: null, form: next }
 }
 
@@ -448,10 +442,6 @@ function submitted(board: Board, form: BootSaturnScreen.SaturnFormStateV1): Boar
   birth.set("workspaceDir", form.workspaceDir)
   birth.set("modelKey", form.modelKey)
   birth.set("presence", form.presence)
-  const preset = form.kitPreset
-  if (preset != null) {
-    birth.set("kitPreset", preset)
-  }
   const opening = form.opening
   if (opening != null) {
     birth.set("opening", opening)

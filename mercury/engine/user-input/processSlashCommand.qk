@@ -24,13 +24,17 @@ function isExistingPath(name: string): bool uses files {
 function unknownCommandLine(name: string, list: commands.Command[]): string {
   const top = commandSuggestions.generateCommandSuggestions(`/${name}`, list.map(command => ({ ...command, description: "" })), [])
   const near = top.length > 0 ? top[0].name : name
-  return `Unknown command: /${name}${near != name ? ` \u{2014} closest: /${near}` : ""} \u{b7} /help lists commands`
+  return `Unknown command: /${name}${near != name ? ` \u{2014} closest: /${near}` : ""}${itemGap.GAP}/help lists commands`
 }
 
 function unavailableCommandLine(command: commands.Command): string {
   const name = commands.getCommandName(command)
   if (command.type == "local" && commands.commandSeat(command) == "session") {
     return `The /${name} command is interactive-only \u{2014} run it in the foreground session.`
+  }
+  const verbs = command.headlessVerbs ?? []
+  if (verbs.length > 0) {
+    return `The /${name} command is interactive in this form \u{2014} headless it answers only ${verbs.map(verb => `/${name} ${verb}`).join(itemGap.GAP)}.`
   }
   const hint = command.argumentHint.trim()
   if (commands.runsPromptWithArgs(command, hint != "" ? hint : "words")) {
@@ -188,7 +192,15 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     const sentence = surfaceRoute.concourseOffSentence()
     return failed(command.name, args, `The /${command.name} command opens a Session Manager surface \u{2014} ${sentence != "" ? sentence : "the Session Manager is off in this boot"}.`, chatting)
   }
-  if (!chat.screened() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" && commands.isCommandEnabled(command) && !commands.answersHeadless(command, args)) {
+  const headless = !chat.screened() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" && !commands.answersHeadless(command, args)
+  if (!commands.isCommandEnabled(command)) {
+    const off = commands.offWords(command)
+    if (off != null || !headless) {
+      chatting.status = 1
+      return failed(command.name, args, off ?? `The /${commands.getCommandName(command)} command exists but is not enabled in this session.`, chatting)
+    }
+  }
+  if (headless) {
     refuseUnavailable(command)
     return "done"
   }

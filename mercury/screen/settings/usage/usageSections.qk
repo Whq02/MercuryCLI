@@ -20,7 +20,7 @@ function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: 
     if (windows.length == 0) {
       const unread = usage.shape == "subscription-windows" && absence != null && absence != ""
         ? absence
-        : "no usage signal observed yet \u{2014} this tab reads the ChatGPT usage endpoint; GPT replies also update the meter."
+        : "no usage signal observed yet \u{2014} the ChatGPT usage endpoint and GPT replies update the meter."
       for (const row of usageLines.dim(unread, look)) {
         rows.push(row)
       }
@@ -80,7 +80,7 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
         }
       }
     } else {
-      for (const row of usageLines.dim(note ?? "Included pool: not yet observed \u{2014} the Grok pool endpoint is asked on this tab.", look)) {
+      for (const row of usageLines.dim(note ?? "Included pool: not yet observed \u{2014} the Grok pool endpoint is asked.", look)) {
         rows.push(row)
       }
     }
@@ -126,7 +126,7 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
     const readAt = family.planReadAtMs ?? 0
     const tier = family.planTier ?? "Muse Code"
     const parts = [family.planIdentity ?? "", readAt > 0 ? `${tier}, read ${healthCertCore.formatAge(look.now - readAt)}` : tier].filter(part => part != "")
-    for (const row of usageLines.dim(parts.join(" \u{b7} "), look)) {
+    for (const row of usageLines.dim(parts.join(itemGap.GAP), look)) {
       rows.push(row)
     }
     if (!subscription) {
@@ -150,7 +150,7 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
         }
       }
     } else {
-      const unread = note ?? (subscription ? "Plan windows: not yet observed \u{2014} the key endpoint is asked on this tab." : plan.absence)
+      const unread = note ?? (subscription ? "Plan windows: not yet observed \u{2014} the key endpoint is asked." : plan.absence)
       if (unread != null) {
         for (const row of usageLines.dim(unread, look)) {
           rows.push(row)
@@ -222,14 +222,14 @@ function MoonshotUsageSection(section: usagePlan.UsageSection, look: usageLines.
     if (usage.windows.length > 0) {
       planWindows(rows, usage.windows, true, true, look)
     } else {
-      put(rows, usageLines.dim(usage.absence ?? "Plan windows: not yet observed \u{2014} the usage endpoint is asked on this tab.", look))
+      put(rows, usageLines.dim(usage.absence ?? "Plan windows: not yet observed \u{2014} the usage endpoint is asked.", look))
     }
     const full = usageLines.fullWindowLine(usage, look)
     if (full != null) {
       put(rows, usageLines.dim(full, look))
     }
   } else {
-    put(rows, usageLines.dim("none \u{2014} /logins moonshot signs in with a device code \u{b7} n/a", look))
+    put(rows, usageLines.dim(`none \u{2014} /logins moonshot signs in with a device code${itemGap.GAP}n/a`, look))
   }
   put(rows, usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", family.id, usage.spend, null, look))
   put(rows, closing(section, section.limitsNote, look))
@@ -259,7 +259,7 @@ function ZaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
   let rows = heading("Z.AI usage", usage, family.identityLine, "GLM Coding Plan", look)
   if (coding) {
     const tier = usage.tier
-    put(rows, usageLines.dim([family.keyLabel ?? "GLM Coding Plan key", tier ?? ""].filter(part => part != "").join(" \u{b7} "), look))
+    put(rows, usageLines.dim([family.keyLabel ?? "GLM Coding Plan key", tier ?? ""].filter(part => part != "").join(itemGap.GAP), look))
     put(rows, usageLines.SlotSpend(true, family.id, usage.spend, false, look))
     const absence = usage.absence
     const note = usage.readerNote
@@ -268,7 +268,7 @@ function ZaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
     } else if (usage.windows.length > 0) {
       planWindows(rows, usage.windows, true, false, look)
     } else {
-      put(rows, usageLines.dim(note ?? "Plan windows: not yet observed \u{2014} the quota endpoint is asked on this tab.", look))
+      put(rows, usageLines.dim(note ?? "Plan windows: not yet observed \u{2014} the quota endpoint is asked.", look))
     }
     if (usage.windows.length > 0 && note != null) {
       put(rows, usageLines.dim(note, look))
@@ -312,7 +312,7 @@ function OpenrouterUsageSection(section: usagePlan.UsageSection, look: usageLine
   }
   for (const key of keys) {
     rows.push("")
-    rows.push(usageLines.SlotHeading(`${key.kindLabel}${key.active ? " \u{b7} active" : ""}`, look.tok))
+    rows.push(usageLines.SlotHeading(`${key.kindLabel}${key.active ? `${itemGap.GAP}active` : ""}`, look.tok))
     put(rows, usageLines.dim(key.words, look))
     const note = key.stateNote
     if (note != null) {
@@ -359,7 +359,7 @@ function HuggingfaceUsageSection(section: usagePlan.UsageSection, look: usageLin
       planParts.push(stamp)
     }
   }
-  const planRow = [planParts.join(" \u{b7} "), usage.readerNote ?? ""].filter(part => part != "").join(" \u{b7} ")
+  const planRow = [planParts.join(itemGap.GAP), usage.readerNote ?? ""].filter(part => part != "").join(itemGap.GAP)
   if (planRow != "") {
     put(rows, usageLines.dim(planRow, look))
   }
@@ -367,7 +367,7 @@ function HuggingfaceUsageSection(section: usagePlan.UsageSection, look: usageLin
   const limited = usage.limited
   if (rateLine != null || limited != null) {
     const resets = rate?.resetsAtMs
-    const rateWords = rateLine == null ? "" : `${rateLine}${resets != null ? ` \u{b7} resets ${usageLines.localeTime(resets, look.zone)}` : ""}`
+    const rateWords = rateLine == null ? "" : `${rateLine}${resets != null ? `${itemGap.GAP}resets ${usageLines.localeTime(resets, look.zone)}` : ""}`
     put(rows, usageLines.dim(`${rateWords}${limited != null ? ` A limit is reached \u{2014} resets ${usageLines.localeTime(limited.resetsAtMs, look.zone)}${usageLines.carryTail(usage, look.now)}.` : ""}`, look))
   }
   put(rows, usageLines.dim(`Billing: ${usage.absence ?? section.limitsNote}.`, look))
@@ -379,11 +379,11 @@ function geminiQuotaRow(figure: providerUsage.UsageFigureView, tail: string | nu
   const meter = geminiPlanQuota.geminiPlanQuotaMeter(figure)
   if (meter != null) {
     const stamp = usageFreshness.usageSourceWords(providerUsage.windowFacts(meter.window), look.now)
-    const suffix = [stamp ?? "", tail ?? ""].filter(text => text != "").join(" · ")
+    const suffix = [stamp ?? "", tail ?? ""].filter(text => text != "").join(itemGap.GAP)
     return usageLines.Meter(meter.title, meter.window.usedPct ?? 0.0, meter.window.resetsAtMs, suffix == "" ? null : suffix, look)
   }
   const reset = usageLines.resetLineOf(figure.resetsAtMs, look.zone)
-  return usageLines.dim([figure.label + ": " + figure.value, reset ?? "", tail ?? ""].filter(text => text != "").join(" · "), look)
+  return usageLines.dim([figure.label + ": " + figure.value, reset ?? "", tail ?? ""].filter(text => text != "").join(itemGap.GAP), look)
 }
 
 function GeminiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
@@ -402,7 +402,7 @@ function GeminiUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
       const tier = figures.find(figure => figure.key == "plan-tier")
       if (tier != null) {
         const stamp = usageFreshness.usageSourceWords({ source: tier.source, observedAtMs: tier.observedAtMs, freshForMs: tier.freshForMs }, look.now)
-        put(rows, usageLines.dim([tier.label + ": " + tier.value, stamp ?? ""].filter(text => text != "").join(" · "), look))
+        put(rows, usageLines.dim([tier.label + ": " + tier.value, stamp ?? ""].filter(text => text != "").join(itemGap.GAP), look))
       }
       const quota = usageLines.planQuota(figures, look)
       const active = quota.active
@@ -415,7 +415,7 @@ function GeminiUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
         put(rows, geminiQuotaRow(used, usageLines.quotaRole(false), look))
       }
       for (const entry of quota.unreported) {
-        put(rows, usageLines.dim(geminiPlanQuota.geminiPlanQuotaUnreportedWords(entry.model) + " · " + usageLines.quotaRole(entry.active), look))
+        put(rows, usageLines.dim(geminiPlanQuota.geminiPlanQuotaUnreportedWords(entry.model) + itemGap.GAP + usageLines.quotaRole(entry.active), look))
       }
       if (quota.others.length > 0) {
         const expanded = look.quotaExpanded ?? false
@@ -461,12 +461,12 @@ function LocalUsageSection(section: usagePlan.UsageSection, look: usageLines.Loo
   }
   const key = family.localKey
   const probed = family.probedAtMs
-  put(rows, usageLines.dim(key != null ? `${usage.absence ?? "local \u{b7} no metering"} \u{2014} ${key}.` : `local \u{b7} no metering \u{b7} probes ${probed != null ? `ran ${usageLines.localeTime(probed, look.zone)}` : "pending"}.`, look))
+  put(rows, usageLines.dim(key != null ? `${usage.absence ?? `local${itemGap.GAP}no metering`} \u{2014} ${key}.` : `local${itemGap.GAP}no metering${itemGap.GAP}probes ${probed != null ? `ran ${usageLines.localeTime(probed, look.zone)}` : "pending"}.`, look))
   return rows
 }
 
 function rentalUsageLines(rental: hostCosts.HostRentalUsage): string[] {
-  return [rental.machine, `$${spendSpelling.fixed(rental.price, 2)}/hr \u{b7} ${textFormat.formatDuration(rental.elapsedMs, false)} elapsed`, `$${spendSpelling.fixed(rental.spendUSD, 2)} so far + storage`]
+  return [rental.machine, `$${spendSpelling.fixed(rental.price, 2)}/hr${itemGap.GAP}${textFormat.formatDuration(rental.elapsedMs, false)} elapsed`, `$${spendSpelling.fixed(rental.spendUSD, 2)} so far + storage`]
 }
 
 function RentalUsageSection(rental: hostCosts.HostRentalUsage, section: usagePlan.UsageSection, look: usageLines.Look): string[] {
@@ -497,8 +497,8 @@ function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
     case "zai": return ZaiUsageSection(section, look)
     case "xai": return XaiUsageSection(section, look)
     case "meta": return MetaUsageSection(section, look)
-    case "zen": return PlanKeyUsageSection(section, "OpenCode Zen usage", "OpenCode Go plan", "none stated for this key \u{2014} the usage endpoint is asked on this tab", "a Go plan meters here once its key is stored", look)
-    case "minimax": return PlanKeyUsageSection(section, "MiniMax usage", "M Plan", "none stated for this key \u{2014} the plan endpoint is asked on this tab", "an M Plan meters here once its key is stored", look)
+    case "zen": return PlanKeyUsageSection(section, "OpenCode Zen usage", "OpenCode Go plan", "none stated for this key \u{2014} the usage endpoint is asked", "a Go plan meters once its key is stored", look)
+    case "minimax": return PlanKeyUsageSection(section, "MiniMax usage", "M Plan", "none stated for this key \u{2014} the plan endpoint is asked", "an M Plan meters once its key is stored", look)
     case "local": return LocalUsageSection(section, look)
   }
   const rental = section.family.rental

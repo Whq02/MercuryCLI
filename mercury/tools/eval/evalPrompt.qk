@@ -33,9 +33,9 @@ function schema(): string uses files, shell {
 }
 
 function prompt(): string uses files, shell {
-  return WIRE + (sampleContracts.samplesEnabled() ? WIRE_SAMPLES : "") + "\n" + languages()
+  return WIRE + WIRE_SAMPLES + "\n" + languages()
 }
 
 function manual(): string uses files, shell {
-  return manualWords.INTRO.text + languages() + manualWords.HELPERS.text + (sampleContracts.samplesEnabled() ? manualWords.SAMPLES.text : "") + manualWords.NOTES.text
+  return manualWords.INTRO.text + languages() + manualWords.HELPERS.text + manualWords.SAMPLES.text + manualWords.NOTES.text
 }

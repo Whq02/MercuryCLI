@@ -1,6 +1,7 @@
 const TICK = 16
 const HELD = 30
 const IDLE = 250
+const REST = 1000
 const PASTE_HELD = 500
 const SEQUENCE_TIMEOUT_MS = 50
 const CSI_HOLD_FLUSHES = 2
@@ -24,7 +25,10 @@ function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int u
   const pasteWait = usePasteHandler.pendingFor(s.state.composer, now)
   const moving = s.lines.length > 0 || keyCarry.waiting() || s.opening != "" || s.state.crewOrders.length > 0 || pointer.drifting(s.state.pointer, s.pane) != 0
   const active = s.state.busy || moving
-  let wait = min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait)
+  const c = s.state.composer
+  const caret = c.input.text != ""
+  const resting = bytes == "" && !caret && !composer.covered(c) && c.notifications.current == null && c.notifications.queue.length == 0 && c.exit.until <= now && c.escape.until <= now
+  let wait = min(caret ? useBlink.wait(now) : REST, pasteWait < 0 ? (resting ? REST : IDLE) : pasteWait)
   const waiting = s.reader.pending != "" && !awaitingMouse(s)
   if (waiting) {
     wait = min(wait, HELD)
@@ -39,8 +43,10 @@ function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int u
     return min(wait, still ? Spinner.quietFrameWait(s.state.live, now, smooth) : smooth)
   }
   const crew = s.state.crew.some(seat => seat.state == "running")
-  const tick = crew ? liveGlyphs.WORK_TICK_MS : composer.breathing(s.state) ? liveGlyphs.READY_TICK_MS : liveGlyphs.DECOR_TICK_MS
-  return motionGovernor.nextIdleFrame(s.state.motion, s.state.pointer.focused, now, tick, crew ? min(wait, CREW) : wait)
+  if (!crew && !sessionAccentState.isCritterShown()) {
+    return wait
+  }
+  return motionGovernor.nextIdleFrame(s.state.motion, s.state.pointer.focused, now, crew ? liveGlyphs.WORK_TICK_MS : liveGlyphs.DECOR_TICK_MS, crew ? min(wait, CREW) : wait)
 }
 
 function leaving(mut s: chat.Screen, bytes: string): int {
@@ -107,6 +113,9 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
   s.reader = reader
   found = keyCarry.take().concat(found)
   const wrapped = usePasteHandler.wrappedOnInput(s.state.composer, found, s.system == "windows", now)
+  if (wrapped.composer.pasteChunks.length > 0) {
+    s.interacted = now
+  }
   s.state.composer = useComposerVoice.heldEdits(wrapped.composer)
   found = useComposerVoice.useComposerHoldToTalk(wrapped.keys, s.state.composer.mode, now)
   const height = s.pane.height
@@ -164,6 +173,9 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
       const step = ScrollKeybindingHandler.computeWheelStep(accel, heard.name == "up" ? -1 : 1, now)
       s.accel = accel
       rolled += heard.name == "up" ? step : -step
+      continue
+    }
+    if (covered && PopupGutter.dragged(heard)) {
       continue
     }
     const beyond = covered && PopupGutter.outside(heard, s.popup)
@@ -290,7 +302,7 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         continue
       }
     }
-    if (!covered && key.name == "up" && !key.shift && !key.ctrl && !key.alt && (s.lines.length > 0 || s.state.queued.length > 0) && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
+    if (!covered && key.name == "up" && !key.shift && !key.ctrl && (s.lines.length > 0 || s.state.queued.length > 0) && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
       let taken: commandQueue.OperatorCommand | null = null
       if (s.lines.length == 0) {
         const sessionId = focusedConnector.focusedSessionId()
@@ -374,6 +386,8 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         s.imaging = pendingImage(s, "chord", "")
       case "clipboardPaste":
         s.imaging = pendingImage(s, "empty", "")
+      case "clipboardText":
+        s.imaging = pendingImage(s, "text", "")
       case "imagePaths":
         s.imaging = pendingImage(s, "paths", pressed.text)
       case "shellComplete":

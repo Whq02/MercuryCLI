@@ -179,7 +179,7 @@ function offers(client: LambdaClient): runpod.HostOffer[] uses files, shell, clo
 }
 
 function titleOf(recipe: recipes.HostRecipe): string {
-  return recipe.label.split(" \u{b7} ")[0]
+  return recipe.label.split(itemGap.GAP)[0]
 }
 
 function watchOffer(client: LambdaClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {

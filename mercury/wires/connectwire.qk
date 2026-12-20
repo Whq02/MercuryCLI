@@ -1,4 +1,4 @@
-const VERSION = "3000.15.14"
+const VERSION = "3000.17.20"
 const CLIENT = "chisel"
 const LIMIT = 16777216
 const ONE = 0x3ff0000000000000
@@ -17,10 +17,10 @@ function empty(): Client {
   return { metadata: "", requestId: "" }
 }
 
-function client(system: string, key: string, draw: int[]): Client {
+function client(system: string, key: string, draw: int[], version: string): Client {
   const os = system.startsWith("windows-") ? "windows" : system.startsWith("macos-") ? "darwin" : "linux"
   const credential = key.length == 0 ? "" : protobuf.message(3, key)
-  const metadata = protobuf.text(1, "devin-cli") + protobuf.text(2, VERSION) + credential + protobuf.text(4, "en") + protobuf.text(5, os) + protobuf.text(7, VERSION) + protobuf.text(12, CLIENT) + protobuf.text(28, CLIENT)
+  const metadata = protobuf.text(1, "devin-cli") + protobuf.text(2, version) + credential + protobuf.text(4, "en") + protobuf.text(5, os) + protobuf.text(7, version) + protobuf.text(12, CLIENT) + protobuf.text(28, CLIENT)
   let digits: string[] = []
   for (let i = 0; i < draw.length; i += 1) {
     if (i == 4 || i == 6 || i == 8 || i == 10) digits.push("-")
@@ -33,9 +33,6 @@ function client(system: string, key: string, draw: int[]): Client {
 function body(r: dialog.Request): string fails dialog.Fault {
   const chat = r.chatSystem
   let prompts: Prompt[] = []
-  if (chat != null && chat.session != "") {
-    add(prompts, { source: 1, texts: [chat.session], calls: [], images: [], reply: "" })
-  }
   for (const turn of r.history) {
     const speaker = turn.role == "assistant"
     if (!speaker && turn.role != "user") {

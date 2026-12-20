@@ -5,28 +5,28 @@ const INSTALL_DOCS: InstallDoc[] = [
     platform: "darwin",
     via: "brew",
     url: "https://formulae.brew.sh/formula/ollama",
-    excerpt: "Install command: brew install ollama \u{b7} Create, run, and share large language models (LLMs) \u{b7} Start now and at login: brew services start ollama \u{b7} Run directly: $HOMEBREW_PREFIX/opt/ollama/bin/ollama serve",
+    excerpt: `Install command: brew install ollama${itemGap.GAP}Create, run, and share large language models (LLMs)${itemGap.GAP}Start now and at login: brew services start ollama${itemGap.GAP}Run directly: $HOMEBREW_PREFIX/opt/ollama/bin/ollama serve`,
     command: "brew install ollama"
   },
   {
     platform: "darwin",
     via: "dmg",
-    url: "https://ollama.com/download/mac \u{b7} https://docs.ollama.com/macos",
-    excerpt: "\"Download for macOS\" links to /download/Ollama.dmg \u{b7} \"Requires macOS 14 Sonoma or later\" \u{b7} docs.ollama.com/macos: \"The preferred method of installation is to mount the ollama.dmg and drag-and-drop the Ollama application to the system-wide Applications folder.\"",
+    url: `https://ollama.com/download/mac${itemGap.GAP}https://docs.ollama.com/macos`,
+    excerpt: `"Download for macOS" links to /download/Ollama.dmg${itemGap.GAP}"Requires macOS 14 Sonoma or later"${itemGap.GAP}docs.ollama.com/macos: "The preferred method of installation is to mount the ollama.dmg and drag-and-drop the Ollama application to the system-wide Applications folder."`,
     command: "curl -fsSL -o ~/Downloads/Ollama.dmg https://ollama.com/download/Ollama.dmg && open ~/Downloads/Ollama.dmg"
   },
   {
     platform: "linux",
     via: "script",
-    url: "https://ollama.com/download/linux \u{b7} https://docs.ollama.com/linux",
-    excerpt: "docs.ollama.com/linux, Install: \"To install Ollama, run the following command: curl -fsSL https://ollama.com/install.sh | sh\" \u{b7} Manual install: \"curl -fsSL https://ollama.com/download/ollama-linux-amd64.tar.zst | sudo tar x -C /usr\" \u{b7} Adding Ollama as a startup service (recommended): \"sudo systemctl daemon-reload\", \"sudo systemctl enable ollama\" \u{b7} Start Ollama: \"sudo systemctl start ollama\"",
+    url: `https://ollama.com/download/linux${itemGap.GAP}https://docs.ollama.com/linux`,
+    excerpt: `docs.ollama.com/linux, Install: "To install Ollama, run the following command: curl -fsSL https://ollama.com/install.sh | sh"${itemGap.GAP}Manual install: "curl -fsSL https://ollama.com/download/ollama-linux-amd64.tar.zst | sudo tar x -C /usr"${itemGap.GAP}Adding Ollama as a startup service (recommended): "sudo systemctl daemon-reload", "sudo systemctl enable ollama"${itemGap.GAP}Start Ollama: "sudo systemctl start ollama"`,
     command: "curl -fsSL https://ollama.com/install.sh | sh"
   },
   {
     platform: "win32",
     via: "exe",
-    url: "https://ollama.com/download/windows \u{b7} https://docs.ollama.com/windows",
-    excerpt: "\"Download for Windows\" links to /download/OllamaSetup.exe \u{b7} \"Requires Windows 10 or later\" \u{b7} docs.ollama.com/windows: \"The easiest way to install Ollama on Windows is to use the OllamaSetup.exe installer.\" \u{b7} \"It installs in your account without requiring Administrator rights.\" \u{b7} \"explorer %LOCALAPPDATA%\\Programs\\Ollama contains the binaries (The installer adds this to your user PATH)\" \u{b7} \"After installing Ollama for Windows, Ollama will run in the background\"",
+    url: `https://ollama.com/download/windows${itemGap.GAP}https://docs.ollama.com/windows`,
+    excerpt: `"Download for Windows" links to /download/OllamaSetup.exe${itemGap.GAP}"Requires Windows 10 or later"${itemGap.GAP}docs.ollama.com/windows: "The easiest way to install Ollama on Windows is to use the OllamaSetup.exe installer."${itemGap.GAP}"It installs in your account without requiring Administrator rights."${itemGap.GAP}"explorer %LOCALAPPDATA%\\Programs\\Ollama contains the binaries (The installer adds this to your user PATH)"${itemGap.GAP}"After installing Ollama for Windows, Ollama will run in the background"`,
     command: "curl.exe -fsSL -o \"%TEMP%\\OllamaSetup.exe\" https://ollama.com/download/OllamaSetup.exe && start \"\" \"%TEMP%\\OllamaSetup.exe\""
   }
 ]
@@ -158,7 +158,7 @@ function waitForInstall(plan: setupTypes.InstallPlan, run: setupTypes.SetupRun, 
   const started = clock.now()
   let last = findOllamaInstall()
   while (last.found == "none" && clock.now() - started < setupTypes.SETUP_INSTALL_WAIT_MS && !run.stopped()) {
-    onWait(`waiting for ${plan.waitsFor} \u{b7} ${setupIo.seconds(clock.now() - started)}`)
+    onWait(`waiting for ${plan.waitsFor}${itemGap.GAP}${setupIo.seconds(clock.now() - started)}`)
     clock.sleep(setupTypes.SETUP_INSTALL_POLL_MS)
     last = findOllamaInstall()
   }

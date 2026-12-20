@@ -42,7 +42,7 @@ function displayAnswer(value: interviewContracts.InterviewAnswerValue, q: interv
   const joined = questionState.labelsOf(q, value.optionIds).join(", ")
   const free = (value.freeText ?? "").trim()
   if (free != "") {
-    return joined != "" ? `${joined} \u{b7} ${free}` : free
+    return joined != "" ? `${joined}${itemGap.GAP}${free}` : free
   }
   return joined
 }
@@ -186,7 +186,7 @@ function largeNote(s: State, text: string): State {
   const id = s.session.focus ?? ""
   const hash = pasteStore.hashPastedText(text)
   const lines = promptHistory.getPastedTextRefNumLines(text)
-  const ref: interviewContracts.InterviewContextRef = { refId: `paste:${hash}`, kind: "large-paste", label: `Pasted text · ${lines} lines` }
+  const ref: interviewContracts.InterviewContextRef = { refId: `paste:${hash}`, kind: "large-paste", label: `Pasted text${itemGap.GAP}${lines} lines` }
   const next = applied(s, { kind: "attach", questionId: id, ref, paste: text })
   const existing = s.view.preview.notes.text
   const marker = `[Pasted context: ${lines} lines]`

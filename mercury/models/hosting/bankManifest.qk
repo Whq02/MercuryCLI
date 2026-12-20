@@ -169,7 +169,7 @@ function build(recipe: recipes.HostRecipe, path: string, sumsText: string, rows:
     return { reason: `SHA256SUMS in ${path} cannot be read: ${e.message}` }
   }
   if (sums.size == 0) {
-    return { reason: `SHA256SUMS in ${path} names no files \u{b7} b banks the weights and seals one` }
+    return { reason: `SHA256SUMS in ${path} names no files${itemGap.GAP}b banks the weights and seals one` }
   }
   let present: Map<string, int> = new Map()
   for (const file of rows) {
@@ -181,7 +181,7 @@ function build(recipe: recipes.HostRecipe, path: string, sumsText: string, rows:
   for (const [file, sha256] of sums) {
     const size = present.get(file) ?? recorded.get(file)
     if (size == null) {
-      return { reason: `${file} is named in SHA256SUMS but is missing from the bank \u{b7} b resumes the download` }
+      return { reason: `${file} is named in SHA256SUMS but is missing from the bank${itemGap.GAP}b resumes the download` }
     }
     out.push({ path: file, size, sha256 })
     total += size
@@ -195,22 +195,22 @@ function build(recipe: recipes.HostRecipe, path: string, sumsText: string, rows:
   }
   for (const file of unsealed) {
     if (file.size > UNSEALED_HASH_CAP) {
-      return { reason: `SHA256SUMS does not name ${file.path} (${gb(file.size)}) \u{b7} b bank again seals it` }
+      return { reason: `SHA256SUMS does not name ${file.path} (${gb(file.size)})${itemGap.GAP}b bank again seals it` }
     }
     const git = gitBlob(join(path, file.path), file.size)
     if (git == null) {
-      return { reason: `${file.path} changed while it was being read \u{b7} refresh the Bank` }
+      return { reason: `${file.path} changed while it was being read${itemGap.GAP}refresh the Bank` }
     }
     out.push({ path: file.path, size: file.size, git })
   }
   out.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   const receipts = receiptRevisions(path, out.map(file => file.path))
   if (receipts.length > 1) {
-    return { reason: `the bank\u{2019}s files came from more than one Hugging Face revision (${receipts.map(each => each.slice(0, 7)).join(", ")}) \u{b7} b bank again downloads one revision` }
+    return { reason: `the bank\u{2019}s files came from more than one Hugging Face revision (${receipts.map(each => each.slice(0, 7)).join(", ")})${itemGap.GAP}b bank again downloads one revision` }
   }
   const revision = receipts.at(0) ?? sourceRevision(recipe)
   if (revision == null) {
-    return { reason: "no Hugging Face revision is recorded for the bank \u{b7} b bank again records one" }
+    return { reason: `no Hugging Face revision is recorded for the bank${itemGap.GAP}b bank again records one` }
   }
   const candidate: recipes.HostWeightManifest = { model: recipe.model, include: recipe.include ?? "", revision, files: out }
   let issues: string[] = []
@@ -232,16 +232,16 @@ function textOr(path: string): string uses files {
 function bankManifest(recipe: recipes.HostRecipe, path: string): BankManifest uses files {
   const stat = files.lstat(path) catch {
     files.NotFound => {
-      return { reason: "not banked \u{b7} b banks the weights" }
+      return { reason: `not banked${itemGap.GAP}b banks the weights` }
     }
     e => return { reason: `the bank cannot be read: ${e}` }
   }
   if (stat.kind != "folder") {
-    return { reason: "not banked \u{b7} b banks the weights" }
+    return { reason: `not banked${itemGap.GAP}b banks the weights` }
   }
   const sumsText = files.read(join(path, "SHA256SUMS")) catch {
     files.NotFound => {
-      return { reason: `no SHA256SUMS in ${path} \u{b7} b banks the weights and seals one` }
+      return { reason: `no SHA256SUMS in ${path}${itemGap.GAP}b banks the weights and seals one` }
     }
     e => return { reason: `SHA256SUMS in ${path} cannot be read: ${e}` }
   }

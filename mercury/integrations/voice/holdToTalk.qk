@@ -1,11 +1,11 @@
 type HoldPhase = "holding" | "opening" | "recording" | "spent"
 
-type Hold = { id: int, phase: HoldPhase, pressedAt: int, lastAt: int, repeats: int, heldBack: int, interval: int | null, released: bool, releaseAt: int, openDue: bool }
+type Hold = { id: int, phase: HoldPhase, pressedAt: int, lastAt: int, repeats: int, heldBack: int, interval: int | null, released: bool, releaseAt: int, openDue: bool, rollDue: bool, widest: int }
 
 type HoldEdit = { kind: "withdrawSpace" } | { kind: "insert", text: string }
 
 const FIRST_REPEAT_WINDOW_MS = 1000
-const RELEASE_GAP_FLOOR_MS = 150
+const RELEASE_GAP_FLOOR_MS = 50
 const RELEASE_GAP_CEILING_MS = 1000
 const RELEASE_GAP_FACTOR = 2
 
@@ -15,12 +15,23 @@ const CONTROL = regex.compile("[\\x{0}-\\x{8}\\x{b}-\\x{1f}\\x{7f}]", "")
 let hold: Hold | null = null
 let holds = 0
 let edits: HoldEdit[] = []
+let firstRepeat = 0
 
-function releaseGapMs(interval: int | null): int {
+function releaseGapMs(current: Hold): int {
+  const interval = current.interval
   if (interval == null) {
-    return FIRST_REPEAT_WINDOW_MS
+    const first = firstRepeatMs()
+    return first == 0 ? FIRST_REPEAT_WINDOW_MS : Math.min(FIRST_REPEAT_WINDOW_MS, first * 3 / 2)
   }
-  return Math.min(RELEASE_GAP_CEILING_MS, Math.max(RELEASE_GAP_FLOOR_MS, interval * RELEASE_GAP_FACTOR))
+  return Math.min(RELEASE_GAP_CEILING_MS, Math.max(RELEASE_GAP_FLOOR_MS, Math.max(interval * RELEASE_GAP_FACTOR, current.widest * 3 / 2)))
+}
+
+door function firstRepeatMs(): int {
+  return firstRepeat
+}
+
+door function learnFirstRepeat(delay: int) {
+  firstRepeat = firstRepeat == 0 ? delay : Math.max(delay, (firstRepeat * 3 + delay) / 4)
 }
 
 door function standing(): Hold | null {
@@ -43,7 +54,7 @@ door function takeEdits(): HoldEdit[] {
 
 door function opened(now: int): Hold {
   holds += 1
-  const next: Hold = { id: holds, phase: "holding", pressedAt: now, lastAt: now, repeats: 0, heldBack: 0, interval: null, released: false, releaseAt: 0, openDue: false }
+  const next: Hold = { id: holds, phase: "holding", pressedAt: now, lastAt: now, repeats: 0, heldBack: 0, interval: null, released: false, releaseAt: 0, openDue: false, rollDue: false, widest: 0 }
   hold = next
   return next
 }
@@ -81,7 +92,7 @@ function release(current: Hold) uses files, shell, clock, random, screen {
 }
 
 function arm(current: Hold): Hold {
-  return { ...current, releaseAt: current.lastAt + releaseGapMs(current.interval) }
+  return { ...current, releaseAt: current.lastAt + releaseGapMs(current) }
 }
 
 function noteRepeats(held: Hold, now: int, count: int): Hold uses files, shell {
@@ -91,6 +102,12 @@ function noteRepeats(held: Hold, now: int, count: int): Hold uses files, shell {
       const gap = (now - current.lastAt) / count
       const prior = current.interval ?? gap
       current.interval = Math.max(gap, (prior * 3 + gap) / 4)
+      current.widest = Math.max(current.widest, gap)
+    } else if (current.repeats == 0 && i == 0 && now > current.pressedAt) {
+      learnFirstRepeat(now - current.pressedAt)
+    }
+    if (current.repeats == 0 && current.phase == "holding") {
+      current.rollDue = true
     }
     current.repeats += 1
     current.lastAt = now
@@ -130,7 +147,16 @@ function openTake(current: Hold) uses files, shell, clock, random, screen {
 
 function tick(now: int) uses files, shell, clock, random, screen {
   const held = standing()
+  if (held == null || held.phase == "spent") {
+    voiceSession.dropPreroll()
+  }
   if (held == null) {
+    return
+  }
+  if (held.rollDue) {
+    keep({ ...held, rollDue: false })
+    voiceSession.preroll()
+    tick(now)
     return
   }
   if (held.openDue) {

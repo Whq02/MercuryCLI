@@ -55,7 +55,7 @@ function press(start: State, key: keys.Key): Pressed {
 
 function activityOf(w: daemonRows.DaemonWorkerRow): string {
   if (w.outcome != "") {
-    return failedOf(w) ? `${glyphs.GLYPH.failed} ${w.outcome}` : `settled \u{b7} ${w.outcome}`
+    return failedOf(w) ? `${glyphs.GLYPH.failed} ${w.outcome}` : `settled${itemGap.GAP}${w.outcome}`
   }
   if (!w.busy) {
     return "idle"
@@ -90,7 +90,7 @@ function workerLines(s: State, columns: int, g: LiveGlyphs.Glyphs, t: mercuryTok
     const settledRow = w.outcome != ""
     const activity = activityOf(w)
     const leadInk = failed ? mercuryPalette.CRIMSON : settledRow ? mercuryPalette.FAINT : w.stalled ? mercuryPalette.AMBER : w.busy ? mercuryPalette.TEAL : mercuryPalette.SECOND
-    const detail = `${w.state} \u{b7} ${activity} \u{b7} respawns ${w.respawns} \u{b7} ctx ${w.ctx} \u{b7} ${w.model}/${w.effort}`
+    const detail = `${w.state}${itemGap.GAP}${activity}${itemGap.GAP}respawns ${w.respawns}${itemGap.GAP}ctx ${w.ctx}${itemGap.GAP}${w.model}/${w.effort}`
     out.push(popupList.row(LiveGlyphs.CursorCell(active, accent, 0, g) + color.paint(`${failed ? glyphs.GLYPH.failed : w.busy ? glyphs.GLYPH.inProgress : glyphs.GLYPH.done} `, leadInk) + color.paint(glyphs.padTo(w.short, 14), mercuryPalette.IVORY) + color.paint(glyphs.truncateToWidth(detail, detailBudget), failed ? mercuryPalette.CRIMSON : w.stalled ? mercuryPalette.AMBER : mercuryPalette.FAINT), winStart + i, columns))
     if (active && s.detailOpen) {
       const drill: widgetsComponents.KVRow[] = [
@@ -121,9 +121,9 @@ function DaemonView(start: State, columns: int, slotRows: int, isCompact: bool, 
   const dirBudget = max(40, columns - 22)
   let body: string[] = []
   if (v.empty != "") {
-    body = ["", ...widgetsComponents.EmptyStateWith("\u{25cb}", "no daemon running", v.empty, "idle", t), color.paint("  the daemon starts headless; nothing is fabricated here", mercuryPalette.FAINT)]
+    body = ["", ...widgetsComponents.EmptyStateWith("\u{2824}", "no daemon running", v.empty, "idle", t), color.paint("  the daemon starts headless; nothing is fabricated here", mercuryPalette.FAINT)]
   } else {
-    body = ["", widgetsComponents.StateBadge(v.badge, v.badgeLabel, false, t) + color.paint(" \u{b7} localhost-only \u{25c6} safe", mercuryPalette.FAINT)]
+    body = ["", widgetsComponents.StateBadge(v.badge, v.badgeLabel, false, t) + color.paint(`${itemGap.GAP}localhost-only \u{25c6} safe`, mercuryPalette.FAINT)]
     if (v.daemonLine != "") {
       body.push(color.paint("  daemon      ", mercuryPalette.FAINT) + color.paint(v.daemonLine, mercuryPalette.IVORY))
     }
@@ -148,10 +148,10 @@ function DaemonView(start: State, columns: int, slotRows: int, isCompact: bool, 
       body.push("", color.paint(`${glyphs.GLYPH.drifting} ${s.note}`, mercuryPalette.TEAL))
     }
   }
-  body.push("", color.paint("read-only \u{b7} this view never starts, stops, or mutates the daemon", mercuryPalette.FAINT))
-  const refresh = s.poll ? "r re-probe \u{b7} live" : "r re-probe"
+  body.push("", color.paint(`read-only${itemGap.GAP}this view never starts, stops, or mutates the daemon`, mercuryPalette.FAINT))
+  const refresh = s.poll ? `r re-probe${itemGap.GAP}live` : "r re-probe"
   const stamp = freshness.formatFreshness(now, s.probedAt)
-  const footer = v.workers.length > 0 ? `\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} detail \u{b7} ${refresh} \u{b7} ${stamp}` : `${refresh} \u{b7} ${stamp}`
+  const footer = v.workers.length > 0 ? `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} detail${itemGap.GAP}${refresh}${itemGap.GAP}${stamp}` : `${refresh}${itemGap.GAP}${stamp}`
   const center: widgetsComponents.Center = { view: "daemon", subtitle: "daemon + workers", footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, slotRows, isCompact, t)
 }

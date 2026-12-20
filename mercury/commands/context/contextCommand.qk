@@ -6,7 +6,7 @@ const VIEW = "context"
 const ORDER = "context:"
 const CHARTED = "charted"
 const CLOSED = "closed"
-const COUNTING_WORDS = "counting the context window\u{2026} \u{b7} esc closes"
+const COUNTING_WORDS = `counting the context window\u{2026}${itemGap.GAP}esc closes`
 const CLOSED_WHILE_COUNTING = "/context closed \u{2014} the chart was not counted"
 const CLOSE_HINT = "esc closes"
 
@@ -89,14 +89,14 @@ function DetailSection(title: string, board: string, rows: DetailRow[], extraHea
     return []
   }
   const dim = ThemedText.dim()
-  let lines = ["", style.paint(title, { ...style.plain(), bold: true }) + " " + style.paint(`\u{b7} ${board}`, dim) + extraHeader]
+  let lines = ["", style.paint(title, { ...style.plain(), bold: true }) + style.paint(`${itemGap.GAP}${board}`, dim) + extraHeader]
   for (const row of rows.slice(0, SECTION_ROWS)) {
     const tokens = row.tokens
-    lines.push(style.paint(`  ${row.label}${tokens != null ? ` \u{b7} ${textFormat.formatNumber(tokens)}` : ""}${row.note != "" ? ` ${row.note}` : ""}`, dim))
+    lines.push(style.paint(`  ${row.label}${tokens != null ? `${itemGap.GAP}${textFormat.formatNumber(tokens)}` : ""}${row.note != "" ? ` ${row.note}` : ""}`, dim))
   }
   const hidden = rows.length - SECTION_ROWS
   if (hidden > 0) {
-    lines.push(style.paint(`  +${hidden} more \u{b7} ${board}`, dim))
+    lines.push(style.paint(`  +${hidden} more${itemGap.GAP}${board}`, dim))
   }
   return lines
 }
@@ -110,7 +110,7 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
   const reserved = data.categories.filter(category => RESERVE_NAMES.includes(category.name))
   let lines = [assets.Wordmark("") + style.paint(" \u{2014} context", dim), ""]
   lines.push(style.paint(data.model, bold) + style.paint(` ${textFormat.formatNumber(data.totalTokens)}/${textFormat.formatModelWindow(data.maxTokens, localCatalogue.isLocalModelId(data.model))} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
-  lines.push(style.paint(`plan ${plan.digest.slice(0, 12)} \u{b7} epoch ${plan.epoch} \u{b7} ${plan.mode == "apply" ? "what was sent" : "what the next request would send"}`, dim))
+  lines.push(style.paint(`plan ${plan.digest.slice(0, 12)}${itemGap.GAP}epoch ${plan.epoch}${itemGap.GAP}${plan.mode == "apply" ? "what was sent" : "what the next request would send"}`, dim))
   for (const reason of plan.reasons) {
     lines.push(style.paint(`  \u{2212} ${reason}`, dim))
   }
@@ -157,14 +157,9 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
   const deferredMcp = data.mcpTools.filter(tool => !tool.isLoaded)
   let mcpRows: DetailRow[] = []
   for (const tool of data.mcpTools.filter(tool => tool.isLoaded).sorted((a, b) => b.tokens - a.tokens)) {
-    mcpRows.push({ label: `${tool.serverName} \u{b7} ${tool.name}`, tokens: tool.tokens, note: "" })
+    mcpRows.push({ label: `${tool.serverName}${itemGap.GAP}${tool.name}`, tokens: tool.tokens, note: "" })
   }
   lines = lines.concat(DetailSection("MCP tools", "/mcp", mcpRows, deferredMcp.length > 0 ? style.paint(` (${deferredMcp.length} load on demand)`, dim) : ""))
-  let agentRows: DetailRow[] = []
-  for (const agent of bySourceThenTokens(data.agents.map(agent => ({ name: agent.agentType, source: agent.source, tokens: agent.tokens })))) {
-    agentRows.push({ label: `${agent.name} (${agent.source})`, tokens: agent.tokens, note: "" })
-  }
-  lines = lines.concat(DetailSection("Custom agents", "/agents", agentRows, ""))
   let memoryRows: DetailRow[] = []
   for (const file of data.memoryFiles) {
     memoryRows.push({ label: file.path, tokens: file.tokens, note: "" })
@@ -180,7 +175,7 @@ function ContextVisualization(data: analyzeContext.ContextData, plan: contextHea
   lines = lines.concat(DetailSection("Skills", "/skills", skillRows, ""))
   const truncation = skills == null ? null : skills.listingTruncation
   if (truncation != null && (truncation.nameOnly > 0 || truncation.withheld > 0)) {
-    lines.push("  " + style.paint(glyphs.truncateToWidth(`skill listing degraded by its budget: ${truncation.nameOnly} entr${truncation.nameOnly == 1 ? "y" : "ies"} name-only${truncation.withheld > 0 ? ` \u{b7} ${truncation.withheld} name(s) withheld` : ""}`, max(1, columns - 2)), dim))
+    lines.push("  " + style.paint(glyphs.truncateToWidth(`skill listing degraded by its budget: ${truncation.nameOnly} entr${truncation.nameOnly == 1 ? "y" : "ies"} name-only${truncation.withheld > 0 ? `${itemGap.GAP}${truncation.withheld} name(s) withheld` : ""}`, max(1, columns - 2)), dim))
   }
   lines = lines.concat(ContextSuggestions.ContextSuggestions(contextSuggestions.generateContextSuggestions(data), theme, columns))
   return `${lines.join("\n")}\n`

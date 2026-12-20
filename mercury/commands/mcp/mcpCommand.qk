@@ -45,7 +45,7 @@ function call(args: string, command: commands.Command): processSlashCommand.Answ
     return "done"
   }
   const token = commandPopup.claimCommandPopup(McpPopup.mcpPopupShapeFor(mcpRoute.rosterOf(session).length))
-  McpPopup.keep(McpPopup.opened(token, session, flagRegistry.flagEnabled("MERCURY_COORDINATION_MCP")))
+  McpPopup.keep(McpPopup.opened(token, session))
   if (!chat.commandPopped(true)) {
     lowered(token)
     processSlashCommand.refuseUnavailable(command)

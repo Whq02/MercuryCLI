@@ -33,16 +33,13 @@ function serverHeaders(name: string, config: mcpServerRecords.ServerConfig): Map
   if (helper == null || helper == "") {
     return out
   }
-  let env: Map<string, string> = new Map()
+  let env = subprocessEnv.subprocessEnv(false)
   env.set("MERCURY_MCP_SERVER_NAME", name)
   env.set("MERCURY_MCP_SERVER_URL", config.url)
-  let assigned: string[] = []
-  for (const [key, value] of env) {
-    assigned.push(mcpClient.shellQuote(`${key}=${value}`))
-  }
+  const argv = files.system() == "windows" ? ["cmd.exe", "/d", "/s", "/c", helper] : ["/bin/sh", "-c", helper]
   let cause = ""
   try {
-    const run = shell.run(`cd ${mcpClient.shellQuote(filesCwd.getCwd(""))} && env ${assigned.join(" ")} /bin/sh -c ${mcpClient.shellQuote(helper)}`, HELPER_TIMEOUT_MS)
+    const run = shell.run(argv, { cwd: filesCwd.getCwd(""), timeout: HELPER_TIMEOUT_MS, env, secrets: subprocessEnv.handedOnSecrets(false) })
     if (run.code != 0) {
       cause = `exited with code ${run.code}${run.stderr != "" ? ` (${run.stderr.trim()})` : ""}`
     } else if (run.stdout.trim() == "") {

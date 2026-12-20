@@ -40,22 +40,6 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     out.push("}")
     gap = ","
   }
-  let reminder = ""
-  if (chat != null && chat.session != "") {
-    if (chat.sessionAs == "system") {
-      out.push(`${gap}{"role":"system","content":`)
-      json.quote(chat.session, out)
-      out.push("}")
-      gap = ","
-    } else if (spoken(r.history)) {
-      reminder = chat.session
-    } else {
-      out.push(`${gap}{"role":"user","content":`)
-      json.quote(chat.session, out)
-      out.push("}")
-      gap = ","
-    }
-  }
   const pictured = !has(variant, "noimage")
   for (const turn of r.history) {
     if (turn.role == "assistant") {
@@ -165,16 +149,10 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
       out.push(`${gap}{"role":"user","content":`)
       gap = ","
       if (shown.length + documents.length == 0) {
-        json.quote(reminder == "" ? said.join("\n") : `${reminder}\n\n${said.join("\n")}`, out)
+        json.quote(said.join("\n"), out)
       } else {
         out.push("[")
         let next = ""
-        if (reminder != "") {
-          out.push("{\"type\":\"text\",\"text\":")
-          json.quote(reminder, out)
-          out.push("}")
-          next = ","
-        }
         if (said.length > 0) {
           out.push(`${next}{"type":"text","text":`)
           json.quote(said.join("\n"), out)
@@ -196,14 +174,12 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
         out.push("]")
       }
       out.push("}")
-      reminder = ""
     }
     for (const text of apart) {
       out.push(`${gap}{"role":"user","content":`)
-      json.quote(reminder == "" ? text : `${reminder}\n\n${text}`, out)
+      json.quote(text, out)
       out.push("}")
       gap = ","
-      reminder = ""
     }
   }
   if (chat != null && chat.turn != "") {
@@ -243,15 +219,6 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
   }
   out.push(',"stream":true}')
   return out.join("")
-}
-
-function spoken(history: dialog.Turn[]): bool {
-  for (const turn of history) {
-    if (turn.role != "assistant" && turn.parts.some(part => part.kind == "text" || part.kind == "image" || part.kind == "document")) {
-      return true
-    }
-  }
-  return false
 }
 
 function thinking(enabled: bool, mut out: string[]) {

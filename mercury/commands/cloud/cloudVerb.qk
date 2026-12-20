@@ -259,7 +259,7 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
       const expired = (presentation.parsedMs(record.expiresAt) ?? now + 1) <= now
       const state = record.status == "running" && expired ? "past its time limit" : record.status
       const reason = record.reason
-      say(`${record.id} \u{b7} ${record.vendor} \u{b7} ${state}${reason != null && reason != "" ? ` (${reason})` : ""} \u{b7} started ${record.startedAt} \u{b7} ends ${record.expiresAt}`)
+      say(`${record.id}${itemGap.GAP}${record.vendor}${itemGap.GAP}${state}${reason != null && reason != "" ? ` (${reason})` : ""}${itemGap.GAP}started ${record.startedAt}${itemGap.GAP}ends ${record.expiresAt}`)
     }
     return 0
   }

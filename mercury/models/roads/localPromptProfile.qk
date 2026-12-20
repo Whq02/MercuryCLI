@@ -30,9 +30,6 @@ function identitySentence(): string {
 }
 
 function localLaw(model: string): string uses shell {
-  if (flagRegistry.flagEnabled("MERCURY_LIGHT_LOCAL_PROMPT")) {
-    return prompts.LIGHT_LOCAL_LAW
-  }
   return prompts.localLaw(identitySentence(), localServerKind(model) == "llamacpp" ? prompts.LOCAL_ONE_CALL : prompts.LOCAL_CALLS_IN_ORDER)
 }
 

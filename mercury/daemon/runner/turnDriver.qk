@@ -1,19 +1,14 @@
 const IDLE_NAP = 10
+const REST_NAP = 1000
 const SETTLE_WINDOW_MS = 1000
-
-let waitingForWords = 0
 
 door function awaitWords(): int {
   if (commandQueue.queuedOperatorLines().length != 0) return 0
-  waitingForWords = jobs.signal()
-  return waitingForWords
+  return runnerPorts.restTicket()
 }
 
 door function wordsArrived() {
-  if (waitingForWords != 0) {
-    jobs.wake(waitingForWords)
-    waitingForWords = 0
-  }
+  runnerPorts.rouse()
 }
 
 function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null uses files, clock, shell, screen, random {
@@ -131,7 +126,8 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
         return live.wire && !runnerRows.completed() ? 1 : 0
       }
       const ticket = awaitWords()
-      if (ticket != 0) clock.wait(ticket, IDLE_NAP)
+      const resting = agents == 0 && settleAt == 0 && shellTaskState.owned("").length == 0 && crew.pendingNotes().length == 0
+      if (ticket != 0) clock.wait(ticket, resting ? REST_NAP : IDLE_NAP)
       continue
     }
     runnerRows.agentsWaiting(0, false, clock.now())
@@ -192,13 +188,62 @@ function nextUp(): runnerPorts.Queued | null uses clock {
   return runnerPorts.dequeue()
 }
 
+type Ahead = { answer: processSlashCommand.Answer, chatting: chat.Chatting }
+
+function joinSession(live: runnerPorts.Live) uses files, shell, screen, network, clock, random, secrets {
+  const joining = `${live.record}\n${live.selector}`
+  if (live.joinedFor != joining) {
+    runnerPorts.joinedSession(joining)
+    const briefWarning = useChatSession.joined(live.record, live.selector)
+    if (briefWarning != "") {
+      runnerRows.noticed("warning", briefWarning, "", clock.now())
+    }
+  }
+}
+
+function commandAhead(item: runnerPorts.Queued): Ahead | null uses files, shell, screen, network, clock, random, secrets, memory {
+  const live = runnerPorts.state()
+  const target = live.target
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1" || live.awaitingClaim || target == null || item.kind != "input" || item.input.mode != "prompt" || item.literal == true) {
+    return null
+  }
+  const line = operatorInput.line(item.input)
+  if (!line.startsWith("/") || commands.lineSendsModelRequest(line)) {
+    return null
+  }
+  const opened = conversationRecovery.open(live.record, modelCommand.setting(target, live.selector, live.allowed))
+  if (opened == null) {
+    return null
+  }
+  let kept: transcriptsWriter.Kept = opened
+  kept.effort = modelEffort.requestEffort(target, live.effort)
+  crew.attach(live.record)
+  joinSession(live)
+  let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
+  chat.listen()
+  processSlashCommand.takeRefusal()
+  const answer = submitLine.commanded(chatting, line)
+  chat.listened()
+  if (answer != "raw") {
+    processSlashCommand.takeRefusal()
+    runnerModel.applyHeld()
+    commandQueue.holdQueuedWordsForTurnEnd(false)
+  }
+  return { answer, chatting }
+}
+
 function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shell, screen, network, clock, random, secrets, memory {
+  const ahead = commandAhead(item)
+  if (ahead != null && ahead.answer != "raw") {
+    return
+  }
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   runnerPorts.flying(turnId)
   if (item.kind == "input" && item.input.mode == "prompt") {
     while (idleRefresh.preparing() && !runnerPorts.interrupted() && !runnerPorts.state().inputClosed && ownSignals.signalled() == 0) clock.sleep(IDLE_NAP)
   }
   idleRefresh.cancel()
+  wireProcess.settingsTaken()
   localWarm.cancelInFlight("a real turn takes the server")
   memorySwitchTurn.declareMemorySwitchMove()
   const live = runnerPorts.state()
@@ -244,18 +289,16 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   if (live.resumeOf != "" && crew.firstTurnOf(live.record)) {
     resumeHydration.hydrateResumedRun(live.record, transcriptReader.past(live.record).history)
   }
-  const joining = `${live.record}\n${live.selector}`
-  if (live.joinedFor != joining) {
-    runnerPorts.joinedSession(joining)
-    const briefWarning = useChatSession.joined(live.record, live.selector)
-    if (briefWarning != "") {
-      runnerRows.noticed("warning", briefWarning, "", clock.now())
-    }
-  }
+  joinSession(live)
   const first = item.parts.at(0)
   const directTool = !literal && input?.mode == "prompt" && (line == "/tool" || line.startsWith("/tool ")) && item.parts.length == 1 && first != null && first.kind == "text"
   let asked: dialog.Part[] = directTool ? [] : item.parts
-  if (item.kind == "summarize" || (input?.mode == "prompt" && line.startsWith("/"))) {
+  if (ahead != null) {
+    kept = ahead.chatting.kept
+    if (ahead.chatting.prompted.length > 0) {
+      asked = processSlashCommand.promptParts(ahead.chatting.prompted, [])
+    }
+  } else if (item.kind == "summarize" || (input?.mode == "prompt" && line.startsWith("/"))) {
     let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
     chat.listen()
     processSlashCommand.takeRefusal()
@@ -317,6 +360,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
 }
 
 function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, random {
+  mcpClient.awaitLaunch()
   const roster = tools.selection(live.selector, "")
   const offered = roster.tools.map(t => t.name)
   const withheld = roster.withheld
@@ -327,8 +371,6 @@ function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, r
   const cwd = processState.getOriginalCwd()
   const commandNames = flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? [] : commands.headlessCommands(cwd).map(command => command.name)
   const skillNames = loadSkillsDir.slashCommandToolSkills(cwd).map(skill => skill.name)
-  const agentTypes = loadAgentsDir.getAgentDefinitionsWithOverrides(cwd, processState.getIsNonInteractiveSession()).activeAgents.map(agent => agent.agentType)
-  mcpClient.awaitLaunch()
   let mcpServers: json.Value[] = []
   for (const conn of mcpClient.connections()) {
     mcpServers.push({ kind: "map", map: { name: { kind: "string", string: conn.name }, status: { kind: "string", string: conn.type } } })
@@ -337,7 +379,7 @@ function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets, r
   for (const ext of extensionBoot.ensureExtensionsLoaded().active) {
     extensions.push({ kind: "map", map: { name: { kind: "string", string: wirecore.text(ext.manifest, "name") }, path: { kind: "string", string: ext.root }, id: { kind: "string", string: ext.entry.id } } })
   }
-  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: artifactIdentity.runningBuildTree() ?? "", resumeOf: live.resumeOf, cwd, model: live.selector, mode: live.mode, tools: offered, mcpServers, commands: commandNames, agents: agentTypes, skills: skillNames, extensions, toolsWithheld }, clock.now())
+  runnerRows.opened(live.sessionId, { version: product.MERCURY_VERSION, build: artifactIdentity.runningBuildTree() ?? "", resumeOf: live.resumeOf, cwd, model: live.selector, mode: live.mode, tools: offered, mcpServers, commands: commandNames, skills: skillNames, extensions, toolsWithheld }, clock.now())
   for (const entry of withheld) {
     runnerRows.noticed("warning", ruleReason.withheldByRuleWords(entry.tool, entry.rule), vocabulary.TOOL_WITHHELD_CODE, clock.now())
   }

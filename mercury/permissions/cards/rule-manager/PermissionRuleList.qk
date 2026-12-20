@@ -2,9 +2,9 @@ const ORDER = "permissions:"
 const ADD_VALUE = "__add-rule__"
 const TAB_TITLES = ["Allow", "Ask", "Deny"]
 const BEHAVIORS: permissions.PermissionBehavior[] = ["allow", "ask", "deny"]
-const HEADER_HINT = "\u{2190}\u{2192} switch tabs \u{b7} \u{2193} content \u{b7} esc cancel"
-const SEARCH_HINT = "type to filter \u{b7} \u{21b5}/\u{2193} select \u{b7} \u{2191} tabs \u{b7} esc clear"
-const LIST_HINT = "\u{2191}\u{2193} navigate \u{b7} pgup/pgdn page \u{b7} \u{21b5} select \u{b7} type to search \u{b7} \u{2190}\u{2192} switch \u{b7} esc cancel"
+const HEADER_HINT = `\u{2190}\u{2192} switch tabs${itemGap.GAP}\u{2193} content${itemGap.GAP}esc cancel`
+const SEARCH_HINT = `type to filter${itemGap.GAP}\u{21b5}/\u{2193} select${itemGap.GAP}\u{2191} tabs${itemGap.GAP}esc clear`
+const LIST_HINT = `\u{2191}\u{2193} navigate${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} select${itemGap.GAP}type to search${itemGap.GAP}\u{2190}\u{2192} switch${itemGap.GAP}esc cancel`
 
 type Sub =
   | { kind: "detail", rule: permissions.PermissionRule, nextFocus: string, choice: Select.State }

@@ -17,6 +17,7 @@ const MAC_ADD = 0x1000309
 const MAC_LOOK = 470
 const MAC_LISTING = 344
 const MAC_NOFOLLOW = 0x20
+const MAC_NO_LINKS = 0x800
 const MAC_NEW = 0x1000b01
 const MAC_USER = 25
 const MAC_CONTROL = 92
@@ -52,6 +53,8 @@ const LINUX_KIND = 0x107
 const LINUX_TIMED = 0x187
 const LINUX_USER = 0xaf006b
 const LINUX_READ_LINK = 0x4e010b
+const LINUX_OPEN_AT2 = 0x1b501b5
+const LINUX_NO_LINKS = 4
 const SPELLING = 8
 const MARKS = 40
 const VAULT = 48
@@ -562,11 +565,34 @@ function base(path: text): int {
   return cut
 }
 
-function parent(h: block, linux: number, path: text, cut: number): int {
+function folderOf(h: block, path: text, cut: number): int {
   const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)
-  return rooted(h, linux, folder)
+  return folder
+}
+
+function parent(h: block, linux: number, path: text, cut: number): int {
+  return rooted(h, linux, folderOf(h, path, cut))
+}
+
+function linkless(h: block, linux: number, folder: block): int {
+  if (linux == 0) {
+    const buffer = rt_heap.scratch(h, STAT)
+    const done = retry(MAC_LOOK, -2, folder, buffer, MAC_NO_LINKS, 0)
+    return done < 0 ? done : buffer
+  }
+  const how = rt_heap.scratch(h, 24)
+  store(how, LINUX_ROOT)
+  store(how + 8, 0)
+  store(how + 16, LINUX_NO_LINKS)
+  const fd = retry(LINUX_OPEN_AT2, LINUX_HERE, folder, how, 24, 0)
+  if (fd < 0) {
+    return fd
+  }
+  const found = describe(h, linux, fd)
+  rt_os.close(fd)
+  return found
 }
 
 function again(h: block, linux: number, dir: handle): int {
@@ -858,30 +884,64 @@ function holds(h: block, linux: number, found: block, path: text): bool {
   return fair
 }
 
-function settled(h: block, linux: number, there: block, dir: handle): bool {
+function sealed(h: block, linux: number, there: block): bool {
   const block = guard(h)
-  if (marked(h, linux, there) || load(block + VAULT) != 0 && device(linux, there) == load(block + VAULT_DEVICE) && inode(linux, there) == load(block + VAULT_INODE)) {
-    return false
-  }
-  const known = load(block + CLEARED)
-  for (let i = 0; i < load(known + layout.LENGTH); i += 4) {
-    const at = load(known + layout.DATA) + i * 8
-    if (load(at) == device(linux, there) && load(at + 8) == inode(linux, there) && load(at + 16) == changed(linux, there) && load(at + 24) == nanos(linux, there)) {
+  return marked(h, linux, there) || load(block + VAULT) != 0 && device(linux, there) == load(block + VAULT_DEVICE) && inode(linux, there) == load(block + VAULT_INODE)
+}
+
+function named(h: block, path: block, size: number): bool {
+  const known = load(guard(h) + CLEARED)
+  for (let i = 0; i < load(known + layout.LENGTH); i += 5) {
+    const kept = load(load(known + layout.DATA) + (i + 4) * 8)
+    if (load(kept + layout.LENGTH) == size && rt_bytes.compare(kept + layout.TEXT, path, size) == 0) {
       return true
     }
   }
+  return false
+}
+
+function cleared(h: block, linux: number, there: block, path: block, size: number): bool {
+  const known = load(guard(h) + CLEARED)
+  for (let i = 0; i < load(known + layout.LENGTH); i += 5) {
+    const at = load(known + layout.DATA) + i * 8
+    const kept = load(at + 32)
+    if (load(at) == device(linux, there) && load(at + 8) == inode(linux, there) && load(at + 16) == changed(linux, there) && load(at + 24) == nanos(linux, there) && load(kept + layout.LENGTH) == size && rt_bytes.compare(kept + layout.TEXT, path, size) == 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function settled(h: block, linux: number, there: block, dir: handle): bool {
+  if (sealed(h, linux, there)) {
+    return false
+  }
   const where = whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096)
-  if (where < 0 || !homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH))) {
+  if (where < 0) {
+    return false
+  }
+  const size = load(where + layout.LENGTH)
+  if (cleared(h, linux, there, where + layout.TEXT, size)) {
+    return true
+  }
+  if (!homeless(h, linux, there, where + layout.TEXT, size)) {
     return false
   }
   if (linux == 0 || (load(there) & 0x80) != 0) {
+    const known = load(guard(h) + CLEARED)
     if (load(known + layout.LENGTH) >= KNOWN) {
+      for (let i = 0; i < load(known + layout.LENGTH); i += 5) {
+        rt_heap.free(h, load(load(known + layout.DATA) + (i + 4) * 8))
+      }
       store(known + layout.LENGTH, 0)
     }
+    const kept = rt_text.make(h, size)
+    rt_bytes.copy(kept + layout.TEXT, where + layout.TEXT, size)
     rt_list.push(h, known, device(linux, there))
     rt_list.push(h, known, inode(linux, there))
     rt_list.push(h, known, changed(linux, there))
     rt_list.push(h, known, nanos(linux, there))
+    rt_list.push(h, known, kept)
   }
   return true
 }
@@ -895,14 +955,23 @@ function nanos(linux: number, found: block): int {
 }
 
 function abroad(h: block, linux: number, path: text, whole: bool): bool {
-  const dir = parent(h, linux, path, whole ? load(path + layout.LENGTH) : base(path))
+  const cut = whole ? load(path + layout.LENGTH) : base(path)
+  const folder = folderOf(h, path, cut)
+  const size = cut > 1 && load8(folder + cut - 1) == 47 ? cut - 1 : cut
+  if (named(h, folder, size)) {
+    const known = linkless(h, linux, folder)
+    if (known >= 0 && !sealed(h, linux, known) && cleared(h, linux, known, folder, size)) {
+      return true
+    }
+  }
+  const dir = rooted(h, linux, folder)
   if (dir < 0) {
     return dir == MISSING || dir == NOT_FOLDER
   }
   const there = describe(h, linux, dir)
-  const where = whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096)
+  const clear = there >= 0 && settled(h, linux, there, dir)
   rt_os.close(dir)
-  return there >= 0 && where >= 0 && homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH))
+  return clear
 }
 
 function homeless(h: block, linux: number, there: block, path: block, size: number): bool {

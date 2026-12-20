@@ -77,7 +77,7 @@ type ChangeSetRefusal = { code: string, message: string, modelMessage?: string, 
 type ChangeSetPlanResult = { ok: bool, plan: ChangeSetPlan | null, bytes: Map<string, ChangeSetTargetBytes>, refusal: ChangeSetRefusal | null }
 
 function changeSetEnabled(): bool uses shell {
-  return lineAnchors.changeTransactionEnabled() && editHunks.editHunksEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_CHANGESET"))
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_CHANGESET"))
 }
 
 function changeSetHomeDir(): string uses files, shell {

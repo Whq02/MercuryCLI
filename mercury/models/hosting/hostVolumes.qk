@@ -139,10 +139,10 @@ function runpodKeptVolumes(): KeptVolume[] uses files, shell fails hostStore.Hos
 
 function volumeLabel(volume: runpod.HostVolume): string uses files, shell fails hostStore.HostFailed {
   const own = readKeptVolume(volume.id)
-  const amount = own != null ? keptDiskPrice(own) : volume.kind == "global" ? "$0.09/GB/month + IOPS \u{b7} size not reported by Runpod" : volume.type == "STANDARD" ? `$${spendSpelling.fixed(networkMonthly(volume.size ?? 0), 2)}/month` : "monthly price depends on storage tier; see Runpod billing"
+  const amount = own != null ? keptDiskPrice(own) : volume.kind == "global" ? `$0.09/GB/month + IOPS${itemGap.GAP}size not reported by Runpod` : volume.type == "STANDARD" ? `$${spendSpelling.fixed(networkMonthly(volume.size ?? 0), 2)}/month` : "monthly price depends on storage tier; see Runpod billing"
   const stored = own?.partialBytes
-  const ownWords = own == null ? " \u{b7} created outside Mercury \u{b7} read-only" : ` \u{b7} weights disk${own.state == "kept" ? "" : ` \u{b7} ${own.state}${stored != null ? ` \u{b7} ${gigabytes(stored)} downloaded` : ""}`}`
-  return `${volume.name} \u{b7} ${volume.id} \u{b7} ${volume.dataCenter ?? "any DC"} \u{b7} ${amount}${ownWords}`
+  const ownWords = own == null ? `${itemGap.GAP}created outside Mercury${itemGap.GAP}read-only` : `${itemGap.GAP}weights disk${own.state == "kept" ? "" : `${itemGap.GAP}${own.state}${stored != null ? `${itemGap.GAP}${gigabytes(stored)} downloaded` : ""}`}`
+  return `${volume.name}${itemGap.GAP}${volume.id}${itemGap.GAP}${volume.dataCenter ?? "any DC"}${itemGap.GAP}${amount}${ownWords}`
 }
 
 function forgotten(record: KeptVolume): KeptVolume {
@@ -288,7 +288,7 @@ function deleteKeptVolume(client: runpod.RunpodClient, id: string, readOnly: hos
   if (!listed.ok) {
     fail hostStore.HostFailed { message: `Deletion of ${id} was sent, but Runpod did not confirm the disk is gone: ${hostVendors.failureWords(() => {
       fail listed.failure
-    })} \u{b7} it may still bill ${keptDiskPrice(record)} \u{b7} refresh Machines I\u{2019}m paying for before trying again.` }
+    })}${itemGap.GAP}it may still bill ${keptDiskPrice(record)}${itemGap.GAP}refresh Machines I\u{2019}m paying for before trying again.` }
   }
   if (listed.value.some(row => row.id == id)) {
     fail hostStore.HostFailed { message: "Runpod still lists the disk; deletion is not yet verified and storage may still bill." }

@@ -2,7 +2,6 @@ const NO_CONNECTION_SENTENCE = "Could not reach scribbr.co.uk; check your intern
 const CHANGED_SHAPE_SENTENCE = "The Scribbr paraphrasing page has changed shape and Mercury could not drive it."
 const REFUSED_SENTENCE = "Scribbr refused or rate-limited the request; wait a moment and try again."
 const HUMAN_CHECK_SENTENCE = "Scribbr asked for a human check (reCAPTCHA) that Mercury cannot answer; try again later."
-const BROWSER_DISABLED_SENTENCE = "Browser automation is disabled by MERCURY_BROWSER=0; unset it to use /paraphrase."
 const BROKEN_PIN_SENTENCE = "MERCURY_BROWSER_PATH does not point to a browser executable; fix or unset it to use /paraphrase."
 const NO_BROWSER_SENTENCE = "No managed browser is installed; run /browser install to use /paraphrase."
 const SESSION_REFUSED_SENTENCE = "Could not start a browser session for Scribbr; close unused browser tabs and try again."

@@ -1,0 +1,101 @@
+type Build = { script: string, tree: string, version: string }
+
+type Proof = { stamp: string, valid: bool }
+
+let checked: Map<string, Proof> = new Map()
+
+door function proofOf(dir: string, stamp: string): int {
+  const known = checked.get(dir)
+  return known == null || known.stamp != stamp ? -1 : known.valid ? 1 : 0
+}
+
+door function keepProof(dir: string, stamp: string, valid: bool) {
+  if (valid) {
+    checked.set(dir, { stamp, valid })
+  } else {
+    checked.delete(dir)
+  }
+}
+
+function real(path: string): string uses files {
+  return files.realpath(path) catch {
+    return ""
+  }
+}
+
+function fileStamp(path: string): string uses files {
+  const found = files.stat(path) catch {
+    return ""
+  }
+  return found.kind == "file" ? `${path}:${found.inode}:${found.size}:${found.modified}` : ""
+}
+
+function stampOf(dir: string, binary: string): string uses files {
+  const manifest = fileStamp(installLayout.join(dir, "manifest.json"))
+  const program = fileStamp(binary)
+  return manifest == "" || program == "" ? "" : `${manifest}\n${program}`
+}
+
+function managedRoot(root: string): string uses files, shell {
+  const home = settings.primaryHome()
+  if (home == null) {
+    return ""
+  }
+  const source = sourceDeployment.roots(home)
+  if (root == real(source.versionsDir)) {
+    const current = installLayout.readCurrentVersion(source)
+    return current != null && sourceDeployment.launcherOwned(source, current) ? "source" : ""
+  }
+  const release = installLayout.resolveLayoutRoots()
+  if (root != real(release.versionsDir) || installLayout.shimStatus(release) != "managed") {
+    return ""
+  }
+  const current = installLayout.readCurrentVersion(release)
+  if (current == null || channelCore.parsePrivateVersion(current) == null) {
+    return ""
+  }
+  const binary = installLayout.join(installLayout.join(root, current), releaseTarget.commandFileFor(files.target()))
+  return real(binary) == binary ? "release" : ""
+}
+
+function installed(build: Build, layout: string, roots: installLayout.LayoutRoots): bool uses files {
+  const s = filesPath.style()
+  const dir = paths.dirname(s, build.script)
+  const version = paths.basename(s, dir)
+  if (paths.basename(s, build.script) != releaseTarget.commandFileFor(files.target()) || artifactIdentity.buildTreeOf(build.script) != build.tree) {
+    return false
+  }
+  const before = stampOf(dir, build.script)
+  if (before == "") {
+    return false
+  }
+  const known = proofOf(dir, before)
+  if (known >= 0) {
+    return known == 1
+  }
+  let valid = installLayout.versionDirIntact(roots, version)
+  if (valid && layout == "release") {
+    const signed = match (artifactVerify.verifyInstalledVersion(dir)) {
+      { state: "signed", version: stated } => stated == build.version,
+      _ => false
+    }
+    valid = signed && version == build.version && channelCore.parsePrivateVersion(build.version) != null
+  }
+  valid = valid && stampOf(dir, build.script) == before
+  keepProof(dir, before, valid)
+  return valid
+}
+
+function sameManagedInstallation(local: Build, peer: Build, launched: string): bool uses files, shell {
+  const s = filesPath.style()
+  const root = paths.dirname(s, paths.dirname(s, local.script))
+  if (paths.dirname(s, paths.dirname(s, peer.script)) != root || real(launched) != peer.script) {
+    return false
+  }
+  const layout = managedRoot(root)
+  if (layout == "") {
+    return false
+  }
+  const roots = layout == "source" ? sourceDeployment.roots(settings.primaryHome() ?? "") : installLayout.resolveLayoutRoots()
+  return installed(local, layout, roots) && installed(peer, layout, roots) && managedRoot(root) == layout
+}

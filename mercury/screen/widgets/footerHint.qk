@@ -38,14 +38,14 @@ function advertisesClose(seg: string): bool {
 }
 
 function footerAdvertisesClose(footer: string): bool {
-  return footer.split("\u{b7}").some(advertisesClose)
+  return footer.split(itemGap.GAP).some(advertisesClose)
 }
 
 function composeFooterHint(base: string, closeKeys: FooterCloseKeys, captureInput: bool): string {
   if (closeKeys == "none" || footerAdvertisesClose(base)) {
     return base
   }
-  return base + (closeKeys != "esc" && captureInput ? " \u{b7} esc / \u{2190} close" : " \u{b7} esc close")
+  return base + (closeKeys != "esc" && captureInput ? `${itemGap.GAP}esc / \u{2190} close` : `${itemGap.GAP}esc close`)
 }
 
 function closeProjection(seg: string, budget: int): string {
@@ -66,7 +66,7 @@ function closeProjection(seg: string, budget: int): string {
 }
 
 function packFooter(footer: string, budget: int): string {
-  const segs = footer.split(" \u{b7} ").map(seg => seg.trim()).filter(seg => seg != "")
+  const segs = footer.split(itemGap.GAP).map(seg => seg.trim()).filter(seg => seg != "")
   if (segs.length == 0 || budget <= 0) {
     return ""
   }
@@ -77,7 +77,7 @@ function packFooter(footer: string, budget: int): string {
     }
   }
   if (closeIdx < 0) {
-    return geometry.packHints(segs, budget, " \u{b7} ")
+    return geometry.packHints(segs, budget, itemGap.GAP)
   }
   const close = closeProjection(segs[closeIdx], budget)
   if (close == "") {
@@ -87,6 +87,6 @@ function packFooter(footer: string, budget: int): string {
   if (rest.length == 0) {
     return close
   }
-  const packed = geometry.packHints(rest, max(0, budget - wrap.width(close) - 3), " \u{b7} ")
-  return packed == "" ? close : `${packed} \u{b7} ${close}`
+  const packed = geometry.packHints(rest, max(0, budget - wrap.width(close) - 3), itemGap.GAP)
+  return packed == "" ? close : `${packed}${itemGap.GAP}${close}`
 }

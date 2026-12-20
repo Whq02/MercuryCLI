@@ -1,5 +1,4 @@
 const NO_RESPONSE_REQUESTED = "No response requested."
-const DEFAULT_API_TIMEOUT_MS = 600000
 const ANTHROPIC_BILLING_PAGE = "platform.claude.com/settings/billing"
 
 type Facts = { otherProviders: string[], switchTarget: string, timeoutConfigured: string | null, timeoutParsed: int | null, opus1m: bool, sonnet1m: bool }
@@ -52,16 +51,16 @@ function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens
     return [...errored(theme, "Context limit reached. Run /compact to continue with a summarized history, or /clear to start fresh.", width), ...(tip == null ? [] : dimmed(tip, width))]
   }
   if (text == apiErrorRows.CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE) {
-    return errored(theme, `Anthropic says this account's credit balance is too low \u{b7} Add funds at https://${ANTHROPIC_BILLING_PAGE}`, width)
+    return errored(theme, `Anthropic says this account's credit balance is too low${itemGap.GAP}Add funds at https://${ANTHROPIC_BILLING_PAGE}`, width)
   }
   if (text == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE) {
     if (facts.otherProviders.length == 0) {
-      return errored(theme, "Not logged in \u{b7} Run /logins", width)
+      return errored(theme, `Not logged in${itemGap.GAP}Run /logins`, width)
     }
     const key = credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS["anthropic"][0]
     return [
       ...errored(theme, `No ${routeLaw.providerDisplayName("anthropic")} account for this model`, width),
-      ...dimmed(`${facts.otherProviders.join(" \u{b7} ")} ${facts.otherProviders.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${facts.switchTarget}, or /logins anthropic or ${key} adds one.`, width)
+      ...dimmed(`${facts.otherProviders.join(itemGap.GAP)} ${facts.otherProviders.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${facts.switchTarget}, or /logins anthropic or ${key} adds one.`, width)
     ]
   }
   if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR) {
@@ -73,7 +72,7 @@ function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens
       ? (facts.timeoutParsed == null
         ? `MERCURY_API_TIMEOUT_MS is set to ${configured}, which is not a whole number of milliseconds \u{2014} the default applied; unset it or set e.g. 120000.`
         : `MERCURY_API_TIMEOUT_MS is set to ${configured} \u{2014} increase it to allow slower responses.`)
-      : `Set the MERCURY_API_TIMEOUT_MS environment variable to raise the request budget (current default: ${DEFAULT_API_TIMEOUT_MS} ms).`
+      : `Set the MERCURY_API_TIMEOUT_MS environment variable to raise the request budget (current default: ${envValidation.DEFAULT_API_BUDGET_MS} ms).`
     return [...errored(theme, text, width), ...dimmed(hint, width)]
   }
   if (text == apiErrorRows.CUSTOM_OFF_SWITCH_MESSAGE) {

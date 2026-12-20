@@ -1,18 +1,16 @@
 type WhisperModelLanguage = "en" | "multilingual"
 
-type WhisperModelRow = { name: string, file: string, url: string, bytes: int, sha256: string, language: WhisperModelLanguage, license: string, words: string }
+type WhisperModelRow = { name: string, file: string, url: string, bytes: int, sha256: string, language: WhisperModelLanguage, license: string, words: string, trade: string }
 
 type WhisperModelPin = { kind: "catalogue", row: WhisperModelRow, pinned: bool } | { kind: "path", path: string, name: string } | { kind: "broken", note: string }
 
 type WhisperModelCheck = { state: "present", path: string, name: string, bytes: int, language: WhisperModelLanguage, pinned: bool } | { state: "absent", path: string, row: WhisperModelRow, note: string } | { state: "mismatch", path: string, note: string } | { state: "broken", note: string }
 
 const WHISPER_MODELS: WhisperModelRow[] = [
-  { name: "base.en-q5_1", file: "ggml-base.en-q5_1.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin", bytes: 59721011, sha256: "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f", language: "en", license: "MIT", words: "Whisper base.en, English, 5-bit weights" },
-  { name: "tiny.en-q5_1", file: "ggml-tiny.en-q5_1.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin", bytes: 32166155, sha256: "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b", language: "en", license: "MIT", words: "Whisper tiny.en, English, 5-bit weights \u{2014} the smallest and fastest, less accurate" },
-  { name: "small.en-q5_1", file: "ggml-small.en-q5_1.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin", bytes: 190098681, sha256: "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30", language: "en", license: "MIT", words: "Whisper small.en, English, 5-bit weights \u{2014} more accurate, three times the size" },
-  { name: "base-q5_1", file: "ggml-base-q5_1.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin", bytes: 59707625, sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", language: "multilingual", license: "MIT", words: "Whisper base, multilingual, 5-bit weights \u{2014} for speech that is not English" },
-  { name: "parakeet-tdt-0.6b-v3-q4_0", file: "ggml-parakeet-tdt-0.6b-v3-q4_0.bin", url: "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/ggml-parakeet-tdt-0.6b-v3-q4_0.bin", bytes: 355615679, sha256: "aa7fe2f5fb47d863ca23e8b1d490632d63a2599f515268b6d6bd656158dad45e", language: "multilingual", license: "CC-BY-4.0", words: "NVIDIA Parakeet TDT 0.6B v3, 25 European languages, 4-bit weights \u{2014} more accurate, six times the size" },
-  { name: "parakeet-tdt-0.6b-v3-q8_0", file: "ggml-parakeet-tdt-0.6b-v3-q8_0.bin", url: "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/ggml-parakeet-tdt-0.6b-v3-q8_0.bin", bytes: 668757119, sha256: "4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e", language: "multilingual", license: "CC-BY-4.0", words: "NVIDIA Parakeet TDT 0.6B v3, 25 European languages, 8-bit weights \u{2014} more accurate, eleven times the size" },
+  { name: "base.en-q5_1", file: "ggml-base.en-q5_1.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin", bytes: 59721011, sha256: "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f", language: "en", license: "MIT", words: "Whisper base.en, English, 5-bit weights", trade: "" },
+  { name: "tiny.en-q5_1", file: "ggml-tiny.en-q5_1.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin", bytes: 32166155, sha256: "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b", language: "en", license: "MIT", words: "Whisper tiny.en, English, 5-bit weights \u{2014} the smallest and fastest, less accurate", trade: "fastest, less accurate" },
+  { name: "small.en-q5_1", file: "ggml-small.en-q5_1.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin", bytes: 190098681, sha256: "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30", language: "en", license: "MIT", words: "Whisper small.en, English, 5-bit weights \u{2014} more accurate, three times the size", trade: "more accurate" },
+  { name: "base-q5_1", file: "ggml-base-q5_1.bin", url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin", bytes: 59707625, sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", language: "multilingual", license: "MIT", words: "Whisper base, multilingual, 5-bit weights \u{2014} for speech that is not English", trade: "" },
 ]
 
 const WHISPER_DEFAULT_MODEL = "base.en-q5_1"
@@ -30,6 +28,16 @@ function whisperModelByName(name: string): WhisperModelRow | null {
 
 function whisperDefaultModel(): WhisperModelRow {
   return whisperModelByName(WHISPER_DEFAULT_MODEL) ?? WHISPER_MODELS[0]
+}
+
+function listed(inUse: string): string {
+  const name = WHISPER_MODELS.reduce((widest, row) => Math.max(widest, row.name.length), 0)
+  let rows: string[] = []
+  for (const row of WHISPER_MODELS) {
+    const language = row.language == "en" ? "English" : "any language"
+    rows.push(`${row.name == inUse ? glyphs.STATE.done : " "} ${row.name.padEnd(name)}${itemGap.GAP}${language.padEnd(12)}${itemGap.GAP}${mbWords(row.bytes).padStart(6)}${row.trade == "" ? "" : itemGap.GAP + row.trade}`)
+  }
+  return rows.join("\n")
 }
 
 function mbWords(bytes: int): string {
@@ -61,7 +69,8 @@ function isFile(path: string): bool uses files {
 function resolveWhisperModelPin(): WhisperModelPin uses files, shell {
   const raw = (flagRegistry.flagEnv("MERCURY_WHISPER_MODEL") ?? "").trim()
   if (raw == "") {
-    return { kind: "catalogue", row: whisperDefaultModel(), pinned: false }
+    const picked = whisperModelByName(globalConfig.getGlobalConfig().voiceModel ?? "")
+    return { kind: "catalogue", row: picked ?? whisperDefaultModel(), pinned: picked != null }
   }
   const row = whisperModelByName(raw)
   if (row != null) {
@@ -75,7 +84,7 @@ function resolveWhisperModelPin(): WhisperModelPin uses files, shell {
     }
     return { kind: "broken", note: `MERCURY_WHISPER_MODEL is set to ${raw}, which does not exist` }
   }
-  return { kind: "broken", note: `MERCURY_WHISPER_MODEL=${raw} is not a catalogue name (${WHISPER_MODELS.map(r => r.name).join(" \u{b7} ")}) or the path of a ggml model file (.bin)` }
+  return { kind: "broken", note: `MERCURY_WHISPER_MODEL=${raw} is not a catalogue name (${WHISPER_MODELS.map(r => r.name).join(itemGap.GAP)}) or the path of a ggml model file (.bin)` }
 }
 
 function whisperDownloadDoor(row: WhisperModelRow): string uses files, shell {

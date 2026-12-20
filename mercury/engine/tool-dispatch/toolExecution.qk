@@ -223,7 +223,7 @@ function permissionWithoutPrompt(t: tool.Tool, given: json.Value, use: tool.Use)
 }
 
 function permissionGranting(t: tool.Tool, given: json.Value, use: tool.Use, granted: string[]): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
+  const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat }
   return decisionDoor.hasPermissionsToUseTool(call, () => ({ ...crewmatePermissionPosture.withAllowedCommandRules(skillTurn.permissionContext(use.seat), granted), invocationHistory: use.history }))
 }
 
@@ -352,7 +352,7 @@ function headlessQuestionWords(toolName: string): string {
   return `This session runs headless with no host, so no operator can answer ${toolName} \u{2014} the request was auto-denied and nothing was asked. Choose the most reasonable option yourself, state the assumption in your reply, and continue; a host on the runner door (mercury runner) can answer such asks. If nothing reasonable remains without the answer, end your turn here: the run then ends blocked, with your question on its outcome row.`
 }
 
-function refusalWords(t: tool.Tool, given: json.Value, decision: permissions.PermissionResult): string uses shell {
+function refusalWords(t: tool.Tool, given: json.Value, decision: permissions.PermissionResult): string uses files, shell {
   const own = decision.message != "" ? decision.message : `Permission to use ${t.name} was denied.`
   const nobodyToAsk = !chat.alive() && !runnerAsks.armed()
   if (decision.behavior != "ask" || !nobodyToAsk) {

@@ -22,6 +22,21 @@ type Pressed = { state: State | null, order: string }
 
 type Listed = { inspected: string, rows: atlas.AtlasRow[], filtered: atlas.AtlasRow[] }
 
+const QUERY_MAX_LENGTH = 200
+
+function capped(text: string): string {
+  const flat = text.split("\r\n").join(" ").split("\n").join(" ").split("\r").join(" ").split("\t").join(" ")
+  let end = 0
+  while (end < flat.length) {
+    const next = grapheme.next(flat, end)
+    if (next > QUERY_MAX_LENGTH) {
+      break
+    }
+    end = next
+  }
+  return flat.slice(0, end)
+}
+
 function allContexts(system: string): string[] {
   let out: string[] = []
   for (const name of keysSchema.KEYBINDING_CONTEXTS) {
@@ -168,7 +183,7 @@ function press(given: State, key: keys.Key, system: string, termRows: int, cockp
     return { state: { ...s, sel }, order: "" }
   }
   const step = input.apply(s.query, key, QUERY_WIDTH, BaseTextInput.look(PLACEHOLDER, "", 1, useMercuryTokens.tokens().textPrimary))
-  const text = MercuryCommandPalette.capped(step.input.text)
+  const text = capped(step.input.text)
   if (text == s.query.text) {
     return { state: { ...s, sel, query: { ...step.input, text, at: min(step.input.at, text.length) } }, order: "" }
   }
@@ -204,7 +219,7 @@ function RowDetail(row: atlas.AtlasRow, bindings: keysTypes.ParsedBinding[], sys
     lines.push(color.paint(`  no chord reaches this action \u{2014} ${row.reason == "" ? "no default binding" : row.reason}`, t.textMuted))
   }
   for (const shadow of row.shadowed) {
-    lines.push(color.paint(`  shadows ${shadow.action ?? "an unbind"} (${shadow.origin} \u{b7} ${shadow.context})`, t.textMuted))
+    lines.push(color.paint(`  shadows ${shadow.action ?? "an unbind"} (${shadow.origin}${itemGap.GAP}${shadow.context})`, t.textMuted))
   }
   const reserved = row.reserved
   if (reserved != null) {
@@ -219,7 +234,7 @@ function RowDetail(row: atlas.AtlasRow, bindings: keysTypes.ParsedBinding[], sys
   if (row.state != "bound") {
     const free = atlas.suggestFreeChords(bindings, row.context, 3, system)
     if (free.length > 0) {
-      lines.push(color.paint(`  free here: ${free.join(" \u{b7} ")}`, t.textMuted))
+      lines.push(color.paint(`  free here: ${free.join(itemGap.GAP)}`, t.textMuted))
     }
   }
   return lines
@@ -260,7 +275,7 @@ function MercuryInputAtlas(s: State, columns: int, termRows: int, cockpit: bool,
   }
   const lookupChord = shortcutFormat.getShortcutDisplay("atlas:lookup", "Atlas", "ctrl+l", system)
   const rebindChord = shortcutFormat.getShortcutDisplay("atlas:rebind", "Atlas", "ctrl+r", system)
-  const footer = s.mode == "lookup" ? "press the chord you want explained \u{b7} esc back" : s.mode == "rebind" ? "press the chord to assign \u{b7} esc cancel" : `${found.filtered.length} of ${found.rows.length} \u{b7} tab context \u{b7} ${lookupChord} look up \u{b7} ${rebindChord} rebind`
+  const footer = s.mode == "lookup" ? `press the chord you want explained${itemGap.GAP}esc back` : s.mode == "rebind" ? `press the chord to assign${itemGap.GAP}esc cancel` : `${found.filtered.length} of ${found.rows.length}${itemGap.GAP}tab context${itemGap.GAP}${lookupChord} look up${itemGap.GAP}${rebindChord} rebind`
   return atlasView.atlasViewOf(s, found, sel, winStart, shown, current, footer, columns, termRows, isCompact, system)
 }
 

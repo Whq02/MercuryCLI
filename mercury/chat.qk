@@ -12,7 +12,7 @@ type Completing = { input: string, at: int }
 
 type Drafted = { seen: string, changedAt: int, saved: string }
 
-type Imaging = { kind: "chord" | "empty" | "paths", text: string, at: int, prefix: string, ask?: string, questionId?: string }
+type Imaging = { kind: "chord" | "empty" | "paths" | "text", text: string, at: int, prefix: string, ask?: string, questionId?: string }
 
 type TypedLine = { input: operatorInput.Input, pastedContents: Map<int, configSchema.PastedContent>, landingId?: string }
 
@@ -198,6 +198,7 @@ door function end(): string uses screen {
     oasisBg.finishTerminal()
   }
   app = null
+  workDue()
   return last
 }
 
@@ -408,20 +409,6 @@ door function flagsUsed(): string[] {
   return used
 }
 
-door function modelDoorsSeen(): useComposerModelDoors.Seen | null {
-  if (app == null) {
-    return null
-  }
-  const c = app.state.composer
-  return { model: app.state.model, busy: app.state.busy, covered: c.surface != null || c.modal != null || c.popup != null || c.permission != null }
-}
-
-door function modelDoorOffered(open: composerSurface.Open) {
-  if (app != null && app.state.composer.surface == null) {
-    app.state.composer.surface = open
-  }
-}
-
 door function surfaceCloudSeat(open: composerSurface.Open): bool {
   if (app == null) {
     return false
@@ -441,20 +428,6 @@ door function clearCloudSeat() {
       app.state.composer.surface = null
     }
   }
-}
-
-door function modelDoorOrdered(order: string) {
-  if (app != null) {
-    app.state.order = order
-  }
-}
-
-door function capLaneShown(line: string | null): bool {
-  if (app == null || app.state.capLaneLine == line) {
-    return false
-  }
-  app.state.capLaneLine = line
-  return true
 }
 
 door function prSeen(status: ghPrStatus.PrStatus | null) {
@@ -513,7 +486,7 @@ door function surface(open: composerSurface.Open): bool {
   if (app == null) {
     return false
   }
-  app.state.composer = { ...app.state.composer, surface: open, picker: null, popup: null, modal: null, help: false }
+  app.state.composer = { ...app.state.composer, surface: open, picker: null, popup: null, modal: null }
   return true
 }
 
@@ -694,13 +667,14 @@ door function moded(mode: permissionMode.PermissionMode) {
   }
 }
 
-door function seated(model: string, effort: string, mode: permissionMode.PermissionMode | null, chosen: permissionMode.PermissionMode | null, awaitingEffort: bool): permissionMode.PermissionMode | null {
+door function seated(model: string, pending: string, effort: string, mode: permissionMode.PermissionMode | null, chosen: permissionMode.PermissionMode | null, awaitingEffort: bool): permissionMode.PermissionMode | null {
   if (app == null) {
     return null
   }
   if (model != "") {
     app.state.model = model
   }
+  app.state.pendingModel = pending
   app.state.effort = effort
   if (awaitingEffort) {
     app.state.composer.effortBaseline = null
@@ -718,70 +692,8 @@ door function recented(rows: transcriptEntries.SessionListing[]) {
   }
 }
 
-door function agentsStudio(): AgentStudio.State | null {
-  const open = app == null ? null : app.state.composer.modal
-  return open != null && open.kind == "agents" ? open.agents : null
-}
-
-door function agentsSet(studio: AgentStudio.State) {
-  if (app != null) {
-    const open = app.state.composer.modal
-    if (open != null && open.kind == "agents") {
-      app.state.composer.modal = { kind: "agents", agents: studio }
-    }
-  }
-}
-
 door function sovereignConsent(): bool {
   return app != null && permissionMode.modeBypassesPermissions(app.state.permissionMode)
-}
-
-door function agentsGenerated(generation: int, made: generateAgent.GeneratedAgent) {
-  const studio = agentsStudio()
-  if (studio == null) {
-    return
-  }
-  const mode = studio.mode
-  if (mode.kind != "editor" || !mode.editor.busy || mode.editor.generation != generation) {
-    return
-  }
-  const editor = mode.editor
-  const next = made.error != "" ? { ...editor, busy: false, note: { text: `generation failed: ${made.error} \u{2014} edit the description and \u{21b5} retries`, tone: mercuryPalette.CRIMSON } } : studioEditorModel.generated(editor, made.identifier, made.whenToUse, made.systemPrompt)
-  agentsSet({ ...studio, mode: { kind: "editor", editor: next } })
-}
-
-door function sessionsOpen(): bool {
-  const open = app == null ? null : app.state.composer.modal
-  return open != null && open.kind == "sessions"
-}
-
-door function sessionsListed(project: sessionPickerModel.Projected, all: sessionPickerModel.Projected, pendingMore: int, readNotice: string | null) {
-  if (app != null) {
-    const open = app.state.composer.modal
-    if (open != null && open.kind == "sessions") {
-      app.state.composer.modal = { kind: "sessions", sessions: SessionManagerView.listed(open.sessions, project, all, pendingMore, readNotice) }
-    }
-  }
-}
-
-door function highlightedSession(): string {
-  const open = app == null ? null : app.state.composer.modal
-  if (open == null || open.kind != "sessions") return ""
-  return SessionManagerView.target(open.sessions, open.sessions.sel)?.fullPath ?? ""
-}
-
-door function sessionsTarget(index: int): transcriptEntries.SessionListing | null {
-  const open = app == null ? null : app.state.composer.modal
-  return open != null && open.kind == "sessions" ? SessionManagerView.target(open.sessions, index) : null
-}
-
-door function sessionsFailed(message: string) {
-  if (app != null) {
-    const open = app.state.composer.modal
-    if (open != null && open.kind == "sessions") {
-      app.state.composer.modal = { kind: "sessions", sessions: SessionManagerView.failed(open.sessions, message) }
-    }
-  }
 }
 
 door function routeTo(stop: string) {
@@ -954,12 +866,23 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
     app.closing = true
     app.stopping = true
     governor.interrupt("")
+    inputQueued()
+    workDue()
     return -1
+  }
+  if (AppInputLoop.quietSpellEnded(bytes, now)) {
+    screen.write(entered(app.keyboard, app.capture, app.system, false))
   }
   if (hop != null || inputStage == "unmounted") {
     return ChatKeys.leaving(app, bytes)
   }
   const wait = ChatKeys.advance(app, bytes, now, inputStage == "root")
+  if (app.state.order != "" || readyLine(app.lines)) {
+    inputQueued()
+  }
+  if (bytes != "") {
+    workDue()
+  }
   const length = app.state.history.length
   if (useChatScroll.followed(length, length > 0 ? app.state.history[length - 1] : null)) {
     app.state.messages.scroll = 0
@@ -1004,6 +927,29 @@ door function inputQueued() {
     jobs.wake(inputTicket)
     inputTicket = 0
   }
+}
+
+door function lineHeld(): bool {
+  return app != null && app.lines.length > 0
+}
+
+let workTickets: int[] = []
+
+door function listenForWork(): int {
+  const ticket = jobs.signal()
+  workTickets.push(ticket)
+  return ticket
+}
+
+door function workDue() {
+  for (const ticket of workTickets) {
+    jobs.wake(ticket)
+  }
+  workTickets = []
+}
+
+door function draftPending(): bool {
+  return app != null && app.draft.seen != app.draft.saved
 }
 
 door function taken(): Act {
@@ -1145,6 +1091,7 @@ door function stopDriving() {
   if (app != null) {
     app.stopping = true
     governor.interrupt("")
+    inputQueued()
   }
 }
 
@@ -1347,12 +1294,6 @@ door function receipted(level: "info" | "warning", text: string) uses screen {
     }
   } else {
     app.state.notices.push({ at: app.state.history.length + 2 * app.state.live.round, level, text, system: { subtype: "seat_receipt", previous: "", applied: "", recap: null } })
-  }
-}
-
-door function advised(origin: noticeRows.AdvisorOrigin, words: string) {
-  if (app != null) {
-    app.state.notices.push({ at: app.state.history.length + 2 * app.state.live.round, level: "info", text: words, advisor: origin })
   }
 }
 

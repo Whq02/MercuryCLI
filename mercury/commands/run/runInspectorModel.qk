@@ -36,7 +36,7 @@ function buildRunRows(snapshot: runKernel.RunSnapshot, now: int): RunRow[] {
   let rows: RunRow[] = []
   rows.push({
     section: "RUN",
-    line: `${snapshot.lifecycle.toUpperCase()} \u{b7} phase ${snapshot.phase} \u{b7} started ${age(snapshot.startedAt, now)} \u{b7} updated ${age(snapshot.updatedAt, now)}`,
+    line: `${snapshot.lifecycle.toUpperCase()}${itemGap.GAP}phase ${snapshot.phase}${itemGap.GAP}started ${age(snapshot.startedAt, now)}${itemGap.GAP}updated ${age(snapshot.updatedAt, now)}`,
     detail: [
       `objective: ${snapshot.objective}`,
       `run id: ${snapshot.runId}`,
@@ -51,7 +51,7 @@ function buildRunRows(snapshot: runKernel.RunSnapshot, now: int): RunRow[] {
   if (snapshot.deliverables.length > 0) {
     rows.push({
       section: "DELIVERABLES",
-      line: `${done}/${snapshot.deliverables.length} done${open.length > 0 ? ` \u{b7} next open: ${open[0].title != "" ? open[0].title : open[0].id}` : " \u{b7} all closed"}`,
+      line: `${done}/${snapshot.deliverables.length} done${open.length > 0 ? `${itemGap.GAP}next open: ${open[0].title != "" ? open[0].title : open[0].id}` : `${itemGap.GAP}all closed`}`,
       detail: snapshot.deliverables.map(d => `[${d.state}] ${d.title != "" ? d.title : d.id}`),
       tone: open.length == 0 ? "ok" : "accent"
     })
@@ -65,18 +65,18 @@ function buildRunRows(snapshot: runKernel.RunSnapshot, now: int): RunRow[] {
   }
   rows.push({
     section: "EFFECTS",
-    line: snapshot.recentEffects.length == 0 ? "no tool effects yet" : `${snapshot.totalChangedPaths} path(s) changed \u{b7} ${snapshot.unresolvedBadEffects} unresolved failed/indeterminate \u{b7} ${snapshot.pendingTools.length} in flight`,
+    line: snapshot.recentEffects.length == 0 ? "no tool effects yet" : `${snapshot.totalChangedPaths} path(s) changed${itemGap.GAP}${snapshot.unresolvedBadEffects} unresolved failed/indeterminate${itemGap.GAP}${snapshot.pendingTools.length} in flight`,
     detail: [...snapshot.recentEffects.slice(-10).map(e => effectLine(e, now)), ...snapshot.changedPaths.slice(-10).map(p => `changed: ${p}`)],
     tone: snapshot.unresolvedBadEffects > 0 ? "warn" : "neutral"
   })
   const evidence = snapshot.verification.state
   rows.push({ section: "EVIDENCE", line: `${evidence} \u{2014} ${snapshot.verification.detail}`, detail: [], tone: evidence == "verified" ? "ok" : evidence == "failed" ? "fail" : evidence == "stale" ? "warn" : "neutral" })
   const moved = snapshot.lastContextTransition
-  rows.push({ section: "CONTEXT", line: `epoch ${snapshot.contextEpoch}${moved != null ? ` \u{b7} last: ${moved.kind} (${age(moved.at, now)})` : " \u{b7} no transitions yet"}`, detail: moved != null ? [`reason: ${moved.reason}`] : [], tone: "neutral" })
+  rows.push({ section: "CONTEXT", line: `epoch ${snapshot.contextEpoch}${moved != null ? `${itemGap.GAP}last: ${moved.kind} (${age(moved.at, now)})` : `${itemGap.GAP}no transitions yet`}`, detail: moved != null ? [`reason: ${moved.reason}`] : [], tone: "neutral" })
   const ide = snapshot.ideFeedback
   const ideAt = ide.at
   rows.push({ section: "IDE", line: `${ide.state}${ideAt != null && ideAt != 0 ? ` (${age(ideAt, now)})` : ""} \u{2014} ${ide.detail}`, detail: [], tone: ide.state == "clean" ? "ok" : ide.state == "dirty" ? "warn" : "neutral" })
-  rows.push({ section: "TIMELINE", line: `${snapshot.totalEvents} event(s) \u{b7} showing last ${min(12, snapshot.recentEvents.length)}`, detail: snapshot.recentEvents.slice(-12).map(e => `${e.type} (${age(e.at, now)})`), tone: "neutral" })
+  rows.push({ section: "TIMELINE", line: `${snapshot.totalEvents} event(s)${itemGap.GAP}showing last ${min(12, snapshot.recentEvents.length)}`, detail: snapshot.recentEvents.slice(-12).map(e => `${e.type} (${age(e.at, now)})`), tone: "neutral" })
   return rows
 }
 
@@ -88,11 +88,11 @@ function buildBootRecoveryRow(recovery: recoveryOrchestrator.BootRecoveryState):
   const r = recovery.report
   let detail: string[] = []
   if (r != null) {
-    detail.push(`scope: ${r.scope} \u{b7} started ${r.startedAt} \u{b7} ${r.durationMs}ms`)
+    detail.push(`scope: ${r.scope}${itemGap.GAP}started ${r.startedAt}${itemGap.GAP}${r.durationMs}ms`)
     detail.push(`orphan temps: ${r.orphanTemps.removed} removed across ${r.orphanTemps.dirsSwept} dir(s)`)
     const journal = r.runJournal
     if (journal != null) {
-      detail.push(`run journal: ${journal.scanned} scanned \u{b7} ${journal.rolledForward.length} rolled forward \u{b7} ${journal.compensated.length} compensated \u{b7} ${journal.unrecoverable.length} unrecoverable`)
+      detail.push(`run journal: ${journal.scanned} scanned${itemGap.GAP}${journal.rolledForward.length} rolled forward${itemGap.GAP}${journal.compensated.length} compensated${itemGap.GAP}${journal.unrecoverable.length} unrecoverable`)
     }
     detail.push(`dead-epoch tasks: ${r.deadEpochTasks.removed} reclaimed across ${r.deadEpochTasks.listsChecked} list(s)`)
     if (r.quarantine.recent > 0) {
@@ -127,5 +127,5 @@ function buildRunCapsuleLine(snapshot: runKernel.RunSnapshot | null): string | n
   if (snapshot.unresolvedBadEffects > 0) {
     parts.push(`${snapshot.unresolvedBadEffects}!`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }

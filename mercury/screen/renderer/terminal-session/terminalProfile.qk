@@ -48,7 +48,7 @@ function resolveTerminalProfile(): TerminalProfileResolution uses files, shell, 
   const fingerprints = `WT_SESSION=${set("WT_SESSION") ? "set" : "unset"} TERM_PROGRAM=${program ?? "(unset)"}${msystem != "" ? ` MSYSTEM=${msystem}` : ""}`
   if (windows) {
     const modern = hostTerminal.isModernWindowsTerminalHost()
-    checks.push({ id: "win32-conpty-host", label: "ConPTY-era console", requirement: "required", ok: conptyEra || modern || set("ConEmuANSI") || (term ?? "") != "", evidence: `os=${release != "" ? release : "(unknown)"} \u{b7} ${fingerprints}`, remediation: "Run Mercury on Windows 10 1809+ \u{2014} every console there is ConPTY-era." })
+    checks.push({ id: "win32-conpty-host", label: "ConPTY-era console", requirement: "required", ok: conptyEra || modern || set("ConEmuANSI") || (term ?? "") != "", evidence: `os=${release != "" ? release : "(unknown)"}${itemGap.GAP}${fingerprints}`, remediation: "Run Mercury on Windows 10 1809+ \u{2014} every console there is ConPTY-era." })
     const sync = capabilities.syncOutputCapabilityNow()
     const fingerprinted = set("WT_SESSION") || program == "vscode"
     const minttyLike = program == "mintty" || msystem != ""
@@ -90,6 +90,19 @@ function resolveTerminalProfile(): TerminalProfileResolution uses files, shell, 
   }
 }
 
+function plainConsole(): bool uses files, shell {
+  if (files.system() != "windows") {
+    return false
+  }
+  const program = shell.env("TERM_PROGRAM")
+  const minttyLike = program == "mintty" || (shell.env("MSYSTEM") ?? "") != ""
+  return !(set("WT_SESSION") || program == "vscode" || (capabilities.syncOutputCapabilityNow() && !minttyLike))
+}
+
+function fitMarks() uses files, shell {
+  compositor.plainMarks(plainConsole() ? glyphs.PLAIN : [])
+}
+
 function unrecognisedTerminalNotice(): string | null uses files, shell, screen, clock {
   const profile = resolveTerminalProfile()
   if (profile.verdict != "unsupported") {
@@ -106,5 +119,5 @@ function unrecognisedTerminalNotice(): string | null uses files, shell, screen, 
   }
   next.set(profile.kind, true)
   globalConfig.saveGlobalConfig("terminalChecksContinued", next)
-  return "This window cannot show Mercury the way it is designed: the screen will not be the complete design \u{b7} /health"
+  return `This window cannot show Mercury the way it is designed: the screen will not be the complete design${itemGap.GAP}/health`
 }

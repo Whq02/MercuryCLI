@@ -81,7 +81,7 @@ door function mintedExpired(): bool uses secrets {
 }
 
 function mintedExpiry(): string uses files, shell {
-  return `${readAuthFile().minted?.expiredMessage ?? "key endpoint returned HTTP 401"} \u{b7} /logins openrouter: \u{232b} removes it`
+  return `${readAuthFile().minted?.expiredMessage ?? "key endpoint returned HTTP 401"}${itemGap.GAP}/logins openrouter: \u{232b} removes it`
 }
 
 function mintedWords(): string uses files, shell {
@@ -150,6 +150,34 @@ function markOpenrouterMintedKeyExpired(expected: MintedKey, message: string): b
   markExpired()
   const file = readAuthFile()
   return writeAuthFile({ ...file, minted: { ...current.facts, expiredMessage: said } })
+}
+
+function takenOver(text: string): bool uses files, shell, secrets {
+  const whole = wirecore.parse(text)
+  const minted = wirecore.at(whole, "minted")
+  const key = wirecore.text(minted, "key").trim()
+  let file: OpenrouterAuthFile = { version: 1 }
+  if (key != "" && keepMinted(key) == "") {
+    let facts: MintedFacts = { mintedAtMs: wirecore.number(minted, "mintedAtMs") }
+    const label = wirecore.text(minted, "label")
+    if (label != "") {
+      facts.label = label
+    }
+    const expired = wirecore.text(minted, "expiredMessage")
+    if (expired != "") {
+      facts.expiredMessage = expired
+      markExpired()
+    }
+    file.minted = facts
+  }
+  const refused = wirecore.at(whole, "refused")
+  const fingerprint = wirecore.text(refused, "fingerprint")
+  const named = wirecore.text(refused, "source")
+  const source: KeySource | null = named == "env" ? "env" : named == "oauth" ? "oauth" : named == "stored" ? "stored" : null
+  if (fingerprint != "" && source != null) {
+    file.refused = { fingerprint, source, status: wirecore.number(refused, "status"), message: wirecore.text(refused, "message"), observedAtMs: wirecore.number(refused, "observedAtMs") }
+  }
+  return (file.minted != null || file.refused != null) && writeAuthFile(file)
 }
 
 function openrouterKeySourceWords(source: KeySource): string {

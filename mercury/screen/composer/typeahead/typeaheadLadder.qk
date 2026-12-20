@@ -52,7 +52,7 @@ function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, wind
     return []
   }
   const search = typeaheadTokens.extractSearchToken(token)
-  return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : unifiedSuggestions.generateUnifiedSuggestions(search, false, windows, home)
+  return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : search == "" ? [] : fileSuggestions.generateFileSuggestions(search, false, windows, home)
 }
 
 function mentionByte(c: int): bool {
@@ -101,7 +101,7 @@ function ladderMentions(input: string, cursor: int, seats: helmLanesModelTypes.C
     }
     seen.push(seat.name)
     if (seat.name.toLowerCase().startsWith(query)) {
-      items.push({ id: `dm-${seat.name}`, displayText: `@${seat.name}`, description: `send a message \u{b7} ${seatStatus(seat)}` })
+      items.push({ id: `dm-${seat.name}`, displayText: `@${seat.name}`, description: `send a message${itemGap.GAP}${seatStatus(seat)}` })
     }
   }
   return items
@@ -122,6 +122,7 @@ door function ladderCustomTitles(query: string): fileSuggestions.SuggestionItem[
   }
   if (titleAsked != query) {
     titleWanted = query
+    chat.workDue()
   }
   return []
 }

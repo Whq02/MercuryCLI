@@ -41,7 +41,7 @@ function serverRowWords(truth: localServerTruth.LocalServerTruth, probingOff: bo
   const launch = truth.launchForm
   const process = truth.process
   const form = launch.kind == "launch-agent" ? `launch agent ${launch.label ?? ""}`.trim() : launch.kind == "homebrew" ? "Homebrew service" : launch.kind == "app" ? "the Ollama app" : launch.kind == "systemd" ? "systemd service" : launch.kind == "windows" ? "Windows" : process != null ? `pid ${process.pid}` : "launch form unknown"
-  return `${server.label} \u{b7} ${host} \u{b7} ${form}`
+  return `${server.label}${itemGap.GAP}${host}${itemGap.GAP}${form}`
 }
 
 function loadedRowWords(truth: localServerTruth.LocalServerTruth, now: int): string {
@@ -55,7 +55,7 @@ function loadedRowWords(truth: localServerTruth.LocalServerTruth, now: int): str
     if (size != null) parts.push(localServerMemory.gibWords(size))
     const expiry = expiryWords(model.expiresAt ?? null, now)
     if (expiry != null) parts.push(expiry)
-    return parts.join(" \u{b7} ")
+    return parts.join(itemGap.GAP)
   }).join(" | ")
 }
 
@@ -77,7 +77,7 @@ function runnerRowWords(truth: localServerTruth.LocalServerTruth): string {
   const sequences = runner.maxSequences
   if (sequences != null) parts.push(`${sequences} sequences`)
   if (parts.length == 0) return "runner flags not readable"
-  return `${parts.join(" \u{b7} ")}${truth.runners.length > 1 ? ` \u{b7} +${truth.runners.length - 1} more` : ""}`
+  return `${parts.join(itemGap.GAP)}${truth.runners.length > 1 ? `${itemGap.GAP}+${truth.runners.length - 1} more` : ""}`
 }
 
 function formRowWords(truth: localServerTruth.LocalServerTruth, home: string): string {
@@ -85,8 +85,8 @@ function formRowWords(truth: localServerTruth.LocalServerTruth, home: string): s
   const form = truth.launchForm
   const envWords = truth.process?.envReadable == true ? "env read from the running server" : "env not readable from the process"
   const path = form.path ?? ""
-  if (path != "") return `${tildePath(path, home)}${form.confirmed == false ? " (not the running agent)" : ""} \u{b7} ${envWords}`
-  return `${form.note} \u{b7} ${envWords}`
+  if (path != "") return `${tildePath(path, home)}${form.confirmed == false ? " (not the running agent)" : ""}${itemGap.GAP}${envWords}`
+  return `${form.note}${itemGap.GAP}${envWords}`
 }
 
 function localServerConfigItems(s: State): configItems.SettingsItem[] {
@@ -101,9 +101,9 @@ function localServerConfigItems(s: State): configItems.SettingsItem[] {
   const chosen = localServerKnobs.chosenKnobs(truth, s.draft)
   for (const reading of localServerKnobs.knobReadings(truth, s.draft)) {
     const shown = localServerKnobs.knobValueWords(reading, truth.process?.envReadable ?? false)
-    const row = configItems.item(`local.server.${reading.id}`, reading.label, `local server ${reading.envName} ${reading.label}`, "enum", `${shown} \u{b7} ${reading.envName}`)
+    const row = configItems.item(`local.server.${reading.id}`, reading.label, `local server ${reading.envName} ${reading.label}`, "enum", `${shown}${itemGap.GAP}${reading.envName}`)
     const detail = localServerKnobs.knobDetailWords(reading.id, facts, chosen)
-    rows.push({ ...row, warning: `${detail} \u{b7} \u{2190}/\u{2192} move it`, setByYou: reading.setting != null })
+    rows.push({ ...row, warning: `${detail}${itemGap.GAP}\u{2190}/\u{2192} move it`, setByYou: reading.setting != null })
   }
   const summary = s.message != "" ? s.message : truth.server != null ? localServerApply.planWords(s.plan) : s.probingOff ? "probing off" : "no server to apply to"
   rows.push(configItems.item("local.server.apply", "Apply to the server", "local server apply restart", "enum", summary))
@@ -132,7 +132,7 @@ function change(id: string, direction: int, mut s: Config.ConfigState): bool {
 function reviewLines(plan: localServerApply.LocalServerApplyPlan): string[] {
   let out = ["Apply to the server", "", plan.note]
   for (const change of plan.changes) {
-    out.push(`${change.name} \u{b7} ${change.before ?? "unset"} \u{2192} ${change.after}`)
+    out.push(`${change.name}${itemGap.GAP}${change.before ?? "unset"} \u{2192} ${change.after}`)
   }
   for (const line of plan.lines ?? []) out.push(line)
   for (const line of plan.steps ?? []) out.push(line)
@@ -153,7 +153,7 @@ function reviewRows(s: State, geometry: settingsPopup.SettingsPopupGeometry): st
   let out = rows.slice(start, start + count)
   out.push("")
   const apply = s.plan.kind == "by-hand" ? "save settings" : "apply and restart"
-  out.push(s.plan.kind == "refused" || s.plan.kind == "nothing" ? "esc back" : `\u{21b5} ${apply} \u{b7} esc cancel`)
+  out.push(s.plan.kind == "refused" || s.plan.kind == "nothing" ? "esc back" : `\u{21b5} ${apply}${itemGap.GAP}esc cancel`)
   return out
 }
 

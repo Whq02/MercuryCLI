@@ -73,18 +73,34 @@ function seatHeld(file: string): bool {
   return processState.isSessionPersistenceDisabled() && heldRecords.heldOf(file) != null
 }
 
+function recordOnly(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.meta == true && part.text == "")
+}
+
 function turnsOf(text: string): dialog.Turn[] {
   let history: dialog.Turn[] = []
+  let records: dialog.Part[] = []
   for (const line of text.split("\n")) {
     if (line != "") {
       const value = json.parse(line) catch {
         continue
       }
       const turn = transcriptUsage.turn(value)
-      if (turn != null) {
+      if (turn == null) {
+        continue
+      }
+      if (recordOnly(turn)) {
+        records = records.concat(turn.parts)
+      } else if (records.length > 0 && turn.role == "user") {
+        history.push({ ...turn, parts: records.concat(turn.parts) })
+        records = []
+      } else {
         history.push(turn)
       }
     }
+  }
+  if (records.length > 0) {
+    history.push({ role: "user", parts: records })
   }
   return history
 }

@@ -47,7 +47,7 @@ function geminiStoredSourcesNote(): string uses files, shell, secrets {
   if (facts.active == "" || kinds.length < 2 || !kinds.includes(facts.active)) {
     return ""
   }
-  return `Active source: ${sourceWords(facts.active, facts)} \u{b7} ${listed(kinds.filter(kind => kind != facts.active).map(otherStoredWords), "is also stored", "are also stored")} \u{2014} \u{21b5} on its /logins gemini row makes it active`
+  return `Active source: ${sourceWords(facts.active, facts)}${itemGap.GAP}${listed(kinds.filter(kind => kind != facts.active).map(otherStoredWords), "is also stored", "are also stored")} \u{2014} \u{21b5} on its /logins gemini row makes it active`
 }
 
 function otherSourceTail(active: string): string uses files, shell, secrets {
@@ -144,9 +144,9 @@ function finishGeminiPlanConnect(): string uses files, shell, network, clock, se
     try {
       const roster = geminiPlanAccess.fetchGeminiPlanRoster(token ?? "", antigravityClientContract.antigravityUserAgent(), clock.now())
       const chat = roster.models.filter(model => !roster.imageModelIds.includes(model.id)).length
-      rosterNote = roster.models.length > 0 ? ` \u{b7} ${chat} chat model(s) on the roster Google serves this account` : ""
+      rosterNote = roster.models.length > 0 ? `${itemGap.GAP}${chat} chat model(s) on the roster Google serves this account` : ""
     } catch (e: geminiPlanAccess.GeminiPlanHttpError | geminiPlanAccess.GeminiPlanStopped) {
-      rosterNote = ` \u{b7} the roster did not answer (${e.message}) \u{2014} /model retries it`
+      rosterNote = `${itemGap.GAP}the roster did not answer (${e.message}) \u{2014} /model retries it`
     }
   }
   const email = facts?.email

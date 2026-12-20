@@ -98,9 +98,6 @@ function readableFor(cwd: string): astScope.Readable uses files, shell {
 }
 
 function holdShownRows(use: tool.Use, window: astPatternSearch.AstMatch[]) uses files, shell {
-  if (!anchorPatch.anchorPatchEnabled() && !stalePatchRecovery.staleEditRecoveryEnabled()) {
-    return
-  }
   let generations: Map<string, string> = new Map()
   let lines: Map<string, string[]> = new Map()
   for (const m of window) {
@@ -126,7 +123,7 @@ function holdShownRows(use: tool.Use, window: astPatternSearch.AstMatch[]) uses 
     for (let i = 0; i < math.min(m.endLine - m.startLine + 1, 4); i += 1) {
       const row = 1 + i < rows.length ? rows[1 + i].trim() : null
       const line = m.startLine - 1 + i < fileLines.length ? fileLines[m.startLine - 1 + i].trim() : null
-      if (anchorPatch.anchorPatchEnabled() || (row != null && row == line)) {
+      if (row != null && row == line) {
         shown.push({ row: 1 + i, line: m.startLine + i })
       }
     }

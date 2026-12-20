@@ -12,10 +12,6 @@ function refuseResumeClashes(opts: Map<string, string[]>, runMode: bool): string
 }
 
 function refuseModelAndBriefClashes(opts: Map<string, string[]>): string {
-  const backup = commandLine.text(opts, "backupModel")
-  if (backup != null && backup != "" && backup == commandLine.text(opts, "model")) {
-    return "--backup-model cannot equal --model"
-  }
   if (said(opts, "brief") && said(opts, "briefFile")) {
     return "Use either --brief or --brief-file, not both"
   }
@@ -48,6 +44,11 @@ function readRunFormats(opts: Map<string, string[]>, runMode: bool): string {
     return `--ephemeral requires ${product.binaryName()} run: an interactive session is hosted by the daemon and resumed from its transcript, so it always writes one`
   }
   return ""
+}
+
+function refuseSchemaFlag(opts: Map<string, string[]>, runMode: bool): string {
+  const schema = runMode ? commandLine.text(opts, "schema") : null
+  return schema == null ? "" : structuredIO.schemaFlagRefusal(schema)
 }
 
 function refuseSwallowedPrompt(opts: Map<string, string[]>, last: string): string {

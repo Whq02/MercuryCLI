@@ -60,6 +60,23 @@ function verdict(runtime: string, target: schema.Target, file: string): int uses
   return 0
 }
 
+function debugImage(runtime: string, target: schema.Target, output: string, file: string): int uses files, screen, clock {
+  const debugging = targets.debugging(target)
+  const built = build.program(sourceset.files(".", file), new Map(), debugging, runtime, true, false, false, false, times.start(false))
+  if (built.error != "") {
+    screen.error(built.error)
+    return 1
+  }
+  let object = relink.empty(false, 0)
+  const image = targets.generate(built.program, debugging, object, false)
+  if (image.error != "") {
+    screen.error(image.error)
+    return 1
+  }
+  files.image(output, image.words, image.size)
+  return 0
+}
+
 function frame(input: string): Frame {
   const end = input.indexOf("\r\n\r\n")
   if (end < 0) {

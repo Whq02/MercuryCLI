@@ -38,7 +38,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   const clamp = asked.given && asked.whole > cap ? resultText.format(shellResultWords.TIMEOUT, [["asked", textFormat.formatTimeLimit(asked.whole)], ["cap", textFormat.formatTimeLimit(cap)]]) : resultBlock.same("")
   const id = taskBase.generateTaskId("b")
   const output = diskOutput.getTaskOutputPath(id)
-  const prepared = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, backgroundIntent: input.run_in_background, seat, powershell: null })
+  const prepared = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: input.cwd != null || !processBashCommand.isOperatorCall(toolUseId), inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, backgroundIntent: input.run_in_background, seat, powershell: null })
   if (prepared.refused != "") {
     return resultBlock.refused(toolUseId, 1, { today: prepared.refused, text: prepared.modelRefused ?? prepared.refused })
   }
@@ -127,15 +127,15 @@ function untilBeat(launched: int, last: Beat, now: int): int {
   return due > now ? due - now : 25
 }
 
-function progressed(toolUseId: string, task: string, seat: string, launched: int, effective: int, requested: bool, source: "shell" | "powershell", live: bool, now: int, mut last: Beat) {
+function progressed(toolUseId: string, task: string, seat: string, launched: int, effective: int, requested: bool, source: "shell" | "powershell", now: int, mut last: Beat) {
   if (seat != "" || now - launched < QUIET_WINDOW_MS || !runnerRows.isArmed()) {
     return
   }
   const first = last.at == 0
-  const view = first && !live ? null : shellTaskState.viewOf(task)
+  const view = first ? null : shellTaskState.viewOf(task)
   const lines = view == null ? 0 : view.lines
   const bytes = view == null ? 0 : view.bytes
-  if (!first && now - last.at < PROGRESS_BEAT_MS && (!live || (lines == last.lines && bytes == last.bytes))) {
+  if (!first && now - last.at < PROGRESS_BEAT_MS) {
     return
   }
   last = { at: now, lines, bytes }
@@ -155,14 +155,14 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
     }
     const now = clock.now()
     const elapsed = now - p.launched
-    if (p.prepared.launch.kind != "engine" && p.effective > 0 && elapsed >= p.effective) {
+    if (p.effective > 0 && elapsed >= p.effective) {
       if (!p.auto) {
         shellTaskState.stopping(p.id, "timeout")
       } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
         const seen = readOutputSoFar(p.output, p.budget.effective)
         return answered(toolUseId, moved(p, seen.stdout, seen.isTail, false, p.effective), p, resultBlock.noNotices())
       }
-    } else if (p.prepared.launch.kind != "engine" && backgroundRequest.requested(p.id)) {
+    } else if (backgroundRequest.requested(p.id)) {
       if (shellTask.backgroundTask(p.id, 0)) {
         return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p, resultBlock.noNotices())
       }
@@ -170,9 +170,9 @@ function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
       shellTaskState.stopping(p.id, "interrupt")
     }
     listedAfterQuiet(p.id, p.seat, elapsed)
-    progressed(toolUseId, p.id, p.seat, p.launched, p.effective, p.requested, "shell", p.prepared.launch.kind == "engine", now, last)
+    progressed(toolUseId, p.id, p.seat, p.launched, p.effective, p.requested, "shell", now, last)
     const remaining = p.effective > elapsed ? p.effective - elapsed : 25
-    const foregroundSeat = p.seat != "" && p.prepared.launch.kind != "engine"
+    const foregroundSeat = p.seat != ""
     shellTaskState.waitForChange(p.id, false, foregroundSeat ? remaining : min(untilBeat(p.launched, last, now), min(25, remaining)))
   }
 }
@@ -191,8 +191,11 @@ function readOutputSoFar(path: string, cap: int): Seen uses files, shell {
 }
 
 function cutWordsFor(seat: string): string {
-  const cut = turnCut.turnCutOf(crew.haltReason(seat))
-  return turnCut.holderLeftOf(cut) != null ? turnCut.turnCutResultText(cut, "") : turnCut.turnCutLine(cut, false)
+  return turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(seat)), false)
+}
+
+function cutResultFor(seat: string): string {
+  return turnCut.turnCutResultText(turnCut.turnCutOf(crew.haltReason(seat)), bash.BASH_TOOL_NAME)
 }
 
 type Kept = { path: string, why: string }
@@ -250,8 +253,6 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   }
   let code = task.code
   let own: resultText.Pair[] = []
-  const engineNote = task.engineNote ?? ""
-  if (engineNote != "") { own.push(resultBlock.same(engineNote)) }
   const policy = shellProcess.policyNoticeFor(task.killedBy, p.effective)
   if (policy.today != "") {
     own.push(policy)
@@ -279,7 +280,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (login != null) {
     own.push(resultBlock.same(login))
   }
-  if (task.killedBy == "timeout" && prepared.launch.kind != "engine") {
+  if (task.killedBy == "timeout") {
     own.push(shellResultWords.SLEEP)
   }
   if (boxLock.commandNamesBoxLock(p.command)) {
@@ -289,12 +290,16 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (boxLine != null) {
     own.push(resultBlock.same(boxLine))
   }
+  const moved = shellExec.movedTo(prepared)
+  if (moved != null) {
+    own.push(moved)
+  }
   const interrupted = task.killedBy == "interrupt"
   const read = commandSemantics.interpretCommandResult(p.command, code, p.windows)
   const last = read.isError ? `\n${commandSemantics.exitLine(code, explainExit, !p.windows)}` : ""
   const first = `${stdout.trimEnd()}\n`
-  const suffix = own.map(n => `${n.today}\n`).join("")
-  const alternate = own.map(n => `${n.text}\n`).join("")
+  const suffix = own.filter(n => n.today != "").map(n => `${n.today}\n`).join("")
+  const alternate = own.filter(n => n.text != "").map(n => `${n.text}\n`).join("")
   const redactor = redactSecrets.createShellResultRedactor()
   const original = redactSecrets.redactShellResult(redactor, first + suffix + last)
   const adapted = alternate == suffix ? null : redactSecrets.redactShellResult(redactor, first + alternate + last)
@@ -326,12 +331,16 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     }
   }
   dropped(p.output)
+  if (interrupted) {
+    const words = cutResultFor(p.seat)
+    return { ...dialog.result(toolUseId, words, true), shellRan: false, toolUseResult: BashTool.failedValue(code, words, true) }
+  }
   if (read.isError) {
     const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
     const thrown = resultBlock.failedOutput(filtered, p.budget, windowed, persistedPath, persistedSize)
     const text = resultBlock.join([{ today: p.web + thrown.today, text: p.web + thrown.text }, clause, copyNotice], "\n")
-    const part = resultBlock.failure(toolUseId, code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : "")
-    return { ...part, shellRan: !interrupted, toolUseResult: BashTool.failedValue(code, text.today, interrupted, persistedPath) }
+    const part = resultBlock.failure(toolUseId, code, text, p.budget.requested != null || persistedPath != "", notice, "")
+    return { ...part, shellRan: true, toolUseResult: BashTool.failedValue(code, text.today, false, persistedPath) }
   }
   let result = BashTool.blank()
   result.isImage = image != null

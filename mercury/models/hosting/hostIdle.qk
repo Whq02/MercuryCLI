@@ -124,7 +124,7 @@ function noteIdleUnread(record: hostStore.HostRecord, error: string) uses files,
     return
   }
   const episode = nextEpisode(record.id)
-  hostNotices.hostNotice(record, `idle-unread-${episode}`, `${record.name} \u{b7} ${machineWords(record)} is still running and bills ${rateWords(record)} because its last use could not be read (${plain(error)}) \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
+  hostNotices.hostNotice(record, `idle-unread-${episode}`, `${record.name}${itemGap.GAP}${machineWords(record)} is still running and bills ${rateWords(record)} because its last use could not be read (${plain(error)})${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
 }
 
 function hostIdleReason(verdict: IdleVerdict, record: hostStore.HostRecord): string {
@@ -148,24 +148,24 @@ function endRental(record: hostStore.HostRecord, reason: string, machine: string
     llmHost.removeLlmHostProvider(provider)
   }
   const restored = worker.restoreRentingSessionOutcome(record)
-  const restoreNote = restored.state == "failed" ? ` \u{b7} this session stays on a model that is gone (${restored.detail}) \u{2014} run /model ${record.sessionModelBefore ?? ""}` : ""
+  const restoreNote = restored.state == "failed" ? `${itemGap.GAP}this session stays on a model that is gone (${restored.detail}) \u{2014} run /model ${record.sessionModelBefore ?? ""}` : ""
   const volumeId = record.volumeId
   const volume: hostVolumes.KeptVolume | null = volumeId == null ? null : hostVolumes.readKeptVolume(volumeId)
   if (volume != null && volume.preparingPod == record.id) {
     hostVolumes.writeKeptVolume({ ...volume, preparingPod: null })
   }
   const disk = volume != null && volume.state != "gone" ? `weights disk ${volume.id} is kept and bills ${hostVolumes.keptDiskPrice(volume)}` : volumeId != null ? "weights disk billing is not verified; check your account" : ""
-  const ended = `${reason} \u{b7} ${machine} terminated \u{b7} ${disk != "" ? disk : "nothing more bills"}${restoreNote}`
+  const ended = `${reason}${itemGap.GAP}${machine} terminated${itemGap.GAP}${disk != "" ? disk : "nothing more bills"}${restoreNote}`
   hostStore.forgetPodKnownHosts(record.id, record.target?.pinnedHostsFile)
   hostStore.patchHostRecord(record.id, row => ({ ...row, status: "TERMINATED", jobState: "failed", step: `terminated after ${HOURS_WORDS} idle`, error: ended }))
-  hostNotices.hostNotice(record, "ended", `${record.name} \u{b7} ${ended}`)
+  hostNotices.hostNotice(record, "ended", `${record.name}${itemGap.GAP}${ended}`)
 }
 
 function releaseIdleRental(record: hostStore.HostRecord, verdict: IdleVerdict) uses files, shell, network, clock, random, screen, secrets {
   const machine = machineWords(record)
   const rate = rateWords(record)
   const reason = hostIdleReason(verdict, record)
-  hostNotices.hostNotice(record, "idle", `${record.name} \u{b7} ${reason} \u{b7} terminating ${machine} \u{b7} it bills ${rate} until it is gone`)
+  hostNotices.hostNotice(record, "idle", `${record.name}${itemGap.GAP}${reason}${itemGap.GAP}terminating ${machine}${itemGap.GAP}it bills ${rate} until it is gone`)
   hostJobs.stopHostSetup(record.id) catch {
   }
   hostSsh.closeHostTunnel(record.id)
@@ -177,16 +177,16 @@ function releaseIdleRental(record: hostStore.HostRecord, verdict: IdleVerdict) u
   try {
     endRental(record, reason, machine, read)
   } catch (e: hostRetry.HostTerminationUnconfirmed) {
-    idleEndFailed(record, `${reason} \u{b7} ${plain(e.message)} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
+    idleEndFailed(record, `${reason}${itemGap.GAP}${plain(e.message)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
   } catch (e: hostVendors.VendorFailure | llmHost.HostRefused) {
-    idleEndFailed(record, `${reason} \u{b7} Mercury could not verify ${machine} termination: ${plain(e.message)} \u{b7} check your account; it may still bill ${rate} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
+    idleEndFailed(record, `${reason}${itemGap.GAP}Mercury could not verify ${machine} termination: ${plain(e.message)}${itemGap.GAP}check your account; it may still bill ${rate}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`)
   }
 }
 
 function idleEndFailed(record: hostStore.HostRecord, words: string) uses files, shell, clock, random {
   hostStore.patchHostRecord(record.id, row => ({ ...row, jobState: "failed", error: words, step: words })) catch {
   }
-  hostNotices.hostNotice(record, "failed", `${record.name} \u{b7} ${words}`)
+  hostNotices.hostNotice(record, "failed", `${record.name}${itemGap.GAP}${words}`)
 }
 
 function judge(current: hostStore.HostRecord, watchedSince: int, now: int): IdleVerdict | null uses files, shell, clock, random, screen, secrets {

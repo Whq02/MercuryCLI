@@ -14,7 +14,7 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string {
     trailers.push(limit != null && limit.kind == "int" ? `lines ${start}-${start + limit.int - 1}` : `from line ${start}`)
   }
   const shown = wrap.plain(verbose ? path : FilePathLink.getDisplayPath(path))
-  return FilePathLink.FilePathLink(path, shown) + (trailers.length > 0 ? ` \u{b7} ${trailers.join(" \u{b7} ")}` : "")
+  return FilePathLink.FilePathLink(path, shown) + (trailers.length > 0 ? `${itemGap.GAP}${trailers.join(itemGap.GAP)}` : "")
 }
 
 function lines(n: int, word: string, words: string): string {

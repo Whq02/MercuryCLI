@@ -222,10 +222,6 @@ function agent(mut b: Bridge, payload: Map<string, json.Value>): Answer uses fil
   let input: Map<string, json.Value> = new Map()
   input.set("description", utf8.slice(label, 0, 60))
   input.set("prompt", withSchema(prompt, options, "Your FINAL message must be exactly one JSON value matching this JSON Schema — no prose around it:"))
-  const agentType = textField(options, "agentType")
-  if (agentType != null && agentType != "") {
-    input.set("crewmate_type", agentType)
-  }
   if (boolOption(options, "worktree", false)) {
     input.set("isolation", "worktree")
   }

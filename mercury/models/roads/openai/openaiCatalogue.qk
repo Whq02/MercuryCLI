@@ -1,4 +1,4 @@
-const OPENAI_CATALOGUE_TTL_MS = 300000
+const KINDS: OpenaiAccountSourceKind[] = ["chatgpt-subscription", "api-key"]
 const CATALOGUE_FETCH_TIMEOUT_MS = 15000
 const OPENAI_API_BASE = "https://api.openai.com/v1"
 const OPENAI_CHATGPT_BASE = "https://chatgpt.com/backend-api/codex"
@@ -185,7 +185,7 @@ door function due(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): b
   if (cached == null || force) {
     return true
   }
-  return now - (cached.lastAttemptAtMs ?? cached.fetchedAtMs) >= OPENAI_CATALOGUE_TTL_MS
+  return catalogueKeep.due(cached.lastAttemptAtMs ?? cached.fetchedAtMs, now)
 }
 
 function byPriority(models: OpenaiLiveModel[]): OpenaiLiveModel[] {
@@ -216,11 +216,30 @@ function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool
   if (!due(sourceKind, force, now)) {
     return false
   }
-  if (settled(sourceKind, fetchOpenaiLiveModels(sourceKind, now), now)) {
-    catalogueEpoch.bumpCatalogueEpoch()
-    return true
+  const read = fetchOpenaiLiveModels(sourceKind, now)
+  const changed = settled(sourceKind, read, now)
+  if (read.error == "") {
+    const shot: OpenaiCatalogueSnapshot = { sourceKind, models: read.models, fetchedAtMs: now }
+    catalogueKeep.keep(`openai-${sourceKind}`, json.stringify(shot))
   }
-  return false
+  if (changed) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  return changed
+}
+
+function primed() uses files, shell {
+  for (const kind of KINDS) {
+    const text = getCachedOpenaiCatalogue(kind) == null ? catalogueKeep.kept(`openai-${kind}`) : null
+    if (text == null) {
+      continue
+    }
+    try {
+      const shot: OpenaiCatalogueSnapshot = json.parse(text)
+      primeOpenaiCatalogue(shot)
+    } catch {
+    }
+  }
 }
 
 function rowAsWireServes(live: OpenaiLiveModel, sourceKind: OpenaiAccountSourceKind): OpenaiLiveModel {
@@ -296,7 +315,7 @@ function disabled(why: GptSeatDisabledWhy, reason: string): GptSeatAvailability 
 function getGptSeatAvailability(): GptSeatAvailability {
   const account = resolveOpenaiAccount()
   if (account == null) {
-    return disabled("no-account", `${catalogueGate.connectToBrowseReason("openai")} \u{2014} /logins connects`)
+    return disabled("no-account", "/logins connects")
   }
   const snapshot = getCachedOpenaiCatalogue(account.kind)
   if (snapshot == null) {

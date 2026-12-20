@@ -123,7 +123,7 @@ function runBounded(line: string, env: Map<string, string>, timeoutMs: int, logi
   let run: BoundedRun = { exitCode: null, signal: false, stdout: "", stderr: "", killed: false, overflowed: false, unstarted: null, exported: null, aliases: [] }
   let child = -1
   try {
-    child = shell.start(line, { env, session: true })
+    child = shell.start(line, { env })
   } catch (e: shell.NotStarted) {
     run.unstarted = `exit ${e.code}`
     return run
@@ -325,7 +325,7 @@ function buildMercuryToolsContent(pathValue: string): string {
   return ["# Mercury PATH", `export PATH=${quoted(pathValue)}`].join("\n")
 }
 
-type Capture = { snapshotFilePath: string, configFile: string | null, collectDefinitions: bool, readBack: bool, checkPrograms: bool, pathValue: string }
+type Capture = { snapshotFilePath: string, configFile: string | null, collectDefinitions: bool, checkPrograms: bool, pathValue: string }
 
 function buildCaptureScript(p: Capture): string uses files {
   let lines: string[] = [`SNAPSHOT_FILE=${quoted(p.snapshotFilePath)}`]
@@ -334,9 +334,6 @@ function buildCaptureScript(p: Capture): string uses files {
     lines.push(groupMark)
   }
   lines.push(p.configFile != null ? `source ${quoted(p.configFile)} < /dev/null` : "# no user config file to source")
-  if (p.readBack) {
-    lines.push("trap - DEBUG 2>/dev/null || :")
-  }
   lines.push(PRINTS_EXPORTS)
   if (p.checkPrograms) {
     lines.push(`for __mercury_program in awk sed head cat; do command -v "$__mercury_program" >/dev/null 2>&1 || exit ${PATH_LEFT_WITHOUT_PROGRAMS}; done`)
@@ -347,9 +344,6 @@ function buildCaptureScript(p: Capture): string uses files {
     lines.push("echo \"# Functions\" >> \"$SNAPSHOT_FILE\"")
     lines.push(shellRecord.SNAPSHOT_READS_FUNCTIONS)
     lines.push("for __mercury_fn in $(declare -F | awk '{print $NF}'); do")
-    if (p.readBack) {
-      lines.push(`  ${shellRecord.SNAPSHOT_READS_BACK}`)
-    }
     lines.push("  printf 'eval %q\\n' \"$(declare -f -- \"$__mercury_fn\")\" >> \"$SNAPSHOT_FILE\"")
     lines.push("done")
     lines.push("echo \"} >/dev/null 2>&1\" >> \"$SNAPSHOT_FILE\"")
@@ -359,11 +353,7 @@ function buildCaptureScript(p: Capture): string uses files {
     }
     lines.push("echo \"# Aliases\" >> \"$SNAPSHOT_FILE\"")
     const aliasFilter = loginShell.snapshotAliasPipelineFilter()
-    if (p.readBack) {
-      lines.push(`${shellRecord.SNAPSHOT_READS_BACK_ALIASES}${aliasFilter} | head -n 1000 >> "$SNAPSHOT_FILE"`)
-    } else {
-      lines.push(`( set +o posix 2>/dev/null; alias )${aliasFilter} | sed 's/^alias /alias -- /' | head -n 1000 >> "$SNAPSHOT_FILE"`)
-    }
+    lines.push(`( set +o posix 2>/dev/null; alias )${aliasFilter} | sed 's/^alias /alias -- /' | head -n 1000 >> "$SNAPSHOT_FILE"`)
   } else {
     lines.push(shellRecord.SNAPSHOT_KEEPS_ALIASES)
   }
@@ -387,8 +377,7 @@ function dropped(path: string) uses files {
 function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: bool): string | null uses files, shell, clock, random {
   const scratch = keptNowhere
   const session = !scratch
-  const hostBash = loginShell.isHostPosixBash(record.origin)
-  const isEngine = record.origin == "engine"
+  const hostBash = loginShell.isHostPosixBash()
   const mercuryHome = settings.home() ?? "."
   let snapshotDir = `${mercuryHome}/shell-snapshots`
   if (scratch) {
@@ -409,7 +398,7 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
       return null
     }
   }
-  const profile = shellRecord.snapshotProfileOf(record.origin)
+  const profile = shellRecord.SNAPSHOT_PROFILE
   const userHome = shell.env("HOME") ?? ""
   const configFile = `${userHome}/${profile.file}`
   const hasConfigFile = folders.exists(configFile)
@@ -422,12 +411,11 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
   const snapshotFilePath = `${snapshotDir}/snapshot-${profile.kind}-${clock.now()}-${randomSnapshotSuffix()}.sh`
   const stagingFilePath = scratch ? snapshotFilePath : `${snapshotFilePath}.tmp`
   const baseEnv = subprocessEnv.subprocessEnv(false)
-  const pathValue = isEngine ? baseEnv.get("PATH") ?? "" : resolveSnapshotPathValue(record.path)
+  const pathValue = resolveSnapshotPathValue(record.path)
   const captureScript = buildCaptureScript({
     snapshotFilePath: stagingFilePath,
     configFile: hasConfigFile ? configFile : null,
-    collectDefinitions: hostBash || hasConfigFile || (!isEngine && hasLoginFile),
-    readBack: isEngine,
+    collectDefinitions: hostBash || hasConfigFile || hasLoginFile,
     checkPrograms: hostBash,
     pathValue
   })
@@ -438,7 +426,7 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
   captureEnv.set("GIT_EDITOR", "true")
   captureEnv.set("MERCURY", "1")
   const userZsh = zshOfTheUser()
-  const args = isEngine ? ["-l", "-c", captureScript] : ["-c", "-l", captureScript]
+  const args = ["-c", "-l", captureScript]
   const capture = spawn runBounded(argvLine(record.path, args), captureEnv, SNAPSHOT_CAPTURE_BOUND_MS, true)
   const zshAliases = userZsh != null ? zshLoginFilesRead(userZsh, session) : []
   const run = await capture catch (e: Fault) {
@@ -451,7 +439,7 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
     dropped(stagingFilePath)
     return null
   }
-  const carried = carriedBy(run, loginShell.carriesBashLoginExports(session, userZsh != null, record.origin))
+  const carried = carriedBy(run, loginShell.carriesBashLoginExports(session, userZsh != null))
   if (carried != null) {
     keepBashExports(record.path, carried)
   }

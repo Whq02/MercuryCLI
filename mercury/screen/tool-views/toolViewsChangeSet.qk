@@ -43,7 +43,7 @@ function renderToolUseMessage(input: json.Value): string | null {
         ops += 1
       }
     }
-    parts.push(files.length > 0 ? `patch \u{b7} ${files.length} file${files.length == 1 ? "" : "s"}` : "patch")
+    parts.push(files.length > 0 ? `patch${itemGap.GAP}${files.length} file${files.length == 1 ? "" : "s"}` : "patch")
     if (ops > 0) {
       parts.push(`${ops} op${ops == 1 ? "" : "s"}`)
     }
@@ -52,7 +52,7 @@ function renderToolUseMessage(input: json.Value): string | null {
   if (plan != "") {
     parts.push(plan)
   }
-  return wrap.plain(parts.join(" \u{b7} "))
+  return wrap.plain(parts.join(itemGap.GAP))
 }
 
 function renderToolUseRejectedMessage(): string[] {

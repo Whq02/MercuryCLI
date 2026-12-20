@@ -58,7 +58,7 @@ function holdHooks(seat: string, path: string) uses files, shell, clock, random,
     return
   }
   const scope = hookFire.scopeOf(seat)
-  if (crew.definitionOf(seat)?.hooks != null || contract.hookEvents().some(event => !HOOKS_BEHIND_THE_GATE.includes(event) && hookMatching.hasHooksFor(event, scope))) {
+  if (contract.hookEvents().some(event => !HOOKS_BEHIND_THE_GATE.includes(event) && hookMatching.hasHooksFor(event, scope))) {
     worktreeReadyOf(path)
   }
 }

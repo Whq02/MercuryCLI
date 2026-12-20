@@ -26,7 +26,7 @@ function onCritter(s: State): bool {
 
 function hints(s: State): string {
   const parts = onCritter(s) ? ["\u{21b5} pick", "t try once"] : ["\u{21b5} toggle"]
-  return [...parts, "pgup/pgdn page"].join(" \u{b7} ")
+  return [...parts, "pgup/pgdn page"].join(itemGap.GAP)
 }
 
 function moved(to: int): State {
@@ -104,7 +104,7 @@ function CritterSelect(s: State, motion: motionGovernor.Motion, now: int, column
     body.push("")
     body.push(color.paint(s.note, mercuryPalette.TEAL))
   }
-  const center: widgetsComponents.Center = { view: "critter", subtitle: "", footer: `${hints(s)} \u{b7} \u{2191}\u{2193} / click move`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "critter", subtitle: "", footer: `${hints(s)}${itemGap.GAP}\u{2191}\u{2193} / click move`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, rows, isCompact, t)
 }
 

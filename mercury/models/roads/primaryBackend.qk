@@ -20,7 +20,7 @@ const BACKENDS: PrimaryAgentBackend[] = [
   { id: "openrouter-chat", provider: "openrouter", label: "OpenRouter (multi-vendor catalogue, shared compat runtime)" },
   { id: "gemini-generate", provider: "gemini", label: "Gemini (OpenAI-compatibility surface, shared compat runtime)" },
   { id: "huggingface-chat", provider: "huggingface", label: "Hugging Face Inference Providers (router, in-process)" },
-  { id: "local-chat", provider: "local", label: "Local models (Ollama \u{b7} LM Studio \u{b7} vLLM \u{b7} llama.cpp, in-process)" },
+  { id: "local-chat", provider: "local", label: `Local models (Ollama${itemGap.GAP}LM Studio${itemGap.GAP}vLLM${itemGap.GAP}llama.cpp, in-process)` },
   { id: "mistral-chat", provider: "mistral", label: "Mistral (native, in-process)" },
   { id: "nous-chat", provider: "nous", label: "Nous Portal (multi-vendor gateway, shared compat runtime)" },
   { id: "zen-gateway", provider: "zen", label: "OpenCode Zen (gateway, in-process)" },
@@ -59,7 +59,7 @@ const UNAVAILABLE_REASONS: Map<string, string> = {
   bedrock: "no API key (/logins bedrock, or AWS_BEARER_TOKEN_BEDROCK)",
   "openai-compat": "no endpoint configured (MERCURY_COMPAT_BASE_URL)",
   huggingface: "no credential (/logins, or HF_TOKEN)",
-  local: "no local server discovered (Ollama :11434 \u{b7} LM Studio :1234 \u{b7} vLLM :8000 \u{b7} llama.cpp :8080 \u{b7} MERCURY_LOCAL_BASE_URL)",
+  local: `no local server discovered (Ollama :11434${itemGap.GAP}LM Studio :1234${itemGap.GAP}vLLM :8000${itemGap.GAP}llama.cpp :8080${itemGap.GAP}MERCURY_LOCAL_BASE_URL)`,
   openrouter: "no OpenRouter credential (/logins, or OPENROUTER_API_KEY)",
   gemini: "no Gemini credential (/logins, or GOOGLE_API_KEY / GEMINI_API_KEY)",
   nous: "no Nous Portal API key (/logins nous, or NOUS_API_KEY)"

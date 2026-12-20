@@ -484,10 +484,20 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   syscall(MOVE, fd, 2, 0, 0, 0, 0)
   shed(h, 3)
   syscall(SESSION, 0, 0, 0, 0, 0, 0)
-  syscall(PROCESS_OPTION, 15, literal("terminal-keeper") + layout.TEXT, 0, 0, 0, 0)
+  const tty = stackBytes(4096)
+  const named = syscall(READ_LINK, HERE, literal("/proc/self/fd/0") + layout.TEXT, tty, 4095, 0, 0)
+  if (named <= 0) {
+    syscall(EXIT, 0, 0, 0, 0, 0, 0)
+  }
+  store8(tty + named, 0)
+  const quiet = retrying(OPEN, HERE, literal("/dev/null") + layout.TEXT, 2, 0)
+  syscall(MOVE, quiet, 0, 0, 0, 0, 0)
+  syscall(MOVE, quiet, 1, 0, 0, 0, 0)
+  close(quiet)
   if (read(2, cell, 1) == 0) {
-    write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
-    retrying(IOCTL, 0, 0x5402, saved, 0)
+    const back = retrying(OPEN, HERE, tty, 0x102, 0)
+    write(back, leave + layout.TEXT, load(leave + layout.LENGTH))
+    retrying(IOCTL, back, 0x5402, saved, 0)
   }
   syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }
@@ -526,6 +536,41 @@ function readyGroup(h: block, cells: block, count: number, total: number, wait: 
     store(at, load(at) >> 48)
   }
   return true
+}
+
+function resizeSource(h: block): int {
+  const cell = stackBytes(8)
+  store(cell, 0x8000000)
+  syscall(SIGNAL_MASK, 0, cell, 0, 8, 0, 0)
+  const fd = high(syscall(SIGNAL_FD, -1, cell, 8, 0x80800, 0, 0))
+  if (fd < 0) {
+    syscall(SIGNAL_MASK, 1, cell, 0, 8, 0, 0)
+  }
+  return fd
+}
+
+function waitInput(h: block, source: int, ms: number): int {
+  const cells = stackBytes(32)
+  store(cells, READABLE)
+  store(cells + 8, source | READABLE)
+  if (waitMany(h, cells, 2, ms) <= 0) {
+    return 0
+  }
+  return load(cells) >> 48 != 0 ? 1 : 2
+}
+
+function resizeDrain(h: block, source: int): int {
+  const cell = stackBytes(128)
+  while (syscall(READ, source, cell, 128, 0, 0, 0) == 128) {
+  }
+  return 0
+}
+
+function resizeEnd(h: block, source: int): int {
+  const cell = stackBytes(8)
+  close(source)
+  store(cell, 0x8000000)
+  return syscall(SIGNAL_MASK, 1, cell, 0, 8, 0, 0)
 }
 
 function arrived(h: block, cell: int, fd: handle, ms: number): int {
@@ -987,7 +1032,7 @@ function launch(h: block, command: block, vars: int, confined: number, folder: b
       syscall(MOVE, tty ? feed : err, 2, 0, 0, 0, 0)
     }
     if (!tty && (confined & 8) == 0) {
-      syscall((confined & 2) == 0 ? GROUP : SESSION, 0, 0, 0, 0, 0, 0)
+      syscall(SESSION, 0, 0, 0, 0, 0, 0)
     }
     store(words + 64, tether(parent))
     if (load(words + 64) == 0) {
@@ -1686,7 +1731,7 @@ function warden(h: block, fd: handle) {
     syscall(ACTION, signals & 0xff, cell, 0, 8, 0, 0)
     signals = signals >> 8
   }
-  syscall(GROUP, 0, 0, 0, 0, 0, 0)
+  syscall(SESSION, 0, 0, 0, 0, 0, 0)
   store(cell + 32, 0x2f)
   syscall(SETTLE, cell + 32, 0, 0, 0, 0, 0)
   syscall(MOVE, fd, 0, 0, 0, 0, 0)

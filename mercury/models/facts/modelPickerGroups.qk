@@ -6,22 +6,22 @@ const PICKER_FOLD_BOUND = 12
 const PICKER_TOP_ROWS = 12
 const PICKER_FILTER_REACH = 50
 
-const MODEL_PICKER_FILTER_PLACEHOLDER = "type to search by name or id"
+const MODEL_PICKER_FILTER_PLACEHOLDER = "search by name or id"
 const MODEL_PICKER_SEARCH_PLACEHOLDER = "search by name or id"
 const MODEL_PICKER_CONTEXT_CHORD_KEY = "w"
 const MODEL_PICKER_CONTEXT_CHORD = "ctrl+w"
 const MODEL_PICKER_EFFORT_CHORD_KEY = "e"
 const MODEL_PICKER_EFFORT_CHORD = "ctrl+e"
 const MODEL_PICKER_CONTEXT_WORDS = "ctrl+w context"
-const MODEL_PICKER_EFFORT_WORDS = "ctrl+e changes it"
-const MODEL_PICKER_NO_ALIAS = "new \u{b7} no alias"
+const MODEL_PICKER_EFFORT_WORDS = "ctrl+e changes"
+const MODEL_PICKER_NO_ALIAS = `new${itemGap.GAP}no alias`
 const MODEL_PICKER_CURRENT = "current"
 const MODEL_PICKER_UNAVAILABLE = "unavailable"
 const MODEL_PICKER_PANEL_CAP = 100
 const MODEL_PICKER_PANEL_RESERVE = 2
 const MODEL_PICKER_PANEL_MIN = 20
 
-const WORD_GAP = " \u{b7} "
+const WORD_GAP = itemGap.GAP
 
 type ProviderDoor = { door: string, account?: string, active?: bool }
 
@@ -68,7 +68,7 @@ function isModelRow(row: modelPickerChoice.ModelChoice): bool {
 }
 
 function isLiveRow(row: modelPickerChoice.ModelChoice): bool {
-  return isModelRow(row) && !(row.gated ?? false) && !(row.pending ?? false)
+  return isModelRow(row) && !(row.gated ?? false)
 }
 
 function liveCount(rows: modelPickerChoice.ModelChoice[]): int {
@@ -382,7 +382,7 @@ function lastStop(lines: PickerLine[]): int {
 }
 
 function moreLineWords(hidden: int, reach: bool): string {
-  return `\u{2193} ${hidden} more \u{b7} \u{21b5} unfolds the rest${reach ? " \u{b7} search reaches every one" : ""}`
+  return `\u{2193} ${hidden} more${itemGap.GAP}\u{21b5} unfolds the rest${reach ? `${itemGap.GAP}search reaches every one` : ""}`
 }
 
 function matchWords(matched: int, total: int): string {
@@ -433,7 +433,7 @@ function headingWords(heading: ProviderHeading | null, group: string, counts: Co
   const name = heading?.name ?? providerNameOfGroup(group)
   const count = countWords(counts)
   if (heading == null) {
-    return counts.live == 0 && counts.matched == null ? name : `${name} \u{b7} ${count}`
+    return counts.live == 0 && counts.matched == null ? name : `${name}${itemGap.GAP}${count}`
   }
   const status = heading.status
   if (status != null) {

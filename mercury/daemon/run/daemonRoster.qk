@@ -72,6 +72,11 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
         daemonLogStamp.say(`[daemon] ${short}: a row was not taken: ${e}`)
       }
     },
+    onFactsMoved: short => {
+      if (concourse(short)) {
+        seatFacts.requestSessionFacts(short, false)
+      }
+    },
     onApplied: (short, params) => {
       try {
         applied(short, params)

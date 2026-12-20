@@ -1120,8 +1120,8 @@ function formatSummary(profile: CloudCiProfile, status: "loaded" | "generated" |
   const cmd = utf8.count(command) > 90 ? `${utf8.slice(command, 0, 89)}\u{2026}` : command
   const sourceList = Object.keys(profile.sources)
   const fromText = sourceList.length > 0 ? ` from ${sourceList.join(", ")}` : ""
-  const staleText = status == "stale" && changedSources.length > 0 ? ` \u{b7} updated: ${changedSources.join(", ")}` : ""
-  return `CI: ${cmd} \u{b7} ${shardText(profile)} \u{b7} ${runtimeLabel(profile.runtime, false)} \u{b7} ${limitLabel(profile.limits)}${fromText}${staleText}`
+  const staleText = status == "stale" && changedSources.length > 0 ? `${itemGap.GAP}updated: ${changedSources.join(", ")}` : ""
+  return `CI: ${cmd}${itemGap.GAP}${shardText(profile)}${itemGap.GAP}${runtimeLabel(profile.runtime, false)}${itemGap.GAP}${limitLabel(profile.limits)}${fromText}${staleText}`
 }
 
 function renderCloudCiSkill(profile: CloudCiProfile, target: string | null = null): string fails CloudCiFailed {
@@ -1361,7 +1361,7 @@ function summarizeCloudCiRun(rows: json.Value[], logPath: string): string {
   const failedIndices = orderedIndices.filter(idx => shards[idx].code != 0 && !(cutShort && shards[idx].code == null))
   const allPassed = hasFinished && finishedReason == "completed" && orderedIndices.length > 0 && orderedIndices.every(idx => shards[idx].code == 0)
   const verdict = allPassed ? "passed" : stoppedByOperator ? "stopped" : detached != null ? "not followed to its end" : "failed"
-  let lines = [`CI ${verdict} (${[runnerId ?? "runner", formatSeconds(elapsedMs), formatUsd(estimatedComputeUsd)].join(", ")}) \u{b7} log: ${logPath}`]
+  let lines = [`CI ${verdict} (${[runnerId ?? "runner", formatSeconds(elapsedMs), formatUsd(estimatedComputeUsd)].join(", ")})${itemGap.GAP}log: ${logPath}`]
   if (detached != null) lines.push(detached)
   const detailBudget = Math.max(0, MAX_SUMMARY_LINES - (lines.length + orderedIndices.length))
   const perFailedBudget = failedIndices.length > 0 ? Math.min(MAX_TAIL_LINES_PER_FAILED_SHARD + 1, Math.max(2, detailBudget / failedIndices.length)) : 0
@@ -1451,7 +1451,7 @@ function cloudProfileCommand(args: string[], cwd: string, asJson: bool): int use
       return 0
     }
     screen.print(result.summary)
-    screen.print(`status: ${result.status} \u{b7} file: ${result.path}${save ? " (saved)" : ""}`)
+    screen.print(`status: ${result.status}${itemGap.GAP}file: ${result.path}${save ? " (saved)" : ""}`)
     for (const note of result.profile.unknown) screen.print(`note: ${note}`)
     screen.print(serializeProfile(result.profile).trimEnd())
     return 0

@@ -10,6 +10,7 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
   if (flagRegistry.flagEnv("MERCURY_DEMO") != null || !screen.isTerminal()) {
     return "done"
   }
+  terminalProfile.fitMarks()
   const cwd = filesCwd.getOriginalCwd()
   const trustedBefore = trust.checkHasTrustDialogAccepted()
   const pathTrusted = trust.isPathTrusted(cwd)
@@ -127,7 +128,7 @@ function sovereignCard(select: Select.State, columns: int): string[] {
     content.push(line)
   }
   content.push("")
-  content.push(color.paint("\u{2191}\u{2193} move \u{b7} \u{21b5} confirm \u{b7} esc exits", t.textMuted))
+  content.push(color.paint(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc exits`, t.textMuted))
   let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(columns - 2)}\u{256e}`, t.failure)]
   for (const line of content) {
     const fitted = wrap.width(line) > body ? wrap.clip(line, body, "\u{2026}") : line

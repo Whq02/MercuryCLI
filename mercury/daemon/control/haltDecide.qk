@@ -24,5 +24,5 @@ function summarizeHalt(r: HaltResult): string {
   } else {
     parts.push(`daemon: ${r.daemon.reason == "" ? "not running" : r.daemon.reason}`)
   }
-  return parts.concat(r.daemon.stayed).join(" \u{b7} ")
+  return parts.concat(r.daemon.stayed).join(itemGap.GAP)
 }

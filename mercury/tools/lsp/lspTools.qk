@@ -31,9 +31,6 @@ function checkPermissions(name: string, given: json.Value, context: permissions.
   const cwd = filesCwd.getCwd(seat)
   const filePath = input.filePath ?? ""
   if (metaLsp.lspWrites(name, input.apply)) {
-    if (!mercuryLsp.mercuryLspWriteOpsEnabled()) {
-      return { behavior: "deny", message: prompts.lspWritesDisabled(name), decisionReason: { type: "other", reason: "Language-service writes disabled by configuration" } }
-    }
     return filesystem.leaseDenialForWrite(callTargets(input, seat), seat) ?? filesystem.checkWritePermissionForTool({ name, path: filePath == "" ? cwd : filesystem.seatPath(filePath, seat), seat }, given, context, null)
   }
   let paths: string[] = []

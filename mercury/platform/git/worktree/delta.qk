@@ -80,7 +80,7 @@ function worktreeRemovalSafe(worktreePath: string, ownBranch: string | null): Wo
     if (delta.untrackedAuthored.length > 0) {
       parts.push(`${delta.untrackedAuthored.length} untracked file${delta.untrackedAuthored.length == 1 ? "" : "s"} (${listed(delta.untrackedAuthored)})`)
     }
-    return { safe: false, state: "uncommitted", detail: parts.join(" \u{b7} ") }
+    return { safe: false, state: "uncommitted", detail: parts.join(itemGap.GAP) }
   }
   const unreachable = worktreeUnreachableCommits(worktreePath, ownBranch)
   if (unreachable == null) {

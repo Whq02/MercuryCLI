@@ -130,7 +130,7 @@ function validateQwenModel(trimmed: string): validateModelResult.ValidateModelRe
     return validateModelResult.refused(qwenCatalogue.QWEN_BINDING_NOTICE)
   }
   const scope = qwenCatalogue.qwenPinScope(snapshot)
-  if (scope != "coding-plan" && snapshot != null && validateModelResult.emptyList(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError ?? null)) {
+  if (scope != "coding-plan" && snapshot != null && validateModelResult.emptyList(snapshot.fetchedAtMs, snapshot.models.length)) {
     return validateModelResult.refused(catalogueBody.EMPTY_CATALOGUE)
   }
   const id = trimmed.toLowerCase()

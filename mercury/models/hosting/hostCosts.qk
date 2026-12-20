@@ -116,7 +116,7 @@ function hostShortStorageWords(recipe: recipes.HostRecipe): string {
   const nodes = nodesOf(recipe)
   const fast = minutesAt(recipe.weightsGb, 60.0)
   const slow = minutesAt(recipe.weightsGb, 30.0)
-  return "+ " + (nodes > 1 ? `${nodes} \u{d7} ` : "") + diskSize(recipe) + " disk \u{b7} weights " + weightsSize(recipe) + " \u{b7} download ~" + `${fast}` + "\u{2013}" + `${slow}` + " min" + (nodes > 1 ? " per node \u{b7} no Stop" : "")
+  return "+ " + (nodes > 1 ? `${nodes} \u{d7} ` : "") + diskSize(recipe) + ` disk${itemGap.GAP}weights ` + weightsSize(recipe) + `${itemGap.GAP}download ~` + `${fast}` + "\u{2013}" + `${slow}` + " min" + (nodes > 1 ? ` per node${itemGap.GAP}no Stop` : "")
 }
 
 function hostSetupTimeout(recipe: recipes.HostRecipe | null): int {
@@ -132,7 +132,7 @@ function hostPriceLines(recipe: recipes.HostRecipe, price: float | null): string
   const nodes = nodesOf(recipe)
   if (nodes > 1) {
     return [
-      `${nodes} \u{d7} ` + diskSize(recipe) + " disk (extra) \u{b7} weights " + weightsSize(recipe),
+      `${nodes} \u{d7} ` + diskSize(recipe) + ` disk (extra)${itemGap.GAP}weights ` + weightsSize(recipe),
       "each node downloads all " + weightsSize(recipe) + ": " + download.replace("download alone ", "") + " at a sustained 0.5\u{2013}1 GB/s",
       "Billing starts now; a cluster has no Stop \u{2014} it bills until Terminate.",
       "Loading is additional; cluster networking bills extra.",
@@ -141,7 +141,7 @@ function hostPriceLines(recipe: recipes.HostRecipe, price: float | null): string
     ]
   }
   return [
-    diskSize(recipe) + " disk (extra) \u{b7} weights " + weightsSize(recipe),
+    diskSize(recipe) + ` disk (extra)${itemGap.GAP}weights ` + weightsSize(recipe),
     download + "; assumes sustained 0.5\u{2013}1 GB/s",
     "Loading is additional; a stopped pod still bills its disk.",
     "Billing starts now, including while weights download.",

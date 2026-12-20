@@ -1,6 +1,7 @@
-const STALE_MS = 300000
 
 type Catalogue = { models: string[], contextWindows: Map<string, int>, efforts: Map<string, string[]>, capabilities: Map<string, compatProbe.Caps>, dialect?: string, fetchedAtMs: int, attemptedAtMs: int, error?: string }
+
+type Kept = { id: string, catalogue: Catalogue }
 
 cache(16) let cache: Map<string, Catalogue> = new Map()
 cache(64) let currentByName: Map<string, string> = new Map()
@@ -197,18 +198,41 @@ function refreshCompatCatalogues(force: bool, name: string | null, now: int) use
       if (held == null) remember(id, catalogueOf(sleeping, now, now, null))
       continue
     }
-    if (!force && held != null && now - held.attemptedAtMs < STALE_MS) {
+    if (!force && held != null && !catalogueKeep.due(held.attemptedAtMs, now)) {
       continue
     }
     const key = keyText(endpoint.name)
     const host = keyHostOf(endpoint)
     try {
       const listed = readEndpoint(endpoint, key)
-      remember(id, catalogueOf(host == null ? listed : keyHostReading(host, listed), now, now, null))
+      const shot: Kept = { id, catalogue: catalogueOf(host == null ? listed : keyHostReading(host, listed), now, now, null) }
+      remember(id, shot.catalogue)
+      catalogueKeep.keep(`compat-${endpoint.name}`, json.stringify(shot))
     } catch (e: compatProbe.ProbeFailed) {
       remember(id, catalogueOf(builtInSeeds(endpoint) ?? emptyReading(), 0, now, key == null ? e.message : e.message.split(key).join("[redacted]")))
+      catalogueKeep.drop(`compat-${endpoint.name}`)
     }
     catalogueEpoch.bumpCatalogueEpoch()
+  }
+}
+
+function primed() uses files, shell, clock, random, screen, secrets {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch {
+    return
+  }
+  for (const endpoint of endpoints) {
+    const id = endpoint.named ? identity(endpoint) : ""
+    const text = id == "" || cached(id) != null ? null : catalogueKeep.kept(`compat-${endpoint.name}`)
+    if (text == null) {
+      continue
+    }
+    try {
+      const shot: Kept = json.parse(text)
+      if (shot.id == id) {
+        remember(id, shot.catalogue)
+      }
+    } catch {
+    }
   }
 }
 
@@ -239,20 +263,20 @@ function compatEndpointPodTerminated(endpoint: compatEndpoints.CompatEndpoint): 
 
 function compatCatalogueStatusWords(endpoint: compatEndpoints.CompatEndpoint): string uses files, shell, clock, random, screen, secrets {
   if (compatEndpointPodTerminated(endpoint)) {
-    return `${endpoint.label} \u{b7} pod terminated \u{2014} /llmhost rents again`
+    return `${endpoint.label}${itemGap.GAP}pod terminated \u{2014} /llmhost rents again`
   }
   const snapshot = cachedCompatCatalogue(endpoint)
   const error = snapshot?.error
   if (endpoint.builtIn ?? false) {
     if (error != null) {
-      return `${endpoint.label} \u{b7} ${hostOf(endpoint.baseUrl)} did not list its models (${error}) \u{2014} \u{21b5} retries \u{b7} /logins compat/${endpoint.name} ${wiredSignIn(endpoint.name) != null ? "signs in again" : "replaces the key"}`
+      return `${endpoint.label}${itemGap.GAP}${hostOf(endpoint.baseUrl)} did not list its models (${error}) \u{2014} \u{21b5} retries${itemGap.GAP}/logins compat/${endpoint.name} ${wiredSignIn(endpoint.name) != null ? "signs in again" : "replaces the key"}`
     }
-    return `${endpoint.label} \u{b7} ${snapshot != null ? "no models listed" : "reading models"} \u{2014} \u{21b5} retries`
+    return `${endpoint.label}${itemGap.GAP}${snapshot != null ? "no models listed" : "reading models"} \u{2014} \u{21b5} retries`
   }
   if (error != null) {
-    return `${endpoint.label} \u{b7} server at ${hostOf(endpoint.baseUrl)} not answering (${error}) \u{2014} \u{21b5} retries \u{b7} /llmhost checks it`
+    return `${endpoint.label}${itemGap.GAP}server at ${hostOf(endpoint.baseUrl)} not answering (${error}) \u{2014} \u{21b5} retries${itemGap.GAP}/llmhost checks it`
   }
-  return `${endpoint.label} \u{b7} ${snapshot != null ? "no models listed" : "reading models"} \u{2014} \u{21b5} retries \u{b7} /llmhost checks it`
+  return `${endpoint.label}${itemGap.GAP}${snapshot != null ? "no models listed" : "reading models"} \u{2014} \u{21b5} retries${itemGap.GAP}/llmhost checks it`
 }
 
 function namedCompatModelOptions(now: int): modelOptions.ModelOption[] uses files, shell, network, clock, random, screen, secrets {
@@ -267,7 +291,7 @@ function namedCompatModelOptions(now: int): modelOptions.ModelOption[] uses file
   let out: modelOptions.ModelOption[] = []
   for (const endpoint of endpoints) {
     const models = compatEndpointModelIds(endpoint)
-    const group = endpoint.builtIn ?? false ? endpoint.label : `Custom endpoint \u{b7} ${endpoint.label} (${endpoint.name})`
+    const group = endpoint.builtIn ?? false ? endpoint.label : `Custom endpoint${itemGap.GAP}${endpoint.label} (${endpoint.name})`
     const snapshot = cachedCompatCatalogue(endpoint)
     let credentialed = false
     try {
@@ -276,11 +300,11 @@ function namedCompatModelOptions(now: int): modelOptions.ModelOption[] uses file
     }
     const ended = !credentialed && (endpoint.builtIn ?? false) ? wiredSignIn(endpoint.name) : null
     if (ended != null) {
-      out.push({ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label} \u{b7} ended, sign in again \u{2014} /logins compat/${endpoint.name}`, group, description: slotWords.endedWords(ended, "") })
+      out.push({ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label}${itemGap.GAP}ended, sign in again \u{2014} /logins compat/${endpoint.name}`, group, description: slotWords.endedWords(ended, "") })
       continue
     }
     if (!credentialed) {
-      out.push({ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label} \u{b7} needs a key \u{2014} /logins compat/${endpoint.name}`, group, description: `The endpoint '${endpoint.name}' needs a key: /logins compat/${endpoint.name}` })
+      out.push({ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label}${itemGap.GAP}needs a key \u{2014} /logins compat/${endpoint.name}`, group, description: `The endpoint '${endpoint.name}' needs a key: /logins compat/${endpoint.name}` })
       continue
     }
     const error = snapshot?.error

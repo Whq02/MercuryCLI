@@ -4,7 +4,7 @@ const APPLIES_FREELY = ["$schema", "view", "activity", "voice", "context", "inpu
 const ADDRESS_KEY = regex.compile("(_BASE_URL|_API_BASE|_ENDPOINT|_API_URL)$", "i")
 const HEADERS_KEY = regex.compile("HEADERS$", "i")
 const SECRET_KEY = regex.compile("KEY|TOKEN|SECRET|PASSWORD|AUTH|CREDENTIAL", "i")
-const HOOK_ROW = regex.compile("^RUNS (?:AT )?([A-Z ]+?) \u{b7} ", "")
+const HOOK_ROW = regex.compile(`^RUNS (?:AT )?([A-Z ]+?)${itemGap.GAP}`, "")
 
 type PathConsent = { digest: string, text: string | null, at: int, earlier: string[] }
 
@@ -730,10 +730,10 @@ function projectChangeNotices(headless: bool): Notices uses files, shell, clock,
   flushProjectConsent()
   let lines: string[] = []
   if (approved) {
-    lines.push("Project settings approved \u{b7} they apply now")
+    lines.push(`Project settings approved${itemGap.GAP}they apply now`)
   }
   if (fresh.length > 0) {
-    lines.push(headless ? `Project settings changed \u{b7} ${classCounts(fresh)} not applied \u{b7} the approved settings were used \u{b7} approve in a terminal: mercury trust` : "Project settings changed \u{b7} the approved settings keep applying \u{b7} approve in another terminal: mercury trust")
+    lines.push(headless ? `Project settings changed${itemGap.GAP}${classCounts(fresh)} not applied${itemGap.GAP}the approved settings were used${itemGap.GAP}approve in a terminal: mercury trust` : `Project settings changed${itemGap.GAP}the approved settings keep applying${itemGap.GAP}approve in another terminal: mercury trust`)
   }
   return { lines, approved }
 }
@@ -837,7 +837,7 @@ function namesRepositoryFile(root: string, command: string): bool uses files {
 }
 
 function commandWords(root: string, command: string): string uses files {
-  return `${showText(command)}${namesRepositoryFile(root, command) ? " \u{b7} a file in this repository" : ""}`
+  return `${showText(command)}${namesRepositoryFile(root, command) ? `${itemGap.GAP}a file in this repository` : ""}`
 }
 
 function hookEventWords(event: string): string {
@@ -900,8 +900,8 @@ function headerNames(value: json.Value): string {
 }
 
 function addressRow(name: string, was: json.Value, now: json.Value): string {
-  const change = now == null ? `${show(was)} \u{b7} removed` : was == null ? `set to ${show(now)}` : `${show(was)} \u{2192} ${show(now)}`
-  return `PROVIDER ADDRESS \u{b7} ${showText(name)} \u{b7} ${change}`
+  const change = now == null ? `${show(was)}${itemGap.GAP}removed` : was == null ? `set to ${show(now)}` : `${show(was)} \u{2192} ${show(now)}`
+  return `PROVIDER ADDRESS${itemGap.GAP}${showText(name)}${itemGap.GAP}${change}`
 }
 
 function listOf(value: json.Value): string[] {
@@ -912,14 +912,14 @@ function changeRows(file: string, root: string, approvedText: string | null, cur
   const before = parsedOf(approvedText)
   const after = parsedOf(currentText)
   if (!jsonvalue.isMap(before) || !jsonvalue.isMap(after)) {
-    return [`OTHER SETTINGS \u{b7} ${fileName(file)} \u{b7} not readable as JSON`]
+    return [`OTHER SETTINGS${itemGap.GAP}${fileName(file)}${itemGap.GAP}not readable as JSON`]
   }
   if (file == "mcp") {
     return changedEntries(objectAt(before, ["mcpServers"]), objectAt(after, ["mcpServers"])).map(changed => {
       const now = changed.now
       const command = now != null && now.kind == "map" ? wirecore.at(now, "command") : null
       const inRepo = command != null && command.kind == "string" && namesRepositoryFile(root, command.string)
-      return `MCP SERVER ${showText(changed.key)} \u{b7} ${now == null ? "removed" : serverWords(now)}${inRepo ? " \u{b7} a file in this repository" : ""}`
+      return `MCP SERVER ${showText(changed.key)}${itemGap.GAP}${now == null ? "removed" : serverWords(now)}${inRepo ? `${itemGap.GAP}a file in this repository` : ""}`
     })
   }
   let rows: string[] = []
@@ -930,9 +930,9 @@ function changeRows(file: string, root: string, approvedText: string | null, cur
     if (regex.find(ADDRESS_KEY, changed.key, 0) != null) {
       addresses.push(addressRow(changed.key, changed.was, changed.now))
     } else if (regex.find(HEADERS_KEY, changed.key, 0) != null) {
-      headers.push(`REQUEST HEADERS \u{b7} ${showText(changed.key)} \u{b7} ${changed.now == null ? "removed" : `${headerNames(changed.now)} set by the project \u{b7} values not shown`}`)
+      headers.push(`REQUEST HEADERS${itemGap.GAP}${showText(changed.key)}${itemGap.GAP}${changed.now == null ? "removed" : `${headerNames(changed.now)} set by the project${itemGap.GAP}values not shown`}`)
     } else {
-      environment.push(`ENVIRONMENT \u{b7} ${showText(changed.key)} \u{b7} ${changed.now == null ? "removed" : regex.find(SECRET_KEY, changed.key, 0) != null ? "set by the project \u{b7} value not shown" : `set to ${show(changed.now)}`}`)
+      environment.push(`ENVIRONMENT${itemGap.GAP}${showText(changed.key)}${itemGap.GAP}${changed.now == null ? "removed" : regex.find(SECRET_KEY, changed.key, 0) != null ? `set by the project${itemGap.GAP}value not shown` : `set to ${show(changed.now)}`}`)
     }
   }
   for (const changed of changedEntries(objectAt(before, ["compatProvider"]), objectAt(after, ["compatProvider"]))) {
@@ -945,7 +945,7 @@ function changeRows(file: string, root: string, approvedText: string | null, cur
     const nowHeaders = objectAt(changed.now, []).get("headers") ?? null
     if (canon(wasHeaders) != canon(nowHeaders)) {
       const names = headerNames(nowHeaders)
-      headers.push(`REQUEST HEADERS \u{b7} ${showText(changed.key)} \u{b7} ${names != "" ? names : "removed"} set by the project \u{b7} values not shown`)
+      headers.push(`REQUEST HEADERS${itemGap.GAP}${showText(changed.key)}${itemGap.GAP}${names != "" ? names : "removed"} set by the project${itemGap.GAP}values not shown`)
     }
   }
   rows.push(...addresses, ...headers)
@@ -955,7 +955,7 @@ function changeRows(file: string, root: string, approvedText: string | null, cur
     const old = hooksBefore.get(event) ?? []
     for (const command of hooksAfter.get(event) ?? []) {
       if (!old.includes(command)) {
-        rows.push(`RUNS ${hookEventWords(event)} \u{b7} ${commandWords(root, command)}`)
+        rows.push(`RUNS ${hookEventWords(event)}${itemGap.GAP}${commandWords(root, command)}`)
       }
     }
   }
@@ -963,17 +963,17 @@ function changeRows(file: string, root: string, approvedText: string | null, cur
     const now = hooksAfter.get(event) ?? []
     for (const command of hooksBefore.get(event) ?? []) {
       if (!now.includes(command)) {
-        rows.push(`RUNS ${hookEventWords(event)} \u{b7} ${showText(command)} \u{b7} removed`)
+        rows.push(`RUNS ${hookEventWords(event)}${itemGap.GAP}${showText(command)}${itemGap.GAP}removed`)
       }
     }
   }
   for (const changed of changedEntries(keyCommands(before), keyCommands(after))) {
-    rows.push(`KEY COMMAND${changed.key == "" ? "" : ` ${showText(changed.key)}`} \u{b7} ${changed.now == null ? "removed" : `runs ${commandWords(root, jsString(changed.now))}`}`)
+    rows.push(`KEY COMMAND${changed.key == "" ? "" : ` ${showText(changed.key)}`}${itemGap.GAP}${changed.now == null ? "removed" : `runs ${commandWords(root, jsString(changed.now))}`}`)
   }
   const allowBefore = listOf(objectAt(before, ["guardrails"]).get("allow") ?? null)
   for (const rule of listOf(objectAt(after, ["guardrails"]).get("allow") ?? null)) {
     if (!allowBefore.includes(rule)) {
-      rows.push(`RUNS UNASKED \u{b7} a permission rule lets ${showText(rule)} run without asking`)
+      rows.push(`RUNS UNASKED${itemGap.GAP}a permission rule lets ${showText(rule)} run without asking`)
     }
   }
   const trusted = (value: json.Value): bool => {
@@ -981,17 +981,17 @@ function changeRows(file: string, root: string, approvedText: string | null, cur
     return flag != null && flag.kind == "bool" && flag.bool
   }
   if (trusted(after) && !trusted(before)) {
-    rows.push("MCP SERVER APPROVAL \u{b7} every MCP server this project names starts without asking")
+    rows.push(`MCP SERVER APPROVAL${itemGap.GAP}every MCP server this project names starts without asking`)
   }
   const serversBefore = listOf(objectAt(before, ["kit"]).get("projectOn") ?? null)
   for (const entry of listOf(objectAt(after, ["kit"]).get("projectOn") ?? null)) {
     if (!serversBefore.includes(entry)) {
-      rows.push(`MCP SERVER APPROVAL \u{b7} ${showText(entry.split("#")[0])} starts without asking`)
+      rows.push(`MCP SERVER APPROVAL${itemGap.GAP}${showText(entry.split("#")[0])} starts without asking`)
     }
   }
   const otherGuardrails = changedEntries(objectAt(before, ["guardrails"]), objectAt(after, ["guardrails"])).map(changed => changed.key).filter(key => key != "allow")
   if (otherGuardrails.length > 0) {
-    rows.push(`PERMISSION RULES \u{b7} ${otherGuardrails.map(key => `guardrails.${showText(key)}`).join(", ")} changed`)
+    rows.push(`PERMISSION RULES${itemGap.GAP}${otherGuardrails.map(key => `guardrails.${showText(key)}`).join(", ")} changed`)
   }
   rows.push(...environment)
   const accounted = ["environment", "compatProvider", "events", "credentials", "guardrails", "kit", ...APPLIES_FREELY]
@@ -1005,9 +1005,9 @@ function changeRows(file: string, root: string, approvedText: string | null, cur
     ...changedEntries(objectAt(before, ["kit"]), objectAt(after, ["kit"])).map(changed => changed.key).filter(key => key != "trustProjectServers" && key != "projectOn").map(key => `kit.${showText(key)}`),
   ]
   if (named.length > 0) {
-    rows.push(`OTHER SETTINGS \u{b7} ${named.join(", ")} changed`)
+    rows.push(`OTHER SETTINGS${itemGap.GAP}${named.join(", ")} changed`)
   }
-  return rows.length > 0 ? rows : [`OTHER SETTINGS \u{b7} ${fileName(file)} changed`]
+  return rows.length > 0 ? rows : [`OTHER SETTINGS${itemGap.GAP}${fileName(file)} changed`]
 }
 
 function keyCommands(value: json.Value): Map<string, json.Value> {

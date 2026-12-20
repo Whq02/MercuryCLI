@@ -30,13 +30,13 @@ function servedPool(): tool.Tool[] uses files, shell, clock, random, screen, sec
   permissionDoor.setToolPermissionContext(context)
   let pool: tool.Tool[] = []
   for (const t of tools.all()) {
-    if (t.mcpInfo != null || t.name == namesComputer.COMPUTER_TOOL_NAME || !tools.settled(t, context, false)) {
+    if (t.mcpInfo != null || t.name == namesComputer.COMPUTER_TOOL_NAME || tools.SPECIAL_TOOL_NAMES.includes(t.name) || !tools.settled(t, context, false)) {
       continue
     }
     const enabled = tool.on(t, "") catch {
       continue
     }
-    if (enabled && !capabilityGate.isToolKilled(tool.permissionView(t, "", ""), null)) {
+    if (enabled) {
       pool.push(t)
     }
   }

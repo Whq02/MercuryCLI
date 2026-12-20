@@ -1,11 +1,9 @@
 const FACTS_DEBOUNCE_MS = 250
-const WORK_POLL_MS = 1000
 
 type Refresh = { kind: "waiting", ticket: int } | { kind: "ready", ticket: int } | { kind: "asking", ticket: int, generation: int, again: bool }
 
 let refreshes: Map<string, Refresh> = new Map()
 let lastTicket = 0
-let polled: Map<string, bool> = new Map()
 
 function zeroUsage(): json.Value {
   let out: Map<string, json.Value> = new Map()
@@ -41,9 +39,6 @@ function jsonOf(text: string): json.Value {
   }
 }
 
-function switchStateJson(state: spawnSwitches.SpawnSwitchState): json.Value {
-  return { kind: "map", map: { on: { kind: "bool", bool: state.on }, source: jsonvalue.text(state.source) } }
-}
 
 function runnerEntryOf(row: rosterTypes.WireRosterEntry | null): seatProjections.RunnerEntryV1 | null {
   if (row == null) {
@@ -91,12 +86,6 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (effort != null) {
     facts.set("effort", jsonvalue.text(effort))
   }
-  const switches = spawnSwitches.spawnSwitchFactsOfRecord(rec)
-  facts.set("spawnSwitches", { kind: "map", map: { subagents: switchStateJson(switches.subagents), workflows: switchStateJson(switches.workflows) } })
-  const pendingSwitches = rec.pendingSpawnSwitches ?? []
-  if (pendingSwitches.length > 0) {
-    facts.set("pendingSpawnSwitches", { kind: "list", list: pendingSwitches.map(p => ({ kind: "map", map: { kind: jsonvalue.text(p.kind), on: { kind: "bool", bool: p.on } } })) })
-  }
   const appliedEffort = seat.lastEffortSettle
   if (appliedEffort != null) {
     facts.set("effortSettled", { kind: "map", map: { value: jsonvalue.text(appliedEffort.value), atMs: jsonvalue.number(appliedEffort.atMs) } })
@@ -139,20 +128,6 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   facts.set("atMs", jsonvalue.number(seatState.factsStamped(short, now, busy)))
   seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), json.stringify({ kind: "map", map: facts }))
   phoneDoor.factsPublished(rec.sessionId)
-}
-
-door function armPoll(short: string): bool {
-  if (polled.has(short)) {
-    return false
-  }
-  polled.set(short, true)
-  return true
-}
-
-door function disarmPoll(short: string): bool {
-  const armed = polled.has(short)
-  polled.delete(short)
-  return armed
 }
 
 door function requestSessionFacts(short: string, immediate: bool) uses files, shell, screen, network, clock, random, secrets {
@@ -226,50 +201,6 @@ function fire(short: string, ticket: int, delayMs: int): int uses files, shell, 
     finishRefresh(short, ticket)
   }
   return 0
-}
-
-function workRuns(answer: json.Value): bool {
-  for (const row of wirecore.list(answer, "work")) {
-    const status = wirecore.text(row, "status")
-    if (status == "running" || status == "pending") {
-      return true
-    }
-  }
-  for (const server of wirecore.list(answer, "mcp")) {
-    if (wirecore.text(server, "type") == "pending") {
-      return true
-    }
-  }
-  return false
-}
-
-door function pollLater(short: string) uses files, shell, screen, network, clock, random, secrets {
-  jobs.kept(spawn poll(short))
-}
-
-function poll(short: string): int uses files, shell, screen, network, clock, random, secrets {
-  clock.sleep(WORK_POLL_MS)
-  if (!disarmPoll(short)) {
-    return 0
-  }
-  if (seatState.hasSeat(short)) {
-    requestSessionFacts(short, true)
-    armWorkPoll(short)
-  }
-  return 0
-}
-
-function armWorkPoll(short: string) uses files, shell, screen, network, clock, random, secrets {
-  if (!seatState.hasSeat(short)) {
-    return
-  }
-  if (!workRuns(seatState.seatOf(short).lastAnswer)) {
-    disarmPoll(short)
-    return
-  }
-  if (armPoll(short)) {
-    pollLater(short)
-  }
 }
 
 function seatScheduleDeps(): saturn.ScheduleOpDepsV1 {
@@ -349,7 +280,6 @@ function onFactsAnswer(short: string, result: json.Value) uses files, shell, scr
   maybeResolveSessionKit(short, answer)
   applySessionScheduleAnswer(short, answer)
   publishSeatFacts(short)
-  armWorkPoll(short)
 }
 
 function scheduleOp(raw: json.Value): string {

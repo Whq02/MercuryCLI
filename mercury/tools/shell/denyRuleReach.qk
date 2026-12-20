@@ -15,6 +15,10 @@ const SEGMENT_LITERAL = regex.compile("[.+^\${}()|\\\\\\]]", "g")
 const NUMBER_RANGE = regex.compile("^(-?\\d+)\\.\\.(-?\\d+)\$", "")
 const WORD_BREAK = regex.compile("[\\s;|&<>()]", "")
 const MATCHES_NOTHING = regex.compile("^(?!)\$", "")
+const LOOP_VALUES = 16
+const SAFE_VALUE = regex.compile("^[A-Za-z0-9._/@%+=:,~-]+\$", "")
+const LEADING_BREAK = regex.compile("^[\\\\/]+", "")
+const MOVES_FOLDER = regex.compile("(?:^|[\\s;&|(])(?:cd|pushd|popd)(?=\$|[\\s;&|)])", "")
 
 type HiddenDenyRule = { rule: permissions.PermissionRule, why: string }
 
@@ -269,6 +273,125 @@ function braceExpanded(command: string): string | null {
     return null
   }
   return state.changed ? state.out : null
+}
+
+function loopsOf(node: bashParser.TsNode, mut found: bashParser.TsNode[]) {
+  if (node.type == "for_statement") {
+    found.push(node)
+  }
+  for (const child of node.children) {
+    loopsOf(child, found)
+  }
+}
+
+function loopValues(loop: bashParser.TsNode, cwd: string, globs: bool): string[] | null uses files, shell {
+  let values: string[] = []
+  let listed = false
+  for (const child of loop.children) {
+    if (child.type == "in") {
+      listed = true
+      continue
+    }
+    if (!listed) {
+      continue
+    }
+    if (child.type == ";" || child.type == "do_group" || child.type == "compound_statement") {
+      break
+    }
+    const word = commandViews.literalOf(child)
+    if (word == null) {
+      return null
+    }
+    if (child.type == "word" && hasGlob(word)) {
+      const found = globs && !word.includes("..") ? globMatches(word, cwd) : null
+      if (found == null || found.length == 0) {
+        return null
+      }
+      const absolute = paths.isAbsolute(fsOperations.style(), word)
+      for (const path of found) {
+        if (!absolute && !path.startsWith(cwd)) {
+          return null
+        }
+        values.push(absolute ? path : regex.replace(LEADING_BREAK, path.slice(cwd.length), ""))
+      }
+    } else {
+      values.push(word)
+    }
+    if (values.length > LOOP_VALUES) {
+      return null
+    }
+  }
+  return listed && values.every(value => regex.test(SAFE_VALUE, value)) ? values : null
+}
+
+function loopBody(loop: bashParser.TsNode, command: string): string | null {
+  const group = loop.children.length > 0 ? loop.children[loop.children.length - 1] : null
+  if (group == null || group.type != "do_group" || group.children.length < 2) {
+    return null
+  }
+  const open = group.children[0]
+  const close = group.children[group.children.length - 1]
+  return open.type == "do" && close.type == "done" ? command.slice(open.endIndex, close.startIndex) : null
+}
+
+function singleQuotedUse(body: string, name: string): bool {
+  let single = false
+  let double = false
+  let i = 0
+  while (i < body.length) {
+    const c = body[i]
+    if (!single && c == "\\") {
+      i += 2
+      continue
+    }
+    if (!double && c == "'") {
+      single = !single
+    } else if (!single && c == "\"") {
+      double = !double
+    } else if (single && c == "\$" && body.slice(i + 1, i + 1 + name.length) == name) {
+      return true
+    }
+    i += 1
+  }
+  return false
+}
+
+function withValue(body: string, name: string, value: string): string | null {
+  const braced = body.split("\${" + name + "}").join(value)
+  if (braced.includes("\${" + name)) {
+    return null
+  }
+  const made = regex.built("\\\$" + name + "(?![A-Za-z0-9_])", "g")
+  return made.kind == "made" ? regex.replace(made.regex, braced, value) : null
+}
+
+function loopUnrolled(command: string, root: bashParser.TsNode, cwd: string): string | null uses files, shell {
+  let loops: bashParser.TsNode[] = []
+  loopsOf(root, loops)
+  const globs = !regex.test(MOVES_FOLDER, command)
+  for (const loop of loops) {
+    const named = loop.children.filter(child => child.type == "variable_name")
+    const body = loopBody(loop, command)
+    if (named.length != 1 || body == null || command.slice(loop.startIndex, loop.endIndex) != loop.text) {
+      continue
+    }
+    const name = named[0].text
+    const values = singleQuotedUse(body, name) ? null : loopValues(loop, cwd, globs)
+    if (values == null) {
+      continue
+    }
+    let bodies: string[] = []
+    for (const value of values) {
+      const one = withValue(body, name, value)
+      if (one == null) {
+        return null
+      }
+      bodies.push(one)
+    }
+    const unrolled = bodies.length == 0 ? "{ :; }" : `{\n${bodies.join("\n")}\n}`
+    return command.slice(0, loop.startIndex) + unrolled + command.slice(loop.endIndex)
+  }
+  return null
 }
 
 const DASH_FLAG = regex.compile("^-", "")
@@ -606,7 +729,7 @@ function quotedInCode(text: string): string[] {
   return quoted.slice(0, 64)
 }
 
-function operandPaths(args: string[]): string[] {
+function operandPaths(args: string[], inside: bool): string[] {
   let found: string[] = []
   for (const arg of args) {
     if (arg == "" || arg == "-" || arg == "--") {
@@ -640,7 +763,9 @@ function operandPaths(args: string[]): string[] {
       out.push(plain.slice(named.groups[2], named.groups[3]))
     } else {
       out.push(plain)
-      out = out.concat(quotedInCode(plain))
+      if (inside) {
+        out = out.concat(quotedInCode(plain))
+      }
     }
   }
   return out
@@ -691,6 +816,9 @@ const GIT_ALIAS = regex.compile("^alias\\.([^=]+)=([\\s\\S]*)\$", "")
 const BASH_ENV_FILES = regex.compile("(?:^|[\\s;&|(])(?:export\\s+)?BASH_ENV=(\"[^\"]*\"|'[^']*'|[^\\s;&|)]*)", "g")
 const ENV_FILES = regex.compile("(?:^|[\\s;&|(])(?:export\\s+)?ENV=(\"[^\"]*\"|'[^']*'|[^\\s;&|)]*)", "g")
 const QUOTED_WHOLE = regex.compile("^([\"'])([\\s\\S]*)\\1\$", "")
+const CODE_OPTION = regex.compile("^(?:-[A-Za-z]{0,2}c|-e|-ex|--?(?:command|Command|cmd|eval|exec|execute|run)|/[cCkK])\$", "")
+const CODE_ASSIGNED = regex.compile("^--?(?:command|Command|cmd|eval|exec|execute|run)=", "")
+const RUNS_ITS_ARGUMENTS = ["ssh", "sshpass", "mosh", "tmux", "screen", "sqlite3"]
 
 type DenyRuleReachPorts = {
   judge: (command: string, cwd: string, budget: ReachBudget) => DenyRuleReach uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied,
@@ -1168,8 +1296,8 @@ function curlDenial(reach: Reach, view: commandViews.View, base: string, words: 
   return null
 }
 
-function writeDenial(reach: Reach, view: commandViews.View, base: string, words: string[]): permissions.PermissionResult | null uses files, shell, random {
-  for (const path of shellWords.optionNamedWrites([base].concat(words))) {
+function writeDenial(reach: Reach, view: commandViews.View, base: string, words: string[], args: (string | null)[]): permissions.PermissionResult | null uses files, shell, random {
+  for (const path of shellWords.optionNamedWrites([base].concat(words)).concat(bashPathValidation.programWrites(base, args))) {
     const found = pathFound(reach, path, standOf(view), ["edit"])
     if (found != null && found.kind == "rule") {
       return refusal(reach, `The ${base} write to ${found.path}`, found.path, found.rule, "edit")
@@ -1209,7 +1337,7 @@ function gitNamedPaths(mut reach: Reach, view: commandViews.View, words: string[
       operands.push(rest[index])
     }
   }
-  for (const path of operandPaths(operands)) {
+  for (const path of operandPaths(operands, true)) {
     named.push(path)
     if (path.includes(":") && !path.startsWith("/")) {
       named.push(path.slice(path.indexOf(":") + 1))
@@ -1245,6 +1373,15 @@ function printedDenial(reach: Reach, question: gitPrintedNames.GitPatchQuestion,
   return { ...said, message: `${said.message} To leave it out, name what to print: ${gitPrintedNames.gitLeavingOut(question, refusedNames.slice(0, 12))}` }
 }
 
+function takesCode(base: string, option: string, word: string): bool {
+  return RUNS_ITS_ARGUMENTS.includes(base) || regex.test(CODE_ASSIGNED, word) || regex.test(CODE_OPTION, option) || wardsRefusals.inlineCodeOption(base, option)
+}
+
+function onDisk(written: string, stand: commandViews.Stand): bool uses files, shell {
+  const placed = commandViews.placedPath(written, stand)
+  return placed.folders.some(folder => folders.exists(resolvedIn(folder, placed.path)))
+}
+
 function unfollowed(mut reach: Reach, view: commandViews.View, base: string, words: string[], ports: DenyRuleReachPorts) uses files, shell, random {
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i]
@@ -1261,9 +1398,14 @@ function unfollowed(mut reach: Reach, view: commandViews.View, base: string, wor
       break
     }
   }
-  let named = operandPaths(words)
-  for (const word of words) {
-    named = named.concat(pathsInside(word))
+  let named: string[] = []
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]
+    if (!regex.test(HAS_SPACE, word) || takesCode(base, i == 0 ? "" : words[i - 1], word)) {
+      named = named.concat(operandPaths([word], true), pathsInside(word))
+    } else {
+      named = named.concat(operandPaths([word], false).filter(path => onDisk(path, standOf(view))))
+    }
   }
   for (const path of named) {
     const found = pathFound(reach, path, standOf(view), ["read", "edit"])
@@ -1327,11 +1469,9 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
   }
   const parsed = bashAst.parseForSecurity(command)
   const followed = parsed.kind == "simple" && bashAst.checkSemantics(parsed.commands).ok
-  if (parsed.kind != "simple") {
-    const expanded = braceExpanded(command)
-    if (expanded != null) {
-      return ports.judge(expanded, cwd, budget)
-    }
+  const expanded = (parsed.kind == "simple" ? null : braceExpanded(command)) ?? loopUnrolled(command, raw.root, cwd)
+  if (expanded != null) {
+    return ports.judge(expanded, cwd, budget)
   }
   const walked = commandViews.commandViews(raw.root, cwd, (name, words) => feedOf(name, words, seat), (folder, target) => resolvedIn(folder, target))
   if (walked.broken) {
@@ -1664,7 +1804,7 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
       }
       return base == "find" && reach.kinds.length > 0 && literal != null ? findDenial(reach, view, words) : null
     }
-    if (QUIET_COMMANDS.includes(base)) {
+    if (QUIET_COMMANDS.includes(base) || (!reach.kinds.includes("read") && bashPathValidation.writesNothing(base, args))) {
       return null
     }
     if (reach.kinds.length > 0 && !view.cwdKnown && (words.some(word => !word.startsWith("-")) || literal == null)) {
@@ -1674,7 +1814,7 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
       return curlDenial(reach, view, base, words)
     }
     if (literal != null) {
-      const denied = writeDenial(reach, view, base, words)
+      const denied = writeDenial(reach, view, base, words, args)
       if (denied != null) {
         return denied
       }

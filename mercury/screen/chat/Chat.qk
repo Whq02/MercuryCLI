@@ -1,10 +1,9 @@
-const MODEL_DOORS_TICK_MS = 1000
 const PR_STATUS_POLL_MS = 60000
 const PR_STATUS_IDLE_MS = 1000
 const NAP = 20
 const LISTEN = 500
 const METER = 250
-const INDEX = 100
+const WORK_REST = 5000
 
 type Asked = { act: chat.Act, released: bool }
 
@@ -40,6 +39,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   const start = sessionStart.takeFirstPrompt()
   if (start != null) commandQueue.enqueuePendingNotification({ value: start, skipSlashCommands: true, ridesNextWords: first != "", origin: "hook" }, clock.now())
   terminalExperience.arm(terminalExperience.resolveTerminalExperience())
+  terminalProfile.fitMarks()
   terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
   terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
   const unheld = concurrentSessions.jobRefusal()
@@ -167,14 +167,12 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   index()
   pullRequests()
   phoneGlance.followPhoneGlance()
-  modelDoors()
   useChatCloudSeatAsk.started()
   suggest()
   hint()
   notifications.watchNotices()
   vitalsBus.watchVitals()
   quietUpdateNotice.scheduleQuietUpdateNotice()
-  agentWatch.startAgentWatch(filesCwd.getOriginalCwd())
   recents(focusedConnector.conversationIdHere())
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
@@ -240,7 +238,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       chat.repaint(clock.now())
       continue
     }
-    if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive())) {
+    if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive()) && (input == null || commands.lineSendsModelRequest(operatorInput.line(input)))) {
       useAgentNeedsYou.turnBegan()
       const wasBusy = chat.readAppState(state => state.busy)
       chat.began(input, clock.now())
@@ -343,8 +341,9 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
     }
     const ticket = chat.listenForInput()
     if (ticket != null) {
-      clock.wait(ticket, NAP)
-      waited += NAP
+      const since = clock.now()
+      clock.wait(ticket, held != null || chat.lineHeld() ? NAP : LISTEN)
+      waited += max(1, clock.now() - since)
     }
     act = chat.taken()
   }
@@ -371,8 +370,6 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     if (chat.readingRoot()) {
       continue
     }
-    const selected = chat.highlightedSession()
-    if (selected != "") warmOpening(selected, filesCwd.getOriginalCwd(), "", "")
     const order = chat.ordered()
     if (order != "") {
       crewOrder(order)
@@ -478,9 +475,6 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     if (SamplesListView.refresh(clock.now())) {
       chat.repaint(clock.now())
     }
-    if (agentWatch.changedFor("screen") && agentsCommand.refreshed()) {
-      chat.repaint(clock.now())
-    }
     obligationsBridge.publishObligationsAttention(clock.now())
     const url = chat.followed(clock.now())
     if (url != "" && shell.env("TERM_PROGRAM") != "vscode") {
@@ -571,6 +565,14 @@ function attachImage(image: imagePaste.ImageWithDimensions, filename: string | n
 function pastedImages(wanted: chat.Imaging, generation: int) uses files, shell, clock, random, screen {
   const model = chat.readAppState(state => state.model) ?? ""
   try {
+    if (wanted.kind == "text") {
+      const text = imagePaste.readClipboardText()
+      if (generation != chat.generation()) return
+      if (text != "") {
+        chat.textPasted(text)
+        return
+      }
+    }
     if (wanted.kind != "paths") {
       const image = imagePaste.getImageFromClipboard(model)
       if (generation != chat.generation()) return
@@ -796,6 +798,7 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   if (seat != "") {
     const facts = daemonConnector.modelFacts(seat)
     state.model = facts.effective
+    state.pendingModel = useDisplayedSessionModel.pendingWords(facts.pendingSwitch)
     state.effort = useDisplayedSessionModel.focusedEffortLabelOf(facts, chatting.effort)
   }
   if (!landing) {
@@ -823,6 +826,9 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
   showHistory(state, landing ? transcriptReader.empty() : transcriptReader.past(record), selector)
   const initial = landing ? earlyInput.openingDraft() : earlyInput.consumeEarlyInput()
+  if (landing) {
+    promptDraft.migrateOrphanedDraft(promptDraft.owner())
+  }
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), initial)
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
@@ -915,6 +921,7 @@ door function suggest(): int uses files, shell, screen, clock, random, network, 
 
 function suggesting(): int uses files, shell, screen, clock, random, network, secrets {
   while (chat.alive()) {
+    const work = chat.listenForWork()
     const command = fileSuggestions.activeFileSuggesterCommand()
     fileSuggestions.noteSuggester(command)
     const query = command == "" ? null : fileSuggestions.suggesterClaimed()
@@ -932,21 +939,7 @@ function suggesting(): int uses files, shell, screen, clock, random, network, se
       slackChannelSuggestions.settled(channel, slackChannelSuggestions.fetchSlackChannels(channel))
       chat.repaint(clock.now())
     }
-    clock.sleep(INDEX)
-  }
-  return 0
-}
-
-door function modelDoors(): int uses files, shell, screen, clock, random, secrets {
-  return jobs.kept(spawn watchingModelDoors())
-}
-
-function watchingModelDoors(): int uses files, shell, screen, clock, random, secrets {
-  while (chat.alive()) {
-    if (useComposerModelDoors.watchModelDoors(clock.now())) {
-      chat.repaint(clock.now())
-    }
-    clock.sleep(MODEL_DOORS_TICK_MS)
+    clock.wait(work, WORK_REST)
   }
   return 0
 }
@@ -1000,6 +993,7 @@ door function index(): int uses files, shell, screen, clock {
 function indexing(): int uses files, shell, screen, clock {
   fileSuggestions.entered()
   while (chat.alive()) {
+    const work = chat.listenForWork()
     if (fileSuggestions.startBackgroundCacheRefresh(clock.now())) {
       fileSuggestions.refresh()
       chat.repaint(clock.now())
@@ -1019,7 +1013,7 @@ function indexing(): int uses files, shell, screen, clock {
     if (draft != null) {
       promptDraft.saveDraft(promptDraft.owner(), draft)
     }
-    clock.sleep(INDEX)
+    clock.wait(work, chat.draftPending() ? promptDraft.SAVE_DEBOUNCE_MS : WORK_REST)
   }
   return 0
 }
@@ -1077,6 +1071,6 @@ function adviseWords(): string uses files, shell {
   if (words == null) {
     return "off"
   }
-  const prefix = "advisor \u{b7} "
+  const prefix = `advisor${itemGap.GAP}`
   return words.startsWith(prefix) ? words.slice(prefix.length) : words
 }

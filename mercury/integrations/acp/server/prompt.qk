@@ -56,7 +56,7 @@ function acpPromptToComposerDocument(content: json.Value[]): AcpPromptMaterial u
       const data = wirecore.at(item, "data")
       const mime = wirecore.at(item, "mimeType")
       if (data != null && data.kind == "string" && mime != null && mime.kind == "string") {
-        doc = composerDocument.addShelfItem(doc, { kind: "image", ref: `acp-image:${mime.string}`, label: `Image · ${mime.string} · ${kilobytes(data.string.length)} KB`, bytes: data.string.length })
+        doc = composerDocument.addShelfItem(doc, { kind: "image", ref: `acp-image:${mime.string}`, label: `Image${itemGap.GAP}${mime.string}${itemGap.GAP}${kilobytes(data.string.length)} KB`, bytes: data.string.length })
         images.set(lastId(doc), { mimeType: mime.string, data: data.string })
         layout.push({ kind: "item", text: "", id: lastId(doc) })
       }

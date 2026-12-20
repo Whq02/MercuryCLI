@@ -154,13 +154,13 @@ function back() {
 function pickTitle(row: setupList.SetupRow | null, pick: ggufRoad.GgufPick): string {
   match (pick) {
     { kind: "server", wireId, label } => {
-      return `${row?.name ?? wireId} \u{b7} on ${label}`
+      return `${row?.name ?? wireId}${itemGap.GAP}on ${label}`
     },
     { kind: "hub" } => {
-      return `${row?.name ?? ""} \u{b7} from Hugging Face`
+      return `${row?.name ?? ""}${itemGap.GAP}from Hugging Face`
     },
     _ => {
-      return `${row?.name ?? ""} \u{b7} from the Bank`
+      return `${row?.name ?? ""}${itemGap.GAP}from the Bank`
     }
   }
 }
@@ -295,13 +295,12 @@ function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, out
   }
 }
 
-function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
-  const applied = pickerApply.applyLocally(chatting, model, model, { flip: false }, transcriptReader.history(chatting.kept.record), clock.now())
+function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  const applied = pickerApply.applyWhereItRuns(chatting, model, clock.now())
   if (applied.refused) {
-    LocalSetupDialog.switchedTo({ settled: "refused", settledBy: "in-process", settledDetail: applied.words, saved: "" })
+    LocalSetupDialog.switchedTo({ settled: "refused", settledBy: applied.by, settledDetail: applied.words, saved: "" })
     return "done"
   }
-  mercuryModel.switched(chatting)
-  LocalSetupDialog.switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: "in-process", saved: "" })
+  LocalSetupDialog.switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: applied.by, saved: "" })
   return "done"
 }

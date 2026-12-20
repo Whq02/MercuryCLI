@@ -111,7 +111,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
   const tok = useMercuryTokens.tokens()
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
   const usage = sourceUsage(state)
-  const forecast = ctx.window > 0 && ctxForecast.ctxForecastEnabled()
+  const forecast = ctx.window > 0
   const now = lastClockTick(state.now, min(30s, usageFreshness.USAGE_POLL_TTL_MS))
   const model = helmVitalsModel.buildVitalsModel({
     width,
@@ -149,9 +149,8 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
       const action = helmFocus.zone("vitals", false, row)
       body.push(selected ? click.bare(color.ground(painted, tok.selectionBand), action) : click.zone(painted, action))
     }
-    const glyph = section.key == "usage" ? glyphs.SPARK[5] : section.glyph
     const open = `run ${section.open}`
-    for (const row of RailPanel.rows(glyph, section.label, section.count, width, body, open, state.pointer.hover == open)) {
+    for (const row of RailPanel.rows(section.glyph, section.label, section.count, width, body, open, state.pointer.hover == open)) {
       out.push(row)
     }
   }

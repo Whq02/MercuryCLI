@@ -67,16 +67,16 @@ function localWindowFitWords(fit: LocalWindowFit): string {
   const measured = localWindowMeasuredActive(fit)
   const moreCache = measured == null ? 0 : fit.totalBytes - measured.bytes
   const delta = moreCache > 0 ? ` + ${gib(moreCache)} more cache` : moreCache < 0 ? ` \u{2212} ${gib(0 - moreCache)} less cache` : ""
-  const parts = measured == null ? `${gib(fit.weightsBytes)} weights + ${gib(fit.cacheBytes)} cache \u{b7} estimate` : `${gib(measured.bytes)} measured at ${tokens(measured.window)}${delta}`
+  const parts = measured == null ? `${gib(fit.weightsBytes)} weights + ${gib(fit.cacheBytes)} cache${itemGap.GAP}estimate` : `${gib(measured.bytes)} measured at ${tokens(measured.window)}${delta}`
   const box = `${gib(fit.machineBytes)} box`
-  const tail = ` \u{b7} ${fit.cacheType} \u{b7} ${fit.slots} slot${fit.slots == 1 ? "" : "s"}`
+  const tail = `${itemGap.GAP}${fit.cacheType}${itemGap.GAP}${fit.slots} slot${fit.slots == 1 ? "" : "s"}`
   if (!fit.fits) {
-    return `${tokens(fit.window)} \u{b7} ${parts} \u{2014} ${gib(fit.totalBytes)} does not fit in ${gib(fit.usableBytes)} usable (${box})${tail}`
+    return `${tokens(fit.window)}${itemGap.GAP}${parts} \u{2014} ${gib(fit.totalBytes)} does not fit in ${gib(fit.usableBytes)} usable (${box})${tail}`
   }
   const next = fit.ladder.find(rung => rung.window > fit.window && !rung.fits)
-  const refused = !fit.atMax && next != null ? ` \u{b7} ${tokens(next.window)} does not fit (${gib(next.totalBytes)})` : ""
+  const refused = !fit.atMax && next != null ? `${itemGap.GAP}${tokens(next.window)} does not fit (${gib(next.totalBytes)})` : ""
   const sum = measured != null && delta != "" ? ` = ${gib(fit.totalBytes)}` : ""
-  return `${tokens(fit.window)} \u{b7} ${parts}${sum} of ${gib(fit.usableBytes)} usable (${box})${tail}${refused}`
+  return `${tokens(fit.window)}${itemGap.GAP}${parts}${sum} of ${gib(fit.usableBytes)} usable (${box})${tail}${refused}`
 }
 
 function fitLocalWindow(input: LocalWindowFitInput): LocalWindowFit {
@@ -95,7 +95,7 @@ function localWindowRefusal(fit: LocalWindowFit, window: int): string | null {
   if (load.fits) {
     return null
   }
-  return `${localServerMemory.gibWords(load.totalBytes)} does not fit ${localServerMemory.gibWords(fit.usableBytes)} usable \u{b7} ${fit.fits ? `${localServerMemory.tokensWords(fit.window)} fits` : "no rung fits"}`
+  return `${localServerMemory.gibWords(load.totalBytes)} does not fit ${localServerMemory.gibWords(fit.usableBytes)} usable${itemGap.GAP}${fit.fits ? `${localServerMemory.tokensWords(fit.window)} fits` : "no rung fits"}`
 }
 
 function localWindowRoomFloor(usableBytes: int): int {
@@ -116,7 +116,7 @@ function localWindowRoomWarning(fit: LocalWindowFit, window: int): string | null
   }
   const smaller = fit.ladder.filter(rung => rung.window < window && rung.fits && fit.usableBytes - rung.totalBytes >= floor).at(-1)
   const suggestion = smaller == null ? "no smaller rung leaves room" : `${localServerMemory.tokensWords(smaller.window)} leaves ${localServerMemory.gibWords(fit.usableBytes - smaller.totalBytes)}`
-  return `${localServerMemory.tokensWords(window)} leaves ${localServerMemory.gibWords(fit.usableBytes - load.totalBytes)} of ${localServerMemory.gibWords(fit.usableBytes)} usable (${localServerMemory.gibWords(fit.machineBytes)} box) \u{b7} ${suggestion}`
+  return `${localServerMemory.tokensWords(window)} leaves ${localServerMemory.gibWords(fit.usableBytes - load.totalBytes)} of ${localServerMemory.gibWords(fit.usableBytes)} usable (${localServerMemory.gibWords(fit.machineBytes)} box)${itemGap.GAP}${suggestion}`
 }
 
 function envNumber(value: string | null): int | null {

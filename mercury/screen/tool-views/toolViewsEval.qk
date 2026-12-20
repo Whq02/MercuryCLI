@@ -17,13 +17,13 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string {
   if (truthy(input, "reset")) {
     parts.push("(reset)")
   }
-  const heading = parts.join(" · ")
+  const heading = parts.join(itemGap.GAP)
   return wrap.plain(verbose && code != "" ? `${heading}\n${code}` : heading)
 }
 
 function running(seconds: int, limit: int): string {
   const elapsed = textFormat.formatDuration(seconds * 1000, false)
-  return limit == 0 ? `running… (${elapsed})` : `running… (${elapsed} · timeout ${textFormat.formatTimeLimitWith(limit, false, "short")})`
+  return limit == 0 ? `running… (${elapsed})` : `running… (${elapsed}${itemGap.GAP}timeout ${textFormat.formatTimeLimitWith(limit, false, "short")})`
 }
 
 function progress(id: string, now: int, width: int): string[] {
@@ -44,7 +44,7 @@ function progress(id: string, now: int, width: int): string[] {
       lines.push(`+${live.count - live.recent.length} earlier bridge call(s) ` + CtrlOToExpand.CtrlOToExpand(false))
     }
     for (const call of live.recent) {
-      lines.push(`${call.name} ${call.target}${call.failed ? " · error" : ""}`)
+      lines.push(`${call.name} ${call.target}${call.failed ? `${itemGap.GAP}error` : ""}`)
     }
     if (live.tail.trim() != "") {
       lines.push(...wrap.plain(live.tail).trimEnd().split("\n").slice(-5))
@@ -95,7 +95,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, 
   const lines = wrap.plain(body.join("\n")).split("\n").filter(line => line != "")
   const shown = verbose ? lines : lines.slice(0, PREVIEW_LINES)
   const tone = status == "ok" ? tok.success : status == "cancelled" ? tok.warning : tok.failure
-  let rows = [color.paint(status == "ok" ? "ran" : status, tone) + (chips.length > 0 ? ThemedText.dimColor(` \u{b7} ${chips.join(" \u{b7} ")}`) : "")]
+  let rows = [color.paint(status == "ok" ? "ran" : status, tone) + (chips.length > 0 ? ThemedText.dimColor(`${itemGap.GAP}${chips.join(itemGap.GAP)}`) : "")]
   for (const line of shown) {
     rows.push(ThemedText.dimColor(glyphs.truncateToWidth(line, max(1, width - 4))))
   }
@@ -110,7 +110,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, 
       const target = wirecore.text(call, "target")
       const ms = wirecore.number(call, "ms")
       const outcome = wirecore.text(call, "outcome")
-      rows.push(ThemedText.dimColor(glyphs.truncateToWidth(`${wirecore.text(call, "tool")} ${target.startsWith("/") ? FilePathLink.getDisplayPath(target) : target} \u{b7} ${outcome == "ok" ? (ms < 1000 ? `${ms}ms` : textFormat.formatDuration(ms, false)) : outcome}`, max(1, width - 4))))
+      rows.push(ThemedText.dimColor(glyphs.truncateToWidth(`${wirecore.text(call, "tool")} ${target.startsWith("/") ? FilePathLink.getDisplayPath(target) : target}${itemGap.GAP}${outcome == "ok" ? (ms < 1000 ? `${ms}ms` : textFormat.formatDuration(ms, false)) : outcome}`, max(1, width - 4))))
     }
   }
   return MessageResponse.MessageResponse(rows.join("\n"), width, 0)

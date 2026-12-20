@@ -68,12 +68,12 @@ function whole(v: json.Value | null): int | null {
 
 function versionNoteFor(proto: int | null): string uses files, shell {
   if (proto == null) {
-    return " \u{b7} pre-handshake build \u{2014} /daemon restart when ready"
+    return `${itemGap.GAP}pre-handshake build \u{2014} /daemon restart when ready`
   }
   if (proto == protocol.MERCURY_DAEMON_PROTO) {
     return ""
   }
-  return ` \u{b7} protocol v${proto} (this Mercury speaks v${protocol.MERCURY_DAEMON_PROTO}) \u{2014} /daemon restart when ready`
+  return `${itemGap.GAP}protocol v${proto} (this Mercury speaks v${protocol.MERCURY_DAEMON_PROTO}) \u{2014} /daemon restart when ready`
 }
 
 function ping(key: string): PingVerdict uses files, shell, network, clock {
@@ -104,17 +104,17 @@ function daemonSnapshot(): DaemonSnapshot uses files, shell, network, clock {
       const ver = version != null && version.kind == "string" ? version.string : "?"
       const startedAt = whole(rec.startedAt ?? null)
       const now = clock.now()
-      const base = startedAt != null && startedAt > 0 ? `running \u{b7} pid ${pid} \u{b7} v${ver} (up ${Math.max(0, Math.round(float(`${now - startedAt}`) / 1000.0))}s)` : `running \u{b7} pid ${pid} \u{b7} v${ver}`
+      const base = startedAt != null && startedAt > 0 ? `running${itemGap.GAP}pid ${pid}${itemGap.GAP}v${ver} (up ${Math.max(0, Math.round(float(`${now - startedAt}`) / 1000.0))}s)` : `running${itemGap.GAP}pid ${pid}${itemGap.GAP}v${ver}`
       const key = `${pid}:${startedAt != null ? `${startedAt}` : ""}`
       const verdict = verdictFor(key, now)
       if (verdict != null && !verdict.ok) {
         return { state: "unavailable", reason: `pid ${pid} alive but control socket unresponsive \u{2014} wedged? (restart: \`${command} daemon\`)`, source: "daemon" }
       }
-      const reason = `${verdict != null ? `${base} \u{b7} rpc \u{2713}` : `${base} \u{b7} verifying rpc\u{2026}`}${versionNoteFor(whole(rec.proto ?? null))}`
+      const reason = `${verdict != null ? `${base}${itemGap.GAP}rpc \u{2713}` : `${base}${itemGap.GAP}verifying rpc\u{2026}`}${versionNoteFor(whole(rec.proto ?? null))}`
       return { state: "live", reason, source: "daemon" }
     }
     takeVerdict("")
-    return { state: "unavailable", reason: `stale record \u{b7} pid ${pid} not running (run \`${command} daemon\` to restart)`, source: "daemon" }
+    return { state: "unavailable", reason: `stale record${itemGap.GAP}pid ${pid} not running (run \`${command} daemon\` to restart)`, source: "daemon" }
   }
   takeVerdict("")
   return { state: "off", reason: namesCron.isSaturnSchedulingEnabled() ? `opt-in: run \`${command} daemon\` (cron substrate ready)` : `opt-in: run \`${command} daemon\``, source: "daemon" }

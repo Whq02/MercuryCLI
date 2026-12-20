@@ -67,7 +67,7 @@ function reconfigureLongLived(short: string, model: string | null, effort: strin
     }
   }
   roster.putSpec(short, next, ll.running)
-  const note = notes.length > 0 ? notes.join(" · ") : null
+  const note = notes.length > 0 ? notes.join(itemGap.GAP) : null
   if (note != null && next.model == prevModel && next.effort == prevEffort) {
     debugLog.logForDebugging(`[daemon] reconfigure(${short}) refused: ${note}`, "debug")
     return { ok: true, respawned: false, pending: false, note }

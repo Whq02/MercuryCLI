@@ -36,5 +36,5 @@ function compatRoadKeyLogin(road: Road, typed: string): Stored uses files, shell
   }
   const ambient = signin.shadowOf(route.lane(road.lane)?.envKeys ?? [])
   const shadow = ambient != "" ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
-  return { ok: true, stored: true, receipt: `${road.keyOf} API key stored (auth-scoped, mode 600) \u{b7} ${checked.note}. ${road.receiptTail}${shadow}` }
+  return { ok: true, stored: true, receipt: `${road.keyOf} API key stored (auth-scoped, mode 600)${itemGap.GAP}${checked.note}. ${road.receiptTail}${shadow}` }
 }

@@ -4,7 +4,7 @@ type CommandScope = "session" | "agent"
 
 type CommandSeat = "session" | "screen"
 
-type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string, needsConcourse?: bool, source?: string, argNames?: string[], displayName?: string, extensionName?: string, menuDescription?: string, promptWithArgs?: bool, runsHeadless?: bool, uiRouteAlias?: string }
+type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string, needsConcourse?: bool, source?: string, argNames?: string[], displayName?: string, extensionName?: string, menuDescription?: string, promptWithArgs?: bool, sendsPrompt?: bool, runsHeadless?: bool, headlessVerbs?: string[], uiRouteAlias?: string }
 
 function builtinCommands(): Command[] {
   return commandList.COMMANDS
@@ -17,17 +17,28 @@ function isCommandEnabled(command: Command): bool uses files, shell {
   switch (command.name) {
     case "compact": return flagRegistry.flagEnabled("MERCURY_COMPACT")
     case "health": return flagRegistry.flagEnabled("MERCURY_HEALTH_COMMAND")
-    case "crew": return crewIdentity.crewDirectoryEnabled()
     case "logout": return flagRegistry.flagEnabled("MERCURY_LOGOUT_COMMAND")
     case "feedback": return flagRegistry.flagEnabled("MERCURY_FEEDBACK_COMMAND") && flagRegistry.flagEnabled("MERCURY_BUG_COMMAND") && !privacyLevel.isEssentialTrafficOnly()
-    case "samples": return sampleContracts.samplesEnabled()
-    case "browser": return flagRegistry.flagEnabled("MERCURY_BROWSER")
     case "daemon": return flagRegistry.flagEnabled("MERCURY_DAEMON_UI")
     case "workbench": return workbenchContracts.workbenchEnabled()
     case "computerpilot": return companionData.computerCompanionId() != null && companionScreen.companionScreen().state == "ok"
     case "logins": return flagRegistry.flagEnabled("MERCURY_LOGIN_COMMAND")
   }
   return true
+}
+
+function offWords(command: Command): string | null uses files, shell {
+  if (command.name != "computerpilot") {
+    return null
+  }
+  if (companionData.computerCompanionId() == null) {
+    return "Computer Pilot is offered on macOS and Windows only."
+  }
+  const screen = companionScreen.companionScreen()
+  switch (screen.state) {
+    case "ok": return "Computer Pilot is offered on macOS and Windows only."
+    case "refused": return screen.why
+  }
 }
 
 function commandSeat(command: Command): CommandSeat {
@@ -39,6 +50,15 @@ function commandSeat(command: Command): CommandSeat {
 
 function runsPromptWithArgs(command: Command | null, args: string): bool {
   return command != null && command.type == "local-jsx" && (command.promptWithArgs ?? false) && args.trim() != ""
+}
+
+function lineSendsModelRequest(text: string): bool {
+  const parsed = slashCommandParsing.parseSlashCommand(text)
+  if (parsed == null) {
+    return true
+  }
+  const command = findCommand(parsed.commandName, builtinCommands())
+  return command == null || command.type == "prompt" || runsPromptWithArgs(command, parsed.args) || (command.sendsPrompt ?? false)
 }
 
 function getCommandName(command: Command): string {
@@ -134,11 +154,11 @@ function getCommands(cwd: string): Command[] uses files, shell {
 }
 
 function answersHeadless(command: Command, args: string): bool {
-  return command.type == "prompt" || (command.runsHeadless ?? false) || runsPromptWithArgs(command, args)
+  return command.type == "prompt" || (command.runsHeadless ?? false) || (command.headlessVerbs ?? []).includes(args.trim().split(" ")[0]) || runsPromptWithArgs(command, args)
 }
 
 function headlessCommands(cwd: string): Command[] uses files, shell {
-  return getCommands(cwd).filter(command => !command.isHidden && (command.type == "prompt" || (command.runsHeadless ?? false) || (command.promptWithArgs ?? false)))
+  return getCommands(cwd).filter(command => !command.isHidden && (command.type == "prompt" || (command.runsHeadless ?? false) || (command.headlessVerbs ?? []).length > 0 || (command.promptWithArgs ?? false)))
 }
 
 function requiresArgument(command: Command): bool {

@@ -16,7 +16,7 @@ type Located = { file: string, line: int }
 
 type Captured = { code: int | null, stdout: string, stderr: string, ended: string | null }
 
-type CargoTestDebugPlan = { state: "ok", framework: "cargo", adapterKey: "lldb" | "gdb", program: string, args: string[], cwd: string, stop: TestStop | null, note: string } | { state: "unavailable", reason: string, remedy: string, debuggerMissing?: string }
+type CargoTestDebugPlan = { state: "ok", framework: "cargo", adapterKey: "lldb", program: string, args: string[], cwd: string, stop: TestStop | null, note: string } | { state: "unavailable", reason: string, remedy: string, debuggerMissing?: string }
 
 type GoLaunchExtras = { mode: "test" }
 
@@ -104,9 +104,8 @@ function buildCargoTestDebugPlan(nodeId: string, from: string): CargoTestDebugPl
   if (cargo == null) {
     return { state: "unavailable", reason: "'cargo' not on PATH \u{2014} Rust tests build through cargo", remedy: "install the Rust toolchain (rustup)" }
   }
-  const adapterKey = dapAdapters.lldbDap() != "" ? "lldb" : dapAdapters.probeGdbDap().viable ? "gdb" : ""
-  if (adapterKey == "") {
-    return { state: "unavailable", reason: "no native debug adapter \u{2014} neither lldb-dap nor gdb 14+ is reachable", remedy: dapAdapters.lldbDapInstallHint(), debuggerMissing: "native debugger (lldb-dap or gdb 14+)" }
+  if (dapAdapters.codelldb() == "") {
+    return { state: "unavailable", reason: "no native debug adapter \u{2014} CodeLLDB is not reachable", remedy: prompts.DAP_CODELLDB_HINT, debuggerMissing: "native debugger (CodeLLDB)" }
   }
   const name = nodeId.trim()
   if (name.length == 0 || regex.test(WHITESPACE, name)) {
@@ -148,16 +147,15 @@ function buildCargoTestDebugPlan(nodeId: string, from: string): CargoTestDebugPl
   const hits = locateRustTest(root, name)
   const stop: TestStop | null = hits.length > 0 ? { file: realpathOrSelf(hits[0].file), line: hits[0].line } : null
   const realRoot = realpathOrSelf(root)
-  const adapter: "lldb" | "gdb" = adapterKey == "lldb" ? "lldb" : "gdb"
   return {
     state: "ok",
     framework: "cargo",
-    adapterKey: adapter,
+    adapterKey: "lldb",
     program: selected.executable,
     args: ["--exact", name, "--nocapture", "--test-threads=1"],
     cwd: root,
     stop,
-    note: stop == null ? `the fn of '${name}' was not found under ${root} \u{2014} the session stops at the test binary's entry; set a breakpoint with the Debug tool, then continue` : `${adapter == "lldb" ? "lldb-dap" : "gdb"} runs the ${selected.target} test binary for '${name}' alone and stops on its first line (${paths.relative(filesPath.style(), realRoot, stop.file) ?? stop.file}:${stop.line})${hits.length > 1 ? ` \u{2014} ${hits.length} declarations carry that name; the first is used` : ""}`
+    note: stop == null ? `the fn of '${name}' was not found under ${root} \u{2014} the session stops at the test binary's entry; set a breakpoint with the Debug tool, then continue` : `CodeLLDB runs the ${selected.target} test binary for '${name}' alone and stops on its first line (${paths.relative(filesPath.style(), realRoot, stop.file) ?? stop.file}:${stop.line})${hits.length > 1 ? ` \u{2014} ${hits.length} declarations carry that name; the first is used` : ""}`
   }
 }
 

@@ -194,8 +194,8 @@ function helpLine(s: State, ctx: Ctx): string {
     ? (multi ? "Type something first, then Enter to add it" : "Type something first, then Enter to answer with it")
     : s.submitFocused ? "Enter to continue" : s.other && !s.footer ? (multi ? "Enter to add your text" : "Enter to answer with your text") : "Enter to select"
   const nav = ctx.questions.length == 1 ? "\u{2191}/\u{2193} to navigate" : "Tab/Arrow keys to navigate"
-  const editorHint = s.other && !s.footer && ctx.editor != "" ? ` \u{b7} ctrl+g to edit in ${ctx.editor}` : ""
-  return `${enter} \u{b7} ${nav}${editorHint} \u{b7} Esc to cancel`
+  const editorHint = s.other && !s.footer && ctx.editor != "" ? `${itemGap.GAP}ctrl+g to edit in ${ctx.editor}` : ""
+  return `${enter}${itemGap.GAP}${nav}${editorHint}${itemGap.GAP}Esc to cancel`
 }
 
 function title(text: string, width: int): string[] {
@@ -237,7 +237,7 @@ function imageRows(s: State, ctx: Ctx): string[] {
       }
       actions.push(shortcutFormat.getShortcutDisplay("attachments:remove", "Attachments", "backspace", system) + " remove")
       actions.push(shortcutFormat.getShortcutDisplay("attachments:exit", "Attachments", "esc", system) + " cancel")
-      hint = actions.join(" · ")
+      hint = actions.join(itemGap.GAP)
     }
     rows.push(indent + ThemedText.dimColor(hint))
   }

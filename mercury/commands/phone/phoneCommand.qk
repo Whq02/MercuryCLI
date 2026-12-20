@@ -1,8 +1,8 @@
 const ANSWER_WITHIN_MS = 20000
 const CLOSED = "The phone\u{2019}s door is closed."
 const STAYS_UP = "While the door is open and a phone is paired, Mercury\u{2019}s daemon stays up after the last window closes."
-const THE_WORDS = "/phone on lets your phone reach Mercury and opens the set-up page \u{b7} /phone off turns it off \u{b7} /phone pair shows a new pairing code \u{b7} /phone unpair removes a phone"
-const NO_SUCH_WORD = "/phone alone says where things stand. /phone on lets your phone reach Mercury and opens the set-up page \u{b7} /phone off turns it off \u{b7} /phone pair shows a new pairing code \u{b7} /phone unpair removes a phone."
+const THE_WORDS = `/phone on lets your phone reach Mercury and opens the set-up page${itemGap.GAP}/phone off turns it off${itemGap.GAP}/phone pair shows a new pairing code${itemGap.GAP}/phone unpair removes a phone`
+const NO_SUCH_WORD = `/phone alone says where things stand. /phone on lets your phone reach Mercury and opens the set-up page${itemGap.GAP}/phone off turns it off${itemGap.GAP}/phone pair shows a new pairing code${itemGap.GAP}/phone unpair removes a phone.`
 const NO_DAEMON = "The phone\u{2019}s door needs Mercury\u{2019}s daemon, and it did not start: /health says why."
 const LEFT_OFF = "Nothing was turned on: the phone\u{2019}s door stays off."
 const AGAIN = "then type /phone on again."
@@ -512,7 +512,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   for (const line of wrap.lines("The address\u{2019}s name, this computer\u{2019}s name in Tailscale ending in .ts.net, will be listed in public certificate records, as the name of every https address is.", geometry.inner)) {
     rows.push(color.paint(line, t.textMuted))
   }
-  rows.push(isTurning() ? color.paint("Turning it on\u{2026}", t.textMuted) : `${color.paint("[y]", t.success)} ${color.paint("turn on", t.textSecondary)}${color.paint(" \u{b7} \u{21b5} turn on", t.textMuted)}   ${color.paint("[n]", t.failure)} ${color.paint("leave it off", t.textSecondary)}${color.paint(" \u{b7} esc leave it off", t.textMuted)}`)
+  rows.push(isTurning() ? color.paint("Turning it on\u{2026}", t.textMuted) : `${color.paint("[y]", t.success)} ${color.paint("turn on", t.textSecondary)}${color.paint(`${itemGap.GAP}\u{21b5} turn on`, t.textMuted)}   ${color.paint("[n]", t.failure)} ${color.paint("leave it off", t.textSecondary)}${color.paint(`${itemGap.GAP}esc leave it off`, t.textMuted)}`)
   return { rows: ["", ...compositor.box(rows, geometry.width, rows.length + 2, color.ink(t.warning), 1)] }
 }
 

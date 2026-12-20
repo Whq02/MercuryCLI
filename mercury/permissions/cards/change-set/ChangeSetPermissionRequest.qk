@@ -97,21 +97,21 @@ function body(facts: ChangeSetFacts, columns: int, termRows: int, expanded: bool
   if (facts.state == "plan") {
     const count = facts.files.length
     rows = rows.concat(wrap.lines(`Apply this change set to ${style.paint(`${count}`, { ...style.plain(), bold: true })} ${plural(count, "file")} (${facts.totalHunks} ${plural(facts.totalHunks, "hunk")})? One decision covers every file \u{2014} any denial writes nothing.`, room))
-    rows = rows.concat(wrap.lines(ThemedText.dimColor(`plan ${facts.planId} \u{b7} digest ${facts.digest.slice(0, 12)}`), room))
+    rows = rows.concat(wrap.lines(ThemedText.dimColor(`plan ${facts.planId}${itemGap.GAP}digest ${facts.digest.slice(0, 12)}`), room))
     const bounded = bound(facts, consentBodyBudget.consentBodyBudget(termRows), innerWidth, expanded)
     for (const shown of bounded[0]) {
       rows.push("")
       rows = rows.concat(wrap.lines(style.paint(shown.file.path, { ...style.plain(), bold: true }), room))
       rows = rows.concat(StructuredDiffList.StructuredDiffList(theme, shown.hunks, false, innerWidth, shown.file.path))
       if (shown.cutLines > 0) {
-        rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${shown.cutLines} more ${plural(shown.cutLines, "line")} in this file \u{b7} ctrl+f expands (the apply covers them exactly)`), room))
+        rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${shown.cutLines} more ${plural(shown.cutLines, "line")} in this file${itemGap.GAP}ctrl+f expands (the apply covers them exactly)`), room))
       }
       if (shown.file.omittedHunks > 0) {
         rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${shown.file.omittedHunks} ${plural(shown.file.omittedHunks, "hunk")} not shown (bounded preview \u{2014} the apply covers them exactly)`), room))
       }
     }
     if (bounded[1] > 0) {
-      rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${bounded[1]} more ${plural(bounded[1], "file")} not shown \u{b7} ctrl+f expands the whole set (one decision still covers every file)`), room))
+      rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${bounded[1]} more ${plural(bounded[1], "file")} not shown${itemGap.GAP}ctrl+f expands the whole set (one decision still covers every file)`), room))
     }
     if (expanded) {
       rows.push(ThemedText.dimColor("ctrl+f collapses the preview"))

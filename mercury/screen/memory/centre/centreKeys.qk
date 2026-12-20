@@ -118,7 +118,7 @@ function openKeys(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreVi
       c.correcting = { seq: null, ts, buffer: "" }
     } else if (typed == "x") {
       c.armed = ts
-      c.note = { text: "retire this pending fact? x again strikes it before it consolidates \u{b7} any other key keeps it", kind: "warn" }
+      c.note = { text: `retire this pending fact? x again strikes it before it consolidates${itemGap.GAP}any other key keeps it`, kind: "warn" }
     } else if (typed == "p" && !detail.pendingPinned) {
       return asked(c, { ...MemoryCentreView.want("pin-pending"), ts })
     }
@@ -139,7 +139,7 @@ function openKeys(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreVi
     c.correcting = { seq, ts: null, buffer: "" }
   } else if (typed == "x" && detail.live) {
     c.armed = String(seq)
-    c.note = { text: `retire seq ${seq}? x again retires it (kept in history) \u{b7} any other key keeps it`, kind: "warn" }
+    c.note = { text: `retire seq ${seq}? x again retires it (kept in history)${itemGap.GAP}any other key keeps it`, kind: "warn" }
   } else if (typed == "p" && !detail.pinned && detail.live) {
     return asked(c, { ...MemoryCentreView.want("pin"), seq })
   } else if (typed == "u" && detail.pinned) {

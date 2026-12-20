@@ -14,12 +14,12 @@ function storeZenApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
       }
       note = `UNVERIFIED \u{2014} the usage read answered HTTP ${probe.status}; the first turn proves the key`
     case "no-plan":
-      note = "key accepted \u{b7} no OpenCode Go plan \u{2014} turns draw the pay-as-you-go balance"
+      note = `key accepted${itemGap.GAP}no OpenCode Go plan \u{2014} turns draw the pay-as-you-go balance`
     case "confirmed":
       const zone = localtime.load()
-      note = `key accepted \u{b7} OpenCode Go plan \u{b7} ${probe.usage.windows.map(window => zenUsageState.zenGoWindowLine(window, zone)).join(" \u{b7} ")}`
+      note = `key accepted${itemGap.GAP}OpenCode Go plan${itemGap.GAP}${probe.usage.windows.map(window => zenUsageState.zenGoWindowLine(window, zone)).join(itemGap.GAP)}`
     case "invalid":
-      note = "key accepted \u{b7} the usage read returned an unrecognised response"
+      note = `key accepted${itemGap.GAP}the usage read returned an unrecognised response`
     case "unreachable":
       note = `UNVERIFIED \u{2014} the usage read could not confirm the key (${probe.message.split(key).join("[redacted]")}); the first turn proves it`
   }
@@ -28,5 +28,5 @@ function storeZenApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
   }
   const shadow = signin.shadowOf([zenAccounts.ZEN_ENV_KEY]) != "" ? ` NOTE: ${zenAccounts.ZEN_ENV_KEY} is set and wins over this stored key.` : ""
-  return { ok: true, stored: true, receipt: `OpenCode Zen API key stored (auth-scoped, mode 600) \u{b7} ${note}. ${ZEN_KEY_RECEIPT_TAIL}${shadow}` }
+  return { ok: true, stored: true, receipt: `OpenCode Zen API key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. ${ZEN_KEY_RECEIPT_TAIL}${shadow}` }
 }

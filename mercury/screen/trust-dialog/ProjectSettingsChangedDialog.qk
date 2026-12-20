@@ -26,9 +26,9 @@ function painted(mut out: string[], text: string, columns: int, ink: int) {
 
 function ProjectSettingsChangedDialog(folder: string, changes: projectConsent.ConsentChange[], cursor: int, rows: int, columns: int): string[] {
   const t = useMercuryTokens.tokens()
-  let out = [color.bold(wrap.clip(`Project settings changed \u{b7} ${hiddenCodePoints.escapeControlCharacters(folder, false)}`, max(1, columns), "\u{2026}"), t.textPrimary)]
+  let out = [color.bold(wrap.clip(`Project settings changed${itemGap.GAP}${hiddenCodePoints.escapeControlCharacters(folder, false)}`, max(1, columns), "\u{2026}"), t.textPrimary)]
   if (!fits(changes, rows)) {
-    painted(out, "Enlarge the terminal to see every change before approving \u{b7} esc keeps the approved settings", columns, t.warning)
+    painted(out, `Enlarge the terminal to see every change before approving${itemGap.GAP}esc keeps the approved settings`, columns, t.warning)
     return out
   }
   painted(out, "These are not the settings you approved. Nothing below applies until you say so; the approved ones keep applying.", columns, t.textSecondary)
@@ -38,7 +38,7 @@ function ProjectSettingsChangedDialog(folder: string, changes: projectConsent.Co
   for (let i = 0; i < CHOICES.length; i += 1) {
     out.push(i == cursor ? color.bold(`\u{203a} ${CHOICES[i]}`, t.textPrimary) : color.paint(`  ${CHOICES[i]}`, t.textSecondary))
   }
-  out.push(color.paint("\u{2191}\u{2193} choose \u{b7} \u{21b5} continue \u{b7} esc keeps the approved settings", t.textMuted))
+  out.push(color.paint(`\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc keeps the approved settings`, t.textMuted))
   return out
 }
 

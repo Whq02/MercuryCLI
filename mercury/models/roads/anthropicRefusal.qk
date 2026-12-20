@@ -40,7 +40,7 @@ function clockWords(ms: int): string uses files, shell, clock {
 }
 
 function anthropicWindowWords(seen: AnthropicWindowObservation | null, carry: string | null): string uses files, shell, clock {
-  const tail = carry != null && carry != "" ? ` \u{b7} ${carry}` : ""
+  const tail = carry != null && carry != "" ? `${itemGap.GAP}${carry}` : ""
   if (seen == null) {
     return `the Anthropic usage window is reached \u{2014} the reset time is not known${tail}`
   }

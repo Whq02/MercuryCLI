@@ -57,10 +57,6 @@ function deepseekRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatR
   return { id: model.id, displayName: model.displayName ?? pin?.displayName ?? deepseekPins.deepseekDisplayName(model.id), observedAt: pin != null && !facts ? pin.observedAt : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
-function deepseekPinRows(): compatRoadCatalogue.Row[] {
-  return deepseekPins.DEEPSEEK_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
-}
-
 function deepseekPin(id: string): compatRoadCatalogue.Pin | null {
   const pin = deepseekPins.deepseekDisplayPin(id)
   return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }

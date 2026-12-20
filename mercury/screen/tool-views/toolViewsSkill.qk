@@ -11,5 +11,5 @@ function renderToolResultMessage(output: json.Value, width: int): string[] {
   if (model != "" && model != "default") {
     parts.push(`model: ${model}`)
   }
-  return MessageResponse.MessageResponse(parts.join(ThemedText.dimColor(" \u{b7} ")), width, 1)
+  return MessageResponse.MessageResponse(parts.join(ThemedText.dimColor(itemGap.GAP)), width, 1)
 }

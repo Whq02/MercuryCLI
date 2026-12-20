@@ -80,7 +80,7 @@ function balanceOf(ledger: Ledger): Balance {
 function statusOf(ledger: Ledger): string {
   const b = balanceOf(ledger)
   const basis = b.spent == 0 ? "" : b.estimated == 0 ? " (billed)" : ledger.billed == 0 ? " (estimated)" : ` (${dollars(ledger.billed)} billed, ${dollars(b.estimated)} estimated)`
-  return `${ciProviderName(ledger.vendor)} \u{b7} ${dollars(ledger.limit)} total \u{b7} ${dollars(b.spent)} spent${basis} \u{b7} ${dollars(b.reserved)} reserved \u{b7} ${dollars(b.left)} left`
+  return `${ciProviderName(ledger.vendor)}${itemGap.GAP}${dollars(ledger.limit)} total${itemGap.GAP}${dollars(b.spent)} spent${basis}${itemGap.GAP}${dollars(b.reserved)} reserved${itemGap.GAP}${dollars(b.left)} left`
 }
 
 door function open(vendor: CiProvider, usd: float): int fails Refused {

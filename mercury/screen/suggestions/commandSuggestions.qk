@@ -400,7 +400,7 @@ function channelTargetCandidates(kind: "seat" | "team", seats: boardStore.Seat[]
     }
     return crew.map(seat => {
       const duplicate = (names.get(seat.name.toLowerCase()) ?? 0) > 1
-      return { key: duplicate ? `${seat.name} (${seat.agent})` : seat.name, insert: duplicate ? seat.agent : regex.test(ANY_SPACE, seat.name) ? `"${seat.name}"` : seat.name, description: [seat.captain ? "captain" : "", seat.team].filter(part => part != "").join(" \u{b7} ") }
+      return { key: duplicate ? `${seat.name} (${seat.agent})` : seat.name, insert: duplicate ? seat.agent : regex.test(ANY_SPACE, seat.name) ? `"${seat.name}"` : seat.name, description: [seat.captain ? "captain" : "", seat.team].filter(part => part != "").join(itemGap.GAP) }
     })
   }
   let order: string[] = []

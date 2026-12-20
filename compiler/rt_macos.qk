@@ -467,73 +467,20 @@ function guardian(h: block, fd: handle, saved: int, leave: text) {
   syscall(90, fd, 2, 0, 0, 0, 0)
   shed(h, 3)
   syscall(147, 0, 0, 0, 0, 0, 0)
-  keeper(h, saved, leave)
+  const tty = stackBytes(1024)
+  if (syscall(92, 0, 50, tty, 0, 0, 0) < 0) {
+    syscall(1, 0, 0, 0, 0, 0, 0)
+  }
+  const quiet = syscall(5, literal("/dev/null") + layout.TEXT, 2, 0, 0, 0, 0)
+  syscall(90, quiet, 0, 0, 0, 0, 0)
+  syscall(90, quiet, 1, 0, 0, 0, 0)
+  close(quiet)
   if (read(2, cell, 1) == 0) {
-    write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
-    retry(54, 0, 0x80487414, saved)
+    const back = syscall(5, tty, 0x20002, 0, 0, 0, 0)
+    write(back, leave + layout.TEXT, load(leave + layout.LENGTH))
+    retry(54, back, 0x80487414, saved)
   }
   syscall(1, 0, 0, 0, 0, 0, 0)
-}
-
-function keeper(h: block, saved: block, leave: text) {
-  const size = load(leave + layout.LENGTH)
-  const text = rt_heap.alloc(h, size + 1)
-  rt_bytes.copy(text, leave + layout.TEXT, size)
-  store8(text + size, 0)
-  const modes = stackBytes(512)
-  let at = noted(modes, 0, literal("gfmt1:cflag="), load(saved + 16), 16)
-  at = noted(modes, at, literal(":iflag="), load(saved), 16)
-  at = noted(modes, at, literal(":lflag="), load(saved + 24), 16)
-  at = noted(modes, at, literal(":oflag="), load(saved + 8), 16)
-  at = noted(modes, at, literal(":discard="), load8(saved + 47), 16)
-  at = noted(modes, at, literal(":dsusp="), load8(saved + 43), 16)
-  at = noted(modes, at, literal(":eof="), load8(saved + 32), 16)
-  at = noted(modes, at, literal(":eol="), load8(saved + 33), 16)
-  at = noted(modes, at, literal(":eol2="), load8(saved + 34), 16)
-  at = noted(modes, at, literal(":erase="), load8(saved + 35), 16)
-  at = noted(modes, at, literal(":intr="), load8(saved + 40), 16)
-  at = noted(modes, at, literal(":kill="), load8(saved + 37), 16)
-  at = noted(modes, at, literal(":lnext="), load8(saved + 46), 16)
-  at = noted(modes, at, literal(":min="), load8(saved + 48), 10)
-  at = noted(modes, at, literal(":quit="), load8(saved + 41), 16)
-  at = noted(modes, at, literal(":reprint="), load8(saved + 38), 16)
-  at = noted(modes, at, literal(":start="), load8(saved + 44), 16)
-  at = noted(modes, at, literal(":status="), load8(saved + 50), 16)
-  at = noted(modes, at, literal(":stop="), load8(saved + 45), 16)
-  at = noted(modes, at, literal(":susp="), load8(saved + 42), 16)
-  at = noted(modes, at, literal(":time="), load8(saved + 49), 10)
-  at = noted(modes, at, literal(":werase="), load8(saved + 36), 16)
-  at = noted(modes, at, literal(":ispeed="), load(saved + 56), 10)
-  at = noted(modes, at, literal(":ospeed="), load(saved + 64), 10)
-  store8(modes + at, 0)
-  const shell = literal("/bin/bash") + layout.TEXT
-  const argv = stackBytes(56)
-  store(argv, shell)
-  store(argv + 8, literal("-c") + layout.TEXT)
-  store(argv + 16, literal("IFS= read -r -n 1 -d '' x <&2 || { printf %s \"$1\"; /bin/stty \"$2\"; }") + layout.TEXT)
-  store(argv + 24, literal("terminal-keeper") + layout.TEXT)
-  store(argv + 32, text)
-  store(argv + 40, modes)
-  store(argv + 48, 0)
-  syscall(59, shell, argv, argv + 48, 0, 0, 0)
-}
-
-function noted(out: block, at: int, name: text, value: int, base: number): int {
-  const size = load(name + layout.LENGTH)
-  rt_bytes.copy(out + at, name + layout.TEXT, size)
-  let digits = 1
-  let rest = value
-  while (rest >= base) {
-    rest = rest / base
-    digits += 1
-  }
-  rest = value
-  for (let i = digits - 1; i >= 0; i -= 1) {
-    const digit = rest % base
-    store8(out + at + size + i, digit < 10 ? 48 + digit : 87 + digit)
-    rest = rest / base
-  }
-  return at + size + digits
 }
 
 function unguard(h: block, held: int): int {
@@ -568,6 +515,44 @@ function readyGroup(h: block, cells: block, count: number, total: number, wait: 
     store(at, load(at) >> 48)
   }
   return true
+}
+
+function resizeSource(h: block): int {
+  const queue = lift(syscall(362, 0, 0, 0, 0, 0, 0))
+  if (queue < 0) {
+    return -1
+  }
+  const change = stackBytes(32)
+  store(change, 28)
+  store(change + 8, 0x1fffa)
+  store(change + 16, 0)
+  store(change + 24, 0)
+  if (syscall(363, queue, change, 1, 0, 0, 0) < 0) {
+    close(queue)
+    return -1
+  }
+  return queue
+}
+
+function waitInput(h: block, source: int, ms: number): int {
+  const cells = stackBytes(16)
+  store(cells, 1 << 32)
+  store(cells + 8, source | 1 << 32)
+  if (retry(230, cells, 2, ms) <= 0) {
+    return 0
+  }
+  return load(cells) >> 48 != 0 ? 1 : 2
+}
+
+function resizeDrain(h: block, source: int): int {
+  const events = stackBytes(80)
+  store(events + 64, 0)
+  store(events + 72, 0)
+  return syscall(363, source, 0, 0, events, 2, events + 64)
+}
+
+function resizeEnd(h: block, source: int): int {
+  return close(source)
 }
 
 function arrived(h: block, cell: slot, fd: handle, ms: number): int {
@@ -1072,7 +1057,7 @@ function spawnChild(h: block, path: int, argv: block, vars: int, folder: block, 
   }
   if (status == 0 && folder != 0) { status = rt_native.direct(h, directory, actions, folder, 0) & 0xffffffff }
   const suspended = 0x0080
-  const group = tty ? 0x0400 : inherit ? 0 : (confined & 2) == 0 ? 0x0002 : 0x0400
+  const group = inherit && !tty ? 0 : 0x0400
   let flags = suspended | group
   if (status == 0 && load(h + layout.ASKED) != 0) {
     const signals = stackBytes(8)
@@ -1498,13 +1483,34 @@ function matrixJoin(h: block, group: block, thread: int): int {
 }
 
 function borrow(h: block, size: number): int {
+  const bytes = size + 64
+  if (bytes < 64) {
+    return 0
+  }
+  if (bytes >= 1048576) {
+    const base = reserve(bytes)
+    if (base == 0) {
+      return 0
+    }
+    store(base, bytes)
+    return base + 64
+  }
   const make = symbol(h, -2, literal("calloc") + layout.TEXT)
-  return make == 0 ? 0 : rt_native.direct(h, make, 1, size, 0)
+  const base = make == 0 ? 0 : rt_native.direct(h, make, 1, bytes, 0)
+  if (base == 0) {
+    return 0
+  }
+  return base + 64
 }
 
 function repay(h: block, address: int): int {
+  const base = address - 64
+  const bytes = load(base)
+  if (bytes >= 1048576) {
+    return unreserve(base, bytes)
+  }
   const drop = symbol(h, -2, literal("free") + layout.TEXT)
-  return drop == 0 ? 0 : rt_native.direct(h, drop, address, 0, 0)
+  return drop == 0 ? 0 : rt_native.direct(h, drop, base, 0, 0)
 }
 
 function secret(h: block, op: int, dir: text, name: text, value: int): int {
@@ -1568,7 +1574,7 @@ function warden(h: block, fd: handle) {
     syscall(46, signals & 0xff, cell, 0, 0, 0, 0)
     signals = signals >> 8
   }
-  syscall(82, 0, 0, 0, 0, 0, 0)
+  syscall(147, 0, 0, 0, 0, 0, 0)
   store(cell + 24, 0x2f)
   syscall(12, cell + 24, 0, 0, 0, 0, 0)
   syscall(90, fd, 0, 0, 0, 0, 0)

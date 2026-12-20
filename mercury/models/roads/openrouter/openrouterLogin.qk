@@ -46,7 +46,7 @@ function finishOpenrouterConnect(keySource: string, label: string): string uses 
   const snapshot = openrouterCatalogue.refreshOpenrouterCatalogue(keySource, true, clock.now())
   const failed = snapshot?.lastError ?? ""
   const listed = snapshot == null ? 0 : snapshot.models.length
-  const note = failed != "" ? ` \u{b7} catalogue: unavailable (${failed})` : listed > 0 ? ` \u{b7} live catalogue: ${listed} model(s)` : ""
+  const note = failed != "" ? `${itemGap.GAP}catalogue: unavailable (${failed})` : listed > 0 ? `${itemGap.GAP}live catalogue: ${listed} model(s)` : ""
   return `OpenRouter connected: ${label}${note}. The catalogue rows join /model; /accounts manages the credential.`
 }
 

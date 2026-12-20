@@ -2,7 +2,7 @@ const CONFIG_POPUP_WIDTH = 110
 
 const CONFIG_POPUP_ROWS = 44
 
-const CONFIG_POPUP_HINT = "\u{2191}\u{2193} select \u{b7} pgup/pgdn page \u{b7} \u{2190}/\u{2192} change \u{b7} \u{21b5} save \u{b7} / search \u{b7} esc or click outside closes"
+const CONFIG_POPUP_HINT = `\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{2190}/\u{2192} change${itemGap.GAP}\u{21b5} save${itemGap.GAP}/ search${itemGap.GAP}esc or click outside closes`
 
 const CONFIG_SEARCH_PLACEHOLDER = "Search settings\u{2026}"
 
@@ -15,7 +15,7 @@ function CONFIG_ROW_MARK(): string {
 }
 
 function configPopupLine(folder: string, count: int, setByYou: int): string {
-  return `${folder} \u{b7} ${count} setting${count == 1 ? "" : "s"} \u{b7} ${setByYou} set by you`
+  return `${folder}${itemGap.GAP}${count} setting${count == 1 ? "" : "s"}${itemGap.GAP}${setByYou} set`
 }
 
 function configPopupFolder(): string uses files, shell {

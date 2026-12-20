@@ -85,7 +85,7 @@ function canonicalWireModelId(model: string): WireIdVerdict {
   if (space == null || prefix == null) {
     const wireId = engineModel.normalizeModelStringForAPI(trimmed)
     if (wireId.includes("/")) {
-      return refusedId(`'${trimmed}' is not a dispatchable model id on this lane \u{2014} bare-family ids carry no '/'. Carrier catalogue rows persist provider-qualified (openrouter/<vendor>/<model> \u{b7} huggingface/<org>/<model> \u{b7} compat/<id> \u{b7} local/<name>); the /model picker lists the live catalogues.`)
+      return refusedId(`'${trimmed}' is not a dispatchable model id on this lane \u{2014} bare-family ids carry no '/'. Carrier catalogue rows persist provider-qualified (openrouter/<vendor>/<model>${itemGap.GAP}huggingface/<org>/<model>${itemGap.GAP}compat/<id>${itemGap.GAP}local/<name>); the /model picker lists the live catalogues.`)
     }
     return { ok: true, wireId, healed: wireId != trimmed, reason: "" }
   }

@@ -4,6 +4,7 @@ const NOT_AGREED = "The phone\u{2019}s door turns on only once its first questio
 const TAILSCALE_SAID_NOTHING = "Tailscale gave no answer Mercury could read: type /phone on again in a moment."
 const TURNING_ON = "Another Mercury window is turning the phone\u{2019}s door on right now: type /phone in a moment to see where it stands."
 const LOGINS_KEPT_EVERY_MS = 30000
+const LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS = 1000
 
 type Answer = { refused: string, elsewhere: bool, door: json.Value, result: json.Value }
 
@@ -12,6 +13,7 @@ let unopenedWhy = ""
 let ended = false
 let loginsKeptAt = 0
 let loginsWanted = false
+let siblingsLookedAt = 0
 let recordSeen = ""
 let opening = false
 let standingFor = 0
@@ -68,6 +70,14 @@ door function loginsKept(now: int) {
   loginsKeptAt = now
 }
 
+door function siblingsDue(now: int): bool {
+  if (now - siblingsLookedAt < LOOKS_AT_WHAT_IT_HOLDS_EVERY_MS) {
+    return false
+  }
+  siblingsLookedAt = now
+  return true
+}
+
 door function settingUp(active: bool) {
   opening = active
 }
@@ -100,6 +110,21 @@ function knownRecord(): record.DoorRecord | null uses files, shell {
   } catch (e: record.Unreadable) {
     return null
   }
+}
+
+function siblingLine(session: string, keeper: keeperDispatch.KeeperEpoch) uses files, shell, screen, clock {
+  if (hasEnded() || daemonRunState.isShuttingDown()) {
+    return
+  }
+  const now = knownRecord()
+  const host = now?.host ?? null
+  if (now == null || !now.on || host == null || host.pid != keeper.pid || now.id != keeper.id || now.releases != keeper.releases) {
+    return
+  }
+  if (planeRecords.supersededByLivePlaneOwnerSync() != null && !(profiles.sameDirectory(host.home, settings.home() ?? "") && roster.holdsSession(session))) {
+    return
+  }
+  hold.siblingTaken(session, { id: keeper.id, releases: keeper.releases })
 }
 
 function hostOf(rec: record.DoorRecord | null): record.DoorHost | null uses shell {
@@ -415,12 +440,7 @@ function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, por
   const looked = reach.request("on")
   if (looked.state != "on" || looked.address == "") {
     const lack = lackOf(looked, "")
-    if (stood || looked.retry == true) {
-      if (!now.on && looked.retry == true) {
-        record.writeDoorRecord(held, { on: "on" })
-        keeper.tellTheFamily()
-        wantLogins()
-      }
+    if (stood) {
       let m = openAt()
       m.set("unreachable", lack)
       return answered({ kind: "map", map: m }, null)
@@ -721,6 +741,9 @@ function beat(now: int) uses files, shell, screen, network, clock, random, secre
     settle(false)
   }
   standbyAnswered()
+  if (!door.isOpen() && hold.anySibling() && siblingsDue(now)) {
+    hold.look()
+  }
   if (loginsDue(now) && record.agreedOn(folder())) {
     loginsKept(now)
     logins.keepLoginsOfThisHome(controlSocket.daemonDir(), now)
@@ -741,7 +764,7 @@ function factsPublished(sessionId: string) uses files, shell {
 }
 
 function keepsTheDaemon(): bool {
-  return door.isOpen() && door.pairedCount() > 0
+  return (door.isOpen() && door.pairedCount() > 0) || hold.anySibling()
 }
 
 function end() uses files, shell, screen, network, clock, random, secrets {

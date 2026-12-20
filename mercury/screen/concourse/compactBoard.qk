@@ -16,15 +16,15 @@ const COMPACT_DOOR_REST_HINT = "type a message"
 
 const COMPACT_DOOR_NOTE_MS = 5000
 
-const COMPACT_LIST_FOOT = "\u{2191}\u{2193} pick \u{b7} \u{21b5} steer"
+const COMPACT_LIST_FOOT = `\u{2191}\u{2193} pick${itemGap.GAP}\u{21b5} steer`
 
-const COMPACT_LIST_FOOT_REDUCED = "\u{2191}\u{2193} pick \u{b7} \u{21b5} enter"
+const COMPACT_LIST_FOOT_REDUCED = `\u{2191}\u{2193} pick${itemGap.GAP}\u{21b5} enter`
 
-const COMPACT_FILTER_TAIL = "\u{21b5} apply \u{b7} esc clear"
+const COMPACT_FILTER_TAIL = `\u{21b5} apply${itemGap.GAP}esc clear`
 
-const COMPACT_FILTER_FOOT = "type to filter \u{b7} \u{21b5} apply \u{b7} esc clear"
+const COMPACT_FILTER_FOOT = `type to filter${itemGap.GAP}\u{21b5} apply${itemGap.GAP}esc clear`
 
-const COMPACT_OPENED_FOOT_REDUCED = "\u{21b5} enter \u{b7} x stop \u{b7} p pause \u{b7} esc back"
+const COMPACT_OPENED_FOOT_REDUCED = `\u{21b5} enter${itemGap.GAP}x stop${itemGap.GAP}p pause${itemGap.GAP}esc back`
 
 const COMPACT_LIST_ROW_LEAD = 5
 
@@ -138,7 +138,7 @@ function compactFrameBottom(width: int, g: CompactFrameGlyphs): string {
 
 function compactListTitle(count: int, filterText: string): string {
   const trimmed = filterText.trim()
-  return trimmed.length > 0 ? `sessions \u{b7} ${count} \u{b7} /${trimmed}` : `sessions \u{b7} ${count}`
+  return trimmed.length > 0 ? `sessions${itemGap.GAP}${count}${itemGap.GAP}/${trimmed}` : `sessions${itemGap.GAP}${count}`
 }
 
 function compactLiveTitle(row: contracts.ConcourseRowV1 | null, stateWord: string): string {
@@ -146,7 +146,7 @@ function compactLiveTitle(row: contracts.ConcourseRowV1 | null, stateWord: strin
     return "live view"
   }
   const age = row.ageLabel ?? ""
-  return `${row.title} \u{b7} ${stateWord}${age.length > 0 ? ` \u{b7} ${age}` : ""}`
+  return `${row.title}${itemGap.GAP}${stateWord}${age.length > 0 ? `${itemGap.GAP}${age}` : ""}`
 }
 
 function compactBoardTitle(rows: contracts.ConcourseRowV1[]): string {
@@ -162,7 +162,7 @@ function compactBoardTitle(rows: contracts.ConcourseRowV1[]): string {
       finished += 1
     }
   }
-  return `Session Manager \u{b7} ${running} running \u{b7} ${finished} finished`
+  return `Session Manager${itemGap.GAP}${running} running${itemGap.GAP}${finished} finished`
 }
 
 function compactListFoot(filtering: bool, reduced: bool): string {
@@ -170,7 +170,7 @@ function compactListFoot(filtering: bool, reduced: bool): string {
 }
 
 function compactLiveFoot(verbsFire: bool): string {
-  return verbsFire ? "\u{21e5} list \u{b7} x stop \u{b7} p pause \u{b7} esc board" : "\u{21e5} list \u{b7} esc board"
+  return verbsFire ? `\u{21e5} list${itemGap.GAP}x stop${itemGap.GAP}p pause${itemGap.GAP}esc board` : `\u{21e5} list${itemGap.GAP}esc board`
 }
 
 function compactBoardFoot(width: int, filtering: bool, newSessionDoor: bool): string {
@@ -183,7 +183,7 @@ function compactBoardFoot(width: int, filtering: bool, newSessionDoor: bool): st
       parts.push({ id: text, text, priority })
     }
   }
-  const whole = parts.map(p => p.text).join(" \u{b7} ")
+  const whole = parts.map(p => p.text).join(itemGap.GAP)
   if (wrap.width(whole) <= width) {
     return whole
   }
@@ -194,8 +194,8 @@ function compactBoardFoot(width: int, filtering: bool, newSessionDoor: bool): st
       short.push({ id: text, text, priority: text == "\u{21b5} open" ? 3 : text == "esc" ? 2 : 1 })
     }
   }
-  const shortLine = short.map(p => p.text).join(" \u{b7} ")
-  return wrap.width(shortLine) <= width ? shortLine : geometry.shedToFit(short, width, " \u{b7} ").map(p => p.text).join(" \u{b7} ")
+  const shortLine = short.map(p => p.text).join(itemGap.GAP)
+  return wrap.width(shortLine) <= width ? shortLine : geometry.shedToFit(short, width, itemGap.GAP).map(p => p.text).join(itemGap.GAP)
 }
 
 function compactOpenedFoot(reduced: bool, verbsFire: bool, draftHeld: bool): string {
@@ -203,7 +203,7 @@ function compactOpenedFoot(reduced: bool, verbsFire: bool, draftHeld: bool): str
     return COMPACT_OPENED_FOOT_REDUCED
   }
   const send = draftHeld ? "\u{21b5} send" : "\u{21b5} enter"
-  return verbsFire ? `${send} \u{b7} x stop \u{b7} p pause \u{b7} esc back` : `${send} \u{b7} esc back`
+  return verbsFire ? `${send}${itemGap.GAP}x stop${itemGap.GAP}p pause${itemGap.GAP}esc back` : `${send}${itemGap.GAP}esc back`
 }
 
 function compactSteerable(row: contracts.ConcourseRowV1, reduced: bool): bool {

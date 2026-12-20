@@ -61,7 +61,7 @@ function row(entry: boardChat.ChatRow, on: bool, body: bool, width: int, nameWid
   const time = glyphs.padTo(when.slice(11, seconds ? 19 : 16), timeWidth)
   const name = glyphs.padTo(`[${clean(entry.name)}]`, nameWidth)
   const target = entry.cloud
-  const cloud = target == null ? "" : target == "" ? "[cloud \u{b7} outside this computer] " : `[cloud \u{b7} ${clean(target)} \u{b7} outside this computer] `
+  const cloud = target == null ? "" : target == "" ? `[cloud${itemGap.GAP}outside this computer] ` : `[cloud${itemGap.GAP}${clean(target)}${itemGap.GAP}outside this computer] `
   const traffic = entry.traffic ? "[traffic] " : repeat(" ", 10).join("")
   const label = `[${entry.kind}]`
   const prefix = `${marker}${gutter}${time}  ${name} ${cloud}${traffic}${label}: `
@@ -166,7 +166,7 @@ function view(all: boardChat.ChatRow[], state: State, width: int, height: int, t
   if (entries.length == 0) {
     body.push(color.paint("No posts yet", tokens.textPrimary))
   }
-  return [color.bold("General", tokens.accent), ...compositor.block(body, width, room), color.paint(wrap.clip("\u{2191}\u{2193} move \u{b7} \u{21b5} open thread \u{b7} \u{2190}\u{2192} channel \u{b7} esc close", width, "\u{2026}"), tokens.textMuted)]
+  return [color.bold("General", tokens.accent), ...compositor.block(body, width, room), color.paint(wrap.clip(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} open thread${itemGap.GAP}\u{2190}\u{2192} channel${itemGap.GAP}esc close`, width, "\u{2026}"), tokens.textMuted)]
 }
 
 function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width: int, height: int, tokens: mercuryTokens.Tokens): bool {
@@ -350,8 +350,8 @@ function readAnswer(p: boardStore.Principal, input: Input): Answer uses random f
   if (packet.packetId != "") {
     out.set("packetId", packet.packetId)
   }
-  if (packet.events.length == 0 && boardStore.events().filter(e => !e.mirror).length == 0) {
-    const hint = p.agent == boardStore.LEAD && crew.offers() ? crewResultWords.BOARD_LAUNCH_HINT : crewResultWords.BOARD_LEAD_LAUNCHES
+  if (packet.events.length == 0 && !boardStore.viewHasEvents()) {
+    const hint = p.agent == boardStore.LEAD ? crewResultWords.BOARD_LAUNCH_HINT : crewResultWords.BOARD_LEAD_LAUNCHES
     out.set("hint", hint.today)
     replacements.push(["hint", hint.text])
   }

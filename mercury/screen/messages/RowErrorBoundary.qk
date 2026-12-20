@@ -25,5 +25,5 @@ function RowErrorBoundary(key: string, drawn: Job<string[]>, origin: crashReport
 }
 
 function fallen(summary: string): string uses files, shell {
-  return color.paint(`${glyphs.GLYPH.warn} a part of this view could not be rendered: ${summary} \u{b7} crash report: ${crashReport.crashReportDirDisplay()}`, mercuryPalette.FAINT)
+  return color.paint(`${glyphs.GLYPH.warn} a part of this view could not be rendered: ${summary}${itemGap.GAP}crash report: ${crashReport.crashReportDirDisplay()}`, mercuryPalette.FAINT)
 }

@@ -46,12 +46,6 @@ type SetModeParams = { mode: string }
 
 type SetModeResult = { mode: string }
 
-type SpawnSwitch = "subagents" | "workflows"
-
-type SetSpawnSwitchParams = { on: bool }
-
-type SetSpawnSwitchResult = { on: bool, at: Applied }
-
 type McpActionParams = { name: string, action: "authenticate" | "reconnect" | "cancel-auth" }
 
 type McpActionResult = { outcome: "applied" | "refused", detail?: string }
@@ -126,7 +120,7 @@ type ExitStatus = { exit_code?: int, signal?: string }
 
 type TerminalOutputResult = { output: string, truncated: bool, exit_status?: ExitStatus }
 
-type SessionAppliedParams = { request_id: int, verb: "set_model" | "set_effort" | "set_spawn_switch", model?: string, effort?: string, on?: bool }
+type SessionAppliedParams = { request_id: int, verb: "set_model" | "set_effort", model?: string, effort?: string }
 
 type ElicitationCompleteParams = { server: string, elicitation_id: string }
 
@@ -194,7 +188,6 @@ function paramsFit(name: string, params: json.Value): bool {
     case "session/set_model": return v is SetModelParams
     case "session/set_effort": return v is SetEffortParams
     case "session/set_mode": return v is SetModeParams
-    case "session/set_spawn_switch": return spawnSwitch(v, false) && v is SetSpawnSwitchParams
     case "mcp/action": return nonEmpty(v, "name", 200) && v is McpActionParams
     case "mcp/tools": return nonEmpty(v, "name", 200) && v is McpToolsParams
     case "session/set_kit": return v is SetKitParams
@@ -229,7 +222,8 @@ function paramsFit(name: string, params: json.Value): bool {
     case "terminal/kill": return v is TerminalIdParams
     case "terminal/release": return v is TerminalIdParams
     case "row": return rowShaped(v)
-    case "session/applied": return positive(v, "request_id") && spawnSwitch(v, true) && v is SessionAppliedParams
+    case "session/applied": return positive(v, "request_id") && v is SessionAppliedParams
+    case "session/facts_moved": return jsonvalue.isMap(v)
     case "elicitation/complete": return v is ElicitationCompleteParams
   }
   return false
@@ -243,7 +237,6 @@ function resultFits(name: string, result: json.Value): bool {
     case "session/set_model": return v is SetModelResult
     case "session/set_effort": return v is SetEffortResult
     case "session/set_mode": return v is SetModeResult
-    case "session/set_spawn_switch": return spawnSwitch(v, false) && v is SetSpawnSwitchResult
     case "mcp/action": return v is McpActionResult
     case "mcp/tools": return v is McpToolsResult
     case "session/set_kit": return v is SetKitResult
@@ -267,10 +260,3 @@ function resultFits(name: string, result: json.Value): bool {
   return jsonvalue.isMap(v)
 }
 
-function spawnSwitch(value: json.Value, optional: bool): bool {
-  const found = wirecore.at(value, "switch")
-  if (found == null) {
-    return optional
-  }
-  return found.kind == "string" && (found.string == "subagents" || found.string == "workflows")
-}

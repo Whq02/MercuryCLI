@@ -315,23 +315,23 @@ kernel void pickToken(ARGS) {
 
 type Plan = { calls: computePlan.Call[], constants: computePlan.Weight[], bytes: int, capacity: int, logits: int, caches: int, cross: int }
 
-function put(mut plan: Plan, m: tensor.Model, key: string, packed: bool = false): int fails tensor.ModelFault {
+function put(mut plan: Plan, m: tensor.Model, key: string, packed: bool = false): int uses shell fails tensor.ModelFault {
   const tensorInfo = m.tensors.get(key)
   if (tensorInfo == null) { fail tensor.ModelFault { reason: "missing tensor " + key } }
   const at = plan.bytes
   const bytes = packed ? tensorInfo.rows * tensorInfo.cols / 32 * 24 : tensorInfo.rows * tensorInfo.cols * 4
-  plan.constants.push({ ptr: packed ? tensorInfo.raw : tensorInfo.data, bytes })
+  plan.constants.push({ ptr: packed ? tensorInfo.raw : tensor.data(tensorInfo), bytes })
   plan.bytes += (bytes + 15) / 16 * 16
   return at / 4
 }
 
-function norm(mut plan: Plan, m: tensor.Model, prefix: string) fails tensor.ModelFault {
+function norm(mut plan: Plan, m: tensor.Model, prefix: string) uses shell fails tensor.ModelFault {
   const w = put(plan, m, prefix + ".weight")
   const b = put(plan, m, prefix + ".bias")
   plan.calls.push({ name: "normalizeRow", count: m.dim, width: m.dim, arguments: [w, b] })
 }
 
-function linear(mut plan: Plan, m: tensor.Model, prefix: string, mode: int, layer: int) fails tensor.ModelFault {
+function linear(mut plan: Plan, m: tensor.Model, prefix: string, mode: int, layer: int) uses shell fails tensor.ModelFault {
   const p = mode == 0 ? prefix + ".query" : prefix
   const mat = put(plan, m, p + ".weight", true)
   const bias = put(plan, m, p + ".bias")
@@ -352,7 +352,7 @@ function attend(mut plan: Plan, m: tensor.Model, layer: int, cross: bool) {
   plan.calls.push({ name: "mergeAttention", count: m.heads * 32, width: 128, arguments: args })
 }
 
-function prepare(m: tensor.Model): Plan fails tensor.ModelFault {
+function prepare(m: tensor.Model): Plan uses shell fails tensor.ModelFault {
   const cache = 8 * m.dim
   const cross = cache + 2 * m.layers * m.text * m.dim
   const parts = cross + 2 * m.layers * m.frames * m.dim
@@ -389,6 +389,7 @@ function source(m: tensor.Model, cl: bool): string {
 type Active = { file: int, core: computePlan.Pipeline, logits: int, caches: int, cross: int }
 
 let cache: Active | null = null
+let crossIn = "cpu"
 
 door function release() uses shell {
   const old = cache
@@ -418,7 +419,7 @@ door function open(m: tensor.Model): Active | null uses files, shell fails tenso
   return { file: m.file, core, logits: plan.logits, caches: plan.caches, cross: plan.cross }
 }
 
-door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: int, index: int, left: int, count: int, language: int): int uses files, shell fails tensor.ModelFault {
+door function opened(m: tensor.Model): Active | null uses files, shell fails tensor.ModelFault {
   let active = cache
   if (active == null || active.file != m.file) {
     if (active != null) { computePlan.release(active.core) }
@@ -426,6 +427,39 @@ door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: 
     active = open(m)
     cache = active
   }
+  return active
+}
+
+door function bank(m: tensor.Model): int uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
+  if (active == null || active.core.backend != "metal") { return 0 }
+  return active.core.state + active.cross
+}
+
+door function bankBuffer(m: tensor.Model): int[] uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
+  if (active == null) { return [] }
+  match (active.core) {
+    { backend: "metal", engine } => { return [engine.buffers[1], active.cross] },
+    _ => { return [] }
+  }
+}
+
+door function wrote(where: string) {
+  crossIn = where
+}
+
+door function cpuCross(m: tensor.Model, s: speechnet.State) uses shell {
+  const active = cache
+  if (crossIn != "bank" || active == null || active.file != m.file) { return }
+  const bank = m.frames * m.layers * 4 * m.dim
+  computePlan.copy(active.core, s.crossK, active.core.state + active.cross, bank)
+  computePlan.copy(active.core, s.crossV, active.core.state + active.cross + bank, bank)
+  crossIn = "both"
+}
+
+door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: int, index: int, left: int, count: int, language: int): int uses files, shell fails tensor.ModelFault {
+  const active = opened(m)
   if (active == null) { return 0 }
   const p = active.core
   const stride = 4 * m.dim
@@ -446,10 +480,13 @@ door function step(m: tensor.Model, s: speechnet.State, blocked: int[], offset: 
       computePlan.copy(p, p.state + active.caches + kv, s.value, kv)
       writes.push({ offset: active.caches, length: 2 * kv })
     }
-    const bank = m.frames * bytes
-    computePlan.copy(p, p.state + active.cross, s.crossK, bank)
-    computePlan.copy(p, p.state + active.cross + bank, s.crossV, bank)
-    writes.push({ offset: active.cross, length: 2 * bank })
+    if (p.backend != "metal" || crossIn == "cpu") {
+      const bank = m.frames * bytes
+      computePlan.copy(p, p.state + active.cross, s.crossK, bank)
+      computePlan.copy(p, p.state + active.cross + bank, s.crossV, bank)
+      writes.push({ offset: active.cross, length: 2 * bank })
+      if (p.backend == "metal") { crossIn = "both" }
+    }
   }
   system.setWord(p.control, 4, offset)
   system.setWord(p.control + 4, 4, left)

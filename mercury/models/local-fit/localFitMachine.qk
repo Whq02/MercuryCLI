@@ -167,7 +167,7 @@ function sizedMachine(ramBytes: int, ramUsableBytes: int): LocalMachine {
 }
 
 function probe(file: string, args: string[]): string | null uses files, shell {
-  return availableMemory.runProbeOutput(spawnPlan.commandLineOf([file, ...args]))
+  return availableMemory.runProbeOutput([file, ...args])
 }
 
 function readLocalMachineHardware(llamaGpu: LlamaGpu | null): LocalMachine uses files, shell, clock {

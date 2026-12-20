@@ -267,7 +267,7 @@ function planLocalServerApply(truth: localServerTruth.LocalServerTruth, settings
   }
   if (form.kind == "app") {
     const root = server == null ? "http://127.0.0.1:11434" : server.root
-    const restart: LocalServerRestart = { argv: [APP_QUIT_ARGV, APP_OPEN_ARGV], words: `${APP_QUIT_ARGV.join(" ")} \u{b7} wait for ${hostOf(root)} to close \u{b7} ${APP_OPEN_ARGV.join(" ")} \u{b7} wait for /api/version` }
+    const restart: LocalServerRestart = { argv: [APP_QUIT_ARGV, APP_OPEN_ARGV], words: `${APP_QUIT_ARGV.join(" ")}${itemGap.GAP}wait for ${hostOf(root)} to close${itemGap.GAP}${APP_OPEN_ARGV.join(" ")}${itemGap.GAP}wait for /api/version` }
     if (fileChanges.length == 0) {
       if (runningChanges.length == 0 || running == null) {
         return { kind: "nothing", form: "app", changes: [], note: `launchctl already carries every set value${running != null ? " and the running app has them" : ""}` }
@@ -478,9 +478,9 @@ function planWords(plan: LocalServerApplyPlan): string {
   return match (plan.kind) {
     "nothing" => plan.note,
     "refused" => `${plan.fit?.short ?? plan.note} \u{2014} ${localServerKnobs.FIT_REMEDY}`,
-    "restart" => `${change} \u{2014} a restart applies them \u{b7} \u{2192} reviews`,
+    "restart" => `${change} \u{2014} a restart applies them${itemGap.GAP}\u{2192} reviews`,
     "by-hand" => `${change} by hand \u{2014} \u{2192} shows the lines`,
-    "app" => `${change} + the app restarts \u{b7} \u{2192} reviews the lines first`,
-    _ => `${change} + a restart \u{b7} \u{2192} reviews the file before anything is written`
+    "app" => `${change} + the app restarts${itemGap.GAP}\u{2192} reviews the lines first`,
+    _ => `${change} + a restart${itemGap.GAP}\u{2192} reviews the file before anything is written`
   }
 }

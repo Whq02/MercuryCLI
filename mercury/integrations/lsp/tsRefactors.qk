@@ -1,7 +1,7 @@
 type Choices = { source: tsNative.Source, target: tsExtract.Target, flow: tsExtract.Flow, inline: tsEdits.Edit[], actions: json.Value[] }
 
 function native(w: lspServerManager.World, i: int): bool {
-  return i >= 0 && w.servers[i].name == builtinServers.MERCURY_TS_SERVER_NAME && w.servers[i].config.pullIsPush
+  return i >= 0 && w.servers[i].name == builtinServers.MERCURY_TS_SERVER_NAME
 }
 
 function wanted(kind: string, only: string): bool {

@@ -109,9 +109,73 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
 }
 
 function sourceIssue(given: Map<string, string>, host: schema.Target): string {
+  const circle = circleMark(given)
+  if (circle != "") return circle
+  const dot = middleDot(given)
+  if (dot != "") return dot
   const issue = misplacedPin(given, host)
   if (issue != "") return issue
   return modelCatalogue.check(given, host)
+}
+
+const CIRCLES = [0x25cf, 0x25cb, 0x25d0, 0x25d1, 0x25d2, 0x25d3, 0x25cc, 0x25c9, 0x25ce, 0x25ef, 0x25e6, 0x29bf, 0x2b24]
+const READS_CIRCLES = ["mercury/tools/", "mercury/integrations/ide/", "mercury/integrations/lsp/", "mercury/integrations/skills/bundled/", "mercury/model-text/", "mercury/sessions/mneme/", "mercury/platform/substrate/flagList.qk"]
+
+function circleMark(given: Map<string, string>): string {
+  let needles: string[] = []
+  for (const point of CIRCLES) {
+    const hex = point.toString(16)
+    needles.push(String.fromCodePoint(point))
+    needles.push(`\\u{${hex}}`)
+    needles.push(`\\u{${hex.toUpperCase()}}`)
+  }
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || !path.endsWith(".qk") || READS_CIRCLES.some(prefix => path.startsWith(prefix))) {
+      continue
+    }
+    for (const needle of needles) {
+      const at = text.indexOf(needle)
+      if (at < 0) {
+        continue
+      }
+      const before = text.slice(0, at)
+      const line = before.split("\n").length
+      const column = at - before.lastIndexOf("\n")
+      return `${path}:${line}:${column}: a circle is not a mark on this screen: write glyphs.STATE.<state> for a state (done, waiting, held, paused, queued, stopped, failed, parked, stalled, partial, unknown, idle), glyphs.stateMark(state) for a state held in a variable, and glyphs.ORBIT for work in progress`
+    }
+  }
+  return ""
+}
+
+const DOTS = [0xb7, 0x2219, 0x22c5]
+const MODEL_TEXT = ["mercury/model-text/", "mercury/prompts.qk", "mercury/tools/", "mercury/integrations/resources/", "mercury/integrations/ide/", "mercury/integrations/mcp-shapes/", "mercury/integrations/skills/bundled/mercuryDocsPages.qk", "mercury/sessions/mneme/", "mercury/sessions/walkthrough/", "mercury/engine/attachments/", "mercury/engine/compaction/", "mercury/crew/agent-results/", "mercury/permissions/capability/"]
+const READS_DOTS = ["mercury/commands/context/contextCommand.qk", "mercury/screen/renderer/terminal-session/widthProbe.qk", "mercury/screen/boot-face/splashCore.qk", "mercury/screen/cockpit-gauges/helmLanesModel.qk", "mercury/models/hosting/recipesFile.qk", "mercury/engine/requests/apiErrorPrefix.qk"]
+
+function middleDot(given: Map<string, string>): string {
+  let needles: string[] = []
+  for (const point of DOTS) {
+    const hex = point.toString(16)
+    needles.push(String.fromCodePoint(point))
+    for (const digits of [hex, hex.toUpperCase(), `00${hex}`, `00${hex.toUpperCase()}`]) {
+      needles.push(`\\u{${digits}}`)
+    }
+  }
+  for (const [path, text] of given) {
+    if (!path.endsWith(".qk") || !path.startsWith("mercury/") || MODEL_TEXT.some(prefix => path.startsWith(prefix)) || READS_DOTS.includes(path)) {
+      continue
+    }
+    for (const needle of needles) {
+      const at = text.indexOf(needle)
+      if (at < 0) {
+        continue
+      }
+      const before = text.slice(0, at)
+      const line = before.split("\n").length
+      const column = at - before.lastIndexOf("\n")
+      return `${path}:${line}:${column}: a middle dot separates nothing on this screen: write itemGap.GAP between two items, itemGap.join(items) for a list, and nothing at a row's head (the row keeps its indent)`
+    }
+  }
+  return ""
 }
 
 const ROUTES = "mercury/routetable.qk"

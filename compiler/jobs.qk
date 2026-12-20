@@ -19,7 +19,6 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   let codes: Map<string, int> = new Map()
   let sizes: Map<string, int> = new Map()
   let gives: Map<string, int> = new Map()
-  let named = 0
   let index: Map<string, int> = new Map()
   for (let i = 0; i < functions.length; i += 1) {
     index.set(functions[i].name, i)
@@ -36,7 +35,6 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       } else if (code == opcode.SPAWN || code == opcode.NAMED) {
         const name = ilist.text(functions[i], word)
         if (!codes.has(name)) { codes.set(name, codes.size) }
-        if (code == opcode.NAMED) { named = 1 }
       }
     }
     spots.push(shapes)
@@ -51,7 +49,6 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   if (codes.size == 0) {
     if (!index.has("main.main") || !signalRoot(functions)) { return false }
     codes.set("main.main", 0)
-    named = 1
   }
   let on: bool[] = []
   let calls: int[][] = []
@@ -124,7 +121,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       next += 1
     }
   }
-  functions.push(holds.bare(driver(t, b, codes, at(sizes, "main.main"), named)))
+  functions.push(holds.bare(driver(t, b, codes, at(sizes, "main.main"))))
   functions.push(stepper(codes))
   functions.push(callbackAbi.syncEntry())
   for (let i = 0; i < functions.length; i += 1) {
@@ -766,7 +763,7 @@ function step(t: schema.Tree, p: schema.Piece, codes: Map<string, int>, sizes: M
   return q
 }
 
-function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words: int, named: int): schema.Piece {
+function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words: int): schema.Piece {
   let q = lower.piece("main.main", 1, 1)
   const top = ilist.label(q)
   const done = ilist.label(q)
@@ -775,9 +772,8 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.number(q, t.stamp)
   ilist.number(q, at(codes, "main.main"))
   ilist.number(q, words)
-  ilist.number(q, named)
   ilist.shape(q, assembly.REGISTRY)
-  ilist.call(q, "rt_job.begin", 7)
+  ilist.call(q, "rt_job.begin", 6)
   ilist.drop(q)
   jobemit.faults(t, q)
   jobemit.words(t, b, q)

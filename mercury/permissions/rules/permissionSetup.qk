@@ -267,8 +267,8 @@ function parseToolListFromCLI(tools: string[]): string[] {
   return out
 }
 
-function initialPermissionModeFromCLI(permissionModeCli: string | null, dangerouslySkipPermissions: bool): ResolvedMode uses files, shell {
-  const resolution = resolveSessionPermissionMode(permissionModeCli, dangerouslySkipPermissions, flagRegistry.flagEnabled("MERCURY_SKIP_PERMISSIONS"))
+function initialPermissionModeFromCLI(permissionModeCli: string | null, dangerouslySkipPermissions: bool, interactive: bool): ResolvedMode uses files, shell {
+  const resolution = resolveSessionPermissionMode(permissionModeCli, dangerouslySkipPermissions, flagRegistry.flagEnabled("MERCURY_SKIP_PERMISSIONS"), interactive)
   processState.setSessionPermissionModeResolution(resolution)
   return { mode: resolution.mode, notification: resolution.notification ?? null }
 }
@@ -291,10 +291,10 @@ function sessionPermissionModeSourceWords(source: SessionPermissionModeSource): 
 }
 
 function describeSessionPermissionMode(mode: permissionMode.PermissionMode, source: SessionPermissionModeSource): string {
-  return `${permissionMode.permissionModeTitle(mode)} \u{b7} from ${sessionPermissionModeSourceWords(source)}`
+  return `${permissionMode.permissionModeTitle(mode)}${itemGap.GAP}from ${sessionPermissionModeSourceWords(source)}`
 }
 
-function resolveSessionPermissionMode(permissionModeCli: string | null, dangerouslySkipPermissions: bool, envSovereignArmed: bool): SessionPermissionModeResolution uses files, shell {
+function resolveSessionPermissionMode(permissionModeCli: string | null, dangerouslySkipPermissions: bool, envSovereignArmed: bool, interactive: bool): SessionPermissionModeResolution uses files, shell {
   let requested: permissionMode.PermissionMode | null = null
   if (permissionModeCli != null && permissionModeCli != "") {
     requested = permissionMode.permissionModeFromString(permissionModeCli)
@@ -311,7 +311,7 @@ function resolveSessionPermissionMode(permissionModeCli: string | null, dangerou
   if (settingsMode != null) {
     candidates.push({ mode: settingsMode, source: "saved-settings" })
   }
-  const result = resolvePermissionModeCandidates(candidates.map(c => c.mode), dangerouslySkipPermissions && !typedPosture)
+  const result = resolvePermissionModeCandidates(candidates.map(c => c.mode), dangerouslySkipPermissions && !typedPosture || interactive && settingsMode == "sovereign")
   let source: SessionPermissionModeSource = "default"
   for (const c of candidates) {
     if (c.mode == result.mode) {

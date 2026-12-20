@@ -80,7 +80,7 @@ function editorContextResource(ctx: EditorContextWire | null): json.Value {
     const lang = active.languageId != "" ? ` (${active.languageId})` : ""
     const sel = active.selection
     if (sel != null) {
-      lines.push(`active file: ${active.path}${lang} · selection lines ${sel.startLine}-${sel.endLine}`)
+      lines.push(`active file: ${active.path}${lang}${itemGap.GAP}selection lines ${sel.startLine}-${sel.endLine}`)
       const text = sel.text
       if (text != null && text != "") {
         lines.push(text.length > EDITOR_CONTEXT_SELECTION_LIMIT ? `${text.slice(0, EDITOR_CONTEXT_SELECTION_LIMIT)}\n… (selection truncated)` : text)

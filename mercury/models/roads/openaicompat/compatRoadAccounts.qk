@@ -18,7 +18,7 @@ function chatCompletionsUrl(lane: string): string uses shell {
 }
 
 function supportsKeyCommand(lane: string): bool {
-  return lane == "moonshot" || lane == "nous" || lane == "huggingface" || lane == "meta"
+  return lane != "anthropic" && route.lane(lane) != null
 }
 
 door function commandKey(lane: string): string | null {

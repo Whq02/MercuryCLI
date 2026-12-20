@@ -17,7 +17,7 @@ function executeZen(args: string): ZenCommandResult uses files, shell {
   if (error != "") {
     return { message: `Could not save the zen setting: ${error}`, zen: null }
   }
-  return { message: next ? "zen on \u{2014} rails hidden \u{b7} saved for later boots" : "zen off \u{2014} rails back \u{b7} saved for later boots", zen: next }
+  return { message: next ? `zen on \u{2014} rails hidden${itemGap.GAP}saved for later boots` : `zen off \u{2014} rails back${itemGap.GAP}saved for later boots`, zen: next }
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {

@@ -84,7 +84,7 @@ function buildTransitionPlan(messages: dialog.Turn[], from: string | null, to: s
     if (m.role == "assistant") {
       let thinkingBlocks = 0
       for (const part of m.parts) {
-        if (part.kind == "thinking" && (targetRoute != "anthropic" || !part.binding.startsWith("anthropic/anthropic/"))) {
+        if (part.kind == "thinking" && (targetRoute != "anthropic" || thinkingBinding.unsigned(part))) {
           thinkingBlocks += 1
         }
       }
@@ -182,5 +182,5 @@ function transitionPlanSummary(plan: modelTransition.TransitionPlan): string {
   if (window != null && !window.fits) {
     parts.push(`about ${numerals.grouped(window.count)} tokens by Mercury's count against the ${numerals.grouped(window.window)}-token ${(window.inputLimit ?? false) ? "input limit" : "window"} \u{2014} the conversation folds before the first request`)
   }
-  return ` \u{b7} this switch: ${parts.join(" \u{b7} ")} \u{2014} ${TRANSITION_CARRIED_WORDS}`
+  return `${itemGap.GAP}this switch: ${parts.join(itemGap.GAP)} \u{2014} ${TRANSITION_CARRIED_WORDS}`
 }

@@ -23,7 +23,7 @@ function nousAccountReceiptLine(account: nousUsageState.NousObservedAccount): st
   if (account.accountTier != null && plan == null && credits == null) {
     parts.push(`account tier ${account.accountTier}`)
   }
-  return parts.length > 0 ? parts.join(" \u{b7} ") : "the Portal account endpoint answered (no plan or credit figures stated)"
+  return parts.length > 0 ? parts.join(itemGap.GAP) : "the Portal account endpoint answered (no plan or credit figures stated)"
 }
 
 function storeNousApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
@@ -37,7 +37,7 @@ function storeNousApiKeyLogin(key: string): compatRoadLogin.Stored uses files, s
   const probe = nousUsageState.fetchNousAccount(key, "stored", null)
   switch (probe.state) {
     case "confirmed":
-      return { ok: true, stored: true, receipt: `Nous Portal API key stored (auth-scoped, mode 600) \u{b7} ${nousAccountReceiptLine(probe.account)}. ${ride}${shadowNote}` }
+      return { ok: true, stored: true, receipt: `Nous Portal API key stored (auth-scoped, mode 600)${itemGap.GAP}${nousAccountReceiptLine(probe.account)}. ${ride}${shadowNote}` }
     case "refused":
       return { ok: true, stored: true, receipt: `Nous Portal API key stored (auth-scoped, mode 600) \u{2014} the Portal account endpoint did not confirm it (HTTP ${probe.status}${probe.message != "" ? `: ${probe.message}` : ""}); the first turn proves the key and refuses if it is wrong. ${ride}${shadowNote}` }
     case "unreachable":
@@ -50,7 +50,7 @@ function nousFailed(what: string): string {
 }
 
 function nousWaitLines(start: nousOauth.NousDeviceAuthStart, address: string, polls: int, note: string, expires: string): string[] {
-  let lines = [NOUS_CONNECT_TITLE, "", `Approve this code on the Nous Portal sign-in page: ${start.userCode}`, "", address, "", `Waiting for approval (${polls} checks) \u{b7} expires ${expires}`]
+  let lines = [NOUS_CONNECT_TITLE, "", `Approve this code on the Nous Portal sign-in page: ${start.userCode}`, "", address, "", `Waiting for approval (${polls} checks)${itemGap.GAP}expires ${expires}`]
   if (note != "") {
     lines.push("")
     lines.push(note)
@@ -139,7 +139,7 @@ door function runNousDeviceLogin(): int uses files, screen, shell, network, cloc
         }
         compatRoadCatalogue.refresh("nous", true, clock.now())
         const shadow = signin.shadowOf(["NOUS_API_KEY"]) != "" ? " NOTE: NOUS_API_KEY is set and wins over this sign-in." : ""
-        return SignInFlow.landed(`Nous Portal sign-in stored (auth-scoped, mode 600) \u{b7} ${note}. Requests ride ${nousOauth.nousApiBase(true)} on the account's credits or subscription; /usage reads the plan and credits; /accounts manages it.${shadow}`, true)
+        return SignInFlow.landed(`Nous Portal sign-in stored (auth-scoped, mode 600)${itemGap.GAP}${note}. Requests ride ${nousOauth.nousApiBase(true)} on the account's credits or subscription; /usage reads the plan and credits; /accounts manages it.${shadow}`, true)
     }
   }
   return SignInFlow.landed(nousFailed("Nous Portal sign-in code expired before it was approved"), false)

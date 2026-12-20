@@ -14,7 +14,7 @@ function CrewmateFactsOrInitialising(facts: crewFacts.CrewmateFacts | null, now:
   if (activity != null && activity != "") {
     parts.push(activity)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function ExpandHint(parens: bool): string {
@@ -27,11 +27,6 @@ function CrewmatePromptDisplay(theme: themeTheme.Theme, prompt: string, width: i
     rows.push(`  ${row}`)
   }
   return rows
-}
-
-function userFacingNameBackgroundColor(theme: themeTheme.Theme, input: json.Value): int | null {
-  const kind = toolViewsRegistry.field(input, "crewmate_type")
-  return kind == "" ? null : agentColors.getAgentColor(theme, kind)
 }
 
 function renderToolUseMessage(input: json.Value): string | null {
@@ -119,7 +114,7 @@ function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, out
   if (duration != null && duration.kind == "int") {
     stats.push(formatDuration(duration.int))
   }
-  const statsText = stats.join(" \u{b7} ")
+  const statsText = stats.join(itemGap.GAP)
   let rows: string[] = []
   if (isTranscriptMode && prompt != "") {
     rows = rows.concat(MessageResponse.MessageResponse(CrewmatePromptDisplay(theme, prompt, max(1, width - 4)).join("\n"), width, 0))
@@ -137,7 +132,7 @@ function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, out
 
 type GroupedMember = { call: dialog.Part, result: dialog.Part, facts: crewFacts.CrewmateFacts | null, enlisted: bool }
 
-function CrewmateRows(theme: themeTheme.Theme, launched: GroupedMember[], now: int, width: int): string[] {
+function CrewmateRows(launched: GroupedMember[], now: int, width: int): string[] {
   const entries = launched.filter(member => !member.enlisted)
   let rows: string[] = []
   for (let i = 0; i < entries.length; i += 1) {
@@ -148,15 +143,13 @@ function CrewmateRows(theme: themeTheme.Theme, launched: GroupedMember[], now: i
     const receiptTokens = wirecore.number(output, "totalTokens")
     const tokensLabel: string | null = facts != null ? crewFacts.crewTokensSummary(facts) : receiptTokens > 0 ? `${textFormat.formatTokens(receiptTokens)} spent` : null
     const description = toolViewsRegistry.field(input, "description")
-    const kind = toolViewsRegistry.field(input, "crewmate_type")
-    rows = rows.concat(CrewmateProgressLine.CrewmateProgressLine({ agentType: metaCrewmate.userFacingName(input), name: null, description: description == "" ? null : description, color: kind == "" ? null : agentColors.getAgentColor(theme, kind), hideType: false, model: facts == null ? null : crewFacts.crewModelLabel(facts), timeWords: facts == null ? null : crewFacts.crewTimeWords(facts, now), tokensLabel, statusLine: facts == null ? null : crewFacts.crewPhaseWords(facts, now), lastToolInfo: null, isLast: i == entries.length - 1, isResolved: true, isAsync: false }, width))
+    rows = rows.concat(CrewmateProgressLine.CrewmateProgressLine({ description: description == "" ? null : description, model: facts == null ? null : crewFacts.crewModelLabel(facts), timeWords: facts == null ? null : crewFacts.crewTimeWords(facts, now), tokensLabel, statusLine: facts == null ? null : crewFacts.crewPhaseWords(facts, now), lastToolInfo: null, isLast: i == entries.length - 1, isResolved: true, isAsync: false }, width))
   }
   return rows
 }
 
-function renderGroupedCrewmateToolUse(theme: themeTheme.Theme, members: GroupedMember[], now: int, width: int): string[] {
+function renderGroupedCrewmateToolUse(members: GroupedMember[], now: int, width: int): string[] {
   let allBackground = members.length > 0
-  let names: string[] = []
   for (const member of members) {
     const input = toolViewsRegistry.parsed(dialog.textOf(member.call))
     const output: json.Value = member.result.kind == "result" ? member.result.toolUseResult ?? null : null
@@ -166,12 +159,9 @@ function renderGroupedCrewmateToolUse(theme: themeTheme.Theme, members: GroupedM
     if (!requested && !started) {
       allBackground = false
     }
-    names.push(metaCrewmate.userFacingName(input))
   }
-  const firstName = names.length > 0 ? names[0] : ""
-  const commonType = firstName != "" && firstName != metaCrewmate.GENERIC_CREWMATE_LABEL && names.every(name => name == firstName) ? firstName : ""
-  const headerText = commonType != "" ? `${members.length} ${commonType} crewmates finished` : `${members.length} crewmates finished`
+  const headerText = `${members.length} crewmates finished`
   const header = allBackground ? style.paint(`${members.length} background crewmates launched`, { ...style.plain(), bold: true }) : `${style.paint(headerText, { ...style.plain(), bold: true })} ${CtrlOToExpand.CtrlOToExpand(true)}`
-  return [header, ...CrewmateRows(theme, members, now, width)]
+  return [header, ...CrewmateRows(members, now, width)]
 }
 

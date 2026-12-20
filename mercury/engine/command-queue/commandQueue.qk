@@ -30,6 +30,7 @@ type Command<T> = {
   taskEnd?: bool,
   ridesNextWords?: bool,
   pastedContents?: Map<int, configSchema.PastedContent>,
+  blocks?: messageQueueTypes.QueueBlock[],
 }
 
 type EndNoticeOwner = "command" | "crewmate"
@@ -273,7 +274,12 @@ door function rekeyCommandQueueToSession(sessionId: string | null, landing: bool
 door function logOperation(operation: messageQueueTypes.QueueOperation, cmd: QueuedCommand, now: int, reason?: "lost") from restartCarry {
   let entry: messageQueueTypes.QueueOperationMessage = { operation, timestamp: dates.iso(now), sessionId: processState.sessionIdSoFar() }
   if (operation == "enqueue" || operation == "pop" && reason == null) {
-    entry.content = cmd.value.text
+    const blocks = cmd.blocks
+    if (blocks != null) {
+      entry.blocks = blocks
+    } else {
+      entry.content = cmd.value.text
+    }
   }
   const uuid = cmd.uuid
   if (uuid != null) {
@@ -319,6 +325,7 @@ door function enqueue(command: OperatorCommand, now: int): QueuedCommand {
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
   logOperation("enqueue", stamped, now)
+  chat.inputQueued()
   return stamped
 }
 
@@ -330,6 +337,7 @@ door function enqueueCarried(command: QueuedCommand, now: int): QueuedCommand {
   }
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
+  chat.inputQueued()
   return stamped
 }
 
@@ -339,6 +347,7 @@ door function enqueuePendingNotification(command: NoticeCommand, now: int) {
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
   logOperation("enqueue", stamped, now)
+  chat.inputQueued()
 }
 
 door function endNoticeOf(owner: EndNoticeOwner): EndNotice {

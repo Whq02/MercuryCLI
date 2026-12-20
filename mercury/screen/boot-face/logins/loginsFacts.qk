@@ -111,7 +111,7 @@ function loginsGlance(facts: LoginsScreenFacts): string {
   if (counts.signed == 0) {
     return named == null ? "not signed in \u{2014} sign in to providers" : `${named} signed in`
   }
-  return `${counts.signed} of ${counts.familyIds.length} signed in${named == null ? "" : ` \u{b7} ${named}`}`
+  return `${counts.signed} of ${counts.familyIds.length} signed in${named == null ? "" : `${itemGap.GAP}${named}`}`
 }
 
 function loginsSwitchableFamily(arm: LoginsArm, facts: LoginsScreenFacts): string | null {
@@ -156,16 +156,16 @@ function loginsRowStateOf(arm: LoginsArm, facts: LoginsScreenFacts): LoginsRowSt
   }
   let loud = false
   if (expired) {
-    chip += " \u{b7} expired"
+    chip += `${itemGap.GAP}expired`
     loud = true
   }
   const lane = facts.usability.get(arm.familyId)
   if (signedIn && lane != null) {
     if (lane.usable && lane.limit == "rejected") {
-      chip += " \u{b7} window reached"
+      chip += `${itemGap.GAP}window reached`
       loud = true
     } else if (!lane.usable && !expired) {
-      chip += " \u{b7} not ready"
+      chip += `${itemGap.GAP}not ready`
       loud = true
     }
   }
@@ -179,7 +179,7 @@ function sectionTitle(section: string): string {
     "endpoint" => "your own endpoint",
     "provider" => "providers",
     "sign-in" => "sign-ins and accounts",
-    _ => "API-key hosts \u{b7} OpenAI-compatible"
+    _ => `API-key hosts${itemGap.GAP}OpenAI-compatible`
   }
 }
 
@@ -205,7 +205,7 @@ function loginsEntryOf(arm: LoginsArm, facts: LoginsScreenFacts): splashCore.Boo
     detailLabel: loginFamilyRows.loginFamilyNameOf(arm.row),
     group: klass,
     groupTitle: klass,
-    summary: `${namesItself(arm.row) ? loginFamilyRows.loginFamilyNameOf(arm.row) : slotSwitch.familyDisplayName(arm.familyId)} \u{b7} ${state.chip}`,
+    summary: `${namesItself(arm.row) ? loginFamilyRows.loginFamilyNameOf(arm.row) : slotSwitch.familyDisplayName(arm.familyId)}${itemGap.GAP}${state.chip}`,
     valueLabel: state.chip,
     valueIsDefault: !state.loud,
     pinnedVal: null,
@@ -247,20 +247,20 @@ function loginsDetailLines(arm: LoginsArm, facts: LoginsScreenFacts): string[] {
   lines.push(`state: ${state.chip}`)
   const slots = loginsArmSlots(arm, group)
   if (slots.length == 0) {
-    lines.push("\u{b7} no sign-in on this arm yet")
+    lines.push("  no sign-in on this arm yet")
   } else {
     for (const slot of slots) {
-      lines = [...lines, ...BootHealthScreen.wrapPlain(`\u{b7} ${slot.kindLabel} \u{2014} ${slot.identity != "" ? slot.identity : "present"}${slot.active ? " \u{b7} active" : ""}${slot.signedIn ? "" : " \u{b7} not signed in"}${slot.stateNote != null && slot.stateNote != "" ? ` \u{b7} ${slot.stateNote}` : ""}`, DETAIL_W)]
+      lines = [...lines, ...BootHealthScreen.wrapPlain(`  ${slot.kindLabel} \u{2014} ${slot.identity != "" ? slot.identity : "present"}${slot.active ? `${itemGap.GAP}active` : ""}${slot.signedIn ? "" : `${itemGap.GAP}not signed in`}${slot.stateNote != null && slot.stateNote != "" ? `${itemGap.GAP}${slot.stateNote}` : ""}`, DETAIL_W)]
     }
   }
   const lane = facts.usability.get(arm.familyId)
   if (lane != null) {
     lines.push("")
     if (lane.usable) {
-      lines.push(`ready \u{b7} ${lane.credential}${lane.limit == "rejected" ? " \u{b7} window reached" : ""}`)
+      lines.push(`ready${itemGap.GAP}${lane.credential}${lane.limit == "rejected" ? `${itemGap.GAP}window reached` : ""}`)
     } else {
       for (const blocker of lane.blockers.length > 0 ? lane.blockers : ["not ready"]) {
-        lines = [...lines, ...BootHealthScreen.wrapPlain(`\u{b7} ${blocker}`, DETAIL_W)]
+        lines = [...lines, ...BootHealthScreen.wrapPlain(`  ${blocker}`, DETAIL_W)]
       }
     }
   }
@@ -297,7 +297,7 @@ function loginsSummaryRows(facts: LoginsScreenFacts, notice: string | null): spl
 function loginsStatusLine(facts: LoginsScreenFacts): string {
   const counts = loginsFamilyCounts(facts)
   const ready = counts.familyIds.filter(id => facts.usability.get(id)?.usable == true).length
-  return counts.signed == 0 ? `no family signed in yet \u{b7} ${ready} ready without one` : `${counts.signed} of ${counts.familyIds.length} families signed in \u{b7} ${ready} ready`
+  return counts.signed == 0 ? `no family signed in yet${itemGap.GAP}${ready} ready without one` : `${counts.signed} of ${counts.familyIds.length} families signed in${itemGap.GAP}${ready} ready`
 }
 
 function loginsLegendOf(switchable: bool, search: loginsSearch.LoginsSearch, width: int | null): string {

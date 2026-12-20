@@ -195,10 +195,10 @@ function willRunOf(facts: EnginePickerFacts, row: localEngineContracts.EngineMod
 
 function engineLines(row: localEngineContracts.EngineModelRow, backend: localEngineModels.EngineBackend | null, placement: localFitEvaluate.LocalPlacement | null, allowanceMib: int | null, estimated: bool): CardPart[] {
   const point = localEngineModels.engineCheckpointOf(row.repo)
-  const estimateNote = estimated ? ` (estimate \u{b7} allows ${allowanceMib ?? 350} MiB for GPU context)` : ""
+  const estimateNote = estimated ? ` (estimate${itemGap.GAP}allows ${allowanceMib ?? 350} MiB for GPU context)` : ""
   const named = backend == null ? null : localEngineModels.ENGINE_BACKEND_WORDS.get(backend) ?? backend
   const where = named == null ? null : placement == "gpu-cpu" ? `${named} + CPU` : named
-  let parts = [kvPart("engine", where == null ? localEngineIdentity.ENGINE_SENTENCE : `${localEngineIdentity.ENGINE_SENTENCE} \u{b7} ${where}${estimateNote}`, "faint")]
+  let parts = [kvPart("engine", where == null ? localEngineIdentity.ENGINE_SENTENCE : `${localEngineIdentity.ENGINE_SENTENCE}${itemGap.GAP}${where}${estimateNote}`, "faint")]
   if (point != null) {
     parts.push(kvPart("weights", localEngineModels.ggufWords(point), "faint"))
   }
@@ -212,7 +212,7 @@ function strip(row: localEngineContracts.EngineModelRow, at: int, tail: string, 
     const short = fit != null && fit.verdict != "fits"
     segs.push(window == at ? lit(`[${tok(window)}] `, short ? "amber" : "accent") : seg(`${tok(window)} `, short ? "amber" : "faint"))
   }
-  segs.push(seg(`\u{b7} ${tail}`, tailTone))
+  segs.push(seg(`  ${tail}`, tailTone))
   return { kind: "line", segs }
 }
 
@@ -270,7 +270,7 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
   const memory = (tone: RowCard.CardTone): EngineCell => unqualified ? { text: "unqualified", tone: "faint" } : { text: fit == null || fit.memoryGib <= 0.0 ? "" : gib(fit.memoryGib), tone }
   const fitTone: RowCard.CardTone = fit == null || fit.verdict == "fits" ? "faint" : "amber"
   const portNote = facts.port
-  const portLines: CardPart[] = portNote == null ? [] : [kvPart("port", `${portNote.port} \u{b7} ${portNote.taken} answers as ${portNote.by} \u{b7} Mercury remembers it`, "faint")]
+  const portLines: CardPart[] = portNote == null ? [] : [kvPart("port", `${portNote.port}${itemGap.GAP}${portNote.taken} answers as ${portNote.by}${itemGap.GAP}Mercury remembers it`, "faint")]
   const stop: EngineAct = { kind: "stop", row }
   const serve: EngineAct = { kind: "serve", row, window: at }
   if (act != null && act.phase == "pulling") {
@@ -281,19 +281,19 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
     if (words != null) {
       card.push(kvPart("", words, "secondary"))
     }
-    card.push(runPart(willRunOf(facts, row, at), "\u{25d0}"))
+    card.push(runPart(willRunOf(facts, row, at), "\u{280b}"))
     return { ...base, engine: { state: { text: percent == null ? "pulling" : `pulling ${percent}%`, tone: "info" }, memory: memory(fitTone), card, keys: { stop: { words: "s stops, the download resumes next time", act: stop, confirm: false }, legend: ["s stops, the download resumes next time", "esc closes, it keeps pulling"] } } }
   }
   if ((act != null && act.phase == "starting") || row.state == "loading") {
     const lines = willRunOf(facts, row, at)
-    return { ...base, engine: { state: { text: "starting", tone: "info" }, memory: memory(fitTone), card: [runPart(lines.slice(max(0, lines.length - 1)), "\u{25d0}")], keys: { stop: { words: STOP_WORDS, act: stop, confirm: false }, legend: [STOP_WORDS, "esc closes, it keeps starting"] } } }
+    return { ...base, engine: { state: { text: "starting", tone: "info" }, memory: memory(fitTone), card: [runPart(lines.slice(max(0, lines.length - 1)), "\u{280b}")], keys: { stop: { words: STOP_WORDS, act: stop, confirm: false }, legend: [STOP_WORDS, "esc closes, it keeps starting"] } } }
   }
   if (act != null && act.phase == "refused") {
     return { ...base, engine: { state: { text: "refused", tone: "failure" }, memory: memory("faint"), card: [kvPart("refused", act.line, "failure"), strip(row, at, act.strip ?? "\u{2190}\u{2192} changes it", "faint"), runPart(willRunOf(facts, row, at), "")], keys: { enter: { words: `\u{21b5} serve at ${tok(at)} and switch`, act: serve }, window } } }
   }
   if (row.state == "serving" && row.outside == true) {
     const keys: EngineKeys = current ? {} : { enter: { words: "\u{21b5} switch", act: { kind: "switch", id } } }
-    return { ...base, engine: { state: { text: current ? "current" : "serving", tone: "teal" }, memory: memory(fitTone), card: [kvPart("serving", `on ${servingAt(row)}`, "secondary"), kvPart("service", `${localEngineIdentity.ENGINE_WORDS} \u{b7} started outside Mercury`, "faint"), ...engineLines(row, null, null, null, false)], keys } }
+    return { ...base, engine: { state: { text: current ? "current" : "serving", tone: "teal" }, memory: memory(fitTone), card: [kvPart("serving", `on ${servingAt(row)}`, "secondary"), kvPart("service", `${localEngineIdentity.ENGINE_WORDS}${itemGap.GAP}started outside Mercury`, "faint"), ...engineLines(row, null, null, null, false)], keys } }
   }
   if (row.state == "serving") {
     const restart = at != row.window
@@ -307,11 +307,11 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
       card = [...card, ...memoryLine(fit), runPart(willRunOf(facts, row, at), "")]
     } else {
       card.push(strip(row, at, "\u{2190}\u{2192} restarts it at another window", "faint"))
-      card.push(kvPart("service", `${localEngineIdentity.ENGINE_WORDS} \u{b7} ${facts.engineWords} \u{b7} started by Mercury \u{b7} prompt cache ${one(row.promptCacheGib)} GiB`, "faint"))
+      card.push(kvPart("service", `${localEngineIdentity.ENGINE_WORDS}${itemGap.GAP}${facts.engineWords}${itemGap.GAP}started by Mercury${itemGap.GAP}prompt cache ${one(row.promptCacheGib)} GiB`, "faint"))
     }
     card = [...card, ...engineLines(row, backend, placement, null, false)]
     if (confirming) {
-      card.push(kvPart("stop", "s again stops it \u{b7} this session uses it", "amber"))
+      card.push(kvPart("stop", `s again stops it${itemGap.GAP}this session uses it`, "amber"))
     }
     let keys: EngineKeys = { window, stop: { words: STOP_WORDS, act: stop, confirm: current } }
     if (restart) {
@@ -331,30 +331,30 @@ function modelChoice(facts: EnginePickerFacts, ui: EnginePickerUi, row: localEng
     : fit != null && fit.placement == "gpu-cpu"
       ? { text: "GPU + CPU", tone: "amber" }
       : fit != null && fit.cpuFallback == true
-        ? { text: "CPU \u{b7} slow", tone: "amber" }
+        ? { text: `CPU${itemGap.GAP}slow`, tone: "amber" }
         : pulled
           ? { text: "on disk", tone: "faint" }
           : { text: download != null ? `\u{2193} ${hostBank.bytesWords(download)}` : "", tone: "faint" }
   if (fit != null && fit.verdict == "too-big") {
     const room = rungsOf(row).reverse().find(rung => rung < at && fitAt(row, rung)?.verdict == "fits")
-    return { ...base, engine: { state, memory: memory(fitTone), card: [...note, strip(row, at, `${tok(at)} needs ${gib(fit.neededGib)}, ${gib(fit.availableGib)} usable \u{b7} ${room != null ? `\u{2190} ${tok(room)} fits` : "no window fits this machine"}`, "amber"), ...memoryLine(fit)], keys: { window } } }
+    return { ...base, engine: { state, memory: memory(fitTone), card: [...note, strip(row, at, `${tok(at)} needs ${gib(fit.neededGib)}, ${gib(fit.availableGib)} usable${itemGap.GAP}${room != null ? `\u{2190} ${tok(room)} fits` : "no window fits this machine"}`, "amber"), ...memoryLine(fit)], keys: { window } } }
   }
   let card = [...note, strip(row, at, "\u{2190}\u{2192} changes it", "faint"), ...memoryLine(fit)]
   if (fit != null && fit.placement == "gpu-cpu") {
     const onCard = fit.gpuAllocatedGib
-    card.push(kvPart("device", onCard != null ? `GPU + CPU \u{b7} ${gib(onCard)} on the card, rest on the CPU` : "GPU + CPU \u{b7} llama.cpp puts what fits on the card, rest on the CPU", "amber"))
+    card.push(kvPart("device", onCard != null ? `GPU + CPU${itemGap.GAP}${gib(onCard)} on the card, rest on the CPU` : `GPU + CPU${itemGap.GAP}llama.cpp puts what fits on the card, rest on the CPU`, "amber"))
   } else if (fit != null && fit.cpuFallback == true) {
-    card.push(kvPart("device", "overflows the GPU \u{b7} runs on the CPU (slow)", "amber"))
+    card.push(kvPart("device", `overflows the GPU${itemGap.GAP}runs on the CPU (slow)`, "amber"))
   }
   const free = facts.free
   if (fit != null && fit.tight == true && free != null) {
-    card.push(kvPart("now", `${gib(fit.baseMemoryGib)} needed \u{b7} ${localServerMemory.gibWords(free.bytes)} free on ${free.on} \u{b7} ${localFitEvaluate.freeMemoryGapWords(gibBytes(fit.baseMemoryGib), free.bytes)} \u{b7} ${localFitEvaluate.START_REFUSED_WORDS}`, "amber"))
+    card.push(kvPart("now", `${gib(fit.baseMemoryGib)} needed${itemGap.GAP}${localServerMemory.gibWords(free.bytes)} free on ${free.on}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(gibBytes(fit.baseMemoryGib), free.bytes)}${itemGap.GAP}${localFitEvaluate.START_REFUSED_WORDS}`, "amber"))
   }
   card = [...card, ...engineLines(row, fit?.backend, fit?.placement, fit?.contextAllowanceMib, fit != null && fit.estimatedGpu == true)]
   const disk = facts.disk
   if (!pulled && disk != null) {
     const freeBytes = disk.freeBytes
-    card.push(kvPart("pull", `into ${disk.into}${freeBytes != null ? ` \u{b7} ${hostBank.bytesWords(freeBytes)} free on this disk` : ""}`, "faint"))
+    card.push(kvPart("pull", `into ${disk.into}${freeBytes != null ? `${itemGap.GAP}${hostBank.bytesWords(freeBytes)} free on this disk` : ""}`, "faint"))
   }
   card = [...card, runPart(willRunOf(facts, row, at), ""), ...portLines]
   const blocked = facts.install?.state == "unavailable"
@@ -377,7 +377,7 @@ function installChoice(install: EngineInstallFacts): modelPickerChoice.ModelChoi
     if (replaces != null) {
       card.push(kvPart("replaces", replaces, "amber"))
     }
-    card.push(runPart(install.commands, installing ? "\u{25d0}" : ""))
+    card.push(runPart(install.commands, installing ? "\u{280b}" : ""))
     const progress = install.progress
     if (installing && progress != null) {
       card.push(kvPart("fetch", progress, "secondary"))
@@ -385,7 +385,7 @@ function installChoice(install: EngineInstallFacts): modelPickerChoice.ModelChoi
   }
   let choice: EngineChoice = { words: unavailable ? `${localEngineIdentity.ENGINE_WORDS} needs it` : engineInstall.llamaCppInstallWords(), card, keys: installing ? { legend: ["esc closes, it keeps installing"] } : unavailable ? {} : { enter: { words: "\u{21b5} install", act: { kind: "install" } } } }
   if (installing) {
-    choice.state = { text: "\u{25d0} installing", tone: "info" }
+    choice.state = { text: "\u{280b} installing", tone: "info" }
   } else if (unavailable) {
     choice.state = { text: "unavailable", tone: "sand" }
   }
@@ -422,5 +422,5 @@ function localHeadingWithEngine(given: modelPickerGroups.ProviderHeading | null,
   if (helper != null) {
     status.push(helper)
   }
-  return { name: given?.name ?? modelPickerGroups.providerNameOfGroup(localCatalogue.LOCAL_MODEL_GROUP), doors: [], status: status.join(" \u{b7} ") }
+  return { name: given?.name ?? modelPickerGroups.providerNameOfGroup(localCatalogue.LOCAL_MODEL_GROUP), doors: [], status: status.join(itemGap.GAP) }
 }

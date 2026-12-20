@@ -12,13 +12,13 @@ function rowKey(row: BoardRow): string {
 function affordanceOf(slot: accountSlots.AccountSlot): string {
   const route = accountSlotsShapes.routeOf(slot.removal)
   if (slot.family == "openai") {
-    return slot.kind == "subscription" ? "\u{21b5} opens Logins to reconnect \u{b7} \u{232b} disconnects" : slot.envPinned ? "the shell's \u{2014} \u{232b} explains" : "\u{21b5} opens Logins (ChatGPT) \u{b7} \u{232b} clears"
+    return slot.kind == "subscription" ? `\u{21b5} opens Logins to reconnect${itemGap.GAP}\u{232b} disconnects` : slot.envPinned ? "the shell's \u{2014} \u{232b} explains" : `\u{21b5} opens Logins (ChatGPT)${itemGap.GAP}\u{232b} clears`
   }
   if (slot.envPinned) {
     return "the shell's \u{2014} \u{232b} explains"
   }
   if (route == "moonshot-oauth" || route == "devin-signin" || route == "sign-in") {
-    return "\u{21b5} names the route \u{b7} \u{232b} disconnects"
+    return `\u{21b5} names the route${itemGap.GAP}\u{232b} disconnects`
   }
   if (CLEARS_ROUTES.includes(route)) {
     return "\u{232b} clears"
@@ -27,7 +27,7 @@ function affordanceOf(slot: accountSlots.AccountSlot): string {
 }
 
 function renderAccountRow(row: BoardRow, selected: bool, identities: accountSlotsSignin.SlotIdentities, accent: int, credits: string | null, tailWidth: int): string[] {
-  let glyph = "\u{29bf}"
+  let glyph = "\u{2812}"
   let ink = mercuryPalette.AMBER
   let name = ""
   let kindLabel = "absent"
@@ -42,11 +42,11 @@ function renderAccountRow(row: BoardRow, selected: bool, identities: accountSlot
       kindLabel = slot.kindLabel
       if (slot.scope != null) {
         const state = accountSlotsSignin.slotSigninState(slot, identities)
-        glyph = state.basis == "excluded" ? "\u{2298}" : state.signedIn ? "\u{25cf}" : "\u{29bf}"
+        glyph = state.basis == "excluded" ? "\u{2809}" : state.signedIn ? "\u{283f}" : "\u{2812}"
         ink = state.basis == "excluded" ? mercuryPalette.FAINT : state.signedIn ? mercuryPalette.TEAL : mercuryPalette.AMBER
         tail = accountSlotsSignin.scopeSlotTail(state, identities.get(slot.id), slot)
       } else {
-        glyph = slot.active ? "\u{25cf}" : "\u{25cb}"
+        glyph = slot.active ? "\u{283f}" : "\u{2824}"
         ink = slot.active ? mercuryPalette.TEAL : slot.envPinned ? mercuryPalette.SECOND : mercuryPalette.AMBER
         let parts: string[] = []
         for (const part of [slot.identity, slot.active && slot.kind != "oauth" ? "active source" : "", slot.stateNote ?? "", affordanceOf(slot)]) {
@@ -54,7 +54,7 @@ function renderAccountRow(row: BoardRow, selected: bool, identities: accountSlot
             parts.push(part)
           }
         }
-        tail = parts.join(" \u{b7} ")
+        tail = parts.join(itemGap.GAP)
       }
   }
   let out = [color.paint(selected ? "\u{25b8} " : "  ", selected ? accent : mercuryPalette.FAINT) + color.paint(`${glyph} `, ink) + color.paint(glyphs.padTo(name, 12), selected ? mercuryPalette.IVORY : mercuryPalette.SECOND) + color.paint(glyphs.padTo(kindLabel, 15), mercuryPalette.FAINT) + color.paint(glyphs.truncateToWidth(tail, tailWidth), mercuryPalette.FAINT)]

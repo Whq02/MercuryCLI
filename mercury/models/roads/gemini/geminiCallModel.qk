@@ -286,7 +286,7 @@ function invalidArgumentWords(model: string, inFlight: bool, status: int, elapse
 }
 
 function modelMissingWords(model: string, status: int, said: string): string uses files, shell, secrets {
-  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Google serves no model '${model}' to this Google sign-in (HTTP ${status})${geminiCatalogue.geminiPlanRosterKinWords(geminiCatalogue.geminiPlanRosterKin(model))} \u{b7} /model lists the roster Google serves it; /logins \u{2192} Sign in with Google reads the roster again if the plan changed. The wire said: ${said}`
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: Google serves no model '${model}' to this Google sign-in (HTTP ${status})${geminiCatalogue.geminiPlanRosterKinWords(geminiCatalogue.geminiPlanRosterKin(model))}${itemGap.GAP}/model lists the roster Google serves it; /logins \u{2192} Sign in with Google reads the roster again if the plan changed. The wire said: ${said}`
 }
 
 function planStep(target: route.Target, request: dialog.Request, reply: dialog.Reply, state: PlanState): PlanStep uses files, shell, network, clock, secrets {
@@ -311,7 +311,7 @@ function planStep(target: route.Target, request: dialog.Request, reply: dialog.R
     return { ...done, reply: { ...reply, fault: { ...fault, kind: "bad_request", message: words, retryable: false } } }
   }
   if (status == 401 || status == 403) {
-    return { ...done, reply: { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the Google sign-in's token was refused (HTTP ${status}) \u{b7} /logins \u{2192} Sign in with Google signs in again; /model picks another model meanwhile. The wire said: ${said}` } } }
+    return { ...done, reply: { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the Google sign-in's token was refused (HTTP ${status})${itemGap.GAP}/logins \u{2192} Sign in with Google signs in again; /model picks another model meanwhile. The wire said: ${said}` } } }
   }
   if (status == 404) {
     geminiCatalogue.refreshGeminiPlanCatalogue(true, clock.now())

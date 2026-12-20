@@ -1,7 +1,76 @@
 const DEBOUNCE_MS = 300
+const STALE_MS = 5000
 
-type Arm = { watched: watchRoot.WatchedRoot, recursive: bool }
-type Detector = { cwd: string, stream: directoryEvents.MacStream | null, arms: Arm[], roots: string[], print: string, pendingAt: int }
+type Arm = { root: string, recursive: bool }
+type Heard = { arm: int, gone: bool, changes: rt_fileops.Change[] }
+type Detector = { cwd: string, arms: Arm[], roots: string[], print: string, pendingAt: int, era: int }
+
+let eras = 0
+let heard: Map<int, Heard[]> = new Map()
+
+door function begin(): int {
+  eras += 1
+  heard.set(eras, [])
+  return eras
+}
+
+door function end(era: int) {
+  heard.delete(era)
+}
+
+door function current(era: int): bool {
+  return heard.has(era)
+}
+
+door function hear(era: int, arm: int, gone: bool, changes: rt_fileops.Change[]) {
+  const was = heard.get(era)
+  if (was == null) {
+    return
+  }
+  heard.set(era, was.concat([{ arm, gone, changes }]))
+  loadSkillsDir.skillsMoved()
+}
+
+door function taken(era: int): Heard[] {
+  const all = heard.get(era)
+  if (all == null) {
+    return []
+  }
+  heard.set(era, [])
+  return all
+}
+
+door function listen(detector: Detector): int {
+  if ((heard.get(detector.era) ?? []).length > 0) {
+    return 0
+  }
+  return loadSkillsDir.listenForSkills()
+}
+
+function waitFor(detector: Detector, now: int): int {
+  return detector.pendingAt > 0 ? max(1, detector.pendingAt - now) : STALE_MS
+}
+
+function waiter(era: int, index: int, watched: watchRoot.WatchedRoot): int uses files, clock {
+  while (current(era)) {
+    const read = watchRoot.readWatch(watched, STALE_MS) catch {
+      hear(era, index, true, [])
+      return 0
+    }
+    if (read.gone || read.changes.length > 0) {
+      hear(era, index, read.gone, read.changes)
+    }
+    if (read.gone) {
+      return 0
+    }
+  }
+  watchRoot.stopWatch(watched)
+  return 0
+}
+
+door function follow(era: int, index: int, watched: watchRoot.WatchedRoot) uses files, clock {
+  jobs.kept(spawn waiter(era, index, watched))
+}
 
 function roots(cwd: string): string[] uses files, shell {
   const all = loadSkillsDir.getUserSkillDirs().concat(projectConfig.skillDirsIn(cwd), loadSkillsDir.getProjectSkillDirs(cwd))
@@ -14,75 +83,47 @@ function roots(cwd: string): string[] uses files, shell {
   return unique
 }
 
-function arm(dirs: string[]): Arm[] uses files {
+function arm(era: int, dirs: string[]): Arm[] uses files, clock {
   let active: Arm[] = []
   for (const dir of dirs) {
     const recursive = folders.exists(dir)
-    const root = recursive ? dir : agentWatch.nearestExistingAncestor(dir)
-    if (active.some(entry => entry.watched.root == root && entry.recursive == recursive)) {
+    const root = recursive ? dir : nearestExistingAncestor(dir)
+    if (active.some(entry => entry.root == root && entry.recursive == recursive)) {
       continue
     }
     const watched = (recursive ? watchRoot.watchDirectory(root, true) : watchRoot.watchArrival(root)) catch {
       continue
     }
-    active.push({ watched, recursive })
+    follow(era, active.length, watched)
+    active.push({ root, recursive })
   }
   return active
 }
 
-function macStream(dirs: string[]): directoryEvents.MacStream | null uses files, shell {
-  if (files.system() != "macos") {
-    return null
-  }
-  let targets: string[] = []
-  for (const dir of dirs) {
-    const target = folders.exists(dir) ? dir : agentWatch.nearestExistingAncestor(dir)
-    if (!targets.includes(target)) {
-      targets.push(target)
-    }
-  }
-  return directoryEvents.openMac(targets)
-}
-
-function open(cwd: string): Detector uses files, shell {
+function open(cwd: string): Detector uses files, shell, clock {
   loadSkillsDir.watchingSkills(cwd, 1)
   const dirs = roots(cwd)
-  const stream = macStream(dirs)
-  const arms: Arm[] = stream == null ? arm(dirs) : []
-  return { cwd, stream, arms, roots: dirs, print: loadSkillsDir.fingerprint(dirs), pendingAt: 0 }
+  const era = begin()
+  return { cwd, arms: arm(era, dirs), roots: dirs, print: loadSkillsDir.fingerprint(dirs), pendingAt: 0, era }
 }
 
 function close(detector: Detector) uses files, shell {
   loadSkillsDir.watchingSkills(detector.cwd, -1)
-  release(detector)
-}
-
-function release(detector: Detector) uses files, shell {
-  const stream = detector.stream
-  if (stream != null) {
-    directoryEvents.closeMac(stream)
-  }
-  for (const entry of detector.arms) {
-    watchRoot.stopWatch(entry.watched)
-  }
+  end(detector.era)
 }
 
 function changed(mut detector: Detector): bool uses files, shell, clock {
   const now = clock.now()
-  const stream = detector.stream
-  if (stream != null && directoryEvents.takeMac(stream) && detector.pendingAt == 0) {
-    detector.pendingAt = now + DEBOUNCE_MS
-  }
   let rearm = false
-  for (const entry of detector.arms) {
-    const read = watchRoot.readWatch(entry.watched, 0)
-    if (read.gone || read.changes.length > 0 && !folders.exists(entry.watched.root)) {
+  for (const read of taken(detector.era)) {
+    const entry = detector.arms[read.arm]
+    if (read.gone || read.changes.length > 0 && !folders.exists(entry.root)) {
       rearm = true
       continue
     }
     for (const change of read.changes) {
       if (!entry.recursive) {
-        const path = loadSkillsDir.joined(entry.watched.root, change.name)
+        const path = loadSkillsDir.joined(entry.root, change.name)
         if (change.name == "" || detector.roots.some(root => root == path || root.startsWith(path + "/") || root.startsWith(path + "\\"))) {
           rearm = true
         }
@@ -101,10 +142,10 @@ function changed(mut detector: Detector): bool uses files, shell, clock {
   const print = loadSkillsDir.fingerprint(dirs)
   const different = detector.print != print
   if (rearm || dirs != detector.roots || different && detector.arms.some(entry => !entry.recursive)) {
-    release(detector)
+    end(detector.era)
+    detector.era = begin()
     detector.roots = dirs
-    detector.stream = macStream(dirs)
-    detector.arms = detector.stream == null ? arm(dirs) : []
+    detector.arms = arm(detector.era, dirs)
   }
   detector.pendingAt = 0
   detector.print = print
@@ -112,4 +153,13 @@ function changed(mut detector: Detector): bool uses files, shell, clock {
     loadSkillsDir.clearSkillCaches()
   }
   return different
+}
+
+function nearestExistingAncestor(root: string): string uses files {
+  const style = gitRoot.style()
+  let dir = paths.dirname(style, root)
+  while (dir != paths.dirname(style, dir) && !folders.exists(dir)) {
+    dir = paths.dirname(style, dir)
+  }
+  return dir
 }

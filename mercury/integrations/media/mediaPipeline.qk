@@ -264,7 +264,7 @@ function discoverMediaPipelines(cwd: string): string[] uses files {
 }
 
 function mediaPipelineDetail(name: string, step: string): string {
-  return strings.collapseWhitespace(strings.stripTerminalControls(`Pipeline: ${name} \u{b7} step ${step}`))
+  return strings.collapseWhitespace(strings.stripTerminalControls(`Pipeline: ${name}${itemGap.GAP}step ${step}`))
 }
 
 function readMediaPipelineFile(path: string, cwd: string): json.Value uses files fails mediaSettings.MediaFailed {

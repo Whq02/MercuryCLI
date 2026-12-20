@@ -29,5 +29,5 @@ function SearchResultSummary(theme: themeTheme.Theme, count: int, label: string,
 }
 
 function ToolCardMeta(theme: themeTheme.Theme, text: string): string {
-  return text == "" ? "" : color.paint(` \u{b7} ${text}`, theme.inactive)
+  return text == "" ? "" : color.paint(`${itemGap.GAP}${text}`, theme.inactive)
 }

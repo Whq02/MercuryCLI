@@ -19,18 +19,16 @@ function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInsp
     return { ok: true, text: said, said: "" }
   }
   let env = subprocessEnv.subprocessEnv(false)
-  let line = ""
+  let words = ["/bin/sh", "-c", BOX_INSPECTION_SCRIPT]
   if (windows) {
     for (const key of env.keys()) {
       if (key.toUpperCase() == "PSMODULEPATH") {
         env.delete(key)
       }
     }
-    line = spawnPlan.commandLineOf(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)])
-  } else {
-    line = shellQuote.quote(["/bin/sh", "-c", BOX_INSPECTION_SCRIPT])
+    words = ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)]
   }
-  const ran = shell.run(line, { timeout: 60000, env }) catch (e) {
+  const ran = shell.run(words, { timeout: 60000, env }) catch (e) {
     return { ok: false, text: "", said: `${windows ? "powershell.exe" : "/bin/sh"} timed out.` }
   }
   if (ran.code != 0) {
@@ -520,7 +518,7 @@ function engineCause(text: string): EngineCause {
     next = at + 1 < sinceStart.length ? sinceStart[at + 1].trim() : null
   }
   if (cause != null && next != null && next.startsWith("what():")) {
-    cause = `${cause} \u{b7} ${next.slice(7).trim()}`
+    cause = `${cause}${itemGap.GAP}${next.slice(7).trim()}`
   }
   let unused: EngineUnused | null = null
   const unusedMark = lines.find(line => line.startsWith("MERCURY_UNUSED_TENSORS "))
@@ -538,7 +536,7 @@ function engineCause(text: string): EngineCause {
     }
   }
   const kept = lines.filter(line => line != "" && !line.startsWith("MERCURY_") && line != "launch.log:" && !regex.test(STACK_FRAME, line) && !line.includes("unused tensor") && !regex.test(ENGINE_WARNING, line))
-  return { cause, tail: kept.slice(max(0, kept.length - 8)).join(" \u{b7} "), unused, oom: cause != null && regex.test(OOM, cause) }
+  return { cause, tail: kept.slice(max(0, kept.length - 8)).join(itemGap.GAP), unused, oom: cause != null && regex.test(OOM, cause) }
 }
 
 function engineDeathWords(text: string, recipe: recipes.HostRecipe): string {
@@ -546,11 +544,11 @@ function engineDeathWords(text: string, recipe: recipes.HostRecipe): string {
   const cause = read.cause
   const unused = read.unused
   const what = cause ?? (read.tail != "" ? read.tail : "the engine process exited")
-  const setAside = unused == null ? "" : ` \u{b7} the engine set aside ${unused.count} tensor${unused.count == 1 ? "" : "s"} it does not use${unused.example == null ? "" : ` (e.g. ${unused.example})`}`
+  const setAside = unused == null ? "" : `${itemGap.GAP}the engine set aside ${unused.count} tensor${unused.count == 1 ? "" : "s"} it does not use${unused.example == null ? "" : ` (e.g. ${unused.example})`}`
   const named = recipe.engine
   const engine = named == "llamacpp" ? "llama.cpp" : named == "vllm" ? "vllm" : "engine"
-  const layout = cause != null && regex.test(UNKNOWN_LAYOUT, cause) ? ` \u{b7} the engine does not know this file\u{2019}s layout; it needs a newer ${engine} than the engine image carries` : ""
-  return `the engine died loading the weights: ${what}${setAside}${layout}${read.oom ? " \u{b7} the shape was too small for this quality; choose a larger GPU shape" : ""}`
+  const layout = cause != null && regex.test(UNKNOWN_LAYOUT, cause) ? `${itemGap.GAP}the engine does not know this file\u{2019}s layout; it needs a newer ${engine} than the engine image carries` : ""
+  return `the engine died loading the weights: ${what}${setAside}${layout}${read.oom ? `${itemGap.GAP}the shape was too small for this quality; choose a larger GPU shape` : ""}`
 }
 
 function gbWords(digits: string): string {
@@ -613,7 +611,7 @@ function engineTokenFacts(text: string, at: int, line: string, oom: bool): llmho
 function engineDeathAfterReadyWords(text: string, now: int): HostEngineDeath {
   const read = engineCause(text)
   const facts = engineTokenFacts(text, now, shortEngineLine(read.cause ?? (read.tail != "" ? read.tail : "the engine process exited")), read.oom)
-  return { message: `the engine died after setup: ${facts.line}${read.oom ? ` \u{b7} ${llmhostWords.hostEngineOomWords(facts.contextTokens, facts.budgetTokens)}` : ""}`, facts }
+  return { message: `the engine died after setup: ${facts.line}${read.oom ? `${itemGap.GAP}${llmhostWords.hostEngineOomWords(facts.contextTokens, facts.budgetTokens)}` : ""}`, facts }
 }
 
 function engineFailure(text: string, recipe: recipes.HostRecipe, exited: bool): string | null {
@@ -628,7 +626,7 @@ function engineFailure(text: string, recipe: recipes.HostRecipe, exited: bool): 
 
 function engineCacheExports(cache: string): string {
   const rows = [["SGLANG_CACHE_DIR", `${cache}/sglang`], ["SGLANG_DG_CACHE_DIR", `${cache}/sglang/deep_gemm`], ["SGL_DG_CACHE_DIR", `${cache}/sglang/deep_gemm`], ["DG_JIT_CACHE_DIR", `${cache}/deep_gemm`], ["FLASHINFER_WORKSPACE_BASE", cache], ["TORCHINDUCTOR_CACHE_DIR", `${cache}/inductor`], ["TRITON_CACHE_DIR", `${cache}/triton`], ["CUDA_CACHE_PATH", `${cache}/nv`], ["TILELANG_CACHE_DIR", `${cache}/tilelang`], ["VLLM_CACHE_ROOT", `${cache}/vllm`]]
-  return `mkdir -p ${quote(cache)}\n${rows.map(row => `export ${row[0]}=${quote(row[1])}\n`).join("")}echo 'MERCURY_STEP engine cache on the kept volume \u{b7} compiled kernels can be reused on later boots; graph capture still runs'\n`
+  return `mkdir -p ${quote(cache)}\n${rows.map(row => `export ${row[0]}=${quote(row[1])}\n`).join("")}echo 'MERCURY_STEP engine cache on the kept volume${itemGap.GAP}compiled kernels can be reused on later boots; graph capture still runs'\n`
 }
 
 function hostRecipeFileWrites(recipe: recipes.HostRecipe, dir: string): string[] {
@@ -668,7 +666,7 @@ function hostEngineScript(recipe: recipes.HostRecipe, dir: string, run: EngineRu
   const engine = command.map(quote).join(" ")
   let fetch = ""
   if (keptWeights != null) {
-    fetch = "echo 'MERCURY_STEP weights kept \u{b7} verified \u{b7} download skipped'"
+    fetch = `echo 'MERCURY_STEP weights kept${itemGap.GAP}verified${itemGap.GAP}download skipped'`
   } else if (bank != null) {
     fetch = "true"
   } else if (recipe.engine == "llamacpp") {

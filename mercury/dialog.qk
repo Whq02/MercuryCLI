@@ -105,11 +105,11 @@ type MessageEffortStep = { after: int, effort: string }
 
 type CacheControl = { type: string, ttl?: string }
 
-type TextBlockParam = { text: string, cacheControl: CacheControl | null }
+type TextBlockParam = { text: string, cacheControl: CacheControl | null, session?: bool }
 
 type CacheMarker = { turn: int, part: int, cacheControl: CacheControl }
 
-type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null }
+type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null, head?: CacheMarker | null }
 
 type Request = {
   responseMedia?: string[],
@@ -125,7 +125,6 @@ type Request = {
   querySource?: string,
   maxRetries?: int,
   wireDump?: bool,
-  oneShot?: bool,
   systemText?: SystemText,
   chatSystem?: ChatSystem,
   strictTool?: StrictAsk,
@@ -135,6 +134,7 @@ type Request = {
   toolSteps?: ToolStep[],
   toolRosterKey?: string,
   toolChoice?: string,
+  yieldAsk?: bool,
   toolChoiceNone?: bool,
   pdfSupported?: bool,
   toolChoiceWire?: string,
@@ -192,9 +192,9 @@ function addUsage(first: Usage, next: Usage): Usage {
   }
 }
 
-type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, developerCacheTtl?: "12h", sessionText: string, sessionRole: "developer" | "user" }
+type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, developerCacheTtl?: "12h" }
 
-type ChatSystem = { system: string, session: string, sessionAs: "reminder" | "system", turn: string }
+type ChatSystem = { system: string, turn: string }
 
 type StreamCut = { events: int, blocks: int, silentMs: int, words: string }
 
@@ -244,6 +244,10 @@ type Event = {
 
 type ReplyPrice = { costUSD: float, unpriced: bool }
 
+type Refusal = { category: string, explanation: string }
+
+type Fallback = { from: string, to: string, category: string }
+
 type Reply = {
   reasoningOnly?: bool,
   recoveryLine?: string,
@@ -264,6 +268,8 @@ type Reply = {
   wireModel?: string,
   sentOn?: string,
   settledPrice?: ReplyPrice,
+  refusal?: Refusal,
+  fallback?: Fallback,
 }
 
 function instructions(r: Request): string {

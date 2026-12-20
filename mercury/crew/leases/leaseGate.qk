@@ -275,7 +275,7 @@ function absoluteTarget(root: string, target: string): string uses files {
   return (target.endsWith("/") || target.endsWith("\\")) && !absolute.endsWith("/") ? `${absolute}/` : absolute
 }
 
-function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.Acting, reach: Reach): permissions.LeaseRefusal | null uses files, shell, clock {
+function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.Acting, reach: Reach, fenced: bool): permissions.LeaseRefusal | null uses files, shell, clock {
   const holder = acting.holder
   if (!leaseHolders.validHolder(holder)) {
     return null
@@ -283,7 +283,7 @@ function refusalAmong(root: string, targetPaths: string[], acting: leaseHolders.
   const strict = reach != "named" && (leaseStore.leaseHolderStrictHere(holder) || leaseHolders.requireOwnedBySetting())
   const home = strict ? homeOf(acting.directory) : null
   const owned: Owned | null = home == null ? null : { home, scratchpad: acting.scratchpad }
-  const fence = fenceOf(holder, acting.directory)
+  const fence = fenced ? fenceOf(holder, acting.directory) : null
   for (const target of targetPaths) {
     const refusal = verdictFor(absoluteTarget(root, target), holder, owned, fence, reach)
     if (refusal != null) {
@@ -355,7 +355,7 @@ function leaseStoreFacts(directory: string): StoreFacts | null uses files {
 }
 
 function leaseRefusalFor(root: string, targetPaths: string[], acting: leaseHolders.Acting): permissions.LeaseRefusal | null uses files, shell, clock {
-  return refusalAmong(root, targetPaths, acting, "written")
+  return refusalAmong(root, targetPaths, acting, "written", true)
 }
 
 function leaseRefusalForHolder(root: string, targetPaths: string[], holder: leaseHolders.LeaseHolder): permissions.LeaseRefusal | null uses files, shell, clock {
@@ -374,11 +374,11 @@ function leaseRefusalForHolder(root: string, targetPaths: string[], holder: leas
 }
 
 function leaseRefusalForNamed(root: string, namedPaths: string[], acting: leaseHolders.Acting): permissions.LeaseRefusal | null uses files, shell, clock {
-  return refusalAmong(root, namedPaths, acting, "named")
+  return refusalAmong(root, namedPaths, acting, "named", true)
 }
 
 function leaseRefusalForNewFilesIn(root: string, folders: string[], acting: leaseHolders.Acting): permissions.LeaseRefusal | null uses files, shell, clock {
-  return refusalAmong(root, folders.map(folder => `${folder}/`), acting, "added")
+  return refusalAmong(root, folders.map(folder => `${folder}/`), acting, "added", true)
 }
 
 function namesOthersHoldIn(directory: string, holder: leaseHolders.LeaseHolder): string[] uses files, shell, clock {
@@ -416,5 +416,5 @@ function leasePathsNamedIn(text: string, root: string, acting: leaseHolders.Acti
 }
 
 function leaseRefusalForProgram(root: string, text: string, written: string[], acting: leaseHolders.Acting): permissions.LeaseRefusal | null uses files, shell, clock {
-  return leaseRefusalFor(root, written, acting) ?? leaseRefusalForNamed(root, leasePathsNamedIn(text, root, acting), acting)
+  return leaseRefusalFor(root, written, acting) ?? refusalAmong(root, leasePathsNamedIn(text, root, acting), acting, "named", false)
 }

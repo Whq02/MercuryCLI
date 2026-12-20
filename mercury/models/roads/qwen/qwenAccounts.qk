@@ -290,7 +290,7 @@ function resolveQwenAccount(): QwenAccountRef | null uses files, shell, clock, r
 }
 
 function qwenEndpointListWords(key: string | null): string uses shell {
-  return (key == null ? qwenProbeEndpoints() : qwenProbeLane(key)).map(endpoint => endpoint.label).join(" \u{b7} ")
+  return (key == null ? qwenProbeEndpoints() : qwenProbeLane(key)).map(endpoint => endpoint.label).join(itemGap.GAP)
 }
 
 function qwenUnboundKeyRefusal(key: string | null): string uses shell {

@@ -24,8 +24,8 @@ const LLM_HOST_WORDS: Words = {
   ssh: "A box I can reach by SSH",
   existing: "A server that\u{2019}s already running",
   paid: "Machines I\u{2019}m paying for",
-  offers: "Choose a model \u{b7} live Runpod stock",
-  shapes: "Choose a GPU shape \u{b7} live Runpod stock",
+  offers: `Choose a model${itemGap.GAP}live Runpod stock`,
+  shapes: `Choose a GPU shape${itemGap.GAP}live Runpod stock`,
   budget: "Optional spending budget in USD",
   budgetHelp: "Leave blank to skip the hours estimate.",
   rentalConfirm: "Confirm the hourly price",
@@ -36,12 +36,12 @@ const LLM_HOST_WORDS: Words = {
   health: "Waiting for /health and /v1/models",
   tunnel: "Opening the private SSH tunnel",
   manage: "Machine controls",
-  stopPod: "Stop \u{b7} keep the disk (storage still bills)",
-  terminatePod: "Terminate \u{b7} delete the machine and its disk",
+  stopPod: `Stop${itemGap.GAP}keep the disk (storage still bills)`,
+  terminatePod: `Terminate${itemGap.GAP}delete the machine and its disk`,
   keepPod: "Keep running and close",
-  closePod: "Close \u{b7} keep the stopped disk",
-  stoppedDisk: "Stopped \u{b7} compute ended; disk storage still bills until Terminate.",
-  terminatedPod: "Machine terminated \u{b7} its disk is deleted.",
+  closePod: `Close${itemGap.GAP}keep the stopped disk`,
+  stoppedDisk: `Stopped${itemGap.GAP}compute ended; disk storage still bills until Terminate.`,
+  terminatedPod: `Machine terminated${itemGap.GAP}its disk is deleted.`,
   noStock: "No stock. Choose a model to watch, or refresh.",
   sshHost: "SSH host or config alias",
   sshUser: "SSH user (blank uses SSH config)",
@@ -50,7 +50,7 @@ const LLM_HOST_WORDS: Words = {
   sshBank: "Local model bank folder (blank downloads from Hugging Face)",
   sshConfirm: "Start this model on the SSH box",
   opening: "Model hosting",
-  hint: "\u{2191}\u{2193} choose \u{b7} \u{21b5} continue \u{b7} esc or click outside closes",
+  hint: `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc or click outside closes`,
   running: "\u{2026}",
   stopped: "Cancelled",
   servers: "registered servers",
@@ -59,29 +59,29 @@ const LLM_HOST_WORDS: Words = {
   recheck: "check a reply again",
   repoint: "change the address and check it",
   remove: "remove this provider and its stored key",
-  address: "1 \u{b7} the server address",
+  address: `1${itemGap.GAP}the server address`,
   addressFound: "API base URL, including the port.",
   addressRun: "",
-  dialect: "2 \u{b7} the server dialect",
+  dialect: `2${itemGap.GAP}the server dialect`,
   dialectUnknown: "Choose the server\u{2019}s API.",
   dialectRun: "",
-  key: "3 \u{b7} the server key",
+  key: `3${itemGap.GAP}the server key`,
   keyRequired: "This server requires a key.",
   keyOptional: "Leave blank if no key is needed.",
   keyRun: "",
-  model: "4 \u{b7} choose the model",
+  model: `4${itemGap.GAP}choose the model`,
   modelRun: "",
-  name: "5 \u{b7} name the provider",
+  name: `5${itemGap.GAP}name the provider`,
   nameFound: "Use 1\u{2013}32 lowercase letters, digits or hyphens. The default is llmhost.",
   nameRun: "",
-  confirm: "5 \u{b7} register and check a reply",
+  confirm: `5${itemGap.GAP}register and check a reply`,
   confirmRun: "Save the address and key. The session model stays unchanged.",
   recheckRun: "The session model stays unchanged.",
   register: "register and check",
   check: "check a reply",
   cancel: "Cancel",
-  done: "6 \u{b7} provider registered",
-  removed: "provider removed \u{b7} the server itself keeps running",
+  done: `6${itemGap.GAP}provider registered`,
+  removed: `provider removed${itemGap.GAP}the server itself keeps running`,
   noModels: "The server returned no models. Load a model there, then open /llmhost again.",
   inputError: "That value is not valid. Try again.",
   replyPrompt: "Reply with the single word ready.",
@@ -89,9 +89,9 @@ const LLM_HOST_WORDS: Words = {
   failed: "reply check failed",
   empty: "The server completed without a text reply.",
   finished: "esc closes",
-  offersHelp: "Hourly price for all GPUs \u{b7} storage extra.",
+  offersHelp: `Hourly price for all GPUs${itemGap.GAP}storage extra.`,
   ended: "Model hosting",
-  stoppedSaved: "Cancelled \u{b7} provider saved",
+  stoppedSaved: `Cancelled${itemGap.GAP}provider saved`,
   listSearch: "type to search a model or a Hugging Face repository",
   listSearching: "search a model or a Hugging Face repository",
   listOpen: "open",
@@ -106,11 +106,11 @@ function word(key: string): string {
 }
 
 function hostHuggingfaceScopeWords(knownScope: bool): string {
-  return knownScope ? "Hugging Face: this sign-in lacks Inference Endpoints management (HTTP 403) \u{b7} sign in again with /logins huggingface." : "Hugging Face: sign in again with /logins huggingface to grant Inference Endpoints management (HTTP 403)."
+  return knownScope ? `Hugging Face: this sign-in lacks Inference Endpoints management (HTTP 403)${itemGap.GAP}sign in again with /logins huggingface.` : "Hugging Face: sign in again with /logins huggingface to grant Inference Endpoints management (HTTP 403)."
 }
 
 function hostWindowWords(window: int | null): string {
-  return window == null ? "window not stated by server" : `${numerals.grouped(window)} tokens \u{b7} served window`
+  return window == null ? "window not stated by server" : `${numerals.grouped(window)} tokens${itemGap.GAP}served window`
 }
 
 function fixed(value: float, places: int): string {
@@ -140,8 +140,8 @@ function hourMinute(zone: localtime.Zone, ms: int): string {
 
 function hostReplyWords(model: string, reply: string, elapsedMs: float, outputTokens: int | null): string {
   const seconds = max(0.001, elapsedMs / 1000.0)
-  const tokens = outputTokens == null ? "" : ` \u{b7} ${outputTokens} output tokens \u{b7} ${fixed(widened(outputTokens) / seconds, 1)} tokens/s (whole turn)`
-  return `${model} \u{b7} ${json.stringify(reply)} \u{b7} ${fixed(seconds, 2)} s${tokens}`
+  const tokens = outputTokens == null ? "" : `${itemGap.GAP}${outputTokens} output tokens${itemGap.GAP}${fixed(widened(outputTokens) / seconds, 1)} tokens/s (whole turn)`
+  return `${model}${itemGap.GAP}${json.stringify(reply)}${itemGap.GAP}${fixed(seconds, 2)} s${tokens}`
 }
 
 function ceilTo(value: float, step: int): int {
@@ -153,20 +153,20 @@ function hostSetupEstimate(engine: string | null, pythonInstall: string | null, 
   const engineWords = engineMinutes == 1 ? "engine ~1 min" : engine == "llamacpp" ? "build ~10 min" : pythonInstall != null ? "engine ~10 min" : "engine ~5 min"
   const size = weightsGb ?? 0.0
   if (weightsGb == null || !(size > 0.0)) {
-    return `${engineWords} \u{b7} ${diskGb} GB disk`
+    return `${engineWords}${itemGap.GAP}${diskGb} GB disk`
   }
   const fast = max(5, ceilTo(size / 60.0, 5))
   const slow = max(5, ceilTo(size / 30.0, 5))
   const loadMinutes = max(3, Math.ceil(size / 70.0))
   const weights = kept ? "weights kept" : `downloads ${trimmed(size, 2)} GB ~${fast == slow ? `${fast}` : `${fast}\u{2013}${slow}`} min`
   const total = ceilTo(widened(engineMinutes + (kept ? 0 : slow) + loadMinutes), 5)
-  return `${engineWords} \u{b7} ${weights} \u{b7} loads ~${loadMinutes} min \u{b7} ~${total} min total`
+  return `${engineWords}${itemGap.GAP}${weights}${itemGap.GAP}loads ~${loadMinutes} min${itemGap.GAP}~${total} min total`
 }
 
 type VendorKeyRow = { label: string, connected: bool, fault?: "key" | "read" }
 
 function hostVendorKeysWords(vendors: VendorKeyRow[]): string {
-  return "Vendor keys \u{b7} " + vendors.map(row => row.label + (row.fault == "key" ? " \u{b7} replace key" : row.fault == "read" ? " \u{b7} retry" : row.connected ? " \u{2713}" : "")).join(" \u{b7} ")
+  return `Vendor keys${itemGap.GAP}` + vendors.map(row => row.label + (row.fault == "key" ? `${itemGap.GAP}replace key` : row.fault == "read" ? `${itemGap.GAP}retry` : row.connected ? " \u{2713}" : "")).join(itemGap.GAP)
 }
 
 function hostMachineName(vendor: string, id: string): string {
@@ -186,15 +186,15 @@ function hostTokensWords(n: int): string {
 
 function hostEngineOomWords(contextTokens: int | null, budgetTokens: int | null): string {
   const at = contextTokens != null && contextTokens > 0 ? ` at ${hostTokensWords(contextTokens)} tokens of context` : " after setup"
-  const budget = budgetTokens != null && budgetTokens > 0 ? ` \u{b7} the recipe\u{2019}s budget was ${hostTokensWords(budgetTokens)}` : ""
-  return `the engine ran out of GPU memory${at}${budget} \u{b7} Resume restarts it; a shorter conversation or the Tune screen\u{2019}s smaller context fits`
+  const budget = budgetTokens != null && budgetTokens > 0 ? `${itemGap.GAP}the recipe\u{2019}s budget was ${hostTokensWords(budgetTokens)}` : ""
+  return `the engine ran out of GPU memory${at}${budget}${itemGap.GAP}Resume restarts it; a shorter conversation or the Tune screen\u{2019}s smaller context fits`
 }
 
 function hostEngineDeadChatWords(id: string, vendor: string | null, price: float, death: HostEngineDeathFacts): string {
   const context = death.contextTokens ?? 0
   const budget = death.budgetTokens ?? 0
   const what = death.oom ? `the engine ran out of GPU memory${context > 0 ? ` at ${hostTokensWords(context)} tokens of context` : ""}${budget > 0 ? ` (the recipe\u{2019}s budget was ${hostTokensWords(budget)})` : ""}: ${death.line}` : `the engine died after setup: ${death.line}`
-  return `${hostMachineName(vendor ?? "runpod", id)} \u{b7} ${what} \u{b7} the machine stays up and bills $${fixed(price, 2)}/hr \u{b7} Resume in /llmhost restarts the engine${death.oom ? "; a shorter conversation or the Tune screen\u{2019}s smaller context fits" : ""}`
+  return `${hostMachineName(vendor ?? "runpod", id)}${itemGap.GAP}${what}${itemGap.GAP}the machine stays up and bills $${fixed(price, 2)}/hr${itemGap.GAP}Resume in /llmhost restarts the engine${death.oom ? "; a shorter conversation or the Tune screen\u{2019}s smaller context fits" : ""}`
 }
 
 type PaidPod = { id: string, name: string, status: string, cost: float, startedAt?: string, createdAt: string, vendor?: string, stateWords?: string, spentUsd?: float, spentThrough?: string }
@@ -215,23 +215,23 @@ function hostPaidPodWords(pod: PaidPod, step: string | null, recordStartedAt: st
       const clockWords = at.ok ? hourMinute(zone, at.value) : through
       parts.push(`$${fixed(spent, 2)} billed through ${clockWords}`)
     }
-    return parts.join(" \u{b7} ")
+    return parts.join(itemGap.GAP)
   }
-  const identity = `${hostMachineName(pod.vendor ?? "runpod", pod.id)} \u{b7} ${pod.name}`
+  const identity = `${hostMachineName(pod.vendor ?? "runpod", pod.id)}${itemGap.GAP}${pod.name}`
   if (pod.status == "EXITED") {
-    return `${identity} \u{b7} stopped \u{b7} storage still bills`
+    return `${identity}${itemGap.GAP}stopped${itemGap.GAP}storage still bills`
   }
   const startedText = recordStartedAt ?? pod.startedAt ?? pod.createdAt
   const started = catch dates.parse(startedText)
-  const cost = started.ok ? `${(max(0, now - started.value) * 60) / 3600000} min \u{b7} ~$${fixed(pod.cost * widened(max(0, now - started.value)) / 3600000.0, 2)} so far + storage` : ""
+  const cost = started.ok ? `${(max(0, now - started.value) * 60) / 3600000} min${itemGap.GAP}~$${fixed(pod.cost * widened(max(0, now - started.value)) / 3600000.0, 2)} so far + storage` : ""
   const state = step != null && step.startsWith("paused") ? "paused" : pod.status.toLowerCase()
-  return `${identity} \u{b7} ${state} \u{b7} $${fixed(pod.cost, 2)}/hr${cost != "" ? ` \u{b7} ${cost}` : ""}`
+  return `${identity}${itemGap.GAP}${state}${itemGap.GAP}$${fixed(pod.cost, 2)}/hr${cost != "" ? `${itemGap.GAP}${cost}` : ""}`
 }
 
 function hostReadyWords(label: string, model: string, price: float, startedAt: string, switched: bool, now: int): string {
   const started = catch dates.parse(startedAt)
   const hours = started.ok ? widened(max(0, now - started.value)) / 3600000.0 : 0.0
-  return `${label} ready \u{b7} ${switched ? "now your model" : `/model ${model}`}\n~$${fixed(price * hours, 2)} so far + storage.`
+  return `${label} ready${itemGap.GAP}${switched ? "now your model" : `/model ${model}`}\n~$${fixed(price * hours, 2)} so far + storage.`
 }
 
 function widened(n: int): float {

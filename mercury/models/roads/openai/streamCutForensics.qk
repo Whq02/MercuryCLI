@@ -119,19 +119,19 @@ function streamCutForensicsWords(forensics: StreamCutForensicsV1): string {
   }
   const headers = named.join(" ")
   const cause = forensics.cause
-  return `protocol=${forensics.protocol} \u{b7} since-start=${forensics.sinceStartMs}ms \u{b7} since-headers=${forensics.sinceHeadersMs}ms \u{b7} since-last-byte=${forensics.sinceLastByteMs}ms` +
-    ` \u{b7} bytes=${forensics.bytes} \u{b7} events=${forensics.events} \u{b7} phase=${forensics.phase}` +
-    ` \u{b7} text-deltas=${forensics.textDeltas} \u{b7} reasoning-deltas=${forensics.reasoningDeltas} \u{b7} tool-argument-deltas=${forensics.toolArgumentDeltas} \u{b7} items-settled=${forensics.itemsSettled}` +
-    ` \u{b7} request=${forensics.requestSizeClass}, ${forensics.requestBytes} bytes` +
-    ` \u{b7} headers: ${headers == "" ? "none of the named ones" : headers}` +
-    (cause != null ? ` \u{b7} cause=${cause}` : "")
+  return `protocol=${forensics.protocol}, since-start=${forensics.sinceStartMs}ms, since-headers=${forensics.sinceHeadersMs}ms, since-last-byte=${forensics.sinceLastByteMs}ms` +
+    `, bytes=${forensics.bytes}, events=${forensics.events}, phase=${forensics.phase}` +
+    `, text-deltas=${forensics.textDeltas}, reasoning-deltas=${forensics.reasoningDeltas}, tool-argument-deltas=${forensics.toolArgumentDeltas}, items-settled=${forensics.itemsSettled}` +
+    `, request=${forensics.requestSizeClass}, ${forensics.requestBytes} bytes` +
+    `, headers: ${headers == "" ? "none of the named ones" : headers}` +
+    (cause != null ? `, cause=${cause}` : "")
 }
 
 function streamCutForensicsLine(road: string, code: string, message: string, words: string): string {
   const sent = message.length > SENT_WORDS_CAP ? `${message.slice(0, SENT_WORDS_CAP)}\u{2026}` : message
-  return `[openai] stream fault forensics \u{b7} road=${road} \u{b7} code=${code} \u{b7} sent=${sent} \u{b7} ${words}`
+  return `[openai] stream fault forensics, road=${road}, code=${code}, sent=${sent}, ${words}`
 }
 
 function streamCutForensicsDetail(code: string, words: string): string {
-  return `${code} \u{b7} ${words}`
+  return `${code}, ${words}`
 }

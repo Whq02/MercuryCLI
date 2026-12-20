@@ -2,7 +2,7 @@ const OUTPUT = 32000
 
 type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
 
-type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool }
+type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string, id: string, transformations: dialog.InputTransformation[], started: bool, settled: bool, refusal: dialog.Refusal | null, fallback: dialog.Fallback | null }
 
 function safeToolId(id: string): bool {
   for (let i = 0; i < id.length; i += 1) {
@@ -51,6 +51,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
   out.push(",\"messages\":[")
   const prefix = r.prefix
   const marker: dialog.CacheMarker | null = prefix == null ? null : prefix.marker
+  const head: dialog.CacheMarker | null = prefix == null ? null : prefix.head ?? null
   let gap = ""
   let sent = 0
   const steps = r.effortSteps ?? []
@@ -67,7 +68,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
       gap = ","
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
-        const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : ""
+        const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : head != null && head.turn == sent && head.part == i ? control(head.cacheControl) : ""
         if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark, r.deferral ?? "", out)) {
           fail wirecore.fault("bad_request", `${r.model}: invalid ${turn.parts[i].kind} at message ${at + 1}, block ${i + 1}`)
         }
@@ -166,7 +167,7 @@ function tail(r: dialog.Request, refresh: bool): string {
     }
     out.push("}")
   }
-  out.push(refresh ? ",\"stream\":false}" : r.oneShot == true ? "}" : ",\"stream\":true}")
+  out.push(refresh ? ",\"stream\":false}" : ",\"stream\":true}")
   return out.join("")
 }
 
@@ -178,7 +179,7 @@ function toolJson(r: dialog.Request, tool: dialog.Tool, mark: string, mut out: s
   out.push(",\"description\":")
   json.quote(tool.description, out)
   out.push(",\"input_schema\":")
-  if (!object(tool.schema)) {
+  if (!schemaObject(tool.schema)) {
     return false
   }
   out.push(tool.schema)
@@ -318,6 +319,26 @@ function control(held: dialog.CacheControl): string {
   return out.join("")
 }
 
+cache(512) let schemaShapes: Map<string, bool> = new Map()
+
+door function schemaShapeKnown(schema: string): bool | null {
+  return schemaShapes.get(schema)
+}
+
+door function keepSchemaShape(schema: string, shaped: bool) {
+  schemaShapes.set(schema, shaped)
+}
+
+function schemaObject(schema: string): bool {
+  const known = schemaShapeKnown(schema)
+  if (known != null) {
+    return known
+  }
+  const shaped = object(schema)
+  keepSchemaShape(schema, shaped)
+  return shaped
+}
+
 function object(raw: string): bool {
   const value = wirecore.parse(raw)
   return value != null && value.kind == "map"
@@ -433,7 +454,7 @@ function quote(s: string): string {
 }
 
 function start(): Stream {
-  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false }
+  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "", id: "", transformations: [], started: false, settled: false, refusal: null, fallback: null }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
@@ -540,6 +561,15 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       }
       state.open = true
       state.blocks.push({ kind: kind, id: id, name: called, seal: text(member(block, "data")), pieces: [lead] })
+      if (kind == "fallback") {
+        const to = text(member(member(block, "to"), "model"))
+        state.fallback = { from: text(member(member(block, "from"), "model")), to, category: text(member(member(block, "trigger"), "category")) }
+        if (to != "" && to != state.served) {
+          state.served = to
+          return [said("served-model", -1, "", "", to)]
+        }
+        return []
+      }
       if (kind == "tool_use") {
         return [said("call_start", index, id, called, "")]
       }
@@ -579,6 +609,10 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       const reason = text(member(member(data, "delta"), "stop_reason"))
       if (reason != "") {
         state.stop = reason
+      }
+      const details = member(member(data, "delta"), "stop_details") ?? member(data, "stop_details")
+      if (reason == "refusal" || text(member(details, "type")) == "refusal") {
+        state.refusal = { category: text(member(details, "category")), explanation: text(member(details, "explanation")) }
       }
       state.settled = true
       return tally(state, member(data, "usage"))
@@ -716,6 +750,14 @@ function finish(state: Stream): dialog.Reply {
   }
   if (state.transformations.length > 0) {
     reply.transformations = state.transformations
+  }
+  const refusal = state.refusal
+  if (refusal != null) {
+    reply.refusal = refusal
+  }
+  const fallback = state.fallback
+  if (fallback != null) {
+    reply.fallback = fallback
   }
   if (reply.fault == null && !state.done) {
     reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1, cut: { events: 0, blocks: state.blocks.length, silentMs: 0, words: "" } }

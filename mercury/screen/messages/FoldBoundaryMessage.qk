@@ -46,7 +46,7 @@ function FoldBoundaryMessage(fold: foldResult.Fold | null, width: int): string[]
   if (fold != null) {
     words = foldReceiptWords(fold)
   }
-  const facts = words.length > 0 ? ` \u{2014} ${words.join(" \u{b7} ")}` : ""
+  const facts = words.length > 0 ? ` \u{2014} ${words.join(itemGap.GAP)}` : ""
   let head = "Conversation compacted"
   if (fold != null && fold.trigger == "overflow") {
     head = `Context overflowed${fold.who == "" ? "" : ` (${fold.who})`} \u{2014} folded and retried`

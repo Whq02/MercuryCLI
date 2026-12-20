@@ -177,7 +177,7 @@ function reasonClause(schedule: saturn.SaturnScheduleV1 | null): string {
     return ""
   }
   const note = schedule.note
-  return note != null && note.trim() != "" ? ` · reason: ${regex.replace(NEWLINES, note, " ").trim()}` : ""
+  return note != null && note.trim() != "" ? `${itemGap.GAP}reason: ${regex.replace(NEWLINES, note, " ").trim()}` : ""
 }
 
 function details(): Map<string, json.Value> {

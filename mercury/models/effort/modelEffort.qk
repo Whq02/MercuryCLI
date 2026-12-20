@@ -428,7 +428,7 @@ function getEffortLevelDescription(level: string): string {
     case "low": return "Fastest and lightest \u{2014} the smallest amount of work that answers"
     case "medium": return "The middle road \u{2014} a normal implementation plus the tests that go with it"
     case "high": return "Thorough \u{2014} implementation with substantial test coverage and written documentation"
-    case "xhigh": return `Extra depth of reasoning \u{2014} the right pick for difficult coding and long agentic runs \u{b7} ${effortFamiliesLabel()}`
+    case "xhigh": return `Extra depth of reasoning \u{2014} the right pick for difficult coding and long agentic runs${itemGap.GAP}${effortFamiliesLabel()}`
     case "max": return "The model's fullest capability and deepest reasoning"
   }
   return ""

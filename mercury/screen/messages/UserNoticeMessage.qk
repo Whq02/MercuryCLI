@@ -11,14 +11,14 @@ function SaturnNotice(zone: localtime.Zone, at: int | null, origin: noticeRows.S
   let plate = block.plate
   const held = TranscriptNameplate.formatClock(zone, saturnStamp(origin.heldSince))
   if (held != null) {
-    plate += ` · held since ${held}`
-    if (origin.heldWhy == "window") plate += " · the usage window was closed"
-    if (origin.heldWhy == "parked") plate += " · the session was parked"
+    plate += `${itemGap.GAP}held since ${held}`
+    if (origin.heldWhy == "window") plate += `${itemGap.GAP}the usage window was closed`
+    if (origin.heldWhy == "parked") plate += `${itemGap.GAP}the session was parked`
   } else {
     const fired = saturnStamp(origin.firedAt)
     if (fired != null && at != null && at - fired >= noticeRows.ROW_SECOND_CLOCK_GAP_MS) {
       const stamp = TranscriptNameplate.formatClock(zone, fired)
-      if (stamp != null) plate += ` · fired ${stamp}`
+      if (stamp != null) plate += `${itemGap.GAP}fired ${stamp}`
     }
   }
   return UserNoticeMessage(clock, block, null, expanded, [{ text: plate, color: null }], null, width)
@@ -41,11 +41,11 @@ function inked(text: string, ink: int | null): string {
 }
 
 function UserNoticeMessage(clock: string, block: noticeRows.TaskNotice, deliveredAt: string | null, expanded: bool, plateRuns: PlateRun[], outcomeColor: int | null, width: int): string[] {
-  const outcome = block.outcome == "" ? "" : ThemedText.dimColor(" \u{b7} ") + inked(block.outcome, outcomeColor)
+  const outcome = block.outcome == "" ? "" : ThemedText.dimColor(itemGap.GAP) + inked(block.outcome, outcomeColor)
   const count = block.count
-  const counted = count < 0 ? "" : ` \u{b7} ${count} line${count == 1 ? "" : "s"}`
-  const last = block.last == "" ? "" : ` \u{b7} last: ${block.last}`
-  const delivery = deliveredAt == null ? "" : ` \u{b7} delivered ${deliveredAt}`
+  const counted = count < 0 ? "" : `${itemGap.GAP}${count} line${count == 1 ? "" : "s"}`
+  const last = block.last == "" ? "" : `${itemGap.GAP}last: ${block.last}`
+  const delivery = deliveredAt == null ? "" : `${itemGap.GAP}delivered ${deliveredAt}`
   const tail = `${delivery}${block.lines.length > 0 ? (expanded ? " \u{2304}" : " \u{203a}") : ""}`
   const plate = plateRuns.map(run => inked(run.text, run.color)).join("")
   if (!expanded) {

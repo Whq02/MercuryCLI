@@ -122,7 +122,7 @@ function elapsedWords(outage: HostLinkOutage, now: int): string {
 }
 
 function hostRentalWords(vendor: hostVendors.HostVendorId, rental: string, name: string | null, machineId: string | null): string {
-  return `${llmhostWords.hostMachineName(vendor, rental)}${name != null && name != "" ? ` \u{b7} ${name}` : ""}${machineId != null && machineId != "" ? ` \u{b7} machine ${machineId}` : ""}`
+  return `${llmhostWords.hostMachineName(vendor, rental)}${name != null && name != "" ? `${itemGap.GAP}${name}` : ""}${machineId != null && machineId != "" ? `${itemGap.GAP}machine ${machineId}` : ""}`
 }
 
 function lastOutage(observation: HostLinkObservation): HostLinkOutage {
@@ -131,12 +131,12 @@ function lastOutage(observation: HostLinkObservation): HostLinkOutage {
 
 function hostLinkAttemptWords(observation: HostLinkObservation, budget: int): string {
   const outage = lastOutage(observation)
-  return `tunnel dropped \u{b7} reconnecting \u{b7} attempt ${outage.reconnects} of ${budget} \u{b7} ${hostRentalWords(observation.vendor, observation.rental, observation.name, observation.machineId)} \u{b7} ${outage.why}`
+  return `tunnel dropped${itemGap.GAP}reconnecting${itemGap.GAP}attempt ${outage.reconnects} of ${budget}${itemGap.GAP}${hostRentalWords(observation.vendor, observation.rental, observation.name, observation.machineId)}${itemGap.GAP}${outage.why}`
 }
 
 function hostLinkRecoveredWords(observation: HostLinkObservation, port: int, now: int): string {
   const outage = lastOutage(observation)
-  return `tunnel reconnected on 127.0.0.1:${port} \u{b7} ${hostRentalWords(observation.vendor, observation.rental, observation.name, observation.machineId)} \u{b7} after ${count(outage.reconnects)} over ${elapsedWords(outage, now)}`
+  return `tunnel reconnected on 127.0.0.1:${port}${itemGap.GAP}${hostRentalWords(observation.vendor, observation.rental, observation.name, observation.machineId)}${itemGap.GAP}after ${count(outage.reconnects)} over ${elapsedWords(outage, now)}`
 }
 
 function hostLinkLossWords(observation: HostLinkObservation, now: int): string {
@@ -147,7 +147,7 @@ function hostLinkLossWords(observation: HostLinkObservation, now: int): string {
 function hostLinkChatCause(rental: HostRental, cause: string): string uses files, shell {
   const outage = readHostLinkObservation(rental.vendor, rental.id)?.outages.at(-1)
   const reconnects = outage != null && outage.outcome != "recovered" ? outage.reconnects : 0
-  return `${hostRentalWords(rental.vendor, rental.id, rental.name, rental.machineId)} \u{b7} Mercury: ${count(reconnects)} to the machine \u{b7} ${cause}`
+  return `${hostRentalWords(rental.vendor, rental.id, rental.name, rental.machineId)}${itemGap.GAP}Mercury: ${count(reconnects)} to the machine${itemGap.GAP}${cause}`
 }
 
 function hostMachineTrouble(vendor: hostVendors.HostVendorId, machineId: int | null, observations: HostLinkObservation[], now: int): HostMachineTrouble {
@@ -170,5 +170,5 @@ function hostMachineTrouble(vendor: hostVendors.HostVendorId, machineId: int | n
   }
   const at = catch dates.parse(last.at)
   const minutes = at.ok ? max(0, (now - at.value) / 60000) : 0
-  return { rank: 1, drops: outages.length, last, words: `link dropped ${minutes} min ago \u{b7} ${count(last.reconnects)}` }
+  return { rank: 1, drops: outages.length, last, words: `link dropped ${minutes} min ago${itemGap.GAP}${count(last.reconnects)}` }
 }

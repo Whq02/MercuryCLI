@@ -67,7 +67,7 @@ function postOwnerChannel(post: boardStore.OwnerPost): connectorTypes.BoardPostR
 function channelRefusal(receipt: connectorTypes.BoardPostReceiptV1): string {
   const candidates = receipt.candidates ?? []
   const reason = receipt.reason ?? ""
-  return candidates.length > 0 ? `${reason} ${candidates.join(" \u{b7} ")}` : reason
+  return candidates.length > 0 ? `${reason} ${candidates.join(itemGap.GAP)}` : reason
 }
 
 function runChannelCommand(channel: string, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random {

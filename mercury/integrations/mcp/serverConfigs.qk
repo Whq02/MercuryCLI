@@ -144,15 +144,18 @@ function parseMcpConfig(configObject: json.Value, expandVars: bool, scope: strin
 }
 
 function parseMcpConfigFromFilePath(filePath: string, expandVars: bool, scope: string): ScopeRead uses files, shell {
-  let raw = ""
+  let found: string | null = null
   try {
-    raw = files.read(filePath)
+    found = files.read(filePath)
   } catch (e: files.NotFound) {
-    return emptyRead()
   } catch (e: files.Denied) {
     let read = emptyRead()
     read.errors.push(problem(filePath, "", `Failed to read MCP configuration file: EACCES: permission denied, open '${filePath}'`, scope, "", "fatal", "Check the file permissions and try again"))
     return read
+  }
+  const raw = projectConsent.consentedText(filePath, found)
+  if (raw == null) {
+    return emptyRead()
   }
   const text = raw.startsWith("\xef\xbb\xbf") ? raw.slice(3) : raw
   try {
@@ -463,7 +466,7 @@ type SkippedLine = { name: string, line: string }
 
 failure ConfigFault { message: string }
 
-const PROJECT_MCP_FILE_SPELLING = ".quicksilver/.mcp.json"
+const PROJECT_MCP_FILE_SPELLING = ".mercury/mcp.json"
 const SERVER_NAME = regex.compile("^[a-zA-Z0-9_-]+$", "")
 
 function getMcpConfigsByScope(scope: string): ScopeRead uses files, shell {
@@ -514,7 +517,7 @@ function mcpServerSkippedForApprovalLine(name: string, config: mcpServerRecords.
     return null
   }
   if (status == "pending") {
-    return `MCP server ${name} (project) skipped: not approved \u{b7} open Mercury in this folder to approve it`
+    return `MCP server ${name} (project) skipped: not approved${itemGap.GAP}open Mercury in this folder to approve it`
   }
   const local = settings.getEnabledSettingsForSource("localSettings")
   let declinedHere = false
@@ -523,7 +526,7 @@ function mcpServerSkippedForApprovalLine(name: string, config: mcpServerRecords.
       declinedHere = true
     }
   }
-  return declinedHere ? `MCP server ${name} (project) skipped: declined \u{b7} run mercury mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it` : `MCP server ${name} (project) skipped: declined in your user settings \u{b7} remove it from kit.projectOff there, then open Mercury in this folder to approve it`
+  return declinedHere ? `MCP server ${name} (project) skipped: declined${itemGap.GAP}run mercury mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it` : `MCP server ${name} (project) skipped: declined in your user settings${itemGap.GAP}remove it from kit.projectOff there, then open Mercury in this folder to approve it`
 }
 
 function mcpServersSkippedForApprovalLines(): SkippedLine[] uses files, shell {
@@ -703,8 +706,8 @@ function addMcpConfig(name: string, config: json.Value, scope: string) uses file
   if (name == "__proto__") {
     fail ConfigFault { message: `Invalid MCP server name "${name}": this name cannot be stored \u{2014} choose another` }
   }
-  if (mercuryServerConfig.isMercuryServerEnabled() && mercuryServerConfig.isMercuryServer(name)) {
-    fail ConfigFault { message: `"${name}" is reserved for Mercury's in-process MCP server (disable with MERCURY_COORDINATION_MCP=0)` }
+  if (mercuryServerConfig.isMercuryServer(name)) {
+    fail ConfigFault { message: `"${name}" is reserved for Mercury's in-process MCP server` }
   }
   if (doesEnterpriseMcpConfigExist()) {
     fail ConfigFault { message: `Cannot add MCP server: the managed MCP configuration file (${configPaths.getEnterpriseMcpFilePath()}) is in force and alone decides which MCP servers exist` }

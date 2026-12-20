@@ -10,7 +10,7 @@ function extractConversationText(history: dialog.Turn[]): string {
     }
     let text: string[] = []
     for (const part of turn.parts) {
-      if (part.kind == "text" && !(part.meta ?? false) && part.text != "") {
+      if (part.kind == "text" && !(part.meta ?? false) && part.text != "" && !operatorTurns.isCommandEcho(part.text)) {
         text.push(part.text)
       }
     }

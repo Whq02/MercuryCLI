@@ -29,18 +29,17 @@ type Held = {
   address: string,
   served: string,
   confirm?: Confirm,
-  handoff?: capFailover.CapHandoffNote,
   answer: string
 }
 
 type Outcome = { open: bool, order: bool }
 
 let held: Held | null = null
-let ledgerEpoch = 0
+let ledgerEpoch = -1
 let watching = 0
 
 door function moved(epoch: int): bool {
-  const changed = epoch != ledgerEpoch
+  const changed = ledgerEpoch >= 0 && epoch != ledgerEpoch
   ledgerEpoch = epoch
   return changed
 }
@@ -100,6 +99,9 @@ door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens
   const out = MercuryModelPicker.press(held.props, held.state, key, outside, held.slot, tokens)
   held.state = out.state
   for (const event of out.events) {
+    if (event.kind == "effort") {
+      held.props.effort = event.level
+    }
     held.events.push(event)
   }
   return { open: true, order: held.events.length > 0 }
@@ -147,12 +149,6 @@ door function shown(effort: string, words: string) {
   if (held != null) {
     held.props.effort = effort
     held.props.notice = words
-  }
-}
-
-door function leveled(effort: string) {
-  if (held != null) {
-    held.props.effort = effort
   }
 }
 
@@ -336,20 +332,11 @@ function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell,
 }
 
 function select(mut chatting: chat.Chatting, id: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
-  return selectWithIntent(chatting, id, null)
-}
-
-function selectWithIntent(mut chatting: chat.Chatting, id: string, handoff: capFailover.CapHandoffNote | null): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (!call(chatting, null)) {
     return "done"
   }
   const now = view()
-  if (now == null) {
-    return "done"
-  }
-  const selection: Held = { ...now, handoff }
-  raise(selection)
-  return handleSelect(selection, chatting, id, null)
+  return now == null ? "done" : handleSelect(now, chatting, id, null)
 }
 
 function closed() {
@@ -365,15 +352,12 @@ function done(words: string) uses files, shell, screen, clock, secrets {
   useAuthWallHold.afterDoor("model")
 }
 
-door function seat(session: string, value: string, label: string, pick: pickerSelect.PickRoad, handoff: capFailover.CapHandoffNote | null): int uses files, shell, screen, network, clock, secrets, random {
-  return jobs.kept(spawn seating(session, value, label, pick, handoff))
+door function seat(session: string, value: string, label: string, pick: pickerSelect.PickRoad): int uses files, shell, screen, network, clock, secrets, random {
+  return jobs.kept(spawn seating(session, value, label, pick))
 }
 
-function seating(session: string, value: string, label: string, pick: pickerSelect.PickRoad, handoff: capFailover.CapHandoffNote | null): int uses files, shell, screen, network, clock, secrets, random {
+function seating(session: string, value: string, label: string, pick: pickerSelect.PickRoad): int uses files, shell, screen, network, clock, secrets, random {
   const applied = pickerApply.applyOnSeat(session, value, label, pick, clock.now())
-  if (!applied.refused && handoff != null && session == focusedConnector.focusedSessionId()) {
-    capFailover.noteCapHandoff(handoff.homeModel, handoff.homeFamily)
-  }
   chat.note(applied.words)
   useAuthWallHold.afterDoor("model")
   return 0
@@ -389,17 +373,13 @@ function applySelection(now: Held, mut chatting: chat.Chatting, value: string, i
   const session = focusedConnector.focusedSessionId()
   if (session != "") {
     closed()
-    seat(session, value, pickerRows.pickLabelOf(now.options, id), { flip, door }, now.handoff ?? null)
+    seat(session, value, pickerRows.pickLabelOf(now.options, id), { flip, door })
     return
   }
   const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip, door }, transcriptReader.history(chatting.kept.record), clock.now())
   if (applied.refused) {
     say(applied.words)
     return
-  }
-  const handoff = now.handoff
-  if (handoff != null) {
-    capFailover.noteCapHandoff(handoff.homeModel, handoff.homeFamily)
   }
   switched(chatting)
   done(applied.words)
@@ -434,6 +414,11 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
     return "done"
   }
   if (id == modelOptions.ANTHROPIC_CONNECT_OPTION_VALUE) {
+    if (accountSlots.credentialed("anthropic")) {
+      say("Claude \u{2014} reading the live model list again\u{2026}")
+      refresh(true)
+      return "done"
+    }
     return routed(pickerSelect.connectClaude(), chatting)
   }
   if (id == modelOptions.GPT_CONNECT_OPTION_VALUE) {
@@ -463,7 +448,7 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   return "done"
 }
 
-function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses files, shell, screen, secrets, network, clock, random {
+function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string, before: string) uses files, shell, screen, secrets, network, clock, random {
   if (now.seat != "") {
     shown(mode, crewmateCommands.setEffort(now.seat, mode))
     return
@@ -471,8 +456,7 @@ function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses
   const kept = persistModelChoice.persistEffortChoice(mode)
   const session = focusedConnector.focusedSessionId()
   if (session != "") {
-    leveled(mode)
-    effortOnSeat(session, mode, kept.sentence, now.props.effort)
+    effortOnSeat(session, mode, kept.sentence, before)
     return
   }
   chatting.effort = mode
@@ -490,7 +474,7 @@ function settlingEffort(session: string, level: string, standing: string, before
     shown(before, `The effort switch was refused: ${receipt.detail}`)
     return 0
   }
-  say(receipt.state == "queued" ? `Effort switch queued: ${level} applies when this session's turn settles` : receipt.state == "no-op" ? `Already on ${level}` : `Effort set to ${level} \u{2014} this session's next request runs it${standing}`)
+  shown(level, receipt.state == "queued" ? `Effort switch queued: ${level} applies when this session's turn settles` : receipt.state == "no-op" ? `Already on ${level}` : `Effort set to ${level} \u{2014} this session's next request runs it${standing}`)
   return 0
 }
 
@@ -574,7 +558,7 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
           return answer
         }
       case "effort":
-        handleEffort(now, chatting, event.level)
+        handleEffort(now, chatting, event.level, event.before)
       case "window":
         localWindow.setLocalModelWindow(event.model, event.setting)
       case "engine":

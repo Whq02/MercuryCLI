@@ -13,7 +13,7 @@ function boardReachWords(reach: json.Value): string {
   if (held > 0) {
     parts.push(`${held} held`)
   }
-  return parts.length > 0 ? parts.join(" \u{b7} ") : `nobody running, no wake${parked > 0 ? ` \u{b7} ${parked} parked` : ""}`
+  return parts.length > 0 ? parts.join(itemGap.GAP) : `nobody running, no wake${parked > 0 ? `${itemGap.GAP}${parked} parked` : ""}`
 }
 
 function renderToolResultMessage(output: json.Value): string[] {
@@ -30,7 +30,7 @@ function renderToolResultMessage(output: json.Value): string[] {
   }
   const reach = wirecore.at(output, "reach")
   if (reach != null && reach.kind == "map") {
-    return [`Posted \u{b7} ${boardReachWords(reach)}`]
+    return [`Posted${itemGap.GAP}${boardReachWords(reach)}`]
   }
   return ["Posted"]
 }

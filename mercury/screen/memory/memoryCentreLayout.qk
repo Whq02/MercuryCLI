@@ -176,7 +176,7 @@ function memoryPopupLine(projectRoot: string, memoryHome: string): string uses f
   while (home.endsWith("/") || home.endsWith("\\")) {
     home = home.slice(0, home.length - 1)
   }
-  return `${named == "" ? projectRoot : named} \u{b7} ${home}`
+  return `${named == "" ? projectRoot : named}${itemGap.GAP}${home}`
 }
 
 function tableLine(cells: string[], widths: int[]): string {
@@ -208,16 +208,16 @@ function lineageWidths(inner: int): int[] {
 
 function factsRow(facts: OverviewFacts, zone: localtime.Zone): OverviewRow {
   if (!facts.enabled) {
-    return { id: "facts", section: "facts and decisions", count: NO_DATE, newest: NO_DATE, state: "off", detail: `${facts.offStep} \u{b7} memory is disabled in settings (memory.enabled) \u{2014} nothing is loaded, saved or looked up`, action: null }
+    return { id: "facts", section: "facts and decisions", count: NO_DATE, newest: NO_DATE, state: "off", detail: `${facts.offStep}${itemGap.GAP}memory is disabled in settings (memory.enabled) \u{2014} nothing is loaded, saved or looked up`, action: null }
   }
-  const recent = facts.recent > 0 ? ` \u{b7} ${facts.recent} recent` : ""
+  const recent = facts.recent > 0 ? `${itemGap.GAP}${facts.recent} recent` : ""
   return {
     id: "facts",
     section: "facts and decisions",
     count: `${facts.entryCount} current${recent}`,
     newest: humanStamp(zone, facts.newestFact),
     state: "on",
-    detail: `facts live in topic pages \u{b7} ${facts.historyCount} in history${facts.recent > 0 ? ` \u{b7} ${facts.recent} recent, consolidated at the next pass` : ""} \u{b7} corrections keep history`,
+    detail: `facts live in topic pages${itemGap.GAP}${facts.historyCount} in history${facts.recent > 0 ? `${itemGap.GAP}${facts.recent} recent, consolidated at the next pass` : ""}${itemGap.GAP}corrections keep history`,
     action: facts.entryCount + facts.recent > 0 ? "list the facts" : null
   }
 }
@@ -230,10 +230,10 @@ function pinnedRow(status: PinnedStatus | null, limit: int, newestPin: string | 
   return {
     id: "pinned",
     section: "pinned rules",
-    count: `${status.pinned} \u{b7} ${fill}`,
+    count: `${status.pinned}${itemGap.GAP}${fill}`,
     newest: humanStamp(zone, newestPin),
     state: status.over ? "over" : "loaded",
-    detail: status.over ? "over the limit, all still loaded \u{b7} /config raises the limit" : "loaded word for word every session",
+    detail: status.over ? `over the limit, all still loaded${itemGap.GAP}/config raises the limit` : "loaded word for word every session",
     action: "list the rules"
   }
 }
@@ -262,10 +262,10 @@ function lineageRow(entries: ledger.Entry[], sessionId: string, zone: localtime.
   return {
     id: "lineage",
     section: "lineage",
-    count: `session ${ordinal} \u{b7} ${previous.length} before`,
+    count: `session ${ordinal}${itemGap.GAP}${previous.length} before`,
     newest: humanStamp(zone, last.endedAt ?? last.startedAt),
     state: last.handoff != null ? "noted" : "no note",
-    detail: `${plurals(previous.length, "session")} before this one \u{b7} ${lastNoted != null ? `last note from session ${lastNoted.ordinal}` : "no note left yet"}`,
+    detail: `${plurals(previous.length, "session")} before this one${itemGap.GAP}${lastNoted != null ? `last note from session ${lastNoted.ordinal}` : "no note left yet"}`,
     action: "open the sessions"
   }
 }
@@ -283,7 +283,7 @@ function journalRow(j: Journal, zone: localtime.Zone): OverviewRow {
     count: plural(j.entries.length, "entry", "entries"),
     newest: humanStamp(zone, newestOf(j.entries.map(entry => entry.at))),
     state: "on",
-    detail: "the model's own account of each session \u{b7} kept in the home, never synced",
+    detail: `the model's own account of each session${itemGap.GAP}kept in the home, never synced`,
     action: "read the entries"
   }
 }
@@ -298,15 +298,15 @@ function intakeRow(intake: Intake | null, zone: localtime.Zone): OverviewRow | n
   }
   let slugs = [...r.pages.keys()]
   slugs.sort()
-  const pages = slugs.map(slug => `${slug} ${r.pages.get(slug) ?? 0}`).join(" \u{b7} ")
-  const waiting = !r.consolidated && r.facts > 0 ? " \u{b7} the facts wait in the buffer \u{2014} run maintenance" : ""
+  const pages = slugs.map(slug => `${slug} ${r.pages.get(slug) ?? 0}`).join(itemGap.GAP)
+  const waiting = !r.consolidated && r.facts > 0 ? `${itemGap.GAP}the facts wait in the buffer \u{2014} run maintenance` : ""
   return {
     id: "intake",
     section: "notes taken in",
     count: `${plurals(r.notes, "note")} \u{2192} ${plurals(r.facts, "fact")}`,
     newest: humanStamp(zone, r.ranAt),
     state: "done",
-    detail: `${r.pinned} pinned \u{b7} pages: ${pages == "" ? "none" : pages}${r.skipped.length > 0 ? ` \u{b7} skipped ${r.skipped.length}` : ""}${waiting}`,
+    detail: `${r.pinned} pinned${itemGap.GAP}pages: ${pages == "" ? "none" : pages}${r.skipped.length > 0 ? `${itemGap.GAP}skipped ${r.skipped.length}` : ""}${waiting}`,
     action: null
   }
 }
@@ -319,14 +319,14 @@ function maintenanceRow(m: Maintenance, zone: localtime.Zone): OverviewRow {
     const entries = last.entries ?? 0
     lastWords = `last run ${humanStamp(zone, last.ts)} (${last.trigger}): ${last.reason}${entries > 0 ? ` \u{2014} ${plural(entries, "entry", "entries")}` : ""}`
   }
-  const degraded = m.degraded.length > 0 ? ` \u{b7} ${glyphs.GLYPH.warn} ${m.degraded[0]}` : ""
+  const degraded = m.degraded.length > 0 ? `${itemGap.GAP}${glyphs.GLYPH.warn} ${m.degraded[0]}` : ""
   return {
     id: "maintenance",
     section: "maintenance",
     count: m.receipts.length == 0 ? "none" : plurals(m.receipts.length, "run"),
     newest: humanStamp(zone, last != null ? last.ts : m.lastConsolidatedAt),
     state,
-    detail: `${m.due ? `due \u{2014} ${m.dueReason ?? "work is waiting"} \u{b7} ` : ""}${lastWords}${degraded}`,
+    detail: `${m.due ? `due \u{2014} ${m.dueReason ?? "work is waiting"}${itemGap.GAP}` : ""}${lastWords}${degraded}`,
     action: "run now"
   }
 }
@@ -339,7 +339,7 @@ function filesRow(files: FileFacts | null): OverviewRow {
     count: files == null ? NO_DATE : plurals(files.count, "file"),
     newest: NO_DATE,
     state: profile,
-    detail: `${profile == "native" ? "MERCURY.md only" : "MERCURY.md, or other tools' files when there is none"} \u{b7} editor and the memory switch`,
+    detail: `${profile == "native" ? "MERCURY.md only" : "MERCURY.md, or other tools' files when there is none"}${itemGap.GAP}editor and the memory switch`,
     action: "open the picker"
   }
 }
@@ -400,14 +400,14 @@ function lineageRows(entries: ledger.Entry[], sessionId: string, zone: localtime
 function lineageHeading(entries: ledger.Entry[], sessionId: string): string {
   const previous = entries.filter(entry => entry.sessionId != sessionId).length
   if (previous == 0) {
-    return "first session of this work \u{b7} the ledger starts here"
+    return `first session of this work${itemGap.GAP}the ledger starts here`
   }
   return `${plurals(previous, "session")} before this one, newest first`
 }
 
 function pinnedHeading(status: PinnedStatus | null, limit: int): string {
   const fill = `${mnemeUsage.formatTextSize(status?.used ?? 0)} of ${mnemeUsage.formatTextSize(status?.limit ?? limit)}`
-  return status?.over ?? false ? `${fill} \u{b7} over the limit, all still loaded` : `${fill} \u{b7} loaded word for word every session`
+  return status?.over ?? false ? `${fill}${itemGap.GAP}over the limit, all still loaded` : `${fill}${itemGap.GAP}loaded word for word every session`
 }
 
 function topicsHeading(count: int): string {
@@ -415,15 +415,15 @@ function topicsHeading(count: int): string {
 }
 
 function journalHeading(count: int): string {
-  return `${plural(count, "entry", "entries")}, newest first \u{b7} the model's own words`
+  return `${plural(count, "entry", "entries")}, newest first${itemGap.GAP}the model's own words`
 }
 
 function viewLegend(view: string): string {
   switch (view) {
-    case "pinned": return "\u{21b5} opens a rule: c corrects it, x retires it, u unpins it \u{b7} /config raises the limit"
-    case "topics": return "one page per topic \u{b7} a page holds its facts and their history"
-    case "lineage": return "every session of this work \u{b7} a noted session left words for the next one"
-    case "journal": return "kept in the Mercury home, never pushed or synced \u{b7} /config turns it off"
+    case "pinned": return `\u{21b5} opens a rule: c corrects it, x retires it, u unpins it${itemGap.GAP}/config raises the limit`
+    case "topics": return `one page per topic${itemGap.GAP}a page holds its facts and their history`
+    case "lineage": return `every session of this work${itemGap.GAP}a noted session left words for the next one`
+    case "journal": return `kept in the Mercury home, never pushed or synced${itemGap.GAP}/config turns it off`
   }
   return ""
 }
@@ -550,7 +550,7 @@ function conventionHits(query: string, texts: InstructionText[]): ConventionHit[
 }
 
 function conventionRowLabel(hit: ConventionHit): string {
-  return `${hit.file}:${hit.line} \u{b7} ${hit.text}`
+  return `${hit.file}:${hit.line}${itemGap.GAP}${hit.text}`
 }
 
 function filePageLines(text: string, width: int, markLine: int | null): PageLine[] {
@@ -593,20 +593,20 @@ function memoryFooter(state: MemoryFooterState): string {
   switch (state.kind) {
     case "overview": {
       const action = state.action
-      return `\u{2191}\u{2193} move \u{b7} pgup/pgdn page${action != null ? ` \u{b7} \u{21b5} ${action}` : ""} \u{b7} ${MEMORY_CLOSE_HINT}`
+      return `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${action != null ? `${itemGap.GAP}\u{21b5} ${action}` : ""}${itemGap.GAP}${MEMORY_CLOSE_HINT}`
     }
-    case "search": return state.empty ? "esc clears the search" : "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} open \u{b7} esc clears the search"
+    case "search": return state.empty ? "esc clears the search" : `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} open${itemGap.GAP}esc clears the search`
     case "list": {
       const open = state.open
-      return state.empty ? "esc back" : `\u{2191}\u{2193} move \u{b7} pgup/pgdn page${open != null ? ` \u{b7} \u{21b5} ${open}` : ""} \u{b7} esc back`
+      return state.empty ? "esc back" : `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${open != null ? `${itemGap.GAP}\u{21b5} ${open}` : ""}${itemGap.GAP}esc back`
     }
-    case "page": return `${state.editable ? "e open in editor \u{b7} " : ""}${state.scrolls ? "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} " : ""}esc back`
+    case "page": return `${state.editable ? `e open in editor${itemGap.GAP}` : ""}${state.scrolls ? `\u{2191}\u{2193} scroll${itemGap.GAP}pgup/pgdn page${itemGap.GAP}` : ""}esc back`
     case "fact": {
       const verbs = state.verbs
-      return `\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} ${verbs != null && verbs != "" ? `${verbs} \u{b7} ` : ""}esc back`
+      return `\u{2191}\u{2193} scroll${itemGap.GAP}pgup/pgdn page${itemGap.GAP}${verbs != null && verbs != "" ? `${verbs}${itemGap.GAP}` : ""}esc back`
     }
-    case "correcting": return "\u{21b5} save correction \u{b7} esc cancel"
-    case "files": return state.direct ? `\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} open in editor \u{b7} ${MEMORY_CLOSE_HINT}` : "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} open in editor \u{b7} esc back"
+    case "correcting": return `\u{21b5} save correction${itemGap.GAP}esc cancel`
+    case "files": return state.direct ? `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} open in editor${itemGap.GAP}${MEMORY_CLOSE_HINT}` : `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} open in editor${itemGap.GAP}esc back`
   }
   return ""
 }

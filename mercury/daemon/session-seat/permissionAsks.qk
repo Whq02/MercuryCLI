@@ -566,7 +566,7 @@ function gitOfferOf(requestId: string, folder: string): PendingAsk {
 
 function mintGitRefusedReceipt(clientMessageId: string, folder: string, refusal: projectBoundary.GitInitRefusal) uses files, shell, clock, random, screen {
   try {
-    obligations.upsertObligation({ ref: `git-refused:${clientMessageId}`, sessionId: `dispatch:${clientMessageId}`, question: `no git offer for ${folder} \u{2014} ${refusal.words} \u{b7} kept without git: the launch waits until the folder frees`, owner: "operator", scope: "switchboard" })
+    obligations.upsertObligation({ ref: `git-refused:${clientMessageId}`, sessionId: `dispatch:${clientMessageId}`, question: `no git offer for ${folder} \u{2014} ${refusal.words}${itemGap.GAP}kept without git: the launch waits until the folder frees`, owner: "operator", scope: "switchboard" })
   } catch (e: storeLock.LockBusy) {
     debugLog.logForDebugging(`[daemon] git-refused receipt write failed: ${e.words}`, "debug")
   }

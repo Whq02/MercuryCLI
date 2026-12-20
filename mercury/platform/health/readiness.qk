@@ -61,17 +61,6 @@ function toolRecords(): ReadinessRecord[] uses files, shell, clock, random, scre
     const remedy = withheld.remedy
     records.push(record(`tool:withheld:${withheld.tool.toLowerCase()}`, "tool", `${withheld.tool} tool`, "unavailable", `withheld from the catalog \u{2014} ${strings.collapseAndClip(withheld.why, 180)}`, "catalog withholding census", remedy != null ? strings.collapseAndClip(remedy, 240) : null))
   }
-  let pairs: string[] = []
-  for (const [agentType, tools] of capabilityGate.listCapabilityKills()) {
-    for (const tool of tools) {
-      pairs.push(`${agentType}:${tool}`)
-    }
-  }
-  if (pairs.length == 0) {
-    records.push(record("tool:kill-switch", "tool", "capability kill-switches", "ready", "no capability kill-switches active", "capability kill-switch registry"))
-  } else {
-    records.push(record("tool:kill-switch", "tool", "capability kill-switches", "degraded", `${pairs.length} kill(s) active: ${pairs.slice(0, 4).join(", ")}${pairs.length > 4 ? ", \u{2026}" : ""}`, "capability kill-switch registry", "restore the killed capability (kills clear on restart; MERCURY_KILL re-seeds them at boot)"))
-  }
   return records
 }
 
@@ -86,8 +75,8 @@ function drivingAgeWords(startedAt: int | null): string uses clock {
 function computerToolRecord(): ReadinessRecord uses files, shell, clock, screen {
   const label = "Computer tool"
   const source = "desktop driver resolver"
-  if (!flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")) {
-    return record("tool:computer", "tool", label, "disabled", `${flagAsSet("MERCURY_COMPUTER_USE")} \u{2014} Computer tool absent from the catalog; no desktop driver is touched`, source)
+  if (!computerAccess.computerUseOn()) {
+    return record("tool:computer", "tool", label, "disabled", "Computer use is off in /config \u{2014} Computer tool absent from the catalog; no desktop driver is touched", source)
   }
   const t0 = clock.now()
   const resolution = resolveDriver.resolveDesktopDriver()
@@ -113,7 +102,7 @@ function computerToolRecord(): ReadinessRecord uses files, shell, clock, screen 
   if (driving.phase == "driving") {
     return timed(record("tool:computer", "tool", label, "ready", `driving ${driving.app ?? "the desktop"} since ${drivingAgeWords(driving.startedAt)}`, source), t0)
   }
-  return timed(record("tool:computer", "tool", label, "configured", `driver ${resolution.source} resolved (${facts.kind}) \u{2014} no session driving \u{b7} ${computerAccess.computerAccessWords()}`, source), t0)
+  return timed(record("tool:computer", "tool", label, "configured", `driver ${resolution.source} resolved (${facts.kind}) \u{2014} no session driving${itemGap.GAP}${computerAccess.computerAccessWords()}`, source), t0)
 }
 
 function mcpRow(name: string, connection: mcpClient.Conn | null, runtimeInjected: bool, oauthTail: string): ReadinessRecord uses files, shell, clock {
@@ -146,9 +135,9 @@ function mcpRecords(): ReadinessRecord[] uses files, shell, clock, secrets {
   let oauthTail = ""
   const currency = mcpOAuth.summarizeMcpAuthCurrency()
   if (currency != null && currency.expired > 0) {
-    oauthTail = ` \u{b7} OAuth: ${currency.expired} stored token(s) expired`
+    oauthTail = `${itemGap.GAP}OAuth: ${currency.expired} stored token(s) expired`
   } else if (currency != null && currency.expiringSoon > 0) {
-    oauthTail = ` \u{b7} OAuth: ${currency.expiringSoon} stored token(s) expiring soon`
+    oauthTail = `${itemGap.GAP}OAuth: ${currency.expiringSoon} stored token(s) expiring soon`
   }
   let byName: Map<string, mcpClient.Conn> = new Map()
   for (const c of mcpClient.connections()) {
@@ -173,9 +162,6 @@ function mcpRecords(): ReadinessRecord[] uses files, shell, clock, secrets {
 function lspLaneRecords(): ReadinessRecord[] uses files, shell, clock, network, random {
   const label = "LSP bridge"
   const source = "LSP manager"
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    return [{ ...record("lane:lsp", "lane", label, "disabled", `${flagAsSet("MERCURY_LSP")} \u{2014} the IDE-hands bridge is off`, source, "unset MERCURY_LSP (default-on) and relaunch"), restartRequired: true }]
-  }
   const facts = lspFacts.sessionLspFacts()
   if (facts.manager == "not-started") {
     return [record("lane:lsp", "lane", label, "configured", "manager not initialized (no session here, or a bare run)", source)]
@@ -206,79 +192,63 @@ function lspLaneRecords(): ReadinessRecord[] uses files, shell, clock, network, 
 function pythonLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock {
   const t0 = clock.now()
   const py = pythonProject.selectPythonInterpreter(cwd)
-  const pythonLspOn = pyrightLane.mercuryLspPythonEnabled()
-  const pyright = pythonLspOn ? pyrightLane.probeBuiltinPyright(cwd) : null
-  const ruff = pythonLspOn ? ruffLane.probeRuff(cwd) : null
+  const pyright = pyrightLane.probeBuiltinPyright(cwd)
+  const ruff = ruffLane.probeRuff(cwd)
   const label = "Python lane"
   const source = "pythonProject selection + pyright/ruff lane probes (the boot probes)"
   if (py.state != "ok") {
     return timed(record("lane:python", "lane", label, "unavailable", `python unavailable: ${strings.collapseAndClip(py.detail, 140)}`, source, py.remedy), t0)
   }
   let parts = [`${py.command} ${py.version} (${py.envKind}, ${py.source})`]
-  if (pythonLspOn) {
-    parts.push(pyright != null && pyright.available ? `pyright ${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}`.trim() : "pyright ABSENT")
-    parts.push(ruff != null && ruff.available ? `ruff ${ruff.version != "" ? ruff.version : "ok"}` : "ruff ABSENT")
-  } else {
-    parts.push(`python LSP lanes off (${flagAsSet(mercuryLsp.mercuryLspEnabled() ? "MERCURY_LSP_PYTHON" : "MERCURY_LSP")})`)
-  }
+  parts.push(pyright.available ? `pyright ${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}`.trim() : "pyright ABSENT")
+  parts.push(ruff.available ? `ruff ${ruff.version != "" ? ruff.version : "ok"}` : "ruff ABSENT")
   let remedies: string[] = []
-  if (pyright != null && !pyright.available && pyright.reason != "") {
+  if (!pyright.available && pyright.reason != "") {
     remedies.push(pyright.reason)
   }
-  if (ruff != null && !ruff.available && ruff.reason != "") {
+  if (!ruff.available && ruff.reason != "") {
     remedies.push(ruff.reason)
   }
   const remedy = remedies.length > 0 ? remedies.join(" \u{2014} and: ") : null
-  return timed(record("lane:python", "lane", label, pyright != null && !pyright.available ? "degraded" : "ready", parts.join(" \u{b7} "), source, remedy), t0)
+  return timed(record("lane:python", "lane", label, !pyright.available ? "degraded" : "ready", parts.join(itemGap.GAP), source, remedy), t0)
 }
 
 function cppLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock {
   const label = "C/C++ lane"
   const source = "clangd PATH probe + compile-DB walk"
-  if (!clangdLane.mercuryLspCppEnabled()) {
-    return record("lane:cpp", "lane", label, "disabled", mercuryLsp.mercuryLspEnabled() ? `${flagAsSet("MERCURY_LSP_CPP")} \u{2014} clangd lane off` : `${flagAsSet("MERCURY_LSP")} \u{2014} the IDE-hands bridge is off`, source)
-  }
   const t0 = clock.now()
   const clangd = clangdLane.probeBuiltinClangd()
   if (!clangd.available) {
     return timed(record("lane:cpp", "lane", label, "unavailable", "no clangd binary found", source, clangd.reason != "" ? clangd.reason : null), t0)
   }
   const db = clangdLane.probeCompileDb(cwd)
-  return timed(record("lane:cpp", "lane", label, "configured", `clangd at ${clangd.clangdPath} \u{2014} engages on the first C/C++ file \u{b7} compile DB ${db.compileDb ?? "ABSENT"}`, source, db.compileDb == null ? clangdLane.compileDbRemedy(db) : null), t0)
+  return timed(record("lane:cpp", "lane", label, "configured", `clangd at ${clangd.clangdPath} \u{2014} engages on the first C/C++ file${itemGap.GAP}compile DB ${db.compileDb ?? "ABSENT"}`, source, db.compileDb == null ? clangdLane.compileDbRemedy(db) : null), t0)
 }
 
 function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock {
   let records: ReadinessRecord[] = []
-  if (!dapAdapters.mercuryDapEnabled()) {
-    records.push(record("lane:dap", "lane", "DAP debug lane", "disabled", `${flagAsSet("MERCURY_DAP")} \u{2014} Debug tool absent from the catalog`, "debugpy resolver"))
-    return records
-  }
   const t0 = clock.now()
   const python = pythonProject.projectPythonDebugAdapter(cwd)
   const bundled = python.args.length > 0 && python.args[0] != "-m"
   const adapterSource = bundled ? "bundled" : "installed"
   if (python.ok) {
     records.push(timed(record("lane:dap", "lane", "DAP debug lane", "ready", `python adapter: ${adapterSource} via ${python.command}`, "debugpy resolver (the launch path probe)"), t0))
-    records.push(record("lane:dap:python", "lane", "DAP \u{b7} python", "ready", `debugpy (${bundled ? "BUNDLED pinned wheel" : "installed module"}) \u{b7} ${python.command} \u{b7} pydevd import chain probed`, "debugpy resolver probe (pydevd import chain, the launch-path probe)"))
+    records.push(record("lane:dap:python", "lane", `DAP${itemGap.GAP}python`, "ready", `debugpy (${bundled ? "BUNDLED pinned wheel" : "installed module"})${itemGap.GAP}${python.command}${itemGap.GAP}pydevd import chain probed`, "debugpy resolver probe (pydevd import chain, the launch-path probe)"))
   } else {
     records.push(timed(record("lane:dap", "lane", "DAP debug lane", "unavailable", `python adapter unavailable: ${strings.collapseAndClip(python.reason, 140)}`, "debugpy resolver (the launch path probe)", python.remedy), t0))
-    records.push(record("lane:dap:python", "lane", "DAP \u{b7} python", "unavailable", `no viable Python debug adapter \u{2014} ${strings.collapseAndClip(python.reason, 140)}`, "debugpy resolver probe (pydevd import chain, the launch-path probe)", "bun run scripts/vendor/fetch-debugpy.ts && bun run build.ts (bundles the pinned adapter), or pip install debugpy"))
+    records.push(record("lane:dap:python", "lane", `DAP${itemGap.GAP}python`, "unavailable", `no viable Python debug adapter \u{2014} ${strings.collapseAndClip(python.reason, 140)}`, "debugpy resolver probe (pydevd import chain, the launch-path probe)", "bun run scripts/vendor/fetch-debugpy.ts && bun run build.ts (bundles the pinned adapter), or pip install debugpy"))
   }
-  const lldb = dapAdapters.lldbDap()
-  const askedXcrun = files.system() == "macos"
-  const viaXcrun = lldb != "" && which.whichSync("lldb-dap") == null
-  records.push(lldb != "" ? record("lane:dap:lldb", "lane", "lldb-dap adapter", "configured", `lldb-dap at ${lldb}${viaXcrun ? " (via the darwin toolchain \u{2014} xcrun -f lldb-dap)" : ""} \u{2014} launches on demand`, viaXcrun ? "shared lldb-dap resolver (xcrun)" : "shared lldb-dap resolver (PATH)") : record("lane:dap:lldb", "lane", "lldb-dap adapter", "unavailable", askedXcrun ? "no lldb-dap on PATH and the darwin toolchain resolver found none" : "no lldb-dap on PATH", askedXcrun ? "shared lldb-dap resolver (PATH + xcrun)" : "shared lldb-dap resolver (PATH)", dapAdapters.lldbDapInstallHint()))
-  const gdb = dapAdapters.probeGdbDap()
-  records.push(gdb.viable ? record("lane:dap:gdb", "lane", "gdb adapter", "configured", `gdb${gdb.version != "" ? ` ${gdb.version}` : ""} with the native DAP interpreter (-i=dap) \u{2014} launches on demand`, "gdb version probe") : record("lane:dap:gdb", "lane", "gdb adapter", "unavailable", gdb.reason != "" ? gdb.reason : "no gdb on PATH", "gdb version probe", "install gdb 14+ (the first release with the native -i=dap interpreter)"))
-  const jsSource = "js-debug resolution (MERCURY_JS_DEBUG_DAP > vendored bundle > ~/.js-debug)"
+  const native = dapAdapters.codelldb()
+  records.push(native != "" ? record("lane:dap:lldb", "lane", "CodeLLDB adapter", "configured", `CodeLLDB at ${native} \u{2014} launches on demand`, "CodeLLDB resolver (PATH, else the carried pack)") : record("lane:dap:lldb", "lane", "CodeLLDB adapter", "unavailable", "no CodeLLDB on PATH and no carried pack for this system", "CodeLLDB resolver (PATH, else the carried pack)", prompts.DAP_CODELLDB_HINT))
+  const jsSource = "js-debug resolution (MERCURY_JS_DEBUG_DAP > vendored bundle)"
   const jsDebug = jsDebugResolver.resolveJsDebugServer()
   const pinnedJsDebug = flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP") ?? ""
   if (jsDebug != null) {
     records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "configured", `js-debug DAP server via ${jsDebugResolver.jsDebugSourceLabel(jsDebug.source)}: ${jsDebug.path} \u{2014} multi-session (resolution only; health --deep boots it)`, jsSource))
   } else if (pinnedJsDebug != "") {
-    records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "unavailable", `MERCURY_JS_DEBUG_DAP is set but ${pinnedJsDebug} does not exist \u{2014} the pin is exclusive, so the vendored/unpacked roads are deliberately not consulted`, jsSource, "fix MERCURY_JS_DEBUG_DAP to point at dapDebugServer.js, or unset it to fall back to the vendored bundle"))
+    records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "unavailable", `MERCURY_JS_DEBUG_DAP is set but ${pinnedJsDebug} does not exist \u{2014} the pin is exclusive, so the vendored bundle is deliberately not consulted`, jsSource, "fix MERCURY_JS_DEBUG_DAP to point at dapDebugServer.js, or unset it to fall back to the vendored bundle"))
   } else {
-    records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "unavailable", "no vendored js-debug beside the artifact, no ~/.js-debug unpack, MERCURY_JS_DEBUG_DAP unset", jsSource, "rebuild with the vendored js-debug (bun run scripts/vendor/fetch-js-debug.ts && bun run build.ts), point MERCURY_JS_DEBUG_DAP at dapDebugServer.js, or unpack js-debug-dap to ~/.js-debug"))
+    records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "unavailable", "no vendored js-debug for this system, MERCURY_JS_DEBUG_DAP unset", jsSource, "point MERCURY_JS_DEBUG_DAP at dapDebugServer.js"))
   }
   const binaryLanes: BinaryLane[] = [
     { id: "lane:dap:go", label: "dlv adapter (Go)", binary: "dlv", remedy: "go install github.com/go-delve/delve/cmd/dlv@latest" },
@@ -306,15 +276,12 @@ function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock
 function browserLaneRecord(): ReadinessRecord uses files, shell, clock {
   const label = "browser lane"
   const source = "browser resolver (pin > installed > managed cache)"
-  if (!flagRegistry.flagEnabled("MERCURY_BROWSER")) {
-    return record("lane:browser", "lane", label, "disabled", `${flagAsSet("MERCURY_BROWSER")} \u{2014} Browser tool absent from the catalog`, source)
-  }
   const t0 = clock.now()
   const resolution = browserResolver.resolveBrowser()
   const ok = resolution.ok
   if (ok == null) {
     const unavailable = resolution.unavailable
-    return timed(record("lane:browser", "lane", label, "unavailable", strings.collapseAndClip(unavailable?.note ?? "no browser resolved", 180), source, (unavailable?.remedies ?? []).join(" \u{b7} ")), t0)
+    return timed(record("lane:browser", "lane", label, "unavailable", strings.collapseAndClip(unavailable?.note ?? "no browser resolved", 180), source, (unavailable?.remedies ?? []).join(itemGap.GAP)), t0)
   }
   return timed(record("lane:browser", "lane", label, "configured", `${ok.label} resolved (${ok.source}) at ${ok.executablePath} \u{2014} no session running`, source), t0)
 }
@@ -357,7 +324,7 @@ function idePlaneRecord(): ReadinessRecord uses files, shell, clock, random, scr
   } catch (e) {
     parts.push(`test-run store unreadable: ${strings.collapseAndClip(`${e}`, 80)}`)
   }
-  return record("engine:ide-plane", "engine", label, "ready", parts.join(" \u{b7} "), source)
+  return record("engine:ide-plane", "engine", label, "ready", parts.join(itemGap.GAP), source)
 }
 
 function engineRecords(): ReadinessRecord[] uses files, shell, clock, random, screen {
@@ -370,12 +337,12 @@ function extensionRecords(): ReadinessRecord[] uses files, shell, clock, random,
 
 function skillRecords(): ReadinessRecord[] uses files, shell, clock {
   const bundled = bundledSkills.getBundledSkills()
-  return [record("skill:registry", "skill", "skills", bundled.length > 0 ? "ready" : "disabled", bundled.length > 0 ? `${bundled.length} bundled skill(s) registered in this process \u{b7} user/project/extension skills load per session` : "no bundled skills registered in this process", "bundled skill registry (in-process)")]
+  return [record("skill:registry", "skill", "skills", bundled.length > 0 ? "ready" : "disabled", bundled.length > 0 ? `${bundled.length} bundled skill(s) registered in this process${itemGap.GAP}user/project/extension skills load per session` : "no bundled skills registered in this process", "bundled skill registry (in-process)")]
 }
 
 function flagReadinessRecord(spec: flagRegistry.FlagSpec): ReadinessRecord uses shell, clock {
   const effective = flagRegistry.held(spec.env)
-  const source = effective == null ? "default (unset)" : startupMenu.realEnvPin(spec.env) != null ? "environment" : "boot-env.json (boot menu)"
+  const source = effective == null ? "default (unset)" : "environment"
   let state: ReadinessState = "ready"
   let detail = ""
   if (spec.kind == "default-on" || spec.kind == "opt-in") {

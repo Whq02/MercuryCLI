@@ -34,7 +34,7 @@ function processBashCommand(line: string, id: string, mut request: dialog.Reques
   const at = clock.now()
   session.user += 1
   const callId = id != "" ? id : operatorCallId(session.user)
-  request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), meta: true }, { kind: "text", id: callId, text: factories.tagged(messageTags.BASH_INPUT_TAG, input) }], at })
+  request.history.push({ role: "user", parts: [{ kind: "text", id: "", text: factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), meta: true }, { kind: "text", id: callId, text: factories.tagged(messageTags.BASH_INPUT_TAG, input) }], at, id: id == "" ? null : id })
   const quoted = json.stringify({ kind: "string", string: input })
   shellInputIs(callId)
   const result = toolExecution.invoke(dialog.call(callId, "Bash", `{"command":${quoted}}`), request.tools, allowed, target, request.model, "", request.history)

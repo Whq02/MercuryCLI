@@ -151,7 +151,7 @@ function streamReconnectSpentLine(road: string, silentMs: int | null): string {
 }
 
 function streamReconnectingLine(attempt: int, total: int, silentMs: int | null): string {
-  return `${silentMs == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silentMs)}`} \u{b7} reconnecting (attempt ${attempt} of ${total} \u{b7} Esc ends)`
+  return `${silentMs == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silentMs)}`}${itemGap.GAP}reconnecting (attempt ${attempt} of ${total}${itemGap.GAP}Esc ends)`
 }
 
 function elapsedSeconds(ms: int): string {
@@ -200,7 +200,7 @@ type RequestWait =
 
 const GIVE_UP_WORDS_AFTER_QUIET_MS = 300000
 
-const WAIT_ELAPSED_SUFFIX = regex.compile(" \u{b7} \\d+[sm] so far$", "")
+const WAIT_ELAPSED_SUFFIX = regex.compile(`${itemGap.GAP}\\d+[sm] so far$`, "")
 const COLD_WAIT_HEAD = regex.compile("^(still )?ingesting (a \\S+-token )prompt(?: on .+?)?( \\(attempt \\d+\\))?$", "")
 const COLD_COMPACT_HEAD = regex.compile("^(still )?ingesting prompt( \\(attempt \\d+\\))?$", "")
 const WARM_WAIT_HEAD = regex.compile("^(still )?waiting for the first byte(?: from .+?)?( \\(attempt \\d+\\))?$", "")
@@ -222,9 +222,9 @@ function requestWaitLine(wait: RequestWait, compact: bool, quietMs: int): string
     case "retry":
       if (wait.reconnecting == true) {
         const silent = wait.silentMs
-        return `${silent == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silent)}`} \u{b7} reconnecting (attempt ${wait.attempt} of ${wait.of} \u{b7} Esc ends)`
+        return `${silent == null ? "connection dropped" : `no tokens for ${streamSilenceDuration(silent)}`}${itemGap.GAP}reconnecting (attempt ${wait.attempt} of ${wait.of}${itemGap.GAP}Esc ends)`
       }
-      const delay = wait.delayMs > 0 ? ` \u{b7} in ${waitSeconds(wait.delayMs, false)}` : ""
+      const delay = wait.delayMs > 0 ? `${itemGap.GAP}in ${waitSeconds(wait.delayMs, false)}` : ""
       if (recoveryBudget.outageCauseWordsOf(wait.reason) != null) {
         return `reconnecting \u{2014} reconnect ${wait.attempt} of ${wait.of} after ${wait.reason}${delay}`
       }
@@ -242,7 +242,7 @@ function requestWaitLine(wait: RequestWait, compact: bool, quietMs: int): string
       const again = wait.attempt > 1 ? ` (attempt ${wait.attempt})` : ""
       const prefill = wait.prefillMs
       if (prefill != null) {
-        return `reading ${(wait.promptTokens + 500) / 1000}k tokens of context \u{b7} ~${streamSilenceDuration(prefill)}${again}`
+        return `reading ${(wait.promptTokens + 500) / 1000}k tokens of context${itemGap.GAP}~${streamSilenceDuration(prefill)}${again}`
       }
       if (wait.phase == "tokens") {
         return `waiting for the first token${again}`

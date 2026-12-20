@@ -140,7 +140,7 @@ function hints<Row>(spec: ListSpec<Row>, s: ListState): string {
   if (spec.actions.length > 0 && spec.rows.length > 1) {
     out.push("pgup/pgdn page")
   }
-  return out.join(" \u{b7} ")
+  return out.join(itemGap.GAP)
 }
 
 function motionHint(orientation: navSemantics.NavOrientation): string {

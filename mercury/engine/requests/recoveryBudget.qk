@@ -9,7 +9,6 @@ const BLANKS = regex.compile("\\s+", "")
 const OUTAGE_HEAD = regex.compile("^network unreachable \\(.+\\)$", "")
 const CAUSE_DETAIL = regex.compile("\\((.+)\\)$", "")
 const QUIET_WORDS = regex.compile("watchdog|no stream events|went quiet|silen", "i")
-const REISSUE_WORDS = regex.compile("reissu", "i")
 
 type RecoveryWaitClass = "throttle" | "fault" | "recovery" | "outage"
 
@@ -274,8 +273,7 @@ function retryWaitWords(facts: RecoveryNoticeFacts, honoredMs: int, budget: Reco
   const total = facts.of
   const ladder = `retry ${facts.attempt ?? budget.waits}${total != null && total > 0 ? ` of ${total}` : ""}`
   if (facts.kind == "recovery") {
-    const action = regex.test(REISSUE_WORDS, facts.message) ? "reissuing the stream" : "one non-streamed answer"
-    const head = `${facts.cause} \u{2014} ${action}, up to ${retrySeconds(facts.declaredMs, "configured")}`
+    const head = `${facts.cause} \u{2014} reissuing the stream, up to ${retrySeconds(facts.declaredMs, "configured")}`
     if (honoredMs < facts.declaredMs) {
       return `${head}; the ${words} ends it after ${retrySeconds(honoredMs, "wait")}`
     }

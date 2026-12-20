@@ -4,8 +4,7 @@ type NoteStart = { agentId: string, model: string, minutes: int, prompt: string,
 
 let inFlight: string[] = []
 let pendingNotes: Map<string, AdvisorNote[]> = new Map()
-let turnOpen = false
-let deferredQuiet: advisorQuiet.AdvisorQuiet[] = []
+let quietRows: advisorQuiet.AdvisorQuiet[] = []
 
 door function claimRound(agentId: string): bool {
   if (inFlight.includes(agentId)) {
@@ -31,39 +30,26 @@ door function takeAdvisorNotes(agentId: string): AdvisorNote[] {
   return list
 }
 
-door function openTurn() {
-  turnOpen = true
+door function heldQuiet(quiet: advisorQuiet.AdvisorQuiet) {
+  quietRows.push(quiet)
 }
 
-door function closeTurn(): advisorQuiet.AdvisorQuiet[] {
-  turnOpen = false
-  const held = deferredQuiet
-  deferredQuiet = []
+door function takeQuiet(): advisorQuiet.AdvisorQuiet[] {
+  const held = quietRows
+  quietRows = []
   return held
 }
 
-door function heldForTurn(quiet: advisorQuiet.AdvisorQuiet): bool {
-  if (!turnOpen) {
-    return false
-  }
-  deferredQuiet.push(quiet)
-  return true
-}
-
-function landAdvisorQuiet(quiet: advisorQuiet.AdvisorQuiet) uses screen {
-  chat.advised(quiet.origin, advisorQuiet.advisorQuietWords(quiet))
-}
-
-function quieted(quiet: advisorQuiet.AdvisorQuiet) uses screen {
-  if (!heldForTurn(quiet)) {
-    landAdvisorQuiet(quiet)
-  }
+function quietPart(quiet: advisorQuiet.AdvisorQuiet): dialog.Part {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("origin", noticeRows.advisorOriginValue(quiet.origin))
+  return { kind: "text", id: "", text: advisorQuiet.advisorQuietWords(quiet), meta: true, virtual: true, level: "info", attachment: noticeRows.ADVISOR_QUIET_ATTACHMENT, fields: entryCodec.value(fields) }
 }
 
 function writeNote(start: NoteStart): int uses files, shell, screen, network, clock, random, secrets {
   const reply = advisorCall.callAdvisorOnceMore({ model: start.model, system: prompts.advisorSystemPrompt(), prompt: start.prompt, effort: advisorSettings.advisorDispatchEffort(start.model) })
   if (!reply.ok) {
-    quieted({ origin: { kind: "advisor", model: start.model, minutes: start.minutes, at: dates.iso(clock.now()) }, reason: reply.reason, empty: reply.empty })
+    heldQuiet({ origin: { kind: "advisor", model: start.model, minutes: start.minutes, at: dates.iso(clock.now()) }, reason: reply.reason, empty: reply.empty })
     return 0
   }
   const at = dates.iso(clock.now())
@@ -127,13 +113,14 @@ function advisorMainRound(rows: dialog.Turn[]) uses files, shell, screen, networ
   advisorRound(processState.getSessionId(), rows, "main")
 }
 
-function advisorMainTurnOpened() {
-  openTurn()
+function advisorMainTurnOpened(rows: dialog.Turn[]) uses files, shell, screen, network, clock, random, secrets {
+  advisorMainRound(rows)
 }
 
-function advisorMainTurnSettled(rows: dialog.Turn[], reachedModel: bool) uses files, shell, screen, network, clock, random, secrets {
-  for (const quiet of closeTurn()) {
-    landAdvisorQuiet(quiet)
+function advisorMainTurnSettled(mut rows: dialog.Turn[], reachedModel: bool) uses files, shell, screen, network, clock, random, secrets {
+  const quiets = takeQuiet()
+  if (quiets.length > 0) {
+    rows.push({ role: "user", parts: quiets.map(quiet => quietPart(quiet)), at: clock.now() })
   }
   if (reachedModel) {
     advisorMainRound(rows)
@@ -141,15 +128,10 @@ function advisorMainTurnSettled(rows: dialog.Turn[], reachedModel: bool) uses fi
 }
 
 function notePart(note: AdvisorNote): dialog.Part {
-  let origin: Map<string, json.Value> = new Map()
-  origin.set("kind", "advisor")
-  origin.set("model", note.origin.model)
-  origin.set("minutes", note.origin.minutes)
-  origin.set("at", note.origin.at)
   let fields: Map<string, json.Value> = new Map()
   fields.set("type", "queued_command")
   fields.set("prompt", note.text)
-  fields.set("origin", entryCodec.value(origin))
+  fields.set("origin", noticeRows.advisorOriginValue(note.origin))
   return { kind: "text", id: "", text: text.wrapInSystemReminder(text.wrapCommandText(note.text, "advisor")), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }
 }
 

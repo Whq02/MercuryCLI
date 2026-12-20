@@ -1,9 +1,3 @@
-const USAGE_BILLED = "billed per token \u{2014} the 1h tier costs 2x on writes; MERCURY_CACHE_TTL=1h pins it as billing consent"
-
-type Eligibility = { eligible: bool, reason: string | null }
-
-type CacheRequest = { ownerKey: string, startedAt: int, ttl: cacheClockCore.TtlChoice | null, model: string }
-
 function getPromptCachingEnabled(model: string): bool uses shell, files {
   if (!flagRegistry.flagEnabled("MERCURY_PROMPT_CACHING")) {
     return false
@@ -21,63 +15,14 @@ function getPromptCachingEnabled(model: string): bool uses shell, files {
   return true
 }
 
-function getCacheControl(ttl: cacheClockCore.TtlChoice | null): dialog.CacheControl {
-  return ttl == "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" }
-}
+const CACHE_CONTROL: dialog.CacheControl = { type: "ephemeral" }
 
-door function anthropicAuthEnabled(): bool uses secrets {
-  return secrets.env("ANTHROPIC_API_KEY") == null
-}
-
-door function storedSignInYieldsToKey(): bool uses secrets, files, shell {
-  try {
-    return secrets.get(oauthLifecycle.ACCESS) != null && oauthLifecycle.preferred()
-  } catch {
-    return false
-  }
-}
-
-function promptCache1hEligibility(): Eligibility uses secrets, files, shell {
-  if (oauthLifecycle.subscribed()) {
-    if (anthropicLimits.isUsingOverage()) {
-      return { eligible: false, reason: `the claude.ai account is on extra usage, ${USAGE_BILLED}` }
-    }
-    return { eligible: true, reason: null }
-  }
-  if (!anthropicAuthEnabled()) {
-    return { eligible: false, reason: `the Anthropic seat is a console key (ANTHROPIC_API_KEY, a key command or an auth token), ${USAGE_BILLED}` }
-  }
-  if (storedSignInYieldsToKey()) {
-    return { eligible: false, reason: `the stored claude.ai sign-in yields the seat to the managed key (/logins), ${USAGE_BILLED}` }
-  }
-  return { eligible: false, reason: "no claude.ai sign-in is stored for this home \u{2014} the 1h tier rides a claude.ai subscription; MERCURY_CACHE_TTL=1h pins it as billing consent" }
-}
-
-function startCacheRequest(ownerKey: string, prefixKey: string | null, model: string): CacheRequest uses files, clock, shell, screen, random, secrets {
-  const startedAt = clock.now()
-  const eligibility = promptCache1hEligibility()
-  const ttl = cacheClock.cacheClockTtlDecision({ eligible: eligibility.eligible, ineligible: eligibility.reason, ownerKey, prefixKey, now: startedAt })
-  return { ownerKey, startedAt, ttl, model }
-}
-
-function extraObject(name: flagNames.Flag): Map<string, json.Value> uses shell {
-  const raw = flagRegistry.flagEnv(name) ?? ""
-  if (raw == "") {
-    return new Map()
-  }
-  try {
-    const value = json.parse(raw)
-    if (value != null && value.kind == "map") {
-      return value.map
-    }
-  } catch (e: json.BadJson) {
-    return new Map()
-  }
-  return new Map()
+function headCacheControl(): dialog.CacheControl uses shell {
+  return providers.isFirstPartyAnthropicBaseUrl() ? { type: "ephemeral", ttl: "1h" } : CACHE_CONTROL
 }
 
 function getAPIMetadata(road: anthropicClient.Road): string uses files, shell, random {
-  let user = extraObject("MERCURY_EXTRA_METADATA")
+  let user: Map<string, json.Value> = new Map()
   user.set("account_uuid", road.kind == "claude" ? oauthLifecycle.accountUuid() : "")
   user.set("session_id", processState.getSessionId())
   return json.stringify({ kind: "map", map: user })

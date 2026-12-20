@@ -85,7 +85,7 @@ function doorLabelOfSlot(family: string, slot: accountSlots.AccountSlot): string
   if (family == "huggingface") {
     return "token"
   }
-  for (const tail of [" \u{b7} env", " \u{b7} helper"]) {
+  for (const tail of [`${itemGap.GAP}env`, `${itemGap.GAP}helper`]) {
     if (slot.kindLabel.endsWith(tail)) {
       return slot.kindLabel.slice(0, slot.kindLabel.length - tail.length)
     }
@@ -167,6 +167,6 @@ function providerHeadingsOf(identityShown: bool): Map<string, modelPickerGroups.
   headings.set(nousCatalogue.NOUS_MODEL_GROUP, doorHeading("nous", nousCatalogue.signedOutReason(), identityShown))
   headings.set(modelOptions.COMPAT_MODEL_GROUP, readyHeading("openai-compat", identityShown))
   const local = localCatalogue.localDiscoverySummary()
-  headings.set(localCatalogue.LOCAL_MODEL_GROUP, local.servers > 0 ? { name: nameOf("local"), doors: [{ door: local.labels.join(" \u{b7} ") }] } : { name: nameOf("local"), doors: [], reason: "no local server answered" })
+  headings.set(localCatalogue.LOCAL_MODEL_GROUP, local.servers > 0 ? { name: nameOf("local"), doors: [{ door: local.labels.join(itemGap.GAP) }] } : { name: nameOf("local"), doors: [], reason: "no local server answered" })
   return headings
 }

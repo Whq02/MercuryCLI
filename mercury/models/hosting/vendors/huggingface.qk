@@ -1,7 +1,7 @@
 const HF_ENDPOINTS_API = "https://api.endpoints.huggingface.cloud/v2"
 const HF_ENDPOINTS_LOGS = "https://api.endpoints.huggingface.cloud/v3"
 const HF_HUB_API = "https://huggingface.co/api"
-const HF_ENDPOINTS_STORAGE_NOTICE = "One replica \u{b7} billed by the minute during setup and use. Pause ends compute billing. No SSH or weights disk."
+const HF_ENDPOINTS_STORAGE_NOTICE = `One replica${itemGap.GAP}billed by the minute during setup and use. Pause ends compute billing. No SSH or weights disk.`
 const HF_ENDPOINTS_KEY_NOTICE = "Uses your Hugging Face sign-in (/logins huggingface)"
 const SIGN_IN_AGAIN = "Hugging Face: sign in again with /logins huggingface"
 const OTHER_NAMESPACE = "This HF endpoint belongs to a different namespace. Nothing was changed."
@@ -369,19 +369,19 @@ function stateWords(status: string, cost: float): HfState {
     return { state: "terminated", words: "HF endpoint terminated" }
   }
   if (status == "EXITED") {
-    return { state: "paused", words: "HF endpoint \u{b7} paused \u{b7} no compute bills" }
+    return { state: "paused", words: `HF endpoint${itemGap.GAP}paused${itemGap.GAP}no compute bills` }
   }
-  return { state: status == "RUNNING" ? "running" : status == "ERROR" ? "failed" : "starting", words: `HF endpoint \u{b7} $${spendSpelling.fixed(cost, 2)}/hr until Pause or Terminate` }
+  return { state: status == "RUNNING" ? "running" : status == "ERROR" ? "failed" : "starting", words: `HF endpoint${itemGap.GAP}$${spendSpelling.fixed(cost, 2)}/hr until Pause or Terminate` }
 }
 
 function paidRow(pod: runpod.HostPod, now: int): string {
   const started = catch dates.parse(pod.createdAt)
   const minutes = started.ok ? max(0, (now - started.value) / 60000) : 0
-  return `${hostVendor.resourceWord("huggingface")} ${pod.id} \u{b7} ${pod.name} \u{b7} ${pod.status == "PROVISIONING" ? `starting \u{b7} ${minutes} min` : pod.status} \u{b7} $${spendSpelling.fixed(pod.cost, 2)}/hr`
+  return `${hostVendor.resourceWord("huggingface")} ${pod.id}${itemGap.GAP}${pod.name}${itemGap.GAP}${pod.status == "PROVISIONING" ? `starting${itemGap.GAP}${minutes} min` : pod.status}${itemGap.GAP}$${spendSpelling.fixed(pod.cost, 2)}/hr`
 }
 
 function keptWords(pod: runpod.HostPod): string {
-  return `${hostVendor.resourceWord("huggingface")} \u{b7} ${pod.status == "EXITED" ? "Paused \u{b7} no compute bills" : pod.status == "RUNNING" ? `running \u{b7} $${spendSpelling.fixed(pod.cost, 2)}/hr until Pause or Terminate` : `${pod.status} \u{b7} may still bill`}`
+  return `${hostVendor.resourceWord("huggingface")}${itemGap.GAP}${pod.status == "EXITED" ? `Paused${itemGap.GAP}no compute bills` : pod.status == "RUNNING" ? `running${itemGap.GAP}$${spendSpelling.fixed(pod.cost, 2)}/hr until Pause or Terminate` : `${pod.status}${itemGap.GAP}may still bill`}`
 }
 
 function hasFlag(flags: string[], name: string): bool {

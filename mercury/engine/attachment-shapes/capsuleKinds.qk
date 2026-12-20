@@ -1,5 +1,7 @@
 type CapsuleKind = { section: string, cadence: "state" | "event" }
 
+const SKILLS = "Skills"
+
 const CAPSULE_KINDS: string[][] = [
   ["file", "Files", "event"],
   ["already_read_file", "Files", "event"],
@@ -9,12 +11,10 @@ const CAPSULE_KINDS: string[][] = [
   ["dropped_image_file", "Files", "event"],
   ["compact_file_reference", "Files", "event"],
   ["directory", "Mentions", "event"],
-  ["agent_mention", "Mentions", "event"],
   ["samples_road", "Mentions", "event"],
   ["mcp_resource", "Mentions", "event"],
   ["nested_memory", "Instructions", "state"],
-  ["skill_listing", "Skills", "state"],
-  ["dynamic_skill", "Skills", "state"],
+  ["dynamic_skill", SKILLS, "state"],
   ["diagnostics", "Diagnostics", "event"],
   ["task_reminder", "Reminders", "event"],
   ["date_change", "Date", "state"]

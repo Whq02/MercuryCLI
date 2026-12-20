@@ -17,7 +17,7 @@ type NamesValidation = { ok: bool, names: string[], reason: string }
 
 type DeltasValidation = { ok: bool, deltas: kitStore.KitDeltasV1, reason: string }
 
-type KitStampSource = "carried" | "derived" | "preset"
+type KitStampSource = "carried" | "derived"
 
 type McpDial = { name: string, on: bool }
 
@@ -26,8 +26,6 @@ type SkillDial = { name: string, state: string }
 type SessionKitEditV1 = { mcp?: McpDial[], mcpKnown?: string[], skills?: SkillDial[], extensions?: McpDial[] }
 
 type KitEditValidation = { ok: bool, edit: SessionKitEditV1, reason: string }
-
-type PresetKitDerivation = { ok: bool, kit: SessionKitV1, note: string, reason: string }
 
 const KIT_MCP_NAME_PATTERN = regex.compile("^[a-zA-Z0-9_-]+$", "")
 const KIT_EXTENSION_NAME_PATTERN = regex.compile("^[a-z0-9][a-z0-9-]{0,39}$", "")
@@ -242,7 +240,7 @@ function kitJson(kit: SessionKitV1): json.Value {
   }
   const deltas = kit.deltas
   if (deltas != null) {
-    out.set("deltas", presetStore.deltasJson(deltas))
+    out.set("deltas", kitStore.deltasJson(deltas))
   }
   const readError = kit.deltasReadError
   if (readError != null) {
@@ -284,7 +282,7 @@ function restampSessionKit(mut rec: concourseRecord.ConcourseWorkerRecordV1, nex
   if (displaced == null) {
     return
   }
-  const summary = source == "preset" ? "kit re-stamped from the named preset (preset); the kit this session parked with is history here, never reloaded" : `kit re-stamped from the current menu (${source}); the kit this session parked with is history here, never reloaded`
+  const summary = `kit re-stamped from the current menu (${source}); the kit this session parked with is history here, never reloaded`
   kitReceipt(rec.workspaceId, rec.sessionId, by, summary, { kind: "map", map: { source: { kind: "string", string: source }, was: displaced, now: kitJson(next) } }, "re-stamp")
 }
 
@@ -522,28 +520,4 @@ function deriveSessionKitForWorkspace(workspaceDir: string): SessionKitV1 uses f
   const deltas = kitStore.kitDeltasForWorkspace(workspaceDir)
   const known = knownMcpNamesForWorkspace(workspaceDir)
   return { schema: 1, mcp: known.filter(name => isKitMcpName(name) && !deltas.mcpOff.includes(name)), skills: [], invocable: [], resolved: false, deltas }
-}
-
-function deriveSessionKitForPreset(presetName: string, workspaceDir: string): PresetKitDerivation uses files, shell {
-  const resolved = presetStore.kitPresetDeltas(presetName)
-  if (!resolved.ok) {
-    return { ok: false, kit: emptyKit(), note: "", reason: resolved.reason }
-  }
-  const verdict = validateKitDeltas(presetStore.deltasJson(resolved.deltas))
-  if (!verdict.ok) {
-    return { ok: false, kit: emptyKit(), note: "", reason: `preset '${presetName}' refused — ${verdict.reason}` }
-  }
-  const deltas = verdict.deltas
-  const known = knownMcpNamesForWorkspace(workspaceDir)
-  const unbiting = deltas.mcpOff.filter(name => !known.includes(name))
-  let parts: string[] = []
-  if (unbiting.length > 0) {
-    const one = unbiting.length == 1
-    parts.push(`${unbiting.length} MCP delta${one ? "" : "s"} name${one ? "s" : ""} servers this repo lacks (${unbiting.slice(0, 6).join(", ")}${unbiting.length > 6 ? ", …" : ""}) — they don't bite`)
-  }
-  if (deltas.skillStates.size > 0 || deltas.extensionsOff.length > 0) {
-    parts.push("skill and extension deltas resolve at the session's first boot")
-  }
-  const kit: SessionKitV1 = { schema: 1, mcp: known.filter(name => isKitMcpName(name) && !deltas.mcpOff.includes(name)), skills: [], invocable: [], resolved: false, deltas }
-  return { ok: true, kit, note: parts.length > 0 ? `preset '${presetName}': ${parts.join("; ")}` : "", reason: "" }
 }

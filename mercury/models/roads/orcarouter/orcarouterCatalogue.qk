@@ -77,10 +77,6 @@ function orcarouterRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compa
   return { id: orcarouterQualifiedId(model.id), displayName: model.displayName ?? model.id, observedAt: compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow, listedLive: true }
 }
 
-function orcarouterPinRows(): compatRoadCatalogue.Row[] {
-  return ORCAROUTER_DISPLAY_PINS.map(pin => ({ id: orcarouterQualifiedId(pin[0]), displayName: pin[1], observedAt: ORCAROUTER_OBSERVED_AT, listedLive: false }))
-}
-
 function orcarouterListedModel(model: string): compatRoadCatalogue.Live | null {
   return compatRoadCatalogue.listedModel("orcarouter", compatRoadCatalogue.held("orcarouter"), model)
 }

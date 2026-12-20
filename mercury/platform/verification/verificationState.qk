@@ -1254,7 +1254,7 @@ function summarizeReceipt(cwd: string, state: OwnerVerification, skipDigest: boo
   }
   const label = last.scope == "read-back" ? last.coverage : commandLabel(last.command)
   if (!last.ok) {
-    return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "failed", detail: `latest: ${label} failed (${ageLabel(last.ranAt)})${mutations > 0 ? ` \u{b7} ${mutations} mutation(s) since` : ""}` }
+    return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "failed", detail: `latest: ${label} failed (${ageLabel(last.ranAt)})${mutations > 0 ? `${itemGap.GAP}${mutations} mutation(s) since` : ""}` }
   }
   if (mutations > 0) {
     return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "stale", detail: `${mutations} mutation(s) after the last evidence (${label}, ${ageLabel(last.ranAt)})` }
@@ -1327,5 +1327,5 @@ function verificationSummary(cwd: string, skipDigest: bool, owner: string | null
       notes.push(note)
     }
   }
-  return { state: status, detail: notes.filter(note => note != "").join(" \u{b7} "), receipt, latest, outstanding }
+  return { state: status, detail: notes.filter(note => note != "").join(itemGap.GAP), receipt, latest, outstanding }
 }

@@ -29,8 +29,8 @@ function finishOpenaiSubscriptionConnect(tokens: openaiAccounts.OpenaiStoredToke
   const snapshot = openaiCatalogue.getCachedOpenaiCatalogue("chatgpt-subscription")
   const failed = snapshot?.lastError ?? ""
   const listed = snapshot == null ? 0 : snapshot.models.length
-  const note = failed != "" ? ` \u{b7} catalogue: unavailable (${failed})` : listed > 0 ? ` \u{b7} live catalogue: ${listed} model(s)` : ""
-  return `OpenAI connected: ${openaiAccounts.label(tokens.planType)}${tokens.accountId == "" ? "" : ` \u{b7} account ${tokens.accountId.slice(0, 8)}\u{2026}`}${note}. Qualified GPT models now join /model and the Crewmate 'gpt' grammar; /logins shows readiness; /accounts signs out.`
+  const note = failed != "" ? `${itemGap.GAP}catalogue: unavailable (${failed})` : listed > 0 ? `${itemGap.GAP}live catalogue: ${listed} model(s)` : ""
+  return `OpenAI connected: ${openaiAccounts.label(tokens.planType)}${tokens.accountId == "" ? "" : `${itemGap.GAP}account ${tokens.accountId.slice(0, 8)}\u{2026}`}${note}. Qualified GPT models now join /model and the Crewmate 'gpt' grammar; /logins shows readiness; /accounts signs out.`
 }
 
 function openaiConnectFailedReceipt(why: string, device: bool): string {
@@ -78,7 +78,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     }
     SignInFlow.say(OPENAI_VISIT_WORDS)
     SignInFlow.say(authorizeUrl)
-    SignInFlow.say("or paste the redirected URL here and press Enter. Quicksilver waits 10 minutes; quicksilver login openai --device uses a device code instead.")
+    SignInFlow.say(`or paste the redirected URL here and press Enter. Quicksilver waits 10 minutes; ${product.binaryName()} auth login openai --device uses a device code instead.`)
   }
   authCodeListener.openBrowser(authorizeUrl)
   let slot = signInResultSlot.provider("OpenAI", "/auth/callback", state, false)

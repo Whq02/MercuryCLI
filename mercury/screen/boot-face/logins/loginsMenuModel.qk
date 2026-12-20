@@ -27,7 +27,7 @@ function loginsMenuModelOf(facts: loginsFacts.LoginsScreenFacts, selIdx: int, en
     detailOverrideWhole: null,
     detailOverrideOverList: false,
     glowWord: glow,
-    title: count == null ? "logins" : `logins \u{b7} ${count}`,
+    title: count == null ? "logins" : `logins${itemGap.GAP}${count}`,
     fitLabels: true,
     summaryRows: loginsFacts.loginsSummaryRows(facts, notice),
     noticeLine: notice,

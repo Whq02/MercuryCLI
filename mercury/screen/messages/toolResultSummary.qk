@@ -68,7 +68,7 @@ function crewBoardSummary(out: json.Value, input: json.Value): string {
     return ""
   }
   const op = wirecore.text(input, "op")
-  return op == "read" ? "\u{b7} not read" : op == "swarm_team" || op == "swarm_captain" ? "\u{b7} not assigned" : "\u{b7} not posted"
+  return op == "read" ? "  not read" : op == "swarm_team" || op == "swarm_captain" ? "  not assigned" : "  not posted"
 }
 
 function summarizeToolResult(toolName: string, toolUseResult: json.Value, input: json.Value): string {

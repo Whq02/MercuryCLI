@@ -55,6 +55,14 @@ door function pick(m: tensor.Model, x: int, blocked: int[], sequence: int[], tim
 type TokenWindow = { sequence: int[], end: int, resultLength: int, likelihood: float, noise: float, language: int, stoppedAt: int | null }
 type Prepared = { matrix: string, tokens: TokenWindow }
 
+door function spoken(m: tensor.Model, sequence: int[]): string {
+  let text = ""
+  for (const id of sequence) {
+    if (id < m.eot) { text += m.vocabulary[id] }
+  }
+  return text.trim()
+}
+
 function frameCount(pcm: string): int {
   return 1 + (pcm.length / 2 - 200) / 160
 }
@@ -70,6 +78,7 @@ door function decodeWindow(m: tensor.Model, state: speechnet.State, blocked: int
   let language = detected
     let offset = 0
     if (previous.length > 0) {
+      metalDecoder.cpuCross(m, state)
       speechnet.previous(m, state, previous)
       offset = previous.length + 1
     }
@@ -94,6 +103,7 @@ door function decodeWindow(m: tensor.Model, state: speechnet.State, blocked: int
         }
         if (stream == 0) {
           gpu = false
+          metalDecoder.cpuCross(m, state)
           if (multilingual) {
             speechnet.step(m, state, m.sot, offset)
             if (language < 0) {

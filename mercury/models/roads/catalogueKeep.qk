@@ -1,0 +1,52 @@
+const KEPT_MS = 300000
+const FOLDER = "model-lists"
+
+function due(readAtMs: int, now: int): bool {
+  return now - readAtMs >= KEPT_MS
+}
+
+function path(name: string): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(filesPath.style(), paths.join(filesPath.style(), home, FOLDER), `${name}.json`)
+}
+
+function kept(name: string): string | null uses files, shell {
+  const at = path(name)
+  if (at == null) {
+    return null
+  }
+  const text = files.read(at) catch {
+    return null
+  }
+  return text
+}
+
+function keep(name: string, text: string) uses files, shell {
+  const at = path(name)
+  if (at == null) {
+    return
+  }
+  try {
+    folders.make(paths.dirname(filesPath.style(), at))
+    files.write(at, text)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function drop(name: string) uses files, shell {
+  const at = path(name)
+  if (at != null) {
+    files.remove(at) catch { }
+  }
+}
+
+function loadKept() uses files, shell, clock, random, screen, secrets {
+  compatRoadCatalogue.primed()
+  openaiCatalogue.primed()
+  anthropicCatalogue.primed()
+  openrouterCatalogue.primed()
+  geminiCatalogue.primed()
+  qwenCatalogue.primed()
+  devinCatalogue.primed()
+  compatCatalogue.primed()
+}

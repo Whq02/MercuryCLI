@@ -184,7 +184,7 @@ function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: (
     const got = catch boundedRead(read, deadline, options.stopped)
     if (got.ok) {
       if (attempt > 0) {
-        options.mark(`${options.label} ${operation} read recovered \u{b7} continuing`)
+        options.mark(`${options.label} ${operation} read recovered${itemGap.GAP}continuing`)
       }
       return got.value
     }
@@ -219,7 +219,7 @@ function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: (
     if (left > 0) {
       const waited: float = wait
       const second: float = 1000
-      options.mark(`${options.label} read failed (${trouble.kind}) \u{b7} retrying in ${Math.ceil(waited / second)} s \u{b7} attempt ${attempt}`)
+      options.mark(`${options.label} read failed (${trouble.kind})${itemGap.GAP}retrying in ${Math.ceil(waited / second)} s${itemGap.GAP}attempt ${attempt}`)
       pause(min(wait, left), options.stopped)
     }
     if (clock.now() >= deadline) {

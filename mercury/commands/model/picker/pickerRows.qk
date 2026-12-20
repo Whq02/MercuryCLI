@@ -19,7 +19,7 @@ function resolveCurrentRowId(models: modelPickerChoice.ModelChoice[], served: st
     }
   }
   const target = modelOptions.stripContext1m(engineModel.parseUserSpecifiedModel(served))
-  const rows = models.filter(m => !(m.gated ?? false) && !(m.pending ?? false) && !(m.action ?? false))
+  const rows = models.filter(m => !(m.gated ?? false) && !(m.action ?? false))
   for (const exact of [true, false]) {
     for (const m of rows) {
       const resolved = engineModel.parseUserSpecifiedModel(m.id)
@@ -40,7 +40,7 @@ function gate(opt: modelOptions.ModelOption, row: modelPickerChoice.ModelChoice)
   if (why == null) {
     return row
   }
-  return (opt.cataloguePending ?? false) ? { ...row, pending: true, gatedReason: why } : { ...row, gated: true, gatedReason: why }
+  return { ...row, gated: true, gatedReason: why }
 }
 
 function windowOf(model: string, no1m: bool): int uses files, shell {

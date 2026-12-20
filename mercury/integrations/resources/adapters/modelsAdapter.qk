@@ -57,13 +57,10 @@ function unread(error: string | null): LiveListFacts {
   return error == null ? { kind: "unread" } : { kind: "unread", error }
 }
 
-function lane(name: string, pinsSpoken: bool): LiveListFacts uses files, shell, network, clock, random, screen, secrets {
+function lane(name: string): LiveListFacts uses files, shell, network, clock, random, screen, secrets {
   const source = compatRoadCatalogue.rows(name).source
   if (source.kind == "live") {
     return live(source.count, source.fetchedAtMs)
-  }
-  if (pinsSpoken && source.kind == "pins") {
-    return { kind: "static", words: compatRoadCatalogue.sourceWords(name) ?? "" }
   }
   return unread(compatRoadCatalogue.getCached(name)?.lastError)
 }
@@ -85,10 +82,8 @@ function listFactsOf(route: string): LiveListFacts uses files, shell, network, c
     return state.kind == "pin" ? unread(null) : unread(state.error)
   }
   switch (route) {
-    case "zen", "together", "melious":
-      return lane(route, false)
-    case "groq", "orcarouter", "cerebras", "fireworks":
-      return lane(route, true)
+    case "zen", "together", "melious", "groq", "orcarouter", "cerebras", "fireworks":
+      return lane(route)
     case "qwen": {
       const snapshot = qwenCatalogue.getCachedQwenCatalogue()
       const words = qwenCatalogue.qwenCatalogueSourceWords()

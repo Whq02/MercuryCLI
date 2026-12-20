@@ -34,7 +34,8 @@ type State = {
   context1m: bool,
   windowTyping: string | null,
   windowStamp: int,
-  touched: bool
+  touched: bool,
+  top: int
 }
 
 type Slot = { rows: int, columns: int, width: int | null }
@@ -42,7 +43,7 @@ type Slot = { rows: int, columns: int, width: int | null }
 type Event =
   | { kind: "select", id: string, door?: string }
   | { kind: "close" }
-  | { kind: "effort", level: string }
+  | { kind: "effort", level: string, before: string }
   | { kind: "engine", act: engineRows.EngineAct }
   | { kind: "window", model: string, setting: localWindow.LocalWindowSetting | null }
   | { kind: "truth", server: compatWire.LocalServerKind }
@@ -355,7 +356,7 @@ function marked(props: Props, state: State): State {
 }
 
 function closed(): State {
-  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, engineSeat: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false }
+  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, engineSeat: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false, top: -1 }
 }
 
 function open(props: Props, slot: Slot): State uses files, shell {
@@ -387,6 +388,7 @@ function open(props: Props, slot: Slot): State uses files, shell {
 
 function refreshed(state: State, before: Props, after: Props, slot: Slot): State uses files, shell {
   const prior = derive(before, state, slot)
+  const priorTop = geometryOf(before, state, prior, useMercuryTokens.tokens()).win.start
   let next = marked(after, state)
   const was = before.frame
   const now = after.frame
@@ -424,13 +426,10 @@ function refreshed(state: State, before: Props, after: Props, slot: Slot): State
         i = moved
       }
       next.cursor = i
-      const landed = rowAt(view.lines, i)
-      if (next.ctxNotice != null && priorLine != null && priorLine.kind == "row" && (priorLine.row.pending ?? false) && !(landed != null && (landed.pending ?? false))) {
-        next.ctxNotice = null
-      }
     }
     view = derive(after, next, slot)
   }
+  next.top = max(0, priorTop + view.i - prior.i)
   const seatNow = seatGroup(view.groups, view.currentRow)
   if (seatNow != null && seatNow != next.engineSeat) {
     next.engineSeat = seatNow
@@ -453,6 +452,7 @@ function refreshed(state: State, before: Props, after: Props, slot: Slot): State
 
 function geometryOf(props: Props, state: State, v: View, tokens: mercuryTokens.Tokens): modelPickerGeometry.Geometry {
   return modelPickerGeometry.pickerGeometry({
+    top: state.top,
     inner: v.inner,
     lines: v.lines,
     compact: v.compact,
@@ -505,7 +505,6 @@ function footerOf(state: State, v: View): string {
   }
   return modelPickerFooter.modelPickerFooter({
     gated: focused != null && (focused.gated ?? false),
-    pending: focused != null && (focused.pending ?? false),
     enableFlag: focused?.enableFlag,
     heading,
     more: focusedLine != null && focusedLine.kind == "more",
@@ -578,7 +577,7 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
   }
   const subtitle = v.filtering ? modelPickerGroups.matchWords(matched, modelPickerGroups.pickerReachTotal(v.groups, v.full)) : ""
   let rows = [
-    wrap.clip(widgetsComponents.ProductLockup("model", subtitle, " \u{b7} ", true, tokens), v.inner, "\u{2026}"),
+    wrap.clip(widgetsComponents.ProductLockup("model", subtitle, itemGap.GAP, true, tokens), v.inner, "\u{2026}"),
     menuFold.MenuFilterLine(state.filterFocus, truncate.truncateStartToWidth(state.filter, v.inner - 2), state.filterFocus ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER, tokens.accent, faint, mercuryPalette.IVORY, v.inner, modelPickerRenderLine.FILTER_ACTION)
   ]
   if (!v.compact) {
@@ -611,7 +610,7 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
     if (headings != null) {
       name = headings.get(localCatalogue.LOCAL_MODEL_GROUP)?.name ?? name
     }
-    rows.push(wrap.clip(color.paint(menuFold.foldOpenLead(), faint) + color.bold(name, tokens.info) + color.paint(` \u{b7} ${localsetupWords.LOCAL_SETUP_PICKER_OFFER}`, faint), v.inner, "\u{2026}"))
+    rows.push(wrap.clip(color.paint(menuFold.foldOpenLead(), faint) + color.bold(name, tokens.info) + color.paint(`${itemGap.GAP}${localsetupWords.LOCAL_SETUP_PICKER_OFFER}`, faint), v.inner, "\u{2026}"))
   }
   if (!v.compact) {
     rows.push("")
@@ -623,7 +622,7 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
   if (v.hasEffort && !g.shedEffort) {
     rows.push(wrap.clip(v.compact
       ? color.paint("effort  ", faint) + color.bold(`[${props.effort}]`, tokens.accent) + color.paint(` ${modelPickerGroups.MODEL_PICKER_EFFORT_WORDS}`, faint)
-      : EffortStrip.EffortStrip(props.efforts, props.effort, tokens.accent, faint) + color.paint(`\u{b7} ${modelPickerGroups.MODEL_PICKER_EFFORT_WORDS}`, faint), v.inner, "\u{2026}"))
+      : EffortStrip.EffortStrip(props.efforts, props.effort, tokens.accent, faint) + color.paint(`  ${modelPickerGroups.MODEL_PICKER_EFFORT_WORDS}`, faint), v.inner, "\u{2026}"))
   }
   const plain = g.reasonLines != null && state.ctxNotice == null ? faint : tokens.info
   const spanned = g.localWindowLine != null && state.ctxNotice == null && g.reasonLines == null
@@ -665,6 +664,7 @@ function landed(props: Props, before: View, mut state: State, mut events: Event[
 function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed uses files, shell {
   let s = state
   s.touched = true
+  s.top = -1
   if (props.frame != null && !pressedOutside && key.name == "mouse" && key.text.startsWith(modelPickerRenderLine.FRAMED_ACTION)) {
     return clicked(props, s, key.text.slice(modelPickerRenderLine.FRAMED_ACTION.length), slot)
   }

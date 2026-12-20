@@ -8,7 +8,7 @@ const NOUS_PORTAL_RECOMMENDED = cataloguePins.NOUS_PORTAL_RECOMMENDED.value
 type Availability = { ready: bool, why: string, reason: string, modelCount: int, source: string }
 
 function signedOutReason(): string {
-  return `${catalogueGate.connectToBrowseReason("nous")} \u{2014} /logins nous connects`
+  return "/logins nous connects"
 }
 
 function strings(value: json.Value): string[] | null {
@@ -224,7 +224,7 @@ function getNousModelOptions(credentialed: bool): modelOptions.ModelOption[] {
     rows.push(row)
   }
   if (ready.modelCount > NOUS_PICKER_ROW_BOUND) {
-    rows.push({ value: NOUS_EXPAND_OPTION_VALUE, label: `Nous Portal \u{2014} ${ready.modelCount} models live`, description: `\u{21b5} expand \u{b7} ${ready.modelCount} live \u{b7} type to filter`, descriptionForModel: `The Nous Portal key serves ${ready.modelCount} live models; the picker renders the Portal's recommended agentic rows first, then the catalogue's own order, up to ${NOUS_PICKER_ROW_BOUND} rows; this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as nous/<vendor>/<model>.`, group: NOUS_MODEL_GROUP, catalogueDoor: { family: "Nous Portal", total: ready.modelCount } })
+    rows.push({ value: NOUS_EXPAND_OPTION_VALUE, label: `Nous Portal \u{2014} ${ready.modelCount} models live`, description: `\u{21b5} expand${itemGap.GAP}${ready.modelCount} live${itemGap.GAP}type to filter`, descriptionForModel: `The Nous Portal key serves ${ready.modelCount} live models; the picker renders the Portal's recommended agentic rows first, then the catalogue's own order, up to ${NOUS_PICKER_ROW_BOUND} rows; this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as nous/<vendor>/<model>.`, group: NOUS_MODEL_GROUP, catalogueDoor: { family: "Nous Portal", total: ready.modelCount } })
   }
   return rows
 }

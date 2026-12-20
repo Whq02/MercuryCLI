@@ -51,7 +51,7 @@ function press(s: Select.State, key: keys.Key, columns: int): [Select.State | nu
 
 function CostThresholdDialog(s: Select.State, cost: float, columns: int, rows: int, compact: bool): string[] {
   const t = useMercuryTokens.tokens()
-  const center: widgetsComponents.Center = { view: "cost threshold", subtitle: "", footer: "\u{21b5} acknowledge to continue \u{b7} esc close", footerWarning: "", captureInput: true, closeKeys: "esc", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "cost threshold", subtitle: "", footer: `\u{21b5} acknowledge to continue${itemGap.GAP}esc close`, footerWarning: "", captureInput: true, closeKeys: "esc", bodyScrolls: false }
   const width = max(1, columns - 4)
   const body = [
     "",

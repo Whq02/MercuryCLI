@@ -35,7 +35,6 @@ function body(r: dialog.Request, budget: int | null): string fails dialog.Fault 
   let natives: Map<string, bool> = new Map()
   let gap = ""
   const chat = r.chatSystem
-  let reminder = chat == null || chat.sessionAs != "reminder" ? "" : chat.session
   let role = ""
   let opened = 0
   for (const turn of r.history) {
@@ -77,11 +76,8 @@ function body(r: dialog.Request, budget: int | null): string fails dialog.Fault 
         case "text":
           if (part.text != "" && (covered == "" || part.id != covered)) {
             out.push(`${comma}{"text":`)
-            json.quote(speaker == "user" && reminder != "" ? `${reminder}\n\n${part.text}` : part.text, out)
+            json.quote(part.text, out)
             out.push("}")
-            if (speaker == "user") {
-              reminder = ""
-            }
           }
         case "call":
           names.set(part.id, part.name)

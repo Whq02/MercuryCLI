@@ -201,18 +201,18 @@ function ggufFitRowWords(fit: GgufFit): string {
   const chosen = fit.chosen
   if (chosen == null) {
     const smallest = fit.smallest
-    return `does not fit \u{b7} needs ${localServerMemory.gibWords(smallest == null ? 0 : smallest.needBytes)} of ${localServerMemory.gibWords(fit.limitBytes)}`
+    return `does not fit${itemGap.GAP}needs ${localServerMemory.gibWords(smallest == null ? 0 : smallest.needBytes)} of ${localServerMemory.gibWords(fit.limitBytes)}`
   }
   const window = ggufWindowWords(chosen.window)
   const short = fit.short
   if (short != null) {
-    return `${localFitEvaluate.freeMemoryGapWords(short.needBytes, short.freeBytes)} \u{b7} ${window} ctx ${ggufCacheWords(chosen.cache)}`
+    return `${localFitEvaluate.freeMemoryGapWords(short.needBytes, short.freeBytes)}${itemGap.GAP}${window} ctx ${ggufCacheWords(chosen.cache)}`
   }
   const next = fit.next
   if (chosen.window == fit.trainedWindow || next == null) {
-    return `fits \u{b7} ${window} ctx ${ggufCacheWords(chosen.cache)}`
+    return `fits${itemGap.GAP}${window} ctx ${ggufCacheWords(chosen.cache)}`
   }
-  return `fits at ${window} ${ggufCacheWords(chosen.cache)} \u{b7} ${ggufWindowWords(next.window)} needs ${localServerMemory.gibWords(next.needBytes - fit.limitBytes)} more`
+  return `fits at ${window} ${ggufCacheWords(chosen.cache)}${itemGap.GAP}${ggufWindowWords(next.window)} needs ${localServerMemory.gibWords(next.needBytes - fit.limitBytes)} more`
 }
 
 function readGgufMachine(): GgufMachine uses files, shell, clock {

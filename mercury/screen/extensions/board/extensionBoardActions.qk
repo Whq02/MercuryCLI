@@ -137,7 +137,19 @@ function factsOf(set: activeExtensions.ActiveSet, pending: bool): ExtensionsBoar
       blocked.set(row.label, match.by)
     }
   }
-  return { entries: set.roster.entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), cwd()), now }
+  const kit = daemonConnector.stampedKit(focusedConnector.focusedSessionId())
+  const states = kit?.extensions ?? new Map()
+  let chatOff: string[] = []
+  let entries: extensionRoster.RosterEntry[] = []
+  for (const entry of set.roster.entries) {
+    if (entry.switchedOn && states.get(entry.name) == "off") {
+      chatOff.push(entry.name)
+      entries.push({ ...entry, switchedOn: false })
+    } else {
+      entries.push(entry)
+    }
+  }
+  return { entries, health, problems: set.roster.problems, sources, pending, blocked, subtitle: paths.basename(filesPath.style(), cwd()), now, chatOff }
 }
 
 function heldFacts(): ExtensionsBoard.Facts uses files, shell, clock, random, secrets {
@@ -261,7 +273,7 @@ function cardApprove(s: ExtensionsBoard.State, card: extensionBoardShapes.CardSp
     }
   }
   const next = ExtensionsBoard.toBoard(refreshed(s), { section: "installed", row: `ext:${card.id}` })
-  return startOptionsWalk(next, card.id, card.root) ?? ExtensionsBoard.noted(next, `${card.id} approved \u{b7} r reloads`)
+  return startOptionsWalk(next, card.id, card.root) ?? ExtensionsBoard.noted(next, `${card.id} approved${itemGap.GAP}r reloads`)
 }
 
 function keptWords(card: extensionBoardShapes.CardSpec): string {
@@ -303,7 +315,7 @@ function doUninstallNow(s: ExtensionsBoard.State, id: string, keepData: bool): E
   if (!out.ok) {
     return ExtensionsBoard.noted(s, out.reason)
   }
-  const words = `uninstalled ${id}${keepData ? " \u{b7} data kept" : ""}`
+  const words = `uninstalled ${id}${keepData ? `${itemGap.GAP}data kept` : ""}`
   const next = { ...s, slot: null }
   if (approved) {
     return doReload(next, words)
@@ -316,9 +328,19 @@ function openUninstallConfirm(s: ExtensionsBoard.State, entry: extensionRoster.R
   return { ...s, slot: { kind: "uninstall", id: entry.id, name: entry.name, version: preview?.version ?? entry.version, label: entry.label, dataBytes: preview?.dataBytes ?? 0, inPlace: entry.home == "project" } }
 }
 
-function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, describeOn: bool): ExtensionsBoard.State uses files, shell, clock, random, secrets {
+function toggleRow(s: ExtensionsBoard.State, entry: extensionRoster.RosterEntry, describeOn: bool): ExtensionsBoard.State uses files, shell, network, screen, clock, random, secrets {
   if (!entry.approved || entry.changedSinceApproval) {
     return openCardForEntry(s, entry, { section: "installed", row: `ext:${entry.id}` })
+  }
+  const session = focusedConnector.focusedSessionId()
+  if (session != "" && (entry.switchedOn || s.facts.chatOff.includes(entry.name))) {
+    const on = !entry.switchedOn
+    const receipt = dials.setKit(session, { kind: "map", map: { extensions: { kind: "list", list: [{ kind: "map", map: { name: jsonvalue.text(entry.name), on: { kind: "bool", bool: on } } }] } } })
+    if (receipt.outcome == "refused") {
+      return ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, entry.name))
+    }
+    kitStore.setExtensionStateForWorkspace(focusedConnector.workspace().projectRoot, entry.name, on)
+    return refreshed(ExtensionsBoard.noted(s, mcpRoute.kitDialLine(receipt, `${entry.name} ${on ? "on" : "off"}`)))
   }
   const refused = extensionInstall.setSwitch(entry.id, !entry.switchedOn, entry.switchScope == "project" ? "project" : "everywhere", "board")
   if (refused != "") {
@@ -403,7 +425,7 @@ function doRemoveSource(s: ExtensionsBoard.State, label: string, alsoUninstall: 
     return ExtensionsBoard.noted(next, refused)
   }
   const n = installedFromIt.length
-  const words = `removed ${label}${alsoUninstall ? " and its extensions" : n > 0 ? ` \u{b7} ${n} installed cop${n == 1 ? "y keeps" : "ies keep"} working` : ""}`
+  const words = `removed ${label}${alsoUninstall ? " and its extensions" : n > 0 ? `${itemGap.GAP}${n} installed cop${n == 1 ? "y keeps" : "ies keep"} working` : ""}`
   if (swapped) {
     return doReload(next, words)
   }
@@ -431,7 +453,7 @@ function doSwapPrevious(s: ExtensionsBoard.State, entry: extensionRoster.RosterE
   if (!out.ok) {
     return ExtensionsBoard.noted(s, out.reason)
   }
-  return refreshed(ExtensionsBoard.noted(s, `${entry.name} swapped back \u{b7} r reloads`))
+  return refreshed(ExtensionsBoard.noted(s, `${entry.name} swapped back${itemGap.GAP}r reloads`))
 }
 
 function optionSaved(s: ExtensionsBoard.State): ExtensionsBoard.State uses files, shell, clock, random, secrets {
@@ -563,7 +585,7 @@ function updated(s: ExtensionsBoard.State, out: extensionInstall.UpdateOutcome, 
     return refreshed(ExtensionsBoard.noted(s, `${name} is current`))
   }
   if (out.outcome == "carried") {
-    return refreshed(ExtensionsBoard.noted(s, `${name} ${out.from} \u{2192} ${out.to} \u{b7} approval kept \u{b7} r reloads`))
+    return refreshed(ExtensionsBoard.noted(s, `${name} ${out.from} \u{2192} ${out.to}${itemGap.GAP}approval kept${itemGap.GAP}r reloads`))
   }
   const next = refreshed(s)
   const pending = extensionRecords.sub(out.record, "pendingUpdate")
@@ -591,7 +613,7 @@ function applied(start: ExtensionsBoard.State, done: Done): ExtensionsBoard.Stat
         return refreshed(ExtensionsBoard.noted(s, `${done.label}: ${out.reason}`))
       }
       const n = out.updates.length
-      return refreshed(ExtensionsBoard.noted(s, `${done.label}: ${n == 0 ? "no updates" : `${n} update${n == 1 ? "" : "s"} found`}${out.delisted.length > 0 ? ` \u{b7} ${out.delisted.length} no longer offered` : ""}`))
+      return refreshed(ExtensionsBoard.noted(s, `${done.label}: ${n == 0 ? "no updates" : `${n} update${n == 1 ? "" : "s"} found`}${out.delisted.length > 0 ? `${itemGap.GAP}${out.delisted.length} no longer offered` : ""}`))
     }
     case "add": {
       const out = done.add

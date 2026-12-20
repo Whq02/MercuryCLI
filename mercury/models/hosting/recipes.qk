@@ -34,7 +34,7 @@ function hostRecipeVerificationWord(recipe: HostRecipe): HostRecipeVerificationK
 }
 
 function formatHostOfferLabel(recipe: HostRecipe, detail: string): string {
-  return `${recipe.label} \u{b7} ${detail}`
+  return `${recipe.label}${itemGap.GAP}${detail}`
 }
 
 function standsAlone(hardware: string, at: int, length: int): bool {

@@ -16,18 +16,17 @@ function candidateOf(sessionId: string, fullPath: string, bytes: int, modified: 
   return { sessionId, transcriptPath: fullPath, receiptsPath: sessionReceipts.receiptsPathBesideTranscript(fullPath), snapshotPath: snapshotPathFor(fullPath), bytes, modified }
 }
 
-function buildPruneOffer(rows: transcriptEntries.SessionListing[], scopeLabel: string, windowDays: int, activeSessionId: string | null, liveSessionIds: string[], now: int): PruneOffer {
+function buildPruneOffer(rows: DeletedRow[], scopeLabel: string, windowDays: int, activeSessionId: string | null, liveSessionIds: string[], now: int): PruneOffer {
   const cutoffMs = now - windowDays * DAY_MS
   let candidates: PruneCandidate[] = []
   for (const row of rows) {
-    const sessionId = row.sessionId ?? ""
-    if (sessionId == "" || row.fullPath == "") {
+    if (row.sessionId == "" || row.fullPath == "") {
       continue
     }
-    if (sessionId == activeSessionId || liveSessionIds.includes(sessionId) || row.modified >= cutoffMs) {
+    if (row.sessionId == activeSessionId || liveSessionIds.includes(row.sessionId) || row.modified >= cutoffMs) {
       continue
     }
-    candidates.push(candidateOf(sessionId, row.fullPath, row.fileSize ?? 0, row.modified))
+    candidates.push(candidateOf(row.sessionId, row.fullPath, row.fileSize, row.modified))
   }
   candidates.sort((a, b) => a.modified - b.modified)
   let totalBytes = 0

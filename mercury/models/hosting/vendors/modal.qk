@@ -204,7 +204,7 @@ function rateLimitPolicy(_client: ModalClient): string {
 }
 
 function offersNote(_client: ModalClient): string {
-  return `Modal: GPU list prices of 4 Dec 2026, billed by the second, + CPU and memory as used \u{b7} sleeps after ${IDLE_MINUTES} min idle \u{b7} $0 asleep. Not offered here: B300 (it needs CUDA 13.1 and these recipes build on 13.0), B200 and RTX PRO 6000 (no Modal page states their memory), recipes for several machines, and GB300, GB10, RTX 5090, 4090, 3090 and A6000, which Modal does not sell.`
+  return `Modal: GPU list prices of 4 Dec 2026, billed by the second, + CPU and memory as used${itemGap.GAP}sleeps after ${IDLE_MINUTES} min idle${itemGap.GAP}$0 asleep. Not offered here: B300 (it needs CUDA 13.1 and these recipes build on 13.0), B200 and RTX PRO 6000 (no Modal page states their memory), recipes for several machines, and GB300, GB10, RTX 5090, 4090, 3090 and A6000, which Modal does not sell.`
 }
 
 function proxyPath(id: string): string uses files, shell fails hostStore.HostFailed {
@@ -246,10 +246,10 @@ function recordVolume(record: hostStore.HostRecord): string | null {
 function modalVolumeUseWords(use: ModalVolumeUse, name: string): ModalVolumeWords {
   const users = use.users.get(name) ?? []
   if (users.length > 0) {
-    return { row: ` \u{b7} used by server ${users.join(", ")}`, refusal: `The Modal server ${users.join(", ")} uses the Volume ${name}. Terminate it first; nothing was deleted.` }
+    return { row: `${itemGap.GAP}used by server ${users.join(", ")}`, refusal: `The Modal server ${users.join(", ")} uses the Volume ${name}. Terminate it first; nothing was deleted.` }
   }
   if (use.unrecorded.length > 0) {
-    return { row: ` \u{b7} may be used by server ${use.unrecorded.join(", ")}`, refusal: `Modal lists the Mercury server ${use.unrecorded.join(", ")}, and this profile cannot tell which Volume it uses. Terminate it in Machines I\u{2019}m paying for, or delete the Volume ${name} from the profile that rented it; nothing was deleted.` }
+    return { row: `${itemGap.GAP}may be used by server ${use.unrecorded.join(", ")}`, refusal: `Modal lists the Mercury server ${use.unrecorded.join(", ")}, and this profile cannot tell which Volume it uses. Terminate it in Machines I\u{2019}m paying for, or delete the Volume ${name} from the profile that rented it; nothing was deleted.` }
   }
   return { row: "" }
 }
@@ -376,7 +376,7 @@ function knock(client: ModalClient, id: string): int uses files, shell, clock, n
   const bearer = readProxyBearer(id) ?? fail failed(`The proxy token of ${id} is not on this computer, so Mercury cannot reach its Server; Terminate it and start again.`)
   const answer = fetchDeadline.fetchWithProviderDeadline("Modal", 15000, "GET", `${origin}/v1/models`, { Authorization: `Bearer ${bearer}` }, "")
   if (answer.status == 0) {
-    fail hostHttp.HostVendorNetworkError { message: `The Server of ${id} did not answer \u{b7} ${modalCli.clean(client, answer.error).split(bearer).join("[redacted]").slice(0, 160)}`, reason: "no answer" }
+    fail hostHttp.HostVendorNetworkError { message: `The Server of ${id} did not answer${itemGap.GAP}${modalCli.clean(client, answer.error).split(bearer).join("[redacted]").slice(0, 160)}`, reason: "no answer" }
   }
   if (answer.status == 401 || answer.status == 403) {
     fail hostHttp.HostVendorHttpError { message: `The Server of ${id} refused its proxy token (HTTP ${answer.status}); Terminate it and start again.`, status: answer.status }
@@ -443,7 +443,7 @@ function create(client: ModalClient, offer: runpod.HostOffer, name: string, now:
     fail failed("Modal rentals carry one of Mercury\u{2019}s app names; nothing was deployed.")
   }
   const original = offer.recipe
-  const saved = hostTune.readTunePreferences(original.label.split(" \u{b7} ")[0])
+  const saved = hostTune.readTunePreferences(original.label.split(itemGap.GAP)[0])
   const recipe = hostTune.tunedRecipe(original, saved != null && saved.quality == original.id ? saved : hostTune.defaultTune(original, now)) catch (e: hostTune.TuneRefused) {
     fail failed(e.message)
   }
@@ -451,15 +451,15 @@ function create(client: ModalClient, offer: runpod.HostOffer, name: string, now:
   const dir = `/workspace/mercury-host/${recipe.id}`
   const script = [`mkdir -p ${boxExecution.shQuote(dir)}`, ...hostSsh.hostRecipeFileWrites(recipe, dir), hostSsh.hostEngineScript(recipe, dir, { prebuilt: recipe.engine == "llamacpp", pod: false, host: "0.0.0.0" })].join("\n")
   const made = modalCli.call(client, "workspace proxy-tokens create", ["--name", name, "--json"], "make a proxy token") catch (e) {
-    fail hostHttp.HostCreateError { message: e.message + " \u{b7} nothing was deployed.", outcome: "refused" }
+    fail hostHttp.HostCreateError { message: e.message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused" }
   }
   const token = json.parse(modalCli.jsonOf(made)) catch {
-    fail hostHttp.HostCreateError { message: shape("proxy-tokens create").message + " \u{b7} nothing was deployed.", outcome: "refused" }
+    fail hostHttp.HostCreateError { message: shape("proxy-tokens create").message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused" }
   }
   const key = wirecore.text(token, "Modal-Key")
   const secret = wirecore.text(token, "Modal-Secret")
   if (!regex.test(PROXY_ID, key) || !regex.test(PROXY_SECRET, secret)) {
-    fail hostHttp.HostCreateError { message: shape("proxy-tokens create").message + " \u{b7} nothing was deployed.", outcome: "refused" }
+    fail hostHttp.HostCreateError { message: shape("proxy-tokens create").message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused" }
   }
   fileStore.publishAtomicSync(proxyPath(name), key + "." + secret + "\n", { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
     fail failed(e.message)
@@ -474,7 +474,7 @@ function create(client: ModalClient, offer: runpod.HostOffer, name: string, now:
       if (removed.ok) {
         forgetProxyBearer(name)
       }
-      fail hostHttp.HostCreateError { message: error.message + " \u{b7} nothing was deployed.", outcome: "refused", status: error.status }
+      fail hostHttp.HostCreateError { message: error.message + `${itemGap.GAP}nothing was deployed.`, outcome: "refused", status: error.status }
     }
     fail uncertainDeployment(name, error.message)
   } catch (error: hostHttp.HostVendorNetworkError | hostStore.HostFailed) {
@@ -497,11 +497,11 @@ function priceLines(price: float): string[] {
 
 function stateWords(status: string, cost: float): ModalState {
   if (status == "TERMINATED") {
-    return { state: "terminated", words: "Modal server terminated \u{b7} no compute bills" }
+    return { state: "terminated", words: `Modal server terminated${itemGap.GAP}no compute bills` }
   }
   const lower = status.toLowerCase()
-  const pair = status == "RUNNING" ? ["awake", `awake \u{b7} $${cost.toFixed(2)}/hr until ${IDLE_MINUTES} min after the last request`] : status == "EXITED" ? ["asleep \u{b7} wakes on a request", "asleep \u{b7} $0 now \u{b7} the next request wakes it"] : status == "PROVISIONING" ? ["waking", "waking \u{b7} billed from now"] : status == "ERROR" ? ["failed to start", "its engine failed to start \u{b7} Logs shows why \u{b7} Terminate ends it"] : [lower, `${lower} \u{b7} may still bill`]
-  return { state: pair[0], words: `Modal server \u{b7} ${pair[1]}` }
+  const pair = status == "RUNNING" ? ["awake", `awake${itemGap.GAP}$${cost.toFixed(2)}/hr until ${IDLE_MINUTES} min after the last request`] : status == "EXITED" ? [`asleep${itemGap.GAP}wakes on a request`, `asleep${itemGap.GAP}$0 now${itemGap.GAP}the next request wakes it`] : status == "PROVISIONING" ? ["waking", `waking${itemGap.GAP}billed from now`] : status == "ERROR" ? ["failed to start", `its engine failed to start${itemGap.GAP}Logs shows why${itemGap.GAP}Terminate ends it`] : [lower, `${lower}${itemGap.GAP}may still bill`]
+  return { state: pair[0], words: `Modal server${itemGap.GAP}${pair[1]}` }
 }
 
 function controlWords(pod: runpod.HostPod): ModalControl uses files, shell {
@@ -510,14 +510,14 @@ function controlWords(pod: runpod.HostPod): ModalControl uses files, shell {
   const name = record == null ? null : recordVolume(record)
   const volume = name != null ? `the Modal Volume ${name}` : "its Modal Volume"
   return {
-    close: pod.status == "EXITED" ? "Close \u{b7} leave it asleep at $0" : pod.status == "RUNNING" ? `Close \u{b7} it sleeps ${IDLE_MINUTES} min after the last request` : "Close",
-    wakeRow: "Wake it \u{b7} billed from now",
+    close: pod.status == "EXITED" ? `Close${itemGap.GAP}leave it asleep at $0` : pod.status == "RUNNING" ? `Close${itemGap.GAP}it sleeps ${IDLE_MINUTES} min after the last request` : "Close",
+    wakeRow: `Wake it${itemGap.GAP}billed from now`,
     wakeTitle: `Wake ${hostVendor.vendorInfo("modal").resourceWord}`,
     wakeWords: `Its first request starts the container at ${price}, billed by the second from now, + CPU and memory as used; it sleeps again ${IDLE_MINUTES} min after the last request.`,
     wakeConfirm: "Confirm wake",
-    terminateRow: `Terminate \u{b7} ${name != null ? `Volume ${name}` : "its Volume"} stays \u{b7} ${MODAL_VOLUME_PRICE}`,
+    terminateRow: `Terminate${itemGap.GAP}${name != null ? `Volume ${name}` : "its Volume"} stays${itemGap.GAP}${MODAL_VOLUME_PRICE}`,
     terminateWords: `Stops the server and deletes its proxy token. The weights stay on ${volume}, ${MODAL_VOLUME_PRICE}, until you delete it in Machines I\u{2019}m paying for.`,
-    terminateEnded: `Modal server terminated \u{b7} no compute bills \u{b7} the weights stay on ${volume}, ${MODAL_VOLUME_PRICE} \u{b7} Machines I\u{2019}m paying for deletes it`
+    terminateEnded: `Modal server terminated${itemGap.GAP}no compute bills${itemGap.GAP}the weights stay on ${volume}, ${MODAL_VOLUME_PRICE}${itemGap.GAP}Machines I\u{2019}m paying for deletes it`
   }
 }
 

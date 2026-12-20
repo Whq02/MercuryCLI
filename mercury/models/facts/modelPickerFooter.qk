@@ -6,13 +6,13 @@ type FramedHeading = { fold: "folded" | "open", act?: string }
 
 type FramedLegend = { words: modelPickerChoice.PickerWords, enter?: string, heading?: FramedHeading, more?: bool, filterFocus: bool, filtering: bool, chords: string[] }
 
-type FooterFacts = { gated: bool, pending?: bool, enableFlag?: string, heading?: ModelPickerFooterHeading, more?: bool, filterFocus?: bool, filtering?: bool, keys?: ModelPickerFooterKeys }
+type FooterFacts = { gated: bool, enableFlag?: string, heading?: ModelPickerFooterHeading, more?: bool, filterFocus?: bool, filtering?: bool, keys?: ModelPickerFooterKeys }
 
 type Segment = { text: string, show: bool, drop: int }
 
 const SEARCH_SELECT = "\u{2191}\u{2193} select"
 const SEARCH_TYPING = "type to search"
-const SEARCH_TO_SEARCH = "tab to search"
+const SEARCH_TO_SEARCH = "tab search"
 const SEARCH_TO_ROWS = "tab back to the rows"
 const SEARCH_CLEARS = "esc clears the search"
 
@@ -55,11 +55,11 @@ function framedPickerLegend(opts: FramedLegend): string {
   }
   parts.push(opts.filtering ? SEARCH_CLEARS : opts.words.exit)
   parts.push("pgup/pgdn page")
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function joined(head: string, shown: Segment[], exit: string): string {
-  return [head, ...shown.map(s => s.text), exit].join(" \u{b7} ")
+  return [head, ...shown.map(s => s.text), exit].join(itemGap.GAP)
 }
 
 function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
@@ -70,7 +70,7 @@ function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
   const keys = heading == null && !filterFocus ? opts.keys : null
   const legend = keys?.legend
   if (legend != null) {
-    return legend.join(" \u{b7} ")
+    return legend.join(itemGap.GAP)
   }
   const head = SEARCH_SELECT
   const tail = filtering ? SEARCH_CLEARS : MODEL_PICKER_EXIT_WORDS
@@ -93,7 +93,7 @@ function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
   } else {
     middle = [
       { text: SEARCH_TYPING, show: filterFocus, drop: 0 },
-      { text: action, show: !(opts.pending ?? false), drop: 1 },
+      { text: action, show: true, drop: 1 },
       { text: modelPickerGroups.MODEL_PICKER_CONTEXT_WORDS, show: !filterFocus && !more, drop: 3 },
       { text: "\u{2192} \u{2190} fold", show: !filterFocus, drop: 2 },
       { text: SEARCH_TO_SEARCH, show: !filterFocus, drop: 4 },

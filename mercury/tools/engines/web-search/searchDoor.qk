@@ -1,164 +1,50 @@
-const SEARCH_BACKEND_OVERRIDES = ["auto", "brave", "tavily", "perplexity", "duckduckgo"]
 const WALK_LINE_BYTES = 2000
 const SPACE_RUN = regex.compile("\\s+", "")
 
-type SearchDoorKind = "chromium" | "keyed" | "official" | "metasearch" | "keyless"
+type SearchDoorKind = "chromium" | "keyless"
 
-type SearchDoor = { kind: SearchDoorKind, backend: string, keySource: brave.SearchKeySource | null, official: searchSources.OfficialSearchSource | null, words: string }
+type SearchDoor = { kind: SearchDoorKind }
 
-type SearchDoorReads = { braveKey: brave.SearchKeySource | null, tavilyKey: brave.SearchKeySource | null, perplexity: brave.SearchKeySource | null, backendOverride: string | null, keylessAllowed: bool, metasearchInstances: int, chromium: bool }
+type SearchDoorReads = { keylessAllowed: bool, chromium: bool }
 
-type SearchDoorPlan = { doors: SearchDoor[], closed: resultText.Pair[], override: string }
+type SearchDoorPlan = { doors: SearchDoor[], closed: resultText.Pair[] }
 
-type WebSearchRun = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], sequence: searchContract.SequenceEntry[], queries: string[], notes: resultText.Pair[], hint: resultText.Pair | null, cached: bool }
+type WebSearchRun = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], sequence: searchContract.SequenceEntry[], queries: string[], notes: resultText.Pair[], cached: bool }
 
 type Walked = { run: WebSearchRun | null, failure: resultText.Pair }
 
-function door(kind: SearchDoorKind): SearchDoor {
-  return { kind, backend: "", keySource: null, official: null, words: "" }
-}
-
-function keyedDoor(backend: string, keySource: brave.SearchKeySource): SearchDoor {
-  return { ...door("keyed"), backend, keySource }
-}
-
-function backendLabel(backend: string): string {
-  for (const id of metaWebSearch.SEARCH_BACKEND_IDS) {
-    if (id == backend) {
-      return metaWebSearch.searchBackendLabel(id)
-    }
-  }
-  return backend
-}
-
-function resolveSearchDoorPlan(reads: SearchDoorReads, query: string): SearchDoorPlan {
-  const raw = reads.backendOverride ?? ""
-  const word = raw.trim().toLowerCase()
-  const parsed = word == "" ? "auto" : word
-  if (!SEARCH_BACKEND_OVERRIDES.includes(parsed)) {
-    return { doors: [], closed: [resultText.format(webSearchResultWords.BACKEND, [["value", raw], ["values", SEARCH_BACKEND_OVERRIDES.join(" · ")]])], override: "auto" }
-  }
-  let keyed: SearchDoor[] = []
-  const braveKey = reads.braveKey
-  if (braveKey != null) {
-    keyed.push(keyedDoor("brave", braveKey))
-  }
-  const tavilyKey = reads.tavilyKey
-  if (tavilyKey != null) {
-    keyed.push(keyedDoor("tavily", tavilyKey))
-  }
-  const perplexity = reads.perplexity
-  if (perplexity != null) {
-    keyed.push(keyedDoor("perplexity", perplexity))
-  }
-  if (parsed == "brave" || parsed == "tavily" || parsed == "perplexity") {
-    for (const d of keyed) {
-      if (d.backend == parsed) {
-        return { doors: [d], closed: [], override: parsed }
-      }
-    }
-    const remedy = parsed == "brave" ? webSearchResultWords.BRAVE_PIN : parsed == "tavily" ? webSearchResultWords.TAVILY_PIN : webSearchResultWords.PERPLEXITY_PIN
-    return { doors: [], closed: [resultText.format(remedy, [["label", backendLabel(parsed)]])], override: parsed }
-  }
-  if (parsed == "duckduckgo") {
-    if (reads.keylessAllowed) {
-      return { doors: [door("keyless")], closed: [], override: parsed }
-    }
-    return { doors: [], closed: [webSearchResultWords.DDG_PIN], override: parsed }
-  }
+function resolveSearchDoorPlan(reads: SearchDoorReads): SearchDoorPlan {
   let doors: SearchDoor[] = []
   if (reads.chromium) {
-    doors.push(door("chromium"))
-  }
-  doors.push(...keyed)
-  const intent = searchSources.officialSearchIntent(query)
-  if (intent != null) {
-    doors.push({ ...door("official"), official: intent.source, backend: intent.source, words: intent.words })
-  }
-  if (reads.metasearchInstances > 0) {
-    doors.push(door("metasearch"))
+    doors.push({ kind: "chromium" })
   }
   if (reads.keylessAllowed) {
-    doors.push(door("keyless"))
+    doors.push({ kind: "keyless" })
   }
-  let closed: resultText.Pair[] = []
-  if (braveKey == null && tavilyKey == null) {
-    closed.push(webSearchResultWords.NO_KEYS)
-  }
-  if (reads.metasearchInstances == 0) {
-    closed.push(webSearchResultWords.NO_INSTANCE)
-  }
-  if (!reads.keylessAllowed) {
-    closed.push(webSearchResultWords.DDG_OFF)
-  }
-  return { doors, closed, override: parsed }
+  return { doors, closed: reads.keylessAllowed ? [] : [webSearchResultWords.DDG_OFF] }
 }
 
 function liveSearchDoorReads(): SearchDoorReads uses files, shell, clock, secrets {
-  const backendOverride = flagRegistry.flagEnv("MERCURY_SEARCH_BACKEND")
-  const backend = (backendOverride ?? "").trim().toLowerCase()
-  const chromium = (backend == "" || backend == "auto") && chromiumSearch.available()
-  return { braveKey: brave.resolveBraveSearchApiKey(), tavilyKey: tavily.resolveTavilyApiKey(), perplexity: slotFeed.signInFeedStands("perplexity"), backendOverride, keylessAllowed: searchSetting.duckduckgoScrapingEnabled(), metasearchInstances: searxngInstances.liveSearxngInstances().instances.length, chromium }
+  return { keylessAllowed: searchSetting.duckduckgoScrapingEnabled(), chromium: chromiumSearch.available() }
 }
 
 function searchDoorLabel(d: SearchDoor): string {
   switch (d.kind) {
     case "chromium":
-      return "Google → Bing (Chromium)"
-    case "keyed":
-      return `${backendLabel(d.backend)} (${d.backend == "perplexity" && d.keySource == "stored" ? "signed in" : `keyed, ${d.keySource == "env" ? "env key" : "stored key"}`})`
-    case "official":
-      return `${backendLabel(d.backend)} (official API)`
-    case "metasearch":
-      return "SearXNG (public JSON API)"
+      return "Google \u{2192} DuckDuckGo \u{2192} Brave Search (Chromium)"
     case "keyless":
       return "DuckDuckGo (keyless)"
   }
 }
 
-function describeSearchDoorPlan(plan: SearchDoorPlan): string {
-  let labels: string[] = []
-  for (const d of plan.doors) {
-    labels.push(searchDoorLabel(d))
-  }
-  const walk = labels.length > 0 ? labels.join(" → ") : "no source selected for this query"
-  const pinned = plan.override == "auto" ? "" : ` [MERCURY_SEARCH_BACKEND=${plan.override}]`
-  return `${walk}${pinned}${notInWalk(plan)}`
-}
-
 function notInWalk(plan: SearchDoorPlan): string {
-  return plan.closed.length > 0 ? ` · not in the walk: ${webResultText.lines(plan.closed).join("; ")}` : ""
-}
-
-function searchDoorTail(): string uses files, shell, clock {
-  const configured = searxngInstances.liveSearxngInstances()
-  const error = configured.error
-  const metasearch = error != null ? ` · ${error.today}` : configured.instances.length > 0 ? ` · ${configured.instances.length} metasearch instance(s) configured` : ""
-  return ` · official APIs selected by query shape${metasearch}`
-}
-
-function searchDoorFact(plan: SearchDoorPlan): string uses files, shell, clock, secrets {
-  return `WebSearch: ${describeSearchDoorPlan(plan)}${searchDoorTail()}`
+  return plan.closed.length > 0 ? ` \u{b7} not in the walk: ${webResultText.lines(plan.closed).join("; ")}` : ""
 }
 
 function openDoor(d: SearchDoor, request: searchContract.SearchRequest, use: tool.Use): searchContract.SearchOutcome uses files, shell, screen, network, clock, random, secrets {
   switch (d.kind) {
     case "chromium":
       return chromiumSearch.search(request, use)
-    case "keyed":
-      if (d.backend == "brave") {
-        return brave.braveSearch(request)
-      }
-      if (d.backend == "tavily") {
-        return tavily.tavilySearch(request)
-      }
-      return perplexity.perplexitySearch(request)
-    case "official": {
-      const source = d.official
-      return source == null ? searchContract.searchFailure("no-backend", "none", webResultText.raw("")) : officialSearch.officialSearch(source, d.words, request)
-    }
-    case "metasearch":
-      return searxng.searxngSearch(request)
     case "keyless":
       return duckduckgo.keylessSearch(request)
   }
@@ -196,115 +82,57 @@ function walkFailureLine(failures: searchContract.SearchFailure[], empties: bool
 }
 
 function performWebSearch(input: searchContract.SearchRequest, use: tool.Use): Walked uses files, shell, screen, network, clock, random, secrets {
-  const plan = resolveSearchDoorPlan(liveSearchDoorReads(), input.query)
+  const plan = resolveSearchDoorPlan(liveSearchDoorReads())
   let doorKeys: string[] = []
   for (const d of plan.doors) {
-    doorKeys.push(`${d.kind}:${d.backend}:${d.words}`)
+    doorKeys.push(d.kind)
   }
-  let instances: string[] = []
-  for (const instance of searxngInstances.liveSearxngInstances().instances) {
-    instances.push(instance.url)
-  }
-  const request: searchContract.SearchRequest = { ...input, cacheScope: json.stringify([use.seat, use.model, doorKeys.join("|"), webResultText.lines(plan.closed).join("|"), plan.override, instances.join("|")]) }
+  const request: searchContract.SearchRequest = { ...input, cacheScope: json.stringify([use.seat, use.model, doorKeys.join("|"), webResultText.lines(plan.closed).join("|")]) }
   const cached = searchPacing.takeCachedSearch(request, clock.now())
   if (cached != null) {
     const id = searchPacing.nextSearchGroupId(cached.via)
-    let sequence: searchContract.SequenceEntry[] = [{ kind: "hits", toolUseId: id, hits: cached.hits }]
-    for (const text of cached.commentary ?? []) {
-      sequence.push({ kind: "text", text })
-    }
-    return { run: { via: cached.via, tier: cached.tier, hits: cached.hits, sequence, queries: cached.queries, notes: [...(cached.notes ?? []), searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(cached.via))], hint: null, cached: true }, failure: webResultText.raw("") }
+    return { run: { via: cached.via, tier: cached.tier, hits: cached.hits, sequence: [{ kind: "hits", toolUseId: id, hits: cached.hits }], queries: cached.queries, notes: [...(cached.notes ?? []), searchPacing.cachedAnswerNote(metaWebSearch.searchBackendLabel(cached.via))], cached: true }, failure: webResultText.raw("") }
   }
   let failures: searchContract.SearchFailure[] = []
   let empties: bool[] = []
+  let fromChromium: bool[] = []
   for (const d of plan.doors) {
-    if (d.kind == "keyed") {
-      const left = searchPacing.coolDownRemainingMs(d.backend, clock.now())
-      if (left > 0) {
-        const via: metaWebSearch.SearchVia = d.backend == "brave" ? "brave" : d.backend == "tavily" ? "tavily" : "perplexity"
-        failures.push({ kind: "rate-limited", via, message: resultText.format(webSearchResultWords.WAIT, [["time", searchPacing.secondsLeftLabel(left)]]) })
-        empties.push(false)
-        continue
-      }
-    }
     const outcome = openDoor(d, request, use)
     const success = outcome.success
     if (success != null) {
       const normalized = searchContract.normaliseHits(success.hits, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)
       const hits = d.kind == "chromium" ? searchExcerpts.enrich(normalized, request.query, use) : normalized
-      let commentary: string[] = []
-      if (success.via == "perplexity") {
-        let said = success.commentary
-        if (said == null) {
-          said = []
-          for (const entry of success.sequence ?? []) {
-            if (entry.kind == "text") {
-              said.push(entry.text)
-            }
-          }
-        }
-        for (const entry of said) {
-          if (jsSpace.trim(entry) != "") {
-            commentary.push(jsSpace.trim(entry))
-          }
-        }
-      }
-      if (d.kind == "keyed" && searchPacing.coolDownRemainingMs(d.backend, clock.now()) == 0) {
-        searchPacing.noteAnswered(d.backend)
-      }
-      if (hits.length == 0 && commentary.length == 0) {
-        let said: resultText.Pair[] = []
-        for (const note of success.notes ?? []) {
-          const official = d.official
-          if (d.kind != "official" || official == null || note.today != searchSources.searchSourcePolicy(official).terms.today) {
-            said.push(note)
-          }
-        }
-        if (d.kind != "official" || said.length == 0) {
-          said.push(resultText.format(webSearchResultWords.NO_LINKS, [["source", metaWebSearch.searchBackendLabel(success.via)]]))
-        }
-        failures.push({ kind: "no-backend", via: success.via, message: webResultText.join(said, " ") })
+      if (hits.length == 0) {
+        failures.push({ kind: "no-backend", via: success.via, message: webResultText.join([...(success.notes ?? []), resultText.format(webSearchResultWords.NO_LINKS, [["source", metaWebSearch.searchBackendLabel(success.via)]])], " ") })
         empties.push(true)
+        fromChromium.push(d.kind == "chromium")
         continue
       }
-      const queries = success.queries ?? [request.query]
-      if (success.via != "github") {
-        let keptNotes: resultText.Pair[] = []
-        for (const note of success.notes ?? []) {
-          if (note.today != searchSetting.DUCKDUCKGO_TERMS) {
-            keptNotes.push(note)
-          }
+      const queries = [request.query]
+      let keptNotes: resultText.Pair[] = []
+      for (const note of success.notes ?? []) {
+        if (note.today != searchSetting.DUCKDUCKGO_TERMS) {
+          keptNotes.push(note)
         }
-        searchPacing.rememberSearch(request, { via: success.via, tier: success.tier, hits, queries, notes: keptNotes, commentary: commentary.length > 0 ? commentary : null }, clock.now())
       }
+      searchPacing.rememberSearch(request, { via: success.via, tier: success.tier, hits, queries, notes: keptNotes }, clock.now())
       const id = searchPacing.nextSearchGroupId(success.via)
-      let hasKeyed = false
-      for (const other of plan.doors) {
-        hasKeyed = hasKeyed || other.kind == "keyed"
-      }
-      const hint = success.tier == "keyless" && !hasKeyed ? searchPacing.takeKeyedDoorHint() : null
-      let sequence: searchContract.SequenceEntry[] = [{ kind: "hits", toolUseId: id, hits }]
-      for (const text of commentary) {
-        sequence.push({ kind: "text", text })
-      }
       let notes = success.notes ?? []
       for (let i = 0; i < failures.length; i += 1) {
-        if (failures[i].via == "google" || failures[i].via == "bing") {
+        if (fromChromium[i]) {
           continue
         }
         notes.push(empties[i] ? emptyAnswerLine(failures[i], true) : searchContract.failureLine(failures[i]))
       }
-      return { run: { via: success.via, tier: success.tier, hits, sequence, queries, notes, hint, cached: false }, failure: webResultText.raw("") }
+      return { run: { via: success.via, tier: success.tier, hits, sequence: [{ kind: "hits", toolUseId: id, hits }], queries, notes, cached: false }, failure: webResultText.raw("") }
     }
     const failure = outcome.failure
     if (failure == null) {
       continue
     }
-    if (d.kind == "keyed" && failure.kind == "rate-limited" && searchPacing.coolDownRemainingMs(d.backend, clock.now()) == 0) {
-      searchPacing.noteRateLimited(d.backend, 0)
-    }
     failures.push(failure)
     empties.push(false)
+    fromChromium.push(d.kind == "chromium")
   }
   return { run: null, failure: walkFailureLine(failures, empties, plan) }
 }

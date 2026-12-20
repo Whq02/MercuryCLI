@@ -6,5 +6,5 @@ function TrimChip(snap: effectiveSize.TrimChipSnapshot, tokens: mercuryTokens.To
   if (!snap.armed) {
     return ""
   }
-  return color.paint(" \u{b7} ", mercuryPalette.FAINT) + color.paint(trimChipText(snap.guide), tokens.warning)
+  return color.paint(itemGap.GAP, mercuryPalette.FAINT) + color.paint(trimChipText(snap.guide), tokens.warning)
 }

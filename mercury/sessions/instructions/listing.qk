@@ -12,21 +12,21 @@ function toolOf(entry: instructionContracts.InstructionSourceEntry | null): stri
 
 function toolPrefixOf(entry: instructionContracts.InstructionSourceEntry | null): string | null {
   const tool = toolOf(entry)
-  return tool == null ? null : `${tool} \u{b7} `
+  return tool == null ? null : `${tool}${itemGap.GAP}`
 }
 
 function namedWords(by: string | null): string {
-  return by == null ? "" : ` \u{b7} named by ${by}`
+  return by == null ? "" : `${itemGap.GAP}named by ${by}`
 }
 
 function loadedStateOf(entry: instructionContracts.InstructionSourceEntry): string {
-  return `${entry.offered == null ? "" : " \u{b7} offered by its description"}${namedWords(entry.namedBy)}`
+  return `${entry.offered == null ? "" : `${itemGap.GAP}offered by its description`}${namedWords(entry.namedBy)}`
 }
 
 function listingRowWords(row: InstructionListingRow, shownPath: string, held: bool): string {
   const globs = row.globs
   const state = globs == null ? row.state : `${attachedText.instructionAttached(row.path) && held ? "loaded" : "loads"} with ${globs.join(", ")}${namedWords(row.named)}`
-  return [row.tool, shownPath, state].filter(part => part != "").join(" \u{b7} ")
+  return [row.tool, shownPath, state].filter(part => part != "").join(itemGap.GAP)
 }
 
 function attachedRows(held: (path: string) => bool, listed: string[]): InstructionListingRow[] uses files {
@@ -59,7 +59,7 @@ function sharedSourcesNote(entries: instructionContracts.InstructionBundleEntry[
   if (counts.size == 1 && counts.has(first)) {
     return `${shared.length} ${first} source(s): ${why}`
   }
-  return `${shared.length} source(s) from other tools (${counts.keys().map(label => `${label} ${counts.get(label) ?? 0}`).join(" \u{b7} ")}): ${why}`
+  return `${shared.length} source(s) from other tools (${counts.keys().map(label => `${label} ${counts.get(label) ?? 0}`).join(itemGap.GAP)}): ${why}`
 }
 
 function dormantWords(rule: instructionContracts.InstructionSourceEntry): string {

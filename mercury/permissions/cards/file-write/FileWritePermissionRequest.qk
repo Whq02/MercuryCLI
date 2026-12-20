@@ -53,7 +53,7 @@ function WriteDiff(theme: themeTheme.Theme, body: FilePermissionDialog.FileBody,
     rows = numbered(bounded.lines, paintWidth, body.path)
   }
   if (hidden > 0) {
-    rows.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"} \u{b7} ctrl+f expands`))
+    rows.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"}${itemGap.GAP}ctrl+f expands`))
   }
   if (budget == null) {
     rows.push(ThemedText.dimColor("ctrl+f collapses the preview"))

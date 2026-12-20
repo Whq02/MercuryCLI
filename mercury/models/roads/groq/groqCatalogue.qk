@@ -16,10 +16,6 @@ function groqRank(model: compatRoadCatalogue.Live): int {
   return groqPins.GROQ_DISPLAY_PINS.length
 }
 
-function groqPinRows(): compatRoadCatalogue.Row[] {
-  return groqPins.groqUnlistedPins().map(pin => ({ id: groqPins.groqQualifiedId(pin.id), displayName: pin.displayName, observedAt: groqPins.GROQ_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
-}
-
 function groqRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = groqPins.groqDisplayPin(model.id)
   return { id: groqPins.groqQualifiedId(model.id), displayName: groqPins.groqDisplayName(model.id), observedAt: pin != null ? groqPins.GROQ_OBSERVED_AT : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }

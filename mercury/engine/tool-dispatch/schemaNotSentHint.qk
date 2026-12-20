@@ -1,9 +1,6 @@
-type SchemaHintSilence = "tool-search-off" | "tool-search-not-callable" | "schema-sent" | "server-side-search" | "already-loaded"
+type SchemaHintSilence = "tool-search-not-callable" | "schema-sent" | "server-side-search" | "already-loaded"
 
 function schemaHintSilence(t: tool.Tool, history: dialog.Turn[], offered: string[], model: string): SchemaHintSilence | null uses files, shell, clock {
-  if (!toolSearch.isToolSearchEnabledOptimistic()) {
-    return "tool-search-off"
-  }
   if (!offered.includes(namesToolSearch.TOOL_SEARCH_TOOL_NAME)) {
     return "tool-search-not-callable"
   }

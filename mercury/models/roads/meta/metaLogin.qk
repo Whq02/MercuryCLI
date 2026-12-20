@@ -32,14 +32,14 @@ function metaConnectRows(facts: MetaConnectFacts, now: int): string[][] {
   let muse = META_MUSE_CODE_ROW
   if (facts.museCodeConnected) {
     const tier = metaMuseCodeTierWordsWithAge(facts, now)
-    muse = metaConnectRowAction(facts, "device") == "activate" ? `Sign in with Meta \u{2014} connected (${tier}), not active \u{b7} \u{21b5} makes it active` : `Sign in with Meta \u{2014} connected (${tier}) \u{b7} \u{21b5} signs in again`
+    muse = metaConnectRowAction(facts, "device") == "activate" ? `Sign in with Meta \u{2014} connected (${tier}), not active${itemGap.GAP}\u{21b5} makes it active` : `Sign in with Meta \u{2014} connected (${tier})${itemGap.GAP}\u{21b5} signs in again`
   }
   let key = META_KEY_ROW
   if (facts.keySource != "") {
     if (metaConnectRowAction(facts, "key") == "activate") {
-      key = facts.keySource == "stored" ? "API key \u{2014} stored, not active \u{b7} \u{21b5} makes it active" : `API key \u{2014} ${envName} in the environment, not active \u{b7} \u{21b5} makes it active`
+      key = facts.keySource == "stored" ? `API key \u{2014} stored, not active${itemGap.GAP}\u{21b5} makes it active` : `API key \u{2014} ${envName} in the environment, not active${itemGap.GAP}\u{21b5} makes it active`
     } else {
-      key = facts.keySource == "stored" ? "API key \u{2014} connected (stored locally) \u{b7} \u{21b5} pastes a replacement" : `API key \u{2014} connected (${envName} in the environment) \u{b7} \u{21b5} pastes a stored one`
+      key = facts.keySource == "stored" ? `API key \u{2014} connected (stored locally)${itemGap.GAP}\u{21b5} pastes a replacement` : `API key \u{2014} connected (${envName} in the environment)${itemGap.GAP}\u{21b5} pastes a stored one`
     }
   }
   return [[muse, metaConnectRowAction(facts, "device") == "activate" ? META_ACTIVATE_MUSE : "device"], [key, metaConnectRowAction(facts, "key") == "activate" ? META_ACTIVATE_KEY : "key"]]
@@ -59,7 +59,7 @@ function metaStoredSourcesNote(facts: MetaConnectFacts): string | null {
   const envName = facts.keyEnvName != "" ? facts.keyEnvName : "MODEL_API_KEY"
   const activeWords = facts.active == "muse-code" ? "the Muse Code sign-in" : facts.keySource == "env" ? `the API key (${envName})` : "the API key"
   const otherWords = facts.active == "muse-code" ? "an API key" : "the Muse Code sign-in"
-  return `Active source: ${activeWords} \u{b7} ${otherWords} is also stored \u{2014} \u{21b5} on its /logins meta row makes it active`
+  return `Active source: ${activeWords}${itemGap.GAP}${otherWords} is also stored \u{2014} \u{21b5} on its /logins meta row makes it active`
 }
 
 function metaSourceRides(kind: "muse-code" | "api-key"): string {
@@ -96,11 +96,11 @@ function metaMuseCodeUsageReceiptLine(usage: metaAccounts.MetaSubsUsageRecord | 
   if (weekly != null) {
     parts.push(`weekly ${Math.round(weekly)}%`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function metaWaitLines(start: metaAccounts.MetaDeviceAuthStart, address: string, polls: int, note: string, expires: string): string[] {
-  let lines = [META_CONNECT_TITLE, "", `Enter code: ${start.userCode}`, "", address, "", `Waiting for approval${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""} \u{b7} expires ${expires}`]
+  let lines = [META_CONNECT_TITLE, "", `Enter code: ${start.userCode}`, "", address, "", `Waiting for approval${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""}${itemGap.GAP}expires ${expires}`]
   if (note != "") {
     lines.push("")
     lines.push(note)
@@ -179,10 +179,10 @@ function minted(accessToken: string, late: bool): int uses files, screen, shell,
         if (said != null) {
           words.push(said)
         }
-        return SignInFlow.landed(`Meta requires an active Muse Code subscription (${words.join(" \u{b7} ")})${page != null ? ` \u{2014} visit ${page} to activate a Muse Code plan` : ""} \u{2014} nothing stored as active.`, false)
+        return SignInFlow.landed(`Meta requires an active Muse Code subscription (${words.join(itemGap.GAP)})${page != null ? ` \u{2014} visit ${page} to activate a Muse Code plan` : ""} \u{2014} nothing stored as active.`, false)
       }
       if (key.isSubsActive == false) {
-        return SignInFlow.landed(`Meta reports the Muse Code subscription is inactive (is_subs_active: false${said != null ? ` \u{b7} ${said}` : ""})${page != null ? ` \u{2014} visit ${page}` : ""} \u{2014} nothing stored as active.`, false)
+        return SignInFlow.landed(`Meta reports the Muse Code subscription is inactive (is_subs_active: false${said != null ? `${itemGap.GAP}${said}` : ""})${page != null ? ` \u{2014} visit ${page}` : ""} \u{2014} nothing stored as active.`, false)
       }
       if (apiKey == null) {
         return SignInFlow.landed("Meta key response returned no api_key \u{2014} nothing stored as active.", false)
@@ -204,7 +204,7 @@ function minted(accessToken: string, late: bool): int uses files, screen, shell,
       const email = key.email
       const usageWords = metaMuseCodeUsageReceiptLine(key.usage)
       const rides = metaSourceRides("muse-code")
-      return SignInFlow.landed(`Meta connected: Muse Code sign-in${email != null ? ` as ${email}` : ""} (${key.tierName ?? key.tierId ?? "Muse Code subscription"}) \u{2014} the active source, ${rides} \u{b7} stored auth-scoped (mode 600)${usageWords != "" ? ` \u{b7} ${usageWords}` : ""}. The Muse Spark rows join /model; /usage shows the plan windows; /accounts manages the sign-in.${otherSourceTail("muse-code")}`, true)
+      return SignInFlow.landed(`Meta connected: Muse Code sign-in${email != null ? ` as ${email}` : ""} (${key.tierName ?? key.tierId ?? "Muse Code subscription"}) \u{2014} the active source, ${rides}${itemGap.GAP}stored auth-scoped (mode 600)${usageWords != "" ? `${itemGap.GAP}${usageWords}` : ""}. The Muse Spark rows join /model; /usage shows the plan windows; /accounts manages the sign-in.${otherSourceTail("muse-code")}`, true)
   }
 }
 
@@ -227,5 +227,5 @@ function storeMetaApiKeyLogin(typed: string): compatRoadLogin.Stored uses files,
   }
   const ambient = metaAccounts.row().env
   const rides = metaSourceRides("api-key")
-  return { ok: true, stored: true, receipt: `Meta API key stored (auth-scoped, mode 600) \u{2014} the active source, ${rides} \u{b7} ${note}. Requests use pay-as-you-go billing.${otherSourceTail("api-key")}${ambient != "" ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""}` }
+  return { ok: true, stored: true, receipt: `Meta API key stored (auth-scoped, mode 600) \u{2014} the active source, ${rides}${itemGap.GAP}${note}. Requests use pay-as-you-go billing.${otherSourceTail("api-key")}${ambient != "" ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""}` }
 }

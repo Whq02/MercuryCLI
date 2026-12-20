@@ -22,23 +22,23 @@ function vastVolumeFor(recipe: recipes.HostRecipe): hostVolumes.KeptVolume | nul
 
 function vastVolumeState(recipe: recipes.HostRecipe, volume: hostVolumes.KeptVolume): string {
   if (volume.state == "gone") {
-    return "not kept on Vast.ai \u{b7} " + (volume.error ?? "volume gone")
+    return `not kept on Vast.ai${itemGap.GAP}` + (volume.error ?? "volume gone")
   }
   if (volume.state == "creating") {
-    return "preparing \u{b7} create answer unclear; the Vast.ai volume may exist and bill \u{b7} check Storage in the Vast.ai console"
+    return `preparing${itemGap.GAP}create answer unclear; the Vast.ai volume may exist and bill${itemGap.GAP}check Storage in the Vast.ai console`
   }
   if (volume.state == "kept") {
-    return "weights kept on " + machineWords(volume) + " (" + String(volume.size) + " GB, " + hostVolumes.vastVolumeBilling(volume.price, volume.size, volume.storageCost) + ") \u{b7} a rental on that machine boots in ~" + vastBootMinutes(recipe, volume) + " min \u{b7} other machines download"
+    return "weights kept on " + machineWords(volume) + " (" + String(volume.size) + " GB, " + hostVolumes.vastVolumeBilling(volume.price, volume.size, volume.storageCost) + `)${itemGap.GAP}a rental on that machine boots in ~` + vastBootMinutes(recipe, volume) + ` min${itemGap.GAP}other machines download`
   }
   if (volume.state == "failed") {
-    return "failed \u{b7} " + machineWords(volume) + " \u{b7} " + hostVolumes.keptDiskPrice(volume) + (volume.error != null ? " \u{b7} " + volume.error : "") + " \u{b7} the next rental on that machine downloads again"
+    return `failed${itemGap.GAP}` + machineWords(volume) + itemGap.GAP + hostVolumes.keptDiskPrice(volume) + (volume.error != null ? itemGap.GAP + volume.error : "") + `${itemGap.GAP}the next rental on that machine downloads again`
   }
-  return "preparing on " + machineWords(volume) + " \u{b7} " + hostVolumes.vastVolumeBilling(volume.price, volume.size, volume.storageCost) + (volume.preparingPod != null ? " \u{b7} on instance " + volume.preparingPod : " \u{b7} filled by the next rental on that machine")
+  return "preparing on " + machineWords(volume) + itemGap.GAP + hostVolumes.vastVolumeBilling(volume.price, volume.size, volume.storageCost) + (volume.preparingPod != null ? `${itemGap.GAP}on instance ` + volume.preparingPod : `${itemGap.GAP}filled by the next rental on that machine`)
 }
 
 function vastVolumeLabel(record: hostVolumes.KeptVolume, live: vast.VastVolume | null): string {
-  const using = live != null && live.instances.length > 0 ? " \u{b7} used by instance " + live.instances.join(", ") : ""
-  return "Vast.ai volume " + record.id + " \u{b7} " + machineWords(record) + (record.hostingType != null ? " \u{b7} " + record.hostingType : "") + " \u{b7} " + hostVolumes.vastVolumeBilling(record.price, record.size, record.storageCost) + " \u{b7} weights" + (record.state == "kept" ? "" : " \u{b7} " + record.state) + using
+  const using = live != null && live.instances.length > 0 ? `${itemGap.GAP}used by instance ` + live.instances.join(", ") : ""
+  return "Vast.ai volume " + record.id + itemGap.GAP + machineWords(record) + (record.hostingType != null ? itemGap.GAP + record.hostingType : "") + itemGap.GAP + hostVolumes.vastVolumeBilling(record.price, record.size, record.storageCost) + `${itemGap.GAP}weights` + (record.state == "kept" ? "" : itemGap.GAP + record.state) + using
 }
 
 function reconcileVastVolumes(api: vast.VastClient): vast.VastVolume[] uses files, shell, network, clock, random fails hostVendors.VendorFailure {
@@ -141,20 +141,20 @@ function vastVolumeDeleteDoor(api: vast.VastClient, id: string, ask: llmHost.Llm
   reconcileVastVolumes(api)
   const record = hostVolumes.readKeptVolume(id)
   if (record == null || record.kind != "vast") {
-    return { ok: true, words: "Created outside Mercury \u{b7} read-only. Manage this volume in the Vast.ai console." }
+    return { ok: true, words: `Created outside Mercury${itemGap.GAP}read-only. Manage this volume in the Vast.ai console.` }
   }
   if (record.state == "gone") {
     return { ok: true, words: "The Vast.ai volume is gone. The next rental downloads the weights again." }
   }
-  const choice = ask({ step: "volume-delete", title: "Delete Vast.ai volume?", found: id + " \u{b7} " + machineWords(record) + " \u{b7} " + hostVolumes.vastVolumeBilling(record.price, record.size, record.storageCost), willRun: "The weights are gone after deletion; the next rental downloads them again. Vast.ai refuses to delete a volume while an instance still uses it; terminate that instance first.", rows: [{ value: "delete", label: "Confirm Delete Vast.ai volume" }, { value: "cancel", label: "Cancel" }] })
+  const choice = ask({ step: "volume-delete", title: "Delete Vast.ai volume?", found: id + itemGap.GAP + machineWords(record) + itemGap.GAP + hostVolumes.vastVolumeBilling(record.price, record.size, record.storageCost), willRun: "The weights are gone after deletion; the next rental downloads them again. Vast.ai refuses to delete a volume while an instance still uses it; terminate that instance first.", rows: [{ value: "delete", label: "Confirm Delete Vast.ai volume" }, { value: "cancel", label: "Cancel" }] })
   if (choice != "delete") {
     return { ok: true, words: "Kept the volume. It bills " + hostVolumes.vastVolumeBilling(record.price, record.size, record.storageCost) + " until deleted." }
   }
-  emit({ title: "Delete Vast.ai volume", words: id + " \u{b7} deleting \u{b7} waiting for Vast.ai to drop it from the volume list" })
+  emit({ title: "Delete Vast.ai volume", words: id + `${itemGap.GAP}deleting${itemGap.GAP}waiting for Vast.ai to drop it from the volume list` })
   deleteVastKeptVolume(api, id, fastLoad.confirmDelete("Vast.ai", id, "Delete Vast.ai volume", emit)) catch (e) {
     return hostRoad.roadFailure(() => { fail e })
   }
-  return { ok: true, words: "Vast.ai volume deleted \u{b7} verified absent from the volume list \u{b7} the next rental downloads the weights again." }
+  return { ok: true, words: `Vast.ai volume deleted${itemGap.GAP}verified absent from the volume list${itemGap.GAP}the next rental downloads the weights again.` }
 }
 
 type Machine = { offer: vast.VastVolumeOffer, rental: runpod.HostOffer | null }
@@ -171,8 +171,8 @@ function machineLabel(recipe: recipes.HostRecipe, row: Machine, sizeGb: int): st
   const offer = row.offer
   const rental = row.rental
   const stock = rental != null ? hostCluster.hostShape(recipe) + " in stock at " + hourly(rental.price) : "no " + hostCluster.hostShape(recipe) + " stock right now"
-  const where = offer.geolocation == null || offer.geolocation == "" ? "" : " \u{b7} " + offer.geolocation
-  return `machine ${offer.machineId} \u{b7} ${offer.hostingType}${where} \u{b7} ${stock} \u{b7} volume $${spendSpelling.fixed(offer.storageCost, 2)}/GB-month \u{2192} $${spendSpelling.fixed(offer.storageCost * sizeGb, 2)}/month for ${sizeGb} GB`
+  const where = offer.geolocation == null || offer.geolocation == "" ? "" : itemGap.GAP + offer.geolocation
+  return `machine ${offer.machineId}${itemGap.GAP}${offer.hostingType}${where}${itemGap.GAP}${stock}${itemGap.GAP}volume $${spendSpelling.fixed(offer.storageCost, 2)}/GB-month \u{2192} $${spendSpelling.fixed(offer.storageCost * sizeGb, 2)}/month for ${sizeGb} GB`
 }
 
 function compareMachines(a: Machine, b: Machine): int {
@@ -196,14 +196,14 @@ function mirrorToVastVolume(client: hostVendors.HostVendor, api: vast.VastClient
   reconcileVastVolumes(api)
   const existing = vastVolumeFor(recipe)
   if (existing != null) {
-    const action = ask({ step: "vast-volume-kept", title: recipe.label + " \u{b7} Vast.ai", found: vastVolumeState(recipe, existing), willRun: "The volume bills whether or not an instance runs on its machine. Reopen the Bank to refresh preparation.", rows: [...(existing.state == "kept" ? [{ value: "verify", label: "Verify fully \u{b7} rent a temporary instance on that machine to check every file" }] : []), ...(existing.state != "creating" ? [{ value: "delete", label: "Delete Vast.ai volume" }] : []), { value: "back", label: "Back" }] })
+    const action = ask({ step: "vast-volume-kept", title: recipe.label + `${itemGap.GAP}Vast.ai`, found: vastVolumeState(recipe, existing), willRun: "The volume bills whether or not an instance runs on its machine. Reopen the Bank to refresh preparation.", rows: [...(existing.state == "kept" ? [{ value: "verify", label: `Verify fully${itemGap.GAP}rent a temporary instance on that machine to check every file` }] : []), ...(existing.state != "creating" ? [{ value: "delete", label: "Delete Vast.ai volume" }] : []), { value: "back", label: "Back" }] })
     if (action == "verify" && existing.machineId != null) {
       const offer = fillOffer(api, recipe, existing.machineId)
       if (offer == null) {
         emit({ title: VAST_VOLUME_DOOR, words: "No instance has stock on " + machineWords(existing) + " right now. No instance was created; the volume still bills " + hostVolumes.vastVolumeBilling(existing.price, existing.size, existing.storageCost) + "." })
         return null
       }
-      const confirm = ask({ step: "vast-volume-verify-confirm", title: "Verify fully \u{b7} check every file", found: existing.id + " \u{b7} " + machineWords(existing) + " \u{b7} " + hostVolumes.vastVolumeBilling(existing.price, existing.size, existing.storageCost) + " \u{b7} full check " + hostVolumes.fullCheckMinutes(recipe.weightsGb), willRun: "Rent " + fillWords(offer) + " for the verification, then terminate it and verify it is gone. A mismatch downloads the weights again on that instance first.", rows: [{ value: "verify", label: "Confirm full verification \u{b7} temporary instance " + hostCluster.hostShape(offer.recipe) + " " + hourly(offer.price) }, { value: "cancel", label: "Cancel" }] })
+      const confirm = ask({ step: "vast-volume-verify-confirm", title: `Verify fully${itemGap.GAP}check every file`, found: existing.id + itemGap.GAP + machineWords(existing) + itemGap.GAP + hostVolumes.vastVolumeBilling(existing.price, existing.size, existing.storageCost) + `${itemGap.GAP}full check ` + hostVolumes.fullCheckMinutes(recipe.weightsGb), willRun: "Rent " + fillWords(offer) + " for the verification, then terminate it and verify it is gone. A mismatch downloads the weights again on that instance first.", rows: [{ value: "verify", label: `Confirm full verification${itemGap.GAP}temporary instance ` + hostCluster.hostShape(offer.recipe) + " " + hourly(offer.price) }, { value: "cancel", label: "Cancel" }] })
       if (confirm == "verify") {
         fastLoad.prepareVolume(client, existing, offer, true)
       }
@@ -233,7 +233,7 @@ function mirrorToVastVolume(client: hostVendors.HostVendor, api: vast.VastClient
   machines = machines.sort(compareMachines)
   let machineRows: llmHost.LlmHostRow[] = machines.map(row => ({ value: String(row.offer.id), label: machineLabel(recipe, row, sizeGb) }))
   machineRows.push({ value: "back", label: "Back" })
-  const where = ask({ step: "vast-volume-where", title: "Which Vast.ai machine keeps the weights?", found: recipe.label + " \u{b7} " + String(sizeGb) + " GB volume (" + String(manifest.files.length) + " files, " + spendSpelling.fixed(keptWeights.manifestBytes(manifest) / 1000000000.0, 1) + " GB, plus room for the engine’s compiled kernels)", willRun: "A Vast.ai volume lives on one physical machine: only a rental on that machine boots from it; other machines download. Machines with stock for this shape come first. No volume has been created.", rows: machineRows })
+  const where = ask({ step: "vast-volume-where", title: "Which Vast.ai machine keeps the weights?", found: recipe.label + itemGap.GAP + String(sizeGb) + " GB volume (" + String(manifest.files.length) + " files, " + spendSpelling.fixed(keptWeights.manifestBytes(manifest) / 1000000000.0, 1) + " GB, plus room for the engine’s compiled kernels)", willRun: "A Vast.ai volume lives on one physical machine: only a rental on that machine boots from it; other machines download. Machines with stock for this shape come first. No volume has been created.", rows: machineRows })
   if (where == null) {
     return { ok: true, words: "Bank closed. No Vast.ai volume was created." }
   }
@@ -244,7 +244,7 @@ function mirrorToVastVolume(client: hostVendors.HostVendor, api: vast.VastClient
   if (chosen == null) {
     fail hostStore.HostFailed { message: "Choose a machine from the live list." }
   }
-  const when = ask({ step: "vast-volume-when", title: "When should the weights be prepared?", found: recipe.label + " \u{b7} machine " + String(chosen.offer.machineId), willRun: "Prepare now rents the cheapest instance on that machine with room (any GPU shape; it only downloads), fills and verifies the volume, then terminates that instance and verifies it is gone.", rows: [{ value: "now", label: "Prepare now \u{b7} temporary instance on that machine plus the volume" }, { value: "next", label: "At the next rental on that machine \u{b7} create the volume now; fill it when I rent there" }, { value: "back", label: "Back" }] })
+  const when = ask({ step: "vast-volume-when", title: "When should the weights be prepared?", found: recipe.label + `${itemGap.GAP}machine ` + String(chosen.offer.machineId), willRun: "Prepare now rents the cheapest instance on that machine with room (any GPU shape; it only downloads), fills and verifies the volume, then terminates that instance and verifies it is gone.", rows: [{ value: "now", label: `Prepare now${itemGap.GAP}temporary instance on that machine plus the volume` }, { value: "next", label: `At the next rental on that machine${itemGap.GAP}create the volume now; fill it when I rent there` }, { value: "back", label: "Back" }] })
   if (when == null) {
     return { ok: true, words: "Bank closed. No Vast.ai volume was created." }
   }
@@ -260,7 +260,7 @@ function mirrorToVastVolume(client: hostVendors.HostVendor, api: vast.VastClient
     return null
   }
   const billing = hostVolumes.vastVolumeBilling(Math.round(chosen.offer.storageCost * sizeGb * 100) / 100.0, sizeGb, chosen.offer.storageCost)
-  const confirm = ask({ step: "vast-volume-confirm", title: "Confirm Vast.ai volume \u{b7} $" + spendSpelling.fixed(chosen.offer.storageCost * sizeGb, 2) + "/month", found: recipe.label + " \u{b7} " + String(sizeGb) + " GB on machine " + String(chosen.offer.machineId) + " (" + chosen.offer.hostingType + ") \u{b7} " + billing, willRun: "Vast.ai bills the volume per GB-month at that machine’s rate from creation, with or without an instance, until you delete it." + (fill != null ? " Prepare now: " + fillWords(fill) + " until the download verifies; then Mercury terminates it and verifies it is gone. The instance downloads from Hugging Face onto the volume and verifies every file next to the GPUs; nothing is uploaded from your drive. A stalled download (" + download.KEPT_STALL_WORDS + ") or one past " + String(download.keptDownloadMinutes(recipe)) + " min pauses the instance, which keeps billing; the partial volume is kept." : " No instance now; your next rental on that machine downloads the weights from Hugging Face onto the volume and verifies them there; nothing is uploaded from your drive."), rows: [{ value: "confirm", label: "Confirm $" + spendSpelling.fixed(chosen.offer.storageCost * sizeGb, 2) + "/month" + (fill != null ? " + temporary instance " + hostCluster.hostShape(fill.recipe) + " " + hourly(fill.price) : "") }, { value: "cancel", label: "Cancel" }] })
+  const confirm = ask({ step: "vast-volume-confirm", title: `Confirm Vast.ai volume${itemGap.GAP}$` + spendSpelling.fixed(chosen.offer.storageCost * sizeGb, 2) + "/month", found: recipe.label + itemGap.GAP + String(sizeGb) + " GB on machine " + String(chosen.offer.machineId) + " (" + chosen.offer.hostingType + `)${itemGap.GAP}` + billing, willRun: "Vast.ai bills the volume per GB-month at that machine’s rate from creation, with or without an instance, until you delete it." + (fill != null ? " Prepare now: " + fillWords(fill) + " until the download verifies; then Mercury terminates it and verifies it is gone. The instance downloads from Hugging Face onto the volume and verifies every file next to the GPUs; nothing is uploaded from your drive. A stalled download (" + download.KEPT_STALL_WORDS + ") or one past " + String(download.keptDownloadMinutes(recipe)) + " min pauses the instance, which keeps billing; the partial volume is kept." : " No instance now; your next rental on that machine downloads the weights from Hugging Face onto the volume and verifies them there; nothing is uploaded from your drive."), rows: [{ value: "confirm", label: "Confirm $" + spendSpelling.fixed(chosen.offer.storageCost * sizeGb, 2) + "/month" + (fill != null ? " + temporary instance " + hostCluster.hostShape(fill.recipe) + " " + hourly(fill.price) : "") }, { value: "cancel", label: "Cancel" }] })
   if (confirm != "confirm") {
     return null
   }
@@ -273,6 +273,6 @@ function mirrorToVastVolume(client: hostVendors.HostVendor, api: vast.VastClient
       fail hostStore.HostFailed { message: "Vast.ai volume " + volume.id + " exists and bills " + billing + ". Machines I’m paying for \u{2192} Delete. " + hostVendors.failureWords(() => { fail e }) }
     }
   }
-  emit({ title: VAST_VOLUME_DOOR, words: volume.id + " \u{b7} preparing on machine " + String(chosen.offer.machineId) + (fill != null ? " \u{b7} temporary instance terminates after verification" : " at the next rental on that machine") + " \u{b7} " + billing })
+  emit({ title: VAST_VOLUME_DOOR, words: volume.id + `${itemGap.GAP}preparing on machine ` + String(chosen.offer.machineId) + (fill != null ? `${itemGap.GAP}temporary instance terminates after verification` : " at the next rental on that machine") + itemGap.GAP + billing })
   return null
 }

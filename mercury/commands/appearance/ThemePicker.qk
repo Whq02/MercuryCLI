@@ -7,8 +7,8 @@ type Picked = { kind: "none" | "chosen" | "cancelled" | "syntax", setting: strin
 
 function description(setting: string): string {
   const words = match (setting) {
-    "dark" => "the oasis ground \u{2014} the Mercury identity",
-    "true-black" => "the same palette on a pure-black ground",
+    "true-black" => "a pure-black ground",
+    "dark" => "the same palette on the oasis ground",
     "mono" => "no colour at all \u{2014} the terminal\u{2019}s own ink on its own ground",
     _ => "a Mercury appearance"
   }
@@ -107,10 +107,10 @@ function ThemePicker(width: int, columns: int, syntaxOff: bool, exitNotice: stri
   rows.push("")
   rows.push(ThemedText.dimColor(syntaxStatusLine(syntaxOff, system)))
   rows.push("")
-  rows.push(ThemedText.dimColor(exitNotice != "" ? exitNotice : "\u{2191}\u{2193} move \u{b7} \u{21b5} select"))
+  rows.push(ThemedText.dimColor(exitNotice != "" ? exitNotice : `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} select`))
   return rows
 }
 
 function syntaxName(resolved: string): string {
-  return resolved == "dark" || resolved == "true-black" ? "Monokai Extended" : "GitHub"
+  return resolved == "true-black" || resolved == "dark" ? "Monokai Extended" : "GitHub"
 }

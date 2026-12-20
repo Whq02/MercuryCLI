@@ -137,15 +137,15 @@ function geminiAiPlanRefusalWords(refusal: GeminiAiPlanRefusal, model: string, t
   switch (refusal.case) {
     case "daily-limit":
       const resets = refusal.resetsInMs
-      return `${prefix}: today's Google AI Ultra plan limit for ${model} is reached; ${resets != null ? `it resets in ${recoveryBudget.providerWaitWords(resets)}` : "Google did not say when it resets"} \u{b7} /model picks another model meanwhile.`
+      return `${prefix}: today's Google AI Ultra plan limit for ${model} is reached; ${resets != null ? `it resets in ${recoveryBudget.providerWaitWords(resets)}` : "Google did not say when it resets"}${itemGap.GAP}/model picks another model meanwhile.`
     case "limited":
-      return `${prefix}: Google is limiting requests to the Google AI Ultra plan; Mercury sent the request ${tries == 1 ? "once" : `${tries} times`}, waiting between tries as Google asks, and Google refused each \u{b7} send again in a moment, or /model picks another model meanwhile.`
+      return `${prefix}: Google is limiting requests to the Google AI Ultra plan; Mercury sent the request ${tries == 1 ? "once" : `${tries} times`}, waiting between tries as Google asks, and Google refused each${itemGap.GAP}send again in a moment, or /model picks another model meanwhile.`
     case "no-plan":
-      return `${prefix}: this Google account has no eligible Google AI Ultra plan \u{b7} plans are at ${refusal.link ?? GEMINI_AI_PLAN_PLANS_URL}; /logins adds a Gemini API key meanwhile.`
+      return `${prefix}: this Google account has no eligible Google AI Ultra plan${itemGap.GAP}plans are at ${refusal.link ?? GEMINI_AI_PLAN_PLANS_URL}; /logins adds a Gemini API key meanwhile.`
     case "permission-off":
-      return `${prefix}: the Gemini permission is off for this Google sign-in \u{b7} /logins \u{2192} Sign in with Google (AI Ultra) signs in again; approve the Gemini permission on Google's page.`
+      return `${prefix}: the Gemini permission is off for this Google sign-in${itemGap.GAP}/logins \u{2192} Sign in with Google (AI Ultra) signs in again; approve the Gemini permission on Google's page.`
     case "client-refused":
-      return `${prefix}: Google refused Mercury's sign-in client: "${refusal.said}" \u{b7} signing in again does not mend this.`
+      return `${prefix}: Google refused Mercury's sign-in client: "${refusal.said}"${itemGap.GAP}signing in again does not mend this.`
     case "location":
       return `${prefix}: Google does not serve the Google AI Ultra plan in this location: "${refusal.said}"`
     case "model-not-served":
@@ -155,7 +155,7 @@ function geminiAiPlanRefusalWords(refusal: GeminiAiPlanRefusal, model: string, t
 }
 
 function geminiAiPlanModelNotServedWords(model: string): string {
-  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the Google AI Ultra plan does not serve '${model}' \u{b7} it serves ${geminiAiPlanModels.geminiAiPlanModelList()}; /model picks one.`
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the Google AI Ultra plan does not serve '${model}'${itemGap.GAP}it serves ${geminiAiPlanModels.geminiAiPlanModelList()}; /model picks one.`
 }
 
 door function recordGeminiAiPlanDailyLimit(model: string, resetsInMs: int, now: int) {

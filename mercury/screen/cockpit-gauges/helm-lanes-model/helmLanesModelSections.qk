@@ -131,7 +131,7 @@ function crewSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec 
     rows.push({
       kind: "rail",
       key: `crew:${c.id}`,
-      glyph: isMainChat ? glyphs.GLYPH.star : live ? glyphs.GLYPH.busy : " ",
+      glyph: isMainChat ? glyphs.GLYPH.star : live ? glyphs.GLYPH.busy : glyphs.stateMark(c.facts.state),
       glyphColor: isMainChat ? tok.warning : isViewing ? facts.accent : live ? tok.success : tok.textMuted,
       glyphLive: live && !isMainChat,
       name: c.label,
@@ -148,7 +148,7 @@ function crewSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec 
   if (facts.crewMore > 0) {
     rows.push({ kind: "more", key: "crew:more", n: facts.crewMore, row: { kind: "command", command: "/crewmates", label: "crew:more" } })
   }
-  return { key: "crew", glyph: glyphs.GLYPH.fisheye, label: "crew", count: `${facts.crewEntries.length}`, open: "/crewmates", rows }
+  return { key: "crew", glyph: glyphs.GLYPH.crew, label: "crew", count: `${facts.crewEntries.length}`, open: "/crewmates", rows }
 }
 
 function recentLaneLabel(log: transcriptEntries.SessionListing): string {
@@ -214,7 +214,7 @@ function filesSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec
   }
   return {
     key: "files",
-    glyph: "\u{25a4}",
+    glyph: glyphs.GLYPH.files,
     label: "files",
     count: facts.input.filesFolder,
     open: "files",

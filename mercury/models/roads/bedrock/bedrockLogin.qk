@@ -20,6 +20,6 @@ function storeBedrockApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
   const where = bedrockAccounts.bedrockRegion()
   const refusal = where.refusal
-  const stored = refusal != null ? `Amazon Bedrock API key stored, not checked. ${refusal}` : `Amazon Bedrock API key stored (auth-scoped, mode 600) \u{b7} not checked: bedrock-runtime has no call that tests a key without running a model, so the first turn tests it. ${regionGoesTo(where.region)}`
+  const stored = refusal != null ? `Amazon Bedrock API key stored, not checked. ${refusal}` : `Amazon Bedrock API key stored (auth-scoped, mode 600)${itemGap.GAP}not checked: bedrock-runtime has no call that tests a key without running a model, so the first turn tests it. ${regionGoesTo(where.region)}`
   return { ok: true, stored: true, receipt: `${stored}${shadow}` }
 }

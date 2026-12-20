@@ -83,8 +83,7 @@ function recordedSeat(record: string, to: string): crew.SeatMeta | null uses fil
   if (launch == null) {
     return null
   }
-  const asked = wirecore.text(launch.input, "crewmate_type")
-  return { agentId: launch.agentId, name: launch.name, description: crew.brief(wirecore.text(launch.input, "description")), agentType: asked == "" ? crewmate.MERCURY_CREW_AGENT_TYPE : asked, selector: wirecore.text(launch.input, "model"), effort: wirecore.text(launch.input, "effort"), worktreePath: "", gitRoot: "", toolUseId: "", launchedAt: 0, running: false, status: "completed" }
+  return { agentId: launch.agentId, name: launch.name, description: crew.brief(wirecore.text(launch.input, "description")), agentType: crewmate.MERCURY_CREW_AGENT_TYPE, selector: wirecore.text(launch.input, "model"), effort: wirecore.text(launch.input, "effort"), worktreePath: "", gitRoot: "", toolUseId: "", launchedAt: 0, running: false, status: "completed" }
 }
 
 function restored(to: string, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
@@ -114,11 +113,7 @@ function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string
       }
     }
   }
-  const offered = CrewmateTool.offered()
-  const definition = offered.find(each => each.agentType == meta.agentType) ?? offered.find(each => each.agentType == crewmate.MERCURY_CREW_AGENT_TYPE) ?? (offered.length > 0 ? offered[0] : null)
-  if (definition != null) {
-    crew.defined(name, definition)
-  }
+  crew.configure(name, {})
   const outputSchema = meta.outputSchema ?? ""
   if (outputSchema != "") {
     const parsed = json.parse(outputSchema) catch {
@@ -132,7 +127,7 @@ function restoreSeat(record: string, meta: crew.SeatMeta, allowed: bool): string
   }
   const status = meta.status == "running" ? "stopped" : meta.status
   crew.admit({
-    id: meta.agentId, name, stoppedByUser: meta.stoppedByUser, compactOnResume: meta.compactOnResume, description: meta.description, agentType: definition == null ? meta.agentType : definition.agentType, outputSchema, schemaMode: meta.schemaMode ?? "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
+    id: meta.agentId, name, stoppedByUser: meta.stoppedByUser, compactOnResume: meta.compactOnResume, description: meta.description, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema, schemaMode: meta.schemaMode ?? "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
     background: true, toolUseId: meta.toolUseId, began: meta.launchedAt, turnBegan: 0, team: "", captain: false, foreground: false, status, stopReason: ""
   })
   crew.keep(name, on, meta.effort, allowed, turns)

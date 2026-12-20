@@ -6,7 +6,7 @@ function vendorKeyRows(): llmHost.LlmHostRow[] uses files, shell, secrets {
   let rows: llmHost.LlmHostRow[] = []
   for (const id of hostVendors.HOST_VENDORS) {
     if (hostVendors.vendorKey(id) != null) {
-      rows.push({ value: `key:${id}`, label: `${hostVendors.vendorLabel(id)} \u{b7} ${hostVendor.vendorInfo(id).signIn?.keys ?? "Replace key / Remove key"}` })
+      rows.push({ value: `key:${id}`, label: `${hostVendors.vendorLabel(id)}${itemGap.GAP}${hostVendor.vendorInfo(id).signIn?.keys ?? "Replace key / Remove key"}` })
     }
   }
   return rows
@@ -24,7 +24,7 @@ function setupVendorTool(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostA
   const python = modalCli.python() catch (e) {
     return setupStopped(vendor, ask, e.message, "Nothing was installed.")
   }
-  const choice = ask({ step: vendor + "-setup", title: hostVendors.vendorLabel(vendor) + " \u{b7} its tool", found: modalCli.wordsOf(python), willRun: "Nothing is installed until you choose Install.", rows: [{ value: "install", label: "Install" }, { value: "cancel", label: "Cancel" }] })
+  const choice = ask({ step: vendor + "-setup", title: hostVendors.vendorLabel(vendor) + `${itemGap.GAP}its tool`, found: modalCli.wordsOf(python), willRun: "Nothing is installed until you choose Install.", rows: [{ value: "install", label: "Install" }, { value: "cancel", label: "Cancel" }] })
   if (choice != "install") {
     return false
   }

@@ -83,7 +83,7 @@ function sweepPlatform(): string uses files {
 }
 
 function countsWords(counts: ProcessSweepCounts): string {
-  return `${counts.running} running \u{b7} ${counts.stale} stale \u{b7} ${counts.cannotEnd} cannot end \u{b7} ${counts.notOurs} not ours`
+  return `${counts.running} running${itemGap.GAP}${counts.stale} stale${itemGap.GAP}${counts.cannotEnd} cannot end${itemGap.GAP}${counts.notOurs} not ours`
 }
 
 function confirmWords(stale: int): string {
@@ -111,7 +111,7 @@ function classifyMercuryProcess(facts: ProcessSweepFacts): ProcessSweepEntry {
     startToken: facts.startToken,
     registrationId: facts.registrationId,
     classification,
-    reason: classification == "cannot-end" && kernelWait ? `${reason} \u{b7} in an uninterruptible kernel wait now (state ${facts.state[0]})` : reason,
+    reason: classification == "cannot-end" && kernelWait ? `${reason}${itemGap.GAP}in an uninterruptible kernel wait now (state ${facts.state[0]})` : reason,
     state: facts.state,
   })
   if (facts.sameUser == false) {
@@ -204,7 +204,7 @@ function processSweepCounts(entries: ProcessSweepEntry[]): ProcessSweepCounts {
 function processSweepLine(entry: ProcessSweepEntry, nowMs: int): string {
   const seconds = max(0, (nowMs - entry.process.startedAtMs) / 1000)
   const age = entry.process.startedAtMs <= 0 ? "age unknown" : seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${seconds / 60}m` : seconds < 86400 ? `${seconds / 3600}h` : `${seconds / 86400}d`
-  return `pid ${entry.process.pid} \u{b7} ${entry.process.terminal ?? "no terminal"} \u{b7} ${age} \u{b7} ${entry.reason}`
+  return `pid ${entry.process.pid}${itemGap.GAP}${entry.process.terminal ?? "no terminal"}${itemGap.GAP}${age}${itemGap.GAP}${entry.reason}`
 }
 
 function baseName(path: string): string {

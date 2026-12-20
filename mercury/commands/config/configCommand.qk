@@ -1,4 +1,4 @@
-function facts(chatting: chat.Chatting, config: Map<string, json.Value>): configItems.ConfigFacts uses files, screen, shell, clock, random, secrets, memory{
+function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, screen, shell, clock, random, secrets, memory{
   const model = chatting.target.model
   const route = chatting.target.family
   const past = transcriptReader.past(chatting.kept.record)
@@ -26,10 +26,7 @@ function facts(chatting: chat.Chatting, config: Map<string, json.Value>): config
     fullscreen: fullscreen.isFullscreenEnvEnabled(),
     chatOpen: chat.alive(),
     checkpoints: daemonConnector.checkpointFacts(processState.getSessionId()),
-    engine: configRowFacts.engineFacts(configRowsEngine.shellEngineOf(config)),
     patiencePins: patience.patienceEnvPins(),
-    sessionsPinned: engineSession.pinnedEngineSessionCeiling(),
-    windowsBashAbsent: windowsShellRoad.windowsBashAbsent(),
     sessionMode: sessionModeOf(),
     fanoutCap: crewmateDoctrine.crewmateFanoutCap(),
     apiKeyTail: apiKeyTail(),
@@ -68,7 +65,7 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
   }
   mercuryModel.facts()
   localWindow.readLocalWindowSettings()
-  Config.opened(facts(chatting, config), config, useMercuryTokens.themeSetting(), LocalServer.opened())
+  Config.opened(facts(chatting), config, useMercuryTokens.themeSetting(), LocalServer.opened())
   if (!chat.popup(Config.request())) {
     processSlashCommand.refuseUnavailable(command)
     return "done"

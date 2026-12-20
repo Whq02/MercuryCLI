@@ -112,7 +112,7 @@ function artifact(params: json.Value): json.Value uses files, shell fails acpCon
   }
   const latest = state.versions[state.versions.length - 1]
   const status = state.statuses.get(state.latestVersion) ?? "draft"
-  let lines = [`# ${state.title}`, "", `${state.kind} v${state.latestVersion} \u{b7} ${status}`, ""]
+  let lines = [`# ${state.title}`, "", `${state.kind} v${state.latestVersion}${itemGap.GAP}${status}`, ""]
   const body = latest.body
   switch (body.kind) {
     case "plan", "walkthrough", "report":

@@ -52,7 +52,7 @@ def stopped(reason, seconds):
             return
         try:
             apparent, allocated = disk_bytes()
-            progress('download stopped · ' + reason)
+            progress('download stopped${itemGap.GAP}' + reason)
             print('MERCURY_STALL ' + json.dumps({'reason': reason, 'bytes': allocated or apparent, 'seconds': int(seconds)}), flush=True)
             if download_process is not None:
                 download_process.terminate()
@@ -75,8 +75,8 @@ def watch_download():
             window.pop(0)
         first = window[0]
         idle = int(now - advanced)
-        stalled = ' · stalled ' + (str(idle // 60) + ' min' if idle >= 60 else str(idle) + ' s') if now > advanced else ''
-        progress('downloading weights · ' + format((allocated or apparent) / 1e9, '.2f') + ' GB of ' + format(${expectedBytes} / 1e9, '.2f') + ' GB' + stalled)
+        stalled = '${itemGap.GAP}stalled ' + (str(idle // 60) + ' min' if idle >= 60 else str(idle) + ' s') if now > advanced else ''
+        progress('downloading weights${itemGap.GAP}' + format((allocated or apparent) / 1e9, '.2f') + ' GB of ' + format(${expectedBytes} / 1e9, '.2f') + ' GB' + stalled)
         if rx is not None and first[3] is not None and now - first[0] >= stall_seconds and apparent - first[1] < stall_bytes and allocated - first[2] < stall_bytes and rx - first[3] < stall_bytes:
             stopped('stall', now - first[0])
 `

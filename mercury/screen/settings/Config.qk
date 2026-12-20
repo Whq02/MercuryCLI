@@ -33,7 +33,7 @@ type ConfigState = {
   server: LocalServer.State
 }
 
-type Pressed = { close: bool, order: bool, verbose: bool, reduced: bool, run: string }
+type Pressed = { close: bool, order: bool, verbose: bool, run: string }
 
 type Drained = { writes: useConfigWrites.Write[], receipt: string, closed: bool }
 
@@ -124,10 +124,6 @@ door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool)
     return { rows: [] }
   }
   view.geometry = geometry
-  const engine = configRowsEngine.shellEngineOf(view.config)
-  if (view.facts.engine.setting != engine) {
-    view.facts = { ...view.facts, engine: configRowFacts.engineFacts(engine) }
-  }
   const s = view
   const tokens = useMercuryTokens.tokens()
   const kit = { ...kitOf(s, tokens), verbose }
@@ -211,18 +207,18 @@ function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.Settin
   useConfigKeys.useConfigKeys(s, key, shown, geometry, kit, outside, now)
 }
 
-door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, verbose: bool, reduced: bool, outside: bool, now: int): Pressed uses files, shell {
+door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, verbose: bool, outside: bool, now: int): Pressed uses files, shell {
   if (view == null) {
-    return { close: true, order: false, verbose, reduced, run: "" }
+    return { close: true, order: false, verbose, run: "" }
   }
   view.verbose = verbose
   keyed(view, key, geometry, outside, now)
-  return { close: view.closing, order: view.writes.length > 0 || view.closing || view.media.asked != null || view.server.request != "", verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing || view.media.asked != null || view.server.request != "", verbose: view.verbose, run: view.run }
 }
 
-door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pressed uses files, shell {
+door function clickedRow(index: int, verbose: bool, now: int): Pressed uses files, shell {
   if (view == null) {
-    return { close: true, order: false, verbose, reduced, run: "" }
+    return { close: true, order: false, verbose, run: "" }
   }
   view.verbose = verbose
   const geometry = view.geometry
@@ -237,12 +233,12 @@ door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pr
       useConfigList.moveTo(view, shown, index, geometry)
     }
   }
-  return { close: view.closing, order: view.writes.length > 0 || view.closing || view.media.asked != null || view.server.request != "", verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing || view.media.asked != null || view.server.request != "", verbose: view.verbose, run: view.run }
 }
 
 door function clickedOption(index: int): Pressed {
   if (view == null || view.subMenu != "theme") {
-    return { close: false, order: false, verbose: false, reduced: false, run: "" }
+    return { close: false, order: false, verbose: false, run: "" }
   }
   const options = ConfigViews.themeOptions()
   if (index >= 0 && index < options.length) {
@@ -250,7 +246,7 @@ door function clickedOption(index: int): Pressed {
     useMercuryTokens.chooseTheme(options[index])
     view.writes.push({ path: ["theme"], value: options[index], prune: false, source: "global" })
   }
-  return { close: false, order: view.writes.length > 0, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: "" }
+  return { close: false, order: view.writes.length > 0, verbose: view.verbose, run: "" }
 }
 
 door function serverAsked(): LocalServer.State | null {
@@ -316,9 +312,9 @@ door function abandoned(): Drained {
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed uses files, shell {
-  const done = pressed(key, geometry, state.verbose, state.motion.reducedMotion, outside, state.now)
+  const done = pressed(key, geometry, state.verbose, outside, state.now)
   state.verbose = done.verbose
-  state.motion = { ...state.motion, reducedMotion: done.reduced || (state.motion.reducedMotion && !state.motion.reducedMotionSetting), reducedMotionSetting: done.reduced }
+  state.motion = motionGovernor.readMotion()
   if (done.order) {
     state.order = ORDER
   }
@@ -331,10 +327,10 @@ function clicked(mut state: AppStateStore.AppState, rest: string) uses files, sh
     return
   }
   const index = parseInt(words[1]) ?? -1
-  const done = words[0] == "sub" ? clickedOption(index) : clickedRow(index, state.verbose, state.motion.reducedMotion, state.now)
+  const done = words[0] == "sub" ? clickedOption(index) : clickedRow(index, state.verbose, state.now)
   if (words[0] != "sub") {
     state.verbose = done.verbose
-    state.motion = { ...state.motion, reducedMotion: done.reduced || (state.motion.reducedMotion && !state.motion.reducedMotionSetting), reducedMotionSetting: done.reduced }
+    state.motion = motionGovernor.readMotion()
   }
   if (done.order) {
     state.order = ORDER

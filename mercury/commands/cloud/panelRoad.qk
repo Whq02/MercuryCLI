@@ -111,7 +111,7 @@ function runnersGroup(now: int): llmHost.LlmHostListGroup uses files, shell {
     if (standing == "clear" && record.status == "unconfirmed") {
       parts.push(presentation.shortCause(record.reason))
     }
-    parts.push(hourly == null ? "rents nothing" : `${money(hourly)}/hr \u{b7} ${presentation.approxMoney(compute)} of compute`)
+    parts.push(hourly == null ? "rents nothing" : `${money(hourly)}/hr${itemGap.GAP}${presentation.approxMoney(compute)} of compute`)
     if (relay != null) {
       parts.push(`${plural(relay.calls, "model call")}, ${relay.spentUsd > 0.0 && relay.spentUsd < 0.01 ? "under $0.01" : money(relay.spentUsd)} of ${money(relay.maxUsd)}`)
     }
@@ -119,7 +119,7 @@ function runnersGroup(now: int): llmHost.LlmHostListGroup uses files, shell {
       parts.push("ends by " + clockAt(record.expiresAt))
     }
     parts.push(record.id)
-    rows.push(row("runner:" + record.id, target, parts.filter(part => part != "").join(" \u{b7} "), standing == "ended" ? "read its log" : "follow it or stop it", kind + " " + record.id.slice(0, 12), state, spent > 0.0 ? presentation.approxMoney(spent) : "$0", standing == "ended"))
+    rows.push(row("runner:" + record.id, target, parts.filter(part => part != "").join(itemGap.GAP), standing == "ended" ? "read its log" : "follow it or stop it", kind + " " + record.id.slice(0, 12), state, spent > 0.0 ? presentation.approxMoney(spent) : "$0", standing == "ended"))
   }
   const running = shown.filter(each => each.standing == "running").length
   const clear = shown.filter(each => each.standing == "clear").length
@@ -130,7 +130,7 @@ function runnersGroup(now: int): llmHost.LlmHostListGroup uses files, shell {
   if (clear > 0) {
     summary.push(`${clear} to clear`)
   }
-  const status = unread != "" ? unread : shown.length == 0 ? "none yet \u{b7} a run you ask for appears here" : summary.join(" \u{b7} ")
+  const status = unread != "" ? unread : shown.length == 0 ? `none yet${itemGap.GAP}a run you ask for appears here` : summary.join(itemGap.GAP)
   return { id: "cloud:runners", name: "RUNNERS", status, rows }
 }
 
@@ -145,29 +145,29 @@ function cloudList(session: string, now: int, landing: string | null): llmHost.L
   const boxes = linuxBoxes()
   let ciRow = row("ci", "CI", "Give the agent a budget for this project\u{2019}s CI, or choose the machine and command yourself", "set it up", "agent budget", "or manual setup")
   if (budgets.length > 0) {
-    ciRow = row("ci", "CI", budgets.map(budget => ciBudget.status(budget)).join(" \u{b7} "), "change it or take it back", budgets.map(budget => ciBudget.nameOf(budget)).join(", "), "agent budget", budgets.map(budget => ciBudget.left(budget)).join(" / ") + " left")
+    ciRow = row("ci", "CI", budgets.map(budget => ciBudget.status(budget)).join(itemGap.GAP), "change it or take it back", budgets.map(budget => ciBudget.nameOf(budget)).join(", "), "agent budget", budgets.map(budget => ciBudget.left(budget)).join(" / ") + " left")
   } else if (standing != null) {
     const capUsd = standing.capUsd
     const vast = standing.vast
     const bound = capUsd != null ? `\u{2264} ${money(capUsd)}/run` : vast != null ? `\u{2264} ${money(vast.maxHourlyUsd)}/hr` : "$0 new"
-    ciRow = row("ci", "CI", `CI is set up for this session on ${standing.target} \u{b7} ${standing.runsLeft} of ${plural(standing.runs, "run")} left \u{b7} ${standing.runsLeft > 0 ? "ask for a run in the chat" : "choose this row to grant more"}`, "change it or take it back", standing.target, `${standing.runsLeft} of ${plural(standing.runs, "run")} left`, bound)
+    ciRow = row("ci", "CI", `CI is set up for this session on ${standing.target}${itemGap.GAP}${standing.runsLeft} of ${plural(standing.runs, "run")} left${itemGap.GAP}${standing.runsLeft > 0 ? "ask for a run in the chat" : "choose this row to grant more"}`, "change it or take it back", standing.target, `${standing.runsLeft} of ${plural(standing.runs, "run")} left`, bound)
   }
-  const start: llmHost.LlmHostListGroup = { id: "cloud:start", name: "START", status: mode == "off" ? "mode off \u{b7} choosing a row turns runners on" : mode == "ask" ? "mode ask \u{b7} a row you choose here is your yes" : "mode auto \u{b7} starts are not asked", rows: [
+  const start: llmHost.LlmHostListGroup = { id: "cloud:start", name: "START", status: mode == "off" ? `mode off${itemGap.GAP}choosing a row turns runners on` : mode == "ask" ? `mode ask${itemGap.GAP}a row you choose here is your yes` : `mode auto${itemGap.GAP}starts are not asked`, rows: [
     ciRow,
-    row("agent", "Agent", "Start a Mercury agent on a machine with a task you type \u{b7} this computer makes its model calls, so no key goes there \u{b7} its commits come back as a ref, never merged", "start one", "a task you type", "committed work only", "a budget")
+    row("agent", "Agent", `Start a Mercury agent on a machine with a task you type${itemGap.GAP}this computer makes its model calls, so no key goes there${itemGap.GAP}its commits come back as a ref, never merged`, "start one", "a task you type", "committed work only", "a budget")
   ] }
   let boxRows: llmHost.LlmHostListRow[] = []
   for (const box of boxes) {
-    boxRows.push(row("box:" + box.name, box.name, `box:${box.name} \u{b7} ${hostBoxes.boxTargetSummary(box)} \u{b7} a machine you already run \u{b7} a runner leaves it on and removes only its own folder`, "check or forget it", hostBoxes.boxTargetSummary(box), "yours already", "$0 new"))
+    boxRows.push(row("box:" + box.name, box.name, `box:${box.name}${itemGap.GAP}${hostBoxes.boxTargetSummary(box)}${itemGap.GAP}a machine you already run${itemGap.GAP}a runner leaves it on and removes only its own folder`, "check or forget it", hostBoxes.boxTargetSummary(box), "yours already", "$0 new"))
   }
-  boxRows.push({ ...row("add-box", "Add a computer over SSH \u{2192}", "Any Linux machine you reach by SSH: a Runpod pod, a Lambda, Hyperstack, Verda or DigitalOcean instance, a VM \u{b7} you rent it and you stop its billing", "add a computer"), action: true })
-  const computers: llmHost.LlmHostListGroup = boxes.length == 0 ? { id: "cloud:computers", name: "MY COMPUTERS", status: "none saved \u{2014} \u{21b5} adds a Linux machine you reach over SSH", act: { value: "add-box", words: "add a computer" }, folded: true, rows: [] } : { id: "cloud:computers", name: "MY COMPUTERS", status: `${plural(boxes.length, "Linux machine")} over SSH \u{b7} yours already \u{b7} Mercury rents nothing there`, rows: boxRows }
+  boxRows.push({ ...row("add-box", "Add a computer over SSH \u{2192}", `Any Linux machine you reach by SSH: a Runpod pod, a Lambda, Hyperstack, Verda or DigitalOcean instance, a VM${itemGap.GAP}you rent it and you stop its billing`, "add a computer"), action: true })
+  const computers: llmHost.LlmHostListGroup = boxes.length == 0 ? { id: "cloud:computers", name: "MY COMPUTERS", status: "none saved \u{2014} \u{21b5} adds a Linux machine you reach over SSH", act: { value: "add-box", words: "add a computer" }, folded: true, rows: [] } : { id: "cloud:computers", name: "MY COMPUTERS", status: `${plural(boxes.length, "Linux machine")} over SSH${itemGap.GAP}yours already${itemGap.GAP}Mercury rents nothing there`, rows: boxRows }
   const groups = [
     start,
     runnersGroup(now),
     computers,
-    rentedGroup("modal", "MODAL", "token connected \u{b7} rents a sandbox \u{b7} Modal stops it at your cap", "no token \u{2014} \u{21b5} attaches one \u{b7} rents a sandbox \u{b7} Modal stops it at your cap", "token"),
-    rentedGroup("vast", "VAST.AI", "key connected \u{b7} rents a machine at a price you bound \u{b7} Mercury destroys it", "no key \u{2014} \u{21b5} attaches one \u{b7} rents a machine at a price you bound", "key"),
+    rentedGroup("modal", "MODAL", `token connected${itemGap.GAP}rents a sandbox${itemGap.GAP}Modal stops it at your cap`, `no token \u{2014} \u{21b5} attaches one${itemGap.GAP}rents a sandbox${itemGap.GAP}Modal stops it at your cap`, "token"),
+    rentedGroup("vast", "VAST.AI", `key connected${itemGap.GAP}rents a machine at a price you bound${itemGap.GAP}Mercury destroys it`, `no key \u{2014} \u{21b5} attaches one${itemGap.GAP}rents a machine at a price you bound`, "key"),
     { id: "cloud:mode", name: "MODE", status: `${mode} \u{2014} \u{21b5} changes it`, act: { value: "mode", words: "change the mode" }, folded: true, rows: [] }
   ]
   return { groups, landing }
@@ -190,7 +190,7 @@ function startBounds(grant: grant.CiGrant): string {
   if (capUsd == null && vast == null) {
     parts.push("rents nothing")
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function profileLines(profile: cloudCiSkill.CloudCiProfile): string[] {
@@ -204,22 +204,22 @@ function profileLines(profile: cloudCiSkill.CloudCiProfile): string[] {
       case "bare-ssh": runtime = "the machine itself"
     }
   }
-  let lines = [`COMMAND \u{b7} ${profile.command ?? "none found"}`]
+  let lines = [`COMMAND${itemGap.GAP}${profile.command ?? "none found"}`]
   if (profile.setup.length > 0) {
-    lines.push("SETUP \u{b7} " + profile.setup.join(" ; "))
+    lines.push(`SETUP${itemGap.GAP}` + profile.setup.join(" ; "))
   }
   if (profile.build.length > 0) {
-    lines.push("BUILD \u{b7} " + profile.build.join(" ; "))
+    lines.push(`BUILD${itemGap.GAP}` + profile.build.join(" ; "))
   }
   const shards = profile.shards
-  lines.push(shards != null ? `SHARDS \u{b7} ${shards.total}, each told its part by CI_SHARD_INDEX and CI_SHARD_TOTAL` : "SHARDS \u{b7} one run")
-  lines.push(`RUNS IN \u{b7} ${runtime}`)
-  lines.push(`LIMIT \u{b7} ${minutes(profile.limits.maxSeconds)} a run`)
+  lines.push(shards != null ? `SHARDS${itemGap.GAP}${shards.total}, each told its part by CI_SHARD_INDEX and CI_SHARD_TOTAL` : `SHARDS${itemGap.GAP}one run`)
+  lines.push(`RUNS IN${itemGap.GAP}${runtime}`)
+  lines.push(`LIMIT${itemGap.GAP}${minutes(profile.limits.maxSeconds)} a run`)
   if (profile.sources.size > 0) {
-    lines.push("READ FROM \u{b7} " + [...profile.sources.keys()].join(", "))
+    lines.push(`READ FROM${itemGap.GAP}` + [...profile.sources.keys()].join(", "))
   }
   for (const note of profile.unknown) {
-    lines.push("NOTE \u{b7} " + note)
+    lines.push(`NOTE${itemGap.GAP}` + note)
   }
   return lines
 }
@@ -243,7 +243,7 @@ function liveQuestion(ask: llmHost.LlmHostAsk, plan: llmHost.LlmHostQuestion, li
 }
 
 function yes(ask: llmHost.LlmHostAsk, said: string, label: string): bool uses files, shell, clock, screen {
-  return ask({ step: "cloud-yes", title: "Your yes", found: said, willRun: "", rows: [{ value: "yes", label }, { value: "no", label: "No \u{b7} change nothing" }] }) == "yes"
+  return ask({ step: "cloud-yes", title: "Your yes", found: said, willRun: "", rows: [{ value: "yes", label }, { value: "no", label: `No${itemGap.GAP}change nothing` }] }) == "yes"
 }
 
 function typed(ask: llmHost.LlmHostAsk, step: string, title: string, found: string, initial: string): string | null uses files, shell, clock, screen {
@@ -253,20 +253,20 @@ function typed(ask: llmHost.LlmHostAsk, step: string, title: string, found: stri
 function told(args: string[], given: cloudVerb.CloudOptions): string uses files, shell, network, clock, random, secrets, screen {
   let said: string[] = []
   cloudVerb.cloudCommand(args, { ...given, print: (text: string) => { said.push(text) } })
-  return said.join(" \u{b7} ")
+  return said.join(itemGap.GAP)
 }
 
 function changeMode(ask: llmHost.LlmHostAsk): string uses files, shell, network, clock, random, secrets, screen {
   const mode = cloudVerb.userMode()
   const next = ask({ step: "cloud-mode", title: "Cloud runner mode", found: "Whether mercury cloud may start work on another machine. Only your user settings hold it.", willRun: "", initial: mode, rows: [
-    { value: "off", label: "off \u{b7} nothing new starts \u{b7} a runner already started goes on" },
-    { value: "ask", label: "ask \u{b7} a start needs your yes: a row you choose here, or y at your terminal" },
-    { value: "auto", label: "auto \u{b7} any start goes unasked, one the model requests included" }
+    { value: "off", label: `off${itemGap.GAP}nothing new starts${itemGap.GAP}a runner already started goes on` },
+    { value: "ask", label: `ask${itemGap.GAP}a start needs your yes: a row you choose here, or y at your terminal` },
+    { value: "auto", label: `auto${itemGap.GAP}any start goes unasked, one the model requests included` }
   ] })
   if (next == null || next == "" || next == mode) {
     return ""
   }
-  const label = next == "auto" ? "Yes \u{b7} start without asking" : "Yes \u{b7} turn them on"
+  const label = next == "auto" ? `Yes${itemGap.GAP}start without asking` : `Yes${itemGap.GAP}turn them on`
   const said = told(["mode", next], { ...cloudVerb.options(), confirm: (question: string) => yes(ask, question, label) })
   return said == next ? `Cloud runners: ${next}` : said
 }
@@ -275,7 +275,7 @@ function turnedOn(ask: llmHost.LlmHostAsk): bool uses files, shell, network, clo
   if (cloudVerb.userMode() != "off") {
     return true
   }
-  told(["mode", "ask"], { ...cloudVerb.options(), confirm: (question: string) => yes(ask, question, "Yes \u{b7} turn them on") })
+  told(["mode", "ask"], { ...cloudVerb.options(), confirm: (question: string) => yes(ask, question, `Yes${itemGap.GAP}turn them on`) })
   return cloudVerb.userMode() != "off"
 }
 
@@ -329,8 +329,8 @@ function addBox(ask: llmHost.LlmHostAsk): string uses files, shell, clock, rando
   if (saved != null) {
     parts.push(firstContact.hostKeySavedWords(saved))
   }
-  parts.push(`box:${found.box.name} is saved \u{b7} ${hostBoxes.boxTargetSummary(found.box)} \u{b7} /llmhost lists it under MY COMPUTERS too`)
-  return parts.join(" \u{b7} ")
+  parts.push(`box:${found.box.name} is saved${itemGap.GAP}${hostBoxes.boxTargetSummary(found.box)}${itemGap.GAP}/llmhost lists it under MY COMPUTERS too`)
+  return parts.join(itemGap.GAP)
 }
 
 let bounds: Map<int, bool> = new Map()
@@ -391,28 +391,28 @@ function readyWithin(machine: Machine, maxSeconds: int, bound: int): Ready uses 
     if (firstKey != null) {
       parts.push(firstContact.hostKeySavedWords(firstKey))
     }
-    parts.push(`${machine.target} answers \u{b7} it is Linux and has what a runner needs`)
-    return { ok: true, words: parts.join(" \u{b7} ") }
+    parts.push(`${machine.target} answers${itemGap.GAP}it is Linux and has what a runner needs`)
+    return { ok: true, words: parts.join(itemGap.GAP) }
   }
   if (machine.target == "modal") {
     const checked = vendorKeys.checkVendorKey("modal", hostVendors.vendorKey("modal") ?? "")
     const refusal = checked.refusal
-    return refusal != null ? { ok: false, words: refusal + " \u{b7} replace the token under MODAL" } : { ok: true, words: "Modal accepted the token \u{b7} nothing is rented until a run starts" }
+    return refusal != null ? { ok: false, words: refusal + `${itemGap.GAP}replace the token under MODAL` } : { ok: true, words: `Modal accepted the token${itemGap.GAP}nothing is rented until a run starts` }
   }
   const askId = machine.vast?.askId
   const prepared = rental.prepareVastRental(grant.vastOffer(maxSeconds, askId, null), stopped) catch (e) {
     return { ok: false, words: e.kind == "ComputeStopped" ? `${machine.target} did not answer in 45 s` : e.message }
   }
-  return { ok: true, hourly: prepared.offer.dphTotal, networkFree: prepared.facts.inetUpCostPerGb == 0.0 && prepared.facts.inetDownCostPerGb == 0.0, words: `Vast.ai accepted the key \u{b7} ${askId == null ? "the machine Mercury picks" : "offer " + askId} is ${money(prepared.offer.dphTotal)}/hr with its disk now \u{b7} nothing is rented until a run starts` }
+  return { ok: true, hourly: prepared.offer.dphTotal, networkFree: prepared.facts.inetUpCostPerGb == 0.0 && prepared.facts.inetDownCostPerGb == 0.0, words: `Vast.ai accepted the key${itemGap.GAP}${askId == null ? "the machine Mercury picks" : "offer " + askId} is ${money(prepared.offer.dphTotal)}/hr with its disk now${itemGap.GAP}nothing is rented until a run starts` }
 }
 
 function askNetworkLimit(ask: llmHost.LlmHostAsk, failed: string): string uses files, shell, clock, screen {
   const bound = usd(typed(ask, "cloud-network-limit", "Network charge limit, in USD", "Mercury checks Vast.ai\u{2019}s per-instance network charges every 15 s and destroys the machine at this limit (or after 5 min unable to read them).", `${vastNetworkWatch.VAST_DEFAULT_MAX_NETWORK_USD}`) ?? "")
   if (bound == null) {
-    return `Give a positive dollar amount for the network charge limit \u{b7} ${failed}`
+    return `Give a positive dollar amount for the network charge limit${itemGap.GAP}${failed}`
   }
   if (bound > 10000.0) {
-    return `Give a network charge limit up to $10,000 \u{b7} ${failed}`
+    return `Give a network charge limit up to $10,000${itemGap.GAP}${failed}`
   }
   return `${bound}`
 }
@@ -421,10 +421,10 @@ function chooseMachine(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initi
   while (true) {
     let rows: llmHost.LlmHostRow[] = []
     for (const box of linuxBoxes()) {
-      rows.push({ value: "box:" + box.name, label: `box:${box.name} \u{b7} ${hostBoxes.boxTargetSummary(box)} \u{b7} yours already \u{b7} rents nothing` })
+      rows.push({ value: "box:" + box.name, label: `box:${box.name}${itemGap.GAP}${hostBoxes.boxTargetSummary(box)}${itemGap.GAP}yours already${itemGap.GAP}rents nothing` })
     }
-    rows.push({ value: "modal", label: "Modal \u{b7} rents a sandbox, 2 cores and 4 GiB \u{b7} Modal stops it at your cap" + (hostVendors.vendorKey("modal") != null ? "" : " \u{b7} attach a token \u{2192}") })
-    rows.push({ value: "vast", label: "Vast.ai \u{b7} rents a machine at a price you bound \u{b7} Mercury destroys it when the run ends" + (hostVendors.vendorKey("vast") != null ? "" : " \u{b7} attach a key \u{2192}") })
+    rows.push({ value: "modal", label: `Modal${itemGap.GAP}rents a sandbox, 2 cores and 4 GiB${itemGap.GAP}Modal stops it at your cap` + (hostVendors.vendorKey("modal") != null ? "" : `${itemGap.GAP}attach a token \u{2192}`) })
+    rows.push({ value: "vast", label: `Vast.ai${itemGap.GAP}rents a machine at a price you bound${itemGap.GAP}Mercury destroys it when the run ends` + (hostVendors.vendorKey("vast") != null ? "" : `${itemGap.GAP}attach a key \u{2192}`) })
     rows.push({ value: "add-box", label: "Add a computer over SSH \u{2192}" })
     const choice = ask({ step: "cloud-machine", title: "Which machine?", found: "A computer of yours rents nothing. Modal and Vast.ai rent one for the run and end it.", willRun: "", initial, rows })
     if (choice == null || choice == "") {
@@ -476,7 +476,7 @@ function startCard(repo: string, args: string[]): string[] uses files, shell, ne
       card.push(each)
     }
   } })
-  return card.length > 0 ? card : ["", lines.join(" \u{b7} ")]
+  return card.length > 0 ? card : ["", lines.join(itemGap.GAP)]
 }
 
 function startCi(args: string[], io: grant.CiIo): int uses files, shell, network, clock, random, secrets, screen {
@@ -492,10 +492,10 @@ function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session:
   const held = grant.ciBudgetsOf(session).map(budget => ciBudget.vendorOf(budget))
   let rows: llmHost.LlmHostRow[] = []
   if (!held.includes("vast")) {
-    rows.push({ value: "vast", label: "Vast.ai \u{b7} rent machines" + (hostVendors.vendorKey("vast") != null ? "" : " \u{b7} attach a key \u{2192}") })
+    rows.push({ value: "vast", label: `Vast.ai${itemGap.GAP}rent machines` + (hostVendors.vendorKey("vast") != null ? "" : `${itemGap.GAP}attach a key \u{2192}`) })
   }
   if (!held.includes("modal")) {
-    rows.push({ value: "modal", label: "Modal \u{b7} rent sandboxes" + (hostVendors.vendorKey("modal") != null ? "" : " \u{b7} attach a token \u{2192}") })
+    rows.push({ value: "modal", label: `Modal${itemGap.GAP}rent sandboxes` + (hostVendors.vendorKey("modal") != null ? "" : `${itemGap.GAP}attach a token \u{2192}`) })
   }
   const picked: string | null = current != null ? ciBudget.vendorOf(current) : ask({ step: "ci-provider", title: cloudWords.CI_PROVIDER, found: "", willRun: "", rows })
   if (picked != "vast" && picked != "modal") {
@@ -506,7 +506,7 @@ function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session:
     return { result: null, note: "" }
   }
   const name = ciBudget.ciProviderName(provider)
-  const amount = typed(ask, "ci-total", cloudWords.ciAmount(name), current != null ? `${ciBudget.status(current)} \u{b7} Changing the total keeps what was spent and reserved.` : cloudWords.ciScope(name), current != null ? `${ciBudget.amount(current)}` : "")
+  const amount = typed(ask, "ci-total", cloudWords.ciAmount(name), current != null ? `${ciBudget.status(current)}${itemGap.GAP}Changing the total keeps what was spent and reserved.` : cloudWords.ciScope(name), current != null ? `${ciBudget.amount(current)}` : "")
   if (amount == null || amount.trim() == "") {
     return { result: null, note: "" }
   }
@@ -534,10 +534,10 @@ function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session:
   const pinned = grant.grantHost(session)
   const host = pinned.host
   if (host == null) {
-    return { result: null, note: `${pinned.refused} \u{b7} nothing was granted` }
+    return { result: null, note: `${pinned.refused}${itemGap.GAP}nothing was granted` }
   }
   if (focusedConnector.focusedSessionId() != session) {
-    return { result: null, note: "The chat changed \u{b7} nothing was granted" }
+    return { result: null, note: `The chat changed${itemGap.GAP}nothing was granted` }
   }
   if (mode == "off" && cloudVerb.userMode() == "off") {
     const turned = told(["mode", "ask"], { ...cloudVerb.options(), confirm: (_question: string) => true })
@@ -550,7 +550,7 @@ function giveBudget(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, session:
   }
   const receipt = focusedConnector.sendNotice(systemNotice.reminder(cloudWords.budgetNote(name, ciBudget.left(budget), provider)), clock.now())
   const refusedDetail = receipt.state == "refused" ? receipt.detail : null
-  return { result: { ok: true, words: `Gave this chat ${ciBudget.amountText(budget)} for CI on ${name} \u{b7} ${refusedDetail != null ? "the chat did not take the note (" + refusedDetail + "): tell it to run mercury cloud ci status" : "see spending or take it back under CI"}` }, note: "" }
+  return { result: { ok: true, words: `Gave this chat ${ciBudget.amountText(budget)} for CI on ${name}${itemGap.GAP}${refusedDetail != null ? "the chat did not take the note (" + refusedDetail + "): tell it to run mercury cloud ci status" : "see spending or take it back under CI"}` }, note: "" }
 }
 
 function chooseCi(ask: llmHost.LlmHostAsk, session: string, standing: grant.CiGrant | null): string | null uses files, shell, network, clock, random, screen, secrets {
@@ -563,13 +563,13 @@ function chooseCi(ask: llmHost.LlmHostAsk, session: string, standing: grant.CiGr
     let rows: llmHost.LlmHostRow[] = []
     for (const budget of budgets) {
       const vendor = ciBudget.vendorOf(budget)
-      rows.push({ value: "take:" + vendor, label: "Take it back \u{b7} " + ciBudget.nameOf(budget) })
-      rows.push({ value: "change:" + vendor, label: "Change budget \u{b7} " + ciBudget.nameOf(budget) })
+      rows.push({ value: "take:" + vendor, label: `Take it back${itemGap.GAP}` + ciBudget.nameOf(budget) })
+      rows.push({ value: "change:" + vendor, label: `Change budget${itemGap.GAP}` + ciBudget.nameOf(budget) })
     }
     if (budgets.length < 2) {
       rows.push({ value: "agent", label: active ? "Add a provider" : cloudWords.CI_CHOICE })
     }
-    rows.push({ value: "manual", label: cloudWords.CI_MANUAL + (standing != null ? " \u{b7} " + standing.target : "") })
+    rows.push({ value: "manual", label: cloudWords.CI_MANUAL + (standing != null ? itemGap.GAP + standing.target : "") })
     const plan: llmHost.LlmHostQuestion = active ? { step: "rent-confirm", title: "CI for this chat", found: budgets.map(budget => ciBudget.status(budget)).join("\n"), lines: [cloudWords.CI_RESERVE], willRun: cloudWords.CI_WITHDRAW, rows } : { step: "rent-confirm", title: "CI for this chat", found: "Give this chat a total dollar budget for CI, or choose the command and machine yourself.", initial: "agent", willRun: "", rows }
     const choice = liveQuestion(ask, plan, active)
     if (choice != llmHost.WOKEN) {
@@ -600,23 +600,23 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   }
   if (selected != null && choice != null && choice.startsWith("take:")) {
     grant.withdrawCiBudget(session, selected)
-    return { result: null, note: `${ciBudget.nameOf(selected)} budget taken back \u{b7} ${ciBudget.status(selected)}` }
+    return { result: null, note: `${ciBudget.nameOf(selected)} budget taken back${itemGap.GAP}${ciBudget.status(selected)}` }
   }
   if (choice != "manual") {
     return { result: null, note: "" }
   }
   if (standing != null) {
-    const next = ask({ step: "rent-confirm", title: "CI for this session", found: `${standing.target} \u{b7} ${standing.runsLeft} of ${plural(standing.runs, "run")} left`, lines: [`EACH START \u{b7} ${startBounds(standing)}`, cloudWords.GRANT_USE, cloudWords.GRANT_ELSEWHERE, cloudWords.GRANT_KEYS, cloudWords.GRANT_DOLLARS], willRun: "Taking it back stops new runs. A run already started goes on; stop it under RUNNERS.", rows: [{ value: "again", label: "Set it up again" }, { value: "withdraw", label: "Take the grant back" }, { value: "back", label: "Back" }] })
+    const next = ask({ step: "rent-confirm", title: "CI for this session", found: `${standing.target}${itemGap.GAP}${standing.runsLeft} of ${plural(standing.runs, "run")} left`, lines: [`EACH START${itemGap.GAP}${startBounds(standing)}`, cloudWords.GRANT_USE, cloudWords.GRANT_ELSEWHERE, cloudWords.GRANT_KEYS, cloudWords.GRANT_DOLLARS], willRun: "Taking it back stops new runs. A run already started goes on; stop it under RUNNERS.", rows: [{ value: "again", label: "Set it up again" }, { value: "withdraw", label: "Take the grant back" }, { value: "back", label: "Back" }] })
     if (next == "withdraw") {
       grant.withdrawCiGrant(session)
-      return { result: null, note: "The grant is taken back \u{b7} this session starts no more runs" }
+      return { result: null, note: `The grant is taken back${itemGap.GAP}this session starts no more runs` }
     }
     if (next != "again") {
       return { result: null, note: "" }
     }
   }
   if (!turnedOn(ask)) {
-    return { result: null, note: "Cloud runners stay off \u{b7} nothing was set up" }
+    return { result: null, note: `Cloud runners stay off${itemGap.GAP}nothing was set up` }
   }
   const workspace = focusedConnector.workspace()
   const repo = repoOf(workspace.cwd)
@@ -654,7 +654,7 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   emit({ title: "CI", words: `Checking ${chosen.target}\u{2026}` })
   const check = ready(chosen, saved.profile.limits.maxSeconds)
   if (!check.ok) {
-    return { result: null, note: `${check.words} \u{b7} nothing was granted \u{b7} fix it and choose CI again` }
+    return { result: null, note: `${check.words}${itemGap.GAP}nothing was granted${itemGap.GAP}fix it and choose CI again` }
   }
   emit({ title: chosen.target, words: check.words })
   let machine = chosen
@@ -678,21 +678,21 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   const runsText = (typed(ask, "cloud-runs", "How many runs may this session start?", cloudWords.runsAsked(machine.target), "5") ?? "").trim()
   const runs = parseInt(runsText)
   if (runs == null || runs < 1 || runs > 100) {
-    return { result: null, note: "Give a whole number of runs from 1 to 100 \u{b7} nothing was granted" }
+    return { result: null, note: `Give a whole number of runs from 1 to 100${itemGap.GAP}nothing was granted` }
   }
   const composed = cloudCiSkill.composeCloudCiArgs(saved.profile, { target: machine.target, capUsd: machine.capUsd, maxNetworkUsd: machine.vast?.maxNetworkUsd, maxSeconds: saved.profile.limits.maxSeconds, maxShards: saved.profile.shards?.total ?? 1 }) catch (e) {
-    return { result: null, note: `${e.message} \u{b7} nothing was granted` }
+    return { result: null, note: `${e.message}${itemGap.GAP}nothing was granted` }
   }
   const card = startCard(repo, composed.args)
   if (card[0] == "") {
-    return { result: null, note: `${card[1]} \u{b7} nothing was granted` }
+    return { result: null, note: `${card[1]}${itemGap.GAP}nothing was granted` }
   }
   const ceiling = machine.vast?.maxHourlyUsd
   let lines = card.slice(1)
   if (ceiling != null) {
-    lines.push(`CEILING \u{b7} a run rents only when the machine is ${money(ceiling)}/hr or less then${hourly != null && hourly > ceiling ? ` \u{b7} it is ${money(hourly)}/hr now, so a run asked for now is refused` : ""}`)
+    lines.push(`CEILING${itemGap.GAP}a run rents only when the machine is ${money(ceiling)}/hr or less then${hourly != null && hourly > ceiling ? `${itemGap.GAP}it is ${money(hourly)}/hr now, so a run asked for now is refused` : ""}`)
   }
-  lines.push(cloudWords.grants(runs), cloudWords.GRANT_KEYS, cloudWords.GRANT_DOLLARS, "STOP \u{b7} a run under RUNNERS here, or with mercury cloud down <runner> \u{b7} the grant ends with this session, or when you take it back here")
+  lines.push(cloudWords.grants(runs), cloudWords.GRANT_KEYS, cloudWords.GRANT_DOLLARS, `STOP${itemGap.GAP}a run under RUNNERS here, or with mercury cloud down <runner>${itemGap.GAP}the grant ends with this session, or when you take it back here`)
   const granted = ask({ step: "rent-confirm", title: "Grant this session CI runs", found: card[0], lines, willRun: "Nothing is rented now. A run starts when you ask for one in the chat.", rows: [{ value: "grant", label: `Grant ${plural(runs, "run")} on ${machine.target}` }, { value: "cancel", label: "Cancel" }] })
   if (granted != "grant") {
     return { result: null, note: "" }
@@ -700,7 +700,7 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   const pinned = grant.grantHost(session)
   const host = pinned.host
   if (host == null) {
-    return { result: null, note: `${pinned.refused} \u{b7} nothing was granted` }
+    return { result: null, note: `${pinned.refused}${itemGap.GAP}nothing was granted` }
   }
   const vast = machine.vast
   const maxHourlyUsd = vast?.maxHourlyUsd
@@ -713,7 +713,7 @@ function setUpCi(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next uses 
   }
   const receipt = focusedConnector.sendNotice(systemNotice.reminder(`${skill}\n${cloudWords.ready(machine.target, runs)}`), clock.now())
   const refusedDetail = receipt.state == "refused" ? receipt.detail : null
-  return { result: { ok: true, words: `CI is set up for this session on ${machine.target} \u{b7} ${plural(runs, "run")} \u{b7} ${refusedDetail != null ? "the session did not take the note (" + refusedDetail + "): tell it to run mercury cloud ci" : "ask for a run in the chat"}` }, note: "" }
+  return { result: { ok: true, words: `CI is set up for this session on ${machine.target}${itemGap.GAP}${plural(runs, "run")}${itemGap.GAP}${refusedDetail != null ? "the session did not take the note (" + refusedDetail + "): tell it to run mercury cloud ci" : "ask for a run in the chat"}` }, note: "" }
 }
 
 door function agentStarted(args: string[], repo: string, ask: llmHost.LlmHostAsk): int uses files, shell, network, clock, random, secrets, screen {
@@ -769,7 +769,7 @@ function agentRun(run: int, args: string[], repo: string, ask: llmHost.LlmHostAs
       agentLeased(run, runner)
     }
   } })
-  const runner = agentFinished(run, lines.slice(-3).join(" \u{b7} "))
+  const runner = agentFinished(run, lines.slice(-3).join(itemGap.GAP))
   if (runner != "") {
     focusedConnector.sendNotice(systemNotice.reminder(cloudWords.agentEnded(runner, lines.at(-1) ?? "no closing line")), clock.now())
   }
@@ -781,7 +781,7 @@ function startAgent(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next us
     return { result: null, note: cloudWords.inside(inside) }
   }
   if (!turnedOn(ask)) {
-    return { result: null, note: "Cloud runners stay off \u{b7} nothing was started" }
+    return { result: null, note: `Cloud runners stay off${itemGap.GAP}nothing was started` }
   }
   const repo = repoOf(focusedConnector.workspace().cwd)
   if (repo == null) {
@@ -813,14 +813,14 @@ function startAgent(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): Next us
   const effectiveModel = chosenModel != "" ? engineModel.parseUserSpecifiedModel(chosenModel) : effective
   const budget = usd(typed(ask, "cloud-budget", "Model budget, in USD", "No new call once the agent\u{2019}s model calls have cost this. Up to 4 calls already running can pass it.", "5") ?? "")
   if (budget == null) {
-    return { result: null, note: "Give a budget above zero \u{b7} nothing was started" }
+    return { result: null, note: `Give a budget above zero${itemGap.GAP}nothing was started` }
   }
   let maxCalls: int | null = null
   const basis = modelCost.modelPricingBasis(effectiveModel) catch { "unpriced" }
   if (basis == "unpriced") {
     const count = parseInt((typed(ask, "cloud-max-calls", "Model call limit", `Mercury has no price for ${effectiveModel}, so a dollar budget cannot limit it. No new call after this many.`, "60") ?? "").trim())
     if (count == null || count < 1) {
-      return { result: null, note: "Give a whole number of model calls, one or more \u{b7} nothing was started" }
+      return { result: null, note: `Give a whole number of model calls, one or more${itemGap.GAP}nothing was started` }
     }
     maxCalls = count
   }
@@ -864,23 +864,23 @@ function openRunner(ask: llmHost.LlmHostAsk, id: string): string uses files, she
     const ending = record.vendor == "modal" ? "the sandbox is ended" : record.vendor == "vast" ? "the machine is destroyed" : "Mercury removes its folder and the machine stays on"
     let rows: llmHost.LlmHostRow[] = [{ value: "log", label: live ? "Follow it" : "Read its log" }]
     if (standing != "ended") {
-      rows.push({ value: "stop", label: `Stop it now \u{b7} ${ending}` })
+      rows.push({ value: "stop", label: `Stop it now${itemGap.GAP}${ending}` })
     }
     rows.push({ value: "back", label: "Back" })
-    const picked = ask({ step: "cloud-runner", title: `${target} \u{b7} ${id.slice(0, 12)}`, found: [standing == "ended" ? endedWords(record.reason) : live ? "running \u{b7} ends by " + clockAt(record.expiresAt) : "needs clearing", id].join(" \u{b7} "), willRun: "", rows })
+    const picked = ask({ step: "cloud-runner", title: `${target}${itemGap.GAP}${id.slice(0, 12)}`, found: [standing == "ended" ? endedWords(record.reason) : live ? `running${itemGap.GAP}ends by ` + clockAt(record.expiresAt) : "needs clearing", id].join(itemGap.GAP), willRun: "", rows })
     if (picked == null || picked == "" || picked == "back") {
       return ""
     }
     if (picked == "stop") {
       let lines: string[] = []
       cloudVerb.cloudCommand(["down", id], { ...cloudVerb.options(), out: lineSink(lines), tell: (_words: string) => {} })
-      return lines.join(" \u{b7} ")
+      return lines.join(itemGap.GAP)
     }
     while (true) {
       const lines = presentation.cloudLogLines(id, 160) catch { [] }
       const now: runnerLease.RunnerRecord | null = runnerLease.readRunnerRecord(id) catch { null }
       const following = now != null && standingOf(now, clock.now()) == "running"
-      const left = liveQuestion(ask, { step: "pod-logs", tail: true, title: `${target} \u{b7} ${id.slice(0, 12)} \u{b7} log`, found: lines.length > 0 ? lines.join("\n") : "No lines yet.", willRun: "", rows: [] }, following)
+      const left = liveQuestion(ask, { step: "pod-logs", tail: true, title: `${target}${itemGap.GAP}${id.slice(0, 12)}${itemGap.GAP}log`, found: lines.length > 0 ? lines.join("\n") : "No lines yet.", willRun: "", rows: [] }, following)
       if (left != llmHost.WOKEN) {
         break
       }
@@ -894,12 +894,12 @@ function openBox(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, name: strin
   if (box == null) {
     return `box:${name} is no longer saved.`
   }
-  const picked = ask({ step: "cloud-box", title: "box:" + name, found: `${hostBoxes.boxTargetSummary(box)} \u{b7} a machine you already run`, willRun: "Mercury rents nothing there and never powers it off.", rows: [{ value: "check", label: "Check it answers and has what a runner needs" }, { value: "forget", label: "Forget this computer" }, { value: "back", label: "Back" }] })
+  const picked = ask({ step: "cloud-box", title: "box:" + name, found: `${hostBoxes.boxTargetSummary(box)}${itemGap.GAP}a machine you already run`, willRun: "Mercury rents nothing there and never powers it off.", rows: [{ value: "check", label: "Check it answers and has what a runner needs" }, { value: "forget", label: "Forget this computer" }, { value: "back", label: "Back" }] })
   if (picked == "check") {
     emit({ title: "box:" + name, words: "Checking\u{2026}" })
     return ready({ target: "box:" + name }, 3600).words
   }
-  if (picked != "forget" || !yes(ask, `Forget box:${name}? Only its saved address is removed, here and in /llmhost. The machine is untouched.`, "Yes \u{b7} forget it")) {
+  if (picked != "forget" || !yes(ask, `Forget box:${name}? Only its saved address is removed, here and in /llmhost. The machine is untouched.`, `Yes${itemGap.GAP}forget it`)) {
     return ""
   }
   hostBoxes.removeBox(name) catch (e) {

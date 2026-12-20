@@ -11,9 +11,6 @@ door function keepRows(next: Cached) {
 }
 
 function sampleRowsOf(sessionId: string): connectorTypes.SampleRowV1[] uses files, shell, network, clock, random, screen {
-  if (!sampleContracts.samplesEnabled()) {
-    return []
-  }
   const revision = sampleStore.sampleChangeRevision()
   const held = heldRows()
   if (held != null && held.sessionId == sessionId && held.revision == revision) {

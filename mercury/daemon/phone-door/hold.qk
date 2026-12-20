@@ -1,6 +1,8 @@
 const RESTS_AFTER_LOOKS = 3
 
-type Hold = { rested: int, provisional: bool }
+type Sibling = { id: string, releases: int }
+
+type Hold = { rested: int, provisional: bool, sibling: Sibling | null }
 
 type Token = { session: string, mine: int, home: int, open: bool }
 
@@ -40,7 +42,19 @@ door function provisional(session: string): bool {
 }
 
 door function keepHold(session: string, provisional: bool) {
-  held.set(session, { rested: 0, provisional })
+  held.set(session, { rested: 0, provisional, sibling: null })
+}
+
+door function keepSibling(session: string, sibling: Sibling) {
+  held.set(session, { rested: 0, provisional: false, sibling })
+}
+
+door function siblingOf(session: string): Sibling | null {
+  return held.get(session)?.sibling ?? null
+}
+
+door function anySibling(): bool {
+  return !ended && held.values().some(hold => hold.sibling != null)
 }
 
 door function forgetHold(session: string) {
@@ -90,7 +104,7 @@ door function anyHeld(): bool {
 
 function releasesOfTheHome(): int | null uses files, shell, screen, clock {
   try {
-    return record.readDoorRecord(door.folderOf())?.releases ?? 0
+    return record.readDoorRecord(record.familyDoorFolder())?.releases ?? 0
   } catch (e: record.Unreadable) {
     daemonLogStamp.say(`[daemon] a line said on a phone is not held, because the door\u{2019}s record could not be read: ${e.words}`)
     return null
@@ -198,6 +212,33 @@ function taken(t: Token) uses files, shell, clock, screen {
   closeLine(t, true)
 }
 
+function noLine(session: string): Token {
+  return { session, mine: -1, home: -1, open: false }
+}
+
+function siblingTaken(session: string, sibling: Sibling) uses files, shell, clock, screen {
+  if (live(releasesNow()) && markAsOurs(session, false, sibling.releases)) {
+    keepSibling(session, sibling)
+  }
+}
+
+function familyRecord(): record.DoorRecord | null uses files, shell {
+  return record.readDoorRecord(record.familyDoorFolder()) catch {
+    return null
+  }
+}
+
+function siblingEnds(session: string, rec: record.DoorRecord | null): string | null {
+  const sibling = siblingOf(session)
+  if (sibling == null) {
+    return null
+  }
+  if (rec == null || !rec.on || rec.id != sibling.id) {
+    return "door-closed"
+  }
+  return rec.releases == sibling.releases ? null : "unpaired"
+}
+
 function dropped(t: Token) uses files, shell, clock, screen {
   closeLine(t, false)
 }
@@ -222,7 +263,13 @@ function letGo(why: string, sessions: string[]): Settled uses files, shell, scre
 
 function look() uses files, shell, screen, network, clock, random, secrets {
   let ends: Map<string, string[]> = new Map()
+  const kept = familyRecord()
   for (const session of heldSessions()) {
+    const epoch = siblingEnds(session, kept)
+    if (epoch != null) {
+      ends.set(epoch, (ends.get(epoch) ?? []).concat([session]))
+      continue
+    }
     if (flying(session)) {
       rested(session, false)
       continue

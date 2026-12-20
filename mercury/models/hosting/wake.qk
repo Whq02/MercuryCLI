@@ -70,8 +70,8 @@ function hostWaking(endpoint: compatEndpoints.CompatEndpoint, key: string | null
   const size = recipe.weightsGb > 0.0 ? ` (${Math.round(recipe.weightsGb)} GB)` : ""
   const minutes: float = budgetMs
   return {
-    wait: { kind: "first-byte", cold: false, promptTokens: 0, model: `${recipe.model}${size} \u{b7} waking on ${rental.label} \u{b7} billed from now`, budgetMs, sinceMs: clock.now(), attempt: 1, phase: "loading" },
-    lateWords: `${recipe.model} on ${rental.label} did not answer within ${Math.round(minutes / 60000.0)} min of waking, so the turn was not sent. It may still be starting, and it bills while it does \u{b7} /llmhost shows its state and Logs, and Terminate ends it.`
+    wait: { kind: "first-byte", cold: false, promptTokens: 0, model: `${recipe.model}${size}${itemGap.GAP}waking on ${rental.label}${itemGap.GAP}billed from now`, budgetMs, sinceMs: clock.now(), attempt: 1, phase: "loading" },
+    lateWords: `${recipe.model} on ${rental.label} did not answer within ${Math.round(minutes / 60000.0)} min of waking, so the turn was not sent. It may still be starting, and it bills while it does${itemGap.GAP}/llmhost shows its state and Logs, and Terminate ends it.`
   }
 }
 

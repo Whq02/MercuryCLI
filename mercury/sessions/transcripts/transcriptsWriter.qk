@@ -138,7 +138,7 @@ function landed(record: string, rows: string[]): bool uses files, clock {
 }
 
 function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
-  if (processState.isSessionPersistenceDisabled()) return heldNotes(record, line, fold)
+  if (processState.isSessionPersistenceDisabled() || retentionSweep.transcriptWritingOff()) return heldNotes(record, line, fold)
   let ticket = claimWriter(record)
   while (ticket != 0) {
     clock.wait(ticket, clock.NO_DEADLINE)
@@ -522,6 +522,10 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
       if (content != null) {
         fields.set("content", content)
       }
+      const blocks = note.blocks
+      if (blocks != null) {
+        fields.set("blocks", json.parse(json.stringify(blocks)))
+      }
       const commandUuid = note.commandUuid
       if (commandUuid != null) {
         fields.set("commandUuid", commandUuid)
@@ -873,6 +877,10 @@ function queueNote(queueOp: messageQueueTypes.QueueOperationMessage): string {
   const content = queueOp.content
   if (content != null) {
     text("content", content, out)
+  }
+  const blocks = queueOp.blocks
+  if (blocks != null) {
+    out.push(`,"blocks":${json.stringify(blocks)}`)
   }
   const commandUuid = queueOp.commandUuid
   if (commandUuid != null) {

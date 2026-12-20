@@ -17,10 +17,42 @@ failure ModelFault { reason: string }
 type Tensor = { data: int, rows: int, cols: int, raw: int, kind: int }
 type Model = { file: int, size: int, tensors: Map<string, Tensor>, vocabulary: string[], filters: int, dim: int, heads: int, layers: int, frames: int, text: int, classes: int, eot: int, sot: int, firstTime: int }
 
-door function free(tensors: Map<string, Tensor>) uses shell {
-  for (const row of tensors.values()) {
-    if (row.kind != 0) { system.release(row.data) }
-  }
+let expanded: Map<int, int> = new Map()
+
+door function data(row: Tensor): int uses shell {
+  if (row.kind == 0) { return row.data }
+  const kept = expanded.get(row.raw)
+  if (kept != null) { return kept }
+  const out = expand(row)
+  expanded.set(row.raw, out)
+  return out
+}
+
+door function expand(row: Tensor): int uses shell {
+  const count = row.rows * row.cols
+  const out = system.memory(4 * count)
+  if (row.kind == 7) { system.expandQ5(row.raw, out, count) } else { system.expandHalf(row.raw, out, count) }
+  return out
+}
+
+door function shed() uses shell {
+  for (const address of expanded.values()) { system.release(address) }
+  expanded = new Map()
+}
+
+door function settle(model: Model, path: string) uses files, shell {
+  if (files.system() != "macos") { return }
+  const lib = system.open("/usr/lib/libSystem.B.dylib") catch (e: system.Missing) { return }
+  const opening = system.find(lib, "open") catch (e: system.Missing) { return }
+  const mapping = system.find(lib, "mmap") catch (e: system.Missing) { return }
+  const closing = system.find(lib, "close") catch (e: system.Missing) { return }
+  const name = system.memory(path.length + 1)
+  system.write(name, path + "\x00")
+  const fd = system.call(opening, "pp>p", [name, 0]) & 4294967295
+  system.release(name)
+  if (fd >= 2147483648) { return }
+  system.call(mapping, "pppppp>p", [model.file, model.size, 1, 18, fd, 0])
+  system.call(closing, "p>p", [fd])
 }
 
 door function read(ptr: int, size: int): Model uses shell fails ModelFault {
@@ -76,16 +108,11 @@ door function read(ptr: int, size: int): Model uses shell fails ModelFault {
       if (extent > size - at || tensors.has(key) || (kind == 7 && cols % 32 != 0)) {
         fail ModelFault { reason: `invalid tensor ${key}` }
       }
-      let data = ptr + at
-      if (kind != 0) {
-        data = system.memory(4 * count)
-        if (kind == 7) { system.expandQ5(ptr + at, data, count) } else { system.expandHalf(ptr + at, data, count) }
-      }
-      tensors.set(key, { data, rows, cols, raw: ptr + at, kind })
+      tensors.set(key, { data: kind == 0 ? ptr + at : 0, rows, cols, raw: ptr + at, kind })
       at += extent
     }
   } catch (e: ModelFault) {
-    free(tensors)
+    shed()
     fail e
   }
   const sot = classes == 51865 ? 50258 : 50257
@@ -104,14 +131,14 @@ door function load(path: string): Model uses files, shell fails ModelFault {
 }
 
 door function release(model: Model) uses shell {
-  free(model.tensors)
+  shed()
   system.unmap(model.file, model.size)
 }
 
-function weight(model: Model, key: string): int fails ModelFault {
+function weight(model: Model, key: string): int uses shell fails ModelFault {
   const row = model.tensors.get(key)
   if (row == null) { fail ModelFault { reason: `missing ${key}` } }
-  return row.data
+  return data(row)
 }
 
 function isMultilingual(m: Model): bool {

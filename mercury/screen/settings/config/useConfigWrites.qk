@@ -57,9 +57,6 @@ function effect(write: Write) uses files, shell, screen, memory, clock, random {
     profile.setSessionInstructionProfile(value != null && value.kind == "string" && value.string == "native" ? "native" : null)
     instructionFiles.clearInstructionFileCaches()
   }
-  if (path.length == 2 && path[0] == "shell" && path[1] == "engine") {
-    engineSession.resetShellEngineResolution()
-  }
   if (path.length == 2 && path[0] == "localModelWindows") {
     localWindow.readLocalWindowSettings()
     catalogueEpoch.bumpCatalogueEpoch()

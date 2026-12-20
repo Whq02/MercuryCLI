@@ -30,9 +30,6 @@ function lspWorkspaceSymbolFailed(query: string, message: string): ideResult.Not
   return ideResult.fill(ideLspWords.lspWorkspaceSymbolFailed, { query: query, message: message })
 }
 
-function lspBridgeDisabled(tool: string): ideResult.Note {
-  return ideResult.fill(ideLspWords.lspBridgeDisabled, { tool: tool })
-}
 
 function lspNoTypeDefinition(display: string, line: int, character: int): ideResult.Note {
   return ideResult.fill(ideLspWords.lspNoTypeDefinition, { display: display, line: `${line}`, character: `${character}` })

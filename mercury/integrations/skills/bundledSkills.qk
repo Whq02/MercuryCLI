@@ -20,7 +20,6 @@ function blank(name: string, description: string, modelDescription: string): loa
     userInvocable: true,
     hooks: null,
     context: "",
-    agent: null,
     effort: null,
     shell: null,
     source: "bundled",

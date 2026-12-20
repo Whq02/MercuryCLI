@@ -121,8 +121,8 @@ function lines(v: View, brief: bool): string[] {
 function legend(v: View, typed: int): string {
   const field = v.asking
   if (field != null && field.choices.length > 0) {
-    return "\u{2191}\u{2193} move \u{b7} \u{21b5} pick \u{b7} esc stop"
+    return `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc stop`
   }
-  const copy = (v.page?.waits ?? false) && typed == 0 ? "c copy url \u{b7} " : ""
-  return `${field != null ? "\u{21b5} next \u{b7} " : ""}${copy}esc stop`
+  const copy = (v.page?.waits ?? false) && typed == 0 ? `c copy url${itemGap.GAP}` : ""
+  return `${field != null ? `\u{21b5} next${itemGap.GAP}` : ""}${copy}esc stop`
 }

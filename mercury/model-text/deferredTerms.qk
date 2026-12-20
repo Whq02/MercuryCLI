@@ -1,6 +1,5 @@
 const TERMS = [
   "Backspace",
-  "Bing",
   "CMake",
   "Chrome-for-Testing",
   "Chromium",
@@ -85,8 +84,6 @@ const TERMS = [
   "noun:markdown",
   "noun:markup",
   "noun:media",
-  "noun:mercury-crew",
-  "noun:mercury-scout",
   "noun:mergebase",
   "noun:module",
   "noun:modules",

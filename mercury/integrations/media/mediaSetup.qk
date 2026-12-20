@@ -62,7 +62,7 @@ function mediaRuntimeRowWords(runtime: MediaRuntimeChoice | null, runtimeInstall
   if (location != null) {
     parts.push(location ?? "")
   }
-  return parts.filter(part => part != "").join(" \u{b7} ")
+  return parts.filter(part => part != "").join(itemGap.GAP)
 }
 
 function tenthsWords(bytes: int, unit: int, name: string): string {
@@ -167,7 +167,7 @@ function mediaRows(catalogue: mediaCatalogue.MediaCatalogue, root: string, machi
     words.push(`${localServerMemory.gibWords(model.peakBytes ?? fit.residentBytes)} memory`)
     words.push(secondsWords(model))
     words.push(!fit.diskFits ? "needs disk space" : fit.fits ? "fits" : "needs more memory")
-    rows.push({ model, installed: complete, bytes, pullBytes, fit, words: words.join(" \u{b7} ") })
+    rows.push({ model, installed: complete, bytes, pullBytes, fit, words: words.join(itemGap.GAP) })
   }
   return rows
 }
@@ -292,14 +292,14 @@ function progressOf(row: json.Value): MediaProgress {
 
 function mediaProgressWords(event: MediaProgress): string {
   if (event.event == "progress") {
-    return `${strings.stripTerminalControls(event.file ?? "Download")} \u{b7} ${mediaSizeWords(event.bytes ?? 0)} / ${mediaSizeWords(event.total ?? 0)}`
+    return `${strings.stripTerminalControls(event.file ?? "Download")}${itemGap.GAP}${mediaSizeWords(event.bytes ?? 0)} / ${mediaSizeWords(event.total ?? 0)}`
   }
   return event.event == "error" ? strings.stripTerminalControls(event.message ?? "Download failed.") : ""
 }
 
 function pausedWords(progress: MediaProgress): string {
   const bytes = progress.bytes
-  return `Download paused${bytes != null ? ` \u{b7} ${mediaSizeWords(bytes ?? 0)} kept` : ""} \u{b7} p resumes`
+  return `Download paused${bytes != null ? `${itemGap.GAP}${mediaSizeWords(bytes ?? 0)} kept` : ""}${itemGap.GAP}p resumes`
 }
 
 function drained(child: int, onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen): Drained uses files, shell, clock, random, screen {

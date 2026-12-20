@@ -425,15 +425,21 @@ function projectForFamily(history: dialog.Turn[]): dialog.Turn[] {
       out.push(turn)
       continue
     }
-    const kept = turn.parts.filter(part => !capsuleReceipt(part) && rowKind(part) != "attachment" && rowKind(part) != "rules")
-    if (kept.length > 0) {
-      out.push({ ...turn, parts: kept })
-    }
+    const answers = turn.parts.some(part => part.kind == "result")
+    let own: dialog.Part[] = []
+    let apart: dialog.Turn[] = []
     for (const part of turn.parts) {
-      if ((rowKind(part) == "attachment" || rowKind(part) == "rules") && !capsuleReceipt(part) && (part.kind != "text" || part.text != "")) {
-        out.push({ role: "user", parts: [part] })
+      if (capsuleReceipt(part)) {
+        continue
+      }
+      if (rowKind(part) != "attachment" && rowKind(part) != "rules") {
+        own.push(part)
+      } else if (part.kind != "text" || part.text != "") {
+        apart.push({ role: "user", parts: [part] })
       }
     }
+    const said: dialog.Turn[] = own.length > 0 ? [{ ...turn, parts: own }] : []
+    out.push(...(answers ? said.concat(apart) : apart.concat(said)))
   }
   return coalesceAdjacentUsers(resultPairing.pairSplitMessages(out))
 }

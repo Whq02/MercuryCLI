@@ -41,8 +41,8 @@ const AMBERC = 0xDBA13D
 const CRIMSONC = 0xE8556A
 const FAINT = 0x71807B
 const IVORY = 0xEDE8DD
-const DARK_GROUND = 0x0D181B
 const BLACK_GROUND = 0x000000
+const DARK_GROUND = 0x0D181B
 
 const T256_CREAM = 254
 const T256_FAINT = 244
@@ -518,7 +518,7 @@ function composeProjects(core: Core, projects: ProjectRow[], selIdx: int, w: int
   }
   lines.push(boxBot(core, inner, bc))
   lines.push("")
-  lines.push(dim + " \u{2191}\u{2193} pick \u{b7} \u{21b5} open there \u{b7} esc back" + R)
+  lines.push(dim + ` \u{2191}\u{2193} pick${itemGap.GAP}\u{21b5} open there${itemGap.GAP}esc back` + R)
   let out: string[] = []
   for (const line of lines) {
     out.push("  " + line)
@@ -669,7 +669,7 @@ function compactScrollWindow(n: int, sel: int, slots: int): Window {
 }
 
 function compactText(r: CardRow, withCtx: bool): string {
-  return r.label + (withCtx && r.ctx != "" ? " \u{b7} " + r.ctx : "")
+  return r.label + (withCtx && r.ctx != "" ? itemGap.GAP + r.ctx : "")
 }
 
 function compactWidest(rows: CardRow[], withCtx: bool): int {
@@ -687,7 +687,7 @@ function centre(line: string, width: int, cols: int): string {
 function compactRow(core: Core, r: CardRow, selected: bool, withCtx: bool, pointer: string): string {
   const gutter = " " + (selected ? accentFg(core) + pointer + R : " ") + " "
   const label = selected ? BOLD + rampLabel(core, r.label) + R : (r.dim ? faint(core) : paint(core, MIDCREAM)) + r.label + R
-  const ctx = withCtx && r.ctx != "" ? faint(core) + " \u{b7} " + r.ctx + R : ""
+  const ctx = withCtx && r.ctx != "" ? faint(core) + itemGap.GAP + r.ctx + R : ""
   return gutter + label + ctx
 }
 
@@ -884,7 +884,7 @@ function menuBelowFloor(cols: int, rowsAvail: int): bool {
 }
 
 function menuWantsLine(cols: int, rowsAvail: int): string {
-  return `wants at least ${MENU_FLOOR_COLS}\u{d7}${MENU_FLOOR_ROWS} \u{b7} this window is ${cols}\u{d7}${rowsAvail}`
+  return `wants at least ${MENU_FLOOR_COLS}\u{d7}${MENU_FLOOR_ROWS}${itemGap.GAP}this window is ${cols}\u{d7}${rowsAvail}`
 }
 
 function menuSearchLine(core: Core, search: BootMenuSearch): string {
@@ -1089,14 +1089,14 @@ function composeBootMenuMicro(core: Core, cols: int, rowsAvail: int, m: BootMenu
   const clip = (s: string): string => vis(s) <= cols ? s : clipVis(s, cols)
   const rows = max(1, rowsAvail)
   if (rows == 1) {
-    const full = red + "(>_) " + iv + "menu" + R + fa + " \u{b7} esc back \u{b7} \u{21b5} cycles" + R
-    const noCycle = red + "(>_) " + iv + "menu" + R + fa + " \u{b7} esc back" + R
+    const full = red + "(>_) " + iv + "menu" + R + fa + `${itemGap.GAP}esc back${itemGap.GAP}\u{21b5} cycles` + R
+    const noCycle = red + "(>_) " + iv + "menu" + R + fa + `${itemGap.GAP}esc back` + R
     const exitOnly = fa + "esc back" + R
     return { lines: [m.legendMicro == null && vis(full) <= cols ? full : vis(noCycle) <= cols ? noCycle : clip(exitOnly)], entryLines: [] }
   }
   let lines: string[] = []
   let entryLines: EntryLine[] = []
-  lines.push(clip(red + "(>_) " + iv + (m.title ?? "boot menu") + R + fa + " \u{b7} " + menuWantsLine(cols, rowsAvail) + R))
+  lines.push(clip(red + "(>_) " + iv + (m.title ?? "boot menu") + R + fa + itemGap.GAP + menuWantsLine(cols, rowsAvail) + R))
   const budget = rows - 2
   if (budget >= 1 && m.entries.length > 0) {
     const sel = max(0, min(m.selIdx, m.entries.length - 1))
@@ -1110,13 +1110,13 @@ function composeBootMenuMicro(core: Core, cols: int, rowsAvail: int, m: BootMenu
       const labTxt = m.fitLabels ? clipWords(r2.label, max(1, cols - 2 - (rawVal != "" ? min(16, vis(rawVal) + 3) : 0))) : r2.label
       const label = (isSel ? iv : r2.inert ? fa : mid) + labTxt + R
       const valRem = m.fitLabels ? max(1, cols - 2 - vis(labTxt) - 3) : jsLength(rawVal)
-      const val = fa + " \u{b7} " + (m.fitLabels ? clipWords(rawVal, valRem) : rawVal) + R
+      const val = fa + itemGap.GAP + (m.fitLabels ? clipWords(rawVal, valRem) : rawVal) + R
       entryLines.push({ entry: i, line: lines.length })
       lines.push(clip(lead + label + val))
     }
   }
   const asking = m.asking
-  lines.push(clip(asking != null && asking != "" ? paint(core, TEALC) + asking + R : fa + (m.legendMicro ?? "\u{2191}\u{2193} \u{b7} \u{21b5} cycles \u{b7} esc back") + R))
+  lines.push(clip(asking != null && asking != "" ? paint(core, TEALC) + asking + R : fa + (m.legendMicro ?? `\u{2191}\u{2193}${itemGap.GAP}\u{21b5} cycles${itemGap.GAP}esc back`) + R))
   return { lines, entryLines }
 }
 
@@ -1138,7 +1138,7 @@ function detailItemsOf(core: Core, m: BootMenuData, r2: BootMenuEntry, textW: in
   if (!isBootMenu || pinned != null || r2.detailExtra.length > 0) {
     rows2.push(fixed(""))
     rows2.push(fixed(" " + red + "Current value" + R))
-    rows2.push(fixed(" " + cream + r2.valueLabel + R + (pinned != null ? fa + ` \u{b7} env=${pinned} wins` + R : "")))
+    rows2.push(fixed(" " + cream + r2.valueLabel + R + (pinned != null ? fa + `${itemGap.GAP}env=${pinned} wins` + R : "")))
     for (const raw of r2.detailExtra) {
       rows2.push({ fixed: null, raw, tone: "faint" })
     }
@@ -1150,7 +1150,7 @@ function detailItemsOf(core: Core, m: BootMenuData, r2: BootMenuEntry, textW: in
       for (const b of items) {
         const wrapped = wrapWords(b, textW - 2)
         for (let j = 0; j < wrapped.length; j += 1) {
-          rows2.push(fixed(" " + fa + (j == 0 ? "\u{25e6} " : "  ") + R + mid + wrapped[j] + R))
+          rows2.push(fixed(" " + fa + (j == 0 ? "\u{2802} " : "  ") + R + mid + wrapped[j] + R))
         }
       }
     }
@@ -1313,7 +1313,7 @@ function composeBootMenuWide(core: Core, cols: int, rowsAvail: int, m: BootMenuD
   const summaryBlock = sRows.length > 0 ? ["", ...sRows] : []
   const dirBudget = RIGHT_W - 2 - 1 - 1 - 11
   const fullTail = m.environment.dirTail
-  const branchTail = fullTail.includes(" \u{b7} ") ? fullTail.slice(0, fullTail.indexOf(" \u{b7} ")) : fullTail
+  const branchTail = fullTail.includes(itemGap.GAP) ? fullTail.slice(0, fullTail.indexOf(itemGap.GAP)) : fullTail
   const dirBase = m.environment.dirBase
   const dirTail = jsLength(dirBase) + jsLength(fullTail) <= dirBudget ? fullTail : jsLength(dirBase) + jsLength(branchTail) <= dirBudget ? branchTail : ""
   const hue = m.environment.critterHue
@@ -1415,7 +1415,7 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
   if (m.fitLabels) {
     for (const r of m.entries) {
       const pinned = r.pinnedVal
-      maxValRaw = max(maxValRaw, pinned != null ? vis(r.valueLabel) + vis(` \u{b7} env=${pinned} wins`) : vis(r.valueLabel))
+      maxValRaw = max(maxValRaw, pinned != null ? vis(r.valueLabel) + vis(`${itemGap.GAP}env=${pinned} wins`) : vis(r.valueLabel))
     }
   }
   const minLabelW = min(36, max(16, cols * 45 / 100))
@@ -1446,7 +1446,7 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
     const valShown = m.fitLabels && row.valueLabel != "" ? clipWords(row.valueLabel, valBudget) : row.valueLabel
     let line = (sel ? red + (m.pointer ?? "\u{276f}") + " " + R : "  ") + (sel ? BOLD_UL + iv + labelTxt + R : (row.inert ? fa : paint(core, MIDCREAM)) + labelTxt + R) + spaces(max(0, LW - jsLength(labelTxt))) + "  " + (row.valueIsDefault ? fa : paint(core, CREAM)) + valShown + R
     if (pinned != null) {
-      line += fa + " \u{b7} env=" + pinned + " wins" + R
+      line += fa + `${itemGap.GAP}env=` + pinned + " wins" + R
     }
     if (sel) {
       selPos = listLines.length
@@ -1506,7 +1506,7 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
     shownList = win > 0 ? [fa + (start > 0 ? `\u{2191} ${start} more` : " ") + R, ...listLines.slice(start, end), fa + (end < listLines.length ? `\u{2193} ${listLines.length - end} more` : " ") + R] : []
     shownEntry = win > 0 ? [-1, ...listEntry.slice(start, end), -1] : []
   }
-  let lines = [iv + "MERCURY" + R + fa + " \u{b7} " + (m.title ?? "boot menu") + R]
+  let lines = [iv + "MERCURY" + R + fa + itemGap.GAP + (m.title ?? "boot menu") + R]
   const search = m.search
   if (search != null) {
     lines.push(menuSearchLine(core, search))
@@ -1544,4 +1544,28 @@ function composeBootMenuClassic(core: Core, cols: int, rowsAvail: int, m: BootMe
     }
   }
   return { lines: centered, entryLines }
+}
+
+function gitTail(cwd: string): string uses files, shell {
+  const branch = worktreeGit.runGitProgram([gitExe.gitExe(), ...spawnArgs.gitArgs(["rev-parse", "--abbrev-ref", "HEAD"], cwd)], cwd, 800)
+  const name = branch.stdout.trim()
+  if (branch.code != 0 || name == "") {
+    return ""
+  }
+  const status = worktreeGit.runGitProgram([gitExe.gitExe(), ...spawnArgs.gitArgs(["status", "--porcelain", "-uno"], cwd)], cwd, 1500)
+  return `  ${glyphs.branchChip(name)}` + (status.code != 0 ? "" : status.stdout.trim() == "" ? `${itemGap.GAP}clean` : `${itemGap.GAP}uncommitted`)
+}
+
+function settingsRowLine(core: Core, line: string, label: string, hover: bool, info: int): string {
+  if (!hover) {
+    return line
+  }
+  for (const ink of [MIDCREAM, FAINT]) {
+    const from = paint(core, ink)
+    const at = line.indexOf(from + label)
+    if (at >= 0) {
+      return line.slice(0, at) + rgbFg(info) + line.slice(at + from.length)
+    }
+  }
+  return line
 }

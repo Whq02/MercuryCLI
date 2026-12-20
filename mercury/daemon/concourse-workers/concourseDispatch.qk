@@ -61,8 +61,6 @@ type ConcourseDispatchResult = {
   modelDisplayName?: string,
   effort?: string,
   kitSource?: string,
-  presetName?: string,
-  presetNote?: string,
 }
 
 const UNCONFIRMED_WORDS = "The runner has not confirmed this message."
@@ -404,8 +402,8 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   let reviveRefusal = ""
   let revivePermanent = false
   const liveOnEntry = !report && living != null && workerIdentity.workerPidAlive(living)
-  if (!report && living != null && !liveOnEntry && living.stoppedAt == null && living.attachedAt == null) {
-    const rev = revive.reviveConcourseWorker(target, "auto-revive", revive.plainRevive(false))
+  if (!report && living != null && !liveOnEntry && (living.stoppedAt == null || operatorSpoke) && living.attachedAt == null) {
+    const rev = revive.reviveConcourseWorker(target, "auto-revive", revive.plainRevive(operatorSpoke))
     if (rev.outcome == "applied") {
       seatRows.onSeatSpawned(rev.runnerId)
     }
@@ -484,7 +482,7 @@ function envelopeOf(req: ConcourseDispatchRequest): string uses files {
     jsonvalue.text(req.prompt), jsonvalue.text(concourseAdmission.canonicalWorkspaceId(req.workspaceDir)), word(req.targetSessionId), word(isolation == null ? null : `${isolation}`), word(launch.modelKey), word(launch.effort),
     word(launch.title), word(launch.agentName), seatsMax == null ? null : { kind: "int", int: seatsMax }, word(launch.resumeSessionId), word(req.mode), word(req.agentId), word(req.priority),
     content == null ? null : { kind: "list", list: content }, word(launch.permissionMode), { kind: "list", list: launch.runnerArgv.map(token => jsonvalue.text(token)) }, kit == null ? null : sessionKit.kitStampOf(kit),
-    word(launch.kitPreset), word(launch.birthKey), { kind: "bool", bool: launch.bornBlank }, word(req.sentAt), req.origin
+    word(launch.birthKey), { kind: "bool", bool: launch.bornBlank }, word(req.sentAt), req.origin
   ]
   return json.stringify({ kind: "list", list: fields })
 }
@@ -504,7 +502,6 @@ function heldOpOf(req: ConcourseDispatchRequest): json.Value {
   words.set("resumeSessionId", launch.resumeSessionId)
   words.set("by", launch.by)
   words.set("permissionMode", launch.permissionMode)
-  words.set("kitPreset", launch.kitPreset)
   words.set("birthKey", launch.birthKey)
   words.set("mode", req.mode)
   words.set("agentId", req.agentId)
@@ -603,7 +600,7 @@ function launched(start: ConcourseDispatchRecordV1, req: ConcourseDispatchReques
     stagedImages.dropStagedImages(imageStore.cacheHome(), other.clientMessageId, heldImages(other))
   }
   const row = buildConcoursePromptRow(req.prompt, prepared, rec.clientMessageId, groundNote)
-  return { ...deliverDispatch(rec, runnerId, row), branchName: admitted.branchName, mainHolderTitle: admitted.mainHolderTitle, modelId: admitted.modelId, modelDisplayName: admitted.modelDisplayName, effort: admitted.effort, kitSource: admitted.kitSource, presetName: admitted.presetName, presetNote: admitted.presetNote }
+  return { ...deliverDispatch(rec, runnerId, row), branchName: admitted.branchName, mainHolderTitle: admitted.mainHolderTitle, modelId: admitted.modelId, modelDisplayName: admitted.modelDisplayName, effort: admitted.effort, kitSource: admitted.kitSource }
 }
 
 function parkLanded(runnerId: string): bool uses files, shell, clock {
@@ -727,7 +724,7 @@ function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest
     launch: {
       workspaceDir: protocol.text(fields, "workspaceDir"), isolation, modelKey: named("modelKey"), effort: named("effort"), title: named("title"), agentName: named("agentName"), seatsMax, resumeSessionId: named("resumeSessionId"),
       permissionMode: named("permissionMode"), permissionModeTyped: false, runnerArgv, bornBlank: protocol.flag(fields, "bornBlank"), resumedAtRest: false, vacatingSessionId: null, birthKey: named("birthKey"),
-      kit: verdict != null && verdict.ok ? verdict.kit : null, kitPreset: named("kitPreset"), bypassConsent: false, by: named("by")
+      kit: verdict != null && verdict.ok ? verdict.kit : null, bypassConsent: false, by: named("by")
     }
   }
 }

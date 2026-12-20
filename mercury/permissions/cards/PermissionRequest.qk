@@ -271,7 +271,7 @@ function ConsentBodyText(text: string, tail: string, after: string, width: int, 
     }
   }
   if (hidden > 0) {
-    out.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"} \u{b7} ctrl+f expands${tail}`))
+    out.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"}${itemGap.GAP}ctrl+f expands${tail}`))
   }
   if (expanded) {
     out.push(ThemedText.dimColor("ctrl+f collapses the preview"))
@@ -354,7 +354,7 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
         ...PermissionPrompt.rows(s.prompt, choices, width, t)
       ])
     ]
-    const hints = `esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? " \u{b7} tab amend" : ""}${explainable ? ` \u{b7} ctrl+e ${s.explaining ? "hide" : "explain"}` : ""}`
+    const hints = `esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? `${itemGap.GAP}tab amend` : ""}${explainable ? `${itemGap.GAP}ctrl+e ${s.explaining ? "hide" : "explain"}` : ""}`
     const debugHint = ask.debugHint ? "ctrl+d debug" : ""
     const gap = max(1, columns - wrap.width(hints) - wrap.width(debugHint))
     return [...PermissionDialog.PermissionDialog(ask.title, "", "", queue, mode, body, columns), "", color.paint(debugHint == "" ? hints : `${hints}${repeat(" ", gap).join("")}${debugHint}`, theme.subtle)]

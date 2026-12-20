@@ -58,7 +58,7 @@ function unknownSkillMessage(name: string, skills: loadSkillsDir.Skill[]): strin
 type ForkResult = { said: string, agentId: string }
 
 function executeFork(command: loadSkillsDir.Skill, name: string, commandName: string, args: string, use: tool.Use): ForkResult uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const authority = launchAuthority.evaluateLaunchAuthority("subagents")
+  const authority = launchAuthority.evaluateLaunchAuthority()
   if (authority.kind == "refused") {
     fail tools.Refused { why: authority.reason }
   }
@@ -70,25 +70,19 @@ function executeFork(command: loadSkillsDir.Skill, name: string, commandName: st
   } catch (e: bundledSkills.NotYet) {
     fail tools.Refused { why: prompts.skillFailed(name, `not built yet \u{2014} waits for ${e.asked}`) }
   }
-  const active = CrewmateTool.offered()
-  const wanted = command.agent
-  const base = (wanted == null ? null : active.find(agent => agent.agentType == wanted)) ?? active.find(agent => agent.agentType == crewmate.MERCURY_CREW_AGENT_TYPE) ?? (active.length > 0 ? active[0] : null)
-  if (base == null) {
-    fail tools.Refused { why: recallResultWords.NO_AGENT.today, modelWhy: recallResultWords.NO_AGENT.text }
-  }
   const leadModel = use.model
-  const own = base.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
+  const own = crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
   const asked = command.model ?? (use.id == "" && use.target.family != "local" ? use.model : "")
-  const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : use.target.family == "local" ? localfamily.name(use.target) : leadModel, command.effort ?? base.effort ?? crewmateDefaults.defaultCrewmateEffort()) catch (e: callModelRouter.Refused) {
+  const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : use.target.family == "local" ? localfamily.name(use.target) : leadModel, command.effort ?? crewmateDefaults.defaultCrewmateEffort()) catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
   const agentId = taskBase.generateTaskId("a")
-  crew.defined(agentId, command.effort == null ? base : { ...base, effort: command.effort })
+  crew.configure(agentId, command.effort == null ? {} : { effort: command.effort })
   crew.admit({
-    id: agentId, name: agentId, description: commandName, agentType: base.agentType, outputSchema: "", schemaMode: "", worktreePath: "", worktreeBranch: "", gitRoot: "",
+    id: agentId, name: agentId, description: commandName, agentType: crewmate.MERCURY_CREW_AGENT_TYPE, outputSchema: "", schemaMode: "", worktreePath: "", worktreeBranch: "", gitRoot: "",
     background: false, toolUseId: use.id, began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: true, status: "running", stopReason: "", fork: true, allowedTools: command.allowedTools
   })
-  crew.keep(agentId, on, command.effort ?? base.effort ?? crewmateDefaults.defaultCrewmateEffort(), use.allowed, [])
+  crew.keep(agentId, on, command.effort ?? crewmateDefaults.defaultCrewmateEffort(), use.allowed, [])
   crew.forkStarted(agentId, skillContent)
   let cut = false
   while (true) {

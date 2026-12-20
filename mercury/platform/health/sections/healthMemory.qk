@@ -47,13 +47,13 @@ function memoryFrontPage(): healthReport.CheckResult uses files, shell {
   const pinned = mnemeFrontPage.readPinnedStatus(dir)
   const topics = page.split("\n").filter(line => line.startsWith("- ") && !line.includes(" <seq=")).length
   const intake = mnemeHandover.readHandoverReceipt(dir)
-  const intakePart = intake != null ? ` \u{b7} intake ${intake.notes} note(s) \u{2192} ${intake.facts} fact(s)` : ""
+  const intakePart = intake != null ? `${itemGap.GAP}intake ${intake.notes} note(s) \u{2192} ${intake.facts} fact(s)` : ""
   const unread = mnemeUnread.mnemeUnreadSentence([mnemeFrontPage.pinnedStatusPath(dir), mnemeHandover.handoverReceiptPath(dir)], null)
   if (unread != null) {
-    const pinnedPart = pinned != null ? ` \u{b7} pinned ${pinned.pinned} rule(s) ${mnemeUsage.formatTextSize(pinned.used)} of ${mnemeUsage.formatTextSize(pinned.limit)}` : ""
-    return { status: "warn", evidence: `front page ${mnemeUsage.formatTextSize(page.length)} \u{b7} ${topics} topic line(s)${pinnedPart}${intakePart} \u{b7} ${unread}`, link: "/memory" }
+    const pinnedPart = pinned != null ? `${itemGap.GAP}pinned ${pinned.pinned} rule(s) ${mnemeUsage.formatTextSize(pinned.used)} of ${mnemeUsage.formatTextSize(pinned.limit)}` : ""
+    return { status: "warn", evidence: `front page ${mnemeUsage.formatTextSize(page.length)}${itemGap.GAP}${topics} topic line(s)${pinnedPart}${intakePart}${itemGap.GAP}${unread}`, link: "/memory" }
   }
-  const evidence = `front page ${mnemeUsage.formatTextSize(page.length)} \u{b7} ${topics} topic line(s) \u{b7} pinned ${pinned?.pinned ?? 0} rule(s) ${pinned != null ? `${mnemeUsage.formatTextSize(pinned.used)} of ${mnemeUsage.formatTextSize(pinned.limit)}` : ""}${intakePart}`
+  const evidence = `front page ${mnemeUsage.formatTextSize(page.length)}${itemGap.GAP}${topics} topic line(s)${itemGap.GAP}pinned ${pinned?.pinned ?? 0} rule(s) ${pinned != null ? `${mnemeUsage.formatTextSize(pinned.used)} of ${mnemeUsage.formatTextSize(pinned.limit)}` : ""}${intakePart}`
   if (pinned != null && pinned.over) {
     return { status: "warn", evidence, fix: "The pinned rules fill more than the limit \u{2014} every rule still loads. Unpin in /memory (u on a rule) or raise the limit in /config.", link: "/memory" }
   }
@@ -65,7 +65,7 @@ function memoryVerbsRow(): healthReport.CheckResult uses files, shell, clock {
     return { status: "off", evidence: `Retain/Recall/Reflect/Correct absent \u{2014} ${memoryVerbs.memoryVerbsWhyNot() ?? "unknown"}` }
   }
   const status = mnemeMaintenance.mnemeStatus()
-  return { status: "ok", evidence: `Retain/Recall/Reflect/Correct live \u{b7} buffer ${status.buffered} \u{b7} ${status.topicCount} topic page(s) \u{b7} ${status.entryCount} fact(s)` }
+  return { status: "ok", evidence: `Retain/Recall/Reflect/Correct live${itemGap.GAP}buffer ${status.buffered}${itemGap.GAP}${status.topicCount} topic page(s)${itemGap.GAP}${status.entryCount} fact(s)` }
 }
 
 function semanticEmbedder(): healthReport.CheckResult uses files, shell {
@@ -74,7 +74,7 @@ function semanticEmbedder(): healthReport.CheckResult uses files, shell {
   if (!mnemePaths.isMnemeEnabled()) {
     return { status: "off", evidence: `memory is off (memory.enabled is false in settings); the embedder pack is ${pack}` }
   }
-  const evidence = `${pack} \u{b7} Recall ranks by ${embedModels.memoryRecallModeWords()}`
+  const evidence = `${pack}${itemGap.GAP}Recall ranks by ${embedModels.memoryRecallModeWords()}`
   return ready.state == "ok" ? { status: "ok", evidence } : { status: "info", evidence, link: "/memory" }
 }
 
@@ -85,15 +85,14 @@ function contextResume(): healthReport.CheckResult uses files, shell, secrets {
     autoFoldWindow.foldSettingsText(autoFoldWindow.seated(model)),
     `keep-tail ${verbatimTail.isMercuryFoldKeepTailEnabled() ? "on" : "off"}`,
     `away-summary ${awaySummary.isAwaySummaryEnabled() ? "on" : "off"}`,
-    `forecast ${ctxForecast.ctxForecastEnabled() ? "on" : "off"}`,
-  ].join(" \u{b7} ")
+  ].join(itemGap.GAP)
   const used = usage.usedPct
   if (used == null) {
-    return { status: "info", evidence: `no context sample published yet this session \u{b7} resume arms: ${arms}` }
+    return { status: "info", evidence: `no context sample published yet this session${itemGap.GAP}resume arms: ${arms}` }
   }
   const compactAt = usage.compactAtPct
   const window = contextWindowContextFill.contextWindowLabel(usage.window, null, false, localCatalogue.isLocalModelId(model))
-  const evidence = `context ${used}% of ${window}${compactAt != null ? ` \u{b7} autocompact at ${compactAt}%` : ""} \u{b7} ${arms}`
+  const evidence = `context ${used}% of ${window}${compactAt != null ? `${itemGap.GAP}autocompact at ${compactAt}%` : ""}${itemGap.GAP}${arms}`
   if (compactAt != null && used >= compactAt - 5.0) {
     return { status: "warn", evidence, fix: "Autocompact is imminent \u{2014} bank anything load-bearing (todo/memory) before the squeeze." }
   }

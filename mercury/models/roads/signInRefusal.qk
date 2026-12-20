@@ -52,6 +52,10 @@ function currentCredential(family: string): Credential | null uses secrets, file
       return token == null ? null : { identity: credentialIdentity.credentialFingerprint(token), key: token, noun: "sign-in" }
     }
   }
+  if (family == "openrouter") {
+    const key = openrouterAccounts.resolveOpenrouterApiKey()
+    return key == null || key.source == "env" ? null : keyCredential(key.key)
+  }
   if (route.lane(family) != null) {
     const key = compatRoadAccounts.resolveApiKey(family)
     return key == null || key.source == "env" ? null : keyCredential(key.key)
@@ -108,7 +112,7 @@ function reconnectWords(family: string): string {
 function signInRefusalWords(refusal: SignInRefusal, family: string): string {
   const said = refusal.message
   const reason = `HTTP ${refusal.status}${said == null || said == "" ? "" : `: ${said}`}`
-  return `${refusal.credential ?? "sign-in"} refused (${reason}) at ${dates.iso(refusal.at).slice(0, 19)}Z \u{b7} ${refusal.remedy ?? reconnectWords(family)}`
+  return `${refusal.credential ?? "sign-in"} refused (${reason}) at ${dates.iso(refusal.at).slice(0, 19)}Z${itemGap.GAP}${refusal.remedy ?? reconnectWords(family)}`
 }
 
 function captureSignInRequest(family: string, wireCredential: string | null): Observation | null uses files, shell, secrets {

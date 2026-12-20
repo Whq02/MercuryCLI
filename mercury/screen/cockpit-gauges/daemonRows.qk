@@ -45,8 +45,8 @@ function deriveDaemonRows(status: status.MercuryDaemonStatus | null): DaemonRows
   const stallMs = (longLivedRespawn.getMaxTurnMs(flagRegistry.flagEnv("MERCURY_WORKER_MAX_TURN_MS")) + 1) / 2
   return {
     badge: reachable ? "live" : "unavailable",
-    badgeLabel: reachable ? "daemon live" : "record present \u{b7} socket dead",
-    daemonLine: `pid ${s.pid} \u{b7} v${s.version} \u{b7} up ${s.uptimeSec}s`,
+    badgeLabel: reachable ? "daemon live" : `record present${itemGap.GAP}socket dead`,
+    daemonLine: `pid ${s.pid}${itemGap.GAP}v${s.version}${itemGap.GAP}up ${s.uptimeSec}s`,
     dir: s.dir,
     degraded: status.degraded ? (status.degradedReason != "" ? status.degradedReason : "a long-lived worker exhausted its respawn budget") : "",
     orphanWarning: reachable ? "" : `daemon record present but control socket unreachable \u{2014} run \`${product.binaryName()} daemon stop\` to clear it`,

@@ -581,7 +581,7 @@ function target(w: World, i: int): int fails DapFailed {
     const s = w.sessions[k]
     listing.push(`${s.label}: ${s.terminated ? "terminated" : s.lastStopped != null ? `stopped (${s.lastStopped.reason})` : "running"}`)
   }
-  fail DapFailed { message: prompts.dapAmbiguousTarget(live.length, listing.join(" · ")) }
+  fail DapFailed { message: prompts.dapAmbiguousTarget(live.length, listing.join(itemGap.GAP)) }
 }
 
 function waitForStop(mut w: World, i: int, timeoutMs: int, since: int): string uses files, network, clock, shell, screen, random fails DapCancelled {

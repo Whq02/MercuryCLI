@@ -34,7 +34,6 @@ function buildSkill(ext: activeExtensions.ActiveExtension, name: string, body: s
     userInvocable: invocable == null ? true : frontmatterParser.parseBooleanFrontmatter(invocable),
     hooks: null,
     context: "",
-    agent: null,
     effort: loadSkillsDir.parseEffortValue(frontmatter.get("effort")),
     shell: frontmatterParser.parseShellFrontmatter(frontmatter.get("shell")),
     source: "extension",

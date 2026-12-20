@@ -10,31 +10,15 @@ const WITHHELD: resultText.Pair = { today: "{hidden} of {total} hits withheld to
 
 const CACHE: resultText.Pair = { today: "answered from this session's search cache — the same query landed via {source} within the last {minutes} minutes; no door was knocked", text: "Session cache: same query via {source} in the last {minutes} minutes. No new request." }
 
-const HINT: resultText.Pair = { today: "a Brave or Tavily key lifts the keyless door's rate limit — BRAVE_API_KEY · TAVILY_API_KEY (both offer a free tier)", text: "A Brave or Tavily key removes the keyless rate limit: BRAVE_API_KEY · TAVILY_API_KEY. Both have a free tier." }
-
 const TERMS: resultText.Pair = { today: "DuckDuckGo page scraping is on; its terms and acceptable-use policy apply, and automated requests may be refused; /config or MERCURY_SEARCH_KEYLESS=0 turns it off. https://duckduckgo.com/terms · https://duckduckgo.com/acceptable-use", text: "DuckDuckGo page scraping is on. Its terms and acceptable-use policy apply. DuckDuckGo can refuse automatic requests. To disable scraping, use /config or MERCURY_SEARCH_KEYLESS=0. https://duckduckgo.com/terms · https://duckduckgo.com/acceptable-use" }
 
 const DDG_OFF: resultText.Pair = { today: "DuckDuckGo page scraping is off (turned off in /config or by MERCURY_SEARCH_KEYLESS=0)", text: "DuckDuckGo page scraping is off (/config or MERCURY_SEARCH_KEYLESS=0)." }
-
-const DDG_PIN: resultText.Pair = { today: "MERCURY_SEARCH_BACKEND=duckduckgo, but DuckDuckGo page scraping is off (turned off in /config or by MERCURY_SEARCH_KEYLESS=0)", text: "MERCURY_SEARCH_BACKEND=duckduckgo, but DuckDuckGo page scraping is off (/config or MERCURY_SEARCH_KEYLESS=0)." }
 
 const EMPTY_NEXT: resultText.Pair = { today: "{message}; the next source answered", text: "{message}\nReply from the next source." }
 
 const EMPTY_LAST: resultText.Pair = { today: "{message}; no later source answered", text: "{message}\nNo reply from later sources." }
 
 const NO_LINKS: resultText.Pair = { today: "{source} found no matching links", text: "{source} found no matching links." }
-
-const NO_KEYS: resultText.Pair = { today: "no Brave or Tavily key (BRAVE_API_KEY · TAVILY_API_KEY — both offer a free tier)", text: "No Brave or Tavily key (BRAVE_API_KEY · TAVILY_API_KEY). Both have a free tier." }
-
-const NO_INSTANCE: resultText.Pair = { today: "no metasearch instance configured; MERCURY_SEARCH_SEARXNG_INSTANCES adds permitted JSON APIs", text: "No metasearch instance. MERCURY_SEARCH_SEARXNG_INSTANCES adds permitted JSON APIs." }
-
-const BACKEND: resultText.Pair = { today: "MERCURY_SEARCH_BACKEND='{value}' names no door (takes {values})", text: "Unknown MERCURY_SEARCH_BACKEND='{value}'. Use {values}." }
-
-const BRAVE_PIN: resultText.Pair = { today: "MERCURY_SEARCH_BACKEND=brave, but no {label} key is present (set BRAVE_API_KEY)", text: "MERCURY_SEARCH_BACKEND=brave, but no {label} key. Set BRAVE_API_KEY." }
-
-const TAVILY_PIN: resultText.Pair = { today: "MERCURY_SEARCH_BACKEND=tavily, but no {label} key is present (set TAVILY_API_KEY)", text: "MERCURY_SEARCH_BACKEND=tavily, but no {label} key. Set TAVILY_API_KEY." }
-
-const PERPLEXITY_PIN: resultText.Pair = { today: "MERCURY_SEARCH_BACKEND=perplexity, but no {label} sign-in or key is present (/logins compat/perplexity signs in, or set PERPLEXITY_API_KEY)", text: "MERCURY_SEARCH_BACKEND=perplexity, but no {label} sign-in or key. Use /logins compat/perplexity to sign in or set PERPLEXITY_API_KEY." }
 
 const NO_BACKEND: resultText.Pair = { today: "Web search has no open door for this session: {reason}", text: "No web search source for this session: {reason}" }
 
@@ -50,27 +34,7 @@ const REFUSED: resultText.Pair = { today: "{source} refused the search: {reason}
 
 const CANCEL: resultText.Pair = { today: "Web search cancelled.", text: "Web search canceled." }
 
-const OBJECT: resultText.Pair = { today: "the body is not a JSON object", text: "The body is not a JSON object." }
-
-const BRAVE_RESULTS: resultText.Pair = { today: "no web.results array in the body", text: "No web.results array in the body." }
-
-const WAIT: resultText.Pair = { today: "wait {time}; no request made", text: "Wait {time}. No request sent." }
-
-const BRAVE_KEY: resultText.Pair = { today: "no Brave Search key (set BRAVE_API_KEY)", text: "No Brave Search key. Set BRAVE_API_KEY." }
-
-const BRAVE_CHECK: resultText.Pair = { today: "HTTP {status} — check the key at api-dashboard.search.brave.com and set BRAVE_API_KEY again", text: "HTTP {status}. Verify the key at api-dashboard.search.brave.com. Set BRAVE_API_KEY again." }
-
-const BRAVE_QUOTA: resultText.Pair = { today: "HTTP 429 — the plan's rate or monthly quota is spent", text: "HTTP 429. Plan rate limit or monthly quota reached." }
-
 const JSON: resultText.Pair = { today: "the body is not JSON", text: "The body is not JSON." }
-
-const RESULTS: resultText.Pair = { today: "no results array in the body", text: "No results array in the body." }
-
-const TAVILY_KEY: resultText.Pair = { today: "no Tavily key (set TAVILY_API_KEY)", text: "No Tavily key. Set TAVILY_API_KEY." }
-
-const TAVILY_CHECK: resultText.Pair = { today: "HTTP {status} — check the key at app.tavily.com and set TAVILY_API_KEY again", text: "HTTP {status}. Verify the key at app.tavily.com. Set TAVILY_API_KEY again." }
-
-const TAVILY_QUOTA: resultText.Pair = { today: "HTTP {status} — the plan's rate or monthly credits are spent", text: "HTTP {status}. Plan rate limit reached or no monthly credits left." }
 
 const COOLING: resultText.Pair = { today: "cooling down {time}", text: "Wait {time}." }
 
@@ -79,20 +43,6 @@ const CLOSED: resultText.Pair = { today: "the results page closed", text: "The r
 const NO_RESULTS: resultText.Pair = { today: "no result links on the page", text: "No result links on this page." }
 
 const UNREAD: resultText.Pair = { today: "Chromium could not read the results", text: "Chromium did not read the results." }
-
-const PERPLEXITY_KEY: resultText.Pair = { today: "HTTP {status} — Perplexity refused PERPLEXITY_API_KEY; make a key in Perplexity's API Console and set it again", text: "HTTP {status}. Perplexity refused PERPLEXITY_API_KEY. Make a key in the Perplexity API Console. Set it again." }
-
-const PERPLEXITY_RATE: resultText.Pair = { today: "HTTP 429 — Perplexity's Search API is past its rate", text: "HTTP 429. Perplexity Search API rate limit reached." }
-
-const JSON_AT: resultText.Pair = { today: "the body is not JSON ({at})", text: "The body is not JSON ({at})." }
-
-const PERPLEXITY_AUTH: resultText.Pair = { today: "HTTP {status} — Perplexity refused the stored sign-in; {command} signs in again", text: "HTTP {status}. Perplexity refused the stored sign-in. Use {command} to sign in again." }
-
-const PERPLEXITY_PAUSE: resultText.Pair = { today: "HTTP 429 — Perplexity asked for a pause", text: "HTTP 429. Perplexity asked the client to wait." }
-
-const PERPLEXITY_EMPTY: resultText.Pair = { today: "Perplexity answered with no sources, as it does for a signed-out session; {command} signs in again", text: "Perplexity returned no sources, as in a signed-out session. Use {command} to sign in again." }
-
-const PERPLEXITY_SIGN_IN: resultText.Pair = { today: "not signed in to Perplexity ({command}, or set PERPLEXITY_API_KEY)", text: "Not signed in to Perplexity. Use {command} or set PERPLEXITY_API_KEY." }
 
 const DDG_BLOCK: resultText.Pair = { today: "no result frame and no result block on the page", text: "No result frame or block on the page." }
 
@@ -107,89 +57,3 @@ const DDG_PAGE: resultText.Pair = { today: "the page endpoint did not answer", t
 const DDG_CHALLENGE: resultText.Pair = { today: "the bot challenge page refused automated access; cooling down {time}; no retry or host swap", text: "The bot challenge page refused automatic access. Wait {time}. No retry or host change." }
 
 const DDG_WAIT: resultText.Pair = { today: "cooling down {time}; no request was made", text: "Wait {time}. No request sent." }
-
-const GITHUB: resultText.Pair = { today: "GitHub code search needs a token: `gh auth login` or GH_TOKEN", text: "GitHub code search needs a token: `gh auth login` or GH_TOKEN" }
-
-const WIKI_NONE: resultText.Pair = { today: "Wikipedia: no page carries the phrase {phrase}", text: "No Wikipedia page contains the phrase {phrase}." }
-
-const API_REQUEST: resultText.Pair = { today: "the request did not complete; try another source", text: "The request did not finish. Try another source." }
-
-const API_REFUSED: resultText.Pair = { today: "the source refused this request; wait {time} before trying it again", text: "The source refused this request. Wait {time} before you retry." }
-
-const API_AUTH: resultText.Pair = { today: "the source requires valid authentication; no retry was made", text: "The source needs valid authentication. No retry." }
-
-const API_UNANSWERED: resultText.Pair = { today: "the source did not answer this search; try another source", text: "The source did not answer. Try another source." }
-
-const API_JSON: resultText.Pair = { today: "the response was not JSON; no result was guessed", text: "The response was not JSON. Mercury did not guess results." }
-
-const API_WAIT: resultText.Pair = { today: "the source asked this client to wait {time}; no retry was made", text: "The source asked this client to wait {time}. No retry." }
-
-const API_QUERY: resultText.Pair = { today: "the source refused this query; try another wording or another source", text: "The source refused the query. Try other words or another source." }
-
-const API_DELAY: resultText.Pair = { today: "wait {time} before trying this source again; no request made", text: "Wait {time} before you retry this source. No request sent." }
-
-const API_DUPE: resultText.Pair = { today: "the same query was just attempted; wait {time} before requesting it again", text: "Recent request for this query. Wait {time} before you retry." }
-
-const PYPI_NONE: resultText.Pair = { today: "PyPI lists no project with that exact name.", text: "No PyPI project has that exact name." }
-
-const API_MISSING: resultText.Pair = { today: "the documented result list was absent; no result was guessed", text: "Response lacks the result list in the documentation. Mercury did not guess results." }
-
-const EXCERPTS_WAIT: resultText.Pair = { today: "excerpts not fetched for {count} hits: wait {time} before asking this source again; no request made", text: "No excerpts for {count} hits. Wait {time} before you retry this source. No request sent." }
-
-const EXCERPTS_ABSENT: resultText.Pair = { today: "excerpts not fetched for {count} hits: the documented item list was absent; no excerpt was guessed", text: "No excerpts for {count} hits. Response lacks the item list in the documentation. Mercury did not guess excerpts." }
-
-const EXCERPTS: resultText.Pair = { today: "excerpts fetched for {count} hits", text: "Got excerpts for {count} hits." }
-
-const EXCERPT_FAILURE: resultText.Pair = { today: "excerpts not fetched for {count} hits: {reason}", text: "No excerpts for {count} hits: {reason}" }
-
-const WIKI_EXACT: resultText.Pair = { today: "Wikipedia: pages carrying the exact phrase {phrase}", text: "Wikipedia pages with the exact phrase {phrase}." }
-
-const WIKI_TITLES: resultText.Pair = { today: "Wikipedia: no page carries the exact phrase {phrase}; these pages carry its words in their titles", text: "No Wikipedia page contains the exact phrase {phrase}. These titles contain its words." }
-
-const STACK_TERMS: resultText.Pair = { today: "Stack Exchange content: attribution required; CC BY-SA. https://stackexchange.com/legal/api-terms-of-use", text: "Stack Exchange: CC BY-SA. Give credit for content. https://stackexchange.com/legal/api-terms-of-use" }
-
-const NPM_TERMS: resultText.Pair = { today: "npm open-source terms apply; no excessive requests. https://docs.npmjs.com/policies/open-source-terms/", text: "npm open-source terms apply. No excessive requests. https://docs.npmjs.com/policies/open-source-terms/" }
-
-const PYPI_TERMS: resultText.Pair = { today: "PyPI acceptable-use policy applies; no excessive bulk activity. https://policies.python.org/pypi.org/Acceptable-Use-Policy/", text: "PyPI acceptable-use policy applies. No excessive bulk activity. https://policies.python.org/pypi.org/Acceptable-Use-Policy/" }
-
-const CRATES_TERMS: resultText.Pair = { today: "crates.io data access policy applies: one request/second and an identifying User-Agent. https://crates.io/data-access", text: "crates.io data access policy: one request/second and a User-Agent that identifies the client. https://crates.io/data-access" }
-
-const GITHUB_TERMS: resultText.Pair = { today: "GitHub code search needs a token; repository content keeps its own licence. https://docs.github.com/en/site-policy/github-terms/github-terms-of-service", text: "GitHub code search needs a token. Repository content keeps its license. https://docs.github.com/en/site-policy/github-terms/github-terms-of-service" }
-
-const HN_TERMS: resultText.Pair = { today: "Hacker News search is served by Algolia. https://hn.algolia.com/api", text: "Hacker News search by Algolia. https://hn.algolia.com/api" }
-
-const WIKI_TERMS: resultText.Pair = { today: "Wikipedia text: CC BY-SA; attribute the linked page. https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use", text: "Wikipedia text: CC BY-SA. Give credit to the linked page. https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use" }
-
-const SEARX_WAIT: resultText.Pair = { today: "wait {time}; no instance was contacted", text: "Wait {time}. No request to any instance." }
-
-const SEARX_FAILED: resultText.Pair = { today: "instance already failed this session", text: "Instance failed earlier in this session." }
-
-const SEARX_REQUEST: resultText.Pair = { today: "{url}: request did not complete", text: "{url}: Request did not finish." }
-
-const SEARX_REFUSED: resultText.Pair = { today: "{url} refused this request; wait {time}; no other instance was tried to evade the refusal", text: "{url} refused the request. Wait {time}. Mercury did not try another instance to avoid the refusal." }
-
-const SEARX_UNAVAILABLE: resultText.Pair = { today: "{url}: API unavailable", text: "{url}: API unavailable" }
-
-const SEARX_JSON: resultText.Pair = { today: "{url}: JSON API did not answer; no HTML was scraped", text: "{url}: No JSON API response. Mercury did not scrape HTML." }
-
-const SEARX_TERMS: resultText.Pair = { today: "SearXNG instance: {url}; its policy applies: {terms}", text: "SearXNG instance: {url}. Its policy applies: {terms}" }
-
-const SEARX_CONFIG: resultText.Pair = { today: "no metasearch instance configured; MERCURY_SEARCH_SEARXNG_INSTANCES adds instances whose API-use policy you verified", text: "No metasearch instance. MERCURY_SEARCH_SEARXNG_INSTANCES adds instances with API-use policies you verified." }
-
-const SEARX_POLICY: resultText.Pair = { today: "{url}: API-use policy not verified; not contacted", text: "{url}: API-use policy not verified. No request sent." }
-
-const SEARX_NONE: resultText.Pair = { today: "{url}: no matching results", text: "{url}: No matching results." }
-
-const SEARX_EMPTY: resultText.Pair = { today: "no metasearch instance configured", text: "No metasearch instance configured." }
-
-const UNFINISHED: resultText.Pair = { today: "request did not complete", text: "Request did not finish." }
-
-const API_DENIED: resultText.Pair = { today: "refused automated API access", text: "Refused automatic API access." }
-
-const API_UNAVAILABLE: resultText.Pair = { today: "API unavailable", text: "API unavailable" }
-
-const API_NO_JSON: resultText.Pair = { today: "JSON API did not answer; no HTML was scraped", text: "No JSON API response. Mercury did not scrape HTML." }
-
-const SKIP: resultText.Pair = { today: "{url}: {reason}; skipped for this session", text: "{url}: {reason} Skipped for this session." }
-
-const SEARX_CONFIG_ERROR: resultText.Pair = { today: "MERCURY_SEARCH_SEARXNG_INSTANCES needs a JSON array of {url, terms, apiAllowed: true, checked: \"YYYY-MM-DD\"}; use HTTPS bases without credentials, queries or fragments (HTTP is allowed only on loopback). Configure only instances whose policy you read and which permits automated JSON API access.", text: "MERCURY_SEARCH_SEARXNG_INSTANCES needs a JSON array of {url, terms, apiAllowed: true, checked: \"YYYY-MM-DD\"}. Use HTTPS bases without credentials, queries or fragments. HTTP is only for loopback. Read the policy. Only if the policy permits automatic JSON API access, configure the instance." }

@@ -20,17 +20,17 @@ type Composer = {
 }
 
 function composerSendKeysHint(working: bool, shift: bool): string {
-  return `\u{21b5} ${working ? "queue" : "send"} \u{b7} ${shift ? "\u{21e7}\u{21b5}" : "\u{2303}j"} newline \u{b7} tab panes`
+  return `\u{21b5} ${working ? "queue" : "send"}${itemGap.GAP}${shift ? "\u{21e7}\u{21b5}" : "\u{2303}j"} newline${itemGap.GAP}tab panes`
 }
 
 function noteLabel(n: contracts.ControlNote): string {
   const reason = n.reason
   const why = reason != null ? ` \u{2014} ${reason.slice(0, 64)}` : ""
-  const nxt = n.next != null ? ` \u{b7} ${n.next}` : ""
+  const nxt = n.next != null ? `${itemGap.GAP}${n.next}` : ""
   return match (n.state) {
     "pending" => "pending\u{2026}",
-    "applied" => `\u{25cf} applied${why}`,
-    "held" => `\u{25cb} held${why}${nxt}`,
+    "applied" => `\u{283f} applied${why}`,
+    "held" => `\u{281b} held${why}${nxt}`,
     "failed" => `\u{2715} failed${why}${nxt}`,
     _ => `\u{2715} refused${why}${nxt}`
   }
@@ -45,7 +45,7 @@ function noteInk(n: contracts.ControlNote, t: mercuryTokens.Tokens): int {
   }
 }
 
-function ConcourseComposer(c: Composer, g: LiveGlyphs.Glyphs, system: string, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] {
+function ConcourseComposer(c: Composer, system: string, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] {
   const empty = c.draft.text.length == 0
   const lines = lineDraft.draftLines(c.draft)
   const caretBudget = c.minimal ? max(0, c.width) : max(16, c.width - 14)
@@ -72,7 +72,7 @@ function ConcourseComposer(c: Composer, g: LiveGlyphs.Glyphs, system: string, t:
     body.push(color.paint(`  \u{2026} +${win.hiddenAbove} earlier line${win.hiddenAbove == 1 ? "" : "s"}`, t.textMuted))
   }
   for (let li = win.windowStart; li < win.windowStart + win.windowRows && li < lines.lines.length; li += 1) {
-    const lead = li == 0 ? LiveGlyphs.ReadyBreath(t.accentSoft, t.accent, "\u{276f} ", c.focused && empty && !c.pending, false, g) : "  "
+    const lead = li == 0 ? color.paint("\u{276f} ", t.accent) : "  "
     if (empty && li == 0) {
       body.push(lead + (c.focused ? color.paint(c.caretOn ? "\u{258c}" : " ", t.info) : "") + color.paint(c.restHint, t.textSecondary))
       continue

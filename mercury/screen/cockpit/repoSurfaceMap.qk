@@ -261,21 +261,21 @@ function renderRepoSurfaceMap(facts: RepoSurfaceFacts): string {
     lines.push(`- **package**: ${name}${pkg.workspaces ? " (workspaces monorepo)" : ""}`)
   }
   if (facts.topLangs.length > 0) {
-    lines.push(`- **languages**: ${facts.topLangs.map(each => `${each.lang} (${each.count})`).join(" \u{b7} ")}`)
+    lines.push(`- **languages**: ${facts.topLangs.map(each => `${each.lang} (${each.count})`).join(itemGap.GAP)}`)
   }
   if (facts.markerLabels.length > 0) {
-    lines.push(`- **stack markers**: ${facts.markerLabels.join(" \u{b7} ")}`)
+    lines.push(`- **stack markers**: ${facts.markerLabels.join(itemGap.GAP)}`)
   }
   const bin = pkg == null ? null : pkg.bin
   if (bin != null && bin.length > 0) {
-    lines.push(`- **bin**: ${bin.join(" \u{b7} ")}`)
+    lines.push(`- **bin**: ${bin.join(itemGap.GAP)}`)
   }
   const scripts = pkg == null ? null : pkg.scripts
   if (scripts != null && scripts.length > 0) {
-    lines.push(`- **scripts**: ${scripts.join(" \u{b7} ")}`)
+    lines.push(`- **scripts**: ${scripts.join(itemGap.GAP)}`)
   }
   if (facts.topDirs.length > 0) {
-    lines.push(`- **top-level dirs**: ${facts.topDirs.slice(0, 16).join(" \u{b7} ")}`)
+    lines.push(`- **top-level dirs**: ${facts.topDirs.slice(0, 16).join(itemGap.GAP)}`)
   }
   if (facts.testFiles > 0 || facts.testDirs.length > 0) {
     lines.push(`- **tests**: ~${facts.testFiles} test files${facts.testDirs.length > 0 ? ` (dirs: ${facts.testDirs.join(", ")})` : ""}`)
@@ -284,7 +284,7 @@ function renderRepoSurfaceMap(facts: RepoSurfaceFacts): string {
     lines.push(`- **CI**: ${facts.ci} GitHub workflow${facts.ci == 1 ? "" : "s"}`)
   }
   if (facts.docs.length > 0) {
-    lines.push(`- **docs present**: ${facts.docs.join(" \u{b7} ")}`)
+    lines.push(`- **docs present**: ${facts.docs.join(itemGap.GAP)}`)
   }
   lines.push("")
   lines.push(`_${facts.visited} entries scanned${facts.truncated ? ` (CAPPED at ${MAX_ENTRIES} \u{2014} large repo, map is partial)` : ""}, depth \u{2264} ${MAX_DEPTH}. Structure only \u{2014} no file contents. Regenerate: /orient_`)

@@ -369,7 +369,7 @@ function homeRepositoryCheck(): CheckResult uses files, shell {
   }
   return {
     status: "fail",
-    evidence: evidence.join(" \u{b7} "),
+    evidence: evidence.join(itemGap.GAP),
     detail: "every folder beneath it without its own .git resolves to this repository, so repository-wide probes walk the whole profile; Mercury bounds its own probes to the launch folder and removes nothing here \u{2014} remove it only with Mercury quit, or the deletion races the objects a live writer is still writing",
     fix: `Mercury keys every project beneath it as one: memory and project settings mix, and a forked worktree is a worktree of the home \u{2014} keep it if it is yours; to remove it: ${QUIT_FIRST_WORDS}`,
     probe: "functional",
@@ -392,7 +392,7 @@ function projectEstateCheck(): CheckResult uses files, shell {
   }
   return {
     status: "warn",
-    evidence: `machine-local stores still standing in the project folder: ${leftovers.join(" \u{b7} ")}`,
+    evidence: `machine-local stores still standing in the project folder: ${leftovers.join(itemGap.GAP)}`,
     detail: "each was read once and migrated to the config home on its first touch; the project folder keeps its copy (Mercury never deletes it, and never writes an ignore rule)",
     fix: "delete the folder copies when you are done with them",
     probe: "functional",

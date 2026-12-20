@@ -1,4 +1,4 @@
-const MISSION_ACTIVE_GLYPH = "\u{25ce}"
+const MISSION_ACTIVE_GLYPH = "\u{283f}"
 
 type StandingMission = { paused: bool, setAt: int | null }
 

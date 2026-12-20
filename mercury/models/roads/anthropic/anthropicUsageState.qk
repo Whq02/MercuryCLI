@@ -64,15 +64,15 @@ function failedWordsCompact(f: AnthropicUsageReadFailure): string {
     case "http":
       const wait = f.retryAfterMs
       if (f.status == 429 && wait != null) {
-        return `wait ${usageFreshness.formatUsageAgeShort(wait)} \u{b7} HTTP 429`
+        return `wait ${usageFreshness.formatUsageAgeShort(wait)}${itemGap.GAP}HTTP 429`
       }
-      return `read failed \u{b7} ${f.detail}`
+      return `read failed${itemGap.GAP}${f.detail}`
     case "timeout":
-      return "read failed \u{b7} timeout"
+      return `read failed${itemGap.GAP}timeout`
     case "network":
-      return "read failed \u{b7} no route"
+      return `read failed${itemGap.GAP}no route`
     case "token":
-      return "read failed \u{b7} expired"
+      return `read failed${itemGap.GAP}expired`
   }
 }
 
@@ -91,7 +91,7 @@ door function anthropicUsageReaderNote(now: int, compact: bool): string | null {
   if (failure.kind == "token" && failure.refresh == "refused") {
     return failedWords(failure)
   }
-  return `${failedWords(failure)} \u{b7} ${retryWords(retryAtMs, now)}`
+  return `${failedWords(failure)}${itemGap.GAP}${retryWords(retryAtMs, now)}`
 }
 
 door function isServerWait(): bool {
@@ -214,7 +214,7 @@ function usageReaderRecordWords(zone: localtime.Zone): string | null uses files,
     const what = record.kind == "http" && record.status == 429 && wait != null ? `the endpoint asked us to wait ${usageFreshness.formatUsageAge(wait)} (HTTP 429)` : record.detail
     const recovered = record.recoveredAtMs
     const tail = recovered == null ? "not yet recovered" : `recovered ${episodeTime(zone, recovered)}`
-    return `last usage read failure: ${what} from ${record.host} at ${episodeTime(zone, record.failedAtMs)} · ${tail}`
+    return `last usage read failure: ${what} from ${record.host} at ${episodeTime(zone, record.failedAtMs)}${itemGap.GAP}${tail}`
   } catch {
     return null
   }

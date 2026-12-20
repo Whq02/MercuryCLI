@@ -10,7 +10,7 @@ function MercuryFoldSummary(tok: mercuryTokens.Tokens, summary: string, fold: fo
     const after: float = fold.after
     const pct = Math.round(min(100.0, max(0.0, (before - after) / before * 100.0)))
     const value: float = pct
-    first += `${color.paint(` ${glyphs.GLYPH.dot} `, mercuryPalette.FAINT)}${widgetsComponents.progressBar(tok, value, 100, 5, true)}${color.paint(" reclaimed", mercuryPalette.FAINT)}`
+    first += `${color.paint(itemGap.GAP, mercuryPalette.FAINT)}${widgetsComponents.progressBar(tok, value, 100, 5, true)}${color.paint(" reclaimed", mercuryPalette.FAINT)}`
   }
   let lines = [`${live.summarized} message${live.summarized == 1 ? "" : "s"} summarized`]
   if (reclaimed) {

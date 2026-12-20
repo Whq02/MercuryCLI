@@ -2,7 +2,9 @@ const REVALIDATE_MAX_BYTES = 10000000
 
 type LspError = { message: string, server: string, attempts: int, cause: string, start: bool, code: int, aborted: bool, timedOut: bool }
 
-type Tracking = { openGeneration: int, version: int, mtime: int, size: int, disk: bool }
+type Tracking = { openGeneration: int, version: int, mtime: int, size: int, disk: bool, quiet: bool }
+
+type ImplicitRoot = { generation: int, at: int }
 
 type Report = { uri: string, diagnostics: diagnosticTracking.Diagnostic[], at: int, version: int, serial: int }
 
@@ -64,7 +66,8 @@ type World = {
   writers: Map<string, string>,
   pulls: Map<string, lspDiagnosticRegistry.PullBaseline>,
   cutoff: int,
-  evidence: impactEvidence.Store
+  evidence: impactEvidence.Store,
+  implicitRoots: Map<string, ImplicitRoot>
 }
 
 function world(cwd: string): World {
@@ -87,7 +90,8 @@ function world(cwd: string): World {
     writers: new Map(),
     pulls: new Map(),
     cutoff: 0,
-    evidence: impactEvidence.store()
+    evidence: impactEvidence.store(),
+    implicitRoots: new Map()
   }
 }
 
@@ -281,9 +285,9 @@ function languageIdFor(s: Server, filePath: string): string uses files {
 function diskHint(filePath: string): Tracking uses files, shell {
   try {
     const stat = files.stat(hostPaths.documentPath(filePath))
-    return { openGeneration: 0, version: 0, mtime: stat.modified, size: stat.size, disk: true }
+    return { openGeneration: 0, version: 0, mtime: stat.modified, size: stat.size, disk: true, quiet: false }
   } catch (e: NotFound | Denied) {
-    return { openGeneration: 0, version: 0, mtime: 0, size: 0, disk: false }
+    return { openGeneration: 0, version: 0, mtime: 0, size: 0, disk: false, quiet: false }
   }
 }
 
@@ -368,6 +372,11 @@ function openOnServer(mut w: World, i: int, filePath: string, text: string) uses
   const k = find(w, name)
   const uri = hostPaths.documentUri(filePath)
   if (isTrackedCurrent(w, uri, k)) {
+    const held = tracking(w, uri, name)
+    if (held != null && held.quiet) {
+      lspDiagnosticRegistry.noteDocumentLifecycle(w, name, filePath)
+      act(w, k, filePath, "change", text)
+    }
     return
   }
   const languageId = languageIdFor(w.servers[k], filePath)
@@ -378,6 +387,35 @@ function openOnServer(mut w: World, i: int, filePath: string, text: string) uses
   entry.version = 1
   setTracking(w, uri, name, entry)
   publishedDiagnostics.changed(w, k, uri)
+  if (name == builtinServers.MERCURY_TS_SERVER_NAME) {
+    tsImplicitProject.opened(w, k, filePath)
+  }
+}
+
+function openQuietly(mut w: World, i: int, filePath: string, text: string) uses files, shell, network, clock fails LspError {
+  const uri = hostPaths.documentUri(filePath)
+  lspServerInstance.sendNotification(w, i, "textDocument/didOpen", `{"textDocument":{"uri":${json.stringify(uri)},"languageId":${json.stringify(languageIdFor(w.servers[i], filePath))},"version":1,"text":${json.stringify(text)}}}`)
+  let entry = diskHint(filePath)
+  entry.openGeneration = w.servers[i].generation
+  entry.version = 1
+  entry.quiet = true
+  setTracking(w, uri, w.servers[i].name, entry)
+}
+
+function quietChange(mut w: World, filePath: string, text: string) uses files, shell, network, clock fails LspError {
+  const uri = hostPaths.documentUri(filePath)
+  for (const [serverName, held] of w.documents.get(uri) ?? new Map()) {
+    const i = find(w, serverName)
+    if (i < 0 || w.servers[i].state != "running" || held.openGeneration != w.servers[i].generation) {
+      continue
+    }
+    lspServerInstance.sendNotification(w, i, "textDocument/didChange", `{"textDocument":{"uri":${json.stringify(uri)},"version":${held.version + 1}},"contentChanges":[{"text":${json.stringify(text)}}]}`)
+    let entry = diskHint(filePath)
+    entry.openGeneration = held.openGeneration
+    entry.version = held.version + 1
+    entry.quiet = true
+    setTracking(w, uri, serverName, entry)
+  }
 }
 
 function openFile(mut w: World, filePath: string, text: string) uses files, shell, network, clock fails LspError {
@@ -418,7 +456,8 @@ function isFileOpen(w: World, filePath: string): bool uses files, shell {
   if (i < 0) {
     return false
   }
-  return isTrackedCurrent(w, hostPaths.documentUri(filePath), i)
+  const entry = tracking(w, hostPaths.documentUri(filePath), w.servers[i].name)
+  return entry != null && entry.openGeneration == w.servers[i].generation && !entry.quiet
 }
 
 function closeAllFiles(mut w: World): int uses files, shell, network, clock {
@@ -482,11 +521,13 @@ function revalidateOpenDocuments(mut w: World): Revalidation uses files, shell, 
       continue
     }
     let unchanged = perServer.size > 0
+    let quiet = perServer.size > 0
     let versions: lspDiagnosticRegistry.Version[] = []
     for (const [serverName, entry] of perServer) {
       if (!entry.disk || entry.mtime != mtime || entry.size != size) {
         unchanged = false
       }
+      quiet = quiet && entry.quiet
       versions.push({ serverName, docVersion: entry.version })
     }
     if (unchanged) {
@@ -498,6 +539,11 @@ function revalidateOpenDocuments(mut w: World): Revalidation uses files, shell, 
     }
     try {
       const text = files.read(path)
+      if (quiet) {
+        quietChange(w, path, text)
+        report.resynced.push(path)
+        continue
+      }
       changeFile(w, path, text)
       lspDiagnosticRegistry.noteOutOfBandWrite(w, path, versions)
       report.resynced.push(path)
@@ -521,5 +567,6 @@ function shutdown(mut w: World): ServerStop[] uses files, shell, network, clock 
   w.servers = []
   w.extensionToServers = new Map()
   w.documents = new Map()
+  w.implicitRoots = new Map()
   return stopped
 }

@@ -2,7 +2,7 @@ type Line = { text: string, error: bool }
 
 function upgradeTip(model: string): string uses shell {
   const upgrade = contextWindowUpgradeCheck.getUpgradeMessage(model)
-  return upgrade == null ? "" : ` \u{b7} ${upgrade.tip}`
+  return upgrade == null ? "" : `${itemGap.GAP}${upgrade.tip}`
 }
 
 function ofConversation(history: dialog.Turn[], model: string): Line | null uses files, shell {
@@ -23,5 +23,5 @@ function TokenWarning(tokenUsage: int, model: string, s: autoFoldWindow.Seated, 
     return { text: `Context left until auto-compact: ${warning.pctLeft}%${upgradeTip(model)}`, error: false }
   }
   const envKill = !flagRegistry.flagEnabled("MERCURY_COMPACT") ? " (MERCURY_COMPACT=0 set)" : !flagRegistry.flagEnabled("MERCURY_AUTO_COMPACT") ? " (MERCURY_AUTO_COMPACT=0 set)" : " \u{2014} /config re-enables it"
-  return { text: `Context low (${warning.pctLeft}% remaining) \u{b7} auto-compact is off${envKill} \u{b7} /compact summarizes now${upgradeTip(model)}`, error: true }
+  return { text: `Context low (${warning.pctLeft}% remaining)${itemGap.GAP}auto-compact is off${envKill}${itemGap.GAP}/compact summarizes now${upgradeTip(model)}`, error: true }
 }

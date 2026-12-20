@@ -7,7 +7,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   }
   runTurnObserver.observeTurnStart(request.history, request.querySource ?? null, seat)
   if (seat == "") {
-    advisorRoads.advisorMainTurnOpened()
+    advisorRoads.advisorMainTurnOpened(request.history)
   }
   let ended: Ended = { reason: "completed" }
   if (seat == "") {
@@ -55,7 +55,6 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
 
 function answered(given: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended, mut turn: end.Turn): int uses files, shell, screen, network, clock, random, secrets {
   let target = given
-  let backups = backupEngines.backupEngineLadder()
   const turnId = turn.id
   let state = turnState.fresh()
   let rounds = 0
@@ -66,6 +65,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
   }
   while (true) {
     try {
+      wireProcess.settingsTaken()
       target = skillTurn.apply(target, request)
       crew.parked(session.crew, "")
       boarded(request)
@@ -94,7 +94,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       resultRoom.bindResultRoomRound(request.seat ?? "", null)
       const roundID = `${turnId}:${rounds + 1}`
       seenLines.settleRequest(request.seat ?? "", roundID, asking.history)
-      const closing = budgetGuard.maxTurnsExceeded(turnCount, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.definitionOf(request.seat ?? "")?.maxTurns)
+      const closing = budgetGuard.maxTurnsExceeded(turnCount, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(request.seat ?? "")?.maxTurns)
       if (closing) {
         earlyStarts.closeRound(request.seat ?? "")
       } else {
@@ -110,7 +110,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         forkedAgent.recordSentRequest(processState.getSessionId(), asking)
       }
       thinkingRound.opening(request)
-      const sent = closing ? { ...asking, toolChoiceNone: true } : asking
+      const sent = closing ? { ...asking, toolChoiceNone: true } : request.yieldAsk == true && structuredResult.yieldForced(request.history) ? { ...asking, toolChoice: structuredResult.TOOL } : asking
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, sent) : withRetry.receive(target, sent, false)
       thinkingRound.settled(target, request, received)
       modelSeat.giveBack(permit)
@@ -126,11 +126,6 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         return 1
       }
       if (fault != null) {
-        const backup = failover.taken(received, fault, backups, request, session)
-        if (backup != null) {
-          target = backup
-          continue
-        }
         const recovery = received.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
         if (recovery == "again") {
           state.stopHookActive = false
@@ -194,13 +189,14 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (prefixRow != null) {
         request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
       }
+      servedNotice.noted(target, request, session, received)
       makeRequest.flush(request, session, request.history.length)
       if (turn.watched) end.replied(turn, said, reply.stop, reply.usage)
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply, request.model)
       crew.spoken(session.crew, request.history, reply.parts)
       const halted = crew.halted(request.seat ?? "")
-      const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.definitionOf(request.seat ?? "")?.maxTurns, turnCount, clock.now(), processState.getTotalCostUSD())
+      const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.configOf(request.seat ?? "")?.maxTurns, turnCount, clock.now(), processState.getTotalCostUSD())
       if (over != null) {
         earlyStarts.closeRound(request.seat ?? "")
         let cutOff: dialog.Part[] = []
@@ -238,6 +234,11 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         }
         const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused)
         if (settled.kind == "end") {
+          if (settled.status == 0 && reply.stop == "max_tokens" && session.crew.name == crew.LEAD) {
+            turn.error = project.outcomeError(apiErrorRows.outputCeilingErrorLine(request.maxOutput > 0 ? request.maxOutput : wireParams.getMaxOutputTokensForModel(request.model)), "output_limit")
+            runnerPorts.recordFailure(turn.error)
+            return 1
+          }
           return settled.status
         }
         continue
@@ -276,11 +277,16 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         let fields: Map<string, json.Value> = new Map()
         fields.set("toolUseID", guarded.stopToolUseID)
         let cycle: json.Value[] = []
+        let tools: string[] = []
         const detected = guarded.cycle
         if (detected != null) {
           for (const tool of detected.tools) {
             cycle.push(tool)
+            tools.push(tool)
           }
+        }
+        if (session.crew.name == crew.LEAD) {
+          budgetGuard.reach("loop_stopped", guarded.stopText, tools)
         }
         fields.set("cycle", { kind: "list", list: cycle })
         fields.set("message", guarded.stopText)
@@ -293,7 +299,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (guarded.row != "" && session.crew.name == crew.LEAD) {
         chat.noticed(guarded.rowLevel, guarded.row)
       }
-      if (!cut && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.definitionOf(seat)?.maxTurns)) {
+      if (!cut && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
         results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
@@ -304,6 +310,11 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       if (guarded.endTurn) {
         return 0
+      }
+      const unmet = session.crew.name == crew.LEAD ? structuredOutputCall.unmetAfter(reply.parts) : 0
+      if (unmet > 0) {
+        budgetGuard.reach("schema_unmet", "Valid structured output was not produced within the retry limit", [`Structured output failed after ${unmet} attempts`])
+        return 1
       }
       if (cut) {
         const cutBy = turnCut.turnCutOf(crew.haltReason(seat))
@@ -366,7 +377,7 @@ function streamFaultStopped(mut request: dialog.Request, session: chat.Session, 
   const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, max(0, now - startedAt), recoveryBudget.recoveryBudgetMs())
   if (decision.kind == "continue") {
     const cut = request.history.length - 1
-    request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"} \u{b7} context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
+    request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"}${itemGap.GAP}context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
     let parts: dialog.Part[] = []
     for (const words of apiErrorRows.streamFaultRecoveryContent(said)) {
       parts.push(noToolReply.recovery(words))

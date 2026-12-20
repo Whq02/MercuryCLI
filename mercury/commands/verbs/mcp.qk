@@ -201,11 +201,25 @@ function listAction(_operands: string[], _given: Map<string, string[]>): int use
     return 0
   }
   screen.print("Checking MCP server health\u{2026}\n")
+  let checks: { name: string, config: mcpServerRecords.ServerConfig }[] = []
   for (const name of names) {
     const config = servers.get(name)
     if (config != null) {
-      screen.print(`${name}: ${formatServerSummary(config)} \u{2014} ${renderStatus(probeServer(name, config))}`)
+      checks.push({ name: name, config: config })
     }
+  }
+  const size = mcpLimits.getMcpServerConnectionBatchSize()
+  let probes: Job<Probe fails files.Denied | shell.NotStarted>[] = []
+  for (let i = 0; i < checks.length; i += 1) {
+    while (probes.length < checks.length && probes.length < i + size) {
+      const check = checks[probes.length]
+      probes.push(spawn probeServer(check.name, check.config))
+    }
+    const result = await probes[i] catch (e: Fault) {
+      const failed: Probe = { outcome: "connection-error", reason: `${e.what} at ${e.at}` }
+      failed
+    }
+    screen.print(`${checks[i].name}: ${formatServerSummary(checks[i].config)} \u{2014} ${renderStatus(result)}`)
   }
   return 0
 }
@@ -343,7 +357,7 @@ function describeMcpConfigIssues(parsed: json.Value): string {
   if (issues.length == 0) {
     issues.push(serverConfigs.configProblem(parsed))
   }
-  return typeWord == null ? issues.join(" \u{b7} ") : `for a ${typeWord} server \u{2014} ${issues.join(" \u{b7} ")}`
+  return typeWord == null ? issues.join(itemGap.GAP) : `for a ${typeWord} server \u{2014} ${issues.join(itemGap.GAP)}`
 }
 
 function importAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {

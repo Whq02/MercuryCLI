@@ -201,5 +201,5 @@ function memoryWriteLostLine(name: string): string {
 }
 
 function memoryWriteLostNotice(pending: RefusedToolCall[]): string {
-  return distinctNames(pending).map(memoryWriteLostLine).join(" \u{00b7} ")
+  return distinctNames(pending).map(memoryWriteLostLine).join(itemGap.GAP)
 }

@@ -21,8 +21,18 @@ function composerInputBody(c: useComposerState.Composer, facts: useComposerState
       selected = [selected[0] >= at ? selected[0] + by : selected[0], selected[1] > at ? selected[1] + by : selected[1]]
     }
   }
-  const drawn = BaseTextInput.BaseTextInput(value, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, focused, selected, highlights, ghosted)
-  const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, c.input.text == "", 2, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: typingActivity.isTypingActive(c.typedAt, facts.now), now: c.parkedAt > 0 ? c.parkedAt : facts.now })
+  const heard = ghosted == null && focused ? voiceSession.liveWords() : null
+  let cursor = c.input.at
+  if (heard != null && heard.confirmed + heard.tail != "") {
+    const kept = value + voiceSession.joint(value) + heard.confirmed + (heard.confirmed == "" || heard.tail == "" ? "" : " ")
+    if (cursor == value.length) {
+      cursor = kept.length + heard.tail.length
+    }
+    value = kept + heard.tail
+    ghosted = [kept.length, value.length]
+  }
+  const drawn = BaseTextInput.BaseTextInput(value, cursor, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, focused, selected, highlights, ghosted)
+  const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, 2)
   let rows: string[] = []
   for (let i = 0; i < drawn.rows.length; i += 1) {
     rows.push((i == 0 ? indicator : "  ") + click.field(compositor.fit(drawn.rows[i], geometry.textColumns), "input"))
@@ -38,6 +48,5 @@ function composerView(c: useComposerState.Composer, facts: useComposerState.Fact
   const edge = geometry.bordered && !bannered ? 1 : 0
   const summary: string[] = facts.compact ? [CompactWorkSummary.CompactWorkSummary(c, facts, columns)] : []
   const stash = ComposerStashNotice.ComposerStashNotice(c.stash != null && !facts.compact)
-  const lane = useComposerModelDoors.CapLaneLine(facts.capLaneLine, facts.compact, columns)
-  return { rows: [...lane, ...frame, ...summary, ...stash, ...Notifications.Notifications(facts, columns), ...ComposerFooter.ComposerFooter(c, facts, columns)], row: lane.length + (bannered ? 1 : edge) + body.row, column: edge + body.column }
+  return { rows: [...frame, ...summary, ...stash, ...Notifications.Notifications(facts, columns), ...ComposerFooter.ComposerFooter(c, facts, columns)], row: (bannered ? 1 : edge) + body.row, column: edge + body.column }
 }

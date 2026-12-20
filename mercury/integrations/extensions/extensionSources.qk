@@ -114,7 +114,7 @@ function sourceStateReason(record: Map<string, json.Value>): string | null uses 
   }
   const where = extensionRecords.textOr(record, "where")
   if (extensionRecords.textOr(record, "kind") == "folder" && !exists(where)) {
-    return `folder missing \u{b7} ${where}`
+    return `folder missing${itemGap.GAP}${where}`
   }
   return null
 }
@@ -126,7 +126,7 @@ function sourceRoot(label: string, record: Map<string, json.Value>): string uses
 function readSourceCatalogue(label: string, record: Map<string, json.Value>): CatalogueRead uses files, shell {
   const root = sourceRoot(label, record)
   if (!exists(root)) {
-    return { ok: false, catalogue: null, root, error: extensionRecords.textOr(record, "kind") == "folder" ? `folder missing \u{b7} ${extensionRecords.textOr(record, "where")}` : "not fetched yet" }
+    return { ok: false, catalogue: null, root, error: extensionRecords.textOr(record, "kind") == "folder" ? `folder missing${itemGap.GAP}${extensionRecords.textOr(record, "where")}` : "not fetched yet" }
   }
   const read = extensionCatalogue.readSourceRoot(root, false)
   if (read.status == "catalogue" || read.status == "single") {
@@ -264,8 +264,8 @@ function extractArchive(where: string, remote: bool, format: string, into: strin
     bytes = got.value.body
   } else {
     bytes = files.read(where) catch {
-      NotFound => return { ok: false, root: "", commit: null, step: "read", reason: `archive missing \u{b7} ${where}` }
-      e => return { ok: false, root: "", commit: null, step: "read", reason: `archive unreadable \u{b7} ${where}` }
+      NotFound => return { ok: false, root: "", commit: null, step: "read", reason: `archive missing${itemGap.GAP}${where}` }
+      e => return { ok: false, root: "", commit: null, step: "read", reason: `archive unreadable${itemGap.GAP}${where}` }
     }
   }
   extensionRecords.makeFolder(into)
@@ -333,10 +333,10 @@ function materialise(input: SourceInput, into: string): Materialised uses files,
   }
   const stat = catch files.stat(input.where)
   if (!stat.ok) {
-    return { ok: false, root: "", commit: null, step: "folder", reason: `folder missing \u{b7} ${input.where}` }
+    return { ok: false, root: "", commit: null, step: "folder", reason: `folder missing${itemGap.GAP}${input.where}` }
   }
   if (stat.value.kind != "folder") {
-    return { ok: false, root: "", commit: null, step: "folder", reason: `not a folder \u{b7} ${input.where}` }
+    return { ok: false, root: "", commit: null, step: "folder", reason: `not a folder${itemGap.GAP}${input.where}` }
   }
   return { ok: true, root: input.where, commit: null, step: "", reason: "" }
 }
@@ -552,7 +552,7 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
   let commit = extensionRecords.text(record, "commit")
   if (kind == "folder") {
     if (!exists(where)) {
-      return refreshFailed(label, record, `folder missing \u{b7} ${where}`)
+      return refreshFailed(label, record, `folder missing${itemGap.GAP}${where}`)
     }
   } else {
     const format = archiveFormat(where)

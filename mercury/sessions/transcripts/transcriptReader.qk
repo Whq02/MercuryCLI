@@ -47,8 +47,12 @@ function empty(): Past {
 }
 
 function recordText(record: string): string | null uses files fails files.NotFound | files.Denied {
-  if (!processState.isSessionPersistenceDisabled()) return files.notes(record)
-  return heldRecords.textOf(record)
+  if (processState.isSessionPersistenceDisabled() || heldRecords.heldOf(record) != null) return heldRecords.textOf(record)
+  files.stat(record) catch (e: files.NotFound) {
+    files.stat(paths.dirname(gitRoot.style(), record))
+    return ""
+  }
+  return files.notes(record)
 }
 
 function opened(record: string): string | null uses files, shell, screen, clock, random {
@@ -77,7 +81,7 @@ function opened(record: string): string | null uses files, shell, screen, clock,
     if (!transcriptsWriter.keep(record, "{\"kind\":\"chat\"}")) {
       return null
     }
-    const again = files.notes(record) catch {
+    const again = recordText(record) catch {
       chat.say("cannot open the record")
       return null
     }
@@ -189,7 +193,7 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
   }
   if (damaged && firstTelling(record)) {
     const decoded = transcriptDecode.decodeTranscriptBuffer(text)
-    chat.say(decoded.refusal != "" ? `transcript refused on load: ${decoded.refusal} \u{2014} ${record} \u{b7} this session resumed WITHOUT its prior records (nothing was repaired)` : `transcript degraded on load: ${decoded.malformed.length} malformed, ${decoded.invalid.length} invalid of ${decoded.totalLines} line(s) \u{2014} ${record} \u{b7} the valid records loaded; nothing was repaired`)
+    chat.say(decoded.refusal != "" ? `transcript refused on load: ${decoded.refusal} \u{2014} ${record}${itemGap.GAP}this session resumed WITHOUT its prior records (nothing was repaired)` : `transcript degraded on load: ${decoded.malformed.length} malformed, ${decoded.invalid.length} invalid of ${decoded.totalLines} line(s) \u{2014} ${record}${itemGap.GAP}the valid records loaded; nothing was repaired`)
   }
   return read
 }

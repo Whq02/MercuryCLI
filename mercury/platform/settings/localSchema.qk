@@ -38,3 +38,7 @@ function ensureLocalSettingsSchema(): string | null uses files, shell {
     return null
   }
 }
+
+door function startLocalSettingsSchema() uses files, shell {
+  jobs.kept(spawn ensureLocalSettingsSchema())
+}

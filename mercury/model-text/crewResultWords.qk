@@ -38,7 +38,7 @@ const BOARD_MAIN_RESERVED: resultText.Pair = { today: "Main is reserved for the 
 
 const BOARD_OWNER_RESERVED: resultText.Pair = { today: "Owner is reserved for the operator.", text: "Only the operator can use Owner." }
 
-const BOARD_ALL_RESERVED: resultText.Pair = { today: "All is reserved for the whole crew.", text: "All means the whole crew." }
+const BOARD_ALL_RESERVED: resultText.Pair = { today: "All is reserved for the whole crew.", text: "The name All is reserved for the whole crew." }
 
 const BOARD_NAME_CHARS: resultText.Pair = { today: "A seat name cannot carry @, *, brackets or angle brackets.", text: "Do not use @, *, brackets or angle brackets in a seat name." }
 
@@ -129,8 +129,6 @@ const FAILED: resultText.Pair = { today: "Crewmate execution failed: {error}", t
 const ENGINE: resultText.Pair = { today: "engine: {provider} ({model}) via the native in-process transport", text: "engine: {provider} ({model}), native in-process transport" }
 
 
-const NO_TYPE: resultText.Pair = { today: "No crewmate type named '{kind}'; this session offers: {offered}", text: "No crewmate type '{kind}'. Available in this session: {offered}" }
-
 const CWD_ABSOLUTE: resultText.Pair = { today: "cwd must be an absolute directory: {spelling} (the session folder is {session})", text: "Use an absolute directory for cwd: {spelling}. Session folder: {session}" }
 
 const CWD_MISSING: resultText.Pair = { today: "cwd does not exist: {spelling} (the session folder is {session})", text: "Missing cwd: {spelling}. Session folder: {session}" }
@@ -186,8 +184,6 @@ const ALWAYS: resultText.Pair = { today: "The foreground request was not kept: t
 const LAST_CALLS: resultText.Pair = { today: "Last tool calls:\n{calls}", text: "Last tool calls:\n{calls}" }
 
 const PAUSED: resultText.Pair = { today: "The crewmate paused before returning any output.", text: "The crewmate paused with no output." }
-
-const DECLARED_SCHEMA: resultText.Pair = { today: "outputSchema of crewmate type '{kind}' is not a valid JSON Schema: {error}", text: "Invalid JSON Schema for outputSchema of crewmate type '{kind}': {error}" }
 
 const SEATS: resultText.Pair = { today: "the seats on this board are {names}{more}; ", text: "Board seats: {names}{more}. " }
 

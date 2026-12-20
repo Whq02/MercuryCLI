@@ -4,15 +4,17 @@ const WATCHING = 64
 const RESUMED = 72
 const CONSOLE_BUFFER = 80
 const VIEWPORT = 88
+const RESIZE = 96
 const FRAME_MS = 16
 
 function state(h: block): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, VIEWPORT + 8)
+    current = rt_heap.alloc(h, RESIZE + 8)
     store(current + RESUMED, 0)
     store(current + CONSOLE_BUFFER, 0)
     store(current + VIEWPORT, 0)
+    store(current + RESIZE, 0)
     store(h + layout.SCREEN, current)
   }
   return current
@@ -287,6 +289,10 @@ function back(h: block, less: int): int {
     rt_os.screen(0, saved, 2)
     rt_os.unguard(h, load(state + 56))
     rt_heap.free(h, leave)
+    if (load(state + RESIZE) > 2) {
+      rt_os.resizeEnd(h, load(state + RESIZE) - 2)
+    }
+    store(state + RESIZE, 0)
     if (load(state + WATCHING) != 0) {
       store(state + WATCHING, 0)
       rt_os.unwatch(h)
@@ -355,8 +361,18 @@ function keys(h: block, limit: number): text {
     if (left <= 0 || sizeChanged(h, state)) {
       return rt_text.from(h, data, 0)
     }
-    const span = load(state + VIEWPORT) != 0 ? FRAME_MS : load(state + WATCHING) != 0 ? 100 : left
-    waiting = rt_os.awaited(h, rt_job.slice(h, left > span ? span : left))
+    const source = load(state + VIEWPORT) != 0 ? resizes(h) : 0
+    const span = source < 0 ? FRAME_MS : load(state + WATCHING) != 0 ? 100 : left
+    const slice = rt_job.slice(h, left > span ? span : left)
+    if (source > 0) {
+      const woke = rt_os.waitInput(h, source, slice)
+      if (woke == 2) {
+        rt_os.resizeDrain(h, source)
+      }
+      waiting = woke & 1
+    } else {
+      waiting = rt_os.awaited(h, slice)
+    }
   }
   const got = rt_os.read(0, data, CHUNK)
   return got <= 0 ? 0 : rt_text.from(h, data, got)
@@ -386,7 +402,26 @@ function sizeChanged(h: block, screen: block): bool {
     return false
   }
   store(screen + VIEWPORT, current)
+  if (load(screen + RESIZE) > 2) {
+    rt_os.resizeDrain(h, load(screen + RESIZE) - 2)
+  }
   return true
+}
+
+function resizes(h: block): int {
+  const current = load(h + layout.SCREEN)
+  if (current == 0 || load(current + VIEWPORT) == 0 || load(current + 40) == 0) {
+    return -1
+  }
+  if (load(current + RESIZE) == 0) {
+    store(current + RESIZE, rt_os.resizeSource(h) + 2)
+  }
+  return load(current + RESIZE) - 2
+}
+
+function framed(h: block): bool {
+  const current = load(h + layout.SCREEN)
+  return current != 0 && load(current + VIEWPORT) != 0
 }
 
 function inputReady(h: block, scratch: slot, handle: handle, wait: number): bool {
@@ -394,8 +429,16 @@ function inputReady(h: block, scratch: slot, handle: handle, wait: number): bool
   if (buffered(h) || newSize(h, current) != 0) {
     return true
   }
-  const limit = wait > FRAME_MS && load(current + VIEWPORT) != 0 ? FRAME_MS : wait
-  return rt_os.arrived(h, scratch, handle, limit) != 0
+  const source = load(current + VIEWPORT) != 0 ? resizes(h) : 0
+  if (source <= 0) {
+    return rt_os.arrived(h, scratch, handle, source < 0 && wait > FRAME_MS ? FRAME_MS : wait) != 0
+  }
+  const woke = rt_os.waitInput(h, source, wait)
+  if (woke == 2) {
+    rt_os.resizeDrain(h, source)
+    return newSize(h, current) != 0
+  }
+  return woke != 0
 }
 
 function columns(h: block): int {

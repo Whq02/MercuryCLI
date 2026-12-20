@@ -147,7 +147,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     }
     case "Test": {
       const counts = wirecore.at(wirecore.at(output, "record"), "counts")
-      const extra = counts == null ? "" : color.paint(` \u{b7} ${wirecore.number(counts, "passed")} passed${wirecore.number(counts, "failed") > 0 ? ` \u{b7} ${wirecore.number(counts, "failed")} failed` : ""}${wirecore.number(counts, "errored") > 0 ? ` \u{b7} ${wirecore.number(counts, "errored")} errored` : ""}${wirecore.number(counts, "skipped") > 0 ? ` \u{b7} ${wirecore.number(counts, "skipped")} skipped` : ""}`, mercuryPalette.IVORY)
+      const extra = counts == null ? "" : color.paint(`${itemGap.GAP}${wirecore.number(counts, "passed")} passed${wirecore.number(counts, "failed") > 0 ? `${itemGap.GAP}${wirecore.number(counts, "failed")} failed` : ""}${wirecore.number(counts, "errored") > 0 ? `${itemGap.GAP}${wirecore.number(counts, "errored")} errored` : ""}${wirecore.number(counts, "skipped") > 0 ? `${itemGap.GAP}${wirecore.number(counts, "skipped")} skipped` : ""}`, mercuryPalette.IVORY)
       return toolCardGrammar.tonedCard(tok, outcome, op, outcome, extra, result, verbose, 12, width)
     }
     case "Git":

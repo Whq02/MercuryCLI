@@ -32,8 +32,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   }
   const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, errored, false))
   const settled = showCompactMeta ? toolViewsRegistry.settledToolUseHead(call.name, input, rawResult) : null
-  const nameGround = toolViewsRegistry.userFacingNameBackgroundColor(theme, call.name, input)
-  const nameStyle: style.Style = nameGround == null ? { ...style.plain(), bold: true } : { ...color.ink(theme.inverseText), bold: true, bg: { kind: "rgb", value: nameGround } }
+  const nameStyle: style.Style = { ...style.plain(), bold: true }
   let head = style.paint(settled != null ? settled.verb : displayName, nameStyle)
   if (settled != null && settled.count >= 0) {
     head += ` ${color.bold(`${settled.count}`, theme.text)}`
@@ -45,21 +44,21 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     head += color.paint(` ${target}`, theme.subtle)
   }
   if (use.hook == null && use.running && use.now - use.startedAt >= ELAPSED_VISIBLE_MS && use.startedAt > 0) {
-    head += ThemedText.dimColor(` \u{b7} ${(use.now - use.startedAt) / 1000}s`)
+    head += ThemedText.dimColor(`${itemGap.GAP}${(use.now - use.startedAt) / 1000}s`)
   }
   let editMeta = ""
   if (showCompactMeta && (call.name == "Edit" || call.name == "Write" || call.name == "MultiEdit")) {
     const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(rawResult))
-    const text = ` \u{b7} +${added}/-${removed}`
+    const text = `${itemGap.GAP}+${added}/-${removed}`
     if ((added > 0 || removed > 0) && (settled != null || HEAD_RESERVATION_CELLS + wrap.width(text) <= width)) {
-      editMeta = ThemedText.dimColor(" \u{b7} ") + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)
+      editMeta = ThemedText.dimColor(itemGap.GAP) + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)
     }
   }
   if (settled != null && settled.note != "") {
-    editMeta += ThemedText.dimColor(" \u{b7} ") + settled.note
+    editMeta += ThemedText.dimColor(itemGap.GAP) + settled.note
   }
   const invalidInput = errored && !verbose && result != null && toolErrors.isSchemaValidationRefusal(call.name, dialog.textOf(result))
-  const summary = invalidInput ? "\u{b7} invalid input" : showCompactMeta ? toolResultSummary.summarizeToolResult(call.name, rawResult, input) : ""
+  const summary = invalidInput ? "  invalid input" : showCompactMeta ? toolResultSummary.summarizeToolResult(call.name, rawResult, input) : ""
   const summaryWidth = wrap.width(summary)
   const showInlineSummary = summary != "" && summaryWidth <= INLINE_SUMMARY_MAX_CELLS && HEAD_RESERVATION_CELLS + 1 + summaryWidth <= width
   const tag = toolViewsRegistry.renderToolUseTag(call.name, input, use.sessionModel)

@@ -111,9 +111,8 @@ function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files,
     fail Unprepared { detail: e.message }
   }
   const env = windowsShellRoad.hookBashEnv(prepared.env)
-  if (windowsShellRoad.windowsBashRoad().kind == "engine" || msysArgv.msysArgvCarries(prepared.command, env)) {
-    const command = windowsShellRoad.windowsBashRoad().kind == "engine" ? prepared.command : msysArgv.protectBackslashRunsFromMsysArgv(prepared.command)
-    return { child: shell.start([bash, "-c", command], { env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
+  if (msysArgv.msysArgvCarries(prepared.command, env)) {
+    return { child: shell.start([bash, "-c", msysArgv.protectBackslashRunsFromMsysArgv(prepared.command)], { env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
   }
   const file = `${filesPath.tmpdir()}\\mercury-hook-${numerals.hex(random.bytes(6))}`
   const mark = numerals.hex(random.bytes(6))

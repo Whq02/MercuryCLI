@@ -120,5 +120,5 @@ function renderSessionTitle(labels: SessionLabels): string {
   if (worktree != null) {
     parts.push(worktree)
   }
-  return parts.filter(part => part != "").join(" \u{b7} ")
+  return parts.filter(part => part != "").join(itemGap.GAP)
 }

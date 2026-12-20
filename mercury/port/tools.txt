@@ -42,7 +42,7 @@ src/tools/engines/project-services/serviceManager.ts -> mercury/tools/engines/pr
 src/tools/engines/project-services/ptyHost.ts -> mercury/tools/engines/project-services/ptyHost.qk (the host is this binary's hidden `pty-host` verb, written in Quicksilver, with no Python: a session-lifecycle service uses the shell door's pseudo-terminal directly; a project-lifecycle one runs the verb detached, which reads input frames from a file beside the log and leaves its exit code there; Linux and Windows wait for the door's pseudo-terminal)
 src/tools/engines/project-services/terminalText.ts -> mercury/tools/engines/project-services/terminalText.qk
 src/tools/engines/eval-kernels/runnerCache.ts -> mercury/tools/engines/eval-kernels/runnerCache.qk
-src/tools/engines/eval-kernels/interpreters.ts -> mercury/tools/engines/eval-kernels/interpreters.qk
+src/tools/engines/eval-kernels/interpreters.ts -> mercury/tools/engines/eval-kernels/interpreters.qk (the carried Python serves a cell only where today's order finds no Python at all)
 src/tools/service/ServiceTool.ts -> mercury/tools/service/ServiceTool.qk
 src/tools/service/call.ts -> mercury/tools/service/serviceCall.qk
 src/tools/kit/names/service.ts -> mercury/tools/kit/names/namesService.qk
@@ -210,10 +210,10 @@ src/tools/context-left/call.ts -> mercury/tools/context-left/contextLeftCall.qk
 src/tools/context-left/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/names/contextLeft.ts -> mercury/tools/kit/names/namesContextLeft.qk
 src/tools/web-fetch/WebFetchTool.ts -> mercury/tools/web-fetch/WebFetchTool.qk
-src/tools/web-fetch/call.ts -> mercury/tools/web-fetch/webFetchCall.qk
+src/tools/web-fetch/call.ts -> mercury/tools/web-fetch/webFetchCall.qk (a page the plain request cannot get, by robots.txt for crawlers, an HTTP refusal or a browser check, is read in Chromium on this machine, chromiumRead.qk, and the refusal stands with what Chromium met only when that read fails too; today's returns the refusal)
 src/tools/web-fetch/prompt.ts -> mercury/prompts.qk (folded: WEB_FETCH_* and webFetch* lines)
 src/tools/web-fetch/extractHtml.ts -> mercury/tools/web-fetch/extractHtml.qk
-src/tools/web-fetch/fetchContent.ts -> mercury/tools/web-fetch/fetchContent.qk
+src/tools/web-fetch/fetchContent.ts -> mercury/tools/web-fetch/fetchContent.qk (a page whose text only a browser shows is read in Chromium before the hosted reader, which keeps the case Chromium cannot read; today's sends it to the hosted reader. a linked PDF is read whole and paged with from like a page; today's gives page one, cut at 4,000 characters)
 src/tools/web-fetch/fetchErrors.ts -> mercury/tools/web-fetch/fetchErrors.qk
 src/tools/web-fetch/fetchPacing.ts -> mercury/tools/web-fetch/fetchPacing.qk
 src/tools/web-fetch/fetchTransport.ts -> mercury/tools/web-fetch/fetchTransport.qk
@@ -225,9 +225,9 @@ src/tools/web-fetch/reader.ts -> mercury/tools/web-fetch/reader.qk
 src/tools/web-fetch/robots.ts -> mercury/tools/web-fetch/robots.qk
 src/tools/web-fetch/structuredHosts.ts -> mercury/tools/web-fetch/structuredHosts.qk
 src/tools/web-fetch/tableRule.ts -> mercury/tools/web-fetch/turndown.qk (folded, with turndown 7.2.4 itself; its DOM is htmlDom.qk, its URL parsing webUrl.qk)
-src/tools/crewmate/scoutPolicy.ts -> mercury/tools/crewmate/scoutPolicy.qk
-src/tools/crewmate/builtInAgents.ts -> mercury/tools/crewmate/builtInAgents.qk
-src/tools/crewmate/built-in/mercuryScoutAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded)
+src/tools/crewmate/scoutPolicy.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/crewmate/builtInAgents.ts -> not needed: one crewmate kind, so no agent definitions
+src/tools/crewmate/built-in/mercuryScoutAgent.ts -> not needed: one crewmate kind, so no agent definitions
 src/tools/kit/names/lsp.ts -> mercury/tools/kit/names/lsp.qk (LSP_TOOL_NAMES; the search hints and descriptions come with the Lsp tools)
 src/tools/task-create/TaskCreateTool.ts -> mercury/tools/task-create/TaskCreateTool.qk
 src/tools/task-create/call.ts -> mercury/tools/task-create/taskCreateCall.qk
@@ -282,19 +282,18 @@ src/tools/crewmate/worktreePrepareNotice.ts -> mercury/prompts.qk (folded)
 src/tools/engines/web-search/searchContract.ts -> mercury/tools/engines/web-search/searchContract.qk
 src/tools/engines/web-search/searchPayload.ts -> mercury/tools/engines/web-search/searchPayload.qk
 src/tools/engines/web-search/searchSetting.ts -> mercury/tools/engines/web-search/searchSetting.qk
-src/tools/engines/web-search/searchSources.ts -> mercury/tools/engines/web-search/searchSources.qk
-src/tools/engines/web-search/searxngInstances.ts -> mercury/tools/engines/web-search/searxngInstances.qk
-src/tools/engines/web-search/searxng.ts -> mercury/tools/engines/web-search/searxng.qk
+src/tools/engines/web-search/searchSources.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/searxngInstances.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/searxng.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/engines/web-search/duckduckgo.ts -> mercury/tools/engines/web-search/duckduckgo.qk
-src/tools/engines/web-search/brave.ts -> mercury/tools/engines/web-search/brave.qk
-src/tools/engines/web-search/tavily.ts -> mercury/tools/engines/web-search/tavily.qk
-src/tools/engines/web-search/officialSearch.ts -> mercury/tools/engines/web-search/officialSearch.qk
-src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google and Bing in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
+src/tools/engines/web-search/brave.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/tavily.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/officialSearch.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
+src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (the results pages of Google, DuckDuckGo and Brave Search in chromiumSearch.qk, each asked when the one before refuses; searchExcerpts.qk reads the permitted pages with WebFetch)
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
 src/tools/engines/web-search/nativeSearchFamily.ts -> not in this port: the provider's own search does not come back
 src/tools/engines/web-search/nativeSearchRequest.ts -> not in this port: the provider's own search does not come back
 src/tools/engines/web-search/nativeSearch.ts -> not in this port: the provider's own search does not come back
-src/tools/engines/web-search/perplexity.ts -> mercury/tools/engines/web-search/searchDoor.qk (NotYet inside: waits for models/sign-in/slot/feed)
 src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk
 src/tools/kit/meta/webSearch.ts -> mercury/tools/kit/meta/metaWebSearch.qk
 src/tools/web-search/WebSearchTool.ts -> mercury/tools/web-search/WebSearchTool.qk
@@ -397,11 +396,10 @@ src/tools/ask-question/call.ts -> mercury/tools/ask-question/AskUserQuestionTool
 src/tools/ask-question/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/engines/change-transaction/contracts.ts -> mercury/tools/engines/change-transaction/changeContracts.qk
 src/tools/engines/change-transaction/receipts.ts -> mercury/tools/engines/change-transaction/receipts.qk
-src/tools/crewmate/agentColors.ts -> mercury/tools/crewmate/agentColors.qk
+src/tools/crewmate/agentColors.ts -> not needed: one crewmate kind, so no agent definitions
 src/tools/crewmate/agentToolRules.ts -> mercury/tools/crewmate/agentToolRules.qk
-src/tools/crewmate/loadAgentsDir.ts -> mercury/tools/crewmate/loadAgentsDir.qk (extension agents wait on integrations/extensions/load/agents)
+src/tools/crewmate/loadAgentsDir.ts -> not needed: one crewmate kind, so no agent definitions
 src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/crewmateLifecycle.qk (resolveAgentTools only; the rest of the lifecycle lives in crew.qk)
-src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded: crewAgent)
 src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk
 src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (a PowerShell stage is never counted read-only, since the PowerShell read-only validation is not ported; the command is tested once, where Bash asks permission)
 src/tools/engines/structure/pattern.ts -> mercury/tools/engines/structure/structurePattern.qk
@@ -418,7 +416,7 @@ src/tools/ast-search/prompt.ts -> mercury/tools/ast-search/astSearchPrompt.qk
 src/tools/kit/names/astSearch.ts -> mercury/tools/kit/names/namesAstSearch.qk
 src/tools/write/parseCheck.ts -> mercury/tools/write/parseCheck.qk
 src/tools/shell/gitPrintedNames.ts -> mercury/tools/shell/gitPrintedNames.qk
-src/tools/shell/denyRuleReach.ts -> mercury/tools/shell/denyRuleReach.qk (it takes the seat a path command's operands are read for; the budget comes back with each answer where today's shares one object; a folder the files door cannot list is passed over, as today's passes over ENOENT and EACCES)
+src/tools/shell/denyRuleReach.ts -> mercury/tools/shell/denyRuleReach.qk (it takes the seat a path command's operands are read for; the budget comes back with each answer where today's shares one object; a folder the files door cannot list is passed over, as today's passes over ENOENT and EACCES; an argument of several words given to a command Mercury cannot follow is searched for paths only where it is code, after an option that takes code or a command or given to a program that runs its arguments as a command (ssh, tmux, screen, sqlite3), and is otherwise text, a path only when it is on disk, where today's searches every such argument; a for loop over literal words or a matching wildcard is read once for each value, where today's reads its variable as a path named at run time)
 src/tools/transaction/TransactionTool.ts -> mercury/tools/transaction/TransactionTool.qk
 src/tools/transaction/call.ts -> mercury/tools/transaction/TransactionTool.qk
 src/tools/kit/meta/transaction.ts -> mercury/tools/transaction/TransactionTool.qk
@@ -550,7 +548,7 @@ src/tools/lsp/workspace/manifests.ts -> mercury/tools/lsp/workspace/manifests.qk
 src/tools/lsp/workspace/cmake.ts -> mercury/tools/lsp/workspace/cmakeTargets.qk (a File API reply of the wrong shape reads `could not read CMake replies` where today's prints zod's issue list)
 src/tools/lsp/workspace/graph.ts -> mercury/tools/lsp/workspace/workspaceGraph.qk (picomatch's rules are mercury/tools/lsp/workspace/globRegex.qk, on our regex)
 src/tools/lsp/workspace/targets.ts -> mercury/tools/lsp/workspace/testTargets.qk
-src/tools/lsp/workspace/testMap.ts -> mercury/tools/lsp/workspace/testMap.qk (the map is .quicksilver/test-map.json)
+src/tools/lsp/workspace/testMap.ts -> mercury/tools/lsp/workspace/testMap.qk (the map is .mercury/test-map.json)
 src/tools/shell/backgroundRequest.ts -> mercury/tools/shell/backgroundRequest.qk
 src/tools/kit/meta/astEdit.ts -> mercury/tools/kit/meta/metaAstEdit.qk
 src/tools/kit/meta/astSearch.ts -> mercury/tools/kit/toolMeta.qk (folded)
@@ -639,7 +637,7 @@ src/tools/computer/roads/act.ts -> mercury/tools/computer/call/computerCall.qk (
 src/tools/computer/roads/sequence.ts -> mercury/tools/computer/call/computerCall.qk (folded)
 src/tools/kit/meta/computer.ts -> mercury/tools/kit/meta/metaComputer.qk
 src/tools/lsp/mercury-ops/rustModule.ts -> mercury/tools/lsp/mercury-ops/rustModule.qk
-src/tools/engines/web-search/perplexity.ts -> mercury/tools/engines/web-search/perplexity.qk
+src/tools/engines/web-search/perplexity.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/context-left/constants.ts -> mercury/tools/context-left/contextLeftConstants.qk
 src/tools/edit/readEditContext.ts -> mercury/screen/tool-views/kit/EditDiff.qk (a re-export of platform/files/readEditContext.ts, folded there)
 src/tools/shell/commentLabel.ts -> mercury/platform/shell/bash/commentLabel.qk (a re-export)

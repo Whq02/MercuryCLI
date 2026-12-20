@@ -21,7 +21,7 @@ function tools(seat?: string): tool.Tool[] {
     if (found != null) return found
   }
   let out: tool.Tool[] = []
-  for (const def of mcpClient.allTools(seat)) {
+  for (const def of mcpClient.allTools()) {
     if (def.ceiling != "blocked") {
       out.push(record(def))
     }
@@ -45,7 +45,7 @@ function record(def: mcpClient.ToolDef): tool.Tool {
 }
 
 function call(server: string, toolName: string, schema: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const transport = crewmateMcp.named(use.seat, server)
+  const transport = server
   const def = defOf(transport, toolName)
   if (def != null && !toolPolicy.mcpToolAllowed(server, def.annotations)) {
     fail tools.Refused { why: toolPolicy.mcpPolicyDenyReason(server, toolName, def.annotations) }

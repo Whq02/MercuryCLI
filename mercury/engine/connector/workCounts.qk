@@ -34,8 +34,8 @@ function workChipLine(counts: WorkCountsV1): string | null {
   if (parts.length == 0) {
     return null
   }
-  const line = parts.join(" · ")
-  return counts.asks > 0 ? `${line} · ${counts.asks} ask${counts.asks == 1 ? "" : "s"}` : line
+  const line = parts.join(itemGap.GAP)
+  return counts.asks > 0 ? `${line}${itemGap.GAP}${counts.asks} ask${counts.asks == 1 ? "" : "s"}` : line
 }
 
 function workWaitingWords(counts: WorkCountsV1): string | null {
@@ -48,7 +48,7 @@ function withSampleWords(line: string, samples: connectorTypes.SampleRowV1[]): s
     return line
   }
   const words = `${samples.length} sample${samples.length == 1 ? "" : "s"}`
-  return line == "" ? words : `${line} · ${words}`
+  return line == "" ? words : `${line}${itemGap.GAP}${words}`
 }
 
 function workUnreported(roster: connectorTypes.WorkRosterV1): bool {

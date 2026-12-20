@@ -33,7 +33,7 @@ function facts(model: string): Facts uses files, screen, shell, clock, random, s
     }
   }
   const clause = resolved.origin == "unset" ? "" : subModelSlots.subModelEffortClause(CONTAINER, resolved.model)
-  return { registry, resolved, headerEffort: resolved.origin == "unset" ? "" : ` \u{b7} ${clause.startsWith("runs ") ? clause.slice(5) : clause}`, strips, clauses, signedIn, mainModel: engineModel.renderModelName(model) }
+  return { registry, resolved, headerEffort: resolved.origin == "unset" ? "" : `${itemGap.GAP}${clause.startsWith("runs ") ? clause.slice(5) : clause}`, strips, clauses, signedIn, mainModel: engineModel.renderModelName(model) }
 }
 
 function rowsOf(registry: subModelSlots.SubModelRegistry): PickerRow[] {
@@ -92,7 +92,7 @@ function effortRange(known: Facts, modelId: string): string {
   if (offered.kind == "none") {
     return offered.receipt
   }
-  return `effort ${offered.levels.join(" \u{b7} ")} \u{2014} ${known.clauses.get(modelId) ?? ""} \u{b7} e sets it`
+  return `effort ${offered.levels.join(itemGap.GAP)} \u{2014} ${known.clauses.get(modelId) ?? ""}${itemGap.GAP}e sets it`
 }
 
 function detail(s: State): string {
@@ -126,7 +126,7 @@ function detail(s: State): string {
   if (entry.state == "selectable") {
     parts.push(`\u{21b5} sets the ${LABEL.toLowerCase()} model \u{2014} live on the next call, no restart`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function originWords(resolved: subModelSlots.SubModelResolution): string {
@@ -184,7 +184,7 @@ function body(s: State, width: int, listRows: int, t: mercuryTokens.Tokens): str
   const accent = t.accent
   let lines: string[] = [wrap.clip(color.paint(`main: ${s.facts.mainModel} \u{2014} context only; /model changes it`, t.textMuted), width, "\u{2026}")]
   const model = resolved.origin == "unset" ? "unset" : engineModel.renderModelName(resolved.model)
-  lines.push(wrap.clip(color.paint(`${glyphs.GLYPH.cursor} `, accent) + color.bold(LABEL, accent) + color.paint(` \u{2014} ${BLURB} \u{b7} `, t.textMuted) + color.paint(model, t.textPrimary) + color.paint(`${s.facts.headerEffort} \u{b7} ${originWords(resolved)}`, resolved.origin == "env" ? t.warning : t.textMuted), width, "\u{2026}"))
+  lines.push(wrap.clip(color.paint(`${glyphs.GLYPH.cursor} `, accent) + color.bold(LABEL, accent) + color.paint(` \u{2014} ${BLURB}${itemGap.GAP}`, t.textMuted) + color.paint(model, t.textPrimary) + color.paint(`${s.facts.headerEffort}${itemGap.GAP}${originWords(resolved)}`, resolved.origin == "env" ? t.warning : t.textMuted), width, "\u{2026}"))
   const from = windowFrom(s, listRows)
   const shown = span(listRows)
   if (from > 0) {
@@ -206,20 +206,20 @@ function body(s: State, width: int, listRows: int, t: mercuryTokens.Tokens): str
   const strip = s.strip
   if (strip != null) {
     lines.push(wrap.clip(EffortStrip.EffortStrip(strip.levels, strip.levels[strip.index], accent, t.textMuted), width, "\u{2026}"))
-    lines.push(wrap.clip(color.paint(`${strip.displayName} \u{b7} \u{2190}\u{2192} choose \u{b7} \u{21b5} sets the ${LABEL.toLowerCase()} effort \u{b7} esc keeps it`, t.textSecondary), width, "\u{2026}"))
+    lines.push(wrap.clip(color.paint(`${strip.displayName}${itemGap.GAP}\u{2190}\u{2192} choose${itemGap.GAP}\u{21b5} sets the ${LABEL.toLowerCase()} effort${itemGap.GAP}esc keeps it`, t.textSecondary), width, "\u{2026}"))
     return lines
   }
   lines.push(wrap.clip(color.paint(detail(s), t.textMuted), width, "\u{2026}"))
   const note = s.note ?? s.seed ?? ""
   lines.push(wrap.clip(color.paint(note, note.includes("refused") || note.includes("not signed in") ? t.warning : t.textSecondary), width, "\u{2026}"))
-  lines.push(wrap.clip(color.paint("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} select \u{b7} esc close", t.textMuted), width, "\u{2026}"))
+  lines.push(wrap.clip(color.paint(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc close`, t.textMuted), width, "\u{2026}"))
   return lines
 }
 
 function SubModelPicker(s: State, columns: int, termRows: int, isCompact: bool, t: mercuryTokens.Tokens): composerSurface.Surface {
   const width = max(56, min(100, columns - 6))
   const listRows = listRowsOf(termRows)
-  const center: widgetsComponents.Center = { view: "submodels", subtitle: "the Advisor's model", footer: "\u{2191}\u{2193} browse \u{b7} \u{21b5} select / sign in \u{b7} e effort \u{b7} esc close", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "submodels", subtitle: "the Advisor's model", footer: `\u{2191}\u{2193} browse${itemGap.GAP}\u{21b5} select / sign in${itemGap.GAP}e effort${itemGap.GAP}esc close`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   const drawn = body(s, width, listRows, t)
   const from = windowFrom(s, listRows)
   const at = 2 + (from > 0 ? 1 : 0) + s.sel - from

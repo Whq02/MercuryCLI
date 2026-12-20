@@ -1,11 +1,5 @@
 function refreshed(state: AppStateStore.AppState, list: commands.Command[]): AppStateStore.AppState {
-  let composer = state.composer
-  const modal = composer.modal
-  if (modal != null && modal.kind == "palette") {
-    const next = PaletteView.PaletteView(list)
-    composer.modal = panes.palette(picker.settled({ ...modal.palette, rows: next.rows }))
-  }
-  return { ...state, commands: list, composer }
+  return { ...state, commands: list }
 }
 
 function watch(cwd: string, generation: int): int uses files, shell, clock, screen {
@@ -18,7 +12,8 @@ function watch(cwd: string, generation: int): int uses files, shell, clock, scre
     }
     chat.repaint(clock.now())
     while (chat.alive() && chat.generation() == generation) {
-      clock.sleep(100)
+      const ticket = skillChangeDetector.listen(detector)
+      if (ticket != 0) clock.wait(ticket, skillChangeDetector.waitFor(detector, clock.now()))
       if (skillChangeDetector.changed(detector) || dynamic != loadSkillsDir.getDynamicSkills()) {
         dynamic = loadSkillsDir.getDynamicSkills()
         commandList = commands.getCommands(cwd)

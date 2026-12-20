@@ -14,7 +14,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     case "delete", "not-found": {
       const deleted = wirecore.text(output, "type") == "delete"
       const content = wirecore.text(output, "content")
-      return MessageResponse.MessageResponse(`${deleted ? "Deleted one SQLite row" : "Row not found"} \u{2014} ${FilePathLink.getDisplayPath(filePath)}${content != "" ? ` \u{b7} ${content}` : ""}${deleted ? " \u{b7} not checkpointed" : ""}`, width, 0)
+      return MessageResponse.MessageResponse(`${deleted ? "Deleted one SQLite row" : "Row not found"} \u{2014} ${FilePathLink.getDisplayPath(filePath)}${content != "" ? `${itemGap.GAP}${content}` : ""}${deleted ? `${itemGap.GAP}not checkpointed` : ""}`, width, 0)
     }
     case "no-change":
       return MessageResponse.MessageResponse(color.paint(`No changes \u{2014} ${FilePathLink.getDisplayPath(filePath)} already matches the provided content`, tok.textMuted), width, 0)
@@ -38,7 +38,7 @@ function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: stri
   const connector = ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)
   let body: string[] = []
   if (verbose) {
-    body.push(`${color.paint("Wrote", tok.failureText)} ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(FilePathLink.getDisplayPath(filePath))}${sqliteRowTarget.isSqliteRowTarget(filePath) ? " \u{b7} not checkpointed" : ""}`)
+    body.push(`${color.paint("Wrote", tok.failureText)} ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(FilePathLink.getDisplayPath(filePath))}${sqliteRowTarget.isSqliteRowTarget(filePath) ? `${itemGap.GAP}not checkpointed` : ""}`)
   }
   if (content == "") {
     body.push(color.paint("(empty file)", tok.textMuted))

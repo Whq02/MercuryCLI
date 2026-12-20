@@ -125,52 +125,6 @@ function amount(x: float): json.Value {
   return { kind: "decimal", literal: `${x}` }
 }
 
-function usageJson(usage: processState.ModelUsage): json.Value {
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("inputTokens", jsonvalue.number(usage.inputTokens))
-  fields.set("outputTokens", jsonvalue.number(usage.outputTokens))
-  fields.set("cacheReadInputTokens", jsonvalue.number(usage.cacheReadInputTokens))
-  fields.set("cacheCreationInputTokens", jsonvalue.number(usage.cacheCreationInputTokens))
-  fields.set("webSearchRequests", jsonvalue.number(usage.webSearchRequests))
-  fields.set("costUSD", amount(usage.costUSD))
-  return { kind: "map", map: fields }
-}
-
-function usagesJson(byModel: Map<string, processState.ModelUsage>): json.Value {
-  let out: Map<string, json.Value> = new Map()
-  for (const model of byModel.keys()) {
-    const usage = byModel.get(model)
-    if (usage != null) {
-      out.set(model, usageJson(usage))
-    }
-  }
-  return { kind: "map", map: out }
-}
-
-function turnsJson(byModel: Map<string, int>): json.Value {
-  let out: Map<string, json.Value> = new Map()
-  for (const model of byModel.keys()) {
-    out.set(model, jsonvalue.number(byModel.get(model) ?? 0))
-  }
-  return { kind: "map", map: out }
-}
-
-function workloadsJson(byWorkload: Map<string, Map<string, processState.ModelUsage>>): json.Value {
-  let out: Map<string, json.Value> = new Map()
-  for (const workload of byWorkload.keys()) {
-    out.set(workload, usagesJson(byWorkload.get(workload) ?? new Map()))
-  }
-  return { kind: "map", map: out }
-}
-
-function workloadTurnsJson(byWorkload: Map<string, Map<string, int>>): json.Value {
-  let out: Map<string, json.Value> = new Map()
-  for (const workload of byWorkload.keys()) {
-    out.set(workload, turnsJson(byWorkload.get(workload) ?? new Map()))
-  }
-  return { kind: "map", map: out }
-}
-
 function merged(current: Map<string, json.Value>, fields: Map<string, json.Value>): Map<string, json.Value> {
   let next = current
   for (const key of fields.keys()) {
@@ -184,126 +138,24 @@ function saveCurrentSessionCosts() uses files, shell, clock, random {
     return
   }
   const sessionId = processState.getSessionId()
-  let window: Map<string, json.Value> = new Map()
-  window.set("kind", { kind: "string", string: "session-cumulative" })
-  window.set("sessionId", { kind: "string", string: sessionId })
-  window.set("savedAtMs", jsonvalue.number(clock.now()))
   let fields: Map<string, json.Value> = new Map()
-  fields.set("lastCostWindow", { kind: "map", map: window })
-  fields.set("lastCost", amount(processState.getTotalCostUSD()))
   fields.set("lastAPIDuration", jsonvalue.number(processState.getTotalAPIDuration()))
   fields.set("lastAPIDurationWithoutRetries", jsonvalue.number(processState.getTotalAPIDurationWithoutRetries()))
   fields.set("lastToolDuration", jsonvalue.number(processState.getTotalToolDuration()))
   fields.set("lastDuration", jsonvalue.number(processState.getTotalDuration()))
   fields.set("lastLinesAdded", jsonvalue.number(processState.getTotalLinesAdded()))
   fields.set("lastLinesRemoved", jsonvalue.number(processState.getTotalLinesRemoved()))
-  fields.set("lastTotalInputTokens", jsonvalue.number(processState.getTotalInputTokens()))
-  fields.set("lastTotalOutputTokens", jsonvalue.number(processState.getTotalOutputTokens()))
-  fields.set("lastTotalCacheCreationInputTokens", jsonvalue.number(processState.getTotalCacheCreationInputTokens()))
-  fields.set("lastTotalCacheReadInputTokens", jsonvalue.number(processState.getTotalCacheReadInputTokens()))
-  fields.set("lastTotalWebSearchRequests", jsonvalue.number(processState.getTotalWebSearchRequests()))
   const fps = fpsTracker.getMetrics()
   if (fps != null) {
     fields.set("lastFpsAverage", amount(fps.averageFps))
     fields.set("lastFpsLow1Pct", amount(fps.low1PctFps))
   }
   fields.set("lastSessionId", { kind: "string", string: sessionId })
-  fields.set("lastModelUsage", usagesJson(processState.getModelUsage()))
-  fields.set("lastUnpricedTurns", turnsJson(processState.getUnpricedTurns()))
-  fields.set("lastWorkloadUsage", workloadsJson(processState.getWorkloadUsage()))
-  fields.set("lastWorkloadUnpricedTurns", workloadTurnsJson(processState.getWorkloadUnpricedTurns()))
-  let sent: Map<string, json.Value> = new Map()
-  const credentialUsage = processState.getCredentialUsage()
-  for (const credential of credentialUsage.keys()) {
-    sent.set(credential, workloadsJson(credentialUsage.get(credential) ?? new Map()))
-  }
-  fields.set("lastCredentialUsage", { kind: "map", map: sent })
-  let sentTurns: Map<string, json.Value> = new Map()
-  const credentialTurns = processState.getCredentialUnpricedTurns()
-  for (const credential of credentialTurns.keys()) {
-    sentTurns.set(credential, workloadTurnsJson(credentialTurns.get(credential) ?? new Map()))
-  }
-  fields.set("lastCredentialUnpricedTurns", { kind: "map", map: sentTurns })
   configProjectConfig.saveCurrentProjectConfig(current => merged(current, fields))
 }
 
 function read(value: json.Value): int {
   return catalogueBody.whole(value) ?? 0
-}
-
-function usagesOf(value: json.Value): Map<string, processState.ModelUsage> {
-  let out: Map<string, processState.ModelUsage> = new Map()
-  if (value == null || value.kind != "map") {
-    return out
-  }
-  for (const model of value.map.keys()) {
-    const row = value.map.get(model)
-    out.set(model, {
-      inputTokens: read(wirecore.at(row, "inputTokens")),
-      outputTokens: read(wirecore.at(row, "outputTokens")),
-      cacheReadInputTokens: read(wirecore.at(row, "cacheReadInputTokens")),
-      cacheCreationInputTokens: read(wirecore.at(row, "cacheCreationInputTokens")),
-      webSearchRequests: read(wirecore.at(row, "webSearchRequests")),
-      costUSD: catalogueBody.amount(wirecore.at(row, "costUSD")) ?? 0.0,
-      lastUsedAtMs: catalogueBody.whole(wirecore.at(row, "lastUsedAtMs"))
-    })
-  }
-  return out
-}
-
-function turnsOf(value: json.Value): Map<string, int> {
-  let out: Map<string, int> = new Map()
-  if (value == null || value.kind != "map") {
-    return out
-  }
-  for (const model of value.map.keys()) {
-    out.set(model, read(value.map.get(model)))
-  }
-  return out
-}
-
-function workloadsOf(value: json.Value): Map<string, Map<string, processState.ModelUsage>> {
-  let out: Map<string, Map<string, processState.ModelUsage>> = new Map()
-  if (value == null || value.kind != "map") {
-    return out
-  }
-  for (const workload of value.map.keys()) {
-    out.set(workload, usagesOf(value.map.get(workload)))
-  }
-  return out
-}
-
-function workloadTurnsOf(value: json.Value): Map<string, Map<string, int>> {
-  let out: Map<string, Map<string, int>> = new Map()
-  if (value == null || value.kind != "map") {
-    return out
-  }
-  for (const workload of value.map.keys()) {
-    out.set(workload, turnsOf(value.map.get(workload)))
-  }
-  return out
-}
-
-function credentialsOf(value: json.Value): Map<string, Map<string, Map<string, processState.ModelUsage>>> {
-  let out: Map<string, Map<string, Map<string, processState.ModelUsage>>> = new Map()
-  if (value == null || value.kind != "map") {
-    return out
-  }
-  for (const credential of value.map.keys()) {
-    out.set(credential, workloadsOf(value.map.get(credential)))
-  }
-  return out
-}
-
-function credentialTurnsOf(value: json.Value): Map<string, Map<string, Map<string, int>>> {
-  let out: Map<string, Map<string, Map<string, int>>> = new Map()
-  if (value == null || value.kind != "map") {
-    return out
-  }
-  for (const credential of value.map.keys()) {
-    out.set(credential, workloadTurnsOf(value.map.get(credential)))
-  }
-  return out
 }
 
 function withDerivedLimits(usage: Map<string, processState.ModelUsage>): Map<string, processState.ModelUsage> uses files, shell {
@@ -337,27 +189,12 @@ function restoreCostStateForSession(sessionId: string, transcriptPath: string | 
   }
   let restore: processState.CostStateRestore = { totalCostUSD: 0.0, totalAPIDuration: 0, totalAPIDurationWithoutRetries: 0, totalToolDuration: 0, totalLinesAdded: 0, totalLinesRemoved: 0, credentialUsage: new Map(), credentialUnpricedTurns: new Map() }
   if (stored) {
-    restore.totalCostUSD = catalogueBody.amount(config.get("lastCost")) ?? 0.0
     restore.totalAPIDuration = read(config.get("lastAPIDuration"))
     restore.totalAPIDurationWithoutRetries = read(config.get("lastAPIDurationWithoutRetries"))
     restore.totalToolDuration = read(config.get("lastToolDuration"))
     restore.totalLinesAdded = read(config.get("lastLinesAdded"))
     restore.totalLinesRemoved = read(config.get("lastLinesRemoved"))
     restore.lastDuration = catalogueBody.whole(config.get("lastDuration"))
-    if (config.get("lastModelUsage") != null) {
-      restore.modelUsage = withDerivedLimits(usagesOf(config.get("lastModelUsage")))
-    }
-    if (config.get("lastUnpricedTurns") != null) {
-      restore.unpricedTurns = turnsOf(config.get("lastUnpricedTurns"))
-    }
-    if (config.get("lastWorkloadUsage") != null) {
-      restore.workloadUsage = workloadsOf(config.get("lastWorkloadUsage"))
-    }
-    if (config.get("lastWorkloadUnpricedTurns") != null) {
-      restore.workloadUnpricedTurns = workloadTurnsOf(config.get("lastWorkloadUnpricedTurns"))
-    }
-    restore.credentialUsage = credentialsOf(config.get("lastCredentialUsage"))
-    restore.credentialUnpricedTurns = credentialTurnsOf(config.get("lastCredentialUnpricedTurns"))
   }
   if (rebuilt != null) {
     restore.totalCostUSD = rebuilt.totalCostUSD

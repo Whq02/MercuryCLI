@@ -2,7 +2,7 @@ const ORDER = "extensions:"
 
 type Route = { kind: "board", section: "installed" | "sources" } | { kind: "open", name: string } | { kind: "add", raw: string } | { kind: "install", target: string }
 
-type Facts = { entries: extensionRoster.RosterEntry[], health: Map<string, extensionHealth.Health>, problems: string[], sources: extensionSources.SourceRow[], pending: bool, blocked: Map<string, string>, subtitle: string, now: int }
+type Facts = { entries: extensionRoster.RosterEntry[], health: Map<string, extensionHealth.Health>, problems: string[], sources: extensionSources.SourceRow[], pending: bool, blocked: Map<string, string>, subtitle: string, now: int, chatOff: string[] }
 
 type State = {
   facts: Facts,
@@ -116,7 +116,7 @@ function footerHintsOf(s: State, anyRows: bool): string {
   if (anyRows && filterChar != null) {
     parts.push(s.filterText != "" ? `${extensionBindings.charWord(filterChar)} filter (${s.filterText})` : `${extensionBindings.charWord(filterChar)} filter`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function boardActionsOf(s: State): extensionRowActions.BoardAction[] {
@@ -132,12 +132,12 @@ function boardProps(s: State, cols: int, t: mercuryTokens.Tokens): navigablePane
   const srcRows = srcRowsOf(s)
   const filtered = s.filterText.trim() != ""
   const sections: NavigablePanes.SectionDef<extensionBoardShapes.BoardRow>[] = [
-    { id: "installed", label: "installed", count: extRows.length, rows: extRows, emptyHint: filtered ? "nothing matches the filter" : "\u{25cb} no extensions yet\nsources \u{203a} a adds a git URL, a folder or an archive\ndocs/EXTENSIONS.md explains how to make one" },
-    { id: "sources", label: "sources", count: srcRows.length, rows: srcRows, emptyHint: filtered ? "nothing matches the filter" : "\u{25cb} no sources\na adds a git URL, a folder or an archive" }
+    { id: "installed", label: "installed", count: extRows.length, rows: extRows, emptyHint: filtered ? "nothing matches the filter" : "\u{2824} no extensions yet\nsources \u{203a} a adds a git URL, a folder or an archive\ndocs/EXTENSIONS.md explains how to make one" },
+    { id: "sources", label: "sources", count: srcRows.length, rows: srcRows, emptyHint: filtered ? "nothing matches the filter" : "\u{2824} no sources\na adds a git URL, a folder or an archive" }
   ]
   const columns = extensionBoardColumns.boardColumns(cols, t, s.facts.blocked, s.facts.now)
   const problems = s.facts.problems
-  const headerRight = (problems.length > 0 ? color.paint(`${problems[0]} \u{b7} `, t.warning) : "") + color.paint(rollupOf(s, cols), t.textMuted)
+  const headerRight = (problems.length > 0 ? color.paint(`${problems[0]}${itemGap.GAP}`, t.warning) : "") + color.paint(rollupOf(s, cols), t.textMuted)
   return {
     view: "extensions",
     subtitle: s.facts.subtitle,

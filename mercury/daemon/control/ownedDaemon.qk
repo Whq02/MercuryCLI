@@ -50,7 +50,7 @@ function readDaemonLogTail(logPath: string, offset: int): string uses files {
     if (lines.length == 0) {
       return ""
     }
-    const joined = lines.slice(lines.length > LOG_TAIL_MAX_LINES ? lines.length - LOG_TAIL_MAX_LINES : 0).join(" \u{b7} ")
+    const joined = lines.slice(lines.length > LOG_TAIL_MAX_LINES ? lines.length - LOG_TAIL_MAX_LINES : 0).join(itemGap.GAP)
     return joined.length > LOG_TAIL_MAX_CHARS ? `\u{2026}${joined.slice(joined.length - (LOG_TAIL_MAX_CHARS - 1))}` : joined
   } catch (e: NotFound | Denied) {
     return ""

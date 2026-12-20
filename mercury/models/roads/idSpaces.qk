@@ -132,7 +132,7 @@ function declaredIdSpacesLine(): string {
     }
     families.push(named.join("/"))
   }
-  return families.join(" \u{b7} ")
+  return families.join(itemGap.GAP)
 }
 
 function unrecognisedModelIdReason(model: string): string {

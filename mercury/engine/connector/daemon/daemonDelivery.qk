@@ -96,7 +96,7 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
   }
   const refusal = daemonConnector.admissionRefusal(id)
   if (refusal != null) {
-    return settle(id, begun, draftKey, "failed", `the session could not resume \u{2014} ${refusal} \u{b7} \u{21b5} again retries`, opts.notes, clock.now())
+    return settle(id, begun, draftKey, "failed", `the session could not resume \u{2014} ${refusal}${itemGap.GAP}\u{21b5} again retries`, opts.notes, clock.now())
   }
   const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
   if (!ensured.ok) {

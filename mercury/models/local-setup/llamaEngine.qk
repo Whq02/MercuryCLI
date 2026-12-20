@@ -249,11 +249,11 @@ function llamaEngineName(engine: LlamaEngine): string {
 }
 
 function llamaEngineWords(engine: LlamaEngine): string {
-  return `${llamaEngineName(engine)}${engine.flags.includes(LLAMA_SLEEP_FLAG) ? "" : " \u{b7} does not sleep when idle"}`
+  return `${llamaEngineName(engine)}${engine.flags.includes(LLAMA_SLEEP_FLAG) ? "" : `${itemGap.GAP}does not sleep when idle`}`
 }
 
 function llamaFetchSource(asset: localEngineIdentity.LlamaReleaseAsset, bin: string): string {
-  return `from github.com/ggml-org/llama.cpp \u{b7} sha256 ${localEngineIdentity.llamaReleaseFiles(asset).map(file => `${file.sha256.slice(0, 12)}\u{2026}`).join(" and ")} \u{b7} into ${bin}`
+  return `from github.com/ggml-org/llama.cpp${itemGap.GAP}sha256 ${localEngineIdentity.llamaReleaseFiles(asset).map(file => `${file.sha256.slice(0, 12)}\u{2026}`).join(" and ")}${itemGap.GAP}into ${bin}`
 }
 
 function llamaFetchBytes(asset: localEngineIdentity.LlamaReleaseAsset): int {
@@ -274,7 +274,7 @@ function llamaFetchWords(asset: localEngineIdentity.LlamaReleaseAsset): string u
 
 function llamaFetchChoice(asset: localEngineIdentity.LlamaReleaseAsset): LlamaFetchChoice uses files, shell {
   const kept = localEngineLlama.keptLlamaServer()
-  return { words: `fetch llama.cpp ${localEngineIdentity.LLAMACPP_RELEASE.build} (${hostBank.bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, localEngineLlama.llamaRuntimeBin())}${kept != null ? ` \u{b7} the llama-server there is kept as ${paths.basename(filesPath.style(), kept.kept)}` : ""}` }
+  return { words: `fetch llama.cpp ${localEngineIdentity.LLAMACPP_RELEASE.build} (${hostBank.bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, localEngineLlama.llamaRuntimeBin())}${kept != null ? `${itemGap.GAP}the llama-server there is kept as ${paths.basename(filesPath.style(), kept.kept)}` : ""}` }
 }
 
 function fetchLlamaEngine(asset: localEngineIdentity.LlamaReleaseAsset, say: LineSink): LlamaFetched uses files, shell, network, clock, random, screen fails LlamaEngineFailed {
@@ -284,7 +284,7 @@ function fetchLlamaEngine(asset: localEngineIdentity.LlamaReleaseAsset, say: Lin
     if (step.step == "bytes") {
       say(`downloading ${hostBank.bytesWords(step.got ?? 0)} of ${hostBank.bytesWords(step.of ?? 0)}`)
     } else if (step.step == "verified" && file != null) {
-      say(`sha256 verified \u{b7} ${file.sha256.slice(0, 12)}\u{2026}`)
+      say(`sha256 verified${itemGap.GAP}${file.sha256.slice(0, 12)}\u{2026}`)
     }
   }) catch (e: localEngineLlama.LlamaInstallError) {
     fail LlamaEngineFailed { message: `${e.message}: nothing was installed; \u{21b5} tries again, or name a llama-server` }
@@ -297,7 +297,7 @@ function fetchLlamaEngine(asset: localEngineIdentity.LlamaReleaseAsset, say: Lin
   if (unstartable != null) {
     fail LlamaEngineFailed { message: unstartable }
   }
-  say(`unpacked into ${bin} \u{b7} ${llamaEngineWords(engine)}`)
+  say(`unpacked into ${bin}${itemGap.GAP}${llamaEngineWords(engine)}`)
   const kept = fetched.kept
   return kept != null ? { engine, kept } : { engine }
 }

@@ -25,7 +25,7 @@ function storeMistralApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
         }
       }
       if (account != "") {
-        note += ` \u{b7} ${account}${scope.length > 0 ? ` (${scope.join(" / ")})` : ""}`
+        note += `${itemGap.GAP}${account}${scope.length > 0 ? ` (${scope.join(" / ")})` : ""}`
       }
     }
   }
@@ -35,7 +35,7 @@ function storeMistralApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   }
   const ambient = compatRoadAccounts.envKey("mistral")
   const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
-  return { ok: true, stored: true, receipt: `Mistral API key stored (auth-scoped, mode 600) \u{b7} ${note}. Requests draw on the plan's included monthly usage, then pay-as-you-go when it is switched on.${shadow}` }
+  return { ok: true, stored: true, receipt: `Mistral API key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. Requests draw on the plan's included monthly usage, then pay-as-you-go when it is switched on.${shadow}` }
 }
 
 function storeMistralAdminKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
@@ -52,12 +52,12 @@ function storeMistralAdminKeyLogin(typed: string): compatRoadLogin.Stored uses f
     return { ok: false, stored: false, receipt: `Could not store the Admin API key: ${safe(trouble, key)}` }
   }
   if (probe.state == "failed") {
-    return { ok: true, stored: true, receipt: `Mistral Admin API key stored (auth-scoped, mode 600) \u{b7} UNVERIFIED \u{2014} ${safe(mistralUsageState.mistralUsageFailureWords(probe.failure), key)}.` }
+    return { ok: true, stored: true, receipt: `Mistral Admin API key stored (auth-scoped, mode 600)${itemGap.GAP}UNVERIFIED \u{2014} ${safe(mistralUsageState.mistralUsageFailureWords(probe.failure), key)}.` }
   }
   const limits = probe.limits
   const spent = limits.totalUsage ?? limits.usage
   const spentWords = spent != null ? spendSpelling.fixed(spent, 2) : "?"
-  const meter = limits.noMonthlyLimit ? `${limits.currency} ${spentWords} used this month \u{b7} no monthly limit` : `${limits.currency} ${spentWords} of ${limits.usageLimit != null ? spendSpelling.fixed(limits.usageLimit, 2) : "?"} used this month${limits.monthlyLimitReached ? " \u{b7} LIMIT REACHED" : ""}`
+  const meter = limits.noMonthlyLimit ? `${limits.currency} ${spentWords} used this month${itemGap.GAP}no monthly limit` : `${limits.currency} ${spentWords} of ${limits.usageLimit != null ? spendSpelling.fixed(limits.usageLimit, 2) : "?"} used this month${limits.monthlyLimitReached ? `${itemGap.GAP}LIMIT REACHED` : ""}`
   const shadow = signin.shadowOf(["MISTRAL_ADMIN_API_KEY"]) != "" ? " (MISTRAL_ADMIN_API_KEY is set and overrides this stored key.)" : ""
-  return { ok: true, stored: true, receipt: `Mistral Admin API key stored (auth-scoped, mode 600) \u{b7} ${meter}.${shadow}` }
+  return { ok: true, stored: true, receipt: `Mistral Admin API key stored (auth-scoped, mode 600)${itemGap.GAP}${meter}.${shadow}` }
 }

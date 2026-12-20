@@ -2,9 +2,9 @@ failure MediaTranscriptFailed { message: string }
 
 type WavRange = { start: int, bytes: int }
 
-type MediaTranscript = { durationMs: int, model: string, engine: "whisper" | "parakeet" | null, segments: transcriberEngine.TranscriptSegment[] }
+type MediaTranscript = { durationMs: int, model: string, engine: "whisper" | null, segments: transcriberEngine.TranscriptSegment[] }
 
-type Gathered = { segments: transcriberEngine.TranscriptSegment[], bytes: int, prepared: transcribe.PreparedTranscriber | null, model: string, engine: "whisper" | "parakeet" | null }
+type Gathered = { segments: transcriberEngine.TranscriptSegment[], bytes: int, prepared: transcribe.PreparedTranscriber | null, model: string, engine: "whisper" | null }
 
 const MEDIA_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "webm", "mp4", "mov", "mkv"]
 const PCM_BYTES_PER_SECOND = 32000
@@ -128,18 +128,14 @@ function timestamp(ms: int): string {
   return [seconds / 3600, (seconds / 60) % 60, seconds % 60].map(part => String(part).padStart(2, "0")).join(":")
 }
 
-function engineWords(engine: "whisper" | "parakeet"): string {
-  return engine == "parakeet" ? "Parakeet" : "Whisper"
-}
-
 function isTranscript(row: MediaTranscript): bool {
   return row.durationMs >= 0 && row.segments.every(segment => segment.startMs >= 0 && segment.endMs >= segment.startMs && segment.endMs <= row.durationMs)
 }
 
 function renderTranscript(result: MediaTranscript, downloaded: transcribe.Downloaded | null): string {
-  const download = downloaded == null ? "" : ` \u{b7} downloaded ${downloaded.file} (${whisperModels.mbWords(downloaded.bytes)}) \u{2014} one-time speech model download`
+  const download = downloaded == null ? "" : `${itemGap.GAP}downloaded ${downloaded.file} (${whisperModels.mbWords(downloaded.bytes)}) \u{2014} one-time speech model download`
   const engine = result.engine
-  let lines = [`Transcript \u{b7} ${timestamp(result.durationMs)} \u{b7} ${engine == null ? "" : `${engineWords(engine)} `}${result.model}${download}`]
+  let lines = [`Transcript${itemGap.GAP}${timestamp(result.durationMs)}${itemGap.GAP}${engine == null ? "" : "Whisper "}${result.model}${download}`]
   for (const segment of result.segments) {
     lines.push(`[${timestamp(segment.startMs)}] ${segment.text}`)
   }
@@ -183,7 +179,7 @@ function window(pcm: string, gathered: Gathered, cancelled: () => bool): Gathere
   for (const segment of answer.segments) {
     const text = regex.replace(LOOSE_SPACE, segment.text, " ").trim()
     if (segment.startMs < 0 || segment.endMs < segment.startMs) {
-      fail MediaTranscriptFailed { message: `${answer.engine == null ? "The speech model" : engineWords(answer.engine ?? "whisper")} returned invalid segment times; Read the file again.` }
+      fail MediaTranscriptFailed { message: `${answer.engine == null ? "The speech model" : "Whisper"} returned invalid segment times; Read the file again.` }
     }
     if (text != "" && segment.startMs < duration) {
       segments.push({ text, startMs: start + segment.startMs, endMs: start + Math.min(segment.endMs, duration) })

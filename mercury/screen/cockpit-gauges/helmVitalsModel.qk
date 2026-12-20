@@ -260,9 +260,9 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
   const healthBuilt = commands.isBuilt("/health")
   const healthShed = healthBuilt && usageRows.length + healthRows.length + 2 * RAIL_PANEL_CHROME > shedCeiling
   let shedPointers: string[] = healthShed ? ["/health"] : []
-  let sections: VitalsSectionSpec[] = [{ key: "usage", glyph: "", label: "usage", count: "", open: "/usage", rows: aligned(usageRows) }]
+  let sections: VitalsSectionSpec[] = [{ key: "usage", glyph: glyphs.GLYPH.usage, label: "usage", count: "", open: "/usage", rows: aligned(usageRows) }]
   if (healthBuilt && !healthShed) {
-    sections.push({ key: "health", glyph: glyphs.GLYPH.check, label: "health", count: live && certChip.data.verdict != null ? age : "", open: "/health", rows: healthRows })
+    sections.push({ key: "health", glyph: glyphs.GLYPH.health, label: "health", count: live && certChip.data.verdict != null ? age : "", open: "/health", rows: healthRows })
   }
   let paintedRows = 0
   let kept: VitalsSectionSpec[] = []

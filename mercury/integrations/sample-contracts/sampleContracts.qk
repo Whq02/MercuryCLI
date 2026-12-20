@@ -76,7 +76,3 @@ function stateAfterVerdict(current: SampleState, verdict: SampleVerdict): Sample
 function sampleStateWord(state: SampleState): string {
   return state == "changes-needed" ? "changes needed" : state
 }
-
-function samplesEnabled(): bool uses shell {
-  return flagRegistry.flagEnabled("MERCURY_SAMPLES")
-}

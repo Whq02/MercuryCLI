@@ -1,4 +1,5 @@
 const REPAIR_TURNS = 2
+const FORCED_REFUSALS = 3
 const TOOL = "StructuredOutput"
 
 type Yield = { status: "valid" | "repaired" | "missing" | "invalid", data: json.Value, issues: string, repairTurns: int }
@@ -140,11 +141,56 @@ function endedOnAReply(history: dialog.Turn[]): bool {
     if (history[i].role == "assistant") {
       return !calls(history[i])
     }
-    if (history[i].role == "user") {
+    if (history[i].role == "user" && !recordOnly(history[i])) {
       return false
     }
   }
   return false
+}
+
+function yieldForced(history: dialog.Turn[]): bool {
+  let asked = -1
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant" || isRepairRow(history[i])) {
+      asked = i
+      break
+    }
+  }
+  if (asked < 0 || history.slice(asked + 1).some(turn => sendsOn(turn))) {
+    return false
+  }
+  let since = 0
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (isRepairRow(history[i])) {
+      since = i + 1
+      break
+    }
+  }
+  const turns = history.slice(since)
+  let ids: string[] = []
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call" && part.name == TOOL) {
+        ids.push(part.id)
+      }
+    }
+  }
+  let refused = 0
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (part.kind == "result" && ids.includes(part.id)) {
+        if (!part.failed) {
+          return false
+        }
+        refused += 1
+      }
+    }
+  }
+  return refused < FORCED_REFUSALS
+}
+
+function recordOnly(turn: dialog.Turn): bool {
+  return turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && part.attachment != null)
 }
 
 function repairOwed(history: dialog.Turn[], contract: structuredOutputContract.StructuredContract, parked: bool): Yield | null {

@@ -11,27 +11,11 @@
       "packs": [
         "voice"
       ]
-    },
-    {
-      "file": "mercury_native_whisper.win32-arm64.node",
-      "sha256": "7ff43137a43425e8b0fdca81fb970dfb9eb64df159e4d7ca8187c138498d7975",
-      "packs": [
-        "whisper"
-      ]
     }
   ],
   "packs": {
     "voice": {
       "version": "0.2.0"
-    },
-    "whisper": {
-      "version": "0.1.0",
-      "engine": {
-        "name": "whisper.cpp",
-        "version": "1.9.6"
-      },
-      "cpuFloor": "arm64 (NEON)",
-      "gpu": "none"
     }
   },
   "crates": [
@@ -471,6 +455,6 @@
       "license": "MIT"
     }
   ],
-  "fileCount": 157,
-  "treeDigest": "9b1e02b7de88be0ad36f8656649909293f8de1a3b84bc4365438d097ae999646"
+  "fileCount": 153,
+  "treeDigest": "0b2376040421d6e2aad5d5a40c985b55befe7411e6e0bca3b371408df7b3dff0"
 }

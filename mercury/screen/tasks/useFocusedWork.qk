@@ -1,6 +1,6 @@
 type CompactWorkCounts = { sessionsOn: int | null, agentsHere: int | null, monitorsHere: int | null, samples: int }
 
-type Part = { value: int | null, noun: string, scope: string, short: string }
+type Part = { value: int | null, noun: string, short: string }
 
 function plural(value: int, noun: string): string {
   return value == 1 ? noun : `${noun}s`
@@ -8,16 +8,16 @@ function plural(value: int, noun: string): string {
 
 function compactWorkSummaryText(counts: CompactWorkCounts, columns: int): string {
   const parts: Part[] = [
-    { value: counts.sessionsOn, noun: "session", scope: "on", short: "S" },
-    { value: counts.monitorsHere, noun: "monitor", scope: "here", short: "M" },
-    { value: counts.agentsHere, noun: "crewmate", scope: "here", short: "C" }
+    { value: counts.monitorsHere, noun: "monitor", short: "M" },
+    { value: counts.agentsHere, noun: "crewmate", short: "C" },
+    { value: counts.sessionsOn, noun: "session", short: "S" }
   ]
   let words: string[] = []
   let fields: string[] = []
   for (const part of parts) {
     const value = part.value
     if (value != null) {
-      words.push(`${value} ${plural(value, part.noun)} ${part.scope}`)
+      words.push(`${value} ${plural(value, part.noun)}`)
       fields.push(`${part.short}:${value}`)
     }
   }
@@ -28,12 +28,12 @@ function compactWorkSummaryText(counts: CompactWorkCounts, columns: int): string
   if (counts.samples > 0) {
     words.push(`${counts.samples} sample${counts.samples == 1 ? "" : "s"}`)
   }
-  const full = words.join(" \u{b7} ")
+  const full = words.join(itemGap.GAP)
   if (glyphs.displayWidth(full) <= columns) {
     return full
   }
   while (fields.length > 0) {
-    const text = fields.join(" \u{b7} ") + (unavailable || fields.length < parts.length ? " \u{2026}" : "")
+    const text = fields.join(itemGap.GAP) + (unavailable || fields.length < parts.length ? " \u{2026}" : "")
     if (glyphs.displayWidth(text) <= columns) {
       return text
     }
@@ -49,5 +49,5 @@ function compactWorkCounts(seats: helmLanesModelTypes.CrewSeat[]): CompactWorkCo
       agents += 1
     }
   }
-  return { sessionsOn: vitalsBus.activeSessions(), agentsHere: agents, monitorsHere: 0, samples: 0 }
+  return { sessionsOn: vitalsBus.activeSessions(), agentsHere: agents, monitorsHere: 0, samples: (focusedConnector.workRoster().samples ?? []).length }
 }

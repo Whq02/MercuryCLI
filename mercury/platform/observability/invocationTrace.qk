@@ -4,7 +4,7 @@ type TraceFlushHealth = { pending: int, streak: int, dropped: int, lastFailure: 
 
 type FoldEvent = "snip" | "microcompact" | "context-collapse" | "auto-compact" | "reactive-compact"
 
-type TraceOutcome = { killed?: bool, durationMs?: int, ok?: bool }
+type TraceOutcome = { durationMs?: int, ok?: bool }
 
 type FoldCounts = { tokensFreed?: int, messagesBefore?: int, messagesAfter?: int }
 
@@ -113,13 +113,6 @@ function writeTraceLine(line: string) uses files, shell, clock, random, screen {
   }
 }
 
-function stamped(mut record: Map<string, json.Value>) uses random {
-  const agentId = processState.getMainThreadAgentType()
-  if (agentId != null && agentId != "") {
-    record.set("agentId", { kind: "string", string: agentId })
-  }
-}
-
 function emitInvocationTrace(descriptor: manifest.CapabilityDescriptor, outcome: TraceOutcome) uses files, shell, clock, random, screen {
   if (!isInvocationTraceEnabled()) {
     return
@@ -132,10 +125,6 @@ function emitInvocationTrace(descriptor: manifest.CapabilityDescriptor, outcome:
   const sessionId = processState.getSessionId()
   if (sessionId != "") {
     trace.set("sessionId", { kind: "string", string: sessionId })
-  }
-  stamped(trace)
-  if (outcome.killed == true) {
-    trace.set("killed", { kind: "bool", bool: true })
   }
   const durationMs = outcome.durationMs
   if (durationMs != null) {
@@ -168,6 +157,5 @@ function emitFoldTrace(event: FoldEvent, counts: FoldCounts) uses files, shell, 
   if (after != null) {
     rec.set("messagesAfter", { kind: "int", int: Math.max(0, after) })
   }
-  stamped(rec)
   writeTraceLine(`${json.stringify({ kind: "map", map: rec })}\n`)
 }

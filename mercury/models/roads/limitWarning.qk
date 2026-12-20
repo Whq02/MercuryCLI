@@ -19,7 +19,7 @@ function warningFacts(provider: string, label: string, pct: int, windowKey: stri
   }
   const reset = resetsAtSeconds == null ? null : textFormat.formatResetTime(resetsAtSeconds, now)
   return {
-    view: { provider, text: `${label}: ${pct}% of the ${windowName} used${reset != null ? ` \u{b7} resets ${reset}` : ""}`, key: `${provider}|${windowKey}|${resetsAtSeconds == null ? "" : `${resetsAtSeconds}`}|${tier}` },
+    view: { provider, text: `${label}: ${pct}% of the ${windowName} used${reset != null ? `${itemGap.GAP}resets ${reset}` : ""}`, key: `${provider}|${windowKey}|${resetsAtSeconds == null ? "" : `${resetsAtSeconds}`}|${tier}` },
     windowKey,
     windowName,
     pct,
@@ -45,7 +45,7 @@ function withCarry(facts: LimitWarningFacts | null, carry: string | null): Limit
   if (facts == null || facts.pct < 100 || carry == null) {
     return facts
   }
-  return { ...facts, view: { ...facts.view, text: `${facts.view.text} \u{b7} ${carry}` } }
+  return { ...facts, view: { ...facts.view, text: `${facts.view.text}${itemGap.GAP}${carry}` } }
 }
 
 function flooredPct(window: providerUsage.UsageWindowView): int {

@@ -40,7 +40,7 @@ src/models/roads/anthropic/cacheAndUsage.ts -> mercury/models/roads/anthropic/ca
 src/models/roads/anthropic/messageParams.ts -> mercury/models/roads/anthropic/messageParams.qk
 src/models/roads/anthropic/requestParams.ts -> mercury/models/roads/anthropic/requestParams.qk
 src/models/roads/anthropic/stream-core/requestPlan.ts -> mercury/models/roads/anthropic/stream-core/requestPlan.qk (Mark the shared prefix before the instructions for each crewmate. d0446336d.)
-src/models/roads/anthropic/stream-core/streamEvents.ts -> mercury/models/roads/anthropic/stream-core/streamEvents.qk (NotYet inside)
+src/models/roads/anthropic/stream-core/streamEvents.ts -> removed: it fed the cache clock
 src/models/roads/anthropic/stream-core/wireParams.ts -> mercury/models/roads/anthropic/stream-core/wireParams.qk
 src/models/roads/anthropic/thinkingDisplay.ts -> mercury/models/roads/anthropic/thinkingDisplay.qk
 src/models/roads/attributionHeader.ts -> mercury/models/roads/attributionHeader.qk
@@ -270,7 +270,6 @@ src/models/roads/credentialWall.ts -> mercury/models/roads/credentialWall.qk
 src/models/roads/anthropicRefusal.ts -> mercury/models/roads/anthropicRefusal.qk
 src/models/roads/usageTiers.ts -> mercury/models/roads/usageTiers.qk
 src/models/roads/laneBillingState.ts -> mercury/models/roads/laneBillingState.qk
-src/models/roads/capFailover.ts -> mercury/models/roads/capFailover.qk (hosted usage observations: 282ebd9d7; reset and return by active account: 3bf574c23)
 src/models/roads/slotSwitch.ts -> mercury/models/roads/slotSwitch.qk
 src/models/roads/anthropic/rateLimitMessages.ts -> mercury/models/roads/anthropic/rateLimitMessages.qk
 src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/modelRefusal.qk
@@ -309,7 +308,7 @@ src/models/roads/orcarouter/orcarouterAccounts.ts -> mercury/models/roads/laneLi
 src/models/roads/orcarouter/orcarouterAdapter.ts -> mercury/models/roads/laneRoads.qk
 src/models/roads/emptyStreamRetry.ts -> mercury/models/roads/emptyStreamRetry.qk
 src/models/roads/streamFaultPolicy.ts -> mercury/models/roads/streamFaultPolicy.qk (each road's policy, the arrival and the cut ladders; classifyStreamFault waits on the wires' fault kinds)
-src/models/roads/anthropic/stream-core/nonStreaming.ts -> mercury/engine/requests/withRetry.qk (the one-shot answer; its own notice words wait)
+src/models/roads/anthropic/stream-core/nonStreaming.ts -> removed: a failed stream is retried as a stream
 src/models/jev/jevContract.ts -> mercury/models/jev/jevContract.qk (the request and answer shapes live beside their one reader, jevClient.qk)
 src/models/jev/jevLedgerState.ts -> mercury/models/jev/jevLedgerState.qk
 src/models/jev/jevLedger.ts -> mercury/models/jev/jevLedger.qk
@@ -441,7 +440,7 @@ src/models/roads/callModelContract.ts -> not needed: the types of today's call-m
 src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's and Gemini's walls; Hugging Face's fails NotYet until its rate headers are read)
 src/models/sign-in/slot/devin-cli/signIn.ts -> mercury/models/sign-in/slot/devin-cli/devinCliSignIn.qk
 src/models/sign-in/slot/devin-cli/credentials.ts -> mercury/models/sign-in/slot/devin-cli/devinCliCredentials.qk
-src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perplexity/perplexitySignIn.qk
+src/models/sign-in/slot/perplexity/signIn.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only (Perplexity signed in only for web search)
 src/models/sign-in/slot/snowflake/signIn.ts -> mercury/models/sign-in/slot/snowflake/snowflakeSignIn.qk (a Claude model's chat request carries cache_control on its first system text and its last message with text, as Snowflake's Cortex REST API page asks, read 2026-12-19; today's sends none, so Claude there never cached)
 src/models/sign-in/slot/snowflake/account.ts -> mercury/models/sign-in/slot/snowflake/snowflakeAccount.qk
 src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo/gitlabDuoSignIn.qk (the routing headers ride the wire's headers)
@@ -589,7 +588,7 @@ src/models/roads/openaicompat/compatPrefill.ts -> mercury/models/roads/openaicom
 src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/openaicompat/compatPrefixCache.qk
 src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping, and Kiro's, Vertex's and Factory's Gemini turns ride the kirowire and generatecontent wires; Cursor's turn of its own is not built)
 src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
-src/models/sign-in/slot/feed.ts -> mercury/models/sign-in/slot/slotFeed.qk
+src/models/sign-in/slot/feed.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only (only Perplexity fed it)
 src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect, renting (vendor, budget, models, shapes, tuned confirm, key, create, setup record), Machines I'm paying for and the machine controls (logs, resume, stop, terminate) are here; the read-failure rows, the stock watch, Vast.ai renting and choosing the weights wait)
 src/models/roads/homeLaneAdmission.ts -> mercury/models/roads/homeLaneAdmission.qk (asked before each request on the home lane, from withRetry.receive, and for a model that does not resolve, from callModelRouter.words)
 src/models/roads/catalogueAdmission.ts -> mercury/models/roads/catalogueAdmission.qk (the bearer door waits on anthropicCatalogue's third door)
@@ -610,7 +609,7 @@ src/models/local-setup/setupPull.ts -> mercury/models/local-setup/setupPull.qk
 src/models/local-setup/setupWindow.ts -> mercury/models/local-setup/setupWindow.qk
 src/models/local-setup/setupChoose.ts -> mercury/models/local-setup/setupChoose.qk (the session's model is switched through the chat's order, as /model's picker switches it)
 src/models/local-setup/setupRoad.ts -> mercury/models/local-setup/setupRoad.qk
-src/models/roads/deferralProbe.ts -> mercury/models/roads/deferralProbe.qk (ensureGatewayProbe is started by the Anthropic request plan with MERCURY_TOOL_DEFER_PROBE=1)
+src/models/roads/deferralProbe.ts -> mercury/models/roads/deferralProbe.qk (the Anthropic wire plan starts the probe on a gateway host's first use; no switch)
 src/models/hosting/vendors/lambda.ts -> mercury/models/hosting/vendors/lambda.qk (whole; the API base is cloud.lambda.com/api/v1 as the live docs at docs.lambda.com/api/cloud give it; seen renting on a stand-in)
 src/models/roads/anthropic/thinkingBinding.ts -> mercury/models/roads/anthropic/thinkingBinding.qk (dropped-thinking marks live for the process where today's also writes them as dropped_thinking rows; dead-thinking marks wait for the context plan's thinking clear; a fold is seen by its first row and a switch by its model, as ours writes no boundary or transition rows)
 src/models/roads/anthropic/prefixLedger.ts -> mercury/models/roads/anthropic/prefixLedger.qk (the record is written at once where today's writes it a tick later; the client-contract move a ledger names waits for engine/requests/clientContractLearned)
@@ -643,7 +642,7 @@ src/models/hosting/vendors/hyperstack.ts -> mercury/models/hosting/vendors/hyper
 src/models/roads/local/localAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: the local provider's row, available when a local server is discovered; its models are localCatalogue's options)
 src/models/roads/openai/call-model/attempt.ts -> mercury/engine/requests/withRetry.qk (folded: an attempt is withRetry.passed over engine/loop/turn/readStream.attempt and transport/driver.qk; the gated calls engine/loop/turn/modelReply.qk's, a cut stream's kept reply and fault row withRetry.qk's, the leading notes withRetry.receive's, the stop and trailing notes models/roads/openai/call-model/attemptSettle.qk)
 src/models/roads/openai/call-model/attemptBlocks.ts -> mercury/transport/driver.qk (folded: the live blocks are the driver's events and the minted reply engine/loop/agentLoop.qk's turn; a road note is a roadNote text part)
-src/models/roads/openai/call-model/attemptEvents.ts -> mercury/models/roads/callModelRouter.qk (folded: the Responses road opens with the conversation headers of signin.qk's chatgpt road and streamWindows' first-byte and idle windows; the socket road is models/roads/openai/openaiSocketTransport's)
+src/models/roads/openai/call-model/attemptEvents.ts -> mercury/models/roads/callModelRouter.qk (folded: the Responses road opens with the conversation headers of signin.qk's chatgpt road and streamWindows' first-byte and idle windows)
 src/models/roads/openai/call-model/attemptSettle.ts -> mercury/models/roads/openai/call-model/attemptSettle.qk (the finish's stop and trailing notes; the usage is wires/responses.qk's tally and its price sessionCost.recordReply's; replayed reasoning stays wires/responses.qk's thinking parts, so a refused call's reasoning is not cut from the replay)
 src/models/roads/openai/call-model/turnState.ts -> mercury/models/roads/openai/openaiCallModel.qk (folded: busyPrefix; the turn's state is engine/requests/withRetry.qk retried's)
 src/models/roads/openai/call-model/bridgeMessages.ts -> mercury/models/roads/openai/call-model/bridgeMessages.qk (the foreign replay-record note and the reconstruction log; the rows are wires/responses.qk's encode, and a record whose calls disagree with its content replays as its parts stand)
@@ -677,7 +676,6 @@ src/models/roads/gemini/documentCount.ts -> mercury/models/roads/gemini/geminiDo
 src/models/local-engine/server/llama.ts -> mercury/models/local-engine/server/localEngineLlama.qk (the download's byte count is read from the part file as it grows)
 src/models/roads/workloadContext.ts -> mercury/models/roads/workloadContext.qk (getWorkload and runWithWorkload: the workload rides on dialog.Request.workload, which each caller sets, where today's carries it in the owner context)
 src/models/roads/openai/streamCutForensics.ts -> mercury/models/roads/openai/streamCutForensics.qk (the tally is transport/driver.qk's; the line is logged by attemptSettle.settledCut, and the detail waits for a fault row that carries error details)
-src/models/roads/slotSwitchReceipt.ts -> mercury/screen/composer/composerModelDoorsParts.qk (folded: paintSlotSwitchReceipt)
 src/models/roads/slotSwitchReceipt.ts -> mercury/models/roads/slotSwitchReceipt.qk (the receipt rides the seat receipts the focused chat draws)
 src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk (labelCallFor's pick on a road waits for providerFrontier labelModelOnRoute)
 src/models/roads/anthropic/documentCount.ts -> mercury/models/roads/anthropic/anthropicDocumentCount.qk (named apart from models/roads/documentCount.qk)
@@ -741,7 +739,7 @@ src/models/roads/account-slots/zai.ts -> mercury/models/roads/account-slots/acco
 src/models/roads/account-slots/devin.ts -> mercury/models/roads/account-slots/accountSlotsDevin.qk
 src/models/roads/account-slots/local.ts -> mercury/models/roads/account-slots/accountSlotsLocal.qk
 src/models/roads/openaicompat/chat-call-model/faults.ts -> mercury/models/roads/openaicompat/chat-call-model/compatFaults.qk (apiErrorMessage and overflowOf are the reply's fault in withRetry and compatChatCallModel.worded) (Z.AI plan limits: 1308–1311 and 1313–1321. https://docs.z.ai/api-reference/api-code, 2026-12-19)
-src/models/roads/openai/openaiSocketTransport.ts -> mercury/models/roads/openai/openaiSocketTransport.qk (the road is ridden from transport/driver.qk when prepareTurn puts the socket word on an API-key turn under routing.openai.transport=websocket, openaiSocketRoadChosen being prepareTurn's so the driver's file stays small; the held socket is websocket.park/resume'd and its idle close and rotation are judged when it is next taken; the chained input is checked against the reply as the next turn will replay it; a first-byte or idle silence is the driver's own fault, and the handshake offers no permessage-deflate)
+src/models/roads/openai/openaiSocketTransport.ts -> removed: the Responses road has one transport, HTTP
 src/models/local-setup/setupList.ts -> mercury/models/local-setup/setupList.qk (the reads take no abort signal: a list closed while one runs drops its answer)
 src/models/facts/modelLookup.ts -> mercury/models/facts/modelLookup.qk (the pages are providerModelPage(provider))
 src/models/local-server/localServerApply.ts -> mercury/models/local-server/localServerApply.qk
@@ -830,4 +828,3 @@ src/models/roads/devin/devinFrames.ts -> mercury/wires/connectwire.qk and mercur
 src/models/roads/local/ollamaChatTransport.ts -> mercury/transport/jsonlines.qk (read a single reply or a stream of JSON lines, including the last line without a newline)
 src/models/roads/openai/openaiCatalogue.ts -> mercury/models/roads/openai/openaiCatalogue.qk and mercury/models/facts/pins/gptPins.qk (use the reported effort name before ranking alternatives)
 src/models/roads/openai/openaiClient.ts -> mercury/transport/driver.qk and mercury/transport/wirefault.qk (read the full error body and preserve plain error text)
-src/models/roads/openai/openaiSocketTransport.ts -> mercury/transport/websocket.qk (the client message limit is separate from the sign-in limit)

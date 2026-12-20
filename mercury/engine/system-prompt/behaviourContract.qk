@@ -386,16 +386,37 @@ function renderGenericInstructions(contract: BehaviourContract): string {
   return renderContractSections(contract, "generic").join("\n\n")
 }
 
+function afterShared(split: Lifetimes): string {
+  return split.shared == "" ? "" : [split.session, split.turn].filter(part => part != "").join("\n\n")
+}
+
 function renderGenericInstructionsByLifetime(contract: BehaviourContract): Lifetimes {
   return splitContractByPrefix(contract, "generic")
 }
 
+cache(8) let contentKeys: Map<string, string> = new Map()
+
+door function contentKeyKnown(fed: string): string | null {
+  return contentKeys.get(fed)
+}
+
+door function keepContentKey(fed: string, key: string) {
+  contentKeys.set(fed, key)
+}
+
 function contentKey(segments: string[]): string {
-  let fed: string[] = []
+  let pieces: string[] = []
   for (const segment of segments) {
-    fed.push(`${segment}\x1e`)
+    pieces.push(`${segment}\x1e`)
   }
-  return hex(shash256.digest(fed.join("").bytes()), 64)
+  const fed = pieces.join("")
+  const known = contentKeyKnown(fed)
+  if (known != null) {
+    return known
+  }
+  const key = hex(shash256.digest(fed.bytes()), 64)
+  keepContentKey(fed, key)
+  return key
 }
 
 door function registerComposedContract(contract: BehaviourContract) {

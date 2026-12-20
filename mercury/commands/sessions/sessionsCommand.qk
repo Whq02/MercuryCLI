@@ -2,36 +2,6 @@ const ORDER = "sessions "
 const FLIP = "flip"
 const FLIP_TO = "flip-to "
 
-function publish(all: transcriptEntries.SessionListing[], here: string, pendingMore: int, failures: sessionListings.SessionReadFailures | null) uses files, shell, clock {
-  const now = clock.now()
-  const logs = sessionPickerModel.resumableNewestFirst(all, here)
-  const dir = bootCardFacts.currentProject(now).dir
-  const homed = queries.boardHomedSessionIds()
-  chat.sessionsListed(sessionPickerModel.projectSessionPickerRows(logs, "project", dir, homed, null, now), sessionPickerModel.projectSessionPickerRows(logs, "all", dir, homed, null, now), max(0, pendingMore), sessionListings.formatSessionReadFailures(failures))
-}
-
-function enriching(here: string): int uses files, shell, screen, clock {
-  const first = sessionListings.listSessionsAcrossProjectsProgressive(clock.now())
-  let acc = first.logs
-  let next = first.nextIndex
-  let failures = first.readFailures
-  publish(acc, here, first.allStatLogs.length - next, failures)
-  chat.repaint(clock.now())
-  while (chat.sessionsOpen() && next < first.allStatLogs.length) {
-    const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, clock.now())
-    next = batch.nextIndex
-    acc = [...acc, ...batch.logs]
-    failures = sessionListings.mergeSessionReadFailures(failures, batch.readFailures)
-    publish(acc, here, first.allStatLogs.length - next, failures)
-    chat.repaint(clock.now())
-  }
-  return 0
-}
-
-door function enrich(here: string): int uses files, shell, screen, clock {
-  return jobs.kept(spawn enriching(here))
-}
-
 door function flip(here: string): int uses files, shell, screen, clock {
   return jobs.kept(spawn flipping(here))
 }
@@ -83,17 +53,15 @@ function byArgument(argument: string): processSlashCommand.Answer uses files, sh
   return "done"
 }
 
-function call(command: commands.Command, args: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function call(args: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   const trimmed = args.trim()
   if (trimmed != "") {
     return byArgument(trimmed)
   }
-  const here = focusedConnector.conversationIdHere()
-  if (!chat.modal({ kind: "sessions", sessions: SessionManagerView.start(SessionManagerView.ownSessionStateWords(SessionManagerView.ownSessionRecord(here)), "project") })) {
-    processSlashCommand.refuseUnavailable(command)
-    return "done"
+  const refusal = routeAliases.performUiRouteAlias("concourse")
+  if (refusal != "") {
+    chat.note(refusal)
   }
-  enrich(here)
   return "done"
 }
 
@@ -104,36 +72,6 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
   }
   if (order.startsWith(FLIP_TO)) {
     SurfaceRouter.hopInto(order.slice(FLIP_TO.length))
-    return "done"
-  }
-  if (order.startsWith(SessionManagerView.SWITCH)) {
-    const log = chat.sessionsTarget(parseInt(order.slice(SessionManagerView.SWITCH.length)) ?? -1)
-    if (log == null || (sessionListings.sessionIdOfListing(log) ?? "") == "") {
-      chat.sessionsFailed("Could not switch to that session (the session file carries no session id)")
-      return "done"
-    }
-    SurfaceRouter.hopInto(log.fullPath)
-    return "done"
-  }
-  if (order == SessionManagerView.PRUNE || order == SessionManagerView.COMMIT_PRUNE) {
-    const open = chat.openModal()
-    if (open == null || open.kind != "sessions") return "done"
-    const state = open.sessions
-    if (order == SessionManagerView.PRUNE) {
-      const label = state.scope == "project" ? "this project's listed chats" : "the full history (every project, cleared included)"
-      const listed = SessionManagerView.shown(state).flat.map(f => f.row.log)
-      const offer = transcriptPruneDoor.buildPruneOffer(listed, label, retentionSweep.retentionWindowDays(), focusedConnector.conversationIdHere(), queries.boardHomedSessionIds(), clock.now())
-      chat.modal({ kind: "sessions", sessions: { ...state, prune: { stage: "card", offer, yes: false } } })
-    } else {
-      const prune = state.prune
-      if (prune == null || prune.stage != "deleting") return "done"
-      chat.repaint(clock.now())
-      const receipt = transcriptPruneDoor.operatorPruneTranscripts(prune.offer)
-      const current = chat.openModal()
-      if (current != null && current.kind == "sessions") {
-        chat.modal({ kind: "sessions", sessions: SessionManagerView.pruned(current.sessions, receipt) })
-      }
-    }
   }
   return "done"
 }

@@ -30,7 +30,6 @@ type Face = {
   system: string,
   liveCount: int,
   concourse: bool,
-  menu: bool,
   logins: bool,
   profiles: bool,
   loginsFamily: string,
@@ -59,7 +58,7 @@ function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: bool): string {
     return stripHint
   }
   const phrase = `m ${sessionDefaultsKey.SESSION_DEFAULTS_KEY_HINT}`
-  return stripHint == "" ? phrase : `${stripHint} \u{b7} ${phrase}`
+  return stripHint == "" ? phrase : `${stripHint}${itemGap.GAP}${phrase}`
 }
 
 function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets {
@@ -181,7 +180,10 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
   }
   const picker = f.picker
   f.pickerAt = null
-  if (picker != null) {
+  PopupGutter.within(columns, rows)
+  if (picker == null) {
+    PopupGutter.rest()
+  } else {
     const placed = pickerGeometry()
     const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: placed.rows, columns, width: placed.width } }, useMercuryTokens.tokens())
     lines = PopupGutter.PopupGutter(lines, drawn.rows, placed)
@@ -257,8 +259,6 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
     case "door":
       if (outcome.door == "concourse") {
         f.concourse = true
-      } else if (outcome.door == "menu") {
-        f.menu = true
       } else if (outcome.door == "logins") {
         f.logins = true
       } else {
@@ -279,6 +279,9 @@ function pickerSlot(): MercuryModelPicker.Slot uses screen {
 
 function pressPicker(mut f: Face, mut picker: DefaultPicker.DefaultPick, key: keys.Key, now: int) uses files, shell, screen, clock, secrets {
   const m = key.mouse
+  if (PopupGutter.dragged(key)) {
+    return
+  }
   if (PopupGutter.outside(key, f.pickerAt)) {
     DefaultPicker.press(picker, PopupGutter.OUTSIDE_PRESS, true, useMercuryTokens.tokens(), now)
   } else if (m == null) {
@@ -366,26 +369,11 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, 
   }
   if (key.text == "o" && !f.chatBoot) {
     f.concourse = true
-  } else if (key.text == "m") {
-    if (f.modelDefaultDoor) {
-      f.picker = DefaultPicker.open(pickerSlot())
-    } else {
-      f.menu = true
-    }
-  } else if (key.text == "s") {
-    f.menu = true
+  } else if (key.text == "m" && f.modelDefaultDoor) {
+    f.picker = DefaultPicker.open(pickerSlot())
   }
 }
 
-function visitMenu(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
-  f.menu = false
-  f.concourse = BootSettingsScreen.BootSettingsScreen(f.basic ?? f.core, f.motion)
-  f.previous = compositor.start()
-  f.reader = keys.start(PASTE)
-  f.liveCount = queries.countLiveConcourseWorkers()
-  f.chips = chipsOf(processState.getOriginalCwd())
-  f.began = clock.now()
-}
 
 function grounded(mut f: Face, dir: string): bool uses files, shell, screen {
   if (dir == "" || dir == processState.getOriginalCwd()) {
@@ -400,7 +388,7 @@ function grounded(mut f: Face, dir: string): bool uses files, shell, screen {
 
 function visitLogins(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.logins = false
-  BootLoginsScreen.BootLoginsScreen(f.basic ?? f.core, f.motion, f.loginsFamily, BootSettingsScreen.gitTail(processState.getOriginalCwd()))
+  BootLoginsScreen.BootLoginsScreen(f.basic ?? f.core, f.motion, f.loginsFamily, splashCore.gitTail(processState.getOriginalCwd()))
   f.loginsFamily = ""
   f.concourse = f.loginsBack
   f.loginsBack = false
@@ -447,7 +435,7 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
       }
       f.landing = { kind: "open", record: landing.record, dir: "" }
     },
-    _ => f.menu = settingsLayerDeepLink.consumeBootSettingsLayerDeepLink()
+    _ => {}
   }
 }
 
@@ -460,6 +448,7 @@ type Home = {
 }
 
 function readHome(cwd: string, host: string, now: int): Home uses files, shell, secrets, clock {
+  terminalProfile.fitMarks()
   const motion = motionGovernor.readMotion()
   return {
     facts: bootCardFacts.scanBootFaceFacts(cwd, host, now),
@@ -506,7 +495,6 @@ function start(now: int, overChat: bool, ready: Home | null = null): Face uses f
     system: files.system(),
     liveCount: home.liveCount,
     concourse: false,
-    menu: false,
     logins: false,
     profiles: false,
     loginsFamily: "",
@@ -558,28 +546,22 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   return landing
 }
 
-function BootSplashOverChat(bootMenu: bool, ready: Home | null = null): Landing uses files, shell, screen, network, clock, random, secrets {
+function BootSplashOverChat(ready: Home | null = null): Landing uses files, shell, screen, network, clock, random, secrets {
   let f = start(clock.now(), true, ready)
-  if (bootMenu) {
-    visitMenu(f)
-  }
   paint(f, clock.now())
   return faceLoop(f)
 }
 
 function concourseAtBoot(liveCount: int): bool uses files, shell {
   if (!surfaceRoute.presentStripStops(false).includes("concourse")) return false
-  const policy = flagRegistry.flagEnv("MERCURY_CONCOURSE")
+  const policy = globalConfig.getGlobalConfig().sessionManagerAtStart
   if (policy == "always") return true
   return policy == "auto" && (liveCount > 1 || obligations.openObligations("switchboard", null, null, null).length > 0)
 }
 
 function visits(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
-  const changed = f.menu || f.logins || f.profiles || f.concourse
-  while (f.landing == null && (f.menu || f.logins || f.profiles || f.concourse)) {
-    if (f.menu) {
-      visitMenu(f)
-    }
+  const changed = f.logins || f.profiles || f.concourse
+  while (f.landing == null && (f.logins || f.profiles || f.concourse)) {
     if (f.logins) {
       visitLogins(f)
     }
@@ -622,6 +604,9 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       f.landing = { kind: "quit", record: "", dir: "" }
       break
     }
+    if (AppInputLoop.quietSpellEnded(bytes, clock.now())) {
+      screen.write(keys.mouseOn() + paste.on())
+    }
     let reader = f.reader
     let found: keys.Key[] = []
     if (bytes != "") {
@@ -643,7 +628,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
         keyCarry.keep(found.slice(i + 1))
         break
       }
-      if (f.menu || f.logins || f.profiles) {
+      if (f.logins || f.profiles) {
         break
       }
     }

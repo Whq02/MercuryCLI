@@ -315,7 +315,7 @@ function composeWorkerModelRegistry(): WorkerModelRegistryV1 uses files, shell, 
   }
   if (!seen.includes(operatorDefaultId)) {
     const road = routeLaw.declaredRouteOf(operatorDefaultId) ?? "unrecognised"
-    let entry = entryOf(operatorDefaultId, chooseAModel.isChooseAModel(operatorDefaultId) ? chooseAModel.CHOOSE_A_MODEL_WORDS : `${operatorDefaultId} \u{b7} default`, composeArms(operatorDefaultId, credentials, road))
+    let entry = entryOf(operatorDefaultId, chooseAModel.isChooseAModel(operatorDefaultId) ? chooseAModel.CHOOSE_A_MODEL_WORDS : `${operatorDefaultId}${itemGap.GAP}default`, composeArms(operatorDefaultId, credentials, road))
     entry.isOperatorDefault = true
     if (namedOnly.includes(road)) {
       entry.namedOnly = true
@@ -409,7 +409,7 @@ function unseatedFamily(word: string): WorkerModelValidation | null uses files, 
   return { ok: false, reason: `no-credential:${word}`, detail: `the ${word} family holds no usable sign-in on this account`, action: noCredentialAction(word, endpoint) }
 }
 
-function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchArm): WorkerModelValidation uses files, shell, network, clock, random, screen, secrets {
+function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchArm, attended: bool): WorkerModelValidation uses files, shell, network, clock, random, screen, secrets {
   if (idOrKey != null && agyModel.isAgyModel(idOrKey)) {
     const crew: WorkerArmAvailabilityV1 = { availability: "refused", refusal: "not-runnable:agy-agent", detail: "Google's agy runs a session as its own agent; /crew attach antigravity makes it a crew seat" }
     if (arm == "session") {
@@ -463,6 +463,9 @@ function validateWorkerModelChoice(idOrKey: string | null, arm: WorkerDispatchAr
         const ready = both({ availability: "available" })
         return { ok: true, entry: { ...entry, session: ready.session, crew: ready.crew }, spareDefault: spare }
       }
+    }
+    if (attended && idOrKey != null && refusal.startsWith("no-credential:")) {
+      return { ok: true, entry }
     }
     if (unnamed) {
       const decision = computedDefault.computedDefault()

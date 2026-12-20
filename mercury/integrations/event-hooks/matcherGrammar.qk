@@ -35,9 +35,6 @@ function ruleArgumentOf(name: string): string {
   if (name == "WebFetch") {
     return "domain"
   }
-  if (name == "Crewmate") {
-    return "crewmate"
-  }
   return ""
 }
 

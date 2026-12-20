@@ -33,7 +33,7 @@ function canAmend(s: State, options: Option[]): bool {
 }
 
 function hint(s: State, options: Option[]): string {
-  return `\u{2191}\u{2193} choose \u{b7} \u{21b5} confirm \u{b7} esc cancel${canAmend(s, options) ? " \u{b7} tab amend" : ""}`
+  return `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc cancel${canAmend(s, options) ? `${itemGap.GAP}tab amend` : ""}`
 }
 
 function focus(s: State, options: Option[], to: int): State {

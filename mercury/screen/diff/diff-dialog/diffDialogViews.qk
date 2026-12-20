@@ -76,7 +76,7 @@ function footerOf(model: DiffDialog.Model, now: DiffDialog.Seen): string {
       parts.push("o open")
     }
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function summaryCardOf(tok: mercuryTokens.Tokens, model: DiffDialog.Model, now: DiffDialog.Seen, file: useDiffData.DiffFile, width: int): string[] {
@@ -102,7 +102,7 @@ function summaryCardOf(tok: mercuryTokens.Tokens, model: DiffDialog.Model, now: 
     posture.push("truncated")
   }
   if (posture.length > 0) {
-    lines.push(ThemedText.dimColor("posture ") + posture.join(" \u{b7} "))
+    lines.push(ThemedText.dimColor("posture ") + posture.join(itemGap.GAP))
   }
   lines.push(ThemedText.dimColor("source ") + wrap.plain(diffSources.sourceSummaryValue(now.source)))
   const note = model.note

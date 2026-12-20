@@ -59,7 +59,7 @@ function hopIntoBoardSession(sessionId: string): HopOutcome uses files, shell, n
 }
 
 function composeNoRunnerLine(title: string, reason: string): string {
-  return `${title}: the session has no live runner \u{2014} a replay revives it and delivers into the same chat \u{b7} ${reason.toLowerCase().includes("not ready") ? "the daemon is starting" : reason} \u{b7} \u{21b5} revives it`
+  return `${title}: the session has no live runner \u{2014} a replay revives it and delivers into the same chat${itemGap.GAP}${reason.toLowerCase().includes("not ready") ? "the daemon is starting" : reason}${itemGap.GAP}\u{21b5} revives it`
 }
 
 function heldLiveUnderDaemon(sessionId: string): bool uses files, shell, network, clock {
@@ -130,10 +130,6 @@ function resumeAdmitFields(sessionId: string, workspaceDir: string, opts: Resume
   }
   if (facts.runnerArgv.length > 0) {
     asked.set("runnerArgv", { kind: "list", list: facts.runnerArgv.map(token => ({ kind: "string", string: token })) })
-  }
-  const worn = bootBirthFacts.peekWornPresetKit()
-  if (worn != null) {
-    asked.set("kit", sessionKit.kitStampOf(worn.kit))
   }
   return asked
 }
@@ -243,8 +239,6 @@ function admitResumedSession(sessionId: string, transcriptPath: string | null, o
   const liveHop = protocol.flag(reply.fields, "liveHop")
   if (liveHop) {
     seatReceipts.mintImmediateReceipt(composeHeldLine(title), "info", null)
-  } else if (asked.has("kit")) {
-    bootBirthFacts.takeWornPresetKit()
   }
   const hop = hopIntoBoardSession(sessionId)
   const note = protocol.text(reply.fields, "note")

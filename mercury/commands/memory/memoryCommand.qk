@@ -25,13 +25,13 @@ function statsReply(): string uses files, shell, clock {
   const unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(gitRoot.style(), base, "projects")])
   let lines = [
     `buffer: ${memoryCentreLayout.plurals(status.buffered, "row")}${status.pendingConsuming > 0 ? ` (+${status.pendingConsuming} mid-consolidation)` : ""}`,
-    `library: ${memoryCentreLayout.plurals(status.topicCount, "topic page")} \u{b7} ${memoryCentreLayout.plurals(status.entryCount, "live fact")} \u{b7} ${status.historyCount} in history`,
-    `last consolidation: ${status.lastConsolidatedAt ?? "never"} \u{b7} due now: ${status.due ? `yes (${status.dueReason ?? ""})` : "no"}`,
+    `library: ${memoryCentreLayout.plurals(status.topicCount, "topic page")}${itemGap.GAP}${memoryCentreLayout.plurals(status.entryCount, "live fact")}${itemGap.GAP}${status.historyCount} in history`,
+    `last consolidation: ${status.lastConsolidatedAt ?? "never"}${itemGap.GAP}due now: ${status.due ? `yes (${status.dueReason ?? ""})` : "no"}`,
     `validator refusals (last ${memoryCentreLayout.plurals(receipts.length, "maintenance run")}): ${refusals}`,
     verbs
   ]
   if (status.degraded.length > 0) {
-    lines.push(`degraded: ${status.degraded.join(" \u{b7} ")}`)
+    lines.push(`degraded: ${status.degraded.join(itemGap.GAP)}`)
   }
   if (unread != null) {
     lines.push(unread)
@@ -44,7 +44,7 @@ function enqueueReply(): string uses files, shell, clock, random {
   if (!outcome.ran) {
     return `maintenance did not run: ${outcome.reason}`
   }
-  return `maintenance ran (${outcome.reason}) \u{2014} consolidated: ${outcome.consolidated ? `yes, ${outcome.entries} entr(ies) into ${outcome.docsTouched.join(",")} doc(s)` : "nothing to do"} \u{b7} ${outcome.wallMs}ms`
+  return `maintenance ran (${outcome.reason}) \u{2014} consolidated: ${outcome.consolidated ? `yes, ${outcome.entries} entr(ies) into ${outcome.docsTouched.join(",")} doc(s)` : "nothing to do"}${itemGap.GAP}${outcome.wallMs}ms`
 }
 
 function popupLineNow(): string uses files, shell {

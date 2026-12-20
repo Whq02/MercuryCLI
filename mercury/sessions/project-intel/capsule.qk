@@ -481,7 +481,7 @@ function assembleContextCapsule(input: CapsuleInput): ContextCapsule | null uses
     goal: input.goal,
     items,
     caps: { maxItems, maxBytes, omitted: { count: candidates.length - items.length + droppedHits, reasons: omittedReasons } },
-    digest: hash.sha1Hex(items.map(i => `${i.ref}\u{b7}${i.role}\u{b7}${i.tier}`).join("|")).slice(0, 16),
+    digest: hash.sha1Hex(items.map(i => `${i.ref}${itemGap.GAP}${i.role}${itemGap.GAP}${i.tier}`).join("|")).slice(0, 16),
     assembleMs: clock.now() - t0,
   }
 }

@@ -21,9 +21,9 @@ function repoHealthTail(m: AwayRecapMetadata): string {
     const age = certAge != null ? awaySummary.humanGap(certAge) : ""
     const glyph = verdict == "certified" ? glyphs.GLYPH.check : verdict == "caution" ? glyphs.GLYPH.warn : glyphs.GLYPH.failed
     const bare = age.endsWith(" ago") ? age.slice(0, age.length - 4) : age
-    parts.push(`health ${glyph} ${verdict}${age != "" ? ` ${glyphs.GLYPH.dot} ${bare}` : ""}`)
+    parts.push(`health ${glyph} ${verdict}${age != "" ? `${itemGap.GAP}${bare}` : ""}`)
   }
-  return parts.join(` ${glyphs.GLYPH.dot} `)
+  return itemGap.join(parts)
 }
 
 function shapeCounts(m: AwayRecapMetadata): string {
@@ -51,7 +51,7 @@ function shapeCounts(m: AwayRecapMetadata): string {
   if (top != "") {
     parts.push(top)
   }
-  return parts.join(` ${glyphs.GLYPH.dot} `)
+  return itemGap.join(parts)
 }
 
 function launchWonRows(m: AwayRecapMetadata): string[] {

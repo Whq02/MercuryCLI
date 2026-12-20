@@ -1,7 +1,4 @@
 function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shell {
-  if (!opsSchema.browserToolEnabled()) {
-    return browserValidationResultWords.DISABLED
-  }
   if (asked.op == "download") {
     let given = 0
     for (const value of [asked.downloadId, asked.url, asked.selector]) {
@@ -13,8 +10,9 @@ function validateBrowserInput(asked: opsSchema.Input): resultText.Pair uses shel
       return browserValidationResultWords.DOWNLOAD_ONE_OF
     }
   }
-  if (asked.op == browserWords.ATTACH_OP) {
-    const endpoint = sessionAttach.parseAttachEndpoint(asked.endpoint)
+  const given = asked.endpoint ?? ""
+  if (asked.op == browserWords.ATTACH_OP && given.trim() != "") {
+    const endpoint = sessionAttach.parseAttachEndpoint(given)
     if (endpoint.kind == "refused") {
       return endpoint.refusal
     }

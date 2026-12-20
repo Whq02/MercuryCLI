@@ -18,10 +18,6 @@ function cohereRank(model: compatRoadCatalogue.Live): int {
   return coherePins.COHERE_DISPLAY_PINS.length
 }
 
-function coherePinRows(): compatRoadCatalogue.Row[] {
-  return coherePins.COHERE_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
-}
-
 function cohereRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = coherePins.cohereDisplayPin(model.id)
   return { id: model.id, displayName: coherePins.cohereDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }

@@ -80,7 +80,7 @@ function modelNameAskWords(match: modelNameMatcher.ModelNameMatch): string {
     return `'${match.typed}' could be ${list} \u{2014} pick a row below`
   }
   if (match.kind == "none") {
-    return match.nearest.length == 0 ? `'${match.typed}' names no listed model \u{2014} pick a row below` : `'${match.typed}' names no listed model (nearest: ${labelsOf(match.nearest).join(" \u{b7} ")}); pick a row below`
+    return match.nearest.length == 0 ? `'${match.typed}' names no listed model \u{2014} pick a row below` : `'${match.typed}' names no listed model (nearest: ${labelsOf(match.nearest).join(itemGap.GAP)}); pick a row below`
   }
   return ""
 }
@@ -90,7 +90,7 @@ function modelNameHeadlessRefusal(match: modelNameMatcher.ModelNameMatch, flag: 
     return `${flag} '${match.typed}' could be ${match.candidates.join(" or ")} \u{2014} name one.`
   }
   if (match.kind == "none") {
-    return match.nearest.length == 0 ? `${flag} '${match.typed}' names no listed model.` : `${flag} '${match.typed}' names no listed model \u{2014} nearest: ${match.nearest.join(" \u{b7} ")}.`
+    return match.nearest.length == 0 ? `${flag} '${match.typed}' names no listed model.` : `${flag} '${match.typed}' names no listed model \u{2014} nearest: ${match.nearest.join(itemGap.GAP)}.`
   }
   return ""
 }

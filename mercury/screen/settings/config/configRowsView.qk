@@ -1,3 +1,5 @@
+const SESSION_MANAGER_AT_START = ["off", "auto", "always"]
+
 const FOLD_TAIL_STEP_TOKENS = 5000
 
 function sessionSeated(kit: configItems.ConfigRowKit): autoFoldWindow.Seated {
@@ -15,17 +17,19 @@ function configFoldRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   items.push({ ...configItems.item("autoCompact", "Auto-compact", "", "boolean", configItems.boolValue(!off, tokens)), setByYou: off })
   const savedWindow = configItems.whole(kit.config, ["autoCompactWindow"])
   const restsOn = kit.windowHeld ? kit.windowRests : savedWindow
-  const windowValue = kit.windowHeld ? usePendingWindow.windowWords(restsOn) + color.paint(` \u{b7} applies on \u{21b5} or in ${usePendingWindow.WINDOW_REST_MS / 1000}s`, tokens.textSecondary) : usePendingWindow.windowWords(savedWindow)
+  const windowValue = kit.windowHeld ? usePendingWindow.windowWords(restsOn) + color.paint(`${itemGap.GAP}applies on \u{21b5} or in ${usePendingWindow.WINDOW_REST_MS / 1000}s`, tokens.textSecondary) : usePendingWindow.windowWords(savedWindow)
   const windowWarning = kit.windowHeld ? `not applied yet \u{2014} \u{21b5} or ${usePendingWindow.WINDOW_REST_MS / 1000}s without a step applies ${usePendingWindow.windowWords(restsOn)}; esc keeps ${usePendingWindow.windowWords(savedWindow)}` : `the window auto-compact aims for; ${savedWindow == null ? "auto picks one tuned to the model" : "a manual override can cost more tokens on long sessions"}`
   items.push({ ...configItems.item("autoCompactWindow", "Auto-compact window", "auto compact window context tokens condense threshold", "enum", windowValue), setByYou: savedWindow != null, warning: windowWarning })
   const seated = sessionSeated(kit)
   const tail = tailOf(kit.config, seated)
   const session = autoFoldWindow.foldTailBudgetAt(autoFoldWindow.resolveAutoFoldWindow(seated, null).window, tail)
-  const tailValue = session == tail ? textFormat.formatTokens(tail) : textFormat.formatTokens(tail) + color.paint(` \u{b7} this session: ${textFormat.formatTokens(session)}`, tokens.textSecondary)
-  items.push({ ...configItems.item("compactTailTokens", "Recent turns kept on compact", "compact tail recent turns rounds kept verbatim word for word tokens fold summary", "enum", tailValue), setByYou: configItems.isSet(kit.config, ["compactTailTokens"]), warning: `how many tokens of the newest turns a compact keeps word for word beside its summary, cut between whole rounds \u{b7} ${textFormat.formatTokens(autoFoldWindow.DEFAULT_FOLD_TAIL_TOKENS)} by default; a window under 1m keeps less, never more than a fifth of it \u{b7} a larger tail refills the context sooner after each compact \u{b7} \u{2190}/\u{2192} move it by ${textFormat.formatTokens(FOLD_TAIL_STEP_TOKENS)}` })
+  const tailValue = session == tail ? textFormat.formatTokens(tail) : textFormat.formatTokens(tail) + color.paint(`${itemGap.GAP}this session: ${textFormat.formatTokens(session)}`, tokens.textSecondary)
+  items.push({ ...configItems.item("compactTailTokens", "Recent turns kept on compact", "compact tail recent turns rounds kept verbatim word for word tokens fold summary", "enum", tailValue), setByYou: configItems.isSet(kit.config, ["compactTailTokens"]), warning: `how many tokens of the newest turns a compact keeps word for word beside its summary, cut between whole rounds${itemGap.GAP}${textFormat.formatTokens(autoFoldWindow.DEFAULT_FOLD_TAIL_TOKENS)} by default; a window under 1m keeps less, never more than a fifth of it${itemGap.GAP}a larger tail refills the context sooner after each compact${itemGap.GAP}\u{2190}/\u{2192} move it by ${textFormat.formatTokens(FOLD_TAIL_STEP_TOKENS)}` })
   const concourseOn = !configItems.isFalse(kit.config, ["concourseEnabled"])
-  const concourseValue = kit.facts.chatBoot ? configItems.boolValue(concourseOn, tokens) + color.paint(" \u{b7} off this boot (--chat)", tokens.textSecondary) : configItems.boolValue(concourseOn, tokens)
+  const concourseValue = kit.facts.chatBoot ? configItems.boolValue(concourseOn, tokens) + color.paint(`${itemGap.GAP}off this boot (--chat)`, tokens.textSecondary) : configItems.boolValue(concourseOn, tokens)
   items.push({ ...configItems.item("concourse", "Session Manager", "session manager session concourse live view concourse-off chat plain world", "boolean", concourseValue), setByYou: !concourseOn, warning: kit.facts.chatBoot ? "this boot is --chat: the plain world whatever the switch says \u{2014} the switch governs the next plain `${product.binaryName()}` boot" : null })
+  const atStart = configItems.validated(SESSION_MANAGER_AT_START, settings.valueAt(kit.config, ["sessionManagerAtStart"]), "off")
+  items.push({ ...configItems.item("sessionManagerAtStart", "Session Manager at start", "session manager start boot land board", "enum", atStart), setByYou: atStart != "off" })
   return items
 }
 
@@ -55,6 +59,11 @@ function changeFold(id: string, direction: int, mut s: Config.ConfigState, kit: 
       useConfigWrites.writeGlobal(s, "compactTailTokens", next == autoFoldWindow.DEFAULT_FOLD_TAIL_TOKENS ? null : next)
       useConfigWrites.recordSet(s, "compactTailTokens", `set the turns kept on compact to ${textFormat.formatTokens(next)} tokens`)
       return true
+    case "sessionManagerAtStart":
+      const atStartNext = configItems.cycleIn(SESSION_MANAGER_AT_START, configItems.validated(SESSION_MANAGER_AT_START, settings.valueAt(s.config, ["sessionManagerAtStart"]), "off"), direction)
+      useConfigWrites.writeGlobal(s, "sessionManagerAtStart", atStartNext == "off" ? null : atStartNext)
+      useConfigWrites.recordSet(s, "sessionManagerAtStart", `set the Session Manager at start to ${atStartNext}`)
+      return true
     case "concourse":
       const concourseNext = configItems.isFalse(s.config, ["concourseEnabled"])
       useConfigWrites.writeGlobal(s, "concourseEnabled", concourseNext)
@@ -70,20 +79,19 @@ function configViewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   let items: configItems.SettingsItem[] = []
   const seats = facts.seats
   const seatWarning = capacityCheck.seatCostWarning(seats)
-  items.push({ ...configItems.item("seats", "Seats", "seats seat ceiling capacity concurrency sessions crewmates in flight", "enum", capacityCheck.seatCeilingValueWords(seats)), setByYou: seats.source == "operator", warning: seatWarning ?? `a seat is one model call in flight; ${seats.readingSentence} \u{b7} \u{2190}/\u{2192} move the ceiling by one \u{b7} doors: ${capacityCheck.SEAT_DOORS}` })
+  items.push({ ...configItems.item("seats", "Seats", "seats seat ceiling capacity concurrency sessions crewmates in flight", "enum", capacityCheck.seatCeilingValueWords(seats)), setByYou: seats.source == "operator", warning: seatWarning ?? `a seat is one model call in flight; ${seats.readingSentence}${itemGap.GAP}\u{2190}/\u{2192} move the ceiling by one${itemGap.GAP}doors: ${capacityCheck.SEAT_DOORS}` })
   items.push({ ...configItems.item("tips", "Tips", "", "boolean", configItems.boolValue(!configItems.isFalse(kit.config, ["activity", "tips", "enabled"]), tokens)), setByYou: configItems.isSet(kit.config, ["activity", "tips", "enabled"]) })
-  items.push({ ...configItems.item("reducedMotion", "Reduced motion", "", "boolean", configItems.boolValue(configItems.isTrue(kit.config, ["view", "reducedMotion"]), tokens)), setByYou: configItems.isSet(kit.config, ["view", "reducedMotion"]) })
   items.push({ ...configItems.item("ping", "Ping", "ping terminal bell iterm2 notification turn finished away", "boolean", configItems.boolValue(!configItems.isFalse(kit.config, ["view", "ping"]), tokens)), setByYou: configItems.isSet(kit.config, ["view", "ping"]), warning: "Notify when a turn finishes while you are away: iTerm2 notification or terminal bell." })
   const shown = !configItems.isFalse(kit.config, ["view", "accountIdentity"])
   items.push({ ...configItems.item("accountIdentity", "Account identity", "account identity email address username key tail hide hidden shown recording privacy", "boolean", color.paint(shown ? "shown" : "hidden", shown ? tokens.success : tokens.textSecondary)), setByYou: configItems.isSet(kit.config, ["view", "accountIdentity"]), warning: "Hide addresses, usernames and key tails for recording. Logins, /accounts and /health still show them." })
   items.push({ ...configItems.item("zen", "Zen mode \u{2014} rails hidden", "zen mode rails hidden lanes vitals full width chat", "boolean", configItems.boolValue(configItems.isTrue(kit.config, ["view", "zen"]), tokens)), setByYou: configItems.isSet(kit.config, ["view", "zen"]), warning: "Hide the side rails for full-width chat. /zen also toggles this." })
   const motion = configItems.validated(motionSetting.MOTION_SETTINGS, settings.valueAt(kit.config, ["motion"]), facts.motion)
-  items.push({ ...configItems.item("motion", "Motion", "", "enum", motion == facts.motion ? facts.motionWords : motion), setByYou: motion != "auto", warning: `${facts.motionDetail.slice(0, 2).join(" \u{b7} ")} \u{b7} auto = full until painting falls behind, then reduced \u{b7} full never reduces \u{b7} reduced slows the clock and stills the critter \u{b7} off stops idle motion \u{b7} doors: ${motionSetting.MOTION_DOORS}` })
+  items.push({ ...configItems.item("motion", "Motion", "", "enum", motion == facts.motion ? facts.motionWords : motion), setByYou: motion != "auto", warning: `${facts.motionDetail.slice(0, 2).join(itemGap.GAP)}${itemGap.GAP}auto = full until painting falls behind, then reduced${itemGap.GAP}full never reduces${itemGap.GAP}reduced slows the clock and stills the critter${itemGap.GAP}off stops idle motion${itemGap.GAP}doors: ${motionSetting.MOTION_DOORS}` })
   const ddgSet = settings.valueAt(kit.config, [searchSetting.DUCKDUCKGO_SETTING_KEY])
   const ddgOn = facts.ddgPinned ? facts.ddg : ddgSet != null && ddgSet.kind == "bool" ? ddgSet.bool : facts.ddg
-  items.push({ ...configItems.item(searchSetting.DUCKDUCKGO_SETTING_KEY, searchSetting.DUCKDUCKGO_SETTING_LABEL, "web search keyless DuckDuckGo page scraping terms", "boolean", `${ddgOn ? "on" : "off"}${facts.ddgPinned ? " \u{b7} set by env" : ""}`), setByYou: ddgSet != null || facts.ddgPinned, warning: `on by default; off keeps general queries to the official sources and your keys \u{b7} ${searchSetting.DUCKDUCKGO_TERMS}${facts.ddgPinned ? " \u{b7} MERCURY_SEARCH_KEYLESS decides this process; change that environment variable to change the effective value" : ""}` })
+  items.push({ ...configItems.item(searchSetting.DUCKDUCKGO_SETTING_KEY, searchSetting.DUCKDUCKGO_SETTING_LABEL, "web search keyless DuckDuckGo page scraping terms", "boolean", `${ddgOn ? "on" : "off"}${facts.ddgPinned ? `${itemGap.GAP}set by env` : ""}`), setByYou: ddgSet != null || facts.ddgPinned, warning: `on by default; off keeps general queries to the official sources and your keys${itemGap.GAP}${searchSetting.DUCKDUCKGO_TERMS}${facts.ddgPinned ? `${itemGap.GAP}MERCURY_SEARCH_KEYLESS decides this process; change that environment variable to change the effective value` : ""}` })
   const jev = jevNow(kit)
-  items.push({ ...configItems.item("jev", "JEV", "jev typesafe official openrouter road second opinion jeveval eval tool key allowance pace ceiling crewmates", "boolean", color.paint(jevSetting.jevValueWords(jev), jev.enabled ? tokens.success : tokens.textSecondary)), setByYou: jev.enabled, warning: [facts.jevStatus, ...jevSetting.jevSettingLines(jev)].join(" \u{b7} ") })
+  items.push({ ...configItems.item("jev", "JEV", "jev typesafe official openrouter road second opinion jeveval eval tool key allowance pace ceiling crewmates", "boolean", color.paint(jevSetting.jevValueWords(jev), jev.enabled ? tokens.success : tokens.textSecondary)), setByYou: jev.enabled, warning: [facts.jevStatus, ...jevSetting.jevSettingLines(jev)].join(itemGap.GAP) })
   return items
 }
 
@@ -122,11 +130,6 @@ function changeView(id: string, direction: int, mut s: Config.ConfigState): bool
       const tipsOn = configItems.isFalse(s.config, ["activity", "tips", "enabled"])
       useConfigWrites.writeSource(s, "localSettings", ["activity", "tips", "enabled"], tipsOn ? null : false)
       useConfigWrites.recordToggle(s, "tips", `set tips to ${tipsOn ? "on" : "off"}`)
-      return true
-    case "reducedMotion":
-      const reduce = !configItems.isTrue(s.config, ["view", "reducedMotion"])
-      useConfigWrites.writeSource(s, "localSettings", ["view", "reducedMotion"], reduce ? true : null)
-      useConfigWrites.recordToggle(s, "reducedMotion", `set reduced motion to ${reduce ? "on" : "off"}`)
       return true
     case "ping":
       const pingOn = configItems.isFalse(s.config, ["view", "ping"])
@@ -174,7 +177,7 @@ function configSessionRows(kit: configItems.ConfigRowKit): configItems.SettingsI
   items.push({ ...configItems.item("fileCheckpointing", "File checkpointing", "", "boolean", configItems.boolValue(!checkpointsOff, tokens)), setByYou: checkpointsOff })
   const facts = kit.facts.checkpoints
   const points = facts.restorable.length
-  const sessionText = !kit.facts.chatOpen ? "no chat open" : facts.capture == "on" ? `capturing \u{b7} ${points} restore point${points == 1 ? "" : "s"}` : facts.capture == "off" ? "not capturing in this session" : "not reported \u{2014} this session started before checkpoint capture (start a new session when ready)"
+  const sessionText = !kit.facts.chatOpen ? "no chat open" : facts.capture == "on" ? `capturing${itemGap.GAP}${points} restore point${points == 1 ? "" : "s"}` : facts.capture == "off" ? "not capturing in this session" : "not reported \u{2014} this session started before checkpoint capture (start a new session when ready)"
   items.push(configItems.item("fileCheckpointsSession", "Checkpoints in this session", "checkpoints session rewind restore points capture", "info", color.paint(sessionText, facts.capture == "on" ? tokens.success : tokens.textSecondary)))
   if (kit.facts.fullscreen) {
     const copyOff = configItems.isFalse(kit.config, ["copyOnSelect"])

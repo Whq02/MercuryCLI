@@ -27,7 +27,7 @@ function storeDevinApiKeyLogin(typed: string): compatRoadLogin.Stored uses files
     return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble)}` }
   }
   const shadow = signin.shadowOf([devinAccounts.DEVIN_ENV_KEY]) != "" ? ` NOTE: ${devinAccounts.DEVIN_ENV_KEY} is set and wins over this stored key.` : ""
-  return { ok: true, stored: true, receipt: `Devin API key stored (auth-scoped, mode 600) \u{b7} ${note}. Turns draw the Devin plan behind the key.${shadow}` }
+  return { ok: true, stored: true, receipt: `Devin API key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. Turns draw the Devin plan behind the key.${shadow}` }
 }
 
 function finishDevinConnect(label: string): string uses files, shell, network, clock, random, screen, secrets {
@@ -37,7 +37,7 @@ function finishDevinConnect(label: string): string uses files, shell, network, c
     return `Devin signed you in, then its model list answered: ${lastError}. No Devin model runs on this sign-in; /logins devin signs in again, /accounts removes it.`
   }
   const count = snapshot?.models.length ?? 0
-  const catalogueNote = lastError != "" ? ` \u{b7} model list: unavailable (${lastError})` : count > 0 ? ` \u{b7} live model list: ${count} model(s)` : ""
+  const catalogueNote = lastError != "" ? `${itemGap.GAP}model list: unavailable (${lastError})` : count > 0 ? `${itemGap.GAP}live model list: ${count} model(s)` : ""
   return `Devin connected: ${label}${catalogueNote}. The Devin rows join /model; /accounts manages the credential.`
 }
 

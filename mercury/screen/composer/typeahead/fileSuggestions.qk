@@ -74,10 +74,14 @@ door function generateFileSuggestions(partialPath: string, showOnEmpty: bool, wi
     }
     if (suggesterAsked != partialPath) {
       suggesterWanted = partialPath
+      chat.workDue()
     }
     return []
   }
-  wanted = true
+  if (!wanted) {
+    wanted = true
+    chat.workDue()
+  }
   const held = index
   if (held == null) {
     return []
@@ -220,9 +224,7 @@ function configFiles(windows: bool): string[] uses files, shell {
   let out: string[] = []
   const home = settings.home()
   if (home != null) {
-    for (const name of ["agents", "skills"]) {
-      configMarkdown(out, paths.join(filesPath.style(), home, name), 0, windows)
-    }
+    configMarkdown(out, paths.join(filesPath.style(), home, "skills"), 0, windows)
   }
   return out
 }
@@ -341,8 +343,6 @@ function walkFiles(windows: bool): string[] uses files, shell, clock {
 function refresh() uses files, shell, clock {
   const windows = files.system() == "windows"
   const extra = configFiles(windows)
-  const agents = loadAgentsDir.getAgentDefinitionsWithOverrides(filesCwd.getCwd(""), processState.getIsNonInteractiveSession())
-  unifiedSuggestions.noteAgents(agents.activeAgents)
   const root = shell.run("git rev-parse --show-toplevel", GIT_TRACKED_TIMEOUT_MS) catch {
     buildIndexFrom(surviving(walkFiles(windows), ignorePatterns(["."])), extra, clock.now())
     settled()

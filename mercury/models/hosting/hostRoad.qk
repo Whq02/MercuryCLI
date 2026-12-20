@@ -1,4 +1,8 @@
-type ReadFailure = { credential: string, detail: string, parked: bool, status: int | null }
+type ReadFailure = { credential: string, detail: string, parked: bool, status: int | null, reason: string }
+
+type Unread = { operation: string, failure: ReadFailure }
+
+type VendorTrouble = { id: hostVendors.HostVendorId, summary: string, detail: string, parked: bool, permission: bool, volumesOnly: bool, stock: bool }
 
 type Picked = { title: string, words: string }
 
@@ -48,10 +52,56 @@ function hasHttp(text: string): bool {
   return false
 }
 
-function failedRead(vendor: hostVendors.HostVendorId, operation: string, words: string, status: int | null) uses files, shell, secrets {
+function failedRead(vendor: hostVendors.HostVendorId, operation: string, words: string, status: int | null, reason: string) uses files, shell, secrets {
   const text = scrubbed(vendor, words)
-  const detail = status != null && !hasHttp(text) ? `HTTP ${status} \u{b7} ${text}` : text
-  noteFailure(`${vendor}::${operation}`, { credential: credentialOf(vendor), detail, parked: status == 401 || status == 403, status })
+  const detail = status != null && !hasHttp(text) ? `HTTP ${status}${itemGap.GAP}${text}` : text
+  noteFailure(`${vendor}::${operation}`, { credential: credentialOf(vendor), detail, parked: status == 401 || status == 403, status, reason })
+}
+
+function permissionOf(vendor: hostVendors.HostVendorId, failure: ReadFailure): bool {
+  return vendor == "huggingface" && failure.status == 403 && (failure.detail.includes("inference.endpoints") || failure.detail.includes("/provider/") || failure.detail.includes("/endpoint/"))
+}
+
+function unreadWords(vendor: hostVendors.HostVendorId, row: Unread): string {
+  if (permissionOf(vendor, row.failure)) {
+    return `Hugging Face: Inference Endpoints permission required (HTTP 403)${itemGap.GAP}select the row for details`
+  }
+  const scope = row.operation == "volumes" ? "weights disks unread; storage may still bill" : row.operation == "stock" ? "stock unread" : "could not be read"
+  const status = row.failure.status
+  const reason = status != null ? `HTTP ${status}` : row.failure.reason
+  const parked = row.failure.parked ? (vendor == "huggingface" ? `${itemGap.GAP}sign in again with /logins huggingface` : `${itemGap.GAP}replace the key to reconnect`) : ""
+  return `${hostVendors.vendorLabel(vendor)}: ${scope}${reason != "" ? ` (${reason})` : ""}${parked}`
+}
+
+function troubles(): VendorTrouble[] uses files, shell, secrets {
+  let found: VendorTrouble[] = []
+  for (const id of hostVendors.HOST_VENDORS) {
+    if (hostVendors.vendorKey(id) == null) {
+      continue
+    }
+    const credential = credentialOf(id)
+    let entries: Unread[] = []
+    for (const operation of ["machines", "volumes", "stock"]) {
+      const failure = failureOf(`${id}::${operation}`, credential)
+      if (failure != null) {
+        entries.push({ operation, failure })
+      }
+    }
+    if (entries.length == 0) {
+      continue
+    }
+    const shown = entries.filter(row => !(row.operation == "stock" && row.failure.parked && entries.some(other => other.operation == "machines" && other.failure.status == row.failure.status)))
+    const permission = entries.some(row => permissionOf(id, row.failure))
+    const help = permission ? "\nHugging Face Inference Endpoints need a token with the Inference Endpoints permission \u{2014} create one at https://huggingface.co/settings/tokens and paste it with /logins huggingface." : ""
+    found.push({ id, summary: [...new Set(shown.map(row => unreadWords(id, row)))].join("\n"), detail: `${entries.map(row => row.failure.detail).join("\n")}${help}`, parked: entries.every(row => row.failure.parked), permission, volumesOnly: entries.every(row => row.operation == "volumes"), stock: entries.some(row => row.operation == "stock" && !row.failure.parked) })
+  }
+  return found
+}
+
+function troubleLabel(row: VendorTrouble): string {
+  const disks = row.volumesOnly ? `${itemGap.GAP}weights disks` : ""
+  const act = row.permission ? `${itemGap.GAP}token permission${itemGap.GAP}details \u{2192}` : row.parked ? `${itemGap.GAP}sign in again` : `${itemGap.GAP}read error${itemGap.GAP}Retry / details \u{2192}`
+  return `${hostVendors.vendorLabel(row.id)}${disks}${act}`
 }
 
 function readVendor<T, D>(vendor: hostVendors.HostVendorId, operation: string, work: () => T uses D fails hostVendors.VendorFailure): T uses files, shell, clock, secrets, D fails hostVendors.VendorFailure {
@@ -71,7 +121,9 @@ function readVendor<T, D>(vendor: hostVendors.HostVendorId, operation: string, w
   })
   failedRead(vendor, operation, hostVendors.failureWords(() => {
     fail got.failure
-  }), status)
+  }), status, hostVendors.failureReason(() => {
+    fail got.failure
+  }))
   const noted = failureOf(key, credential)
   const detail = noted?.detail ?? ""
   if (status != null) {
@@ -91,7 +143,7 @@ function machinesOf(vendor: hostVendors.HostVendorId): hostDoor.MachinesRead use
   const read = readVendor(vendor, "machines", () => hostCluster.listHostResources(client, true))
   const incomplete = read.incomplete
   if (incomplete != null) {
-    failedRead(vendor, "machines", incomplete, null)
+    failedRead(vendor, "machines", incomplete, null, "")
   }
   return { pods: read.pods.map(pod => ({ pod, vendor })), complete: incomplete == null }
 }
@@ -127,7 +179,7 @@ function forgetEndedPods(live: runpod.HostPod[]): string[] uses files, shell, se
     hostStore.removeHostRecord(record.id) catch {
     }
     if (provider == null) {
-      lines.push(`${record.name} \u{b7} ${record.id} is no longer in the account`)
+      lines.push(`${record.name}${itemGap.GAP}${record.id} is no longer in the account`)
     }
   }
   for (const endpoint of hostDoor.endpoints()) {
@@ -144,7 +196,7 @@ function boxes(): hostDoorList.DoorBox[] uses files, shell, clock, random, scree
   let models: string[] = []
   for (const recipe of listed) {
     const title = hostDoor.modelTitle(recipe)
-    if (!models.includes(title) && boxRecipes.BOX_RECIPES.some(row => hostDoor.sameModelTitle(row.label.split(" \u{b7} ")[0], title))) {
+    if (!models.includes(title) && boxRecipes.BOX_RECIPES.some(row => hostDoor.sameModelTitle(row.label.split(itemGap.GAP)[0], title))) {
       models.push(title)
     }
   }
@@ -245,7 +297,7 @@ function pickHuggingFace(model: hfRecipes.HfModel): Picked uses files, shell, ne
   const picked = hfRecipes.pickHuggingFaceModel(model, hfRecipes.huggingFaceHubBase(), read.state == "ok" ? read.token : null)
   const recipe = picked.recipe
   if (recipe == null) {
-    return { title: "", words: read.state == "unread" ? `${picked.words} \u{b7} ${hfRecipes.huggingFaceTokenUnreadNote(read.error)}` : picked.words }
+    return { title: "", words: read.state == "unread" ? `${picked.words}${itemGap.GAP}${hfRecipes.huggingFaceTokenUnreadNote(read.error)}` : picked.words }
   }
   return { title: hostDoor.modelTitle(recipe), words: "" }
 }
@@ -279,7 +331,7 @@ function switchRunning(record: hostStore.HostRecord, recipe: recipes.HostRecipe,
       if (receipt.state == "refused") {
         return { ok: false, words: `Model switch refused: ${receipt.detail}` }
       }
-      return { ok: true, model: id, registered: true, words: `${receipt.state == "queued" ? "Next turn will use: " : "This session\u{2019}s model: "}${hostDoor.modelTitle(recipe)} \u{b7} machine ${record.id} \u{b7} no new rental` }
+      return { ok: true, model: id, registered: true, words: `${receipt.state == "queued" ? "Next turn will use: " : "This session\u{2019}s model: "}${hostDoor.modelTitle(recipe)}${itemGap.GAP}machine ${record.id}${itemGap.GAP}no new rental` }
     }
     const choice = ask({ step: "door-retry", title: "Server is not answering", found: `The registered endpoint for machine ${record.id} could not serve this model. It is still registered; no new rental was made.`, willRun: "Escape closes without changing the model.", rows: [{ value: "retry", label: "Retry this server" }, { value: "back", label: "Back to the model" }] })
     if (choice != "retry") {
@@ -310,7 +362,7 @@ function legacyRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost
   const volumeListError = runpodVolumes() == null ? " + volumes unread" : ""
   let rows: llmHost.LlmHostRow[] = [{ value: "rent", label: llmhostWords.word("rent") }, { value: "ssh", label: llmhostWords.word("ssh") }, { value: "existing", label: llmhostWords.word("existing") }, { value: "boxes", label: "One of my computers" }, { value: "fast-load", label: hostBank.BANK_DOOR }, privateRecipes.privateRecipesRow(recipesFile.currentPrivateHostRecipes())]
   if (hostVendors.HOST_VENDORS.some(id => hostVendors.vendorKey(id) != null)) {
-    rows.push({ value: "pods", label: `${llmhostWords.word("paid")} \u{b7} ${paidCount(read)}${volumeListError}` })
+    rows.push({ value: "pods", label: `${llmhostWords.word("paid")}${itemGap.GAP}${paidCount(read)}${volumeListError}` })
   }
   for (const row of hostJobs.activeHostWatches()) {
     rows.push(watchRow(row))
@@ -441,18 +493,18 @@ function managedOf(api: hostVendors.HostVendor): bool {
 function keepWords(pod: runpod.HostPod, vendor: hostVendors.HostVendorId, api: hostVendors.HostVendor | null): string {
   const kept = api == null ? null : hostVendors.keptWords(api, pod)
   if (kept != null) {
-    return `${pod.id} \u{b7} ${kept} \u{b7} ${PAID}`
+    return `${pod.id}${itemGap.GAP}${kept}${itemGap.GAP}${PAID}`
   }
   if (pod.family != null) {
-    return `${pod.id} \u{b7} cluster still billable \u{b7} ${PAID} \u{2192} Terminate`
+    return `${pod.id}${itemGap.GAP}cluster still billable${itemGap.GAP}${PAID} \u{2192} Terminate`
   }
   if (pod.status == "EXITED") {
-    return `${pod.id} \u{b7} ${llmhostWords.word("stoppedDisk")}`
+    return `${pod.id}${itemGap.GAP}${llmhostWords.word("stoppedDisk")}`
   }
   if (pod.status != "RUNNING") {
-    return `${pod.id} \u{b7} ${pod.status} \u{b7} may still bill \u{b7} ${PAID} \u{2192} Terminate`
+    return `${pod.id}${itemGap.GAP}${pod.status}${itemGap.GAP}may still bill${itemGap.GAP}${PAID} \u{2192} Terminate`
   }
-  return `${pod.id} \u{b7} machine still running \u{b7} ${PAID} \u{2192} ${vendor == "lambda" ? "Terminate (Lambda has no Stop)" : "Stop or Terminate"}`
+  return `${pod.id}${itemGap.GAP}machine still running${itemGap.GAP}${PAID} \u{2192} ${vendor == "lambda" ? "Terminate (Lambda has no Stop)" : "Stop or Terminate"}`
 }
 
 function stoppedOf(run: RoadRun): llmHost.LlmHostResult {
@@ -460,7 +512,7 @@ function stoppedOf(run: RoadRun): llmHost.LlmHostResult {
   if (pod != null) {
     return { ok: false, words: keepWords(pod, run.vendor, run.api) }
   }
-  return { ok: false, words: run.pendingName != "" ? `${run.pendingName} \u{b7} creation may still be running. ${PAID}; no retry was sent.` : llmhostWords.word("stopped") }
+  return { ok: false, words: run.pendingName != "" ? `${run.pendingName}${itemGap.GAP}creation may still be running. ${PAID}; no retry was sent.` : llmhostWords.word("stopped") }
 }
 
 function freshRun(vendor: hostVendors.HostVendorId): RoadRun {
@@ -501,7 +553,7 @@ function paidPods(): PaidRead uses files, shell, network, clock, random, screen,
     if (incomplete != null) {
       complete = false
       errors.push(hostVendors.vendorLabel(id))
-      failedRead(id, "machines", incomplete, null)
+      failedRead(id, "machines", incomplete, null, "")
     }
     for (const pod of read.pods) {
       pods.push({ pod, vendor: id })
@@ -511,7 +563,7 @@ function paidPods(): PaidRead uses files, shell, network, clock, random, screen,
 }
 
 function paidCount(read: PaidRead): string {
-  return `${read.pods.length}${read.complete ? "" : `+? \u{b7} ${[...new Set(read.errors)].map(label => `${label} unread`).join(" \u{b7} ")}`}`
+  return `${read.pods.length}${read.complete ? "" : `+?${itemGap.GAP}${[...new Set(read.errors)].map(label => `${label} unread`).join(itemGap.GAP)}`}`
 }
 
 function paidSummary(read: PaidRead): string uses files, shell, secrets {
@@ -525,7 +577,7 @@ function paidSummary(read: PaidRead): string uses files, shell, secrets {
     const word = hostVendors.vendorResourceWord(id).split(" ").at(-1) ?? ""
     parts.push(`${label}: ${read.errors.includes(label) ? "unread" : count > 0 ? `${count} ${word}${count == 1 ? "" : "s"}` : hostVendors.vendorNoneWords(id)}`)
   }
-  return parts.length > 0 ? parts.join(" \u{b7} ") : "No vendors connected; connect a vendor to read its account."
+  return parts.length > 0 ? parts.join(itemGap.GAP) : "No vendors connected; connect a vendor to read its account."
 }
 
 function paidValue(door: hostDoorList.DoorPod): string {
@@ -540,7 +592,7 @@ function paidWords(door: hostDoorList.DoorPod): string uses files, shell, clock,
     return row
   }
   if (pod.family != null) {
-    return `Runpod cluster ${pod.id} \u{b7} ${hostCluster.hostResourceLabel(pod)} \u{b7} ${pod.status} \u{b7} ${price(pod.cost)}`
+    return `Runpod cluster ${pod.id}${itemGap.GAP}${hostCluster.hostResourceLabel(pod)}${itemGap.GAP}${pod.status}${itemGap.GAP}${price(pod.cost)}`
   }
   return hostDoorList.paidWords(door, recordOf(pod.id), clock.now(), localtime.load())
 }
@@ -560,13 +612,13 @@ function runpodVolumes(): runpod.HostVolume[] | null uses files, shell, network,
 
 function volumeRow(volume: runpod.HostVolume): llmHost.LlmHostRow uses files, shell {
   const label = hostVolumes.volumeLabel(volume) catch {
-    return { value: `volume:${volume.id}`, label: `${volume.name} \u{b7} ${volume.id}` }
+    return { value: `volume:${volume.id}`, label: `${volume.name}${itemGap.GAP}${volume.id}` }
   }
   return { value: `volume:${volume.id}`, label }
 }
 
 function watchRow(row: hostStore.HostRecord): llmHost.LlmHostRow {
-  return { value: `watch:${row.id}`, label: `${row.name} \u{b7} ${row.id} \u{b7} WATCHING \u{2264} ${price(row.maxPrice ?? row.price)} \u{b7} Cancel` }
+  return { value: `watch:${row.id}`, label: `${row.name}${itemGap.GAP}${row.id}${itemGap.GAP}WATCHING \u{2264} ${price(row.maxPrice ?? row.price)}${itemGap.GAP}Cancel` }
 }
 
 function paidVastStock(api: vast.VastClient, disk: hostVolumes.KeptVolume): string uses files, shell, network, clock, secrets {
@@ -577,10 +629,10 @@ function paidVastStock(api: vast.VastClient, disk: hostVolumes.KeptVolume): stri
   }
   const stock = catch readVendor("vast", "stock", () => vast.recipeOffers(api, [recipe]))
   if (!stock.ok) {
-    return " \u{b7} stock on that machine unread"
+    return `${itemGap.GAP}stock on that machine unread`
   }
   const offer = stock.value.find(row => row.machineId == machine)
-  return offer == null ? " \u{b7} no stock on that machine right now \u{b7} w watch it" : " \u{b7} " + hostDoor.shape(offer.recipe) + " in stock on that machine at " + price(offer.price)
+  return offer == null ? `${itemGap.GAP}no stock on that machine right now${itemGap.GAP}w watch it` : itemGap.GAP + hostDoor.shape(offer.recipe) + " in stock on that machine at " + price(offer.price)
 }
 
 function vastVolumeRows(): llmHost.LlmHostRow[] uses files, shell, clock, random, network, screen, secrets {
@@ -634,8 +686,26 @@ function podsRoad(door: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     for (const pod of read.pods) {
       rows.push({ value: paidValue(pod), label: paidWords(pod) })
     }
+    const unread = troubles()
+    for (const row of unread) {
+      rows.push({ value: `vendor-error:${row.id}`, label: troubleLabel(row) })
+    }
     const keys: llmHost.LlmHostKey[] = diskRows.length > 0 ? [{ key: "d", value: "delete", label: "delete" }, { key: "w", value: "watch", label: "watch stock" }] : []
-    id = door.startsWith("pod:") ? door.slice(4) : ask({ step: "paid-pods", title: llmhostWords.word("paid"), found: paidSummary(read), willRun: "", keys, rows })
+    const found = [...unread.map(row => row.summary), paidSummary(read)].join("\n")
+    id = door.startsWith("pod:") ? door.slice(4) : ask({ step: "paid-pods", title: llmhostWords.word("paid"), found, willRun: "", keys, rows })
+    const chosen = id ?? ""
+    if (chosen.startsWith("vendor-error:")) {
+      const trouble = unread.find(row => row.id == chosen.slice(13))
+      if (trouble != null) {
+        let actions: llmHost.LlmHostRow[] = trouble.parked ? [] : [{ value: "retry", label: "Retry" }]
+        actions.push({ value: "back", label: "Back" })
+        const action = ask({ step: "door-vendor-error", title: hostVendors.vendorLabel(trouble.id), found: trouble.detail, willRun: trouble.volumesOnly ? "Weights disks unread; storage may still bill." : "", rows: actions })
+        if (action == "retry" && trouble.stock) {
+          stockOf(trouble.id) catch {}
+        }
+      }
+      continue
+    }
     if (id != "refresh") {
       break
     }
@@ -692,7 +762,7 @@ function stockFirst(a: runpod.HostOffer, b: runpod.HostOffer): int {
 }
 
 function budgetWords(budget: float | null, amount: float): string {
-  return budget != null ? ` \u{b7} ~${spendSpelling.fixed(budget / amount, 1)}h for $${hostTune.plain(budget)}` : ""
+  return budget != null ? `${itemGap.GAP}~${spendSpelling.fixed(budget / amount, 1)}h for $${hostTune.plain(budget)}` : ""
 }
 
 function modelGroups(offers: runpod.HostOffer[], budget: float | null): ModelGroup[] uses files, shell, clock, random, screen {
@@ -701,11 +771,11 @@ function modelGroups(offers: runpod.HostOffer[], budget: float | null): ModelGro
   for (const name of [...new Set(table.map(row => hostDoor.modelTitle(row)))]) {
     const rows = table.filter(row => hostDoor.modelTitle(row) == name).sort((a, b) => verifiedRank(a) - verifiedRank(b) != 0 ? verifiedRank(a) - verifiedRank(b) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     const cheapest = offers.filter(row => hostDoor.modelTitle(row.recipe) == name).sort(stockFirst).at(0)
-    const variants = [...new Set(rows.map(row => row.label.split(" \u{b7} ").slice(1).join(" \u{b7} ")).filter(text => text != ""))].join(" / ")
+    const variants = [...new Set(rows.map(row => row.label.split(itemGap.GAP).slice(1).join(itemGap.GAP)).filter(text => text != ""))].join(" / ")
     const lead = cheapest?.recipe ?? rows[0]
     const heavy = hostCosts.heavyWeights(lead)
-    const stockText = cheapest != null ? `${heavy ? `${hostCluster.hostShape(lead)} \u{b7} ` : ""}${price(cheapest.price)}${budgetWords(budget, cheapest.price)}` : "no stock now"
-    groups.push({ name, cheapest, label: `${name} \u{b7} ${variants} \u{b7} ${stockText}${heavy ? ` \u{b7} ${hostCosts.hostShortStorageWords(lead)}` : ""}` })
+    const stockText = cheapest != null ? `${heavy ? `${hostCluster.hostShape(lead)}${itemGap.GAP}` : ""}${price(cheapest.price)}${budgetWords(budget, cheapest.price)}` : "no stock now"
+    groups.push({ name, cheapest, label: `${name}${itemGap.GAP}${variants}${itemGap.GAP}${stockText}${heavy ? `${itemGap.GAP}${hostCosts.hostShortStorageWords(lead)}` : ""}` })
   }
   return groups.sort((a, b) => {
     const ca = a.cheapest
@@ -726,7 +796,7 @@ function sameOffer(a: runpod.HostOffer, b: runpod.HostOffer): bool {
 function shapeLabel(vendor: hostVendors.HostVendorId, label: string, row: runpod.HostOffer, budget: float | null): string {
   const kind = row.hostingType
   const machine = row.machineId
-  return `${row.recipe.label} \u{b7} ${hostCluster.hostShape(row.recipe)} \u{b7} ${price(row.price)}${hostCosts.heavyWeights(row.recipe) ? ` \u{b7} ${hostCosts.hostShortStorageWords(row.recipe)}` : ""} \u{b7} ${vendor == "runpod" ? "Secure Cloud" : label}${row.dataCenter != null ? ` \u{b7} ${row.dataCenter ?? ""}` : ""}${kind != null ? ` \u{b7} ${kind}` : ""}${budgetWords(budget, row.price)}${machine != null ? ` \u{b7} machine ${machine}` : ""}`
+  return `${row.recipe.label}${itemGap.GAP}${hostCluster.hostShape(row.recipe)}${itemGap.GAP}${price(row.price)}${hostCosts.heavyWeights(row.recipe) ? `${itemGap.GAP}${hostCosts.hostShortStorageWords(row.recipe)}` : ""}${itemGap.GAP}${vendor == "runpod" ? "Secure Cloud" : label}${row.dataCenter != null ? `${itemGap.GAP}${row.dataCenter ?? ""}` : ""}${kind != null ? `${itemGap.GAP}${kind}` : ""}${budgetWords(budget, row.price)}${machine != null ? `${itemGap.GAP}machine ${machine}` : ""}`
 }
 
 function rentalVolumeOf(vendor: hostVendors.HostVendorId, api: hostVendors.HostVendor, row: runpod.HostOffer): hostVolumes.KeptVolume | null uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
@@ -773,17 +843,17 @@ function rentalDecor(vendor: hostVendors.HostVendorId, row: runpod.HostOffer, so
   const notice = hostVendors.vendorKeyNotice(vendor)
   if (context.managed) {
     const rates: string[] = vendor == "modal" ? modal.priceLines(row.price) : []
-    return { willRun: `${notice}. ${CONSENT}`, lines: [...rates, hostVendors.vendorStorage(vendor)], confirmLabel: `Confirm ${price(row.price)} \u{b7} create this ${hostVendors.vendorResourceWord(vendor)}` }
+    return { willRun: `${notice}. ${CONSENT}`, lines: [...rates, hostVendors.vendorStorage(vendor)], confirmLabel: `Confirm ${price(row.price)}${itemGap.GAP}create this ${hostVendors.vendorResourceWord(vendor)}` }
   }
   const kept = source.kind == "volume" ? context.volume : null
   const privateWords = source.kind == "private-repo" ? `The machine downloads ${source.repo} with your Hugging Face sign-in. ` : ""
   if (vendor == "runpod") {
-    const priced = hostCosts.hostPriceLines(row.recipe, row.price) ?? [`${row.recipe.diskGb} GB disk extra \u{b7} Runpod bills it per GB-month (runpod.io/pricing).`]
-    return { willRun: privateWords + CONSENT, lines: [...priced, ...((row.recipe.nodes ?? 1) > 1 ? [] : [hostVendors.vendorStorage(vendor)])], confirmLabel: `Confirm ${price(row.price)}${kept != null ? ` + ${hostVolumes.volumePrice(kept.kind, kept.price)} disk (bills without a pod)` : " + storage"} \u{b7} create this ${hostCluster.hostResourceKind(row.recipe)}` }
+    const priced = hostCosts.hostPriceLines(row.recipe, row.price) ?? [`${row.recipe.diskGb} GB disk extra${itemGap.GAP}Runpod bills it per GB-month (runpod.io/pricing).`]
+    return { willRun: privateWords + CONSENT, lines: [...priced, ...((row.recipe.nodes ?? 1) > 1 ? [] : [hostVendors.vendorStorage(vendor)])], confirmLabel: `Confirm ${price(row.price)}${kept != null ? ` + ${hostVolumes.volumePrice(kept.kind, kept.price)} disk (bills without a pod)` : " + storage"}${itemGap.GAP}create this ${hostCluster.hostResourceKind(row.recipe)}` }
   }
   const reason = context.volumeReason
-  const lines = [...(kept != null ? [`volume ${kept.id} \u{b7} ${hostVolumes.vastVolumeBilling(kept.price, kept.size, kept.storageCost)} \u{b7} bills without an instance`] : []), ...(reason != null ? [reason] : []), hostVendors.vendorStorage(vendor)]
-  return { willRun: `${privateWords}${notice} ${CONSENT}`, lines, confirmLabel: `Confirm ${price(row.price)}${kept != null ? ` + volume $${spendSpelling.fixed(kept.price, 2)}/month` : ""} \u{b7} create this instance` }
+  const lines = [...(kept != null ? [`volume ${kept.id}${itemGap.GAP}${hostVolumes.vastVolumeBilling(kept.price, kept.size, kept.storageCost)}${itemGap.GAP}bills without an instance`] : []), ...(reason != null ? [reason] : []), hostVendors.vendorStorage(vendor)]
+  return { willRun: `${privateWords}${notice} ${CONSENT}`, lines, confirmLabel: `Confirm ${price(row.price)}${kept != null ? ` + volume $${spendSpelling.fixed(kept.price, 2)}/month` : ""}${itemGap.GAP}create this instance` }
 }
 
 function decorated(vendor: hostVendors.HostVendorId, api: hostVendors.HostVendor, row: runpod.HostOffer): hostTune.RentalDecor uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
@@ -817,7 +887,7 @@ function createFailureWords(vendor: hostVendors.HostVendorId, failed: () => void
 }
 
 function rentRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
-  const selected = ask({ step: "rental-vendor", title: "Rent from which vendor?", found: "", willRun: "", rows: hostVendors.HOST_VENDORS.map(id => ({ value: id, label: `${hostVendors.vendorLabel(id)}${hostVendors.vendorKey(id) != null ? "" : " \u{b7} connect \u{2192}"}` })) })
+  const selected = ask({ step: "rental-vendor", title: "Rent from which vendor?", found: "", willRun: "", rows: hostVendors.HOST_VENDORS.map(id => ({ value: id, label: `${hostVendors.vendorLabel(id)}${hostVendors.vendorKey(id) != null ? "" : `${itemGap.GAP}connect \u{2192}`}` })) })
   if (selected == null || !hostVendors.HOST_VENDORS.some(id => id == selected)) {
     return stoppedOf(freshRun("runpod"))
   }
@@ -859,7 +929,7 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
       emit({ title: label, words: offersNote })
     }
     if (clusterFailure != null) {
-      emit({ title: llmhostWords.word("offers"), words: `Cluster stock could not be read, so multi-node shapes are not offered this time \u{b7} ${clusterFailure}` })
+      emit({ title: llmhostWords.word("offers"), words: `Cluster stock could not be read, so multi-node shapes are not offered this time${itemGap.GAP}${clusterFailure}` })
     }
     if (chosenModel == null) {
       const groups = modelGroups(offers, budget)
@@ -868,7 +938,7 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
       let rows: llmHost.LlmHostRow[] = groups.map(group => ({ value: group.name, label: group.label }))
       rows.push({ value: "refresh", label: "Refresh stock and prices" })
       rows.push({ value: "cancel", label: llmhostWords.word("cancel") })
-      let question: llmHost.LlmHostQuestion = { step: "models", title: vendor == "runpod" ? llmhostWords.word("offers") : `Choose a model \u{b7} live ${label} stock`, found: offers.length > 0 ? llmhostWords.word("offersHelp") : llmhostWords.word("noStock"), willRun: "", rows }
+      let question: llmHost.LlmHostQuestion = { step: "models", title: vendor == "runpod" ? llmhostWords.word("offers") : `Choose a model${itemGap.GAP}live ${label} stock`, found: offers.length > 0 ? llmhostWords.word("offersHelp") : llmhostWords.word("noStock"), willRun: "", rows }
       if (cheapestModel != null) {
         question = { ...question, initial: cheapestModel }
       }
@@ -888,7 +958,7 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
     const title = chosenModel ?? ""
     const modelOffers = offers.filter(row => hostDoor.modelTitle(row.recipe) == title)
     if (modelOffers.length == 0 && vendor != "runpod") {
-      const next = ask({ step: "vendor-no-stock", title: `${label} \u{b7} no stock`, found: `${title} has no in-stock offer from ${label}.`, willRun: "Watch stock from the model screen (/llmhost \u{2192} the model \u{2192} Watch stock) to be told when any connected provider has it. Nothing was rented.", rows: [{ value: "refresh", label: "Refresh stock" }, { value: "models", label: "Choose another model" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+      const next = ask({ step: "vendor-no-stock", title: `${label}${itemGap.GAP}no stock`, found: `${title} has no in-stock offer from ${label}.`, willRun: "Watch stock from the model screen (/llmhost \u{2192} the model \u{2192} Watch stock) to be told when any connected provider has it. Nothing was rented.", rows: [{ value: "refresh", label: "Refresh stock" }, { value: "models", label: "Choose another model" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
       if (next == null || next == "cancel") {
         return { kind: "result", result: stoppedOf(freshRun(vendor)) }
       }
@@ -929,7 +999,7 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
       rows.push({ value: "models", label: "Choose another model" })
       rows.push({ value: "refresh", label: "Refresh stock and prices" })
       rows.push({ value: "cancel", label: llmhostWords.word("cancel") })
-      let question: llmHost.LlmHostQuestion = { step: "offers", title: vendor == "runpod" ? llmhostWords.word("shapes") : `Choose a GPU shape \u{b7} live ${label} stock`, found: `${placementFailure != "" ? `${placementFailure}\n` : ""}${title} \u{b7} ${modelOffers.length > 0 ? llmhostWords.word("offersHelp") : "no stock now"}`, willRun: "", rows }
+      let question: llmHost.LlmHostQuestion = { step: "offers", title: vendor == "runpod" ? llmhostWords.word("shapes") : `Choose a GPU shape${itemGap.GAP}live ${label} stock`, found: `${placementFailure != "" ? `${placementFailure}\n` : ""}${title}${itemGap.GAP}${modelOffers.length > 0 ? llmhostWords.word("offersHelp") : "no stock now"}`, willRun: "", rows }
       if (modelOffers.length > 0) {
         question.initial = "0"
       }
@@ -977,7 +1047,7 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
     emit({ title: managed ? hostVendors.vendorResourceWord(vendor) : llmhostWords.word("publicKey"), words: notice })
     const sshKey = managed ? null : hostSsh.ensureHostKey()
     const pendingName = `mercury-${uuid.randomUUID().slice(0, 12)}`
-    emit({ title: managed ? `Creating the ${hostVendors.vendorResourceWord(vendor)}` : llmhostWords.word("creating"), words: `${pendingName} \u{b7} ${price(confirmed.price)}${managed ? "" : " + storage"} \u{b7} closing does not cancel billing` })
+    emit({ title: managed ? `Creating the ${hostVendors.vendorResourceWord(vendor)}` : llmhostWords.word("creating"), words: `${pendingName}${itemGap.GAP}${price(confirmed.price)}${managed ? "" : " + storage"}${itemGap.GAP}closing does not cancel billing` })
     const made = catch placed(api, confirmed, sshKey?.publicKey ?? "", pendingName, mountOf(volume), ask, emit)
     if (!made.ok) {
       const detail = createFailureWords(vendor, () => {
@@ -987,13 +1057,13 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
         fail made.failure
       })
       if (refusal == null) {
-        return { kind: "result", result: { ok: false, words: `${pendingName} may exist; check Machines I\u{2019}m paying for before retrying \u{b7} ${detail}` } }
+        return { kind: "result", result: { ok: false, words: `${pendingName} may exist; check Machines I\u{2019}m paying for before retrying${itemGap.GAP}${detail}` } }
       }
       if (!(refusal.status == 400 || refusal.status == 410)) {
         return { kind: "result", result: { ok: false, words: detail } }
       }
       selectedRental = null
-      placementFailure = `${label} could not place ${hostCluster.hostShape(confirmed.recipe)} \u{b7} ${price(confirmed.price)}${confirmed.dataCenter != null ? ` in ${confirmed.dataCenter ?? ""}` : ""} \u{b7} no ${hostCluster.hostResourceKind(confirmed.recipe)} was created \u{b7} nothing bills${refusal.detail != "" ? ` \u{b7} ${refusal.detail}` : ""}`
+      placementFailure = `${label} could not place ${hostCluster.hostShape(confirmed.recipe)}${itemGap.GAP}${price(confirmed.price)}${confirmed.dataCenter != null ? ` in ${confirmed.dataCenter ?? ""}` : ""}${itemGap.GAP}no ${hostCluster.hostResourceKind(confirmed.recipe)} was created${itemGap.GAP}nothing bills${refusal.detail != "" ? `${itemGap.GAP}${refusal.detail}` : ""}`
       emit({ title: llmhostWords.word("creating"), words: placementFailure })
       forceShapeList = true
       continue
@@ -1060,7 +1130,7 @@ function markStep(run: RoadRun, resume: bool): string | null {
     return null
   }
   if (record.jobState == "paused") {
-    return resume ? "paused \u{b7} Resume or Terminate" : "paused \u{b7} Terminate"
+    return resume ? `paused${itemGap.GAP}Resume or Terminate` : `paused${itemGap.GAP}Terminate`
   }
   if (record.step == "ready") {
     return "ready"
@@ -1105,17 +1175,17 @@ function controlRows(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.Host
   const managed = managedOf(api)
   let rows: llmHost.LlmHostRow[] = []
   if (canTune(run)) {
-    rows.push({ value: "tune", label: "Tune \u{b7} quality, conversations \u{d7} context, thinking" })
+    rows.push({ value: "tune", label: `Tune${itemGap.GAP}quality, conversations \u{d7} context, thinking` })
   }
   if (canResume(run)) {
     rows.push({ value: "resume", label: resumeLabel(run, control) })
   }
   if (api.capabilities.stop && pod.family == null && pod.status != "EXITED") {
-    rows.push({ value: "stop", label: managed ? "Pause \u{b7} end compute billing" : llmhostWords.word("stopPod") })
+    rows.push({ value: "stop", label: managed ? `Pause${itemGap.GAP}end compute billing` : llmhostWords.word("stopPod") })
   }
   rows.push({ value: "logs", label: "Logs" })
-  rows.push({ value: "terminate", label: control?.terminateRow ?? (managed ? "Terminate \u{b7} delete the endpoint" : llmhostWords.word("terminatePod")) })
-  rows.push({ value: "close", label: control?.close ?? (pod.status == "EXITED" ? managed ? "Close \u{b7} keep the paused endpoint" : llmhostWords.word("closePod") : pod.status == "RUNNING" ? llmhostWords.word("keepPod") : "Close") })
+  rows.push({ value: "terminate", label: control?.terminateRow ?? (managed ? `Terminate${itemGap.GAP}delete the endpoint` : llmhostWords.word("terminatePod")) })
+  rows.push({ value: "close", label: control?.close ?? (pod.status == "EXITED" ? managed ? `Close${itemGap.GAP}keep the paused endpoint` : llmhostWords.word("closePod") : pod.status == "RUNNING" ? llmhostWords.word("keepPod") : "Close") })
   return rows
 }
 
@@ -1193,14 +1263,14 @@ function terminated(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostP
   hostSsh.closeHostTunnel(pod.id)
   forgetProviders(pod, record)
   const restored = record != null ? worker.restoreRentingSessionOutcome(record) : null
-  const restoreNote = restored != null && restored.state == "failed" ? ` \u{b7} this session stays on a model that is gone (${restored.detail}) \u{2014} run /model ${record?.sessionModelBefore ?? ""}` : ""
+  const restoreNote = restored != null && restored.state == "failed" ? `${itemGap.GAP}this session stays on a model that is gone (${restored.detail}) \u{2014} run /model ${record?.sessionModelBefore ?? ""}` : ""
   hostStore.removeHostRecord(pod.id) catch {
   }
   const managed = managedOf(api)
   if (weightsChoice == "delete" && volumeId != null) {
     const deleted = catch deleteKeptDisk(api, volumeId)
     if (!deleted.ok) {
-      const detail = `${llmhostWords.word("terminatedPod")} \u{b7} weights disk ${volumeId} deletion is not verified and it may still bill. Machines I\u{2019}m paying for \u{2192} Delete. ${hostVendors.failureWords(() => {
+      const detail = `${llmhostWords.word("terminatedPod")}${itemGap.GAP}weights disk ${volumeId} deletion is not verified and it may still bill. Machines I\u{2019}m paying for \u{2192} Delete. ${hostVendors.failureWords(() => {
         fail deleted.failure
       })}${restoreNote}`
       emit({ title: llmhostWords.word("manage"), words: detail, host: { id: pod.id, price: 0.0, startedAt: pod.createdAt, status: "TERMINATED" } })
@@ -1209,7 +1279,7 @@ function terminated(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostP
   }
   const spent = hostCosts.hostSpendSoFar([{ status: "RUNNING", cost: pod.cost, startedAt: pod.startedAt, createdAt: pod.createdAt }], clock.now())
   const ended = llmhostWords.word("terminatedPod")
-  const endedWords = (control != null ? control.terminateEnded + "." : managed ? `${hostVendors.vendorResourceWord(run.vendor)} terminated \u{b7} no compute bills.` : `${ended.endsWith(".") ? ended.slice(0, ended.length - 1) : ended} \u{b7} ~$${spendSpelling.fixed(spent, 2)} + storage.`) + restoreNote
+  const endedWords = (control != null ? control.terminateEnded + "." : managed ? `${hostVendors.vendorResourceWord(run.vendor)} terminated${itemGap.GAP}no compute bills.` : `${ended.endsWith(".") ? ended.slice(0, ended.length - 1) : ended}${itemGap.GAP}~$${spendSpelling.fixed(spent, 2)} + storage.`) + restoreNote
   emit({ title: llmhostWords.word("manage"), words: endedWords, host: { id: pod.id, managed, price: 0.0, startedAt: pod.createdAt, status: "TERMINATED" } })
   const saved = run.saved
   return saved != null ? { ...saved, words: endedWords } : { ok: true, words: endedWords }
@@ -1253,7 +1323,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     launchRecordWatch(pod.id, generation, snapshotOf(pod.id))
     const wake = llmHost.wakeCount()
     const control = shown ?? (api.modal != null ? modal.controlWords(pod) : null)
-    const action = ask({ step: "pod-controls", title: llmhostWords.word("manage"), found: `${label} \u{b7} ${pod.name} \u{b7} ${pod.id} \u{b7} ${price(pod.cost)}`, willRun: pod.family != null ? "Cluster nodes and disks bill until Terminate." : "", rows: controlRows(run, api, pod, control), wake })
+    const action = ask({ step: "pod-controls", title: llmhostWords.word("manage"), found: `${label}${itemGap.GAP}${pod.name}${itemGap.GAP}${pod.id}${itemGap.GAP}${price(pod.cost)}`, willRun: pod.family != null ? "Cluster nodes and disks bill until Terminate." : "", rows: controlRows(run, api, pod, control), wake })
     watchingRecord()
     if (action == llmHost.WOKEN) {
       shown = control
@@ -1321,7 +1391,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
       continue
     }
     const managed = managedOf(api)
-    const confirm = ask({ step: "pod-confirm", title: managed ? `${action == "stop" ? "Pause " : "Terminate "}${hostVendors.vendorResourceWord(run.vendor)}` : action == "stop" ? llmhostWords.word("stopPod") : llmhostWords.word("terminatePod"), found: `${pod.name} \u{b7} ${pod.id}`, willRun: confirmWords(run.vendor, api, pod, action, control), rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+    const confirm = ask({ step: "pod-confirm", title: managed ? `${action == "stop" ? "Pause " : "Terminate "}${hostVendors.vendorResourceWord(run.vendor)}` : action == "stop" ? llmhostWords.word("stopPod") : llmhostWords.word("terminatePod"), found: `${pod.name}${itemGap.GAP}${pod.id}`, willRun: confirmWords(run.vendor, api, pod, action, control), rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: llmhostWords.word("cancel") }] })
     if (confirm != action) {
       continue
     }
@@ -1336,7 +1406,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
       run = { ...run, record: recordOf(pod.id) }
     }
     const progress = (step: string) => {
-      emit({ title: llmhostWords.word("manage"), words: `${pod.id} \u{b7} ${step}`, host: { id: pod.id, price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, step } })
+      emit({ title: llmhostWords.word("manage"), words: `${pod.id}${itemGap.GAP}${step}`, host: { id: pod.id, price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, step } })
     }
     const confirming: hostRetry.HostReadOnly = { label, pauseMs: PAUSE_MS, timeoutMs: 240000, mark: progress, stopped: () => false }
     if (action == "terminate") {
@@ -1346,7 +1416,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
         const failure = terminateFailure(run.vendor, () => {
           fail ended.failure
         })
-        const detail = `${pod.id} \u{b7} ${failure.words}${failure.unconfirmed ? ` \u{b7} it may still bill; Terminate again once ${label} answers` : ` \u{b7} it may still bill \u{b7} ${PAID} \u{2192} Terminate again`}`
+        const detail = `${pod.id}${itemGap.GAP}${failure.words}${failure.unconfirmed ? `${itemGap.GAP}it may still bill; Terminate again once ${label} answers` : `${itemGap.GAP}it may still bill${itemGap.GAP}${PAID} \u{2192} Terminate again`}`
         emit({ title: llmhostWords.word("manage"), words: detail })
         run = { ...run, saved: { ok: false, words: detail } }
         continue
@@ -1356,9 +1426,9 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     progress("stopping")
     const stopped = catch stoppedPod(api, pod.id, confirming)
     if (!stopped.ok) {
-      const detail = `${pod.id} \u{b7} ${createFailureWords(run.vendor, () => {
+      const detail = `${pod.id}${itemGap.GAP}${createFailureWords(run.vendor, () => {
         fail stopped.failure
-      })} \u{b7} compute may still bill \u{b7} ${PAID} \u{2192} Stop again or Terminate`
+      })}${itemGap.GAP}compute may still bill${itemGap.GAP}${PAID} \u{2192} Stop again or Terminate`
       emit({ title: llmhostWords.word("manage"), words: detail })
       run = { ...run, saved: { ok: false, words: detail } }
       continue
@@ -1369,7 +1439,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
       let written: hostStore.HostRecord = kept
       written.status = stopped.value.status
       if (managed) {
-        written.step = "Paused \u{b7} no compute bills"
+        written.step = `Paused${itemGap.GAP}no compute bills`
       }
       hostStore.writeHostRecord(written) catch {
       }
@@ -1412,11 +1482,11 @@ function rentedBy(watchId: string): hostStore.HostRecord | null uses files, shel
 function adoptRented(rented: hostStore.HostRecord, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
   const vendor = rented.vendor ?? "runpod"
   if (hostVendors.vendorKey(vendor) == null) {
-    return { ok: true, words: `${rented.id} \u{b7} rented by the stock watch on ${hostVendors.vendorLabel(vendor)} \u{b7} ${PAID}` }
+    return { ok: true, words: `${rented.id}${itemGap.GAP}rented by the stock watch on ${hostVendors.vendorLabel(vendor)}${itemGap.GAP}${PAID}` }
   }
   const api = clientOf(vendor)
   if (api == null) {
-    return { ok: true, words: `${rented.id} \u{b7} rented by the stock watch on ${hostVendors.vendorLabel(vendor)} \u{b7} ${PAID}` }
+    return { ok: true, words: `${rented.id}${itemGap.GAP}rented by the stock watch on ${hostVendors.vendorLabel(vendor)}${itemGap.GAP}${PAID}` }
   }
   const pod = catch hostCluster.getHostResource(api, rented.id, rented.cluster)
   if (!pod.ok) {
@@ -1435,13 +1505,13 @@ function cancelWatch(watchId: string, ask: llmHost.LlmHostAsk, emit: llmHost.Llm
     rented = rentedBy(watchId)
   }
   if (rented != null) {
-    emit({ title: llmhostWords.word("paid"), words: `The stock watch already rented ${rented.id} \u{b7} billing has started` })
+    emit({ title: llmhostWords.word("paid"), words: `The stock watch already rented ${rented.id}${itemGap.GAP}billing has started` })
     return adoptRented(rented, ask, emit)
   }
   const creating = recordOf(watchId)?.creating
   hostStore.removeHostRecord(watchId) catch {
   }
-  const ended = creating != null ? `Stock watch cancelled while creating ${creating} \u{b7} that machine may exist: /llmhost \u{2192} Machines I\u{2019}m paying for` : "Stock watch cancelled \u{b7} no machine was created."
+  const ended = creating != null ? `Stock watch cancelled while creating ${creating}${itemGap.GAP}that machine may exist: /llmhost \u{2192} Machines I\u{2019}m paying for` : `Stock watch cancelled${itemGap.GAP}no machine was created.`
   emit({ title: llmhostWords.word("paid"), words: ended })
   return { ok: creating == null, words: ended }
 }
@@ -1459,23 +1529,23 @@ function finishWatch(watchId: string, ask: llmHost.LlmHostAsk, emit: llmHost.Llm
     }
     const watch = recordOf(watchId)
     if (watch == null || watch.jobState == "stopped" || watch.jobState == "failed") {
-      return { ok: watch?.jobState != "failed", words: watch?.error ?? "Stock watch ended \u{b7} no machine was created." }
+      return { ok: watch?.jobState != "failed", words: watch?.error ?? `Stock watch ended${itemGap.GAP}no machine was created.` }
     }
     markWatch(watch, emit)
     const generation = watchingRecord()
     launchRecordWatch(watchId, generation, snapshotOf(watchId))
-    const action = ask({ step: "watch-controls", title: llmhostWords.word("manage"), found: `${watch.name} \u{b7} watching \u{2264} ${price(watch.maxPrice ?? watch.price)}`, willRun: "", rows: [{ value: "cancel", label: "Cancel \u{b7} stop watching for stock" }, { value: "close", label: "Keep watching and close" }] })
+    const action = ask({ step: "watch-controls", title: llmhostWords.word("manage"), found: `${watch.name}${itemGap.GAP}watching \u{2264} ${price(watch.maxPrice ?? watch.price)}`, willRun: "", rows: [{ value: "cancel", label: `Cancel${itemGap.GAP}stop watching for stock` }, { value: "close", label: "Keep watching and close" }] })
     watchingRecord()
     const rentedAfter = rentedBy(watchId)
     if (rentedAfter != null) {
-      emit({ title: llmhostWords.word("manage"), words: `Rented ${rentedAfter.name} \u{b7} setting up`, host: { id: rentedAfter.id, price: rentedAfter.price, startedAt: rentedAfter.startedAt, status: rentedAfter.status, step: rentedAfter.step ?? "" } })
+      emit({ title: llmhostWords.word("manage"), words: `Rented ${rentedAfter.name}${itemGap.GAP}setting up`, host: { id: rentedAfter.id, price: rentedAfter.price, startedAt: rentedAfter.startedAt, status: rentedAfter.status, step: rentedAfter.step ?? "" } })
       return adoptRented(rentedAfter, ask, emit)
     }
     if (action == llmHost.WOKEN) {
       continue
     }
     if (action == null || action == "close") {
-      return { ok: true, words: `${watch.id} \u{b7} watching for stock \u{2264} ${price(watch.maxPrice ?? watch.price)} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Cancel` }
+      return { ok: true, words: `${watch.id}${itemGap.GAP}watching for stock \u{2264} ${price(watch.maxPrice ?? watch.price)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Cancel` }
     }
     if (action == "cancel") {
       return cancelWatch(watchId, ask, emit)
@@ -1492,7 +1562,7 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
   const chosenModel = hostDoor.modelTitle(watchRecipe)
   const watching = hostJobs.activeHostWatches().find(row => hostJobs.watchModel(row) == chosenModel)
   if (watching != null) {
-    emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running \u{b7} ${watching.id}` })
+    emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running${itemGap.GAP}${watching.id}` })
     return { kind: "result", result: finishWatch(watching.id, ask, emit) }
   }
   let connected: hostVendors.HostVendorId[] = []
@@ -1522,10 +1592,11 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
     }
   }
   let shapes: KnownShape[] = []
+  const reads = hostDoor.current().reads
   for (const id of connected) {
     const client = clients.get(id)
     if (client != null) {
-      for (const row of hostVendors.shapes(client)) {
+      for (const row of vastDisk != null ? hostVendors.shapes(client) : reads.get(id)?.shapes ?? []) {
         if (hostDoor.modelTitle(row.recipe) == chosenModel && (vastDisk == null || row.machineId == vastDisk.machineId)) {
           shapes.push({ vendor: id, row })
         }
@@ -1541,14 +1612,14 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
   const runpodVolume = connected.includes("runpod") ? keptVolumes.find(row => row.kind != "vast" && hostVolumes.matchesVolume(row, watchRecipe) && row.state != "gone") : null
   const watchVolume = vastDisk ?? runpodVolume
   const watchScope = vastDisk == null ? "" : "Watch only " + vastVolumes.machineWords(vastDisk) + ", where your volume keeps the weights; other machines are not rented. The volume bills " + hostVolumes.vastVolumeBilling(vastDisk.price, vastDisk.size, vastDisk.storageCost) + ". "
-  const context: weightsSource.WeightsSourceDefaults = { recipe: watchRecipe, vendor: connected.find(id => id != "huggingface") ?? connected[0], managed: managedAll, volume: watchVolume, volumeReason: runpodVolume == null ? "no kept volume for this model on the watched providers \u{b7} /llmhost \u{2192} Bank \u{2192} m mirrors to one" : undefined }
+  const context: weightsSource.WeightsSourceDefaults = { recipe: watchRecipe, vendor: connected.find(id => id != "huggingface") ?? connected[0], managed: managedAll, volume: watchVolume, volumeReason: runpodVolume == null ? `no kept volume for this model on the watched providers${itemGap.GAP}/llmhost \u{2192} Bank \u{2192} m mirrors to one` : undefined }
   let watchSource = weightsSource.weightsSourceDefault(context)
   let ceiling = cataloguePrice
   while (true) {
     const window = watchRecipe.contextPerSlot ?? watchRecipe.context
     const limit = ceiling
-    const found = `${watchRecipe.label} \u{b7} ${hostDoor.shape(watchRecipe)} \u{b7} ${shapes.length > 0 ? "watch for stock" : "no stock now"} \u{b7} ${limit == null ? `${catalogueWords} \u{b7} set a price ceiling` : `ceiling ${price(limit)} (${catalogueWords})${budget != null ? ` \u{b7} ~${spendSpelling.fixed(budget / limit, 1)}h for $${budget}` : ""}`}${connected.length > 1 ? ` \u{b7} ${providers}` : ""}`
-    const willRun = watchScope + `${window != null ? `${projectBoundary.grouped(window)} context \u{b7} ` : ""}${watchRecipe.diskGb} GB disk extra. Rents automatically at or below the ceiling; storage bills separately. Stops after 12 hours or on Cancel.`
+    const found = `${watchRecipe.label}${itemGap.GAP}${hostDoor.shape(watchRecipe)}${itemGap.GAP}${shapes.length > 0 ? "watch for stock" : "no stock now"}${itemGap.GAP}${limit == null ? `${catalogueWords}${itemGap.GAP}set a price ceiling` : `ceiling ${price(limit)} (${catalogueWords})${budget != null ? `${itemGap.GAP}~${spendSpelling.fixed(budget / limit, 1)}h for $${budget}` : ""}`}${connected.length > 1 ? `${itemGap.GAP}${providers}` : ""}`
+    const willRun = watchScope + `${window != null ? `${projectBoundary.grouped(window)} context${itemGap.GAP}` : ""}${watchRecipe.diskGb} GB disk extra. Rents automatically at or below the ceiling; storage bills separately. Stops after 12 hours or on Cancel.`
     let rows: llmHost.LlmHostRow[] = []
     if (limit != null) {
       rows.push({ value: "watch", label: `${llmhostWords.word("watchConfirm")} (${price(limit)})` })
@@ -1572,7 +1643,7 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       continue
     }
     if (confirmWatch == "ceiling") {
-      const entered = ask({ step: "watch-ceiling", title: "Price ceiling in USD/hr", found: `${watchRecipe.label} \u{b7} ${hostDoor.shape(watchRecipe)} \u{b7} ${cataloguePrice == null ? catalogueWords : `last known catalogue price ${price(cataloguePrice)}`}`, willRun: `Rent only when a fitting shape has stock at or under this hourly price${watchRecipe.count > 1 ? ` for all ${watchRecipe.count * (watchRecipe.nodes ?? 1)} GPUs` : ""}${connected.length > 1 ? ` at any of ${providers}` : ""}.`, initial: limit != null ? spendSpelling.fixed(limit, 2) : "", rows: [] })
+      const entered = ask({ step: "watch-ceiling", title: "Price ceiling in USD/hr", found: `${watchRecipe.label}${itemGap.GAP}${hostDoor.shape(watchRecipe)}${itemGap.GAP}${cataloguePrice == null ? catalogueWords : `last known catalogue price ${price(cataloguePrice)}`}`, willRun: `Rent only when a fitting shape has stock at or under this hourly price${watchRecipe.count > 1 ? ` for all ${watchRecipe.count * (watchRecipe.nodes ?? 1)} GPUs` : ""}${connected.length > 1 ? ` at any of ${providers}` : ""}.`, initial: limit != null ? spendSpelling.fixed(limit, 2) : "", rows: [] })
       if (entered == null) {
         return { kind: "result", result: stoppedOf(freshRun(connected[0])) }
       }
@@ -1602,7 +1673,7 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       }
       const record = hostJobs.queueHostWatch(given)
       if (record.id != id) {
-        emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running \u{b7} ${record.id}` })
+        emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running${itemGap.GAP}${record.id}` })
       }
       return { kind: "result", result: finishWatch(record.id, ask, emit) }
     }
@@ -1612,7 +1683,7 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
 function sshRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed {
   const stopped: llmHost.LlmHostResult = { ok: false, words: llmhostWords.word("stopped") }
   const aliases = hostSsh.sshAliases()
-  const host = ask({ step: "ssh-host", title: llmhostWords.word("sshHost"), found: aliases.length > 0 ? aliases.join(" \u{b7} ") : "Use an existing SSH config alias, or a host name.", willRun: "Read nvidia-smi through SSH; no model starts yet." })
+  const host = ask({ step: "ssh-host", title: llmhostWords.word("sshHost"), found: aliases.length > 0 ? aliases.join(itemGap.GAP) : "Use an existing SSH config alias, or a host name.", willRun: "Read nvidia-smi through SSH; no model starts yet." })
   if (host == null || host == "") {
     return stopped
   }
@@ -1636,7 +1707,7 @@ function sshRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.Ll
   const hardware = hostSsh.inspectSsh(target, null)
   const docker = hardware.docker
   const fits = recipesFile.currentHostRecipes().filter(row => hostSsh.fitsSsh(row, hardware.gpus) && (docker || row.pythonInstall != null))
-  const selected = ask({ step: "ssh-recipe", title: "Models for this SSH box", found: hardware.gpus.map(gpu => `${gpu.name} ${gpu.memory} GB`).join(" \u{b7} "), willRun: fits.length > 0 ? "" : "No model fits these GPUs and installed engines.", rows: fits.map(row => ({ value: row.id, label: `${row.label} \u{b7} ${hostDoor.shape(row)}` })) })
+  const selected = ask({ step: "ssh-recipe", title: "Models for this SSH box", found: hardware.gpus.map(gpu => `${gpu.name} ${gpu.memory} GB`).join(itemGap.GAP), willRun: fits.length > 0 ? "" : "No model fits these GPUs and installed engines.", rows: fits.map(row => ({ value: row.id, label: `${row.label}${itemGap.GAP}${hostDoor.shape(row)}` })) })
   if (selected == null || selected == "") {
     return stopped
   }
@@ -1649,19 +1720,19 @@ function sshRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.Ll
     return stopped
   }
   const bank = folder.trim() != "" ? folder.trim() : null
-  const confirm = ask({ step: "ssh-confirm", title: llmhostWords.word("sshConfirm"), found: `${target.host} \u{b7} ${recipe.label}`, willRun: `/workspace \u{b7} ${recipe.diskGb} GB disk required \u{b7} ${docker ? "run the model image" : "install SGLang"}`, rows: [{ value: "start", label: "Start the model" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+  const confirm = ask({ step: "ssh-confirm", title: llmhostWords.word("sshConfirm"), found: `${target.host}${itemGap.GAP}${recipe.label}`, willRun: `/workspace${itemGap.GAP}${recipe.diskGb} GB disk required${itemGap.GAP}${docker ? "run the model image" : "install SGLang"}`, rows: [{ value: "start", label: "Start the model" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
   if (confirm != "start") {
     return stopped
   }
-  emit({ title: llmhostWords.word("engine"), words: `${recipe.model} \u{b7} ${recipe.source}` })
+  emit({ title: llmhostWords.word("engine"), words: `${recipe.model}${itemGap.GAP}${recipe.source}` })
   hostSsh.startHostEngine(target, recipe, docker, false, bank, null, null, null, () => false)
   emit({ title: llmhostWords.word("health"), words: "Model download and loading may take 20\u{2013}90 min. Escape stops waiting, not the remote engine." })
   hostSsh.waitHostEngine(target, recipe, PAUSE_MS, 5400000, _text => {}, () => false)
-  emit({ title: llmhostWords.word("tunnel"), words: `${target.host} \u{b7} engine stays on the remote loopback interface` })
+  emit({ title: llmhostWords.word("tunnel"), words: `${target.host}${itemGap.GAP}engine stays on the remote loopback interface` })
   const localPort = hostSsh.openHostTunnel(target.host, target, null, { port: 30000, path: "/v1/models", headers: new Map() }, () => false)
   const keyOptional = llmhostWords.word("keyOptional")
   const dialect: string = recipe.engine == "llamacpp" ? "llamacpp" : recipe.engine == "vllm" ? "vllm" : "sglang"
   const saved = llmHost.runLlmHost(plan => plan.step == "servers" ? "__add__" : plan.step == "address" ? `http://127.0.0.1:${localPort}/v1` : plan.step == "dialect" ? dialect : plan.step == "key" && plan.found == keyOptional ? "" : ask(plan), emit)
   emit({ title: llmhostWords.word("done"), words: saved.words })
-  return { ...saved, words: `${saved.words} \u{b7} SSH engine keeps running; /workspace/mercury-host/${recipe.id}/engine.log on ${target.host}` }
+  return { ...saved, words: `${saved.words}${itemGap.GAP}SSH engine keeps running; /workspace/mercury-host/${recipe.id}/engine.log on ${target.host}` }
 }

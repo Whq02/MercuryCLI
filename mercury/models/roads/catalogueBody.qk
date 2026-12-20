@@ -5,7 +5,7 @@ const KEY_WORDS = ["api key", "api_key", "api-key", "apikey", "access token", "t
 
 type ServiceWords = { code?: string, message?: string }
 
-type CatalogueState = "unread" | "pins" | "live" | "empty"
+type CatalogueState = "unread" | "live" | "empty"
 
 function str(value: json.Value): string | null {
   if (value == null || value.kind != "string" || value.string.trim() == "") {
@@ -116,11 +116,11 @@ function modelsEndpointUnreachable(error: string): string {
   return `the models endpoint could not be reached (${error})`
 }
 
-function catalogueState(fetchedAtMs: int, models: int, lastError: string | null): CatalogueState {
+function catalogueState(fetchedAtMs: int, models: int): CatalogueState {
   if (fetchedAtMs > 0) {
     return models == 0 ? "empty" : "live"
   }
-  return lastError != null && lastError != "" && !lastError.includes("refused the credential") ? "pins" : "unread"
+  return "unread"
 }
 
 const NON_CATALOGUE_VIEW = "the models endpoint answered a non-catalogue view (no listed row carries a model id)"

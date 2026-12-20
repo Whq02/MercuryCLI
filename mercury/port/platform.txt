@@ -1,5 +1,5 @@
-src/platform/cache-clock/cacheClock.ts -> mercury/platform/cache-clock/cacheClock.qk (NotYet inside)
-src/platform/cache-clock/cacheClockCore.ts -> mercury/platform/cache-clock/cacheClockCore.qk
+src/platform/cache-clock/cacheClock.ts -> removed: the prompt cache has one rule for its life (requestParams.headCacheControl)
+src/platform/cache-clock/cacheClockCore.ts -> removed: the prompt cache has one rule for its life (requestParams.headCacheControl)
 src/platform/cache-clock/cacheDomain.ts -> mercury/platform/cache-clock/cacheDomain.qk
 src/platform/config/derived.ts -> mercury/platform/config/derived.qk
 src/platform/editor/externalEditor.ts -> mercury/platform/editor/externalEditor.qk
@@ -32,7 +32,6 @@ src/platform/storage/projectStoreIdentity.ts -> mercury/platform/storage/project
 src/platform/substrate/bootNotes.ts -> mercury/platform/substrate/bootNotes.qk
 src/platform/substrate/flagOff.ts -> mercury/platform/substrate/flagOff.qk
 src/platform/substrate/flagRegistry.ts -> mercury/platform/substrate/flagRegistry.qk
-src/platform/substrate/startupMenu.ts -> mercury/platform/substrate/startupMenu.qk (STARTUP_MENU and its words, the saved profile with its receipts, the boot admission snapshot and explicit-apply receipts; applyLiveBootMenuEnv waits)
 src/platform/text/cutOutput.ts -> mercury/platform/text/cutOutput.qk
 src/platform/text/fuzzyMatch.ts -> mercury/platform/text/fuzzyMatch.qk
 src/platform/text/normaliseForMatch.ts -> mercury/platform/text/normaliseForMatch.qk (NFKC from library/unicodeNormalize.qk, Unicode 17 tables)
@@ -222,7 +221,7 @@ src/platform/grammars/grammarFacility.ts -> mercury/platform/grammars/grammarFac
 src/platform/grammars/wasmTiering.ts -> mercury/platform/grammars/grammarHost.cjs (the isolated process holds the optimizing tier for nine grammars unless disabled with MERCURY_GRAMMAR_BASELINE=0)
 src/platform/environment/envValidation.ts -> mercury/platform/environment/envValidation.qk
 src/platform/host-os/commandForms.ts -> mercury/platform/host-os/commandForms.qk
-src/platform/shell/bash/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (named bashPathValidation: permissions/rules/pathValidation holds the name; the seat whose shell folder a check reads is passed, where today's reads it from the async context; a folder the walk cannot read is passed over, as the files door tells no other failure from NotFound and Denied)
+src/platform/shell/bash/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (named bashPathValidation: permissions/rules/pathValidation holds the name; the seat whose shell folder a check reads is passed, where today's reads it from the async context; a folder the walk cannot read is passed over, as the files door tells no other failure from NotFound and Denied; writesNothing reads the arguments of sed, awk, sort and uniq, so one that cannot write runs with a path named at run time, and programWrites names the files their scripts and options write, where today's passes over those)
 src/platform/shell/bash/prefix.ts -> mercury/platform/shell/bash/commandPrefix.qk (named commandPrefix: a module named prefix would take every local named prefix)
 src/platform/shell/bash/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk
 src/platform/shell/bash/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (prepareBashReadOnly is not needed: the parse is synchronous here, so preparedBashReadsOnly reads the command when asked)
@@ -251,7 +250,7 @@ src/platform/shell/bash/sedEditParser.ts -> mercury/platform/shell/bash/sedEditP
 src/platform/shell/resolveDefaultShell.ts -> mercury/platform/shell/resolveDefaultShell.qk
 src/platform/shell/powershellLiteral.ts -> mercury/platform/shell/powershellLiteral.qk
 src/platform/shell/msysArgv.ts -> mercury/platform/shell/msysArgv.qk
-src/platform/shell/shellEngineArm.ts -> mercury/platform/shell/shellEngineArm.qk
+src/platform/shell/shellEngineArm.ts -> not needed: one shell, a bash 5
 src/platform/shell/windowsBatchLine.ts -> mercury/platform/shell/windowsBatchLine.qk
 src/platform/shell/powershellDetection.ts -> mercury/platform/shell/powershellDetection.qk
 src/platform/shell/powershellProvider.ts -> mercury/platform/shell/powershellProvider.qk (the command, its preludes and trailer, the arguments and the environment; the PowerShell tool that runs it is tools/powershell, not on main)
@@ -288,7 +287,7 @@ src/platform/node-runtime/compileCachePrune.ts -> mercury/platform/node-runtime/
 src/platform/node-runtime/win32Console.ts -> compiler/rt_windows.qk (UTF-8 console input and output in raw mode; both original pages restored on return or by the terminal guardian)
 src/platform/product/bundledAsset.ts -> not needed: an asset is carried in the binary and read with carried(...)
 src/platform/product/legalNotice.ts -> not needed: nothing reads it, today's included
-src/platform/host-os/words.ts -> mercury/platform/host-os/words.qk (brushPackRemedyWords names today's build scripts for a pack this build does not carry, so it is left out with the brush engine)
+src/platform/host-os/words.ts -> mercury/platform/host-os/words.qk (the remedy words for the pack of today's second shell are left out: one shell, a bash 5)
 src/platform/files/file.ts -> mercury/platform/files/filesFile.qk (an atomic write publishes without today's lease check: the tools ask crew/leases' leaseGate before they write; readFileSyncCached is fileStateCache's; sleepSyncMs is clock.sleep; getDisplayPath is the screen's FilePathLink.getDisplayPath)
 src/platform/files/path.ts -> mercury/platform/files/filesPath.qk (localPath's Windows device-path form waits for windowsPaths with the Windows bash road)
 src/platform/files/cwd.ts -> mercury/platform/files/filesCwd.qk (a crewmate's own folder is its seat's, seatIn/seatFolder, where today's keeps it per async context)
@@ -307,8 +306,8 @@ src/platform/host-os/desktop.ts -> mercury/platform/host-os/hostBrowser.qk (fold
 src/platform/housekeeping/backgroundHousekeeping.ts -> mercury/platform/housekeeping/backgroundHousekeeping.qk (started with the deferred prefetches; magic docs wait for sessions/auto-docs; mneme maintenance starts with the chat)
 src/platform/settings-faults/allErrors.ts -> mercury/platform/settings-faults/allErrors.qk
 src/platform/settings-faults/faultNotices.ts -> mercury/platform/settings-faults/faultNotices.qk
-src/platform/shell/brushPack.ts -> mercury/platform/shell/brushPack.qk (the engine is carried in the binary for macos-arm64, linux-arm64 and linux-x86-64, upstream's release archives, and laid out under the home's vendor/brush on first use; upstream publishes no Windows build, so a Windows binary carries none)
-src/platform/shell/engineSession.ts -> mercury/platform/shell/engineSession.qk (one engine session per conversation and per crewmate, with admission, parse timeout, state, reset and teardown)
+src/platform/shell/brushPack.ts -> not needed: one shell, a bash 5
+src/platform/shell/engineSession.ts -> not needed: one shell, a bash 5
 src/platform/files/windowsPaths.ts -> mercury/platform/files/windowsPaths.qk (a MERCURY_GIT_BASH_PATH that names nothing stops the launch from main, with today's words)
 src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLifecycle.qk (no compile-cache class: there is no node to cache for)
 src/platform/declarations/asset-modules.d.ts -> not needed: a TypeScript module declaration

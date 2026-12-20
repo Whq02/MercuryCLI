@@ -24,7 +24,7 @@ function providerIdentityLineOf(presence: providerUsage.FamilyPresence, slots: a
   if (active != null && isKeySlot(active)) {
     const tail = providerUsage.keyTailOf(active.identity)
     if (tail != "") {
-      return { kind: "label", text: shown ? `${doorWord(active)} \u{b7} ${tail}` : doorWord(active) }
+      return { kind: "label", text: shown ? `${doorWord(active)}${itemGap.GAP}${tail}` : doorWord(active) }
     }
   }
   const words = providerUsage.presenceIdentityWords(presence, shown) ?? (shown ? active?.identity : null) ?? active?.kindLabel ?? "signed in"

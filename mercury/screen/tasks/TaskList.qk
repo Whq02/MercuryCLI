@@ -154,7 +154,7 @@ function TaskList(mission: tasks.Task[], seats: helmLanesModelTypes.CrewSeat[], 
   const rowIndent = isStandalone ? 2 : 0
   let out: string[] = []
   if (isStandalone) {
-    out.push(ThemedText.dimColor([`${mission.length} tasks`, `${doneCount} done`, ...(inProgressCount > 0 ? [`${inProgressCount} in progress`] : []), `${openCount} open`].join(" \u{b7} ")))
+    out.push(ThemedText.dimColor([`${mission.length} tasks`, `${doneCount} done`, ...(inProgressCount > 0 ? [`${inProgressCount} in progress`] : []), `${openCount} open`].join(itemGap.GAP)))
   }
   for (const task of visibleTasks) {
     const openBlockers: string[] = task.status == "completed" ? [] : openBlockersOf(task)

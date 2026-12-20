@@ -161,9 +161,9 @@ function footer(p: Picker, count: int): string[] {
     return p.hint
   }
   if (!p.filter) {
-    return ["\u{2191}\u{2193} move \u{b7} \u{21b5} apply \u{b7} esc close"]
+    return [`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} apply${itemGap.GAP}esc close`]
   }
-  return [footerHint.composeFooterHint(count > 0 ? "\u{2191}\u{2193} select \u{b7} \u{21b5} run \u{b7} type to filter" : "type to filter \u{b7} backspace to widen", "esc-arrow", false)]
+  return [footerHint.composeFooterHint(count > 0 ? `\u{2191}\u{2193} select${itemGap.GAP}\u{21b5} run${itemGap.GAP}type to filter` : `type to filter${itemGap.GAP}backspace to widen`, "esc-arrow", false)]
 }
 
 function rowOf(row: Row, selected: bool, labelColumn: int, inner: int, tok: mercuryTokens.Tokens, index: int): string {
@@ -197,7 +197,7 @@ function inside(p: Picker, inner: int, room: int, tok: mercuryTokens.Tokens): st
     rows.push("")
   }
   if (found.length == 0) {
-    for (const line of widgetsComponents.EmptyState("No command matches", "esc / \u{2190} close \u{b7} backspace to widen the query", "gated", tok)) {
+    for (const line of widgetsComponents.EmptyState("No command matches", `esc / \u{2190} close${itemGap.GAP}backspace to widen the query`, "gated", tok)) {
       rows.push(line)
     }
     return rows
@@ -228,20 +228,4 @@ function draw(p: Picker, hostColumns: int, hostRows: int, plain: bool): Drawn {
   const foot = footer(p, results(p).length).map(line => color.paint(wrap.clip(line, inner, "\u{2026}"), tok.textMuted))
   const lines = [widgetsComponents.ProductLockup(p.view, "", " \u{2014} ", plain, tok), ...inside(p, inner, max(1, hostRows - 2 * PopupGutter.POPUP_GUTTER - 4 - foot.length), tok), "", ...foot]
   return { rows: compositor.box(lines, width, lines.length + 2, color.ink(tok.borderStrong), 1), width }
-}
-
-function pane(p: Picker, columns: int, slotRows: int, isCompact: bool): string[] {
-  const tok = useMercuryTokens.tokens()
-  const count = results(p).length
-  const center: widgetsComponents.Center = { view: p.view, subtitle: "", footer: count > 0 ? "\u{2191}\u{2193} select \u{b7} \u{21b5} run \u{b7} type to filter" : "type to filter \u{b7} backspace to widen", footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
-  return widgetsComponents.CommandCenter(center, inside(p, isCompact ? max(1, columns) : max(1, columns - 4), max(1, slotRows - 5), tok), columns, slotRows, isCompact, tok)
-}
-
-function panePressed(modal: panes.Modal, key: keys.Key): panes.Pressed {
-  if (modal.kind != "palette") {
-    return { modal, act: "none", text: "" }
-  }
-  const chosen = press(modal.palette, key)
-  const open = chosen.picker
-  return { modal: open == null ? null : { kind: "palette", palette: open }, act: chosen.run == "" ? "none" : "run", text: chosen.run }
 }

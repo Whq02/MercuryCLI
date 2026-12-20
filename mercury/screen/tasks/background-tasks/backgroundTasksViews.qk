@@ -9,7 +9,7 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
   const pending = model.mission.filter(task => task.status == "pending")
   const done = model.mission.filter(task => task.status == "completed")
   const ledgerOpen = inProgress.length + pending.length
-  const subtitle = `${runningCount + pendingCount} active${ledgerOpen > 0 ? ` \u{b7} ${ledgerOpen} mission` : ""}`
+  const subtitle = `${runningCount + pendingCount} active${ledgerOpen > 0 ? `${itemGap.GAP}${ledgerOpen} mission` : ""}`
   let out: string[] = []
   if (model.mission.length > 0) {
     out.push(widgetsComponents.SectionHeader("Mission", ledgerOpen, width, tok))
@@ -20,7 +20,7 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
       out.push(ThemedText.dimColor(`+${inProgress.length - rows.MISSION_IN_PROGRESS_CAP} more in progress`))
     }
     for (const task of pending.slice(0, rows.MISSION_PENDING_CAP)) {
-      out.push(ThemedText.dimColor(`\u{25cb} ${wrap.plain(task.subject)}`))
+      out.push(ThemedText.dimColor(`\u{2824} ${wrap.plain(task.subject)}`))
     }
     if (pending.length > rows.MISSION_PENDING_CAP) {
       out.push(ThemedText.dimColor(`+${pending.length - rows.MISSION_PENDING_CAP} more pending`))
@@ -33,9 +33,9 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
     if (model.mission.length > 0) {
       out.push("")
     }
-    out.push(ThemedText.dimColor(ledgerOpen == 0 && model.mission.length == 0 ? "no mission tasks and no background runs" : "no background runs"))
+    out.push(ThemedText.dimColor(ledgerOpen == 0 && model.mission.length == 0 ? "no tasks, no runs" : "no runs"))
   } else {
-    out.push(`${runningCount} running${color.paint(" \u{b7} ", tok.textMuted)}${pendingCount} pending`)
+    out.push(`${runningCount} running${color.paint(itemGap.GAP, tok.textMuted)}${pendingCount} pending`)
     const total = items.length
     const start = total <= rows.WINDOW ? 0 : max(0, min(selectedIndex - (rows.WINDOW - 2), total - rows.WINDOW))
     const end = min(total, start + rows.WINDOW)
@@ -91,7 +91,7 @@ function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: B
   }
   footer.push("esc close")
   if (armedWork != null) {
-    return { rows: out, subtitle, hint: footer.join(" \u{b7} "), warning: crewStopChord.crewStopHint(armedWork.name) }
+    return { rows: out, subtitle, hint: footer.join(itemGap.GAP), warning: crewStopChord.crewStopHint(armedWork.name) }
   }
-  return { rows: out, subtitle, hint: footer.join(" \u{b7} ") }
+  return { rows: out, subtitle, hint: footer.join(itemGap.GAP) }
 }

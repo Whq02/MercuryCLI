@@ -26,7 +26,6 @@ function body(r: dialog.Request): string {
     out.push("}")
   }
   const chat = r.chatSystem
-  let reminder = chat == null || chat.sessionAs != "reminder" ? "" : chat.session
   for (const turn of r.history) {
     const own = turn.role == "assistant" ? "model_output" : "user_input"
     let shadow = ""
@@ -43,11 +42,8 @@ function body(r: dialog.Request): string {
               enter(out, open, gap, own)
             }
             out.push("{\"type\":\"text\",\"text\":")
-            json.quote(own == "user_input" && reminder != "" ? `${reminder}\n\n${part.text}` : part.text, out)
+            json.quote(part.text, out)
             out.push("}")
-            if (own == "user_input") {
-              reminder = ""
-            }
           }
         case "image":
           const imageUri = part.uri ?? ""

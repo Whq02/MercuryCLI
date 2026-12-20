@@ -33,6 +33,10 @@ function crcTable(): int[] {
     }
     table.push(c)
   }
+  for (let n = 256; n < 2048; n += 1) {
+    const c = table[n - 256]
+    table.push(table[c & 255] ^ (c >> 8))
+  }
   return table
 }
 
@@ -41,9 +45,18 @@ function crc32(data: string): int {
 }
 
 function crc32After(before: int, data: string): int {
+  const table = CRC
   let c = before ^ 0xffffffff
-  for (let i = 0; i < data.length; i += 1) {
-    c = CRC[(c ^ data.charCodeAt(i)) & 255] ^ (c >> 8)
+  let i = 0
+  const whole = data.length - data.length % 8
+  while (i < whole) {
+    const low = c ^ (data.charCodeAt(i) | data.charCodeAt(i + 1) << 8 | data.charCodeAt(i + 2) << 16 | data.charCodeAt(i + 3) << 24)
+    c = table[1792 + (low & 255)] ^ table[1536 + (low >> 8 & 255)] ^ table[1280 + (low >> 16 & 255)] ^ table[1024 + (low >> 24 & 255)] ^ table[768 + data.charCodeAt(i + 4)] ^ table[512 + data.charCodeAt(i + 5)] ^ table[256 + data.charCodeAt(i + 6)] ^ table[data.charCodeAt(i + 7)]
+    i += 8
+  }
+  while (i < data.length) {
+    c = table[(c ^ data.charCodeAt(i)) & 255] ^ (c >> 8)
+    i += 1
   }
   return c ^ 0xffffffff
 }
@@ -217,11 +230,18 @@ function word(data: string, at: int, big: bool): int
 }
 
 function fill(mut r: Reader) {
-  while (r.count <= 48 && r.at < r.data.length) {
-    r.bits = r.bits | r.data.charCodeAt(r.at) << r.count
-    r.at += 1
-    r.count += 8
+  let bits = r.bits
+  let count = r.count
+  let at = r.at
+  const end = r.data.length
+  while (count <= 48 && at < end) {
+    bits = bits | r.data.charCodeAt(at) << count
+    at += 1
+    count += 8
   }
+  r.bits = bits
+  r.count = count
+  r.at = at
 }
 
 function take(mut r: Reader, n: int): int {
@@ -383,10 +403,33 @@ function expand(mut r: Reader): string {
 }
 
 function codes(mut r: Reader, literal: Table, distance: Table) {
+  const ceiling = r.ceiling < 0 ? -1 : r.ceiling
   while (!r.bad) {
-    const s = symbol(r, literal)
+    if (r.count < 15) {
+      fill(r)
+    }
+    const entry = literal.fast[r.bits & 1023]
+    const n = entry >> 16
+    let s = 0
+    if (n != 0 && n <= r.count) {
+      r.bits = r.bits >> n
+      r.count -= n
+      s = entry & 0xffff
+    } else {
+      s = symbol(r, literal)
+    }
     if (s < 256) {
-      give(r, s)
+      if (ceiling >= 0 && r.made >= ceiling) {
+        r.oversize = true
+        r.bad = true
+        return
+      }
+      const at = r.made & (WINDOW - 1)
+      r.window[at] = s
+      r.made += 1
+      if (at == WINDOW - 1) {
+        output(r, String.fromCharCode(...r.window))
+      }
     } else if (s == 256) {
       return
     } else if (s > 285) {
@@ -403,8 +446,18 @@ function codes(mut r: Reader, literal: Table, distance: Table) {
         r.bad = true
         return
       }
+      if (ceiling >= 0 && r.made + length > ceiling) {
+        r.oversize = true
+        r.bad = true
+        return
+      }
       for (let k = 0; k < length; k += 1) {
-        give(r, r.window[(r.made - back) & (WINDOW - 1)])
+        const at = r.made & (WINDOW - 1)
+        r.window[at] = r.window[(at - back) & (WINDOW - 1)]
+        r.made += 1
+        if (at == WINDOW - 1) {
+          output(r, String.fromCharCode(...r.window))
+        }
       }
     }
   }

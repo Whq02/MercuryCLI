@@ -4,6 +4,7 @@ type RunnerHooks = {
   onRow: ((short: string, row: json.Value) => void uses files, shell, screen, network, clock, random, secrets),
   onAsk: ((short: string, params: json.Value, requestId: int) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError),
   onApplied: ((short: string, params: json.Value) => void uses files, shell, screen, network, clock, random, secrets),
+  onFactsMoved: ((short: string) => void uses files, shell, screen, network, clock, random, secrets),
   onScheduleEdit: ((short: string, params: json.Value) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError) | null,
   onCloudSeatAsk: ((short: string, params: json.Value, requestId: int) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError) | null,
   onProtocolError: ((short: string, error: wireErrors.RpcErrorShape) => void uses files, shell, screen, network, clock, random, secrets),
@@ -241,6 +242,7 @@ function connect(short: string, child: int, capabilities: wireMethods.Capabiliti
   const p = peer.open("host", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   peer.onNotification(p, "row", params => hooks.onRow(short, params))
   peer.onNotification(p, "session/applied", params => hooks.onApplied(short, params))
+  peer.onNotification(p, "session/facts_moved", _ => hooks.onFactsMoved(short))
   peer.onRequest(p, "permission/request", asked => hooks.onAsk(short, asked.params, asked.id))
   const scheduleEdit = hooks.onScheduleEdit
   if (scheduleEdit != null) {
@@ -267,6 +269,20 @@ function initialized(short: string): json.Value uses clock {
     clock.sleep(5)
   }
   return null
+}
+
+function loadSettled(short: string): bool uses clock {
+  while (true) {
+    const c = connectionOf(short)
+    if (c == null || c.closed || c.loaded == "no") {
+      return false
+    }
+    if (c.loaded != "waiting") {
+      return true
+    }
+    clock.sleep(5)
+  }
+  return false
 }
 
 function sessionLoaded(short: string): bool uses clock {
@@ -325,8 +341,7 @@ function deliver(short: string, row: json.Value, confirmWritten: bool): QueueAck
   if (initialized(short) == null) {
     return { accepted: false, reason: "the runner did not initialize", pending: false }
   }
-  const now = connectionOf(short)
-  if (now != null && now.loaded == "no") {
+  if (!loadSettled(short)) {
     return { accepted: false, reason: "the runner did not load the session", pending: false }
   }
   try {

@@ -128,7 +128,7 @@ function arch(): string uses files {
 }
 
 function platformLine(): string uses files, shell, screen {
-  return `${words.platformDisplayName()} \u{b7} ${osType()} ${osRelease()} \u{b7} ${arch()} \u{b7} ${environmentEnv.terminalName() ?? "unknown terminal"}`
+  return `${words.platformDisplayName()}${itemGap.GAP}${osType()} ${osRelease()}${itemGap.GAP}${arch()}${itemGap.GAP}${environmentEnv.terminalName() ?? "unknown terminal"}`
 }
 
 function installLine(): string uses files, shell {

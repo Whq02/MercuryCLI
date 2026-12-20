@@ -29,7 +29,7 @@ function weightManifestWords(recipe: recipes.HostRecipe): string uses files, she
 function weightManifest(recipe: recipes.HostRecipe): recipes.HostWeightManifest uses files, shell fails hostStore.HostFailed {
   const row = pinnedWeightManifest(recipe)
   if (row == null) {
-    fail hostStore.HostFailed { message: `No pinned weight manifest matches this recipe; fast-load cannot trust its files \u{b7} ${weightManifestWords(recipe)}` }
+    fail hostStore.HostFailed { message: `No pinned weight manifest matches this recipe; fast-load cannot trust its files${itemGap.GAP}${weightManifestWords(recipe)}` }
   }
   return row
 }
@@ -124,7 +124,7 @@ def full_check():
     sizes = []
     samples = []
     for index, f in enumerate(m['files']):
-        progress('full check running ' + full_words + ' · file ' + str(index + 1) + '/' + str(len(m['files'])))
+        progress('full check running ' + full_words + '${itemGap.GAP}file ' + str(index + 1) + '/' + str(len(m['files'])))
         p = valid_path(f)
         if p is None:
             return None
@@ -175,7 +175,7 @@ if verified is None:
     if ${fetch ? "True" : "False"}:
         partial()
     raise RuntimeError(${json.stringify(KEPT_MISMATCH)})
-progress('weights kept · ' + ('sampled check passed' if check == 'sampled' else 'full check passed'))
+progress('weights kept${itemGap.GAP}' + ('sampled check passed' if check == 'sampled' else 'full check passed'))
 print('MERCURY_WEIGHTS ' + json.dumps({'sha256': verified[0], 'sampleManifestSha256': verified[1], 'files': len(m['files']), 'bytes': sum(f['size'] for f in m['files']), 'skipped': ${fetch ? "False" : "True"}, 'check': check}))
 `
 }
@@ -257,7 +257,7 @@ function checkWeights(record: hostStore.HostRecord, recipe: recipes.HostRecipe, 
   }
   const check: "sampled" | "full" = verified.check == "sampled" ? "sampled" : "full"
   hostVolumes.writeKeptVolume({ ...volume, state: "kept", filledBy: verified.skipped ? volume.filledBy : record.id, checkedBy: record.id, preparingPod: null, partialBytes: null, verifiedSums: { sha256: verified.sha256, sampleManifestSha256: verified.sampleManifestSha256, check, files: verified.files, bytes: verified.bytes, at: dates.iso(clock.now()) }, error: null })
-  const status = `weights kept \u{b7} ${check == "sampled" ? "sampled check passed" : "full check passed"}`
+  const status = `weights kept${itemGap.GAP}${check == "sampled" ? "sampled check passed" : "full check passed"}`
   hostStore.patchHostRecord(record.id, row => ({ ...row, weightsCheck: status, verifyWeightsFully: false }))
   mark(status)
   return directory
@@ -293,9 +293,9 @@ function cleanUpPreparation(record: hostStore.HostRecord, recipe: recipes.HostRe
     const plain = hostVendors.failureWords(() => {
       fail e
     }).split("\n").map(part => part.trim()).filter(part => part != "").join(" ")
-    const words = `Weights preparation finished \u{b7} Mercury could not verify ${unit} termination: ${plain} \u{b7} check your account; ${unit} ${record.id} may still bill \u{b7} ${diskWord} ${disk.id} is kept and bills ${hostVolumes.keptDiskPrice(disk)} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`
+    const words = `Weights preparation finished${itemGap.GAP}Mercury could not verify ${unit} termination: ${plain}${itemGap.GAP}check your account; ${unit} ${record.id} may still bill${itemGap.GAP}${diskWord} ${disk.id} is kept and bills ${hostVolumes.keptDiskPrice(disk)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate`
     hostStore.patchHostRecord(record.id, row => ({ ...row, jobState: "failed", error: words, prepareWeightsOnly: true }))
-    hostNotices.hostNotice(record, "failed", `${recipe.label} \u{b7} ${words}`)
+    hostNotices.hostNotice(record, "failed", `${recipe.label}${itemGap.GAP}${words}`)
     fail HostPreparationCleanupFailed { message: words }
   }
   const disk = hostVolumes.readKeptVolume(volume.id)
@@ -307,5 +307,5 @@ function cleanUpPreparation(record: hostStore.HostRecord, recipe: recipes.HostRe
   }
   const place = disk.kind == "vast" ? `Vast.ai machine ${disk.machineId ?? 0} (volume ${disk.id})` : disk.id
   const bills = disk.kind == "vast" ? `volume bills ${hostVolumes.keptDiskPrice(disk)}` : `disk bills ${hostVolumes.volumePrice(disk.kind, disk.price)} without a pod`
-  hostNotices.hostNotice(record, "prepared", `${recipe.label} \u{b7} weights kept on ${place} (${disk.verifiedSums?.check ?? "full"} check passed) \u{b7} temporary ${unit} ${record.id} terminated (${label} no longer lists it) \u{b7} the ${bills}`)
+  hostNotices.hostNotice(record, "prepared", `${recipe.label}${itemGap.GAP}weights kept on ${place} (${disk.verifiedSums?.check ?? "full"} check passed)${itemGap.GAP}temporary ${unit} ${record.id} terminated (${label} no longer lists it)${itemGap.GAP}the ${bills}`)
 }

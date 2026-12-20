@@ -30,11 +30,11 @@ door function settled(read: openaiUsageFetch.Fetched, now: int) {
       readerNote = "usage read unavailable \u{2014} /logins openai reconnects"
     case "http":
       nextReadAtMs = max(nextReadAtMs, now + (read.retryAfterMs ?? 0))
-      readerNote = `usage read ${read.status == 429 ? "waiting" : "failed"} \u{b7} HTTP ${read.status}`
+      readerNote = `usage read ${read.status == 429 ? "waiting" : "failed"}${itemGap.GAP}HTTP ${read.status}`
     case "unreachable":
-      readerNote = "usage read failed \u{b7} endpoint unreachable"
+      readerNote = `usage read failed${itemGap.GAP}endpoint unreachable`
     case "ok":
-      readerNote = openaiLimitState.recordOpenaiUsageResponse(read.body, now) ? "" : "usage read failed \u{b7} invalid reply"
+      readerNote = openaiLimitState.recordOpenaiUsageResponse(read.body, now) ? "" : `usage read failed${itemGap.GAP}invalid reply`
   }
 }
 

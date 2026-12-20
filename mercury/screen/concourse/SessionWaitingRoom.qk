@@ -77,7 +77,7 @@ function press(mut r: Room, key: keys.Key, now: int) uses files, shell {
 function headerLine(r: Room, cols: int, t: mercuryTokens.Tokens): string {
   const right = color.paint(keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back to sessions ", r.system), t.textMuted)
   const room = max(0, cols - wrap.width(right))
-  const left = wrap.clip(color.paint(" SESSION MANAGER \u{2039} ", t.textMuted) + color.bold(r.title, t.accent) + color.paint(` \u{b7} ${r.project}`, t.textMuted), room, "\u{2026}")
+  const left = wrap.clip(color.paint(" SESSION MANAGER \u{2039} ", t.textMuted) + color.bold(r.title, t.accent) + color.paint(`${itemGap.GAP}${r.project}`, t.textMuted), room, "\u{2026}")
   return glyphs.padTo(left, room) + right
 }
 
@@ -95,7 +95,7 @@ function bodyLines(r: Room, width: int, t: mercuryTokens.Tokens): string[] {
   if (r.stack.length > 0) {
     out.push("")
     for (let i = 0; i < r.stack.length; i += 1) {
-      const lead = color.paint(`${i + 1} \u{b7} `, t.textMuted)
+      const lead = color.paint(`${i + 1}${itemGap.GAP}`, t.textMuted)
       const tail = i == 0 ? color.paint(" delivers in order", t.textMuted) : ""
       const room = max(0, width - wrap.width(lead) - wrap.width(tail))
       const text = wrap.clip(color.paint(r.stack[i].text, t.accentSoft), room, "\u{2026}")
@@ -105,7 +105,7 @@ function bodyLines(r: Room, width: int, t: mercuryTokens.Tokens): string[] {
   const record = r.record
   if (record != null && record.state == "failed") {
     out.push("")
-    out.push(wrap.clip(color.paint(`\u{2715} ${record.reason ?? "the launch failed"} \u{b7} ${keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back to sessions", r.system)}`, t.failureText), width, "\u{2026}"))
+    out.push(wrap.clip(color.paint(`\u{2715} ${record.reason ?? "the launch failed"}${itemGap.GAP}${keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back to sessions", r.system)}`, t.failureText), width, "\u{2026}"))
   }
   return out
 }
@@ -135,7 +135,7 @@ function paint(mut r: Room, now: int) uses screen {
     termRows,
     caretOn: ((now / 530) % 2) == 0
   }
-  const drawn = ConcourseStrips.ConcourseComposer(composer, { level: motionGovernor.idleMotionLevel(r.motion, "glyphs", true), reducedMotion: r.motion.reducedMotionSetting, typing: false, now }, r.system, t, useMercuryTokens.theme())
+  const drawn = ConcourseStrips.ConcourseComposer(composer, r.system, t, useMercuryTokens.theme())
   const bodyRows = max(0, termRows - 2 - drawn.length)
   const body = bodyLines(r, max(1, cols - 4), t).slice(0, bodyRows)
   let lines = [headerLine(r, cols, t), ""]

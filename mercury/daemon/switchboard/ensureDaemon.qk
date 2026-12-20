@@ -394,13 +394,6 @@ function warmSessionRunner(workspaceDir: string): bool uses files, shell, networ
   if (birth.runnerArgv.length > 0) {
     asked.set("runnerOptionsPresent", { kind: "bool", bool: true })
   }
-  const kit = birth.kit
-  if (kit != null) {
-    const carried = json.parse(json.stringify(kit)) catch {
-      return false
-    }
-    asked.set("kit", carried)
-  }
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 5000 })
   const state = protocol.text(reply.fields, "state")
   return reply.ok && (state == "warmed" || state == "kept")

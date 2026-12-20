@@ -35,10 +35,6 @@ function minimaxRank(model: compatRoadCatalogue.Live): int {
   return minimaxPins.MINIMAX_DISPLAY_PINS.length
 }
 
-function minimaxPinRows(): compatRoadCatalogue.Row[] {
-  return minimaxPins.MINIMAX_DISPLAY_PINS.map(pin => ({ id: pin.wireId, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
-}
-
 function minimaxRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = minimaxPins.minimaxDisplayPin(model.id)
   return { id: model.id, displayName: minimaxPins.minimaxDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true }

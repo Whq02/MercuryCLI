@@ -191,13 +191,7 @@ function grammarBytes(wasm: string): string | null {
 }
 
 function loadGrammarEngine(): LoadedEngine uses files, shell, network, clock fails Unavailable {
-  try {
-    return grammarHost.open()
-  } catch (e: Unavailable) {
-    fail e
-  } catch (e) {
-    fail Unavailable { note: `tree-sitter runtime wasm failed to initialize: ${e}` }
-  }
+  return grammarHost.open()
 }
 
 function fold(name: string): string {

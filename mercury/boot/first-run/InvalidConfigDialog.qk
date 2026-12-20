@@ -38,7 +38,7 @@ function body(failure: globalConfig.ConfigParseFailure, backupPath: string | nul
     }
   }
   content.push("")
-  content.push(ThemedText.dimColor("\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc exit"))
+  content.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc exit`))
   let lines = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.failure)]
   for (const line of content) {
     const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line

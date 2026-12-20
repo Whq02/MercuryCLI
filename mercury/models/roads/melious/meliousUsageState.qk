@@ -76,7 +76,7 @@ function meliousUsageView(): providerUsage.ActiveSourceUsage uses shell, secrets
     }
     const billing = observed.billing
     if (billing != null) {
-      figures.push({ key: "last-charge", label: "Last request", value: "EUR " + billing.credits + " \u{b7} " + billing.energy + " energy \u{b7} " + billing.paidWith, source: "endpoint", observedAtMs: billing.observedAtMs, freshForMs: providerUsageShared.FRESH_HEADERS_MS })
+      figures.push({ key: "last-charge", label: "Last request", value: "EUR " + billing.credits + itemGap.GAP + billing.energy + ` energy${itemGap.GAP}` + billing.paidWith, source: "endpoint", observedAtMs: billing.observedAtMs, freshForMs: providerUsageShared.FRESH_HEADERS_MS })
     }
   }
   return {

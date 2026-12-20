@@ -18,7 +18,7 @@ const MANAGER_CHROME_ROWS = 6
 
 const NEW_SESSION_ROW_ID = "new-session"
 
-const NEW_SESSION_DOOR_WORDS = "n starts a blank session in this project"
+const NEW_SESSION_DOOR_WORDS = "n starts a session"
 
 const MORE_BEYOND_ROW = "\u{22ee}"
 
@@ -102,7 +102,7 @@ function newSessionDoorWords(region: string, filtering: bool): string {
 }
 
 function newSessionDoorTail(door: contracts.DoorV1): string {
-  return ` \u{b7} ${door.modelLabel} \u{b7} ${effortIndicator.effortLevelToSymbol(door.effortLevel)} ${door.effortLevel}`
+  return `${itemGap.GAP}${door.modelLabel}${itemGap.GAP}${effortIndicator.effortLevelToSymbol(door.effortLevel)} ${door.effortLevel}`
 }
 
 function rowNeedsOperator(row: contracts.ConcourseRowV1, ask: string | null): bool {
@@ -112,22 +112,22 @@ function rowNeedsOperator(row: contracts.ConcourseRowV1, ask: string | null): bo
 
 function stateGlyphOf(state: string): StateGlyph {
   return match (state) {
-    "ready-to-review" => { glyph: "\u{25cf}", ink: "success" },
-    "working" => { glyph: "\u{25cb}", ink: "info" },
-    "needs-you" => { glyph: "\u{25c6}", ink: "warning" },
-    "attached" => { glyph: "\u{25a3}", ink: "infoText" },
-    "stalled" => { glyph: "\u{25b2}", ink: "warning" },
-    "failed" => { glyph: "\u{2715}", ink: "failure" },
-    "queued" => { glyph: "\u{25a1}", ink: "textMuted" },
-    "starting" => { glyph: "\u{25d0}", ink: "textMuted" },
-    "paused" => { glyph: "\u{25cc}", ink: "textMuted" },
-    "stopped" => { glyph: "\u{25c7}", ink: "textMuted" },
-    "completed" => { glyph: "\u{25cf}", ink: "textMuted" },
-    "cancelled" => { glyph: "\u{2298}", ink: "textMuted" },
+    "ready-to-review" => { glyph: glyphs.STATE.done, ink: "success" },
+    "working" => { glyph: glyphs.STATE.working, ink: "info" },
+    "needs-you" => { glyph: glyphs.STATE.waiting, ink: "warning" },
+    "attached" => { glyph: glyphs.STATE.held, ink: "infoText" },
+    "stalled" => { glyph: glyphs.STATE.stalled, ink: "warning" },
+    "failed" => { glyph: glyphs.STATE.failed, ink: "failure" },
+    "queued" => { glyph: glyphs.STATE.queued, ink: "textMuted" },
+    "starting" => { glyph: glyphs.STATE.working, ink: "textMuted" },
+    "paused" => { glyph: glyphs.STATE.paused, ink: "textMuted" },
+    "stopped" => { glyph: glyphs.STATE.stopped, ink: "textMuted" },
+    "completed" => { glyph: glyphs.STATE.done, ink: "textMuted" },
+    "cancelled" => { glyph: glyphs.STATE.stopped, ink: "textMuted" },
     "draft" => { glyph: "\u{270e}", ink: "textMuted" },
-    "parked" => { glyph: glyphs.GLYPH.sparkFaint, ink: "textMuted" },
+    "parked" => { glyph: glyphs.STATE.parked, ink: "textMuted" },
     "elsewhere" => { glyph: "\u{21c4}", ink: "info" },
-    _ => { glyph: "\u{25cc}", ink: "textMuted" }
+    _ => { glyph: glyphs.STATE.unknown, ink: "textMuted" }
   }
 }
 
@@ -347,7 +347,7 @@ function boardHelpLegend(v: View): string {
     const browse = browseKeys.some(b => b.keys == k.keys)
     parts.push({ id: k.keys, text: `${keyHintLabel.keyHintLabel(k.keys, v.system)} ${k.label}`, priority: paneTwinsDropped && !browse && prio <= 30 ? 9 : prio })
   }
-  return geometry.shedToFit(parts, v.geo.interior, " \u{b7} ").map(p => p.text).join(" \u{b7} ")
+  return geometry.shedToFit(parts, v.geo.interior, itemGap.GAP).map(p => p.text).join(itemGap.GAP)
 }
 
 function lineOf(text: string, width: int): string {
@@ -409,7 +409,7 @@ function emptyBoardRows(v: View, width: int, t: mercuryTokens.Tokens): string[] 
   const inner = width - 2
   const wrapped = v.geo.listContentRows > 2
   let out = [blank(width)]
-  const lead = color.bold("no sessions yet", t.textSecondary) + color.paint(" \u{2014} this board fills as you start them", t.textMuted)
+  const lead = color.bold("no sessions yet", t.textSecondary)
   for (const line of wrapped ? inkWrap(lead, inner) : [glyphs.truncateToWidth(lead, inner)]) {
     out.push(padded(line, width))
   }
@@ -441,7 +441,7 @@ function sessionRowLine(v: View, r: contracts.ConcourseRowV1, width: int, colPro
   const base = stateGlyphOf(r.state)
   let sg = base
   if (r.state == "working" && isSel) {
-    sg = { glyph: "\u{25cf}", ink: "info" }
+    sg = { glyph: "\u{283f}", ink: "info" }
   } else if (r.finishedUnseen == true) {
     sg = { glyph: base.glyph, ink: "warning" }
   }
@@ -553,7 +553,7 @@ function boardRowsOf(v: View, width: int, now: int, t: mercuryTokens.Tokens): st
       continue
     }
     if (showHeadings) {
-      out.push(padded(color.bold(g.label, groupInk(g.id, t)) + color.paint(` \u{b7} ${g.rows.length}`, groupInk(g.id, t)), width))
+      out.push(padded(color.bold(g.label, groupInk(g.id, t)) + color.paint(`${itemGap.GAP}${g.rows.length}`, groupInk(g.id, t)), width))
     }
     for (const r of inWindow) {
       out.push(sessionRowLine(v, r, width, columns.colProject, columns.colAge, columns.nowWidth, asks.get(r.sessionId), now, t))
@@ -577,9 +577,9 @@ function listHeaderRow(v: View, width: int, t: mercuryTokens.Tokens): string {
   let filterPart = ""
   if (v.filtering) {
     const lens = lineDraft.caretLens(v.filter, 40)
-    filterPart = color.paint(" \u{b7} / ", t.textMuted) + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.textPrimary) + (lens.at == "" ? color.paint("\u{258c}", t.info) : style.paint(lens.at, { ...color.ink(t.textPrimary), inverse: true })) + color.paint(lens.after, t.textPrimary) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "")
+    filterPart = color.paint(`${itemGap.GAP}/ `, t.textMuted) + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.textPrimary) + (lens.at == "" ? color.paint("\u{258c}", t.info) : style.paint(lens.at, { ...color.ink(t.textPrimary), inverse: true })) + color.paint(lens.after, t.textPrimary) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "")
   } else if (v.filter.text.trim().length > 0) {
-    filterPart = color.paint(` \u{b7} filter: ${v.filter.text}`, t.textMuted)
+    filterPart = color.paint(`${itemGap.GAP}filter: ${v.filter.text}`, t.textMuted)
   }
   let right = ""
   if (v.newSession) {
@@ -588,9 +588,9 @@ function listHeaderRow(v: View, width: int, t: mercuryTokens.Tokens): string {
     if (note == null) {
       right = color.paint(controlManifest.newSessionTabLabel(v.region, v.filtering), hoverNew ? t.textPrimary : t.info)
     } else if (note.state == "refused" || note.state == "failed") {
-      right = color.paint(`\u{2715} ${note.reason ?? "refused"}${note.next != null ? ` \u{b7} ${note.next}` : ""}`, t.failureText)
+      right = color.paint(`\u{2715} ${note.reason ?? "refused"}${note.next != null ? `${itemGap.GAP}${note.next}` : ""}`, t.failureText)
     } else if (note.state == "applied") {
-      right = color.paint(`\u{25cf} ${note.reason ?? "entering"}`, t.success)
+      right = color.paint(`\u{283f} ${note.reason ?? "entering"}`, t.success)
     } else {
       right = color.paint(note.reason ?? "starting\u{2026}", t.textInstruction)
     }
@@ -628,7 +628,7 @@ function listPaneRows(v: View, now: int, t: mercuryTokens.Tokens): string[] uses
   for (let i = 0; i < keysHint.length; i += 1) {
     parts.push({ id: keysHint[i].keys, text: `${keyHintLabel.keyHintLabel(keysHint[i].keys, v.system)} ${keysHint[i].label}`, priority: 0 - i })
   }
-  const help = padded(color.paint(geometry.shedToFit(parts, listInner, " \u{b7} ").map(p => p.text).join(" \u{b7} "), t.textInstruction), width - 2)
+  const help = padded(color.paint(geometry.shedToFit(parts, listInner, itemGap.GAP).map(p => p.text).join(itemGap.GAP), t.textInstruction), width - 2)
   const innerRows = height - 2
   const bottom = [...rail, help]
   const room = max(0, innerRows - bottom.length)
@@ -675,7 +675,7 @@ function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] 
       list.push(lineOf(`${lens.before}${lens.at == "" ? " " : lens.at}${lens.after}`, width))
     }
     if (v.sessionRows.length == 0) {
-      list.push(lineOf("no sessions \u{b7} n starts one", width))
+      list.push(lineOf(`no sessions${itemGap.GAP}n starts one`, width))
     } else {
       let selectedIdx = 0
       for (let i = 0; i < v.sessionRows.length; i += 1) {
@@ -718,9 +718,9 @@ function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] 
 function helpRow(v: View, t: mercuryTokens.Tokens): string {
   const width = v.geo.interior
   if (v.degraded) {
-    return lineOf(click.bare(glyphs.truncateToWidth(style.paint(keyHintLabel.keyHintLabel("live updates stalled \u{2014} showing the last good view \u{b7} \u{2303}r retry", v.system), { ...color.ink(t.warning), bold: v.hover == "retry" }), width), "retry"), width)
+    return lineOf(click.bare(glyphs.truncateToWidth(style.paint(keyHintLabel.keyHintLabel(`live updates stalled \u{2014} showing the last good view${itemGap.GAP}\u{2303}r retry`, v.system), { ...color.ink(t.warning), bold: v.hover == "retry" }), width), "retry"), width)
   }
-  const words = v.filtering ? "type to filter \u{b7} \u{21b5} apply \u{b7} esc clear" : boardHelpLegend(v)
+  const words = v.filtering ? `type to filter${itemGap.GAP}\u{21b5} apply${itemGap.GAP}esc clear` : boardHelpLegend(v)
   return lineOf(glyphs.truncateToWidth(color.paint(words, t.textInstruction), width), width)
 }
 

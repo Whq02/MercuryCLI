@@ -91,7 +91,7 @@ function usageAgeWords(facts: UsageFreshnessFacts, now: int): string | null {
     case "unstamped":
       return null
     case "stale":
-      return `stale \u{b7} last read ${formatUsageAge(fresh.ageMs)} ago`
+      return `stale${itemGap.GAP}last read ${formatUsageAge(fresh.ageMs)} ago`
     case "live":
       return `read ${formatUsageAge(fresh.ageMs)} ago`
   }
@@ -117,7 +117,7 @@ function usageSourceWords(facts: UsageFreshnessFacts, now: int): string | null {
   if (fresh.state == "live") {
     parts.push(`read ${formatUsageAge(fresh.ageMs)} ago`)
   } else if (fresh.state == "stale") {
-    parts.push(`stale \u{b7} last read ${formatUsageAge(fresh.ageMs)} ago`)
+    parts.push(`stale${itemGap.GAP}last read ${formatUsageAge(fresh.ageMs)} ago`)
   }
-  return parts.length > 0 ? parts.join(" \u{b7} ") : null
+  return parts.length > 0 ? parts.join(itemGap.GAP) : null
 }

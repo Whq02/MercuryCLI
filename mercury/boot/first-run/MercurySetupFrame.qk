@@ -29,7 +29,7 @@ function railGlyph(step: SetupRailStep, t: mercuryTokens.Tokens): string {
   if (step.state == "done") {
     return color.paint(glyphs.GLYPH.done, t.success)
   }
-  return step.state == "current" ? color.paint("\u{25d0}", t.success) : color.paint("\u{25cb}", t.textMuted)
+  return step.state == "current" ? color.paint("\u{280b}", t.success) : color.paint("\u{2824}", t.textMuted)
 }
 
 function railLine(steps: SetupRailStep[], inner: int, t: mercuryTokens.Tokens): string {
@@ -65,7 +65,7 @@ function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone
   const gap = rows >= 28 ? 1 : 0
   let lines = [edge(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`)]
   const left = `${crab()} ${assets.Wordmark("")}${color.paint(` \u{2014} ${title}`, t.textMuted)}`
-  const cut = stepTag.indexOf(" \u{b7} ")
+  const cut = stepTag.indexOf(itemGap.GAP)
   const tag = stepTag == "" || columns < 60 ? "" : cut < 0 ? color.paint(stepTag, t.textSecondary) : `${color.paint(stepTag.slice(0, cut), t.textSecondary)}${color.paint(stepTag.slice(cut), t.textMuted)}`
   lines.push(row(`${left}${" ".repeat(max(1, inner - wrap.width(left) - wrap.width(tag)))}${tag}`))
   lines.push(row(railLine(steps, inner, t)))
@@ -85,7 +85,7 @@ function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone
     lines.push(row(color.paint(`${notesOpen ? menuFold.foldOpenLead() : menuFold.foldClosedLead()}${notes.length} boot note${notes.length == 1 ? "" : "s"}`, t.textMuted)))
     if (notesOpen) {
       for (const note of notes) {
-        lines.push(row(`${note.kind == "warn" ? color.paint(`${glyphs.GLYPH.warn} `, trustInk) : color.paint("\u{b7} ", t.textMuted)}${color.paint(note.text, t.textSecondary)}`))
+        lines.push(row(`${note.kind == "warn" ? color.paint(`${glyphs.GLYPH.warn} `, trustInk) : color.paint("  ", t.textMuted)}${color.paint(note.text, t.textSecondary)}`))
       }
     }
   }

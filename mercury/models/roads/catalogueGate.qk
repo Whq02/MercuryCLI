@@ -49,7 +49,7 @@ function catalogueTrafficVerdict(family: string): CatalogueGateVerdict uses file
     return { allowed: true, exempt: "local-endpoint" }
   }
   if (!credentialed(family)) {
-    return { allowed: false, why: "no-credential", reason: `${connectToBrowseReason(family)} \u{2014} /logins connects` }
+    return { allowed: false, why: "no-credential", reason: "/logins connects" }
   }
   const trafficOff = privacyLevel.getEssentialTrafficOnlyReason()
   if (trafficOff != null) {

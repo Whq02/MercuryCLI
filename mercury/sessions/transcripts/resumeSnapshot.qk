@@ -126,7 +126,6 @@ function read(path: string, restore: bool): View | null uses files, clock {
 }
 
 function prime(path: string) uses files, shell, clock, random {
-  if (!flagRegistry.flagEnabled("MERCURY_RESUME_SNAPSHOT")) return
   const size = files.stat(path).size catch { return }
   if (size < SNAPSHOT_MIN_BYTES) return
   const view = read(path, true)

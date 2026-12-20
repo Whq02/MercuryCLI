@@ -64,7 +64,7 @@ function observeSessionStates(workers: Map<string, concourseRecord.ConcourseWork
     }
     fields.set("workspace", { kind: "string", string: rec.workspaceId })
     fields.set("model", { kind: "string", string: rec.modelKey })
-    hookFire.fireHooks("session.state", fields, { scope: { sessionId: rec.sessionId, crewmateId: "", cwd: rec.workspaceId }, budgetMs: 0, permissionMode: "", crewmateType: "" })
+    hookFire.fireHooks("session.state", fields, { scope: { sessionId: rec.sessionId, crewmateId: "", cwd: rec.workspaceId }, budgetMs: 0, permissionMode: "" })
   }
 }
 

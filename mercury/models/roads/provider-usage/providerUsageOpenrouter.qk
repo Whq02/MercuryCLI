@@ -39,7 +39,7 @@ function openrouterCredits(observed: openrouterUsageState.OpenrouterObserved): p
     if (remaining != null) {
       cap = "$" + money(remaining) + " key cap " + (usage.limitReset ?? "never")
     }
-    const display = (cap.trim() + " \u{b7} $" + money(budget.remainingUsd) + " " + openrouterBudgetLabel(budget.scope) + " budget " + (budget.resetInterval ?? "never")).trim()
+    const display = (cap.trim() + `${itemGap.GAP}$` + money(budget.remainingUsd) + " " + openrouterBudgetLabel(budget.scope) + " budget " + (budget.resetInterval ?? "never")).trim()
     return { state: "reported", display, compact: remaining != null ? "cap " + money(remaining) : "not stated", source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs: stamp }
   }
   if (remaining != null) {
@@ -55,7 +55,7 @@ function openrouterResetWords(interval: string | null, resetsAt: string | null):
   if (interval == null) {
     return "never resets"
   }
-  return [interval, resetsAt == null || resetsAt == "" ? "" : "resets " + resetsAt].filter(part => part != "").join(" \u{b7} ")
+  return [interval, resetsAt == null || resetsAt == "" ? "" : "resets " + resetsAt].filter(part => part != "").join(itemGap.GAP)
 }
 
 function openrouterFigures(usage: openrouterUsageState.OpenrouterKeyUsage | null): providerUsage.UsageFigureView[] {

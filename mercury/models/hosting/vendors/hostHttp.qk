@@ -377,7 +377,7 @@ function send(api: VendorApi, path: string, method: string, body: json.Value, pa
       fail ambiguous(api, null)
     }
     const reason = cleanWords(redact(api, answer.error), 180)
-    fail HostVendorNetworkError { message: redact(api, `${api.label} ${method} ${path.split("?")[0]} failed \u{b7} ${reason}`), reason }
+    fail HostVendorNetworkError { message: redact(api, `${api.label} ${method} ${path.split("?")[0]} failed${itemGap.GAP}${reason}`), reason }
   }
   const stated = answer.headers.get("ratelimit-policy")
   if (stated != null) {
@@ -395,7 +395,7 @@ function send(api: VendorApi, path: string, method: string, body: json.Value, pa
     }
     const lowered = detail.toLowerCase()
     const retired = api.label == "Vast.ai" && answer.status == 410 && (lowered.includes("deprecated") || lowered.includes("retired"))
-    const message = retired ? redact(api, `Vast.ai retired this route (${detail != "" ? detail : path.split("?")[0]}); Mercury needs an update \u{2014} nothing was rented${paid ? "." : " by this request. Check existing instances in the Vast.ai console."}`) : redact(api, `${api.label} ${method} ${path.split("?")[0]} returned HTTP ${answer.status}${detail != "" ? ` \u{b7} ${detail}` : ""}${paid ? ` \u{b7} ${api.label} refused it; nothing was rented.` : ""}`)
+    const message = retired ? redact(api, `Vast.ai retired this route (${detail != "" ? detail : path.split("?")[0]}); Mercury needs an update \u{2014} nothing was rented${paid ? "." : " by this request. Check existing instances in the Vast.ai console."}`) : redact(api, `${api.label} ${method} ${path.split("?")[0]} returned HTTP ${answer.status}${detail != "" ? `${itemGap.GAP}${detail}` : ""}${paid ? `${itemGap.GAP}${api.label} refused it; nothing was rented.` : ""}`)
     if (paid) {
       fail HostCreateError { message, outcome: "refused", status: answer.status, code: code != "" ? code : null }
     }

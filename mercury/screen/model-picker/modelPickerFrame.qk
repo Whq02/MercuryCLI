@@ -4,9 +4,9 @@ function fitClauses(text: string, width: int): string {
   if (wrap.width(text) <= width) {
     return text
   }
-  const clauses = text.split(" \u{b7} ")
+  const clauses = text.split(itemGap.GAP)
   for (let count = clauses.length - 1; count > 0; count -= 1) {
-    const kept = `${clauses.slice(0, count).join(" \u{b7} ")} \u{2026}`
+    const kept = `${clauses.slice(0, count).join(itemGap.GAP)} \u{2026}`
     if (wrap.width(kept) <= width) {
       return kept
     }

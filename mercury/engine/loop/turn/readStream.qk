@@ -20,15 +20,16 @@ function closeStream(mut stream: driver.Stream) uses files, shell, clock, networ
 
 
 function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned): dialog.Reply {
-  if (target.family == "openai" && problem.missing == true) {
-    const reason = "no OpenAI account source is connected \u{2014} /logins signs in to this account or attaches an API key."
-    return withRetry.problem("auth", apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run.")
+  if (problem.missing != true) {
+    return withRetry.problem("auth", problem.why)
   }
-  return withRetry.problem("auth", problem.why)
+  const reason = "no OpenAI account source is connected \u{2014} /logins signs in to this account or attaches an API key."
+  const message = target.family == "openai" ? apiErrorPrefix.API_ERROR_MESSAGE_PREFIX + ": " + reason + " Model '" + target.model + "' cannot run." : apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE
+  return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message, retryMs: -1, error: "authentication_failed" } }
 }
 
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  const hosted = show && request.oneShot != true && runnerRows.isArmed()
+  const hosted = show && runnerRows.isArmed()
   let signals = sourceRows.start(request.model, tries, clock.now())
   if (hosted) {
     const promptTokens = streamIdleBudget.estimateRequestTokens(request)
@@ -40,7 +41,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   }
   const probeUntil = request.querySource == "overload_probe" ? clock.now() + crewmateOverload.OVERLOAD_PROBE_REQUEST_MS : 0
   const crewmate = show || probeUntil > 0 ? "" : request.seat ?? ""
-  if (crewmate != "" && request.oneShot != true) {
+  if (crewmate != "") {
     const promptTokens = streamIdleBudget.estimateRequestTokens(request)
     const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
     chat.crewed(crew.asking(crewmate, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), clock.now()))

@@ -6,7 +6,7 @@ type Pressed = { state: State | null, order: string }
 
 const ORDER = "cloud-seat:"
 const FIELD = "\u{1f}"
-const ENLARGE = "Enlarge the terminal to see the full setup plan before confirming \u{b7} esc closes"
+const ENLARGE = `Enlarge the terminal to see the full setup plan before confirming${itemGap.GAP}esc closes`
 
 function start(id: string, source: Source, plan: seatAsk.CloudSeatCardPlan): State {
   return { id, source, plan, cursor: -1 }

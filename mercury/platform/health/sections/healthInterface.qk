@@ -9,7 +9,6 @@ function interfaceChecks(): healthReport.CheckSpec[] {
     { id: "iface-samples", label: "Samples", run: () => samplesRow() },
     { id: "iface-ocr", label: "OCR", depth: "fast", timeoutMs: 11000, probe: "configuration", run: () => ocrReadiness() },
     { id: "iface-image-processor", label: "Image processor", run: () => ({ status: "ok", evidence: "native image processor \u{2014} in the binary: PNG, GIF, BMP and JPEG decoded, PNG and JPEG written; WebP not built yet" }) },
-    { id: "iface-shell-engine", label: "Shell engine", run: () => shellEngineRow() },
   ]
 }
 
@@ -30,7 +29,7 @@ function terminalProfileRow(): healthReport.CheckResult uses files, shell, scree
   const depth = compositor.depth()
   const color = depth == "rgb" ? "truecolor" : depth == "palette" ? "256-color" : depth == "basic" ? "16-color" : "no-color"
   const missing = p.checks.filter(c => !c.ok)
-  let lines = p.checks.map(c => `${c.ok ? "\u{25cf}" : c.requirement == "required" ? "\u{2715}" : "\u{25cb}"} ${c.label} (${c.requirement}) \u{2014} ${c.evidence}${c.ok ? "" : ` \u{b7} ${c.remediation}`}`)
+  let lines = p.checks.map(c => `${c.ok ? "\u{283f}" : c.requirement == "required" ? "\u{2715}" : "\u{2824}"} ${c.label} (${c.requirement}) \u{2014} ${c.evidence}${c.ok ? "" : `${itemGap.GAP}${c.remediation}`}`)
   lines.push(handback.line)
   const detail = lines.join("\n")
   if (!screen.isTerminal()) {
@@ -38,7 +37,7 @@ function terminalProfileRow(): healthReport.CheckResult uses files, shell, scree
   }
   const cannotDraw = missing.some(c => c.requirement == "required" && c.id != "win32-first-class-host")
   const status: healthCertCore.HealthStatus = p.verdict == "unsupported" ? (cannotDraw ? "fail" : "warn") : p.verdict == "capable" ? "info" : "ok"
-  const evidence = `profile v${p.version} ${p.verdict} \u{b7} ${screen.columns()}x${screen.rows()} \u{b7} ${color}${missing.length > 0 ? ` \u{b7} missing: ${missing.map(c => c.id).join(", ")}` : ""} \u{b7} hand-back: ${handback.native ? "native" : "stop + fg"}`
+  const evidence = `profile v${p.version} ${p.verdict}${itemGap.GAP}${screen.columns()}x${screen.rows()}${itemGap.GAP}${color}${missing.length > 0 ? `${itemGap.GAP}missing: ${missing.map(c => c.id).join(", ")}` : ""}${itemGap.GAP}hand-back: ${handback.native ? "native" : "stop + fg"}`
   if (p.verdict == "unsupported") {
     const required = missing.filter(c => c.requirement == "required").at(0)
     return { status, evidence, detail, fix: required?.remediation }
@@ -55,21 +54,17 @@ function themeTokens(): healthReport.CheckResult uses files, shell {
     }
   }
   if (unresolved.length == 0) {
-    return { status: "ok", evidence: `${themeTheme.THEME_NAMES.length} families resolve every role \u{b7} accent ${oasisBg.hexSpec(accent.accent).toUpperCase()} (${accent.key})` }
+    return { status: "ok", evidence: `${themeTheme.THEME_NAMES.length} families resolve every role${itemGap.GAP}accent ${oasisBg.hexSpec(accent.accent).toUpperCase()} (${accent.key})` }
   }
   return {
     status: "fail",
-    evidence: `${unresolved.length} unresolved role value(s): ${unresolved.slice(0, 3).join(" \u{b7} ")}`,
+    evidence: `${unresolved.length} unresolved role value(s): ${unresolved.slice(0, 3).join(itemGap.GAP)}`,
     fix: "A theme family resolved an empty token \u{2014} the named role would paint without ink. Report which family; /appearance switches away meanwhile.",
   }
 }
 
 function samplesRow(): healthReport.CheckResult uses files, shell {
-  const on = sampleContracts.samplesEnabled()
-  return {
-    status: on ? "ok" : "info",
-    evidence: on ? "samples on \u{2014} sample() in Eval cells keeps a page you asked to see; the listener starts on the first sample" : "samples off (the default) \u{2014} the Boot Menu's Samples row or MERCURY_SAMPLES=1 turns them on for new sessions",
-  }
+  return { status: "ok", evidence: "samples on \u{2014} sample() in Eval cells keeps a page you asked to see; the listener starts on the first sample" }
 }
 
 function voiceInput(): healthReport.CheckResult uses files, shell {
@@ -77,28 +72,3 @@ function voiceInput(): healthReport.CheckResult uses files, shell {
   return { status: readiness.ready ? "ok" : "info", evidence: readiness.line, detail: readiness.detail }
 }
 
-function shellEngineRow(): healthReport.CheckResult uses files, shell, clock {
-  const setting = engineSession.shellEngineSetting()
-  const resolved = engineSession.resolveShellEngine(setting)
-  match (resolved) {
-    { engine: "brush", version, platform, source, arm } => {
-      const ceiling = engineSession.resolveEngineSessionCeiling(engineSession.shellSessionsSetting())
-      const armed = arm == "no-bash" ? "armed by itself: no bash.exe was found on this machine, so the bundled engine serves the Bash tool" : `armed by ${shellEngineArm.shellEngineArmWords(arm)}`
-      const pin = flagRegistry.flagEnv("MERCURY_SHELL_ENGINE") ?? ""
-      return {
-        status: "ok",
-        evidence: `brush ${version} (${platform}, ${source}) \u{2014} ${armed} \u{2014} one persistent process per conversation and one per crewmate, up to ${ceiling} at once; shell state persists between calls; a stop while a command runs resets the session`,
-        detail: `setting: ${setting ?? "system"}${pin != "" ? ` \u{b7} env pin MERCURY_SHELL_ENGINE=${pin}` : ""} \u{b7} sessions ceiling ${ceiling} (${engineSession.engineSessionCeilingPinned() ? "the env pin MERCURY_SHELL_ENGINE_SESSIONS" : "the shell.sessions setting"})`,
-      }
-    },
-    { engine: "system", requested, arm, reason } => {
-      if (requested == "brush") {
-        return { status: "info", evidence: reason }
-      }
-      shellRecord.shellRecordIfAny()
-      const record = shellRecord.shellRecordNow()
-      const serving = record == null ? "no shell" : record.origin == "shipped" ? "the shipped bash" : record.origin == "engine" ? "the bundled engine" : words.systemBashLabel()
-      return { status: "info", evidence: `${serving} serves the Bash tool (${shellEngineArm.shellEngineArmWords(arm)}); arm the vendored engine with the Shell engine setting or MERCURY_SHELL_ENGINE=brush` }
-    }
-  }
-}

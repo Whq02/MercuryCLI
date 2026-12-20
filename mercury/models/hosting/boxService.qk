@@ -59,13 +59,13 @@ function boxEndpointNotice(name: string, baseUrl: string, unreachable: bool): st
     return null
   }
   if (record.state == "stopped" || record.state == "uninstalled") {
-    return `box ${record.name} \u{b7} engine stopped \u{2014} /llmhost starts it`
+    return `box ${record.name}${itemGap.GAP}engine stopped \u{2014} /llmhost starts it`
   }
   if (record.state == "starting") {
-    return `box ${record.name} \u{b7} engine starting \u{2014} /llmhost shows progress`
+    return `box ${record.name}${itemGap.GAP}engine starting \u{2014} /llmhost shows progress`
   }
   if (record.state == "failed" || unreachable) {
-    return `box ${record.name} \u{b7} engine unreachable \u{2014} /llmhost checks it`
+    return `box ${record.name}${itemGap.GAP}engine unreachable \u{2014} /llmhost checks it`
   }
   return null
 }

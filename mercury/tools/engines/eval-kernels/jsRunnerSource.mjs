@@ -154,7 +154,6 @@ function agent(prompt, opts) {
   const o = opts || {}
   return bridge('agent', {
     prompt,
-    agentType: o.agentType ?? null,
     label: o.label ?? null,
     schema: o.schema ?? null,
     strict: o.strict !== false,

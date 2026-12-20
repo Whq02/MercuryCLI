@@ -267,10 +267,7 @@ function discoveredToolNames(messages: dialog.Turn[]): string[] {
   return names
 }
 
-function freshlyEnabled(tools: dialog.Tool[], form: string): bool uses shell {
-  if (!flagRegistry.flagEnabled("MERCURY_TOOL_DEFER")) {
-    return false
-  }
+function freshlyEnabled(tools: dialog.Tool[], form: string): bool {
   return tools.some(tool => tool.deferred == true) || (form == "text-late" && tools.some(tool => tool.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME))
 }
 

@@ -2,8 +2,8 @@ const VIEW = "rules"
 const WIDTH = 110
 const ROWS = 22
 const ORDER = "rules "
-const HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} change the line \u{b7} a add \u{b7} d delete \u{b7} esc keep and close"
-const EDIT_HINT = "\u{21b5} keep the line \u{b7} esc leave it as it was"
+const HINT = `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} change the line${itemGap.GAP}a add${itemGap.GAP}d delete${itemGap.GAP}esc keep and close`
+const EDIT_HINT = `\u{21b5} keep the line${itemGap.GAP}esc leave it as it was`
 
 type Held = { rules: operatorRules.Rule[], editing: bool, fresh: bool, draft: string, cursor: int, changed: bool }
 
@@ -23,7 +23,7 @@ function request(rules: operatorRules.Rule[]): settingsPopup.SettingsPopupReques
 }
 
 function summary(count: int): string {
-  return count == 0 ? "no rules yet \u{b7} /compact gathers them from your own messages, or add one with a" : `${count} rule${count == 1 ? "" : "s"} in your own words \u{b7} the last thing in every request`
+  return count == 0 ? `no rules yet${itemGap.GAP}/compact gathers them from your own messages, or add one with a` : `${count} rule${count == 1 ? "" : "s"} in your own words${itemGap.GAP}the last thing in every request`
 }
 
 function field(text: string, cursor: int): string {

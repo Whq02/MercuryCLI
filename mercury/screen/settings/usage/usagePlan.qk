@@ -6,7 +6,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   openai: {
     title: "OpenAI usage",
     connect: "/logins adds an OpenAI account",
-    limitsNote: "Usage bills to your OpenAI account; no polled limit meter exists here."
+    limitsNote: "Usage bills to the OpenAI account; no polled limit meter exists."
   },
   zai: {
     title: "Z.AI usage",
@@ -46,7 +46,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   "openai-compat": {
     title: "Custom endpoint usage",
     connect: "set MERCURY_COMPAT_BASE_URL (key optional \u{2014} MERCURY_COMPAT_API_KEY)",
-    limitsNote: "Usage bills to the endpoint you configured; no polled limit meter exists here."
+    limitsNote: "Usage bills to the endpoint you configured; no polled limit meter exists."
   },
   mistral: {
     title: "Mistral usage",
@@ -121,7 +121,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   local: {
     title: "Local models usage",
     connect: `start Ollama, LM Studio, vLLM or llama.cpp-server (or set MERCURY_LOCAL_BASE_URL), then ollama pull qwen3.5:9b (tool-capable), ${localsetupWords.LOCAL_SETUP_OFFER}`,
-    limitsNote: "local \u{b7} no metering"
+    limitsNote: `local${itemGap.GAP}no metering`
   },
   nous: {
     title: "Nous Portal usage",

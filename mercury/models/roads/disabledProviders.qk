@@ -35,5 +35,5 @@ function disabledProvidersHealthSummary(): Summary | null {
   if (unknown.length > 0) {
     parts.push(`unknown provider name(s) in engine.disabledProviders ignored: ${unknown.join(", ")}`)
   }
-  return { status: "info", evidence: parts.join(" \u{b7} ") }
+  return { status: "info", evidence: parts.join(itemGap.GAP) }
 }

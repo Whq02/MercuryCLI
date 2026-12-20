@@ -60,7 +60,7 @@ function detail(r: EntryRow, withName: bool, width: int, t: mercuryTokens.Tokens
   const installed = r.installed
   if (installed != null) {
     const w = stateOf(r)
-    out.push(wrap.clip(color.paint(`installed ${installed.version}`, t.textPrimary) + color.paint(` \u{b7} ${w.glyph} ${w.word}`, extensionRowWords.roleColor(t, w.role)), width, "\u{2026}"))
+    out.push(wrap.clip(color.paint(`installed ${installed.version}`, t.textPrimary) + color.paint(`${itemGap.GAP}${w.glyph} ${w.word}`, extensionRowWords.roleColor(t, w.role)), width, "\u{2026}"))
   } else {
     out.push(color.paint("not installed", t.textMuted))
   }
@@ -91,7 +91,7 @@ function headerRightOf(source: extensionSources.SourceRow | null, now: int, t: m
   }
   const kind = extensionRecords.textOr(source.record, "kind")
   const w = extensionRowWords.sourceStateWord(source.state)
-  return color.paint(`${kind} \u{b7} ${source.offered} offered${kind != "folder" ? ` \u{b7} checked ${extensionRowWords.age(extensionRecords.text(source.record, "checkedAt"), now)}` : ""}`, t.textMuted) + (source.state != "ok" ? color.paint(` \u{b7} ${w.word}`, extensionRowWords.roleColor(t, w.role)) : "")
+  return color.paint(`${kind}${itemGap.GAP}${source.offered} offered${kind != "folder" ? `${itemGap.GAP}checked ${extensionRowWords.age(extensionRecords.text(source.record, "checkedAt"), now)}` : ""}`, t.textMuted) + (source.state != "ok" ? color.paint(`${itemGap.GAP}${w.word}`, extensionRowWords.roleColor(t, w.role)) : "")
 }
 
 function emptyHintOf(source: extensionSources.SourceRow | null): string {
@@ -120,7 +120,7 @@ function sourceProps(label: string, entries: extensionRoster.RosterEntry[], heal
     } },
     { key: "name", header: "name", width: 16, align: "left", cell: r => color.paint(r.name, t.textPrimary) },
     { key: "ver", header: "ver", width: 7, align: "left", cell: r => color.paint(r.version, t.textMuted) },
-    { key: "description", header: "description", width: null, align: "left", cell: r => color.paint(r.description, t.textMuted) + (r.installed?.availableVersion != null ? color.paint(" \u{b7} \u{2191} update available", t.warning) : "") }
+    { key: "description", header: "description", width: null, align: "left", cell: r => color.paint(r.description, t.textMuted) + (r.installed?.availableVersion != null ? color.paint(`${itemGap.GAP}\u{2191} update available`, t.warning) : "") }
   ]
   const sections: NavigablePanes.SectionDef<EntryRow>[] = [{ id: "entries", label, count: rows.length, rows, emptyHint: emptyHintOf(source) }]
   return {

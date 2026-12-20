@@ -68,11 +68,11 @@ function selectListing(mut r: Resume, log: transcriptEntries.SessionListing) use
   if (cross.isCrossProject && !cross.isSameRepoWorktree) {
     const receipt = osc.setClipboardWithReceipt(cross.command, files.system())
     screen.write(receipt.sequence)
-    r.notice = `that conversation lives in another folder \u{2014} to resume it run: ${cross.command} (copied to the clipboard) \u{b7} the picker stays open`
+    r.notice = `that conversation lives in another folder \u{2014} to resume it run: ${cross.command} (copied to the clipboard)${itemGap.GAP}the picker stays open`
     return
   }
   if ((sessionListings.sessionIdOfListing(log) ?? "") == "") {
-    r.notice = "could not resume \u{2014} the session file carries no session id \u{b7} the file was left untouched"
+    r.notice = `could not resume \u{2014} the session file carries no session id${itemGap.GAP}the file was left untouched`
     return
   }
   r.picked = log.fullPath

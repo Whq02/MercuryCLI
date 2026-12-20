@@ -389,7 +389,7 @@ function describeAttachedImage(dims: ImageDimensions | null, bytes: int): string
   const shownWidth = dims.displayWidth ?? 0
   const shownHeight = dims.displayHeight ?? 0
   if (shownWidth != 0 && shownHeight != 0 && (shownWidth != width || shownHeight != height)) {
-    return `${original} shrunk to ${shownWidth}x${shownHeight} \u{b7} ${size}`
+    return `${original} shrunk to ${shownWidth}x${shownHeight}${itemGap.GAP}${size}`
   }
-  return `${original} \u{b7} ${size}`
+  return `${original}${itemGap.GAP}${size}`
 }

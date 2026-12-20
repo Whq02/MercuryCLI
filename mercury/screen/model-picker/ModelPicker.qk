@@ -128,7 +128,7 @@ function effortRow(s: State): string | null {
   const modelDefault = defaultEffort(s.focused)
   const adjustedPart = truth.adjustedFrom != "" && truth.adjustedFrom != truth.wire ? ` (adjusted from ${truth.adjustedFrom})` : ""
   const defaultPart = truth.wire != "" && truth.wire == modelDefault ? " (default)" : ""
-  return `Effort: ${truth.label}${adjustedPart}${defaultPart} \u{b7} \u{2190}\u{2192} to change`
+  return `Effort: ${truth.label}${adjustedPart}${defaultPart}${itemGap.GAP}\u{2190}\u{2192} to change`
 }
 
 function ModelPicker(s: State, columns: int, tok: mercuryTokens.Tokens): string[] {
@@ -154,11 +154,11 @@ function ModelPicker(s: State, columns: int, tok: mercuryTokens.Tokens): string[
       rows.push(ThemedText.dimColor(`${engineModel.getPublicModelDisplayName(s.focused) ?? s.focused} has no effort control`))
     }
     if (modelOptions.focusedOptionSupports1m(s.focused)) {
-      rows.push(color.paint(`Context: ${s.contextToggle ? "1M tokens" : "standard"} \u{b7} press c to toggle`, tok.info))
+      rows.push(color.paint(`Context: ${s.contextToggle ? "1M tokens" : "standard"}${itemGap.GAP}press c to toggle`, tok.info))
     }
   }
   rows.push("")
-  rows.push(ThemedText.dimColor("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} confirm \u{b7} esc close"))
+  rows.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc close`))
   return rows
 }
 

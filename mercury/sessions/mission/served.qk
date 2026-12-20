@@ -17,5 +17,5 @@ function missionSection(mission: ServedMission | null): string | null {
 function missionStatusLine(mission: MissionStatusFacts): string {
   const verdict = mission.verdict == "" ? "none yet" : `${mission.verdict} (${mission.verdictReason})`
   const state = mission.paused == "" ? "armed" : `paused \u{2014} ${mission.paused}`
-  return `${prompts.MISSION_STATUS_HEAD} checks ${mission.iterations} \u{b7} last verdict ${verdict} \u{b7} ${state}`
+  return `${prompts.MISSION_STATUS_HEAD} checks ${mission.iterations}${itemGap.GAP}last verdict ${verdict}${itemGap.GAP}${state}`
 }

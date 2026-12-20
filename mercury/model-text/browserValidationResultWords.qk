@@ -6,7 +6,6 @@ const UNEXPECTED: resultText.Pair = { today: "The parameter `{name}` was not exp
 
 const INVALID_INPUT: resultText.Pair = { today: "The parameter `{name}` is invalid: Invalid input", text: "Invalid input for parameter `{name}`." }
 
-const DISABLED: resultText.Pair = { today: "the Browser tool is disabled (MERCURY_BROWSER=0)", text: "Browser is off (MERCURY_BROWSER=0)." }
 
 const DOWNLOAD_ONE_OF: resultText.Pair = { today: "download takes one of downloadId, url or selector", text: "For download, use one of downloadId, url or selector." }
 
@@ -30,7 +29,7 @@ const CLICK_NEEDS: resultText.Pair = { today: "click requires selector, or both 
 
 const TEXT_OR_SECRET: resultText.Pair = { today: "type takes text OR secretRef, never both", text: "For type, use text or secretRef, never both." }
 
-const SECRET_NEEDS_SELECTOR: resultText.Pair = { today: "secretRef requires an explicit selector target (secrets are never aimed at \"whatever is focused\")", text: "secretRef needs an explicit selector. Secrets never go to the current focus by default." }
+const SECRET_NEEDS_SELECTOR: resultText.Pair = { today: "secretRef requires an explicit selector target (secrets are never aimed at \"whatever is focused\")", text: "secretRef needs an explicit selector. Secrets never go to the current focus." }
 
 const TYPE_NEEDS: resultText.Pair = { today: "type requires text (the characters to type) or secretRef", text: "type needs text (characters to type) or secretRef." }
 
@@ -63,6 +62,8 @@ const OTHER_SCHEME: resultText.Pair = { today: "open requires an http(s) url —
 const EMULATION_OBJECT: resultText.Pair = { today: "emulation takes an object of {names}", text: "emulation needs an object with {names}." }
 
 const EMULATION_UNKNOWN: resultText.Pair = { today: "emulation takes {names} — not {unknown}", text: "For emulation, use {names}, not {unknown}." }
+
+const ATTACH_NO_RUNNING: resultText.Pair = { today: "no running Chrome has remote debugging on: in Chrome 144 or later the user opens chrome://inspect/#remote-debugging and turns it on, then attach again; Chrome asks the user to allow the connection", text: "No open Chrome has remote debugging on. Tell the user to open chrome://inspect/#remote-debugging in Chrome 144 or later and turn on remote debugging. Then attach again. Chrome asks the user to allow the connection." }
 
 const ATTACH_NEEDS_ENDPOINT: resultText.Pair = { today: "attach requires endpoint: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it", text: "attach needs endpoint: http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it." }
 

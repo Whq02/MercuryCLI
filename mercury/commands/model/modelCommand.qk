@@ -30,13 +30,13 @@ function crossProviderNote(from: route.Target, next: route.Target): string {
     return ""
   }
   if (next.family == "openai") {
-    return " \u{b7} cross-provider: turns move to the native OpenAI Responses transport (history replays statelessly; Anthropic thinking never round-trips)"
+    return `${itemGap.GAP}cross-provider: turns move to the native OpenAI Responses transport (history replays statelessly; Anthropic thinking never round-trips)`
   }
   if (next.family == "zai") {
-    return " \u{b7} cross-provider: turns move to the native Z.AI transport"
+    return `${itemGap.GAP}cross-provider: turns move to the native Z.AI transport`
   }
   if (next.family == "anthropic") {
-    return " \u{b7} cross-provider: turns return to the Anthropic transport"
+    return `${itemGap.GAP}cross-provider: turns return to the Anthropic transport`
   }
   return ""
 }
@@ -72,9 +72,7 @@ function focusedSwitchSentence(receipt: connectorTypes.ModelSwitchReceiptV1, lab
   }
 }
 
-type Seated = { words: string, applied: bool }
-
-function seated(session: string, direct: Direct, effort: string): Seated uses files, shell, screen, network, clock, secrets, random {
+function seated(session: string, direct: Direct, effort: string): string uses files, shell, screen, network, clock, secrets, random {
   const before = focusedConnector.modelFacts()
   const messagesBefore = focusedConnector.records()
   const opened = direct.opened
@@ -85,15 +83,15 @@ function seated(session: string, direct: Direct, effort: string): Seated uses fi
   const receipt = dials.setModel(session, direct.setting, direct.words, choice.replacedDefault, now)
   if (receipt.state == "refused") {
     persistModelChoice.restoreModelChoice(choice)
-    return { words: focusedSwitchSentence(receipt, label, ""), applied: false }
+    return focusedSwitchSentence(receipt, label, "")
   }
   const base = focusedSwitchSentence(receipt, label, choice.sentence)
   if (receipt.state == "no-op") {
-    return { words: base, applied: false }
+    return base
   }
   const cross = modelTransition.providerFamilyOfSetting(before.effective) != modelTransition.providerFamilyOfSetting(target) ? modelTransition.crossProviderNote(target) : ""
   const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messagesBefore, before.effective, target, now))
-  return { words: `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`, applied: receipt.state == "applied" }
+  return `${base}${cross}${lossNote}${effortParenthetical(opened, effort)}`
 }
 
 function seatReadout(): string uses files, shell, secrets {
@@ -120,12 +118,7 @@ function applyChoice(choice: Direct, mut chatting: chat.Chatting): processSlashC
   const said = choice.said
   const args = choice.args
   if (session != "") {
-    const outcome = seated(session, choice, chatting.effort)
-    if (outcome.applied && chat.screened()) {
-      chat.setAppState(state => ({ ...state, composer: { ...state.composer, effortBaseline: "" } }))
-      return "done"
-    }
-    return processSlashCommand.closed("model", args, `${said}${outcome.words}`, "user", false, chatting)
+    return processSlashCommand.closed("model", args, `${said}${seated(session, choice, chatting.effort)}`, "user", false, chatting)
   }
   const result = settled(current(chatting), next, chatting.effort)
   if (result.changed) {
@@ -149,7 +142,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return processSlashCommand.closed("model", args, seatReadout(), "user", false, chatting)
   }
   if (trimmed == "" || COMMON_INFO_ARGS.includes(lowered)) {
-    return processSlashCommand.closed("model", args, trimmed == "" ? `${readout(current(chatting), chatting.effort)} \u{b7} /model <modelName> sets the model` : readout(current(chatting), chatting.effort), "user", false, chatting)
+    return processSlashCommand.closed("model", args, trimmed == "" ? `${readout(current(chatting), chatting.effort)}${itemGap.GAP}/model <modelName> sets the model` : readout(current(chatting), chatting.effort), "user", false, chatting)
   }
   if (COMMON_HELP_ARGS.includes(lowered)) {
     return processSlashCommand.closed("model", args, USAGE, "system", false, chatting)

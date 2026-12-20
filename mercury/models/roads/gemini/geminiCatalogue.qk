@@ -5,7 +5,6 @@ const CATALOGUE_FETCH_TIMEOUT_MS = 15000
 const GEMINI_PAGE_SIZE = 1000
 const GEMINI_MAX_PAGES = 5
 const CATALOGUE_ERROR_BODY_LIMIT = 600
-const GEMINI_CATALOGUE_TTL_MS = 300000
 const GEMINI_PLAN_DISABLED_SUFFIX = "-disabled"
 const ANTIGRAVITY_PLAN_TABLE = "antigravity.google/docs/models"
 const GEMINI_PLAN_ROSTER_PREFIX = "google/"
@@ -52,7 +51,7 @@ door function held(): GeminiCatalogueSnapshot | null {
 }
 
 function signedOutReason(): string {
-  return `${catalogueGate.connectToBrowseReason("gemini")} \u{2014} /logins connects`
+  return "/logins connects"
 }
 
 door function resolveGeminiApiKey(): GeminiKey | null uses secrets {
@@ -171,16 +170,36 @@ function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot 
     return before
   }
   const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
-  if (!force && before != null && now - anchor < GEMINI_CATALOGUE_TTL_MS) {
+  if (!force && before != null && !catalogueKeep.due(anchor, now)) {
     return before
   }
   const fetched = fetchGeminiLiveModels(base, key.key)
   const after: GeminiCatalogueSnapshot = fetched.error != "" ? { models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: fetched.error, lastStatus: fetched.status != 0 ? fetched.status : null, lastSaid: fetched.said != "" ? fetched.said : null } : { models: fetched.models, fetchedAtMs: now }
   store(identity, after)
+  if (fetched.error == "") {
+    catalogueKeep.keep("gemini", json.stringify(after))
+  }
   if (after.lastError != before?.lastError || after.models != (before?.models ?? [])) {
     catalogueEpoch.bumpCatalogueEpoch()
   }
   return after
+}
+
+function primed() uses files, shell, secrets {
+  const key = resolveGeminiApiKey()
+  const text = key == null ? null : catalogueKeep.kept("gemini")
+  if (key == null || text == null) {
+    return
+  }
+  const identity = `api-key:${credentialIdentity.credentialFingerprint(key.key)}:${geminiApiBase()}`
+  try {
+    const shot: GeminiCatalogueSnapshot = json.parse(text)
+    if (cached(identity) == null && shot.models.length > 0) {
+      store(identity, { models: shot.models, fetchedAtMs: shot.fetchedAtMs })
+      noted({ identity, label: keyLabel(key.source), keySource: key.source, off: "" })
+    }
+  } catch {
+  }
 }
 
 function makesNoChat(model: GeminiLiveModel): bool {
@@ -204,17 +223,17 @@ function geminiGenerateModels(snapshot: GeminiCatalogueSnapshot | null): GeminiL
 function refusedReason(keySource: string, status: int | null, said: string | null): string {
   const http = status == null ? "" : ` (HTTP ${status}${said != null && said != "" ? `: ${said}` : ""})`
   if (keySource == "env-google") {
-    return `the Gemini API key from GOOGLE_API_KEY was refused${http} \u{b7} update GOOGLE_API_KEY`
+    return `the Gemini API key from GOOGLE_API_KEY was refused${http}${itemGap.GAP}update GOOGLE_API_KEY`
   }
   if (keySource == "env-gemini") {
-    return `the Gemini API key from GEMINI_API_KEY was refused${http} \u{b7} update GEMINI_API_KEY`
+    return `the Gemini API key from GEMINI_API_KEY was refused${http}${itemGap.GAP}update GEMINI_API_KEY`
   }
-  return `the stored Gemini API key was refused${http} \u{b7} /logins replaces it`
+  return `the stored Gemini API key was refused${http}${itemGap.GAP}/logins replaces it`
 }
 
 function unreachableReason(keySource: string, lastError: string): string {
   const source = keySource == "env-google" ? "the Gemini API key from GOOGLE_API_KEY" : keySource == "env-gemini" ? "the Gemini API key from GEMINI_API_KEY" : "the stored Gemini API key"
-  return `${source} could not reach the live catalogue (${lastError}) \u{b7} retry from /model, or /model <id> names a model directly`
+  return `${source} could not reach the live catalogue (${lastError})${itemGap.GAP}retry from /model, or /model <id> names a model directly`
 }
 
 function availability(credentialed: bool): Availability {
@@ -337,7 +356,7 @@ function refreshGeminiPlanCatalogue(force: bool, now: int): GeminiCatalogueSnaps
     return before
   }
   const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
-  if (!force && before != null && now - anchor < GEMINI_CATALOGUE_TTL_MS) {
+  if (!force && before != null && !catalogueKeep.due(anchor, now)) {
     return before
   }
   const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
@@ -396,7 +415,7 @@ function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin): string uses files, 
   if (kin.siblings.length > 0) {
     parts.push(`the roster names ${kin.siblings.map(row => row.id).join(", ")} \u{2014} /model picks one`)
   }
-  return parts.length == 0 ? "" : ` \u{b7} ${parts.join(" \u{b7} ")}`
+  return parts.length == 0 ? "" : `${itemGap.GAP}${parts.join(itemGap.GAP)}`
 }
 
 function geminiPlanEffortSuffix(effort: string | null): string {

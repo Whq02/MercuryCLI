@@ -2,9 +2,9 @@ const VIEW = "mcp"
 const ORDER = "mcp:"
 const CLOSE = "mcp:close"
 const WIDTH = 78
-const MCP_POPUP_HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} act \u{b7} / filter \u{b7} esc or click outside closes"
-const MCP_TOOLS_HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} detail \u{b7} / filter \u{b7} esc back to servers"
-const MCP_DETAIL_HINT = "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} esc back to tools"
+const MCP_POPUP_HINT = `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} act${itemGap.GAP}/ filter${itemGap.GAP}esc or click outside closes`
+const MCP_TOOLS_HINT = `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} detail${itemGap.GAP}/ filter${itemGap.GAP}esc back to servers`
+const MCP_DETAIL_HINT = `\u{2191}\u{2193} scroll${itemGap.GAP}pgup/pgdn page${itemGap.GAP}esc back to tools`
 const SCHEMA_DEPTH_SHOWN = 8
 const MCP_POPUP_CHROME_ROWS = 9
 const MCP_POPUP_UNFOLD_ROWS = 3
@@ -21,7 +21,6 @@ type ToolView = { server: string, tools: connectorTypes.McpToolEntryV1[], omitte
 type Held = {
   token: int,
   session: string,
-  organ: bool,
   cursor: int,
   filter: string,
   filterFocus: bool,
@@ -52,8 +51,8 @@ door function kept(): Held | null {
   return held
 }
 
-function opened(token: int, session: string, organ: bool): Held {
-  return { token, session, organ, cursor: 0, filter: "", filterFocus: false, expanded: "", busy: "", listing: "", signingIn: "", message: "", view: null, toolCursor: 0, toolFilter: "", toolFilterFocus: false, detailScroll: 0 }
+function opened(token: int, session: string): Held {
+  return { token, session, cursor: 0, filter: "", filterFocus: false, expanded: "", busy: "", listing: "", signingIn: "", message: "", view: null, toolCursor: 0, toolFilter: "", toolFilterFocus: false, detailScroll: 0 }
 }
 
 function mcpPopupShapeFor(serverCount: int): commandPopup.CommandPopupShape {
@@ -67,9 +66,9 @@ function rosterRows(): int {
 
 function loadingWords(loading: string): string {
   if (loading == "deferred") {
-    return "deferred \u{b7} schema loads on demand"
+    return `deferred${itemGap.GAP}schema loads on demand`
   }
-  return loading == "listed" ? "always loaded" : "held \u{b7} joins the tool list at the next compaction or /clear"
+  return loading == "listed" ? "always loaded" : `held${itemGap.GAP}joins the tool list at the next compaction or /clear`
 }
 
 function inert(text: string): string {
@@ -178,7 +177,7 @@ function mcpToolsFailureWords(server: string, detail: string): string {
     return `The MCP server '${inertLine(server)}' is not connected. Reconnect it from the servers list, then open tools again.`
   }
   if (low.includes("no chat is open")) {
-    return "No chat is open. Choose New Session from the boot menu, then open /mcp."
+    return "No chat is open. Choose New Session on the first screen, then open /mcp."
   }
   const text = inert(detail).trim()
   if (text == "") {
@@ -226,7 +225,7 @@ function rowsOf(h: Held, servers: connectorTypes.McpRosterEntryV1[]): Row[] {
       if (server.type == "connected") {
         rows.push({ server, action: "tools" })
       }
-      if (!(h.organ && server.name == membership.MERCURY_ORGAN_NAME)) {
+      if (server.name != membership.MERCURY_ORGAN_NAME) {
         rows.push({ server, action: server.type == "disabled" ? "enable" : "disable" })
       }
       rows.push({ server, action: "reconnect" })
@@ -246,7 +245,7 @@ function listRow(label: string, index: int, selected: bool, inner: int, t: mercu
 }
 
 function moreLine(win: paneWindow.PaneWindow, t: mercuryTokens.Tokens): string {
-  return color.paint([win.above > 0 ? `\u{2191} ${win.above} more` : "", win.below > 0 ? `\u{2193} ${win.below} more` : ""].filter(part => part != "").join(" \u{b7} "), t.textMuted)
+  return color.paint([win.above > 0 ? `\u{2191} ${win.above} more` : "", win.below > 0 ? `\u{2193} ${win.below} more` : ""].filter(part => part != "").join(itemGap.GAP), t.textMuted)
 }
 
 function stacked(top: string[], bottom: string[], interior: int): string[] {
@@ -269,8 +268,8 @@ function detailView(view: ToolView, tool: connectorTypes.McpToolEntryV1, h: Held
   const span = spanOf(detailLines.length, max(1, height - MCP_DETAIL_CHROME_ROWS))
   const win = paneWindow.scrolledWindow(detailLines.length, h.detailScroll, span)
   let top = [
-    widgetsComponents.ProductLockup(VIEW, `${inertLine(view.server)} \u{b7} ${inertLine(tool.name)}`, " \u{b7} ", plain, t),
-    color.paint(wrap.clip(`${inertLine(tool.registeredAs)} \u{b7} ${loadingWords(tool.loading)}`, inner, "\u{2026}"), t.textMuted),
+    widgetsComponents.ProductLockup(VIEW, `${inertLine(view.server)}${itemGap.GAP}${inertLine(tool.name)}`, itemGap.GAP, plain, t),
+    color.paint(wrap.clip(`${inertLine(tool.registeredAs)}${itemGap.GAP}${loadingWords(tool.loading)}`, inner, "\u{2026}"), t.textMuted),
     ""
   ]
   for (const line of detailLines.slice(win.start, win.end)) {
@@ -289,8 +288,8 @@ function toolsView(view: ToolView, h: Held, inner: int, height: int, plain: bool
   const win = paneWindow.paneWindow(filtered.length, at, rows)
   const total = view.tools.length + view.omitted
   const reason = view.reason
-  const counted = `${total} ${total == 1 ? "tool" : "tools"} \u{b7} this session${view.omitted > 0 ? ` \u{b7} ${view.tools.length} shown, the rest past the ${kilobytes(toolsAnswer.MCP_TOOLS_ANSWER_BYTES)} read` : ""}`
-  let top = [widgetsComponents.ProductLockup(VIEW, inertLine(view.server), " \u{b7} ", plain, t), color.paint(wrap.clip(reason != null ? "tools not listed" : counted, inner, "\u{2026}"), t.textMuted), ""]
+  const counted = `${total} ${total == 1 ? "tool" : "tools"}${itemGap.GAP}this session${view.omitted > 0 ? `${itemGap.GAP}${view.tools.length} shown, the rest past the ${kilobytes(toolsAnswer.MCP_TOOLS_ANSWER_BYTES)} read` : ""}`
+  let top = [widgetsComponents.ProductLockup(VIEW, inertLine(view.server), itemGap.GAP, plain, t), color.paint(wrap.clip(reason != null ? "tools not listed" : counted, inner, "\u{2026}"), t.textMuted), ""]
   if (reason != null) {
     const reasonLines = wrapPlain.wrapPlain(inert(reason), inner)
     const span = spanOf(reasonLines.length, rows)
@@ -307,7 +306,7 @@ function toolsView(view: ToolView, h: Held, inner: int, height: int, plain: bool
     let list: string[] = []
     for (let i = win.start; i < win.end; i += 1) {
       const oneLine = inertLine(filtered[i].description)
-      list.push(listRow(oneLine != "" ? `${inertLine(filtered[i].name)} \u{b7} ${oneLine}` : inertLine(filtered[i].name), i, i == at, inner, t))
+      list.push(listRow(oneLine != "" ? `${inertLine(filtered[i].name)}${itemGap.GAP}${oneLine}` : inertLine(filtered[i].name), i, i == at, inner, t))
     }
     for (const line of popupList.PopupListViewport(list, inner, win.above, win.below)) {
       top.push(line)
@@ -322,29 +321,22 @@ function toolsView(view: ToolView, h: Held, inner: int, height: int, plain: bool
   return stacked(top, bottom, height - 2)
 }
 
-function actionWords(action: string): string {
-  if (action == "disable") {
-    return "disable for this session"
-  }
-  return action == "enable" ? "enable for this session" : action
-}
-
 function serversView(h: Held, now: int, inner: int, height: int, plain: bool, t: mercuryTokens.Tokens): string[] {
   const servers = mcpRoute.mcpRosterRowsFailedFirst(mcpRoute.rosterOf(h.session))
   const rows = rowsOf(h, servers)
   const at = min(h.cursor, max(0, rows.length - 1))
   const win = paneWindow.paneWindow(rows.length, at, max(1, height - MCP_POPUP_CHROME_ROWS))
-  let top = [widgetsComponents.ProductLockup(VIEW, "", " \u{b7} ", plain, t), color.paint(`${servers.length} servers \u{b7} this session`, t.textMuted), ""]
+  let top = [widgetsComponents.ProductLockup(VIEW, "", itemGap.GAP, plain, t), color.paint(`${servers.length} ${servers.length == 1 ? "server" : "servers"}${itemGap.GAP}this session`, t.textMuted), ""]
   if (rows.length == 0) {
-    top.push(color.paint(h.filter != "" ? "No matching servers" : "No MCP servers \u{b7} mercury mcp add to add one", t.textMuted))
+    top.push(color.paint(h.filter != "" ? "No matching servers" : `No MCP servers${itemGap.GAP}mercury mcp add to add one`, t.textMuted))
   }
   let list: string[] = []
   for (let i = win.start; i < win.end; i += 1) {
     const server = rows[i].server
     const added = server.addedAt
     const label = rows[i].action != ""
-      ? `  ${actionWords(rows[i].action)}`
-      : `${server.name} \u{b7} ${stateOf(h, server)}${added != null && added > 0 && now - added < ADDED_JUST_NOW_MS ? " \u{b7} added just now" : ""}${h.expanded == server.name && server.type == "connected" ? ` \u{b7} ${server.toolCount ?? 0} tools` : ""}`
+      ? `  ${rows[i].action}`
+      : `${server.name}${itemGap.GAP}${stateOf(h, server)}${added != null && added > 0 && now - added < ADDED_JUST_NOW_MS ? `${itemGap.GAP}added just now` : ""}${h.expanded == server.name && server.type == "connected" ? `${itemGap.GAP}${server.toolCount ?? 0} tools` : ""}`
     list.push(listRow(label, i, i == at, inner, t))
   }
   for (const line of popupList.PopupListViewport(list, inner, win.above, win.below)) {

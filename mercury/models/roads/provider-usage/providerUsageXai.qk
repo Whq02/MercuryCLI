@@ -51,7 +51,7 @@ function xaiPurchasedCreditsCarry(pool: xaiUsageState.XaiSubscriptionCredits | n
   if (balance <= 0.0) {
     return { state: "nothing", display: `purchased credits ${amount} \u{2014} ${providerUsage.CARRY_NOTHING_TAIL}`, compact: `purchased credits ${amount}`, source: "endpoint", observedAtMs: pool.observedAtMs, freshForMs }
   }
-  return { state: "carries", display: `on purchased credits \u{b7} ${amount} left`, compact: `on purchased credits ${amount}`, source: "endpoint", observedAtMs: pool.observedAtMs, freshForMs }
+  return { state: "carries", display: `on purchased credits${itemGap.GAP}${amount} left`, compact: `on purchased credits ${amount}`, source: "endpoint", observedAtMs: pool.observedAtMs, freshForMs }
 }
 
 function grokSubscriptionUsage(): providerUsage.ActiveSourceUsage uses files, shell {

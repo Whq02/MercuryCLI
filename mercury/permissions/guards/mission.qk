@@ -83,10 +83,10 @@ function buildMissionDirective(condition: string): string {
 
 function missionCompletedLine(condition: string, setAt: int, outcome: missionCard.MissionOutcome): string {
   const metAt = dates.parse(outcome.metAt) catch {
-    return `${prompts.MISSION_COMPLETED_HEAD} ${condition} \u{2014} ${outcome.reason} \u{b7} ${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"}`
+    return `${prompts.MISSION_COMPLETED_HEAD} ${condition} \u{2014} ${outcome.reason}${itemGap.GAP}${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"}`
   }
   const elapsed = textFormat.formatDuration(math.max(0, metAt - setAt), true)
-  return `${prompts.MISSION_COMPLETED_HEAD} ${condition} \u{2014} ${outcome.reason} \u{b7} ${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"} \u{b7} ${elapsed}`
+  return `${prompts.MISSION_COMPLETED_HEAD} ${condition} \u{2014} ${outcome.reason}${itemGap.GAP}${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"}${itemGap.GAP}${elapsed}`
 }
 
 function textOf(turn: dialog.Turn): string {
@@ -209,13 +209,13 @@ function gatherGoalEvidence(history: dialog.Turn[], mission: ActiveMission): goa
 
 function pausedNote(mission: ActiveMission, saveWarning: string | null): guards.TurnNote {
   const why = mission.paused?.why ?? "waiting on you"
-  const base = `goal paused \u{2014} ${why} \u{b7} your next message resumes it; /goal clear ends it`
-  return { level: "warning", text: saveWarning == null ? base : `${base} \u{b7} ${saveWarning}` }
+  const base = `goal paused \u{2014} ${why}${itemGap.GAP}your next message resumes it; /goal clear ends it`
+  return { level: "warning", text: saveWarning == null ? base : `${base}${itemGap.GAP}${saveWarning}` }
 }
 
 function idleNote(saveWarning: string | null): guards.TurnNote {
   const base = `goal paused after ${MISSION_IDLE_TURNS} turns without a tool call \u{2014} your next message resumes it`
-  return { level: "warning", text: saveWarning == null ? base : `${base} \u{b7} ${saveWarning}` }
+  return { level: "warning", text: saveWarning == null ? base : `${base}${itemGap.GAP}${saveWarning}` }
 }
 
 function pauseMission(sessionId: string, mission: ActiveMission, why: string, history: dialog.Turn[]): ActiveMission uses files, shell, clock {

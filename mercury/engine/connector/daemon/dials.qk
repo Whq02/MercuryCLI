@@ -125,18 +125,6 @@ function setKit(id: string, edit: json.Value): connectorTypes.KitDialReceiptV1 u
   return controlCarrier.sendDialReceipt(id, "setKit", fields, "the daemon refused the dial", "the daemon is not answering \u{2014} the dial did not land").receipt
 }
 
-function setSpawnSwitch(id: string, kind: string, on: bool, now: int): connectorTypes.KitDialReceiptV1 uses files, shell, network, clock, random, screen {
-  let switched: Map<string, json.Value> = new Map()
-  switched.set("kind", kind)
-  switched.set("on", on)
-  let fields: Map<string, json.Value> = new Map()
-  fields.set("spawnSwitch", entryCodec.value(switched))
-  const dialed = controlCarrier.sendDialReceipt(id, "setSpawnSwitch", fields, "the daemon refused the toggle", "the daemon is not answering \u{2014} the toggle did not land")
-  if (dialed.settled) {
-    daemonConnector.readFacts(id, now)
-  }
-  return dialed.receipt
-}
 
 function setPermissionMode(id: string, mode: permissionMode.PermissionMode, now: int): connectorTypes.PermissionModeReceiptV1 uses files, shell, network, clock, random, screen {
   const before = daemonConnector.modeShown(id, mode)

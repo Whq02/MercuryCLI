@@ -8,7 +8,7 @@ const KEY_KEPT = regex.compile("Offending \\S+ key in (.+):\\d+", "")
 const KEY_HOST = regex.compile("Host key for (\\S+) has changed", "")
 
 function hostKeySavedWords(saved: HostKeySaved): string {
-  return `First connection to ${saved.host} port ${saved.port} \u{b7} its host key is saved \u{b7} ${saved.key}`
+  return `First connection to ${saved.host} port ${saved.port}${itemGap.GAP}its host key is saved${itemGap.GAP}${saved.key}`
 }
 
 function knownHosts(): string uses files, shell {
@@ -64,7 +64,7 @@ function hostKeyChangedWords(label: string, said: string, nothing: string): stri
   const nameAt = regex.find(KEY_HOST, said, 0)
   const name = nameAt == null ? null : regex.group(nameAt, said, 1)
   const forget = name == null ? `remove its line from ${kept}` : `forget its old key with ssh-keygen -R ${boxExecution.shQuote(name)} -f ${boxExecution.shQuote(kept)}`
-  return `${label} \u{b7} its host key has changed${sent == null ? "" : ` \u{b7} it now sends ${regex.group(sent, said, 1) ?? ""} ${regex.group(sent, said, 2) ?? ""}`} \u{b7} ${nothing}\nIf you rebuilt the machine, that is why: ${forget} and start again. If you did not, something may sit between this computer and it.`
+  return `${label}${itemGap.GAP}its host key has changed${sent == null ? "" : `${itemGap.GAP}it now sends ${regex.group(sent, said, 1) ?? ""} ${regex.group(sent, said, 2) ?? ""}`}${itemGap.GAP}${nothing}\nIf you rebuilt the machine, that is why: ${forget} and start again. If you did not, something may sit between this computer and it.`
 }
 
 const TO_FIRST_COLON = regex.compile("^[^:]*: ", "")
@@ -97,11 +97,11 @@ function reachBox(label: string, target: hostSsh.SshTarget, stopped: () => bool)
     if (reason.endsWith(".")) {
       reason = reason.slice(0, reason.length - 1)
     }
-    fail computeTransport.ComputeFailed { message: `${label} \u{b7} could not sign in \u{b7} ${reason} \u{b7} nothing was started\nThe machine refused the key saved for ${label}. ${testIt(target)}` }
+    fail computeTransport.ComputeFailed { message: `${label}${itemGap.GAP}could not sign in${itemGap.GAP}${reason}${itemGap.GAP}nothing was started\nThe machine refused the key saved for ${label}. ${testIt(target)}` }
   }
   if (probe.code != 255) {
-    fail computeTransport.ComputeFailed { message: `${label} \u{b7} signed in, and the machine ran no command for this account \u{b7} ${last} \u{b7} nothing was started\n${testIt(target)}` }
+    fail computeTransport.ComputeFailed { message: `${label}${itemGap.GAP}signed in, and the machine ran no command for this account${itemGap.GAP}${last}${itemGap.GAP}nothing was started\n${testIt(target)}` }
   }
   const cause = regex.replace(CONNECT_TO, last.startsWith("ssh: ") ? last.slice(5) : last, "")
-  fail computeTransport.ComputeFailed { message: `${label} \u{b7} no answer from ${target.host} port ${target.port ?? 22} \u{b7} ${cause} \u{b7} nothing was started\nIs the machine on, and is that still its address? A rented machine can change both when it restarts. ${testIt(target)}` }
+  fail computeTransport.ComputeFailed { message: `${label}${itemGap.GAP}no answer from ${target.host} port ${target.port ?? 22}${itemGap.GAP}${cause}${itemGap.GAP}nothing was started\nIs the machine on, and is that still its address? A rented machine can change both when it restarts. ${testIt(target)}` }
 }

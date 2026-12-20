@@ -48,10 +48,6 @@ function homeLaneWireForm(): DeferralWireVerdict uses files, shell, clock {
   if (providers.isFirstPartyAnthropicBaseUrl()) {
     return { form: "block", why: "first-party-contract" }
   }
-  const asserted = flagRegistry.flagEnv("MERCURY_TOOL_SEARCH")
-  if (asserted != null && asserted != "") {
-    return { form: "block", why: "gateway-asserted" }
-  }
   const host = gatewayHost()
   if (host == null) {
     return { form: "text", why: "gateway-unprobed" }

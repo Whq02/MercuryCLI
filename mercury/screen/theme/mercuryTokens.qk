@@ -186,7 +186,7 @@ function estateGroundBg(t: Tokens, depth: style.Depth): style.Style {
 }
 
 function isDarkThemeFamily(name: string): bool {
-  return name == "dark" || name == "true-black"
+  return name == "true-black" || name == "dark"
 }
 
 function listUnresolvedTokenRoles(tokens: Tokens): string[] {

@@ -153,7 +153,7 @@ function addEndpointPrompt(step: string): string {
 }
 
 function addEndpointHeading(state: AddEndpointState): string {
-  return state.baseUrl != "" && state.step != "address" ? `${loginFamilyRows.ADD_ENDPOINT_TITLE} \u{b7} ${addressHostPort(state.baseUrl)}` : loginFamilyRows.ADD_ENDPOINT_TITLE
+  return state.baseUrl != "" && state.step != "address" ? `${loginFamilyRows.ADD_ENDPOINT_TITLE}${itemGap.GAP}${addressHostPort(state.baseUrl)}` : loginFamilyRows.ADD_ENDPOINT_TITLE
 }
 
 function addEndpointInfoLines(state: AddEndpointState, draft: string): string[] {
@@ -248,11 +248,11 @@ function addCompatEndpoint(state: AddEndpointState): AddEndpointMove uses files,
     compatCatalogue.refreshCompatCatalogues(true, state.name, clock.now())
   }
   const configured = compatAccounts.configuredCompatEndpoints() catch {
-    return { ...moved(state, ""), done: `${state.name} added at ${state.baseUrl} \u{b7} ${countWords(0)} \u{b7} /model shows them under ${state.name}${state.key != "" ? " \u{b7} key stored (auth-scoped, mode 600)" : ""}`, ok: true }
+    return { ...moved(state, ""), done: `${state.name} added at ${state.baseUrl}${itemGap.GAP}${countWords(0)}${itemGap.GAP}/model shows them under ${state.name}${state.key != "" ? `${itemGap.GAP}key stored (auth-scoped, mode 600)` : ""}`, ok: true }
   }
   const added = configured.find(entry => entry.name == state.name)
   const count = added == null ? 0 : compatCatalogue.compatEndpointModelIds(added).length
-  return { ...moved(state, ""), done: `${state.name} added at ${state.baseUrl} \u{b7} ${countWords(count)} \u{b7} /model shows them under ${state.name}${state.key != "" ? " \u{b7} key stored (auth-scoped, mode 600)" : ""}`, ok: true }
+  return { ...moved(state, ""), done: `${state.name} added at ${state.baseUrl}${itemGap.GAP}${countWords(count)}${itemGap.GAP}/model shows them under ${state.name}${state.key != "" ? `${itemGap.GAP}key stored (auth-scoped, mode 600)` : ""}`, ok: true }
 }
 
 function addEndpointRun(state: AddEndpointState, next: string): AddEndpointMove uses files, shell, network, clock, random, screen, secrets {
@@ -299,25 +299,25 @@ function hostListLine(host: keyHost.KeyHost): string uses files, shell, clock, r
   const builtIn = endpoint.builtIn ?? false
   const shownUnder = builtIn ? host.label : endpoint.name
   if (!host.liveList && builtIn) {
-    return `Mercury lists ${countWords(host.models.length)} for ${host.label} \u{b7} /model shows them under ${host.label}`
+    return `Mercury lists ${countWords(host.models.length)} for ${host.label}${itemGap.GAP}/model shows them under ${host.label}`
   }
   const error = compatCatalogue.cachedCompatCatalogue(endpoint)?.error ?? ""
   if (error != "") {
     const found = regex.find(HTTP_STATUS, error, 0)
     const status = found == null ? error : regex.group(found, error, 0) ?? error
     const next = regex.find(KEY_REFUSED, error, 0) != null ? " \u{2014} check the key" : " \u{2014} /model retries it"
-    return `${where} did not list its models (${status})${next}${builtIn && host.models.length > 0 ? ` \u{b7} the ${countWords(host.models.length)} Mercury knows stay in /model` : ""}`
+    return `${where} did not list its models (${status})${next}${builtIn && host.models.length > 0 ? `${itemGap.GAP}the ${countWords(host.models.length)} Mercury knows stay in /model` : ""}`
   }
   const models = compatCatalogue.compatEndpointModelIds(endpoint)
   if (models.length == 0) {
     const note = host.note
-    return `${where} listed no models yet${note != null ? ` \u{b7} ${host.label} \u{2014} ${note}` : ""}`
+    return `${where} listed no models yet${note != null ? `${itemGap.GAP}${host.label} \u{2014} ${note}` : ""}`
   }
-  return `${where} listed ${countWords(models.length)} \u{b7} /model shows them under ${shownUnder}`
+  return `${where} listed ${countWords(models.length)}${itemGap.GAP}/model shows them under ${shownUnder}`
 }
 
 function hostAddressRows(host: keyHost.KeyHost): string[][] {
-  let rows = [[`${host.baseUrl} \u{b7} Mercury's default`, host.baseUrl]]
+  let rows = [[`${host.baseUrl}${itemGap.GAP}Mercury's default`, host.baseUrl]]
   for (const address of host.otherAddresses ?? []) {
     rows.push([address, address])
   }

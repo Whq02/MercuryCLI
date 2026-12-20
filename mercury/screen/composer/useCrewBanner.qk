@@ -6,9 +6,5 @@ function useCrewBanner(state: AppStateStore.AppState): CrewBanner | null {
   if (viewed != null && viewed.name != "" && crew.agentNamed(viewed.taskId) != null) {
     return { text: `@${viewed.name}`, bg: theme.suggestion }
   }
-  const agentType = processState.getMainThreadAgentType()
-  if (agentType != null && agentType != "") {
-    return { text: agentType, bg: agentColors.getAgentColor(theme, agentType) ?? theme.promptBorder }
-  }
   return null
 }

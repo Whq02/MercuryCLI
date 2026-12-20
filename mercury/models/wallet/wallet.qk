@@ -121,7 +121,7 @@ function notLoggedInGateDecision(entries: WalletEntry[], road: string | null): N
     return { state: "not-logged-in" }
   }
   const missingProvider = routeLaw.providerDisplayName(road ?? "")
-  return { state: "provider-missing", missingProvider, steering: `No ${missingProvider} account for the current model \u{b7} /model switches to a connected provider \u{b7} ${road == "openai" ? "/logins openai or OPENAI_API_KEY" : "/logins anthropic or ANTHROPIC_API_KEY"} adds one` }
+  return { state: "provider-missing", missingProvider, steering: `No ${missingProvider} account for the current model${itemGap.GAP}/model switches to a connected provider${itemGap.GAP}${road == "openai" ? "/logins openai or OPENAI_API_KEY" : "/logins anthropic or ANTHROPIC_API_KEY"} adds one` }
 }
 
 function activeWalletEntry(provider: string): WalletEntry | null uses files, shell, secrets {

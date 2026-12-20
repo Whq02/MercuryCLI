@@ -71,7 +71,7 @@ function mediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value
     const seconds = wirecore.at(input, "seconds")
     const frames: json.Value = wirecore.at(input, "frames") ?? model.frames ?? (minimax ? 56 : 49)
     const fps: json.Value = wirecore.at(input, "fps") ?? model.fps ?? 24
-    length = ` \u{b7} ${seconds != null ? `${shown(seconds)} s` : `${shown(frames)} frames`} \u{b7} ${shown(fps)} fps`
+    length = `${itemGap.GAP}${seconds != null ? `${shown(seconds)} s` : `${shown(frames)} frames`}${itemGap.GAP}${shown(fps)} fps`
   }
   const reference = wirecore.at(input, "reference_image") ?? wirecore.at(input, "image")
   const downsize = jsNumber(wirecore.at(input, "downsize") ?? model.downsize ?? 1)
@@ -80,12 +80,12 @@ function mediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value
   if (kind == "image" && (downsize > 1.0 || upscale > 1.0)) {
     const savedWidth = Math.floor(jsNumber(width) / downsize) * upscale
     const savedHeight = Math.floor(jsNumber(height) / downsize) * upscale
-    saved = ` \u{b7} saved at ${savedWidth}\u{d7}${savedHeight}`
+    saved = `${itemGap.GAP}saved at ${savedWidth}\u{d7}${savedHeight}`
   }
-  let lines = [`${model.id}${given(input, "model") ? "" : ` \u{b7} default ${kind}`}`, `${shown(width)}\u{d7}${shown(height)} \u{b7} ${shown(wirecore.at(input, "steps") ?? model.steps)} steps${length}${saved}`, `Output: ${output}`]
+  let lines = [`${model.id}${given(input, "model") ? "" : `${itemGap.GAP}default ${kind}`}`, `${shown(width)}\u{d7}${shown(height)}${itemGap.GAP}${shown(wirecore.at(input, "steps") ?? model.steps)} steps${length}${saved}`, `Output: ${output}`]
   if (reference != null && reference.kind == "string") {
     const mask = stringAt(input, "mask")
-    lines.push(`Reference: ${reference.string}${kind == "image" ? ` \u{b7} strength ${shown(wirecore.at(input, "strength") ?? { kind: "decimal", literal: "0.75" })}${mask != null ? ` \u{b7} mask ${mask}` : ""}` : ""}`)
+    lines.push(`Reference: ${reference.string}${kind == "image" ? `${itemGap.GAP}strength ${shown(wirecore.at(input, "strength") ?? { kind: "decimal", literal: "0.75" })}${mask != null ? `${itemGap.GAP}mask ${mask}` : ""}` : ""}`)
   }
   const prompt = stringAt(input, "prompt")
   if (prompt != null) {

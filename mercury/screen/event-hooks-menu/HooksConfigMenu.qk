@@ -114,7 +114,7 @@ function disabledDialog(f: Facts, columns: int, exitNotice: string, t: mercuryTo
   const inner = max(1, columns - 3)
   const suffix = f.policyDisablesAll ? " by a managed settings file" : ""
   const countSentence = f.total > 0 ? ` ${f.total} configured ${strings.plural(f.total, "hook", null)} ${f.total == 1 ? "is" : "are"} not running.` : ""
-  let rows = [...wrap.lines(`Hooks are currently disabled${suffix}.${countSentence}`, inner), "", ThemedText.dimColor("\u{b7} No hook runs."), ThemedText.dimColor("\u{b7} Every moment proceeds without a hook's word.")]
+  let rows = [...wrap.lines(`Hooks are currently disabled${suffix}.${countSentence}`, inner), "", ThemedText.dimColor("  No hook runs."), ThemedText.dimColor("  Every moment proceeds without a hook's word.")]
   if (!f.policyDisablesAll) {
     rows = [...rows, "", ...dimLines("Remove events.disabled from settings.json (or ask Mercury) to re-enable them.", inner)]
   }

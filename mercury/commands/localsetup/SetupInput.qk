@@ -5,7 +5,7 @@ type Step = { field: Field, back: bool, submit: string | null }
 const SETUP_ADDRESS_WORDS = "Type the address of a server that is already running; Mercury asks it what it serves and remembers the address, never a key."
 const SETUP_ADDRESS_PLACEHOLDER = "http://192.168.1.20:8080"
 const SETUP_FOLDER_PLACEHOLDER = "/Volumes/Drive/models"
-const SETUP_INPUT_KEYS = "\u{21b5} takes it \u{b7} esc back to the list"
+const SETUP_INPUT_KEYS = `\u{21b5} takes it${itemGap.GAP}esc back to the list`
 const SETUP_INPUT_MAX = 400
 const FIELD_ROWS = 1
 

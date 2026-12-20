@@ -33,8 +33,8 @@ function gathered(model: string, now: int): Facts uses files, shell, clock, rand
   let credits: Map<string, string> = new Map()
   for (const group of groups) {
     const h = usability.get(group.family)
-    if (h != null && !(h.usable && capFailover.observedFamilyWindow(group.family, null, now).state != "warning")) {
-      health.set(group.family, h.usable ? "usage window warning \u{2014} /usage shows the reset" : h.blockers.at(0) ?? "not ready")
+    if (h != null && !h.usable) {
+      health.set(group.family, h.blockers.at(0) ?? "not ready")
     }
     if (group.slots.some(slot => slot.active && slot.signedIn)) {
       const line = usageLines.usageCreditsLine(providerUsage.usageForProvider(group.family, model).credits, now)
@@ -172,7 +172,7 @@ function removing(s: State, row: accountRows.BoardRow | null, now: int): Pressed
   }
   switch (row.kind) {
     case "absent":
-      return noted(s, `nothing to remove \u{2014} ${accountSlotsSignin.familyDisplayName(row.family)} has no login \u{b7} ${accountSlotsSignin.familyRouteWords(row.family)}`)
+      return noted(s, `nothing to remove \u{2014} ${accountSlotsSignin.familyDisplayName(row.family)} has no login${itemGap.GAP}${accountSlotsSignin.familyRouteWords(row.family)}`)
     case "slot":
       const slot = row.slot
       const id = accountRows.rowKey(row)
@@ -180,7 +180,7 @@ function removing(s: State, row: accountRows.BoardRow | null, now: int): Pressed
       const stillArmed = armed != null && armed.id == id && now - armed.at <= REMOVAL_CONFIRM_WINDOW_MS
       if (accountSlotsShapes.removable(slot.removal) && !stillArmed) {
         const what = slot.identity != "" ? slot.identity : slot.kindLabel
-        const note = `\u{232b} again removes ${accountSlotsSignin.familyDisplayName(slot.family)} \u{b7} ${what} (signs it out and drops the stored credential) \u{2014} any other row keeps it`
+        const note = `\u{232b} again removes ${accountSlotsSignin.familyDisplayName(slot.family)}${itemGap.GAP}${what} (signs it out and drops the stored credential) \u{2014} any other row keeps it`
         return { state: { ...s, armed: { id, at: now }, list: useInteractiveList.noted(s.list, note, false) }, act: "none", text: "" }
       }
       return { state: { ...s, armed: null }, act: "order", text: `${ORDER}remove:${slot.id}` }
@@ -214,7 +214,7 @@ function clicked(s: State, index: int): State {
 }
 
 function centerOf(s: State, top: int): widgetsComponents.Center {
-  return { view: "accounts", subtitle: "", footer: `\u{2191}\u{2193} move \u{b7} ${useInteractiveList.hints(specOf(s.facts), s.list)}`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false, top }
+  return { view: "accounts", subtitle: "", footer: `\u{2191}\u{2193} move${itemGap.GAP}${useInteractiveList.hints(specOf(s.facts), s.list)}`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false, top }
 }
 
 function fitted(s: State, columns: int, slotRows: int, isCompact: bool): Laid {
@@ -239,7 +239,7 @@ function mainLoopLine(s: State): string {
     }
   }
   const mainLoop = mainLoopIdentity.mainLoopIdentity({ model: s.facts.model, presences: s.facts.presences, currentScopeIdentity: billing == null ? null : s.identities.get(billing.id), currentScopeClaudeFamily: billing?.scope?.foreignHarness ?? false })
-  return `${mainLoop.family} \u{b7} ${engineModel.renderModelName(s.facts.model)} \u{b7} ${mainLoop.text}`
+  return `${mainLoop.family}${itemGap.GAP}${engineModel.renderModelName(s.facts.model)}${itemGap.GAP}${mainLoop.text}`
 }
 
 function orgLine(s: State): string | null {
@@ -265,7 +265,7 @@ function lines(s: State, inner: int, columns: int): Laid {
   const tailWidth = max(24, columns - 36)
   const sel = useInteractiveList.selectedIndex(specOf(s.facts), s.list)
   let body: string[] = [""]
-  body.push(...wrap.lines(widgetsComponents.StateBadge("excluded", "tokens never shown", false, t) + color.paint(" \u{b7} identity is live-verified from each slot's OWN credential (snapshots only as labeled offline fallback) \u{b7} a key or token counts by presence", mercuryPalette.FAINT), inner))
+  body.push(...wrap.lines(widgetsComponents.StateBadge("excluded", "tokens never shown", false, t) + color.paint(`${itemGap.GAP}identity is live-verified from each slot's OWN credential (snapshots only as labeled offline fallback)${itemGap.GAP}a key or token counts by presence`, mercuryPalette.FAINT), inner))
   body.push("", widgetsComponents.SectionHeader("This session", -1, inner, t))
   let grid: widgetsComponents.KVRow[] = [{ k: "scope", v: s.facts.scope, tone: mercuryPalette.IVORY, note: "", fit: "middle" }, { k: "main loop", v: mainLoopLine(s), tone: mercuryPalette.IVORY, note: "", fit: "end" }]
   const org = orgLine(s)
@@ -323,7 +323,7 @@ function lines(s: State, inner: int, columns: int): Laid {
       body.push(color.paint(`  \u{2193} +${hiddenBelow} below \u{2014} \u{2193} reaches them`, mercuryPalette.FAINT))
     }
   }
-  body.push("", color.paint("/logout signs out of everything, every provider \u{b7} /logins adds accounts", mercuryPalette.FAINT))
+  body.push("", color.paint(`/logout signs out of everything, every provider${itemGap.GAP}/logins adds accounts`, mercuryPalette.FAINT))
   if (s.list.note != "") {
     body.push("", color.paint(s.list.note, mercuryPalette.IVORY))
   }

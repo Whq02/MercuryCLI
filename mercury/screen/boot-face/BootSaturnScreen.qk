@@ -6,17 +6,25 @@ const SATURN_OPENING_REVIEW_ROW = "review"
 const SATURN_OPENING_CUSTOM_ROW = "custom\u{2026}"
 const SATURN_AUDIT_MISSION = "Audit this workspace: sweep the recent changes and the checks that guard them, verify what they claim against the tree, and write your findings \u{2014} with file references \u{2014} into the transcript."
 const SATURN_REVIEW_MISSION = "Review the recent work in this workspace: read the latest commits, flag defects and risks with file references, and write the review into the transcript."
-const SATURN_FORM_ROWS = ["when", "model", "workspace", "presence", "kit", "opening", "title", "note"]
+const SATURN_FORM_ROWS = ["when", "model", "workspace", "presence", "opening", "title", "note"]
 
 type SaturnScreenRowV1 = { sessionTitle: string, sessionId: string, workspaceId: string, parked: bool, box: bool, facts: saturn.SaturnFactsRowV1, schedule: saturn.SaturnScheduleV1, held: saturn.HeldFireV1[] }
 
 type SaturnScreenFactsV1 = { rows: SaturnScreenRowV1[], heldTotal: int, sessions: int, daemonReadable: bool }
 
-type SaturnFormStateV1 = { when: string, modelKey: string, workspaceDir: string, presence: "headless" | "screen-present", kitPreset: string | null, opening: string | null, title: string | null, note: string | null }
+type SaturnFormStateV1 = { when: string, modelKey: string, workspaceDir: string, presence: "headless" | "screen-present", opening: string | null, title: string | null, note: string | null }
 
 type SaturnFormPreflightV1 = { ok: bool, account: saturn.ScheduleAccountV1 | null, reason: string, verdict: saturn.ScheduleAccountVerdictV1 | null }
 
 type SaturnCompiled = { ok: bool, when: saturn.SaturnWhenV1 | null, reason: string }
+
+function entryIn(label: string, group: string, groupTitle: string, summary: string, valueLabel: string, valueIsDefault: bool, inert: bool): splashCore.BootMenuEntry {
+  return { label, detailLabel: null, group, groupTitle, summary, valueLabel, valueIsDefault, pinnedVal: null, detail: null, detailExtra: [], inert, warn: null }
+}
+
+function entry(label: string, group: string, summary: string, valueLabel: string, valueIsDefault: bool, inert: bool): splashCore.BootMenuEntry {
+  return entryIn(label, group, group, summary, valueLabel, valueIsDefault, inert)
+}
 
 function groupKey(row: SaturnScreenRowV1): string {
   return row.box ? "box" : row.sessionId
@@ -101,8 +109,8 @@ function saturnEntryOf(row: SaturnScreenRowV1, nowMs: int): splashCore.BootMenuE
   const standing = saturn.saturnStandingOf(row.schedule, row.held)
   const words = saturn.saturnStandingWords(standing, nowMs)
   const group = row.box ? "box" : row.sessionId
-  const title = row.box ? "box (machine)" : `${row.sessionTitle}${row.parked ? " \u{b7} parked" : ""}`
-  return agentsFace.entryIn(`${row.facts.id}  ${clampText(row.facts.when, 34)}`, group, title, `${row.facts.kind} \u{b7} ${words}`, words, standing.held == 0 && !standing.paused && standing.nextFireMs != null, false)
+  const title = row.box ? "box (machine)" : `${row.sessionTitle}${row.parked ? `${itemGap.GAP}parked` : ""}`
+  return entryIn(`${row.facts.id}  ${clampText(row.facts.when, 34)}`, group, title, `${row.facts.kind}${itemGap.GAP}${words}`, words, standing.held == 0 && !standing.paused && standing.nextFireMs != null, false)
 }
 
 function wrapped(mut lines: string[], text: string) {
@@ -117,14 +125,14 @@ function ago(ms: int, nowMs: int): string {
 
 function saturnDetailLines(row: SaturnScreenRowV1, nowMs: int, receipts: sessionReceipts.SessionReceiptEntry[], shown: bool): string[] uses files, shell {
   const s = row.schedule
-  let lines = [`${row.facts.id} \u{b7} ${row.facts.kind}${row.box ? " \u{b7} box tier" : ""}`, ""]
+  let lines = [`${row.facts.id}${itemGap.GAP}${row.facts.kind}${row.box ? `${itemGap.GAP}box tier` : ""}`, ""]
   wrapped(lines, `when: ${row.facts.when}`)
   lines.push(`next: ${saturnRowFireWords(row, nowMs)}`)
   const last = s.lastFiredAt
   lines.push(`last: ${last != null ? ago(last, nowMs) : "never"}`)
-  lines.push(`model: ${s.modelKey}${s.effort != null ? ` \u{b7} ${s.effort}` : ""}`)
+  lines.push(`model: ${s.modelKey}${s.effort != null ? `${itemGap.GAP}${s.effort}` : ""}`)
   const identity = s.account.identity
-  wrapped(lines, `account: ${s.account.family}/${s.account.source}${identity != null && shown ? ` \u{b7} ${identity}` : ""}`)
+  wrapped(lines, `account: ${s.account.family}/${s.account.source}${identity != null && shown ? `${itemGap.GAP}${identity}` : ""}`)
   const preflight = s.preflightAtWrite
   lines.push(`preflight at write: ${preflight != null ? preflight.state : "not computed"}`)
   const action = s.action
@@ -132,17 +140,13 @@ function saturnDetailLines(row: SaturnScreenRowV1, nowMs: int, receipts: session
     const b = action.birth
     lines.push("")
     wrapped(lines, `birth: ${b.presence} in ${b.workspaceDir}`)
-    const preset = b.kitPreset
-    if (preset != null) {
-      wrapped(lines, `wearing: preset '${preset}'`)
-    }
     lines.push(b.opening != null ? "born-working (opening mission set)" : "born-waiting")
   }
   if (row.held.length > 0) {
     lines.push("")
     lines.push(`held fires: ${row.held.length}`)
     for (const h of row.held.slice(0, 3)) {
-      wrapped(lines, `\u{b7} ${h.reason} \u{2014} due ${ago(h.dueAt, nowMs)}`)
+      wrapped(lines, `  ${h.reason} \u{2014} due ${ago(h.dueAt, nowMs)}`)
       const detail = h.detail ?? ""
       if (detail != "") {
         wrapped(lines, detail)
@@ -158,7 +162,7 @@ function saturnDetailLines(row: SaturnScreenRowV1, nowMs: int, receipts: session
     lines.push("")
     lines.push("recent fire decisions:")
     for (const r of receipts) {
-      wrapped(lines, `\u{b7} ${r.summary}`)
+      wrapped(lines, `  ${r.summary}`)
     }
   }
   return lines
@@ -184,7 +188,7 @@ function saturnLegendOf(busy: bool): string {
   if (busy) {
     return "working\u{2026} (the screen settles before the next key)"
   }
-  return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} a schedule birth\u{2026} \u{b7} x delete \u{b7} n run-now \u{b7} p pause/resume \u{b7} r refresh \u{b7} esc back"
+  return `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}a schedule birth\u{2026}${itemGap.GAP}x delete${itemGap.GAP}n run-now${itemGap.GAP}p pause/resume${itemGap.GAP}r refresh${itemGap.GAP}esc back`
 }
 
 function saturnStatusLine(f: SaturnScreenFactsV1): string {
@@ -194,7 +198,7 @@ function saturnStatusLine(f: SaturnScreenFactsV1): string {
   if (f.rows.length == 0) {
     return f.sessions == 0 ? "no live sessions hold schedules" : `no schedules on ${f.sessions} live session${f.sessions == 1 ? "" : "s"}`
   }
-  return `${f.rows.length} schedule${f.rows.length == 1 ? "" : "s"} \u{b7} ${f.heldTotal} held \u{b7} read-only until a verb`
+  return `${f.rows.length} schedule${f.rows.length == 1 ? "" : "s"}${itemGap.GAP}${f.heldTotal} held${itemGap.GAP}read-only until a verb`
 }
 
 function saturnEmptyDetailLines(f: SaturnScreenFactsV1, system: string): string[] {
@@ -209,7 +213,7 @@ function saturnEmptyDetailLines(f: SaturnScreenFactsV1, system: string): string[
 }
 
 function freshSaturnForm(modelKey: string, workspaceDir: string): SaturnFormStateV1 {
-  return { when: "", modelKey, workspaceDir, presence: "headless", kitPreset: null, opening: null, title: null, note: null }
+  return { when: "", modelKey, workspaceDir, presence: "headless", opening: null, title: null, note: null }
 }
 
 function saturnWorkspacePickOptions(projectDirs: string[]): string[] {
@@ -242,19 +246,18 @@ function saturnOpeningRowIsCurrent(row: string, opening: string | null): bool {
 
 function saturnFormEntries(form: SaturnFormStateV1): splashCore.BootMenuEntry[] {
   return [
-    agentsFace.entry("When", "the birth", `e.g. ${saturnWhenExamples(4)}`, form.when == "" ? "\u{2014} say when (\u{21b5})" : clampText(form.when, 28), form.when != "", false),
-    agentsFace.entry("Model", "the birth", "the model the session is born on (\u{21b5} picks)", clampText(form.modelKey, 28), true, false),
-    agentsFace.entry("Workspace", "the birth", "the project it is born in (\u{21b5} picks; custom path too)", clampText(form.workspaceDir, 28), true, false),
-    agentsFace.entry("Presence", "the birth", "\u{21b5} flips the arm", form.presence == "headless" ? "headless \u{2014} unattended" : "screen-present \u{2014} Mercury open", true, false),
-    agentsFace.entry("Kit preset", "born wearing", "the extensions it is born wearing (\u{21b5} picks)", form.kitPreset ?? "none", true, false),
-    agentsFace.entry("Opening mission", "born wearing", "\u{21b5} picks: audit \u{b7} review \u{b7} custom \u{2014} born-waiting when none", form.opening != null ? clampText(form.opening ?? "", 28) : "born-waiting", true, false),
-    agentsFace.entry("Title", "words", "the born session\u{2019}s name (\u{21b5} edits)", form.title ?? "(the door names it)", true, false),
-    agentsFace.entry("Note", "words", "a word for the board (\u{21b5} edits)", form.note ?? "\u{2014}", true, false)
+    entry("When", "the birth", `e.g. ${saturnWhenExamples(4)}`, form.when == "" ? "\u{2014} say when (\u{21b5})" : clampText(form.when, 28), form.when != "", false),
+    entry("Model", "the birth", "the model the session is born on (\u{21b5} picks)", clampText(form.modelKey, 28), true, false),
+    entry("Workspace", "the birth", "the project it is born in (\u{21b5} picks; custom path too)", clampText(form.workspaceDir, 28), true, false),
+    entry("Presence", "the birth", "\u{21b5} flips the arm", form.presence == "headless" ? "headless \u{2014} unattended" : "screen-present \u{2014} Mercury open", true, false),
+    entry("Opening mission", "born wearing", `\u{21b5} picks: audit${itemGap.GAP}review${itemGap.GAP}custom \u{2014} born-waiting when none`, form.opening != null ? clampText(form.opening ?? "", 28) : "born-waiting", true, false),
+    entry("Title", "words", "the born session\u{2019}s name (\u{21b5} edits)", form.title ?? "(the door names it)", true, false),
+    entry("Note", "words", "a word for the board (\u{21b5} edits)", form.note ?? "\u{2014}", true, false)
   ]
 }
 
 function saturnWhenExamples(count: int): string {
-  return whenSpelling.WHEN_SPELLING_EXAMPLES.slice(0, count).join(" \u{b7} ")
+  return whenSpelling.WHEN_SPELLING_EXAMPLES.slice(0, count).join(itemGap.GAP)
 }
 
 function livePreflightOf(modelKey: string, nextFireMs: int | null): SaturnFormPreflightV1 uses files, shell, secrets {
@@ -302,7 +305,7 @@ function saturnFormDetailLines(form: SaturnFormStateV1, compiled: SaturnCompiled
     wrapped(lines, preflight.reason)
   } else {
     const identity = account.identity
-    wrapped(lines, `account: ${account.family}/${account.source}${identity != null && shown ? ` \u{b7} ${identity}` : ""}`)
+    wrapped(lines, `account: ${account.family}/${account.source}${identity != null && shown ? `${itemGap.GAP}${identity}` : ""}`)
     const verdict = preflight.verdict
     if (verdict != null) {
       wrapped(lines, saturnVerdictSentence(verdict))
@@ -318,12 +321,12 @@ function saturnFormDetailLines(form: SaturnFormStateV1, compiled: SaturnCompiled
 
 function saturnFormLegendOf(prompt: bool, pick: bool): string {
   if (prompt) {
-    return "type \u{b7} \u{21b5} set \u{b7} esc cancel"
+    return `type${itemGap.GAP}\u{21b5} set${itemGap.GAP}esc cancel`
   }
   if (pick) {
-    return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} pick \u{b7} esc back"
+    return `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc back`
   }
-  return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} edit \u{b7} \u{232b} clear \u{b7} s schedule it \u{b7} esc back"
+  return `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} edit${itemGap.GAP}\u{232b} clear${itemGap.GAP}s schedule it${itemGap.GAP}esc back`
 }
 
 function liveReceiptsOf(row: SaturnScreenRowV1): sessionReceipts.SessionReceiptEntry[] uses files, shell {

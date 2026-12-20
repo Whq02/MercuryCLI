@@ -15,7 +15,7 @@ function storeMoonshotApiKeyLogin(key: string): compatRoadLogin.Stored uses file
   }
   const shadowNote = signin.shadowOf(["MOONSHOT_API_KEY"]) != "" ? " NOTE: MOONSHOT_API_KEY is set in the environment and WINS over the store this session." : moonshotAccounts.connected() ? " NOTE: the Kimi sign-in outranks the stored key \u{2014} \u{232b} on the Kimi slot in /accounts makes the key the active source." : ""
   if (probe.state == "confirmed") {
-    return { ok: true, stored: true, receipt: `Moonshot API key stored (auth-scoped, mode 600) \u{b7} balance USD ${figure(probe.balance.availableBalance)} (provider-stated). Requests ride api.moonshot.ai under usage-based billing; the Kimi rows join /model.${shadowNote}` }
+    return { ok: true, stored: true, receipt: `Moonshot API key stored (auth-scoped, mode 600)${itemGap.GAP}balance USD ${figure(probe.balance.availableBalance)} (provider-stated). Requests ride api.moonshot.ai under usage-based billing; the Kimi rows join /model.${shadowNote}` }
   }
   return { ok: true, stored: true, receipt: `Moonshot API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the platform could not be reached to confirm it (${probe.message}); the first turn refuses if the key is wrong.${shadowNote}` }
 }
@@ -31,7 +31,7 @@ function kimiUsageReceiptLine(usage: moonshotUsageState.KimiManagedUsage, zone: 
     return "usage endpoint answered (no windows stated)"
   }
   const resets = window.resetsAtMs
-  const reset = resets != null ? ` \u{b7} resets ${usageLines.localeString(resets, zone)}` : ""
+  const reset = resets != null ? `${itemGap.GAP}resets ${usageLines.localeString(resets, zone)}` : ""
   const ratio = window.usedRatio
   if (ratio != null) {
     return `usage ${window.name ?? "window"} ${Math.round(ratio * 100.0)}%${reset}`
@@ -48,7 +48,7 @@ function kimiUsageReceiptLine(usage: moonshotUsageState.KimiManagedUsage, zone: 
 }
 
 function kimiWaitLines(title: string, start: moonshotAccounts.MoonshotDeviceAuthStart, address: string, polls: int, note: string, expires: string): string[] {
-  let lines = [title, "A browser window should be opening. On the Kimi page, enter this code:", `    ${start.userCode}`, "If nothing opened, visit:", address, `waiting for Kimi to confirm${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""} \u{b7} expires ${expires}`]
+  let lines = [title, "A browser window should be opening. On the Kimi page, enter this code:", `    ${start.userCode}`, "If nothing opened, visit:", address, `waiting for Kimi to confirm${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""}${itemGap.GAP}expires ${expires}`]
   if (note != "") {
     lines.push(note)
   }
@@ -57,7 +57,7 @@ function kimiWaitLines(title: string, start: moonshotAccounts.MoonshotDeviceAuth
 
 door function runKimiDeviceLogin(region: string): int uses files, screen, shell, network, clock, random, secrets {
   const label = moonshotAccounts.kimiRegionLabel(region)
-  const title = `Connect Kimi (device code \u{b7} ${label})`
+  const title = `Connect Kimi (device code${itemGap.GAP}${label})`
   SignInFlow.show([title, "Requesting a device code from the Kimi sign-in host\u{2026}"])
   moonshotAccounts.writeMoonshotRegion(region)
   const started = moonshotAccounts.startMoonshotDeviceAuth(region, clock.now())
@@ -127,7 +127,7 @@ door function runKimiDeviceLogin(region: string): int uses files, screen, shell,
         }
         compatRoadCatalogue.refresh("moonshot", true, clock.now())
         const keyShadow = signin.shadowOf(["MOONSHOT_API_KEY"]) != "" ? " (MOONSHOT_API_KEY is set in the environment and overrides this sign-in.)" : ""
-        return SignInFlow.landed(`Kimi connected (device-code sign-in \u{b7} ${label}${tokens.refreshToken != "" ? " \u{b7} refresh token stored" : ""}) \u{b7} ${usageNote}. Turns ride ${moonshotAccounts.kimiCodingBase(region)} with the sign-in; the Kimi rows join /model; /accounts manages the sign-in.${keyShadow}`, true)
+        return SignInFlow.landed(`Kimi connected (device-code sign-in${itemGap.GAP}${label}${tokens.refreshToken != "" ? `${itemGap.GAP}refresh token stored` : ""})${itemGap.GAP}${usageNote}. Turns ride ${moonshotAccounts.kimiCodingBase(region)} with the sign-in; the Kimi rows join /model; /accounts manages the sign-in.${keyShadow}`, true)
     }
   }
 }

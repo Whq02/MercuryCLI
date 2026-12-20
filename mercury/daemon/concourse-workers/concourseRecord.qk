@@ -16,10 +16,6 @@ type ParkIntent = { token: string, by: string, at: int, pid: int, reason?: strin
 
 type ParkRefused = { reason: string, at: int, by: string }
 
-type SpawnSwitches = { subagents?: "on" | "off", workflows?: "on" | "off" }
-
-type PendingSpawnSwitch = { kind: "subagents" | "workflows", on: bool, by: string }
-
 type PendingKitEdit = { edit: json.Value, by: string }
 
 type ConcourseWorkerRecordV1 = {
@@ -45,8 +41,6 @@ type ConcourseWorkerRecordV1 = {
   pendingModelKey?: string,
   pendingEffort?: string,
   pendingKitEdits?: PendingKitEdit[],
-  spawnSwitches?: SpawnSwitches,
-  pendingSpawnSwitches?: PendingSpawnSwitch[],
   lastLiveAt: int,
   pid?: int,
   procStart?: string,
@@ -56,7 +50,6 @@ type ConcourseWorkerRecordV1 = {
   bornBlankAt?: int,
   resumedAtRestAt?: int,
   birthKey?: string,
-  settingsSnapshot?: startupMenu.SessionEffectiveSettingsSnapshotV1,
   branchName?: string,
   worktreePath?: string,
   workspaceKind?: "git" | "plain-folder",

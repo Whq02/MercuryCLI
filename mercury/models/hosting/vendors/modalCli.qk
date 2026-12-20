@@ -32,7 +32,7 @@ function installed(): bool uses files, shell {
 
 function requireInstalled() uses files, shell fails hostStore.HostFailed {
   if (!installed()) {
-    fail hostStore.HostFailed { message: `Modal’s tool (modal ${VERSION}) is not installed in Mercury’s folder \u{b7} ↵ on MODAL in /llmhost installs it` }
+    fail hostStore.HostFailed { message: `Modal’s tool (modal ${VERSION}) is not installed in Mercury’s folder${itemGap.GAP}↵ on MODAL in /llmhost installs it` }
   }
 }
 
@@ -138,10 +138,10 @@ function run(client: modal.ModalClient, args: string[], what: string, timeout: i
     fail hostHttp.HostVendorNetworkError { message: `Modal did not answer ${what} in ${Math.round(timeout / 1000.0)} s.`, reason: "timeout" }
   }
   if (text.includes("AuthError:")) {
-    fail hostHttp.HostVendorHttpError { message: `Modal refused the saved token (${what}) \u{b7} replace it in /llmhost`, status: 401 }
+    fail hostHttp.HostVendorHttpError { message: `Modal refused the saved token (${what})${itemGap.GAP}replace it in /llmhost`, status: 401 }
   }
   if (text.includes("PermissionDeniedError:")) {
-    fail hostHttp.HostVendorHttpError { message: `Modal accepted the token but it may not ${what} (${said}) \u{b7} check its workspace and environment`, status: 403 }
+    fail hostHttp.HostVendorHttpError { message: `Modal accepted the token but it may not ${what} (${said})${itemGap.GAP}check its workspace and environment`, status: 403 }
   }
   if (text.includes("NotFoundError:")) {
     fail hostHttp.HostVendorHttpError { message: `Modal could not ${what}: ${said}`, status: 404 }

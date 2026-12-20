@@ -14,13 +14,13 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
 function listMcpResourcesCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const asked = wirecore.text(given, "server")
   let eligible: mcpClient.Conn[] = []
-  for (const conn of mcpClient.connections(use.seat)) {
+  for (const conn of mcpClient.connections()) {
     eligible.push(conn)
   }
   let selected: mcpClient.Conn[] = []
   let names: string[] = []
   for (const conn of eligible) {
-    const name = crewmateMcp.label(conn.name)
+    const name = conn.name
     names.push(name)
     if (asked == "" || name == asked) {
       selected.push(conn)
@@ -37,7 +37,7 @@ function listMcpResourcesCall(given: json.Value, use: tool.Use): dialog.Part use
     try {
       mcpClient.ensureConnectedClient(conn.name, conn.config)
       for (const resource of mcpClient.fetchResourcesForClient(conn.name)) {
-        rows.push(row(resource, crewmateMcp.label(conn.name)))
+        rows.push(row(resource, conn.name))
       }
     } catch (e: mcpClient.Failed) {
       if (asked != "") {

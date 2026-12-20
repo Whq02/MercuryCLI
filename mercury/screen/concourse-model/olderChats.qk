@@ -14,6 +14,8 @@ type TitleAndTail = { title: string | null, tailRaw: string | null }
 
 const OLDER_FACT_CACHE_CAP = 2048
 
+const EVERY_ENTRY = 2147483647
+
 let olderFactCache: Map<string, OlderFact> = new Map()
 
 function units16(code: int): int {
@@ -142,6 +144,19 @@ function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, 
   }
   keepFact(file, { mtimeMs, size, husk, title })
   return { husk, title, lastUsedMs }
+}
+
+function chatsElsewhere(projectDir: string): bool uses files, shell {
+  const root = transcriptsPaths.getProjectsDir()
+  if (root == null) {
+    return false
+  }
+  const home = sessionStoragePortable.getProjectDir(projectDir)
+  const own = home == null ? "" : paths.basename(filesPath.style(), home)
+  const listed = files.list(root) catch {
+    return false
+  }
+  return listed.some(entry => entry.kind == "folder" && entry.name != own)
 }
 
 function olderChatsCensus(projectDir: string, excludedSessionIds: string[], nowMs: int, excludeSessionId: string, entryCap: int, sessions: bootCardFacts.ParkedSessionFact[] | null): OlderChatsCensusV1 uses files, shell, clock {

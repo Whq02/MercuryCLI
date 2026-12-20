@@ -9,7 +9,7 @@ function subscription(family: providerUsage.ProviderFamilyPresence, loading: boo
   }
   const note = usage.readerNote
   if (note != null) {
-    const hint = `${KeyboardShortcutHint.KeyboardShortcutHint("r", "retry", false)} \u{b7} ${KeyboardShortcutHint.KeyboardShortcutHint("esc", "cancel", false)}`
+    const hint = `${KeyboardShortcutHint.KeyboardShortcutHint("r", "retry", false)}${itemGap.GAP}${KeyboardShortcutHint.KeyboardShortcutHint("esc", "cancel", false)}`
     return [...wrap.lines(color.paint(note, wait ? look.tok.warning : look.tok.failure), look.colW), ...usageLines.dim(hint, look)]
   }
   const windows = usage.windows.filter(w => w.state == "live")

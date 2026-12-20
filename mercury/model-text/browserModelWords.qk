@@ -6,7 +6,7 @@ const FIELD_TAB = { today: "Named tab (default main)", text: "Tab name (default:
 
 const FIELD_URL = { today: "open: http/https URL", text: "`open`: HTTP or HTTPS URL." }
 
-const FIELD_ENDPOINT = { today: "attach: http://127.0.0.1:<port> or http://localhost:<port> (or the ws:// address under it) of a Chromium the user started with remote debugging on", text: "attach: `http://127.0.0.1:<port>`, `http://localhost:<port>` or its `ws://` address for Chromium with remote debugging enabled by the user." }
+const FIELD_ENDPOINT = { today: "attach: http://127.0.0.1:<port> or http://localhost:<port> (or the ws:// address under it) of a Chromium the user started with remote debugging on; omitted, attach joins the user's own running Chrome once they turn remote debugging on at chrome://inspect/#remote-debugging (Chrome 144+)", text: "attach: `http://127.0.0.1:<port>`, `http://localhost:<port>` or its `ws://` address for Chromium with remote debugging enabled by the user. Without it, attach connects to the Chrome that the user has open, after the user turns on remote debugging at chrome://inspect/#remote-debugging (Chrome 144 or later)." }
 
 const FIELD_PERSIST = { today: "open: no idle close", text: "`open`: keep idle sessions open." }
 

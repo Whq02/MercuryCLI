@@ -36,7 +36,7 @@ const VIEWPORT_RESERVE = 11
 const FRAME_SPARE_ROWS = 4
 const COMPOSER_SLOT_RESERVE = 2
 const SELECTED_ROW_OFFSET = -2
-const SEP = " \u{b7} "
+const SEP = itemGap.GAP
 
 function pickLayout(cols: int): navigablePanesViews.Layout {
   if (cols >= 140) {
@@ -232,7 +232,7 @@ function footerOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: State
   const slackRows = detailVisible && split ? max(0, viewportBudget - listHeight - detailBaseRows - 2) : 0
   const resizeActive = split && slackRows == 0
   const live = p.sections.length > 0
-  const tail = slot != null && slot.active ? "esc composer" : s.nav.level == "detail" ? joined(["\u{2191}\u{2193} select \u{b7} pgup/pgdn page", resizeActive ? "+/- size" : "", p.detailFooterHints, "\u{2190}/esc back"]) : joined([live && p.sections.length > 1 ? "tab/1-9 section" : "", p.footerHints, p.closeHint != "" ? p.closeHint : "esc close"])
+  const tail = slot != null && slot.active ? "esc composer" : s.nav.level == "detail" ? joined([`\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page`, resizeActive ? "+/- size" : "", p.detailFooterHints, "\u{2190}/esc back"]) : joined([live && p.sections.length > 1 ? "tab/1-9 section" : "", p.footerHints, p.closeHint != "" ? p.closeHint : "esc close"])
   const footerText = joined([head, hints, tail])
   return { viewportBudget, listHeight, slackRows, footerTailText: tail, footerText, footerRows: wrap.lines(footerText, max(1, innerWidth)).length }
 }
@@ -255,7 +255,7 @@ function geometryOf<Row>(p: navigablePanesViews.NavigablePanesProps<Row>, s: Sta
   const slot = p.composerSlot
   const listing = p.sections.length > 0 && !(slot != null && slot.active) && s.nav.level != "detail"
   const hints = listing && row != null ? p.rowActions.filter(a => a.when(row)).map(a => hintOf(a)).join(SEP) : ""
-  const head = listing && rows.length > 0 ? `\u{2191}\u{2193} select \u{b7} pgup/pgdn page${SEP}\u{21b5}/\u{2192} view` : ""
+  const head = listing && rows.length > 0 ? `\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page${SEP}\u{21b5}/\u{2192} view` : ""
   let geo = footerOf(p, s, 1, termRows, innerWidth, layout, detailVisible, contentRows, head, hints)
   if (geo.footerRows != 1) {
     const next = footerOf(p, s, geo.footerRows, termRows, innerWidth, layout, detailVisible, contentRows, head, hints)

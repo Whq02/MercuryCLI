@@ -93,19 +93,12 @@ function priorTurn4xxCodeOf(messages: dialog.Turn[], conversation4xxKey: string)
   return sawTrailingUser ? priorCode(conversation4xxKey) : null
 }
 
-function digestClearedToolResult(content: string): string uses shell {
-  if (!pruneDigest.isPruneDigestEnabled()) {
-    return prompts.PRUNE_CLEARED_PLACEHOLDER
-  }
-  return pruneDigest.digestOf(content)
-}
-
 function idsWords(ids: string[]): string {
   return ids.length <= 3 ? ids.join(", ") : `${ids.slice(0, 3).join(", ")} +${ids.length - 3} more`
 }
 
 function pruneTranscriptFor4xxResume(messages: dialog.Turn[], fault: dialog.Fault, conversation4xxKey: string, now: int): Trimmed | null uses shell {
-  const micro = pruneToolResults.projectTimeBasedPrune(messages, true, { pressure: true, supersededOnly: false, minimumTokensSaved: null }, timeBasedPruneConfig.getTimeBasedPruneConfig(), pruneDigest.isPruneDigestEnabled(), now)
+  const micro = pruneToolResults.projectTimeBasedPrune(messages, true, { pressure: true, supersededOnly: false, minimumTokensSaved: null }, timeBasedPruneConfig.getTimeBasedPruneConfig(), now)
   const base = micro == null ? messages : micro.messages
   let clearedIds: string[] = micro == null ? [] : [...micro.clearedIds]
   let tokensSaved = micro == null ? 0 : micro.tokensSaved
@@ -149,7 +142,7 @@ function pruneTranscriptFor4xxResume(messages: dialog.Turn[], fault: dialog.Faul
     for (const part of m.parts) {
       if (part.kind == "result" && targetIds.includes(part.id) && !pruneDigest.isClearedOrDigested(part.text)) {
         touched = true
-        const digest = digestClearedToolResult(part.text)
+        const digest = pruneDigest.digestOf(part.text)
         tokensSaved += max(1, roughTokenEstimation.estimatePartTokens(part) - roughTokenEstimation.estimateContentTokens(digest))
         charsSaved += max(0, pruneDigest.units(part.text) - pruneDigest.units(digest))
         clearedIds.push(part.id)

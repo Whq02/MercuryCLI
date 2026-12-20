@@ -1,3 +1,5 @@
+const DEFAULT_API_BUDGET_MS = 600000
+
 type EnvVarValidationResult = { effective: int, status: "valid" | "capped" | "invalid", message?: string }
 
 function wholePositive(raw: string): int | null {
@@ -29,4 +31,8 @@ function validateBoundedIntEnvVar(name: string, value: string | null, defaultVal
 
 function apiTimeoutMsOverride(raw: string | null): int | null {
   return raw == null || raw.trim() == "" ? null : wholePositive(raw)
+}
+
+function apiBudgetMs(): int uses shell {
+  return apiTimeoutMsOverride(flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS")) ?? DEFAULT_API_BUDGET_MS
 }

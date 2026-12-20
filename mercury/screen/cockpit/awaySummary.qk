@@ -89,7 +89,7 @@ function buildAwayRecap(history: dialog.Turn[], prior: foldEntries.FoldWork | nu
   const top = tools.slice(0, 3).map(tool => `${tool.name}\u{d7}${tool.count}`)
   let line = `Resumed \u{2014} ${parts.join(", ")}`
   if (top.length > 0) {
-    line += ` \u{b7} ${top.join(" ")}`
+    line += `${itemGap.GAP}${top.join(" ")}`
   }
   return { line, endedOnError, turns: work.turns, filesTouched: work.files.length, topTools: top.join(" "), toolFailures: work.toolFailures, lastActiveGapMs: lastTs > 0 ? nowMs - lastTs : null, gitDelta }
 }

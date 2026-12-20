@@ -90,7 +90,7 @@ function verifyInstalledVersion(dir: string): SignatureVerdict uses files {
 
 function describeSignatureVerdict(verdict: SignatureVerdict): string {
   return match (verdict) {
-    { state: "signed", keyId, keyLabel, version, target } => `signed \u{2014} key ${keyId} (${keyLabel}) \u{b7} ${version} for ${target}`,
+    { state: "signed", keyId, keyLabel, version, target } => `signed \u{2014} key ${keyId} (${keyLabel})${itemGap.GAP}${version} for ${target}`,
     { state: "unsigned" } => "unsigned \u{2014} the payload manifest carries no signing block; provenance is unattested",
     { state: "unrecognized-key", keyId } => `signature valid but key ${keyId} is NOT in this build's trusted roster \u{2014} provenance unattested`,
     { state: "tampered", note } => `TAMPERED \u{2014} ${note}`,
@@ -110,7 +110,7 @@ function artifactSignatureCheck(provenance: installProvenance.InstallProvenanceV
   }
   const verdict = verifyInstalledVersion(provenance.activeRoot)
   const depthNote = depth == "fast" ? "fast depth: primary bundle bytes bound; the deep probe evaluates the whole payload tree" : "deep: whole payload tree bound to the signed digest"
-  const evidence = `${describeSignatureVerdict(verdict)} \u{b7} ${depthNote}`
+  const evidence = `${describeSignatureVerdict(verdict)}${itemGap.GAP}${depthNote}`
   return match (verdict.state) {
     "signed" => { status: "ok", evidence },
     "unsigned" => { status: "warn", evidence, fix: `Run \`${product.binaryName()} update\`, or download a signed release${releasesAt("from")}.` },

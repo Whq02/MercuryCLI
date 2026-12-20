@@ -17,7 +17,7 @@ function describeEdit(edit: sessionKit.SessionKitEditV1): string {
   if (known != null) {
     words.push(`configured MCPs: ${known.length == 0 ? "none" : known.join(", ")}`)
   }
-  return words.join(" \u{b7} ")
+  return words.join(itemGap.GAP)
 }
 
 function kitOf(rec: concourseRecord.ConcourseWorkerRecordV1): sessionKit.SessionKitV1 | null {

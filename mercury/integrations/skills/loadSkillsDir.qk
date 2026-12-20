@@ -23,7 +23,6 @@ type Skill = {
   userInvocable: bool,
   hooks: json.Value,
   context: string,
-  agent: string | null,
   effort: string | null,
   shell: string | null,
   source: string,
@@ -121,7 +120,7 @@ function getSkillsPath(source: string, dir: string): string uses files, shell {
     case "policySettings":
       return joined(managedPath.getManagedFilePath(), `.mercury/${dir}`)
     case "projectSettings", "localSettings":
-      return joined(filesCwd.getOriginalCwd(), `.quicksilver/${dir}`)
+      return joined(filesCwd.getOriginalCwd(), `${projectConfig.MERCURY_PROJECT_DIR}/${dir}`)
     case "extension":
       return "extension"
   }
@@ -315,7 +314,6 @@ function skillOf(name: string, frontmatter: Map<string, json.Value>, content: st
     userInvocable: invocable == null ? true : frontmatterParser.parseBooleanFrontmatter(invocable),
     hooks: at(frontmatter, "hooks"),
     context: context != null && context.kind == "string" && context.string == "fork" ? "fork" : "",
-    agent: textOf(at(frontmatter, "agent")),
     effort: parseEffortValue(at(frontmatter, "effort")),
     shell: frontmatterParser.parseShellFrontmatter(at(frontmatter, "shell")),
     source,
@@ -403,6 +401,7 @@ door function preparingReload() {
     const current = dynamicSkills.get(name)
     if (current != null && !examined.values().some(dir => dir.entries.some(entry => entry.skill.skillRoot == current.skillRoot))) {
       dynamicSkills.delete(name)
+      skillsMoved()
     }
   }
 }
@@ -548,6 +547,20 @@ door function getDynamicSkills(): Skill[] {
   return dynamicSkills.values()
 }
 
+let skillsWaiting = 0
+
+door function listenForSkills(): int {
+  skillsWaiting = jobs.signal()
+  return skillsWaiting
+}
+
+door function skillsMoved() {
+  if (skillsWaiting != 0) {
+    jobs.wake(skillsWaiting)
+    skillsWaiting = 0
+  }
+}
+
 function listSkillFiles(dir: string): Seen[] | null uses files {
   const skillDirs = findSkillDirs(dir)
   if (skillDirs == null) {
@@ -624,6 +637,9 @@ door function seatDynamic(dir: string, entries: DynamicEntry[], seen: Seen[] | n
     examined.set(dir, { dir, state: "missing", examinedAt: now, entries: [], seen: [] })
   } else {
     examined.set(dir, { dir, state: "loaded", examinedAt: now, entries, seen })
+  }
+  if (changed) {
+    skillsMoved()
   }
   return changed
 }
@@ -722,6 +738,7 @@ door function pendingSkills(): Pending[] {
 
 door function activate(name: string, skill: Skill) {
   dynamicSkills.set(name, skill)
+  skillsMoved()
   pendingConditional.delete(name)
   conditionalBases.delete(name)
   activatedSkillNames.push(name)

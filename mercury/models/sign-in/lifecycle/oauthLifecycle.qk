@@ -5,6 +5,7 @@ const PLAN = "claude-subscription-plan"
 const SCOPES = "claude-subscription-scopes"
 const SHARED = "claude-subscription-shared"
 const PLAN_FIELD = "oauthSubscriptionType"
+const TIER_FIELD = "oauthRateLimitTier"
 const SCOPES_FIELD = "oauthScopes"
 const PREFERS_FIELD = "anthropicPrefersKey"
 const REFRESH_SETTLE_MS = 30000
@@ -54,9 +55,20 @@ function preferred(): bool uses files, shell {
   return on != null && on.kind == "bool" && on.bool
 }
 
+door function envToken(): string | null uses secrets {
+  try {
+    const stated = (secrets.env("MERCURY_OAUTH_TOKEN") ?? "").trim()
+    if (stated != "") {
+      return stated
+    }
+  } catch {
+  }
+  return authFileDescriptor.getOAuthTokenFromFileDescriptor()
+}
+
 door function subscribed(): bool uses files, shell, secrets {
   try {
-    return (secrets.env("ANTHROPIC_API_KEY") == null || !credentialsAuth.environmentApiKeyHonoured()) && secrets.get(ACCESS) != null && !(preferred() && secrets.get("anthropic") != null)
+    return (secrets.env("ANTHROPIC_API_KEY") == null || !credentialsAuth.environmentApiKeyHonoured()) && (envToken() != null || secrets.get(ACCESS) != null) && !(preferred() && secrets.get("anthropic") != null)
   } catch {
     return false
   }
@@ -64,7 +76,7 @@ door function subscribed(): bool uses files, shell, secrets {
 
 door function signInExpired(now: int): bool uses secrets, files, shell {
   try {
-    if (!subscribed()) {
+    if (!subscribed() || envToken() != null) {
       return false
     }
     const refresh = secrets.get(REFRESH)
@@ -87,7 +99,18 @@ function keepPlan(plan: string) uses files, shell, clock {
 }
 
 function subscriptionType(): string | null uses files, shell, secrets {
-  return subscribed() ? storedPlan() : null
+  return subscribed() && envToken() == null ? storedPlan() : null
+}
+
+function rateLimitTier(): string | null uses files, shell, secrets {
+  const tier = subscribed() && envToken() == null ? kept(TIER_FIELD) : null
+  return tier != null && tier.kind == "string" && tier.string != "" ? tier.string : null
+}
+
+function keepTier(tier: string) uses files, shell, clock {
+  if (tier != "") {
+    keep(TIER_FIELD, { kind: "string", string: tier })
+  }
 }
 
 function preferKey(on: bool) uses files, shell, clock {
@@ -103,6 +126,7 @@ function noteGrant(tokens: oauthShapesTypes.OAuthTokens) uses files, shell, cloc
   if (tokens.subscriptionType != "") {
     keepPlan(tokens.subscriptionType)
   }
+  keepTier(tokens.rateLimitTier)
 }
 
 door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
@@ -149,10 +173,14 @@ door function forget() uses files, shell, clock, secrets fails secrets.Exposed |
 }
 
 door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+  const stated = envToken()
+  if (stated != null) {
+    return stated
+  }
   try {
     const token = secrets.get(ACCESS)
     if (token == null) {
-      fail modelaccess.Unsigned { why: "Sign in to your Claude subscription with quicksilver login anthropic. Use the same --secrets directory." }
+      fail modelaccess.Unsigned { why: `Sign in to your Claude subscription with ${product.binaryName()} auth login anthropic.` }
     }
     return token
   } catch (e: secrets.Exposed) {
@@ -162,7 +190,10 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   }
 }
 
-function grantedScopes(): string[] uses files, shell {
+function grantedScopes(): string[] uses files, shell, secrets {
+  if (envToken() != null) {
+    return [oauth.INFERENCE_SCOPE]
+  }
   const held = kept(SCOPES_FIELD)
   return held != null && held.kind == "string" && held.string != "" ? held.string.split(" ") : []
 }
@@ -174,7 +205,7 @@ function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
 }
 
 function refusal(message: string, why: string): string {
-  return `${message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: quicksilver login anthropic.`
+  return `${message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: ${product.binaryName()} auth login anthropic.`
 }
 
 door function refresh(now: int): string uses files, shell, clock, network, secrets {
@@ -338,6 +369,7 @@ door function exchanged(token: string, access: string | null, now: int): string 
     if (plan != "") {
       keepPlan(plan)
     }
+    keepTier(refreshed.profile?.rateLimitTier ?? "")
     const granted = data.scope ?? ""
     if (granted != "") {
       keep(SCOPES_FIELD, { kind: "string", string: granted })
@@ -357,11 +389,11 @@ door function exchanged(token: string, access: string | null, now: int): string 
 }
 
 function checkAndRefreshOAuthTokenIfNeeded(now: int): string uses files, shell, clock, network, secrets {
-  return due(now) ? refresh(now) : ""
+  return envToken() == null && due(now) ? refresh(now) : ""
 }
 
 function handleOAuth401Error(now: int): string uses files, shell, clock, network, secrets {
-  return refresh(now)
+  return envToken() == null ? refresh(now) : "No Claude subscription refresh token is saved."
 }
 
 function invalidateOnDiskChange() uses files, shell {

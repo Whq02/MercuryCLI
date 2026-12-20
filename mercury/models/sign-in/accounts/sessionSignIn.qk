@@ -14,10 +14,10 @@ function sessionSignInGate(mainModel: string): wallet.NotLoggedInGate uses files
 
 function signedOutStatusWords(gate: wallet.NotLoggedInGate): string | null {
   if (gate.state == "not-logged-in") {
-    return `${NOT_SIGNED_IN_WORDS} \u{b7} ${SIGN_IN_COMMAND}`
+    return `${NOT_SIGNED_IN_WORDS}${itemGap.GAP}${SIGN_IN_COMMAND}`
   }
   if (gate.state == "provider-missing") {
-    return `no ${gate.missingProvider} account \u{b7} ${SIGN_IN_COMMAND}`
+    return `no ${gate.missingProvider} account${itemGap.GAP}${SIGN_IN_COMMAND}`
   }
   return null
 }

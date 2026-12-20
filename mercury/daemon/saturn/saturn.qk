@@ -25,7 +25,6 @@ type SaturnBirthSpecV1 = {
   modelKey: string,
   modelSignOuts?: int,
   effort?: string,
-  kitPreset?: string,
   opening?: string,
   presence: "headless" | "screen-present",
   title?: string
@@ -232,14 +231,6 @@ function validateBirth(raw: json.Value): BirthCheck {
       return { kind: "no", reason: "birth.effort is malformed" }
     }
     birth.effort = effort
-  }
-  if (present(raw, "kitPreset")) {
-    const name = jsonvalue.textOf(member(raw, "kitPreset")) ?? ""
-    const problem = presetStore.presetNameProblem(name)
-    if (problem != null) {
-      return { kind: "no", reason: `birth.kitPreset ${problem}` }
-    }
-    birth.kitPreset = name
   }
   if (present(raw, "opening")) {
     const opening = cleanOpening(member(raw, "opening"))
@@ -800,10 +791,10 @@ function saturnStandingFireWords(standing: SaturnStandingV1, nowMs: int): string
 function saturnStandingWords(standing: SaturnStandingV1, nowMs: int): string {
   const refused = standing.refused
   if (refused != null) {
-    return standing.held > 1 ? `refused · ${refused} · ${standing.held} held` : `refused · ${refused}`
+    return standing.held > 1 ? `refused${itemGap.GAP}${refused}${itemGap.GAP}${standing.held} held` : `refused${itemGap.GAP}${refused}`
   }
   const fire = saturnStandingFireWords(standing, nowMs)
-  return standing.held > 0 ? `${fire} · ${standing.held} held` : fire
+  return standing.held > 0 ? `${fire}${itemGap.GAP}${standing.held} held` : fire
 }
 
 function saturnWakeGlanceOf(records: concourseRecord.ConcourseWorkerRecordV1[]): SaturnWakeGlanceV1 uses files, shell {
@@ -825,7 +816,7 @@ function saturnWakeGlanceOf(records: concourseRecord.ConcourseWorkerRecordV1[]):
 }
 
 function saturnWakeGlanceWords(glance: SaturnWakeGlanceV1, nowMs: int): GlanceWords {
-  const name = glance.held > 0 ? `${glance.count} scheduled · ${glance.held} held` : `${glance.count} scheduled`
+  const name = glance.held > 0 ? `${glance.count} scheduled${itemGap.GAP}${glance.held} held` : `${glance.count} scheduled`
   const due = glance.nextFireMs
   let verb: string | null = null
   if (due != null) {

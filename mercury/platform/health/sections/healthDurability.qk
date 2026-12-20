@@ -22,7 +22,7 @@ function durableJournals(): healthReport.CheckResult uses files, shell {
       awaitingRecovery += 1
     }
   }
-  const evidence = `${terminal} terminal \u{b7} ${inFlight} in flight (live writers) \u{b7} ${awaitingRecovery} interrupted awaiting recovery (the change-set journal)`
+  const evidence = `${terminal} terminal${itemGap.GAP}${inFlight} in flight (live writers)${itemGap.GAP}${awaitingRecovery} interrupted awaiting recovery (the change-set journal)`
   if (awaitingRecovery > 0) {
     return { status: "warn", evidence, fix: "A process died mid-operation. The next Mercury boot reconciles it; the journal files are the evidence." }
   }

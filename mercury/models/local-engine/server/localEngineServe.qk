@@ -1302,7 +1302,7 @@ function served(args: ServeArgs, point: localEngineModels.EngineCheckpoint, draf
     if (exited >= 0) {
       const signal = shell.signal(child)
       const code = exited == 0 && signal == null ? 0 : exited > 0 ? exited : 1
-      say(`${localEngineIdentity.ENGINE_SPEAKER}: llama.cpp exited${signal != null ? ` on ${signalName(signal ?? "")}` : ` ${exited}`}${lastChildLine != "" ? ` \u{b7} ${lastChildLine}` : ""}`)
+      say(`${localEngineIdentity.ENGINE_SPEAKER}: llama.cpp exited${signal != null ? ` on ${signalName(signal ?? "")}` : ` ${exited}`}${lastChildLine != "" ? `${itemGap.GAP}${lastChildLine}` : ""}`)
       forgetChild(args.port, childPid, null)
       frontClosed()
       return code

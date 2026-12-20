@@ -6,7 +6,6 @@ type BirthDispatchRequest = {
   modelSignOuts?: int,
   effort?: string,
   title?: string,
-  kitPreset?: string,
   by?: string
 }
 
@@ -18,7 +17,6 @@ type BirthAdmitRequest = {
   modelSignOuts?: int,
   effort?: string,
   title?: string,
-  kitPreset?: string,
   bornBlank: bool
 }
 
@@ -37,7 +35,7 @@ function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: 
   let workspaceId = ""
   const opening = spec.opening
   if (opening != null) {
-    const r = doors.dispatch({ clientMessageId: birthKey, prompt: opening, workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, kitPreset: spec.kitPreset, by: opts.by })
+    const r = doors.dispatch({ clientMessageId: birthKey, prompt: opening, workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, by: opts.by })
     if (!r.ok) {
       return { ok: false, detail: r.error ?? "the dispatch door refused" }
     }
@@ -50,7 +48,7 @@ function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: 
     sessionId = born
     workspaceId = r.workspaceId ?? spec.workspaceDir
   } else {
-    const r = doors.admit({ workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, kitPreset: spec.kitPreset, bornBlank: true })
+    const r = doors.admit({ workspaceDir: spec.workspaceDir, modelKey: spec.modelKey, modelSignOuts: signOuts, effort: spec.effort, title: spec.title, bornBlank: true })
     if (!r.ok) {
       return { ok: false, detail: r.error ?? "the admission door refused" }
     }
@@ -62,10 +60,6 @@ function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: 
   details.set("scheduleId", jsonvalue.text(opts.scheduleId))
   details.set("mode", jsonvalue.text(opening != null ? "born-working" : "born-waiting"))
   details.set("presence", jsonvalue.text(spec.presence))
-  const preset = spec.kitPreset
-  if (preset != null) {
-    details.set("kitPreset", jsonvalue.text(preset))
-  }
   saturn.rowSaturnTickReceipt({ workspaceId, sessionId }, opts.by, "schedule-fire", `born by schedule '${opts.scheduleId}'${opening != null ? " — working its opening mission" : " — waiting"}`, details)
   return { ok: true, sessionId }
 }

@@ -16,7 +16,7 @@ function signInLaterRow(local: localCatalogue.DiscoverySummary | null): LoginFam
   if (local == null || !localRoadOpen(local)) {
     return { label: SIGN_IN_LATER_LABEL, value: SIGN_IN_LATER_VALUE, id: "" }
   }
-  return { label: `Sign in later to look around, or run a local model \u{2014} ${local.models} found on ${local.labels.join(" \u{b7} ")}`, value: SIGN_IN_LATER_VALUE, id: "" }
+  return { label: `Sign in later to look around, or run a local model \u{2014} ${local.models} found on ${local.labels.join(itemGap.GAP)}`, value: SIGN_IN_LATER_VALUE, id: "" }
 }
 
 function cardOf(family: string): loginCard.Card | null {
@@ -100,7 +100,7 @@ function refreshEndpoints() uses files, shell, clock, random, screen, secrets {
       continue
     }
     const silent = compatCatalogue.cachedCompatCatalogue(endpoint)?.error != null || compatCatalogue.compatEndpointPodTerminated(endpoint)
-    held.rows.push({ label: `${endpoint.label} (${endpoint.name}) \u{2014} ${silent ? "server is not answering \u{b7} retry or remove in /model" : "endpoint API key"}`, value: `compat/${endpoint.name}`, id: route.login(`compat/${endpoint.name}`) ?? "" })
+    held.rows.push({ label: `${endpoint.label} (${endpoint.name}) \u{2014} ${silent ? `server is not answering${itemGap.GAP}retry or remove in /model` : "endpoint API key"}`, value: `compat/${endpoint.name}`, id: route.login(`compat/${endpoint.name}`) ?? "" })
   }
   holdEndpoints(held)
 }

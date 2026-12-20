@@ -70,12 +70,12 @@ function advisorChipWords(facts: AdvisorFacts | null): string | null {
     return null
   }
   if (!facts.settings) {
-    return "advisor \u{b7} off in settings"
+    return `advisor${itemGap.GAP}off in settings`
   }
   if (!facts.on) {
     return null
   }
-  return `advisor \u{b7} ${advisorIntervalWords(facts.minutes)}`
+  return `advisor${itemGap.GAP}${advisorIntervalWords(facts.minutes)}`
 }
 
 function advisorChatLine(): string uses files, shell {
@@ -85,7 +85,7 @@ function advisorChatLine(): string uses files, shell {
   if (!settings.enabled) {
     parts.push(prompts.ADVISOR_OFF_IN_SETTINGS)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function advisorStored(next: AdvisorSettings): json.Value {
@@ -140,7 +140,7 @@ function advisorIntervalWords(minutes: int): string {
 }
 
 function advisorValueWords(settings: AdvisorSettings): string {
-  return settings.enabled ? `on \u{b7} ${advisorIntervalWords(settings.minutes)} \u{b7} ${ADVISOR_COMMAND} turns it on per chat` : "off"
+  return settings.enabled ? `on${itemGap.GAP}${advisorIntervalWords(settings.minutes)}${itemGap.GAP}${ADVISOR_COMMAND} turns it on per chat` : "off"
 }
 
 function advisorReceiptWords(settings: AdvisorSettings, model: subModelSlots.SubModelResolution): string {

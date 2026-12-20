@@ -47,7 +47,7 @@ function kimiHostWords(region: string): string {
 function identityWords(provider: string, kind: string, account: string, host: string): string {
   const how = host != "" ? `${kind}, ${host}` : kind
   const word = ACCOUNT_WORDS.get(provider) ?? provider
-  return account != "" ? `${word} \u{b7} ${account} (${how})` : `${word} \u{b7} ${how}`
+  return account != "" ? `${word}${itemGap.GAP}${account} (${how})` : `${word}${itemGap.GAP}${how}`
 }
 
 function signInWords(provider: string, kind: string, account: string, host: string): string {

@@ -21,7 +21,7 @@ function workingTree(): healthReport.CheckResult uses files, shell, clock, rando
   }
   const note = git.gitProbeNote()
   if (note != null) {
-    return { status: "warn", evidence: `${parts.join(" \u{b7} ")} \u{b7} ${note}` }
+    return { status: "warn", evidence: `${parts.join(itemGap.GAP)}${itemGap.GAP}${note}` }
   }
-  return { status: "ok", evidence: `${parts.join(" \u{b7} ")} (getGitState)` }
+  return { status: "ok", evidence: `${parts.join(itemGap.GAP)} (getGitState)` }
 }

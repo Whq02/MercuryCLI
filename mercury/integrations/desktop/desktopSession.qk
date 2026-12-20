@@ -327,7 +327,7 @@ function desktopSnapshot(): DesktopSnapshot {
 }
 
 function drivingFooter(app: string | null): string {
-  return `${DRIVING_FOOTER_PREFIX} ${app ?? "the desktop"} \u{b7} esc stops it`
+  return `${DRIVING_FOOTER_PREFIX} ${app ?? "the desktop"}${itemGap.GAP}esc stops it`
 }
 
 function publishDesktopDriving(app: DesktopDrivingApp | null = null) uses files, shell, clock, random, screen {

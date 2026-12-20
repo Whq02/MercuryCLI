@@ -1,17 +1,14 @@
 function wrapPlain(text: string, width: int): string[] {
   let out: string[] = []
   let line = ""
-  for (const word of helmLanesModel.words(text)) {
-    if (word == "") {
-      continue
-    }
+  for (const spaced of helmLanesModel.spacedWords(text)) {
     if (line == "") {
-      line = word
-    } else if (modelPickerFooter.units(line) + 1 + modelPickerFooter.units(word) <= width) {
-      line += ` ${word}`
+      line = spaced.word
+    } else if (modelPickerFooter.units(line) + spaced.gap.length + modelPickerFooter.units(spaced.word) <= width) {
+      line += spaced.gap + spaced.word
     } else {
       out.push(line)
-      line = word
+      line = spaced.word
     }
   }
   if (line != "") {

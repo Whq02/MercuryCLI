@@ -131,10 +131,7 @@ function readScript(path: string): string uses files {
   return hostSpawn.decodeShellScriptBytes(files.read(path), files.system())
 }
 
-function getSessionEnvironmentScript(windowsBash: bool): string | null uses files, shell, random {
-  if (files.system() == "windows" && !windowsBash) {
-    return null
-  }
+function getSessionEnvironmentScript(): string | null uses files, shell, random {
   const dir = sessionEnvDirPath(processState.getSessionId())
   const envFile = resolveSessionEnvFile()
   const key = `${dir}\x00${envFile ?? ""}`

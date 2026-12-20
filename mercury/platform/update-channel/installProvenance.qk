@@ -159,7 +159,7 @@ function provenanceGuidance(p: InstallProvenanceV1): string {
 
 function provenanceLine(p: InstallProvenanceV1): string {
   const co = p.managedCoResident
-  const coWords = co != null ? ` \u{b7} co-resident managed install: ${co.current ?? "null"} at ${paths.basename(co.root.includes("\\") ? "windows" : "posix", co.root)}` : ""
-  const dis = p.disagreements.length > 0 ? ` \u{b7} ${p.disagreements.join(" \u{b7} ")}` : ""
+  const coWords = co != null ? `${itemGap.GAP}co-resident managed install: ${co.current ?? "null"} at ${paths.basename(co.root.includes("\\") ? "windows" : "posix", co.root)}` : ""
+  const dis = p.disagreements.length > 0 ? `${itemGap.GAP}${p.disagreements.join(itemGap.GAP)}` : ""
   return `${p.kind} ${p.version} at ${p.activeRoot}${coWords}${dis}`
 }

@@ -1,7 +1,6 @@
 const PROBE_ID = "server-discover-probe-1"
 const LAUNCH_POLL_MS = 20
 const LIST_READ_FLOOR_MS = 1000
-const LIST_WATCH_STEP_MS = 100
 
 type Conn = {
   name: string,
@@ -80,6 +79,7 @@ door function connection(name: string): Conn | null {
 door function keep(conn: Conn) {
   conns.set(conn.name, conn)
   clientsChanged += 1
+  runnerRows.factsMoved()
 }
 
 door function catalogueGeneration(): int {
@@ -92,6 +92,7 @@ door function clientsGeneration(): int {
 
 door function forget(name: string) {
   clientsChanged += 1
+  runnerRows.factsMoved()
   conns.delete(name)
   toolDefs.delete(name)
   resourceLists.delete(name)
@@ -110,10 +111,10 @@ door function nextId(name: string): int {
   return id
 }
 
-door function connections(seat?: string): Conn[] {
+door function connections(): Conn[] {
   let out: Conn[] = []
   for (const [_, conn] of conns) {
-    if (crewmateMcp.visible(conn.name, seat ?? "")) out.push(conn)
+    out.push(conn)
   }
   return out
 }
@@ -121,16 +122,16 @@ door function connections(seat?: string): Conn[] {
 door function keepTools(name: string, defs: ToolDef[]) {
   toolDefs.set(name, defs)
   toolRevision += 1
+  runnerRows.factsMoved()
 }
 
 door function toolsOf(name: string): ToolDef[] {
   return toolDefs.get(name) ?? []
 }
 
-door function allTools(seat?: string): ToolDef[] {
+door function allTools(): ToolDef[] {
   let out: ToolDef[] = []
-  for (const [transport, defs] of toolDefs) {
-    if (!crewmateMcp.visible(transport, seat ?? "")) continue
+  for (const [_, defs] of toolDefs) {
     for (const def of defs) {
       out.push(def)
     }
@@ -470,7 +471,7 @@ function redactedTail(config: mcpServerRecords.ServerConfig, stderr: json.Value)
     return ""
   }
   picked.reverse()
-  return redacted(config, picked.join(" · ")).slice(0, 300)
+  return redacted(config, picked.join(itemGap.GAP)).slice(0, 300)
 }
 
 function redacted(config: mcpServerRecords.ServerConfig, value: string): string {
@@ -511,32 +512,36 @@ function connectTimeoutMessage(name: string, config: mcpServerRecords.ServerConf
   }
   const first = wirecore.text(stderr, "first")
   const detail = first != "" ? `stderr began: ${redacted(config, first).slice(0, 200)}` : "nothing on stderr"
-  return `${base} · spawned ${spawned.join(" ")} · ${detail}`
+  return `${base}${itemGap.GAP}spawned ${spawned.join(" ")}${itemGap.GAP}${detail}`
 }
 
 function deadlineLabel(ms: int): string {
   return textFormat.formatTimeLimit(ms)
 }
 
+function connectOnCarriedNode(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
+  const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
+    keep(failedConn(name, config, e.message))
+    return
+  }
+  let ready = config
+  ready.command = node
+  let env = config.env ?? new Map<string, string>()
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    env.set("LD_LIBRARY_PATH", libraries)
+  }
+  ready.env = env
+  connectStdio(name, ready)
+}
+
 function connectTransport(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
-  if (mercuryServerConfig.isMercuryServer(name) && mercuryServerConfig.isMercuryServerEnabled()) {
+  if (mercuryServerConfig.isMercuryServer(name)) {
     keep(mercuryServer.served(name, config))
     return
   }
   if (name == mediaSettings.MEDIA_SERVER_NAME && config.extensionSource == mediaSettings.MEDIA_EXTENSION_ID) {
-    const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
-      keep(failedConn(name, config, e.message))
-      return
-    }
-    let ready = config
-    ready.command = node
-    let env = config.env ?? new Map<string, string>()
-    const libraries = optionalAdapters.nodeLibraryPath()
-    if (libraries != null) {
-      env.set("LD_LIBRARY_PATH", libraries)
-    }
-    ready.env = env
-    connectStdio(name, ready)
+    connectOnCarriedNode(name, config)
     return
   }
   const transport = mcpServerRecords.transportOf(config)
@@ -544,6 +549,11 @@ function connectTransport(name: string, config: mcpServerRecords.ServerConfig) u
     const refusal = stdioCommandSafety.mcpStdioCommandRefusal(name, config)
     if (refusal != null) {
       keep(failedConn(name, config, refusal))
+      return
+    }
+    const carried = optionalAdapters.carriedPack("node")?.entry ?? ""
+    if (carried != "" && config.command == carried) {
+      connectOnCarriedNode(name, config)
       return
     }
     connectStdio(name, config)
@@ -771,7 +781,7 @@ function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, 
   }
   let defs: ToolDef[] = []
   for (const tool of raw) {
-    const def = buildMcpTool({ ...conn, name: crewmateMcp.label(conn.name) }, tool)
+    const def = buildMcpTool(conn, tool)
     if (def != null && toolPolicy.mcpToolAllowed(def.server, def.annotations)) {
       defs.push(def)
     }
@@ -871,24 +881,16 @@ function connectRoster() uses files, network, shell, clock, random, secrets, scr
   for (const [name, config] of fenced.survivors) {
     keep(fresh(name, config, membership.isMcpCatalogueMember(name) ? "pending" : "disabled"))
   }
-  const internal = mercuryServerConfig.isMercuryServerEnabled()
-  if (internal) keep(fresh(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig(), "pending"))
+  keep(fresh(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig(), "pending"))
   listedRoster()
-  const size = mcpLimits.getMcpServerConnectionBatchSize()
-  let batch: Job<int>[] = []
+  let work: Job<int>[] = []
   for (const [name, config] of fenced.survivors) {
     if (connection(name)?.type != "pending") continue
-    batch.push(spawn connectAndDiscover(name, config))
-    if (batch.length >= size) {
-      joinConnections(batch)
-      batch = []
-    }
+    work.push(spawn connectAndDiscover(name, config))
   }
-  joinConnections(batch)
-  if (internal) {
-    connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
-    discover(mercuryServerConfig.MERCURY_SERVER_NAME)
-  }
+  joinConnections(work)
+  connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
+  discover(mercuryServerConfig.MERCURY_SERVER_NAME)
   watchLists()
   let initial: Map<string, mcpServerRecords.ServerConfig> = new Map()
   for (const row of connections()) {
@@ -900,7 +902,7 @@ function connectRoster() uses files, network, shell, clock, random, secrets, scr
 }
 
 function served(name: string): bool uses shell {
-  return mercuryServerConfig.isMercuryServer(name) && mercuryServerConfig.isMercuryServerEnabled()
+  return mercuryServerConfig.isMercuryServer(name)
 }
 
 function callServed(tool: string, args: json.Value, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
@@ -953,6 +955,7 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
 
 function readChangedTools(names: string[]): int uses files, network, shell, clock, random, secrets, screen {
   for (const name of names) refreshList(name, "tools")
+  mcpActor.rouse()
   return names.length
 }
 
@@ -961,6 +964,10 @@ door function scheduleToolRead() uses files, network, shell, clock, random, secr
     const names = mcpActor.changedToolServers()
     if (names.length > 0) toolRead = jobs.kept(spawn readChangedTools(names))
   }
+}
+
+door function readingTools(): bool {
+  return toolRead >= 0
 }
 
 door function toolReadForJoin(beforeRequest: bool): int {
@@ -1012,7 +1019,8 @@ function listWatch(): int uses files, network, shell, clock, random, secrets, sc
       const parts = each.split("\t")
       refreshList(parts[0], parts[1])
     }
-    clock.sleep(LIST_WATCH_STEP_MS)
+    const ticket = mcpActor.listen()
+    if (ticket != 0) clock.wait(ticket, readingTools() ? LIST_READ_FLOOR_MS : clock.NO_DEADLINE)
   }
   return 0
 }

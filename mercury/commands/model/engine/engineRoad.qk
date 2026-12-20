@@ -110,14 +110,13 @@ function saveDefault(model: string): setupTypes.SessionSwitch uses files, shell,
   return { settled: "unavailable", settledBy: "none", settledDetail: "the in-process engine has no state setter here", saved }
 }
 
-function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
-  const applied = pickerApply.applyLocally(chatting, model, model, { flip: false }, transcriptReader.history(chatting.kept.record), clock.now())
+function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
+  const applied = pickerApply.applyWhereItRuns(chatting, model, clock.now())
   if (applied.refused) {
-    switchedTo({ settled: "refused", settledBy: "in-process", settledDetail: applied.words, saved: "" })
+    switchedTo({ settled: "refused", settledBy: applied.by, settledDetail: applied.words, saved: "" })
     return "done"
   }
-  mercuryModel.switched(chatting)
-  switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: "in-process", saved: persistModelChoice.persistModelChoice(model).sentence })
+  switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: applied.by, saved: persistModelChoice.persistModelChoice(model).sentence })
   return "done"
 }
 
@@ -126,7 +125,7 @@ function switchToEngine(served: localEngineContracts.EngineServed): SwitchOutcom
   const noSession = !focusedConnector.hasFocusedSession()
   const result = setupChoose.pickLocalModel(served.name, root, "mercury", noSession ? saveDefault : switchSession, clock.now(), alsoFor(root))
   if (noSession && result.ok) {
-    return { ok: true, switched: false, words: `${result.model} is your default model${result.saved} \u{b7} New Session starts on it` }
+    return { ok: true, switched: false, words: `${result.model} is your default model${result.saved}${itemGap.GAP}New Session starts on it` }
   }
   return { ok: result.ok, switched: result.settled == "applied" || result.settled == "queued" || result.settled == "no-op", words: result.words }
 }
@@ -146,7 +145,7 @@ function pulled(row: localEngineContracts.EngineModelRow): bool uses files, shel
   } catch (e: enginePull.EnginePullError) {
     setAct(key, null)
     if (e.stopped) {
-      setNotice("the download stopped \u{b7} it resumes next time")
+      setNotice(`the download stopped${itemGap.GAP}it resumes next time`)
       return false
     }
     warn(engineFacts.feedPullFailed(row.label, e.message))
@@ -209,7 +208,7 @@ function started(row: localEngineContracts.EngineModelRow, window: int) uses fil
   seatReceipts.mintImmediateReceipt(busy != null ? engineFacts.feedServesElsewhere(s.name, s.port, busy.port, s.window, switched.switched) : engineFacts.feedServes(s.name, s.window, s.port, switched.switched), "info", null)
   const said: string[] = switched.ok && switched.switched ? [] : [switched.words]
   const parts = [...said, ...started.warnings]
-  setNotice(parts.length > 0 ? parts.join(" \u{b7} ") : null)
+  setNotice(parts.length > 0 ? parts.join(itemGap.GAP) : null)
 }
 
 function serveEngineRow(row: localEngineContracts.EngineModelRow, window: int) uses files, shell, network, clock, random, screen {
@@ -230,7 +229,7 @@ function stopEngineRow(repo: string, served: localEngineContracts.EngineServed[]
   if (act != null && act.kind == "pulling") {
     stopAsked(repo)
     enginePull.stopEnginePull(repo)
-    return "stopping the download \u{b7} it resumes next time"
+    return `stopping the download${itemGap.GAP}it resumes next time`
   }
   if (act != null && act.kind == "starting") {
     stopAsked(repo)
@@ -238,17 +237,17 @@ function stopEngineRow(repo: string, served: localEngineContracts.EngineServed[]
   }
   const mine = served.find(candidate => candidate.repo == repo)
   if (mine == null) {
-    return "nothing to stop \u{b7} Mercury did not start it"
+    return `nothing to stop${itemGap.GAP}Mercury did not start it`
   }
   setAct(repo, null)
   const stopped = engineServe.stopEngine(mine.name, "session", true)
   const unread = stopped.readError
   if (unread != null) {
-    return `the record of what is already serving could not be read (${unread}) \u{b7} nothing was stopped`
+    return `the record of what is already serving could not be read (${unread})${itemGap.GAP}nothing was stopped`
   }
   localDiscovery.refreshLocalDiscovery(true, clock.now())
   seatReceipts.mintImmediateReceipt(engineFacts.feedStopped(mine.name), "info", null)
-  return stopped.warnings.length > 0 ? `stopped ${mine.name} \u{b7} ${stopped.warnings.join(" \u{b7} ")}` : `stopped ${mine.name}`
+  return stopped.warnings.length > 0 ? `stopped ${mine.name}${itemGap.GAP}${stopped.warnings.join(itemGap.GAP)}` : `stopped ${mine.name}`
 }
 
 function installLlamaCppThen(plan: engineInstall.LlamaCppInstallPlan): bool uses files, shell, clock, screen {
@@ -256,15 +255,15 @@ function installLlamaCppThen(plan: engineInstall.LlamaCppInstallPlan): bool uses
   const outcome = engineInstall.installLlamaCpp(plan, line => setAct("install", { kind: "installing", line }), null)
   setAct("install", null)
   if (!outcome.ok) {
-    warn(`\u{25b2} llama.cpp did not install \u{b7} ${outcome.line} \u{b7} /model tries again`)
+    warn(`\u{25b2} llama.cpp did not install${itemGap.GAP}${outcome.line}${itemGap.GAP}/model tries again`)
     return false
   }
   const engine = localEngine.findLocalEngine(null)
   if (!engine.llamacpp.found) {
-    warn("\u{25b2} llama.cpp is not installed \u{b7} /model installs it")
+    warn(`\u{25b2} llama.cpp is not installed${itemGap.GAP}/model installs it`)
     return false
   }
-  seatReceipts.mintImmediateReceipt(`${engine.words} installed \u{b7} ${localEngineIdentity.ENGINE_WORDS}`, "info", null)
+  seatReceipts.mintImmediateReceipt(`${engine.words} installed${itemGap.GAP}${localEngineIdentity.ENGINE_WORDS}`, "info", null)
   return true
 }
 
@@ -292,7 +291,7 @@ function onEngineAct(act: engineRows.EngineAct, read: Reader) uses files, shell,
       let stopTail: string | null = null
       const served = facts.served.find(candidate => candidate.repo == row.repo)
       if (row.state == "serving" && served != null) {
-        const lead = `stopped ${served.name} \u{b7} `
+        const lead = `stopped ${served.name}${itemGap.GAP}`
         const stopResult = stopEngineRow(row.repo, facts.served)
         if (stopResult.startsWith(lead)) {
           stopTail = stopResult.slice(lead.length)
@@ -301,7 +300,7 @@ function onEngineAct(act: engineRows.EngineAct, read: Reader) uses files, shell,
       serveEngineRow({ ...row, state: row.state == "serving" ? "on-disk" : row.state }, act.window)
       if (stopTail != null) {
         const standing = engineRoadNotice()
-        setNotice(standing != null ? `${standing} \u{b7} ${stopTail}` : stopTail)
+        setNotice(standing != null ? `${standing}${itemGap.GAP}${stopTail}` : stopTail)
       }
     }
     case "stop":

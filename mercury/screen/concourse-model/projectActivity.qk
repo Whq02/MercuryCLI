@@ -58,5 +58,5 @@ function elsewhereLine(p: contracts.ConcourseElsewhereV1): string {
   if (p.running == 0 && p.finished > 0 && p.needsYou > 0) {
     rest.push(wanted)
   }
-  return `${lead} in ${p.name}${rest.length > 0 ? ` \u{b7} ${rest.join(" \u{b7} ")}` : ""}`
+  return `${lead} in ${p.name}${rest.length > 0 ? `${itemGap.GAP}${rest.join(itemGap.GAP)}` : ""}`
 }

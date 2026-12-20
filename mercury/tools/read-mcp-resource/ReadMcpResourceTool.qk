@@ -45,12 +45,12 @@ function projectEntry(entry: json.Value, index: int, server: string, requestedUr
 function readMcpResourceCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const server = wirecore.text(given, "server")
   const uri = wirecore.text(given, "uri")
-  const transport = crewmateMcp.named(use.seat, server)
-  const found = mcpClient.connections(use.seat).find(conn => conn.name == transport)
+  const transport = server
+  const found = mcpClient.connections().find(conn => conn.name == transport)
   if (found == null) {
     let names: string[] = []
-    for (const conn of mcpClient.connections(use.seat)) {
-      names.push(crewmateMcp.label(conn.name))
+    for (const conn of mcpClient.connections()) {
+      names.push(conn.name)
     }
     fail tools.Refused { why: prompts.mcpServerNotFound(server, names.join(", ")) }
   }

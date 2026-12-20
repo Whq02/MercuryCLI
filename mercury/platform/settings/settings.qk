@@ -16,6 +16,7 @@ let held = false
 cache(32) let heldFiles: Map<string, Parsed> = new Map()
 cache(16) let heldSources: Map<string, json.Value> = new Map()
 let heldMerged: Parsed | null = null
+cache(32) let lastGoodFiles: Map<string, json.Value> = new Map()
 
 function homePin(): string | null uses shell {
   const pin = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
@@ -23,8 +24,10 @@ function homePin(): string | null uses shell {
 }
 
 function home(): string | null uses files, shell {
-  const first = primaryHome()
-  const pin = homePin()
+  return homeOf(primaryHome(), homePin())
+}
+
+function homeOf(first: string | null, pin: string | null): string | null {
   if (first == null || pin == null || pin == first) return first
   if (!pin.startsWith(first)) return first
   const suffix = pin.slice(first.length)
@@ -108,6 +111,7 @@ function readSettingsFileUncached(filePath: string): Parsed uses files, shell {
     if (kept != null) {
       return settingsFromText(filePath, kept)
     }
+    forgetLastGood(filePath)
     return { settings: null, errors: [] }
   } catch (e: Denied) {
     return { settings: null, errors: [validation.fault(filePath, "", `settings file unreadable: EACCES: permission denied, open '${filePath}'`)] }
@@ -155,12 +159,35 @@ function readSettingsFile(filePath: string): Parsed uses files, shell {
   }
   const key = `${filePath}\u{0}${hash.sha256Hex(raw)}`
   const kept = parsedFile(key)
-  if (kept != null) {
-    return kept
+  const parsed = kept ?? settingsFromRead(filePath, raw)
+  if (kept == null) {
+    keepParsedFile(key, parsed)
   }
-  const parsed = settingsFromRead(filePath, raw)
-  keepParsedFile(key, parsed)
-  return parsed
+  return withLastGood(filePath, parsed)
+}
+
+function withLastGood(filePath: string, parsed: Parsed): Parsed {
+  if (parsed.settings != null) {
+    keepLastGood(filePath, parsed.settings)
+    return parsed
+  }
+  const good = lastGoodOf(filePath)
+  if (good == null || !parsed.errors.some(error => error.path == "" && error.severity == null)) {
+    return parsed
+  }
+  return { settings: good, errors: parsed.errors.map(error => error.path == "" && error.severity == null ? { ...error, severity: "held" } : error) }
+}
+
+door function lastGoodOf(filePath: string): json.Value {
+  return lastGoodFiles.get(filePath) ?? null
+}
+
+door function keepLastGood(filePath: string, settings: json.Value) {
+  lastGoodFiles.set(filePath, settings)
+}
+
+door function forgetLastGood(filePath: string) {
+  lastGoodFiles.delete(filePath)
 }
 
 door function heldFile(filePath: string): Parsed | null {

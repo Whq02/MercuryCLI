@@ -80,7 +80,7 @@ function lostLine(words: string): string {
 }
 
 function lostWithRunnerLine(lines: string[]): string {
-  const named = lines.map(quoteWords).join(" \u{b7} ")
+  const named = lines.map(quoteWords).join(itemGap.GAP)
   return lines.length == 1 ? `the runner restarted (${named} not taken); type it again` : `the runner restarted (${named} not taken); type them again`
 }
 
@@ -288,7 +288,7 @@ function seatVerb(action: "focus" | "blur", sessionId: string) uses files, shell
   frame.set("action", action)
   frame.set("sessionId", sessionId)
   frame.set("by", `operator:${shell.self()}`)
-  if (action == "focus" && nativeDriver.computerUseSwitchOn()) {
+  if (action == "focus" && computerAccess.computerUseOn()) {
     frame.set("terminalApplication", focusTerminal())
   }
   const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
@@ -1104,10 +1104,6 @@ function mcpRoster(id: string): connectorTypes.McpRosterV1 {
   return seat == null ? { clients: [] } : daemonFacts.mcpRoster(seat.facts)
 }
 
-function spawnSwitches(id: string): seatProjections.SpawnSwitchFactsV1 {
-  const seat = seatOf(id)
-  return seat == null ? noSessionConnector.NO_SPAWN_SWITCHES : daemonFacts.spawnSwitches(seat.facts)
-}
 
 function advisorFacts(id: string): connectorTypes.AdvisorFactsV1 | null {
   const seat = seatOf(id)
@@ -1152,6 +1148,22 @@ function checkpointFacts(id: string): connectorTypes.CheckpointFactsV1 uses file
 
 function permissionMode(id: string): permissionMode.PermissionMode | null {
   return seatOf(id)?.facts?.facts?.permissionMode
+}
+
+function stampedKit(id: string): sessionKit.SessionKitV1 | null uses files, shell {
+  const seat = seatOf(id)
+  if (seat == null) {
+    return null
+  }
+  const workers = concourseStore.readSessionWorkers() catch {
+    return null
+  }
+  const stamp = workers.get(seat.record.runnerId)?.kit
+  if (stamp == null) {
+    return null
+  }
+  const read = sessionKit.validateSessionKit(stamp)
+  return read.ok ? read.kit : null
 }
 
 function workspace(id: string): connectorTypes.WorkspaceFactsV1 uses files, shell {
@@ -1247,6 +1259,9 @@ door function sendBegun(id: string, draftKey: string, named: string | null, prep
   sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, prepared, sentAtMs, meta), seat.facts.busy)
   seat.sends = sendsPart842
   let send: daemonShared.SeatSend = { clientMessageId: provisionalId, draftKey, text: prepared.text, sentAtMs, state: "pending", mode }
+  if (!meta && !commands.lineSendsModelRequest(operatorInput.line(prepared))) {
+    send.command = true
+  }
   if (!meta) {
     send.source = { text: input.text, mode, pastedContents: pastes }
   }

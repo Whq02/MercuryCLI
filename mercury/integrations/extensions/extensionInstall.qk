@@ -63,7 +63,7 @@ function setSwitch(id: string, on: bool, scope: "everywhere" | "project", surfac
         return `${id} is not installed`
       }
       if (!approvedHash(record)) {
-        return "not approved \u{b7} i approves"
+        return `not approved${itemGap.GAP}i approves`
       }
     }
     if (parsed.label != "project" && parsed.label != "session" && parsed.label != "mercury") {

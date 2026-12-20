@@ -109,7 +109,7 @@ function answer(obligationId: string, sessionId: string, firstId: string, words:
   const res = obligations.resolveObligation(obligationId, { kind: "answered", by, resumptionRef: firstId, scope: "switchboard" }, null) catch (e: storeLock.LockBusy) {
     return { verb: "obligation.answer", objectRef: obligationId, outcome: "failed", detail: "the delivery failed" }
   }
-  return { verb: "obligation.answer", objectRef: obligationId, outcome: res.settled ? "applied" : "noop", detail: res.settled ? `${detail} \u{b7} obligation settled` : `${detail} \u{b7} already ${res.status}` }
+  return { verb: "obligation.answer", objectRef: obligationId, outcome: res.settled ? "applied" : "noop", detail: res.settled ? `${detail}${itemGap.GAP}obligation settled` : `${detail}${itemGap.GAP}already ${res.status}` }
 }
 
 function executeBoardControl(decision: BoardControlV1): BoardControlOutcomeV1 uses files, shell, network, clock, random {

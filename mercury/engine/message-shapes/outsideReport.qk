@@ -50,5 +50,5 @@ function plain(words: string): string {
 
 function outsideReportHeading(origin: OutsideReportOrigin): string {
   const sentBy = origin.sentBy
-  return `Outside report from ${plain(origin.sender)}${sentBy == null ? "" : ` \u{b7} sent by ${plain(sentBy)}`}`
+  return `Outside report from ${plain(origin.sender)}${sentBy == null ? "" : `${itemGap.GAP}sent by ${plain(sentBy)}`}`
 }

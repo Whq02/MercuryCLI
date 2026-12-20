@@ -179,13 +179,33 @@ function rosterSignatureOf(boundKey: string, rosterEnabled: bool, rosterModel: s
   return `{"boundKey":${json.stringify(boundKey)},"rosterEnabled":${rosterEnabled},"rosterModel":${json.stringify(rosterModel)},"roster":[${marks.join(",")}],"toolSteps":${json.stringify(toolSteps)}}`
 }
 
+cache(2) let signatureDigests: Map<string, string> = new Map()
+
+door function signatureDigestKnown(signature: string): string | null {
+  return signatureDigests.get(signature)
+}
+
+door function keepSignatureDigest(signature: string, digest: string) {
+  signatureDigests.set(signature, digest)
+}
+
+function signatureDigest(signature: string): string {
+  const known = signatureDigestKnown(signature)
+  if (known != null) {
+    return known
+  }
+  const digest = hash.sha1Hex(signature)
+  keepSignatureDigest(signature, digest)
+  return digest
+}
+
 function boundPrefixRecordToEmit(rosterOwnerKey: string, messages: dialog.Turn[], model: string, opts: RecordOptions): contextCapsule.Raw | null uses files, shell {
   const data = buildBoundPrefixRecordData(rosterOwnerKey, messages, model, opts)
   if (data == null) {
     return null
   }
   const signature = rosterSignatureOf(data.boundKey, data.rosterEnabled, data.rosterModel, data.roster, data.toolSteps)
-  const kept = hash.sha1Hex(signature)
+  const kept = signatureDigest(signature)
   if (emittedAt(data.boundKey) == kept) {
     return null
   }

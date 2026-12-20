@@ -18,10 +18,6 @@ type FileCheckpointFactsV1 = {
 
 type OpenaiCatalogueFactV1 = { sourceKind: string, models: json.Value[], fetchedAtMs: int }
 
-type SpawnSwitchStateV1 = { on: bool, source: string }
-
-type SpawnSwitchFactsV1 = { subagents: SpawnSwitchStateV1, workflows: SpawnSwitchStateV1 }
-
 type RunnerStateFactV1 =
   | { state: "starting", sinceMs: int, respawns: int, maxRespawns: int }
   | { state: "crashed", sinceMs: int, respawns: int, maxRespawns: int, reason?: string }
@@ -53,7 +49,6 @@ type SessionFactsV1 = {
   pendingScheduleEdits?: json.Value[],
   fileCheckpoints?: FileCheckpointFactsV1,
   streamIdleTimeoutMs?: int,
-  spawnSwitches?: SpawnSwitchFactsV1,
   box?: json.Value,
   openaiCatalogue?: OpenaiCatalogueFactV1,
   pauseGate?: connectorTypes.PauseGateFactsV1,
@@ -65,7 +60,6 @@ type SessionFactsV1 = {
   transcriptStoreFailing?: string,
   pendingModel: string | null,
   effort?: string,
-  pendingSpawnSwitches?: { kind: string, on: bool }[],
   modelSettled?: { from: string, to: string, atMs: int },
   effortSettled?: { value: string, atMs: int },
   busy: bool,

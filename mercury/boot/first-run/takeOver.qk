@@ -18,6 +18,7 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   const claude = claudeSubscription(theirs)
   chatgptSubscription(paths.join(style, theirs, ".openai-auth.json"))
   googleSignIn(paths.join(style, theirs, ".gemini-auth.json"))
+  openrouterSignIn(paths.join(style, theirs, ".openrouter-auth.json"))
   ledger(paths.join(style, theirs, LEDGER), paths.join(style, ours, LEDGER))
   refusals(paths.join(style, theirs, REFUSALS), paths.join(style, ours, REFUSALS))
   for (const name of CARRIED) {
@@ -40,7 +41,37 @@ function takeOver() uses files, shell, clock, random, screen, secrets {
   if (claude != null) {
     oauthLifecycle.noteGrant(claude)
   }
+  bootRows(paths.join(style, theirs, "boot-env.json"))
   unknownKeyRemoval.removeUnknownKeys(unknownKeyRemoval.removableUnknownKeys(settings.getSettingsWithErrors().errors).filter(each => each.source == "userSettings"))
+}
+
+function bootRows(path: string) uses files, shell, clock {
+  const text = files.read(path) catch {
+    return
+  }
+  const parsed = json.parse(text) catch {
+    return
+  }
+  const env = wirecore.at(parsed, "env")
+  const row = (name: string): string => wirecore.text(env, name)
+  if (row("MERCURY_SKIP_PERMISSIONS") == "1") {
+    settings.updateSettingsForSource("userSettings", { guardrails: { mode: "sovereign" } })
+  }
+  const wards = row("MERCURY_WARDS")
+  if (wards == "0" || wards == "warn") {
+    globalConfig.saveGlobalConfig("wards", jsonvalue.text(wards == "0" ? "off" : "warn"))
+  }
+  if (row("MERCURY_COMPUTER_USE") == "0") {
+    globalConfig.saveGlobalConfig("computerUse", { kind: "bool", bool: false })
+  }
+  const access = row("MERCURY_COMPUTER_ACCESS")
+  if (computerAccess.COMPUTER_ACCESS_VALUES.includes(access)) {
+    globalConfig.saveGlobalConfig("computerAccess", jsonvalue.text(access))
+  }
+  const landing = row("MERCURY_CONCOURSE")
+  if (landing == "auto" || landing == "always") {
+    globalConfig.saveGlobalConfig("sessionManagerAtStart", jsonvalue.text(landing))
+  }
 }
 
 function ledger(from: string, to: string) uses files, shell, clock, random, screen {
@@ -141,6 +172,13 @@ function chatgptSubscription(path: string) uses files, shell, clock, secrets {
   if (wirecore.text({ kind: "map", map: record }, "preferredSource") == "api-key") {
     openaiAccounts.preferKey(true) catch { }
   }
+}
+
+function openrouterSignIn(path: string) uses files, shell, secrets {
+  const text = files.read(path) catch {
+    return
+  }
+  openrouterAccounts.takenOver(text)
 }
 
 function googleSignIn(path: string) uses files, shell, secrets {

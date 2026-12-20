@@ -17,15 +17,14 @@ const SEARCH_CACHE_TTL_MS = 600000
 
 type CoolDown = { until: int, refusals: int, lastRefusalAt: int }
 
-type CachedSearch = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], landedAt: int, notes: resultText.Pair[] | null, commentary: string[] | null }
+type CachedSearch = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], landedAt: int, notes: resultText.Pair[] | null }
 
-type SearchAnswer = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], notes: resultText.Pair[] | null, commentary: string[] | null }
+type SearchAnswer = { via: metaWebSearch.SearchBackendId, tier: metaWebSearch.SearchTier, hits: searchContract.SearchHit[], queries: string[], notes: resultText.Pair[] | null }
 
 type SearchRatePolicy = { intervalMs: int, coolDownWaitMs?: int, windowMs?: int, maxRequests?: int, why: string }
 
 let coolDowns: Map<string, CoolDown> = new Map()
 cache(64) let cache: Map<string, CachedSearch> = new Map()
-let keyedDoorHintSpent = false
 let groupSeq = 0
 growing with searchServices let requestTimes: Map<string, int[]> = new Map()
 growing with searchServices let nextRequestAt: Map<string, int> = new Map()
@@ -60,12 +59,6 @@ door function cachedEntry(key: string, now: int): CachedSearch | null {
 door function putCachedEntry(key: string, entry: CachedSearch) {
   cache.delete(key)
   cache.set(key, entry)
-}
-
-door function spendKeyedDoorHint(): bool {
-  const spent = keyedDoorHintSpent
-  keyedDoorHintSpent = true
-  return !spent
 }
 
 door function nextGroup(): int {
@@ -173,16 +166,11 @@ function takeCachedSearch(request: searchContract.SearchRequest, now: int): Cach
 }
 
 function rememberSearch(request: searchContract.SearchRequest, answer: SearchAnswer, now: int) {
-  const commentary = answer.commentary
-  putCachedEntry(searchCacheKey(request), { via: answer.via, tier: answer.tier, hits: answer.hits, queries: answer.queries, landedAt: now, notes: answer.notes, commentary: commentary != null && commentary.length > 0 ? commentary : null })
+  putCachedEntry(searchCacheKey(request), { via: answer.via, tier: answer.tier, hits: answer.hits, queries: answer.queries, landedAt: now, notes: answer.notes })
 }
 
 function cachedAnswerNote(doorLabel: string): resultText.Pair {
   return resultText.format(webSearchResultWords.CACHE, [["source", doorLabel], ["minutes", `${SEARCH_CACHE_TTL_MS / 60000}`]])
-}
-
-function takeKeyedDoorHint(): resultText.Pair | null {
-  return spendKeyedDoorHint() ? webSearchResultWords.HINT : null
 }
 
 function nextSearchGroupId(via: metaWebSearch.SearchBackendId): string {

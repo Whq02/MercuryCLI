@@ -13,7 +13,7 @@ function said(gpuMemory: bool): string {
 }
 
 function ggufTurnRestartWords(root: string, gpuMemory: bool): string {
-  return `${said(gpuMemory)} \u{b7} Mercury starts the server it started at ${root} again and sends the turn once more \u{b7} ${GGUF_FREE_MEMORY_WORDS}`
+  return `${said(gpuMemory)}${itemGap.GAP}Mercury starts the server it started at ${root} again and sends the turn once more${itemGap.GAP}${GGUF_FREE_MEMORY_WORDS}`
 }
 
 function ggufStillFailingWords(root: string, windows: string): string {

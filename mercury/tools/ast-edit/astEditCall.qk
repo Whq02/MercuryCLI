@@ -416,12 +416,11 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     snapshotRing.rememberAnchoredSnapshot(owner, anchor, f.after, f.abs, clock.now())
     seenLines.dropSeenLines(owner, f.abs)
   }
-  const withAnchors = lineAnchors.changeTransactionEnabled()
   const applied = ideAstText.astApplied(plan.matchCount, plan.files.length)
   let lines: string[] = []
   const batch = plan.batch
   for (const f of plan.files) {
-    const anchor = withAnchors ? anchors.get(f.abs) ?? "" : ""
+    const anchor = anchors.get(f.abs) ?? ""
     if (batch != null) {
       let ruleSet: int[] = []
       for (const c of batch.fileChanges.get(f.rel) ?? []) {

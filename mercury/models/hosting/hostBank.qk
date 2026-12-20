@@ -1,4 +1,4 @@
-const BANK_DOOR = "Bank \u{b7} your weights"
+const BANK_DOOR = `Bank${itemGap.GAP}your weights`
 const SHIPPED_WEIGHTS = carried("vendor/host/weights.json")
 const SHIPPED_MANIFESTS = shippedManifests()
 
@@ -280,7 +280,7 @@ function bankWeightManifest(recipe: recipes.HostRecipe): bankManifest.BankManife
     return { reason: "the bank folder is still being read" }
   }
   const folder = bankFolder()
-  const result: bankManifest.BankManifest = folder == null ? { reason: "no bank folder on this computer \u{b7} b banks the weights" } : bankManifest.bankManifest(recipe, bankModelPath(folder, recipe))
+  const result: bankManifest.BankManifest = folder == null ? { reason: `no bank folder on this computer${itemGap.GAP}b banks the weights` } : bankManifest.bankManifest(recipe, bankModelPath(folder, recipe))
   doneResolving(key)
   return result
 }
@@ -462,26 +462,26 @@ function bankedWords(state: BankState) : string uses files, shell {
   if (!state.banked) {
     return "not banked"
   }
-  return `banked on ${shortFolder(state.folder ?? "")}${state.error != null ? " \u{b7} check failed \u{b7} v to retry" : ""}`
+  return `banked on ${shortFolder(state.folder ?? "")}${state.error != null ? `${itemGap.GAP}check failed${itemGap.GAP}v to retry` : ""}`
 }
 
 function weightsLine(recipe: recipes.HostRecipe, state: BankState): string uses files, shell {
-  return `${sizeWords(recipe.weightsGb)} \u{b7} ${bankedWords(state)}`
+  return `${sizeWords(recipe.weightsGb)}${itemGap.GAP}${bankedWords(state)}`
 }
 
 function bankRowWords(recipe: recipes.HostRecipe, state: BankState): string uses files, shell {
   const kept = keptOrNone()
   const volume = kept.find(row => row.kind != "vast" && hostVolumes.matchesVolume(row, recipe) && row.state != "gone")
   const vast = kept.find(row => row.kind == "vast" && hostVolumes.matchesVolume(row, recipe) && row.state == "kept")
-  const local = state.banked ? bankedWords(state) : `b to bank \u{b7} ${sizeWords(recipe.weightsGb)}`
+  const local = state.banked ? bankedWords(state) : `b to bank${itemGap.GAP}${sizeWords(recipe.weightsGb)}`
   let words = ["Bank", local]
   if (volume != null) {
-    words.push(`${volume.id} \u{b7} ${volume.state}`)
+    words.push(`${volume.id}${itemGap.GAP}${volume.state}`)
   }
   if (vast != null) {
-    words.push(`Vast.ai machine ${vast.machineId ?? 0} \u{b7} ${hostVolumes.vastVolumeBilling(vast.price, vast.size, vast.storageCost)}`)
+    words.push(`Vast.ai machine ${vast.machineId ?? 0}${itemGap.GAP}${hostVolumes.vastVolumeBilling(vast.price, vast.size, vast.storageCost)}`)
   }
-  return words.join(" \u{b7} ")
+  return words.join(itemGap.GAP)
 }
 
 function recordBankFailure(recipe: recipes.HostRecipe, path: string, error: string, now: int) uses files, shell, clock, random fails hostStore.HostFailed {
@@ -564,10 +564,10 @@ function verifyBank<D>(recipe: recipes.HostRecipe, folder: string, progress: (te
   }
   const sumsPath = join(path, "SHA256SUMS")
   if (fileSize(sumsPath) == null) {
-    fail hostStore.HostFailed { message: `No SHA256SUMS in ${path} \u{b7} b banks the weights and seals one.` }
+    fail hostStore.HostFailed { message: `No SHA256SUMS in ${path}${itemGap.GAP}b banks the weights and seals one.` }
   }
   const sumsText = files.read(sumsPath) catch {
-    fail hostStore.HostFailed { message: `No SHA256SUMS in ${path} \u{b7} b banks the weights and seals one.` }
+    fail hostStore.HostFailed { message: `No SHA256SUMS in ${path}${itemGap.GAP}b banks the weights and seals one.` }
   }
   const sums = boxBank.parseBankSums(sumsText) catch (e: boxBank.BadSums) {
     fail hostStore.HostFailed { message: e.message }
@@ -582,7 +582,7 @@ function verifyBank<D>(recipe: recipes.HostRecipe, folder: string, progress: (te
       fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
     const file = listed.files[index]
-    progress(`verifying ${index + 1}/${listed.files.length} \u{b7} ${paths.basename("posix", file.path)}`)
+    progress(`verifying ${index + 1}/${listed.files.length}${itemGap.GAP}${paths.basename("posix", file.path)}`)
     const target = join(path, file.path)
     if (fileSize(target) == null) {
       fail hostStore.HostFailed { message: `Missing from the bank: ${file.path}` }
@@ -590,11 +590,11 @@ function verifyBank<D>(recipe: recipes.HostRecipe, folder: string, progress: (te
     const hashed = hashFile(target, (file.git ?? "") != "")
     const mismatch = pinnedMismatch(file, hashed)
     if (mismatch != null) {
-      fail hostStore.HostFailed { message: `${file.path} \u{b7} ${mismatch}` }
+      fail hostStore.HostFailed { message: `${file.path}${itemGap.GAP}${mismatch}` }
     }
     const summed = sums.get(file.path)
     if (summed != null && hashed.sha256 != summed) {
-      fail hostStore.HostFailed { message: `${file.path} \u{b7} hash differs from SHA256SUMS` }
+      fail hostStore.HostFailed { message: `${file.path}${itemGap.GAP}hash differs from SHA256SUMS` }
     }
     bytes += hashed.size
   }
@@ -631,7 +631,7 @@ function sealBank(recipe: recipes.HostRecipe, folder: string, progress: BankProg
       fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
     const file = listed.files[index]
-    progress(`hashing ${index + 1}/${listed.files.length} \u{b7} ${paths.basename("posix", file.path)}`)
+    progress(`hashing ${index + 1}/${listed.files.length}${itemGap.GAP}${paths.basename("posix", file.path)}`)
     const target = join(path, file.path)
     if (fileSize(target) == null) {
       fail hostStore.HostFailed { message: `Missing after the download: ${file.path}` }
@@ -639,7 +639,7 @@ function sealBank(recipe: recipes.HostRecipe, folder: string, progress: BankProg
     const hashed = hashFile(target, (file.git ?? "") != "")
     const mismatch = pinnedMismatch(file, hashed)
     if (mismatch != null) {
-      fail hostStore.HostFailed { message: `${file.path} \u{b7} ${mismatch}` }
+      fail hostStore.HostFailed { message: `${file.path}${itemGap.GAP}${mismatch}` }
     }
     if (!rows.has(file.path)) {
       names.push(file.path)

@@ -72,12 +72,12 @@ function findRuff(cwd: string): RuffProbe | null uses files, shell {
 }
 
 function ruffInstallWords(): string uses files {
-  const anywhere = "pipx install ruff · uv tool install ruff"
+  const anywhere = `pipx install ruff${itemGap.GAP}uv tool install ruff`
   if (files.system() == "macos") {
-    return `brew install ruff · ${anywhere}`
+    return `brew install ruff${itemGap.GAP}${anywhere}`
   }
   if (files.system() == "windows") {
-    return `winget install astral-sh.ruff · ${anywhere}`
+    return `winget install astral-sh.ruff${itemGap.GAP}${anywhere}`
   }
   return anywhere
 }
@@ -103,9 +103,6 @@ function probeRuff(cwd: string): RuffProbe uses files, shell {
 }
 
 function builtinRuffServer(cwd: string): builtinServers.Named[] uses files, shell {
-  if (!pyrightLane.mercuryLspPythonEnabled()) {
-    return []
-  }
   const probe = probeRuff(cwd)
   if (!probe.available) {
     return []

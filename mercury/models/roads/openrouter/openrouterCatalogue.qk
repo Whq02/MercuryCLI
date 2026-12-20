@@ -5,7 +5,6 @@ const OPENROUTER_PICKER_ROW_BOUND = 24
 const CATALOGUE_FETCH_TIMEOUT_MS = 15000
 const OPENROUTER_PAGE_LIMIT = 1000
 const OPENROUTER_MAX_PAGES = 5
-const OPENROUTER_CATALOGUE_TTL_MS = 300000
 
 type Pricing = { prompt?: string, completion?: string, request?: string, inputCacheRead?: string, inputCacheWrite?: string }
 
@@ -59,7 +58,7 @@ door function heldFor(keySource: string): OpenrouterCatalogueSnapshot | null {
 }
 
 function signedOutReason(): string {
-  return `${catalogueGate.connectToBrowseReason("openrouter")} \u{2014} /logins connects`
+  return "/logins connects"
 }
 
 function str(value: json.Value): string | null {
@@ -188,7 +187,7 @@ function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): O
     return before
   }
   const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
-  if (!force && before != null && now - anchor < OPENROUTER_CATALOGUE_TTL_MS) {
+  if (!force && before != null && !catalogueKeep.due(anchor, now)) {
     return before
   }
   const key = openrouterAccounts.resolveOpenrouterApiKey()
@@ -198,6 +197,9 @@ function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): O
     after = fetched.error != "" ? { keySource, models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: fetched.error } : { keySource, models: fetched.models, fetchedAtMs: now, lastError: fetched.incomplete != "" ? fetched.incomplete : null }
   }
   store(identity, after)
+  if (after.lastError == null && after.fetchedAtMs == now) {
+    catalogueKeep.keep("openrouter", json.stringify(after))
+  }
   compatRoadCatalogue.mirror("openrouter", after.models.map(model => openrouterCallModel.liveOf(model)), { fetchedAtMs: after.fetchedAtMs, lastAttemptAtMs: after.lastAttemptAtMs, lastError: after.lastError, tally: 0 })
   if (after.lastError != before?.lastError || after.models != (before?.models ?? [])) {
     catalogueEpoch.bumpCatalogueEpoch()
@@ -205,6 +207,22 @@ function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): O
   return after
 }
 
+
+function primed() uses files, shell, secrets {
+  const text = catalogueKeep.kept("openrouter")
+  if (text == null) {
+    return
+  }
+  try {
+    const shot: OpenrouterCatalogueSnapshot = json.parse(text)
+    const identity = catalogueIdentity(shot.keySource)
+    if (cached(identity) == null && shot.models.length > 0) {
+      store(identity, { keySource: shot.keySource, models: shot.models, fetchedAtMs: shot.fetchedAtMs })
+      compatRoadCatalogue.mirror("openrouter", shot.models.map(model => openrouterCallModel.liveOf(model)), { fetchedAtMs: shot.fetchedAtMs, tally: 0 })
+    }
+  } catch {
+  }
+}
 
 function overrideBase(): string uses shell {
   return (flagRegistry.flagEnv("MERCURY_OPENROUTER_API_BASE") ?? "").trim()
@@ -246,12 +264,12 @@ function getOpenrouterAvailability(): Availability {
     if (failed.includes("refused the credential")) {
       return { ready: false, why: "auth-invalid", reason: "the OpenRouter credential was refused \u{2014} /logins re-connects", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
     }
-    return { ready: false, why: "catalogue-error", reason: `live catalogue unreachable (${failed})${pinned != "" ? ` \u{b7} base override ${pinned}` : ""}`, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+    return { ready: false, why: "catalogue-error", reason: `live catalogue unreachable (${failed})${pinned != "" ? `${itemGap.GAP}base override ${pinned}` : ""}`, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
   }
   if (snapshot.models.length == 0) {
     return { ready: false, why: "no-models", reason: "the live catalogue listed no models for this credential", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
   }
-  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: pinned != "" ? `${account.label} \u{b7} base override ${pinned}` : account.label, keySource: account.keySource, fetchedAtMs: snapshot.fetchedAtMs }
+  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: pinned != "" ? `${account.label}${itemGap.GAP}base override ${pinned}` : account.label, keySource: account.keySource, fetchedAtMs: snapshot.fetchedAtMs }
 }
 
 door function pricedModel(model: string): OpenrouterLiveModel | null {
@@ -301,7 +319,7 @@ function getOpenrouterModelOptions(): modelOptions.ModelOption[] {
     rows.push(row)
   }
   if (ready.modelCount > OPENROUTER_PICKER_ROW_BOUND) {
-    rows.push({ value: OPENROUTER_EXPAND_OPTION_VALUE, label: `OpenRouter \u{2014} ${ready.modelCount} models live`, description: `\u{21b5} expand \u{b7} ${ready.modelCount} live \u{b7} type to filter`, descriptionForModel: `The connected OpenRouter credential serves ${ready.modelCount} live models; the picker renders the top ${OPENROUTER_PICKER_ROW_BOUND} by the vendor's own most-popular ranking, and this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as openrouter/<vendor>/<model>.`, group: OPENROUTER_MODEL_GROUP, catalogueDoor: { family: "OpenRouter", total: ready.modelCount } })
+    rows.push({ value: OPENROUTER_EXPAND_OPTION_VALUE, label: `OpenRouter \u{2014} ${ready.modelCount} models live`, description: `\u{21b5} expand${itemGap.GAP}${ready.modelCount} live${itemGap.GAP}type to filter`, descriptionForModel: `The connected OpenRouter credential serves ${ready.modelCount} live models; the picker renders the top ${OPENROUTER_PICKER_ROW_BOUND} by the vendor's own most-popular ranking, and this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as openrouter/<vendor>/<model>.`, group: OPENROUTER_MODEL_GROUP, catalogueDoor: { family: "OpenRouter", total: ready.modelCount } })
   }
   return rows
 }

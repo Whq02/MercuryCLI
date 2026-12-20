@@ -48,7 +48,7 @@ function mistralUsageView(): providerUsage.ActiveSourceUsage uses files, shell, 
     if (limits.noMonthlyLimit) {
       figures.push({ key: "month-limit", label: "monthly spend limit", value: "none set", source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
     } else if (cap != null) {
-      figures.push({ key: "month-limit", label: "monthly spend limit", value: limits.currency + " " + cap.toFixed(2) + (limits.monthlyLimitReached ? " \u{b7} reached" : ""), source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
+      figures.push({ key: "month-limit", label: "monthly spend limit", value: limits.currency + " " + cap.toFixed(2) + (limits.monthlyLimitReached ? `${itemGap.GAP}reached` : ""), source: "endpoint", observedAtMs: limits.observedAtMs, freshForMs: stamp })
       if (spent != null) {
         display = limits.currency + " " + Math.max(0.0, cap - spent).toFixed(2) + " left of the monthly limit"
         observedAtMs = limits.observedAtMs

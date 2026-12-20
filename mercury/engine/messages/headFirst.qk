@@ -1,0 +1,55 @@
+const CONSTANT = ["deferred_tools_delta", "mcp_instructions_delta", "skill_listing"]
+const SESSION = "session_context"
+
+type Laid = { system: dialog.TextBlockParam[], history: dialog.Turn[] }
+
+type Told = { system: dialog.SystemText, session: string }
+
+type ToldChat = { system: dialog.ChatSystem, session: string }
+
+function constant(part: dialog.Part): bool {
+  return part.kind == "text" && CONSTANT.includes(part.attachment ?? "")
+}
+
+function opening(history: dialog.Turn[]): int {
+  let first = 0
+  while (first < history.length && history[first].parts.length == 0) first += 1
+  return first < history.length && history[first].role == "user" ? first : -1
+}
+
+function reminder(session: string): dialog.Part {
+  return { kind: "text", id: "", text: text.wrapInSystemReminder(session.trimEnd()), meta: true, attachment: SESSION }
+}
+
+function told(history: dialog.Turn[], first: int, session: string): dialog.Turn[] {
+  const turn = history[first]
+  const parts = [...turn.parts.filter(constant), reminder(session), ...turn.parts.filter(part => !constant(part))]
+  return [...history.slice(0, first), { ...turn, parts }, ...history.slice(first + 1)]
+}
+
+function lay(system: dialog.TextBlockParam[], history: dialog.Turn[]): Laid {
+  const first = opening(history)
+  const session = system.find(block => block.session == true)
+  if (session == null || first < 0) {
+    return { system, history }
+  }
+  return { system: system.filter(block => block.session != true), history: told(history, first, session.text) }
+}
+
+function withSession(history: dialog.Turn[], session: string): dialog.Turn[] {
+  if (session.trim() == "") {
+    return history
+  }
+  const first = opening(history)
+  return first < 0 ? [{ role: "user", parts: [reminder(session)] }, ...history] : told(history, first, session)
+}
+
+function constantEnd(turn: dialog.Turn): int {
+  for (let i = 1; i < turn.parts.length; i += 1) {
+    const part = turn.parts[i]
+    if (part.kind == "text" && part.attachment == SESSION) {
+      return i - 1
+    }
+  }
+  return -1
+}

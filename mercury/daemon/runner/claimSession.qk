@@ -111,6 +111,16 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
       const refusal = refusedClaim(callModelRouter.words(e))
       fail refusal
     }
+    if (opened.target.family == "openai-compat") {
+      const words = compatAccounts.compatModelRefusal(opened.selector) catch (e: compatEndpoints.CompatSettingsError) {
+        const refusal = refusedClaim(e.message)
+        fail refusal
+      }
+      if (words != null) {
+        const refusal = refusedClaim(words)
+        fail refusal
+      }
+    }
     target = opened.target
     selector = opened.selector
   }

@@ -48,7 +48,7 @@ function EditDiff(theme: themeTheme.Theme, filePath: string, loaded: LoadedDiff,
   const bounded = consentBodyBudget.boundHunks(loaded.hunks, consentBodyBudget.diffPaintWidth(innerWidth, loaded.hunks), budget)
   let body = StructuredDiffList.StructuredDiffList(theme, bounded.hunks, false, innerWidth, filePath)
   if (bounded.hiddenLines > 0) {
-    body.push(ThemedText.dimColor(`\u{2026} +${bounded.hiddenLines} more line${bounded.hiddenLines == 1 ? "" : "s"} \u{b7} ctrl+f expands \u{b7} the whole edit applies`))
+    body.push(ThemedText.dimColor(`\u{2026} +${bounded.hiddenLines} more line${bounded.hiddenLines == 1 ? "" : "s"}${itemGap.GAP}ctrl+f expands${itemGap.GAP}the whole edit applies`))
   }
   if (budget == null) {
     body.push(ThemedText.dimColor("ctrl+f collapses the preview"))

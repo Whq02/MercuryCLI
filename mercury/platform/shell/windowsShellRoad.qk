@@ -1,42 +1,30 @@
 type ShippedBash = { path: string, programsDir: string | null }
 
-type RoadEngineArm = "pin" | "setting" | "no-bash" | "default" | "fallback"
-
-type WindowsBashRoad = { kind: "git-bash", path: string } | { kind: "shipped", path: string } | { kind: "engine", path: string, arm: RoadEngineArm } | { kind: "absent", remedy: string }
-
-type ShellEngineBinary = { path: string, arm: shellEngineArm.ShellEngineArm }
+type WindowsBashRoad = { kind: "git-bash", path: string } | { kind: "shipped", path: string } | { kind: "absent", remedy: string }
 
 type BashCandidate = { path: string, runtimeBeside: bool, programsMissing: string[] }
 
 type ShippedLook = { path: string | null, absent: string }
 
-type EngineLook = { path: string | null, version: string, absent: string }
-
 type WindowsShellWorld = {
   pinned: string | null,
   installed: () => BashCandidate[] uses files, shell fails shell.NotStarted,
   shipped: () => ShippedLook uses files, shell fails shell.NotStarted,
-  engine: () => EngineLook uses files, shell fails shell.NotStarted,
-  engineAllowed: bool,
   start: (path: string) => string | null uses files, shell, clock fails shell.NotStarted,
   why: (path: string) => string | null,
   unfit: (path: string) => string | null,
   passed: string[],
 }
 
-type WindowsShellChoice = { origin: "shipped" | "system" | "engine" | "none", path: string, version: string, pinned: bool, passed: string[] }
+type WindowsShellChoice = { origin: "shipped" | "system" | "none", path: string, version: string, pinned: bool, passed: string[] }
 
 type BashCandidates = { pinned: string | null, installed: () => BashCandidate[] uses files, shell fails shell.NotStarted }
 
-type ToolPrograms = { from: "path" | "git" | "pack" | "nowhere", dir: string, key: string, path: string }
-
-type RoadDescription = { road: "system" | "git-bash" | "shipped" | "engine" | "absent", absent: bool, unasked: bool, bare: bool, line: string, fix: string | null }
+type RoadDescription = { road: "system" | "git-bash" | "shipped" | "absent", absent: bool, unasked: bool, bare: bool, line: string, fix: string | null }
 
 type ArmedShell = { before: string | null, set: string }
 
-const WINDOWS_BASH_NOTICE = "Bash tool absent \u{2014} no bash.exe found: install Git for Windows, set MERCURY_GIT_BASH_PATH=<path to bash.exe>, or turn the shell engine on"
-
-const WINDOWS_BASH_NOTICE_NO_PACK = "Bash tool absent \u{2014} no bash.exe found and the bundled shell engine is unavailable: install Git for Windows, set MERCURY_GIT_BASH_PATH=<path to bash.exe>, or restore the bash pack or the shell engine pack (a release archive carries both; a source build makes them with bun run scripts/vendor/fetch-bash-win.ts and bun run scripts/vendor/build-brush.ts, then bun run build.ts)"
+const WINDOWS_BASH_NOTICE = "Bash tool absent \u{2014} no bash 5 found: install Git for Windows, set MERCURY_GIT_BASH_PATH=<path to bash.exe>, or reinstall Mercury to restore the bash it ships"
 
 const NO_SHELL_WAYS_OUT = "Install Git for Windows, set MERCURY_GIT_BASH_PATH to a bash.exe, or reinstall Mercury; then restart Mercury."
 
@@ -48,15 +36,7 @@ const OLDEST_BASH_THAT_COUNTS = 5
 
 const POSIX_RUNTIME_FILE = "msys-2.0.dll"
 
-const SHELL_START_FILE_VARIABLES = ["BASH_ENV", "ENV"]
-
-const ENGINE_REFUSES = ["BASH_ENV"]
-
 const LEADING_DIGITS = regex.compile("^\\d+", "")
-
-let initialEngine: ShellEngineBinary | null = null
-
-let initialEngineRead = false
 
 let armedShell: ArmedShell | null = null
 
@@ -70,10 +50,7 @@ function windowsShellRoadActive(): bool uses files {
   return files.system() == "windows"
 }
 
-function composeWindowsBashRoad(gitBash: windowsPaths.GitBashLocation, shipped: ShippedBash | null, engine: ShellEngineBinary | null): WindowsBashRoad {
-  if (engine != null && engine.arm != "no-bash") {
-    return { kind: "engine", path: engine.path, arm: engine.arm }
-  }
+function composeWindowsBashRoad(gitBash: windowsPaths.GitBashLocation, shipped: ShippedBash | null): WindowsBashRoad {
   const gitBashPath = gitBash.path
   if (gitBashPath != null) {
     return { kind: "git-bash", path: gitBashPath }
@@ -81,18 +58,11 @@ function composeWindowsBashRoad(gitBash: windowsPaths.GitBashLocation, shipped: 
   if (shipped != null) {
     return { kind: "shipped", path: shipped.path }
   }
-  if (engine != null) {
-    return { kind: "engine", path: engine.path, arm: engine.arm }
-  }
   return { kind: "absent", remedy: windowsPaths.GIT_BASH_REMEDY }
 }
 
 function shippedWindowsBash(): ShippedBash | null uses files, shell {
   return shellRecord.shippedBashOnDisk()
-}
-
-function windowsBashAbsent(): bool uses files, shell {
-  return windowsShellRoadActive() && windowsPaths.locateGitBash().path == null && shippedWindowsBash() == null
 }
 
 function leadingNumber(version: string): int {
@@ -108,12 +78,16 @@ function settleWindowsShell(world: WindowsShellWorld): WindowsShellChoice uses f
   const pinned = world.pinned
   if (pinned != null) {
     const version = world.start(pinned)
-    if (version != null) {
+    if (version != null && leadingNumber(version) >= OLDEST_BASH_THAT_COUNTS) {
       return { origin: "system", path: pinned, version, pinned: true, passed }
     }
-    const unfit = world.unfit(pinned)
-    const why = world.why(pinned)
-    passed.push(unfit != null ? `${pinWords(pinned)}: ${unfit}` : `${pinWords(pinned)}, did not answer as a bash${why == null ? "" : `: ${why}`}`)
+    if (version != null) {
+      passed.push(`${pinWords(pinned)}, is bash ${version}, older than ${OLDEST_BASH_THAT_COUNTS}`)
+    } else {
+      const unfit = world.unfit(pinned)
+      const why = world.why(pinned)
+      passed.push(unfit != null ? `${pinWords(pinned)}: ${unfit}` : `${pinWords(pinned)}, did not answer as a bash${why == null ? "" : `: ${why}`}`)
+    }
   }
   for (const candidate of world.installed()) {
     if (!candidate.runtimeBeside) {
@@ -147,16 +121,6 @@ function settleWindowsShell(world: WindowsShellWorld): WindowsShellChoice uses f
   } else {
     passed.push(`this install carries no bash of its own: ${shipped.absent}`)
   }
-  if (!world.engineAllowed) {
-    passed.push("the bundled engine is turned off (MERCURY_SHELL_ENGINE=system, or the Shell engine setting)")
-    return { origin: "none", path: "", version: "", pinned: false, passed }
-  }
-  const engine = world.engine()
-  const enginePath = engine.path
-  if (enginePath != null) {
-    return { origin: "engine", path: enginePath, version: engine.version, pinned: false, passed }
-  }
-  passed.push(`the bundled engine is unavailable: ${engine.absent}`)
   return { origin: "none", path: "", version: "", pinned: false, passed }
 }
 
@@ -213,41 +177,6 @@ function pathLedBy(dir: string, rest: string, platform: string): string {
   return rest == "" ? dir : `${dir}${programs.pathDelimiter(platform)}${rest}`
 }
 
-function toolPrograms(env: Map<string, string>): ToolPrograms uses files, shell {
-  const nowhere: ToolPrograms = { from: "nowhere", dir: "", key: "", path: "" }
-  if (!windowsShellRoadActive()) {
-    return { ...nowhere, from: "path" }
-  }
-  const platform = "windows"
-  const key = pathKeyOf(env, platform)
-  const rest = env.get(key) ?? ""
-  if (lsResolves(rest, platform)) {
-    return { ...nowhere, from: "path" }
-  }
-  const gitBash = windowsPaths.locateGitBash().path
-  if (gitBash != null) {
-    const dir = gitProgramsDir(gitBash)
-    if (lsResolves(dir, platform)) {
-      return { from: "git", dir, key, path: pathLedBy(dir, rest, platform) }
-    }
-  }
-  const packDir = shippedWindowsBash()?.programsDir ?? null
-  if (packDir != null && lsResolves(packDir, platform)) {
-    return { from: "pack", dir: packDir, key, path: pathLedBy(packDir, rest, platform) }
-  }
-  return nowhere
-}
-
-function withGitPrograms(env: Map<string, string>): Map<string, string> uses files, shell {
-  const programsFound = toolPrograms(env)
-  if (programsFound.from != "git" && programsFound.from != "pack") {
-    return env
-  }
-  let next = env
-  next.set(programsFound.key, programsFound.path)
-  return next
-}
-
 function withProgramsFirst(env: Map<string, string>, dir: string): Map<string, string> uses files {
   const platform = files.system()
   const key = pathKeyOf(env, platform)
@@ -258,17 +187,6 @@ function withProgramsFirst(env: Map<string, string>, dir: string): Map<string, s
   let next = env
   next.set(key, pathLedBy(dir, rest, platform))
   return next
-}
-
-function withoutShellStartFiles(env: Map<string, string>, names: string[]): Map<string, string> uses files {
-  const platform = files.system()
-  let kept = env
-  for (const name of env.keys()) {
-    if (names.includes(hostSpawn.envVarKey(name, platform))) {
-      kept.delete(name)
-    }
-  }
-  return kept
 }
 
 function withShippedPrograms(env: Map<string, string>, shellPath: string): Map<string, string> uses files, shell {
@@ -293,10 +211,6 @@ function programsReach(bashPath: string): bool uses files, shell {
   return lsResolves(gitProgramsDir(bashPath), files.system()) || lsResolves(env.get(pathKeyOf(env, files.system())) ?? "", files.system())
 }
 
-function withoutWhatTheEngineRefuses(env: Map<string, string>): Map<string, string> uses files {
-  return withoutShellStartFiles(env, ENGINE_REFUSES)
-}
-
 function withoutEmptyPathConversionSwitch(env: Map<string, string>): Map<string, string> uses files {
   if (!windowsShellRoadActive()) {
     return env
@@ -311,57 +225,16 @@ function withoutEmptyPathConversionSwitch(env: Map<string, string>): Map<string,
 }
 
 function withRoadPrograms(env: Map<string, string>, origin: shellRecord.ShellOrigin, shellPath: string): Map<string, string> uses files, shell {
-  if (origin == "engine") {
-    return withoutWhatTheEngineRefuses(windowsShellRoadActive() ? withGitPrograms(env) : env)
-  }
   return withoutEmptyPathConversionSwitch(origin == "system" ? withOwnPrograms(env, shellPath) : withShippedPrograms(env, shellPath))
 }
 
-function resolvedShellEngine(): engineSession.ShellEngineResolution uses files, shell {
-  return engineSession.resolveShellEngine(engineSession.shellEngineSetting())
-}
-
-function armedShellEngine(): ShellEngineBinary | null uses files, shell {
-  const resolved = resolvedShellEngine()
-  return resolved.engine == "brush" ? { path: resolved.binaryPath, arm: resolved.arm } : null
-}
-
-function engineMayServe(): bool uses files, shell {
-  const engine = resolvedShellEngine()
-  return !(engine.engine == "system" && engine.requested == "system" && engine.arm != "default")
-}
-
-door function heldInitialEngine(): bool {
-  return initialEngineRead
-}
-
-door function keptInitialEngine(): ShellEngineBinary | null {
-  return initialEngine
-}
-
-door function keepInitialEngine(engine: ShellEngineBinary | null) {
-  if (!initialEngineRead) {
-    initialEngine = engine
-    initialEngineRead = true
-  }
-}
-
-function initialShellEngine(): ShellEngineBinary | null uses files, shell {
-  if (!heldInitialEngine()) {
-    keepInitialEngine(armedShellEngine())
-  }
-  return keptInitialEngine()
-}
-
 function firstWindowsBashRoad(): WindowsBashRoad uses files, shell {
-  const engine = initialShellEngine()
   const git = windowsPaths.locateGitBash()
-  const shipped = git.path == null && (engine == null || engine.arm == "no-bash") ? shippedWindowsBash() : null
-  return composeWindowsBashRoad(git, shipped, engine)
+  return composeWindowsBashRoad(git, git.path == null ? shippedWindowsBash() : null)
 }
 
 function roadOfRecord(first: WindowsBashRoad, settled: shellRecord.ShellRecord | null, noneStarts: bool): WindowsBashRoad {
-  if (first.kind == "engine" || first.kind == "absent") {
+  if (first.kind == "absent") {
     return first
   }
   if (noneStarts) {
@@ -369,9 +242,6 @@ function roadOfRecord(first: WindowsBashRoad, settled: shellRecord.ShellRecord |
   }
   if (settled == null) {
     return first
-  }
-  if (settled.origin == "engine") {
-    return { kind: "engine", path: settled.path, arm: "fallback" }
   }
   return settled.origin == "shipped" ? { kind: "shipped", path: settled.path } : { kind: "git-bash", path: settled.path }
 }
@@ -422,26 +292,10 @@ function hookBashEnv(env: Map<string, string>): Map<string, string> uses files, 
   if (road.kind == "absent") {
     return own
   }
-  return withRoadPrograms(own, road.kind == "engine" ? "engine" : road.kind == "git-bash" ? "system" : "shipped", road.path)
+  return withRoadPrograms(own, road.kind == "git-bash" ? "system" : "shipped", road.path)
 }
 
-function engineRoadLine(path: string, arm: RoadEngineArm): string uses files, shell {
-  const lentFrom = toolPrograms(subprocessEnv.subprocessEnv(false))
-  let lent: string | null = null
-  if (lentFrom.from == "git") {
-    lent = `; ls, cat, grep and the like come from Git for Windows (${lentFrom.dir}, first on its path)`
-  } else if (lentFrom.from == "pack") {
-    lent = `; ls, cat, grep and the like come from the bash pack Mercury ships (${lentFrom.dir}, first on its path)`
-  }
-  if (arm == "no-bash" || arm == "fallback") {
-    const why = arm == "no-bash" ? "no bash.exe was found on this machine" : "no bash 5 starts on this machine, neither an installed one nor the one Mercury ships"
-    return `the bundled shell engine at ${path} \u{2014} ${why}, so the Bash tool runs under Mercury's own bash-compatible engine${lentFrom.from == "nowhere" ? "; ls, cat, grep and the like are not on this machine: Git for Windows carries them" : (lent ?? "")}`
-  }
-  const armWords = shellEngineArm.shellEngineArmWords(arm == "pin" ? "pin" : arm == "setting" ? "setting" : "default")
-  return lent != null ? `the shell engine at ${path} \u{2014} the Bash tool runs under it (${armWords})${lent}` : `the shell engine at ${path} \u{2014} the Bash tool runs under it (${armWords}), no Git dependency`
-}
-
-function described(road: "system" | "git-bash" | "shipped" | "engine" | "absent", line: string): RoadDescription {
+function described(road: "system" | "git-bash" | "shipped" | "absent", line: string): RoadDescription {
   return { road, absent: road == "absent", unasked: false, bare: false, line, fix: null }
 }
 
@@ -466,23 +320,14 @@ function describeWindowsShellRoad(): RoadDescription uses files, shell {
   if (road.kind == "shipped") {
     return described("shipped", `${known} at ${road.path} \u{2014} the bash Mercury ships; the Bash tool runs under it, no bash 5 being installed on this machine`)
   }
-  if (road.kind == "engine") {
-    return described("engine", engineRoadLine(road.path, road.arm))
-  }
-  const engine = resolvedShellEngine()
-  const noPack = engine.engine == "system" && engine.requested == "brush"
-  const why = engine.engine == "system" && engine.requested == "brush" ? engine.reason : `the shell engine is turned off (${shellEngineArm.shellEngineArmWords(engine.arm)})`
   if (firstWindowsBashRoad().kind != "absent") {
-    return { ...described("absent", "no bash starts on this machine, neither an installed one nor the one Mercury ships, and the bundled engine does not serve \u{2014} a session here has no shell tool"), fix: NO_SHELL_WAYS_OUT }
+    return { ...described("absent", "no bash 5 starts on this machine, neither an installed one nor the one Mercury ships \u{2014} a session here has no shell tool"), fix: NO_SHELL_WAYS_OUT }
   }
-  return { ...described("absent", `no bash.exe found and ${why} \u{2014} the Bash tool is absent from the roster; the PowerShell tool is present`), fix: noPack ? WINDOWS_BASH_NOTICE_NO_PACK : WINDOWS_BASH_NOTICE }
+  return { ...described("absent", "no bash 5 found and this install carries no bash of its own \u{2014} the Bash tool is absent from the roster; the PowerShell tool is present"), fix: WINDOWS_BASH_NOTICE }
 }
 
-function shellEnvForRoad(road: WindowsBashRoad, gitBash: windowsPaths.GitBashLocation): string | null {
-  if (road.kind == "git-bash" || road.kind == "shipped") {
-    return road.path
-  }
-  return road.kind == "engine" ? gitBash.path : null
+function shellEnvForRoad(road: WindowsBashRoad): string | null {
+  return road.kind == "absent" ? null : road.path
 }
 
 door function heldArmedShell(): ArmedShell | null {
@@ -495,7 +340,7 @@ door function holdArmedShell(next: ArmedShell | null) {
 
 function shellFollowsTheRecord(served: string | null) uses files, shell {
   const armed = heldArmedShell()
-  if (armed == null || firstWindowsBashRoad().kind == "engine") {
+  if (armed == null) {
     return
   }
   if (subprocessEnv.subprocessEnv(false).get("SHELL") != armed.set || served == armed.set) {
@@ -519,15 +364,11 @@ function armWindowsShellRoad(needsShell: bool): string | null uses files, shell,
     return missing
   }
   const road = firstWindowsBashRoad()
-  const shellValue = shellEnvForRoad(road, windowsPaths.locateGitBash())
+  const shellValue = shellEnvForRoad(road)
   if (shellValue != null) {
     holdArmedShell({ before: subprocessEnv.subprocessEnv(false).get("SHELL"), set: shellValue })
     exportShell(shellValue)
     debugLog.logForDebugging(`windows shell road: SHELL set to ${shellValue}`, "debug")
-  }
-  if (road.kind == "engine") {
-    debugLog.logForDebugging(`windows shell road: the shell engine at ${road.path} (${shellEngineArm.shellEngineArmWords(road.arm == "fallback" ? "no-bash" : road.arm == "pin" ? "pin" : road.arm == "setting" ? "setting" : road.arm == "no-bash" ? "no-bash" : "default")})`, "debug")
-    return null
   }
   if (road.kind == "git-bash" || road.kind == "shipped") {
     return null

@@ -41,10 +41,10 @@ function TransitionPreviewCard(plan: modelTransition.TransitionPlan, fromLabel: 
     rows.push(color.paint(`${glyphs.GLYPH.warn} the conversation changed while this preview was open \u{2014} the counts below were worked out again`, amber))
   }
   if (targetUsability != null && !targetUsability.usable) {
-    rows.push(`${color.paint(glyphs.GLYPH.warn, amber)} the ${targetUsability.provider} lane is not usable right now: ${targetUsability.blockers.join(" \u{b7} ")}`)
+    rows.push(`${color.paint(glyphs.GLYPH.warn, amber)} the ${targetUsability.provider} lane is not usable right now: ${targetUsability.blockers.join(itemGap.GAP)}`)
   }
   if (targetUsability != null && targetUsability.delegationCapped) {
-    rows.push(color.paint(`${glyphs.GLYPH.dot} the smaller window applies to crewmates on Claude too; they cannot take the work over`, faint))
+    rows.push(color.paint(`  the smaller window applies to crewmates on Claude too; they cannot take the work over`, faint))
   }
   const windowRow = windowRowWords(plan, fromLabel, toLabel)
   if (windowRow != null) {
@@ -55,9 +55,9 @@ function TransitionPreviewCard(plan: modelTransition.TransitionPlan, fromLabel: 
   }
   rows.push(color.paint(`${glyphs.GLYPH.ok} ${transitionPreview.TRANSITION_CARRIED_WORDS}`, mercuryPalette.TEAL))
   if (plan.itemsTruncated) {
-    rows.push(color.paint(`${glyphs.GLYPH.dot} the counts above are complete; only the first items were listed`, faint))
+    rows.push(color.paint(`  the counts above are complete; only the first items were listed`, faint))
   }
-  rows.push(color.paint(`confirm switches to ${toLabel} from your next message ${glyphs.GLYPH.dot} cancel keeps ${fromLabel}`, faint))
+  rows.push(color.paint(`confirm switches to ${toLabel} from your next message${itemGap.GAP}cancel keeps ${fromLabel}`, faint))
   let body: string[] = []
   for (const row of rows) {
     for (const line of wrap.lines(row, inner)) {

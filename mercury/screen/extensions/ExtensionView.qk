@@ -1,4 +1,4 @@
-const KIND_LETTERS: string[][] = [["skills", "s"], ["agents", "g"], ["hooks", "h"], ["servers", "m"], ["language", "l"], ["keybindings", "k"]]
+const KIND_LETTERS: string[][] = [["skills", "s"], ["hooks", "h"], ["servers", "m"], ["language", "l"], ["keybindings", "k"]]
 
 const FACT_WIDTH = 11
 
@@ -66,10 +66,7 @@ function addLinesOf(r: extensionContributions.Resolution, root: string | null): 
     skills.push(`/${c.name}`)
   }
   if (skills.length > 0) {
-    lines.push({ kind: "skills", what: skills.join(" \u{b7} ") })
-  }
-  if (r.agents.length > 0) {
-    lines.push({ kind: "agents", what: r.agents.map(a => a.agentType).join(" \u{b7} ") })
+    lines.push({ kind: "skills", what: skills.join(itemGap.GAP) })
   }
   for (const hook of r.hooks) {
     const node: json.Value = { kind: "map", map: hook.hook }
@@ -86,7 +83,7 @@ function addLinesOf(r: extensionContributions.Resolution, root: string | null): 
     const node: json.Value = { kind: "map", map: language.config }
     const mapped = wirecore.at(node, "extensionToLanguage")
     const exts = mapped != null && mapped.kind == "map" ? [...mapped.map.keys()] : []
-    lines.push({ kind: "language", what: `${language.key}  \u{2192}  ${shortRoot(`${commandWords(language.config)}  \u{b7}  ${exts.join(" ")}`, root)}` })
+    lines.push({ kind: "language", what: `${language.key}  \u{2192}  ${shortRoot(`${commandWords(language.config)} ${itemGap.GAP} ${exts.join(" ")}`, root)}` })
   }
   for (const binding of r.keybindings) {
     lines.push({ kind: "keybindings", what: `${binding.chord}  \u{2192}  ${binding.target}` })
@@ -98,9 +95,6 @@ function declaredOf(r: extensionContributions.Resolution): string[] {
   let kinds: string[] = []
   if (r.skills.length > 0 || r.commands.length > 0) {
     kinds.push("skills")
-  }
-  if (r.agents.length > 0) {
-    kinds.push("agents")
   }
   if (r.hooks.length > 0) {
     kinds.push("hooks")
@@ -135,7 +129,7 @@ function gathered(entry: extensionRoster.RosterEntry): Facts uses files, shell, 
   let options: string[] = []
   for (const [key, option] of schema) {
     const sensitive = option != null && option.kind == "map" && extensionRecords.flag(option.map, "sensitive")
-    options.push(`${key}${sensitive ? " (sensitive)" : ""} ${extensionOptions.isOptionSet(entry.id, schema, key) ? "\u{2713} set" : "\u{b7} unset"}`)
+    options.push(`${key}${sensitive ? " (sensitive)" : ""} ${extensionOptions.isOptionSet(entry.id, schema, key) ? "\u{2713} set" : "  unset"}`)
   }
   const dataDir = entry.home == "installed" ? extensionPaths.getExtensionDataDir(entry.id) : null
   let dataBytes = 0
@@ -145,7 +139,7 @@ function gathered(entry: extensionRoster.RosterEntry): Facts uses files, shell, 
       dataBytes = extensionTree.folderSize(dataDir)
     }
   }
-  return { adds, declared, binaries: binaries.join("  \u{b7}  "), env: env.join("  \u{b7}  "), network: network.join(" \u{b7} "), options: options.join("  \u{b7}  "), dataDir, dataBytes }
+  return { adds, declared, binaries: binaries.join(` ${itemGap.GAP} `), env: env.join(` ${itemGap.GAP} `), network: network.join(itemGap.GAP), options: options.join(` ${itemGap.GAP} `), dataDir, dataBytes }
 }
 
 function hasOptions(entry: extensionRoster.RosterEntry): bool {
@@ -214,10 +208,10 @@ function sectionRule(label: string, width: int, t: mercuryTokens.Tokens): string
 
 function fromWords(entry: extensionRoster.RosterEntry): string {
   if (entry.home == "project") {
-    return `this project \u{b7} ${entry.root ?? ""}`
+    return `this project${itemGap.GAP}${entry.root ?? ""}`
   }
   if (entry.home == "session") {
-    return `--extension \u{b7} ${entry.root ?? ""}`
+    return `--extension${itemGap.GAP}${entry.root ?? ""}`
   }
   if (entry.home == "bundled") {
     return "bundled with Mercury"
@@ -225,7 +219,7 @@ function fromWords(entry: extensionRoster.RosterEntry): string {
   const record = entry.record
   const where = entry.source == null ? null : extensionRecords.text(entry.source, "where")
   const commit = record == null ? null : extensionRecords.text(record, "commit")
-  return `${entry.label}${where != null && where != "" ? ` \u{b7} ${where}` : ""}${commit != null && commit != "" ? ` \u{b7} commit ${commit.slice(0, 7)}` : ""}${record != null ? ` \u{b7} installed ${extensionRecords.textOr(record, "installedAt").slice(0, 10)}` : ""}`
+  return `${entry.label}${where != null && where != "" ? `${itemGap.GAP}${where}` : ""}${commit != null && commit != "" ? `${itemGap.GAP}commit ${commit.slice(0, 7)}` : ""}${record != null ? `${itemGap.GAP}installed ${extensionRecords.textOr(record, "installedAt").slice(0, 10)}` : ""}`
 }
 
 function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, facts: Facts, inner: int, t: mercuryTokens.Tokens): string[] {
@@ -235,7 +229,7 @@ function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.H
   const tone = extensionRowWords.roleColor(t, w.role)
   const reasons = health?.reasons ?? []
   let out = [""]
-  out.push(fact("health", color.paint(`${w.glyph} ${w.word != "" ? w.word : "not installed"}`, tone) + (state == "on" && reasons.length == 0 ? color.paint(" \u{b7} loads", t.textMuted) : ""), inner, t))
+  out.push(fact("health", color.paint(`${w.glyph} ${w.word != "" ? w.word : "not installed"}`, tone) + (state == "on" && reasons.length == 0 ? color.paint(`${itemGap.GAP}loads`, t.textMuted) : ""), inner, t))
   for (const reason of reasons) {
     out.push(fact("", color.paint(reason, tone), inner, t))
   }
@@ -253,18 +247,18 @@ function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.H
   const record = entry.record
   const approval = record == null ? null : extensionRecords.sub(record, "approval")
   if (approval != null) {
-    out.push(fact("approved", color.paint(`${extensionRecords.textOr(approval, "at").slice(0, 10)} for ${extensionRecords.textOr(approval, "version")} \u{b7} switch: ${extensionRowWords.switchWords(entry)}`, t.textPrimary) + (entry.changedSinceApproval ? color.paint(" \u{b7} changed \u{2014} re-approve", t.warning) : ""), inner, t))
+    out.push(fact("approved", color.paint(`${extensionRecords.textOr(approval, "at").slice(0, 10)} for ${extensionRecords.textOr(approval, "version")}${itemGap.GAP}switch: ${extensionRowWords.switchWords(entry)}`, t.textPrimary) + (entry.changedSinceApproval ? color.paint(`${itemGap.GAP}changed \u{2014} re-approve`, t.warning) : ""), inner, t))
   } else if (bundled) {
     out.push(fact("approved", color.paint("installing Mercury is the approval", t.textPrimary), inner, t))
   } else {
-    out.push(fact("approved", color.paint("not approved \u{b7} i approves on the board", t.textMuted), inner, t))
+    out.push(fact("approved", color.paint(`not approved${itemGap.GAP}i approves on the board`, t.textMuted), inner, t))
   }
   if (entry.availableVersion != null) {
-    out.push(fact("update", color.paint(`\u{2191} ${entry.availableVersion} available \u{b7} U applies`, t.warning), inner, t))
+    out.push(fact("update", color.paint(`\u{2191} ${entry.availableVersion} available${itemGap.GAP}U applies`, t.warning), inner, t))
   }
   const previous = entry.previous
   if (previous != null) {
-    out.push(fact("previous", color.paint(`${previous.version} kept \u{b7} P swaps back`, t.textMuted), inner, t))
+    out.push(fact("previous", color.paint(`${previous.version} kept${itemGap.GAP}P swaps back`, t.textMuted), inner, t))
   }
   out.push("", sectionRule("adds", inner, t))
   if (facts.adds.length == 0) {
@@ -274,7 +268,7 @@ function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.H
     const on = entry.switchedOn && switchOn(entry, line.kind)
     const tail = color.paint(`${on ? "on " : "off"} ${record != null ? letterOf(line.kind) : " "}`, t.textMuted)
     const room = max(1, inner - 15 - 6)
-    out.push(color.paint(on ? "\u{25cf} " : "\u{25cb} ", on ? t.success : t.textMuted) + color.paint(line.kind.padEnd(13), t.textSecondary) + compositor.fit(wrap.clip(color.paint(line.what, t.textPrimary), room, "\u{2026}"), room) + " " + tail)
+    out.push(color.paint(on ? "\u{283f} " : "\u{2824} ", on ? t.success : t.textMuted) + color.paint(line.kind.padEnd(13), t.textSecondary) + compositor.fit(wrap.clip(color.paint(line.what, t.textPrimary), room, "\u{2026}"), room) + " " + tail)
   }
   out.push("", sectionRule("needs", inner, t))
   if (facts.binaries != "") {
@@ -294,7 +288,7 @@ function bodyLines(entry: extensionRoster.RosterEntry, health: extensionHealth.H
   }
   const dataDir = facts.dataDir
   if (dataDir != null) {
-    out.push("", fact("data", color.paint(`${facts.dataBytes > 0 ? `${bytesWord(facts.dataBytes)} \u{b7} ` : ""}${dataDir}`, t.textPrimary), inner, t))
+    out.push("", fact("data", color.paint(`${facts.dataBytes > 0 ? `${bytesWord(facts.dataBytes)}${itemGap.GAP}` : ""}${dataDir}`, t.textPrimary), inner, t))
   }
   return out
 }
@@ -325,7 +319,7 @@ function footerWords(entry: extensionRoster.RosterEntry, facts: Facts, kb: exten
     parts.push(`${letters.join(" ")} toggle a kind`)
   }
   parts.push("esc back")
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function framed(header: string, body: string[], footer: string, cols: int, termRows: int, t: mercuryTokens.Tokens): string[] {

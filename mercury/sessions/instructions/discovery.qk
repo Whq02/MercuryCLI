@@ -86,13 +86,13 @@ function untoldHeldInstructionLinkLines(): string[] uses files, shell {
     return hiddenCodePoints.escapeControlCharacters(relative == null || relative == "" ? path : relative, false)
   }
   const fresh = freshHeldLinks()
-  let lines = fresh.filter(held => held.inConfigFolder).map(held => `Instruction file not read \u{b7} ${shown(held.link)} links into Mercury\u{2019}s config folder \u{b7} never read as project instructions`)
+  let lines = fresh.filter(held => held.inConfigFolder).map(held => `Instruction file not read${itemGap.GAP}${shown(held.link)} links into Mercury\u{2019}s config folder${itemGap.GAP}never read as project instructions`)
   const outside = fresh.filter(held => !held.inConfigFolder)
   if (outside.length == 1) {
-    lines.push(`Instruction file not read \u{b7} ${shown(outside[0].link)} links outside this project, to ${hiddenCodePoints.escapeControlCharacters(outside[0].target, false)} \u{b7} approve in a terminal: mercury trust`)
+    lines.push(`Instruction file not read${itemGap.GAP}${shown(outside[0].link)} links outside this project, to ${hiddenCodePoints.escapeControlCharacters(outside[0].target, false)}${itemGap.GAP}approve in a terminal: mercury trust`)
   }
   if (outside.length > 1) {
-    lines.push(`${outside.length} instruction files not read \u{b7} ${outside.map(held => shown(held.link)).join(", ")} link outside this project \u{b7} approve in a terminal: mercury trust`)
+    lines.push(`${outside.length} instruction files not read${itemGap.GAP}${outside.map(held => shown(held.link)).join(", ")} link outside this project${itemGap.GAP}approve in a terminal: mercury trust`)
   }
   return lines
 }
@@ -480,6 +480,10 @@ function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w:
     return []
   }
   visited.set(normalizedDir, true)
+  const style = fsOperations.style()
+  if (adaptersIndex.absentAt(paths.dirname(style, rulesDir), paths.basename(style, rulesDir))) {
+    return []
+  }
   const resolvedDir = fsOperations.safeResolvePath(rulesDir)
   if (resolvedDir.isCanonical && instructionPathHeld(rulesDir, resolvedDir, asked.type, asked.external, w)) {
     return []

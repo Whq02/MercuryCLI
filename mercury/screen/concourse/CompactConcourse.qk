@@ -36,7 +36,7 @@ function frame(span: compactBoard.CompactFrameSpan, rows: int, inner: int, title
 function footRow(text: string, note: FootNote | null, filtering: bool, filter: lineDraft.LineDraft, width: int, t: mercuryTokens.Tokens): string {
   if (filtering) {
     const lens = lineDraft.caretLens(filter, 40)
-    return glyphs.truncateToWidth(color.paint(" / ", t.textMuted) + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.textPrimary) + (lens.at == "" ? color.paint("\u{258c}", t.info) : style.paint(lens.at, { ...color.ink(t.textPrimary), inverse: true })) + color.paint(lens.after, t.textPrimary) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(` \u{b7} ${compactBoard.COMPACT_FILTER_TAIL}`, t.textInstruction), width)
+    return glyphs.truncateToWidth(color.paint(" / ", t.textMuted) + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.textPrimary) + (lens.at == "" ? color.paint("\u{258c}", t.info) : style.paint(lens.at, { ...color.ink(t.textPrimary), inverse: true })) + color.paint(lens.after, t.textPrimary) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(`${itemGap.GAP}${compactBoard.COMPACT_FILTER_TAIL}`, t.textInstruction), width)
   }
   if (note != null) {
     const ink = match (note.tone) {
@@ -81,7 +81,7 @@ function listRows(c: Compact, t: mercuryTokens.Tokens): string[] {
     out.push(InteractiveRow.InteractiveRow([left + tail], geo.list.inner, { ...InteractiveRow.row(isSel, false), focused: c.region == "list" }, `row:${r.sessionId}`, t)[0])
   }
   if (win.moreRow > 0) {
-    out.push(color.paint(`   ${win.above > 0 ? `\u{2191} ${win.above} more` : ""}${win.above > 0 && win.below > 0 ? " \u{b7} " : ""}${win.below > 0 ? `\u{2193} ${win.below} more` : ""}`, t.textMuted))
+    out.push(color.paint(`   ${win.above > 0 ? `\u{2191} ${win.above} more` : ""}${win.above > 0 && win.below > 0 ? itemGap.GAP : ""}${win.below > 0 ? `\u{2193} ${win.below} more` : ""}`, t.textMuted))
   }
   if (geo.newSessionRows > 0 && c.newSession) {
     if (geo.newSessionRows == 2) {

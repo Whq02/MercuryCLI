@@ -31,7 +31,7 @@ function approvalCard(select: Select.State, serverName: string, columns: int): s
     content.push(line)
   }
   content.push("")
-  content.push(ThemedText.dimColor("\u{2191}\u{2193} move \u{b7} \u{21b5} confirm \u{b7} esc reject"))
+  content.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc reject`))
   return boxed(content, columns, t.warning)
 }
 

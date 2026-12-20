@@ -25,8 +25,9 @@ door function hasKept(key: string): bool {
   return kept.has(key)
 }
 
-door function remember(key: string, projection: localEngineProjection.LlamaProjection) {
+door function remember(store: string, key: string, projection: localEngineProjection.LlamaProjection) uses files, shell, clock, random {
   kept.set(key, projection)
+  localEngineProjection.keepLlamaProjection(store, key, projection)
 }
 
 door function enter(): bool {
@@ -65,8 +66,7 @@ function projected(sizing: Sizing, model: ggufModels.GgufModel, line: ggufFit.Gg
   const projection = localEngineProjection.askLlamaProjection(sizing.engine.path, args, null)
   leave()
   if (projection != null) {
-    remember(key, projection)
-    localEngineProjection.keepLlamaProjection(sizing.store, key, projection)
+    remember(sizing.store, key, projection)
   }
   return projection
 }
