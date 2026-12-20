@@ -47,7 +47,7 @@ door function hookTask(event: hookEvents.HookExecutionEvent, now: int) {
   if (!armed || flight != null) {
     return
   }
-  rows.push(project.stamp(hookRows.hookTaskRow(scopeOf(session, 0), event), now))
+  emitRow(rows, project.stamp(hookRows.hookTaskRow(scopeOf(session, 0), event), now))
 }
 
 function armHookRows() uses files, shell, clock, random, screen {
@@ -71,6 +71,15 @@ door function sessionId(): string {
   return session
 }
 
+function emitRow(mut queue: json.Value[], row: json.Value) {
+  queue.push(row)
+  if (queue.length == 1) structuredIO.wakeWriter()
+}
+
+door function hasRows(): bool {
+  return rows.length != 0
+}
+
 door function take(): json.Value[] uses clock {
   const expired = hostAskLiveness.tick(rows.length > 0)
   if (expired != null) runnerPorts.interrupt(expired)
@@ -78,8 +87,8 @@ door function take(): json.Value[] uses clock {
   if (changes != null) {
     const scope = liveScope(session, flight)
     const now = clock.now()
-    if (changes.goal) rows.push(project.stamp(project.missionUpdatedRow(scope), now))
-    if (changes.samples) rows.push(project.stamp(project.samplesUpdatedRow(scope), now))
+    if (changes.goal) emitRow(rows, project.stamp(project.missionUpdatedRow(scope), now))
+    if (changes.samples) emitRow(rows, project.stamp(project.samplesUpdatedRow(scope), now))
   }
   const out = rows
   rows = []
@@ -101,7 +110,7 @@ door function messageId(): string | null {
 
 door function push(row: json.Value, now: int) {
   if (armed) {
-    rows.push(project.stamp(row, now))
+    emitRow(rows, project.stamp(row, now))
   }
 }
 
@@ -132,7 +141,7 @@ door function taskStarted(taskId: string, callId: string, description: string, p
   fields.set("task_type", jsonvalue.text("local_agent"))
   fields.set("description", jsonvalue.text(description))
   fields.set("prompt", jsonvalue.text(prompt))
-  rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
+  emitRow(rows, project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
 }
 
 door function shellTaskStarted(taskId: string, callId: string, description: string, now: int) {
@@ -142,7 +151,7 @@ door function shellTaskStarted(taskId: string, callId: string, description: stri
   let fields = taskFields("started", taskId, callId)
   fields.set("task_type", jsonvalue.text("local_bash"))
   fields.set("description", jsonvalue.text(description))
-  rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
+  emitRow(rows, project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
 }
 
 function latestLineOf(text: string): string | null {
@@ -171,7 +180,7 @@ door function toolUpdate(callId: string, source: "shell" | "powershell", output:
   }
   const tick = (state == null ? 0 : state.tick) + 1
   updates.set(key, { lastEmitMs: now, tick })
-  rows.push(project.stamp(project.toolUpdateRow(crewScope(session, flight, ""), { callId, tick, source, line: latestLineOf(output), elapsedS, lines, bytes, budgetMs }), now))
+  emitRow(rows, project.stamp(project.toolUpdateRow(crewScope(session, flight, ""), { callId, tick, source, line: latestLineOf(output), elapsedS, lines, bytes, budgetMs }), now))
 }
 
 door function taskProgress(taskId: string, callId: string, description: string, tokens: int, toolUses: int, durationMs: int, lastTool: string, now: int) {
@@ -182,12 +191,12 @@ door function taskProgress(taskId: string, callId: string, description: string, 
   fields.set("description", jsonvalue.text(description))
   fields.set("usage", taskUsage(tokens, toolUses, durationMs))
   fields.set("last_tool", jsonvalue.text(lastTool))
-  rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
+  emitRow(rows, project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
 }
 
 door function notification(fields: Map<string, json.Value>, now: int) {
   if (armed) {
-    rows.push(project.stamp(project.scoped(liveScope(session, flight), fields), now))
+    emitRow(rows, project.stamp(project.scoped(liveScope(session, flight), fields), now))
   }
 }
 
@@ -197,7 +206,7 @@ door function taskNote(taskId: string, callId: string, summary: string, now: int
   }
   let fields = taskFields("progress", taskId, callId)
   fields.set("summary", jsonvalue.text(summary))
-  rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
+  emitRow(rows, project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
 }
 
 door function taskEnded(taskId: string, callId: string, tokens: int, toolUses: int, durationMs: int, summary: string, status: string, outputFile: string, now: int) {
@@ -217,7 +226,7 @@ door function taskEnded(taskId: string, callId: string, tokens: int, toolUses: i
   if (flight == null) {
     ended.push(row)
   } else {
-    rows.push(row)
+    emitRow(rows, row)
   }
 }
 
@@ -250,16 +259,16 @@ door function agentsWaiting(agents: int, release: bool, now: int) {
   }
   if (agents != announced) {
     announced = agents
-    rows.push(project.stamp(project.turnWaitingRow({ session_id: session, turn: turns, parent_call_id: "" }, lastTurnId, agents), now))
+    emitRow(rows, project.stamp(project.turnWaitingRow({ session_id: session, turn: turns, parent_call_id: "" }, lastTurnId, agents), now))
   }
   if (release) {
     for (const row of held) {
-      rows.push(row)
+      emitRow(rows, row)
     }
     held = []
   }
   for (const row of ended) {
-    rows.push(row)
+    emitRow(rows, row)
   }
   ended = []
 }
@@ -274,7 +283,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   lastTurnId = turnId
   turns += 1
   flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
-  rows.push(project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
+  emitRow(rows, project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 
 door function relay(event: dialog.Event, now: int): bool {
@@ -299,18 +308,18 @@ door function relay(event: dialog.Event, now: int): bool {
         g.block += 1
       }
       g.open = block
-      rows.push(project.stamp(project.blockStartRow(scope, message, g.block, block, "", ""), now))
+      emitRow(rows, project.stamp(project.blockStartRow(scope, message, g.block, block, "", ""), now))
     }
-    rows.push(project.stamp(project.deltaRow(scope, event.kind == "text" ? "text_delta" : "reasoning_delta", message, g.block, event.text), now))
+    emitRow(rows, project.stamp(project.deltaRow(scope, event.kind == "text" ? "text_delta" : "reasoning_delta", message, g.block, event.text), now))
   } else if (event.kind == "call_start") {
     if (g.open != "") {
       g.block += 1
     }
     g.open = "tool_call"
     g.callId = event.id
-    rows.push(project.stamp(project.blockStartRow(scope, message, g.block, "tool_call", event.id, event.name), now))
+    emitRow(rows, project.stamp(project.blockStartRow(scope, message, g.block, "tool_call", event.id, event.name), now))
   } else if (event.kind == "arguments") {
-    rows.push(project.stamp(project.deltaRow(scope, "tool_input_delta", message, g.block, event.text), now))
+    emitRow(rows, project.stamp(project.deltaRow(scope, "tool_input_delta", message, g.block, event.text), now))
   } else if (event.kind == "call_stop") {
     g.open = ""
     g.block += 1
@@ -327,10 +336,10 @@ door function continuing(parts: dialog.Part[], now: int) {
   const scope = scopeOf(session, f.turn)
   const message = messageIdOf(f)
   if (partial) {
-    rows.push(project.stamp(project.retractedRow(scope, message), now))
+    emitRow(rows, project.stamp(project.retractedRow(scope, message), now))
   }
   for (const row of project.itemRowsOf(scope, message, parts, 0)) {
-    rows.push(project.stamp(row, now))
+    emitRow(rows, project.stamp(row, now))
   }
   flight = { ...f, message: f.message + 1, named: "", block: 0, open: "" }
 }
@@ -339,9 +348,9 @@ door function replied(parent: string, named: string, model: string, parts: dialo
   if (armed && parent != "") {
     const scope = crewScope(session, flight, parent)
     for (const row of project.itemRowsOf(scope, named, parts, 0)) {
-      rows.push(project.stamp(row, now))
+      emitRow(rows, project.stamp(row, now))
     }
-    rows.push(project.stamp(project.stepRow(scope, named, model, stop == "" ? null : stop, usage), now))
+    emitRow(rows, project.stamp(project.stepRow(scope, named, model, stop == "" ? null : stop, usage), now))
     return
   }
   const f = flight
@@ -352,9 +361,9 @@ door function replied(parent: string, named: string, model: string, parts: dialo
   const scope = scopeOf(session, g.turn)
   const message = messageIdOf(g)
   for (const row of project.itemRowsOf(scope, message, parts, 0)) {
-    rows.push(project.stamp(row, now))
+    emitRow(rows, project.stamp(row, now))
   }
-  rows.push(project.stamp(project.stepRow(scope, message, g.model, stop == "" ? null : stop, usage), now))
+  emitRow(rows, project.stamp(project.stepRow(scope, message, g.model, stop == "" ? null : stop, usage), now))
   let answer: string[] = []
   for (const part of parts) {
     if (part.kind == "text" && part.text != "") {
@@ -376,13 +385,13 @@ door function waiting(cold: bool, promptTokens: int, model: string, budgetMs: in
   const f = flight
   if (armed && f != null) {
     waitOpen = true
-    rows.push(project.stamp(project.waitFirstByteRow(scopeOf(session, f.turn), cold, promptTokens, model, budgetMs, now, attempt), now))
+    emitRow(rows, project.stamp(project.waitFirstByteRow(scopeOf(session, f.turn), cold, promptTokens, model, budgetMs, now, attempt), now))
   }
 }
 
 door function heartbeat(now: int) {
   const f = flight
-  if (armed && f != null) rows.push(project.stamp(project.heartbeatRow(scopeOf(session, f.turn)), now))
+  if (armed && f != null) emitRow(rows, project.stamp(project.heartbeatRow(scopeOf(session, f.turn)), now))
 }
 
 door function waitingFields(fields: Map<string, json.Value>, now: int) {
@@ -391,7 +400,7 @@ door function waitingFields(fields: Map<string, json.Value>, now: int) {
   waitOpen = true
   let out = fields
   out.set("type", jsonvalue.text("wait"))
-  rows.push(project.stamp(project.scoped(scopeOf(session, f.turn), out), now))
+  emitRow(rows, project.stamp(project.scoped(scopeOf(session, f.turn), out), now))
 }
 
 function loading(model: string, attempt: int, since: int, budget: int, checked: int, cold: bool, tokens: int, now: int, promised: bool = true) {
@@ -415,7 +424,7 @@ door function waited(now: int) {
   const f = flight
   if (armed && f != null && waitOpen) {
     waitOpen = false
-    rows.push(project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
+    emitRow(rows, project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
   }
 }
 
@@ -425,7 +434,7 @@ door function evalUpdate(id: string, status: bridgeProgress.Live, now: int) {
   }
   const scope = crewScope(session, flight, "")
   const row = project.toolUpdateRow(scope, { callId: id, tick: status.tick, source: "eval", line: latestLineOf(status.tail), elapsedS: (now - status.start) / 1000, lines: null, bytes: null, budgetMs: status.limit > 0 ? status.limit : null })
-  rows.push(project.stamp(row, now))
+  emitRow(rows, project.stamp(row, now))
 }
 
 door function nestedCall(parent: string, part: dialog.Part, now: int) {
@@ -434,31 +443,31 @@ door function nestedCall(parent: string, part: dialog.Part, now: int) {
   }
   const scope = crewScope(session, flight, parent)
   for (const row of project.itemRowsOf(scope, part.id, [part], 0)) {
-    rows.push(project.stamp(row, now))
+    emitRow(rows, project.stamp(row, now))
   }
-  rows.push(project.stamp(project.toolStartRow(scope, part.id), now))
+  emitRow(rows, project.stamp(project.toolStartRow(scope, part.id), now))
 }
 
 door function running(parent: string, callId: string, now: int) {
   const f = flight
   if (armed && f != null && parent == "") {
-    rows.push(project.stamp(project.toolStartRow(scopeOf(session, f.turn), callId), now))
+    emitRow(rows, project.stamp(project.toolStartRow(scopeOf(session, f.turn), callId), now))
   }
 }
 
 door function finished(parent: string, result: dialog.Part, now: int) {
   const f = flight
   if (armed && parent != "") {
-    rows.push(project.stamp(project.toolResultRow(crewScope(session, flight, parent), dialog.idOf(result), dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
+    emitRow(rows, project.stamp(project.toolResultRow(crewScope(session, flight, parent), dialog.idOf(result), dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
   } else if (armed && f != null) {
-    rows.push(project.stamp(project.toolResultRow(scopeOf(session, f.turn), dialog.idOf(result), dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
+    emitRow(rows, project.stamp(project.toolResultRow(scopeOf(session, f.turn), dialog.idOf(result), dialog.failedOf(result) ? "error" : "ok", dialog.textOf(result)), now))
   }
 }
 
 door function moded(mode: string, now: int) {
   if (armed) {
     const f = flight
-    rows.push(project.stamp(project.modeRow(scopeOf(session, f == null ? 0 : f.turn), mode), now))
+    emitRow(rows, project.stamp(project.modeRow(scopeOf(session, f == null ? 0 : f.turn), mode), now))
   }
 }
 
@@ -467,7 +476,7 @@ door function noticed(level: "warning" | "error", text: string, code: string, no
     return
   }
   const f = flight
-  rows.push(project.stamp(project.noticeRow(scopeOf(session, f == null ? 0 : f.turn), level, text, code), now))
+  emitRow(rows, project.stamp(project.noticeRow(scopeOf(session, f == null ? 0 : f.turn), level, text, code), now))
   if (f != null) {
     let g: Flight = f
     g.notices.push({ kind: "map", map: { level: { kind: "string", string: level }, text: { kind: "string", string: text } } })
@@ -482,7 +491,7 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   }
   hostAskLiveness.stop()
   if (waitOpen) {
-    rows.push(project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
+    emitRow(rows, project.stamp(project.waitDoneRow(scopeOf(session, f.turn)), now))
     waitOpen = false
   }
   lastOutcome = status
@@ -496,10 +505,10 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
     held.push(outcome)
   } else {
     for (const row of held) {
-      rows.push(row)
+      emitRow(rows, row)
     }
     held = []
-    rows.push(outcome)
+    emitRow(rows, outcome)
   }
   flight = null
 }
@@ -511,7 +520,7 @@ door function completed(): bool {
 door function commanded(command: string, text: string, now: int) {
   const f = flight
   if (armed && f != null) {
-    rows.push(project.stamp(project.commandOutputRow(scopeOf(session, f.turn), text, command), now))
+    emitRow(rows, project.stamp(project.commandOutputRow(scopeOf(session, f.turn), text, command), now))
     let g: Flight = f
     g.answer = text
     flight = g
@@ -526,7 +535,7 @@ door function noOutcome(now: int): json.Value uses random {
 door function shellOutput(command: string, text: string, now: int) {
   const f = flight
   if (armed && f != null) {
-    rows.push(project.stamp(project.commandOutputRow(scopeOf(session, f.turn), text, command), now))
+    emitRow(rows, project.stamp(project.commandOutputRow(scopeOf(session, f.turn), text, command), now))
     let g: Flight = f
     g.answer = text
     flight = g
@@ -540,7 +549,7 @@ door function inTurn(): bool {
 door function opened(sessionId: string, facts: project.SessionFacts, now: int) {
   session = sessionId
   if (armed) {
-    rows.push(project.stamp(project.sessionRow(scopeOf(sessionId, 0), facts), now))
+    emitRow(rows, project.stamp(project.sessionRow(scopeOf(sessionId, 0), facts), now))
   }
 }
 
@@ -557,16 +566,16 @@ function foldRow(scope: project.RowScope, open: string, status: foldStatus.FoldS
     if (status.exit == "landed") {
       return "landing"
     }
-    out.push(project.stamp(project.compactionRow(scope, status), now))
+    emitRow(out, project.stamp(project.compactionRow(scope, status), now))
     return ""
   }
   if (open != "") {
     if (status.stage != null) {
-      out.push(project.stamp(project.compactionRow(scope, status), now))
+      emitRow(out, project.stamp(project.compactionRow(scope, status), now))
     }
     return open
   }
-  out.push(project.stamp(project.compactionRow(scope, status), now))
+  emitRow(out, project.stamp(project.compactionRow(scope, status), now))
   return "open"
 }
 
@@ -609,7 +618,7 @@ door function foldEnded(exit: foldStatus.FoldExit, now: int, reason: string, tok
   const scope = liveScope(session, flight)
   if (foldLimits.isNothingToFoldMessage(reason)) {
     if (foldOpen == "open") {
-      rows.push(project.stamp(project.compactionClearedRow(scope, foldTrigger), now))
+      emitRow(rows, project.stamp(project.compactionClearedRow(scope, foldTrigger), now))
     }
     foldOpen = ""
     return
@@ -617,6 +626,6 @@ door function foldEnded(exit: foldStatus.FoldExit, now: int, reason: string, tok
   foldOpen = foldRow(scope, foldOpen, status, rows, now)
   if (exit == "landed") {
     foldOpen = ""
-    rows.push(project.stamp(project.compactionEndedRow(scope, status.trigger, tokensBefore), now))
+    emitRow(rows, project.stamp(project.compactionEndedRow(scope, status.trigger, tokensBefore), now))
   }
 }

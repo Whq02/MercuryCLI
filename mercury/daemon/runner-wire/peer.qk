@@ -241,6 +241,11 @@ door function inFlightCount(p: int): int {
   return s == null ? 0 : s.inFlight.size
 }
 
+door function hasOutput(p: int): bool {
+  const state = peers.get(p)
+  return state != null && state.out.length > 0
+}
+
 door function takeOut(p: int): string[] {
   const found = peers.get(p)
   if (found == null) {
@@ -303,6 +308,7 @@ function put(mut s: PeerState, line: string, requestId: int, bypassHold: bool) {
     return
   }
   s.out.push(line)
+  if (s.side == "runner" && s.out.length == 1) structuredIO.wakeWriter()
 }
 
 function release(mut s: PeerState) {
@@ -317,6 +323,7 @@ function release(mut s: PeerState) {
   for (const entry of s.held) {
     s.out.push(entry.line)
   }
+  if (s.side == "runner" && s.held.length > 0) structuredIO.wakeWriter()
   s.held = []
 }
 

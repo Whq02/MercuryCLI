@@ -13,13 +13,20 @@ door function arm(id: string) {
 door function missionMoved(id: string) {
   if (session != "" && (id == "" || id == session) && missionDue == 0) {
     missionDue = clock.ticks() + COALESCE_NS
+    structuredIO.wakeWriter()
   }
 }
 
 door function samplesMoved() {
   if (session != "" && samplesDue == 0) {
     samplesDue = clock.ticks() + COALESCE_NS
+    structuredIO.wakeWriter()
   }
+}
+
+door function remainingMs(): int {
+  const next = missionDue == 0 ? samplesDue : samplesDue == 0 ? missionDue : min(missionDue, samplesDue)
+  return next == 0 ? 2147483647 : max(1, (next - clock.ticks() + 999999) / 1000000)
 }
 
 door function due(idle: bool): { goal: bool, samples: bool } | null {

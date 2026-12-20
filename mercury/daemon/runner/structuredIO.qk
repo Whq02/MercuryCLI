@@ -1,4 +1,3 @@
-const WRITER_NAP = 2
 const INPUT_REFUSED_CODE = "input_refused"
 
 function reader(p: int): int uses files, shell, screen, network, clock, random, secrets {
@@ -104,10 +103,30 @@ function flush(p: int) uses screen, clock {
   printLines(peer.takeOut(p))
 }
 
+let writerTicket = 0
+
+door function wakeWriter() {
+  if (writerTicket != 0) {
+    jobs.wake(writerTicket)
+    writerTicket = 0
+  }
+}
+
+door function waitForOutput(p: int): int {
+  if (runnerRows.hasRows() || !plain && peer.hasOutput(p)) {
+    return 0
+  }
+  writerTicket = jobs.signal()
+  return writerTicket
+}
+
 function writer(p: int): int uses screen, clock {
   while (true) {
     flush(p)
-    clock.sleep(WRITER_NAP)
+    const ticket = waitForOutput(p)
+    if (ticket != 0) {
+      clock.wait(ticket, min(hostAskLiveness.remainingMs(), watchMission.remainingMs()))
+    }
   }
   return 0
 }

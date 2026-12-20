@@ -12,6 +12,7 @@ door function arm() uses shell {
 }
 
 door function begin() {
+  structuredIO.wakeWriter()
   started = clock.ticks() / 1000000
   touched = started
   parked = 0
@@ -21,6 +22,7 @@ door function begin() {
 
 door function noteParked() {
   if (started == 0) return
+  structuredIO.wakeWriter()
   parked += 1
   touched = clock.ticks() / 1000000
   progress += 1
@@ -28,12 +30,14 @@ door function noteParked() {
 
 door function noteSettled() {
   if (parked == 0) return
+  structuredIO.wakeWriter()
   parked -= 1
   touched = clock.ticks() / 1000000
   progress += 1
 }
 
 door function promised(ms: int) {
+  structuredIO.wakeWriter()
   promiseUntil = ms <= 0 ? 0 : clock.ticks() / 1000000 + ms
 }
 
@@ -43,11 +47,22 @@ door function stop() {
   promiseUntil = 0
 }
 
+function progressInterval(limit: int): int {
+  return max(1000, min(30000, limit / 4))
+}
+
+door function remainingMs(): int {
+  if (started == 0 || limitMs <= 0) return 2147483647
+  const now = clock.ticks() / 1000000
+  const until = parked > 0 ? touched + progressInterval(limitMs) : now < promiseUntil ? min(promiseUntil, touched + progressInterval(limitMs)) : touched + limitMs
+  return max(1, until - now)
+}
+
 door function tick(advanced: bool): string | null {
   if (started == 0 || limitMs <= 0) return null
   const now = clock.ticks() / 1000000
   if (advanced || parked > 0 || now < promiseUntil) {
-    if (advanced || now - touched >= max(1000, min(30000, limitMs / 4))) {
+    if (advanced || now - touched >= progressInterval(limitMs)) {
       touched = now
       progress += 1
     }
