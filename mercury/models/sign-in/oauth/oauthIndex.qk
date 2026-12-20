@@ -1,5 +1,5 @@
 const WAIT = 600000
-const SCOPE_REFUSAL = "This token does not include the Claude subscription scope (user:inference). Sign in with a Claude subscription, or store an Anthropic API key with quicksilver login anthropic."
+const SCOPE_REFUSAL = "This token does not include the Claude subscription scope (user:inference). Sign in with a Claude subscription, or store an Anthropic API key"
 
 
 door function signIn(): int uses files, screen, shell, network, random, clock, secrets {
@@ -53,7 +53,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   }
   if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes)) {
     signInResultSlot.complete(slot, listener.fd, got.fd, { outcome: "unsaved" })
-    SignInFlow.say(SCOPE_REFUSAL)
+    SignInFlow.say(SignInFlow.inScreen() ? `${SCOPE_REFUSAL} in /logins.` : `${SCOPE_REFUSAL} with quicksilver login anthropic.`)
     return 1
   }
   try {
