@@ -138,7 +138,7 @@ function landed(record: string, rows: string[]): bool uses files, clock {
 }
 
 function fault(record: string, line: string, fold?: foldResult.FoldResult): string uses files, shell, clock, random {
-  if (processState.isSessionPersistenceDisabled()) return heldNotes(record, line, fold)
+  if (processState.isSessionPersistenceDisabled() || retentionSweep.transcriptWritingOff()) return heldNotes(record, line, fold)
   let ticket = claimWriter(record)
   while (ticket != 0) {
     clock.wait(ticket, clock.NO_DEADLINE)
