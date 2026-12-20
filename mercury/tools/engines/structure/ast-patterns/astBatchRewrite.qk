@@ -363,7 +363,7 @@ function planBatchFile(mut engine: grammarFacility.LoadedEngine, file: astScope.
   }
   let reparsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
   try {
-    reparsed = grammarFacility.parsePolyglot(engine, file.lang, after, hasErrors)
+    reparsed = grammarFacility.parsePolyglot(engine, file.lang, after, hasErrors, ["ERROR"])
   } catch (e: grammarFacility.Unavailable) {
     run.deferredRefusal = ideAstText.astReparseUnavailable(file.rel, e.note)
     return

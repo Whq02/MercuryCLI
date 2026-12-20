@@ -34,7 +34,8 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
   if (regex.test(astRewriteParts.ANON_IN_REWRITE, singleRewrite)) {
     return refused(ideAstWords.AST_REWRITE_ANONYMOUS)
   }
-  const search = astPatternSearch.searchWith(engine, scope, { pattern: singlePattern, matchCap: astLanguages.AST_BOUNDS.editMaxMatches + 1, recover: true, retainSource: true, recoveredApart: true })
+  let trees: Map<string, treesitter.Tree> = new Map()
+  const search = astPatternSearch.searchWith(engine, scope, { pattern: singlePattern, matchCap: astLanguages.AST_BOUNDS.editMaxMatches + 1, recover: true, retainSource: true, recoveredApart: true }, trees)
   const bounds = astLanguages.AST_BOUNDS
   let damaged: string[] = []
   for (const file of search.recovered) {
@@ -171,8 +172,9 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     }
     const shape = astSingleRewrite.shapeFor(engine, shapeByLang, singleRewrite, encodedPattern, encodedRewrite, patternCache, rewriteCache, lang)
     const keepsTerminator = astSingleRewrite.spansTerminator(engine, terminatorByLang, encodedPattern, patternCache, lang)
-    let tree: treesitter.Tree | null = null
-    if (shape != null) {
+    const seen = trees.get(rel)
+    let tree: treesitter.Tree | null = seen != null && seen.text == before ? seen : null
+    if (shape != null && tree == null) {
       try {
         const parsed = grammarFacility.parsePolyglot(engine, lang, before, false)
         if (parsed.parseErrors.length == 0 || recovery != null) {
@@ -301,7 +303,7 @@ function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.As
     }
     let reparsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
     try {
-      reparsed = grammarFacility.parsePolyglot(engine, lang, after, recovery != null)
+      reparsed = grammarFacility.parsePolyglot(engine, lang, after, recovery != null, ["ERROR"])
     } catch (e: grammarFacility.Unavailable) {
       return refused(ideAstText.astReparseUnavailable(rel, e.note))
     }
