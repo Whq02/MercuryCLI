@@ -101,24 +101,16 @@ function parked(c: useComposerState.Composer, now: int): useComposerState.Compos
   return at == c.parkedAt ? c : { ...c, parkedAt: at }
 }
 
-function dismissed(c: useComposerState.Composer, now?: int): useComposerState.Composer {
-  let next = { ...c, surface: null, modal: null }
-  const kind = c.modal?.kind
-  const skills = kind == "skills" || kind == "sessionSkills"
-  if ((kind == "help" || skills) && now != null) {
-    const key = skills ? "skills-closed" : "help-closed"
-    const text = skills ? "Skills dialog dismissed" : "Help closed"
-    next.notifications = notificationQueue.enqueueNotification(c.notifications, { key, text, priority: "immediate", timeoutMs: sessionSend.RECEIPT_TIMEOUT_MS }, now)
-  }
-  return next
+function dismissed(c: useComposerState.Composer): useComposerState.Composer {
+  return { ...c, surface: null, modal: null }
 }
 
 function showed(c: useComposerState.Composer, modal: panes.Modal): useComposerState.Composer {
   return { ...c, picker: null, popup: null, surface: null, modal, model: false, command: false, help: false }
 }
 
-function modaled(c: useComposerState.Composer, pressed: panes.Pressed, now: int): Pressed {
-  if (pressed.act == "none" && pressed.modal == null) return edited(dismissed(c, now))
+function modaled(c: useComposerState.Composer, pressed: panes.Pressed): Pressed {
+  if (pressed.act == "none" && pressed.modal == null) return edited(dismissed(c))
   const next = { ...c, modal: pressed.modal }
   if (pressed.act == "stage") {
     return edited({ ...next, mode: "prompt", input: input.insert(input.clear(next.input), pressed.text), typeahead: useTypeahead.start() })
@@ -141,7 +133,7 @@ function invokeAction(c: useComposerState.Composer, action: string): Pressed | n
 
 function modalPaneTapped(c: useComposerState.Composer, verb: string, index: int, now: int): Pressed {
   const modal = c.modal
-  return modal == null ? edited(c) : modaled(c, panes.tapped(modal, verb, index, now), now)
+  return modal == null ? edited(c) : modaled(c, panes.tapped(modal, verb, index, now))
 }
 
 function modalTapped(c: useComposerState.Composer, verb: string, index: int): useComposerState.Composer {
@@ -334,7 +326,7 @@ function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerSt
   const shown = c.modal
   const atlasOpen = shown != null && shown.kind == "atlas"
   if (atlasOpen && shown != null && keyCapture.currentKeyCapture() != "") {
-    return modaled(c, panes.press(shown, key, facts, columns, rows, max(0, rows - 1)), facts.now)
+    return modaled(c, panes.press(shown, key, facts, columns, rows, max(0, rows - 1)))
   }
   const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, atlasOpen ? ["Global", "Atlas"] : c.search.searching ? ["Global", "HistorySearch"] : ["Global", "Chat"], KeybindingProviderSetup.bindings(facts.system), facts.now)
   c = { ...c, chords: chord.chords }
@@ -416,7 +408,7 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
   }
   const modal = c.modal
   if (modal != null) {
-    return modaled(c, panes.press(modal, key, facts, columns, rows, max(0, rows - 1)), facts.now)
+    return modaled(c, panes.press(modal, key, facts, columns, rows, max(0, rows - 1)))
   }
   const surface = c.surface
   if (surface != null) {
