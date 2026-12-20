@@ -8,7 +8,7 @@ const ROUTER = "auto"
 const TOLD_CEILING = 64
 const ASKED = "asked "
 const ANSWERED = ", answered "
-const GAP = "  "
+const GAP = "   "
 const BLOCKED = " blocked this turn"
 
 type Departure = { asked: string, served: string, blocked: bool, words: string }
