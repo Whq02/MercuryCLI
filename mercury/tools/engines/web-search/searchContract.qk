@@ -2,7 +2,7 @@ const DEFAULT_MAX_RESULTS = 10
 const MAX_SNIPPET_CHARS = 400
 const TITLE_MAX_CHARS = 160
 
-type SearchSourceType = "google" | "duckduckgo"
+type SearchSourceType = "google" | "duckduckgo" | "brave"
 
 type SearchHit = { title: string, url: string, snippet: string, source_type: SearchSourceType }
 

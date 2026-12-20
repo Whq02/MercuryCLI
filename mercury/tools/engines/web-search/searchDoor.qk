@@ -31,7 +31,7 @@ function liveSearchDoorReads(): SearchDoorReads uses files, shell, clock, secret
 function searchDoorLabel(d: SearchDoor): string {
   switch (d.kind) {
     case "chromium":
-      return "Google \u{2192} DuckDuckGo (Chromium)"
+      return "Google \u{2192} DuckDuckGo \u{2192} Brave Search (Chromium)"
     case "keyless":
       return "DuckDuckGo (keyless)"
   }

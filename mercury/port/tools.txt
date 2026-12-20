@@ -289,7 +289,7 @@ src/tools/engines/web-search/duckduckgo.ts -> mercury/tools/engines/web-search/d
 src/tools/engines/web-search/brave.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/engines/web-search/tavily.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
 src/tools/engines/web-search/officialSearch.ts -> not in this port: WebSearch runs Chromium search with the keyless DuckDuckGo fallback only
-src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (Google and DuckDuckGo's results page in chromiumSearch.qk; searchExcerpts.qk reads the permitted pages with WebFetch)
+src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk (the results pages of Google, DuckDuckGo and Brave Search in chromiumSearch.qk, each asked when the one before refuses; searchExcerpts.qk reads the permitted pages with WebFetch)
 src/tools/engines/web-search/searchDoor.ts -> mercury/tools/engines/web-search/searchDoor.qk
 src/tools/engines/web-search/nativeSearchFamily.ts -> not in this port: the provider's own search does not come back
 src/tools/engines/web-search/nativeSearchRequest.ts -> not in this port: the provider's own search does not come back
