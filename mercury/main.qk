@@ -428,24 +428,19 @@ function armInteractiveWindow() uses files, shell, network, clock, random, scree
 }
 
 function converse(target: route.Target, selector: string, record: string, setting: string, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
-  receipts.installChangeReceiptObserver()
-  txAutoCapture.installTxAutoCapture()
-  factsCapabilities.noteStatedContextWindow(selector)
   const message = request.message
-  if (message == null && !bornSession.firstBirthPending()) {
-    armInteractiveWindow()
-  }
   if (message != null) {
-    requestHeaders.setEntrypoint("headless")
-    processState.setHeadlessOneShot(true)
     if (request.account != null) {
       screen.planHidden(signin.notice())
     }
-    const delivered = useChatSession.single(target, selector, processState.getSessionSovereign(), operatorInput.cli(message), record, setting)
-    ownerLifecycle.disposeAllOwnersForShutdown()
-    dapActor.reap()
-    lspActor.reap()
-    return delivered
+    const resumeOf = transcriptReader.read(record) == null ? null : transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId()
+    return runLaunch.rows(request.given, message, record, resumeOf, { target, selector })
+  }
+  receipts.installChangeReceiptObserver()
+  txAutoCapture.installTxAutoCapture()
+  factsCapabilities.noteStatedContextWindow(selector)
+  if (!bornSession.firstBirthPending()) {
+    armInteractiveWindow()
   }
   let at = record
   while (true) {

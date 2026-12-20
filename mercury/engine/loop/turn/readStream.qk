@@ -1,24 +1,5 @@
 const GLANCE = 100
 
-let waitingAnswer: string[] = []
-
-door function newAnswer() {
-  waitingAnswer = []
-}
-
-door function waitingPiece(value: string) {
-  waitingAnswer.push(value)
-}
-
-door function finishHeadless() uses screen {
-  const text = waitingAnswer.join("")
-  waitingAnswer = []
-  if (text != "") {
-    screen.write(caretEscape.caretEscape(text))
-    if (!text.endsWith("\n")) screen.print("")
-  }
-}
-
 function markLocalDebug(mut stream: driver.Stream) uses shell {
   if (stream.target.wire == "ollamachat" && debugLog.isDebugMode()) {
     let local = stream.ollamachat
@@ -48,9 +29,6 @@ function credentialRefusal(target: route.Target, problem: modelaccess.Unsigned):
 
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const hosted = show && request.oneShot != true && runnerRows.isArmed()
-  const single = show && !hosted && processState.getIsSessionOneShotHeadless()
-  const waitForCrew = single && (crew.names().length > 0 || crew.pendingNotes().length > 0)
-  if (single) newAnswer()
   let signals = sourceRows.start(request.model, tries, clock.now())
   if (hosted) {
     const promptTokens = streamIdleBudget.estimateRequestTokens(request)
@@ -158,12 +136,8 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
         continue
       }
       if (!chat.relay(event) && event.kind == "text" && event.text != "") {
-        if (waitForCrew) {
-          waitingPiece(event.text)
-        } else {
-          screen.write(caretEscape.caretEscape(event.text))
-          newline = !event.text.endsWith("\n")
-        }
+        screen.write(caretEscape.caretEscape(event.text))
+        newline = !event.text.endsWith("\n")
       }
     }
   }

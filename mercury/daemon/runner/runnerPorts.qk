@@ -1,4 +1,4 @@
-type InputItem = { kind: "input", input: operatorInput.Input, id: string, parts: dialog.Part[], priority: string, at: int, ids?: string[], schema?: json.Value }
+type InputItem = { kind: "input", input: operatorInput.Input, id: string, parts: dialog.Part[], priority: string, at: int, ids?: string[], schema?: json.Value, literal?: bool }
 
 type NotificationItem = { kind: "notification", notices: systemNotice.Notice[], id: string, parts: dialog.Part[], priority: string, at: int }
 
