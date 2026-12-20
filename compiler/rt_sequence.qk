@@ -46,16 +46,6 @@ function join(h: block, ptr: block, sep: text): int {
 }
 
 function sort(h: block, ptr: block, f: int, owned: int): int {
-  const kept = load(h + layout.TURN)
-  if (f != 0) {
-    store(h + layout.TURN, 0x7fffffffffffffff)
-  }
-  const out = sorted(h, ptr, f, owned)
-  store(h + layout.TURN, kept)
-  return out
-}
-
-function sorted(h: block, ptr: block, f: int, owned: int): int {
   const size = load(ptr + layout.LENGTH)
   const skip = load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 0 : -1
   const data = load(ptr + layout.DATA)

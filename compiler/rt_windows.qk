@@ -2253,10 +2253,11 @@ function waitMany(h: block, cells: block, count: number, ms: number): int {
     }
   }
   const wait = (peek || size > 64) && ms > 1 ? 1 : ms
+  let woke = peek || size > 64 ? 1 : 0
   if (size == 0) {
     pause(h, wait)
-  } else {
-    syscall(WAIT_MULTIPLE, size > 64 ? 64 : size, handles, 0, wait, 0, 0)
+  } else if ((syscall(WAIT_MULTIPLE, size > 64 ? 64 : size, handles, 0, wait, 0, 0) & 0xffffffff) != 258) {
+    woke = 1
   }
   if (sockets != 0) {
     for (let i = 0; i < count; i += 1) {
@@ -2267,7 +2268,7 @@ function waitMany(h: block, cells: block, count: number, ms: number): int {
     }
     syscall(CLOSE_HANDLE, sockets, 0, 0, 0, 0, 0)
   }
-  return rt_heap.freed(h, handles, 0)
+  return rt_heap.freed(h, handles, woke)
 }
 
 function readyGroup(h: block, cells: block, count: number, total: number, wait: number): bool {
