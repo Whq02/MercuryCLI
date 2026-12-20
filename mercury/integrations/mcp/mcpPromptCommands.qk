@@ -55,7 +55,7 @@ function getPromptForCommand(command: McpPromptCommand, args: string): dialog.Bl
   let params: Map<string, json.Value> = new Map()
   params.set("name", command.prompt)
   params.set("arguments", { kind: "map", map: named })
-  const response = mcpClient.request(command.server, "prompts/get", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), "")
+  const response = mcpClient.request(command.server, "prompts/get", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), null)
   let blocks: dialog.Block[] = []
   for (const message of wirecore.list(response, "messages")) {
     const content = wirecore.at(message, "content")

@@ -150,7 +150,7 @@ function dispatch(name: string, text: string) uses files, shell {
   post(name, elicitationHandler.answered(method, json.stringify(id)))
 }
 
-function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses clock {
+function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, halt: mcpClient.Halt): mcpClient.Answer uses clock {
   if (!post(conn.name, message)) {
     return { kind: "closed", frame: null, code: -1, oversized: 0, status: 0 }
   }
@@ -163,7 +163,7 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
     if (waiting(key)) {
       return { kind: "frame", frame: takeReply(key), code: 0, oversized: 0, status: 0 }
     }
-    if (seat != "" && crew.halted(seat)) {
+    if (halt != null && crew.halted(halt.seat)) {
       drop(key)
       return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
     }
@@ -234,7 +234,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     }
     clock.sleep(10)
   }
-  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, "")
+  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, null)
   if (probe.kind == "frame" && mcpClient.modernResult(wirecore.at(probe.frame, "result"))) {
     conn.era = "modern"
     conn.version = protocolClient.MODERN_PROTOCOL_VERSION

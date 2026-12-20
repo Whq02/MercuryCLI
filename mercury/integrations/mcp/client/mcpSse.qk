@@ -133,7 +133,7 @@ function dispatch(name: string, url: string, event: string, data: string) uses f
   }
   const conn = mcpClient.connection(name)
   if (conn != null) {
-    exchange(conn, elicitationHandler.answered(method, json.stringify(id)), "", 30000, "")
+    exchange(conn, elicitationHandler.answered(method, json.stringify(id)), "", 30000, null)
   }
 }
 
@@ -190,7 +190,7 @@ function headersOf(conn: mcpClient.Conn, base: Map<string, string>): Map<string,
   return mcpOAuth.stored(conn.name, conn.config) ? signedHeaders(conn.name, conn.config, base) : base
 }
 
-function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, halt: mcpClient.Halt): mcpClient.Answer uses files, shell, network, clock, random, secrets {
   const link = linkOf(conn.name)
   if (link == null || link.ended || link.endpoint == "") {
     return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }
@@ -225,7 +225,7 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
     if (waiting(key)) {
       return { kind: "frame", frame: takeReply(key), code: 0, oversized: 0, status: 200 }
     }
-    if (seat != "" && crew.halted(seat)) {
+    if (halt != null && crew.halted(halt.seat)) {
       return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
     }
     if (mcpProgress.idleOver(`${conn.name}\t${id}`, clock.now())) {
@@ -291,7 +291,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     }
     clock.sleep(10)
   }
-  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, "")
+  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, null)
   if (probe.kind == "auth") {
     close(name)
     mcpClient.keep(mcpAuth.needsAuth(name, config))
@@ -364,7 +364,7 @@ function served(name: string, data: string) uses files, shell, network, clock, r
   }
   const conn = mcpClient.connection(name)
   if (conn != null) {
-    mcpHttp.exchange(conn, elicitationHandler.answered(method, json.stringify(id)), "", 30000, "")
+    mcpHttp.exchange(conn, elicitationHandler.answered(method, json.stringify(id)), "", 30000, null)
   }
 }
 
