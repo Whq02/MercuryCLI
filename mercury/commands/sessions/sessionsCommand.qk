@@ -1,4 +1,6 @@
 const ORDER = "sessions "
+const FLIP = "flip"
+const FLIP_TO = "flip-to "
 
 function publish(all: transcriptEntries.SessionListing[], here: string, pendingMore: int, failures: sessionListings.SessionReadFailures | null) uses files, shell, clock {
   const now = clock.now()
@@ -28,6 +30,28 @@ function enriching(here: string): int uses files, shell, screen, clock {
 
 door function enrich(here: string): int uses files, shell, screen, clock {
   return jobs.kept(spawn enriching(here))
+}
+
+door function flip(here: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn flipping(here))
+}
+
+function flipping(here: string): int uses files, shell, screen, clock {
+  const first = sessionListings.listSessionsAcrossProjectsProgressive(clock.now())
+  let all = first.logs
+  let next = first.nextIndex
+  while (chat.alive() && next < first.allStatLogs.length) {
+    const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, clock.now())
+    next = batch.nextIndex
+    all = [...all, ...batch.logs]
+  }
+  const root = processState.getProjectRoot()
+  const now = clock.now()
+  const ring = transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, here)).filter(log => sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isSessionCleared(sessionListings.sessionIdOfListing(log) ?? ""))
+  if (ring.length > 0) {
+    chat.orderDue(`${ORDER}${FLIP_TO}${ring[0].fullPath}`)
+  }
+  return 0
 }
 
 function byArgument(argument: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
@@ -71,6 +95,14 @@ function call(command: commands.Command, args: string): processSlashCommand.Answ
 }
 
 function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (order == FLIP) {
+    flip(focusedConnector.conversationIdHere())
+    return "done"
+  }
+  if (order.startsWith(FLIP_TO)) {
+    SurfaceRouter.hopInto(order.slice(FLIP_TO.length))
+    return "done"
+  }
   if (order.startsWith(SessionManagerView.SWITCH)) {
     const log = chat.sessionsTarget(parseInt(order.slice(SessionManagerView.SWITCH.length)) ?? -1)
     if (log == null || (sessionListings.sessionIdOfListing(log) ?? "") == "") {
