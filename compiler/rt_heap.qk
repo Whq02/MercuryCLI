@@ -284,15 +284,23 @@ function file(h: int, ptr: int): int {
   const born = word & -WIDE
   const total = word - born
   if ((born & SPANNED) != 0) return putSpan(h, ptr, word, total)
-  if (born == MAPPED && rt_os.unreserve(ptr - 8, total) == 0) {
-    store(h + layout.HELD, load(h + layout.HELD) - total)
-    store(h + layout.FREED, load(h + layout.FREED) + total)
-    return 0
-  }
   if (born != 0 && born != MAPPED && born != load(h + layout.ROOM)) {
     return 0
   }
   store(h + layout.FREED, load(h + layout.FREED) + total)
+  if (born == MAPPED) {
+    const base = ptr - 8
+    if (total > REGION && load(h + rt_job.STATE) != 0) {
+      store(base + REGION_SIZE, total)
+      store(base + REGION_HIGH, base + total)
+      retire(h, base, base)
+      return 0
+    }
+    if (rt_os.unreserve(base, total) == 0) {
+      store(h + layout.HELD, load(h + layout.HELD) - total)
+      return 0
+    }
+  }
   if (born == load(h + layout.ROOM) && ptr - 8 + total == load(h + layout.NEXT)) {
     clear(ptr - 8, total + 8)
     store(h + layout.NEXT, ptr - 8)
