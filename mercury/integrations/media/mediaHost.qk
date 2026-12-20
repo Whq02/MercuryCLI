@@ -74,6 +74,7 @@ function request(given: mediaSettings.MediaSettings, action: string, args: json.
   const node = mediaBundle.nodeForMedia()
   const command = [node].concat(remoteArgs(given, action, args))
   let env = subprocessEnv.subprocessEnv(false)
+  compileCachePath.apply(env)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {
     env.set("LD_LIBRARY_PATH", libraries)

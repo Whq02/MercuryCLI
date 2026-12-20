@@ -283,8 +283,8 @@ src/platform/primitives/lazySchema.ts -> not needed: a top-level const made by a
 src/platform/primitives/localIsoDate.ts -> mercury/engine/requestContext.qk (folded: localIsoDate)
 src/platform/primitives/store.ts -> not needed: state lives in door memory or in the screen's own state record
 src/platform/primitives/zodToJsonSchema.ts -> not needed: schemas are JSON text here, written once, never converted from zod
-src/platform/node-runtime/compileCachePath.ts -> not needed: no Node compile cache; the program is one compiled binary
-src/platform/node-runtime/compileCachePrune.ts -> not needed: as compileCachePath
+src/platform/node-runtime/compileCachePath.ts -> mercury/platform/node-runtime/compileCachePath.qk (owned cache directory for pinned Node helpers; on Windows respect the 200 UTF-16-unit path limit)
+src/platform/node-runtime/compileCachePrune.ts -> mercury/platform/node-runtime/compileCachePrune.qk (retire old buckets over 512 MiB or 8192 files under a lock once an hour)
 src/platform/node-runtime/win32Console.ts -> compiler/rt_windows.qk (UTF-8 console input and output in raw mode; both original pages restored on return or by the terminal guardian)
 src/platform/product/bundledAsset.ts -> not needed: an asset is carried in the binary and read with carried(...)
 src/platform/product/legalNotice.ts -> not needed: nothing reads it, today's included
@@ -326,9 +326,8 @@ src/platform/archive/vendorPack.ts -> not needed: today's packed vendor archive;
 src/platform/archive/unpackedVendor.ts -> not needed: as vendorPack.ts
 src/platform/environment/bundledMode.ts -> not needed: tells node's bundle from a source checkout
 src/platform/environment/platform.ts -> mercury/platform/environment/platform.qk (WSL read from /proc/version, as today's; the four branches that tell WSL from Linux use it: Grep's 60 s, tool batching's case fold, the alternate data stream ward, the snap PowerShell check)
-src/platform/node-runtime/nodePolicy.ts -> not needed: node's version floor
 src/platform/environment/platform.ts -> not needed: files.system() names the system
-src/platform/node-runtime/nodePolicy.ts -> mercury/platform/node-runtime/nodePolicy.qk (the floor read against the carried node for the health certificate's nodeRuntime; no boot refusal: nothing of ours runs on node)
+src/platform/node-runtime/nodePolicy.ts -> mercury/platform/node-runtime/nodePolicy.qk (the carried Node pack must pass the same version floor that the health certificate reports)
 src/platform/terminal/ansi.ts -> not needed: escape spellings the screen library writes itself (library/compositor, library/keys)
 src/platform/terminal/csi.ts -> not needed: as ansi.ts
 src/platform/terminal/dec.ts -> not needed: as ansi.ts

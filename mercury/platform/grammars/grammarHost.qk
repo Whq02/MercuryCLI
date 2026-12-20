@@ -46,6 +46,7 @@ function start(engine: grammarFacility.LoadedEngine, confined: bool): Worker use
   const node = engine.node
   let channel = rpcChild.closed("length")
   let env = subprocessEnv.languageServerEnv()
+  compileCachePath.apply(env)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {
     env.set("LD_LIBRARY_PATH", libraries)

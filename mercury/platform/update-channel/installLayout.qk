@@ -439,7 +439,7 @@ function versionDirIntact(roots: LayoutRoots, version: string): bool uses files 
   return sha != "" && digest == sha && artifactVerify.chunkSetFault(versionDir(roots, version), releaseTarget.commandFileFor(files.target())) == ""
 }
 
-function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files, shell {
+function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files, shell, clock {
   let keep: string[] = []
   for (const pointer of [readCurrentVersion(roots), readPreviousVersion(roots)]) {
     if (pointer != null) {
@@ -461,6 +461,7 @@ function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport 
     }
   }
   blobStore.prune()
+  compileCachePrune.pruneCompileCache()
   return report
 }
 

@@ -39,6 +39,7 @@ function open(source: string, pack: string | null): int uses files, shell, netwo
   if (pack != null) unpack(pack, root)
   const script = modulePath(source, root)
   let env: Map<string, string> = new Map()
+  compileCachePath.apply(env)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) env.set("LD_LIBRARY_PATH", libraries)
   return shell.start([node, "--no-warnings", script], { cwd: root, env })

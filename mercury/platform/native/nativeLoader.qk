@@ -115,6 +115,7 @@ function open(pack: string, script: string, args: string[]): int uses files, she
     fail NativeRefusal { note: "the bundled Node.js runtime is missing" }
   }
   const env = subprocessEnv.subprocessEnv(true)
+  compileCachePath.apply(env)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {
     env.set("LD_LIBRARY_PATH", libraries)
