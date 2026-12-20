@@ -79,6 +79,10 @@ function noPayload(p: launchProfiles.LaunchProfile, what: string, use: string): 
 }
 
 function resolveRequest(p: launchProfiles.LaunchProfile, input: LaunchTool.Input): Resolution {
+  const headless = p.blenderHeadless
+  if (headless != null) {
+    return { kind: "refuse", result: `blender headless profiles are operator-run in this build \u{2014} run it yourself:\n  ${headless.commandLine}\n${headless.note}`, outcome: "no-change" }
+  }
   const attach = p.attach
   if (attach != null) {
     const task = p.preLaunchTask
@@ -188,6 +192,7 @@ function describeProfile(p: launchProfiles.LaunchProfile, here: string): string 
   const test = p.test
   const build = p.build
   const runnerRef = p.runnerRef
+  const headless = p.blenderHeadless
   let payload = "(no payload)"
   if (debug != null) {
     const args = debug.args ?? []
@@ -200,6 +205,8 @@ function describeProfile(p: launchProfiles.LaunchProfile, here: string): string 
   } else if (build != null) {
     const preset = build.preset
     payload = `build \u{2192} ${preset != null ? `preset ${preset}` : "conventional configure"}`
+  } else if (headless != null) {
+    payload = `operator-run \u{2192} ${headless.commandLine}`
   } else if (runnerRef != null) {
     payload = `${p.kind} \u{2192} ${runnerRef.runner} runner profile ${runnerRef.profileId}`
   }
@@ -226,6 +233,9 @@ function describeProfile(p: launchProfiles.LaunchProfile, here: string): string 
     lines.push(`  preLaunchTask: ${describeTask(task)}`)
   }
   lines = lines.concat(routes)
+  if (headless != null) {
+    lines.push(`  note: ${headless.note}`)
+  }
   const dropped = p.droppedFields ?? []
   if (dropped.length > 0) {
     lines.push(`  dropped (unrepresentable): ${dropped.join(", ")}`)

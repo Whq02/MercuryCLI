@@ -3,10 +3,26 @@ const ADAPTER: resourceContracts.ResourceAdapter = { kind: "ide", describe: prom
 const KNOWN: resourceContracts.ResourceChild[] = [
   { ref: "mercury://ide/typescript/project", title: "TypeScript / JavaScript project profile", summary: "root · the in-bundle mercury-ts language-server lane (LspRead) · resolved typescript package + version, or why the lane is unavailable" },
   { ref: "mercury://ide/python/project", title: "Python project profile", summary: "root · interpreter (explicit>active-env>.venv>PATH, probed) · test frameworks · Pyright/Ruff · debugpy provenance" },
+  { ref: "mercury://ide/blender/session", title: "Blender IDE session", summary: "blend context \u{b7} bridge addon-home/install/reachability truth \u{b7} editor state (scene/render/report head)" },
   { ref: "mercury://ide/cpp/project", title: "C/C++ project profile", summary: "root · compile DB (clangd walk truth) · CMake presets · build dirs · tidy/format evidence" },
   { ref: "mercury://ide/launch", title: "unified launch profiles", summary: "content-stable profiles from launch.json · python tests · CMake presets (the Launch tool executes them)" },
   { ref: "mercury://ide/transaction", title: "closed-loop IDE transactions", summary: "durable evidence records of coding loops — captured automatically, saved by the Transaction tool's finish" }
 ]
+
+const BLENDER_SESSION_REF = "mercury://ide/blender/session"
+
+function known(): resourceContracts.ResourceChild[] {
+  return blenderProject.blenderExtensionOn() ? KNOWN : KNOWN.filter(k => k.ref != BLENDER_SESSION_REF)
+}
+
+function blender(cwd: string): resourceContracts.ResourceResult uses files, shell, network, clock, random, screen {
+  if (!blenderProject.blenderExtensionOn()) {
+    return resourceContracts.missing("unavailable", `the Blender extension (${blenderProject.EXTENSION_ID}) is off \u{2014} turn it on in /extensions`)
+  }
+  const session = blenderBridgeSession.buildSession(cwd)
+  const structured = wirecore.parse(json.stringify(session))
+  return resourceContracts.found({ ref: BLENDER_SESSION_REF, kind: "ide", title: `Blender session \u{b7} ${session.context.blender?.path ?? "no Blender located"}`, summary: `${session.context.blendFiles.total} .blend file(s) \u{b7} bridge ${session.bridge.state}`, mutable: false, structured, text: jsonPretty.pretty(structured) })
+}
 
 function project(id: string, title: string, summary: string, body: string): resourceContracts.ResourceResult {
   const structured = wirecore.parse(body)
@@ -56,7 +72,7 @@ function launch(id: string, cwd: string): resourceContracts.ResourceResult uses 
     for (const p of d.profiles.slice(0, 40)) {
       children.push({ ref: `mercury://ide/launch/${p.id}`, title: p.label, summary: launchSummary(p) })
     }
-    return resourceContracts.found({ ref: KNOWN[3].ref, kind: "ide", title: "unified launch profiles", summary: `${d.profiles.length} profile(s) · ${d.skipped.length} skipped launch.json config(s) · ${d.sourceErrors.length} source note(s)`, mutable: false, structured: wirecore.parse(json.stringify(d)), children })
+    return resourceContracts.found({ ref: "mercury://ide/launch", kind: "ide", title: "unified launch profiles", summary: `${d.profiles.length} profile(s) · ${d.skipped.length} skipped launch.json config(s) · ${d.sourceErrors.length} source note(s)`, mutable: false, structured: wirecore.parse(json.stringify(d)), children })
   }
   const profile = launchProfiles.getLaunchProfile(id.slice(7), cwd)
   if (profile == null) {
@@ -75,7 +91,7 @@ function transaction(asked: string, cwd: string): resourceContracts.ResourceResu
     for (const r of rows.slice(0, 25)) {
       children.push({ ref: `mercury://ide/transaction/${r.id}`, title: r.intent, summary: `[${r.verdict}]` })
     }
-    return resourceContracts.found({ ref: KNOWN[4].ref, kind: "ide", title: "closed-loop IDE transactions", summary: `${rows.length} recorded transaction(s)`, mutable: false, children })
+    return resourceContracts.found({ ref: "mercury://ide/transaction", kind: "ide", title: "closed-loop IDE transactions", summary: `${rows.length} recorded transaction(s)`, mutable: false, children })
   }
   const id = asked.slice(12)
   const t = id == "latest" ? ideTransaction.latestTransaction(cwd) : ideTransaction.getTransaction(id, cwd)
@@ -90,13 +106,17 @@ function transaction(asked: string, cwd: string): resourceContracts.ResourceResu
 function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen, network {
   const id = ref.id
   if (id == "") {
-    return resourceContracts.found({ ref: "mercury://ide", kind: "ide", title: "IDE plane", summary: `${KNOWN.length} projection(s)`, mutable: false, children: KNOWN })
+    const children = known()
+    return resourceContracts.found({ ref: "mercury://ide", kind: "ide", title: "IDE plane", summary: `${children.length} projection(s)`, mutable: false, children })
   }
   if (id == "typescript/project") {
     return typescript(ctx.cwd)
   }
   if (id == "python/project") {
     return python(ctx.cwd)
+  }
+  if (id == "blender/session") {
+    return blender(ctx.cwd)
   }
   if (id == "cpp/project") {
     return cpp(ctx.cwd)
@@ -109,5 +129,5 @@ function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Resour
       resourceContracts.missing("unavailable", e.message)
     }
   }
-  return resourceContracts.missing("absent", `unknown ide projection '${id}' — known: ${KNOWN.map(k => k.ref).join(", ")}`)
+  return resourceContracts.missing("absent", `unknown ide projection '${id}' — known: ${known().map(k => k.ref).join(", ")}`)
 }

@@ -327,6 +327,8 @@ function laneRecords(): ReadinessRecord[] uses files, shell, clock, network, ran
   records.push(cppLaneRecord(cwd))
   records.push(...dapLaneRecords(cwd))
   records.push(...serverCatalogue.serverCatalogueRecords())
+  records.push(...blenderProject.laneReadinessRecords())
+  records.push(...blenderBridgeSession.bridgeReadinessRecords())
   records.push(browserLaneRecord())
   return records
 }
