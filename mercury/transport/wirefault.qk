@@ -302,7 +302,7 @@ function openai(fault: dialog.Fault, body: string): dialog.Fault {
   const wireMessage = extra.length > 0 ? `${primary} \u{2014} ${extra.join("; ")}` : primary
   const kind = wirecore.text(o, "error_type") != "" ? wirecore.text(o, "error_type") : wirecore.text(err, "error_type") != "" ? wirecore.text(err, "error_type") : wirecore.text(wirecore.at(err, "metadata"), "error_type")
   const named = code != "" ? code : errType
-  return { ...fault, code: named != "" ? `openai-${named}` : `http-${status}`, said: wireMessage, retryable: temporaryStreamError.isTemporaryStreamError([code, errType, kind], wireMessage, status) }
+  return { ...fault, kind: status == 402 ? "billing" : fault.kind, code: named != "" ? `openai-${named}` : `http-${status}`, said: wireMessage, retryable: temporaryStreamError.isTemporaryStreamError([code, errType, kind], wireMessage, status) }
 }
 
 function openrouterWait(fault: dialog.Fault, body: string): dialog.Fault | null {
