@@ -870,6 +870,9 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
     workDue()
     return -1
   }
+  if (AppInputLoop.quietSpellEnded(bytes, now)) {
+    screen.write(entered(app.keyboard, app.capture, app.system, false))
+  }
   if (hop != null || inputStage == "unmounted") {
     return ChatKeys.leaving(app, bytes)
   }

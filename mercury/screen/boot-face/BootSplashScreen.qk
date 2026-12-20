@@ -604,6 +604,9 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       f.landing = { kind: "quit", record: "", dir: "" }
       break
     }
+    if (AppInputLoop.quietSpellEnded(bytes, clock.now())) {
+      screen.write(keys.mouseOn() + paste.on())
+    }
     let reader = f.reader
     let found: keys.Key[] = []
     if (bytes != "") {
