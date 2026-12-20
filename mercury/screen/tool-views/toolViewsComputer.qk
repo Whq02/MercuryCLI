@@ -59,7 +59,7 @@ function renderToolUseMessage(raw: json.Value): string | null {
       }
     }
     case "click", "doubleClick", "rightClick", "move":
-      parts.push(`${startWords(input)}${modifiers}${count != 0 ? ` \u{d7}${count}` : ""}`)
+      parts.push(`${startWords(input)}${modifiers}${count > 0 ? ` \u{d7}${count}` : ""}`)
     case "drag":
       parts.push(`${startWords(input)} \u{2192} ${given(input, "toTarget") ? metaComputer.targetWords(targetOf(wirecore.at(input, "toTarget"))) : `(${numberWords(input, "toX")}, ${numberWords(input, "toY")})`}${modifiers}`)
     case "scroll":
