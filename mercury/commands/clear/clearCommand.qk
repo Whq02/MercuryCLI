@@ -4,6 +4,9 @@ function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, s
   if (!transcriptsWriter.cleared(chatting.kept, now)) {
     return false
   }
+  if (codeMode.codeModeOfSession() && !codeMode.codeModeRunsIn(permissionDoor.toolPermissionContext().mode)) {
+    codeMode.saveCodeModeSwitch(record, false)
+  }
   lineage.close(chatting.kept.status, title, now)
   lineage.join(record, now, chatting.selector, false, "", now)
   chatting.pending = null

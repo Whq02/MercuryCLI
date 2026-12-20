@@ -65,3 +65,29 @@ function resumeEffortOf(sessionId: string, workspaceId: string): string | null u
   }, -1)
   return saved
 }
+
+function codeModeChoiceOf(previous: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  const home = sessionStoragePortable.getProjectDir(previous.workspaceId)
+  let chosen: bool | null = null
+  if (home != null) {
+    transcriptReader.scanTranscriptLinesBackward(`${home}/${previous.sessionId}.jsonl`, line => {
+      if (!line.includes("\"metaKind\":\"code-mode\"")) {
+        return false
+      }
+      const row = json.parse(line) catch {
+        return false
+      }
+      if (row == null || row.kind != "map") {
+        return false
+      }
+      const entry = entryCodec.recordToEntry(row.map)
+      const on = entry.get("on")
+      if (entryCodec.str(entry.get("type")) != "code-mode" || on == null || on.kind != "bool") {
+        return false
+      }
+      chosen = on.bool
+      return true
+    }, -1)
+  }
+  return chosen ?? (previous.runnerArgv?.includes("--code-mode") == true)
+}

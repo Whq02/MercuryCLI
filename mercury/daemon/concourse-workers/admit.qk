@@ -202,6 +202,14 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     return reactivated.ok && retainedNote != "" ? { ...reactivated, note: said == null ? retainedNote : `${retainedNote} \u{2014} ${said}` } : reactivated
   }
   const vacating = req.vacatingSessionId
+  const previous = vacating == null ? null : records.values().filter(row => row.sessionId == vacating && row.workspaceId == workspaceId).sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0)
+  let options = req.runnerArgv
+  if (previous != null) {
+    options = options.filter(token => token != "--code-mode")
+    if (codeMode.codeModeRunsIn(spec.seatInitialPermissionMode(req.permissionMode)) && admitModel.codeModeChoiceOf(previous)) {
+      options.push("--code-mode")
+    }
+  }
   const resolution = concourseAdmission.resolveDefaultedAdmission(liveWorkers.filter(r => vacating == null || r.sessionId != vacating).map(claimOf), { workspaceId, isolation: req.isolation }, concourseAdmission.effectiveSeatCeiling())
   if (resolution.kind == "git-offer") {
     return { ok: false, code: resolution.code, error: resolution.error, moves: resolution.moves }
@@ -225,7 +233,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       retainedNote = retainedNote == "" ? gitNote : `${retainedNote} \u{2014} ${gitNote}`
     }
   }
-  if (kind == "oculus" && !keyless && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && req.runnerArgv.length == 0) {
+  if (kind == "oculus" && !keyless && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && options.length == 0) {
     const claimSessionId = oauthLifecycle.uuid(random.bytes(16))
     carryBuildNotices(records, workspaceId, vacating, claimSessionId)
     const claimEffort = effort ?? "high"
@@ -303,7 +311,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   }
   const priors = records.values().filter(r => resumeSessionId != null && r.sessionId == resumeSessionId).sorted((a, b) => b.spawnedAt - a.spawnedAt)
   const spoken = effort ?? priors.find(r => r.effort != null)?.effort ?? (resumeSessionId == null ? null : admitModel.resumeEffortOf(resumeSessionId, workspaceId)) ?? "high"
-  const argv = req.runnerArgv.length > 0 ? req.runnerArgv : priors.find(r => r.runnerArgv != null)?.runnerArgv ?? []
+  const argv = options.length > 0 ? options : priors.find(r => r.runnerArgv != null)?.runnerArgv ?? []
   if (resumeSessionId != null && worktreePath != null) {
     revive.migrateTranscriptHomeToLaw({ schema: 1, runnerId, sessionId, workspaceId, isolation: effectiveIsolation, modelKey, spawnedAt: 0, lastLiveAt: 0, worktreePath })
   }
