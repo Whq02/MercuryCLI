@@ -1,3 +1,5 @@
+type Spaced = { gap: string, word: string }
+
 type LanesModel = {
   boxed: bool,
   rowW: int,
@@ -16,13 +18,31 @@ function blank(c: int): bool {
 }
 
 function words(text: string): string[] {
-  let out: string[] = []
+  return spacedWords(text).map(spaced => spaced.word)
+}
+
+function gapOf(run: string): string {
+  if (run == "") {
+    return " "
+  }
+  for (let i = 0; i < run.length; i += 1) {
+    if (run.charCodeAt(i) != 32) {
+      return " "
+    }
+  }
+  return run
+}
+
+function spacedWords(text: string): Spaced[] {
+  let out: Spaced[] = []
   let start = -1
+  let after = 0
   for (let i = 0; i <= text.length; i += 1) {
     const edge = i == text.length || blank(text.charCodeAt(i))
     if (edge && start >= 0) {
-      out.push(text.slice(start, i))
+      out.push({ gap: gapOf(text.slice(after, start)), word: text.slice(start, i) })
       start = -1
+      after = i
     } else if (!edge && start < 0) {
       start = i
     }
