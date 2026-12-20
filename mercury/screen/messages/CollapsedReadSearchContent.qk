@@ -124,14 +124,15 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
         lines = ShellProgressMessage.runningLines(dialog.idOf(member.call))
       }
     }
-    const waiting = hookWait.activeLine(group.members.map(member => member.hook), now)
-    if (waiting != null) {
-      parts.push(waiting)
-    } else if (slowest > 2000) {
-      parts.push(`${(slowest + 500) / 1000}s`)
+    if (slowest / 1000 > 2) {
+      parts.push(`${slowest / 1000}s`)
       if (lines > 0) {
         parts.push(`${lines} ${lines == 1 ? "line" : "lines"}`)
       }
+    }
+    const waiting = hookWait.activeLine(group.members.map(member => member.hook), now)
+    if (waiting != null) {
+      parts.push(waiting)
     }
     tail = ThemedText.dimColor(` \u{b7} ${parts.join(" \u{b7} ")}`)
   }
