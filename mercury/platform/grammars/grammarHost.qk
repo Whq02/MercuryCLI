@@ -9,6 +9,24 @@ type Projection = { name: string, kinds: string[], tree: treesitter.Tree }
 type Worker = { projection: Projection | null, engine: grammarFacility.LoadedEngine, confined: bool, channel: rpcChild.Channel, languages: Map<string, Language> }
 
 let idle: Worker | null = null
+let auditioned: string[] = []
+let quarantined: Map<string, string> = new Map()
+
+door function quarantineOf(name: string): string | null {
+  return quarantined.get(name) ?? null
+}
+
+door function onTrial(name: string): bool {
+  return !auditioned.includes(name) && !quarantined.has(name)
+}
+
+door function passed(name: string) {
+  auditioned.push(name)
+}
+
+door function quarantine(name: string, note: string) {
+  quarantined.set(name, note)
+}
 
 door function checkout(engine: grammarFacility.LoadedEngine, confined: bool): Worker | null {
   const current = idle
@@ -83,6 +101,10 @@ function decode(text: string, data: string, at: int, table: Language): treesitte
 }
 
 function parse(engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, source: string, candidates: string[]): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const held = lang.fragile != null ? quarantineOf(lang.name) : null
+  if (held != null) {
+    fail grammarFacility.Unavailable { note: held }
+  }
   const confined = toolExecution.confined()
   let session = checkout(engine, confined) ?? start(engine, confined)
   try {
@@ -132,8 +154,20 @@ function request(mut session: Worker, lang: grammarRegistry.GrammarRegistryEntry
         }
         session.languages.set(name, table)
       }
+      if (lang.fragile != null && onTrial(name)) {
+        passed(name)
+      }
       return decode(source, data, end + 1, session.languages[name])
     }
+  }
+  const fragile = lang.fragile
+  if (fragile != null && session.channel.ended && onTrial(name)) {
+    const child = session.channel.child
+    const code = rpcChild.finish(session.channel, 1000)
+    const signal = child >= 0 ? shell.signal(child) : null
+    const note = `grammar '${name}' quarantined: ${fragile.reason} \u{2014} the disposable probe child died (exit ${signal != null ? `null, signal SIG${signal}` : `${code}`}); the host is protected and every other grammar is unaffected`
+    quarantine(name, note)
+    fail grammarFacility.Unavailable { note }
   }
   const reason = session.channel.errors.trim()
   fail grammarFacility.Unavailable { note: `the ${name} grammar failed at parse time (runtime/ABI mismatch): ${reason != "" ? reason : "the parser gave no tree"}` }
