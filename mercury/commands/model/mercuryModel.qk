@@ -204,7 +204,7 @@ function listing(facts: Facts, ownPorts: int[]): Listing uses files, shell {
 }
 
 function withHostRuns(models: modelPickerChoice.ModelChoice[], facts: Facts): modelPickerChoice.ModelChoice[] uses files, shell, clock, random, screen, secrets {
-  return facts.seated ? models : [...models, ...hostDoor.hostRunModelRows([])]
+  return facts.seated ? models : [...hostDoor.hostEndpointChoices(models), ...hostDoor.hostRunModelRows([])]
 }
 
 function engineOf(facts: Facts): engineModelFacts.ModelEngine | null uses files, shell, secrets {
@@ -416,6 +416,15 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   }
   if (now.seat != "") {
     done(crewmateCommands.setModel(now.seat, id))
+    return "done"
+  }
+  if (id.startsWith(hostDoor.HOST_RETRY)) {
+    say("Checking this server\u{2026}")
+    pickerRoads.endpointAct(id.slice(hostDoor.HOST_RETRY.length), false)
+    return "done"
+  }
+  if (id.startsWith(hostDoor.HOST_REMOVE)) {
+    pickerRoads.endpointAct(id.slice(hostDoor.HOST_REMOVE.length), true)
     return "done"
   }
   if (id.startsWith(HOST_RUN)) {

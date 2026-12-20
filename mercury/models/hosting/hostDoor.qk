@@ -370,6 +370,70 @@ function endpoints(): compatEndpoints.CompatEndpoint[] uses files, shell, secret
   }
 }
 
+const HOST_RETRY = "host-retry:"
+const HOST_REMOVE = "host-remove:"
+const CONNECT_COMPAT = "__mercury_connect__:compat/"
+
+function hostEndpointChoices(rows: modelPickerChoice.ModelChoice[]): modelPickerChoice.ModelChoice[] uses files, shell, clock, random, screen, secrets {
+  if (!rows.some(row => row.id.startsWith(CONNECT_COMPAT))) {
+    return rows
+  }
+  const configured = endpoints()
+  let result: modelPickerChoice.ModelChoice[] = []
+  for (const row of rows) {
+    if (!row.id.startsWith(CONNECT_COMPAT)) {
+      result.push(row)
+      continue
+    }
+    const name = row.id.slice(CONNECT_COMPAT.length)
+    const endpoint = configured.find(item => item.name == name)
+    if (endpoint == null) {
+      result.push(row)
+      continue
+    }
+    const signedIn = compatAccounts.isCompatEndpointCredentialed(endpoint) catch { false }
+    if (!signedIn) {
+      result.push(row)
+      continue
+    }
+    const error = compatCatalogue.cachedCompatCatalogue(endpoint)?.error
+    const silent = error != null && error != ""
+    result.push({ ...row, id: HOST_RETRY + name, name: endpoint.label + " \u{b7} Retry this server \u{2192}", tag: silent ? "server is not answering" : "no models listed", action: true, searchableAction: true })
+    if (silent) {
+      result.push({ ...row, id: HOST_REMOVE + name, name: endpoint.label + " \u{b7} Remove this endpoint \u{2192}", tag: "Delete only this endpoint and its stored key; the server is untouched.", action: true, searchableAction: true })
+    }
+  }
+  return result
+}
+
+function removeHostEndpoint(name: string): string uses files, shell, clock, random, screen, secrets {
+  const endpoint = endpoints().find(item => item.name == name)
+  if (endpoint == null) {
+    return "This endpoint is no longer registered."
+  }
+  const error = compatCatalogue.cachedCompatCatalogue(endpoint)?.error
+  if (error == null || error == "") {
+    return "This server is answering or has not been checked. Remove it in /llmhost \u{2192} A server that\u{2019}s already running \u{2192} Remove."
+  }
+  llmHost.removeLlmHostProvider(name) catch (e: llmHost.HostRefused) {
+    return "Could not remove custom endpoint " + name + " \u{b7} " + e.message
+  }
+  return "Removed custom endpoint " + name + " \u{b7} nothing else changed"
+}
+
+function retryHostEndpoint(name: string): string uses files, shell, clock, random, screen, secrets, network {
+  const endpoint = endpoints().find(item => item.name == name)
+  if (endpoint == null) {
+    return "This endpoint is no longer registered."
+  }
+  compatCatalogue.refreshCompatCatalogues(true, name, clock.now())
+  const snapshot = compatCatalogue.cachedCompatCatalogue(endpoint)
+  if (snapshot != null && snapshot.models.length > 0 && (snapshot.error == null || snapshot.error == "")) {
+    return endpoint.label + " \u{b7} " + `${snapshot.models.length}` + " models ready"
+  }
+  return endpoint.label + " \u{b7} server is not answering or lists no models \u{b7} retry when it is ready; the endpoint is still registered"
+}
+
 function hostRunModelRows(boxes: hostDoorList.DoorBox[]): modelPickerChoice.ModelChoice[] uses files, shell, clock, random, screen, secrets {
   const held = records()
   const named = endpoints().map(endpoint => endpoint.name)
