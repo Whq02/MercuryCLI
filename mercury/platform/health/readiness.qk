@@ -240,15 +240,15 @@ function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock
   }
   const native = dapAdapters.codelldb()
   records.push(native != "" ? record("lane:dap:lldb", "lane", "CodeLLDB adapter", "configured", `CodeLLDB at ${native} \u{2014} launches on demand`, "CodeLLDB resolver (PATH, else the carried pack)") : record("lane:dap:lldb", "lane", "CodeLLDB adapter", "unavailable", "no CodeLLDB on PATH and no carried pack for this system", "CodeLLDB resolver (PATH, else the carried pack)", prompts.DAP_CODELLDB_HINT))
-  const jsSource = "js-debug resolution (MERCURY_JS_DEBUG_DAP > vendored bundle > ~/.js-debug)"
+  const jsSource = "js-debug resolution (MERCURY_JS_DEBUG_DAP > vendored bundle)"
   const jsDebug = jsDebugResolver.resolveJsDebugServer()
   const pinnedJsDebug = flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP") ?? ""
   if (jsDebug != null) {
     records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "configured", `js-debug DAP server via ${jsDebugResolver.jsDebugSourceLabel(jsDebug.source)}: ${jsDebug.path} \u{2014} multi-session (resolution only; health --deep boots it)`, jsSource))
   } else if (pinnedJsDebug != "") {
-    records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "unavailable", `MERCURY_JS_DEBUG_DAP is set but ${pinnedJsDebug} does not exist \u{2014} the pin is exclusive, so the vendored/unpacked roads are deliberately not consulted`, jsSource, "fix MERCURY_JS_DEBUG_DAP to point at dapDebugServer.js, or unset it to fall back to the vendored bundle"))
+    records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "unavailable", `MERCURY_JS_DEBUG_DAP is set but ${pinnedJsDebug} does not exist \u{2014} the pin is exclusive, so the vendored bundle is deliberately not consulted`, jsSource, "fix MERCURY_JS_DEBUG_DAP to point at dapDebugServer.js, or unset it to fall back to the vendored bundle"))
   } else {
-    records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "unavailable", "no vendored js-debug beside the artifact, no ~/.js-debug unpack, MERCURY_JS_DEBUG_DAP unset", jsSource, "rebuild with the vendored js-debug (bun run scripts/vendor/fetch-js-debug.ts && bun run build.ts), point MERCURY_JS_DEBUG_DAP at dapDebugServer.js, or unpack js-debug-dap to ~/.js-debug"))
+    records.push(record("lane:dap:js", "lane", "js-debug adapter (JS/TS)", "unavailable", "no vendored js-debug for this system, MERCURY_JS_DEBUG_DAP unset", jsSource, "point MERCURY_JS_DEBUG_DAP at dapDebugServer.js"))
   }
   const binaryLanes: BinaryLane[] = [
     { id: "lane:dap:go", label: "dlv adapter (Go)", binary: "dlv", remedy: "go install github.com/go-delve/delve/cmd/dlv@latest" },
