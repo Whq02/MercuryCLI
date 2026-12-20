@@ -218,7 +218,7 @@ function getCached(lane: string): Snapshot | null {
 }
 
 function refresh(lane: string, force: bool, now: int): Refreshed uses files, shell, network, secrets {
-  if (!compatChatCallModel.credentialed(lane) || !due(lane, force, now)) {
+  if (!compatChatCallModel.credentialed(lane) || !catalogueGate.catalogueTrafficVerdict(lane).allowed || !due(lane, force, now)) {
     return "idle"
   }
   const before = reading(lane)
