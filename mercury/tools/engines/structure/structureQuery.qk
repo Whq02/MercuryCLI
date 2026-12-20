@@ -153,15 +153,6 @@ function preFilterToken(query: structureContracts.StructureQuery): string | null
   return null
 }
 
-function ascii(text: string): bool {
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) >= 128) {
-      return false
-    }
-  }
-  return true
-}
-
 function units(text: string): int {
   let count = 0
   for (let i = 0; i < text.length; i += 1) {
@@ -314,22 +305,37 @@ function withinOk(t: tsNative.Source, i: int, within: string): bool {
   return false
 }
 
-function queryMatches(tree: tsNative.Source, text: string, rel: string, query: structureContracts.StructureQuery, limit: int): Found[] {
+function queryMatches(tree: tsNative.Source, text: string, rel: string, query: structureContracts.StructureQuery, limit: int, wanted: string[]): Found[] {
   const anchor = snapshotAnchor.mintFileAnchor(text)
-  const plain = ascii(text)
+  let remaining: Set<string> = new Set()
+  for (const id of wanted) remaining.add(id)
   let found: Found[] = []
+  let cursor = 0
+  let start = 0
   for (let i = 1; i < tree.nodes.length && found.length < limit; i += 1) {
     const verdict = matchNode(tree, i, query)
     if (!verdict.matched || !withinOk(tree, i, query.within ?? "")) continue
     const n = tree.nodes[i]
+    if (n.start < cursor) {
+      cursor = 0
+      start = 0
+    }
+    start += workspaceEditApply.bytesToUnits(text, cursor, n.start)
+    cursor = n.start
+    const length = workspaceEditApply.bytesToUnits(text, n.start, n.end)
+    const kind = tsNative.displayKind(n.kind)
+    const nodeText = text.slice(n.start, n.end)
+    const id = matchId(rel, start, start + length, kind, nodeText)
+    if (wanted.length > 0) {
+      if (!remaining.has(id)) continue
+      remaining.delete(id)
+    }
     const p = tsNative.position(tree, n.start)
     const endPos = tsNative.position(tree, n.end)
-    const s: Seen = { at: i, kind: tsNative.displayKind(n.kind), start: n.start, end: n.end, startRow: p.line, startColumn: p.character, endRow: endPos.line, endColumn: endPos.character, synthetic: false }
-    const nodeText = text.slice(s.start, s.end)
-    const start = plain ? s.start : units(text.slice(0, s.start))
-    const end = plain ? s.end : start + units(nodeText)
+    const s: Seen = { at: i, kind, start: n.start, end: n.end, startRow: p.line, startColumn: p.character, endRow: endPos.line, endColumn: endPos.character, synthetic: false }
     const name = verdict.name ?? ""
-    found.push({ match: { id: matchId(rel, start, end, s.kind, nodeText), file: rel, range: { startLine: p.line + 1, startCol: p.character + 1, endLine: endPos.line + 1, endCol: endPos.character + 1 }, kind: s.kind, text: units(nodeText) > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
+    found.push({ match: { id, file: rel, range: { startLine: p.line + 1, startCol: p.character + 1, endLine: endPos.line + 1, endCol: endPos.character + 1 }, kind, text: length > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
+    if (wanted.length > 0 && remaining.size == 0) break
   }
   return found
 }
@@ -427,7 +433,7 @@ function scanWith(mut session: tsNative.Session, root: string, rels: string[], q
       made.parseFailures.push({ file: rel, message: parsed.parseErrors[0] })
       continue
     }
-    for (const hit of queryMatches(parsed.tree, text, rel, query, limit - made.matches.length)) {
+    for (const hit of queryMatches(parsed.tree, text, rel, query, limit - made.matches.length, [])) {
       made.matches.push(hit.match)
     }
   }
@@ -451,12 +457,8 @@ function plan(root: string, rel: string, text: string, query: structureContracts
     return { parseError: parsed.parseErrors[0], located: [] }
   }
   let located: Located[] = []
-  let taken: string[] = []
-  for (const hit of queryMatches(parsed.tree, text, rel, query, text.length + 1)) {
-    if (wanted.includes(hit.match.id) && !taken.includes(hit.match.id)) {
-      taken.push(hit.match.id)
-      located.push(structureTransform.editsForMatch(parsed.tree, text, hit.seen, hit.match, transform))
-    }
+  for (const hit of queryMatches(parsed.tree, text, rel, query, wanted.length, wanted)) {
+    located.push(structureTransform.editsForMatch(parsed.tree, text, hit.seen, hit.match, transform))
   }
   return { parseError: "", located }
 }
@@ -466,10 +468,7 @@ function explain(root: string, rel: string, text: string, query: structureContra
   if (parsed.parseErrors.length > 0) {
     return { parseError: parsed.parseErrors[0], ancestry: null }
   }
-  for (const hit of queryMatches(parsed.tree, text, rel, query, text.length + 1)) {
-    if (hit.match.id != id) {
-      continue
-    }
+  for (const hit of queryMatches(parsed.tree, text, rel, query, 1, [id])) {
     let chain = [hit.seen.kind]
     let cur = parsed.tree.nodes[hit.seen.at].parent
     while (cur > 1) {
