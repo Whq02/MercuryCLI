@@ -173,6 +173,43 @@ function head(given: Map<string, string>, host: schema.Target): string {
   return ""
 }
 
+const REGISTRATION = ": tool.Tool = {"
+const FULL = [
+  "mercury/crew/board/CrewBoardTool.qk",
+  "mercury/integrations/extensions/bundled/paraphrase/paraphraseTools.qk",
+  "mercury/models/agent-host/remote/relayBoard.qk",
+  "mercury/tools/computer/ComputerTool.qk",
+  "mercury/tools/computer/call/computerCall.qk",
+  "mercury/tools/copyedit/CopyeditTool.qk",
+  "mercury/tools/crewmate/CrewmateTool.qk",
+  "mercury/tools/edit/EditTool.qk",
+  "mercury/tools/eval/EvalTool.qk",
+  "mercury/tools/glob/GlobTool.qk",
+  "mercury/tools/grep/GrepTool.qk",
+  "mercury/tools/journal/JournalTool.qk",
+  "mercury/tools/powershell/PowerShellTool.qk",
+  "mercury/tools/read/ReadTool.qk",
+  "mercury/tools/shell/BashTool.qk",
+  "mercury/tools/structure/StructureTool.qk",
+  "mercury/tools/structured-output/StructuredOutputTool.qk",
+  "mercury/tools/tool-search/ToolSearchTool.qk",
+  "mercury/tools/write/WriteTool.qk"
+]
+
+function loading(given: Map<string, string>): string {
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || FULL.includes(path)) continue
+    for (let at = text.indexOf(REGISTRATION); at >= 0; at = text.indexOf(REGISTRATION, at + 1)) {
+      const line = text.indexOf("\n", at)
+      const open = line < 0 || text[line - 1] != "{" ? line : text.indexOf("\n}", line)
+      const registration = text.slice(at, open < 0 ? text.length : open)
+      if (registration.includes("deferred: true") && !registration.includes("loadInFullOnCloud: true")) continue
+      return `${path}:${text.slice(0, at).split("\n").length}:1: each request carries this tool in full, because its registration does not say deferred: true or says loadInFullOnCloud: true. Write deferred: true so that the tool waits behind ToolSearch, or add this file to FULL in library/modelCatalogue.qk in a commit that says why`
+    }
+  }
+  return ""
+}
+
 const RESULT_WORDS = ["editResult", "grepResult", "readResult", "shellResult"]
 const RESULTS: [string, int][] = [
   ["editResult.APPEND", 84],
