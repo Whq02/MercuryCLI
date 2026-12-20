@@ -203,6 +203,10 @@ function awaitLocalWindow(model: string, estTokens: int, now: int): bool uses fi
 }
 
 door function awaitContextWindowSource(model: string, estTokens: int, now: int): bool uses files, shell, network, secrets, clock, random, screen {
+  const keyed = routeLaw.declaredRouteOf(model) ?? ""
+  if ((keyed == "huggingface" || keyed == "nous") && compatRoadAccounts.envKey(keyed) == null && providerKeyCommand.configuredProviderKeyCommand(keyed) != null) {
+    providerKeyCommand.resolveProviderKeyCommand(keyed)
+  }
   if (contextWindowSourceReady(model)) {
     return true
   }
