@@ -19,7 +19,7 @@ function receive(): companionWire.ToBar | null uses screen {
   return json.parse<companionWire.ToBar>(line) catch { return null }
 }
 
-type Feedback = { hidden: bool, shown: bool, exposure: pilotX11.Exposure | null, point: pilotSignal.View | null, serial: int, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null }
+type Feedback = { hidden: bool, exposure: pilotX11.Exposure | null, point: pilotSignal.View | null, serial: int, monitor: pilotMonitor.Monitor | null, linux: pilotX11.Watch | null }
 
 function avoid(mut state: Feedback, mut scene: pilotUi.Scene, now: float) uses shell, clock {
   const view = state.point
@@ -38,9 +38,7 @@ function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scen
   const camera = pilotSignal.capturing(view)
   if (camera != state.hidden) {
     if (camera) {
-      state.exposure = state.shown ? pilotX11.exposure(pane, scene) : null
       windowX11.hide(pane)
-      state.shown = false
     } else {
       state.exposure = null
       pilotSignal.hidden(view, false)
@@ -50,7 +48,7 @@ function capture(pane: window.Pane, mut state: Feedback, mut scene: pilotUi.Scen
   }
   if (camera) {
     const before = state.exposure
-    if (before != null && pilotX11.stripe(pane, before.x, before.y) == before.stripe) return true
+    if (before != null && pilotX11.covers(pane, before)) return true
     state.exposure = null
     pilotSignal.hidden(view, true)
   }
@@ -95,7 +93,7 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
       due = p.next
       try {
         window.present(pane, p.frame, p.x, p.y)
-        state.shown = true
+        if (pane.platform == "linux") state.exposure = pilotX11.exposure(pane, scene, p)
       } catch (e: system.Missing) {
         canvas.drop(p.frame)
         fail e
@@ -128,7 +126,7 @@ function run(hello: Hello, pointFile: string) uses files, shell, screen, clock f
     fail system.Missing { name: "the work area is too small for the bar" }
   }
   const monitor = pane.platform == "macos" ? pilotMonitor.mac() : null
-  let state: Feedback = { hidden: false, shown: false, exposure: null, point: pilotSignal.open(pointFile, false), serial: 0, monitor, linux: null }
+  let state: Feedback = { hidden: false, exposure: null, point: pilotSignal.open(pointFile, false), serial: 0, monitor, linux: null }
   let mac: pilotMac.Watch | null = null
   let win: pilotWin.Watch | null = null
   if (pane.platform == "macos") { mac = pilotMac.attach() catch { null } }
