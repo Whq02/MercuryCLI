@@ -73,7 +73,7 @@ type Board = {
   closeStageId: string,
   closeStageAt: int,
   reader: keys.Reader,
-  previous: compositor.Frame,
+  previous: compositor.Painted | null,
   fed: int,
   depth: style.Depth,
   ground: style.Style,
@@ -879,12 +879,17 @@ function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: i
   const read = click.read(lines)
   b.zones = read.zones
   b.plain = read.rows
-  const next = compositor.frame(click.lit(read.rows, read.zones, b.hover, celltint.ground(useMercuryTokens.tokens().surface2)), width, termRows, -1, 0, b.ground, b.depth)
-  const changed = compositor.draw(b.previous, next)
+  showBoard(b, width, termRows)
+}
+
+function showBoard(mut b: Board, width: int, height: int) uses screen {
+  const source = click.lit(b.plain, b.zones, b.hover, celltint.ground(useMercuryTokens.tokens().surface2))
+  const frame = compositor.frame(source, width, height, -1, 0, b.ground, b.depth, b.previous)
+  const changed = compositor.draw(b.previous?.frame ?? compositor.start(), frame)
   if (changed != "") {
     screen.write(changed)
   }
-  b.previous = next
+  b.previous = { source, frame, ground: b.ground, depth: b.depth, joiner: wrap.joinerCells() }
 }
 
 function selectSession(mut b: Board, sessionId: string) {
@@ -1780,7 +1785,7 @@ function openQueuedRoom(mut b: Board, rows: contracts.ConcourseRowV1[], sessionI
   const row = rows.find(r => r.sessionId == sessionId)
   const dispatchId = sessionId.slice(9)
   const admitted = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift, b.motion)
-  b.previous = compositor.start()
+  b.previous = null
   b.reader = keys.start(PASTE)
   if (admitted == null) {
     rebuild(b, clock.now())
@@ -2195,7 +2200,7 @@ function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses
     closeStageId: "",
     closeStageAt: 0,
     reader: keys.start(PASTE),
-    previous: compositor.start(),
+    previous: null,
     fed: now,
     depth,
     ground: mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth),
@@ -2268,7 +2273,8 @@ function warm() uses files, shell, clock, random, screen, secrets {
 }
 
 function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
-  if (events.length == 0 || b.plain.length == 0 || b.previous.width != screen.columns() || b.previous.height != screen.rows()) {
+  const previous = b.previous
+  if (events.length == 0 || b.plain.length == 0 || previous == null || previous.frame.width != screen.columns() || previous.frame.height != screen.rows()) {
     return false
   }
   for (const key of events) {
@@ -2290,18 +2296,7 @@ function motionOnly(mut b: Board, events: keys.Key[]): bool uses screen {
     return false
   }
   b.hover = next
-  const shown = click.lit(b.plain, b.zones, next, celltint.ground(useMercuryTokens.tokens().surface2))
-  let frame = b.previous
-  for (const zone of b.zones) {
-    if (zone.fill && (zone.action == was || zone.action == next) && zone.row < frame.height && zone.row < shown.length) {
-      frame.rows[zone.row] = compositor.frame([shown[zone.row]], frame.width, 1, -1, 0, b.ground, b.depth).rows[0]
-    }
-  }
-  const changed = compositor.draw(b.previous, frame)
-  if (changed != "") {
-    screen.write(changed)
-  }
-  b.previous = frame
+  showBoard(b, previous.frame.width, previous.frame.height)
   return true
 }
 
@@ -2382,7 +2377,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     b.reader = reader
     found = ahead.concat(found)
     if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
-      b.previous = compositor.start()
+      b.previous = null
       paint(b, clock.now())
     }
     if (motionOnly(b, found)) {
