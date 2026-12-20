@@ -29,7 +29,7 @@ door function keepClient(next: Client | null) {
 }
 
 function hint(port: int): string {
-  return `is Blender open with the Mercury bridge add-on installed AND enabled? op:"blender_bridge_install" materializes mercury_blender_bridge into the user addon home; enable it in Blender (Edit > Preferences > Add-ons, search "Mercury") \u{2014} it then listens on 127.0.0.1:${port}; op:"blender_status" probes everything`
+  return `is Blender open with the Mercury bridge add-on installed AND enabled? blender_bridge_install materializes mercury_blender_bridge into the user addon home; enable it in Blender (Edit > Preferences > Add-ons, search "Mercury") \u{2014} it then listens on 127.0.0.1:${port}; blender_status probes everything`
 }
 
 function loopbackReachable(port: int): bool uses network {
@@ -185,7 +185,7 @@ function connect(mut c: Client, op: string, timeoutMs: int, began: int): blender
         const remote = wirecore.at(frame.result, "version")
         if (remote == null || remote.kind != "int" || remote.int != blenderProtocol.PROTOCOL_VERSION) {
           shut(c)
-          return blenderProtocol.failed("BRIDGE_VERSION_SKEW", `the bridge add-on speaks protocol ${remote != null && remote.kind == "int" ? `${remote.int}` : "(unstated)"} but this Mercury speaks ${blenderProtocol.PROTOCOL_VERSION}`, "op:\"blender_bridge_install\" refreshes the bundled add-on so both halves match (Blender reloads it on restart or via the add-on refresh)")
+          return blenderProtocol.failed("BRIDGE_VERSION_SKEW", `the bridge add-on speaks protocol ${remote != null && remote.kind == "int" ? `${remote.int}` : "(unstated)"} but this Mercury speaks ${blenderProtocol.PROTOCOL_VERSION}`, "blender_bridge_install refreshes the bundled add-on so both halves match (Blender reloads it on restart or via the add-on refresh)")
         }
         c.ready = true
         return null
@@ -270,7 +270,7 @@ function exchange(mut c: Client, op: string, args: Map<string, json.Value> | nul
       return lost()
     }
   }
-  return blenderProtocol.failed("REQUEST_TIMEOUT", `${op} did not answer within ${timeoutMs}ms`, "Blender may be busy (a long python_run blocks the main thread by design; a render job holds it too); retry, or op:\"blender_status\" to probe")
+  return blenderProtocol.failed("REQUEST_TIMEOUT", `${op} did not answer within ${timeoutMs}ms`, "Blender may be busy (a long python_run blocks the main thread by design; a render job holds it too); retry, or blender_status to probe")
 }
 
 function request(op: string, args: Map<string, json.Value> | null, timeoutMs: int, seat: string): blenderProtocol.BridgeResult uses files, shell, network, clock, random, screen {

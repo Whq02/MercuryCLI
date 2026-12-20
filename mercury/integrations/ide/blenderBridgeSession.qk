@@ -6,7 +6,7 @@ type Session = { context: blenderProject.ContextProfile, bridge: BridgeState, ed
 
 const BRIDGE_OP_TIMEOUT_MS = 8000
 
-const BRIDGE_SOURCE = "addon-home + install census (file reads only; op:\"blender_status\" runs the live probe)"
+const BRIDGE_SOURCE = "addon-home + install census (file reads only; blender_status runs the live probe)"
 
 function tokenError(outcome: blenderAddon.TokenOutcome): string | null {
   return outcome.state == "unreadable" ? `the bridge token at ${outcome.path} could not be read (${outcome.error})` : null
@@ -26,7 +26,7 @@ function probeBridgeState(): BridgeState uses files, shell, network, clock, rand
   const unreadable = tokenError(outcome)
   const status = blenderBridge.clientStatus()
   if (status != "ready" && !blenderBridge.loopbackReachable(port)) {
-    const detail = `bridge not answering on 127.0.0.1:${port} \u{2014} ${blenderBridge.hint(port)}${install.installed ? "" : "; add-on not installed (op:\"blender_bridge_install\")"}${unreadable != null ? `; ${unreadable}` : ""}`
+    const detail = `bridge not answering on 127.0.0.1:${port} \u{2014} ${blenderBridge.hint(port)}${install.installed ? "" : "; add-on not installed (blender_bridge_install)"}${unreadable != null ? `; ${unreadable}` : ""}`
     return unreadable != null ? { state: "unreachable", port, addonHome, install, tokenPresent, tokenError: unreadable, detail } : { state: "unreachable", port, addonHome, install, tokenPresent, detail }
   }
   const detail = `bridge answering on 127.0.0.1:${port}${unreadable != null ? `; ${unreadable}` : ""}`
@@ -47,7 +47,7 @@ function collectEditorTruth(bridge: BridgeState): EditorTruth uses files, shell,
   }
   if (!blenderBridge.clientAvailable()) {
     const unreadable = bridge.tokenError
-    return { state: "unavailable", detail: unreadable != null ? `unavailable (${unreadable})` : "unavailable (no client \u{2014} no session token on disk; op:\"blender_bridge_install\" writes it)" }
+    return { state: "unavailable", detail: unreadable != null ? `unavailable (${unreadable})` : "unavailable (no client \u{2014} no session token on disk; blender_bridge_install writes it)" }
   }
   let tail: Map<string, json.Value> = new Map()
   tail.set("limit", { kind: "int", int: 8 })
@@ -75,9 +75,9 @@ function bridgeReadinessRecords(): readiness.ReadinessRecord[] uses files, shell
   }
   const install = blenderAddon.installStatus(home.path)
   if (!install.installed) {
-    return [{ id: "blender:bridge", kind: "lane", label: "Blender bridge", state: "unavailable", detail: `addon home ${home.path} \u{2014} the bridge add-on is not installed`, remedy: `op:"blender_bridge_install" materializes ${blenderAddon.ADDON_MODULE} there (enabling it in Blender's Preferences stays your act)`, source: BRIDGE_SOURCE, lastCheckedAt: at }]
+    return [{ id: "blender:bridge", kind: "lane", label: "Blender bridge", state: "unavailable", detail: `addon home ${home.path} \u{2014} the bridge add-on is not installed`, remedy: `blender_bridge_install materializes ${blenderAddon.ADDON_MODULE} there (enabling it in Blender's Preferences stays your act)`, source: BRIDGE_SOURCE, lastCheckedAt: at }]
   }
   const outcome = blenderAddon.readTokenOutcome(home.path)
   const tokenClause = outcome.state == "present" ? "token present" : tokenError(outcome) ?? "token ABSENT (blender_bridge_install writes it)"
-  return [{ id: "blender:bridge", kind: "lane", label: "Blender bridge", state: "configured", detail: `add-on installed under ${blenderAddon.addonDir(home.path)}${install.digestMatch ? " (up to date)" : " (out of date \u{2014} blender_bridge_install refreshes it)"}; ${tokenClause}; enablement is unknowable from disk (binary userpref.blend) and reachability is probed by op:"blender_status", never here`, source: BRIDGE_SOURCE, lastCheckedAt: at }]
+  return [{ id: "blender:bridge", kind: "lane", label: "Blender bridge", state: "configured", detail: `add-on installed under ${blenderAddon.addonDir(home.path)}${install.digestMatch ? " (up to date)" : " (out of date \u{2014} blender_bridge_install refreshes it)"}; ${tokenClause}; enablement is unknowable from disk (binary userpref.blend) and reachability is probed by blender_status, never here`, source: BRIDGE_SOURCE, lastCheckedAt: at }]
 }

@@ -39,7 +39,6 @@ const ORDER = [
   "Browser",
   "Computer",
   "Video",
-  "Blender",
   "Copyedit",
   "Paraphrase",
   "ParaphraseStatus",

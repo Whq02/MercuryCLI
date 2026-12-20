@@ -66,7 +66,7 @@ function resolveAddonHome(knownVersion: string | null): AddonHomeCensus uses fil
 }
 
 function bundleRoot(): string | null {
-  return blenderProject.activeExtension()?.root
+  return blenderProject.extensionRoot()
 }
 
 function bundleFiles(): BundleFile[] uses files {
@@ -222,7 +222,7 @@ function applyInstall(): string uses files, shell, clock, random, screen fails f
     `installed ${bundle.length} add-on files under ${addonDir(home.path)}/ (bundle ${bundleDigest(bundle).slice(0, 12)}\u{2026}; home source: ${home.source})`,
     `session token ready (${join(ADDON_MODULE, "token")})${portNote}`,
     enableTeaching(blenderSpelling),
-    `then op:"blender_status" should report the bridge answering on 127.0.0.1:${port}`,
+    `then blender_status should report the bridge answering on 127.0.0.1:${port}`,
   ].join("\n")
 }
 
@@ -288,7 +288,7 @@ function describeStatus(seat: string): string uses files, shell, network, clock,
   }
   lines.push(`addon home: ${home.path} (${home.source})`)
   const s = installStatus(home.path)
-  const installWords = s.installed ? `installed${s.digestMatch ? ", up to date" : s.bundledFiles == 0 ? " (bundle empty \u{2014} dev build)" : ", out of date \u{2014} op:\"blender_bridge_install\" refreshes it"}` : "NOT installed (op:\"blender_bridge_install\")"
+  const installWords = s.installed ? `installed${s.digestMatch ? ", up to date" : s.bundledFiles == 0 ? " (bundle empty \u{2014} dev build)" : ", out of date \u{2014} blender_bridge_install refreshes it"}` : "NOT installed (blender_bridge_install)"
   lines.push(`add-on: ${installWords}`)
   lines.push("enabled: unknowable from disk (Blender keeps enablement in the binary userpref.blend) \u{2014} an ANSWERING bridge below is the proof of installed + enabled + open")
   lines.push(`token file: ${readToken(home.path) != null ? "present" : "absent (blender_bridge_install writes it)"}`)
@@ -301,7 +301,7 @@ function describeStatus(seat: string): string uses files, shell, network, clock,
     const addonPort = configured ?? blenderProtocol.DEFAULT_PORT
     if (addonPort != port) {
       const sourceNote = configured != null ? join(ADDON_MODULE, "config.json") : `default port; no ${join(ADDON_MODULE, "config.json")}`
-      lines.push(`PORT MISMATCH: Mercury dials ${port} but the add-on listens on ${addonPort} (${sourceNote}) \u{2014} op:"blender_bridge_install" aligns them (Blender re-reads it on add-on re-enable or restart)`)
+      lines.push(`PORT MISMATCH: Mercury dials ${port} but the add-on listens on ${addonPort} (${sourceNote}) \u{2014} blender_bridge_install aligns them (Blender re-reads it on add-on re-enable or restart)`)
     }
   }
   return lines.join("\n")

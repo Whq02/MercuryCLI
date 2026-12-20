@@ -91,8 +91,6 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsEval.renderToolUseMessage(input, verbose)
     case "Computer":
       return toolViewsComputer.renderToolUseMessage(input)
-    case "Blender":
-      return toolViewsBlender.renderToolUseMessage(input, verbose)
     case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
       return toolViewsSmall.renderToolUseMessage(name, input)
   }
@@ -216,8 +214,6 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return output == null ? [] : toolViewsEval.renderToolResultMessage(tok, output, verbose, width)
     case "Computer":
       return output == null ? [] : toolViewsComputer.renderToolResultMessage(tok, output, verbose)
-    case "Blender":
-      return toolViewsBlender.renderToolResultMessage(output, verbose || isTranscriptMode, width)
     case "AskUserQuestion":
       return toolViewsAskUserQuestion.renderToolResultMessage(output, width)
     case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
