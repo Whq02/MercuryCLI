@@ -186,7 +186,18 @@ function throwing(h: int, what: int, at: int): int {
     return ended(h, what, at)
   }
   const buf = load(state + rt_job.LAND)
-  rt_job.faulted(h, state, what, at)
+  if (load(h + layout.ARENA) == 0) {
+    rt_job.faulted(h, state, what, at)
+  } else {
+    const token = rt_arena.pause(h)
+    const kept = rt_text.from(h, what + layout.TEXT, load(what + layout.LENGTH))
+    const where = rt_text.from(h, at + layout.TEXT, load(at + layout.LENGTH))
+    rt_arena.resume(h, token)
+    while (load(h + layout.ARENA) != 0) {
+      rt_arena.close(h, 0, 0)
+    }
+    rt_job.faulted(h, state, kept, where)
+  }
   store(h + layout.FAULTING, 0)
   return land(buf, 1)
 }

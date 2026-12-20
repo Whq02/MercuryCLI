@@ -220,7 +220,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       s.homes[n] = LOST
     } else if (code >= opcode.LABEL && code != opcode.RETURN && code != opcode.RAISE && code != opcode.LINE) {
       if ((code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") || (code == opcode.CALL && p.texts[op >> 8 & 0xffffff].startsWith("rt_vector."))) { limit = 9 }
-      if (leaf && (code > opcode.INTR || code > opcode.ZERO && arm64fast.takes(a, code, n, p.texts[op >> 8 & 0xffffff]))) { leaf = false }
+      if (leaf && (code > opcode.INTR || code > opcode.ZERO && arm64fast.takes(code, n, p.texts[op >> 8 & 0xffffff]))) { leaf = false }
       entry = entry && leaf && code > opcode.ZERO
     }
   }

@@ -26,7 +26,7 @@ function map(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): boo
   emitexpr.value(t, b, p, items)
   ilist.func(p, PREFIX + t.nodes[call].target)
   ilist.func(p, START)
-  ilist.number(p, typekey.heap(t.nodes[call].ty) ? 1 : 0)
+  ilist.number(p, (typekey.heap(t.nodes[call].ty) ? 1 : 0) + (typekey.heap(t.nodes[shared].ty) ? 2 : 0))
   ilist.call(p, "rt_arena.batch", 7)
   ilist.drop(p)
   return true
@@ -52,8 +52,4 @@ function register(mut a: schema.Code, program: schema.Program) {
       return
     }
   }
-}
-
-function guarded(a: schema.Code, name: string): bool {
-  return (name == "rt_share.mark" || name == "rt_share.gain" || name == "rt_share.own" || name == "rt_share.unique" || name == "rt_share.lose") && a.names.has(START)
 }

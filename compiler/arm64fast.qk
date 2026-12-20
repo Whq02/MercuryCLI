@@ -12,7 +12,6 @@ const VPOKE = 11
 const KIND = 15
 
 function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): bool {
-  if (parallel.guarded(a, text)) { return false }
   if (n == 1 && (text == "rt_native.narrow" || text == "rt_native.widen" || text == "rt_native.narrowHalf" || text == "rt_native.widenHalf")) {
     const item = arm64.take(a, s, 0)
     const reg = arm64.value(a, s, item, 0)
@@ -60,8 +59,7 @@ function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): b
   return true
 }
 
-function takes(a: schema.Code, code: int, n: int, text: string): bool {
-  if (parallel.guarded(a, text)) { return true }
+function takes(code: int, n: int, text: string): bool {
   if (code == opcode.INTR) { return text == "syscall" || text == "invoke" || text.length == 2 }
   return !(n == 2 && (text == "rt_list.get" || text == "rt_list.spot" || text == "rt_search.code") || n == 1 && (text == "rt_share.mark" || text == "rt_share.gain" || text == "rt_fail.stop") || n == 3 && text == "rt_text.same")
 }

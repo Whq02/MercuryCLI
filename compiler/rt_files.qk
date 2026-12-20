@@ -5,9 +5,7 @@ const BUSY_WAIT_MS = 5000
 const TAKEN = -17
 const MOVED = -4
 const AGAIN = -4096
-const FAILED = -1
-const UNREAD = -2
-const TASK = 56
+const TASK = 48
 const SHARE = 16
 const WIDEST = 12
 const SHELVES = 64
@@ -223,8 +221,7 @@ function shelve(h: int, names: int, size: int, tasks: int, count: int, dirs: int
       store(task + 16, AGAIN)
       store(task + 24, start)
       store(task + 32, i - start)
-      store(task + 40, 0)
-      store(task + 48, cut)
+      store(task + 40, cut)
       k += 1
       start = i + 1
     }
@@ -288,7 +285,7 @@ function share(data: int): int {
   for (let k = load(data + rt_job.PARTS_FROM); k < load(data + rt_job.PARTS_TO) && spent < budget; k += 1) {
     const task = tasks + k * TASK
     if (load(task) >= 0) {
-      const text = rt_ospath.fetch(heap, load(task), load(task + 8), load(task + 48), most, guard)
+      const text = rt_ospath.fetch(heap, load(task), load(task + 8), load(task + 40), most, guard)
       store(task + 16, text)
       spent += text < 0 ? 0 : load(text + layout.LENGTH)
       rt_heap.drained(heap, 0)
@@ -298,38 +295,26 @@ function share(data: int): int {
 }
 
 function bundle(h: int, names: int, tasks: int, count: int, most: int): int {
+  const list = rt_list.make(h, 1, count)
+  const items = load(list + layout.DATA)
   let total = 0
   for (let k = 0; k < count; k += 1) {
     const task = tasks + k * TASK
     let text = load(task + 16)
     if (total > BUDGET) {
-      text = UNREAD
+      text = 0
     } else if (text == AGAIN) {
       const path = rt_text.from(h, names + load(task + 24), load(task + 32))
       text = rt_heap.freed(h, path, part(h, path, 0, most))
-      store(task + 40, text >= 0 ? 1 : 0)
-      text = text >= 0 ? text : FAILED
+      text = text >= 0 ? text : 0
+    } else {
+      text = text >= 0 ? rt_text.from(h, text + layout.TEXT, load(text + layout.LENGTH)) : 0
     }
-    store(task + 16, text)
-    total += 8 + (text < 0 ? 0 : load(text + layout.LENGTH))
+    store(items + k * 8, text)
+    total += text == 0 ? 0 : load(text + layout.LENGTH)
   }
-  const packed = rt_text.make(h, total)
-  let at = packed + layout.TEXT
-  for (let k = 0; k < count; k += 1) {
-    const task = tasks + k * TASK
-    const text = load(task + 16)
-    const length = text < 0 ? 0 : load(text + layout.LENGTH)
-    store(at, text < 0 ? text : length)
-    at += 8
-    if (text >= 0) {
-      rt_bytes.copy(at, text + layout.TEXT, length)
-      at += length
-      if (load(task + 40) == 1) {
-        rt_heap.free(h, text)
-      }
-    }
-  }
-  return packed
+  store(list + layout.LENGTH, count)
+  return list
 }
 
 function raw(h: int, path: int): int {
