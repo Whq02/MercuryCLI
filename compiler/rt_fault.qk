@@ -56,23 +56,31 @@ function signalled(h: int, pc: int, signal: int, sp: int, address: int): int {
     rt_stream.send(2, line, told + 1)
     return rt_os.leave(70)
   }
+  return struck(h, line, described(line, number, address, pc), pc, sp)
+}
+
+function described(line: int, number: int, address: int, pc: int): int {
   const access = number == 7 || number == 10 || number == 11 || number == 0xc0000005 || number == 0xc0000006
   let size = worded(line, 0, !access ? literal("the processor stopped the program") : address >= 0 && address < 4096 ? literal("a field or an item of nothing was read") : literal("memory the program does not hold was read"))
   size = worded(line, size, number > 255 ? literal(" (exception ") : literal(" (signal "))
   size = number > 255 ? hexed(line, size, number) : counted(line, size, number)
   size = hexed(line, worded(line, size, literal(", address ")), access ? address : pc)
-  return struck(h, line, worded(line, size, literal(")")), pc, sp)
+  return worded(line, size, literal(")"))
 }
 
 function struck(h: int, line: int, size: int, pc: int, sp: int): int {
   if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0) {
     return raise(h, rt_text.from(h, line, size), pc, sp)
   }
+  return written(h, line, size, pc, sp, literal(" at "))
+}
+
+function written(h: int, line: int, size: int, pc: int, sp: int, joint: int): int {
   rt_screen.cooked(h)
   const found = stackBytes(24)
   let end = size
   if (sought(h, pc, sp, found)) {
-    end = worded(line, end, literal(" at "))
+    end = worded(line, end, joint)
     const length = load(found + 8) < 400 ? load(found + 8) : 400
     rt_bytes.copy(line + end, load(found), length)
     end = counted(line, worded(line, end + length, literal(":")), load(found + 16))

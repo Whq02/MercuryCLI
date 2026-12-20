@@ -172,7 +172,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (p.name == "rt_arena.clear" && p.argc == 2) {
     for (const zeroing of [0xd53b00f0, 0xf100121f, 0x54000261, 0xf240141f, 0x540000a0, 0xeb01001f, 0x540001e2, 0xf800841f, 0x17fffffb, 0xd1040030, 0xeb10001f, 0x54000148, 0xd50b7420, 0x91010011, 0xd50b7431, 0x91020011, 0xd50b7431, 0x91030011, 0xd50b7431, 0x91040000, 0x17fffff6]) { word(a, zeroing) }
   }
-  if (p.name.startsWith("rt_fault.")) { fault(a, p, target) }
+  if (p.name.startsWith("rt_fault.") || p.name == "rt_os.unwound") { fault(a, p, target) }
   if (p.name.startsWith("rt_native.")) { native(a, p, target) }
   if (p.name == "rt_segment.tick" && p.argc == 0) {
     word(a, 0xd53be040)
@@ -1461,6 +1461,10 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     assembly.place(a, away)
     word(a, 0xd2800000)
     word(a, 0xd65f03c0)
+  } else if (p.name == "rt_os.unwound" && p.argc == 0 && target.system == "windows") {
+    for (const w of [0xf9401469, 0xf940753c, 0xb9400002, 0xf9401404, 0xf9400805, 0xf9400069, 0xd1004023, 0xaa0903e1, 0xaa1c03e0]) { word(a, w) }
+    call(a, "rt_os.outside")
+    word(a, 0xd4200000)
   }
 }
 

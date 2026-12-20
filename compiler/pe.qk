@@ -2,6 +2,7 @@ const FILE = 512
 const PAGE = 4096
 const NT = 16
 const BASE = 0x140000000
+const FRAGMENT = 0x80000
 
 type Plan = { bytes: int[], iat: int, slots: int, lazy: int, table: int, runs: int, start: int, error: string }
 
@@ -17,6 +18,7 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
   if (p.error != "") {
     return { words: [], size: 0, error: p.error }
   }
+  const unwind = tables(a, target)
   const sections = target.debug ? dwarf.sections(a, BASE + PAGE - FILE, target.chip, false) : []
   const nt = direct ? 64 : NT
   const size = a.size - FILE
@@ -56,7 +58,7 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
     bytebuf.put32(names, 0, names.length)
     for (const value of names) { bytebuf.byte(a, value) }
   }
-  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1 + sections.length + (callbacks ? 1 : 0), 12, 4, symbols, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, BASE, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, image, 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, layout.STACK_BYTES, 104, 8, layout.STACK_BYTES, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
+  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1 + sections.length + (callbacks ? 1 : 0), 12, 4, symbols, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, BASE, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, image, 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, layout.STACK_BYTES, 104, 8, layout.STACK_BYTES, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 160, 4, unwind[0], 164, 4, unwind[1], 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
   text(out, 0, "MZ")
   put(out, 60, 4, nt)
   text(out, nt, "PE")
@@ -66,6 +68,50 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
   }
   const error = bytebuf.front(a, out, targets.front(target))
   return { words: a.words, size: a.size, error: error }
+}
+
+function tables(mut a: schema.Code, target: schema.Target): int[] {
+  const slot = a.names.get("rt_os.unwound")
+  if (slot == null || a.labels[slot] < 0) {
+    return [0, 0]
+  }
+  const handler = rva(a.labels[slot])
+  while (a.size % 4 != 0) { bytebuf.byte(a, 0) }
+  const end = rva(a.size)
+  if (target.chip != "arm64") {
+    for (const value of [PAGE, end, end + 12, 9, handler]) { quad(a, value) }
+    return [end, 12]
+  }
+  let starts = [PAGE]
+  let next = PAGE + FRAGMENT
+  while (next < end) {
+    if (called(a, next) || called(a, next - 4)) {
+      next += 4
+    } else {
+      starts.push(next)
+      next += FRAGMENT
+    }
+  }
+  starts.push(end)
+  const count = starts.length - 1
+  for (let k = 0; k < count; k += 1) {
+    for (const value of [(starts[k + 1] - starts[k]) / 4 | 0x8100000, 0xe3e3e401, handler]) { quad(a, value) }
+  }
+  for (let k = 0; k < count; k += 1) {
+    quad(a, starts[k])
+    quad(a, end + 12 * k)
+  }
+  return [end + 12 * count, 8 * count]
+}
+
+function called(a: schema.Code, at: int): bool {
+  return (a.words[(at - PAGE + FILE) >> 2] & 0xfffffc1f) == 0xd63f0000
+}
+
+function quad(mut a: schema.Code, value: int) {
+  for (let k = 0; k < 4; k += 1) {
+    bytebuf.byte(a, value >> (8 * k))
+  }
 }
 
 function plan(program: schema.Program, direct: bool, writing: bool, debug: bool): Plan {

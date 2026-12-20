@@ -138,6 +138,38 @@ function sender(address: int): int {
   return address - address
 }
 
+const REGION = 192
+
+function unwound(): int {
+  return outside(heap(), 0, 0, 0, 0, 0)
+}
+
+function outside(h: int, pc: int, code: int, sp: int, address: int, where: int): int {
+  const line = stackBytes(640)
+  const size = housed(line, rt_fault.described(line, code, address, where), where)
+  return rt_fault.written(h, line, size, pc - 4, sp, literal(", called at "))
+}
+
+function housed(line: int, size: int, where: int): int {
+  const cell = stackBytes(48)
+  if (syscall(REGION, where, cell, 48, 0, 0, 0) == 0 || (load(cell + 40) & 0xffffffff) != 0x1000000) {
+    return rt_fault.worded(line, size, literal(" outside every module"))
+  }
+  const base = load(cell + 8)
+  const exports = load(base + (load(base + 60) & 0xffffffff) + 136) & 0xffffffff
+  if (exports == 0) {
+    return rt_fault.hexed(line, rt_fault.worded(line, size, literal(" in the module at ")), base)
+  }
+  let end = rt_fault.worded(line, size, literal(" in "))
+  let at = base + (load(base + exports + 12) & 0xffffffff)
+  while (load8(at) != 0 && end < size + 68) {
+    store8(line + end, load8(at))
+    at += 1
+    end += 1
+  }
+  return end
+}
+
 function leave(status: int): int {
   rt_screen.bare(heap())
   return quit(rt_journal.flushed(heap(), status))
