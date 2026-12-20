@@ -18,7 +18,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (!runMode && headless && screen.canAsk()) {
     screen.error("stdout is not attached to a terminal, so this run is non-interactive. Pass run to silence this note, or attach a terminal to get the interactive session.")
   }
-  if (headless && !runMode && !screen.canAsk() && argv.length == 1 && argv[0] == inputPromptArg && bare(argv[0])) {
+  if (!runMode && strayWord(argv, inputPromptArg)) {
     screen.error(`unknown command: ${argv[0]} \u{2014} ${product.binaryName()} --help lists every command; to send it as a prompt: ${product.binaryName()} run -- "${argv[0]}"`)
     return 2
   }
@@ -266,6 +266,10 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   }
   budgetGuard.armedBy(opts, clock.now())
   return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, processState.getSessionSovereign()), prompt != null ? { ...request, opening: prompt } : request)
+}
+
+function strayWord(argv: string[], prompt: string | null): bool uses screen {
+  return !screen.isTerminal() && !screen.canAsk() && argv.length == 1 && argv[0] == prompt && bare(argv[0])
 }
 
 function bare(word: string): bool {
