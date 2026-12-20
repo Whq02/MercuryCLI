@@ -61,7 +61,7 @@ function writeOwnRecord(record: Map<string, json.Value>) uses files, shell fails
 function patchOwnRecord(key: string, value: string) uses files, shell {
   try {
     const current = json.parse(files.read(recordPathOf(shell.self())))
-    if (current.kind == "map") {
+    if ((current != null && current.kind == "map")) {
       const prior = current.map.get(key)
       if (prior != null && prior.kind == "string" && prior.string == value) {
         return

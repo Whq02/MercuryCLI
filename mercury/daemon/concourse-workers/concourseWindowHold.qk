@@ -81,12 +81,12 @@ function workOfASessionNow(rec: concourseRecord.ConcourseWorkerRecordV1, withinM
   }
   try {
     const answered = runnerConnection.request(rec.runnerId, sessionVerbs.runnerName("sessionFacts"), { kind: "map", map: new Map() }, withinMs)
-    const work = answered.kind == "map" ? answered.map.get("work") : null
+    const work = (answered != null && answered.kind == "map") ? answered.map.get("work") : null
     if (work == null || work.kind != "list") {
       return "unanswered"
     }
     for (const row of work.list) {
-      const status = row.kind == "map" ? protocol.text(row.map, "status") : ""
+      const status = (row != null && row.kind == "map") ? protocol.text(row.map, "status") : ""
       if (status == "running" || status == "pending") {
         return "runs"
       }

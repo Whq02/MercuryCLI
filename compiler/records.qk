@@ -383,6 +383,13 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if ((name == "value" || name == "failure") && t.types[whole].startsWith("Caught<")) {
     outcomes.access(t, b, s, id)
   }
+  const tested = nulls.key(t, s, receiver)
+  const dynamic = t.types[typekey.base(t, whole)] == "json.Value" && name != "kind" && name != "map" && name != "list" && name != "string" && name != "int" && name != "bool" && name != "literal"
+  if (!optional && !dynamic && typekey.absent(t, whole) && (tested == -1 || s.narrow.get(tested) == null)) {
+    const subject = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : "the value"
+    diag.reject(t, b, id, `test ${subject} != null before ${subject}.${name}: ${t.types[whole]} can be null here; or read ${subject}?.${name}`)
+    return 0
+  }
   const key = whole * 16777216 + ast.key(t, id)
   const open = tagged.armed(t, s, receiver)
   const known = open < 0 && !sure ? b.reads.get(key) : null

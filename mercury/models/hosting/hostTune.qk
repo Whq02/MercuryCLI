@@ -531,7 +531,7 @@ function registeredModels(endpoint: compatEndpoints.CompatEndpoint): string[] us
     return []
   }
   const models = wirecore.at(settings.getSettingsForSource("userSettings"), "models")
-  if (models.kind != "map") {
+  if ((models == null || models.kind != "map")) {
     return []
   }
   let ids: string[] = []

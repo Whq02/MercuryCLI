@@ -49,7 +49,7 @@ function localOf(facts: configItems.ConfigFacts): localDiscovery.LocalModelRecor
 
 function keyListed(responses: json.Value, list: string, tail: string): bool {
   const listed = settings.valueAt(responses != null && responses.kind == "map" ? responses.map : new Map(), [list])
-  return listed != null && listed.kind == "list" && listed.list.some(one => one.kind == "string" && one.string == tail)
+  return listed != null && listed.kind == "list" && listed.list.some(one => (one != null && one.kind == "string") && one.string == tail)
 }
 
 function configApiKeyRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
@@ -67,7 +67,7 @@ function responsesWith(responses: json.Value, tail: string, approve: bool): json
     const had = settings.valueAt(responses != null && responses.kind == "map" ? responses.map : new Map(), [list])
     let kept: json.Value[] = []
     for (const one of had != null && had.kind == "list" ? had.list : []) {
-      if (one.kind == "string" && one.string != tail) {
+      if ((one != null && one.kind == "string") && one.string != tail) {
         kept.push(one)
       }
     }

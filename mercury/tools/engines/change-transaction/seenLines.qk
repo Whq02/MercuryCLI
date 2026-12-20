@@ -802,7 +802,7 @@ function shownLinesOf(text: string): Map<int, string> {
 function inputPath(text: string): string | null {
   try {
     const input = json.parse(text)
-    if (input.kind != "map") {
+    if ((input == null || input.kind != "map")) {
       return null
     }
     const filePath = input.map.get("file_path")
@@ -822,7 +822,7 @@ function inputPath(text: string): string | null {
 function writtenContent(text: string): string | null {
   try {
     const input = json.parse(text)
-    if (input.kind != "map") {
+    if ((input == null || input.kind != "map")) {
       return null
     }
     const content = input.map.get("content")

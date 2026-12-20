@@ -189,7 +189,7 @@ function keyResponses(): json.Value uses files, shell {
 
 function keyListed(responses: json.Value, list: string, tail: string): bool {
   const listed = wirecore.at(responses, list)
-  return listed != null && listed.kind == "list" && listed.list.some(one => one.kind == "string" && one.string == tail)
+  return listed != null && listed.kind == "list" && listed.list.some(one => (one != null && one.kind == "string") && one.string == tail)
 }
 
 function keyIsNew(tail: string): bool uses files, shell {

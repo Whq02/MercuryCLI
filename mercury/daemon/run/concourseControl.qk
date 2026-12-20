@@ -191,7 +191,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     let interrupted = false
     try {
       const cut = runnerConnection.request(rec.runnerId, sessionVerbs.runnerName("interrupt"), { kind: "map", map: params }, null)
-      interrupted = cut.kind == "map" && protocol.flag(cut.map, "interrupted")
+      interrupted = (cut != null && cut.kind == "map") && protocol.flag(cut.map, "interrupted")
     } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
       interrupted = false
     }

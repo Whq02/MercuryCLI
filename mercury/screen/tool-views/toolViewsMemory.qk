@@ -21,7 +21,7 @@ function retainResult(tok: mercuryTokens.Tokens, output: json.Value, width: int)
   const head = refused > 0 ? color.paint(`${stored} stored${itemGap.GAP}${refused} REFUSED`, tok.warning) : color.paint(`${stored} stored`, tok.success)
   let rows = [head + ThemedText.dimColor(` (${status})`)]
   for (const notice of wirecore.list(output, "conflicts")) {
-    if (notice.kind == "string") {
+    if ((notice != null && notice.kind == "string")) {
       rows.push(color.paint(glyphs.truncateToWidth(wrap.plain(notice.string), max(1, width - 4)), tok.warning))
     }
   }
@@ -30,7 +30,7 @@ function retainResult(tok: mercuryTokens.Tokens, output: json.Value, width: int)
 
 function reflectResult(output: json.Value, width: int): string[] {
   if (wirecore.text(output, "mode") == "synthesis") {
-    const cited = wirecore.list(output, "citedIds").filter(id => id.kind == "string").map(id => id.kind == "string" ? id.string : "")
+    const cited = wirecore.list(output, "citedIds").filter(id => (id != null && id.kind == "string")).map(id => (id != null && id.kind == "string") ? id.string : "")
     return MessageResponse.MessageResponse(`${wrap.plain(wirecore.text(output, "answer"))}\n${ThemedText.dimColor(`cited: ${cited.join(", ")}`)}`, width, 0)
   }
   return MessageResponse.MessageResponse(ThemedText.dimColor(`no synthesis \u{2014} ${wrap.plain(wirecore.text(output, "degradedReason"))}`), width, 0)

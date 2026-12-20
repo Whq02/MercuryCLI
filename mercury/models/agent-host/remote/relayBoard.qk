@@ -281,7 +281,7 @@ function remoteCloudSeatBrief(info: RemoteCloudSeatInfo): string {
 
 function remoteCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   if (wirecore.text(given, "op") == "read") {
-    return reply(use, remoteBoardRead(wirecore.list(given, "acknowledge").map(id => id.kind == "string" ? id.string : "")))
+    return reply(use, remoteBoardRead(wirecore.list(given, "acknowledge").map(id => (id != null && id.kind == "string") ? id.string : "")))
   }
   const kind = wirecore.text(given, "kind")
   const text = wirecore.text(given, "text")

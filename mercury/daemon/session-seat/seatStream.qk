@@ -285,7 +285,7 @@ function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: i
 
 function onSeatStepRow(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
   noteSeatEvent(seat, now)
-  const usage = row.kind == "map" ? row.map.get("usage") : null
+  const usage = (row != null && row.kind == "map") ? row.map.get("usage") : null
   const outputTokens = usage == null ? null : number(usage, "output_tokens")
   if (outputTokens != null && outputTokens > 0) {
     seat.messageOutputTokens = outputTokens
@@ -411,7 +411,7 @@ function onSeatToolUpdate(mut seat: seatState.SeatState, row: json.Value, now: i
   const callId = text(row, "call_id")
   const tick = number(row, "tick")
   const source = text(row, "source")
-  if (callId == null || tick == null || source == null || row.kind != "map") {
+  if (callId == null || tick == null || source == null || (row == null || row.kind != "map")) {
     return
   }
   const key = text(row, "parent_call_id") ?? callId

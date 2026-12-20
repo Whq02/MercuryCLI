@@ -76,7 +76,7 @@ function lineIsConversation(raw: string): bool {
   const entry = json.parse(raw) catch {
     return false
   }
-  if (entry.kind != "map") {
+  if ((entry == null || entry.kind != "map")) {
     return false
   }
   const payload = entry.map.get("payload")

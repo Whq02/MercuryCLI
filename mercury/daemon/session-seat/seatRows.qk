@@ -21,7 +21,7 @@ function seatWaitOf(row: json.Value): json.Value {
     if (state == "loading") {
       wait.set("phase", jsonvalue.text("loading"))
     }
-    const sizeGb = row.kind == "map" ? row.map.get("size_gb") : null
+    const sizeGb = (row != null && row.kind == "map") ? row.map.get("size_gb") : null
     if (sizeGb != null && (sizeGb.kind == "int" || sizeGb.kind == "decimal")) {
       wait.set("sizeGb", sizeGb)
     }
@@ -58,7 +58,7 @@ function seatWaitOf(row: json.Value): json.Value {
 }
 
 function seatFoldOf(row: json.Value, startedAtMs: int, now: int): json.Value {
-  const stages = row.kind == "map" ? row.map.get("stages") : null
+  const stages = (row != null && row.kind == "map") ? row.map.get("stages") : null
   if (stages == null || stages.kind != "list" || stages.list.length == 0) {
     return null
   }
@@ -69,7 +69,7 @@ function seatFoldOf(row: json.Value, startedAtMs: int, now: int): json.Value {
   fold.set("stages", stages)
   const stage = seatStream.text(row, "stage")
   fold.set("stage", stage == null ? null : jsonvalue.text(stage))
-  const fill = row.kind == "map" ? row.map.get("fill") : null
+  const fill = (row != null && row.kind == "map") ? row.map.get("fill") : null
   fold.set("fill", fill != null && (fill.kind == "int" || fill.kind == "decimal") ? fill : null)
   fold.set("summaryTokens", jsonvalue.number(seatStream.number(row, "summary_tokens") ?? 0))
   fold.set("summaryCapTokens", jsonvalue.number(seatStream.number(row, "summary_cap_tokens") ?? 0))

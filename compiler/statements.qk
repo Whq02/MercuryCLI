@@ -194,6 +194,9 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       expressions.test(t, b, s, condition)
       const loop = repeat(t, b, s, condition, t.nodes[id].kids[1])
       s.rounds -= 1
+      if ((loop & 2) == 0) {
+        scopes.branch(t, b, s, condition, false)
+      }
       if (t.heeding && (loop & 2) == 0) {
         vows.learned(t, s, condition, false)
       }

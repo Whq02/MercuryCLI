@@ -19,10 +19,10 @@ function sqliteQuery(request: readJson.Request): readJson.ReadQueryResult uses f
   const remote = target.isRemotePath(request.target.source)
   const pathAt = remote ? request.target.source.indexOf("/", request.target.source.indexOf("://") + 3) : 0
   const parsed = pathAt < 0 ? null : sqliteTargetPreview.parseRichFormatTarget(request.target.source.slice(pathAt))
-  const container = parsed != null && parsed.kind == "sqlite"
-  const source = container ? `${request.target.source.slice(0, pathAt)}${parsed.containerPath}` : request.target.source
+  const container = parsed != null && parsed.kind == "sqlite" ? parsed : null
+  const source = container != null ? `${request.target.source.slice(0, pathAt)}${container.containerPath}` : request.target.source
   const parameters = request.target.parameters
-  const table = parameters.get("table") ?? (container && parsed.subtarget != "" ? parsed.subtarget : null)
+  const table = parameters.get("table") ?? (container != null && container.subtarget != "" ? container.subtarget : null)
   const window = readViewPage.readViewWindow(request)
   const fetched = readViewSource.withReadViewSource(request, source, false)
   try {

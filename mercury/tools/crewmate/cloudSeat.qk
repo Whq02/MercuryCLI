@@ -133,7 +133,7 @@ function admitCloudLaunch(placement: CloudPlacementInput, seatName: string, mode
     if (targets.length == 0) {
       fail missingAutoSetting("cloudRunners.seat.targets")
     }
-    if (!targets.some(each => each.kind == "string" && each.string == target)) {
+    if (!targets.some(each => (each != null && each.kind == "string") && each.string == target)) {
       fail crewResult.refusal(resultText.format(crewResultWords.CLOUD_TARGET, [["target", target]]))
     }
     const limitBudget = amountAt(seat, "modelBudgetUsd") ?? fail missingAutoSetting("cloudRunners.seat.modelBudgetUsd")

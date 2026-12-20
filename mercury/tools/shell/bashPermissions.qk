@@ -40,7 +40,7 @@ const IDENTITY: compoundCommandPermissions.CommandIdentityCheckers = { isGitComm
 const IDENTITY_WITHOUT_CD: compoundCommandPermissions.CommandIdentityCheckers = { isGitCommand: isNormalizedGitCommand, isDirectoryChange: (_command) => false }
 
 function stringField(given: json.Value, name: string): string | null {
-  if (given.kind != "map") {
+  if ((given == null || given.kind != "map")) {
     return null
   }
   const value = given.map.get(name)
@@ -316,7 +316,7 @@ function scopedVerdict(input: BashInput, context: permissions.ToolPermissionCont
     return result
   }
   const base = inputJson(resolvedInput)
-  let merged: Map<string, json.Value> = base.kind == "map" ? base.map : new Map()
+  let merged: Map<string, json.Value> = (base != null && base.kind == "map") ? base.map : new Map()
   const carried = result.updatedInput
   if (carried != null && carried.kind == "map") {
     for (const [key, value] of carried.map) {

@@ -59,7 +59,7 @@ function transcriptHeadFacts(sessionId: string, workspaceId: string): HeadFacts 
     const parsed = json.parse(line) catch {
       continue
     }
-    if (parsed.kind != "map") {
+    if ((parsed == null || parsed.kind != "map")) {
       continue
     }
     const version = parsed.map.get("schemaVersion")

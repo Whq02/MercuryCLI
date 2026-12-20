@@ -273,7 +273,7 @@ function moveEdit(mut w: lspServerManager.World, name: string, from: string, to:
         }
         const command = wirecore.at(action, "command")
         const args = wirecore.at(command, "arguments")
-        if (wirecore.at(command, "command") != null && wirecore.at(command, "command").kind == "string" && (args == null || args.kind == "list")) {
+        if (wirecore.isKind(wirecore.at(command, "command"), "string") && (args == null || args.kind == "list")) {
           commands.push(command)
         }
       }
