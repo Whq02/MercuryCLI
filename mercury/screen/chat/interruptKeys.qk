@@ -7,7 +7,7 @@ const NONE_RUNNING_TIMEOUT_MS = 2000
 function localReceipt(mut state: AppStateStore.AppState) {
   const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length)
   if (line != null) {
-    state.notices.push({ at: state.history.length + 2 * state.live.round, level: "warning", text: line })
+    state.notices.push({ at: state.history.length + 2 * state.live.round, level: "warning", text: line, crewRunning: true })
   }
 }
 
@@ -20,7 +20,7 @@ function interruptFocusedTurn(now: int): bool uses files, shell, network, clock,
   if (press == "first") {
     const line = crewFacts.crewStillRunningLine(workCounts.workCounts(daemonConnector.workRoster(id).rows).agents)
     if (line != null) {
-      daemonConnector.addDisplayRow(id, { kind: "seat_receipt", content: `\u{25b2} ${line}`, level: "warning", previous: "", applied: "", atMs: now })
+      daemonConnector.addDisplayRow(id, { kind: "seat_receipt", content: `\u{25b2} ${line}`, level: "warning", previous: "", applied: "", atMs: now, crewRunning: true })
     }
   }
   return press != "idle"

@@ -140,6 +140,15 @@ function paintSeat(mut seat: Seat) {
   seat.version += 1
 }
 
+function followCrew(mut seat: Seat) {
+  let transcriptPart = seat.transcript
+  const changed = daemonTranscript.followCrew(transcriptPart, crewFacts.crewStillRunningLine(workCounts.workCounts(seat.work.work.rows).agents))
+  seat.transcript = transcriptPart
+  if (changed) {
+    paintSeat(seat)
+  }
+}
+
 function settledDeliveryOf(seat: Seat): (sentAtMs: int) => bool {
   const marks = seat.completion
   return (sentAtMs: int) => completion.settledDeliverySince(marks, sentAtMs)
@@ -458,6 +467,7 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
       let workPart332 = seat.work
       work.refreshWork(workPart332, seat.facts.facts, carrier.gone(seat.carrier))
       seat.work = workPart332
+      followCrew(seat)
       seat.version += 1
     }
     seats.set(sessionId, seat)
@@ -536,6 +546,7 @@ door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1
   let workPart372 = seat.work
   work.refreshWork(workPart372, seat.facts.facts, carrier.gone(seat.carrier))
   seat.work = workPart372
+  followCrew(seat)
   seat.version += 1
   seats.set(sessionId, seat)
 }
@@ -784,6 +795,7 @@ door function verdictTaken(sessionId: string, verdict: carrier.Verdict, now: int
     let workPart455 = seat.work
     work.refreshWork(workPart455, seat.facts.facts, true)
     seat.work = workPart455
+    followCrew(seat)
     recomputeSeat(seat, now)
     let transcriptPart457 = seat.transcript
     daemonTranscript.addDisplayRow(transcriptPart457, { kind: "seat_receipt", content: carrier.CARRIER_GONE_WORDS, level: "warning", previous: "", applied: "", atMs: now })
