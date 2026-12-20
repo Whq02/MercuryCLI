@@ -41,7 +41,7 @@ function secret(h: int, op: int, dir: int, name: int, value: int): int {
 }
 
 function root(h: int): int {
-  const wide = rt_heap.alloc(h, 520)
+  const wide = rt_heap.scratch(h, 520)
   if (!listed(h, wide) && (syscall(GET_FOLDER_PATH, 0, 0x801c, 0, 0, wide, 0) & 0xffffffff) != 0) {
     return -2
   }
@@ -59,7 +59,7 @@ function root(h: int): int {
 }
 
 function listed(h: int, wide: int): bool {
-  const names = rt_heap.alloc(h, 96)
+  const names = rt_heap.scratch(h, 96)
   store(names + 0, 0x6572617774666f53)
   store(names + 8, 0x6f736f7263694d5c)
   store(names + 16, 0x6f646e69575c7466)
@@ -103,7 +103,7 @@ function variable(h: int, name: int, take: bool): int {
   if (units == 0) {
     return 0
   }
-  const value = rt_heap.alloc(h, 2 * units)
+  const value = rt_heap.scratch(h, 2 * units)
   const got = syscall(GET_ENVIRONMENT_VARIABLE, wide, value, units, 0, 0, 0) & 0xffffffff
   const size = got >= units ? 0 : syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, value, -1, 0, 0) & 0xffffffff
   const text = size == 0 ? 0 : rt_text.make(h, size - 1)
@@ -228,7 +228,7 @@ function write(h: int, dir: int, name: int, value: int): int {
     return path
   }
   tidy(h, dir, false)
-  const blobs = rt_heap.alloc(h, 48)
+  const blobs = rt_heap.scratch(h, 48)
   store(blobs, count)
   store(blobs + 8, value + layout.TEXT)
   store(blobs + 16, load(name + layout.LENGTH))
@@ -258,7 +258,7 @@ function place(h: int, dir: int, name: int): int {
   if (!named(name) || size == 0 || rt_bytes.strlen(dir + layout.TEXT) != size) {
     return -2
   }
-  const path = rt_heap.alloc(h, size + 2 * load(name + layout.LENGTH) + 19)
+  const path = rt_heap.scratch(h, size + 2 * load(name + layout.LENGTH) + 19)
   rt_bytes.copy(path, dir + layout.TEXT, size)
   store8(path + size, 92)
   hex(path + size + 1, name + layout.TEXT, load(name + layout.LENGTH))
@@ -287,13 +287,13 @@ function folder(h: int, dir: int, name: int, create: bool): int {
 
 function private(h: int, fd: int): int {
   const owner = user(h)
-  const need = rt_heap.alloc(h, 8)
+  const need = rt_heap.scratch(h, 8)
   let size = 512
-  let sd = rt_heap.alloc(h, size)
+  let sd = rt_heap.scratch(h, size)
   let status = syscall(READ_SECURITY, fd, 5, sd, size, need, 0) & 0xffffffff
   if (status == 0xc0000023) {
     size = load(need) & 0xffffffff
-    sd = rt_heap.alloc(h, size)
+    sd = rt_heap.scratch(h, size)
     status = syscall(READ_SECURITY, fd, 5, sd, size, need, 0) & 0xffffffff
   }
   if (status != 0 || owner == 0) {
@@ -303,13 +303,13 @@ function private(h: int, fd: int): int {
 }
 
 function user(h: int): int {
-  const info = rt_heap.alloc(h, 128)
+  const info = rt_heap.scratch(h, 128)
   return (syscall(QUERY_TOKEN, -4, 1, info, 120, info + 120, 0) & 0xffffffff) == 0 ? load(info) : 0
 }
 
 function descriptor(h: int, owner: int, inherit: int): int {
   const size = 8 + 4 * load8(owner + 1)
-  const sd = rt_heap.alloc(h, 72 + 2 * size)
+  const sd = rt_heap.scratch(h, 72 + 2 * size)
   const list = sd + 20 + size
   store(sd, inherit == 0 ? 0x1490040001 : 0x1490140001)
   store(sd + 8, inherit == 0 ? 0 : (36 + 2 * size) << 32)
@@ -326,7 +326,7 @@ function descriptor(h: int, owner: int, inherit: int): int {
 }
 
 function attributes(h: int, sd: int): int {
-  const sa = rt_heap.alloc(h, 24)
+  const sa = rt_heap.scratch(h, 24)
   store(sa, 24)
   store(sa + 8, sd)
   return sa
@@ -369,7 +369,7 @@ function named(name: int): bool {
 }
 
 function contents(h: int, fd: int): int {
-  const info = rt_heap.alloc(h, 56)
+  const info = rt_heap.scratch(h, 56)
   if ((syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0) {
     return -2
   }
@@ -378,7 +378,7 @@ function contents(h: int, fd: int): int {
   if ((load(info) & 0x410) != 0 || (load(info + 40) & 0xffffffff) != 1 || size < SMALLEST_BLOB || size > LARGEST_BLOB) {
     return -1
   }
-  const blobs = rt_heap.alloc(h, 48 + size)
+  const blobs = rt_heap.scratch(h, 48 + size)
   let got = 0
   let step = 1
   while (got < size && step > 0) {
@@ -396,7 +396,7 @@ function contents(h: int, fd: int): int {
 function replace(h: int, path: int, data: int, size: int): int {
   const target = widen(h, path)
   const end = rt_bytes.strlen(path)
-  const noise = rt_heap.alloc(h, 8)
+  const noise = rt_heap.scratch(h, 8)
   if (rt_os.randomFill(noise, 8) != 0) {
     return -2
   }
@@ -424,8 +424,8 @@ function replace(h: int, path: int, data: int, size: int): int {
 
 function tidy(h: int, dir: int, wait: bool): int {
   const size = load(dir + layout.LENGTH)
-  const wide = rt_heap.alloc(h, 2 * size + 4 * LONGEST_NAME + 38)
-  const found = rt_heap.alloc(h, 592)
+  const wide = rt_heap.scratch(h, 2 * size + 4 * LONGEST_NAME + 38)
+  const found = rt_heap.scratch(h, 592)
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, dir + layout.TEXT, -1, wide, size + 1) & 0xffffffff
   if (units == 0) {
     return -2
@@ -492,7 +492,7 @@ function widen(h: int, bytes: int): int {
   if (units == 0) {
     return -2
   }
-  const wide = rt_heap.alloc(h, 2 * units)
+  const wide = rt_heap.scratch(h, 2 * units)
   syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, bytes, -1, wide, units)
   return wide
 }
