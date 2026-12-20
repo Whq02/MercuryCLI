@@ -41,7 +41,9 @@ if "%~1"=="check" (
     exit /b 0
 )
 %d%\core.exe !list! > %d%\compiler.exe || goto failed
-%d%\compiler.exe .mercury/seed/quick.exe !all! || goto failed
+%d%\compiler.exe --one-system .mercury/seed/quick-one.exe !all! || goto failed
+%d%\quick-one.exe --fresh .mercury/seed/quick.exe !all! || goto failed
+del %d%\quick-one.exe
 exit /b 0
 :failed
 if exist !a! del !a!
