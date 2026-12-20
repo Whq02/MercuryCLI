@@ -208,7 +208,7 @@ function buildPreview(owner: string, queryResult: structureContracts.StructureQu
     if (totalBytes > PREVIEW_BYTES) {
       fail PreviewRefused { reason: ideStructureWords.LARGE }
     }
-    const planned = structureQuery.plan(full, rel, text, queryResult.query, wanted, transform) catch (e: grammarFacility.Unavailable) {
+    const planned = structureQuery.plan(queryResult.root, rel, text, queryResult.query, wanted, transform) catch (e: grammarFacility.Unavailable) {
       fail PreviewRefused { reason: ideResult.verbatim(e.note) }
     }
     if (planned.parseError != "") {
@@ -304,7 +304,7 @@ function applyPreview(owner: string, previewId: string): ApplyOutcome uses files
     const full = paths.join(filesPath.style(), preview.root, f.file)
     const original = current.get(f.file) ?? ""
     const next = applyEdits(original, f.edits)
-    const errors = structureQuery.nativeFile(full, next).parseErrors catch (e: grammarFacility.Unavailable) {
+    const errors = structureQuery.nativeFile(preview.root, full, next).parseErrors catch (e: grammarFacility.Unavailable) {
       fail ApplyRefused { code: "io", reason: ideResult.verbatim(e.note) }
     }
     if (errors.length > 0) {
@@ -337,7 +337,7 @@ function applyPreview(owner: string, previewId: string): ApplyOutcome uses files
   }
   let diagnostics: Diagnostic[] = []
   for (const f of preview.files) {
-    const errors = structureQuery.nativeFile(paths.join(filesPath.style(), preview.root, f.file), transformed.get(f.file) ?? "").parseErrors catch (e: grammarFacility.Unavailable) {
+    const errors = structureQuery.nativeFile(preview.root, paths.join(filesPath.style(), preview.root, f.file), transformed.get(f.file) ?? "").parseErrors catch (e: grammarFacility.Unavailable) {
       diagnostics.push({ file: f.file, ok: false, message: e.note })
       continue
     }

@@ -379,8 +379,7 @@ door function park(root: string, session: tsNative.Session) uses shell, network 
   if (old != null) rpcChild.close(old.session.channel)
 }
 
-function nativeFile(fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {
-  const root = paths.dirname(filesPath.style(), fileName)
+function nativeFile(root: string, fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {
   let session = acquire(root)
   const parsed = nativeParse(session, fileName, text) catch (e: lspServerManager.LspError) {
     rpcChild.close(session.channel)
@@ -446,8 +445,8 @@ function parseErrorsWith(mut engine: grammarFacility.LoadedEngine, fileName: str
   return tsFacility.parseSource(engine, fileName, text).parseErrors
 }
 
-function plan(fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan uses files, shell, network, clock fails grammarFacility.Unavailable {
-  const parsed = nativeFile(fileName, text)
+function plan(root: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const parsed = nativeFile(root, paths.join(filesPath.style(), root, rel), text)
   if (parsed.parseErrors.length > 0) {
     return { parseError: parsed.parseErrors[0], located: [] }
   }
@@ -462,8 +461,8 @@ function plan(fileName: string, rel: string, text: string, query: structureContr
   return { parseError: "", located }
 }
 
-function explain(fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, id: string): Explained uses files, shell, network, clock fails grammarFacility.Unavailable {
-  const parsed = nativeFile(fileName, text)
+function explain(root: string, rel: string, text: string, query: structureContracts.StructureQuery, id: string): Explained uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const parsed = nativeFile(root, paths.join(filesPath.style(), root, rel), text)
   if (parsed.parseErrors.length > 0) {
     return { parseError: parsed.parseErrors[0], ancestry: null }
   }

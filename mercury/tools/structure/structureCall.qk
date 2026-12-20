@@ -245,7 +245,7 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
   } catch (e: files.Denied) {
     return note(ideResult.fill(ideStructureWords.UNREADABLE, { file: match.file, error: structureQuery.nodeFailure(true, "open", full) }))
   }
-  const explained = structureQuery.explain(full, match.file, text, queryResult.query, match.id) catch (e: grammarFacility.Unavailable) {
+  const explained = structureQuery.explain(queryResult.root, match.file, text, queryResult.query, match.id) catch (e: grammarFacility.Unavailable) {
     return ran(e.note, "failed")
   }
   if (explained.parseError != "") {
