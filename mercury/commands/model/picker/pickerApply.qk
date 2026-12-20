@@ -1,5 +1,7 @@
 type Applied = { words: string, refused: bool }
 
+type Settled = { words: string, refused: bool, by: "daemon" | "in-process" }
+
 function seatOf(chatting: chat.Chatting): modelTransition.TransitionStateSlice {
   return { engineModel: chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector, engineModelForSession: null, pendingModelSwitch: null }
 }
@@ -36,16 +38,17 @@ function applyOnSeat(session: string, value: string, label: string, pick: picker
   return { words: `Set model to ${label}${saved} \u{2014} this session's next message runs it${note != null ? ` (${note})` : ""}${doorCross}${lossNote}${slotNote}`, refused: false }
 }
 
-function applyWhereItRuns(mut chatting: chat.Chatting, value: string, now: int): Applied uses files, shell, screen, network, clock, secrets, random {
+function applyWhereItRuns(mut chatting: chat.Chatting, value: string, now: int): Settled uses files, shell, screen, network, clock, secrets, random {
   const session = focusedConnector.focusedSessionId()
   if (session != "") {
-    return applyOnSeat(session, value, value, { flip: false }, now)
+    const seated = applyOnSeat(session, value, value, { flip: false }, now)
+    return { words: seated.words, refused: seated.refused, by: "daemon" }
   }
   const applied = applyLocally(chatting, value, value, { flip: false }, transcriptReader.history(chatting.kept.record), now)
   if (!applied.refused) {
     mercuryModel.switched(chatting)
   }
-  return applied
+  return { words: applied.words, refused: applied.refused, by: "in-process" }
 }
 
 function applyLocally(mut chatting: chat.Chatting, value: string, label: string, pick: pickerSelect.PickRoad, messages: dialog.Turn[], now: int): Applied uses files, shell, screen, clock, secrets {

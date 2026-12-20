@@ -113,10 +113,10 @@ function saveDefault(model: string): setupTypes.SessionSwitch uses files, shell,
 function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
   const applied = pickerApply.applyWhereItRuns(chatting, model, clock.now())
   if (applied.refused) {
-    switchedTo({ settled: "refused", settledBy: "in-process", settledDetail: applied.words, saved: "" })
+    switchedTo({ settled: "refused", settledBy: applied.by, settledDetail: applied.words, saved: "" })
     return "done"
   }
-  switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: "in-process", saved: persistModelChoice.persistModelChoice(model).sentence })
+  switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: applied.by, saved: persistModelChoice.persistModelChoice(model).sentence })
   return "done"
 }
 
