@@ -186,7 +186,6 @@ function modelUsageRows(start: ledgerMark.LedgerMark, reasoning: int): TurnUsage
     fields.set("cached_input_tokens", jsonvalue.number(read))
     fields.set("cache_write_input_tokens", jsonvalue.number(written))
     fields.set("output_tokens", jsonvalue.number(row.outputTokens))
-    fields.set("web_searches", jsonvalue.number(row.webSearchRequests))
     const signed = current.signIn.get(name)
     const subscriber = signed != null && routeLaw.declaredRouteOf(name) == "anthropic" && ledgerMark.usageSince(signed, start.signIn.get(name)) != null
     if ((current.unpriced.get(name) ?? 0) > (start.unpriced.get(name) ?? 0) || subscriber) {
@@ -195,6 +194,7 @@ function modelUsageRows(start: ledgerMark.LedgerMark, reasoning: int): TurnUsage
       priced = true
       fields.set("cost_usd", sessionCost.amount(row.costUSD))
     }
+    fields.set("web_searches", jsonvalue.number(row.webSearchRequests))
     if (!subscriber) cost += row.costUSD
     models.set(name, { kind: "map", map: fields })
   }
@@ -212,12 +212,12 @@ function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
   if (stop != null) {
     fields.set("stop", jsonvalue.text(stop))
   }
-  const structured = facts.structured
-  if (structured != null) fields.set("structured", structured)
   const answer = facts.answer
   if ((facts.status == "completed" || facts.status == "blocked" || facts.status == "turn_limit") && answer != null) {
     fields.set("answer", jsonvalue.text(answer))
   }
+  const structured = facts.structured
+  if (structured != null) fields.set("structured", structured)
   if (facts.error != null) {
     fields.set("error", facts.error)
   }
