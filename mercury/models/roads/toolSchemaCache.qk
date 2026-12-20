@@ -5,9 +5,23 @@ door function getConversationToolSchemas(key: string): Map<string, string> {
 }
 
 door function restoreConversationToolSchema(key: string, name: string, definition: string) {
-  let schemas = conversationSchemas.get(key) ?? new Map()
+  const known = conversationSchemas.get(key)
+  if (known == null) {
+    for (const other of [...conversationSchemas.keys()]) {
+      if (sameRoster(other, key)) {
+        conversationSchemas.delete(other)
+      }
+    }
+  }
+  let schemas = known ?? new Map()
   schemas.set(name, definition)
   conversationSchemas.set(key, schemas)
+}
+
+function sameRoster(a: string, b: string): bool {
+  const left = a.split("|")
+  const right = b.split("|")
+  return left.length > 2 && right.length == left.length && left[left.length - 1] == right[right.length - 1] && left.slice(0, left.length - 2).join("|") == right.slice(0, right.length - 2).join("|")
 }
 
 door function resetConversationToolSchemas(key: string) {
