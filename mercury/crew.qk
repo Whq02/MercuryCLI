@@ -288,7 +288,7 @@ function shelfOf(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.turns`
 }
 
-function shelve(name: string) uses files {
+function shelve(name: string) uses files, shell, random {
   const kept = current(name)
   const record = attached()
   if (kept == null || kept.history.length == 0 || record == "") {
@@ -298,9 +298,14 @@ function shelve(name: string) uses files {
   files.write(path, json.stringify(kept.history)) catch {
     return
   }
+  const owner = resolveOwner.processOwnerForLane(name)
   if (!shelved(name, path, kept.history.length)) {
     files.remove(path) catch { }
+    return
   }
+  toolEconomy.clearToolRosterLatches(owner)
+  boundPrefixRecord.forgetOwner(owner)
+  prefixLedger.forgetOwner(owner)
 }
 
 door function shelved(name: string, path: string, count: int): bool {
