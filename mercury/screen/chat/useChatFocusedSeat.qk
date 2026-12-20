@@ -87,6 +87,16 @@ function seatViewed(id: string, viewing: string | null, was: SeatView): SeatView
   return { agent: viewing, file, stamp }
 }
 
+function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files {
+  let saved: helmLanesModelTypes.CrewSeat[] = []
+  if (record == "") return saved
+  for (const meta of crew.seatMetas(record)) {
+    const status = meta.running || meta.stoppedByUser == true ? "stopped" : meta.status
+    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, toolUseId: meta.toolUseId }))
+  }
+  return saved
+}
+
 function mirroring(mine: int): int uses files, shell, network, clock, random, screen, secrets {
   let watched = projectionsWatch()
   let moved = false
@@ -99,6 +109,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
   let boardStamp = ""
   let boardFor = ""
   let seat = NO_SEAT_VIEW
+  let saved: helmLanesModelTypes.CrewSeat[] = []
   while (chat.alive() && following(mine)) {
     const id = focusedConnector.focusedSessionId()
     if (id == "") {
@@ -119,6 +130,10 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     hopIntoSession.resumeRecapTick(id)
     chat.seatSeen(displayedLive(id), daemonConnector.status(id, now))
     const version = daemonConnector.versionOf(id)
+    if (boardFor != id) {
+      saved = savedSeats(daemonConnector.recordPathOf(id))
+      shown = -1
+    }
     if (version != shown || boardFor != id || beatAt == now || displayedLive(id).inFlight) {
       boardStamp = boardSeam.follow(daemonConnector.recordPathOf(id), boardStamp, boardFor != id)
       boardFor = id
@@ -133,7 +148,8 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
       if (seatedMode != null) {
         chosen = seatedMode
       }
-      chat.rostered(crewFacts.hostedSeats(daemonConnector.workRoster(id).rows))
+      const current = crewFacts.hostedSeats(daemonConnector.workRoster(id).rows)
+      chat.rostered(current.length == 0 ? saved : current)
       chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)
       useAuthWallHold.observed(daemonConnector.records(id))
       if (displayedLive(id).inFlight) {
