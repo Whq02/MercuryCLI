@@ -1,5 +1,50 @@
 # Quicksilver: memory
 
-A program counts every byte it takes from the system and hands none back: a value's memory is used again once nothing holds it, when the last local, field or item that held it is replaced or its function returns. A request that would take it past its memory limit stops it with exit 71 and one line on standard error, such as `out of memory: 128 MB in use, 127 MB more would pass its 200 MB limit; set QUICKSILVER_MEMORY=400MB to raise it`. The limit is `QUICKSILVER_MEMORY` in the program's environment, else what its last `memory.limit(bytes)` set, else the machine's physical memory. `QUICKSILVER_MEMORY` is a whole number of bytes, or one followed by `K`, `M` or `G`, each 1024 of the one before and also written `KB`, `MB` and `GB` or in lower case; `off` or `0` is no limit. Any other value stops the program with exit 2 and a line saying how to write it, once the program takes memory past its first MiB or reads or sets its limit. A program takes memory 64 MiB at a time, a larger value whole, and near its limit only what room is left; one that spawns always takes the 64 MiB. When the system itself refuses, the line is `out of memory` and the exit is 71 too.
+The program can use the memory of a value again when nothing holds the value. The program keeps empty blocks for the next request. When the program waits for work, it returns empty groups of blocks to the system.
 
-- `memory.limit()` uses `memory` and gives the program's memory limit in bytes, or `0` when it has none. `memory.limit(bytes)` sets it, `0` for none, and changes nothing when `QUICKSILVER_MEMORY` set it: what runs a program outranks the program. A limit below what the program already holds stops it at once, as `out of memory: 73 MB in use is past its 10 MB limit; set QUICKSILVER_MEMORY=80MB to raise it`, exit 71, and a negative one with `memory limit below 0`, exit 70. `memory.used()` gives the bytes taken from the system so far, and `memory.installed()` the machine's physical memory in bytes, `0` when the system does not say. `memory.free()` gives the bytes of it the system has free now: free and speculative pages on macOS, `MemAvailable` on Linux and the available physical memory on Windows. `shell.usage(pid)` uses `shell` and gives `{ resident, footprint, peak, started }` for a process of this user, or `null` when it is gone or another user's: its resident bytes, the bytes it is charged for (macOS's physical footprint, the resident bytes on Linux, the commit charge on Windows), the most it has held, and when it started in milliseconds since 1970.
+## Memory limit
+
+The program uses the first limit in this list:
+
+1. The value of `QUICKSILVER_MEMORY` in the environment.
+2. The last value that the program set with `memory.limit(bytes)`.
+3. The physical memory of the machine.
+
+Set `QUICKSILVER_MEMORY` to a whole number of bytes. You can add `K`, `M`, or `G` to the number. Each unit is 1024 times the unit before it. You can also use `KB`, `MB`, or `GB`. The letters can be in lower case. Use `off` or `0` for no limit.
+
+The program checks the setting when it needs more than the first `1 MiB` of memory. It also checks the setting when it reads or sets the memory limit. If the setting is not valid, the program shows the required format and stops with code `2`.
+
+If the program needs more memory than the memory limit permits, the program writes one line to standard error and stops with code `71`. Example:
+
+```
+out of memory: 128 MB in use, 127 MB more would pass its 200 MB limit; set QUICKSILVER_MEMORY=400MB to raise it
+```
+
+If the system cannot supply the memory, the message is `out of memory`. The exit code is `71`.
+
+## Memory functions
+
+These functions use `memory`:
+
+- `memory.limit()` gives the memory limit in bytes. The value `0` means no limit.
+- `memory.limit(bytes)` sets the memory limit in bytes. Use `0` for no limit. If you set `QUICKSILVER_MEMORY`, the function has no effect.
+- `memory.used()` gives the number of bytes that the program holds from the system now. When the program returns memory, this number is smaller.
+- `memory.installed()` gives the physical memory of the machine in bytes. It gives `0` if the system does not supply this information.
+- `memory.free()` gives the available physical memory in bytes. On macOS, this includes free pages and speculative pages. On Linux, the value is `MemAvailable`. On Windows, the value is the available physical memory.
+
+If the new memory limit is less than the memory in use, the program stops with code `71`. Example:
+
+```
+out of memory: 73 MB in use is past its 10 MB limit; set QUICKSILVER_MEMORY=80MB to raise it
+```
+
+A negative memory limit stops the program with code `70` and the message `memory limit below 0`.
+
+## Process memory
+
+The function `shell.usage(pid)` uses `shell`. It gives `{ resident, footprint, peak, started }` for a process of the current user. It gives `null` if the process ended or the process is for a different user.
+
+- `resident` is the resident memory in bytes.
+- `footprint` is the memory in bytes that the system charges to the process. This is the physical footprint on macOS, the resident memory on Linux, and the commit charge on Windows.
+- `peak` is the largest number of bytes that the process held.
+- `started` is the start time in milliseconds since 1970.
