@@ -239,9 +239,6 @@ function session(prompt: string | null, named: bool, resumed: string, opts: Map<
     screen.error("Cannot keep this session: no home folder is set.")
     return 1
   }
-  if (title != "" && !processState.isSessionPersistenceDisabled() && (transcriptReader.read(record) == null || !sessionListings.saveCustomTitle(record, title, clock.now()))) {
-    return 1
-  }
   if (!main.enroll()) {
     return 1
   }
