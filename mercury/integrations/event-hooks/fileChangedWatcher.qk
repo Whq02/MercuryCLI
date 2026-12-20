@@ -279,7 +279,7 @@ function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, 
       } else if (now - p.stableSince >= STABILITY_THRESHOLD_MS) {
         handleWatchEvent(p.change, p.path, watchedPaths)
       } else {
-        waiting.push({ ...p, due: now + POLL_INTERVAL_MS })
+        waiting.push({ ...p, due: p.due + POLL_INTERVAL_MS })
       }
     }
     pending = waiting
@@ -293,7 +293,7 @@ function watchLoop(): int uses files, shell, clock, random, screen, network, sec
     const seen = generationNow()
     const watchedPaths = initializedNow() ? resolveWatchPaths() : []
     const arms = watchedPaths.length > 0 ? armed(watchedPaths) : []
-    let running: Job<int>[] = []
+    let running: Job<int fails files.Denied>[] = []
     for (const arm of arms) {
       running.push(spawn watchArm(arm, seen, watchedPaths))
     }
