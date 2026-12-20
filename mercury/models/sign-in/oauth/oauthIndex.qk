@@ -11,8 +11,8 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     SignInFlow.say("No free port on localhost for the sign-in reply. Sign-in unchanged.")
     return 1
   }
-  const autoUrl = oauthClient.buildAuthUrl(false, listener.port, codeChallenge, state)
-  const manualUrl = oauthClient.buildAuthUrl(true, listener.port, codeChallenge, state)
+  const autoUrl = oauthClient.buildAuthUrl(false, listener.port, codeChallenge, state, false)
+  const manualUrl = oauthClient.buildAuthUrl(true, listener.port, codeChallenge, state, false)
   SignInFlow.say("Opening the Claude sign-in page in your browser…")
   if (SignInFlow.inScreen()) {
     SignInFlow.offer(manualUrl)
@@ -33,7 +33,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   }
   let tokens: oauthShapesTypes.OAuthTokens = { accessToken: "", refreshToken: "", expiresAt: 0, scopes: [], subscriptionType: "", rateLimitTier: "", email: "", accountUuid: "" }
   try {
-    const response = oauthClient.exchangeCodeForTokens(got.code, got.state, verifier, listener.port, got.manual)
+    const response = oauthClient.exchangeCodeForTokens(got.code, got.state, verifier, listener.port, got.manual, null)
     const profile = oauthClient.fetchProfileInfo(response.access_token)
     tokens = {
       accessToken: response.access_token,

@@ -89,9 +89,8 @@ function unknownAuthFamilyMessage(raw: string): string uses files, shell {
   return `Unknown provider family '${raw.trim()}'. Known families: ${validTerminalAuthFamilies().join(", ")}.`
 }
 
-function mintAction(_operands: string[], _given: Map<string, string[]>): int uses screen {
-  screen.error(cli.notBuilt(`${product.binaryName()} auth mint`, "models/sign-in/flow-cards/SignInFlow (the setup-token mode)"))
-  return 1
+function mintAction(_operands: string[], _given: Map<string, string[]>): int uses files, clock, shell, screen, random, secrets, network {
+  return setupTokenAndHealth.setupTokenHandler()
 }
 
 function finish(stored: compatRoadLogin.Stored): int uses screen {
