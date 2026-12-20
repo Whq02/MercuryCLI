@@ -20,7 +20,7 @@ function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: 
     if (windows.length == 0) {
       const unread = usage.shape == "subscription-windows" && absence != null && absence != ""
         ? absence
-        : "no usage signal observed yet \u{2014} this tab reads the ChatGPT usage endpoint; GPT replies also update the meter."
+        : "no usage signal observed yet \u{2014} the ChatGPT usage endpoint and GPT replies update the meter."
       for (const row of usageLines.dim(unread, look)) {
         rows.push(row)
       }
@@ -80,7 +80,7 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
         }
       }
     } else {
-      for (const row of usageLines.dim(note ?? "Included pool: not yet observed \u{2014} the Grok pool endpoint is asked on this tab.", look)) {
+      for (const row of usageLines.dim(note ?? "Included pool: not yet observed \u{2014} the Grok pool endpoint is asked.", look)) {
         rows.push(row)
       }
     }
@@ -150,7 +150,7 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
         }
       }
     } else {
-      const unread = note ?? (subscription ? "Plan windows: not yet observed \u{2014} the key endpoint is asked on this tab." : plan.absence)
+      const unread = note ?? (subscription ? "Plan windows: not yet observed \u{2014} the key endpoint is asked." : plan.absence)
       if (unread != null) {
         for (const row of usageLines.dim(unread, look)) {
           rows.push(row)
@@ -222,7 +222,7 @@ function MoonshotUsageSection(section: usagePlan.UsageSection, look: usageLines.
     if (usage.windows.length > 0) {
       planWindows(rows, usage.windows, true, true, look)
     } else {
-      put(rows, usageLines.dim(usage.absence ?? "Plan windows: not yet observed \u{2014} the usage endpoint is asked on this tab.", look))
+      put(rows, usageLines.dim(usage.absence ?? "Plan windows: not yet observed \u{2014} the usage endpoint is asked.", look))
     }
     const full = usageLines.fullWindowLine(usage, look)
     if (full != null) {
@@ -268,7 +268,7 @@ function ZaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
     } else if (usage.windows.length > 0) {
       planWindows(rows, usage.windows, true, false, look)
     } else {
-      put(rows, usageLines.dim(note ?? "Plan windows: not yet observed \u{2014} the quota endpoint is asked on this tab.", look))
+      put(rows, usageLines.dim(note ?? "Plan windows: not yet observed \u{2014} the quota endpoint is asked.", look))
     }
     if (usage.windows.length > 0 && note != null) {
       put(rows, usageLines.dim(note, look))
@@ -497,8 +497,8 @@ function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
     case "zai": return ZaiUsageSection(section, look)
     case "xai": return XaiUsageSection(section, look)
     case "meta": return MetaUsageSection(section, look)
-    case "zen": return PlanKeyUsageSection(section, "OpenCode Zen usage", "OpenCode Go plan", "none stated for this key \u{2014} the usage endpoint is asked on this tab", "a Go plan meters here once its key is stored", look)
-    case "minimax": return PlanKeyUsageSection(section, "MiniMax usage", "M Plan", "none stated for this key \u{2014} the plan endpoint is asked on this tab", "an M Plan meters here once its key is stored", look)
+    case "zen": return PlanKeyUsageSection(section, "OpenCode Zen usage", "OpenCode Go plan", "none stated for this key \u{2014} the usage endpoint is asked", "a Go plan meters once its key is stored", look)
+    case "minimax": return PlanKeyUsageSection(section, "MiniMax usage", "M Plan", "none stated for this key \u{2014} the plan endpoint is asked", "an M Plan meters once its key is stored", look)
     case "local": return LocalUsageSection(section, look)
   }
   const rental = section.family.rental

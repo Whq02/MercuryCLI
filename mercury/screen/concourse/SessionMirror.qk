@@ -175,7 +175,7 @@ function titleRow(m: Mirror, g: LiveGlyphs.Glyphs, t: mercuryTokens.Tokens): str
 function emptyWords(state: string): string {
   return match (state) {
     "parked" => "parked \u{2014} \u{21b5} brings it back",
-    "ready-to-review" => `no chat yet \u{2014} ready for your first words${itemGap.GAP}\u{21b5} enters it`,
+    "ready-to-review" => `no chat yet${itemGap.GAP}\u{21b5} enters it`,
     _ => "no chat yet \u{2014} the session is starting"
   }
 }
@@ -244,7 +244,7 @@ function laid(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionReceiptEnt
       out.push("")
     }
     if (fold.shed > 0) {
-      out.push(color.paint(glyphs.truncateToWidth(`  older history capped here \u{2014} ${fold.shed} earlier record${fold.shed == 1 ? "" : "s"} stay in the session's transcript`, m.paneWidth), t.textMuted))
+      out.push(color.paint(glyphs.truncateToWidth(`  older history capped \u{2014} ${fold.shed} earlier record${fold.shed == 1 ? "" : "s"} stay in the session's transcript`, m.paneWidth), t.textMuted))
     }
     const all = transcriptRows(fold, m, app, viewport + m.scroll - (fold.shed > 0 ? 1 : 0))
     scroll = min(m.scroll, max(0, all.length - viewport))

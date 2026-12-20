@@ -93,7 +93,7 @@ function configEngineRows(kit: configItems.ConfigRowKit): configItems.SettingsIt
     warning = "Thinking raises latency and can reduce quality mid-conversation."
   }
   items.push({ ...configItems.item("thinking", "Thinking", "thinking reasoning think reason extended", "boolean", applicability.applies ? configItems.boolValue(thinkingOn(config), tokens) : color.paint(applicability.naText, tokens.textSecondary)), setByYou: configItems.isSet(config, ["engine", "reasoning"]), warning })
-  items.push({ ...configItems.item("usageNotice", "Usage notice to the model", "usage notice model told limit warning window spend 80 90 tokens awareness", "boolean", configItems.boolValue(configItems.isTrue(config, ["engine", "usageNotice"]), tokens)), setByYou: configItems.isSet(config, ["engine", "usageNotice"]), warning: "Tell the model at 80% and 90% of a usage window or spending limit. Your meters stay visible either way." })
+  items.push({ ...configItems.item("usageNotice", "Usage notice to the model", "usage notice model told limit warning window spend 80 90 tokens awareness", "boolean", configItems.boolValue(configItems.isTrue(config, ["engine", "usageNotice"]), tokens)), setByYou: configItems.isSet(config, ["engine", "usageNotice"]), warning: "Tell the model at 80% and 90% of a usage window or spending limit. The meters stay visible either way." })
   items.push({ ...configItems.item("toolOutput", "Tool output", "", "enum", kit.verbose ? "full" : "compact"), setByYou: kit.verbose })
   const progressPin = settings.valueAt(config, ["activity", "progress"])
   const barOff = configItems.isFalse(config, ["terminalProgressBarEnabled"])
@@ -106,7 +106,7 @@ function configEngineRows(kit: configItems.ConfigRowKit): configItems.SettingsIt
   const session = kit.facts.sessionMode
   const differs = session.source != "session-choice" && session.mode != defaultMode
   const modeValue = differs ? permissionMode.permissionModeTitle(defaultMode) + color.paint(`${itemGap.GAP}this session: ${permissionMode.permissionModeTitle(session.mode)}`, tokens.textSecondary) : permissionMode.permissionModeTitle(defaultMode)
-  items.push({ ...configItems.item("defaultPermissionMode", "Default permission mode", "", "enum", modeValue), setByYou: configItems.isSet(config, ["guardrails", "mode"]), warning: differs ? `this session: ${permissionSetup.describeSessionPermissionMode(session.mode, session.source)}; the saved switch governs the next boot, never this one` : null })
+  items.push({ ...configItems.item("defaultPermissionMode", "Default permission mode", "", "enum", modeValue), setByYou: configItems.isSet(config, ["guardrails", "mode"]), warning: differs ? `this session: ${permissionSetup.describeSessionPermissionMode(session.mode, session.source)}; the saved switch governs the next boot` : null })
   const wards = configItems.validated(WARDS_LEVELS, settings.valueAt(config, ["wards"]), "on")
   items.push({ ...configItems.item("wards", "Wards", "wards content rules house rules refuse warn", "enum", wards), setByYou: wards != "on" })
   const computerOff = configItems.isFalse(config, ["computerUse"])

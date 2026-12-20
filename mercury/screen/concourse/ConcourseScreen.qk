@@ -674,7 +674,7 @@ function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, source: Mirror
   }
   if (sel.sessionId.startsWith("dispatch:") || sel.workspaceDir == null) {
     const door = sel.door
-    const words = sel.state == "queued" ? `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)} \u{2014} no live view until it starts` : sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) ? "older chats \u{2014} \u{21b5} unfolds the list right here" : door != null ? (door.kind == "switch-project" ? `\u{21b5} switches the board to ${sel.projectLabel} \u{2014} its sessions show as live rows there` : "\u{21b5} opens the repo picker") : sel.state == "parked" ? "parked \u{2014} \u{21b5} brings it back" : "no live view for this row yet"
+    const words = sel.state == "queued" ? `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)} \u{2014} no live view until it starts` : sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) ? "older chats \u{2014} \u{21b5} unfolds the list" : door != null ? (door.kind == "switch-project" ? `\u{21b5} switches the board to ${sel.projectLabel} \u{2014} its sessions show as live rows there` : "\u{21b5} opens the repo picker") : sel.state == "parked" ? "parked \u{2014} \u{21b5} brings it back" : "no live view for this row yet"
     return [glyphs.truncateToWidth(color.paint(words, t.textMuted), width)]
   }
   if (source == null) {
@@ -1418,7 +1418,7 @@ function plainText(key: keys.Key, text: string): bool {
 function rowControlRefusal(b: Board, sel: contracts.ConcourseRowV1 | null): string {
   return match (controlManifest.boardSelectionClassOf(sel)) {
     "parked" => `parked${itemGap.GAP}\u{21b5} brings it back`,
-    "queued" => `queued \u{2014} not running yet${itemGap.GAP}m queues a message${itemGap.GAP}${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} withdraws`,
+    "queued" => `queued${itemGap.GAP}m queues a message${itemGap.GAP}${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} withdraws`,
     "attached" => "with you \u{2014} its own chat carries the controls",
     "stopped" => `stopped \u{2014} ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`,
     "door" => "a door \u{2014} \u{21b5} is its move",
@@ -1729,7 +1729,7 @@ function closeChordGesture(mut b: Board, rows: contracts.ConcourseRowV1[], now: 
   }
   const door = sel.door
   if (door != null) {
-    b.note = { tone: "muted", text: door.kind == "switch-project" ? `a door \u{2014} \u{21b5} switches the board to ${sel.projectLabel}; nothing to close here` : "a door \u{2014} \u{21b5} opens the repo picker; nothing to close here" }
+    b.note = { tone: "muted", text: door.kind == "switch-project" ? `a door \u{2014} \u{21b5} switches the board to ${sel.projectLabel}; nothing to close` : "a door \u{2014} \u{21b5} opens the repo picker; nothing to close" }
     return
   }
   const rung = controlManifest.closeChordRungOf(controlManifest.boardSelectionClassOf(sel), closeStaged(b, sel.sessionId, now))

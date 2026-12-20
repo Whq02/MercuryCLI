@@ -6,7 +6,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   openai: {
     title: "OpenAI usage",
     connect: "/logins adds an OpenAI account",
-    limitsNote: "Usage bills to your OpenAI account; no polled limit meter exists here."
+    limitsNote: "Usage bills to the OpenAI account; no polled limit meter exists."
   },
   zai: {
     title: "Z.AI usage",
@@ -46,7 +46,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   "openai-compat": {
     title: "Custom endpoint usage",
     connect: "set MERCURY_COMPAT_BASE_URL (key optional \u{2014} MERCURY_COMPAT_API_KEY)",
-    limitsNote: "Usage bills to the endpoint you configured; no polled limit meter exists here."
+    limitsNote: "Usage bills to the endpoint you configured; no polled limit meter exists."
   },
   mistral: {
     title: "Mistral usage",
