@@ -222,6 +222,7 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
           errors += opsShared.countErrors(pulled.items)
           warnings += opsShared.countWarnings(pulled.items)
           totalDiagnostics += pulled.items.length
+          lspDiagnosticRegistry.noteDiagnosticsShown(w, env.seat, report.abs, publishedDiagnostics.convertDiagnostics(pulled.items))
           for (const item of opsShared.sortDiagnostics(pulled.items)) {
             lines.push(ideResult.verbatim(opsShared.formatDiagnosticLine(display, item)))
           }

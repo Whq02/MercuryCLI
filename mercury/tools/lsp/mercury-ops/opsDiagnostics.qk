@@ -47,6 +47,7 @@ function opDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsT
     return opsTypes.paired(partly ? ideLspText.lspNoDiagnosticsPartly(display, provenance) : ideLspText.lspClean(display, provenance), 0, 0, partly ? "indeterminate" : "succeeded", `${partly ? "no diagnostics, partly checked" : "clean"} ${provenance}`)
   }
   const sorted = opsShared.sortDiagnostics(got.items)
+  lspDiagnosticRegistry.noteDiagnosticsShown(w, env.seat, env.absolutePath, publishedDiagnostics.convertDiagnostics(sorted))
   let lines: string[] = []
   for (const item of sorted) {
     lines.push(`  ${opsShared.formatDiagnosticLine(display, item)}`)

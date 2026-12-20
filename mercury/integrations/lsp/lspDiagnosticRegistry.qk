@@ -511,6 +511,21 @@ function checkForLSPDiagnostics(mut w: lspServerManager.World, seat: string): De
   return [{ serverName: names.join(", "), files: capped }]
 }
 
+function noteDiagnosticsShown(mut w: lspServerManager.World, seat: string, path: string, items: diagnosticTracking.Diagnostic[]) uses files, shell {
+  if (items.length == 0) {
+    return
+  }
+  const key = `${hostPaths.documentPath(path)}\u{0}${laneOf(seat)}`
+  let keys = w.delivered.get(key) ?? []
+  for (const d of items) {
+    const shown = diagnosticKey(d)
+    if (!keys.includes(shown)) {
+      keys.push(shown)
+    }
+  }
+  bounded(w.delivered, key, keys, MAX_TRACKED_FILES)
+}
+
 function clearDeliveredDiagnosticsForFile(mut w: lspServerManager.World, path: string) uses files, shell {
   const fileKey = hostPaths.documentPath(path)
   let doomed: string[] = []
