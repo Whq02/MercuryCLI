@@ -40,6 +40,10 @@ const HOP = "route:hop"
 function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files, shell, screen, network, clock, random, secrets {
   const opened = transcriptsPaths.sessionIdOf(record)
   if (opened != null) {
+    if (kind == "switch" && bornSession.firstBirthPending()) {
+      finishFirstBirth()
+      if (!chat.alive() || !focusedConnector.hasFocusedSession()) return
+    }
     if (focusedConnector.hasFocusedSession() && focusedConnector.focusedSessionId() != opened) {
       useChatFocusedSeat.unbind()
       const back = hopIntoSession.openResumedSession(opened, record, { title: null, permissionMode: null, model: null, effort: null, restart: false })
@@ -67,6 +71,7 @@ function seatWaitTick() uses files, shell, screen, network, clock, random, secre
     return
   }
   if (born.ok) {
+    if (flips && focusedConnector.focusedSessionId() != born.sessionId) return
     hopInto(daemonConnector.recordPathOf(born.sessionId), flips ? "bind" : "switch")
   } else if (flips) {
     couldNotStart(born.reason)
@@ -81,6 +86,10 @@ function couldNotStart(reason: string) uses screen, clock {
 function readThroughBirth(root: chat.RootWindow) uses files, shell, screen, network, clock, random, secrets {
   Chat.presentRoot(root)
   Chat.watch()
+  finishFirstBirth()
+}
+
+function finishFirstBirth() uses files, shell, screen, network, clock, random, secrets {
   while (chat.alive() && bornSession.firstBirthPending()) {
     seatWaitTick()
     if (bornSession.firstBirthPending()) {

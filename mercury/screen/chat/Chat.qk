@@ -693,11 +693,13 @@ door function readyOpening(version: int, view: chat.RootWindow) {
 }
 
 function openingHistory(record: string): transcriptReader.Past uses files {
-  const tail = historyParts.historyTail(record, sessionStoragePortable.LITE_READ_BUF_SIZE)
-  if (tail.skipped > 0) {
-    const edge = tail.text.indexOf("\n")
+  const head = historyParts.historyHead(record)
+  const span = sessionStoragePortable.LITE_READ_BUF_SIZE
+  if (head.end - head.start > span) {
+    const tail = transcriptReader.readTranscriptTailSync(record, span + 1)
+    const edge = tail.indexOf("\n")
     if (edge >= 0) {
-      const window = transcriptsFold.fold(tail.text.slice(edge + 1)) catch { return transcriptReader.past(record) }
+      const window = transcriptsFold.fold(tail.slice(edge + 1)) catch { return transcriptReader.past(record) }
       if (window.past.history.length > 0) return window.past
     }
   }

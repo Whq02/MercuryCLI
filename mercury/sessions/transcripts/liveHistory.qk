@@ -16,7 +16,10 @@ function project(record: string, at: string, entries: Map<string, json.Value>[])
   for (const entry of entries) {
     transcriptsFold.step(state, entry)
   }
-  const seen = transcriptsFold.finished(state)
+  return projected(record, at, state, transcriptsFold.finished(state))
+}
+
+function projected(record: string, at: string, state: transcriptsFold.FoldState, seen: transcriptsFold.Folded): Projection {
   let cursor: Cursor | null = null
   if (at != "" && (seen.own || state.order.length == 0)) {
     cursor = { record, at, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past }

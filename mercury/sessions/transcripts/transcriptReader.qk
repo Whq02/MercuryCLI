@@ -134,7 +134,12 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
     line = cursor.line
     today = cursor.today
   }
+  let nextPiece = at + transcriptBytes.PIECE_BYTES
   for (const each of text.slice(at).split("\n")) {
+    if (at >= nextPiece) {
+      clock.sleep(0)
+      nextPiece = at + transcriptBytes.PIECE_BYTES
+    }
     const from = at
     at += each.length + 1
     if (each != "") {

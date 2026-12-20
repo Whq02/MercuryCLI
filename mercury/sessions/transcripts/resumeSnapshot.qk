@@ -4,7 +4,11 @@ const SNAPSHOT_MIN_BYTES = 256 * 1024
 const RECORD_ID_SCAN_CHUNK = 1024 * 1024
 
 type Snapshot = { schemaVersion: int, historyPart: string | null, byteCursor: int, prefixDigest: string, fold: transcriptsFold.FoldState }
-type View = { identity: string, modified: int, snap: Snapshot, result: transcriptReader.Past }
+type View = { identity: string, modified: int, changed: int, snap: Snapshot, result: transcriptReader.Past, cursor: liveHistory.Cursor | null, rows: daemonTranscript.FactsState | null }
+
+function current(view: View, stat: files.Stat): bool {
+  return view.identity == `${stat.device}:${stat.inode}` && view.modified == stat.modified && view.changed == stat.changed && view.snap.byteCursor == stat.size
+}
 
 cache(2) let views: Map<string, View> = new Map()
 
@@ -60,7 +64,7 @@ function readSaved(path: string): Snapshot | null uses files {
   }
 }
 
-function extend(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState): int uses files fails json.BadJson | json.Mismatch {
+function extend(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState, mut rows: daemonTranscript.FactsState | null): int uses files fails json.BadJson | json.Mismatch {
   let at = start
   let rest = ""
   while (at < end) {
@@ -70,7 +74,12 @@ function extend(path: string, start: int, end: int, mut fold: transcriptsFold.Fo
     rest += bytes
     const next = rest.lastIndexOf("\n") + 1
     if (next == 0) continue
-    transcriptsFold.stepAll(fold, rest.slice(0, next))
+    const chunk = transcriptDecode.decodeTranscriptBuffer(rest.slice(0, next))
+    if (chunk.refusal != "" || chunk.invalid.length > 0 || chunk.malformed.length > 0) rows = null
+    for (const entry of chunk.entries) {
+      transcriptsFold.step(fold, entry)
+      if (rows != null) daemonTranscript.factsStep(rows, entry)
+    }
     rest = rest.slice(next)
   }
   return at - rest.length
@@ -81,7 +90,7 @@ function read(path: string, restore: bool): View | null uses files {
   if (stat.size == 0) return null
   const identity = `${stat.device}:${stat.inode}`
   const hit = cached(path)
-  if (hit != null && hit.identity == identity && hit.modified == stat.modified && hit.snap.byteCursor == stat.size) return hit
+  if (hit != null && current(hit, stat)) return hit
   const head = historyParts.historyHead(path)
   if (head.end != stat.size) return null
   let prior: Snapshot | null = null
@@ -91,18 +100,21 @@ function read(path: string, restore: bool): View | null uses files {
     prior = readSaved(path)
   }
   let fold = transcriptsFold.freshFold()
+  let rows: daemonTranscript.FactsState | null = restore || runtimePosture.marked().kind == "host" || runtimePosture.isUnattendedRun() ? null : daemonTranscript.freshFacts()
   let cursor = 0
   if (prior != null && covers(path, prior, head)) {
     cursor = prior.byteCursor
     fold = prior.fold
+    rows = hit != null && hit.identity == identity && hit.snap.byteCursor == cursor ? hit.rows : null
   }
-  const next = extend(path, cursor, head.end, fold) catch { return null }
+  const next = extend(path, cursor, head.end, fold, rows) catch { return null }
   if (next <= 0) return null
-  const past = transcriptsFold.finished(fold).past catch { return null }
+  const seen = transcriptsFold.finished(fold) catch { return null }
+  const ready = liveHistory.projected(path, identity, fold, seen)
   const digest = prefixDigest(path, next)
   const after = files.stat(path) catch { return null }
-  if (digest == "" || after.size != stat.size || after.modified != stat.modified || after.inode != stat.inode || after.device != stat.device) return null
-  const view: View = { identity, modified: after.modified, snap: { schemaVersion: SNAPSHOT_SCHEMA, historyPart: head.boundary, byteCursor: next, prefixDigest: digest, fold }, result: past }
+  if (digest == "" || after.size != stat.size || after.modified != stat.modified || after.changed != stat.changed || after.inode != stat.inode || after.device != stat.device) return null
+  const view: View = { identity, modified: after.modified, changed: after.changed, snap: { schemaVersion: SNAPSHOT_SCHEMA, historyPart: head.boundary, byteCursor: next, prefixDigest: digest, fold }, result: ready.past, cursor: ready.cursor, rows }
   keep(path, view)
   return view
 }
