@@ -82,6 +82,18 @@ function settleAfterAWindow(gone: int | null, signal: string, by: string, showin
   daemonRunState.askToLeave(signal, shell.here())
 }
 
+const DEAD_WINDOW_BEAT_MS = 2000
+
+function settleDeadWindows() uses files, shell, screen, network, clock, random, secrets {
+  const owned = daemonRunState.ownerPid()
+  for (const window of concurrentSessions.recordedWindows()) {
+    if (window.pid != owned && !ownerWatch.isProcessAlive(window.pid)) {
+      settleAfterAWindow(window.pid, "window-died", "daemon:window-died", "")
+      concurrentSessions.forgetWindow(window.pid)
+    }
+  }
+}
+
 function windowLeaves(by: string, showing: string) uses files, shell, screen, network, clock, random, secrets {
   settleAfterAWindow(concourseRecord.stampedTerminalPid(by), "window-left", by, showing)
   if (!daemonRunState.isShuttingDown()) {
