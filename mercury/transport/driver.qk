@@ -444,7 +444,9 @@ function kept(history: dialog.Turn[], target: route.Target): dialog.Turn[] {
   for (const turn of history) {
     let parts: dialog.Part[] = []
     for (const part of turn.parts) {
-      if (part.kind != "thinking" || part.binding == binding(target)) {
+      if (part.kind == "call" && part.providerBinding != null && part.providerBinding != binding(target)) {
+        parts.push({ ...part, providerText: null, providerBinding: null })
+      } else if (part.kind != "thinking" || part.binding == binding(target)) {
         parts.push(part)
       }
     }
@@ -1273,6 +1275,10 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
       case "thinking":
         if (reply.fault == null) {
           parts.push({ kind: "thinking", id: part.id, binding: binding(s.target), text: part.text })
+        }
+      case "call":
+        if (reply.fault == null) {
+          parts.push(s.target.wire == "completions" && completions.has(s.target.variant, "provider-calls") ? { ...part, providerText: part.text, providerBinding: binding(s.target) } : part)
         }
       default:
         if (reply.fault == null) {

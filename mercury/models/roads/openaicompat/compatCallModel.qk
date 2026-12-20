@@ -162,6 +162,9 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
   if (preservedReasoning(road)) {
     words.push("replay")
   }
+  if (road.dialect != "responses" && kimiReplay.isKimiK3WireModel(road.wireId)) {
+    words.push("provider-calls")
+  }
   let idSlot: int | null = null
   if (road.endpoint.hostPodId != null) {
     const dead = deadEngineWords(road.endpoint)

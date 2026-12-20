@@ -313,7 +313,7 @@ function called(parts: dialog.Part[], family: string, mut out: string[]) {
         json.quote(part.name, out)
         out.push(",\"arguments\":")
         const input = wirecore.parse(part.text == "" ? "{}" : part.text)
-        json.quote(input == null ? part.text : json.stringify(input), out)
+        json.quote(part.providerText ?? (input == null ? part.text : json.stringify(input)), out)
       out.push("}")
       if (family == "orcarouter" && part.extraContent != null) {
         out.push(',"extra_content":')

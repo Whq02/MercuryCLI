@@ -994,6 +994,12 @@ function parts(given: dialog.Part[], mut out: string[]) {
         text("text", p.text, out)
         if (p.searchItem != null) text("searchItem", p.searchItem, out)
         if (p.callNamespace != null) text("callNamespace", p.callNamespace, out)
+        const providerText = p.providerText
+        const providerBinding = p.providerBinding
+        if (providerText != null && providerBinding != null) {
+          text("providerText", providerText, out)
+          text("providerBinding", providerBinding, out)
+        }
       case "result":
         text("id", p.id, out)
         text("text", p.text, out)

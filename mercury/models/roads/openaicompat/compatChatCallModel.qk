@@ -121,8 +121,12 @@ function flags(lane: laneRoad.LaneRoad, id: string, model: string): string {
     words.push("noimage")
   }
   const replays = lane.replays
-  if ((lane.replay ?? false) || (replays != null && replays(id)) || kimiReplay.isKimiK3WireModel(id)) {
+  const kimi = kimiReplay.isKimiK3WireModel(id)
+  if ((lane.replay ?? false) || (replays != null && replays(id)) || kimi) {
     words.push("replay")
+  }
+  if (kimi) {
+    words.push("provider-calls")
   }
   if (lane.details == true) {
     words.push("details")
