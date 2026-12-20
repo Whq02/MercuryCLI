@@ -59,6 +59,9 @@ function usage(h: int, pid: int): int {
 
 function begin(h: int): int {
   const action = rt_heap.alloc(h, 32)
+  const soft = syscall(194, 3, action, 0, 0, 0, 0) == 0 ? load(action) : 0
+  const bound = soft > 0 && soft < layout.STACK_BYTES ? soft : layout.STACK_BYTES
+  rt_fault.stack(h, bound - (bound >> 2))
   store(action, 1)
   store(action + 8, 0)
   store(action + 16, 0)

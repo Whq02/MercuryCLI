@@ -257,6 +257,19 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   }
   if (framed || !leaf || s.kept + s.above > 0) {
     s.frame = 16 * (p.slots - s.above + cells(s.kept, s.base))
+    if (!p.name.startsWith("rt_")) {
+      const need = s.frame + 16 * jobs.peak(p)
+      if (need >= layout.STACK_BYTES - layout.FAULT_STACK) {
+        a.error = `${p.name} needs ${need} stack bytes: move local data into a list or divide the expression`
+        return true
+      }
+      word(a, 0xf9400390 | ((layout.STACK_LOW >> 3) << 10))
+      word(a, 0xd10003f1 | ((need & 4095) << 10))
+      if (need >= 4096) { word(a, 0xd1400231 | ((need >> 12) << 10)) }
+      word(a, 0xeb10023f)
+      word(a, 0x54000042)
+      fixup(a, assembly.BRANCH26, assembly.named(a, "rt_fault.overflow"), 0x14000000)
+    }
     if (s.frame > 512) { stack(a, 0xd1000000, s.frame) }
     word(a, (s.frame > 512 ? 0xa90003e0 : 0xa98003e0 | ((((0 - s.frame) >> 3) & 0x7f) << 15)) | record(a, s))
     dwarf.step(a, dwarf.CFA, 31, s.frame)

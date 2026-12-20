@@ -28,6 +28,16 @@ function sp(): int {
   return 0
 }
 
+function stack(h: int, size: int): int {
+  const bytes = size > 0 && size < layout.STACK_BYTES ? size : layout.STACK_BYTES
+  store(h + layout.STACK_LOW, load(h + layout.FLOOR) - bytes + layout.FAULT_STACK)
+  return h
+}
+
+function overflow(): int {
+  return raise(heap(), literal("stack overflow"), 0, sp())
+}
+
 function caught(): int {
   return signalled(heap(), 0, 0, 0, 0)
 }

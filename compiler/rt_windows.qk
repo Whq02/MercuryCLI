@@ -2002,6 +2002,7 @@ function unguard(h: int, held: int): int {
 }
 
 function begin(h: int): int {
+  rt_fault.stack(h, layout.STACK_BYTES)
   const info = rt_heap.alloc(h, 104)
   syscall(GET_STARTUP_INFO, info, 0, 0, 0, 0, 0)
   const told = load(info + 72)

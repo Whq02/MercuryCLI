@@ -463,6 +463,11 @@ function shift(word: int): int {
   return 0
 }
 
+function peak(p: schema.Piece): int {
+  let known: Map<int, int> = new Map()
+  return survey(p, known, false)[0]
+}
+
 function depths(p: schema.Piece): int[] {
   let known: Map<int, int> = new Map()
   return survey(p, known, true)
