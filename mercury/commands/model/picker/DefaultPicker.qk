@@ -93,8 +93,8 @@ function settle(mut p: DefaultPick, events: MercuryModelPicker.Event[], now: int
   }
 }
 
-function keyEvents(mut p: DefaultPick, key: keys.Key, tokens: mercuryTokens.Tokens): MercuryModelPicker.Event[] uses files, shell, clock {
-  const out = MercuryModelPicker.press(p.props, p.state, key, false, p.slot, tokens)
+function keyEvents(mut p: DefaultPick, key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens): MercuryModelPicker.Event[] uses files, shell, clock {
+  const out = MercuryModelPicker.press(p.props, p.state, key, outside, p.slot, tokens)
   p.state = out.state
   return out.events
 }
@@ -105,8 +105,8 @@ function clickEvents(mut p: DefaultPick, action: string): MercuryModelPicker.Eve
   return out.events
 }
 
-function press(mut p: DefaultPick, key: keys.Key, tokens: mercuryTokens.Tokens, now: int) uses files, shell, clock {
-  settle(p, keyEvents(p, key, tokens), now)
+function press(mut p: DefaultPick, key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens, now: int) uses files, shell, clock {
+  settle(p, keyEvents(p, key, outside, tokens), now)
 }
 
 function clicked(mut p: DefaultPick, action: string, now: int) uses files, shell, clock {

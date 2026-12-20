@@ -68,6 +68,7 @@ type Board = {
   rowPick: RowPickModal.RowPick | null,
   defaultPick: DefaultPicker.DefaultPick | null,
   sessionPick: SessionPicker.SessionPick | null,
+  raised: PopupGutter.PopupGeometry | null,
   splitFold: SessionMirror.Fold | null,
   gitPrompt: PermissionPrompt.State,
   broadcastArmed: bool,
@@ -839,9 +840,14 @@ function boardImage(mut b: Board, now: int): string uses files, shell, screen, c
   return assemble(b, ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t), cols, termRows, now)
 }
 
-function overlay(under: string[], popup: string[], width: int, top: int, cols: int, termRows: int): string[] {
-  const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: termRows }
-  return PopupGutter.PopupGutter(under, popup, PopupGutter.popupGeometry(host, width, popup.length, top, true))
+type Modals = { lines: string[], raised: PopupGutter.PopupGeometry | null }
+
+function raise(under: Modals, popup: string[], placed: PopupGutter.PopupGeometry, owns: bool): Modals {
+  return { lines: PopupGutter.PopupGutter(under.lines, popup, placed), raised: owns ? PopupGutter.shown(popup, placed) : under.raised }
+}
+
+function centred(popup: string[], width: int, top: int | null, cols: int, termRows: int): PopupGutter.PopupGeometry {
+  return PopupGutter.popupGeometry({ left: 0, top: 0, columns: cols, rows: termRows }, width, popup.length, top, true)
 }
 
 function defaultPickerHost(geo: ConcourseLayout.Geometry, cols: int): PopupGutter.PopupBounds {
@@ -900,31 +906,34 @@ function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files
   b.sessionPick = SessionPicker.open(sel.modelId ?? null, sel.effortLabel ?? (peek != null && peek.sessionId == sel.sessionId ? b.snapshot.effortLabel : null), defaultPickerSlot(b, boardCols(), screen.rows()))
 }
 
-function withModals(b: Board, drawn: string[], cols: int, termRows: int): string[] uses files, shell, screen, clock {
+function withModals(b: Board, drawn: string[], cols: int, termRows: int): Modals uses files, shell, screen, clock {
   const t = useMercuryTokens.tokens()
-  let lines = drawn
+  const owner = modalOwner(b)
+  let out: Modals = { lines: drawn, raised: null }
   if (b.helpOpen) {
     const rows = sessionRowsOf(boardGroups(b))
     const atlas = modals.ConcourseKeyAtlas(cols, termRows, focusedConnector.hasFocusedSession(), false, b.reduced, controlManifest.boardSelectionClassOf(selectedRow(b, rows)), b.system, t)
-    lines = overlay(lines, atlas.lines, atlas.width, (termRows - atlas.height) / 2, cols, termRows)
+    out = raise(out, atlas.lines, centred(atlas.lines, atlas.width, (termRows - atlas.height) / 2, cols, termRows), owner == "help")
   }
   if (b.capacityAsk) {
-    lines = overlay(lines, modals.CapacityAskModal(cols, b.hover, t), min(64, max(44, cols - 8)), termRows / 2 - 5, cols, termRows)
+    const ask = modals.CapacityAskModal(cols, b.hover, t)
+    out = raise(out, ask, centred(ask, min(64, max(44, cols - 8)), termRows / 2 - 5, cols, termRows), owner == "capacity-ask")
   }
   if (b.groundPickerOpen) {
-    const width = PopupGutter.popupWidth(GroundPicker.WIDTH, cols)
-    lines = overlay(lines, GroundPicker.GroundPicker(b.groundRows, b.groundSel, filesCwd.getCwd(""), width, max(0, termRows - 2), b.hover, t), GroundPicker.WIDTH, termRows / 2 - 9, cols, termRows)
+    const ground = GroundPicker.GroundPicker(b.groundRows, b.groundSel, filesCwd.getCwd(""), PopupGutter.popupWidth(GroundPicker.WIDTH, cols), max(0, termRows - 2), b.hover, t)
+    out = raise(out, ground, centred(ground, GroundPicker.WIDTH, termRows / 2 - 9, cols, termRows), owner == "ground-picker")
   }
   if (b.trustAsk != "") {
-    lines = overlay(lines, modals.TrustAskModal(cols, b.trustAsk, b.hover, t), min(70, max(44, cols - 8)), termRows / 2 - 5, cols, termRows)
+    const ask = modals.TrustAskModal(cols, b.trustAsk, b.hover, t)
+    out = raise(out, ask, centred(ask, min(70, max(44, cols - 8)), termRows / 2 - 5, cols, termRows), owner == "trust-ask")
   }
   const offer = GitOfferCard.deriveGitOffer(b.snapshot)
-  if (offer != null && modalOwner(b) == "git-offer" && !compactNow(screen.columns(), termRows)) {
+  if (offer != null && owner == "git-offer" && !compactNow(screen.columns(), termRows)) {
     const rows = sessionRowsOf(boardGroups(b))
     const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
     const card = GitOfferCard.GitOfferCard(offer, b.gitPrompt, geo.interior, t)
     const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: geo.mainBand.to + 1 }
-    lines = PopupGutter.PopupGutter(lines, card, PopupGutter.popupGeometry(host, geo.interior, card.length, geo.mainBand.to - GitOfferCard.gitOfferCardRows(offer.folder, geo.interior, offer.folderHeld), true))
+    out = raise(out, card, PopupGutter.popupGeometry(host, geo.interior, card.length, geo.mainBand.to - GitOfferCard.gitOfferCardRows(offer.folder, geo.interior, offer.folderHeld), true), true)
   }
   const picker = b.defaultPick
   if (picker != null && !compactNow(screen.columns(), termRows)) {
@@ -933,7 +942,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
     const host = defaultPickerHost(geo, cols)
     const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
     const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) } }, t)
-    lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
+    out = raise(out, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true), owner == "model-default")
   }
   const sessionPick = b.sessionPick
   if (sessionPick != null && !compactNow(screen.columns(), termRows)) {
@@ -942,19 +951,20 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
     const host = defaultPickerHost(geo, cols)
     const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
     const drawn = DefaultPicker.drawn({ ...sessionPick.pick, slot: { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) } }, t)
-    lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
+    out = raise(out, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true), owner == "row-pick")
   }
   const pick = b.rowPick
   if (pick != null && pick.kind == "effort") {
     const drawn = RowPickModal.RowPickModal(pick, cols, termRows, b.hover, t)
-    const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: termRows }
-    lines = PopupGutter.PopupGutter(lines, drawn, PopupGutter.popupGeometry(host, RowPickModal.width(cols), drawn.length, null, true))
+    out = raise(out, drawn, centred(drawn, RowPickModal.width(cols), null, cols, termRows), owner == "row-pick")
   }
-  return lines
+  return out
 }
 
 function assemble(mut b: Board, drawn: string[], cols: int, termRows: int, now: int): string uses screen, files, shell, clock, random {
-  let lines = withModals(b, drawn, cols, termRows)
+  const modal = withModals(b, drawn, cols, termRows)
+  b.raised = modal.raised
+  let lines = modal.lines
   const split = splitGeoNow()
   let width = cols
   if (split != null && !compactNow(screen.columns(), termRows)) {
@@ -1468,11 +1478,11 @@ function answerGitOffer(mut b: Board, offer: GitOfferCard.GitOffer, allow: bool,
   rebuild(b, now)
 }
 
-function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses files, shell, screen, network, clock, random, secrets {
+function modalKeys(mut b: Board, owner: string, key: keys.Key, outside: bool, now: int) uses files, shell, screen, network, clock, random, secrets {
   const picker = b.defaultPick
   if (owner == "model-default" && picker != null) {
     let held = picker
-    DefaultPicker.press(held, key, useMercuryTokens.tokens(), now)
+    DefaultPicker.press(held, key, outside, useMercuryTokens.tokens(), now)
     settleDefaultPick(b, held, now)
     return
   }
@@ -1489,7 +1499,7 @@ function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses fi
   const sessionPick = b.sessionPick
   if (pick != null && pick.kind == "model" && sessionPick != null) {
     let held = sessionPick
-    SessionPicker.press(held, key, useMercuryTokens.tokens(), now)
+    SessionPicker.press(held, key, outside, useMercuryTokens.tokens(), now)
     settleSessionPick(b, held, pick, now)
     return
   }
@@ -2076,8 +2086,10 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   const m = key.mouse
   const owner = modalOwner(b)
   if (owner != "") {
-    if (m == null || Messages.notch(key) != 0) {
-      modalKeys(b, owner, keysMatch.wheelArrow(key), now)
+    if (PopupGutter.outside(key, b.raised)) {
+      modalKeys(b, owner, PopupGutter.OUTSIDE_PRESS, true, now)
+    } else if (m == null || Messages.notch(key) != 0) {
+      modalKeys(b, owner, keysMatch.wheelArrow(key), false, now)
     } else {
       b.hover = click.hit(b.zones, m.row, m.column)
       if (m.action == "press" && m.button == "left" && b.hover != "") {
@@ -2286,6 +2298,7 @@ function start(now: int, hostSessionId: string, last: BoardVisit | null, preview
     rowPick: null,
     defaultPick: null,
     sessionPick: null,
+    raised: null,
     splitFold: null,
     gitPrompt: PermissionPrompt.start(),
     broadcastArmed: false,

@@ -44,9 +44,9 @@ function settle(mut s: SessionPick, events: MercuryModelPicker.Event[], now: int
   }
 }
 
-function press(mut s: SessionPick, key: keys.Key, tokens: mercuryTokens.Tokens, now: int) uses files, shell, clock {
+function press(mut s: SessionPick, key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens, now: int) uses files, shell, clock {
   let p = s.pick
-  const events = DefaultPicker.keyEvents(p, key, tokens)
+  const events = DefaultPicker.keyEvents(p, key, outside, tokens)
   s.pick = p
   settle(s, events, now)
 }
