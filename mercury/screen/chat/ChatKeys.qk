@@ -113,6 +113,9 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
   s.reader = reader
   found = keyCarry.take().concat(found)
   const wrapped = usePasteHandler.wrappedOnInput(s.state.composer, found, s.system == "windows", now)
+  if (wrapped.composer.pasteChunks.length > 0) {
+    s.interacted = now
+  }
   s.state.composer = useComposerVoice.heldEdits(wrapped.composer)
   found = useComposerVoice.useComposerHoldToTalk(wrapped.keys, s.state.composer.mode, now)
   const height = s.pane.height
