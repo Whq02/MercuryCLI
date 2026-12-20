@@ -366,8 +366,10 @@ function installPayload(roots: LayoutRoots, source: string, version: string, sha
       files.mkdir(staging)
       payload = { target: dir, backup, staging }
       binary = join(staging, releaseTarget.commandFileFor(files.target()))
-      files.copy(source, binary)
-      files.chmod(binary, 0o755)
+      if (!blobStore.shared(source, binary, sha256, id)) {
+        files.copy(source, binary)
+        files.chmod(binary, 0o755)
+      }
       if (files.digest(binary) != sha256) {
         return stopped("staging", `staged copy incomplete: ${binary} differs from the verified payload`)
       }
@@ -437,7 +439,7 @@ function versionDirIntact(roots: LayoutRoots, version: string): bool uses files 
   return sha != "" && digest == sha && artifactVerify.chunkSetFault(versionDir(roots, version), releaseTarget.commandFileFor(files.target())) == ""
 }
 
-function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files {
+function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files, shell {
   let keep: string[] = []
   for (const pointer of [readCurrentVersion(roots), readPreviousVersion(roots)]) {
     if (pointer != null) {
@@ -458,6 +460,7 @@ function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport 
       report.removed.push(version)
     }
   }
+  blobStore.prune()
   return report
 }
 

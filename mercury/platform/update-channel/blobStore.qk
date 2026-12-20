@@ -1,0 +1,78 @@
+const BLOB_MIN_BYTES = 64 * 1024
+const SHARD = regex.compile("^[0-9a-f]{2}$", "")
+const DIGEST = regex.compile("^[0-9a-f]{64}$", "")
+
+function blobStoreDir(): string | null uses files, shell {
+  const home = settings.primaryHome()
+  const style = filesPath.style()
+  return home == null ? null : paths.join(style, paths.join(style, paths.join(style, home, "store"), "blobs"), "sha256")
+}
+
+function shared(source: string, target: string, digest: string, ticket: string): bool uses files, shell {
+  const store = blobStoreDir()
+  if (store == null || !regex.test(DIGEST, digest)) {
+    return false
+  }
+  const style = filesPath.style()
+  const shard = paths.join(style, store, digest.slice(0, 2))
+  const blob = paths.join(style, shard, digest)
+  const fresh = paths.join(style, shard, `.new-${ticket}`)
+  try {
+    const input = files.lstat(source)
+    if (input.kind != "file" || input.size < BLOB_MIN_BYTES) {
+      return false
+    }
+    folders.make(shard)
+    if (folders.exists(blob)) {
+      const held = files.lstat(blob)
+      if (held.kind != "file" || held.size != input.size || (held.mode & 0o777) != 0o555 || files.digest(blob) != digest) {
+        return false
+      }
+    } else {
+      try {
+        files.copy(source, fresh)
+        files.chmod(fresh, 0o555)
+        files.rename(fresh, blob)
+      } finally {
+        files.remove(fresh) catch {}
+      }
+    }
+    files.link(blob, target)
+    return true
+  } catch (e: files.Denied | files.NotFound | files.Exists) {
+    return false
+  }
+}
+
+function prune() uses files, shell {
+  const store = blobStoreDir()
+  if (store == null) {
+    return
+  }
+  const shards = files.list(store) catch {
+    return
+  }
+  const style = filesPath.style()
+  for (const shard of shards) {
+    if (shard.kind != "folder" || !regex.test(SHARD, shard.name)) {
+      continue
+    }
+    const dir = paths.join(style, store, shard.name)
+    const names = files.list(dir) catch {
+      continue
+    }
+    for (const name of names) {
+      if (name.kind != "file" || !name.name.startsWith(shard.name) || !regex.test(DIGEST, name.name)) {
+        continue
+      }
+      const path = paths.join(style, dir, name.name)
+      const fact = files.lstat(path) catch {
+        continue
+      }
+      if (fact.kind == "file" && fact.links == 1) {
+        files.remove(path) catch {}
+      }
+    }
+    files.remove(dir) catch {}
+  }
+}
