@@ -132,18 +132,26 @@ function findChromeExecutable(entry: string, dir: string): string | null uses fi
   return null
 }
 
-function listManagedBrowsers(): ManagedBrowser[] uses files, shell {
+function todaysBrowserCacheDir(): string | null uses files, shell {
+  const user = filesPath.homedir()
+  if (user == "") {
+    return null
+  }
+  const dir = `${user}${separator()}.mercury${separator()}browsers`
+  return dir == browserCacheDir() || !folders.exists(dir) ? null : dir
+}
+
+function managedIn(cacheDir: string, mut out: ManagedBrowser[]) uses files {
   const sep = separator()
-  const root = `${browserCacheDir()}${sep}chrome`
+  const root = `${cacheDir}${sep}chrome`
   let entries: files.Entry[] = []
   try {
     entries = files.list(root)
   } catch (e: files.NotFound | files.Denied) {
-    return []
+    return
   }
-  let out: ManagedBrowser[] = []
   for (const entry of entries) {
-    if (entry.kind != "folder") {
+    if (entry.kind != "folder" || out.some(m => m.buildId == buildIdOf(entry.name))) {
       continue
     }
     const dir = `${root}${sep}${entry.name}`
@@ -152,6 +160,15 @@ function listManagedBrowsers(): ManagedBrowser[] uses files, shell {
       continue
     }
     out.push({ buildId: buildIdOf(entry.name), executablePath: exe, sizeBytes: dirSizeBytes(dir) })
+  }
+}
+
+function listManagedBrowsers(): ManagedBrowser[] uses files, shell {
+  let out: ManagedBrowser[] = []
+  managedIn(browserCacheDir(), out)
+  const today = todaysBrowserCacheDir()
+  if (today != null) {
+    managedIn(today, out)
   }
   return out.sort((a, b) => compareBuildIdsDesc(a.buildId, b.buildId))
 }
