@@ -60,7 +60,7 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, clock, s
   if (bare != null && bare.bare == true) {
     const names = bare.kitNames ?? []
     let read = pool.filter(each => names.includes(each.name))
-    read.push({ name: StructuredOutputTool.TOOL.name, description: StructuredOutputTool.TOOL.description, schema: contractOf(name).schema })
+    read.push({ name: StructuredOutputTool.TOOL.name, description: structuredOutputWords.DESCRIPTION.text, schema: structuredOutputContract.modelSchema(contractOf(name)) })
     return read
   }
   const definition = definitionOf(name)
@@ -73,7 +73,7 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, clock, s
     return pool
   }
   let offered = pool.filter(each => !each.name.startsWith("mcp__")).sorted((a, b) => tools.localeOrder(a.name, b.name)).concat(pool.filter(each => each.name.startsWith("mcp__")))
-  offered.push({ name: StructuredOutputTool.TOOL.name, description: StructuredOutputTool.TOOL.description, schema: contractOf(name).schema })
+  offered.push({ name: StructuredOutputTool.TOOL.name, description: structuredOutputWords.DESCRIPTION.text, schema: structuredOutputContract.modelSchema(contractOf(name)) })
   const reviewed = reviewOf(name) == null ? offered : reviewerPolicy.restrictReviewerTools(offered)
   return isScout(name) ? scoutPolicy.restrictScoutTools(reviewed) : reviewed
 }
@@ -1195,10 +1195,10 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
   const agentType = agent == null ? crewmate.MERCURY_CREW_AGENT_TYPE : agent.agentType
   const own = agent?.prompt
   if (own != null) {
-    return { model: selector, systemPrompt: own, history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: "hook_agent", strictTool: { name: StructuredOutputTool.TOOL.name, schema: contractOf(name).schema } }
+    return { model: selector, systemPrompt: own, history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: "hook_agent", strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
   }
   const context = requestContext.getSystemContext(name).filter(pair => agentType != crewmate.MERCURY_SCOUT_AGENT_TYPE || !pair[0].toLowerCase().includes("gitstatus"))
-  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: contractOf(name).schema } }
+  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
 }
 
 type Timeline = { wave: string, chat: boardStore.Chat, lines: Line[] }

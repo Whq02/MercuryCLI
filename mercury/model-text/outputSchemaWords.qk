@@ -1,0 +1,11 @@
+const FIELD_OUTCOME: resultText.Pair = { today: "done: the assignment is complete. partial: part of it is. blocked: it could not proceed.", text: "`done`: assignment complete. `partial`: part complete. `blocked`: cannot continue." }
+
+const FIELD_SUMMARY: resultText.Pair = { today: "One paragraph: what was done and what was found.", text: "One paragraph with the completed actions and the results." }
+
+const FIELD_FINDINGS: resultText.Pair = { today: "Facts established, one per entry, each with its path, line or command.", text: "One confirmed fact per entry. Include the path, line or command for each fact." }
+
+const FIELD_UNRESOLVED: resultText.Pair = { today: "What remains open, one per entry; empty when nothing does.", text: "One open item per entry. If there are no open items, leave the list empty." }
+
+const FIELD_CHECKS: resultText.Pair = { today: "The verification commands actually run, one per entry; empty when none ran.", text: "One verification command per entry. Include only commands that ran. If none ran, leave the list empty." }
+
+const FIELD_RECOMMENDED_NEXT_ACTION: resultText.Pair = { today: "The one next step for the caller; an empty string when there is none.", text: "One next step for the caller. If there is none, use an empty string." }

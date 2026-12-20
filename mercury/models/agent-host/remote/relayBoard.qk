@@ -12,12 +12,13 @@ const RECEIVE_BYTES = 65536
 
 const NOT_KEY = regex.compile("[^A-Za-z0-9_-]", "")
 
-const REMOTE_BOARD_SCHEMA = "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"read\",\"post\"],\"description\":\"read fetches unacknowledged posts sent to this seat; post sends a board post.\"},\"clientOpId\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":64,\"description\":\"Optional idempotency key for post (letters, digits, dashes, underscores).\"},\"kind\":{\"type\":\"string\",\"enum\":[\"ask\",\"answer\",\"blocker\",\"result\",\"correction\"],\"description\":\"Kind of post.\"},\"text\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Post body (at most 8 KB).\"},\"mentions\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":8,\"description\":\"Addressed seats or your team (main, your captain, your team, or author of a post sent to you).\"},\"about\":{\"type\":\"string\",\"maxLength\":200,\"description\":\"Short subject (at most 200 characters).\"},\"replyTo\":{\"type\":\"string\",\"maxLength\":160,\"description\":\"Event id of a post sent to this seat.\"},\"corrects\":{\"type\":\"string\",\"maxLength\":160,\"description\":\"Event id of one of your own earlier posts.\"},\"acknowledge\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"maxLength\":160},\"maxItems\":32,\"description\":\"Event ids delivered to this seat to acknowledge on read.\"}},\"required\":[\"op\"],\"additionalProperties\":false}"
+const REMOTE_BOARD_SCHEMA = `{"type":"object","properties":{"op":{"type":"string","enum":["read","post"],"description":${json.stringify(cloudBoardWords.FIELD_OP.text)}},"clientOpId":{"type":"string","minLength":1,"maxLength":64,"description":${json.stringify(cloudBoardWords.FIELD_CLIENT_OP_ID.text)}},"kind":{"type":"string","enum":["ask","answer","blocker","result","correction"],"description":${json.stringify(cloudBoardWords.FIELD_KIND.text)}},"text":{"type":"string","minLength":1,"description":${json.stringify(cloudBoardWords.FIELD_TEXT.text)}},"mentions":{"type":"array","items":{"type":"string"},"maxItems":8,"description":${json.stringify(cloudBoardWords.FIELD_MENTIONS.text)}},"about":{"type":"string","maxLength":200,"description":${json.stringify(cloudBoardWords.FIELD_ABOUT.text)}},"replyTo":{"type":"string","maxLength":160,"description":${json.stringify(cloudBoardWords.FIELD_REPLY_TO.text)}},"corrects":{"type":"string","maxLength":160,"description":${json.stringify(cloudBoardWords.FIELD_CORRECTS.text)}},"acknowledge":{"type":"array","items":{"type":"string","maxLength":160},"maxItems":32,"description":${json.stringify(cloudBoardWords.FIELD_ACKNOWLEDGE.text)}}},"required":["op"],"additionalProperties":false}`
 
 const TOOL: tool.Tool = {
   checkPermissions: tool.allows,
   name: "CrewBoard",
-  description: "Read posts delivered to this cloud seat and post to the session crew board.",
+  description: cloudBoardWords.DESCRIPTION.today,
+  modelDescription: cloudBoardWords.DESCRIPTION.text,
   prompt: remotePrompt,
   schema: REMOTE_BOARD_SCHEMA,
   call: remoteCall,
@@ -42,7 +43,7 @@ door function cloudSeat(): RemoteCloudSeatInfo | null {
 }
 
 function remotePrompt(): string {
-  return "Read or post on the session crew board. You receive only posts naming you, naming your team, or replying to your own posts. Address recipients in mentions (main, your captain, your team, or the author of a post sent to you; never @all). Plain output reaches no other seat."
+  return cloudBoardWords.PROMPT.text
 }
 
 function readsOnly(given: json.Value, _seat: string): bool {
@@ -109,14 +110,26 @@ function exchange(link: relayArm.RelayLink, path: string, body: string): Answere
   return { status: words.length > 1 ? int(words[1]) ?? 0 : 0, body: text.slice(end + 4), down: "" }
 }
 
-function refusedOp(reason: string): json.Value {
-  return { ok: false, reason }
+type BoardReply = { data: json.Value, modelReason?: string }
+
+function refusedOp(reason: resultText.Pair): BoardReply {
+  return { data: { ok: false, reason: reason.today }, modelReason: resultText.changed(reason.today, reason.text) }
 }
 
-function sendBoardOp(path: string, payload: json.Value): json.Value uses files, shell, network, clock {
+function relayStatus(status: int): BoardReply {
+  return refusedOp(status > 0 ? resultText.format(cloudBoardWords.STATUS, [["status", `${status}`]]) : cloudBoardWords.NO_STATUS)
+}
+
+function reply(use: tool.Use, result: BoardReply): dialog.Part {
+  const reason = result.modelReason
+  const original = crewFrames.crewFrameJson(result.data)
+  return dialog.result(use.id, original, false, reason == null ? null : crewFrames.crewFrameJson({ ok: false, reason }))
+}
+
+function sendBoardOp(path: string, payload: json.Value): BoardReply uses files, shell, network, clock {
   const link = relayArm.armedRelay()
   if (link == null) {
-    return refusedOp("This cloud seat has no active board relay.")
+    return refusedOp(cloudBoardWords.RELAY)
   }
   const body = json.stringify(payload)
   let ladder: reconnectLadder.ReconnectLadder | null = null
@@ -124,17 +137,17 @@ function sendBoardOp(path: string, payload: json.Value): json.Value uses files, 
     const answered = exchange(link, path, body)
     if (answered.down == "") {
       const parsed = json.parse(answered.body) catch {
-        return refusedOp(`The cloud board relay answered ${answered.status > 0 ? `${answered.status}` : "with no status"}.`)
+        return relayStatus(answered.status)
       }
       const ok = wirecore.at(parsed, "ok")
       if (ok != null && ok.kind == "bool") {
-        return parsed
+        return { data: parsed }
       }
       const refused = wirecore.at(parsed, "refused")
       if (refused != null && refused.kind == "string") {
-        return refusedOp(refused.string)
+        return refusedOp(resultText.data(refused.string))
       }
-      return refusedOp(`The cloud board relay answered ${answered.status > 0 ? `${answered.status}` : "with no status"}.`)
+      return relayStatus(answered.status)
     }
     const cause: reconnectLadder.OutageCause = { code: answered.down, words: BOARD_TUNNEL_DOWN }
     const now = clock.now()
@@ -142,11 +155,11 @@ function sendBoardOp(path: string, payload: json.Value): json.Value uses files, 
     const wait = reconnectLadder.nextReconnect(climbing, cause, now)
     ladder = climbing
     if (wait.waitMs <= 0) {
-      return refusedOp("The cloud board tunnel did not come back in time.")
+      return refusedOp(cloudBoardWords.TIMEOUT)
     }
     clock.sleep(wait.waitMs)
   }
-  return refusedOp("The cloud board tunnel did not come back in time.")
+  return refusedOp(cloudBoardWords.TIMEOUT)
 }
 
 function okOf(v: json.Value): bool {
@@ -180,11 +193,11 @@ function readResultOf(v: json.Value): cloudDoor.CloudReadResult {
   return { ok: okOf(v), reason: wirecore.text(v, "reason"), count: count != null && count.kind == "int" ? count.int : 0, events: wirecore.list(v, "events").map(eventOf), acknowledged: acknowledged != null && acknowledged.kind == "int" ? acknowledged.int : 0 }
 }
 
-function remoteBoardPost(op: json.Value): json.Value uses files, shell, network, clock {
+function remoteBoardPost(op: json.Value): BoardReply uses files, shell, network, clock {
   return sendBoardOp(relayWire.RELAY_BOARD_POST_PATH, op)
 }
 
-function remoteBoardRead(acknowledge: string[]): json.Value uses files, shell, network, clock {
+function remoteBoardRead(acknowledge: string[]): BoardReply uses files, shell, network, clock {
   let payload: Map<string, json.Value> = new Map()
   if (acknowledge.length > 0) {
     let ids: json.Value[] = []
@@ -225,7 +238,7 @@ function formatRemoteEvent(event: cloudDoor.CloudBoardEvent): string {
 }
 
 function remoteBoardBoundary(seen: string[]): BoardPacket | null uses files, shell, network, clock {
-  const packet = readResultOf(remoteBoardRead([]))
+  const packet = readResultOf(remoteBoardRead([]).data)
   if (!packet.ok || packet.events.length == 0) {
     return null
   }
@@ -268,12 +281,12 @@ function remoteCloudSeatBrief(info: RemoteCloudSeatInfo): string {
 
 function remoteCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   if (wirecore.text(given, "op") == "read") {
-    return tool.answer(use, crewFrames.crewFrameJson(remoteBoardRead(wirecore.list(given, "acknowledge").map(id => id.kind == "string" ? id.string : ""))))
+    return reply(use, remoteBoardRead(wirecore.list(given, "acknowledge").map(id => id.kind == "string" ? id.string : "")))
   }
   const kind = wirecore.text(given, "kind")
   const text = wirecore.text(given, "text")
   if (kind == "" || text == "") {
-    return tool.answer(use, crewFrames.crewFrameJson({ ok: false, reason: "A post needs kind and text; nothing was posted." }))
+    return reply(use, refusedOp(cloudBoardWords.POST))
   }
   const opId = wirecore.text(given, "clientOpId")
   let payload: Map<string, json.Value> = new Map()
@@ -286,5 +299,5 @@ function remoteCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
       payload.set(field, value)
     }
   }
-  return tool.answer(use, crewFrames.crewFrameJson(remoteBoardPost(payload)))
+  return reply(use, remoteBoardPost(payload))
 }

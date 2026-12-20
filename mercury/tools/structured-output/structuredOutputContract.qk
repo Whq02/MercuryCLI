@@ -1,3 +1,10 @@
+function structuredOutputSchema(model: bool): string {
+  return `{"type":"object","additionalProperties":false,"properties":{"outcome":{"type":"string","enum":["done","partial","blocked"],"description":${json.stringify(resultText.select(outputSchemaWords.FIELD_OUTCOME, model))}},"summary":{"type":"string","description":${json.stringify(resultText.select(outputSchemaWords.FIELD_SUMMARY, model))}},"findings":{"type":"array","items":{"type":"string"},"description":${json.stringify(resultText.select(outputSchemaWords.FIELD_FINDINGS, model))}},"unresolved":{"type":"array","items":{"type":"string"},"description":${json.stringify(resultText.select(outputSchemaWords.FIELD_UNRESOLVED, model))}},"checks":{"type":"array","items":{"type":"string"},"description":${json.stringify(resultText.select(outputSchemaWords.FIELD_CHECKS, model))}},"recommendedNextAction":{"type":"string","description":${json.stringify(resultText.select(outputSchemaWords.FIELD_RECOMMENDED_NEXT_ACTION, model))}}},"required":["outcome","summary","findings","unresolved","checks","recommendedNextAction"]}`
+}
+
+const ORIGINAL = structuredOutputSchema(false)
+const MODEL = structuredOutputSchema(true)
+
 type StructuredContract = { schema: string, mode: string, source: string }
 
 function resolveStructuredContract(outputSchema: string, schemaMode: string, definitionSchema: string, definitionMode: string): StructuredContract {
@@ -8,5 +15,9 @@ function resolveStructuredContract(outputSchema: string, schemaMode: string, def
   if (definitionSchema != "") {
     return { schema: definitionSchema, mode: asked == "" ? "strict" : asked, source: "agent-definition" }
   }
-  return { schema: prompts.STRUCTURED_OUTPUT_SCHEMA, mode: asked == "" ? "permissive" : asked, source: "built-in" }
+  return { schema: ORIGINAL, mode: asked == "" ? "permissive" : asked, source: "built-in" }
+}
+
+function modelSchema(contract: StructuredContract): string {
+  return contract.source == "built-in" ? MODEL : contract.schema
 }
