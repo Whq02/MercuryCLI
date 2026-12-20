@@ -12,9 +12,15 @@ type VersionMemo = { at: int, stamp: string | null, result: VersionProbe }
 
 type Remembered = { at: int, key: string, has: bool }
 
+type ContextProfile = { state: "ok", from: string, blendFiles: BlendDiscovery, blender?: BlenderLocation, version?: string, pinError?: string, detail: string }
+
 const EXTENSION_NAME = "blender"
 
 const EXTENSION_ID = "blender@mercury"
+
+const INSTALL_REMEDY = "install Blender (blender.org/download \u{2014} /Applications/Blender.app is the normal Mac install, nothing lands on PATH) or pin a binary with MERCURY_BLENDER_BIN. Mercury never installs or enables Blender, and starts it only with no window, when the Blender tool is called."
+
+const LANE_SOURCE = "blender location census (pin > PATH > app bundle > Program Files)"
 
 const BLEND_FILE_CAP = 50
 
@@ -258,4 +264,42 @@ function hasLocatedApp(): bool uses files, shell, clock {
 
 function toolCatalogEnabled(): bool uses files, shell, clock {
   return blenderExtensionOn() && (hasBlendContext(filesCwd.getCwd("")) || hasLocatedApp())
+}
+
+function contextProfile(from: string): ContextProfile uses files, shell, clock {
+  const blendFiles = discoverBlendFiles(from)
+  const at = paths.normalize(filesPath.style(), from)
+  const census = locateBlender()
+  const pinError = census.pinError
+  if (pinError != null) {
+    return { state: "ok", from: at, blendFiles, pinError, detail: pinError }
+  }
+  const blender = census.blender
+  if (blender == null) {
+    return { state: "ok", from: at, blendFiles, detail: `no Blender located \u{2014} ${INSTALL_REMEDY}` }
+  }
+  const probe = probeBlenderVersion(blender.path)
+  const version = probe.version
+  if (version == null) {
+    return { state: "ok", from: at, blendFiles, blender, detail: `blender located (${blender.source}) at ${blender.path} \u{2014} version unknown (${probe.reason ?? "unprobed"})` }
+  }
+  return { state: "ok", from: at, blendFiles, blender, version, detail: `Blender ${version} located (${blender.source}): ${blender.path}` }
+}
+
+function laneReadinessRecords(): readiness.ReadinessRecord[] uses files, shell, clock {
+  if (!blenderExtensionOn()) {
+    return []
+  }
+  const at = clock.now()
+  const census = locateBlender()
+  const pinError = census.pinError
+  if (pinError != null) {
+    return [{ id: "lane:blender", kind: "lane", label: "Blender lane", state: "unavailable", detail: pinError, remedy: INSTALL_REMEDY, source: LANE_SOURCE, lastCheckedAt: at }]
+  }
+  const blender = census.blender
+  if (blender == null) {
+    return [{ id: "lane:blender", kind: "lane", label: "Blender lane", state: "unavailable", detail: "no blender binary located (PATH, /Applications, Program Files)", remedy: INSTALL_REMEDY, source: LANE_SOURCE, lastCheckedAt: at }]
+  }
+  const version = probeBlenderVersion(blender.path).version
+  return [{ id: "lane:blender", kind: "lane", label: "Blender lane", state: "configured", detail: `${version != null ? `Blender ${version}` : "blender (version unknown)"} at ${blender.path} (${blender.source}) \u{2014} headless profiles + the debugpy attach recipe ride it; runs are the operator's act`, source: LANE_SOURCE, lastCheckedAt: at }]
 }

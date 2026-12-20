@@ -429,3 +429,5 @@ src/integrations/blender/headlessRunner.ts -> mercury/integrations/blender/blend
 src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender/blenderProject.qk
 src/integrations/blender-protocol/bridgeGates.ts -> mercury/integrations/blender/blenderProject.qk (folded: the extension switch is the gate)
 src/integrations/blender-protocol/bridgeProtocol.ts -> mercury/integrations/blender/blenderProtocol.qk
+src/integrations/ide/blenderBridgeSession.ts -> mercury/integrations/ide/blenderBridgeSession.qk (listed and read only while blender@mercury is on; no lane-arming field, the extension switch is the arming)
+src/integrations/ide/blenderDebug.ts -> mercury/integrations/ide/blenderDebug.qk
