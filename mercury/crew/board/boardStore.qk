@@ -701,13 +701,12 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
   if (question != null) {
     replies.push(question.agent)
   }
+  let participants: Set<string> = new Set()
   for (const one of b.events) {
-    if (one.threadId == thread) {
-      if (!replies.includes(one.agent)) {
-        replies.push(one.agent)
-      }
-      break
-    }
+    if (one.threadId != thread) continue
+    if (participants.size == 0 && !replies.includes(one.agent)) replies.push(one.agent)
+    participants.add(one.agent)
+    for (const agent of one.mentions) participants.add(agent)
   }
   const queued = pendingWakes(b).filter(wake => wake.eventId == eventId).map(wake => wake.agent)
   const addressed = seats.filter(seat => seat.agent != p.agent && cloudReceives(seat, post, question) && (mentions.includes(seat.agent) || replies.includes(seat.agent) || waiting.includes(seat.agent)))
@@ -744,7 +743,7 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
     }
     const captainHere = captainOf(b, team) == recipient && !named(["all"]) && ((post.kind == "ask" || post.kind == "blocker") || ((post.kind == "result" || post.kind == "answer" || post.kind == "correction") && named([recipient.toLowerCase(), nameOf(b, recipient).toLowerCase()])))
     const wake = (recipient == LEAD && ((post.kind == "ask" || post.kind == "blocker") ? named([LEAD, "all"]) : named([LEAD]))) || captainHere || captains.includes(recipient) || waiting.includes(recipient)
-    const mode = wake ? "mention-wake-body" : mentions.includes(recipient) ? "mention-body" : replies.includes(recipient) ? "thread-body" : "body"
+    const mode = wake ? "mention-wake-body" : mentions.includes(recipient) ? "mention-body" : replies.includes(recipient) || participants.has(recipient) ? "thread-body" : "body"
     b.deliveries.push({ recipient, event: eventId, seq: event.seq, mode, state: "pending" })
   }
   const note = reachNote(reach, post.text.length, event.seq)
@@ -917,6 +916,16 @@ function packetText(e: Event): string {
   return `${envelope}\n${crewFrames.proseForCaller(`[${seatName({ name: e.authorName == "" ? e.agent : e.authorName, captain: e.captain })}]${e.team == "" ? "" : ` [${e.team}]`} [${e.post.kind}]: ${text}`)}${payloads.length == 0 ? "" : `\n${payloadContracts.renderCrewPayloads(payloads)}`}`
 }
 
+function deliveryText(event: Event, mode: string): string {
+  if (mode != "body" || event.authorRole != "peer" || !PUBLIC_KINDS.includes(event.post.kind)) {
+    return `${EVENT_HEAD}${event.eventId}\n${packetText(event)}`
+  }
+  const author = event.authorName == "" ? event.agent : event.authorName
+  const about = event.post.about.trim()
+  const line = `[${author}] [${event.post.kind}]${about == "" ? "" : ` ${about},`} seq ${event.seq}`
+  return crewFrames.proseForCaller(regex.replace(LINE_ENDS, line, " ").split("\n").join(" "))
+}
+
 function cutPost(text: string, seq: int): string {
   return cutOutput.cut(text, { maxChars: BOARD_POST_CAP_CHARS, headShare: 100, maxLineChars: 0, noun: "post", path: "", road: prompts.boardReadRoad(seq - 1 > 0 ? seq - 1 : 0, seq), note: "", totalBytes: -1 }).text
 }
@@ -976,7 +985,7 @@ function boundaryOf(b: Board, agent: string, seen: string[], pending: int[]): Bo
       continue
     }
     unseen += 1
-    const rendered = `${EVENT_HEAD}${event.eventId}\n${packetText(event)}`
+    const rendered = deliveryText(event, delivery.mode)
     if (delivered > 0 && chars + rendered.length > BOARD_BATCH_CAP_CHARS) {
       continue
     }
