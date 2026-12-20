@@ -140,6 +140,62 @@ door function keepPair(access: string, refresh: string, tokens: Tokens): string 
   return ""
 }
 
+function theirTokens(held: json.Value): Tokens | null {
+  const accessToken = wirecore.text(held, "accessToken")
+  if (accessToken == "") {
+    return null
+  }
+  const expires = wirecore.number(held, "accessTokenExpiresAtMs")
+  const scope = wirecore.text(held, "scope")
+  return { accessToken, refreshToken: wirecore.text(held, "refreshToken"), accessTokenExpiresAtMs: expires > 0 ? expires : null, scope: scope == "" ? null : scope }
+}
+
+function takenOver(text: string): bool uses files, shell, secrets {
+  const whole = wirecore.parse(text)
+  let file: GeminiAuthFile = { version: 1 }
+  const clientId = wirecore.text(wirecore.at(whole, "client"), "clientId")
+  if (clientId != "") {
+    file.client = { clientId }
+    const secret = wirecore.text(wirecore.at(whole, "client"), "clientSecret")
+    if (secret != "") {
+      keepClientSecret(secret)
+    }
+  }
+  const tokens = theirTokens(wirecore.at(whole, "tokens"))
+  if (tokens != null && keepPair(OAUTH_ACCESS, OAUTH_REFRESH, tokens) == "") {
+    file.tokens = { accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs, scope: tokens.scope }
+  }
+  const plan = wirecore.at(whole, "plan")
+  const planTokens = theirTokens(wirecore.at(plan, "tokens"))
+  const projectId = wirecore.text(plan, "projectId")
+  if (planTokens != null && projectId != "" && keepPair(PLAN_ACCESS, PLAN_REFRESH, planTokens) == "") {
+    const email = wirecore.text(plan, "email")
+    const read = wirecore.number(plan, "tierReadAtMs")
+    const refreshed = wirecore.number(plan, "lastRefreshMs")
+    let stored: PlanStored = { projectId, email: email == "" ? null : email, tierReadAtMs: read > 0 ? read : null, lastRefreshMs: refreshed > 0 ? refreshed : null, accessTokenExpiresAtMs: planTokens.accessTokenExpiresAtMs, scope: planTokens.scope }
+    const held = wirecore.at(plan, "tier")
+    if (held != null) {
+      const tier: geminiPlanAccess.GeminiPlanTierFacts = json.parse(json.stringify(held)) catch {
+        return false
+      }
+      stored.tier = tier
+    }
+    file.plan = stored
+  }
+  if (file.tokens == null && file.plan == null) {
+    return false
+  }
+  const refreshed = wirecore.number(whole, "lastRefreshMs")
+  if (refreshed > 0) {
+    file.lastRefreshMs = refreshed
+  }
+  const preferred = wirecore.text(whole, "preferredSource")
+  if (preferred != "") {
+    file.preferredSource = preferred
+  }
+  return writeAuthFile(file) == ""
+}
+
 door function dropSecrets(names: string[]) uses secrets {
   try {
     for (const name of names) {
