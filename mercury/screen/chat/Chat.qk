@@ -56,7 +56,6 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     const receipts = useSeatReceipts.useSeatReceipts()
     const status = shown(allowCommands, chatting, first)
     seatReceipts.unsubscribeSeatReceipts(receipts)
-    elicitationHandler.detachAnswerer()
     useComputerPilot.left()
     useChatAsks.seatAsksLeft()
     if (!landing) {
@@ -115,7 +114,6 @@ function registerInteractiveWindow() uses files, shell, network, clock, random, 
   ensureDaemon.ensureAtBoot()
   useExtensions.useExtensions()
   useComputerPilot.useComputerPilot()
-  elicitationHandler.attachAnswerer()
 }
 
 function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
@@ -407,7 +405,6 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     runCommand.tick()
     accountsCommand.tick(clock.now())
     extensionsCommand.tick(clock.now())
-    ElicitationDialog.tick(clock.now())
     HelmLanesRail.lanesTick(clock.now())
     if (grammarInk.ready()) {
       chat.repaint(clock.now())
