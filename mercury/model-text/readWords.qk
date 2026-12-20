@@ -20,7 +20,7 @@ const FIELD_OUTLINE = { today: "Return the file's declarations with their origin
 
 const FIELD_LINE_ANCHORS = { today: "Prefix each line with its content anchor (\"N#hhhh\"), the address an anchored Edit hunk takes.", text: "Start each line with its anchor (\"N#hhhh\") for Edit hunks." }
 
-const FIELD_FILE_PATH = { today: "Absolute path of the file to read", text: "The absolute file path." }
+const FIELD_FILE_PATH = { today: "Absolute path of the file to read", text: "The file path: absolute, or relative to the working directory." }
 
 const FIELD_OCR = { today: "For an image, return recognised text instead of the picture; automatic on a model without image input.", text: "Get the image text instead of the picture." }
 

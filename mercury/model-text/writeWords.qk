@@ -1,5 +1,5 @@
 const DESCRIPTION = { today: "Writes the whole content to a file, creating it or replacing what was there. Replacing an existing file needs current read coverage of it. A new syntax error in a supported source file is named in the result.", text: "Write a complete file. To replace a file, read it first. The result identifies new syntax errors." }
 
-const FIELD_FILE_PATH = { today: "Absolute path of the file to write", text: "The absolute file path." }
+const FIELD_FILE_PATH = { today: "Absolute path of the file to write", text: "The file path: absolute, or relative to the working directory." }
 
 const FIELD_CONTENT = { today: "The content to write to the file", text: "The file contents." }

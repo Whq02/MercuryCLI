@@ -2,4 +2,4 @@ const DESCRIPTION = { today: "Finds files by glob pattern and returns the matchi
 
 const FIELD_PATTERN = { today: "The glob expression files must match", text: "The glob pattern for the files." }
 
-const FIELD_PATH = { today: "The directory to search; the current working directory when omitted.", text: "The directory to search (default: current directory)." }
+const FIELD_PATH = { today: "The directory to search; the current working directory when omitted.", text: "The directory to search: absolute, or relative to the working directory (default: current directory)." }

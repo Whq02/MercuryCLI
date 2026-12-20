@@ -1,6 +1,6 @@
 const DESCRIPTION = { today: "Edits one text file in place: an exact string swapped for another, line-addressed hunks against a read snapshot, text appended, or a Markdown section replaced or appended to. Edits need current read coverage of the lines they touch; append needs none. A landed edit returns the changed lines with context, which count as read, and names any new syntax error.", text: "Change one text file in place. Replace exact text, apply line hunks, append text, or replace a Markdown section. Read the affected lines first, except for append. The result lines count as read." }
 
-const FIELD_FILE_PATH = { today: "The absolute path to the file to modify", text: "The absolute file path." }
+const FIELD_FILE_PATH = { today: "The absolute path to the file to modify", text: "The file path: absolute, or relative to the working directory." }
 
 const FIELD_OLD_STRING = { today: "The exact text to replace, sent with new_string; unique in the file unless replace_all", text: "The exact text to replace. It must occur only once, or use replace_all." }
 
