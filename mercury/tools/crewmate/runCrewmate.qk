@@ -3,7 +3,7 @@ function seatTurn(name: string, first: crew.SeatTurn): int uses files, shell, sc
   const prompt = first.kind == "message" ? first.text : first.notices.map(notice => notice.text).join("\n")
   let status = 0
   const agent = crew.agentNamed(name)
-  const kept = crew.current(name)
+  const kept = crew.unshelved(name)
   if (agent != null) {
     worktreeReadiness.holdHooks(name, agent.worktreePath)
   }
@@ -20,6 +20,7 @@ function seatTurn(name: string, first: crew.SeatTurn): int uses files, shell, sc
     const next = crew.nextOrEnd(name)
     if (next == null) {
       boardSeam.dispatchWakes()
+      crew.shelve(name)
       return status
     }
     if (agent != null) {
