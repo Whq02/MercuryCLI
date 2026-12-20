@@ -2,7 +2,7 @@ const FRAME_UNREAD = "the shell has not read this command\n"
 
 type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, backgroundIntent?: bool, seat: string, powershell: string | null }
 
-type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string> } | { kind: "engine", options: engineSession.Options }
+type Launch = { kind: "shell", line: string, env: Map<string, string> | null, pump: bool } | { kind: "program", argv: string[], cwd: string, env: Map<string, string>, frame?: string } | { kind: "engine", options: engineSession.Options }
 
 type Prepared = { refused: string, modelRefused?: string, launch: Launch, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
 
@@ -189,6 +189,12 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   }
   const childEnv = record != null && record.origin == "shipped" ? windowsShellRoad.withShippedPrograms(starting.env, shellPath) : starting.env
   const launch = invocation(record, shellPath, folder, built, options, childEnv)
+  if (launch.kind == "program" && launch.frame != null) {
+    files.writeNew(launch.frame, built.commandString, 0o600) catch {
+      dropped(built.cwdFilePath)
+      return refusedWith(resultBlock.same(`The command file could not be written: ${launch.frame}`), options.seat)
+    }
+  }
   return { refused: "", launch, scrubbed: starting.scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
 }
 
@@ -198,6 +204,11 @@ function invocation(record: shellRecord.ShellRecord | null, shellPath: string, f
   }
   if (files.system() == "windows") {
     const argv = record.origin == "engine" ? [shellPath, ...engineSession.ENGINE_FLAGS] : [shellPath]
+    if (!msysArgv.msysArgvCarries(built.commandString, env)) {
+      const frame = built.cwdFilePath + "-frame"
+      const path = record.origin == "engine" ? frame : windowsPaths.windowsPathToPosixPath(frame)
+      return { kind: "program", argv: argv.concat(["-c", msysArgv.msysSourceLine(path, null)]), cwd: folder, env, frame }
+    }
     const command = record.origin == "engine" ? built.commandString : msysArgv.protectBackslashRunsFromMsysArgv(built.commandString)
     return { kind: "program", argv: argv.concat(["-c", command]), cwd: folder, env }
   }
@@ -276,6 +287,7 @@ function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded
     }
     dropped(pipeline)
   }
+  if (p.launch.kind == "program") dropped(p.launch.frame)
   dropped(p.built.cwdFilePath)
   for (const note of p.notes) {
     after.lines.push(resultBlock.same(note))
