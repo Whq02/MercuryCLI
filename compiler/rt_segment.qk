@@ -1,0 +1,240 @@
+const OFF = 1
+const ROWS = 24
+const ROW = 32
+const START = 0
+const FROM = 8
+const TASK = 16
+const OPEN = 24
+const DEPTH = 32
+const COUNT = 40
+const SUM = 48
+const OWN = 56
+const TICK = 64
+const NANOS = 72
+const PATH = 80
+const KEPT = 88
+const LEAST = 96
+const CACHE = 104
+const WAYS = 256
+const TABLE = CACHE + WAYS * 16
+const SIZE = TABLE + ROWS * ROW
+const BEGIN = 1
+const WAIT = 2
+const WAKE = 3
+const SWITCH = 4
+const RESUME = 5
+const YIELD = 6
+
+function tick(): int {
+  return 0
+}
+
+function state(h: int): int {
+  const r = load(h + layout.SEGMENTS)
+  return r != 0 ? r : begin(h)
+}
+
+function begin(h: int): int {
+  const path = rt_os.variable(h, literal("QK_SEGMENTS"))
+  if (path == 0 || load(path + layout.LENGTH) == 0) {
+    store(h + layout.SEGMENTS, OFF)
+    return OFF
+  }
+  const r = rt_heap.alloc(h, SIZE)
+  for (let at = 0; at < SIZE; at += 8) {
+    store(r + at, 0)
+  }
+  store(r + PATH, path)
+  store(r + TICK, tick())
+  store(r + NANOS, rt_os.steady(h))
+  store(r + START, load(r + TICK))
+  store(r + FROM, BEGIN)
+  store(r + OPEN, 1)
+  store(h + layout.SEGMENTS, r)
+  return r
+}
+
+function current(h: int): int {
+  const jobs = load(h + rt_job.STATE)
+  return jobs == 0 ? 0 : load(jobs + rt_job.CURRENT)
+}
+
+function closed(h: int) {
+  const r = state(h)
+  if (r == OFF) { return }
+  const now = tick()
+  const site = load(h + layout.SITE)
+  if (load(r + OPEN) != 0) {
+    note(r, now - load(r + START), load(r + FROM), site, load(r + TASK))
+    store(r + OPEN, 0)
+  }
+  store(r + FROM, site)
+  store(r + DEPTH, load(r + DEPTH) + 1)
+  const task = current(h)
+  if (task != 0) {
+    const way = r + CACHE + ((task >> 4) & (WAYS - 1)) * 16
+    store(way, task)
+    store(way + 8, site)
+  }
+  store(r + OWN, load(r + OWN) + tick() - now)
+}
+
+function opened(h: int) {
+  const r = load(h + layout.SEGMENTS)
+  if (r <= OFF) { return }
+  const now = tick()
+  store(r + DEPTH, load(r + DEPTH) > 0 ? load(r + DEPTH) - 1 : 0)
+  store(r + START, now)
+  store(r + TASK, current(h))
+  store(r + OPEN, 1)
+  store(r + OWN, load(r + OWN) + tick() - now)
+}
+
+function resumed(h: int, task: int) {
+  const r = load(h + layout.SEGMENTS)
+  if (r <= OFF) { return }
+  const now = tick()
+  if (load(r + OPEN) != 0) {
+    note(r, now - load(r + START), load(r + FROM), SWITCH, load(r + TASK))
+  }
+  const way = r + CACHE + ((task >> 4) & (WAYS - 1)) * 16
+  store(r + FROM, load(way) == task ? load(way + 8) : RESUME)
+  store(r + START, now)
+  store(r + TASK, task)
+  store(r + OPEN, 1)
+  store(r + OWN, load(r + OWN) + tick() - now)
+}
+
+function yielded(h: int) {
+  const r = load(h + layout.SEGMENTS)
+  if (r <= OFF) { return }
+  const now = tick()
+  if (load(r + OPEN) != 0) {
+    note(r, now - load(r + START), load(r + FROM), YIELD, load(r + TASK))
+  }
+  store(r + OPEN, load(r + DEPTH) == 0 ? 1 : 0)
+  store(r + START, now)
+  store(r + FROM, YIELD)
+  store(r + TASK, current(h))
+  store(r + OWN, load(r + OWN) + tick() - now)
+}
+
+function waiting(h: int) {
+  const r = load(h + layout.SEGMENTS)
+  if (r <= OFF) { return }
+  const now = tick()
+  if (load(r + OPEN) != 0) {
+    note(r, now - load(r + START), load(r + FROM), WAIT, load(r + TASK))
+    store(r + OPEN, 0)
+  }
+  store(r + OWN, load(r + OWN) + tick() - now)
+}
+
+function woken(h: int) {
+  const r = load(h + layout.SEGMENTS)
+  if (r <= OFF) { return }
+  const now = tick()
+  store(r + OPEN, load(r + DEPTH) == 0 ? 1 : 0)
+  store(r + START, now)
+  store(r + FROM, WAKE)
+  store(r + TASK, current(h))
+}
+
+function note(r: int, ticks: int, from: int, to: int, task: int) {
+  store(r + COUNT, load(r + COUNT) + 1)
+  store(r + SUM, load(r + SUM) + ticks)
+  const kept = load(r + KEPT)
+  if (kept == ROWS && ticks <= load(r + LEAST)) { return }
+  let slot = kept
+  if (kept == ROWS) {
+    slot = 0
+    for (let i = 1; i < ROWS; i += 1) {
+      if (load(r + TABLE + i * ROW) < load(r + TABLE + slot * ROW)) { slot = i }
+    }
+  } else {
+    store(r + KEPT, kept + 1)
+  }
+  const at = r + TABLE + slot * ROW
+  store(at, ticks)
+  store(at + 8, from)
+  store(at + 16, to)
+  store(at + 24, task == 0 ? 0 : load(task + rt_job.ID) + 1)
+  if (load(r + KEPT) == ROWS) {
+    let least = load(r + TABLE)
+    for (let i = 1; i < ROWS; i += 1) {
+      if (load(r + TABLE + i * ROW) < least) { least = load(r + TABLE + i * ROW) }
+    }
+    store(r + LEAST, least)
+  }
+}
+
+function report(h: int) {
+  const r = load(h + layout.SEGMENTS)
+  if (r <= OFF) { return }
+  const now = tick()
+  const spanTicks = now - load(r + TICK)
+  const spanNanos = rt_os.steady(h) - load(r + NANOS)
+  const rate = spanTicks > 0 ? (spanNanos << 16) / spanTicks : 0
+  const kept = load(r + KEPT)
+  for (let i = 1; i < kept; i += 1) {
+    let j = i
+    while (j > 0 && load(r + TABLE + j * ROW) > load(r + TABLE + (j - 1) * ROW)) {
+      for (let k = 0; k < ROW; k += 8) {
+        const upper = r + TABLE + (j - 1) * ROW + k
+        const lower = r + TABLE + j * ROW + k
+        const held = load(upper)
+        store(upper, load(lower))
+        store(lower, held)
+      }
+      j -= 1
+    }
+  }
+  let out = literal("segments ")
+  out = rt_text.join(h, out, rt_num.text(h, load(r + COUNT)))
+  out = rt_text.join(h, out, literal(" · run "))
+  out = rt_text.join(h, out, millis(h, spanNanos))
+  out = rt_text.join(h, out, literal(" · in segments "))
+  out = rt_text.join(h, out, millis(h, (load(r + SUM) * rate) >> 16))
+  out = rt_text.join(h, out, literal(" · timing "))
+  out = rt_text.join(h, out, millis(h, (load(r + OWN) * rate) >> 16))
+  out = rt_text.join(h, out, literal("\n\nms\tjob\tfrom\tto\n"))
+  for (let i = 0; i < kept; i += 1) {
+    const at = r + TABLE + i * ROW
+    out = rt_text.join(h, out, millis(h, (load(at) * rate) >> 16))
+    out = rt_text.join(h, out, literal("\t"))
+    out = rt_text.join(h, out, load(at + 24) == 0 ? literal("-") : rt_num.text(h, load(at + 24) - 1))
+    out = rt_text.join(h, out, literal("\t"))
+    out = rt_text.join(h, out, place(h, load(at + 8)))
+    out = rt_text.join(h, out, literal("\t"))
+    out = rt_text.join(h, out, place(h, load(at + 16)))
+    out = rt_text.join(h, out, literal("\n"))
+  }
+  rt_files.write(h, load(r + PATH), out)
+}
+
+function place(h: int, site: int): int {
+  switch (site) {
+    case BEGIN:
+      return literal("start")
+    case WAIT:
+      return literal("wait")
+    case WAKE:
+      return literal("wake")
+    case SWITCH:
+      return literal("switch")
+    case RESUME:
+      return literal("resume")
+    case YIELD:
+      return literal("yield")
+  }
+  if (site == 0) { return literal("?") }
+  const found = rt_fault.spot(h, site)
+  return found == 0 ? literal("?") : found
+}
+
+function millis(h: int, nanos: int): int {
+  const whole = nanos / 1000000
+  const part = (nanos / 1000) % 1000
+  const pad = part < 10 ? literal(".00") : part < 100 ? literal(".0") : literal(".")
+  return rt_text.join(h, rt_text.join(h, rt_num.text(h, whole), pad), rt_num.text(h, part))
+}

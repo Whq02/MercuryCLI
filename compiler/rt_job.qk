@@ -991,11 +991,14 @@ function idle(h: int, state: int): int {
       if (rt_heap.trimIdle(h) != 0) { wait = 0 }
     }
     let group = 0
+    const timed = wait > 0 && load(h + layout.SEGMENTS) > rt_segment.OFF
+    if (timed) { rt_segment.waiting(h) }
     if (count == 1 && grouped == 0) {
       check(h, chosen, wait)
     } else if (wait > 0) {
       group = waitTogether(h, state, count, grouped, over, wait)
     }
+    if (timed) { rt_segment.woken(h) }
     const woke = group == 0 ? rouse(h, state) : dispatchReady(h, state, load(state + READING) == 0 ? first : 0, group)
     if (woke != 0) {
       return 1
@@ -1408,11 +1411,13 @@ function step(h: int): int {
     turn(h, state, held)
   }
   store(state + CURRENT, current)
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.yielded(h) }
   attend(h, journal)
   return 1
 }
 
 function turn(h: int, state: int, task: int): int {
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.resumed(h, task) }
   store(state + CURRENT, task)
   attend(h, load(load(task + GROUP)))
   const outer = load(state + LAND)
@@ -1573,6 +1578,13 @@ function hold(h: int, delta: int): int {
 }
 
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
+  if (load(h + layout.SEGMENTS) != rt_segment.OFF) { rt_segment.closed(h) }
+  const result = crossing(h, operation, a, b)
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.opened(h) }
+  return result
+}
+
+function crossing(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   if ((operation & layout.OPERATION) == 104 && state != 0) { rt_clock.adopt(h, state, a) }
   if ((operation & layout.PRIVATE) != 0 || active(h) == 0) {

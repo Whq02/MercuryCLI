@@ -176,6 +176,10 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   }
   if (p.name.startsWith("rt_fault.")) { fault(a, p, target) }
   if (p.name.startsWith("rt_native.")) { native(a, p, target) }
+  if (p.name == "rt_segment.tick" && p.argc == 0) {
+    word(a, 0xd53be040)
+    word(a, 0xd65f03c0)
+  }
   const start = a.size
   const patches = a.patches.length
   const sites = a.trace.sites.length
@@ -296,6 +300,10 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
         const name = p.texts[op >> 8 & 0xffffff]
         if (!arm64fast.inline(a, s, n, name)) {
           pass(a, s, n)
+          if (name == "rt_door.call" || name == "rt_job.door") {
+            word(a, 0x10000010)
+            word(a, 0xf9000000 | ((layout.SITE >> 3) << 10) | (28 << 5) | 16)
+          }
           call(a, name)
           hold(s, VALUE)
         }
