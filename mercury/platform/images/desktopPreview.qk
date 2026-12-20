@@ -19,7 +19,7 @@ function encode(original: string, width: int, height: int, photo: bool): Encoded
   const keep = sized(original, "png", width, height)
   if (keep && !photo) return { buffer: original, mediaType: "png" }
   const mediaType = photo ? "jpeg" : "png"
-  const native = systemEncoding(original, width, height, keep, photo)
+  const native = nativeImage.resize(original, width, height, mediaType, "png", keep)
   let buffer = ""
   if (native != null && sized(native, mediaType, width, height)) {
     buffer = native
@@ -35,67 +35,4 @@ function encode(original: string, width: int, height: int, photo: bool): Encoded
 function sized(data: string, format: string, width: int, height: int): bool {
   const head = imageProcessorJs.imageDimensionsFromHeader(data)
   return head != null && head.format == format && head.width == width && head.height == height
-}
-
-function systemEncoding(original: string, width: int, height: int, keep: bool, photo: bool): string | null uses shell {
-  if (files.system() == "linux") {
-    return pixbuf(original, width, height, keep, photo) catch { return null }
-  }
-  return nativeImage.resize(original, width, height, photo ? "jpeg" : "png")
-}
-
-door function gdk(name: string): int uses shell fails system.Missing {
-  return windowNative.symbol("libgdk_pixbuf-2.0.so.0", name)
-}
-
-door function save(pixels: int, encoder: int, free: int, photo: bool): string | null uses shell {
-  const format = windowNative.bytes(photo ? "jpeg" : "png")
-  const key = windowNative.bytes("quality")
-  const quality = windowNative.bytes("80")
-  const out = system.memory(48)
-  system.setWord(out + 16, 8, photo ? key : 0)
-  system.setWord(out + 24, 8, 0)
-  system.setWord(out + 32, 8, photo ? quality : 0)
-  system.setWord(out + 40, 8, 0)
-  const ok = system.call(encoder, "ppppppp>i", [pixels, out, out + 8, format, out + 16, out + 32, 0])
-  const data = ok == 0 ? 0 : system.word(out, 8)
-  const bytes = data == 0 ? null : system.read(data, system.word(out + 8, 8))
-  if (data != 0) { system.call(free, "p>v", [data]) }
-  system.release(out)
-  system.release(quality)
-  system.release(key)
-  system.release(format)
-  return bytes
-}
-
-door function pixbuf(original: string, width: int, height: int, keep: bool, photo: bool): string | null uses shell fails system.Missing {
-  const create = gdk("gdk_pixbuf_loader_new_with_type")
-  const write = gdk("gdk_pixbuf_loader_write")
-  const finish = gdk("gdk_pixbuf_loader_close")
-  const image = gdk("gdk_pixbuf_loader_get_pixbuf")
-  const resize = gdk("gdk_pixbuf_scale_simple")
-  const encoder = gdk("gdk_pixbuf_save_to_bufferv")
-  const unref = windowNative.symbol("libgobject-2.0.so.0", "g_object_unref")
-  const free = windowNative.symbol("libglib-2.0.so.0", "g_free")
-  const kind = windowNative.bytes("png")
-  const loader = system.call(create, "pp>p", [kind, 0])
-  system.release(kind)
-  if (loader == 0) { return null }
-  let scaled = 0
-  try {
-    const data = windowNative.bytes(original)
-    const written = system.call(write, "pppp>i", [loader, data, original.length, 0])
-    system.release(data)
-    const closed = system.call(finish, "pp>i", [loader, 0])
-    if (written == 0 || closed == 0) { return null }
-    const source = system.call(image, "p>p", [loader])
-    if (source == 0) { return null }
-    if (!keep) { scaled = system.call(resize, "pppp>p", [source, width, height, 2]) }
-    const frame = keep ? source : scaled
-    if (frame == 0) { return null }
-    return save(frame, encoder, free, photo)
-  } finally {
-    if (scaled != 0) { system.call(unref, "p>v", [scaled]) }
-    system.call(unref, "p>v", [loader])
-  }
 }
