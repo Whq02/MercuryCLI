@@ -96,12 +96,13 @@ function seatViewed(id: string, viewing: string | null, was: SeatView, now: int)
   return { agent: viewing, file, stamp }
 }
 
-function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files {
+function savedSeats(record: string): helmLanesModelTypes.CrewSeat[] uses files, clock {
   let saved: helmLanesModelTypes.CrewSeat[] = []
   if (record == "") return saved
+  const found = clock.now()
   for (const meta of crew.seatMetas(record)) {
     const status = meta.running || meta.stoppedByUser == true ? "stopped" : meta.status
-    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, endTime: meta.endedAt, contextTokens: meta.contextTokens, toolUseId: meta.toolUseId }))
+    saved.push(crewFacts.hostedSeatOf({ id: meta.agentId, agentId: meta.agentId, seatName: meta.name, name: meta.description == "" ? meta.name : meta.description, kind: "agent", status, model: meta.selector, effort: meta.effort, startTime: meta.launchedAt, endTime: meta.endedAt ?? found, contextTokens: meta.contextTokens, toolUseId: meta.toolUseId }))
   }
   return saved
 }
