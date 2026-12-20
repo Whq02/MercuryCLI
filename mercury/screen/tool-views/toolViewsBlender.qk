@@ -1,0 +1,35 @@
+const SHOWN_LINES = 12
+
+function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
+  const op = wirecore.text(input, "op")
+  if (op == "") {
+    return null
+  }
+  let parts = [op]
+  const args = wirecore.at(input, "args")
+  if (args != null && args.kind == "map" && args.map.size > 0) {
+    let pairs: string[] = []
+    for (const [key, value] of args.map) {
+      if (pairs.length >= (verbose ? 12 : 4)) {
+        break
+      }
+      pairs.push(`${key}: ${value != null && value.kind == "string" ? value.string : json.stringify(value)}`)
+    }
+    const summary = pairs.join(", ")
+    parts.push(summary.length > 120 && !verbose ? `${summary.slice(0, 117)}\u{2026}` : summary)
+  }
+  return wrap.plain(parts.join(" \u{2014} "))
+}
+
+function renderToolResultMessage(output: json.Value, verbose: bool, width: int): string[] {
+  const lines = wrap.plain(wirecore.text(output, "result")).split("\n")
+  const shown = verbose ? lines : lines.slice(0, SHOWN_LINES)
+  let rows: string[] = []
+  for (const line of shown) {
+    rows = rows.concat(wrap.flowed(line == "" ? " " : line, max(1, width)))
+  }
+  if (!verbose && lines.length > shown.length) {
+    rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - shown.length} lines (ctrl+o expands)`))
+  }
+  return rows
+}

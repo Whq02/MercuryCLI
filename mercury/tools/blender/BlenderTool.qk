@@ -1,0 +1,34 @@
+const BLENDER_TOOL_NAME = "Blender"
+
+const SCHEMA = `{"type":"object","properties":{"op":{"type":"string","description":${json.stringify(blenderWords.FIELD_OP.text)}},"args":{"type":"object","propertyNames":{"type":"string"},"additionalProperties":{},"description":${json.stringify(blenderWords.FIELD_ARGS.text)}}},"required":["op"],"additionalProperties":false}`
+
+function verbSignature(v: blenderProtocol.Verb): string {
+  const named = v.signature != "" ? v.signature : `${v.name}(${v.args.map(arg => arg.optional ? `${arg.name}?` : arg.name).join(", ")})`
+  return `${named}${v.cls == "exec" ? " [exec]" : ""}`
+}
+
+function verbCatalog(): string {
+  return `bridge: ${blenderProtocol.VERBS.map(verbSignature).join(" \u{b7} ")}\nlocal: blender_status() \u{b7} blender_bridge_install() [mutate] \u{b7} blender_bridge_uninstall() [mutate]`
+}
+
+function description(): resultText.Pair uses shell {
+  return resultText.format(blenderWords.DESCRIPTION, [["port", `${blenderProject.configuredPort() ?? blenderProtocol.DEFAULT_PORT}`], ["catalog", verbCatalog()]])
+}
+
+const TOOL: tool.Tool = {
+  name: BLENDER_TOOL_NAME,
+  description: blenderWords.SUMMARY.text,
+  schema: SCHEMA,
+  prompt: () => description().text,
+  searchHint: blenderWords.SEARCH,
+  searchKeywords: ["headless", "background"],
+  capability: { name: BLENDER_TOOL_NAME, intents: ["inspect a blender scene: objects, render settings, reports", "open or verify a blend file in blender (bridge or headless -b)", "render a still frame from blender (bridge job or headless -b)", "run python with bpy inside blender (bridge or headless -b)", "check located blender, embedded python, and mercury bridge status"], units: ["3d-scene"], class: "mutation", operations: blenderProtocol.verbNames().concat(blenderCall.LOCAL_OPS), evidence: ["artifact"], cancellation: "cooperative", latency: "interactive", conditions: ["the blender@mercury bundled extension is enabled", "a .blend file under the project, or a located Blender (MERCURY_BLENDER_BIN, a blender on PATH, the app bundle, Program Files)", "either a running Blender with the mercury_blender_bridge add-on installed and enabled, or a located Blender binary for the headless -b road (one process per call)"] },
+  maxResultSizeChars: 100000,
+  deferred: true,
+  enabledFor: _model => blenderProject.toolCatalogEnabled(),
+  isReadOnly: (given, _seat) => blenderCall.isReadOnly(given),
+  isConcurrencySafe: (_given, _seat) => false,
+  validateInput: blenderCall.validateInput,
+  checkPermissions: blenderCall.checkPermissions,
+  call: blenderCall.call,
+}

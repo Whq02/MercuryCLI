@@ -1,0 +1,288 @@
+type RuntimeInfo = { blenderVersion: string | null, pythonVersion: string | null, pythonExecutable: string | null, bundled: string[] | null, absent: string[] | null, reason: string | null }
+
+type Ran = { code: int, stdout: string, stderr: string, timedOut: bool, aborted: bool }
+
+const PYTHON_EXIT_CODE = "1"
+
+const DEFAULT_TIMEOUT_MS = 30000
+
+const PYTHON_RUN_TIMEOUT_MS = 120000
+
+const TIMEOUT_CAP_MS = 600000
+
+const PROBE_TIMEOUT_MS = 15000
+
+const WAIT_SLICE_MS = 200
+
+const PROBES_KEPT = 8
+
+const NAME_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+const BANNER_LINE = regex.compile("^Blender \\d+\\.\\d+(?:\\.\\d+)?(?: [^()\\n]+)? \\(hash [0-9a-f]+ built [^()\\n]+\\)$", "")
+
+let probes: Map<string, RuntimeInfo> = new Map()
+
+door function knownProbe(key: string): RuntimeInfo | null {
+  return probes.get(key)
+}
+
+door function keepProbe(key: string, info: RuntimeInfo) {
+  if (!probes.has(key) && probes.size >= PROBES_KEPT) {
+    for (const old of probes.keys()) {
+      probes.delete(old)
+      break
+    }
+  }
+  probes.set(key, info)
+}
+
+function join(base: string, tail: string): string uses files {
+  return paths.join(filesPath.style(), base, tail)
+}
+
+function callFolder(prefix: string): string uses files, shell, random fails files.NotFound | files.Denied {
+  const base = mercuryTempDir.getMercuryTempDir()
+  folders.make(base)
+  while (true) {
+    let suffix = ""
+    for (const b of random.bytes(6)) {
+      suffix += NAME_LETTERS[b % NAME_LETTERS.length]
+    }
+    const path = join(base, `${prefix}${suffix}`)
+    if (!folders.exists(path)) {
+      files.mkdir(path)
+      files.chmod(path, 0o700)
+      return path
+    }
+  }
+  return base
+}
+
+function argv(bin: string, driver: string, request: string, response: string): string[] {
+  return [bin, "-b", "-q", "--factory-startup", "--disable-autoexec", "--python-exit-code", PYTHON_EXIT_CODE, "--offline-mode", "--python", driver, "--", request, response]
+}
+
+function runBlender(command: string[], cwd: string, ceilingMs: int, seat: string): Ran uses shell, clock {
+  const began = clock.now()
+  const child = shell.start(command, { cwd }) catch (e: shell.NotStarted) {
+    return { code: e.code, stdout: "", stderr: `spawn ${command[0]} failed (code ${e.code})`, timedOut: false, aborted: false }
+  }
+  while (true) {
+    const done = shell.wait(child, WAIT_SLICE_MS)
+    if (done != null) {
+      return { code: done.code, stdout: done.stdout, stderr: done.stderr, timedOut: false, aborted: false }
+    }
+    const halted = seat != "" && crew.halted(seat)
+    if (halted || clock.now() - began >= ceilingMs) {
+      shell.stop(child)
+      const rest = shell.wait(child, 2000)
+      return { code: rest?.code ?? -1, stdout: rest?.stdout ?? "", stderr: rest?.stderr ?? "", timedOut: !halted, aborted: halted }
+    }
+  }
+  return { code: -1, stdout: "", stderr: "", timedOut: false, aborted: false }
+}
+
+function binaryKey(bin: string): string uses files {
+  const stat = files.stat(bin) catch {
+    return bin
+  }
+  return `${bin}\0${stat.modified}\0${stat.size}`
+}
+
+function strings(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item != null && item.kind == "string") {
+      out.push(item.string)
+    }
+  }
+  return out
+}
+
+function textOrNull(value: json.Value, key: string): string | null {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function probeRuntime(bin: string, seat: string): RuntimeInfo uses files, shell, clock, random {
+  const key = binaryKey(bin)
+  const existing = knownProbe(key)
+  if (existing != null) {
+    return existing
+  }
+  let info: RuntimeInfo = { blenderVersion: null, pythonVersion: null, pythonExecutable: null, bundled: null, absent: null, reason: null }
+  const dir = callFolder("blender-probe-") catch (e: files.NotFound | files.Denied) {
+    return { ...info, reason: `${e.path} could not be made` }
+  }
+  try {
+    const driver = join(dir, "driver.py")
+    const requestPath = join(dir, "request.json")
+    const responsePath = join(dir, "response.json")
+    files.write(driver, blenderAddon.driverSource())
+    files.write(requestPath, "{\"op\":\"__probe_runtime__\"}")
+    const outcome = runBlender(argv(bin, driver, requestPath, responsePath), filesCwd.getCwd(seat), PROBE_TIMEOUT_MS, "")
+    const response = files.read(responsePath) catch {
+      ""
+    }
+    const answered = json.parse(response) catch {
+      null
+    }
+    const ok = wirecore.at(answered, "ok")
+    const result = wirecore.at(answered, "result")
+    const version = textOrNull(result, "blenderVersion")
+    if (ok != null && ok.kind == "bool" && ok.bool && version != null) {
+      info = { blenderVersion: version, pythonVersion: textOrNull(result, "pythonVersion"), pythonExecutable: textOrNull(result, "pythonExecutable"), bundled: strings(wirecore.at(result, "bundled")), absent: strings(wirecore.at(result, "absent")), reason: textOrNull(result, "reason") }
+      blenderProject.seedVersionProbe(bin, version)
+    } else {
+      const ver = blenderProject.probeBlenderVersion(bin)
+      info = ver.version != null ? { ...info, blenderVersion: ver.version } : { ...info, reason: ver.reason ?? `exit ${outcome.code}` }
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    info = { ...info, reason: `${e.path} could not be written` }
+  }
+  folders.remove(dir) catch {}
+  keepProbe(key, info)
+  return info
+}
+
+function isRenderJobRequest(op: string, args: Map<string, json.Value> | null): bool {
+  if (op != "render_still" || args == null) {
+    return false
+  }
+  const invoke = args.get("invoke")
+  const mode = args.get("mode")
+  const context = args.get("executionContext")
+  if ((invoke != null && invoke.kind == "bool" && invoke.bool) || (mode != null && mode.kind == "string" && (mode.string == "job" || mode.string == "invoke"))) {
+    return true
+  }
+  return context != null && context.kind == "string" && context.string.startsWith("INVOKE")
+}
+
+function windowRefusal(port: int): string {
+  return `road: headless (no Blender process was started)\nrender_still failed: [WINDOW_REQUIRED] render_still's editor job/INVOKE_DEFAULT form needs a Blender window \u{2014} no Blender process was started.\nhint: omit invoke/mode to run render_still synchronously on the headless road, or open Blender with mercury_blender_bridge installed and enabled on 127.0.0.1:${port}`
+}
+
+function capTail(text: string, capBytes: int): [string, int] {
+  if (text.length <= capBytes) {
+    return [text, 0]
+  }
+  const over = text.length - capBytes
+  return [utf8.repair(text.slice(over)), over]
+}
+
+function withoutBanner(text: string): string {
+  let lines = text.split("\n")
+  const first = lines.findIndex(line => line.trim().length > 0)
+  if (first == -1 || !regex.test(BANNER_LINE, lines[first].trim())) {
+    return text
+  }
+  lines.splice(first, 1)
+  return lines.join("\n")
+}
+
+function appendBlenderLines(mut lines: string[], out: string, err: string) {
+  const [outText, outCut] = capTail(withoutBanner(out), blenderProtocol.PYTHON_OUTPUT_CAP_BYTES)
+  const [errText, errCut] = capTail(err, blenderProtocol.PYTHON_OUTPUT_CAP_BYTES)
+  if (outText.trim().length > 0) {
+    lines.push(`blender stdout${outCut > 0 ? ` (truncated ${outCut} bytes)` : ""}:\n${outText.trimEnd()}`)
+  }
+  if (errText.length > 0) {
+    lines.push(`blender stderr${errCut > 0 ? ` (truncated ${errCut} bytes)` : ""}:\n${errText.trimEnd()}`)
+  }
+}
+
+function timeoutFor(op: string, args: Map<string, json.Value> | null): int {
+  const override = args?.get("timeoutMs")
+  if (override != null && override.kind == "int" && override.int > 0) {
+    return min(TIMEOUT_CAP_MS, override.int)
+  }
+  if (op == "render_still") {
+    return blenderProtocol.HEADLESS_RENDER_TIMEOUT_MS
+  }
+  return op == "python_run" ? PYTHON_RUN_TIMEOUT_MS : DEFAULT_TIMEOUT_MS
+}
+
+function requestJson(op: string, args: Map<string, json.Value> | null, blend: string | null): string {
+  let forward: Map<string, json.Value> = new Map()
+  if (args != null) {
+    for (const [key, value] of args) {
+      if (key != "blend" && key != "timeoutMs") {
+        forward.set(key, value)
+      }
+    }
+  }
+  const named = blend != null && blend != "" ? `,"blend":${blenderProtocol.quoted(blend)}` : ""
+  return `{"op":${blenderProtocol.quoted(op)},"args":${json.stringify({ kind: "map", map: forward })}${named}}`
+}
+
+function envelopeLines(mut lines: string[], op: string, envelope: json.Value) {
+  const error = blenderProtocol.errorOf(wirecore.at(envelope, "error")) ?? { code: "", message: "", hint: "" }
+  lines.push(`${op} failed: [${error.code}] ${error.message}${error.hint != "" ? `\nhint: ${error.hint}` : ""}`)
+  const traceback = wirecore.text(envelope, "traceback")
+  if (traceback.length > 0) {
+    lines.push(`traceback:\n${traceback.trimEnd()}`)
+  }
+  const truncated = wirecore.at(envelope, "truncated")
+  for (const stream of ["stdout", "stderr"]) {
+    const text = wirecore.text(envelope, stream)
+    if (text.length > 0) {
+      const cut = wirecore.at(truncated, stream)
+      const bytes = cut != null && cut.kind == "int" ? cut.int : 0
+      lines.push(`script ${stream}${bytes > 0 ? ` (truncated ${bytes} bytes)` : ""}:\n${text.trimEnd()}`)
+    }
+  }
+}
+
+function runOp(bin: string, op: string, args: Map<string, json.Value> | null, blend: string | null, seat: string): string uses files, shell, clock, random fails files.NotFound | files.Denied {
+  const ceilingMs = timeoutFor(op, args)
+  const dir = callFolder("blender-headless-")
+  try {
+    folders.make(join(dir, blenderAddon.ADDON_MODULE))
+    for (const file of blenderAddon.bundleFiles()) {
+      if (file.path.endsWith(".py")) {
+        files.write(blenderAddon.filePath(dir, file.path), file.content)
+      }
+    }
+    const driver = join(dir, "driver.py")
+    files.write(driver, blenderAddon.driverSource())
+    const requestPath = join(dir, "request.json")
+    const responsePath = join(dir, "response.json")
+    files.write(requestPath, requestJson(op, args, blend))
+    const outcome = runBlender(argv(bin, driver, requestPath, responsePath), filesCwd.getCwd(seat), ceilingMs, seat)
+    let lines = [`road: headless (${bin} -b)`, `exit status: ${outcome.code}`, "state: process ended, no state kept (name blend on the next call)"]
+    const answered = files.read(responsePath) catch {
+      ""
+    }
+    const envelope = answered == "" ? null : json.parse(answered) catch {
+      null
+    }
+    const ok = wirecore.at(envelope, "ok")
+    if (ok != null && ok.kind == "bool" && ok.bool) {
+      const result = wirecore.at(envelope, "result")
+      lines.push(result != null && result.kind == "string" ? result.string : json.stringify(result, 2))
+      appendBlenderLines(lines, outcome.stdout, outcome.stderr)
+      folders.remove(dir) catch {}
+      return lines.join("\n")
+    }
+    if (ok != null && ok.kind == "bool" && wirecore.at(envelope, "error") != null) {
+      envelopeLines(lines, op, envelope)
+      appendBlenderLines(lines, outcome.stdout, outcome.stderr)
+      folders.remove(dir) catch {}
+      return lines.join("\n")
+    }
+    if (outcome.timedOut) {
+      lines.push(`${op} failed: [REQUEST_TIMEOUT] headless Blender timed out after ${ceilingMs}ms and was terminated`)
+    } else {
+      lines.push(`${op} failed: [HEADLESS_EXIT] Blender exited with status ${outcome.code}${outcome.aborted ? " (The operation was aborted)" : ""}`)
+    }
+    appendBlenderLines(lines, outcome.stdout, outcome.stderr)
+    folders.remove(dir) catch {}
+    return lines.join("\n")
+  } catch (e: files.NotFound | files.Denied) {
+    folders.remove(dir) catch {}
+    fail e
+  }
+}

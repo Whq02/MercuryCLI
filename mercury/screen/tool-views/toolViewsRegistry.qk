@@ -95,6 +95,8 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsEval.renderToolUseMessage(input, verbose)
     case "Computer":
       return toolViewsComputer.renderToolUseMessage(input)
+    case "Blender":
+      return toolViewsBlender.renderToolUseMessage(input, verbose)
     case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
       return toolViewsSmall.renderToolUseMessage(name, input)
   }
@@ -142,7 +144,7 @@ function checkpointNote(output: json.Value): string {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "Retain", "Recall", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer":
+    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "Retain", "Recall", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer", "Blender":
       return true
   }
   return false
@@ -214,6 +216,8 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return output == null ? [] : toolViewsEval.renderToolResultMessage(tok, output, verbose, width)
     case "Computer":
       return output == null ? [] : toolViewsComputer.renderToolResultMessage(tok, output, verbose)
+    case "Blender":
+      return toolViewsBlender.renderToolResultMessage(output, verbose || isTranscriptMode, width)
     case "AskUserQuestion":
       return toolViewsAskUserQuestion.renderToolResultMessage(output, width)
     case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":

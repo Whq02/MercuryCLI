@@ -1,0 +1,261 @@
+type BlendDiscovery = { files: string[], total: int, truncated: int }
+
+type BlendWalk = { files: string[], total: int, visited: int }
+
+type BlenderLocation = { path: string, source: "pin" | "path" | "app-bundle" | "program-files" }
+
+type BlenderCensus = { blender: BlenderLocation | null, pinError: string | null }
+
+type VersionProbe = { version: string | null, reason: string | null }
+
+type VersionMemo = { at: int, stamp: string | null, result: VersionProbe }
+
+type Remembered = { at: int, key: string, has: bool }
+
+const EXTENSION_NAME = "blender"
+
+const EXTENSION_ID = "blender@mercury"
+
+const BLEND_FILE_CAP = 50
+
+const DIR_VISIT_CAP = 4000
+
+const SKIP_DIRS = [".git", "node_modules", "__pycache__"]
+
+const CONTEXT_CACHE_TTL_MS = 30000
+
+const VERSION_CACHE_TTL_MS = 30000
+
+const VERSION_PROBE_TIMEOUT_MS = 30000
+
+const VERSION_LINE = regex.compile("Blender\\s+(\\d+\\.\\d+(?:\\.\\d+)?)", "")
+
+const DIGITS = regex.compile("\\d+", "")
+
+let versions: Map<string, VersionMemo> = new Map()
+
+let blendContext: Remembered | null = null
+
+let located: Remembered | null = null
+
+door function versionMemo(bin: string): VersionMemo | null {
+  return versions.get(bin)
+}
+
+door function keepVersion(bin: string, memo: VersionMemo) {
+  versions.set(bin, memo)
+}
+
+door function blendContextMemo(): Remembered | null {
+  return blendContext
+}
+
+door function keepBlendContext(memo: Remembered) {
+  blendContext = memo
+}
+
+door function locatedMemo(): Remembered | null {
+  return located
+}
+
+door function keepLocated(memo: Remembered) {
+  located = memo
+}
+
+function activeExtension(): activeExtensions.ActiveExtension | null {
+  const held = activeExtensions.held()
+  const shipped = bundledExtensions.metadataOf(EXTENSION_NAME)?.contributionsHash
+  if (held == null || shipped == null || !sessionKitPin.processKitExtensionOn(EXTENSION_NAME)) {
+    return null
+  }
+  return held.active.find(ext => ext.entry.id == EXTENSION_ID && ext.entry.home == "bundled" && ext.entry.contributionsHash == shipped)
+}
+
+function blenderExtensionOn(): bool {
+  return activeExtension() != null
+}
+
+function configuredPort(): int | null uses shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_BLENDER_BRIDGE_PORT") ?? "").trim()
+  const parsed = int(raw)
+  return parsed != null && parsed >= 1 && parsed <= 65535 && `${parsed}` == raw ? parsed : null
+}
+
+function bridgePort(): int uses shell, files, clock, random, screen {
+  const parsed = configuredPort()
+  if (parsed != null) {
+    return parsed
+  }
+  const raw = flagRegistry.flagEnv("MERCURY_BLENDER_BRIDGE_PORT") ?? ""
+  if (raw.trim() != "") {
+    debugLog.logForDebugging(`[BLENDER-BRIDGE] ignoring invalid port '${raw}' \u{2014} using ${blenderProtocol.DEFAULT_PORT}`, "debug")
+  }
+  return blenderProtocol.DEFAULT_PORT
+}
+
+function addonDirOverride(): string | null uses shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_BLENDER_BRIDGE_ADDON_DIR") ?? "").trim()
+  return raw == "" ? null : raw
+}
+
+function walkBlend(mut w: BlendWalk, dir: string, rel: string) uses files {
+  if (w.visited >= DIR_VISIT_CAP) {
+    return
+  }
+  w.visited += 1
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const entry of entries) {
+    const named = rel == "" ? entry.name : `${rel}/${entry.name}`
+    if (entry.kind == "folder") {
+      if (!SKIP_DIRS.includes(entry.name) && !entry.name.startsWith(".")) {
+        walkBlend(w, paths.join(filesPath.style(), dir, entry.name), named)
+      }
+    } else if (entry.kind == "file" && entry.name.endsWith(".blend")) {
+      w.total += 1
+      if (w.files.length < BLEND_FILE_CAP) {
+        w.files.push(named)
+      }
+    }
+  }
+}
+
+function discoverBlendFiles(from: string): BlendDiscovery uses files {
+  let w: BlendWalk = { files: [], total: 0, visited: 0 }
+  walkBlend(w, from, "")
+  return { files: w.files, total: w.total, truncated: max(0, w.total - w.files.length) }
+}
+
+function isFile(path: string): bool uses files {
+  const stat = files.stat(path) catch {
+    return false
+  }
+  return stat.kind == "file"
+}
+
+function numbersOf(text: string): int[] {
+  return regex.all(DIGITS, text).map(m => int(regex.group(m, text, 0) ?? "0") ?? 0)
+}
+
+function compareDirsDescending(a: string, b: string): int {
+  const left = numbersOf(a)
+  const right = numbersOf(b)
+  for (let i = 0; i < max(left.length, right.length); i += 1) {
+    const d = (i < right.length ? right[i] : -1) - (i < left.length ? left[i] : -1)
+    if (d != 0) {
+      return d
+    }
+  }
+  return a < b ? 1 : a > b ? -1 : 0
+}
+
+function locateBlender(): BlenderCensus uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_BLENDER_BIN") ?? ""
+  if (pin.trim() != "") {
+    try {
+      if (files.stat(pin).kind == "file") {
+        return { blender: { path: pin, source: "pin" }, pinError: null }
+      }
+    } catch (e: files.Denied) {
+      return { blender: null, pinError: `MERCURY_BLENDER_BIN is set to ${pin}, which could not be accessed (${e.code}: ${e.path}) \u{2014} check its permissions or unset MERCURY_BLENDER_BIN` }
+    } catch (e: files.NotFound) {
+    }
+    return { blender: null, pinError: `MERCURY_BLENDER_BIN is set to ${pin}, which does not exist` }
+  }
+  const onPath = which.whichSync("blender")
+  if (onPath != null) {
+    return { blender: { path: onPath, source: "path" }, pinError: null }
+  }
+  if (files.system() == "macos") {
+    const home = filesPath.homedir()
+    for (const candidate of ["/Applications/Blender.app/Contents/MacOS/Blender", paths.join("posix", home, "Applications/Blender.app/Contents/MacOS/Blender")]) {
+      if (isFile(candidate)) {
+        return { blender: { path: candidate, source: "app-bundle" }, pinError: null }
+      }
+    }
+  }
+  const root = vendors.blenderProgramFilesRoot()
+  if (root != null) {
+    let dirs: string[] = []
+    const entries = files.list(root) catch {
+      []
+    }
+    for (const entry of entries) {
+      if (entry.kind == "folder") {
+        dirs.push(entry.name)
+      }
+    }
+    dirs.sort(compareDirsDescending)
+    for (const dir of dirs) {
+      const exe = paths.join("windows", paths.join("windows", root, dir), "blender.exe")
+      if (isFile(exe)) {
+        return { blender: { path: exe, source: "program-files" }, pinError: null }
+      }
+    }
+  }
+  return { blender: null, pinError: null }
+}
+
+function binaryStamp(bin: string): string uses files {
+  const stat = files.stat(bin) catch {
+    return ""
+  }
+  return `${stat.modified}:${stat.size}`
+}
+
+function seedVersionProbe(bin: string, version: string) uses files, clock {
+  keepVersion(bin, { at: clock.now(), stamp: binaryStamp(bin), result: { version, reason: null } })
+}
+
+function probeBlenderVersion(bin: string): VersionProbe uses files, shell, clock {
+  const hit = versionMemo(bin)
+  if (hit != null) {
+    const stamp = hit.stamp
+    if (stamp != null ? stamp != "" && stamp == binaryStamp(bin) : clock.now() - hit.at < VERSION_CACHE_TTL_MS) {
+      return hit.result
+    }
+  }
+  let result: VersionProbe = { version: null, reason: null }
+  try {
+    const ran = shell.run([bin, "--version"], { timeout: VERSION_PROBE_TIMEOUT_MS })
+    const firstLine = ran.stdout.split("\n")[0]
+    const m = regex.find(VERSION_LINE, firstLine, 0)
+    const version = m == null ? null : regex.group(m, firstLine, 1)
+    if (ran.code != 0 || version == null) {
+      result = { version: null, reason: `blender --version unparseable: ${firstLine.slice(0, 80) != "" ? firstLine.slice(0, 80) : `exit ${ran.code}`}` }
+    } else {
+      result = { version, reason: null }
+    }
+  } catch (e: shell.TimedOut) {
+    result = { version: null, reason: `blender --version timed out after ${VERSION_PROBE_TIMEOUT_MS / 1000}s \u{2014} the binary hangs; check the install` }
+  } catch (e: shell.NotStarted) {
+    result = { version: null, reason: `blender probe failed: spawn ${bin} failed (code ${e.code})` }
+  }
+  keepVersion(bin, { at: clock.now(), stamp: null, result })
+  return result
+}
+
+function hasBlendContext(cwd: string): bool uses files, clock {
+  const memo = blendContextMemo()
+  if (memo != null && memo.key == cwd && clock.now() - memo.at < CONTEXT_CACHE_TTL_MS) {
+    return memo.has
+  }
+  const has = discoverBlendFiles(cwd).total > 0
+  keepBlendContext({ at: clock.now(), key: cwd, has })
+  return has
+}
+
+function hasLocatedApp(): bool uses files, shell, clock {
+  const memo = locatedMemo()
+  if (memo != null && clock.now() - memo.at < CONTEXT_CACHE_TTL_MS) {
+    return memo.has
+  }
+  const has = locateBlender().blender != null
+  keepLocated({ at: clock.now(), key: "", has })
+  return has
+}
+
+function toolCatalogEnabled(): bool uses files, shell, clock {
+  return blenderExtensionOn() && (hasBlendContext(filesCwd.getCwd("")) || hasLocatedApp())
+}

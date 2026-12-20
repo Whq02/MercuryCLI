@@ -69,4 +69,5 @@ const TOOLS: tool.Tool[] = [
   AskUserQuestionTool.TOOL,
   paraphraseTools.PARAPHRASE_TOOL,
   paraphraseTools.PARAPHRASE_STATUS_TOOL,
+  BlenderTool.TOOL,
 ]

@@ -65,6 +65,24 @@ function ollamaWindowsExeCandidate(windowsExePath: string, platform: string): st
   return platform == "windows" ? windowsExePath : null
 }
 
+function blenderUserConfigBase(version: string, home: string): string uses files, shell {
+  const platform = files.system()
+  if (platform == "macos") {
+    return joinAll(platform, [home, "Library", "Application Support", "Blender", version])
+  }
+  if (platform == "windows") {
+    return joinAll(platform, [envOf("APPDATA") != "" ? envOf("APPDATA") : joinAll(platform, [home, "AppData", "Roaming"]), "Blender Foundation", "Blender", version])
+  }
+  return joinAll(platform, [envOf("XDG_CONFIG_HOME") != "" ? envOf("XDG_CONFIG_HOME") : joinAll(platform, [home, ".config"]), "blender", version])
+}
+
+function blenderProgramFilesRoot(): string | null uses files, shell {
+  if (files.system() != "windows") {
+    return null
+  }
+  return joinAll("windows", [envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files", "Blender Foundation"])
+}
+
 function agyProgramName(platform: string): string {
   return platform == "windows" ? "agy.exe" : "agy"
 }

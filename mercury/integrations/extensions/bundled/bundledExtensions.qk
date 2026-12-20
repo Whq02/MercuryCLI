@@ -75,7 +75,7 @@ function bundledRoster(): BundledExtension[] uses files, shell {
     if (companionOf(metadata) != "" && !companionPlatform()) {
       continue
     }
-    out.push({ name: metadata.name, root: payloadRoot(metadata.name, metadata.digest), defaultOn: metadata.name != "mercury-media" && metadata.name != "paraphrase", metadata })
+    out.push({ name: metadata.name, root: payloadRoot(metadata.name, metadata.digest), defaultOn: !["mercury-media", "paraphrase", "blender"].includes(metadata.name), metadata })
   }
   return out
 }

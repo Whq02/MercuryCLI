@@ -1,0 +1,588 @@
+type Input = { op: string, args: Map<string, json.Value> | null }
+
+type ShowEntry = { path: string, crop: int[], scale: float | null }
+
+type ShowList = { entries: ShowEntry[], problem: string }
+
+type Shown = { kind: "picture", caption: string, media: string, data: string } | { kind: "note", text: string }
+
+type Stamp = { modified: int, changed: int, size: int }
+
+type Trace = { road: string, taken: bool }
+
+type Fenced = { args: Map<string, json.Value> | null, refusal: string }
+
+type Reach = { text: string, written: string[] }
+
+const SHOWN_AT_MOST = 4
+
+const SHOW_SHAPE_RULE = "show is a list of pictures the script writes, each a path or {path, crop, scale} with crop and scale as Read takes them"
+
+const LOCAL_OPS = ["blender_status", "blender_bridge_install", "blender_bridge_uninstall"]
+
+const LOCAL_MUTATES = ["blender_bridge_install", "blender_bridge_uninstall"]
+
+const SCRIPT_READ_BYTES = 262144
+
+const BRIDGE_TIMEOUT_MS = 30000
+
+function inputOf(given: json.Value): Input {
+  const args = wirecore.at(given, "args")
+  return { op: wirecore.text(given, "op"), args: args != null && args.kind == "map" ? args.map : null }
+}
+
+function argText(args: Map<string, json.Value> | null, key: string): string | null {
+  const value = args?.get(key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value.int
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function entryOf(value: json.Value): ShowEntry | null {
+  if (value != null && value.kind == "string") {
+    return value.string.length > 0 ? { path: value.string, crop: [], scale: null } : null
+  }
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const path = value.map.get("path")
+  if (path == null || path.kind != "string" || path.string.length == 0) {
+    return null
+  }
+  for (const key of value.map.keys()) {
+    if (key != "path" && key != "crop" && key != "scale") {
+      return null
+    }
+  }
+  let entry: ShowEntry = { path: path.string, crop: [], scale: null }
+  const crop = value.map.get("crop")
+  if (crop != null) {
+    if (crop.kind != "list" || crop.list.length != 4 || crop.list.some(n => n == null || n.kind != "int")) {
+      return null
+    }
+    entry.crop = crop.list.map(n => n != null && n.kind == "int" ? n.int : 0)
+  }
+  const scale = value.map.get("scale")
+  if (scale != null) {
+    const given = numberOf(scale)
+    if (given == null || given < 1.0) {
+      return null
+    }
+    entry.scale = given
+  }
+  return entry
+}
+
+function parseShowList(value: json.Value | null): ShowList {
+  if (value == null) {
+    return { entries: [], problem: "" }
+  }
+  if (value.kind != "list") {
+    return { entries: [], problem: SHOW_SHAPE_RULE }
+  }
+  let entries: ShowEntry[] = []
+  for (const item of value.list) {
+    const entry = entryOf(item)
+    if (entry == null) {
+      return { entries: [], problem: SHOW_SHAPE_RULE }
+    }
+    entries.push(entry)
+  }
+  return { entries, problem: "" }
+}
+
+function showEntriesOf(input: Input): ShowEntry[] {
+  if (input.op == "render_still") {
+    const show = input.args?.get("show")
+    const target = argText(input.args, "outputPath")
+    return show != null && show.kind == "bool" && show.bool && target != null && target != "" ? [{ path: target, crop: [], scale: null }] : []
+  }
+  if (input.op != "python_run") {
+    return []
+  }
+  return parseShowList(input.args?.get("show")).entries
+}
+
+function showTargets(entries: ShowEntry[], seat: string): string[] uses files, shell {
+  const cwd = filesCwd.getCwd(seat)
+  return entries.slice(0, SHOWN_AT_MOST).map(entry => filesPath.expandPath(entry.path, cwd))
+}
+
+function stampOf(file: string): Stamp | null uses files {
+  const stat = files.stat(file) catch {
+    return null
+  }
+  return stat.kind == "file" ? { modified: stat.modified, changed: stat.changed, size: stat.size } : null
+}
+
+function stampShown(entries: ShowEntry[], seat: string): (Stamp | null)[] uses files, shell {
+  return showTargets(entries, seat).map(stampOf)
+}
+
+function readShown(entries: ShowEntry[], before: (Stamp | null)[], seat: string, model: string, readDenied: (file: string) => string | null uses files, shell, random): Shown[] uses files, shell, random {
+  let parts: Shown[] = []
+  const targets = showTargets(entries, seat)
+  for (let index = 0; index < targets.length; index += 1) {
+    const file = targets[index]
+    const entry = entries[index]
+    const denial = readDenied(file)
+    if (denial != null) {
+      parts.push({ kind: "note", text: denial })
+      continue
+    }
+    let after: Stamp | null = null
+    try {
+      const stat = files.stat(file)
+      after = stat.kind == "file" ? { modified: stat.modified, changed: stat.changed, size: stat.size } : null
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      parts.push({ kind: "note", text: `show: ${entry.path}: ${readCall.deniedWords(e)}` })
+      continue
+    }
+    if (after == null) {
+      parts.push({ kind: "note", text: `show: ${entry.path} was not written` })
+      continue
+    }
+    if (!readCallTarget.hasImageSignature(file)) {
+      parts.push({ kind: "note", text: `show: ${entry.path} is not a picture (png, jpeg, gif or webp)` })
+      continue
+    }
+    const was = index < before.length ? before[index] : null
+    const stale = was != null && was.modified == after.modified && was.changed == after.changed && was.size == after.size
+    let crop = entry.crop
+    const asked = entry.scale
+    if (crop.length == 0 && asked != null && asked != 1.0) {
+      const bytes = files.read(file) catch {
+        ""
+      }
+      const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+      if (header != null) {
+        crop = [0, 0, header.width, header.height]
+      }
+    }
+    const scale = crop.length == 0 ? 1.0 : asked ?? 1.0
+    try {
+      const read = readImage.readImageWithTokenBudget(file, fileReadLimits.getDefaultFileReadingLimits().maxTokens, crop, scale, model)
+      let captions = readImage.imageReadCaptions(file, read.dimensions, read.cropped, scale)
+      if (captions.length == 0) {
+        captions.push(`[Image source: ${file}]`)
+      }
+      if (stale) {
+        captions.push("(not written by this call)")
+      }
+      const output = read.output
+      if (output.type == "image") {
+        parts.push({ kind: "picture", caption: captions.join("\n"), media: output.media, data: output.base64 })
+      }
+    } catch (e: textLane.Failed) {
+      parts.push({ kind: "note", text: `show: ${entry.path}: ${e.message}` })
+    }
+  }
+  if (entries.length > SHOWN_AT_MOST) {
+    parts.push({ kind: "note", text: `show: ${SHOWN_AT_MOST} pictures at most ride one answer; not shown: ${entries.slice(SHOWN_AT_MOST).map(entry => entry.path).join(", ")}` })
+  }
+  return parts
+}
+
+function realpathNearest(target: string): string uses files {
+  let existing = target
+  let tail: string[] = []
+  while (true) {
+    try {
+      let at = files.realpath(existing)
+      for (const part of tail) {
+        at = paths.join(filesPath.style(), at, part)
+      }
+      return at
+    } catch (e: files.NotFound | files.Denied) {
+      const parent = paths.dirname(filesPath.style(), existing)
+      if (parent == existing) {
+        return target
+      }
+      tail.unshift(paths.basename(filesPath.style(), existing))
+      existing = parent
+    }
+  }
+  return target
+}
+
+function resolveInsideTree(op: string, key: string, raw: string, seat: string): [string, string] uses files, shell {
+  const here = filesCwd.getCwd(seat)
+  const cwd = realpathNearest(paths.normalize(filesPath.style(), here))
+  const resolved = realpathNearest(filesPath.expandPath(raw, here))
+  const sep = filesPath.style() == "windows" ? "\\" : "/"
+  if (resolved != cwd && !resolved.startsWith(cwd + sep)) {
+    return ["", `${op}: ${key} must stay inside the working tree (${cwd}) \u{2014} got ${resolved}. Nothing was sent to Blender; move the target inside the tree (python_run can act elsewhere, behind its own ask).`]
+  }
+  return [resolved, ""]
+}
+
+function fencePathArgs(op: string, args: Map<string, json.Value> | null, seat: string): Fenced uses files, shell {
+  if (args == null) {
+    return { args, refusal: "" }
+  }
+  let next: Map<string, json.Value> = new Map()
+  for (const [key, value] of args) {
+    next.set(key, value)
+  }
+  const primary = op == "blend_open" ? "path" : op == "render_still" ? "outputPath" : ""
+  let keys: string[] = []
+  if (primary != "" && argText(next, primary) != null) {
+    keys.push(primary)
+  }
+  if (op == "python_run" && (argText(next, "script") ?? "") != "") {
+    keys.push("script")
+  }
+  if (argText(next, "blend") != null) {
+    keys.push("blend")
+  } else if (op != "blend_open" && argText(next, "path") != null) {
+    keys.push("path")
+  }
+  for (const key of keys) {
+    const [resolved, refusal] = resolveInsideTree(op, key, argText(next, key) ?? "", seat)
+    if (refusal != "") {
+      return { args: null, refusal }
+    }
+    next.set(key, { kind: "string", string: resolved })
+  }
+  return { args: next, refusal: "" }
+}
+
+function scriptOf(args: Map<string, json.Value> | null): string | null {
+  const script = argText(args, "script")
+  return script != null && script.length > 0 ? script : null
+}
+
+function argvOf(args: Map<string, json.Value> | null): string[] {
+  const given = args?.get("argv")
+  if (given == null || given.kind != "list") {
+    return []
+  }
+  let out: string[] = []
+  for (const word of given.list) {
+    if (word != null && word.kind == "string") {
+      out.push(word.string)
+    }
+  }
+  return out
+}
+
+function scriptAsBridgeSource(script: string, argv: string[]): string {
+  const words = json.stringify({ kind: "list", list: argv.map(word => ({ kind: "string", string: word })) })
+  return [
+    "def _mercury_run_script():",
+    "    import sys, types",
+    `    script = ${blenderProtocol.quoted(script)}`,
+    "    saved = sys.argv",
+    "    saved_main = sys.modules.get(\"__main__\")",
+    "    main = types.ModuleType(\"__main__\")",
+    "    main.__file__ = script",
+    "    names = main.__dict__",
+    "    try:",
+    `        sys.argv = [saved[0] if saved else "blender", "--python", script, "--"] + ${words}`,
+    "        sys.modules[\"__main__\"] = main",
+    "        with open(script, \"rb\") as handle:",
+    "            code = compile(handle.read(), script, \"exec\")",
+    "        exec(code, names)",
+    "    finally:",
+    "        sys.argv = saved",
+    "        if saved_main is None:",
+    "            sys.modules.pop(\"__main__\", None)",
+    "        else:",
+    "            sys.modules[\"__main__\"] = saved_main",
+    "    return names",
+    "try:",
+    "    _mercury_script_names = _mercury_run_script()",
+    "    if \"result\" in _mercury_script_names:",
+    "        result = _mercury_script_names[\"result\"]",
+    "    del _mercury_script_names",
+    "finally:",
+    "    del _mercury_run_script",
+  ].join("\n")
+}
+
+function pythonRunShapeProblem(args: Map<string, json.Value> | null): string {
+  const source = argText(args, "source")
+  const hasSource = source != null && source.length > 0
+  const hasScript = scriptOf(args) != null
+  if (hasSource == hasScript) {
+    return `python_run takes exactly one of source (Python text) or script (a file inside the working tree; argv, a list of strings, are its arguments) \u{2014} got ${hasSource ? "both" : "neither"}. Nothing was sent to Blender.`
+  }
+  const argv = args?.get("argv")
+  if (argv != null) {
+    if (!hasScript) {
+      return "python_run: argv comes only with script. Nothing was sent to Blender."
+    }
+    if (argv.kind != "list" || argv.list.some(word => word == null || word.kind != "string")) {
+      return "python_run: argv must be a list of strings. Nothing was sent to Blender."
+    }
+  }
+  if (parseShowList(args?.get("show")).problem != "") {
+    return `python_run: ${SHOW_SHAPE_RULE}. Nothing was sent to Blender.`
+  }
+  return ""
+}
+
+function withoutShow(args: Map<string, json.Value> | null): Map<string, json.Value> | null {
+  if (args == null || !args.has("show")) {
+    return args
+  }
+  let rest: Map<string, json.Value> = new Map()
+  for (const [key, value] of args) {
+    if (key != "show") {
+      rest.set(key, value)
+    }
+  }
+  return rest
+}
+
+function unavailable(): string {
+  return "the Blender bridge is not available here (extension off, no addon home resolves, or no session token on disk: op:\"blender_bridge_install\" writes it) \u{2014} op:\"blender_status\" explains"
+}
+
+function runLocalOp(op: string, seat: string): string uses files, shell, network, clock, random, screen, secrets fails files.NotFound | files.Denied {
+  switch (op) {
+    case "blender_status":
+      return blenderAddon.describeStatus(seat)
+    case "blender_bridge_install":
+      return blenderAddon.applyInstall()
+    case "blender_bridge_uninstall":
+      return blenderAddon.applyUninstall()
+  }
+  return `unknown local op ${op}`
+}
+
+function runOp(input: Input, seat: string, mut trace: Trace): string uses files, shell, network, clock, random, screen, secrets fails files.NotFound | files.Denied {
+  if (LOCAL_OPS.includes(input.op)) {
+    return runLocalOp(input.op, seat)
+  }
+  const spec = blenderProtocol.verb(input.op)
+  if (spec == null) {
+    return `unknown op "${input.op}" \u{2014} the wire verbs: ${blenderProtocol.verbNames().join(", ")}; local: blender_status, blender_bridge_install, blender_bridge_uninstall (the tool description carries the full catalog)`
+  }
+  if (input.op == "python_run") {
+    const problem = pythonRunShapeProblem(input.args)
+    if (problem != "") {
+      return problem
+    }
+  }
+  const fenced = fencePathArgs(input.op, withoutShow(input.args), seat)
+  if (fenced.refusal != "") {
+    return fenced.refusal
+  }
+  if (!blenderProject.blenderExtensionOn()) {
+    return unavailable()
+  }
+  const port = blenderProject.bridgePort()
+  const client = blenderBridge.client()
+  const reachable = client != null && (blenderBridge.clientStatus() == "ready" || blenderBridge.loopbackReachable(port))
+  if (!reachable) {
+    const blender = blenderProject.locateBlender().blender
+    if (blender != null) {
+      if (blenderHeadless.isRenderJobRequest(input.op, fenced.args)) {
+        return blenderHeadless.windowRefusal(port)
+      }
+      const blend = argText(fenced.args, "blend") ?? (input.op != "blend_open" ? argText(fenced.args, "path") : null)
+      trace.road = "headless"
+      return blenderHeadless.runOp(blender.path, input.op, fenced.args, blend, seat)
+    }
+    if (client == null) {
+      return unavailable()
+    }
+  }
+  const script = input.op == "python_run" ? scriptOf(fenced.args) : null
+  let wire = fenced.args
+  if (script != null) {
+    let source: Map<string, json.Value> = new Map()
+    source.set("source", { kind: "string", string: scriptAsBridgeSource(script, argvOf(fenced.args)) })
+    wire = source
+  }
+  trace.road = "bridge"
+  const r = blenderBridge.request(input.op, wire, BRIDGE_TIMEOUT_MS, seat)
+  trace.taken = r.ok
+  const error = r.error ?? { code: "", message: "", hint: "" }
+  let text = r.ok ? blenderProtocol.formatResult(r.result) : `${input.op} failed: [${error.code}] ${error.message}${error.hint != "" ? `\nhint: ${error.hint}` : ""}`
+  const events = blenderBridge.drainEvents()
+  if (events.length > 0) {
+    const shown = events.slice(max(0, events.length - 8))
+    text += `\n\nevents (${events.length}):\n${shown.map(e => `\u{b7} ${e.event}: ${blenderProtocol.formatResult(e.data).slice(0, 200)}`).join("\n")}`
+  }
+  return `road: bridge (127.0.0.1:${port})\n${text}`
+}
+
+function shownAfter(input: Input, entries: ShowEntry[], before: (Stamp | null)[], trace: Trace, seat: string, model: string, given: json.Value): Shown[] uses files, shell, clock, random, screen {
+  if (entries.length == 0 || trace.road == "") {
+    return []
+  }
+  if (input.op == "render_still" && trace.road == "bridge") {
+    return trace.taken ? [{ kind: "note", text: `show: the picture is not written yet; it will land at ${showTargets(entries, seat)[0]}` }] : []
+  }
+  const context = permissionDoor.toolPermissionContext()
+  return readShown(entries, before, seat, model, file => {
+    const read = filesystem.checkReadPermissionForTool({ name: BlenderTool.BLENDER_TOOL_NAME, path: file }, given, context)
+    return read.behavior == "deny" ? read.message : null
+  })
+}
+
+function scriptText(script: string, seat: string): string uses files, shell {
+  const file = filesPath.expandPath(script, filesCwd.getCwd(seat))
+  const stat = files.stat(file) catch {
+    return ""
+  }
+  if (stat.size > SCRIPT_READ_BYTES) {
+    return ""
+  }
+  const text = files.read(file) catch {
+    ""
+  }
+  return text
+}
+
+function leaseReachOf(input: Input, seat: string): Reach uses files, shell {
+  if (input.op != "python_run") {
+    const output = argText(input.args, "outputPath")
+    return { text: "", written: output != null && output != "" ? [output] : [] }
+  }
+  const script = scriptOf(input.args)
+  if (script != null) {
+    return { text: "", written: shellProtectedPaths.inlineScriptWriteTargets(scriptText(script, seat)) }
+  }
+  const source = argText(input.args, "source") ?? ""
+  return { text: source, written: shellProtectedPaths.inlineScriptWriteTargets(source) }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = inputOf(given)
+  const entries = showEntriesOf(input)
+  const before = entries.length > 0 ? stampShown(entries, use.seat) : []
+  let trace: Trace = { road: "", taken: false }
+  if (blenderProtocol.verb(input.op)?.cls == "exec") {
+    const reach = leaseReachOf(input, use.seat)
+    const leased = filesystem.leaseDenialForProgram(reach.text, reach.written, use.seat)
+    if (leased != null) {
+      return dialog.result(use.id, prompts.toolUseError(leased.message), true)
+    }
+  }
+  let result = ""
+  try {
+    result = runOp(input, use.seat, trace)
+  } catch (e: files.NotFound) {
+    result = `${input.op} failed: ENOENT: no such file or directory, open '${e.path}'\nhint: ${blenderBridge.hint(blenderProject.bridgePort())}`
+  } catch (e: files.Denied) {
+    result = `${input.op} failed: ${readCall.deniedWords(e)}\nhint: ${blenderBridge.hint(blenderProject.bridgePort())}`
+  }
+  const shown = shownAfter(input, entries, before, trace, use.seat, use.model, given)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", { kind: "string", string: input.op })
+  fields.set("result", { kind: "string", string: result })
+  if (shown.length == 0) {
+    return { ...dialog.result(use.id, result, false), toolUseResult: { kind: "map", map: fields } }
+  }
+  let blocks: dialog.Block[] = [{ kind: "text", text: result }]
+  for (const part of shown) {
+    match (part) {
+      { kind: "note", text } => blocks.push({ kind: "text", text })
+      { kind: "picture", caption, media, data } => {
+        blocks.push({ kind: "text", text: caption })
+        blocks.push({ kind: "image", media, data })
+      }
+    }
+  }
+  return { ...dialog.result(use.id, result, false), toolUseResult: { kind: "map", map: fields }, blocks }
+}
+
+function readTargets(input: Input, seat: string): string[] uses files, shell {
+  if (blenderProtocol.verb(input.op) == null) {
+    return []
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const blend = argText(input.args, "blend")
+  const path = argText(input.args, "path")
+  const named = path != null && (input.op == "blend_open" || blend == null) ? path : null
+  const script = input.op == "python_run" ? argText(input.args, "script") : null
+  let out: string[] = []
+  for (const target of [blend, named, script]) {
+    if (target != null && target.length > 0) {
+      out.push(filesPath.expandPath(target, cwd))
+    }
+  }
+  return out.concat(showTargets(showEntriesOf(input), seat))
+}
+
+function showNamed(entries: ShowEntry[]): string {
+  const names = entries.map(entry => entry.path).join(", ")
+  return names.length > 160 ? `${names.slice(0, 159)}\u{2026}` : names
+}
+
+function firstSourceLine(args: Map<string, json.Value> | null): string {
+  const line = (argText(args, "source") ?? "").split("\n")[0]
+  return line.length > 120 ? `${line.slice(0, 117)}\u{2026}` : line
+}
+
+function scriptCallShown(args: Map<string, json.Value> | null): string {
+  const argv = argvOf(args)
+  const shown = `${scriptOf(args) ?? ""}${argv.length > 0 ? ` -- ${argv.join(" ")}` : ""}`
+  return shown.length > 160 ? `${shown.slice(0, 159)}\u{2026}` : shown
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
+  const input = inputOf(given)
+  for (const target of readTargets(input, seat)) {
+    const read = filesystem.checkReadPermissionForTool({ name: BlenderTool.BLENDER_TOOL_NAME, path: target }, given, context)
+    if (read.behavior == "deny") {
+      return read
+    }
+  }
+  if (LOCAL_MUTATES.includes(input.op)) {
+    return { behavior: "ask", message: input.op == "blender_bridge_install" ? `Blender mutate: ${input.op} \u{2014} materializes the mercury_blender_bridge add-on, its token, and any port config.json into the user addon home (enabling it in Blender stays your act)` : `Blender mutate: ${input.op} removes the entire mercury_blender_bridge add-on directory (token and config included) from the user addon home` }
+  }
+  const spec = blenderProtocol.verb(input.op)
+  if (spec == null || spec.cls == "read") {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const summary = blenderProtocol.summarizeArgs(input.args, 160)
+  if (spec.cls == "exec") {
+    const reach = leaseReachOf(input, seat)
+    const leased = filesystem.leaseDenialForProgram(reach.text, reach.written, seat)
+    if (leased != null) {
+      return leased
+    }
+    if (input.op == "python_run") {
+      const script = scriptOf(input.args)
+      const head = script != null ? `Blender exec: python_run (script ${scriptCallShown(input.args)}) \u{2014} runs the file INSIDE Blender with full bpy authority ` : `Blender exec: python_run (${(argText(input.args, "source") ?? "").length} bytes) \u{2014} runs Python INSIDE Blender with full bpy authority `
+      const entries = showEntriesOf(input)
+      const shows = entries.length > 0 ? ` Shows: ${showNamed(entries)}.` : ""
+      const first = script != null ? "" : ` first line: ${firstSourceLine(input.args) != "" ? firstSourceLine(input.args) : "(empty)"}`
+      return { behavior: "ask", message: `${head}(it can modify or delete scene data and write files as you; no sandbox, no preemption \u{2014} a runaway script blocks Blender). With no bridge answering, a background Blender with no window is started for this call and ends with it.${shows}${first}` }
+    }
+    return { behavior: "ask", message: `Blender exec: ${input.op}${summary != "" ? ` (${summary})` : ""} \u{2014} starts a render job in Blender; the durable result is the image file at outputPath (render_finished reports the end). With no bridge answering, a background Blender with no window renders it before the call returns, and ends.` }
+  }
+  return { behavior: "ask", message: `Blender mutate: ${input.op}${summary != "" ? ` (${summary})` : ""} switches the open .blend (no undo step; refuses with BLEND_DIRTY if there are unsaved changes). With no bridge answering, a background Blender with no window opens the file to check it and ends; nothing stays open.` }
+}
+
+function validateInput(given: json.Value, _use: tool.Use): tool.Validation {
+  const input = inputOf(given)
+  if (input.op.trim().length == 0) {
+    return "op is required"
+  }
+  if (input.op == "python_run") {
+    const problem = pythonRunShapeProblem(input.args)
+    if (problem != "") {
+      return problem
+    }
+  }
+  return ""
+}
+
+function isReadOnly(given: json.Value): bool {
+  const op = wirecore.text(given, "op")
+  return blenderProtocol.verb(op)?.cls == "read" || op == "blender_status"
+}
