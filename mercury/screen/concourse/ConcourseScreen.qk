@@ -10,6 +10,8 @@ const SNAPSHOT_EVERY_MS = 15000
 
 const STAMP_EVERY_MS = 1000
 
+const STORE_WATCH_DEBOUNCE_MS = 25
+
 type OlderList = { entries: olderChats.OlderChatFact[], total: int, at: int }
 
 type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string, sessionId: string, title: string }
@@ -88,8 +90,7 @@ type Board = {
   landing: Landing | null
 }
 
-function stampOf(): string uses files, shell {
-  let parts: string[] = []
+function watchedStores(): string[] uses files, shell {
   const home = concourseStore.daemonHome()
   let watched = [obligations.storePath("switchboard"), concourseSnapshot.draftPath() ?? ""]
   if (home != null) {
@@ -99,13 +100,94 @@ function stampOf(): string uses files, shell {
   if (store != null) {
     watched.push(store)
   }
-  for (const path of watched) {
+  return watched
+}
+
+function stampOf(): string uses files, shell {
+  let parts: string[] = []
+  for (const path of watchedStores()) {
     const st = catch files.stat(path)
     parts.push(st.ok ? `${st.value.modified}:${st.value.size}` : "-")
   }
   parts.push(`${focusedConnector.focusChanges()}`)
   parts.push(`${workerModels.heldRegistryChanges()}`)
   return parts.join("|")
+}
+
+type StoreWatch = { folder: string, name: string, watch: int }
+
+let storeWatches: StoreWatch[] = []
+let storeWatchKey = ""
+let storeMovedAt = 0
+
+door function watchStores(stores: string[]) uses files, shell, screen, clock, random {
+  const key = stores.join("\n")
+  if (key == storeWatchKey) {
+    return
+  }
+  for (const w of storeWatches) {
+    files.unwatch(w.watch) catch {}
+  }
+  storeWatches = []
+  storeWatchKey = key
+  const style = filesPath.style()
+  for (const path of stores) {
+    if (path == "") {
+      continue
+    }
+    const own = folders.folder(path)
+    const folder = own ? path : paths.dirname(style, path)
+    const name = own ? "" : paths.basename(style, path)
+    const watch = storeWatches.find(w => w.folder == folder)
+    if (watch != null) {
+      storeWatches.push({ folder, name, watch: watch.watch })
+      continue
+    }
+    try {
+      storeWatches.push({ folder, name, watch: files.watch(folder, false) })
+    } catch (e: files.NotFound | files.Denied) {
+      debugLog.logForDebugging(`[concourse] ${folder} could not be watched, so the board reads ${name == "" ? "it" : name} once a second`, "debug")
+    }
+  }
+}
+
+door function storesMoved(now: int): bool uses files {
+  let read: int[] = []
+  for (const w of storeWatches) {
+    if (read.includes(w.watch)) {
+      continue
+    }
+    read.push(w.watch)
+    const changed = files.changes(w.watch, 0) catch {
+      continue
+    }
+    const named = storeWatches.filter(other => other.watch == w.watch).map(other => other.name)
+    if (storeMovedAt == 0 && changed.some(change => named.includes("") || named.includes(change.name))) {
+      storeMovedAt = now
+    }
+  }
+  return storeMovedAt != 0
+}
+
+door function storeMoveWait(now: int): int {
+  return storeMovedAt == 0 ? -1 : max(0, storeMovedAt + STORE_WATCH_DEBOUNCE_MS - now)
+}
+
+door function storeMoveTaken() {
+  storeMovedAt = 0
+}
+
+door function storesWatched(): bool {
+  return storeWatches.length > 0
+}
+
+door function unwatchStores() uses files {
+  for (const w of storeWatches) {
+    files.unwatch(w.watch) catch {}
+  }
+  storeWatches = []
+  storeWatchKey = ""
+  storeMovedAt = 0
 }
 
 type BoardRead = { serial: int, snapshot: contracts.ConcourseSnapshotV1 | null, error: string }
@@ -2315,12 +2397,12 @@ door function homeIfReady(token: int, returning: bool): BootSplashScreen.Home | 
 }
 
 function boardKeys(wait: int): string | null uses files, screen, clock {
-  if (wait <= TICK || !liveTiles.visible()) return screen.keys(wait)
+  if (wait <= TICK || (!liveTiles.visible() && !storesWatched())) return screen.keys(wait)
   const until = clock.now() + wait
   let left = wait
   while (left > TICK) {
     const bytes = screen.keys(TICK)
-    if (bytes != "" || liveTiles.changed()) return bytes
+    if (bytes != "" || liveTiles.changed() || storesMoved(clock.now())) return bytes
     left = until - clock.now()
   }
   return screen.keys(max(0, left))
@@ -2356,7 +2438,10 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     }
     const now = clock.now()
     const ahead = keyCarry.take()
-    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
+    const settled = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
+    storesMoved(now)
+    const moved = storeMoveWait(now)
+    const wait = moved < 0 ? settled : min(settled, moved)
     ownedDaemon.pokeChanges()
     const bytes = boardKeys(wait)
     if (bytes == null) {
@@ -2418,7 +2503,9 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       }
     }
     const held = b.builtAt == 0
-    if (found.length == 0 && (held || after - b.stampAt >= STAMP_EVERY_MS || workerModels.heldRegistryChanges() != b.registryChanges)) {
+    if (found.length == 0 && (held || after - b.stampAt >= STAMP_EVERY_MS || storeMoveWait(after) == 0 || workerModels.heldRegistryChanges() != b.registryChanges)) {
+      storeMoveTaken()
+      watchStores(watchedStores())
       const stamp = stampOf()
       if (homeScan != 0 && b.stamp != "" && stamp != b.stamp) {
         homeScan = scanForHome(homeDir, b.hostSessionId, after, homeScan)
@@ -2438,6 +2525,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       }
     }
   }
+  unwatchStores()
   keepCapsule(b)
   const ending = b.landing ?? { kind: "quit", record: "", dir: "" }
   const home = homeIfReady(homeScan, ending.kind == "face" && homeDir == processState.getOriginalCwd() && b.hostSessionId == processState.getSessionId())
