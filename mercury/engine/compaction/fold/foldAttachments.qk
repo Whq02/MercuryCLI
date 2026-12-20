@@ -125,7 +125,7 @@ function createSkillAttachmentIfNeeded(seat: string): contextCapsule.Raw | null 
   let shown: string[] = []
   let totalTokens = 0
   for (const skill of entries) {
-    const content = skill.content.length > maxChars ? skill.content.slice(0, max(0, maxChars - prompts.SKILL_TRUNCATION_MARKER.length)) + prompts.SKILL_TRUNCATION_MARKER : skill.content
+    const content = parser.utf16Length(skill.content) > maxChars ? lspFormatters.utf16Slice(skill.content, max(0, maxChars - parser.utf16Length(prompts.SKILL_TRUNCATION_MARKER))) + prompts.SKILL_TRUNCATION_MARKER : skill.content
     const tokens = roughTokenEstimation.roughTokenCountEstimation(content, roughTokenEstimation.DEFAULT_BYTES_PER_TOKEN)
     if (totalTokens + tokens > foldLimits.POST_FOLD_SKILLS_TOKEN_BUDGET) {
       continue
