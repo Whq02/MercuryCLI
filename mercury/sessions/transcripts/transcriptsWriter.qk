@@ -129,12 +129,12 @@ function standing(record: string): string uses files {
 
 type AppendReceipt = { fault: string, at: string }
 
-function appended(record: string, rows: string[], trackTail: bool): AppendReceipt uses files {
+function appended(record: string, rows: string[], trackTail: bool): AppendReceipt uses files, clock {
   if (rows.length == 0) {
     return { fault: "", at: trackTail ? standing(record) : "" }
   }
   const text = rows.join("\n")
-  files.note(record, text) catch {
+  diskFlush.note(record, text) catch {
     files.NotFound => return { fault: "no such file or directory", at: "" }
     files.Denied => return { fault: "permission denied", at: "" }
   }
