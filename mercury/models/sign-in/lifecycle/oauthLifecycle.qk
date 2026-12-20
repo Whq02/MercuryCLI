@@ -5,6 +5,7 @@ const PLAN = "claude-subscription-plan"
 const SCOPES = "claude-subscription-scopes"
 const SHARED = "claude-subscription-shared"
 const PLAN_FIELD = "oauthSubscriptionType"
+const TIER_FIELD = "oauthRateLimitTier"
 const SCOPES_FIELD = "oauthScopes"
 const PREFERS_FIELD = "anthropicPrefersKey"
 const REFRESH_SETTLE_MS = 30000
@@ -90,6 +91,17 @@ function subscriptionType(): string | null uses files, shell, secrets {
   return subscribed() ? storedPlan() : null
 }
 
+function rateLimitTier(): string | null uses files, shell, secrets {
+  const tier = subscribed() ? kept(TIER_FIELD) : null
+  return tier != null && tier.kind == "string" && tier.string != "" ? tier.string : null
+}
+
+function keepTier(tier: string) uses files, shell, clock {
+  if (tier != "") {
+    keep(TIER_FIELD, { kind: "string", string: tier })
+  }
+}
+
 function preferKey(on: bool) uses files, shell, clock {
   keep(PREFERS_FIELD, on ? { kind: "bool", bool: true } : null)
 }
@@ -103,6 +115,7 @@ function noteGrant(tokens: oauthShapesTypes.OAuthTokens) uses files, shell, cloc
   if (tokens.subscriptionType != "") {
     keepPlan(tokens.subscriptionType)
   }
+  keepTier(tokens.rateLimitTier)
 }
 
 door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
@@ -338,6 +351,7 @@ door function exchanged(token: string, access: string | null, now: int): string 
     if (plan != "") {
       keepPlan(plan)
     }
+    keepTier(refreshed.profile?.rateLimitTier ?? "")
     const granted = data.scope ?? ""
     if (granted != "") {
       keep(SCOPES_FIELD, { kind: "string", string: granted })
