@@ -1,0 +1,68 @@
+type Stage =
+  | { stage: "card", offer: transcriptPruneDoor.PruneOffer, yes: bool }
+  | { stage: "deleting", offer: transcriptPruneDoor.PruneOffer }
+  | { stage: "receipt", receipt: transcriptPruneDoor.PruneReceipt }
+
+type Pressed = { stage: Stage | null, commit: bool }
+
+const WIDTH = 92
+
+function pressed(stage: Stage, key: keys.Key): Pressed {
+  if (stage.stage == "deleting") return { stage, commit: false }
+  if (key.name == "escape") return { stage: null, commit: false }
+  if (stage.stage == "receipt") {
+    return { stage: key.name == "enter" ? null : stage, commit: false }
+  }
+  if (key.name == "text" && !key.ctrl && !key.alt && key.text == "n") return { stage: null, commit: false }
+  const any = stage.offer.candidates.length > 0
+  if (key.name == "up" || key.name == "down") {
+    return { stage: { ...stage, yes: any && !stage.yes }, commit: false }
+  }
+  if (key.name == "enter") {
+    if (!any || !stage.yes) return { stage: null, commit: false }
+    return { stage: { stage: "deleting", offer: stage.offer }, commit: true }
+  }
+  return { stage, commit: false }
+}
+
+function body(prune: Stage, now: int, reducedMotion: bool): string[] {
+  if (prune.stage == "deleting") return ["", Spinner.Spinner(now, reducedMotion) + color.paint(" Deleting the named set\u{2026}", mercuryPalette.SECOND)]
+  if (prune.stage == "receipt") {
+    const r = prune.receipt
+    let result = ["", color.bold("pruned", mercuryPalette.IVORY) + color.paint(`${itemGap.GAP}the operator's own act`, mercuryPalette.FAINT), "", color.paint(`deleted ${r.deleted} transcript${r.deleted == 1 ? "" : "s"}${itemGap.GAP}freed ${textFormat.formatFileSize(r.bytesFreed)}${itemGap.GAP}${textFormat.formatRelativeTimeAgo(r.at, now, "short")}${itemGap.GAP}by the operator`, mercuryPalette.SECOND)]
+    if (r.failed > 0) result.push(color.paint(`${r.failed} could not be deleted \u{2014} still listed`, mercuryPalette.AMBER))
+    return result
+  }
+  const offer = prune.offer
+  let body = ["", color.bold("prune transcripts", mercuryPalette.AMBER) + color.paint(`${itemGap.GAP}the one deleting door \u{2014} nothing is ever deleted automatically`, mercuryPalette.FAINT), "", color.paint("scope: ", mercuryPalette.SECOND) + color.paint(offer.scopeLabel, mercuryPalette.IVORY) + color.paint(" older than ", mercuryPalette.SECOND) + color.paint(`${offer.windowDays} days`, mercuryPalette.IVORY)]
+  const count = offer.candidates.length
+  if (count > 0) {
+    const oldest = offer.oldestModified
+    const newest = offer.newestModified
+    const from = oldest == null ? "\u{2014}" : textFormat.formatRelativeTimeAgo(oldest, now, "short")
+    const to = newest == null ? "\u{2014}" : textFormat.formatRelativeTimeAgo(newest, now, "short")
+    body.push(color.paint("would delete: ", mercuryPalette.SECOND) + color.bold(`${count} transcript${count == 1 ? "" : "s"}`, mercuryPalette.AMBER) + color.paint(`${itemGap.GAP}total `, mercuryPalette.SECOND) + color.paint(textFormat.formatFileSize(offer.totalBytes), mercuryPalette.IVORY))
+    body.push(color.paint("age range: ", mercuryPalette.SECOND) + color.paint(from, mercuryPalette.IVORY) + color.paint(" \u{2192} ", mercuryPalette.SECOND) + color.paint(to, mercuryPalette.IVORY))
+  } else {
+    body.push(color.paint(`nothing to prune \u{2014} no listed chat is older than ${offer.windowDays} days`, mercuryPalette.FAINT))
+  }
+  body.push("")
+  body.push(color.paint((prune.yes ? "  " : "\u{25b8} ") + "No \u{2014} keep everything", prune.yes ? mercuryPalette.SECOND : mercuryPalette.IVORY) + color.paint(" (default)", mercuryPalette.FAINT))
+  if (count > 0) body.push(color.paint((prune.yes ? "\u{25b8} " : "  ") + "Yes \u{2014} delete exactly this set, for good", prune.yes ? mercuryPalette.AMBER : mercuryPalette.SECOND))
+  body.push("")
+  body.push(color.paint(`deletes exactly the set named above${itemGap.GAP}asked every time, never remembered`, mercuryPalette.FAINT))
+  return body
+}
+
+function footer(prune: Stage): string {
+  if (prune.stage == "deleting") return "deleting the named set\u{2026}"
+  if (prune.stage == "receipt") return "\u{21b5} / esc back to the list"
+  return prune.offer.candidates.length > 0 ? `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} commit (No is the default)${itemGap.GAP}esc / n keep everything` : "\u{21b5} / esc close"
+}
+
+function PruneCard(prune: Stage, cols: int, now: int, reducedMotion: bool, t: mercuryTokens.Tokens): string[] {
+  let rows = body(prune, now, reducedMotion)
+  rows.push("")
+  rows.push(color.paint(footer(prune), t.textInstruction))
+  return GroundPicker.roundBox(rows, PopupGutter.popupWidth(WIDTH, cols), 2, t.warning)
+}

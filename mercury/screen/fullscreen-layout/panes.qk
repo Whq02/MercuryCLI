@@ -1,6 +1,5 @@
 type Modal =
   | { kind: "help", help: Help.State }
-  | { kind: "sessions", sessions: SessionManagerView.State }
   | { kind: "critter", critter: CritterSelect.State }
   | { kind: "skills", skills: SkillsMenu.State }
   | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string }
@@ -31,7 +30,6 @@ function pane(rows: string[]): composerSurface.Surface {
 function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): composerSurface.Surface uses files, shell {
   switch (modal.kind) {
     case "help": return pane(Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice))
-    case "sessions": return pane(SessionManagerView.SessionManagerView(modal.sessions, columns, slotRows, facts.compact, facts.now, facts.reducedMotion))
     case "critter": return pane(CritterSelect.CritterSelect(modal.critter, facts.motionState, facts.now, columns, slotRows, facts.compact))
     case "skills": return pane(SkillsMenu.SkillsMenu(modal.skills, columns, slotRows, facts.compact))
     case "sessionSkills": return pane(SessionSkillsDial.SessionSkillsDial(modal.dial, daemonConnector.skillsRoster(modal.session).skills, columns, termRows, slotRows, facts.compact))
@@ -57,7 +55,6 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
     case "skills": return { modal: key.name == "escape" ? null : modal, act: "none", text: "" }
     case "sessionSkills": return SessionSkillsDial.panePressed(modal, key, termRows)
     case "critter": return CritterSelect.panePressed(modal, key)
-    case "sessions": return SessionManagerView.panePressed(modal, key)
     case "submodels": return SubModelPicker.panePressed(modal, key, termRows)
     case "export": return ExportDialog.panePressed(modal, key)
     case "atlas": return MercuryInputAtlas.panePressed(modal, key, facts, termRows)
@@ -77,7 +74,6 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
 function clicked(modal: Modal, verb: string, index: int): Modal {
   switch (modal.kind) {
     case "help": return { kind: "help", help: Help.clicked(modal.help, verb, index) }
-    case "sessions": return { kind: "sessions", sessions: SessionManagerView.clicked(modal.sessions, index) }
     case "critter": return { kind: "critter", critter: CritterSelect.clicked(modal.critter, index) }
     case "skills": return modal
     case "sessionSkills": return { kind: "sessionSkills", dial: SessionSkillsDial.clicked(index), session: modal.session }

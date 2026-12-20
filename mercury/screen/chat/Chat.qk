@@ -370,8 +370,6 @@ function looking(mine: int): int uses files, shell, screen, network, clock, rand
     if (chat.readingRoot()) {
       continue
     }
-    const selected = chat.highlightedSession()
-    if (selected != "") warmOpening(selected, filesCwd.getOriginalCwd(), "", "")
     const order = chat.ordered()
     if (order != "") {
       crewOrder(order)

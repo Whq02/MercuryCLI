@@ -14,6 +14,15 @@ door function kept(): Model {
   return held
 }
 
+function computeSessionWindow(sel: int, total: int, size: int): [int, int] {
+  if (total <= size) {
+    return [0, total]
+  }
+  const clampedSel = max(0, min(sel, total - 1))
+  const start = max(0, min(clampedSel - (size - 2), total - size))
+  return [start, start + size]
+}
+
 function open(now: int) uses files, shell, network, clock, random, screen {
   keep({ rows: sampleFacts.sampleRowsOf(processState.getSessionId()), selectedId: null, cursor: 0, ticked: now })
 }
@@ -67,7 +76,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   const title = color.bold(samplesListText.samplesListTitle(samples.length), t.textPrimary)
   const hint = color.paint(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}${samplesListText.SAMPLES_LIST_HINT}`, t.textMuted)
   let rows = [wrap.clip(title + compositor.spaces(width - wrap.width(title) - wrap.width(hint)) + hint, width, "\u{2026}")]
-  const shown = SessionManagerView.computeSessionWindow(selected, samples.length, samplesListText.SAMPLES_LIST_WINDOW)
+  const shown = computeSessionWindow(selected, samples.length, samplesListText.SAMPLES_LIST_WINDOW)
   const start = shown[0]
   const end = shown[1]
   if (start > 0) {

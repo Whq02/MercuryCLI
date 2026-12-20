@@ -50,11 +50,7 @@ function hopInto(record: string, kind: "bind" | "switch" = "switch") uses files,
       if (!back.ok) {
         useChatFocusedSeat.bind()
         const reason = `the session could not be opened \u{2014} ${back.reason}`
-        if (chat.openModal()?.kind == "sessions") {
-          chat.sessionsFailed(reason)
-        } else {
-          chat.toast({ key: "resume-hop", text: reason, priority: "high", color: "error", timeoutMs: 8000 }, clock.now())
-        }
+        chat.toast({ key: "resume-hop", text: reason, priority: "high", color: "error", timeoutMs: 8000 }, clock.now())
         return
       }
     }
