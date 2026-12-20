@@ -52,7 +52,7 @@ function sessionModeOf(): permissionSetup.SessionPermissionModeResolution {
   return birth != null && birth.mode == mode ? birth : { mode, source: "session-choice" }
 }
 
-function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets, memory{
+function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets, network, memory{
   const stored = settings.getInitialSettings()
   let config: Map<string, json.Value> = new Map()
   if (stored != null && stored.kind == "map") {
@@ -68,7 +68,7 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
   }
   mercuryModel.facts()
   localWindow.readLocalWindowSettings()
-  Config.opened(facts(chatting), config, useMercuryTokens.themeSetting())
+  Config.opened(facts(chatting), config, useMercuryTokens.themeSetting(), LocalServer.opened())
   if (!chat.popup(Config.request())) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
     return "done"

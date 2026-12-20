@@ -23,6 +23,7 @@ function themeRows(s: Config.ConfigState, themeSetting: string, geometry: settin
 }
 
 function configSubMenuView(s: Config.ConfigState, themeSetting: string, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] | null {
+  if (s.subMenu == "local-server-apply") return LocalServer.reviewRows(s.server, geometry)
   if (s.subMenu == "theme") {
     return themeRows(s, themeSetting, geometry, tokens)
   }

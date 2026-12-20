@@ -1,5 +1,146 @@
-failure NotYet { asked: string }
+type State = {
+  truth: localServerTruth.LocalServerTruth,
+  initial: localServerKnobs.LocalServerSettings,
+  draft: localServerKnobs.LocalServerSettings,
+  plan: localServerApply.LocalServerApplyPlan,
+  request: "" | "preview" | "review" | "apply",
+  message: string,
+  scroll: int
+}
 
-function localServerConfigItems() fails NotYet {
-  fail NotYet { asked: "the local server rows of /config (Local server, Loaded models, Runner, Launch form, Loaded models at once, Parallel requests per model, Keep an idle model loaded, Default context length, Apply to the server): they wait for the local server's knobs and their apply dialog" }
+function opened(): State uses files, shell, clock, network {
+  const now = clock.now()
+  const truth = localServerTruth.refreshLocalServerTruth(false, now)
+  const initial = localServerKnobs.readLocalServerSettings()
+  return { truth, initial, draft: initial, plan: localServerApply.planLocalServerApply(truth, initial, now), request: "", message: "", scroll: 0 }
+}
+
+function serverWords(truth: localServerTruth.LocalServerTruth): string {
+  const server = truth.server
+  if (server == null) return truth.launchForm.note
+  const process = truth.process
+  const address = server.root.replace("http://", "").replace("https://", "")
+  const version = server.version
+  return `${server.label}${version == null ? "" : " " + version} \u{b7} ${address}${process == null ? "" : ` \u{b7} pid ${process.pid}`}`
+}
+
+function localServerConfigItems(s: State): configItems.SettingsItem[] {
+  const truth = s.truth
+  const loaded = truth.loaded.map(model => model.name)
+  const runner = truth.runners.at(0)
+  const running = runner == null ? (loaded.length == 0 ? "no runner (nothing loaded)" : "no runner") : runner.command
+  let rows = [
+    configItems.item("local.server", "Local server", "local ollama server", "info", serverWords(truth)),
+    configItems.item("local.loaded", "Loaded models", "local server models", "info", loaded.length == 0 ? "none loaded" : loaded.join(", ")),
+    configItems.item("local.runner", "Runner", "local server runner", "info", running),
+    configItems.item("local.form", "Launch form", "local server launch", "info", truth.launchForm.note)
+  ]
+  const facts = localServerKnobs.memoryFactsOf(truth)
+  const chosen = localServerKnobs.chosenKnobs(truth, s.draft)
+  for (const reading of localServerKnobs.knobReadings(truth, s.draft)) {
+    const shown = localServerKnobs.knobValueWords(reading, truth.process?.envReadable ?? false)
+    const row = configItems.item(`local.server.${reading.id}`, reading.label, `local server ${reading.envName} ${reading.label}`, "enum", `${shown} \u{b7} ${reading.envName}`)
+    const detail = localServerKnobs.knobDetailWords(reading.id, facts, chosen)
+    rows.push({ ...row, warning: `${detail} \u{b7} \u{2190}/\u{2192} move it`, setByYou: reading.setting != null })
+  }
+  const summary = s.message == "" ? localServerApply.planWords(s.plan) : s.message
+  rows.push(configItems.item("local.server.apply", "Apply to the server", "local server apply restart", "enum", summary))
+  return rows
+}
+
+function change(id: string, direction: int, mut s: Config.ConfigState): bool {
+  if (!id.startsWith("local.server.")) return false
+  const previous = s.server.draft
+  switch (id) {
+    case "local.server.maxLoadedModels": s.server.draft = { ...previous, maxLoadedModels: localServerKnobs.nextOnCountLadder(localServerKnobs.MAX_LOADED_MODELS_LADDER, previous.maxLoadedModels, direction) }
+    case "local.server.parallelSlots": s.server.draft = { ...previous, parallelSlots: localServerKnobs.nextOnCountLadder(localServerKnobs.PARALLEL_SLOTS_LADDER, previous.parallelSlots, direction) }
+    case "local.server.keepAlive": s.server.draft = { ...previous, keepAlive: localServerKnobs.nextOnWordLadder(localServerKnobs.KEEP_ALIVE_LADDER, previous.keepAlive, direction) }
+    case "local.server.contextLength": s.server.draft = { ...previous, contextLength: localServerKnobs.nextOnCountLadder(localServerKnobs.CONTEXT_LENGTH_LADDER, previous.contextLength, direction) }
+    case "local.server.apply": {
+      s.server.request = "review"
+      return true
+    }
+    default: return false
+  }
+  s.server.message = ""
+  s.server.request = "preview"
+  return true
+}
+
+function reviewLines(plan: localServerApply.LocalServerApplyPlan): string[] {
+  let out = ["Apply to the server", "", plan.note]
+  for (const change of plan.changes) {
+    out.push(`${change.name} \u{b7} ${change.before ?? "unset"} \u{2192} ${change.after}`)
+  }
+  for (const line of plan.lines ?? []) out.push(line)
+  for (const line of plan.steps ?? []) out.push(line)
+  const restart = plan.restart
+  if (restart != null) out.push(restart.words)
+  const fit = plan.fit
+  if (fit != null) out.push(fit.words)
+  return out
+}
+
+function reviewRows(s: State, geometry: settingsPopup.SettingsPopupGeometry): string[] {
+  let rows: string[] = []
+  for (const line of reviewLines(s.plan)) {
+    for (const piece of wrap.lines(line, geometry.inner)) rows.push(piece)
+  }
+  const count = max(1, geometry.rowBudget - 2)
+  const start = min(s.scroll, max(0, rows.length - count))
+  let out = rows.slice(start, start + count)
+  out.push("")
+  const apply = s.plan.kind == "by-hand" ? "save settings" : "apply and restart"
+  out.push(s.plan.kind == "refused" || s.plan.kind == "nothing" ? "esc back" : `\u{21b5} ${apply} \u{b7} esc cancel`)
+  return out
+}
+
+function reviewKey(mut s: Config.ConfigState, key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry) {
+  if (key.name == "escape") {
+    s.subMenu = ""
+    return
+  }
+  if (key.name == "enter" && s.server.plan.kind != "refused" && s.server.plan.kind != "nothing") {
+    s.server.request = "apply"
+    s.subMenu = ""
+    return
+  }
+  const page = max(1, geometry.rowBudget - 2)
+  const delta = key.name == "down" ? 1 : key.name == "up" ? -1 : key.name == "pagedown" ? page : key.name == "pageup" ? -page : 0
+  s.server.scroll = max(0, s.server.scroll + delta)
+}
+
+function persist(s: State): string uses files, shell, clock, random, screen {
+  let patch: Map<string, json.Value> = new Map()
+  for (const row of localServerKnobs.LOCAL_SERVER_KNOBS) {
+    const value = localServerKnobs.settingOf(s.draft, row.id)
+    if (value == null || value == localServerKnobs.settingOf(s.initial, row.id)) continue
+    if (row.id == "keepAlive") {
+      patch.set(row.id, value)
+    } else {
+      const count = parseInt(value)
+      if (count != null) patch.set(row.id, count)
+    }
+  }
+  if (patch.size == 0) return ""
+  return settings.updateSettingsForSource("userSettings", settings.patchAt(["local", "server"], entryCodec.value(patch)))
+}
+
+function answer(s: State): State uses files, shell, network, clock, random, screen {
+  if (s.request != "apply") {
+    const plan = localServerApply.planLocalServerApply(s.truth, s.draft, clock.now())
+    return { ...s, request: "", plan, scroll: 0, message: "" }
+  }
+  const plan = s.plan
+  if (plan.kind == "refused" || plan.kind == "nothing") return { ...s, request: "", message: plan.note }
+  if (plan.kind != "by-hand") {
+    const out = localServerApply.applyLocalServerPlan(plan, true)
+    if (out.outcome != "applied") return { ...s, request: "", message: out.reason ?? out.outcome }
+    if (out.restarted == false) return { ...s, request: "", message: out.restartWords ?? plan.note }
+  }
+  const error = persist(s)
+  if (error != "") return { ...s, request: "", message: error }
+  const now = clock.now()
+  const truth = localServerTruth.refreshLocalServerTruth(true, now)
+  return { ...s, truth, plan: localServerApply.planLocalServerApply(truth, s.draft, now), initial: s.draft, request: "", message: "" }
 }
