@@ -13,7 +13,7 @@ function loop(mut t: schema.Tree): int {
     diag.bad(t, at, "put the label " + name + " before a loop")
     return made
   }
-  const used = jumps(t, target, name, at, 0, 0)
+  const used = jumps(t, target, name, at, 0, 0, false)
   let items: int[] = []
   if ((used & 1) != 0) {
     items.push(ast.at(t, tag.LET_DECL, flag(1, name), at, [-1, ast.leaf(t, tag.BOOL_LIT, "false", at)]))
@@ -44,7 +44,7 @@ function leave(mut t: schema.Tree, at: int, test: int, steps: int[]): int {
   return ast.branch(t, tag.IF_STMT, at, [test, ast.branch(t, tag.BLOCK, at, steps), -1])
 }
 
-function jumps(mut t: schema.Tree, id: int, name: string, at: int, depth: int, loops: int): int {
+function jumps(mut t: schema.Tree, id: int, name: string, at: int, depth: int, loops: int, protected: bool): int {
   let used = 0
   const kids = t.nodes[id].kids
   let next = t.emptyKids
@@ -64,7 +64,7 @@ function jumps(mut t: schema.Tree, id: int, name: string, at: int, depth: int, l
       }
       if (changed) { next.push(kid) }
     } else if (kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF || kind == tag.SWITCH_STMT) {
-      const inner = jumps(t, kid, name, at, depth + 1, loops + (kind == tag.SWITCH_STMT ? 0 : 1))
+      const inner = jumps(t, kid, name, at, depth + 1, loops + (kind == tag.SWITCH_STMT ? 0 : 1), protected)
       if (inner != 0 && !changed) {
         next = kids.slice(0, i)
         changed = true
@@ -82,8 +82,10 @@ function jumps(mut t: schema.Tree, id: int, name: string, at: int, depth: int, l
         next.push(leave(t, at, read(t, at, 2, name), [write(t, at, 2, name, "false"), ast.leaf(t, tag.CONTINUE_STMT, "", at)]))
       }
     } else {
-      if (kid >= 0 && kind != tag.ARROW && kind != tag.FN && t.nodes[kid].kids.length > 0) {
-        used = used | jumps(t, kid, name, at, depth, loops)
+      const contains = kind == tag.BLOCK || kind == tag.IF_STMT || kind == tag.CASE_STMT || kind == tag.MATCH || kind == tag.MATCH_ARM || kind == tag.TRY_STMT || kind == tag.CATCH
+      const binding = kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.ASSIGN
+      if (contains || binding || protected && kid >= 0 && kind != tag.ARROW && kind != tag.FN && t.nodes[kid].kids.length > 0) {
+        used = used | jumps(t, kid, name, at, depth, loops, protected || kind == tag.TRY_STMT)
       }
       if (changed) { next.push(kid) }
     }
