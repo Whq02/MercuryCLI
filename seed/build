@@ -29,6 +29,29 @@ case $host in
         "$s" "$p" "$d/sign"
         set -- seed/core/macho.forge seed/core/seal.forge
         ;;
+    'Darwin x86_64')
+        h=seed/macos-x64
+        metal=seed/x64
+        site=$metal/site.forge
+        s=shellseed
+        shellseed() {
+            if [ "$1" = + ]; then
+                shift
+                cat "$@"
+            else
+                rm -f "$2"
+                cp "$1" "$2"
+                chmod 755 "$2"
+            fi
+        }
+        mkdir -p "$d"
+        xxd -r "$h/resolve.hex" > "$p"
+        "$s" "$p" "$d/resolve"
+        "$s" + "$h/forge.x64" "$h/image.x64" > "$a"
+        "$d/resolve" < "$a" > "$p"
+        "$s" "$p" "$d/forge"
+        set -- "$h/macho.forge"
+        ;;
     'Linux aarch64'|'Linux x86_64')
         if [ "$host" = 'Linux x86_64' ]; then
             h=seed/x64
@@ -48,7 +71,7 @@ case $host in
         "$s" "$p" "$d/forge"
         set -- "$h/elf.forge"
         ;;
-    *) echo 'seed/build needs macOS arm64, Linux arm64 or Linux x86-64' >&2; exit 1 ;;
+    *) echo 'seed/build needs macOS arm64, macOS x86-64, Linux arm64 or Linux x86-64' >&2; exit 1 ;;
 esac
 
 set -- seed/core/runtime.forge "$h/host.forge" seed/syntax/values.forge seed/core/core.forge "$@" \
