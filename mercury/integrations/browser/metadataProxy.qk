@@ -196,21 +196,13 @@ function chromeNetErrorFor(code: string): string {
   return "ERR_CONNECTION_FAILED"
 }
 
-function startMetadataProxy(): int uses network, clock, random {
-  let tries = 0
-  while (tries < 64) {
-    const draw = random.bytes(2)
-    const port = 20000 + ((draw[0] << 8 | draw[1]) % 40000)
-    try {
-      const listener = network.listen("127.0.0.1", port)
-      const id = register(port, listener)
-      keep(id, listener)
-      return id
-    } catch (e: network.Taken) {
-      tries += 1
-    }
+function startMetadataProxy(): int uses network, clock {
+  const listener = network.listen("127.0.0.1", 0) catch (e: network.Taken) {
+    return -1
   }
-  return -1
+  const id = register(network.port(listener), listener)
+  keep(id, listener)
+  return id
 }
 
 function close(id: int) uses network {
