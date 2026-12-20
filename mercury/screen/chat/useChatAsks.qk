@@ -50,7 +50,7 @@ function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, now:
   const wanted = out.explain == true ? asking.ask.id : c.explainWanted
   const seed = out.seed ?? ""
   const words = out.trim == true ? c.input.text.slice(0, max(0, c.input.text.length - 1)) : c.input.text + seed
-  const seeded = words == c.input.text ? c : { ...c, input: { ...c.input, text: words, at: words.length, goal: -1 } }
+  const seeded = words == c.input.text ? c : { ...c, input: { ...c.input, text: words, at: words.length, goal: -1 }, typedAt: seed != "" ? now : c.typedAt }
   return { composer: answer == null ? { ...seeded, permission: out.state, explainWanted: wanted } : answeredWith(seeded, answer), edit: out.edit ?? null }
 }
 

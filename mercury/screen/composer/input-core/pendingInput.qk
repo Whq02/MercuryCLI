@@ -1,3 +1,9 @@
+const PROMPT_SUPPRESSION_MS = 1500
+
+function composerActive(c: useComposerState.Composer, now: int): bool {
+  return c.input.text.trim() != "" && c.typedAt > 0 && now - c.typedAt < PROMPT_SUPPRESSION_MS
+}
+
 function sanitizeComposerText(raw: string): string {
   return composerText.stripControls(composerDocument.normalizePastedInput(raw))
 }
