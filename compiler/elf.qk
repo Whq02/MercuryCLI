@@ -187,8 +187,9 @@ function output(p: schema.Piece, mut writes: Span[]): int | null {
         const text = ilist.text(p, stack[2])
         if (name == "rt_stream.line" && n == 3) {
           writes.push({ fd: code, text: text, line: true })
-        } else if (name == "rt_door.perform" && n == 4 && (stack[3] & 127) == opcode.CONST && (operation == 4 || operation == 5 || operation == 15)) {
-          if (operation != 15 || text.length > 0) { writes.push({ fd: operation == 5 ? 2 : 1, text: text, line: operation != 15 }) }
+        } else if (name == "rt_door.perform" && n == 4 && (stack[3] & 127) == opcode.CONST && (operation == 4 || operation == 5 || operation == 15 || operation == 111)) {
+          const bare = operation == 15 || operation == 111
+          if (!bare || text.length > 0) { writes.push({ fd: operation == 5 || operation == 111 ? 2 : 1, text: text, line: !bare }) }
         } else {
           return null
         }

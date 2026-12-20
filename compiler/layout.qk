@@ -105,6 +105,7 @@ function doors(): string[] {
     "13 shell.run.timed(string, int): shell.Output raise rt_shellfail.running last then rt_heldprocess.output pair env",
     "14 files.list(string): rt_fileops.Entry[] raise rt_files.fault then rt_fileops.entries quiet",
     "15 screen.write(shown): void quiet",
+    "111 screen.writeError(shown): void quiet",
     "16 files.append(string, string): void raise rt_files.fault",
     "17 files.remove(string): void raise rt_files.fault",
     "18 files.rename(string, string): void raise rt_files.fault",
