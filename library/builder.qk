@@ -314,17 +314,18 @@ const OWN_REFRESH_LOCK: [string, string][] = [
   ["mercury/integrations/mcp/mcpOAuthSdk.qk", "mercury/integrations/mcp/mcpOAuth.qk"],
   ["mercury/models/sign-in/slot/cursor/cursorSignIn.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
   ["mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
-  ["mercury/models/sign-in/slot/slotRenewals.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"]
+  ["mercury/models/sign-in/slot/slotRenewals.qk", "mercury/models/sign-in/lifecycle/lockedRefresh.qk"],
+  ["mercury/models/roads/gemini/geminiAccounts.qk", "mercury/models/roads/gemini/geminiAccounts.qk"]
 ]
 const REFRESH_UNTURNED = [
-  "mercury/models/roads/gemini/geminiAccounts.qk",
   "mercury/models/roads/gemini/geminiAiPlan.qk"
 ]
 
 function refreshGrant(given: Map<string, string>): string {
   for (const [sender, holder] of OWN_REFRESH_LOCK) {
-    if (!(given.get(holder) ?? "").includes("files.lock(")) {
-      return `${holder}:1:1: OWN_REFRESH_LOCK in library/builder.qk says this file holds the lock under which ${sender} sends its refresh grant, and it takes no files.lock: send the grant through refreshTurn.taken and remove the row`
+    const held = given.get(holder) ?? ""
+    if (!held.includes("files.lock(") && !held.includes("storeLock.acquire(")) {
+      return `${holder}:1:1: OWN_REFRESH_LOCK in library/builder.qk says this file holds the lock under which ${sender} sends its refresh grant, and it takes no files.lock or storeLock.acquire: send the grant through refreshTurn.taken and remove the row`
     }
   }
   for (const [path, text] of given) {
