@@ -50,7 +50,10 @@ function flipping(here: string): int uses files, shell, screen, clock {
   const ring = transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, here)).filter(log => sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isSessionCleared(sessionListings.sessionIdOfListing(log) ?? ""))
   if (ring.length > 0) {
     chat.orderDue(`${ORDER}${FLIP_TO}${ring[0].fullPath}`)
+    return 0
   }
+  chat.toast({ key: "session-flip", text: "No other session to flip to \u{2014} this is the only one.", priority: "medium", timeoutMs: 5000, fold: true }, now)
+  chat.repaint(now)
   return 0
 }
 
