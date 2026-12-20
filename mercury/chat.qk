@@ -1411,6 +1411,10 @@ door function crewed(update: helmLanesModelTypes.CrewSeat | null) {
   } else if (!update.cleared) {
     app.state.crew.push(update)
   }
+  if (app.state.notices.some(notice => notice.crewRunning == true)) {
+    const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(app.state.crew)).length)
+    app.state.notices = line == null ? app.state.notices.filter(notice => notice.crewRunning != true) : app.state.notices.map(notice => notice.crewRunning == true ? { ...notice, text: line } : notice)
+  }
 }
 
 door function talked(name: string, history: dialog.Turn[]) {

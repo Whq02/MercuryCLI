@@ -17,7 +17,7 @@ type SeatSend = {
   command?: bool
 }
 
-type DisplayRowV1 = { kind: "seat_receipt" | "model_transition" | "away_summary" | "command", content: string, level: string, previous: string, applied: string, atMs: int, said?: string, asWritten?: bool, recap?: ResumeRecapCard.AwayRecapMetadata }
+type DisplayRowV1 = { kind: "seat_receipt" | "model_transition" | "away_summary" | "command", content: string, level: string, previous: string, applied: string, atMs: int, said?: string, asWritten?: bool, recap?: ResumeRecapCard.AwayRecapMetadata, crewRunning?: bool }
 
 type EchoRow = { turn: dialog.Turn, queued: bool, heldFor: string }
 

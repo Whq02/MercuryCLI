@@ -3,7 +3,7 @@ const TOP = 1000000000
 
 type State = { scroll: int, expanded: bool, cursor: string }
 
-type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int } }
+type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int }, crewRunning?: bool }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool }
