@@ -23,11 +23,7 @@ door function accelerate(name: string): int uses files, shell {
   return found
 }
 
-door function dot(a: int, b: int, n: int): float uses files, shell {
-  const blas = accelerate("cblas_sdot")
-  if (blas != 0) {
-    return system.reals(blas, "ppppp>f", [n, a, 1, b, 1], [])[0]
-  }
+door function dot(a: int, b: int, n: int): float uses shell {
   return system.dot(a, b, n)
 }
 

@@ -4,11 +4,23 @@ function arity(name: string): int {
   if (name == "rt_vector.softmax") { return 4 }
   if (name == "rt_vector.gemvQ5" || name == "rt_vector.gemvQ5Win") { return 1 }
   if (name == "rt_vector.gemm") { return 12 }
-  if (name == "rt_vector.dot32") { return 4 }
+  if (name == "rt_vector.dot32" || name == "rt_vector.dot64") { return 4 }
   return rowKernels.arity(name)
 }
 
 function arm(mut a: schema.Code, name: string): bool {
+  if (name == "rt_vector.dot64") {
+    for (const step of [
+      0x4f000400, 0xf100207f, 0x5400028b, 0x4f000401, 0x4f000402, 0x4f000403,
+      0xd503201f, 0xd503201f, 0xacc11424, 0xacc11c46, 0xacc14430, 0xacc14c52,
+      0x4e66cc80, 0x4e67cca1, 0x4e72ce02, 0x4e73ce23, 0xd1002063, 0xf100207f,
+      0x54fffeca, 0x4e62d400, 0x4e63d421, 0x4e61d400, 0xf100087f, 0x540000eb,
+      0x3cc10424, 0x3cc10445, 0x4e65cc80, 0xd1000863, 0xf100087f, 0x54ffff6a,
+      0x7e70d800, 0xf100047f, 0x5400008b, 0xfd400024, 0xfd400045, 0x1f450080,
+      0x9e660000, 0xd65f03c0
+    ]) { arm64.word(a, step) }
+    return true
+  }
   if (name == "rt_vector.expandHalf") {
     for (const step of [
       0xf100207f, 0x5400010b, 0x3cc10420, 0xe217801, 0x4e217802, 0xac810841, 0xd1002063, 0xf100207f,
@@ -126,6 +138,20 @@ function arm(mut a: schema.Code, name: string): bool {
 }
 
 function intel(mut a: schema.Code, name: string): bool {
+  if (name == "rt_vector.dot64") {
+    for (const step of [
+      0x14c1824448b4c, 0x18b4c10244c8b, 0x1570f66082454, 0x10f10fa8349c0, 0x153000000a58c,
+      0x10f00000001b8, 0x1001000e181a2, 0x1001000f98118, 0x100008a850f18, 0x1d0010fc93100,
+      0x106f88306e083, 0x157fdc55b7d75, 0x1c5c957f5c5c0, 0x157e5c5d257ed, 0x11f0f2e6666db,
+      0x1000000000084, 0x1c420107dc1c4, 0x1c42068107dc1, 0x1c2c401b8ddc2, 0x1c1c42049b8d5,
+      0x1c1c44060107d, 0x1c2c46068107d, 0x1c2c44051b8dd, 0x181496059b8d5, 0x14900000080c0,
+      0x100000080c181, 0x1834910ea8349, 0x1fdc5ba7d10fa, 0x1cb58f5c5c258, 0x1e3c4c158fdc5,
+      0x1f9c501c1197d, 0x1eb77f8c5c158, 0x102fa83495b01, 0x1100f4166247c, 0x129100f416620,
+      0x10f66e5590f66, 0x110c08349c458, 0x1834910c18349, 0x102fa834902ea, 0x1f2c8120fdc7d,
+      0x1fa8349c1580f, 0x10f41f20e7c01, 0x1590f41f21010, 0x166c2580ff211, 0x1c3c07e0f48
+    ]) { x64.out(a, step) }
+    return true
+  }
   if (name == "rt_vector.expandHalf") {
     for (const step of [
       0x14c1824448b4c, 0x18b4c10244c8b, 0x1fa8349082454, 0x101b853437c08, 0x181a20f000000, 0x18138000000e1, 0x17538000000f9, 0x1d0010fc9312c,

@@ -262,6 +262,7 @@ function direct(): string[] {
     "0 system.dotQ5(int, int, int): float call rt_vector.dotQ5",
     "0 system.dotQ8(int, int, int): float call rt_vector.dotQ8",
     "0 system.dot(int, int, int): float call rt_vector.dot32",
+    "0 system.dot64(int, int, int): float call rt_vector.dot64",
     "0 system.real(int, int): float call rt_native.real",
     "0 system.setReal(int, int, float): void call rt_native.setReal",
     "0 system.text(int): string call rt_native.text"
