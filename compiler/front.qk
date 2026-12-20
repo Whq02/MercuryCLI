@@ -64,6 +64,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   tree.skimming = !tree.whole
   let led = false
   for (let unit = 0; unit < tree.files.length && tree.error == "" && tree.slips.length < 12 && !led; unit += 1) {
+    const began = timing.detail ? clock.ticks() : 0
     const roots = tree.roots.length
     lexer.begin(tree, unit)
     if (tree.error == "") {
@@ -71,6 +72,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     }
     lexer.finish(tree)
     led = !tree.whole && (tree.generic || leads(tree, roots))
+    if (timing.detail) { times.source(timing, tree.files[unit].path, 0, clock.ticks() - began) }
     times.mark(timing, "read")
   }
   tree.skimming = false
@@ -162,7 +164,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       }
       b.claims = b.claims || o.claims
     }
-    const lowered = lower.close(tree, b, pieces)
+    const lowered = lower.close(tree, b, pieces, timing)
     times.mark(timing, "lower")
     if (check) {
       return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [] })
@@ -173,7 +175,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) })
   }
   if (b.error == "") {
-    statements.check(tree, b)
+    statements.check(tree, b, timing)
     if (b.error == "" && tree.shared.size > t.shared.size) {
       propagate(tree, b)
     }
@@ -221,7 +223,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   let lowered = program
   if (b.error == "") {
     tree.stamp = jobemit.fingerprint(tree)
-    lowered = lower.program(tree, b)
+    lowered = lower.program(tree, b, timing)
     times.mark(timing, "lower")
   }
   if (check && ask.review == true && b.error == "") {

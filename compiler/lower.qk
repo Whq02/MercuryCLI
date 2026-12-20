@@ -2,16 +2,22 @@ const SHOW = "@show:"
 const BODY = "main.main$secrets"
 const MADE = "@memory"
 
-function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
+function program(mut t: schema.Tree, mut b: schema.Table, mut timing: times.Meter): schema.Program uses clock {
   place(t, b)
   owns.frames(t, b)
   let functions: schema.Piece[] = []
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN && !freshcheck.retained(t, root)) {
+      const began = timing.detail ? clock.ticks() : 0
       functions.push(lowered(t, b, root))
+      if (timing.detail) {
+        const unit = syntax.unit(t, t.nodes[root].tok)
+        times.source(timing, t.files[unit].path, 2, clock.ticks() - began)
+      }
     }
   }
-  return close(t, b, functions)
+  times.mark(timing, "functions")
+  return close(t, b, functions, timing)
 }
 
 function place(mut t: schema.Tree, b: schema.Table) {
@@ -20,7 +26,7 @@ function place(mut t: schema.Tree, b: schema.Table) {
   }
 }
 
-function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): schema.Program {
+function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[], mut timing: times.Meter): schema.Program uses clock {
   let shapes: schema.Shape[] = []
   let lets: int[] = []
   for (const root of t.roots) {
@@ -50,7 +56,9 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   if (t.target.own) {
     owns.unshare(functions)
   }
+  times.mark(timing, "closures")
   const held = holds.lower(functions, t.target.own)
+  times.mark(timing, "ownership")
   if (held != "") {
     t.error = held
   } else if (t.target.proved) {

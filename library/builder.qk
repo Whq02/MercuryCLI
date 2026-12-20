@@ -39,7 +39,9 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     return said(shell.run(again))
   }
   if (checking) { return checked(runtime, host, watch) }
-  let timing = times.start(shell.env("QK_BUILD_TIMES") == "1")
+  const mode = shell.env("QK_BUILD_TIMES")
+  let timing = times.start(mode == "1" || mode == "files")
+  timing.detail = mode == "files"
   const paths = mercurySources.application()
   const given = contents(paths)
   times.mark(timing, "inputs")

@@ -323,7 +323,7 @@ function judged(mut s: Server, path: string, ask: probe.Ask): Verdict uses files
   return built
 }
 
-function hold(mut s: Server, sources: string[], door: string) uses files {
+function hold(mut s: Server, sources: string[], door: string) uses files, clock {
   let given: Map<string, string> = new Map()
   let texts: string[] = []
   let summaries: sourceset.Summary[] = []
