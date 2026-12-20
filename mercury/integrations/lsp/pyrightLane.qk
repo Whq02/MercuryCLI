@@ -101,5 +101,6 @@ function builtinPyrightServer(cwd: string): builtinServers.Named[] uses files, s
   config.workspaceFolder = findPythonProjectRoot(cwd)
   config.startupTimeout = 30000
   config.maxRestarts = 2
+  config.dynamicPull = true
   return [{ name: MERCURY_PYRIGHT_SERVER_NAME, config }]
 }

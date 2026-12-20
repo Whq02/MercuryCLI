@@ -20,6 +20,7 @@ type ServerConfig = {
   rootMarkers: string[],
   source: string,
   pullIsPush: bool,
+  dynamicPull: bool,
   packs: string[],
   diagnosticSource: string
 }
@@ -45,6 +46,7 @@ function blank(command: string, args: string[], extensionToLanguage: Map<string,
     rootMarkers: [],
     source,
     pullIsPush: false,
+    dynamicPull: false,
     packs: [],
     diagnosticSource: ""
   }

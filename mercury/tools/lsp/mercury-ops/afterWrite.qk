@@ -80,7 +80,7 @@ function awaitDiagnosticStabilization(mut w: lspServerManager.World, absolutePat
   if (i < 0) {
     return stabilization("unsupported")
   }
-  if (wirecore.at(w.servers[i].capabilities, "diagnosticProvider") != null) {
+  if (publishedDiagnostics.pullable(w.servers[i])) {
     try {
       const got = opsPull.pullFileDiagnostics(w, absolutePath, false, -1)
       if (got.kind == "unsupported" || got.kind == "no-claimant") {

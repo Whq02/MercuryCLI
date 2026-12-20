@@ -164,12 +164,13 @@ function delivered(mut w: lspServerManager.World, seat: string): lspDiagnosticRe
   lspDiagnosticRegistry.settleWritesAwaitingReport(w, seat, armed.filter(path => !written.includes(path)))
   const asked = pulled(w, written)
   const pushed = written.filter(path => !asked.includes(path)).map(path => hostPaths.documentPath(path))
+  const pulling = publishedDiagnostics.pullNow(w, [...written, ...resynced], asked)
   let waiting: Map<string, int> = new Map()
   for (const path of resynced.map(each => hostPaths.documentPath(each)).concat(pushed)) {
     waiting.set(path, lspDiagnosticRegistry.newestReportOf(w, path))
   }
   const deadline = clock.now() + RESYNC_REPORT_WAIT_MS
-  while (waiting.size > 0 && clock.now() < deadline) {
+  while ((waiting.size > 0 || publishedDiagnostics.pulling(w, pulling)) && clock.now() < deadline) {
     step(w)
     for (const [path, before] of waiting) {
       if (lspDiagnosticRegistry.newestReportOf(w, path) != before && !(pushed.includes(path) && lspDiagnosticRegistry.writesAwaitingReport(w, seat).includes(path))) {
