@@ -119,7 +119,7 @@ function localStartShort(need: LocalStartNeed, freeBytes: int): bool {
 }
 
 function localStartRefusal(need: LocalStartNeed, freeBytes: int): string uses files {
-  return `${localServerMemory.gibWords(need.needBytes)} needed \u{b7} ${localServerMemory.gibWords(freeBytes)} free on ${files.system() == "macos" ? "this Mac" : "this machine"} \u{b7} ${freeMemoryGapWords(need.needBytes, freeBytes)} \u{b7} ${START_REFUSED_WORDS}`
+  return `${localServerMemory.gibWords(need.needBytes)} needed${itemGap.GAP}${localServerMemory.gibWords(freeBytes)} free on ${files.system() == "macos" ? "this Mac" : "this machine"}${itemGap.GAP}${freeMemoryGapWords(need.needBytes, freeBytes)}${itemGap.GAP}${START_REFUSED_WORDS}`
 }
 
 function formatFitWords(result: LocalFitResult, name: string | null): LocalFitResult {
@@ -128,13 +128,13 @@ function formatFitWords(result: LocalFitResult, name: string | null): LocalFitRe
   const allocated = result.gpuAllocatedBytes
   let cpuSuffix = ""
   if (result.placement == "gpu-cpu") {
-    cpuSuffix = allocated != null ? ` (GPU + CPU \u{b7} ${localServerMemory.gibWords(allocated)} on the card)` : " (GPU + CPU)"
+    cpuSuffix = allocated != null ? ` (GPU + CPU${itemGap.GAP}${localServerMemory.gibWords(allocated)} on the card)` : " (GPU + CPU)"
   } else if (result.cpuFallback) {
     cpuSuffix = " (on the CPU, slow)"
   } else if (result.backend == "cpu") {
     cpuSuffix = " (on the CPU)"
   }
-  const estimateSuffix = result.source == "estimate" && result.headroomBytes == 0 && result.parts.computeBytes == localFitMachine.LOCAL_FIT_EXTERNAL_MARGIN_BYTES ? " \u{b7} estimate" : ""
+  const estimateSuffix = result.source == "estimate" && result.headroomBytes == 0 && result.parts.computeBytes == localFitMachine.LOCAL_FIT_EXTERNAL_MARGIN_BYTES ? `${itemGap.GAP}estimate` : ""
   if (result.verdict == "unknown") {
     return { ...result, figure: "", words: `${prefix}cannot be sized: ${result.reason ?? "machine or model facts missing"}` }
   }
@@ -144,7 +144,7 @@ function formatFitWords(result: LocalFitResult, name: string | null): LocalFitRe
   if (result.verdict == "close-apps") {
     const free = result.freeBytes
     const freeWords = free != null ? `${localServerMemory.gibWords(free)} free now (${freeMemoryGapWords(result.baseMemoryBytes, free)})` : "not enough free memory now"
-    return { ...result, figure, words: `${prefix}needs ${localServerMemory.gibWords(result.baseMemoryBytes)} \u{b7} ${freeWords} \u{2014} fits with other apps closed${cpuSuffix}` }
+    return { ...result, figure, words: `${prefix}needs ${localServerMemory.gibWords(result.baseMemoryBytes)}${itemGap.GAP}${freeWords} \u{2014} fits with other apps closed${cpuSuffix}` }
   }
   return { ...result, figure, words: `${prefix}needs ${figure} of ${localServerMemory.gibWords(result.limitBytes)} usable${cpuSuffix}${estimateSuffix}` }
 }

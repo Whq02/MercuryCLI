@@ -1,4 +1,4 @@
-const LABEL_SEPARATOR = " \u{b7} "
+const LABEL_SEPARATOR = itemGap.GAP
 
 type Notice = { diamond: string, label: string, remainder: string, rest: string[] }
 

@@ -293,8 +293,8 @@ function digitsAfterQ(variant: string): string {
 }
 
 function qualityWords(label: string): string {
-  let variant = label.split(" \u{b7} ").slice(1).join(" \u{b7} ")
-  const found = "found on Hugging Face \u{b7} not booted by Mercury \u{b7} "
+  let variant = label.split(itemGap.GAP).slice(1).join(itemGap.GAP)
+  const found = `found on Hugging Face${itemGap.GAP}not booted by Mercury${itemGap.GAP}`
   if (variant.startsWith(found)) {
     variant = variant.slice(found.length)
   }
@@ -305,13 +305,13 @@ function qualityWords(label: string): string {
   }
   const bits = digitsAfterQ(variant)
   if (bits != "") {
-    return `Balanced \u{b7} ${bits}-bit`
+    return `Balanced${itemGap.GAP}${bits}-bit`
   }
   if (variant == "FP8") {
-    return `Best quality \u{b7} ${variant.slice(2)}-bit FP8`
+    return `Best quality${itemGap.GAP}${variant.slice(2)}-bit FP8`
   }
   if (variant == "NVFP4") {
-    return "Fast crew \u{b7} NVFP4"
+    return `Fast crew${itemGap.GAP}NVFP4`
   }
   return variant != "" ? variant : "Original quality"
 }
@@ -347,7 +347,7 @@ function shape(recipe: recipes.HostRecipe): string {
 function offerTail(offer: runpod.HostOffer): string {
   const centre = offer.dataCenter
   const kind = offer.hostingType
-  return `${centre != null ? ` \u{b7} ${centre}` : ""}${kind != null ? ` \u{b7} ${kind}` : ""}`
+  return `${centre != null ? `${itemGap.GAP}${centre}` : ""}${kind != null ? `${itemGap.GAP}${kind}` : ""}`
 }
 
 function stopped(): llmHost.LlmHostResult {
@@ -398,9 +398,9 @@ function hostEndpointChoices(rows: modelPickerChoice.ModelChoice[]): modelPicker
     }
     const error = compatCatalogue.cachedCompatCatalogue(endpoint)?.error
     const silent = error != null && error != ""
-    result.push({ ...row, id: HOST_RETRY + name, name: endpoint.label + " \u{b7} Retry this server \u{2192}", tag: silent ? "server is not answering" : "no models listed", action: true, searchableAction: true })
+    result.push({ ...row, id: HOST_RETRY + name, name: endpoint.label + `${itemGap.GAP}Retry this server \u{2192}`, tag: silent ? "server is not answering" : "no models listed", action: true, searchableAction: true })
     if (silent) {
-      result.push({ ...row, id: HOST_REMOVE + name, name: endpoint.label + " \u{b7} Remove this endpoint \u{2192}", tag: "Delete only this endpoint and its stored key; the server is untouched.", action: true, searchableAction: true })
+      result.push({ ...row, id: HOST_REMOVE + name, name: endpoint.label + `${itemGap.GAP}Remove this endpoint \u{2192}`, tag: "Delete only this endpoint and its stored key; the server is untouched.", action: true, searchableAction: true })
     }
   }
   return result
@@ -416,9 +416,9 @@ function removeHostEndpoint(name: string): string uses files, shell, clock, rand
     return "This server is answering or has not been checked. Remove it in /llmhost \u{2192} A server that\u{2019}s already running \u{2192} Remove."
   }
   llmHost.removeLlmHostProvider(name) catch (e: llmHost.HostRefused) {
-    return "Could not remove custom endpoint " + name + " \u{b7} " + e.message
+    return "Could not remove custom endpoint " + name + itemGap.GAP + e.message
   }
-  return "Removed custom endpoint " + name + " \u{b7} nothing else changed"
+  return "Removed custom endpoint " + name + `${itemGap.GAP}nothing else changed`
 }
 
 function retryHostEndpoint(name: string): string uses files, shell, clock, random, screen, secrets, network {
@@ -429,9 +429,9 @@ function retryHostEndpoint(name: string): string uses files, shell, clock, rando
   compatCatalogue.refreshCompatCatalogues(true, name, clock.now())
   const snapshot = compatCatalogue.cachedCompatCatalogue(endpoint)
   if (snapshot != null && snapshot.models.length > 0 && (snapshot.error == null || snapshot.error == "")) {
-    return endpoint.label + " \u{b7} " + `${snapshot.models.length}` + " models ready"
+    return endpoint.label + itemGap.GAP + `${snapshot.models.length}` + " models ready"
   }
-  return endpoint.label + " \u{b7} server is not answering or lists no models \u{b7} retry when it is ready; the endpoint is still registered"
+  return endpoint.label + `${itemGap.GAP}server is not answering or lists no models${itemGap.GAP}retry when it is ready; the endpoint is still registered`
 }
 
 function hostRunModelRows(boxes: hostDoorList.DoorBox[]): modelPickerChoice.ModelChoice[] uses files, shell, clock, random, screen, secrets {
@@ -450,7 +450,7 @@ function hostRunModelRows(boxes: hostDoorList.DoorBox[]): modelPickerChoice.Mode
       continue
     }
     const mac = boxes.some(box => box.kind == "this-computer" && (box.os.toLowerCase().includes("darwin") || box.os.toLowerCase().includes("mac")) && listed.some(recipe => modelTitle(recipe) == title && fits(box, recipe)))
-    rows.push({ id: `host-run:${title}`, name: title, tag: `run it \u{2192} /llmhost${mac ? " \u{b7} run it on this Mac \u{2192}" : ""}`, ctx: "", group: "Run a model", action: true, searchableAction: true })
+    rows.push({ id: `host-run:${title}`, name: title, tag: `run it \u{2192} /llmhost${mac ? `${itemGap.GAP}run it on this Mac \u{2192}` : ""}`, ctx: "", group: "Run a model", action: true, searchableAction: true })
   }
   return rows
 }
@@ -485,7 +485,7 @@ function runModelDoor(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initia
           facts = { ...facts, landing }
         }
         const list = hostDoorList.doorList(facts)
-        const note = [notice, ...held.notices, hostDoorList.searchNote(found) ?? ""].filter(part => part != "").join(" \u{b7} ")
+        const note = [notice, ...held.notices, hostDoorList.searchNote(found) ?? ""].filter(part => part != "").join(itemGap.GAP)
         let search: llmHost.LlmHostSearch = { placeholder: llmhostWords.word("listSearch"), query }
         if (note != "") {
           search = { ...search, note }
@@ -613,15 +613,15 @@ function runModelDoor(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initia
           if (entry == null) {
             continue
           }
-          const held = `${hostBank.shortFolder(entry.path)} \u{b7} ${hostBank.bytesWords(entry.bytes)}`
-          const answer = ask({ step: "door-bank-unserved", title: entry.name, found: held, willRun: "No recipe of this release serves these weights. Forgetting takes them off the Bank\u{2019}s list; the folder stays on the drive.", rows: [{ value: "forget", label: "Forget \u{b7} the folder stays on the drive" }, { value: "cancel", label: "Keep it listed" }] })
+          const held = `${hostBank.shortFolder(entry.path)}${itemGap.GAP}${hostBank.bytesWords(entry.bytes)}`
+          const answer = ask({ step: "door-bank-unserved", title: entry.name, found: held, willRun: "No recipe of this release serves these weights. Forgetting takes them off the Bank\u{2019}s list; the folder stays on the drive.", rows: [{ value: "forget", label: `Forget${itemGap.GAP}the folder stays on the drive` }, { value: "cancel", label: "Keep it listed" }] })
           if (answer == "forget") {
             hostBank.forgetBankEntry(entry.key) catch (e: hostStore.HostFailed) {
               notice = e.message
               continue
             }
             landing = "heading:host:bank"
-            notice = `${entry.name} is off the Bank\u{2019}s list \u{b7} ${held} stays on the drive`
+            notice = `${entry.name} is off the Bank\u{2019}s list${itemGap.GAP}${held} stays on the drive`
           }
           continue
         }
@@ -687,7 +687,7 @@ function runModelDoor(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, initia
 type ScreenOutcome = { kind: "result", result: llmHost.LlmHostResult } | { kind: "door", title: string | null, focus: Focus | null, returnTo: string | null, awaiting: hostVendors.HostVendorId | null, notice?: string, reread: bool }
 
 function qualityKey(row: recipes.HostRecipe): string {
-  return row.label.split(" \u{b7} ").slice(1).join(" \u{b7} ")
+  return row.label.split(itemGap.GAP).slice(1).join(itemGap.GAP)
 }
 
 function cheaper(a: runpod.HostOffer, b: runpod.HostOffer): int {
@@ -702,7 +702,7 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
   let returnTo = from
   let awaiting = waiting
   const variantsOf = listed.filter(recipe => modelTitle(recipe) == model)
-  const missing = recipes.MISSING_HOST_RECIPES.filter(row => row.label.split(" \u{b7} ")[0] == model)
+  const missing = recipes.MISSING_HOST_RECIPES.filter(row => row.label.split(itemGap.GAP)[0] == model)
   if (variantsOf.length == 0) {
     return { kind: "result", result: { ok: false, words: "That model no longer has a recipe. Open /llmhost for the current models." } }
   }
@@ -789,34 +789,34 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
       }
     }
     const connecting = awaiting != null && returnTo != null && returnTo.startsWith("connect") && held.reads.get(awaiting)?.state == "reading" ? awaiting : null
-    let factLines = [`QUALITY \u{b7} ${qualityWords(picked.label)} \u{b7} ${shape(picked)}`, `CONVERSATIONS \u{d7} CONTEXT \u{b7} ${conversationWords(picked)}`, `THINKING \u{b7} ${thinkingWords(picked)} \u{b7} /effort`, `WEIGHTS \u{b7} ${hostBank.weightsLine(picked, bank)}`]
+    let factLines = [`QUALITY${itemGap.GAP}${qualityWords(picked.label)}${itemGap.GAP}${shape(picked)}`, `CONVERSATIONS \u{d7} CONTEXT${itemGap.GAP}${conversationWords(picked)}`, `THINKING${itemGap.GAP}${thinkingWords(picked)}${itemGap.GAP}/effort`, `WEIGHTS${itemGap.GAP}${hostBank.weightsLine(picked, bank)}`]
     if (reading.length > 0) {
       factLines.push(`reading ${reading.join(", ")}\u{2026}`)
     }
     const connected = offers != null || vendorsKeyed.length > 0
     let rows: llmHost.LlmHostRow[] = []
     for (let i = 0; i < live.length; i += 1) {
-      rows.push({ value: `running:${i}`, label: `Already running \u{b7} ${live[i].id} \u{b7} switch` })
+      rows.push({ value: `running:${i}`, label: `Already running${itemGap.GAP}${live[i].id}${itemGap.GAP}switch` })
     }
     for (const row of rentals) {
-      rows.push({ value: row.value, label: `Rent \u{b7} ${hostVendors.vendorLabel(row.vendor)} ${shape(row.offer.recipe)} \u{b7} ${hourly(row.offer.price)}${offerTail(row.offer)}${row.offer.machineId != null && row.offer.machineId != 0 ? ` \u{b7} machine ${row.offer.machineId ?? 0}` : ""}` })
+      rows.push({ value: row.value, label: `Rent${itemGap.GAP}${hostVendors.vendorLabel(row.vendor)} ${shape(row.offer.recipe)}${itemGap.GAP}${hourly(row.offer.price)}${offerTail(row.offer)}${row.offer.machineId != null && row.offer.machineId != 0 ? `${itemGap.GAP}machine ${row.offer.machineId ?? 0}` : ""}` })
     }
     for (let i = 0; i < boxes.length; i += 1) {
       const box = boxes[i]
       const models = box.models
-      const label = models != null && !models.includes(modelTitle(picked)) ? " \u{b7} no local recipe for this model" : fits(box, picked) ? ` \u{b7} fits (${box.memoryGb} GB) \u{2014} start here \u{2192}` : ` \u{b7} too small: ${box.memoryGb} GB, needs ${hostBank.short(requiredMemory(picked), 1)}`
+      const label = models != null && !models.includes(modelTitle(picked)) ? `${itemGap.GAP}no local recipe for this model` : fits(box, picked) ? `${itemGap.GAP}fits (${box.memoryGb} GB) \u{2014} start here \u{2192}` : `${itemGap.GAP}too small: ${box.memoryGb} GB, needs ${hostBank.short(requiredMemory(picked), 1)}`
       rows.push({ value: `box:${i}`, label: boxName(box) + label })
     }
     rows.push({ value: "bank", label: hostBank.bankRowWords(picked, bank) })
     if (connected) {
-      rows.push({ value: "watch", label: rentals.length > 0 ? "Watch stock" : "No stock \u{b7} watch" })
+      rows.push({ value: "watch", label: rentals.length > 0 ? "Watch stock" : `No stock${itemGap.GAP}watch` })
     }
     if (offers == null) {
       if (!(offerError && connecting != "runpod")) {
         rows.push({ value: "connect", label: "Connect Runpod \u{2192}" })
       }
     } else if (modelOffers.length == 0) {
-      rows.push({ value: "retry:runpod", label: "Runpod \u{b7} no stock for this quality \u{b7} Refresh \u{2192}" })
+      rows.push({ value: "retry:runpod", label: `Runpod${itemGap.GAP}no stock for this quality${itemGap.GAP}Refresh \u{2192}` })
     }
     for (const id of hostVendors.HOST_VENDORS) {
       if (id != "runpod" && (id == connecting || !vendorsKeyed.includes(id))) {
@@ -825,7 +825,7 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
     }
     for (const id of vendorsKeyed) {
       if (!vendorErrors.includes(id) && !vendorOffers.some(item => item.vendor == id && modelTitle(item.offer.recipe) == model && qualityKey(item.offer.recipe) == qualityKey(picked))) {
-        rows.push({ value: `retry:${id}`, label: `${hostVendors.vendorLabel(id)} \u{b7} no stock for this quality \u{b7} Refresh \u{2192}` })
+        rows.push({ value: `retry:${id}`, label: `${hostVendors.vendorLabel(id)}${itemGap.GAP}no stock for this quality${itemGap.GAP}Refresh \u{2192}` })
       }
     }
     for (const row of vendorKeys.vendorKeyRows()) {
@@ -902,11 +902,11 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
       return { kind: "door", title: model, focus: { vendor: id, recipe: picked, watch: false }, returnTo: choice, awaiting: id, reread: true }
     }
     if (choice == "quality") {
-      let qualityRows: llmHost.LlmHostRow[] = variants.map(row => ({ value: row.id, label: `${qualityWords(row.label)} \u{b7} ${shape(row)} \u{b7} ${tokenWords(windowOf(row))}` }))
+      let qualityRows: llmHost.LlmHostRow[] = variants.map(row => ({ value: row.id, label: `${qualityWords(row.label)}${itemGap.GAP}${shape(row)}${itemGap.GAP}${tokenWords(windowOf(row))}` }))
       for (const row of missing) {
-        qualityRows.push({ value: row.id, label: `${qualityWords(row.label)} \u{b7} ${row.count}\u{d7} ${row.gpu} \u{b7} missing: no llama.cpp engine image` })
+        qualityRows.push({ value: row.id, label: `${qualityWords(row.label)}${itemGap.GAP}${row.count}\u{d7} ${row.gpu}${itemGap.GAP}missing: no llama.cpp engine image` })
       }
-      const selected = ask({ step: "door-quality", title: `Choose quality \u{b7} ${model}`, found: "", willRun: "", initial: picked.id, rows: qualityRows })
+      const selected = ask({ step: "door-quality", title: `Choose quality${itemGap.GAP}${model}`, found: "", willRun: "", initial: picked.id, rows: qualityRows })
       if (selected == null) {
         return { kind: "result", result: stopped() }
       }
@@ -950,7 +950,7 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
       if (box == null || !fits(box, picked)) {
         continue
       }
-      const boxRecipe = boxRecipes.BOX_RECIPES.find(row => sameModelTitle(row.label.split(" \u{b7} ")[0], modelTitle(picked)))
+      const boxRecipe = boxRecipes.BOX_RECIPES.find(row => sameModelTitle(row.label.split(itemGap.GAP)[0], modelTitle(picked)))
       if (boxRecipe == null) {
         return { kind: "result", result: { ok: false, words: `${modelTitle(picked)} has no local recipe. Nothing was started.` } }
       }
@@ -978,7 +978,7 @@ function enterRoad(road: llmHost.LlmHostRoad, ask: llmHost.LlmHostAsk, emit: llm
     }
     const held = chosen
     if (selecting && held != null && plan.step == "offers") {
-      const head = `${held.recipe.label} \u{b7} ${shape(held.recipe)} \u{b7} ${hourly(held.price)}${hostCosts.heavyWeights(held.recipe) ? ` \u{b7} ${hostCosts.hostShortStorageWords(held.recipe)}` : ""} \u{b7} ${vendor == null ? "Secure Cloud" : hostVendors.vendorLabel(vendor)}${offerTail(held)}`
+      const head = `${held.recipe.label}${itemGap.GAP}${shape(held.recipe)}${itemGap.GAP}${hourly(held.price)}${hostCosts.heavyWeights(held.recipe) ? `${itemGap.GAP}${hostCosts.hostShortStorageWords(held.recipe)}` : ""}${itemGap.GAP}${vendor == null ? "Secure Cloud" : hostVendors.vendorLabel(vendor)}${offerTail(held)}`
       const selected = (plan.rows ?? []).find(row => row.label.startsWith(head))
       if (selected == null) {
         emit({ title: "Rental", words: CHANGED_OFFER })

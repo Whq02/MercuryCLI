@@ -502,7 +502,7 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
   if (!reply.ok && reply.code == "EUNKNOWN" && reply.error.startsWith("unknown op") && negotiatedDaemonProto() < protocol.verbBornAt(op, action)) {
     const known = negotiatedDaemonProto()
     const who = known == 0 ? "the daemon is an older build" : `the daemon is an older build (protocol ${known}; this Mercury speaks ${protocol.MERCURY_DAEMON_PROTO})`
-    return { ...reply, error: `${who}: \`${action == "" ? op : `${op} ${action}`}\` needs protocol ${protocol.verbBornAt(op, action)} \u{b7} ${restartDaemonWords()}` }
+    return { ...reply, error: `${who}: \`${action == "" ? op : `${op} ${action}`}\` needs protocol ${protocol.verbBornAt(op, action)}${itemGap.GAP}${restartDaemonWords()}` }
   }
   return reply
 }

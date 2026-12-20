@@ -132,14 +132,14 @@ function summarizeSignInView(view: DaemonSignInView): string {
       missing.push(f.family)
     }
   }
-  let parts: string[] = [words.length > 0 ? words.join(" \u{b7} ") : "no family signed in"]
+  let parts: string[] = [words.length > 0 ? words.join(itemGap.GAP) : "no family signed in"]
   if (unprobed.length > 0) {
     parts.push(`not probed yet: ${unprobed.join(", ")}`)
   }
   if (missing.length > 0) {
     parts.push(`no credential: ${missing.join(", ")}`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function viewWords(f: SignInFamilyView | null, compareKeyOnly: bool): string {

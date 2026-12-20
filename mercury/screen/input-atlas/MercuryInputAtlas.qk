@@ -204,7 +204,7 @@ function RowDetail(row: atlas.AtlasRow, bindings: keysTypes.ParsedBinding[], sys
     lines.push(color.paint(`  no chord reaches this action \u{2014} ${row.reason == "" ? "no default binding" : row.reason}`, t.textMuted))
   }
   for (const shadow of row.shadowed) {
-    lines.push(color.paint(`  shadows ${shadow.action ?? "an unbind"} (${shadow.origin} \u{b7} ${shadow.context})`, t.textMuted))
+    lines.push(color.paint(`  shadows ${shadow.action ?? "an unbind"} (${shadow.origin}${itemGap.GAP}${shadow.context})`, t.textMuted))
   }
   const reserved = row.reserved
   if (reserved != null) {
@@ -219,7 +219,7 @@ function RowDetail(row: atlas.AtlasRow, bindings: keysTypes.ParsedBinding[], sys
   if (row.state != "bound") {
     const free = atlas.suggestFreeChords(bindings, row.context, 3, system)
     if (free.length > 0) {
-      lines.push(color.paint(`  free here: ${free.join(" \u{b7} ")}`, t.textMuted))
+      lines.push(color.paint(`  free here: ${free.join(itemGap.GAP)}`, t.textMuted))
     }
   }
   return lines
@@ -260,7 +260,7 @@ function MercuryInputAtlas(s: State, columns: int, termRows: int, cockpit: bool,
   }
   const lookupChord = shortcutFormat.getShortcutDisplay("atlas:lookup", "Atlas", "ctrl+l", system)
   const rebindChord = shortcutFormat.getShortcutDisplay("atlas:rebind", "Atlas", "ctrl+r", system)
-  const footer = s.mode == "lookup" ? "press the chord you want explained \u{b7} esc back" : s.mode == "rebind" ? "press the chord to assign \u{b7} esc cancel" : `${found.filtered.length} of ${found.rows.length} \u{b7} tab context \u{b7} ${lookupChord} look up \u{b7} ${rebindChord} rebind`
+  const footer = s.mode == "lookup" ? `press the chord you want explained${itemGap.GAP}esc back` : s.mode == "rebind" ? `press the chord to assign${itemGap.GAP}esc cancel` : `${found.filtered.length} of ${found.rows.length}${itemGap.GAP}tab context${itemGap.GAP}${lookupChord} look up${itemGap.GAP}${rebindChord} rebind`
   return atlasView.atlasViewOf(s, found, sel, winStart, shown, current, footer, columns, termRows, isCompact, system)
 }
 

@@ -1,7 +1,7 @@
 function killReason(kill: json.Value): string {
-  const blocked = `blocked \u{b7} ${wrap.plain(wirecore.text(kill, "kind"))}`
+  const blocked = `blocked${itemGap.GAP}${wrap.plain(wirecore.text(kill, "kind"))}`
   const pattern = wirecore.at(kill, "killPattern")
-  return pattern != null && pattern.kind == "string" ? `${blocked} \u{b7} killed by MERCURY_KILL=${wrap.plain(pattern.string)}` : blocked
+  return pattern != null && pattern.kind == "string" ? `${blocked}${itemGap.GAP}killed by MERCURY_KILL=${wrap.plain(pattern.string)}` : blocked
 }
 
 function KilledToolRow(kill: json.Value, width: int): string[] {

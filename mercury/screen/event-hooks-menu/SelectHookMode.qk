@@ -18,7 +18,7 @@ function start(f: HooksConfigMenu.Facts, event: string, match: string): Select.S
 
 function SelectHookMode(f: HooksConfigMenu.Facts, event: string, match: string, list: Select.State, columns: int, exitNotice: string, t: mercuryTokens.Tokens): string[] {
   const inner = max(1, columns - 3)
-  const title = hooksConfigManager.eventHasMatch(event) ? `${event} \u{b7} ${match == "" ? SelectMatcherMode.ALL_MATCHER_MARKER : match}` : event
+  const title = hooksConfigManager.eventHasMatch(event) ? `${event}${itemGap.GAP}${match == "" ? SelectMatcherMode.ALL_MATCHER_MARKER : match}` : event
   if (hooksConfigManager.hooksForMatch(f.grouped, event, match).length == 0) {
     return Dialog.Dialog(title, "", HooksConfigMenu.dimLines("Nothing is configured here. Edit settings.json (or ask Mercury) to add hooks.", inner), columns, true, exitNotice, t)
   }

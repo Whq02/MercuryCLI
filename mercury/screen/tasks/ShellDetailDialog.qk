@@ -83,10 +83,10 @@ function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: ShellCardFacts, tai
     out.push(ThemedText.dimColor(glyphs.padTo("cwd", LABEL_WIDTH)) + ThemedText.dimColor(DiffDetailView.middleTruncatePath(wrap.plain(cwd), commandWidth)))
   }
   if (running) {
-    out.push(`${HelmLanesRail.runMark(tok, g, true)} running \u{b7} ${elapsed}`)
+    out.push(`${HelmLanesRail.runMark(tok, g, true)} running${itemGap.GAP}${elapsed}`)
   } else {
     const tone = shell.status == "completed" ? tok.success : shell.status == "killed" ? tok.warning : tok.failure
-    out.push(color.paint(`${stateWord(shell.status)}${shell.exitCode != null ? ` (exit ${shell.exitCode})` : ""}`, tone) + ThemedText.dimColor(` \u{b7} ${elapsed}`))
+    out.push(color.paint(`${stateWord(shell.status)}${shell.exitCode != null ? ` (exit ${shell.exitCode})` : ""}`, tone) + ThemedText.dimColor(`${itemGap.GAP}${elapsed}`))
   }
   out.push("")
   out.push(widgetsComponents.SectionHeader("Output", -1, width, tok))
@@ -111,7 +111,7 @@ function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: ShellCardFacts, tai
   }
   out.push(style.paint(`\u{2570}${repeat("\u{2500}", frameWidth - 2).join("")}\u{256f}`, edge))
   const shownCount = tail.present ? visible.length : 0
-  out.push(style.paint(`${shownCount} of ${tail.totalLines} ${tail.totalLines == 1 ? "line" : "lines"} shown${tail.totalBytes > TAIL_BYTES ? ` \u{b7} ${textFormat.formatFileSize(tail.totalBytes)} total` : ""}`, { ...style.plain(), dim: true, italic: true }))
+  out.push(style.paint(`${shownCount} of ${tail.totalLines} ${tail.totalLines == 1 ? "line" : "lines"} shown${tail.totalBytes > TAIL_BYTES ? `${itemGap.GAP}${textFormat.formatFileSize(tail.totalBytes)} total` : ""}`, { ...style.plain(), dim: true, italic: true }))
   out.push("")
   let keys: string[] = []
   if (running) {
@@ -119,6 +119,6 @@ function ShellDetailDialog(tok: mercuryTokens.Tokens, shell: ShellCardFacts, tai
   }
   keys.push(KeyboardShortcutHint.KeyboardShortcutHint("\u{2190}", "back", false))
   keys.push(KeyboardShortcutHint.KeyboardShortcutHint("Esc", "close", false))
-  out.push(ThemedText.dimColor(keys.join(" \u{b7} ")))
+  out.push(ThemedText.dimColor(keys.join(itemGap.GAP)))
   return { rows: out, subtitle: shell.description }
 }

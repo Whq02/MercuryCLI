@@ -944,7 +944,7 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, a
     }
   }
   w.joined.set(name, w.rows.length)
-  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: team == "" ? party.JOINED : `${party.JOINED} \u{b7} team ${team}`, seat: launching ? "" : crew.seatOf(agent) == "" ? agent : crew.seatOf(agent), blocker: false })
+  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: team == "" ? party.JOINED : `${party.JOINED}${itemGap.GAP}team ${team}`, seat: launching ? "" : crew.seatOf(agent) == "" ? agent : crew.seatOf(agent), blocker: false })
 }
 
 function showThrough(mut w: Walk, posts: crew.Line[], mut sent: int, until: int | null) {

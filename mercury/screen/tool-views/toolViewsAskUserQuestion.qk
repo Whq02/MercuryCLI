@@ -43,7 +43,7 @@ function entriesOf(output: json.Value): string[][] {
 
 function renderToolResultMessage(output: json.Value, width: int): string[] {
   const theme = useMercuryTokens.theme()
-  const lines = entriesOf(output).map(entry => color.paint(`\u{b7} ${wrap.plain(entry[0])} \u{2192} ${wrap.plain(entry[1])}`, theme.inactive))
+  const lines = entriesOf(output).map(entry => color.paint(`  ${wrap.plain(entry[0])} \u{2192} ${wrap.plain(entry[1])}`, theme.inactive))
   return ["", "User answered Mercury's questions:", ...MessageResponse.MessageResponse(lines.join("\n"), width, 0)]
 }
 

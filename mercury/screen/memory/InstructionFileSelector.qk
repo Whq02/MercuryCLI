@@ -26,10 +26,10 @@ function prefixOf(entry: instructionContracts.InstructionSourceEntry): string {
     return tool
   }
   if (entry.family == "native") {
-    return "Mercury-native \u{b7} "
+    return `Mercury-native${itemGap.GAP}`
   }
   if (entry.family == "shared") {
-    return "shared guide \u{b7} "
+    return `shared guide${itemGap.GAP}`
   }
   return ""
 }
@@ -59,13 +59,13 @@ function rowsOf(mnemeOn: bool): Row[] uses files, shell {
     if (entry.path == userPath) {
       out.push({ label: "User memory", value: entry.path, description: `${prefix}${filesPath.toTildePath(entry.path)}` })
     } else if (entry.path == projectPath) {
-      out.push({ label: "Project memory", value: entry.path, description: `${prefix}${relPath} \u{b7} loads every session` })
+      out.push({ label: "Project memory", value: entry.path, description: `${prefix}${relPath}${itemGap.GAP}loads every session` })
     } else if (depth > 0) {
       const parent = entry.parent
       const from = parent != null ? ` from ${instructionFilePath.getRelativeInstructionFilePath(parent)}` : ""
       out.push({ label: `${repeat("  ", depth).join("")}\u{21b3} ${relPath}`, value: entry.path, description: `${prefix}imported via @${from}` })
     } else {
-      const bare = prefix.endsWith(" \u{b7} ") ? prefix.slice(0, prefix.length - 3) : prefix
+      const bare = prefix.endsWith(itemGap.GAP) ? prefix.slice(0, prefix.length - 3) : prefix
       out.push({ label: relPath, value: entry.path, description: `${bare}${listing.loadedStateOf(entry)}` })
     }
   }
@@ -86,7 +86,7 @@ function rowsOf(mnemeOn: bool): Row[] uses files, shell {
 }
 
 function profileStatusLine(): string {
-  return instructionFiles.getInstructionCompositionState().resolution.resolved == "native" ? "profile native: MERCURY.md only \u{b7} every file here loads every session" : "profile auto: MERCURY.md, or other tools' files when there is none \u{b7} a row says when its file loads"
+  return instructionFiles.getInstructionCompositionState().resolution.resolved == "native" ? `profile native: MERCURY.md only${itemGap.GAP}every file here loads every session` : `profile auto: MERCURY.md, or other tools' files when there is none${itemGap.GAP}a row says when its file loads`
 }
 
 function options(rows: Row[]): optionMap.SelectOption[] {

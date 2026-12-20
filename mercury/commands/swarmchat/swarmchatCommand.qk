@@ -20,7 +20,7 @@ function runSwarmchatCommand(raw: string): string uses files, shell, random {
   boardSeam.refreshView()
   const current = boardStore.chat()
   if (verb == "") {
-    return `Swarm chat · ${current.filter == "team" ? `team ${current.team}` : current.filter}`
+    return `Swarm chat${itemGap.GAP}${current.filter == "team" ? `team ${current.team}` : current.filter}`
   }
   if (verb == "team") {
     let labels: string[] = []
@@ -34,8 +34,8 @@ function runSwarmchatCommand(raw: string): string uses files, shell, random {
       return `No team ${words[1]} on the board${labels.length > 0 ? ` \u{2014} teams: ${labels.join(", ")}` : ""}.`
     }
     boardSeam.select({ filter: "team", team: found[0] })
-    return `Swarm chat \u{b7} team ${found[0]}`
+    return `Swarm chat${itemGap.GAP}team ${found[0]}`
   }
   boardSeam.select({ filter: verb == "all" ? "all" : "main", team: "" })
-  return `Swarm chat \u{b7} ${verb}`
+  return `Swarm chat${itemGap.GAP}${verb}`
 }

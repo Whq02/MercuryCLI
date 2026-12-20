@@ -100,7 +100,7 @@ function computeHealth(entry: extensionRoster.RosterEntry): HealthComputation us
   reasons = reasons.concat(resolution.defects)
   notes = notes.concat(resolution.notes)
   for (const failure of hookFailuresFor(entry.id)) {
-    reasons.push(`hook ${failure.hook}: ${failure.count} failure${failure.count == 1 ? "" : "s"} this session \u{b7} last: ${failure.last}`)
+    reasons.push(`hook ${failure.hook}: ${failure.count} failure${failure.count == 1 ? "" : "s"} this session${itemGap.GAP}last: ${failure.last}`)
   }
   return { health: { outcome: reasons.length == 0 ? "loads" : "partial", reasons, notes }, resolution }
 }
@@ -115,7 +115,7 @@ function healthWord(outcome: string): string {
 
 function healthLine(health: Health): string {
   const head = `${healthGlyph(health.outcome)} ${healthWord(health.outcome)}`
-  return health.reasons.length > 0 ? `${head} \u{b7} ${health.reasons[0]}` : head
+  return health.reasons.length > 0 ? `${head}${itemGap.GAP}${health.reasons[0]}` : head
 }
 
 type SummaryRow = { id: string, active: bool, health: Health | null }
@@ -149,5 +149,5 @@ function summariseHealth(rows: SummaryRow[]): HealthSummary {
   } else if (partial > 0) {
     status = "warn"
   }
-  return { on, partial, broken, off, brokenIds, evidence: `${on} on \u{b7} ${partial} partial \u{b7} ${broken} broken \u{b7} ${off} off`, status }
+  return { on, partial, broken, off, brokenIds, evidence: `${on} on${itemGap.GAP}${partial} partial${itemGap.GAP}${broken} broken${itemGap.GAP}${off} off`, status }
 }

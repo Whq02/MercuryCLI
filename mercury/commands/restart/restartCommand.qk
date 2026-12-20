@@ -146,13 +146,13 @@ function restartSessionOnInstalledBuild(sessionId: string, turnActive: bool, wor
   const daemon = verdict.daemon
   if (daemon == null || !planeBoot.sameBuildTree(daemon.buildTree, tree)) {
     const restored = resumed(sessionId, false)
-    return refused(restored == null ? `the installed build (${tree}) was not serving within the handover wait; the session resumed on the available daemon \u{2014} ${move.line} \u{b7} ended: ${ending} \u{b7} re-arm what you still want` : `the session stopped but no daemon of the installed build (${tree}) was serving within the handover wait \u{2014} ${move.line}; resume also refused: ${restored}; the board's \u{21b5} resumes it`)
+    return refused(restored == null ? `the installed build (${tree}) was not serving within the handover wait; the session resumed on the available daemon \u{2014} ${move.line}${itemGap.GAP}ended: ${ending}${itemGap.GAP}re-arm what you still want` : `the session stopped but no daemon of the installed build (${tree}) was serving within the handover wait \u{2014} ${move.line}; resume also refused: ${restored}; the board's \u{21b5} resumes it`)
   }
   const refusal = resumed(sessionId, true)
   if (refusal != null) {
     return refused(`the session stopped but did not resume on the installed build \u{2014} ${refusal}; the board's \u{21b5} resumes it`)
   }
-  return { ok: true, line: `Restarted on the installed build (${tree}) \u{2014} ended: ${ending} \u{b7} restart any watches or background commands you still need` }
+  return { ok: true, line: `Restarted on the installed build (${tree}) \u{2014} ended: ${ending}${itemGap.GAP}restart any watches or background commands you still need` }
 }
 
 function workRows(id: string): watchReceipts.WorkRow[] {

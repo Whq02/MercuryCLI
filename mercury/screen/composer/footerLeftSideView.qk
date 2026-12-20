@@ -22,19 +22,19 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
   if (cluster.hintsShow) {
     let joined: string[] = []
     for (let i = 0; i < cluster.parts.length; i += 1) {
-      joined.push((i > 0 ? muted(" \u{b7} ", tokens) : "") + dim(cluster.parts[i]))
+      joined.push((i > 0 ? muted(itemGap.GAP, tokens) : "") + dim(cluster.parts[i]))
     }
     row += joined.join("")
   }
   if (cluster.idleHintShows && !cluster.vimInsert) {
-    row += click.bare(cluster.columns >= 50 ? dim("? for shortcuts ") + muted("\u{b7} ", tokens) + dim(`${cluster.paletteChord} commands + files`) : dim("? for shortcuts"), "run /help")
+    row += click.bare(cluster.columns >= 50 ? dim("? for shortcuts") + muted(itemGap.GAP, tokens) + dim(`${cluster.paletteChord} commands + files`) : dim("? for shortcuts"), "run /help")
   }
   if (cluster.noticeStands && cluster.noticeText != "") {
     row += Notifications.NoticeWords(cluster.rowHasContent, cluster.noticeText, cluster.noticeWayOut, cluster.noticeDetail, max(0, cluster.columns - wrap.width(row)), tokens.textMuted)
   }
   let rows = [row]
   if (cluster.noticeStands && cluster.noticeBlock.length > 0) {
-    const lead = row + (cluster.rowHasContent ? muted(" \u{b7} ", tokens) : "")
+    const lead = row + (cluster.rowHasContent ? muted(itemGap.GAP, tokens) : "")
     const indent = compositor.spaces(wrap.width(lead))
     rows = cluster.noticeBlock.slice(0, cluster.blockRows).map(line => line)
     for (let i = 0; i < rows.length; i += 1) {

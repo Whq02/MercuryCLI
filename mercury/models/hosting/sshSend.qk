@@ -322,7 +322,7 @@ function sendFilesOverSsh(target: hostSsh.SshTarget, localRoot: string, givenRoo
       verify()
       const secondCheck = verifyRemoteChecksums(args, remoteRoot, checksums, remaining(deadline))
       if (!secondCheck.ok) {
-        fail hostStore.HostFailed { message: `Sent again and still not the bytes SHA256SUMS names: ${secondCheck.failed.length > 0 ? secondCheck.failed.join(", ") : tailOf(secondCheck.output.trim(), 500)} \u{b7} check the bank on this computer (v in Bank)` }
+        fail hostStore.HostFailed { message: `Sent again and still not the bytes SHA256SUMS names: ${secondCheck.failed.length > 0 ? secondCheck.failed.join(", ") : tailOf(secondCheck.output.trim(), 500)}${itemGap.GAP}check the bank on this computer (v in Bank)` }
       }
     }
   }

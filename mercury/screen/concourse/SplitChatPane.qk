@@ -1,5 +1,5 @@
 function header(focused: bool, width: int, t: mercuryTokens.Tokens): string {
-  const right = color.paint(focused ? "tab board \u{b7} s full board" : "tab chat pane", focused ? t.textPrimary : t.textMuted)
+  const right = color.paint(focused ? `tab board${itemGap.GAP}s full board` : "tab chat pane", focused ? t.textPrimary : t.textMuted)
   const inner = max(0, width - 2)
   const room = max(0, inner - wrap.width(right))
   const left = wrap.clip(focused ? color.bold("FOCUSED CHAT", t.info) : color.paint("FOCUSED CHAT", t.textMuted), room, "\u{2026}")
@@ -44,7 +44,7 @@ function SplitChatPane(rows: int, width: int, focused: bool, snapshot: contracts
       body = [color.paint(ensureDaemon.currentDaemonStartWait()?.line ?? "opening the focused chat\u{2026}", t.textInstruction)]
     } else {
       const lit = hover == "split:chat:new-session" || focused
-      body = [click.zone(color.paint("\u{21b5} new session", lit ? t.textPrimary : t.info) + color.paint(` \u{b7} ${snapshot.projectLabel}`, t.textMuted), "split:chat:new-session")]
+      body = [click.zone(color.paint("\u{21b5} new session", lit ? t.textPrimary : t.info) + color.paint(`${itemGap.GAP}${snapshot.projectLabel}`, t.textMuted), "split:chat:new-session")]
     }
     return [head, ...centred(body, max(0, rows - 1), width)]
   }

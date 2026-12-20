@@ -800,10 +800,10 @@ function saturnStandingFireWords(standing: SaturnStandingV1, nowMs: int): string
 function saturnStandingWords(standing: SaturnStandingV1, nowMs: int): string {
   const refused = standing.refused
   if (refused != null) {
-    return standing.held > 1 ? `refused · ${refused} · ${standing.held} held` : `refused · ${refused}`
+    return standing.held > 1 ? `refused${itemGap.GAP}${refused}${itemGap.GAP}${standing.held} held` : `refused${itemGap.GAP}${refused}`
   }
   const fire = saturnStandingFireWords(standing, nowMs)
-  return standing.held > 0 ? `${fire} · ${standing.held} held` : fire
+  return standing.held > 0 ? `${fire}${itemGap.GAP}${standing.held} held` : fire
 }
 
 function saturnWakeGlanceOf(records: concourseRecord.ConcourseWorkerRecordV1[]): SaturnWakeGlanceV1 uses files, shell {
@@ -825,7 +825,7 @@ function saturnWakeGlanceOf(records: concourseRecord.ConcourseWorkerRecordV1[]):
 }
 
 function saturnWakeGlanceWords(glance: SaturnWakeGlanceV1, nowMs: int): GlanceWords {
-  const name = glance.held > 0 ? `${glance.count} scheduled · ${glance.held} held` : `${glance.count} scheduled`
+  const name = glance.held > 0 ? `${glance.count} scheduled${itemGap.GAP}${glance.held} held` : `${glance.count} scheduled`
   const due = glance.nextFireMs
   let verb: string | null = null
   if (due != null) {

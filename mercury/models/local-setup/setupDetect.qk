@@ -21,7 +21,7 @@ function probeWords(): string uses shell {
   if (targets.length == 0) {
     return "nothing: probing is off (MERCURY_LOCAL_PROBE_TARGETS=none)"
   }
-  return targets.map(probeUrl).join(" \u{b7} ")
+  return targets.map(probeUrl).join(itemGap.GAP)
 }
 
 function modelsOf(server: localDiscovery.LocalServerRecord): string[] {

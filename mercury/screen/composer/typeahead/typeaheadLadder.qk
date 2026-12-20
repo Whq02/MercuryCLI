@@ -101,7 +101,7 @@ function ladderMentions(input: string, cursor: int, seats: helmLanesModelTypes.C
     }
     seen.push(seat.name)
     if (seat.name.toLowerCase().startsWith(query)) {
-      items.push({ id: `dm-${seat.name}`, displayText: `@${seat.name}`, description: `send a message \u{b7} ${seatStatus(seat)}` })
+      items.push({ id: `dm-${seat.name}`, displayText: `@${seat.name}`, description: `send a message${itemGap.GAP}${seatStatus(seat)}` })
     }
   }
   return items

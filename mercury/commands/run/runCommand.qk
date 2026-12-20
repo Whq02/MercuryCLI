@@ -1,7 +1,7 @@
 const ORDER = "run:"
 const SECTION_W = 13
 const NO_RUN = "no run this conversation yet \u{2014} a substantive coding request creates one (task items, file mutations); pure Q&A stays lightweight on purpose."
-const CANCEL_WORDS = "the run record becomes a cancelled receipt (the transcript and files stay) \u{2014} y confirms \u{b7} n/esc keeps it"
+const CANCEL_WORDS = `the run record becomes a cancelled receipt (the transcript and files stay) \u{2014} y confirms${itemGap.GAP}n/esc keeps it`
 const TRUTH = "this is the exact snapshot the stop evaluator reads \u{2014} g re-syncs tasks + evidence through the coordinator and flushes the sidecar atomically"
 const NOT_GATHERED = -2
 
@@ -50,7 +50,7 @@ function controls(snap: runKernel.RunSnapshot | null, rows: int): string {
     out.push("c cancel")
   }
   out.push("esc close")
-  return out.join(" \u{b7} ")
+  return out.join(itemGap.GAP)
 }
 
 function center(snap: runKernel.RunSnapshot | null, rows: int, top: int): widgetsComponents.Center {

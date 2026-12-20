@@ -1,4 +1,4 @@
-const IMAGE_SETUP_HINT = "\u{2191}\u{2193} select \u{b7} p pull \u{b7} d default \u{b7} t test image \u{b7} esc closes"
+const IMAGE_SETUP_HINT = `\u{2191}\u{2193} select${itemGap.GAP}p pull${itemGap.GAP}d default${itemGap.GAP}t test image${itemGap.GAP}esc closes`
 const IMAGE_SETUP_LINE = "Local images and video"
 const IMAGE_SETUP_WIDTH = 110
 const IMAGE_SETUP_ROWS = 30
@@ -275,7 +275,7 @@ function lineOf(state: DialogState): string {
   if (snapshot == null) {
     return IMAGE_SETUP_LINE
   }
-  return `${snapshot.location ?? snapshot.root} \u{b7} ${localServerMemory.gibWords(snapshot.totalMemoryBytes)} memory \u{b7} ${mediaSetup.mediaSizeWords(snapshot.freeBytes)} free`
+  return `${snapshot.location ?? snapshot.root}${itemGap.GAP}${localServerMemory.gibWords(snapshot.totalMemoryBytes)} memory${itemGap.GAP}${mediaSetup.mediaSizeWords(snapshot.freeBytes)} free`
 }
 
 function picked(text: string, on: bool, tok: mercuryTokens.Tokens): string {
@@ -310,7 +310,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     laid(rows, `${bytes == null ? "" : `${mediaSetup.mediaSizeWords(bytes)} `}download \u{2192} ${ask.destination ?? ask.root}`, geometry.inner)
     laid(rows, ask.license, geometry.inner)
     laid(rows, ask.source, geometry.inner)
-    rows.push("y download \u{b7} n back")
+    rows.push(`y download${itemGap.GAP}n back`)
     return { rows, line: lineOf(state), hint }
   }
   const snapshot = state.snapshot
@@ -325,11 +325,11 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   for (let i = start; i < end; i += 1) {
     const item = snapshot.rows[i]
     const isDefault = (item.model.kind == "image" ? snapshot.config.imageModel : snapshot.config.videoModel) == item.model.id
-    laid(rows, picked(`${item.model.id} \u{b7} ${item.model.kind} \u{b7} ${item.model.license}${isDefault ? " \u{b7} default" : ""}`, state.cursor == i + 1, tok), geometry.inner)
+    laid(rows, picked(`${item.model.id}${itemGap.GAP}${item.model.kind}${itemGap.GAP}${item.model.license}${isDefault ? `${itemGap.GAP}default` : ""}`, state.cursor == i + 1, tok), geometry.inner)
     rows.push(color.paint(truncate.truncateToWidth(`  ${item.words}`, geometry.inner), tok.textMuted))
   }
   if (state.busy != "") {
-    rows.push(truncate.truncateToWidth(`${strings.stripTerminalControls(state.busy)} \u{b7} esc cancels`, geometry.inner))
+    rows.push(truncate.truncateToWidth(`${strings.stripTerminalControls(state.busy)}${itemGap.GAP}esc cancels`, geometry.inner))
   }
   if (state.notice != "") {
     rows.push(truncate.truncateToWidth(strings.stripTerminalControls(state.notice), geometry.inner))

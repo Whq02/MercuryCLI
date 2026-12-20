@@ -78,8 +78,8 @@ function crewmatePickerSeat(state: AppStateStore.AppState): CrewmatePickerSeat |
     }
   }
   const running = facts != null && facts.running
-  const next = pending == "" ? `${serving} \u{b7} ${reported == "" ? "default effort" : reported}` : pending
-  const cut = pending.indexOf(" \u{b7} ")
+  const next = pending == "" ? `${serving}${itemGap.GAP}${reported == "" ? "default effort" : reported}` : pending
+  const cut = pending.indexOf(itemGap.GAP)
   const nextModel = pending == "" ? "" : cut < 0 ? pending : pending.slice(0, cut)
   return {
     id: crew.taskId,
@@ -87,7 +87,7 @@ function crewmatePickerSeat(state: AppStateStore.AppState): CrewmatePickerSeat |
     model: selector,
     effort: reported,
     running,
-    effortStatus: running ? `Effort is ${reported == "" ? "unreported" : reported}${serving == "" ? "" : ` on ${serving}`}${pending != "" ? ` \u{b7} next turn: ${next}` : ""}` : `Next resume: ${next}`,
+    effortStatus: running ? `Effort is ${reported == "" ? "unreported" : reported}${serving == "" ? "" : ` on ${serving}`}${pending != "" ? `${itemGap.GAP}next turn: ${next}` : ""}` : `Next resume: ${next}`,
     contextPercent: useCrewmateModel.crewmateContextPercent(crew),
     modelStatus: crewmateWords.crewmateModelCurrentWords(crew.name, serving, nextModel != "" && nextModel != serving ? nextModel : null)
   }

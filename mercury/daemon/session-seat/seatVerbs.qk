@@ -146,12 +146,12 @@ function isGenericSeatVerb(action: string): bool {
 
 function emptyDetailOlderDetail(action: string): string {
   if (action == sessionVerbs.daemonAction("backgroundShell")) {
-    return "this session's runner predates shift+B \u{b7} /daemon restart, then reopen the session"
+    return `this session's runner predates shift+B${itemGap.GAP}/daemon restart, then reopen the session`
   }
   if (action == sessionVerbs.daemonAction("sendNow")) {
-    return "this session's runner predates ctrl+s s \u{b7} /daemon restart, then reopen the session"
+    return `this session's runner predates ctrl+s s${itemGap.GAP}/daemon restart, then reopen the session`
   }
-  return `this session's runner predates ${action} \u{b7} /daemon restart, then reopen the session`
+  return `this session's runner predates ${action}${itemGap.GAP}/daemon restart, then reopen the session`
 }
 
 function forwardGenericSeatVerb(sessionId: string, action: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -183,7 +183,7 @@ function readSessionRecord(sessionId: string, path: string, from: int): SeatVerb
   if (reply.ok) {
     return said("applied", json.stringify(reply.result))
   }
-  return crewVerbRefusal(reply.failure, "this session's runner predates the record link \u{b7} /daemon restart, then reopen the session")
+  return crewVerbRefusal(reply.failure, `this session's runner predates the record link${itemGap.GAP}/daemon restart, then reopen the session`)
 }
 
 function pauseSessionGate(sessionId: string, paused: bool): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -198,7 +198,7 @@ function pauseSessionGate(sessionId: string, paused: bool): SeatVerbReply uses f
     daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("pauseGate")} applied: ${rec.runnerId} \u{2192} ${paused ? "closed" : "open"}`)
     return appliedDetail(reply.result)
   }
-  return crewVerbRefusal(reply.failure, "this session's runner predates the pause gate \u{b7} /daemon restart, then reopen the session")
+  return crewVerbRefusal(reply.failure, `this session's runner predates the pause gate${itemGap.GAP}/daemon restart, then reopen the session`)
 }
 
 function tellSessionCompanion(sessionId: string, took: json.Value): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -212,7 +212,7 @@ function tellSessionCompanion(sessionId: string, took: json.Value): SeatVerbRepl
   if (reply.ok) {
     return said("applied", "")
   }
-  return crewVerbRefusal(reply.failure, "this session's runner predates the screen's companion \u{b7} /daemon restart, then reopen the session")
+  return crewVerbRefusal(reply.failure, `this session's runner predates the screen's companion${itemGap.GAP}/daemon restart, then reopen the session`)
 }
 
 function postSessionBoard(sessionId: string, clientOpId: string, channel: string, target: string | null, text: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {
@@ -232,7 +232,7 @@ function postSessionBoard(sessionId: string, clientOpId: string, channel: string
     const posted = wirecore.at(reply.result, "ok")
     return said(posted != null && posted.kind == "bool" && posted.bool ? "applied" : "refused", json.stringify(reply.result))
   }
-  return crewVerbRefusal(reply.failure, "this session's runner predates the owner's board posts \u{b7} /daemon restart, then reopen the session")
+  return crewVerbRefusal(reply.failure, `this session's runner predates the owner's board posts${itemGap.GAP}/daemon restart, then reopen the session`)
 }
 
 function withdrawSessionSend(sessionId: string, clientMessageId: string): SeatVerbReply uses files, shell, screen, network, clock, random, secrets {

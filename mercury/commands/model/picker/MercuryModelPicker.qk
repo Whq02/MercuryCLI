@@ -578,7 +578,7 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
   }
   const subtitle = v.filtering ? modelPickerGroups.matchWords(matched, modelPickerGroups.pickerReachTotal(v.groups, v.full)) : ""
   let rows = [
-    wrap.clip(widgetsComponents.ProductLockup("model", subtitle, " \u{b7} ", true, tokens), v.inner, "\u{2026}"),
+    wrap.clip(widgetsComponents.ProductLockup("model", subtitle, itemGap.GAP, true, tokens), v.inner, "\u{2026}"),
     menuFold.MenuFilterLine(state.filterFocus, truncate.truncateStartToWidth(state.filter, v.inner - 2), state.filterFocus ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER, tokens.accent, faint, mercuryPalette.IVORY, v.inner, modelPickerRenderLine.FILTER_ACTION)
   ]
   if (!v.compact) {
@@ -611,7 +611,7 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
     if (headings != null) {
       name = headings.get(localCatalogue.LOCAL_MODEL_GROUP)?.name ?? name
     }
-    rows.push(wrap.clip(color.paint(menuFold.foldOpenLead(), faint) + color.bold(name, tokens.info) + color.paint(` \u{b7} ${localsetupWords.LOCAL_SETUP_PICKER_OFFER}`, faint), v.inner, "\u{2026}"))
+    rows.push(wrap.clip(color.paint(menuFold.foldOpenLead(), faint) + color.bold(name, tokens.info) + color.paint(`${itemGap.GAP}${localsetupWords.LOCAL_SETUP_PICKER_OFFER}`, faint), v.inner, "\u{2026}"))
   }
   if (!v.compact) {
     rows.push("")
@@ -623,7 +623,7 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
   if (v.hasEffort && !g.shedEffort) {
     rows.push(wrap.clip(v.compact
       ? color.paint("effort  ", faint) + color.bold(`[${props.effort}]`, tokens.accent) + color.paint(` ${modelPickerGroups.MODEL_PICKER_EFFORT_WORDS}`, faint)
-      : EffortStrip.EffortStrip(props.efforts, props.effort, tokens.accent, faint) + color.paint(`\u{b7} ${modelPickerGroups.MODEL_PICKER_EFFORT_WORDS}`, faint), v.inner, "\u{2026}"))
+      : EffortStrip.EffortStrip(props.efforts, props.effort, tokens.accent, faint) + color.paint(`  ${modelPickerGroups.MODEL_PICKER_EFFORT_WORDS}`, faint), v.inner, "\u{2026}"))
   }
   const plain = g.reasonLines != null && state.ctxNotice == null ? faint : tokens.info
   const spanned = g.localWindowLine != null && state.ctxNotice == null && g.reasonLines == null

@@ -9,7 +9,7 @@ const EVERYDAY: Section = {
     { action: "app:openSurfaceSwitcher", context: "Global", fallback: "ctrl+x c", label: "session manager \u{2014} every surface, one board", plainLabel: "live view of your sessions \u{2014} the session manager is off in this boot" },
     { action: "app:interrupt", context: "Global", fallback: "ctrl+c", label: "interrupt the turn" },
     { action: "history:search", context: "Global", fallback: "ctrl+r", label: "search prompt history" },
-    { action: "app:toggleTranscript", context: "Global", fallback: "ctrl+o", label: "transcript pager (/ search \u{b7} g/G \u{b7} q)" },
+    { action: "app:toggleTranscript", context: "Global", fallback: "ctrl+o", label: `transcript pager (/ search${itemGap.GAP}g/G${itemGap.GAP}q)` },
     { action: "chat:cycleMode", context: "Chat", fallback: "shift+tab", label: "cycle permission mode" },
     { action: "app:exit", context: "Global", fallback: "ctrl+d", label: "exit" }
   ]
@@ -51,6 +51,6 @@ function ShortcutsTab(system: string, chatOnly: bool, bindingsPath: string): str
     }
   }
   out.push(color.paint("cockpit: tab focuses the rails (empty prompt)", t.textMuted))
-  out.push(color.paint(`/keys \u{2014} every binding, live \u{b7} rebind in ${bindingsPath}`, t.textMuted))
+  out.push(color.paint(`/keys \u{2014} every binding, live${itemGap.GAP}rebind in ${bindingsPath}`, t.textMuted))
   return out
 }

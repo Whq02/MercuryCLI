@@ -270,7 +270,7 @@ function describeBrowserReadiness(): BrowserReadiness uses files, shell {
     return { ready: true, line, detail: detail.join("\n"), fix: null }
   }
   const missing = resolution.unavailable ?? unavailable(webResultText.raw(""), [], false)
-  const apps = installed.length > 0 ? prompts.browserAppsNeverLaunched(labels.join(" \u{b7} "), installed.length == 1) : prompts.BROWSER_INSTALLED_APPS_NEVER_LAUNCHED
+  const apps = installed.length > 0 ? prompts.browserAppsNeverLaunched(labels.join(itemGap.GAP), installed.length == 1) : prompts.BROWSER_INSTALLED_APPS_NEVER_LAUNCHED
   let detail: string[] = []
   for (const part of [missing.note, discovery.join("\n")].concat(missing.remedies)) {
     if (part != "") {

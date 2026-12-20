@@ -7,7 +7,7 @@ function bashExitWords(code: string | null, durationMs: string | null, backgroun
   }
   const ms = durationMs != null && durationMs != "" && durationMs.split("").every(c => c >= "0" && c <= "9") ? int(durationMs) ?? -1 : -1
   const took = ms < 0 ? "" : ms < 1000 ? `${ms}ms` : textFormat.formatSecondsShort(ms, false, false)
-  return took == "" ? `exit ${code}` : `exit ${code} \u{b7} ${took}`
+  return took == "" ? `exit ${code}` : `exit ${code}${itemGap.GAP}${took}`
 }
 
 function UserBashOutputMessage(theme: themeTheme.Theme, content: string, verbose: bool, width: int): string[] {

@@ -52,16 +52,16 @@ function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens
     return [...errored(theme, "Context limit reached. Run /compact to continue with a summarized history, or /clear to start fresh.", width), ...(tip == null ? [] : dimmed(tip, width))]
   }
   if (text == apiErrorRows.CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE) {
-    return errored(theme, `Anthropic says this account's credit balance is too low \u{b7} Add funds at https://${ANTHROPIC_BILLING_PAGE}`, width)
+    return errored(theme, `Anthropic says this account's credit balance is too low${itemGap.GAP}Add funds at https://${ANTHROPIC_BILLING_PAGE}`, width)
   }
   if (text == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE) {
     if (facts.otherProviders.length == 0) {
-      return errored(theme, "Not logged in \u{b7} Run /logins", width)
+      return errored(theme, `Not logged in${itemGap.GAP}Run /logins`, width)
     }
     const key = credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS["anthropic"][0]
     return [
       ...errored(theme, `No ${routeLaw.providerDisplayName("anthropic")} account for this model`, width),
-      ...dimmed(`${facts.otherProviders.join(" \u{b7} ")} ${facts.otherProviders.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${facts.switchTarget}, or /logins anthropic or ${key} adds one.`, width)
+      ...dimmed(`${facts.otherProviders.join(itemGap.GAP)} ${facts.otherProviders.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${facts.switchTarget}, or /logins anthropic or ${key} adds one.`, width)
     ]
   }
   if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR) {

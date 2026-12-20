@@ -78,6 +78,6 @@ function actionsOf(row: Messages.Row, expanded: bool): string[] {
 }
 
 function MessageActionsBar(theme: themeTheme.Theme, row: Messages.Row, expanded: bool, width: int): string[] {
-  const line = [...actionsOf(row, expanded), `${style.paint("\u{2191}\u{2193}", { ...style.plain(), bold: true })}${ThemedText.dimColor(" navigate")}`, `${style.paint("esc", { ...style.plain(), bold: true })}${ThemedText.dimColor(" back")}`].join(ThemedText.dimColor(" \u{b7} "))
+  const line = [...actionsOf(row, expanded), `${style.paint("\u{2191}\u{2193}", { ...style.plain(), bold: true })}${ThemedText.dimColor(" navigate")}`, `${style.paint("esc", { ...style.plain(), bold: true })}${ThemedText.dimColor(" back")}`].join(ThemedText.dimColor(itemGap.GAP))
   return ["", color.paint(repeat("\u{2500}", max(0, width)).join(""), theme.promptBorderResting), "", `  ${line}`, ""]
 }

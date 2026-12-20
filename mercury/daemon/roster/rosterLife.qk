@@ -41,8 +41,8 @@ function statusWords(code: int): string {
 }
 
 function crashWords(code: int | null, signal: string | null, keptText: string, respawning: bool): string {
-  const exitWords = `exit ${code == null ? "none" : statusWords(code)}${signal != null ? ` · signal ${signal}` : ""}`
-  return `crashed mid-run (${exitWords})${keptText != "" ? ` — ${keptText}` : ""}${respawning ? " · resumed — the interrupted ask needs a re-send" : ""}`
+  const exitWords = `exit ${code == null ? "none" : statusWords(code)}${signal != null ? `${itemGap.GAP}signal ${signal}` : ""}`
+  return `crashed mid-run (${exitWords})${keptText != "" ? ` — ${keptText}` : ""}${respawning ? `${itemGap.GAP}resumed — the interrupted ask needs a re-send` : ""}`
 }
 
 function degrade(short: string, reason: string) uses files, shell, screen, network, clock, random, secrets {

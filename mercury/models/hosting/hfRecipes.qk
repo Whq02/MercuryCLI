@@ -4,7 +4,7 @@ const HF_RATE_LIMIT_WORDS = "Hugging Face rate limit reached"
 const HF_NOT_CHAT_WORDS = "\u{2014} not a chat model"
 const HF_HUB = "https://huggingface.co"
 const HF_TIMEOUT_MS = 5000
-const HF_GATED_WORDS = "gated \u{b7} sign in with /logins huggingface"
+const HF_GATED_WORDS = `gated${itemGap.GAP}sign in with /logins huggingface`
 const HF_GPU_SHAPES = [{ gpu: "H100", vramGb: 80 }, { gpu: "H200", vramGb: 141 }, { gpu: "B200", vramGb: 180 }, { gpu: "B300", vramGb: 288 }]
 const HF_COUNTS = [1, 2, 4, 8]
 const HF_SLOT_CONTEXT = 131072
@@ -112,7 +112,7 @@ function hfRateLimitWords(answer: fetchDeadline.Answered, token: string | null):
     const after = (answer.headers.get("retry-after") ?? "").trim()
     reset = digitsOnly(after) ? after : ""
   }
-  return `${HF_RATE_LIMIT_WORDS}${reset != "" ? ` \u{b7} resets in ${reset} s` : ""}${token != null && token != "" ? "" : " \u{b7} sign in with /logins huggingface for a higher limit"}`
+  return `${HF_RATE_LIMIT_WORDS}${reset != "" ? `${itemGap.GAP}resets in ${reset} s` : ""}${token != null && token != "" ? "" : `${itemGap.GAP}sign in with /logins huggingface for a higher limit`}`
 }
 
 function originOf(url: string): string {
@@ -129,7 +129,7 @@ function repoRefused(words: string): HfRepoOutcome {
 }
 
 function gatedWords(id: string): string {
-  return `gated \u{b7} your Hugging Face account has no access to ${id} \u{b7} accept its terms at https://huggingface.co/${id}`
+  return `gated${itemGap.GAP}your Hugging Face account has no access to ${id}${itemGap.GAP}accept its terms at https://huggingface.co/${id}`
 }
 
 function repoFiles(id: string, base: string | null, token: string | null): HfRepoOutcome uses network fails Unreachable {
@@ -139,7 +139,7 @@ function repoFiles(id: string, base: string | null, token: string | null): HfRep
     return repoRefused(gatedWords(id))
   }
   if (info.status == 429) {
-    return repoRefused(`${hfRateLimitWords(info, token)} \u{b7} nothing was derived`)
+    return repoRefused(`${hfRateLimitWords(info, token)}${itemGap.GAP}nothing was derived`)
   }
   if (info.status < 200 || info.status >= 300) {
     fail Unreachable { why: `HTTP ${info.status}` }
@@ -166,7 +166,7 @@ function repoFiles(id: string, base: string | null, token: string | null): HfRep
       return repoRefused(gatedWords(id))
     }
     if (response.status == 429) {
-      return repoRefused(`${hfRateLimitWords(response, token)} \u{b7} nothing was derived`)
+      return repoRefused(`${hfRateLimitWords(response, token)}${itemGap.GAP}nothing was derived`)
     }
     if (response.status < 200 || response.status >= 300) {
       fail Unreachable { why: `HTTP ${response.status}` }
@@ -208,7 +208,7 @@ function repoFiles(id: string, base: string | null, token: string | null): HfRep
   if (files.some(file => file.path == "config.json")) {
     const response = hubGet(`/${repoPath}/raw/${sha}/config.json`, base, token, "text/plain")
     if (response.status == 429) {
-      return repoRefused(`${hfRateLimitWords(response, token)} \u{b7} nothing was derived`)
+      return repoRefused(`${hfRateLimitWords(response, token)}${itemGap.GAP}nothing was derived`)
     }
     if (response.status >= 200 && response.status < 300) {
       const parsed = json.parse(response.body) catch {
@@ -227,7 +227,7 @@ function repoFiles(id: string, base: string | null, token: string | null): HfRep
 
 function fetchHuggingFaceRepo(id: string, base: string | null, token: string | null): HfRepoOutcome uses network {
   const outcome = repoFiles(id, base, token) catch (e: Unreachable) {
-    return repoRefused(`${HF_OFFLINE_WORDS} \u{b7} nothing was derived`)
+    return repoRefused(`${HF_OFFLINE_WORDS}${itemGap.GAP}nothing was derived`)
   }
   return outcome
 }
@@ -490,7 +490,7 @@ function hfRowLabel(model: HfModel, width: int): string {
   const head = `${model.id}${repeat(" ", max(0, width - model.id.length)).join("")}`
   const reason = notChatReason(model)
   if (reason != null) {
-    return `${head} \u{b7} ${HF_NOT_CHAT_WORDS} (${reason}) \u{b7} \u{2193} ${shortCount(model.downloads)}`
+    return `${head}${itemGap.GAP}${HF_NOT_CHAT_WORDS} (${reason})${itemGap.GAP}\u{2193} ${shortCount(model.downloads)}`
   }
   let words = [head]
   if (model.params != null) {
@@ -508,7 +508,7 @@ function hfRowLabel(model: HfModel, width: int): string {
   if (model.private) {
     words.push("private")
   }
-  return words.join(" \u{b7} ")
+  return words.join(itemGap.GAP)
 }
 
 cache(64) let derivedRecipes: Map<string, recipes.HostRecipe> = new Map()
@@ -649,14 +649,14 @@ function deriveHostRecipe(model: HfModel, listed: HfFile[], config: Map<string, 
     const weightsGb = gguf.bytes / 1000000000.0
     const shape = smallestShape(weightsGb * 1.2)
     if (shape == null) {
-      return { recipe: null, reason: `needs more than 8\u{d7} B300 (${Math.ceil(weightsGb * 1.2)} GB) \u{b7} no single-machine recipe` }
+      return { recipe: null, reason: `needs more than 8\u{d7} B300 (${Math.ceil(weightsGb * 1.2)} GB)${itemGap.GAP}no single-machine recipe` }
     }
     const slot = model.ggufContext ?? HF_SLOT_CONTEXT
     let paths = gguf.files.map(file => file.path)
     paths.sort()
     const first = paths.find(path => regex.test(FIRST_SHARD, path)) ?? paths[0]
     const format = `GGUF ${gguf.quant}`
-    const recipe: recipes.HostRecipe = { id: `hf-${slug(model.id)}`, label: `${model.id} \u{b7} ${format}`, model: model.id, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, diskGb: diskFor(weightsGb), weightsGb, engine: "llamacpp", image: shipped.image, cuda: shipped.cuda, imageSource: shipped.imageSource, install: shipped.install, source, verification: `unverified \u{b7} derived from the repo \u{b7} llama.cpp (${format}) \u{b7} not booted`, verified, context: slot, contextPerSlot: slot, include: paths.length == 1 ? first : `${commonPrefix(paths)}*`, weightFile: first, flags: ["--n-gpu-layers", "all", "--jinja", "--ctx-size", `${slot * HF_PARALLEL}`, "--parallel", `${HF_PARALLEL}`, "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--cache-reuse", "256"] }
+    const recipe: recipes.HostRecipe = { id: `hf-${slug(model.id)}`, label: `${model.id}${itemGap.GAP}${format}`, model: model.id, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, diskGb: diskFor(weightsGb), weightsGb, engine: "llamacpp", image: shipped.image, cuda: shipped.cuda, imageSource: shipped.imageSource, install: shipped.install, source, verification: `unverified${itemGap.GAP}derived from the repo${itemGap.GAP}llama.cpp (${format})${itemGap.GAP}not booted`, verified, context: slot, contextPerSlot: slot, include: paths.length == 1 ? first : `${commonPrefix(paths)}*`, weightFile: first, flags: ["--n-gpu-layers", "all", "--jinja", "--ctx-size", `${slot * HF_PARALLEL}`, "--parallel", `${HF_PARALLEL}`, "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--cache-reuse", "256"] }
     return { recipe: withWeightManifest(recipe, gguf.files, revision), reason: "" }
   }
   const unloadable = unloadableQuantisation(model, config, listed)
@@ -678,13 +678,13 @@ function deriveHostRecipe(model: HfModel, listed: HfFile[], config: Map<string, 
   const weightsGb = (fileBytes > 0 ? fileBytes : bytes) / 1000000000.0
   const shape = smallestShape(bytes * 1.2 / 1000000000.0)
   if (shape == null) {
-    return { recipe: null, reason: `needs more than 8\u{d7} B300 (${Math.ceil(bytes * 1.2 / 1000000000.0)} GB) \u{b7} no single-machine recipe` }
+    return { recipe: null, reason: `needs more than 8\u{d7} B300 (${Math.ceil(bytes * 1.2 / 1000000000.0)} GB)${itemGap.GAP}no single-machine recipe` }
   }
   const positions = config.get("max_position_embeddings") ?? model.config.get("max_position_embeddings")
   const context = positions != null && positions.kind == "int" && positions.int > 0 ? positions.int : null
   const format = hfFormatWords(merged(model, config))
   const repoGb = repoBytes / 1000000000.0
-  const recipe: recipes.HostRecipe = { id: `hf-${slug(model.id)}`, label: `${model.id} \u{b7} ${format}`, model: model.id, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, diskGb: diskFor(weightsGb > repoGb ? weightsGb : repoGb), weightsGb, engine: "vllm", image: "vllm/vllm-openai:v0.35.0", cuda: "13.0", source, verification: `unverified \u{b7} derived from the repo \u{b7} vLLM (${format}) \u{b7} not booted`, verified, context: context ?? undefined, contextPerSlot: context ?? undefined, flags: [...(context != null ? ["--max-model-len", `${context}`] : []), "--tensor-parallel-size", `${shape.count}`, ...(model.tags.includes("custom_code") ? ["--trust-remote-code"] : [])] }
+  const recipe: recipes.HostRecipe = { id: `hf-${slug(model.id)}`, label: `${model.id}${itemGap.GAP}${format}`, model: model.id, gpu: shape.gpu, count: shape.count, vramGb: shape.vramGb, diskGb: diskFor(weightsGb > repoGb ? weightsGb : repoGb), weightsGb, engine: "vllm", image: "vllm/vllm-openai:v0.35.0", cuda: "13.0", source, verification: `unverified${itemGap.GAP}derived from the repo${itemGap.GAP}vLLM (${format})${itemGap.GAP}not booted`, verified, context: context ?? undefined, contextPerSlot: context ?? undefined, flags: [...(context != null ? ["--max-model-len", `${context}`] : []), "--tensor-parallel-size", `${shape.count}`, ...(model.tags.includes("custom_code") ? ["--trust-remote-code"] : [])] }
   return { recipe: withWeightManifest(recipe, listed, revision), reason: "" }
 }
 
@@ -695,30 +695,30 @@ function pickHuggingFaceModel(model: HfModel, base: string | null, token: string
   }
   const reason = notChatReason(model)
   if (reason != null) {
-    return { recipe: null, words: `${model.id} \u{b7} ${HF_NOT_CHAT_WORDS} (${reason})` }
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${HF_NOT_CHAT_WORDS} (${reason})` }
   }
   if (model.gated && token == null) {
-    return { recipe: null, words: `${model.id} \u{b7} ${HF_GATED_WORDS}` }
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${HF_GATED_WORDS}` }
   }
   const repo = fetchHuggingFaceRepo(model.id, base, token)
   if (!repo.ok) {
-    return { recipe: null, words: `${model.id} \u{b7} ${repo.words}` }
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${repo.words}` }
   }
   const derivation = deriveHostRecipe(model, repo.files, repo.config, repo.revision, (dates.format(clock.now()) ?? "").slice(0, 10))
   let recipe = derivation.recipe
   if (recipe == null) {
-    return { recipe: null, words: `${model.id} \u{b7} ${derivation.reason}` }
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${derivation.reason}` }
   }
   const weightFile = recipe.weightFile
   if (recipe.engine == "llamacpp" && weightFile != null) {
     const check = ggufHeader.checkGgufAgainstEngine(base ?? HF_HUB, model.id, repo.revision ?? "main", weightFile, token)
     if (check.state == "unknown") {
-      return { recipe: null, words: `${model.id} \u{b7} ${check.words}` }
+      return { recipe: null, words: `${model.id}${itemGap.GAP}${check.words}` }
     }
-    recipe = { ...recipe, verification: `${recipe.verification} \u{b7} ${check.state == "known" ? "header checked against the engine" : "header unread"}` }
+    recipe = { ...recipe, verification: `${recipe.verification}${itemGap.GAP}${check.state == "known" ? "header checked against the engine" : "header unread"}` }
   }
   const kept = recipesFile.rememberSessionHostRecipe(recipe) catch (e: hostStore.HostFailed) {
-    return { recipe: null, words: `${model.id} \u{b7} ${e.message}` }
+    return { recipe: null, words: `${model.id}${itemGap.GAP}${e.message}` }
   }
   keepDerived(model.id, kept)
   return { recipe: kept, words: "" }

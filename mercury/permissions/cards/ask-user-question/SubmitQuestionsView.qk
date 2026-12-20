@@ -8,7 +8,7 @@ function optionsOf(questions: interviewContracts.InterviewQuestion[], answers: M
     const note = notes.get(q.text) ?? ""
     const glyph = answer != "" ? glyphs.GLYPH.check : glyphs.GLYPH.warn
     const answerText = answer != "" ? answer : "(unanswered \u{2014} select to answer)"
-    out.push(optionMap.textOption(q.text, `${glyph} ${q.header != "" ? q.header : q.text}`, `\u{2192} ${answerText}${note != "" ? ` \u{b7} notes: ${note}` : ""}`))
+    out.push(optionMap.textOption(q.text, `${glyph} ${q.header != "" ? q.header : q.text}`, `\u{2192} ${answerText}${note != "" ? `${itemGap.GAP}notes: ${note}` : ""}`))
   }
   out.push(optionMap.textOption(SUBMIT_VALUE, "Submit answers", ""))
   out.push(optionMap.textOption(CANCEL_VALUE, "Cancel", ""))

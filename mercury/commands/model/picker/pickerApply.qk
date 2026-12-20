@@ -9,7 +9,7 @@ function flipDoorNote(pick: pickerSelect.PickRoad): string uses files, shell, sc
     return ""
   }
   const receipt = pickerRows.slotSwitchOf(modelOptions.ANTHROPIC_MODEL_GROUP)
-  return receipt == null ? "" : ` \u{b7} ${receipt}`
+  return receipt == null ? "" : `${itemGap.GAP}${receipt}`
 }
 
 function applyOnSeat(session: string, value: string, label: string, pick: pickerSelect.PickRoad, now: int): Applied uses files, shell, screen, network, clock, secrets, random {

@@ -155,8 +155,8 @@ function helperModelChoicesFor(session: localDiscovery.LocalModelRecord | null):
   } else if (twoBFit == "fits" && engine != null && !engine.found) {
     twoBReason = engine.reason
   }
-  const twoB: HelperModelChoice = { size: "2b", label: `2B (${localEngineIdentity.ENGINE_WORDS})`, engine: "mercury", memory: `~${localServerMemory.gibWords(twoBResult.totalMemoryBytes)} \u{b7} estimate`, fit: twoBFit, available: twoBOnDisk && engine?.found != false && twoBFit == "fits", reason: twoBReason, modelId: `${localCatalogue.LOCAL_MODEL_PREFIX}${helper2bName()}` }
-  const fourB: HelperModelChoice = { size: "4b", label: "4B (llama.cpp)", engine: "llamacpp", memory: `~${localServerMemory.gibWords(fourBResult.totalMemoryBytes)} \u{b7} estimate`, fit: fourBFit, available: has4b && fourBFit == "fits", reason: has4b || fourBFit != "fits" ? null : "pull it first \u{b7} /localsetup" }
+  const twoB: HelperModelChoice = { size: "2b", label: `2B (${localEngineIdentity.ENGINE_WORDS})`, engine: "mercury", memory: `~${localServerMemory.gibWords(twoBResult.totalMemoryBytes)}${itemGap.GAP}estimate`, fit: twoBFit, available: twoBOnDisk && engine?.found != false && twoBFit == "fits", reason: twoBReason, modelId: `${localCatalogue.LOCAL_MODEL_PREFIX}${helper2bName()}` }
+  const fourB: HelperModelChoice = { size: "4b", label: "4B (llama.cpp)", engine: "llamacpp", memory: `~${localServerMemory.gibWords(fourBResult.totalMemoryBytes)}${itemGap.GAP}estimate`, fit: fourBFit, available: has4b && fourBFit == "fits", reason: has4b || fourBFit != "fits" ? null : `pull it first${itemGap.GAP}/localsetup` }
   let sessionChoice: HelperModelChoice = { size: "session", label: "the session's local model", available: false, reason: HELPER_NO_SESSION_LOCAL_REASON }
   if (session != null) {
     const served = session.servedBytes
@@ -189,11 +189,11 @@ function helperChoiceWords(choice: HelperModelChoice): string {
   if (reason != null) {
     parts.push(reason)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function helperJobsWords(compaction: bool): string {
-  return `${HELPER_JOB_WORDS.titles} \u{2713} \u{b7} ${HELPER_JOB_WORDS.judge} \u{2713} \u{b7} ${HELPER_JOB_WORDS.compaction} ${compaction ? "\u{2713}" : `\u{2717} \u{b7} ${HELPER_JOB_WORDS.compactionReason}`}`
+  return `${HELPER_JOB_WORDS.titles} \u{2713}${itemGap.GAP}${HELPER_JOB_WORDS.judge} \u{2713}${itemGap.GAP}${HELPER_JOB_WORDS.compaction} ${compaction ? "\u{2713}" : `\u{2717}${itemGap.GAP}${HELPER_JOB_WORDS.compactionReason}`}`
 }
 
 function helperServing(size: localEngineContracts.HelperModelSize): localDiscovery.LocalModelRecord | null uses files, shell, secrets {
@@ -344,7 +344,7 @@ function startHelper(size: localEngineContracts.HelperModelSize): string | null 
   const folder = hostBank.bankFolder()
   const recipe = banked4b()
   if (folder == null || recipe == null) {
-    return "pull the 4B first \u{b7} /localsetup"
+    return `pull the 4B first${itemGap.GAP}/localsetup`
   }
   try {
     const model = ggufModels.bankGgufModel(recipe, folder, localFitMachine.localMachineFrom({}).ramBytes, localEngineIdentity.nodePlatform())
@@ -464,11 +464,11 @@ function readHelperHealth(): HelperHealth | null uses files, shell, secrets, clo
     return null
   }
   if (!choice.available) {
-    return { status: "warn", evidence: `${helperChoiceWords(choice)} \u{b7} not running`, fix: "/config \u{2192} Helper model" }
+    return { status: "warn", evidence: `${helperChoiceWords(choice)}${itemGap.GAP}not running`, fix: "/config \u{2192} Helper model" }
   }
   const failure = readHelperFailure(size)
   if (failure != null) {
-    return { status: "warn", evidence: `${choice.label} \u{b7} ${failure}`, fix: "/config \u{2192} Helper model" }
+    return { status: "warn", evidence: `${choice.label}${itemGap.GAP}${failure}`, fix: "/config \u{2192} Helper model" }
   }
   if (localDiscovery.getCachedLocalDiscovery() == null) {
     localDiscovery.refreshLocalDiscovery(false, clock.now())
@@ -481,16 +481,16 @@ function readHelperHealth(): HelperHealth | null uses files, shell, secrets, clo
   if (address != null && snapshot != null) {
     const server = snapshot.servers.find(one => one.baseUrl == `http://${address}/v1`)
     if (server != null && server.models.length > 0) {
-      serving = ` \u{b7} ${server.models[0].id} on ${address}`
+      serving = `${itemGap.GAP}${server.models[0].id} on ${address}`
     } else {
-      serving = ` \u{b7} on ${address}`
+      serving = `${itemGap.GAP}on ${address}`
     }
   } else if (address != null) {
-    serving = ` \u{b7} on ${address}`
+    serving = `${itemGap.GAP}on ${address}`
   } else {
-    serving = " \u{b7} starting when first needed"
+    serving = `${itemGap.GAP}starting when first needed`
   }
-  return { status: state.enabled && (address != null || size == "session") ? "ok" : "info", evidence: `${choice.label}${serving} \u{b7} ${helperJobsWords(setting.compaction)}` }
+  return { status: state.enabled && (address != null || size == "session") ? "ok" : "info", evidence: `${choice.label}${serving}${itemGap.GAP}${helperJobsWords(setting.compaction)}` }
 }
 
 type RunningEngineHealth = { backend: string | null, device: string | null, words: string | null }
@@ -591,11 +591,11 @@ function readEngineHealth(): HelperHealth uses files, shell, clock, random, scre
         runsOn.push(on)
       }
     }
-    return { status: "ok", evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port} \u{b7} ${localServerMemory.tokensWords(row.window)}`).join(" \u{b7} ")} \u{b7} ${words.length > 0 ? words.join(" and ") : "llama.cpp"} \u{b7} ${runsOn.join(" and ")}` }
+    return { status: "ok", evidence: `${served.map(row => `${row.name} on 127.0.0.1:${row.port}${itemGap.GAP}${localServerMemory.tokensWords(row.window)}`).join(itemGap.GAP)}${itemGap.GAP}${words.length > 0 ? words.join(" and ") : "llama.cpp"}${itemGap.GAP}${runsOn.join(" and ")}` }
   }
   const engine = engineWithin(ENGINE_HEALTH_WAIT_MS)
   if (engine == null) {
-    return { status: "info", evidence: `no answer from ${engineAskedNow()} in ${ENGINE_HEALTH_WAIT_MS / 1000} s, which the system's own check of a program on its first run can cause \u{b7} nothing served`, fix: "/model" }
+    return { status: "info", evidence: `no answer from ${engineAskedNow()} in ${ENGINE_HEALTH_WAIT_MS / 1000} s, which the system's own check of a program on its first run can cause${itemGap.GAP}nothing served`, fix: "/model" }
   }
   if (!engine.llamacpp.found) {
     const evidence = engine.llamacpp.refused ?? "llama.cpp is not installed"
@@ -613,5 +613,5 @@ function readEngineHealth(): HelperHealth uses files, shell, clock, random, scre
     }
   }
   const gpu = engine.llamacpp.gpu
-  return { status: "info", evidence: `${engine.words} \u{b7} ${backendWords(gpu != null ? gpu.backend : "cpu")} \u{b7} nothing served`, fix: "/model" }
+  return { status: "info", evidence: `${engine.words}${itemGap.GAP}${backendWords(gpu != null ? gpu.backend : "cpu")}${itemGap.GAP}nothing served`, fix: "/model" }
 }

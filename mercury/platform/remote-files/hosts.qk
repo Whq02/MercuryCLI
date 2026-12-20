@@ -177,7 +177,7 @@ function remoteHostNames(mayRead: ((file: string) => bool uses files, shell, ran
 }
 
 function renderRemoteHosts(names: string[], unread: string[]): Rendered {
-  let lines: string[] = [`(target: ssh hosts · owner: Read · ${names.length} from the ssh configuration)`]
+  let lines: string[] = [`(target: ssh hosts${itemGap.GAP}owner: Read${itemGap.GAP}${names.length} from the ssh configuration)`]
   for (const name of names) {
     lines.push(`ssh://${target.authorityText({ user: null, host: name, port: null })}/`)
   }

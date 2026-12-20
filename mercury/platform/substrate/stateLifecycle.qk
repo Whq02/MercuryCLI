@@ -46,8 +46,8 @@ const LIFECYCLE_MANIFEST: LifecycleClassDecl[] = [
   { id: "bundled-extension-folders", root: "<config>/extensions/bundled/<name>/<version>-<digest>/" },
   { id: "task-lists", root: "<config>/tasks/<listId>/" },
   { id: "crew-skeletons", root: "<config>/crew/**/ (empty dirs only)" },
-  { id: "session-scratchpads", root: "<temp root>/<project>/<session>/scratchpad/ \u{b7} <temp root>/scratchpad-owners/<digest>.json" },
-  { id: "private-copies", root: "<temp root>/json-queries/read-<pid>-<id>/ \u{b7} <temp root>/remote-files/copy-<pid>-<id>/" },
+  { id: "session-scratchpads", root: `<temp root>/<project>/<session>/scratchpad/${itemGap.GAP}<temp root>/scratchpad-owners/<digest>.json` },
+  { id: "private-copies", root: `<temp root>/json-queries/read-<pid>-<id>/${itemGap.GAP}<temp root>/remote-files/copy-<pid>-<id>/` },
 ]
 
 let lastPass: LifecycleHealth | null = null
@@ -499,7 +499,7 @@ function runLifecyclePass(budgetMs: int | null): LifecyclePassReceipt uses files
         named.push(`${r.id}:${f.path}${f.code != "" ? ` (${f.code})` : ""}`)
       }
     }
-    debugLog.logForDebugging(`[lifecycle] cycle completed with ${cycleFailures} failure(s) \u{2014} sentinel withheld (${named.join(" \u{b7} ")})`, "debug")
+    debugLog.logForDebugging(`[lifecycle] cycle completed with ${cycleFailures} failure(s) \u{2014} sentinel withheld (${named.join(itemGap.GAP)})`, "debug")
   }
   return pass
 }

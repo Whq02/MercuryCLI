@@ -9,7 +9,7 @@ function initialOf(initialModel: string | null): string {
 
 function optionOf(row: agentModelPicker.AgentModelPickerRow): useSelectNavigation.Option {
   const detail = row.unavailable ?? row.description
-  return { value: row.value, label: row.kind == "connect" ? `${row.label} \u{2026}` : row.label, description: detail == "" ? row.group : `${row.group} \u{b7} ${detail}`, disabled: false }
+  return { value: row.value, label: row.kind == "connect" ? `${row.label} \u{2026}` : row.label, description: detail == "" ? row.group : `${row.group}${itemGap.GAP}${detail}`, disabled: false }
 }
 
 function optionsOf(initial: string, rows: agentModelPicker.AgentModelPickerRow[]): useSelectNavigation.Option[] {

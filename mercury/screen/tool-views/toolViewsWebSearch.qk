@@ -52,8 +52,8 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     meta.push(metaWebSearch.viaChip(via, tier))
   }
   const cached = wirecore.at(output, "cached")
-  const fromCache = cached != null && cached.kind == "bool" && cached.bool ? " \u{b7} from the session cache" : ""
-  let rows = MessageResponse.MessageResponse(`Did ${color.bold(`${searchCount}`, theme.text)} ${searchCount == 1 ? "search" : "searches"}${SearchResultSummary.ToolCardMeta(theme, `${meta.join(" \u{b7} ")}${fromCache}`)}`, width, 1)
+  const fromCache = cached != null && cached.kind == "bool" && cached.bool ? `${itemGap.GAP}from the session cache` : ""
+  let rows = MessageResponse.MessageResponse(`Did ${color.bold(`${searchCount}`, theme.text)} ${searchCount == 1 ? "search" : "searches"}${SearchResultSummary.ToolCardMeta(theme, `${meta.join(itemGap.GAP)}${fromCache}`)}`, width, 1)
   const hint = wirecore.text(output, "hint")
   if (hint != "") {
     rows = rows.concat(MessageResponse.MessageResponse(color.paint(wrap.plain(hint), tok.textMuted), width, 1))

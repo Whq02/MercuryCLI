@@ -408,8 +408,8 @@ function paidRow(pod: runpod.HostPod, now: int): string | null {
   }
   const started = catch dates.parse(pod.createdAt)
   const hours = started.ok ? Math.max(0, now - started.value) / 3600000.0 : null
-  const elapsed = hours == null ? "" : ` \u{b7} ${Math.floor(hours * 60.0)} min \u{b7} ~$${(pod.cost * hours).toFixed(2)} so far`
-  return `Vast.ai instance ${pod.id} \u{b7} cloud run \u{b7} ${pod.status.toLowerCase()} \u{b7} $${pod.cost.toFixed(2)}/hr${elapsed} \u{b7} end it: mercury cloud down ${pod.name}`
+  const elapsed = hours == null ? "" : `${itemGap.GAP}${Math.floor(hours * 60.0)} min${itemGap.GAP}~$${(pod.cost * hours).toFixed(2)} so far`
+  return `Vast.ai instance ${pod.id}${itemGap.GAP}cloud run${itemGap.GAP}${pod.status.toLowerCase()}${itemGap.GAP}$${pod.cost.toFixed(2)}/hr${elapsed}${itemGap.GAP}end it: mercury cloud down ${pod.name}`
 }
 
 function volumeAsks(text: string): VolumeAsk[] | null fails json.BadJson | json.Mismatch {
@@ -579,8 +579,8 @@ function keptMachine(recipe: recipes.HostRecipe): int | null uses files, shell f
 }
 
 function watchOffer(client: VastClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses files, shell, network, clock, random, screen fails hostVendors.VendorFailure {
-  const model = recipe.label.split(" \u{b7} ")[0]
-  const siblings = [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id && row.label.split(" \u{b7} ")[0] == model && row.count == recipe.count && row.cuda == recipe.cuda)]
+  const model = recipe.label.split(itemGap.GAP)[0]
+  const siblings = [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id && row.label.split(itemGap.GAP)[0] == model && row.count == recipe.count && row.cuda == recipe.cuda)]
   const kept = keptMachine(recipe)
   const own = (offer: runpod.HostOffer): int => offer.recipe.id == recipe.id ? 0 : 1
   const fits = search(client, siblings).offers.filter(row => row.price <= maxPrice && (kept == null || row.machineId == kept)).sort((a, b) => own(a) != own(b) ? own(a) - own(b) : sortOffers(a, b))
@@ -853,7 +853,7 @@ function createVastRental(client: VastClient, offer: runpod.HostOffer, publicKey
       emit({ title: "Vast.ai stock", words: gone.message })
       return null
     }
-    const choice = ask({ step: "vast-replacement", title: "That machine is no longer available", found: `Nothing was rented. Another ${next.recipe.count}\u{d7} ${next.recipe.gpu} for ${next.recipe.label} is available at $${next.price.toFixed(2)}/hr (previously $${offer.price.toFixed(2)}/hr).`, willRun: `${VAST_STORAGE_NOTICE} Billing starts only if you confirm this new price.`, rows: [{ value: "rent", label: `Confirm $${next.price.toFixed(2)}/hr \u{b7} rent this machine` }, { value: "cancel", label: "Cancel" }] })
+    const choice = ask({ step: "vast-replacement", title: "That machine is no longer available", found: `Nothing was rented. Another ${next.recipe.count}\u{d7} ${next.recipe.gpu} for ${next.recipe.label} is available at $${next.price.toFixed(2)}/hr (previously $${offer.price.toFixed(2)}/hr).`, willRun: `${VAST_STORAGE_NOTICE} Billing starts only if you confirm this new price.`, rows: [{ value: "rent", label: `Confirm $${next.price.toFixed(2)}/hr${itemGap.GAP}rent this machine` }, { value: "cancel", label: "Cancel" }] })
     return choice != "rent" ? null : { pod: rented(client, next, publicKey, name, volume), offer: next }
   }
 }
@@ -892,7 +892,7 @@ function logTail(client: VastClient, id: string, strict: bool): string uses cloc
   }
   const until = clock.now() + 10000
   const address = hostHttp.request(client.api, `/api/v0/instances/request_logs/${id}/`, "PUT", { tail: "12" }, false, logsAsked, 10000)
-  const url = webUrl.parse(address) ?? fail refused("unexpected log URL \u{b7} invalid URL")
+  const url = webUrl.parse(address) ?? fail refused(`unexpected log URL${itemGap.GAP}invalid URL`)
   if (url.username != "" || url.password != "" || url.hash != "" || url.protocol != "https:" || url.hostname != "s3.amazonaws.com" || url.port != "" || !(url.pathname.startsWith("/vast.ai/instance_logs/") || url.pathname.startsWith("/public.vast.ai/instance_logs/"))) {
     const path = url.pathname.split("/").map(part => {
       if (part == "" || part == "vast.ai" || part == "public.vast.ai" || part == "instance_logs") {
@@ -900,7 +900,7 @@ function logTail(client: VastClient, id: string, strict: bool): string uses cloc
       }
       return regex.test(LOG_FILE, part) ? `:file.${part.slice(part.lastIndexOf(".") + 1).toLowerCase()}` : ":segment"
     }).join("/")
-    fail refused(`unexpected log URL \u{b7} ${hostHttp.redact(client.api, `${url.protocol}//${url.hostname}${url.port != "" ? `:${url.port}` : ""}${path}`)}`)
+    fail refused(`unexpected log URL${itemGap.GAP}${hostHttp.redact(client.api, `${url.protocol}//${url.hostname}${url.port != "" ? `:${url.port}` : ""}${path}`)}`)
   }
   while (true) {
     const left = until - clock.now()

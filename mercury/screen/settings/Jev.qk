@@ -1,7 +1,7 @@
 const JEV_POPUP_VIEW = "jev"
 const JEV_POPUP_WIDTH = 120
 const JEV_POPUP_ROWS = 999
-const JEV_POPUP_HINT = "\u{2191}\u{2193} select \u{b7} pgup/pgdn page \u{b7} \u{2190}\u{2192} change \u{b7} \u{21b5} act \u{b7} \u{232b} default \u{b7} esc or click outside closes"
+const JEV_POPUP_HINT = `\u{2191}\u{2193} select${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{2190}\u{2192} change${itemGap.GAP}\u{21b5} act${itemGap.GAP}\u{232b} default${itemGap.GAP}esc or click outside closes`
 const ORDER = "jev:"
 const JEV_SPEND_LABEL = "Mercury's count \u{2014} the provider publishes no balance"
 const JEV_ALLOWANCE_RUNGS = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0]
@@ -87,7 +87,7 @@ function spendLabel(road: jevContract.JevRoad): string {
 }
 
 function spendWords(facts: connectorTypes.JevFactsV1): string {
-  return `spend so far: ${jevContract.jevUsdLabel(facts.spendUsd)} \u{b7} ${facts.calls} call${facts.calls == 1 ? "" : "s"} \u{b7} ${facts.unconfirmedCharges} unconfirmed`
+  return `spend so far: ${jevContract.jevUsdLabel(facts.spendUsd)}${itemGap.GAP}${facts.calls} call${facts.calls == 1 ? "" : "s"}${itemGap.GAP}${facts.unconfirmedCharges} unconfirmed`
 }
 
 function lastAnswerWords(facts: connectorTypes.JevFactsV1, zone: localtime.Zone): string | null {
@@ -95,7 +95,7 @@ function lastAnswerWords(facts: connectorTypes.JevFactsV1, zone: localtime.Zone)
   if (failure != null) {
     const status = failure.status
     const id = failure.requestId ?? ""
-    return `last call: ${status != null ? `HTTP ${status}` : "no HTTP status"} \u{b7} ${failure.detail}${id != "" ? ` \u{b7} id ${id}` : ""}`
+    return `last call: ${status != null ? `HTTP ${status}` : "no HTTP status"}${itemGap.GAP}${failure.detail}${id != "" ? `${itemGap.GAP}id ${id}` : ""}`
   }
   const at = facts.lastAnsweredAtMs
   if (at == null) {
@@ -104,7 +104,7 @@ function lastAnswerWords(facts: connectorTypes.JevFactsV1, zone: localtime.Zone)
   const model = facts.lastModel
   const cost = facts.lastCostUsd
   const id = facts.lastRequestId ?? ""
-  return `last answered ${jevContract.jevClockLabelIn(zone, at)}${model != null ? ` \u{b7} ${model}` : ""}${cost != null ? ` \u{b7} stated $${cost}` : ""}${id != "" ? ` \u{b7} id ${id}` : ""}`
+  return `last answered ${jevContract.jevClockLabelIn(zone, at)}${model != null ? `${itemGap.GAP}${model}` : ""}${cost != null ? `${itemGap.GAP}stated $${cost}` : ""}${id != "" ? `${itemGap.GAP}id ${id}` : ""}`
 }
 
 function sessionSpendWords(session: jevSessionFacts.JevSessionFacts): string {
@@ -126,7 +126,7 @@ function rowValue(settings: jevSetting.JevSettings, index: int): string {
 function rowWords(id: string, facts: Facts): string {
   return match (id) {
     "switch" => facts.settings.enabled ? "on" : "off",
-    "road" => facts.settings.road == "official" ? "[official] \u{b7} OpenRouter" : "official \u{b7} [OpenRouter]",
+    "road" => facts.settings.road == "official" ? `[official]${itemGap.GAP}OpenRouter` : `official${itemGap.GAP}[OpenRouter]`,
     "key" => jevKey.jevKeySourceWords(facts.key, facts.settings.road),
     "spend" => sessionSpendWords(facts.session),
     "allowance" => rowValue(facts.settings, 0),
@@ -144,13 +144,13 @@ function rowNote(id: string, road: jevContract.JevRoad, credits: string): string
   const maxCall = jevContract.jevUsdLabel(jevContract.jevMaxCallUsd(road))
   return match (id) {
     "switch" => "\u{21b5}, space or \u{2190}/\u{2192} flip the one switch \u{2014} the same switch as the JEV row of /config and the JEV row of the Boot Menu; JevEval joins or leaves the roster at the next turn boundary and never answers a permission request",
-    "road" => "\u{21b5} or \u{2190}/\u{2192} selects official \u{b7} OpenRouter, without changing the switch; each keeps its own key, spend and cap. /jev on selects official; /jev or on selects OpenRouter. No automatic fallback.",
-    "key" => road == "openrouter" ? "OpenRouter uses the existing sign-in or pasted key from /logins; OPENROUTER_API_KEY outranks the store. Manage it at /logins; this card never stores an OpenRouter key as a TypeSafe key." : `\u{21b5} pastes a TypeSafe API key (masked; the value never enters the transcript, receipts or logs) \u{b7} \u{232b} clears the stored key \u{b7} ${jevKey.JEV_KEY_ENV} in the environment outranks the store \u{b7} Mercury ships no key`,
-    "spend" => `${spendLabel(road)} \u{b7} credits: ${credits} \u{2014} published rate (${rateWords()}); an unconfirmed charge is a call whose answer Mercury did not read (a timeout or an unreadable reply), counted at the most a call can cost (${maxCall}) \u{b7} resets with the cost ledger on /clear`,
-    "allowance" => `a runaway stop, not a budget (one call costs at most ${maxCall}; the pace and the request ceiling do the work) \u{b7} \u{2190}/\u{2192} walk ${JEV_ALLOWANCE_RUNGS.map(usd => jevContract.jevUsdLabel(usd)).join(" \u{b7} ")} \u{b7} \u{21b5} types a dollar amount \u{b7} \u{232b} returns to ${jevContract.jevUsdLabel(jevSetting.JEV_DEFAULT_ALLOWANCE_USD)}`,
-    "pace" => `main-model requests admitted a minute; past it a request is refused with the wait until the minute turns \u{b7} \u{2190}/\u{2192} move by one \u{b7} \u{21b5} types a count \u{b7} \u{232b} returns to ${jevSetting.JEV_DEFAULT_PACE_PER_MINUTE}`,
-    "ceiling" => `an optional cap on requests a session, off by default; the count resets with the cost ledger on /clear \u{b7} \u{2190}/\u{2192} walk off \u{b7} ${JEV_CEILING_RUNGS.map(n => `${n}`).join(" \u{b7} ")} \u{b7} \u{21b5} types a count or off \u{b7} \u{232b} returns to off`,
-    _ => `on by default, off by choice: JevEval is offered to crewmates unless you turn this row off \u{b7} on: each crewmate may make ${jevContract.JEV_CREWMATE_CALL_BUDGET} calls; all crewmates share ${jevContract.JEV_CREWMATE_PACE_PER_MINUTE} a minute per session, separate from the main pace, counted on the same allowance \u{b7} \u{21b5}, space or \u{2190}/\u{2192} flip it`
+    "road" => `\u{21b5} or \u{2190}/\u{2192} selects official${itemGap.GAP}OpenRouter, without changing the switch; each keeps its own key, spend and cap. /jev on selects official; /jev or on selects OpenRouter. No automatic fallback.`,
+    "key" => road == "openrouter" ? "OpenRouter uses the existing sign-in or pasted key from /logins; OPENROUTER_API_KEY outranks the store. Manage it at /logins; this card never stores an OpenRouter key as a TypeSafe key." : `\u{21b5} pastes a TypeSafe API key (masked; the value never enters the transcript, receipts or logs)${itemGap.GAP}\u{232b} clears the stored key${itemGap.GAP}${jevKey.JEV_KEY_ENV} in the environment outranks the store${itemGap.GAP}Mercury ships no key`,
+    "spend" => `${spendLabel(road)}${itemGap.GAP}credits: ${credits} \u{2014} published rate (${rateWords()}); an unconfirmed charge is a call whose answer Mercury did not read (a timeout or an unreadable reply), counted at the most a call can cost (${maxCall})${itemGap.GAP}resets with the cost ledger on /clear`,
+    "allowance" => `a runaway stop, not a budget (one call costs at most ${maxCall}; the pace and the request ceiling do the work)${itemGap.GAP}\u{2190}/\u{2192} walk ${JEV_ALLOWANCE_RUNGS.map(usd => jevContract.jevUsdLabel(usd)).join(itemGap.GAP)}${itemGap.GAP}\u{21b5} types a dollar amount${itemGap.GAP}\u{232b} returns to ${jevContract.jevUsdLabel(jevSetting.JEV_DEFAULT_ALLOWANCE_USD)}`,
+    "pace" => `main-model requests admitted a minute; past it a request is refused with the wait until the minute turns${itemGap.GAP}\u{2190}/\u{2192} move by one${itemGap.GAP}\u{21b5} types a count${itemGap.GAP}\u{232b} returns to ${jevSetting.JEV_DEFAULT_PACE_PER_MINUTE}`,
+    "ceiling" => `an optional cap on requests a session, off by default; the count resets with the cost ledger on /clear${itemGap.GAP}\u{2190}/\u{2192} walk off${itemGap.GAP}${JEV_CEILING_RUNGS.map(n => `${n}`).join(itemGap.GAP)}${itemGap.GAP}\u{21b5} types a count or off${itemGap.GAP}\u{232b} returns to off`,
+    _ => `on by default, off by choice: JevEval is offered to crewmates unless you turn this row off${itemGap.GAP}on: each crewmate may make ${jevContract.JEV_CREWMATE_CALL_BUDGET} calls; all crewmates share ${jevContract.JEV_CREWMATE_PACE_PER_MINUTE} a minute per session, separate from the main pace, counted on the same allowance${itemGap.GAP}\u{21b5}, space or \u{2190}/\u{2192} flip it`
   }
 }
 
@@ -167,8 +167,8 @@ function keyShortWords(key: jevKey.JevKeyPresence, road: jevContract.JevRoad): s
 function jevPopupLine(facts: Facts): string {
   const allowance = jevContract.jevUsdLabel(facts.settings.allowanceUsd)
   const session = facts.session
-  const spend = session.state == "reported" ? `spend ${jevContract.jevUsdLabel(session.facts.spendUsd)} / ${allowance}` : `${jevSessionFacts.jevSessionAbsenceShortWords(session)} \u{b7} cap ${allowance}`
-  return `${jevSetting.jevValueWords(facts.settings)} \u{b7} ${keyShortWords(facts.key, facts.settings.road)} \u{b7} ${spend} \u{b7} ${jevStatus.jevStatusHeadwords(facts.status.kind)}`
+  const spend = session.state == "reported" ? `spend ${jevContract.jevUsdLabel(session.facts.spendUsd)} / ${allowance}` : `${jevSessionFacts.jevSessionAbsenceShortWords(session)}${itemGap.GAP}cap ${allowance}`
+  return `${jevSetting.jevValueWords(facts.settings)}${itemGap.GAP}${keyShortWords(facts.key, facts.settings.road)}${itemGap.GAP}${spend}${itemGap.GAP}${jevStatus.jevStatusHeadwords(facts.status.kind)}`
 }
 
 function popupLine(): string {
@@ -196,11 +196,11 @@ function nextCeiling(current: int | null, direction: int): int | null {
 }
 
 function keyStoredReceipt(envKey: bool): string {
-  return `TypeSafe API key stored (auth-scoped, mode 600)${envKey ? ` \u{2014} ${jevKey.JEV_KEY_ENV} outranks the store` : ""} \u{b7} \u{232b} on the Key row clears it`
+  return `TypeSafe API key stored (auth-scoped, mode 600)${envKey ? ` \u{2014} ${jevKey.JEV_KEY_ENV} outranks the store` : ""}${itemGap.GAP}\u{232b} on the Key row clears it`
 }
 
 function keyClearedReceipt(hadKey: bool, envKey: bool): string {
-  const tail = envKey ? ` \u{b7} ${jevKey.JEV_KEY_ENV} in the environment still supplies a key this session` : ""
+  const tail = envKey ? `${itemGap.GAP}${jevKey.JEV_KEY_ENV} in the environment still supplies a key this session` : ""
   return hadKey ? `stored TypeSafe API key cleared (auth-scoped)${tail}` : `no stored TypeSafe API key \u{2014} nothing to clear${tail}`
 }
 

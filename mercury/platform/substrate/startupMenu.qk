@@ -44,7 +44,7 @@ function resolveComputerAccess(saved: string | null, sovereignOn: bool): Compute
 
 function computerAccessDefaultLabel(sovereignOn: bool): string {
   const access = resolveComputerAccess(null, sovereignOn)
-  return `default (${access.value}${access.source == "sovereign mode" ? " \u{b7} sovereign mode" : ""})`
+  return `default (${access.value}${access.source == "sovereign mode" ? `${itemGap.GAP}sovereign mode` : ""})`
 }
 
 const STARTUP_MENU: MenuRow[] = [
@@ -55,7 +55,7 @@ const STARTUP_MENU: MenuRow[] = [
     kind: "toggle",
     options: ["0"],
     defaultLabel: "on",
-    summary: "denies edits/commands that break the mechanical house rules (stray hex colors \u{b7} emoji in TUI code \u{b7} force-push to main) and teaches the fix",
+    summary: `denies edits/commands that break the mechanical house rules (stray hex colors${itemGap.GAP}emoji in TUI code${itemGap.GAP}force-push to main) and teaches the fix`,
     detail: {
       controls: "Deterministic rules over pending tool calls: a violating edit or command is denied with a short teaching note (which rule, what to do instead). Project rules extend via .mercury/wards.json; rules cost nothing until violated. Pairs with the self-check gate + Debug tool \u{2014} the trust combo.",
       on: ["new hex outside the theme tokens, emoji in TUI sources, and force-pushes to main are denied at the moment of the call", "denials name the rule and the compliant alternative"],
@@ -86,8 +86,8 @@ const STARTUP_MENU: MenuRow[] = [
     defaultLabel: "on",
     summary: "C/C++ diagnostics with clang-tidy, rename, and source \u{21c4} header navigation through clangd",
     detail: {
-      controls: "The C/C++ language lane of the IDE bridge: finds clangd (PATH \u{b7} Xcode \u{b7} Homebrew llvm), starts it on the first C/C++ file touched, and answers through LspRead and LspRename. A compile database sharpens it when present (shown in /health).",
-      on: ["C/C++ files get diagnostics \u{b7} rename \u{b7} code actions \u{b7} source \u{21c4} header jumps", "clang-tidy findings ride the diagnostics", "no clangd installed \u{21d2} the lane is inactive"],
+      controls: `The C/C++ language lane of the IDE bridge: finds clangd (PATH${itemGap.GAP}Xcode${itemGap.GAP}Homebrew llvm), starts it on the first C/C++ file touched, and answers through LspRead and LspRename. A compile database sharpens it when present (shown in /health).`,
+      on: [`C/C++ files get diagnostics${itemGap.GAP}rename${itemGap.GAP}code actions${itemGap.GAP}source \u{21c4} header jumps`, "clang-tidy findings ride the diagnostics", "no clangd installed \u{21d2} the lane is inactive"],
       off: ["C/C++ files fall back to plain-text editing \u{2014} no language server"]
     }
   },
@@ -128,7 +128,7 @@ const STARTUP_MENU: MenuRow[] = [
     options: COMPUTER_ACCESS_VALUES,
     defaultLabel: "asks",
     defaultFollows: { env: "MERCURY_SKIP_PERMISSIONS", value: "1", label: computerAccessDefaultLabel(true) },
-    summary: "asks: the first act of the session asks \u{b7} permissive: the application in front when the turn began never asks, any other asks once \u{b7} full: nothing asks",
+    summary: `asks: the first act of the session asks${itemGap.GAP}permissive: the application in front when the turn began never asks, any other asks once${itemGap.GAP}full: nothing asks`,
     detail: {
       controls: "How the Computer tool gets your consent. asks (the default): the first act of the session shows the card, which names the application in front and the act; a Yes covers every application for the session, and the timed grants cover every application for their span. permissive: the application in front at the turn's first Computer call \u{2014} a screenshot counts \u{2014} is the turn's home application, and acts in it never ask; an act that lands in any other application asks once, the same card, a Yes covering every application for the session; a new turn records a new home application. full: nothing asks. With Sovereign mode on nothing asks whatever is saved here; the saved value applies when Sovereign mode is off. Whatever the value, a deny rule in a settings file refuses its application, the terminal running Mercury is never typed into, an application that moved in front between the check and the act is refused, and one session drives at a time.",
       on: ["asks: the first act of the session asks by the application's name (never under Sovereign mode, where nothing asks)", "permissive: acts in the application in front when the turn began never ask; any other application asks once (never under Sovereign mode)", "full: no act asks, in any application"],
@@ -219,10 +219,10 @@ const STARTUP_MENU: MenuRow[] = [
     options: ["off", "auto"],
     defaultLabel: "offer",
     summary:
-      "when the usage window of the family you run on caps out: the SLOT rung always asks first (a one-key switch to the same family's other signed-in slot with headroom; auto switches it unattended) \u{b7} offer (default) adds the one-keypress cross-family handoff card to another signed-in family \u{2014} nothing moves without your confirm \u{b7} off waits for reset instead \u{b7} auto hands off unattended and returns on the observed reset",
+      `when the usage window of the family you run on caps out: the SLOT rung always asks first (a one-key switch to the same family's other signed-in slot with headroom; auto switches it unattended)${itemGap.GAP}offer (default) adds the one-keypress cross-family handoff card to another signed-in family \u{2014} nothing moves without your confirm${itemGap.GAP}off waits for reset instead${itemGap.GAP}auto hands off unattended and returns on the observed reset`,
     detail: {
       controls:
-        "What happens when the usage window of the family the session runs on runs out mid-work \u{2014} the same for every signed-in family, no favourite. TWO rungs. The SLOT rung (within the family \u{2014} Anthropic's sign-in \u{21c4} managed key, OpenAI's subscription \u{21c4} API key): whenever the walled family's OTHER slot is signed in with headroom, the wall presents a one-key slot-switch card at EVERY posture \u{2014} off included (the wall is never a dead end); at auto the slot switches unattended, receipted on the wall row and in the slot state. Nothing signs out; the next turn rides the other slot. The CROSS-FAMILY rung: offer (the default) \u{2014} a reached window on the home family presents a one-keypress card (family \u{b7} window \u{b7} reset time \u{b7} spend posture) that opens the model-transition preview; confirming hands the session to the readiest usable lane of the OTHER signed-in families \u{2014} the most recent sign-in first \u{2014} at a safe boundary; no usable second lane, no card. off \u{2014} never leaves the family, never offers; work waits for the reset. auto: a reached window hands off unattended (daemon/overnight runs) \u{2014} 80% and 90% warnings are words only. Return is symmetric: once the home family's window is OBSERVED to reset (a fresh reply says so, or the provider's own stated reset moment passes) and its credential is still signed in, the same posture offers or executes the way home. Signing the home family out ends the handoff \u{2014} there is no home to return to. A slot switch back is the same one key (or s on the family's row in /logins) once the walled window resets.",
+        `What happens when the usage window of the family the session runs on runs out mid-work \u{2014} the same for every signed-in family, no favourite. TWO rungs. The SLOT rung (within the family \u{2014} Anthropic's sign-in \u{21c4} managed key, OpenAI's subscription \u{21c4} API key): whenever the walled family's OTHER slot is signed in with headroom, the wall presents a one-key slot-switch card at EVERY posture \u{2014} off included (the wall is never a dead end); at auto the slot switches unattended, receipted on the wall row and in the slot state. Nothing signs out; the next turn rides the other slot. The CROSS-FAMILY rung: offer (the default) \u{2014} a reached window on the home family presents a one-keypress card (family${itemGap.GAP}window${itemGap.GAP}reset time${itemGap.GAP}spend posture) that opens the model-transition preview; confirming hands the session to the readiest usable lane of the OTHER signed-in families \u{2014} the most recent sign-in first \u{2014} at a safe boundary; no usable second lane, no card. off \u{2014} never leaves the family, never offers; work waits for the reset. auto: a reached window hands off unattended (daemon/overnight runs) \u{2014} 80% and 90% warnings are words only. Return is symmetric: once the home family's window is OBSERVED to reset (a fresh reply says so, or the provider's own stated reset moment passes) and its credential is still signed in, the same posture offers or executes the way home. Signing the home family out ends the handoff \u{2014} there is no home to return to. A slot switch back is the same one key (or s on the family's row in /logins) once the walled window resets.`,
       on: [
         "offer (the default): reached windows on the family you run on present the one-keypress handoff card to another signed-in family \u{2014} nothing moves without your confirm, and no card appears without a usable second lane",
         "auto: a walled slot switches to its family sibling unattended, and a capped family hands off cross-family at a safe boundary \u{2014} receipted both ways",
@@ -242,7 +242,7 @@ const STARTUP_MENU: MenuRow[] = [
     options: ["auto", "always"],
     defaultLabel: "off",
     summary:
-      "where a plain boot LANDS \u{2014} the Session Manager itself stays on either way: Off lands the Boot face \u{b7} Auto lands the Session Manager when sessions are live or waiting \u{b7} Always makes the board the boot home",
+      `where a plain boot LANDS \u{2014} the Session Manager itself stays on either way: Off lands the Boot face${itemGap.GAP}Auto lands the Session Manager when sessions are live or waiting${itemGap.GAP}Always makes the board the boot home`,
     detail: {
       controls:
         "Sets where a boot lands (`--concourse-off` controls whether the Session Manager is enabled). Off (default): a plain `mercury` launch lands on the Boot face, with the Session Manager at shift+\u{2190} and a face row away; a prompt argument or `--continue`/`--resume` goes straight to the chat, leaving existing background sessions untouched. Auto: lands on the Session Manager when more than one session is live or one is waiting on you, otherwise the Boot face. Always: the Session Manager is the boot home. Resolution reads one bounded records summary before the chat mounts, with no daemon call or fleet discovery.",
@@ -465,8 +465,8 @@ function saveBootDefaultsProfile(env: Map<string, string>, path: string, existin
   const liveNames = liveRows.length <= 2 ? liveRows.map(r => r.label).join(", ") : `${liveRows.length} rows`
   const count = existingSessionsUnchanged ?? -1
   const unchanged = count >= 0 ? `${count} existing session${count == 1 ? "" : "s"} unchanged` : "existing sessions unchanged"
-  const runningCount = count >= 0 ? ` \u{b7} ${count} running session${count == 1 ? "" : "s"}` : ""
-  const receipt = !liveChanged ? `Saved as future defaults \u{b7} applies to sessions created after revision ${revision} \u{b7} ${unchanged}` : !newSessionChanged ? `Saved defaults \u{b7} reaches running sessions at their next turn${runningCount}` : `Saved defaults \u{b7} ${liveNames}: running sessions at their next turn \u{b7} the rest: sessions created after revision ${revision} (${unchanged})`
+  const runningCount = count >= 0 ? `${itemGap.GAP}${count} running session${count == 1 ? "" : "s"}` : ""
+  const receipt = !liveChanged ? `Saved as future defaults${itemGap.GAP}applies to sessions created after revision ${revision}${itemGap.GAP}${unchanged}` : !newSessionChanged ? `Saved defaults${itemGap.GAP}reaches running sessions at their next turn${runningCount}` : `Saved defaults${itemGap.GAP}${liveNames}: running sessions at their next turn${itemGap.GAP}the rest: sessions created after revision ${revision} (${unchanged})`
   const profile: BootDefaultsProfileV1 = { version: BOOT_ENV_VERSION, savedAt: dates.format(clock.now()) ?? "", env, revision, digest, receipt }
   try {
     files.write(path, profileText(profile))
@@ -514,7 +514,7 @@ door function keep(values: Map<string, string>) {
 
 function surfaced(result: BootEnvApplyResult, path: string): BootEnvApplyResult {
   for (const r of result.refused) {
-    bootNotes.addBootNote("warn", `boot-env refused ${r.key} \u{2014} ${r.reason} \u{b7} ${path}`)
+    bootNotes.addBootNote("warn", `boot-env refused ${r.key} \u{2014} ${r.reason}${itemGap.GAP}${path}`)
   }
   return result
 }

@@ -71,7 +71,7 @@ function SessionSkillsDial(s: State, skills: connectorTypes.SkillsRosterEntryV1[
       const row = skills[i]
       const state = stateOf(row)
       const ink = state == "off" ? mercuryPalette.FAINT : mercuryPalette.IVORY
-      const words = color.paint(row.name, ink) + color.paint(" \u{b7} ", mercuryPalette.FAINT) + color.paint(state, ink) + (row.description != "" ? color.paint(` \u{b7} ${row.description}`, mercuryPalette.FAINT) : "")
+      const words = color.paint(row.name, ink) + color.paint(itemGap.GAP, mercuryPalette.FAINT) + color.paint(state, ink) + (row.description != "" ? color.paint(`${itemGap.GAP}${row.description}`, mercuryPalette.FAINT) : "")
       for (const line of InteractiveRow.InteractiveRow(wrap.lines(words, inner), inner, InteractiveRow.row(i == sel, false), `skills ${i}`, t)) {
         body.push(line)
       }
@@ -84,7 +84,7 @@ function SessionSkillsDial(s: State, skills: connectorTypes.SkillsRosterEntryV1[
       body.push(color.paint(s.note, mercuryPalette.FAINT))
     }
   }
-  const center: widgetsComponents.Center = { view: "skills", subtitle: skills.length == 0 ? "no skills in this session" : SKILLS_SESSION_SUBTITLE, footer: "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} cycle \u{b7} esc close", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "skills", subtitle: skills.length == 0 ? "no skills in this session" : SKILLS_SESSION_SUBTITLE, footer: `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} cycle${itemGap.GAP}esc close`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body, columns, slotRows, isCompact, t)
 }
 

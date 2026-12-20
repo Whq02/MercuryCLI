@@ -204,17 +204,17 @@ function geminiGenerateModels(snapshot: GeminiCatalogueSnapshot | null): GeminiL
 function refusedReason(keySource: string, status: int | null, said: string | null): string {
   const http = status == null ? "" : ` (HTTP ${status}${said != null && said != "" ? `: ${said}` : ""})`
   if (keySource == "env-google") {
-    return `the Gemini API key from GOOGLE_API_KEY was refused${http} \u{b7} update GOOGLE_API_KEY`
+    return `the Gemini API key from GOOGLE_API_KEY was refused${http}${itemGap.GAP}update GOOGLE_API_KEY`
   }
   if (keySource == "env-gemini") {
-    return `the Gemini API key from GEMINI_API_KEY was refused${http} \u{b7} update GEMINI_API_KEY`
+    return `the Gemini API key from GEMINI_API_KEY was refused${http}${itemGap.GAP}update GEMINI_API_KEY`
   }
-  return `the stored Gemini API key was refused${http} \u{b7} /logins replaces it`
+  return `the stored Gemini API key was refused${http}${itemGap.GAP}/logins replaces it`
 }
 
 function unreachableReason(keySource: string, lastError: string): string {
   const source = keySource == "env-google" ? "the Gemini API key from GOOGLE_API_KEY" : keySource == "env-gemini" ? "the Gemini API key from GEMINI_API_KEY" : "the stored Gemini API key"
-  return `${source} could not reach the live catalogue (${lastError}) \u{b7} retry from /model, or /model <id> names a model directly`
+  return `${source} could not reach the live catalogue (${lastError})${itemGap.GAP}retry from /model, or /model <id> names a model directly`
 }
 
 function availability(credentialed: bool): Availability {
@@ -396,7 +396,7 @@ function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin): string uses files, 
   if (kin.siblings.length > 0) {
     parts.push(`the roster names ${kin.siblings.map(row => row.id).join(", ")} \u{2014} /model picks one`)
   }
-  return parts.length == 0 ? "" : ` \u{b7} ${parts.join(" \u{b7} ")}`
+  return parts.length == 0 ? "" : `${itemGap.GAP}${parts.join(itemGap.GAP)}`
 }
 
 function geminiPlanEffortSuffix(effort: string | null): string {

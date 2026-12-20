@@ -36,19 +36,19 @@ function laid(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
 }
 
 function head(request: settingsPopup.SettingsPopupRequest, body: settingsPopup.Body, geometry: SettingsPopupSlot.SettingsPopupPlacement, plain: bool, tok: mercuryTokens.Tokens): string {
-  const lockup = widgetsComponents.ProductLockup(body.view ?? request.view, body.subtitle ?? "", " \u{b7} ", plain, tok)
+  const lockup = widgetsComponents.ProductLockup(body.view ?? request.view, body.subtitle ?? "", itemGap.GAP, plain, tok)
   if (!compactOf(geometry)) {
     return lockup
   }
   const marker = body.marker ?? ""
-  const paged = geometry.inner >= wrap.width(`Mercury \u{b7} ${request.view} \u{b7} ${settingsPopup.SETTINGS_POPUP_COMPACT_PAGE_HINT}`) + 1 + wrap.width(marker) + 1
+  const paged = geometry.inner >= wrap.width(`Mercury${itemGap.GAP}${request.view}${itemGap.GAP}${settingsPopup.SETTINGS_POPUP_COMPACT_PAGE_HINT}`) + 1 + wrap.width(marker) + 1
   const room = max(0, geometry.inner - (marker == "" ? 0 : wrap.width(marker) + 1))
   const left = squeezed(lockup, paged ? settingsPopup.SETTINGS_POPUP_COMPACT_PAGE_HINT : settingsPopup.SETTINGS_POPUP_COMPACT_HINT, room, tok.textMuted)
   return marker == "" ? left : compositor.fit(left, room) + " " + color.paint(marker, tok.textMuted)
 }
 
 function squeezed(lockup: string, words: string, room: int, muted: int): string {
-  const hint = ` \u{b7} ${words}`
+  const hint = `${itemGap.GAP}${words}`
   const lockupWidth = wrap.width(lockup)
   const hintWidth = wrap.width(hint)
   if (lockupWidth + hintWidth <= room) {

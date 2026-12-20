@@ -115,9 +115,9 @@ function describeComputedDefault(decision: ComputedDefault): string {
   const chosen = decision.chosen
   const provider = decision.provider
   if (chosen == null || provider == null) {
-    return `${decision.row} \u{b7} ${decision.why}`
+    return `${decision.row}${itemGap.GAP}${decision.why}`
   }
-  return `${decision.row} \u{b7} ${routeLaw.providerDisplayName(provider)} \u{b7} ${chosen.recency} \u{b7} ${chosen.verdict.why}`
+  return `${decision.row}${itemGap.GAP}${routeLaw.providerDisplayName(provider)}${itemGap.GAP}${chosen.recency}${itemGap.GAP}${chosen.verdict.why}`
 }
 
 const FIRST_PARTY_EVIDENCE: Map<string, string> = {

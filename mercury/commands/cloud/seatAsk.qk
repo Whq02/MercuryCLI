@@ -69,26 +69,26 @@ function buildCloudSeatCard(input: CloudSeatCardInput): CloudSeatCardPlan fails 
   const taskLine = clipOneLine(input.task, 60)
   const resume = input.resume
   const budget = resume != null ? resume.leftUsd : input.modelBudgetUsd
-  const seenBy = input.vendor == "modal" ? "SEEN BY \u{b7} Modal runs the sandbox and can read what is sent, everything that runs there, and the board posts that name this seat" : input.vendor == "vast" ? "SEEN BY \u{b7} whoever hosts that Vast.ai machine can read what is sent, everything that runs there, and the board posts that name this seat" : `SEEN BY \u{b7} whoever runs ${input.target} can read what is sent, everything that runs there, and the board posts that name this seat`
+  const seenBy = input.vendor == "modal" ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent, everything that runs there, and the board posts that name this seat` : input.vendor == "vast" ? `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent, everything that runs there, and the board posts that name this seat` : `SEEN BY${itemGap.GAP}whoever runs ${input.target} can read what is sent, everything that runs there, and the board posts that name this seat`
   let bills: string[] = []
   const cap = input.capUsd
   const rate = input.ratePerHourUsd
   if (input.vendor == "modal" && cap != null) {
     const life = hostCosts.runnerComputeSeconds(cap, hostCosts.modalComputeRate(), input.maxSeconds * 1000)
-    bills.push(`BILLS \u{b7} Modal bills your account for a sandbox \u{b7} ${money(hostCosts.modalComputeRate())}/hr \u{b7} at most ${money(cap)} of compute: Modal stops it after ${minutes(life)} \u{b7} a volume and network are extra`)
+    bills.push(`BILLS${itemGap.GAP}Modal bills your account for a sandbox${itemGap.GAP}${money(hostCosts.modalComputeRate())}/hr${itemGap.GAP}at most ${money(cap)} of compute: Modal stops it after ${minutes(life)}${itemGap.GAP}a volume and network are extra`)
   } else if (input.vendor == "vast" && rate != null) {
     const est = input.estimatedComputeUsd ?? rate * hostCosts.widened(input.maxSeconds) / 3600.0
-    bills.push(`BILLS \u{b7} Vast.ai bills your account for the machine \u{b7} ${money(rate)}/hr \u{b7} ~${money(est)} for ${minutes(input.maxSeconds)} (an estimate, not a cap)`)
+    bills.push(`BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr${itemGap.GAP}~${money(est)} for ${minutes(input.maxSeconds)} (an estimate, not a cap)`)
   }
-  bills.push(`BILLS \u{b7} model calls on your accounts \u{b7} no new call once they have cost ${money(budget)} or after ${input.maxCalls} calls`)
-  const lines = ["SENDS \u{b7} every file of this commit, secrets in them included, the task, and this build of Mercury \u{b7} not its history, nothing uncommitted, nothing from outside this repository", seenBy, "RUNS \u{b7} without permission prompts, as the SSH user on that machine \u{b7} this computer makes its model calls, so no key or sign-in goes there"].concat(bills, ["WAKES \u{b7} its posts to the lead, its captain and its team can start turns of this session, on this session\u{2019}s model \u{b7} at most one waking a minute", `ENDS \u{b7} when it finishes, when you stop it, or after ${minutes(input.maxSeconds)} \u{b7} stopping is done from this computer`])
+  bills.push(`BILLS${itemGap.GAP}model calls on your accounts${itemGap.GAP}no new call once they have cost ${money(budget)} or after ${input.maxCalls} calls`)
+  const lines = [`SENDS${itemGap.GAP}every file of this commit, secrets in them included, the task, and this build of Mercury${itemGap.GAP}not its history, nothing uncommitted, nothing from outside this repository`, seenBy, `RUNS${itemGap.GAP}without permission prompts, as the SSH user on that machine${itemGap.GAP}this computer makes its model calls, so no key or sign-in goes there`].concat(bills, [`WAKES${itemGap.GAP}its posts to the lead, its captain and its team can start turns of this session, on this session\u{2019}s model${itemGap.GAP}at most one waking a minute`, `ENDS${itemGap.GAP}when it finishes, when you stop it, or after ${minutes(input.maxSeconds)}${itemGap.GAP}stopping is done from this computer`])
   let title = `Start a crewmate on ${input.target}`
-  let yesLabel = input.vendor == "modal" && cap != null ? `Rent a Modal sandbox (at most ${money(cap)}) and start it \u{b7} up to ${money(budget)} of model calls` : `Start it on ${input.target} \u{b7} up to ${money(budget)} of model calls`
+  let yesLabel = input.vendor == "modal" && cap != null ? `Rent a Modal sandbox (at most ${money(cap)}) and start it${itemGap.GAP}up to ${money(budget)} of model calls` : `Start it on ${input.target}${itemGap.GAP}up to ${money(budget)} of model calls`
   if (resume != null) {
-    title = resume.lost == true ? `The machine of ${input.seat} is gone \u{b7} its last commit is at ${resume.lastRef ?? "none"} \u{b7} work it had not committed is lost` : `Resume ${input.seat} on ${input.target}`
-    yesLabel = `Start it again on ${input.target} \u{b7} ${money(budget)} of its budget is left`
+    title = resume.lost == true ? `The machine of ${input.seat} is gone${itemGap.GAP}its last commit is at ${resume.lastRef ?? "none"}${itemGap.GAP}work it had not committed is lost` : `Resume ${input.seat} on ${input.target}`
+    yesLabel = `Start it again on ${input.target}${itemGap.GAP}${money(budget)} of its budget is left`
   }
-  return { title, subtitle: `${input.seat} \u{b7} ${input.model} \u{b7} ${taskLine}`, lines, yesLabel, cancelLabel: "Cancel", legend: "\u{2191}\u{2193} choose \u{b7} \u{21b5} continue \u{b7} esc cancels \u{b7} nothing has left this computer" }
+  return { title, subtitle: `${input.seat}${itemGap.GAP}${input.model}${itemGap.GAP}${taskLine}`, lines, yesLabel, cancelLabel: "Cancel", legend: `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc cancels${itemGap.GAP}nothing has left this computer` }
 }
 
 door function registerCloudSeatAskDoor(door: CloudSeatAskDoor) {

@@ -31,7 +31,7 @@ function crewRowStatus(facts: crewFacts.CrewmateFacts, seat: boardStore.Seat | n
   const lost = seat != null && seat.state == "parked" && seat.wakeProblem != null
   const wait = seat?.wait
   const waitingOn = !lost && facts.status == "completed" && seat != null && seat.state == "parked" && wait != null ? `waiting on ${boardStore.waitWords(wait.predicate)}` : null
-  const status = lost ? "parked \u{b7} worktree missing" : waitingOn != null ? "parked" : crewFacts.crewStatusWords(facts)
+  const status = lost ? `parked${itemGap.GAP}worktree missing` : waitingOn != null ? "parked" : crewFacts.crewStatusWords(facts)
   return { status, cell: facts.state == "paused" ? "paused" : status, waitingOn }
 }
 
@@ -110,9 +110,9 @@ function laid(state: AppStateStore.AppState, columns: int, termRows: int): Laid 
     }
     parts.push("esc close")
   }
-  const footer = parts.join(" \u{b7} ")
+  const footer = parts.join(itemGap.GAP)
   const armedWarning = armedTarget != null ? crewStopChord.crewStopHint(armedTarget.name) : ""
-  const footerMeasure = armedWarning != "" ? `${armedWarning} \u{b7} ${footer}` : footer
+  const footerMeasure = armedWarning != "" ? `${armedWarning}${itemGap.GAP}${footer}` : footer
   const footerRows = wrap.lines(footerMeasure, max(1, columns - 4)).length
   const bodyRows = max(1, termRows - 5 - (footerRows - 1))
   const noticeRows = (pauseChip != null ? 1 : 0) + (view.doorNote != null ? 1 : 0)
@@ -155,11 +155,11 @@ function CrewmateRow(facts: crewFacts.CrewmateFacts, boardSeat: boardStore.Seat 
   line += color.paint(` ${glyphs.padTo(glyphs.truncateToWidth(shown.cell, cells.status), cells.status)}`, tone)
   line += color.paint(` ${usage}`, tokens.textPrimary)
   line += color.paint(
-    ` ${timed}${waitWords != null ? ` \u{b7} ${waitWords}` : ""}${stopped || failed ? ` \u{b7} ${stopReason != null ? `${stopReason} \u{b7} ` : ""}${crewStopChord.CREW_RESUME_HINT}` : ""}${parkedByOperator != null ? ` \u{b7} ${parkedByOperator.detail}` : ""}`,
+    ` ${timed}${waitWords != null ? `${itemGap.GAP}${waitWords}` : ""}${stopped || failed ? `${itemGap.GAP}${stopReason != null ? `${stopReason}${itemGap.GAP}` : ""}${crewStopChord.CREW_RESUME_HINT}` : ""}${parkedByOperator != null ? `${itemGap.GAP}${parkedByOperator.detail}` : ""}`,
     tokens.textMuted
   )
   if (unread != null) {
-    line += color.paint(` \u{b7} ${unread}`, tokens.warning)
+    line += color.paint(`${itemGap.GAP}${unread}`, tokens.warning)
   }
   let out = [wrap.clip(line, width, "\u{2026}")]
   if (paused) {
@@ -175,7 +175,7 @@ function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, bo
   const view = state.crewView
   if (view.boardTab) {
     const closing: widgetsComponents.Center = { view: "crew", subtitle: "", footer: state.folder, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
-    const head = ThemedText.dimColor("Crew") + " \u{b7} " + style.paint("Board", { ...style.plain(), bold: true })
+    const head = ThemedText.dimColor("Crew") + itemGap.GAP + style.paint("Board", { ...style.plain(), bold: true })
     return widgetsComponents.CommandCenter(closing, [head, ...SwarmPanel(state, max(1, columns - 6), max(1, termRows - 8), tokens)], boxWidth, termRows, false, tokens)
   }
   const l = laid(state, columns, termRows)
@@ -189,9 +189,9 @@ function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, bo
     body.push(widgetsComponents.SectionHeader("Crewmates", rows.length, columns, tokens))
   }
   if (rows.length == 0) {
-    body.push(color.paint(`\u{b7} ${crewFacts.CREW_EMPTY_LINE} \u{2014} ${crewFacts.CREW_EMPTY_DOOR}`, tokens.textMuted))
+    body.push(color.paint(`  ${crewFacts.CREW_EMPTY_LINE} \u{2014} ${crewFacts.CREW_EMPTY_DOOR}`, tokens.textMuted))
   } else if (l.rowRoom <= 0) {
-    body.push(color.paint(wrap.clip(`\u{b7} ${rows.length} crewmate${rows.length == 1 ? "" : "s"} cannot paint at this height \u{2014} \u{21b5} opens ${rows[l.sel].facts.name}`, columns, "\u{2026}"), tokens.textMuted))
+    body.push(color.paint(wrap.clip(`  ${rows.length} crewmate${rows.length == 1 ? "" : "s"} cannot paint at this height \u{2014} \u{21b5} opens ${rows[l.sel].facts.name}`, columns, "\u{2026}"), tokens.textMuted))
   } else {
     const win = l.win
     let seats: Map<string, boardStore.Seat> = new Map()
@@ -220,7 +220,7 @@ function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, bo
   }
   const doorNote = view.doorNote
   if (doorNote != null) {
-    body.push(color.paint(wrapText.wrapped(`\u{b7} ${doorNote.text}`, columns, "truncate-middle"), doorNote.tone == "warning" ? tokens.warning : tokens.textMuted))
+    body.push(color.paint(wrapText.wrapped(`  ${doorNote.text}`, columns, "truncate-middle"), doorNote.tone == "warning" ? tokens.warning : tokens.textMuted))
   }
   const center: widgetsComponents.Center = { view: "crew", subtitle: crewFacts.crewCountLabel(rows.map(row => row.facts)), footer: l.footer, footerWarning: l.armedWarning, captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body, boxWidth, termRows, false, tokens)

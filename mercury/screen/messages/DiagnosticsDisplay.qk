@@ -17,7 +17,7 @@ function severityOf(tok: mercuryTokens.Tokens, severity: string): Severity {
     case "Info":
       return { glyph: glyphs.GLYPH.info, ink: null }
   }
-  return { glyph: "\u{b7}", ink: null }
+  return { glyph: " ", ink: null }
 }
 
 function DiagnosticsDisplay(tok: mercuryTokens.Tokens, files: json.Value[], verbose: bool, width: int): string[] {

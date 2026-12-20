@@ -154,7 +154,7 @@ function detailCard(r: readiness.ReadinessRecord | null, width: int, least: int,
     lines.push(...wrap.lines(color.paint(`fix: ${remedy}`, mercuryPalette.AMBER), inner))
   }
   lines.push(...wrap.lines(color.paint(`source: ${r.source}`, mercuryPalette.FAINT), inner))
-  lines.push(color.paint(`checked ${ageLabel(r.lastCheckedAt, now)}${r.restartRequired ?? false ? " \u{b7} change needs relaunch" : ""}`, mercuryPalette.FAINT))
+  lines.push(color.paint(`checked ${ageLabel(r.lastCheckedAt, now)}${r.restartRequired ?? false ? `${itemGap.GAP}change needs relaunch` : ""}`, mercuryPalette.FAINT))
   return compositor.box(lines, width, max(least, lines.length + 2), color.ink(mercuryPalette.FAINT), 1)
 }
 
@@ -174,7 +174,7 @@ function listLines(s: State, rows: FlatRow[], fit: Fit, accent: int, t: mercuryT
     const row = windowRows[i]
     if (row.section != lastSection) {
       const header = SECTIONS[row.section]
-      out.push(color.paint(`${header.key} \u{b7} ${header.title}`, mercuryPalette.IVORY))
+      out.push(color.paint(`${header.key}${itemGap.GAP}${header.title}`, mercuryPalette.IVORY))
     }
     lastSection = row.section
     out.push(popupList.row(rowLine(row, winStart + i == sel, fit.listW, accent, t), winStart + i, fit.listW))
@@ -201,9 +201,9 @@ function CapabilityManagerView(s: State, columns: int, termRows: int, slotRows: 
       attention += 1
     }
   }
-  let body: string[] = ["", widgetsComponents.StateBadge("live", "capability center", false, t) + color.paint(` \u{b7} ${rows.length} row(s) \u{b7} `, mercuryPalette.FAINT) + color.paint(`${ready} ready`, mercuryPalette.TEAL) + (attention > 0 ? color.paint(` \u{b7} ${attention} need attention`, mercuryPalette.AMBER) : "") + color.paint(" \u{b7} local runtime truth \u{2014} configured is never called ready", mercuryPalette.FAINT)]
+  let body: string[] = ["", widgetsComponents.StateBadge("live", "capability center", false, t) + color.paint(`${itemGap.GAP}${rows.length} row(s)${itemGap.GAP}`, mercuryPalette.FAINT) + color.paint(`${ready} ready`, mercuryPalette.TEAL) + (attention > 0 ? color.paint(`${itemGap.GAP}${attention} need attention`, mercuryPalette.AMBER) : "") + color.paint(`${itemGap.GAP}local runtime truth \u{2014} configured is never called ready`, mercuryPalette.FAINT)]
   if (s.filterMode || s.filter != "") {
-    body.push(color.paint("/ ", accent) + color.paint(s.filter, mercuryPalette.IVORY) + color.paint(s.filterMode ? "\u{258c} (\u{21b5} keep \u{b7} esc clear)" : " \u{b7} esc clears", mercuryPalette.FAINT))
+    body.push(color.paint("/ ", accent) + color.paint(s.filter, mercuryPalette.IVORY) + color.paint(s.filterMode ? `\u{258c} (\u{21b5} keep${itemGap.GAP}esc clear)` : `${itemGap.GAP}esc clears`, mercuryPalette.FAINT))
   }
   body.push("")
   const list = listLines(s, rows, fit, accent, t)
@@ -215,7 +215,7 @@ function CapabilityManagerView(s: State, columns: int, termRows: int, slotRows: 
     body.push(...list, ...card)
   }
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
-  const center: widgetsComponents.Center = { view: "capabilities", subtitle: "", footer: "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} 1-6 section \u{b7} / filter \u{b7} \u{21b5} detail \u{b7} r refresh", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "capabilities", subtitle: "", footer: `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}1-6 section${itemGap.GAP}/ filter${itemGap.GAP}\u{21b5} detail${itemGap.GAP}r refresh`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, slotRows, isCompact, t)
 }
 

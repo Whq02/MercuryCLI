@@ -75,7 +75,7 @@ function footerWords(card: extensionBoardShapes.CardSpec, b: Built): string {
   parts.push(isUpdate ? `k keep ${card.previous?.version ?? "the current version"} (removes the fetched ${fetched})` : "k keep installed, off")
   parts.push(card.cardKind == "project folder" ? "x forget" : "x uninstall")
   parts.push(isUpdate ? "esc back (same as k)" : "esc back")
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function ApprovalCardView(card: extensionBoardShapes.CardSpec, b: Built, scroll: int, cols: int, termRows: int, compact: bool): string[] {

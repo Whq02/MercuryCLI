@@ -98,7 +98,7 @@ function zaiQuotaFailureWords(failure: ZaiQuotaFailure): string {
   const said = failure.message
   const message = said == null ? null : wireText(said)
   if (failure.kind == "unreachable") {
-    return `no usage read (unreachable \u{b7} ${message ?? "no answer"})`
+    return `no usage read (unreachable${itemGap.GAP}${message ?? "no answer"})`
   }
   const code = failure.code
   if (code != null) {

@@ -144,7 +144,7 @@ function menuOf(board: Board, h: Held): Menu {
   }
   const facts = h.facts
   const entries = h.entries
-  const subtitle = `${facts.rows.length} schedule${facts.rows.length == 1 ? "" : "s"}${facts.heldTotal > 0 ? ` \u{b7} ${facts.heldTotal} held` : ""}`
+  const subtitle = `${facts.rows.length} schedule${facts.rows.length == 1 ? "" : "s"}${facts.heldTotal > 0 ? `${itemGap.GAP}${facts.heldTotal} held` : ""}`
   return { entries, selIdx: entries.length > 0 ? board.sel : -1, status: board.note ?? BootSaturnScreen.saturnStatusLine(facts), legend: BootSaturnScreen.saturnLegendOf(false), subtitle, empty: BootSaturnScreen.saturnEmptyDetailLines(facts, h.system) }
 }
 

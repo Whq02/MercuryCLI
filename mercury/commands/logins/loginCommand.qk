@@ -14,7 +14,7 @@ function accounts(snapshot: loginsFacts.LoginsScreenFacts | null = null): Map<st
       continue
     }
     const detail = loginsFacts.loginsDetailLines(arm, facts)
-    found.set(arm.row.value, { detail, heading: `${detail[0]} \u{b7} ${state.chip}`, refused: facts.refusals.get(arm.familyId) != null, slots, switchable: loginsFacts.loginsSwitchableFamily(arm, facts) })
+    found.set(arm.row.value, { detail, heading: `${detail[0]}${itemGap.GAP}${state.chip}`, refused: facts.refusals.get(arm.familyId) != null, slots, switchable: loginsFacts.loginsSwitchableFamily(arm, facts) })
   }
   SignInFlow.chipped(badges)
   return found

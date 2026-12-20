@@ -113,7 +113,7 @@ function computerToolRecord(): ReadinessRecord uses files, shell, clock, screen 
   if (driving.phase == "driving") {
     return timed(record("tool:computer", "tool", label, "ready", `driving ${driving.app ?? "the desktop"} since ${drivingAgeWords(driving.startedAt)}`, source), t0)
   }
-  return timed(record("tool:computer", "tool", label, "configured", `driver ${resolution.source} resolved (${facts.kind}) \u{2014} no session driving \u{b7} ${computerAccess.computerAccessWords()}`, source), t0)
+  return timed(record("tool:computer", "tool", label, "configured", `driver ${resolution.source} resolved (${facts.kind}) \u{2014} no session driving${itemGap.GAP}${computerAccess.computerAccessWords()}`, source), t0)
 }
 
 function mcpRow(name: string, connection: mcpClient.Conn | null, runtimeInjected: bool, oauthTail: string): ReadinessRecord uses files, shell, clock {
@@ -146,9 +146,9 @@ function mcpRecords(): ReadinessRecord[] uses files, shell, clock, secrets {
   let oauthTail = ""
   const currency = mcpOAuth.summarizeMcpAuthCurrency()
   if (currency != null && currency.expired > 0) {
-    oauthTail = ` \u{b7} OAuth: ${currency.expired} stored token(s) expired`
+    oauthTail = `${itemGap.GAP}OAuth: ${currency.expired} stored token(s) expired`
   } else if (currency != null && currency.expiringSoon > 0) {
-    oauthTail = ` \u{b7} OAuth: ${currency.expiringSoon} stored token(s) expiring soon`
+    oauthTail = `${itemGap.GAP}OAuth: ${currency.expiringSoon} stored token(s) expiring soon`
   }
   let byName: Map<string, mcpClient.Conn> = new Map()
   for (const c of mcpClient.connections()) {
@@ -229,7 +229,7 @@ function pythonLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock
     remedies.push(ruff.reason)
   }
   const remedy = remedies.length > 0 ? remedies.join(" \u{2014} and: ") : null
-  return timed(record("lane:python", "lane", label, pyright != null && !pyright.available ? "degraded" : "ready", parts.join(" \u{b7} "), source, remedy), t0)
+  return timed(record("lane:python", "lane", label, pyright != null && !pyright.available ? "degraded" : "ready", parts.join(itemGap.GAP), source, remedy), t0)
 }
 
 function cppLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock {
@@ -244,7 +244,7 @@ function cppLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock {
     return timed(record("lane:cpp", "lane", label, "unavailable", "no clangd binary found", source, clangd.reason != "" ? clangd.reason : null), t0)
   }
   const db = clangdLane.probeCompileDb(cwd)
-  return timed(record("lane:cpp", "lane", label, "configured", `clangd at ${clangd.clangdPath} \u{2014} engages on the first C/C++ file \u{b7} compile DB ${db.compileDb ?? "ABSENT"}`, source, db.compileDb == null ? clangdLane.compileDbRemedy(db) : null), t0)
+  return timed(record("lane:cpp", "lane", label, "configured", `clangd at ${clangd.clangdPath} \u{2014} engages on the first C/C++ file${itemGap.GAP}compile DB ${db.compileDb ?? "ABSENT"}`, source, db.compileDb == null ? clangdLane.compileDbRemedy(db) : null), t0)
 }
 
 function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock {
@@ -259,10 +259,10 @@ function dapLaneRecords(cwd: string): ReadinessRecord[] uses files, shell, clock
   const adapterSource = bundled ? "bundled" : "installed"
   if (python.ok) {
     records.push(timed(record("lane:dap", "lane", "DAP debug lane", "ready", `python adapter: ${adapterSource} via ${python.command}`, "debugpy resolver (the launch path probe)"), t0))
-    records.push(record("lane:dap:python", "lane", "DAP \u{b7} python", "ready", `debugpy (${bundled ? "BUNDLED pinned wheel" : "installed module"}) \u{b7} ${python.command} \u{b7} pydevd import chain probed`, "debugpy resolver probe (pydevd import chain, the launch-path probe)"))
+    records.push(record("lane:dap:python", "lane", `DAP${itemGap.GAP}python`, "ready", `debugpy (${bundled ? "BUNDLED pinned wheel" : "installed module"})${itemGap.GAP}${python.command}${itemGap.GAP}pydevd import chain probed`, "debugpy resolver probe (pydevd import chain, the launch-path probe)"))
   } else {
     records.push(timed(record("lane:dap", "lane", "DAP debug lane", "unavailable", `python adapter unavailable: ${strings.collapseAndClip(python.reason, 140)}`, "debugpy resolver (the launch path probe)", python.remedy), t0))
-    records.push(record("lane:dap:python", "lane", "DAP \u{b7} python", "unavailable", `no viable Python debug adapter \u{2014} ${strings.collapseAndClip(python.reason, 140)}`, "debugpy resolver probe (pydevd import chain, the launch-path probe)", "bun run scripts/vendor/fetch-debugpy.ts && bun run build.ts (bundles the pinned adapter), or pip install debugpy"))
+    records.push(record("lane:dap:python", "lane", `DAP${itemGap.GAP}python`, "unavailable", `no viable Python debug adapter \u{2014} ${strings.collapseAndClip(python.reason, 140)}`, "debugpy resolver probe (pydevd import chain, the launch-path probe)", "bun run scripts/vendor/fetch-debugpy.ts && bun run build.ts (bundles the pinned adapter), or pip install debugpy"))
   }
   const lldb = dapAdapters.lldbDap()
   const askedXcrun = files.system() == "macos"
@@ -314,7 +314,7 @@ function browserLaneRecord(): ReadinessRecord uses files, shell, clock {
   const ok = resolution.ok
   if (ok == null) {
     const unavailable = resolution.unavailable
-    return timed(record("lane:browser", "lane", label, "unavailable", strings.collapseAndClip(unavailable?.note ?? "no browser resolved", 180), source, (unavailable?.remedies ?? []).join(" \u{b7} ")), t0)
+    return timed(record("lane:browser", "lane", label, "unavailable", strings.collapseAndClip(unavailable?.note ?? "no browser resolved", 180), source, (unavailable?.remedies ?? []).join(itemGap.GAP)), t0)
   }
   return timed(record("lane:browser", "lane", label, "configured", `${ok.label} resolved (${ok.source}) at ${ok.executablePath} \u{2014} no session running`, source), t0)
 }
@@ -357,7 +357,7 @@ function idePlaneRecord(): ReadinessRecord uses files, shell, clock, random, scr
   } catch (e) {
     parts.push(`test-run store unreadable: ${strings.collapseAndClip(`${e}`, 80)}`)
   }
-  return record("engine:ide-plane", "engine", label, "ready", parts.join(" \u{b7} "), source)
+  return record("engine:ide-plane", "engine", label, "ready", parts.join(itemGap.GAP), source)
 }
 
 function engineRecords(): ReadinessRecord[] uses files, shell, clock, random, screen {
@@ -370,7 +370,7 @@ function extensionRecords(): ReadinessRecord[] uses files, shell, clock, random,
 
 function skillRecords(): ReadinessRecord[] uses files, shell, clock {
   const bundled = bundledSkills.getBundledSkills()
-  return [record("skill:registry", "skill", "skills", bundled.length > 0 ? "ready" : "disabled", bundled.length > 0 ? `${bundled.length} bundled skill(s) registered in this process \u{b7} user/project/extension skills load per session` : "no bundled skills registered in this process", "bundled skill registry (in-process)")]
+  return [record("skill:registry", "skill", "skills", bundled.length > 0 ? "ready" : "disabled", bundled.length > 0 ? `${bundled.length} bundled skill(s) registered in this process${itemGap.GAP}user/project/extension skills load per session` : "no bundled skills registered in this process", "bundled skill registry (in-process)")]
 }
 
 function flagReadinessRecord(spec: flagRegistry.FlagSpec): ReadinessRecord uses shell, clock {

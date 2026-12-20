@@ -92,7 +92,7 @@ function readSetupMachine(): SetupMachine uses files, shell, clock, random, scre
   const fetches = first == null && localEngineLlama.pickLlamaRelease().asset != null
   const engineWords = first == null ? "no llama.cpp" : llamaEngine.llamaEngineName(first)
   const device = llamaEngine.llamaDevice(machine, first) ?? machine
-  const line = [place(), localServerMemory.gibWords(totalMemoryBytes), `${localServerMemory.gibWords(device.limitBytes)} for models`, `${localServerMemory.gibWords(available)} free now`, engineWords, ollama.found == "none" ? "Ollama not installed" : "Ollama installed"].join(" \u{b7} ")
+  const line = [place(), localServerMemory.gibWords(totalMemoryBytes), `${localServerMemory.gibWords(device.limitBytes)} for models`, `${localServerMemory.gibWords(available)} free now`, engineWords, ollama.found == "none" ? "Ollama not installed" : "Ollama installed"].join(itemGap.GAP)
   return { line, machine, freeBytes: available, engines, fetches, ollama: ollama.found != "none" }
 }
 
@@ -112,7 +112,7 @@ function ggufRow(id: string, group: SetupGroup, model: ggufModels.GgufModel, act
   const state = model.error ?? sized ?? tooLarge ?? (setup.fetches && llamaEngine.llamaPinLoads(headers) ? SETUP_NO_ENGINE_WORDS : SETUP_UNSIZED_WORDS)
   const fits = model.error == null && tooLarge == null && (sized == null || ggufModels.ggufChoices(model).length > 0)
   const plan = sized != null && fits ? ggufModels.ggufPlanOf(model, null) : null
-  return { id, group, name, size: ggufModels.ggufSizeWords(model.recipe), state, ctx: plan != null ? `${ggufFit.ggufWindowWords(plan.window)} ctx` : "", enter: fits ? enter : SETUP_WHY_WORDS, dim: !fits, tag: `${name} \u{b7} ${model.words}`, act: fits ? act : { kind: "none", words: `${name}: ${state}` } }
+  return { id, group, name, size: ggufModels.ggufSizeWords(model.recipe), state, ctx: plan != null ? `${ggufFit.ggufWindowWords(plan.window)} ctx` : "", enter: fits ? enter : SETUP_WHY_WORDS, dim: !fits, tag: `${name}${itemGap.GAP}${model.words}`, act: fits ? act : { kind: "none", words: `${name}: ${state}` } }
 }
 
 function failedModel(recipe: recipes.HostRecipe, words: string): ggufModels.GgufModel {
@@ -128,18 +128,18 @@ function readSetupRunning(): SetupGroupRead uses files, shell, network, clock, r
     const mine = ggufServers.ggufServiceOf(server.root) != null
     for (const model of server.models) {
       const window = model.contextWindow?.tokens ?? null
-      const state = mine && server.kind == "llamacpp" ? `serving \u{b7} sleeps after ${ggufServer.GGUF_IDLE_SECONDS / 60} min idle` : `serving \u{b7} ${server.label} on ${hostOf(server.root)}`
+      const state = mine && server.kind == "llamacpp" ? `serving${itemGap.GAP}sleeps after ${ggufServer.GGUF_IDLE_SECONDS / 60} min idle` : `serving${itemGap.GAP}${server.label} on ${hostOf(server.root)}`
       const named = localDiscovery.localModelName(model, all)
       let pick: ggufRoad.GgufPick = { kind: "server", root: server.root, server: server.kind, wireId: model.id, label: server.label }
       if (window != null) {
         pick.window = window
       }
       const weights = model.weightsBytes
-      rows.push({ selects: [...sessionIds(model.id, server.kind), ...sessionIds(named, server.kind)], id: `running:${server.root}:${model.id}`, group: "running", name: model.displayName ?? named, size: weights != null ? hostBank.bytesWords(weights) : "", state, ctx: window != null ? `${ggufFit.ggufWindowWords(window)} ctx` : "", enter: "manage", dim: false, tag: `${model.id} \u{b7} ${state}`, act: { kind: "gguf", pick } })
+      rows.push({ selects: [...sessionIds(model.id, server.kind), ...sessionIds(named, server.kind)], id: `running:${server.root}:${model.id}`, group: "running", name: model.displayName ?? named, size: weights != null ? hostBank.bytesWords(weights) : "", state, ctx: window != null ? `${ggufFit.ggufWindowWords(window)} ctx` : "", enter: "manage", dim: false, tag: `${model.id}${itemGap.GAP}${state}`, act: { kind: "gguf", pick } })
     }
   }
   const serving = servers.filter(server => server.models.length > 0)
-  const status = serving.length == 0 ? "nothing is serving" : `${serving.length} ${plural(serving.length, "server", "servers")} \u{b7} ${serving.map(server => `${localCatalogue.localServerName(server.kind)} on ${hostOf(server.root)}`).join(", ")}`
+  const status = serving.length == 0 ? "nothing is serving" : `${serving.length} ${plural(serving.length, "server", "servers")}${itemGap.GAP}${serving.map(server => `${localCatalogue.localServerName(server.kind)} on ${hostOf(server.root)}`).join(", ")}`
   return { heading: { group: "running", status }, rows }
 }
 
@@ -161,7 +161,7 @@ function readSetupBank(setup: SetupMachine): SetupGroupRead uses files, shell, n
   const folderRow: SetupRow = { id: "bank:folder", group: "bank", name: SETUP_FOLDER_WORDS, size: "", state: "", ctx: "", enter: "choose", dim: false, tag: `${SETUP_FOLDER_WORDS}: the Bank /llmhost uses moves with it`, action: true, act: { kind: "folder" } }
   const folder = hostBank.bankFolder()
   if (folder == null) {
-    return { heading: { group: "bank", status: `no Bank folder \u{b7} ${paths.join(filesPath.style(), hostBank.homeDirectory(), "mercury-model-bank")} is made on the first pull` }, rows: [folderRow] }
+    return { heading: { group: "bank", status: `no Bank folder${itemGap.GAP}${paths.join(filesPath.style(), hostBank.homeDirectory(), "mercury-model-bank")} is made on the first pull` }, rows: [folderRow] }
   }
   let rows: SetupRow[] = []
   let shown: recipes.HostRecipe[] = []
@@ -179,11 +179,11 @@ function readSetupBank(setup: SetupMachine): SetupGroupRead uses files, shell, n
     if (row == null) {
       continue
     }
-    rows.push({ ...row, tag: `${row.tag} \u{b7} ${ggufFound.GGUF_FOUND_WORDS}`, selects: sessionIds(ggufModels.ggufModelName(one.recipe), "llamacpp") })
+    rows.push({ ...row, tag: `${row.tag}${itemGap.GAP}${ggufFound.GGUF_FOUND_WORDS}`, selects: sessionIds(ggufModels.ggufModelName(one.recipe), "llamacpp") })
     shown.push(one.recipe)
   }
   const bytes = sum(shown)
-  return { heading: { group: "bank", status: `${hostBank.shortFolder(folder)} \u{b7} ${rows.length} ${plural(rows.length, "model", "models")}${bytes > 0 ? ` \u{b7} ${hostBank.bytesWords(bytes)}` : ""}` }, rows: [...rows, folderRow] }
+  return { heading: { group: "bank", status: `${hostBank.shortFolder(folder)}${itemGap.GAP}${rows.length} ${plural(rows.length, "model", "models")}${bytes > 0 ? `${itemGap.GAP}${hostBank.bytesWords(bytes)}` : ""}` }, rows: [...rows, folderRow] }
 }
 
 function pinnedSuggestions(setup: SetupMachine): Suggestions uses files, shell, network, secrets {
@@ -223,7 +223,7 @@ function pinnedSuggestions(setup: SetupMachine): Suggestions uses files, shell, 
 
 function hubFailed(words: string): string uses files, shell, secrets {
   const token = hfRecipes.huggingFaceTokenRead()
-  return token.state == "unread" ? `${words} \u{b7} ${hfRecipes.huggingFaceTokenUnreadNote(token.error)}` : words
+  return token.state == "unread" ? `${words}${itemGap.GAP}${hfRecipes.huggingFaceTokenUnreadNote(token.error)}` : words
 }
 
 function setupHubReading(text: string): SetupGroupRead {
@@ -247,7 +247,7 @@ function readSetupHub(setup: SetupMachine): SetupGroupRead uses files, shell, ne
   const suggested = pinnedSuggestions(setup)
   const rows = hubRows(suggested.models.filter(model => model.error == null), model => ({ kind: "hub", repo: model.recipe.model, revision: model.recipe.weightManifest?.revision ?? "", model, projectors: [] }), setup).filter(row => !row.dim)
   const said = suggested.said
-  return { heading: { group: "hub", status: said != null && rows.length == 0 ? `${hubFailed(said)} \u{b7} type a repository id to try again` : `pull a GGUF \u{b7} ${signedIn}` }, rows: [...rows, SEARCH_ROW] }
+  return { heading: { group: "hub", status: said != null && rows.length == 0 ? `${hubFailed(said)}${itemGap.GAP}type a repository id to try again` : `pull a GGUF${itemGap.GAP}${signedIn}` }, rows: [...rows, SEARCH_ROW] }
 }
 
 function searchSetupHub(query: string, setup: SetupMachine): SetupGroupRead uses files, shell, network, secrets {
@@ -258,7 +258,7 @@ function searchSetupHub(query: string, setup: SetupMachine): SetupGroupRead uses
     try {
       const listing = ggufModels.listGgufModels(text, options, sizing())
       const rows = hubRows(listing.models, model => ({ kind: "hub", repo: text, revision: listing.revision, model, projectors: listing.projectors }), setup).map(row => ({ ...row, foundBy: text }))
-      return { heading: { group: "hub", status: `${text} \u{b7} ${rows.length} GGUF ${plural(rows.length, "file", "files")}` }, rows }
+      return { heading: { group: "hub", status: `${text}${itemGap.GAP}${rows.length} GGUF ${plural(rows.length, "file", "files")}` }, rows }
     } catch (e: ggufModels.GgufFailed) {
       return { heading: { group: "hub", status: `${text}: ${hubFailed(e.message)}` }, rows: [searched] }
     }
@@ -273,7 +273,7 @@ function searchSetupHub(query: string, setup: SetupMachine): SetupGroupRead uses
     if ((pipeline != null && !HUB_CHAT_PIPELINES.includes(pipeline)) || !(model.files.some(file => regex.test(GGUF_NAMED, file)) || regex.test(GGUF_WORD, model.id))) {
       continue
     }
-    rows.push({ id: `repo:${model.id}`, group: "hub", name: model.id, size: "", state: `${numerals.grouped(model.downloads)} downloads`, ctx: "", enter: "list", dim: false, tag: `${model.id} \u{b7} \u{21b5} lists its GGUF files`, act: { kind: "repo", repo: model.id }, foundBy: text })
+    rows.push({ id: `repo:${model.id}`, group: "hub", name: model.id, size: "", state: `${numerals.grouped(model.downloads)} downloads`, ctx: "", enter: "list", dim: false, tag: `${model.id}${itemGap.GAP}\u{21b5} lists its GGUF files`, act: { kind: "repo", repo: model.id }, foundBy: text })
   }
   return { heading: { group: "hub", status: `${rows.length} ${plural(rows.length, "repository", "repositories")} for "${text}"` }, rows: rows.length > 0 ? rows : [searched] }
 }
@@ -289,9 +289,9 @@ function readSetupOllama(setup: SetupMachine): SetupGroupRead uses files, shell,
   for (const model of server?.models ?? []) {
     const weights = model.weightsBytes
     const window = model.contextWindow
-    rows.push({ selects: sessionIds(model.id, "ollama"), id: `ollama:${model.id}`, group: "ollama", name: model.id, size: weights != null ? hostBank.bytesWords(weights) : "", state: "on the server", ctx: window != null ? `${ggufFit.ggufWindowWords(window.tokens)} ctx` : "", enter: "set up", dim: false, tag: `${model.id} \u{b7} on the server \u{b7} ${measured}`, act: { kind: "ollama" } })
+    rows.push({ selects: sessionIds(model.id, "ollama"), id: `ollama:${model.id}`, group: "ollama", name: model.id, size: weights != null ? hostBank.bytesWords(weights) : "", state: "on the server", ctx: window != null ? `${ggufFit.ggufWindowWords(window.tokens)} ctx` : "", enter: "set up", dim: false, tag: `${model.id}${itemGap.GAP}on the server${itemGap.GAP}${measured}`, act: { kind: "ollama" } })
   }
-  const status = server == null ? `installed, not serving \u{2014} \u{21b5} starts it \u{b7} ${measured}` : `${server.version ?? ""} on ${hostOf(server.root)} \u{b7} ${rows.length} ${plural(rows.length, "model", "models")} \u{b7} ${measured}`.trim()
+  const status = server == null ? `installed, not serving \u{2014} \u{21b5} starts it${itemGap.GAP}${measured}` : `${server.version ?? ""} on ${hostOf(server.root)}${itemGap.GAP}${rows.length} ${plural(rows.length, "model", "models")}${itemGap.GAP}${measured}`.trim()
   return { heading: { group: "ollama", status, act: { value: "ollama", words: server == null ? "starts it" : "sets one up" } }, rows }
 }
 
@@ -302,9 +302,9 @@ function readSetupAddresses(): SetupGroupRead uses files, shell, network, clock,
   let rows: SetupRow[] = []
   for (const row of typed) {
     const server = servers.find(known => known.root == row.root)
-    const state = server != null ? `${localCatalogue.localServerName(row.kind)} \u{b7} ${server.models.length} ${plural(server.models.length, "model", "models")}` : "not answering \u{2014} \u{21b5} forgets it"
+    const state = server != null ? `${localCatalogue.localServerName(row.kind)}${itemGap.GAP}${server.models.length} ${plural(server.models.length, "model", "models")}` : "not answering \u{2014} \u{21b5} forgets it"
     const act: SetupAct = server != null ? { kind: "none", words: `${row.root} is listed under RUNNING HERE` } : { kind: "forget", root: row.root }
-    rows.push({ id: `address:${row.root}`, group: "address", name: hostOf(row.root), size: "", state, ctx: "", enter: server != null ? "" : "forget", dim: server == null, tag: `${row.root} \u{b7} ${state}`, act })
+    rows.push({ id: `address:${row.root}`, group: "address", name: hostOf(row.root), size: "", state, ctx: "", enter: server != null ? "" : "forget", dim: server == null, tag: `${row.root}${itemGap.GAP}${state}`, act })
   }
   return { heading: { group: "address", status: "\u{21b5} connects one by its address", act: { value: "address", words: "connects one by its address" } }, rows }
 }
@@ -337,7 +337,7 @@ function connectSetupAddress(text: string): string uses files, shell, network, c
   } catch (e: durablePublish.DurablePublishError) {
     fail setupTypes.SetupFailed { message: e.message }
   }
-  return `${localCatalogue.localServerName(server.kind)} at ${root} \u{b7} ${server.models.length} ${plural(server.models.length, "model", "models")} \u{b7} remembered`
+  return `${localCatalogue.localServerName(server.kind)} at ${root}${itemGap.GAP}${server.models.length} ${plural(server.models.length, "model", "models")}${itemGap.GAP}remembered`
 }
 
 function bankMoveWords(folder: string | null): string uses files, shell {

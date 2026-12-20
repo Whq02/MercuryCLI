@@ -82,7 +82,7 @@ function MercuryFileOpen(s: State, results: fileSuggestions.SuggestionItem[], lo
       body.push(color.paint(`  +${results.length - listed.length} more \u{2014} keep typing to narrow`, tokens.textMuted))
     }
   }
-  const footer = loading ? "indexing files\u{2026}" : `${results.length} ${results.length == 1 ? "file" : "files"} \u{b7} \u{2191}\u{2193} move \u{b7} \u{21b5} insert @path`
+  const footer = loading ? "indexing files\u{2026}" : `${results.length} ${results.length == 1 ? "file" : "files"}${itemGap.GAP}\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} insert @path`
   const center: widgetsComponents.Center = { view: "open file", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
   const rows = widgetsComponents.CommandCenter(center, body, columns, termRows, isCompact, tokens)
   const edge = isCompact ? 0 : 1

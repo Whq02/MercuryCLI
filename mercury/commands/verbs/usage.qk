@@ -300,7 +300,7 @@ function projectLabels(projectPaths: string[]): Map<string, string> {
 
 function formatUsageHistory(report: usageHistory.UsageHistoryReport, columns: int): string {
   const width = math.max(40, math.min(160, columns))
-  let lines = ["Usage history", "Local transcripts \u{b7} days in UTC \u{b7} estimated USD, not invoices", ""]
+  let lines = ["Usage history", `Local transcripts${itemGap.GAP}days in UTC${itemGap.GAP}estimated USD, not invoices`, ""]
   const table = (title: string, rows: Row[]) => {
     lines.push(title)
     const cells = rows.map(row => [count(row.totals.inputTokens), count(row.totals.outputTokens), hitRate(row.totals), usd(row.totals), count(row.totals.unpricedTurns)])

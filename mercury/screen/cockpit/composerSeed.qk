@@ -3,7 +3,7 @@ function enterHeldByQueuedWords(words: string): bool {
 }
 
 function queuedWordsHint(row: int | null): string {
-  return row == null ? "\u{21b5} is off while words wait \u{b7} \u{232b} edits" : `\u{21b5} is off while words wait \u{2014} 1 approves \u{b7} ${row} declines \u{b7} \u{232b} edits`
+  return row == null ? `\u{21b5} is off while words wait${itemGap.GAP}\u{232b} edits` : `\u{21b5} is off while words wait \u{2014} 1 approves${itemGap.GAP}${row} declines${itemGap.GAP}\u{232b} edits`
 }
 
 function isSeedableInput(key: keys.Key): bool {

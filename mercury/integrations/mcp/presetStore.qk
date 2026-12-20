@@ -112,7 +112,7 @@ function rosterWordsOf(names: string[]): string {
   if (names.length == 0) {
     return "none saved yet — 'p' on the MCPs & Skills menu saves the current record under a name"
   }
-  const shown = names.slice(0, 8).map(n => `'${n}'`).join(" · ")
+  const shown = names.slice(0, 8).map(n => `'${n}'`).join(itemGap.GAP)
   return `saved presets: ${shown}${names.length > 8 ? ` (+${names.length - 8} more)` : ""}`
 }
 

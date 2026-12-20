@@ -61,7 +61,7 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
       rows.push("")
       rows = rows.concat(Select.view(v.kinds, Select.props(kindOptions()), inner, inner))
       rows.push("")
-      rows = rows.concat(wrapped("\u{2191}\u{2193} choose \u{b7} enter to continue \u{b7} esc to cancel", inner, t.textMuted))
+      rows = rows.concat(wrapped(`\u{2191}\u{2193} choose${itemGap.GAP}enter to continue${itemGap.GAP}esc to cancel`, inner, t.textMuted))
     }
     case "ask": {
       if (field != null) {
@@ -77,7 +77,7 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
         cursor = { row: rows.length + drawn.row, column: max(0, drawn.column) }
         rows = rows.concat(drawn.rows)
         rows.push("")
-        rows = rows.concat(wrapped("enter to continue \u{b7} esc to cancel", inner, t.textMuted))
+        rows = rows.concat(wrapped(`enter to continue${itemGap.GAP}esc to cancel`, inner, t.textMuted))
       }
     }
     case "preparing":
@@ -89,17 +89,17 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
       rows.push("")
       rows = rows.concat(bodyBox(v, inner, t.borderSubtle))
       rows.push("")
-      const span = v.lines.length > v.viewRows ? `lines ${v.scroll + 1}\u{2013}${min(v.lines.length, v.scroll + v.viewRows)} of ${v.lines.length} \u{b7} \u{2191}\u{2193} pgup pgdn scroll \u{b7} ` : ""
+      const span = v.lines.length > v.viewRows ? `lines ${v.scroll + 1}\u{2013}${min(v.lines.length, v.scroll + v.viewRows)} of ${v.lines.length}${itemGap.GAP}\u{2191}\u{2193} pgup pgdn scroll${itemGap.GAP}` : ""
       rows = rows.concat(wrapped(`${span}The session transcript stays in the local draft (${v.paths?.json ?? ""}) and is not sent.`, inner, t.textMuted))
       rows.push("")
-      rows = rows.concat(wrapped("enter to file it \u{b7} esc to keep the draft only", inner, t.textMuted))
+      rows = rows.concat(wrapped(`enter to file it${itemGap.GAP}esc to keep the draft only`, inner, t.textMuted))
     }
     case "filing":
       rows.push(color.paint("Filing through gh\u{2026}", t.textMuted))
     case "done": {
       rows = rows.concat(wrapped(`Filed: ${v.issueUrl}`, inner, t.success))
       rows.push("")
-      rows = rows.concat(wrapped(`The body that left the box: ${v.paths?.body ?? ""} \u{b7} the local draft (with the transcript): ${v.paths?.json ?? ""}`, inner, t.textMuted))
+      rows = rows.concat(wrapped(`The body that left the box: ${v.paths?.body ?? ""}${itemGap.GAP}the local draft (with the transcript): ${v.paths?.json ?? ""}`, inner, t.textMuted))
       rows.push("")
       rows = rows.concat(wrapped("press any key to close", inner, t.textMuted))
     }
@@ -114,7 +114,7 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
           rows = rows.concat(wrapped(formUrl, inner, t.textMuted))
         }
         rows.push("")
-        rows = rows.concat(wrapped(formUrl != null ? "enter to open the prefilled form in your browser \u{b7} any other key to close (the link stays in the transcript, to copy)" : "press any key to close", inner, t.textMuted))
+        rows = rows.concat(wrapped(formUrl != null ? `enter to open the prefilled form in your browser${itemGap.GAP}any other key to close (the link stays in the transcript, to copy)` : "press any key to close", inner, t.textMuted))
       }
     }
     case "failed": {

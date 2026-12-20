@@ -17,7 +17,7 @@ function TrustAskModal(cols: int, dir: string, hover: string, t: mercuryTokens.T
   body.push(optionLine("y", " trust this folder \u{2014} switch to it", "trust-ask:allow", hover, t.warning, inner, t))
   body.push(optionLine("n", " keep the current ground \u{2014} nothing changes", "trust-ask:decline", hover, t.warning, inner, t))
   body.push("")
-  body.push(color.paint("esc keeps the current ground \u{b7} the grant persists in the trust ledger", t.textInstruction))
+  body.push(color.paint(`esc keeps the current ground${itemGap.GAP}the grant persists in the trust ledger`, t.textInstruction))
   return GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.warning)
 }
 
@@ -32,7 +32,7 @@ function CapacityAskModal(cols: int, hover: string, t: mercuryTokens.Tokens): st
   body.push(optionLine("y", " run it once", "capacity-ask:allow", hover, t.info, inner, t))
   body.push(optionLine("n", " no probe \u{2014} the machine's own reading decides", "capacity-ask:decline", hover, t.info, inner, t))
   body.push("")
-  body.push(color.paint("esc keeps the default \u{b7} asked once, never again", t.textInstruction))
+  body.push(color.paint(`esc keeps the default${itemGap.GAP}asked once, never again`, t.textInstruction))
   return GroundPicker.roundBox(body, PopupGutter.popupWidth(width, cols), 2, t.info)
 }
 

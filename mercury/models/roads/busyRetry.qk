@@ -83,7 +83,7 @@ function busyRecoveryDetail(provider: string, fault: dialog.Fault, waitsMs: int[
 function recovered(reply: dialog.Reply, ladder: BusyRetryLadder, fault: dialog.Fault, provider: string, now: int): dialog.Reply {
   const n = ladder.waitsMs.length
   const seconds = max(1, (now - ladder.startedAtMs + 500) / 1000)
-  return { ...reply, recoveryLine: `${provider} was busy \u{b7} answered after ${n} ${n == 1 ? "retry" : "retries"} (${seconds} s)`, recoveryDetail: busyRecoveryDetail(provider, fault, ladder.waitsMs) }
+  return { ...reply, recoveryLine: `${provider} was busy${itemGap.GAP}answered after ${n} ${n == 1 ? "retry" : "retries"} (${seconds} s)`, recoveryDetail: busyRecoveryDetail(provider, fault, ladder.waitsMs) }
 }
 
 function openForTurn(now: int): BusyRetryLadder uses files, shell {

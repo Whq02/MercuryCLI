@@ -134,7 +134,7 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
     if (waiting != null) {
       parts.push(waiting)
     }
-    tail = ThemedText.dimColor(` \u{b7} ${parts.join(" \u{b7} ")}`)
+    tail = ThemedText.dimColor(`${itemGap.GAP}${parts.join(itemGap.GAP)}`)
   }
   let hint: string | null = null
   if (isActiveGroup && anyInProgress) {

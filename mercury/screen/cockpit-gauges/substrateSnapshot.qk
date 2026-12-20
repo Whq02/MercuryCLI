@@ -11,18 +11,18 @@ function securitySection(activeKills: string[]): SubstrateSection uses shell {
   const mcpPolicyOn = toolPolicy.isMcpPolicyActive()
   const mcpPolicyHint = toolPolicy.describeMcpPolicy()
   const trustedRaw = (flagRegistry.flagEnv("MERCURY_MCP_TRUSTED_SERVERS") ?? "").trim()
-  const trustedHint = trustedRaw != "" ? `always-on \u{b7} trusted: ${trustedRaw}` : "always-on"
+  const trustedHint = trustedRaw != "" ? `always-on${itemGap.GAP}trusted: ${trustedRaw}` : "always-on"
   const agentCapPosture = flagRegistry.flagEnv("MERCURY_AGENT_CAP") ?? ""
   const agentCapRejects = agentCapPosture != "" ? capabilityGate.getAgentCapParseRejects() : []
   const mercuryServer = mercuryServerConfig.isMercuryServerEnabled()
   const skillSelfAuth = !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SKILL_SELF_AUTH"))
-  const agentCapHint = agentCapPosture == "" ? "MERCURY_AGENT_CAP=worker:max-risk=low" : agentCapRejects.length > 0 ? `active \u{b7} ${agentCapRejects.length} unreadable part(s) FAIL CLOSED (max-risk=low): ${truncate.truncateToWidth(agentCapRejects.join(", "), 24)}` : `active: ${truncate.truncateToWidth(agentCapPosture, 40)}`
+  const agentCapHint = agentCapPosture == "" ? "MERCURY_AGENT_CAP=worker:max-risk=low" : agentCapRejects.length > 0 ? `active${itemGap.GAP}${agentCapRejects.length} unreadable part(s) FAIL CLOSED (max-risk=low): ${truncate.truncateToWidth(agentCapRejects.join(", "), 24)}` : `active: ${truncate.truncateToWidth(agentCapPosture, 40)}`
   return { title: "Security", rows: [
     { name: "Capability kill-switch", on: killOn, hint: killOn ? `active: ${activeKills.join(", ")}` : "MERCURY_KILL=Tool" },
     { name: "MCP policy gate", on: mcpPolicyOn, hint: mcpPolicyOn ? mcpPolicyHint : "MERCURY_MCP_MAX_RISK=low|medium" },
     { name: "MCP trust cards", on: true, hint: trustedHint },
-    { name: "Capability manifest", on: true, hint: "always-on \u{b7} ToolSearch" },
-    { name: "In-process MCP server (mercury)", on: mercuryServer, hint: mercuryServer ? "live (opt out =0) \u{b7} the lease verbs + render_tui" : "MERCURY_COORDINATION_MCP=0 set" },
+    { name: "Capability manifest", on: true, hint: `always-on${itemGap.GAP}ToolSearch` },
+    { name: "In-process MCP server (mercury)", on: mercuryServer, hint: mercuryServer ? `live (opt out =0)${itemGap.GAP}the lease verbs + render_tui` : "MERCURY_COORDINATION_MCP=0 set" },
     { name: "Agent-cap posture", on: agentCapPosture != "", hint: agentCapHint },
     { name: "Skill self-auth", on: skillSelfAuth, hint: skillSelfAuth ? "skill-declared allowlists merge (opt out =0)" : "MERCURY_SKILL_SELF_AUTH off \u{2014} skills prompt like any tool" }
   ] }
@@ -45,9 +45,9 @@ function observabilitySection(substrate: bool): SubstrateSection uses shell {
   const agentNeedsYouOn = agentStateHeuristic.agentNeedsYouEnabled()
   const forecastOn = ctxForecast.ctxForecastEnabled()
   return { title: "Observability / perf", rows: [
-    { name: "Invocation trace", on: traceOn, hint: traceOn ? "live \u{b7} /trace (opt out MERCURY_SUBSTRATE=0)" : "MERCURY_TRACE=1 \u{b7} /trace" },
-    { name: "Compact advance + breaker", on: ctxOn, hint: compactAdvanceOn ? "advance @85% + retry breaker" : ctxOn ? "retry breaker \u{b7} advance =1" : "MERCURY_CTX_COMPACTION=1" },
-    { name: "Agent needs-you", on: agentNeedsYouOn, hint: agentNeedsYouOn ? "live (opt out =0) \u{b7} heuristic" : "MERCURY_AGENT_NEEDS_YOU=0 set" },
+    { name: "Invocation trace", on: traceOn, hint: traceOn ? `live${itemGap.GAP}/trace (opt out MERCURY_SUBSTRATE=0)` : `MERCURY_TRACE=1${itemGap.GAP}/trace` },
+    { name: "Compact advance + breaker", on: ctxOn, hint: compactAdvanceOn ? "advance @85% + retry breaker" : ctxOn ? `retry breaker${itemGap.GAP}advance =1` : "MERCURY_CTX_COMPACTION=1" },
+    { name: "Agent needs-you", on: agentNeedsYouOn, hint: agentNeedsYouOn ? `live (opt out =0)${itemGap.GAP}heuristic` : "MERCURY_AGENT_NEEDS_YOU=0 set" },
     { name: "ctx autocompact forecast", on: forecastOn, hint: forecastOn ? "\u{2248}N turns in the vitals rail (opt out =0)" : "MERCURY_CTX_FORECAST=0 set" }
   ] }
 }
@@ -58,8 +58,8 @@ function uiSection(substrate: bool): SubstrateSection uses shell {
   return { title: "UI", rows: [
     { name: "MercuryFrame statusbar", on: true, hint: "always-on" },
     { name: "/trace", on: true, hint: "always-on" },
-    { name: "Persistent deck pane", on: deckPaneOn, hint: deckPaneOn ? "live \u{b7} fullscreen (opt out MERCURY_SUBSTRATE=0)" : "MERCURY_DECK_PANE=1 \u{b7} fullscreen" },
-    { name: "Warm terminal background", on: envUtils.isEnvTruthy(warmBg), hint: warmBg == "1" ? "OSC-11 warm bg (unset to revert)" : "MERCURY_WARM_BG=1 \u{b7} OSC-11" }
+    { name: "Persistent deck pane", on: deckPaneOn, hint: deckPaneOn ? `live${itemGap.GAP}fullscreen (opt out MERCURY_SUBSTRATE=0)` : `MERCURY_DECK_PANE=1${itemGap.GAP}fullscreen` },
+    { name: "Warm terminal background", on: envUtils.isEnvTruthy(warmBg), hint: warmBg == "1" ? "OSC-11 warm bg (unset to revert)" : `MERCURY_WARM_BG=1${itemGap.GAP}OSC-11` }
   ] }
 }
 

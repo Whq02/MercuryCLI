@@ -30,7 +30,7 @@ function boardColumns(cols: int, t: mercuryTokens.Tokens, blocked: Map<string, s
         return color.paint("\u{2014}", t.textMuted)
       }
       const parts = addsWords(r.entry.manifest)
-      return color.paint(parts.length > 0 ? parts.join(" \u{b7} ") : "\u{2014}", t.textMuted)
+      return color.paint(parts.length > 0 ? parts.join(itemGap.GAP) : "\u{2014}", t.textMuted)
     } })
   }
   installedColumns.push({ key: "note", header: "note", width: null, align: "left", cell: r => color.paint(r.kind == "ext" ? extensionRowWords.noteWords(r.entry, r.health) : "", t.textMuted) })
@@ -49,7 +49,7 @@ function boardColumns(cols: int, t: mercuryTokens.Tokens, blocked: Map<string, s
         return color.paint("\u{2014}", t.textMuted)
       }
       const words = color.paint(extensionRowWords.sourceWhereWords(r.row, now), t.textMuted)
-      return blocked.has(r.row.label) ? words + color.paint(" \u{b7} blocked", t.failure) : words
+      return blocked.has(r.row.label) ? words + color.paint(`${itemGap.GAP}blocked`, t.failure) : words
     } }
   ]
   return { installedColumns, sourceColumns }

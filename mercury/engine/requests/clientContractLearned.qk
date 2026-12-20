@@ -737,5 +737,5 @@ function clientContractRecordWords(contract: ClientContractPresented, nowMs: int
   if (trouble != null) {
     clauses.push(trouble)
   }
-  return clauses.map(clause => ` \u{b7} ${clause}`).join("")
+  return clauses.map(clause => `${itemGap.GAP}${clause}`).join("")
 }

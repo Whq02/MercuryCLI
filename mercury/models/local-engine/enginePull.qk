@@ -104,7 +104,7 @@ function pullCheckpoint(repo: string, onProgress: (progress: localEngineContract
   pullEnded(repo, child)
   report()
   if (shell.signal(child) != null || asked) {
-    fail EnginePullError { message: "the download stopped \u{b7} it resumes next time", repo, stopped: true }
+    fail EnginePullError { message: `the download stopped${itemGap.GAP}it resumes next time`, repo, stopped: true }
   }
   if (code != 0) {
     fail EnginePullError { message: `the pull exited ${code}`, repo, stopped: false }

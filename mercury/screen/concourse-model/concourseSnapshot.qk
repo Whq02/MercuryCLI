@@ -125,7 +125,7 @@ function tailActivity(sessionId: string, workspaceId: string): TailActivity | nu
       if (wirecore.text(b, "type") == "tool_use" && (name != null && name.kind == "string")) {
         const hint = inputHint(wirecore.at(b, "input"))
         const id = wirecore.at(b, "id")
-        return { label: olderChats.sanitizeLabel(cut56(`${name.string}${hint.length > 0 ? ` \u{b7} ${hint}` : ""}`)), kind: "tool", at, settled: (id != null && id.kind == "string") && landed.includes(id.string) }
+        return { label: olderChats.sanitizeLabel(cut56(`${name.string}${hint.length > 0 ? `${itemGap.GAP}${hint}` : ""}`)), kind: "tool", at, settled: (id != null && id.kind == "string") && landed.includes(id.string) }
       }
       const text = wirecore.at(b, "text")
       if (wirecore.text(b, "type") == "text" && (text != null && text.kind == "string")) {
@@ -153,7 +153,7 @@ function nowWordsAreLive(activity: TailActivity | null, nowLabel: string | null)
 function concourseNowLabel(rec: concourseRecord.ConcourseWorkerRecordV1, state: contracts.Lifecycle, alive: bool, nowMs: int, activity: TailActivity | null, read: bool): string | null uses files, shell {
   if (state == "parked") {
     const reason = rec.parkReason
-    return reason != null ? olderChats.sanitizeLabel(reason) : `parked \u{b7} ${ageLabelOf(nowMs, rec.parkedAt ?? rec.spawnedAt)}`
+    return reason != null ? olderChats.sanitizeLabel(reason) : `parked${itemGap.GAP}${ageLabelOf(nowMs, rec.parkedAt ?? rec.spawnedAt)}`
   }
   const crash = rec.crash
   if (crash != null && state == "needs-you") {
@@ -298,7 +298,7 @@ function recordRowOf(rec: concourseRecord.ConcourseWorkerRecordV1, nowMs: int, s
 }
 
 function olderChatsRow(projectDir: string, projectLabel: string, older: int): contracts.ConcourseRowV1 {
-  return { sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`, title: `${older} older chat${older == 1 ? "" : "s"} \u{b7} \u{21b5} to browse`, state: "parked", projectLabel, ownerLabel: null, ageLabel: null }
+  return { sessionId: `${OLDER_CHATS_ROW_PREFIX}${projectDir}`, title: `${older} older chat${older == 1 ? "" : "s"}${itemGap.GAP}\u{21b5} to browse`, state: "parked", projectLabel, ownerLabel: null, ageLabel: null }
 }
 
 function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: string[], nowMs: int, excludeSessionId: string, mut notices: string[]): contracts.ConcourseRowV1[] uses files, shell, clock {
@@ -317,7 +317,7 @@ function parkedBoardRows(projectDir: string, liveSessionIds: string[], cleared: 
       continue
     }
     const ageLabel = ageLabelOf(nowMs, nowMs - s.ageMs)
-    rows.push({ sessionId: s.sessionId, title, state: "parked", projectLabel, ownerLabel: "Mercury", ageLabel, nowLabel: `parked \u{b7} ${ageLabel}`, workspaceDir: projectDir, transcriptPath: s.transcriptPath })
+    rows.push({ sessionId: s.sessionId, title, state: "parked", projectLabel, ownerLabel: "Mercury", ageLabel, nowLabel: `parked${itemGap.GAP}${ageLabel}`, workspaceDir: projectDir, transcriptPath: s.transcriptPath })
   }
   let excluded = liveSessionIds.slice()
   for (const r of rows) {
@@ -385,7 +385,7 @@ function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.
     obligationId: o.obligationId,
     ref: o.ref,
     sessionId: o.sessionId,
-    title: home != null ? olderChats.sanitizeLabel(`switch to ${home} \u{b7} needs you`) : olderChats.sanitizeLabel(o.question.length > 24 ? `${o.question.slice(0, 24)}\u{2026}` : o.question),
+    title: home != null ? olderChats.sanitizeLabel(`switch to ${home}${itemGap.GAP}needs you`) : olderChats.sanitizeLabel(o.question.length > 24 ? `${o.question.slice(0, 24)}\u{2026}` : o.question),
     question,
     projectLabel: rec != null ? olderChats.sanitizeLabel(bootCardFacts.projectDisplayName(rec.workspaceId)) : projectLabel,
     agentLabel: olderChats.sanitizeLabel(o.owner),
@@ -546,7 +546,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
       sessionId: peekRecord.sessionId,
       title: olderChats.sanitizeLabel(sessionNaming.sessionTitleOf(peekRecord.title, peekRecord.workspaceId, olderChats.headBriefLabel(peekRecord.sessionId, peekRecord.workspaceId, 48, false))),
       state: live.states.get(peekRecord.sessionId) ?? "starting",
-      projectLabel: olderChats.sanitizeLabel((base != "" ? base : peekRecord.workspaceId) + (peekRecord.workspaceKind == "plain-folder" ? " \u{b7} plain folder" : "")),
+      projectLabel: olderChats.sanitizeLabel((base != "" ? base : peekRecord.workspaceId) + (peekRecord.workspaceKind == "plain-folder" ? `${itemGap.GAP}plain folder` : "")),
       agentLabel: olderChats.sanitizeLabel(peekRecord.agentName ?? "Mercury"),
       modelLabel: workerRegistry.entries.find(e => e.modelId == workerModels.canonicalWorkerModelId(peekRecord.modelKey))?.displayName ?? peekRecord.modelKey,
       residentState: live.states.get(peekRecord.sessionId) == "starting" ? "molt" : "settled"

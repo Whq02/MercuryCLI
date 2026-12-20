@@ -328,7 +328,7 @@ function TranscriptFooter(state: AppStateStore.AppState, columns: int): string[]
   const rightText = status != "" ? status : badge
   const rightWidth = rightText == "" ? 0 : min(wrap.width(rightText), max(16, (columns - 3) / 2))
   const right = rightText == "" || wrap.width(rightText) <= rightWidth ? rightText : "\u{2026}" + textSegments.sliceTailAtGrapheme(rightText, max(0, rightWidth - 1))
-  const left = geometry.packHints(hints, max(0, columns - 2 - (rightWidth > 0 ? rightWidth + 1 : 0)), " \u{b7} ")
+  const left = geometry.packHints(hints, max(0, columns - 2 - (rightWidth > 0 ? rightWidth + 1 : 0)), itemGap.GAP)
   const gap = max(0, columns - 2 - wrap.width(left) - rightWidth)
   const row = " " + color.paint(left, tok.textSecondary) + (right == "" ? "" : repeat(" ", gap).join("") + color.paint(right, tok.textSecondary))
   return [color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle), row]

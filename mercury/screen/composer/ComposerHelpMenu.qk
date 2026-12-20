@@ -82,7 +82,7 @@ function ComposerHelpMenu(availableColumns: int, width: int, availableRows: int,
   const room = max(1, width)
   let out: string[] = []
   if (viewedLive != null) {
-    const lead = cockpitActive ? `tab \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5} \u{b7} or click its rail row` : `${tasksShortcut} \u{2192} \u{21b5} \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5} \u{b7} or click viewing`
+    const lead = cockpitActive ? `tab \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5}${itemGap.GAP}or click its rail row` : `${tasksShortcut} \u{2192} \u{21b5} \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5}${itemGap.GAP}or click viewing`
     out.push(style.paint(wrap.clip(lead, room, "\u{2026}"), look))
   }
   for (let i = 0; i < height; i += 1) {
@@ -96,7 +96,7 @@ function ComposerHelpMenu(availableColumns: int, width: int, availableRows: int,
     out.push(style.paint(wrap.clip(line, room, "\u{2026}"), look))
   }
   if (hiddenRows > 0) {
-    out.push(style.paint(wrap.clip(`\u{2026} +${hiddenRows} more \u{b7} /help lists every shortcut`, room, "\u{2026}"), look))
+    out.push(style.paint(wrap.clip(`\u{2026} +${hiddenRows} more${itemGap.GAP}/help lists every shortcut`, room, "\u{2026}"), look))
   }
   if (deck) {
     out.push("")
@@ -106,7 +106,7 @@ function ComposerHelpMenu(availableColumns: int, width: int, availableRows: int,
     }
   } else if (cockpitActive) {
     out.push("")
-    out.push(style.paint(wrap.clip("tab \u{2014} focus cockpit rails \u{b7} /help \u{2014} all commands + shortcuts", room, "\u{2026}"), look))
+    out.push(style.paint(wrap.clip(`tab \u{2014} focus cockpit rails${itemGap.GAP}/help \u{2014} all commands + shortcuts`, room, "\u{2026}"), look))
   }
   return out
 }

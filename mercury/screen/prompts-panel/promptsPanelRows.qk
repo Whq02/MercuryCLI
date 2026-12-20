@@ -520,16 +520,16 @@ function recordLimits(records: dialog.Turn[], processStartedAt: int, compacted: 
 
 function limitsLine(limits: RecordLimits, promptCount: int, zone: localtime.Zone, queuedCount: int): string {
   const head = promptCount == 1 ? "1 prompt" : `${promptCount} prompts`
-  const queued = queuedCount > 0 ? ` \u{b7} ${queuedCount} queued` : ""
+  const queued = queuedCount > 0 ? `${itemGap.GAP}${queuedCount} queued` : ""
   if (limits.since < 0) {
-    return `${head} \u{b7} nothing sent in this chat yet${queued}`
+    return `${head}${itemGap.GAP}nothing sent in this chat yet${queued}`
   }
   let parts = [`${head} since ${clockOf(zone, limits.since)}`]
   parts.push(limits.resumed ? "resumed transcript included" : "from the start of this session")
   if (limits.compacted) {
     parts.push("a compaction hides the earlier prompts")
   }
-  return parts.join(" \u{b7} ") + queued
+  return parts.join(itemGap.GAP) + queued
 }
 
 function clockOf(zone: localtime.Zone, at: int): string {

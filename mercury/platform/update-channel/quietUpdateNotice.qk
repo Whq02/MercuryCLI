@@ -33,7 +33,7 @@ function updateNoticeText(version: string): string {
 }
 
 function faceUpdateNoticeText(version: string): string {
-  return `v${version} available \u{b7} ${product.binaryName()} update`
+  return `v${version} available${itemGap.GAP}${product.binaryName()} update`
 }
 
 function newerThanRunning(available: string, runningVersion: string): bool {

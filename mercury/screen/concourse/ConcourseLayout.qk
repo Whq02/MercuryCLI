@@ -102,7 +102,7 @@ function newSessionDoorWords(region: string, filtering: bool): string {
 }
 
 function newSessionDoorTail(door: contracts.DoorV1): string {
-  return ` \u{b7} ${door.modelLabel} \u{b7} ${effortIndicator.effortLevelToSymbol(door.effortLevel)} ${door.effortLevel}`
+  return `${itemGap.GAP}${door.modelLabel}${itemGap.GAP}${effortIndicator.effortLevelToSymbol(door.effortLevel)} ${door.effortLevel}`
 }
 
 function rowNeedsOperator(row: contracts.ConcourseRowV1, ask: string | null): bool {
@@ -347,7 +347,7 @@ function boardHelpLegend(v: View): string {
     const browse = browseKeys.some(b => b.keys == k.keys)
     parts.push({ id: k.keys, text: `${keyHintLabel.keyHintLabel(k.keys, v.system)} ${k.label}`, priority: paneTwinsDropped && !browse && prio <= 30 ? 9 : prio })
   }
-  return geometry.shedToFit(parts, v.geo.interior, " \u{b7} ").map(p => p.text).join(" \u{b7} ")
+  return geometry.shedToFit(parts, v.geo.interior, itemGap.GAP).map(p => p.text).join(itemGap.GAP)
 }
 
 function lineOf(text: string, width: int): string {
@@ -553,7 +553,7 @@ function boardRowsOf(v: View, width: int, now: int, t: mercuryTokens.Tokens): st
       continue
     }
     if (showHeadings) {
-      out.push(padded(color.bold(g.label, groupInk(g.id, t)) + color.paint(` \u{b7} ${g.rows.length}`, groupInk(g.id, t)), width))
+      out.push(padded(color.bold(g.label, groupInk(g.id, t)) + color.paint(`${itemGap.GAP}${g.rows.length}`, groupInk(g.id, t)), width))
     }
     for (const r of inWindow) {
       out.push(sessionRowLine(v, r, width, columns.colProject, columns.colAge, columns.nowWidth, asks.get(r.sessionId), now, t))
@@ -577,9 +577,9 @@ function listHeaderRow(v: View, width: int, t: mercuryTokens.Tokens): string {
   let filterPart = ""
   if (v.filtering) {
     const lens = lineDraft.caretLens(v.filter, 40)
-    filterPart = color.paint(" \u{b7} / ", t.textMuted) + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.textPrimary) + (lens.at == "" ? color.paint("\u{258c}", t.info) : style.paint(lens.at, { ...color.ink(t.textPrimary), inverse: true })) + color.paint(lens.after, t.textPrimary) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "")
+    filterPart = color.paint(`${itemGap.GAP}/ `, t.textMuted) + (lens.clippedLeft ? color.paint("\u{2026}", t.textMuted) : "") + color.paint(lens.before, t.textPrimary) + (lens.at == "" ? color.paint("\u{258c}", t.info) : style.paint(lens.at, { ...color.ink(t.textPrimary), inverse: true })) + color.paint(lens.after, t.textPrimary) + (lens.clippedRight ? color.paint("\u{2026}", t.textMuted) : "")
   } else if (v.filter.text.trim().length > 0) {
-    filterPart = color.paint(` \u{b7} filter: ${v.filter.text}`, t.textMuted)
+    filterPart = color.paint(`${itemGap.GAP}filter: ${v.filter.text}`, t.textMuted)
   }
   let right = ""
   if (v.newSession) {
@@ -588,7 +588,7 @@ function listHeaderRow(v: View, width: int, t: mercuryTokens.Tokens): string {
     if (note == null) {
       right = color.paint(controlManifest.newSessionTabLabel(v.region, v.filtering), hoverNew ? t.textPrimary : t.info)
     } else if (note.state == "refused" || note.state == "failed") {
-      right = color.paint(`\u{2715} ${note.reason ?? "refused"}${note.next != null ? ` \u{b7} ${note.next}` : ""}`, t.failureText)
+      right = color.paint(`\u{2715} ${note.reason ?? "refused"}${note.next != null ? `${itemGap.GAP}${note.next}` : ""}`, t.failureText)
     } else if (note.state == "applied") {
       right = color.paint(`\u{25cf} ${note.reason ?? "entering"}`, t.success)
     } else {
@@ -628,7 +628,7 @@ function listPaneRows(v: View, now: int, t: mercuryTokens.Tokens): string[] uses
   for (let i = 0; i < keysHint.length; i += 1) {
     parts.push({ id: keysHint[i].keys, text: `${keyHintLabel.keyHintLabel(keysHint[i].keys, v.system)} ${keysHint[i].label}`, priority: 0 - i })
   }
-  const help = padded(color.paint(geometry.shedToFit(parts, listInner, " \u{b7} ").map(p => p.text).join(" \u{b7} "), t.textInstruction), width - 2)
+  const help = padded(color.paint(geometry.shedToFit(parts, listInner, itemGap.GAP).map(p => p.text).join(itemGap.GAP), t.textInstruction), width - 2)
   const innerRows = height - 2
   const bottom = [...rail, help]
   const room = max(0, innerRows - bottom.length)
@@ -675,7 +675,7 @@ function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] 
       list.push(lineOf(`${lens.before}${lens.at == "" ? " " : lens.at}${lens.after}`, width))
     }
     if (v.sessionRows.length == 0) {
-      list.push(lineOf("no sessions \u{b7} n starts one", width))
+      list.push(lineOf(`no sessions${itemGap.GAP}n starts one`, width))
     } else {
       let selectedIdx = 0
       for (let i = 0; i < v.sessionRows.length; i += 1) {
@@ -718,9 +718,9 @@ function constrainedRows(v: View, rows: int, t: mercuryTokens.Tokens): string[] 
 function helpRow(v: View, t: mercuryTokens.Tokens): string {
   const width = v.geo.interior
   if (v.degraded) {
-    return lineOf(click.bare(glyphs.truncateToWidth(style.paint(keyHintLabel.keyHintLabel("live updates stalled \u{2014} showing the last good view \u{b7} \u{2303}r retry", v.system), { ...color.ink(t.warning), bold: v.hover == "retry" }), width), "retry"), width)
+    return lineOf(click.bare(glyphs.truncateToWidth(style.paint(keyHintLabel.keyHintLabel(`live updates stalled \u{2014} showing the last good view${itemGap.GAP}\u{2303}r retry`, v.system), { ...color.ink(t.warning), bold: v.hover == "retry" }), width), "retry"), width)
   }
-  const words = v.filtering ? "type to filter \u{b7} \u{21b5} apply \u{b7} esc clear" : boardHelpLegend(v)
+  const words = v.filtering ? `type to filter${itemGap.GAP}\u{21b5} apply${itemGap.GAP}esc clear` : boardHelpLegend(v)
   return lineOf(glyphs.truncateToWidth(color.paint(words, t.textInstruction), width), width)
 }
 

@@ -15,7 +15,7 @@ type ReloadCounts = {
 type ReloadResult = { set: activeExtensions.ActiveSet, counts: ReloadCounts, line: string, warnings: string[] }
 
 function reloadLine(counts: ReloadCounts): string {
-  return `extensions: ${[`${counts.on} on`, `${counts.partial} partial`, `${counts.broken} broken`, numerals.plural(counts.skills, "skill"), numerals.plural(counts.agents, "agent"), numerals.plural(counts.hooks, "hook"), numerals.plural(counts.servers, "server")].join(" \u{b7} ")}`
+  return `extensions: ${[`${counts.on} on`, `${counts.partial} partial`, `${counts.broken} broken`, numerals.plural(counts.skills, "skill"), numerals.plural(counts.agents, "agent"), numerals.plural(counts.hooks, "hook"), numerals.plural(counts.servers, "server")].join(itemGap.GAP)}`
 }
 
 function sameServer(a: mcpServerRecords.ServerConfig, b: mcpServerRecords.ServerConfig): bool {
@@ -92,7 +92,7 @@ function reloaded(cwd: string): ReloadResult uses files, shell, clock, random, s
   const counts: ReloadCounts = { on, partial, broken, off, skills: skills.length, commands: commands.length, agents: extensionAgents.getExtensionAgents().length, hooks, servers: servers.size, language: language.length, keybindings }
   const warnings = set.servers.warnings
   const baseLine = reloadLine(counts)
-  const line = warnings.length > 0 ? `${baseLine} \u{b7} ${warnings.join(" \u{b7} ")}` : baseLine
+  const line = warnings.length > 0 ? `${baseLine}${itemGap.GAP}${warnings.join(itemGap.GAP)}` : baseLine
   return { set, counts, line, warnings }
 }
 

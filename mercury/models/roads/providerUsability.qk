@@ -106,7 +106,7 @@ function localUsability(): ProviderUsability {
     models += server.models.length
     listed.push(`${server.label} (${server.models.length})`)
   }
-  return keyLane("local", models > 0, models == 0 ? `${listed.join(" \u{b7} ")} \u{b7} ${LOCAL_NO_MODEL_REMEDY}` : LOCAL_NO_SERVER_BLOCKER, "keyless")
+  return keyLane("local", models > 0, models == 0 ? `${listed.join(itemGap.GAP)}${itemGap.GAP}${LOCAL_NO_MODEL_REMEDY}` : LOCAL_NO_SERVER_BLOCKER, "keyless")
 }
 
 function carryWords(lane: string, nowMs: int): string | null uses files, screen, shell, clock, random, secrets {
@@ -123,7 +123,7 @@ function applyObservedLimit(lane: ProviderUsability, nowMs: int): ProviderUsabil
     return lane
   }
   const carry = carryWords(lane.provider, nowMs)
-  return { ...lane, limit: "rejected", limitBlocker: `the ${lane.provider} usage window is reached \u{2014} resets per /usage${carry != null && carry != "" ? ` \u{b7} ${carry}` : ""}` }
+  return { ...lane, limit: "rejected", limitBlocker: `the ${lane.provider} usage window is reached \u{2014} resets per /usage${carry != null && carry != "" ? `${itemGap.GAP}${carry}` : ""}` }
 }
 
 function applyLaneBilling(lane: ProviderUsability): ProviderUsability {

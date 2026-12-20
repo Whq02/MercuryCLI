@@ -1,13 +1,13 @@
-const SEPARATOR = " \u{b7} "
+const SEPARATOR = itemGap.GAP
 
 const RATE_LIMIT_ERROR_PREFIXES = [
   "Anthropic says this account's",
   "Anthropic says this account has used",
-  "Anthropic says this account is now using extra usage \u{b7} ",
+  `Anthropic says this account is now using extra usage${itemGap.GAP}`,
   "Anthropic says this account is close to its extra usage",
   "You've reached your",
   "You've used",
-  "You're now using extra usage \u{b7} ",
+  `You're now using extra usage${itemGap.GAP}`,
   "You're close to your extra usage",
   "You've run out of extra usage"
 ]

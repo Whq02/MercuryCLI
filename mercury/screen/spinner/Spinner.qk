@@ -139,16 +139,16 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   const words = liveCounterWords.liveCounterWords(l, now)
   const otps = !still && words.promise == "" && !reduced && (l.mode == "responding" || l.mode == "tool-input") ? l.rate : 0
   const frame = now / WORK_TICK_MS
-  const cadence = message.split(" \u{b7} ")[0].replace("\u{2026}", "").trim()
+  const cadence = message.split(itemGap.GAP)[0].replace("\u{2026}", "").trim()
   const mark = still ? glyphs.GLYPH.spark : reduced ? "\u{25cf}" : glyphAt(frame, spinnerVerbs.isQuicksilverLine(cadence))
   if (compact) {
     noteStacked(l.began, false)
     if (still) return [color.paint(glyphs.truncateToWidth(`${mark} ${message}`, columns), messageColor)]
-    const detail = liveCounterWords.liveCounterLine(words, max(0, columns - 5), " \u{b7} ", otps)
+    const detail = liveCounterWords.liveCounterLine(words, max(0, columns - 5), itemGap.GAP, otps)
     const headBudget = max(0, columns - 2 - (detail != "" ? wrap.width(detail) + 3 : 0))
     const head = headBudget > 0 ? glyphs.truncateToWidth(strings.collapseWhitespace(message), headBudget) : ""
     const lead = color.paint(`${mark}${head != "" ? ` ${head}` : detail != "" ? " " : ""}`, messageColor)
-    const figures = detail == "" ? "" : ThemedText.dimColor(head != "" ? ` \u{b7} ${detail}` : detail)
+    const figures = detail == "" ? "" : ThemedText.dimColor(head != "" ? `${itemGap.GAP}${detail}` : detail)
     return [wrap.clip((sessionAccentState.isCritterShown() ? lead : click.bare(lead, VERB_CLICK)) + figures, columns, "\u{2026}")]
   }
   const suffixText = hookWait.activeLine(l.running.map(id => l.hooks.get(id)), now) ?? ""
@@ -160,12 +160,12 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   const painted = still ? color.paint(message, messageColor) : attention > 0 ? color.paint(message, tinted) : reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
   let figures = ""
   if (plan.metaVisible) {
-    const shown = plan.ordered.map(segment => segment.text).join(" \u{b7} ")
-    const rate = plan.showOtps ? ThemedText.dimColor(plan.ordered.length > 0 ? " \u{b7} " : "") + color.paint(plan.otpsText, useMercuryTokens.tokens().textSecondary) : ""
+    const shown = plan.ordered.map(segment => segment.text).join(itemGap.GAP)
+    const rate = plan.showOtps ? ThemedText.dimColor(plan.ordered.length > 0 ? itemGap.GAP : "") + color.paint(plan.otpsText, useMercuryTokens.tokens().textSecondary) : ""
     figures = ThemedText.dimColor(`(${shown}`) + rate + ThemedText.dimColor(")")
   }
   if (suffixText != "") {
-    const suffix = (plan.secondRow ? "" : "\u{b7} ") + suffixText + (plan.metaVisible ? " " : "")
+    const suffix = (plan.secondRow ? "" : "  ") + suffixText + (plan.metaVisible ? " " : "")
     figures = ThemedText.dimColor(suffix) + figures
   }
   const head = (sessionAccentState.isCritterShown() ? glyph + painted : click.bare(glyph + painted, VERB_CLICK)) + " "
@@ -210,10 +210,10 @@ function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): strin
   const words = liveCounterWords.liveCounterWords(l, now)
   let row = color.paint(glyphs.WORKING[(now / (WORK_TICK_MS / 4)) % glyphs.WORKING.length], tok.textSecondary) + color.paint(` ${words.clock}`, tok.textMuted)
   if (words.count != "") {
-    row += color.paint(` \u{b7} ${words.count}`, tok.textMuted)
+    row += color.paint(`${itemGap.GAP}${words.count}`, tok.textMuted)
   }
   if (l.rate >= 1) {
-    row += color.paint(` \u{b7} ~${l.rate} tok/s`, tok.textMuted)
+    row += color.paint(`${itemGap.GAP}~${l.rate} tok/s`, tok.textMuted)
   }
   let rows = [wrap.clip(row, columns, "\u{2026}")]
   for (let i = 1; i < stripHeight.turnStripLines(l.began, 1); i += 1) {

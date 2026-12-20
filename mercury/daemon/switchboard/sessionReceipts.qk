@@ -391,7 +391,7 @@ function machineFloorSummaryOf(d: MachineFloorDetails): string {
   let parts: string[] = []
   const span = d.spanMs
   parts.push(`${d.closedBy == "settle" ? "settled" : "parked"}${span != null ? ` after ${fmtSpan(span)}` : ""}`)
-  parts.push(`${d.turns.user} prompt${plural(d.turns.user, "", "s")} · ${d.turns.assistant} repl${plural(d.turns.assistant, "y", "ies")}`)
+  parts.push(`${d.turns.user} prompt${plural(d.turns.user, "", "s")}${itemGap.GAP}${d.turns.assistant} repl${plural(d.turns.assistant, "y", "ies")}`)
   if (d.toolCalls.total > 0) {
     let fam: string[] = []
     if (d.toolCalls.edits > 0) {
@@ -406,7 +406,7 @@ function machineFloorSummaryOf(d: MachineFloorDetails): string {
     if (d.toolCalls.other > 0) {
       fam.push(`${d.toolCalls.other} other`)
     }
-    parts.push(`${d.toolCalls.total} tool call${plural(d.toolCalls.total, "", "s")}${fam.length > 0 ? ` (${fam.join(" · ")})` : ""}`)
+    parts.push(`${d.toolCalls.total} tool call${plural(d.toolCalls.total, "", "s")}${fam.length > 0 ? ` (${fam.join(itemGap.GAP)})` : ""}`)
   }
   const nFiles = d.filesTouched.length + d.filesTouchedMore
   if (nFiles > 0) {
@@ -418,7 +418,7 @@ function machineFloorSummaryOf(d: MachineFloorDetails): string {
   if (d.tailBytesSkipped != null) {
     parts.push("derived from the tail window")
   }
-  return parts.join(" · ")
+  return parts.join(itemGap.GAP)
 }
 
 function writeSessionCloseReceipts(home: string, sessionId: string, closedBy: SessionCloseSeam, agentName: string | null): int uses files, clock {

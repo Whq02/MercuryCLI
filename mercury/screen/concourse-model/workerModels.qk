@@ -315,7 +315,7 @@ function composeWorkerModelRegistry(): WorkerModelRegistryV1 uses files, shell, 
   }
   if (!seen.includes(operatorDefaultId)) {
     const road = routeLaw.declaredRouteOf(operatorDefaultId) ?? "unrecognised"
-    let entry = entryOf(operatorDefaultId, chooseAModel.isChooseAModel(operatorDefaultId) ? chooseAModel.CHOOSE_A_MODEL_WORDS : `${operatorDefaultId} \u{b7} default`, composeArms(operatorDefaultId, credentials, road))
+    let entry = entryOf(operatorDefaultId, chooseAModel.isChooseAModel(operatorDefaultId) ? chooseAModel.CHOOSE_A_MODEL_WORDS : `${operatorDefaultId}${itemGap.GAP}default`, composeArms(operatorDefaultId, credentials, road))
     entry.isOperatorDefault = true
     if (namedOnly.includes(road)) {
       entry.namedOnly = true

@@ -112,7 +112,7 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   if (action == sessionVerbs.daemonAction("parkAll")) {
     const all = park.parkAllConcourseSessions(by, null, true, true)
     daemonLogStamp.say(`[daemon] ${action} by ${by}: parked ${all.parked.length}, draining ${all.draining.length}, released ${all.released.length} newborn(s), skipped ${all.skipped.length}${all.refused.length > 0 ? `, refused ${all.refused.join(", ")}` : ""}`)
-    return { outcome: "applied", detail: `parked ${dashed(all.parked)} \u{b7} draining ${dashed(all.draining)} \u{b7} released ${dashed(all.released)} \u{b7} skipped ${dashed(all.skipped)}` }
+    return { outcome: "applied", detail: `parked ${dashed(all.parked)}${itemGap.GAP}draining ${dashed(all.draining)}${itemGap.GAP}released ${dashed(all.released)}${itemGap.GAP}skipped ${dashed(all.skipped)}` }
   }
   if (action == sessionVerbs.daemonAction("windowLeaves")) {
     owner.windowLeaves(by, protocol.text(raw, "showing"))

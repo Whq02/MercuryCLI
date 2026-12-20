@@ -263,7 +263,7 @@ function crewTokensBreakdown(facts: CrewmateFacts): string | null {
   if (input == null || output == null) {
     return null
   }
-  return `${liveCounterWords.formatTokens(input)} in \u{b7} ${liveCounterWords.formatTokens(output)} out`
+  return `${liveCounterWords.formatTokens(input)} in${itemGap.GAP}${liveCounterWords.formatTokens(output)} out`
 }
 
 function crewTokensSummary(facts: CrewmateFacts): string {
@@ -272,7 +272,7 @@ function crewTokensSummary(facts: CrewmateFacts): string {
     return "usage not reported"
   }
   const breakdown = crewTokensBreakdown(facts)
-  return breakdown == null ? label : `${label} \u{b7} ${breakdown}`
+  return breakdown == null ? label : `${label}${itemGap.GAP}${breakdown}`
 }
 
 function crewElapsedLabel(facts: CrewmateFacts, nowMs: int): string {
@@ -287,7 +287,7 @@ function crewTimeWords(facts: CrewmateFacts, nowMs: int): string {
   if (facts.state == "landed") {
     return `landed in ${elapsed}`
   }
-  return `${crewStateLabel(facts)} \u{b7} ${elapsed}`
+  return `${crewStateLabel(facts)}${itemGap.GAP}${elapsed}`
 }
 
 function crewCountLabel(agents: CrewmateFacts[]): string {
@@ -296,7 +296,7 @@ function crewCountLabel(agents: CrewmateFacts[]): string {
   }
   const running = crewRunning(agents).length
   const paused = crewPaused(agents).length
-  return `${running} running${paused > 0 ? ` \u{b7} ${paused} paused` : ""}`
+  return `${running} running${paused > 0 ? `${itemGap.GAP}${paused} paused` : ""}`
 }
 
 function crewUsageLine(agents: CrewmateFacts[]): string | null {
@@ -306,5 +306,5 @@ function crewUsageLine(agents: CrewmateFacts[]): string | null {
   }
   const running = crewRunning(counted).length
   const n = counted.length
-  return `crewmates ${liveCounterWords.formatTokens(crewTokenSum(counted))} spent \u{b7} ${n} crewmate${n == 1 ? "" : "s"}${running > 0 ? ` \u{b7} ${running} live` : ""}`
+  return `crewmates ${liveCounterWords.formatTokens(crewTokenSum(counted))} spent${itemGap.GAP}${n} crewmate${n == 1 ? "" : "s"}${running > 0 ? `${itemGap.GAP}${running} live` : ""}`
 }

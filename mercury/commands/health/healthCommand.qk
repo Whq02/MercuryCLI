@@ -64,7 +64,7 @@ function countsLine(checks: healthCertCore.HealthCheck[]): string {
   for (const status of STATUS_ORDER) {
     const n = counts.get(status) ?? 0
     if (n > 0) {
-      out += color.paint(` \u{b7} ${n} ${status}`, status == "fail" ? mercuryPalette.CRIMSON : status == "stale" || status == "warn" ? mercuryPalette.AMBER : status == "unknown" ? mercuryPalette.SECOND : status == "ok" ? mercuryPalette.TEAL : mercuryPalette.FAINT)
+      out += color.paint(`${itemGap.GAP}${n} ${status}`, status == "fail" ? mercuryPalette.CRIMSON : status == "stale" || status == "warn" ? mercuryPalette.AMBER : status == "unknown" ? mercuryPalette.SECOND : status == "ok" ? mercuryPalette.TEAL : mercuryPalette.FAINT)
     }
   }
   return out
@@ -154,7 +154,7 @@ function footer(rows: int, cursor: int, width: int): string {
     { id: "deep", text: "d deep", priority: 1 },
     { id: "index", text: listed ? `${cursor + 1}/${rows}` : "", priority: 5 }
   ]
-  const separator = " \u{b7} "
+  const separator = itemGap.GAP
   return geometry.shedToFit(parts.filter(part => part.text != ""), width, separator).map(part => part.text).join(separator)
 }
 
@@ -165,15 +165,15 @@ function panel(): Panel {
   const cert = run.cert
   const progress = healthReport.liveProgress()
   const sections = cert != null ? cert.sections : run.failed || run.turn != progress.turn ? [] : progress.sections
-  const suffix = progress.done == 0 ? "" : ` ${progress.done}/${progress.total} \u{b7} ${progress.current}`
-  const why = run.why == "" ? "" : ` \u{b7} ${run.why}`
+  const suffix = progress.done == 0 ? "" : ` ${progress.done}/${progress.total}${itemGap.GAP}${progress.current}`
+  const why = run.why == "" ? "" : `${itemGap.GAP}${run.why}`
   const status = cert != null ? "" : run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}${suffix}`, mercuryPalette.FAINT)
   const checks = healthCertCore.flattenChecks(sections)
   return { sections, checks, status, verdict: cert == null ? "" : cert.verdict, busy: cert == null && !run.failed }
 }
 
 function heading(view: Panel, plain: bool, compact: bool, t: mercuryTokens.Tokens): string[] {
-  const title = widgetsComponents.ProductLockup(VIEW, view.verdict == "" ? "" : badge(view.verdict), " \u{b7} ", plain, t)
+  const title = widgetsComponents.ProductLockup(VIEW, view.verdict == "" ? "" : badge(view.verdict), itemGap.GAP, plain, t)
   if (compact) return [title]
   return [title, view.status, view.verdict == "" ? "" : countsLine(view.checks), ""]
 }

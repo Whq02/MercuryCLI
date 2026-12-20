@@ -37,7 +37,7 @@ function editorBridgeMain(action: string): int uses files, shell, screen {
     screen.error(`editor: unknown action '${action}' \u{2014} install | status | uninstall`)
     return 2
   }
-  const roster = vendors.EDITOR_CLIS.join(" \u{b7} ")
+  const roster = vendors.EDITOR_CLIS.join(itemGap.GAP)
   const cli = findEditorCli()
   const vsix = editorExtensionPackage.locateBridgeVsix()
   const id = editorExtensionPackage.MERCURY_IDE_EXTENSION_ID

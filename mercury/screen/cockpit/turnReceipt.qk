@@ -50,7 +50,7 @@ function otherToolsLine(c: TurnReceiptCounts): string {
     shown.push(`${named[i][0]} \u{d7}${named[i][1]}`)
   }
   const rest = named.length - shown.length
-  return rest > 0 ? `${shown.join(" \u{b7} ")} \u{b7} +${rest} more tools` : shown.join(" \u{b7} ")
+  return rest > 0 ? `${shown.join(itemGap.GAP)}${itemGap.GAP}+${rest} more tools` : shown.join(itemGap.GAP)
 }
 
 function formatDelegatedTokens(tokens: int): string {
@@ -80,7 +80,7 @@ function delegatedSpendLine(c: TurnReceiptCounts): string {
     parts.push(formatDelegatedCost(c.delegatedCostUSD))
   }
   const unpriced = c.delegatedUnpriced > 0 ? ` (${c.delegatedUnpriced} unpriced)` : ""
-  return `${parts.join(" \u{b7} ")}${unpriced}`
+  return `${parts.join(itemGap.GAP)}${unpriced}`
 }
 
 function formatDelegatedCost(usd: float): string {

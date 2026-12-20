@@ -87,7 +87,7 @@ function savedBox(selected: string): hostBoxes.HostBox uses files, shell, clock,
 }
 
 function chosenRecipe(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset: Map<string, string>, box: hostBoxes.HostBox): boxRecipes.BoxRecipe | null uses files, shell, clock, screen fails hostStore.HostFailed {
-  let rows: llmHost.LlmHostRow[] = boxRecipes.BOX_RECIPES.map(recipe => ({ value: recipe.id, label: `${recipe.label} \u{b7} ${boxRecipes.boxFitWords(recipe, box)}` }))
+  let rows: llmHost.LlmHostRow[] = boxRecipes.BOX_RECIPES.map(recipe => ({ value: recipe.id, label: `${recipe.label}${itemGap.GAP}${boxRecipes.boxFitWords(recipe, box)}` }))
   rows.push(BACK)
   while (true) {
     const selected = asked(ask, preset, { step: "box-recipes", title: `Choose a model for ${box.name}`, found: hostBoxes.boxHardwareWords(box), willRun: "", rows })
@@ -110,7 +110,7 @@ function boxSteps(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset
   let rows: llmHost.LlmHostRow[] = [{ value: "this-computer", label: "This computer" }]
   for (const listed of hostBoxes.listBoxes()) {
     if (listed.name != "this-computer") {
-      rows.push({ value: listed.name, label: `${listed.name} \u{b7} ${hostBoxes.boxHardwareWords(listed)}` })
+      rows.push({ value: listed.name, label: `${listed.name}${itemGap.GAP}${hostBoxes.boxHardwareWords(listed)}` })
     }
   }
   rows.push({ value: "__add__", label: "Add a box over SSH" })
@@ -135,12 +135,12 @@ function boxSteps(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset
         controls.push({ value: "stop", label: "Stop the service" })
       }
       controls.push({ value: "logs", label: "Read engine logs" })
-      controls.push({ value: "uninstall", label: "Uninstall the service \u{b7} keep weights" })
+      controls.push({ value: "uninstall", label: `Uninstall the service${itemGap.GAP}keep weights` })
     }
     controls.push({ value: "model", label: installed ? "Choose another model" : "Choose a model" })
     controls.push({ value: "refresh", label: "Refresh engine status" })
     controls.push({ value: "close", label: "Close" })
-    const action = asked(ask, preset, { step: "box-controls", title: `Computer \u{b7} ${box.name}`, found: status.words, willRun: "Your engine is private to this box. Closing keeps the service running.", rows: controls })
+    const action = asked(ask, preset, { step: "box-controls", title: `Computer${itemGap.GAP}${box.name}`, found: status.words, willRun: "Your engine is private to this box. Closing keeps the service running.", rows: controls })
     if (action == null || action == "" || action == "close") {
       return { ok: true, words: status.words }
     }
@@ -149,12 +149,12 @@ function boxSteps(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset
     }
     if (action == "logs") {
       const lines = boxEngine.boxEngineLogs(box).split("\n").filter(line => line != "")
-      const last = lines.slice(max(0, lines.length - 3)).join(" \u{b7} ")
-      asked(ask, preset, { step: "box-logs", title: `Engine logs \u{b7} ${box.name}`, found: last != "" ? last : "No log output yet.", willRun: `mercury host logs ${box.name} prints the last 100 lines.`, rows: [BACK] })
+      const last = lines.slice(max(0, lines.length - 3)).join(itemGap.GAP)
+      asked(ask, preset, { step: "box-logs", title: `Engine logs${itemGap.GAP}${box.name}`, found: last != "" ? last : "No log output yet.", willRun: `mercury host logs ${box.name} prints the last 100 lines.`, rows: [BACK] })
       continue
     }
     if (action == "stop" || action == "restart" || action == "uninstall") {
-      const confirm = asked(ask, preset, { step: "box-action-confirm", title: `Confirm ${action}`, found: `${box.name} \u{b7} ${record?.model ?? ""}`, willRun: action == "uninstall" ? "Remove only Mercury\u{2019}s service files. Model weights and the computer record remain." : action == "stop" ? "Stop the engine and its tunnel. Sessions using it cannot send until it starts again." : "Restart the engine and verify its model before reconnecting.", rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: "Keep things as they are" }] })
+      const confirm = asked(ask, preset, { step: "box-action-confirm", title: `Confirm ${action}`, found: `${box.name}${itemGap.GAP}${record?.model ?? ""}`, willRun: action == "uninstall" ? "Remove only Mercury\u{2019}s service files. Model weights and the computer record remain." : action == "stop" ? "Stop the engine and its tunnel. Sessions using it cannot send until it starts again." : "Restart the engine and verify its model before reconnecting.", rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: "Keep things as they are" }] })
       if (confirm != action) {
         continue
       }
@@ -174,7 +174,7 @@ function boxSteps(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset
     if (recipe == null) {
       continue
     }
-    const source = asked(ask, preset, { step: "box-weights", title: "Where are the weights?", found: `${recipe.label} \u{b7} ~${recipe.downloadGb} GB`, willRun: `Folder on ${box.name}`, rows: [{ value: "bank", label: "Use a bank folder \u{b7} no download" }, { value: "download", label: "Download to a folder I choose" }, BACK] })
+    const source = asked(ask, preset, { step: "box-weights", title: "Where are the weights?", found: `${recipe.label}${itemGap.GAP}~${recipe.downloadGb} GB`, willRun: `Folder on ${box.name}`, rows: [{ value: "bank", label: `Use a bank folder${itemGap.GAP}no download` }, { value: "download", label: "Download to a folder I choose" }, BACK] })
     if (source == null || source == "" || source == "back") {
       continue
     }
@@ -182,19 +182,19 @@ function boxSteps(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset
       fail hostStore.HostFailed { message: "Choose bank or download." }
     }
     const bank = source == "bank"
-    const path = asked(ask, preset, { step: "box-bank", title: bank ? `Bank folder on ${box.name}` : `Download folder on ${box.name}`, found: box.bankPaths.join(" \u{b7} "), willRun: bank ? "SHA256SUMS required." : `~${recipe.downloadGb} GB download`, initial: box.bankPaths.length > 0 ? box.bankPaths[0] : boxService.joinAll(box.os, box.home, ["mercury-model-bank", recipe.id]) })
+    const path = asked(ask, preset, { step: "box-bank", title: bank ? `Bank folder on ${box.name}` : `Download folder on ${box.name}`, found: box.bankPaths.join(itemGap.GAP), willRun: bank ? "SHA256SUMS required." : `~${recipe.downloadGb} GB download`, initial: box.bankPaths.length > 0 ? box.bankPaths[0] : boxService.joinAll(box.os, box.home, ["mercury-model-bank", recipe.id]) })
     if (path == null || path == "") {
       continue
     }
     const destination = boxExecution.boxAbsolutePath(box, path.trim())
-    const confirm = asked(ask, preset, { step: "box-start-confirm", fullDetails: true, title: "Confirm model service", found: boxRecipes.boxWeightsWords(recipe, destination, bank), willRun: `Install/start ${recipe.engine} \u{b7} ${boxService.boxServiceLifetimeWords(box)}`, rows: [{ value: "start", label: "Confirm installation and start" }, { value: "cancel", label: "Cancel" }] })
+    const confirm = asked(ask, preset, { step: "box-start-confirm", fullDetails: true, title: "Confirm model service", found: boxRecipes.boxWeightsWords(recipe, destination, bank), willRun: `Install/start ${recipe.engine}${itemGap.GAP}${boxService.boxServiceLifetimeWords(box)}`, rows: [{ value: "start", label: "Confirm installation and start" }, { value: "cancel", label: "Cancel" }] })
     if (confirm != "start") {
       continue
     }
-    emit({ title: `Preparing ${box.name}`, words: "Installing engine, checking weights and starting service \u{b7} closing stops waiting, not an installed service." })
+    emit({ title: `Preparing ${box.name}`, words: `Installing engine, checking weights and starting service${itemGap.GAP}closing stops waiting, not an installed service.` })
     boxEngine.startBoxEngine(box, recipe, { destination, bank, confirmed: true, port: boxService.readBoxService(box.name)?.port }, words => emit({ title: `Preparing ${box.name}`, words }))
     const model = boxRegistration.registerBoxServer(box)
-    emit({ title: "Model ready", words: `${model} \u{b7} available in /model in every session` })
+    emit({ title: "Model ready", words: `${model}${itemGap.GAP}available in /model in every session` })
   }
   return STOPPED
 }

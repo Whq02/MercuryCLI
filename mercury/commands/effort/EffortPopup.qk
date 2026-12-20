@@ -1,5 +1,5 @@
 const EFFORT_POPUP_VIEW = "effort"
-const EFFORT_POPUP_HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} apply \u{b7} esc or click outside closes"
+const EFFORT_POPUP_HINT = `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} apply${itemGap.GAP}esc or click outside closes`
 const EFFORT_POPUP_AUTO = "auto"
 const EFFORT_POPUP_ENV_VAR = "MERCURY_EFFORT_LEVEL"
 const WORD_COLUMN = 8
@@ -26,7 +26,7 @@ function effortPopupRows(target: route.Target | null, model: string): EffortPopu
   if (target != null) {
     for (const level of modelEffort.selectableEffortLevels(target)) {
       const words = modelEffort.getEffortLevelDescription(level)
-      rows.push({ value: level, word: level, description: plain ? words.split(" \u{b7} ")[0] : words })
+      rows.push({ value: level, word: level, description: plain ? words.split(itemGap.GAP)[0] : words })
     }
   }
   return rows
@@ -86,9 +86,9 @@ function supported(props: Props): bool {
 function modelLineOf(props: Props): string {
   const name = engineModel.renderModelName(props.model)
   if (supported(props)) {
-    return `${name} \u{b7} effort ${props.rows[1].word}\u{2026}${props.rows[props.rows.length - 1].word} \u{b7} ${props.seated ? "next turn" : "running"} ${props.standingLabel}`
+    return `${name}${itemGap.GAP}effort ${props.rows[1].word}\u{2026}${props.rows[props.rows.length - 1].word}${itemGap.GAP}${props.seated ? "next turn" : "running"} ${props.standingLabel}`
   }
-  return props.model.startsWith("compat/") ? `this server has no effort dial \u{b7} ${name}` : `${name} \u{b7} takes no effort setting`
+  return props.model.startsWith("compat/") ? `this server has no effort dial${itemGap.GAP}${name}` : `${name}${itemGap.GAP}takes no effort setting`
 }
 
 function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, plain: bool, tok: mercuryTokens.Tokens): string[] {
@@ -99,7 +99,7 @@ function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, plai
   const scrolls = win.above > 0 || win.below > 0
   const listWidth = inner - (scrolls ? 1 : 0)
   const descriptionWidth = max(1, listWidth - LEAD_COLUMN - WORD_COLUMN - STATE_COLUMN)
-  let rows = [widgetsComponents.ProductLockup(EFFORT_POPUP_VIEW, "", " \u{b7} ", plain, tok)]
+  let rows = [widgetsComponents.ProductLockup(EFFORT_POPUP_VIEW, "", itemGap.GAP, plain, tok)]
   if (layout.modelLine) {
     rows.push(color.paint(wrap.clip(modelLineOf(props), inner, "\u{2026}"), tok.textMuted))
   }
@@ -131,7 +131,7 @@ function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, plai
   if (layout.blanks) {
     rows.push("")
   }
-  const hint = scrolls ? `\u{2191}\u{2193} move \u{b7} \u{21b5} apply \u{b7} pgup/pgdn page \u{b7} esc or click outside closes` : EFFORT_POPUP_HINT
+  const hint = scrolls ? `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} apply${itemGap.GAP}pgup/pgdn page${itemGap.GAP}esc or click outside closes` : EFFORT_POPUP_HINT
   rows.push(color.paint(menuFold.cutToWidth(hint, inner + 1), tok.textMuted))
   return compositor.box(rows, width, rows.length + 2, color.ink(tok.borderStrong), 1)
 }

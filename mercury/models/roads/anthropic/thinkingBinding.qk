@@ -749,7 +749,7 @@ function sessionClause(ledger: ThinkingDropLedger, sessionId: string): string {
   if (notice != "" && session.drops > 0) {
     parts.push(`last cause: ${notice}`)
   }
-  return parts.length == 0 ? "" : ` \u{b7} ${parts.join(" \u{b7} ")}`
+  return parts.length == 0 ? "" : `${itemGap.GAP}${parts.join(itemGap.GAP)}`
 }
 
 function preservedThinkingHealth(ledger: ThinkingDropLedger | null): PreservedThinkingRow uses clock, random {
@@ -792,7 +792,7 @@ function accountSwitchHealth(ledger: ThinkingDropLedger, last: LedgerLast, sessi
   const unexpectedDrops = held?.drops ?? 0
   if (unexpectedDrops > 0) {
     const notice = held?.notice ?? ""
-    return { status: "info", evidence: `your sign-in or account changed ${switches} ${switches == 1 ? "time" : "times"} ${whereSession} (reasoning from before each change cannot be sent to the new one; last ${last.at}, model ${last.model}), and ${unexpectedDrops} earlier unexpected ${unexpectedDrops == 1 ? "drop was" : "drops were"} also recorded ${whereSession}${notice != "" ? ` \u{b7} last cause: ${notice}` : ""}` }
+    return { status: "info", evidence: `your sign-in or account changed ${switches} ${switches == 1 ? "time" : "times"} ${whereSession} (reasoning from before each change cannot be sent to the new one; last ${last.at}, model ${last.model}), and ${unexpectedDrops} earlier unexpected ${unexpectedDrops == 1 ? "drop was" : "drops were"} also recorded ${whereSession}${notice != "" ? `${itemGap.GAP}last cause: ${notice}` : ""}` }
   }
   return { status: "info", evidence: `your sign-in or account changed ${switches} ${switches == 1 ? "time" : "times"} ${whereSession}; reasoning from before each change cannot be sent to the new one \u{2014} nothing to do (last ${last.at}, model ${last.model})` }
 }

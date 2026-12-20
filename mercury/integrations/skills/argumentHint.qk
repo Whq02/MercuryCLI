@@ -25,7 +25,7 @@ function bareUsageLine(command: commands.Command): string {
   const name = commands.getCommandName(command)
   const hint = argumentHintOf(command)
   const head = `/${name} \u{2014} `
-  const tail = ` \u{b7} usage: /${name}${hint == "" ? "" : ` ${hint}`}`
+  const tail = `${itemGap.GAP}usage: /${name}${hint == "" ? "" : ` ${hint}`}`
   const description = strings.collapseWhitespace(command.menuDescription ?? command.description)
   const budget = max(BARE_USAGE_DESCRIPTION_FLOOR, BARE_USAGE_ROW_COLUMNS - head.length - tail.length)
   return `${head}${cutWithEllipsis(description, budget)}${tail}`

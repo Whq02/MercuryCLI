@@ -64,7 +64,7 @@ function namedAccent(name: string): string | null {
 }
 
 function accentNames(): string {
-  return ACCENT_NAMED.map(pair => pair[0]).join(" \u{b7} ")
+  return ACCENT_NAMED.map(pair => pair[0]).join(itemGap.GAP)
 }
 
 function accentReceipt(rawArg: string): string {
@@ -80,7 +80,7 @@ function accentReceipt(rawArg: string): string {
   if (!sessionAccentState.setSessionAccentOverride(named ?? arg)) {
     return `not a colour I can use: '${rawArg.trim()}' \u{2014} try a name (${accentNames()}) or #RRGGBB`
   }
-  return `accent \u{2192} ${accentText()}${named != null ? ` (${arg})` : ""} \u{2014} session-only \u{b7} /appearance accent reset restores the critter accent`
+  return `accent \u{2192} ${accentText()}${named != null ? ` (${arg})` : ""} \u{2014} session-only${itemGap.GAP}/appearance accent reset restores the critter accent`
 }
 
 function heading(text: string, t: mercuryTokens.Tokens): string {
@@ -99,14 +99,14 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
   }
   rows.push("")
   rows.push(heading("ACCENT", t))
-  rows.push(`  ${color.paint("\u{25cf} ", accent)}${color.paint(accentText(), t.textPrimary)}${color.paint(" \u{2014} /critter picks the creature \u{b7} /appearance accent overrides (name, #hex, reset)", t.textMuted)}`)
+  rows.push(`  ${color.paint("\u{25cf} ", accent)}${color.paint(accentText(), t.textPrimary)}${color.paint(` \u{2014} /critter picks the creature${itemGap.GAP}/appearance accent overrides (name, #hex, reset)`, t.textMuted)}`)
   rows.push("")
   rows.push(heading("MOTION", t))
-  rows.push(`  ${color.paint(reduced ? "reduced" : "full", t.textPrimary)}${color.paint(note != "" ? ` \u{2014} ${note}` : " \u{2014} m toggles \u{b7} reduced keeps progress visible without decorative animation", t.textMuted)}`)
+  rows.push(`  ${color.paint(reduced ? "reduced" : "full", t.textPrimary)}${color.paint(note != "" ? ` \u{2014} ${note}` : ` \u{2014} m toggles${itemGap.GAP}reduced keeps progress visible without decorative animation`, t.textMuted)}`)
   const ground = filesystem.cwd()
   const trimmed = ground.endsWith("/") || ground.endsWith("\\") ? ground.slice(0, ground.length - 1) : ground
   const dir = trimmed.slice(max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1)
-  const center: widgetsComponents.Center = { view: VIEW, subtitle: "theme \u{b7} accent \u{b7} motion", footer: dir != "" ? dir : ground, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: VIEW, subtitle: `theme${itemGap.GAP}accent${itemGap.GAP}motion`, footer: dir != "" ? dir : ground, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
   return { rows: widgetsComponents.CommandCenter(center, rows.map(row => wrap.clip(row, max(1, geometry.width - 4), "\u{2026}")), geometry.width, geometry.rowBudget, false, t) }
 }
 

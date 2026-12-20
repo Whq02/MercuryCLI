@@ -36,7 +36,7 @@ function chatOnlyBoot(): bool uses files, shell {
 function plainWorldWhy(): string uses files, shell {
   const on = concourseEnabled.concourseEnabled()
   if (chatBootMarked()) {
-    return on ? "--chat" : "--chat \u{b7} Session Manager off"
+    return on ? "--chat" : `--chat${itemGap.GAP}Session Manager off`
   }
   return on ? "" : "Session Manager off"
 }
@@ -87,5 +87,5 @@ function stripKeyMapHintOf(at: StripStop, present: StripStop[], system: string):
   } else if (hint != null) {
     parts.push(`${keyHintLabel.keyHintLabel("\u{21e7}\u{2192}", system)} ${hint}`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }

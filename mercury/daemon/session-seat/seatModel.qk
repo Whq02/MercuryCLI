@@ -69,7 +69,7 @@ function goneRunnerWords(rec: concourseRecord.ConcourseWorkerRecordV1, outcome: 
   const crash = rec.crash
   if (crash != null) {
     let head = crash.reason
-    const resumed = head.indexOf(" \u{b7} resumed")
+    const resumed = head.indexOf(`${itemGap.GAP}resumed`)
     if (resumed >= 0) {
       head = head.slice(0, resumed)
     }

@@ -43,7 +43,7 @@ function commitSeatsOf(mut ctx: settingsContext.SettingsContext, next: int | nul
   const facts = capacityCheck.setOperatorSeats(next)
   ctx.seatFacts = facts
   const warning = capacityCheck.seatCostWarning(facts)
-  const words = next == null ? `seats follow ${capacityCheck.seatSourceWords(facts.source)}: ${facts.seats} \u{2014} applies to the next admission` : `seats ${facts.seats} \u{b7} set by you \u{2014} applies to the next admission${warning != null ? ` \u{b7} ${warning}` : ""}`
+  const words = next == null ? `seats follow ${capacityCheck.seatSourceWords(facts.source)}: ${facts.seats} \u{2014} applies to the next admission` : `seats ${facts.seats}${itemGap.GAP}set by you \u{2014} applies to the next admission${warning != null ? `${itemGap.GAP}${warning}` : ""}`
   ctx.lastReceipt = words
   return words
 }
@@ -74,13 +74,13 @@ function commitRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.
   if (!res.ok) {
     return `save refused \u{2014} ${res.reason}`
   }
-  ctx.lastReceipt = `r${res.revision} \u{b7} ${res.receipt}`
+  ctx.lastReceipt = `r${res.revision}${itemGap.GAP}${res.receipt}`
   const kind = spawnSwitches.spawnSwitchKindOfEnv(row.env)
   if (row.applicationClass == "live" && kind != null && focusedConnector.hasFocusedSession()) {
     const receipt = dials.setSpawnSwitch(focusedConnector.focusedSessionId(), kind, spawnSwitches.spawnSwitchOnFromValue(value), now)
-    ctx.lastReceipt = `r${res.revision} \u{b7} saved for new sessions \u{b7} this session: ${receipt.detail ?? receipt.outcome}`
+    ctx.lastReceipt = `r${res.revision}${itemGap.GAP}saved for new sessions${itemGap.GAP}this session: ${receipt.detail ?? receipt.outcome}`
   }
-  return `r${res.revision} \u{b7} ${res.receipt}`
+  return `r${res.revision}${itemGap.GAP}${res.receipt}`
 }
 
 function cycleRowOf(mut ctx: settingsContext.SettingsContext, row: startupMenu.MenuRow, direction: int, now: int): string uses files, shell, network, clock, random, screen, secrets {

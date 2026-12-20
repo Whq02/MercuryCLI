@@ -121,13 +121,13 @@ function stateCell(entry: extensionRoster.RosterEntry, health: string | null): s
     case "on":
       return health ?? "\u{25cf} on"
     case "pending":
-      return `\u{25d0} reload \u{b7} ${entry.pending == "on" ? "turned on" : entry.pending == "off" ? "turned off" : entry.version} \u{b7} r reloads`
+      return `\u{25d0} reload${itemGap.GAP}${entry.pending == "on" ? "turned on" : entry.pending == "off" ? "turned off" : entry.version}${itemGap.GAP}r reloads`
     case "off":
-      return `\u{25cb} off${entry.shadowedBy != null ? " \u{b7} shadowed by project" : entry.changedSinceApproval ? " \u{b7} changed \u{2014} re-approve" : !entry.approved ? " \u{b7} not approved \u{b7} i approves" : entry.untrustedFolder ? " \u{b7} folder not trusted" : ""}`
+      return `\u{25cb} off${entry.shadowedBy != null ? `${itemGap.GAP}shadowed by project` : entry.changedSinceApproval ? `${itemGap.GAP}changed \u{2014} re-approve` : !entry.approved ? `${itemGap.GAP}not approved${itemGap.GAP}i approves` : entry.untrustedFolder ? `${itemGap.GAP}folder not trusted` : ""}`
     case "found":
-      return `\u{25c7} found \u{b7} ${entry.home == "proposal" ? "proposed \u{b7} i fetches" : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR} \u{b7} i installs`}`
+      return `\u{25c7} found${itemGap.GAP}${entry.home == "proposal" ? `proposed${itemGap.GAP}i fetches` : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}${itemGap.GAP}i installs`}`
     case "blocked":
-      return `\u{25c9} blocked \u{b7} ${entry.blockedBy == "policy" ? "blocked by policy" : "unfence lifts it"}`
+      return `\u{25c9} blocked${itemGap.GAP}${entry.blockedBy == "policy" ? "blocked by policy" : "unfence lifts it"}`
   }
   return "\u{2014}"
 }
@@ -159,7 +159,7 @@ function noteFor(entry: extensionRoster.RosterEntry): string {
   if (updated != null) {
     notes.push(updated)
   }
-  return notes.join(" \u{b7} ")
+  return notes.join(itemGap.GAP)
 }
 
 function healthOf(set: activeExtensions.ActiveSet, id: string): extensionHealth.Health | null {
@@ -221,7 +221,7 @@ function listVerb(json: bool) : int uses files, shell, screen, clock, random, se
     screen.error(problem)
   }
   if (set.roster.entries.length == 0) {
-    screen.print("no extensions yet \u{2014} sources \u{203a} a adds a git URL, a folder or an archive \u{b7} docs/EXTENSIONS.md explains how to make one")
+    screen.print(`no extensions yet \u{2014} sources \u{203a} a adds a git URL, a folder or an archive${itemGap.GAP}docs/EXTENSIONS.md explains how to make one`)
     return 0
   }
   for (const entry of set.roster.entries) {
@@ -333,7 +333,7 @@ function sourcesVerb(json: bool): int uses files, shell, screen, clock {
   for (const row of rows) {
     const glyph = row.state == "ok" ? "\u{25cf} ok" : row.state == "stale" ? "\u{21bb} stale" : row.state == "unreachable" ? "\u{2715} unreach" : "\u{25cb} unchecked"
     const reason = row.reason
-    screen.print(`${pad(glyph, 12)} ${pad(row.label, 16)} ${pad(extensionRecords.textOr(row.record, "kind"), 8)} ${extensionRecords.textOr(row.record, "where")} \u{b7} ${row.offered} offered \u{b7} ${row.installed} installed${row.updates > 0 ? ` \u{b7} ${row.updates} update${row.updates == 1 ? "" : "s"}` : ""}${reason != null ? ` \u{b7} ${reason}` : ""}`)
+    screen.print(`${pad(glyph, 12)} ${pad(row.label, 16)} ${pad(extensionRecords.textOr(row.record, "kind"), 8)} ${extensionRecords.textOr(row.record, "where")}${itemGap.GAP}${row.offered} offered${itemGap.GAP}${row.installed} installed${row.updates > 0 ? `${itemGap.GAP}${row.updates} update${row.updates == 1 ? "" : "s"}` : ""}${reason != null ? `${itemGap.GAP}${reason}` : ""}`)
   }
   return 0
 }
@@ -417,7 +417,7 @@ function checkVerb(label: string | null, json: bool): int uses files, shell, scr
     results.push({ kind: "map", map: shape })
     if (!json) {
       const count = outcome.updates.length
-      screen.print(`\u{25cf} ${each}: ${catalogue.extensions.length} offered${count > 0 ? ` \u{b7} ${count} update${count == 1 ? "" : "s"}` : ""}`)
+      screen.print(`\u{25cf} ${each}: ${catalogue.extensions.length} offered${count > 0 ? `${itemGap.GAP}${count} update${count == 1 ? "" : "s"}` : ""}`)
       for (const u of outcome.updates) {
         screen.print(`  \u{2191} ${u.id}: ${u.from} \u{2192} ${u.to} available`)
       }
@@ -615,7 +615,7 @@ function uninstallVerb(id: string, keepData: bool, yes: bool): int uses files, s
     screen.error(`${id} is not installed`)
     return 1
   }
-  screen.print(`uninstall ${id} ${preview.version} (${preview.label})${preview.dataBytes > 0 ? ` \u{b7} data ${extensionTree.formatBytes(preview.dataBytes)} ${keepData ? "kept" : "deleted"}` : ""}`)
+  screen.print(`uninstall ${id} ${preview.version} (${preview.label})${preview.dataBytes > 0 ? `${itemGap.GAP}data ${extensionTree.formatBytes(preview.dataBytes)} ${keepData ? "kept" : "deleted"}` : ""}`)
   if (!yes && screen.canAsk() && !ask("uninstall?")) {
     return 1
   }

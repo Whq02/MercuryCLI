@@ -74,7 +74,7 @@ function getAgyModelOptions(): modelOptions.ModelOption[] uses files, shell {
   const offer = readAgyOffer()
   if (offer != null) {
     for (const model of offer.models) {
-      out.push({ value: `${AGY_MODEL}/${model.value}`, label: `Google's agy \u{b7} ${model.name}`, description: `offered by agy ${offer.version}`, group: AGY_MODEL_GROUP })
+      out.push({ value: `${AGY_MODEL}/${model.value}`, label: `Google's agy${itemGap.GAP}${model.name}`, description: `offered by agy ${offer.version}`, group: AGY_MODEL_GROUP })
     }
   }
   return out

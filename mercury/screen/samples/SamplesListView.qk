@@ -65,7 +65,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   const width = geometry.width
   const selected = selectedIndex(model)
   const title = color.bold(samplesListText.samplesListTitle(samples.length), t.textPrimary)
-  const hint = color.paint(`\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} ${samplesListText.SAMPLES_LIST_HINT}`, t.textMuted)
+  const hint = color.paint(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}${samplesListText.SAMPLES_LIST_HINT}`, t.textMuted)
   let rows = [wrap.clip(title + compositor.spaces(width - wrap.width(title) - wrap.width(hint)) + hint, width, "\u{2026}")]
   const shown = SessionManagerView.computeSessionWindow(selected, samples.length, samplesListText.SAMPLES_LIST_WINDOW)
   const start = shown[0]

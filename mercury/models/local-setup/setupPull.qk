@@ -18,7 +18,7 @@ function pullProgressLine(p: PullParts): string {
   if (total != null && total > 0) {
     const completed = p.completed ?? 0
     const percent = p.percent ?? min(100, Math.floor(completed * 100.0 / total))
-    return `${status} ${percent}% \u{b7} ${localServerMemory.gbWords(completed)} of ${localServerMemory.gbWords(total)}`
+    return `${status} ${percent}%${itemGap.GAP}${localServerMemory.gbWords(completed)} of ${localServerMemory.gbWords(total)}`
   }
   return status
 }
@@ -141,7 +141,7 @@ function pullModel(root: string, tag: string, onProgress: (p: setupTypes.PullPro
       onProgress(progress)
       if (status == "success") {
         loophttp.close(c)
-        return ended(tag, true, status, rows, totalBytes, null, `success${totalBytes != null ? ` \u{b7} ${localServerMemory.gbWords(totalBytes)}` : ""} \u{b7} ${rows} rows`)
+        return ended(tag, true, status, rows, totalBytes, null, `success${totalBytes != null ? `${itemGap.GAP}${localServerMemory.gbWords(totalBytes)}` : ""}${itemGap.GAP}${rows} rows`)
       }
     }
     if (c.done && piece.length == 0) {

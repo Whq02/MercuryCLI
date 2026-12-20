@@ -51,9 +51,9 @@ function boxFitWords(recipe: BoxRecipe, box: hostBoxes.HostBox): string {
   if (!fitsBox(recipe, box)) {
     return "install llama-server on this Windows box first"
   }
-  return `weights fit \u{b7} ${box.engines.some(engine => engine.kind == recipe.engine) ? recipe.engine : `install ${recipe.engine}`}`
+  return `weights fit${itemGap.GAP}${box.engines.some(engine => engine.kind == recipe.engine) ? recipe.engine : `install ${recipe.engine}`}`
 }
 
 function boxWeightsWords(recipe: BoxRecipe, destination: string, bank: bool): string {
-  return bank ? `Use ${destination} on this box \u{b7} verify SHA256SUMS before starting; no weights download` : `Download up to ~${recipe.downloadGb} GB to ${destination} on this box \u{b7} ${recipe.engine == "ollama" ? "Ollama pull " : "hf download "}${recipe.model}`
+  return bank ? `Use ${destination} on this box${itemGap.GAP}verify SHA256SUMS before starting; no weights download` : `Download up to ~${recipe.downloadGb} GB to ${destination} on this box${itemGap.GAP}${recipe.engine == "ollama" ? "Ollama pull " : "hf download "}${recipe.model}`
 }

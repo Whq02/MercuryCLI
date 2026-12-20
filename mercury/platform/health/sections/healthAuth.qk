@@ -123,7 +123,7 @@ function providerAuth(provider: modelRegistry.ProviderRow, meta: AuthPresentatio
     return { status: "ok", evidence: `${account.kind} \u{2014} ${account.label} (present \u{2014} validity untested: no network probe by design)` }
   }
   if (provider.id == "local" && served.length > 0) {
-    return { status: "ok", evidence: `keyless \u{2014} ${served.map(row => row.name).join(" \u{b7} ")} (Mercury's engine serving)` }
+    return { status: "ok", evidence: `keyless \u{2014} ${served.map(row => row.name).join(itemGap.GAP)} (Mercury's engine serving)` }
   }
   if (provider.id == routed) {
     if (provider.id == "local") {
@@ -164,7 +164,7 @@ function providerSlots(): healthReport.CheckResult uses files, shell, network, c
       idsOf.set(key, [...held, p.id])
     }
   }
-  const engineLine = words.map(word => `${word} ${(idsOf.get(word) ?? []).join(", ")}`).join(" \u{b7} ")
+  const engineLine = words.map(word => `${word} ${(idsOf.get(word) ?? []).join(", ")}`).join(itemGap.GAP)
   const seats: string[] = []
   if (gptRef != null) {
     seats.push(`gpt\u{2192}${gptRef.model}`)
@@ -172,9 +172,9 @@ function providerSlots(): healthReport.CheckResult uses files, shell, network, c
   if (glmRef != null) {
     seats.push(`glm\u{2192}${glmRef.model}`)
   }
-  const seatLine = seats.length > 0 ? `engine seats: ${seats.join(" \u{b7} ")} (explicit slots only)` : "engine seats unresolved (no qualified candidate) \u{2014} defaults stay Anthropic"
+  const seatLine = seats.length > 0 ? `engine seats: ${seats.join(itemGap.GAP)} (explicit slots only)` : "engine seats unresolved (no qualified candidate) \u{2014} defaults stay Anthropic"
   if (ok) {
-    return { status: "ok", evidence: `anthropic configured (${classes.map(c => c?.model ?? "").join(" \u{b7} ")}) \u{b7} engines: ${engineLine} \u{b7} ${seatLine}` }
+    return { status: "ok", evidence: `anthropic configured (${classes.map(c => c?.model ?? "").join(itemGap.GAP)})${itemGap.GAP}engines: ${engineLine}${itemGap.GAP}${seatLine}` }
   }
   return { status: "fail", evidence: `provider honesty broke: anthropic=${anthropic == null ? "undefined" : `${anthropic.available}`} classes=[${classes.map(c => c?.model ?? "null").join(",")}] engines-honest=${enginesHonest} seat-law=${seatLawHolds} (${engineLine})`, fix: "Provider resolution broke an invariant \u{2014} report this." }
 }
@@ -240,5 +240,5 @@ function providerUsageRow(family: string): healthReport.CheckResult uses files, 
   const now = clock.now()
   const words = providerUsage.usageSummaryWords(providerUsage.usageForProvider(family, engineModel.getEngineModel()), now)
   const standing = family == "anthropic" ? anthropicRefusal.standingAnthropicRefusal(now) : null
-  return { status: "info", evidence: `${words}${standing != null && standing.kind == "window" ? ` \u{b7} ${standing.words}` : ""}` }
+  return { status: "info", evidence: `${words}${standing != null && standing.kind == "window" ? `${itemGap.GAP}${standing.words}` : ""}` }
 }

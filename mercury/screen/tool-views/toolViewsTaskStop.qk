@@ -14,6 +14,6 @@ function renderToolResultMessage(output: json.Value, verbose: bool, width: int):
   }
   const ended = wirecore.at(output, "processes_ended")
   const survivors = wirecore.number(output, "process_survivors")
-  const count = ended != null && ended.kind == "int" ? ` \u{b7} ended ${ended.int} process${ended.int == 1 ? "" : "es"}${survivors > 0 ? ` (${survivors} unconfirmed)` : ""}` : ""
+  const count = ended != null && ended.kind == "int" ? `${itemGap.GAP}ended ${ended.int} process${ended.int == 1 ? "" : "es"}${survivors > 0 ? ` (${survivors} unconfirmed)` : ""}` : ""
   return MessageResponse.MessageResponse(`${shown}${cut} stopped${count}`, width, 0)
 }

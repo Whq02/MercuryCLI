@@ -73,7 +73,7 @@ function sessionBrowserView(b: SessionBrowser.Browser, columns: int, nowMs: int)
   const rows = SessionBrowser.rowsOf(b, groups, columns, nowMs)
   const inner = max(0, columns - 4)
   const tabs = SessionBrowser.tagTabsOf(b.logs)
-  let body = [color.bold("Mercury \u{b7} resume", t.accent), ""]
+  let body = [color.bold(`Mercury${itemGap.GAP}resume`, t.accent), ""]
   if (tabs.length > 0) {
     const tag = b.selectedTag
     let tagged: TagTabs.TagTab[] = []
@@ -87,18 +87,18 @@ function sessionBrowserView(b: SessionBrowser.Browser, columns: int, nowMs: int)
   body.push(searchBox(b.query, "Search sessions\u{2026}", b.searchMode))
   const parts = SessionBrowser.filterParts(b)
   if (parts.length > 0) {
-    body.push(style.paint(parts.join(" \u{b7} "), quiet))
+    body.push(style.paint(parts.join(itemGap.GAP), quiet))
   }
   if (b.renameTarget != null) {
     body.push(color.paint("Rename: ", t.info) + caretInput(b.rename))
   } else if (groups.length == 0) {
     const reasons = b.query.text.trim() != "" ? [...parts, `search: ${b.query.text.trim()}`] : parts
-    body.push(style.paint(`no sessions match${reasons.length > 0 ? ` \u{2014} ${reasons.join(" \u{b7} ")}` : ""}`, quiet))
+    body.push(style.paint(`no sessions match${reasons.length > 0 ? ` \u{2014} ${reasons.join(itemGap.GAP)}` : ""}`, quiet))
   } else {
     body = [...body, ...listRows(b, rows, inner)]
   }
   const hint = SessionBrowser.expandHint(b, groups)
-  const footer = b.exitUntil > nowMs ? ExitChordNotice.exitChordNoticeText(b.exitKey) : footerHint.packFooter([...SessionBrowser.hints(b), ...(hint != null ? [hint] : [])].join(" \u{b7} "), inner)
+  const footer = b.exitUntil > nowMs ? ExitChordNotice.exitChordNoticeText(b.exitKey) : footerHint.packFooter([...SessionBrowser.hints(b), ...(hint != null ? [hint] : [])].join(itemGap.GAP), inner)
   body.push(style.paint(footer, quiet))
   let out = framed(body, columns, 0)
   const error = b.renameError

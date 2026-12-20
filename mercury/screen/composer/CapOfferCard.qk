@@ -86,7 +86,7 @@ function CapOfferCard(s: State, system: string, columns: int, exitNotice: string
   const awaySpend = row != null ? capFailover.laneSpendPosture(row.route, row.credential ?? "none", awayName) : capFailover.laneSpendPosture(offer.awayRoute, offer.awayUsability.credential, awayName)
   const title = home ? `${homeName} window reset \u{2014} return?` : `${homeName} usage window`
   const escKey = shortcutFormat.getShortcutDisplay("confirm:no", "Confirmation", "esc", system)
-  const chooseWords = list != null ? `\u{2191}\u{2193} choose ${g.dot} ` : ""
+  const chooseWords = list != null ? `\u{2191}\u{2193} choose${itemGap.GAP}` : ""
   const windowNoun = offer.windowName ?? "usage window"
   const stateLine = home ? `the ${homeName} window has reset \u{2014} ${homeSpend.kind == "subscription" ? "your subscription" : homeName} is open again` : windowNoun == "credits" ? `the ${homeName} credits are exhausted \u{2014} ${homeName} requests are refused until reset` : `the ${homeName} ${windowNoun} is reached \u{2014} ${homeName} requests are refused until reset`
   const spendLine = home ? (awaySpend.kind == "local" ? `returning to ${homeName} \u{2014} the local model cost nothing to leave` : awaySpend.kind == "subscription" ? `returning to ${homeName} \u{2014} the ${awayName} subscription stops carrying this session` : `returning to ${homeName} \u{2014} stops billing on ${awayName}`) : `${awaySpend.words}; ${homeSpend.words}`
@@ -96,11 +96,11 @@ function CapOfferCard(s: State, system: string, columns: int, exitNotice: string
   let body: string[] = [...wrap.lines(color.paint(home ? g.ok : g.warn, home ? mercuryPalette.TEAL : mercuryPalette.AMBER) + ` ${stateLine}`, width)]
   const reset = offer.resetText
   if (reset != null && reset != "") {
-    body.push(color.paint(`${g.dot} ${home ? "window reset confirmed" : `resets ${reset}`}`, mercuryPalette.FAINT))
+    body.push(color.paint(`  ${home ? "window reset confirmed" : `resets ${reset}`}`, mercuryPalette.FAINT))
   }
   const carry = offer.carryWords
   if (!home && carry != null && carry != "") {
-    body = [...body, ...wrap.lines(color.paint(`${g.dot} ${carry}`, mercuryPalette.FAINT), width)]
+    body = [...body, ...wrap.lines(color.paint(`  ${carry}`, mercuryPalette.FAINT), width)]
   }
   if (list != null) {
     body.push("")
@@ -111,18 +111,18 @@ function CapOfferCard(s: State, system: string, columns: int, exitNotice: string
       const window = item.window
       const usageInk = item.atCap || (window != null && window.state == "warning") ? mercuryPalette.AMBER : mercuryPalette.FAINT
       const name = routeLaw.providerDisplayName(item.route)
-      const line = color.paint(focused ? g.cursor : " ", mercuryPalette.TEAL) + " " + (focused ? style.paint(name, { ...style.plain(), bold: true }) : name) + ` ${g.handoff} ${item.model} ${g.dot} ` + color.paint(`${item.atCap ? `${g.warn} ` : ""}${usage}`, usageInk)
+      const line = color.paint(focused ? g.cursor : " ", mercuryPalette.TEAL) + " " + (focused ? style.paint(name, { ...style.plain(), bold: true }) : name) + ` ${g.handoff} ${item.model}${itemGap.GAP}` + color.paint(`${item.atCap ? `${g.warn} ` : ""}${usage}`, usageInk)
       body.push(item.atCap && !focused ? style.paint(line, ThemedText.dim()) : line)
     }
     body.push("")
   }
-  body = [...body, ...wrap.lines(color.paint(`${g.dot} ${spendLine}`, mercuryPalette.FAINT), width)]
+  body = [...body, ...wrap.lines(color.paint(`  ${spendLine}`, mercuryPalette.FAINT), width)]
   if (!ok) {
-    body = [...body, ...wrap.lines(color.paint(g.warn, mercuryPalette.AMBER) + ` ${awayName} is not usable right now: ${blockers.length > 0 ? blockers.join(" \u{b7} ") : "at its own usage cap"}`, width)]
+    body = [...body, ...wrap.lines(color.paint(g.warn, mercuryPalette.AMBER) + ` ${awayName} is not usable right now: ${blockers.length > 0 ? blockers.join(itemGap.GAP) : "at its own usage cap"}`, width)]
   }
   if (offer.trigger == "rejected" && offer.homeRoute == "anthropic") {
-    body = [...body, ...wrap.lines(color.paint(`${g.dot} a capped window also caps Claude-backed delegation (crewmates are not failover candidates)`, mercuryPalette.FAINT), width)]
+    body = [...body, ...wrap.lines(color.paint(`  a capped window also caps Claude-backed delegation (crewmates are not failover candidates)`, mercuryPalette.FAINT), width)]
   }
-  const guide = ok ? `${chooseWords}enter opens the transition preview ${g.dot} ${escKey} stays put` : `${chooseWords}${escKey} dismisses ${g.dot} the offer returns when ${awayName} is usable`
+  const guide = ok ? `${chooseWords}enter opens the transition preview${itemGap.GAP}${escKey} stays put` : `${chooseWords}${escKey} dismisses${itemGap.GAP}the offer returns when ${awayName} is usable`
   return Dialog.Dialog(title, `${g.handoff} ${chosen(s).model}`, body, columns, false, exitNotice != "" ? exitNotice : guide, t)
 }

@@ -49,18 +49,18 @@ function meter(tok: mercuryTokens.Tokens, w: providerUsage.UsageWindowView, now:
 
 function deckPaneView(d: Deck, tok: mercuryTokens.Tokens, width: int): string[] {
   const inner = Math.max(1, width - 4)
-  const dot = color.paint(" \u{b7} ", tok.textMuted)
+  const dot = color.paint(itemGap.GAP, tok.textMuted)
   const head = crab() + dot + color.paint(d.model, tok.textSecondary) + d.effort + d.trim
   let rows: string[] = []
   if (d.compact) {
     let dense = head
     const repo = d.git
     if (repo != null) {
-      dense += color.paint(" \u{b7} " + glyphs.branchChip(""), tok.textMuted) + color.paint(glyphs.truncateToWidth(repo.branchName, 14), tok.textPrimary) + (repo.isClean ? "" : color.paint("*", tok.warning))
+      dense += color.paint(itemGap.GAP + glyphs.branchChip(""), tok.textMuted) + color.paint(glyphs.truncateToWidth(repo.branchName, 14), tok.textPrimary) + (repo.isClean ? "" : color.paint("*", tok.warning))
     }
     const used = d.ctx.usedPct
     if (d.ctx.window > 0 && used != null) {
-      dense += color.paint(" \u{b7} ctx ", tok.textMuted) + color.paint(`${d.ctx.fillSource == "estimate" ? "\u{2248}" : ""}${used}%`, tok.textSecondary) + color.paint(` \u{b7} ${d.ctxUsedK}k/${d.ctxWinLabel}`, tok.textMuted)
+      dense += color.paint(`${itemGap.GAP}ctx `, tok.textMuted) + color.paint(`${d.ctx.fillSource == "estimate" ? "\u{2248}" : ""}${used}%`, tok.textSecondary) + color.paint(`${itemGap.GAP}${d.ctxUsedK}k/${d.ctxWinLabel}`, tok.textMuted)
     }
     const art = d.critter
     const artWidth = art.length > 0 ? wrap.width(art[0]) + 1 : 0
@@ -72,7 +72,7 @@ function deckPaneView(d: Deck, tok: mercuryTokens.Tokens, width: int): string[] 
     }
     return compositor.box(rows, width, rows.length + 2, color.ink(tok.borderStrong), 1)
   }
-  rows.push(head + color.paint(` \u{b7} ${d.billing ? `${d.costFigure} \u{b7} ` : ""}`, tok.textMuted) + color.paint(`+${d.added}`, tok.success) + color.paint("/", tok.textMuted) + color.paint(`-${d.removed}`, tok.warning))
+  rows.push(head + color.paint(`${itemGap.GAP}${d.billing ? `${d.costFigure}${itemGap.GAP}` : ""}`, tok.textMuted) + color.paint(`+${d.added}`, tok.success) + color.paint("/", tok.textMuted) + color.paint(`-${d.removed}`, tok.warning))
   let repoRow = ""
   const repo = d.git
   if (repo == null) {
@@ -80,16 +80,16 @@ function deckPaneView(d: Deck, tok: mercuryTokens.Tokens, width: int): string[] 
   } else {
     repoRow = color.paint(glyphs.branchChip(""), tok.textMuted) + color.paint(glyphs.truncateToWidth(repo.branchName, 24), tok.textPrimary) + dot + (repo.isClean ? color.paint("clean", tok.success) : color.paint("uncommitted", tok.warning))
     if (repo.unpushedCount > 0) {
-      repoRow += color.paint(` \u{b7} \u{2191}${repo.unpushedCount}`, tok.textSecondary)
+      repoRow += color.paint(`${itemGap.GAP}\u{2191}${repo.unpushedCount}`, tok.textSecondary)
     } else if (!repo.isHeadOnRemote) {
-      repoRow += color.paint(" \u{b7} \u{2191}", tok.textSecondary)
+      repoRow += color.paint(`${itemGap.GAP}\u{2191}`, tok.textSecondary)
     }
     if (repo.worktreeCount > 1) {
-      repoRow += color.paint(` \u{b7} \u{2302}${repo.worktreeCount}`, tok.textSecondary)
+      repoRow += color.paint(`${itemGap.GAP}\u{2302}${repo.worktreeCount}`, tok.textSecondary)
     }
   }
   if (d.sourceUsage.windows.length > 0) {
-    repoRow += color.paint("   \u{b7}   ", tok.textMuted)
+    repoRow += color.paint(`  ${itemGap.GAP}  `, tok.textMuted)
   }
   const first = d.stripFirst
   if (first != null) {
@@ -97,15 +97,15 @@ function deckPaneView(d: Deck, tok: mercuryTokens.Tokens, width: int): string[] 
   }
   const second = d.stripSecond
   if (second != null && d.cols >= useLayoutTier.LAYOUT_BREAKPOINTS.cockpitMin) {
-    repoRow += color.paint(` ${glyphs.GLYPH.dot} `, tok.textMuted) + meter(tok, second, d.now)
+    repoRow += color.paint(itemGap.GAP, tok.textMuted) + meter(tok, second, d.now)
   }
   const age = first != null ? usageFreshness.usageAgeTail({ source: first.source, observedAtMs: first.observedAtMs, freshForMs: first.freshForMs }, d.now) : null
   if (age != null && first != null) {
-    repoRow += color.paint(` ${glyphs.GLYPH.dot} `, tok.textMuted) + color.paint(age, providerUsage.usageViewIsStale(first, d.now) ? tok.warning : tok.textMuted)
+    repoRow += color.paint(itemGap.GAP, tok.textMuted) + color.paint(age, providerUsage.usageViewIsStale(first, d.now) ? tok.warning : tok.textMuted)
   }
   const limited = d.sourceUsage.limited
   if (limited != null) {
-    repoRow += color.paint(` ${glyphs.GLYPH.dot} `, tok.textMuted) + color.paint(`limit \u{b7} resets ${quota.formatCountdown(limited.resetsAtMs - d.now)}`, tok.warning)
+    repoRow += color.paint(itemGap.GAP, tok.textMuted) + color.paint(`limit${itemGap.GAP}resets ${quota.formatCountdown(limited.resetsAtMs - d.now)}`, tok.warning)
   }
   rows.push(repoRow)
   let taskRow = color.paint(`tasks (${d.completed}/${d.all.length}) `, tok.textMuted)
@@ -135,7 +135,7 @@ function deckPaneView(d: Deck, tok: mercuryTokens.Tokens, width: int): string[] 
     taskRow += color.paint(` +${d.ordered - d.shown.length}`, tok.textMuted)
   }
   if (d.blockedCount > 0) {
-    taskRow += color.paint(` \u{b7} ${glyphs.GLYPH.conflict}${d.blockedCount} blocked`, tok.warning)
+    taskRow += color.paint(`${itemGap.GAP}${glyphs.GLYPH.conflict}${d.blockedCount} blocked`, tok.warning)
   }
   rows.push(taskRow)
   if (d.ledgerGroups.length > 1) {
@@ -155,13 +155,13 @@ function deckPaneView(d: Deck, tok: mercuryTokens.Tokens, width: int): string[] 
     let ctxRow = color.paint("ctx ", tok.textMuted)
     const used = d.ctx.usedPct
     if (used != null) {
-      ctxRow += widgetsComponents.progressBar(tok, 0.0 + used, 100, 5, true) + color.paint(` \u{b7} ${d.ctx.fillSource == "estimate" ? "\u{2248}" : ""}${d.ctxUsedK}k/${d.ctxWinLabel}`, tok.textMuted)
+      ctxRow += widgetsComponents.progressBar(tok, 0.0 + used, 100, 5, true) + color.paint(`${itemGap.GAP}${d.ctx.fillSource == "estimate" ? "\u{2248}" : ""}${d.ctxUsedK}k/${d.ctxWinLabel}`, tok.textMuted)
     } else {
-      ctxRow += widgetsComponents.progressBar(tok, 0.0, 100, 5, false) + color.paint(` \u{b7} ${d.ctxWinLabel} window`, tok.textMuted)
+      ctxRow += widgetsComponents.progressBar(tok, 0.0, 100, 5, false) + color.paint(`${itemGap.GAP}${d.ctxWinLabel} window`, tok.textMuted)
     }
     const rule = d.ctxRule
     if (rule != null) {
-      ctxRow += color.paint(` \u{b7} ${rule}`, tok.textMuted)
+      ctxRow += color.paint(`${itemGap.GAP}${rule}`, tok.textMuted)
     }
     rows.push(ctxRow)
   }

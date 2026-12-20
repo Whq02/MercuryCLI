@@ -1,7 +1,7 @@
 const VIEW = "caching"
 const ORDER = "caching "
 const SUBTITLE = "every family's prompt-caching truth"
-const FOOTER = "\u{2191}\u{2193} family \u{b7} pgup/pgdn page \u{b7} \u{21b5}/space/\u{2190}\u{2192} turn the dial where a row has one \u{b7} esc close"
+const FOOTER = `\u{2191}\u{2193} family${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5}/space/\u{2190}\u{2192} turn the dial where a row has one${itemGap.GAP}esc close`
 const TTL_ENV = "MERCURY_CACHE_TTL"
 const NOTHING_RECORDED = "no caching mechanism recorded \u{2014} nothing to adjust"
 const CONSENT = "1h doubles every cache write \u{2014} the saved choice is the consent"
@@ -68,8 +68,8 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
       dial: true,
       lines: [
         "how long Anthropic keeps your conversation cached between prompts \u{2014} Anthropic calls only",
-        "adaptive picks per session from how you actually work \u{b7} 1h is explicit billing consent",
-        `cache economy: reads ${shortest(cost.read)}\u{d7} input price \u{b7} 5m writes ${shortest(cost.write5m)}\u{d7} \u{b7} 1h writes ${shortest(cost.write1h)}\u{d7}`
+        `adaptive picks per session from how you actually work${itemGap.GAP}1h is explicit billing consent`,
+        `cache economy: reads ${shortest(cost.read)}\u{d7} input price${itemGap.GAP}5m writes ${shortest(cost.write5m)}\u{d7}${itemGap.GAP}1h writes ${shortest(cost.write1h)}\u{d7}`
       ]
     },
     {
@@ -77,8 +77,8 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
       dial: false,
       lines: [
         "automatic for prompts \u{2265}1,024 tokens \u{2014} no code changes",
-        openaiKeeps12h ? "GPT-5.6+ with an API key: shared prefix marked, kept 12h (routing.openai.promptCacheTtl) \u{b7} writes 2.5\u{d7}" : "GPT-5.6+ with an API key: shared prefix marked, kept 30m \u{b7} routing.openai.promptCacheTtl 12h keeps it 12h",
-        "cached input 0.1\u{d7} (GPT-6.3 Astra, 6.2 Astra/Sol and 6.1 Sol/Terra: 0.05\u{d7}) \u{b7} GPT-5.6+ cache writes 1.25\u{d7} for 30m, 2.5\u{d7} for 12h (observed 2026-12-12)"
+        openaiKeeps12h ? `GPT-5.6+ with an API key: shared prefix marked, kept 12h (routing.openai.promptCacheTtl)${itemGap.GAP}writes 2.5\u{d7}` : `GPT-5.6+ with an API key: shared prefix marked, kept 30m${itemGap.GAP}routing.openai.promptCacheTtl 12h keeps it 12h`,
+        `cached input 0.1\u{d7} (GPT-6.3 Astra, 6.2 Astra/Sol and 6.1 Sol/Terra: 0.05\u{d7})${itemGap.GAP}GPT-5.6+ cache writes 1.25\u{d7} for 30m, 2.5\u{d7} for 12h (observed 2026-12-12)`
       ]
     },
     {
@@ -86,8 +86,8 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
       dial: false,
       lines: [
         "context caching, Google's own mechanism (observed 2026-08-24):",
-        "implicit caching automatic on Gemini 2.5+ \u{b7} minimum 2,048\u{2013}4,096 tokens by model",
-        "explicit cache objects exist for manual reuse \u{b7} savings pass on automatically"
+        `implicit caching automatic on Gemini 2.5+${itemGap.GAP}minimum 2,048\u{2013}4,096 tokens by model`,
+        `explicit cache objects exist for manual reuse${itemGap.GAP}savings pass on automatically`
       ]
     },
     { route: "deepseek", dial: false, lines: pinnedCacheHitLines(deepseekPinned()) ?? [NOTHING_RECORDED] },
@@ -132,7 +132,7 @@ function block(h: Held, row: FamilyCachingRow, focused: bool, inner: int, tokens
     title += "  "
     const choices = startupMenu.menuRowChoices(ttlRow())
     for (let i = 0; i < choices.length; i += 1) {
-      const label = `${i > 0 ? " \u{b7} " : ""}${choices[i].label}`
+      const label = `${i > 0 ? itemGap.GAP : ""}${choices[i].label}`
       title += active(h, choices[i]) ? color.bold(label, tokens.accent) : color.paint(label, tokens.textInstruction)
     }
     if (h.pinSpelling != "") {
@@ -292,7 +292,7 @@ function call(): processSlashCommand.Answer uses files, shell, screen {
     const h = held(request.note)
     let lines: string[] = []
     for (const row of h.rows) {
-      const choices = row.dial ? `  ${startupMenu.menuRowChoices(ttlRow()).map(choice => active(h, choice) ? `[${choice.label}]` : choice.label).join(" \u{b7} ")}${h.pinSpelling != "" ? " (env-pinned)" : ""}` : ""
+      const choices = row.dial ? `  ${startupMenu.menuRowChoices(ttlRow()).map(choice => active(h, choice) ? `[${choice.label}]` : choice.label).join(itemGap.GAP)}${h.pinSpelling != "" ? " (env-pinned)" : ""}` : ""
       lines.push(`${routeLaw.providerDisplayName(row.route)}${choices}`)
       for (const line of row.lines) {
         lines.push(`   ${line}`)

@@ -81,7 +81,7 @@ door function mintedExpired(): bool uses secrets {
 }
 
 function mintedExpiry(): string uses files, shell {
-  return `${readAuthFile().minted?.expiredMessage ?? "key endpoint returned HTTP 401"} \u{b7} /logins openrouter: \u{232b} removes it`
+  return `${readAuthFile().minted?.expiredMessage ?? "key endpoint returned HTTP 401"}${itemGap.GAP}/logins openrouter: \u{232b} removes it`
 }
 
 function mintedWords(): string uses files, shell {

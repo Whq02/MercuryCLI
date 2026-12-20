@@ -58,8 +58,8 @@ function folderLineFor(root: string, git: fileTreeGit.FileTreeGit | null): strin
   if (git == null) {
     return name
   }
-  const chip = git.branch != "" ? ` \u{b7} ${glyphs.branchChip(git.branch)}` : ""
-  return `${name}${chip} \u{b7} ${git.marks.size} changed`
+  const chip = git.branch != "" ? `${itemGap.GAP}${glyphs.branchChip(git.branch)}` : ""
+  return `${name}${chip}${itemGap.GAP}${git.marks.size} changed`
 }
 
 door function opening(root: string) {
@@ -359,8 +359,8 @@ function MercuryFilesMenu(width: int, rowBudget: int, plain: bool): string[] {
     }
   }
   const readable = !m.filterFocus && cursorIndex < rows.length && markdownRow(rows[cursorIndex])
-  const readWords = readable ? "r read \u{b7} " : m.readHint ? ".md files only \u{b7} " : ""
-  let lines = [widgetsComponents.ProductLockup(FILES_MENU_TITLE_VIEW, "", " \u{b7} ", plain, tok)]
+  const readWords = readable ? `r read${itemGap.GAP}` : m.readHint ? `.md files only${itemGap.GAP}` : ""
+  let lines = [widgetsComponents.ProductLockup(FILES_MENU_TITLE_VIEW, "", itemGap.GAP, plain, tok)]
   lines.push(color.paint(wrap.clip(folderLineFor(m.root, m.git), inner, "\u{2026}"), tok.textMuted))
   lines.push("")
   for (const row of popupList.PopupListViewport(list.length > 0 ? list : [""], inner, win.above, win.below)) {
@@ -368,8 +368,8 @@ function MercuryFilesMenu(width: int, rowBudget: int, plain: bool): string[] {
   }
   lines.push("")
   lines.push(menuFold.MenuFilterLine(m.filterFocus, m.filter, FILES_MENU_FILTER_PLACEHOLDER, accent, tok.textMuted, tok.textPrimary, inner, "files filter"))
-  lines.push(color.paint(menuFold.cutToWidth("\u{2191}\u{2193} move \u{b7} \u{21b5} open \u{b7} \u{2192} \u{2190} unfold \u{b7} / filter", inner + 1), tok.textMuted))
-  lines.push(color.paint(wrap.clip(`${readWords}${popupList.POPUP_PAGE_HINT} \u{b7} esc or click outside closes`, inner, "\u{2026}"), tok.textMuted))
+  lines.push(color.paint(menuFold.cutToWidth(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} open${itemGap.GAP}\u{2192} \u{2190} unfold${itemGap.GAP}/ filter`, inner + 1), tok.textMuted))
+  lines.push(color.paint(wrap.clip(`${readWords}${popupList.POPUP_PAGE_HINT}${itemGap.GAP}esc or click outside closes`, inner, "\u{2026}"), tok.textMuted))
   return box(lines, width, tok)
 }
 
@@ -473,16 +473,16 @@ function FilesReader(document: filesMenu.FileReaderDocument, m: Menu, width: int
   measured(rowBudget, total)
   const top = max(0, min(m.readerTop, total - height))
   const below = max(0, total - top - height)
-  const chunk = document.truncated ? ` \u{b7} first ${filesMenu.FILE_READER_CHUNK_BYTES / 1024} KiB` : ""
+  const chunk = document.truncated ? `${itemGap.GAP}first ${filesMenu.FILE_READER_CHUNK_BYTES / 1024} KiB` : ""
   const position = total == 0 ? "0 of 0" : `${top + 1}\u{2013}${min(total, top + height)} of ${total}`
-  let lines = [widgetsComponents.ProductLockup(FILES_MENU_TITLE_VIEW, "", " \u{b7} ", plain, tok)]
+  let lines = [widgetsComponents.ProductLockup(FILES_MENU_TITLE_VIEW, "", itemGap.GAP, plain, tok)]
   lines.push(color.paint(glyphs.truncateToWidth(document.path, max(1, width - 4 - wrap.width(chunk))) + chunk, tok.textMuted))
   lines.push("")
   for (const row of popupList.PopupListViewport(compositor.block(content.slice(top, top + height), wide - (top > 0 || below > 0 ? 1 : 0), height), wide, top, below)) {
     lines.push(row)
   }
   lines.push("")
-  lines.push(color.paint(wrap.clip(`\u{2191}\u{2193} scroll \u{b7} ${popupList.POPUP_PAGE_HINT} \u{b7} ${position}`, wide, "\u{2026}"), tok.textMuted))
-  lines.push(color.paint(wrap.clip("r read \u{b7} \u{21b5} attach \u{b7} \u{2190} back", wide, "\u{2026}"), tok.textMuted))
+  lines.push(color.paint(wrap.clip(`\u{2191}\u{2193} scroll${itemGap.GAP}${popupList.POPUP_PAGE_HINT}${itemGap.GAP}${position}`, wide, "\u{2026}"), tok.textMuted))
+  lines.push(color.paint(wrap.clip(`r read${itemGap.GAP}\u{21b5} attach${itemGap.GAP}\u{2190} back`, wide, "\u{2026}"), tok.textMuted))
   return box(lines, width, tok)
 }

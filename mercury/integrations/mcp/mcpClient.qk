@@ -470,7 +470,7 @@ function redactedTail(config: mcpServerRecords.ServerConfig, stderr: json.Value)
     return ""
   }
   picked.reverse()
-  return redacted(config, picked.join(" · ")).slice(0, 300)
+  return redacted(config, picked.join(itemGap.GAP)).slice(0, 300)
 }
 
 function redacted(config: mcpServerRecords.ServerConfig, value: string): string {
@@ -511,7 +511,7 @@ function connectTimeoutMessage(name: string, config: mcpServerRecords.ServerConf
   }
   const first = wirecore.text(stderr, "first")
   const detail = first != "" ? `stderr began: ${redacted(config, first).slice(0, 200)}` : "nothing on stderr"
-  return `${base} · spawned ${spawned.join(" ")} · ${detail}`
+  return `${base}${itemGap.GAP}spawned ${spawned.join(" ")}${itemGap.GAP}${detail}`
 }
 
 function deadlineLabel(ms: int): string {

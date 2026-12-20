@@ -1,15 +1,15 @@
 const DESCRIPTION = "Run this project\u{2019}s CI or an agent on a machine you rent or own"
 const OPENING = "Cloud runners"
-const HINT = "\u{2191}\u{2193} choose \u{b7} \u{21b5} continue \u{b7} esc or click outside closes"
+const HINT = `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc or click outside closes`
 const READING = "Reading machines and runners\u{2026}"
 const SEARCH = "type to search a row, a machine or a runner"
 const SEARCHING = "search a row, a machine or a runner"
 const REFRESH = "read the runners again"
 const KEY_GOES = "Checked with a request that rents nothing, then kept on this computer in a file only you can read. It never enters the conversation. Linking it rents nothing and grants no session anything: what may use it is decided under MODE and by a grant you give under CI."
 const KEY_REPLACES = "Checked with a request that rents nothing before it replaces the saved one. It never enters the conversation. Linking it rents nothing and grants no session anything: what may use it is decided under MODE and by a grant you give under CI."
-const KEY_UNSAVED = " \u{b7} nothing was saved"
-const KEY_KEPT = " \u{b7} the saved key was kept"
-const KEY_SAVED = "Saved \u{b7} model hosting uses this key too"
+const KEY_UNSAVED = `${itemGap.GAP}nothing was saved`
+const KEY_KEPT = `${itemGap.GAP}the saved key was kept`
+const KEY_SAVED = `Saved${itemGap.GAP}model hosting uses this key too`
 const CI_CHOICE = "Let the agent handle it"
 const CI_MANUAL = "Manual setup"
 const CI_PROVIDER = "Which provider?"
@@ -19,10 +19,10 @@ const CI_MODAL = "Mercury reserves compute for the time limit. Modal enforces th
 const CI_WITHDRAW = "Taking it back stops new starts and ends this budget\u{2019}s running CI."
 const CI_RESERVE = "Unconfirmed charges and stops stay reserved."
 const BUDGET_USAGE = "Use mercury cloud ci status or mercury cloud ci run --target vast|modal [CI options] [-- COMMAND]."
-const GRANT_KEYS = "KEYS \u{b7} none goes to the session \u{b7} it asks this window with mercury cloud ci, and this window starts the command"
-const GRANT_DOLLARS = "DOLLARS \u{b7} this grant counts starts, not dollars \u{b7} each start has its own limits; there is no total budget"
-const GRANT_USE = "USE \u{b7} ask for a run in this chat \u{b7} the session runs mercury cloud ci with nothing after it, and this window starts the command"
-const GRANT_ELSEWHERE = "ELSEWHERE \u{b7} a grant serves the chat it was given in \u{b7} mercury cloud ci from another chat, another window or a terminal of your own starts nothing and uses no run \u{b7} open /cloud in the chat that should run CI"
+const GRANT_KEYS = `KEYS${itemGap.GAP}none goes to the session${itemGap.GAP}it asks this window with mercury cloud ci, and this window starts the command`
+const GRANT_DOLLARS = `DOLLARS${itemGap.GAP}this grant counts starts, not dollars${itemGap.GAP}each start has its own limits; there is no total budget`
+const GRANT_USE = `USE${itemGap.GAP}ask for a run in this chat${itemGap.GAP}the session runs mercury cloud ci with nothing after it, and this window starts the command`
+const GRANT_ELSEWHERE = `ELSEWHERE${itemGap.GAP}a grant serves the chat it was given in${itemGap.GAP}mercury cloud ci from another chat, another window or a terminal of your own starts nothing and uses no run${itemGap.GAP}open /cloud in the chat that should run CI`
 const NO_CHAT = "A grant belongs to a session, and no chat is open. Send a first message, then open /cloud again."
 const NOT_A_REPO = "This session\u{2019}s folder is not in a git repository, and a runner is sent a commit. Open /cloud from a session in the repository."
 const NO_GRANT = "This session has no cloud CI grant, so nothing was started. The operator opens /cloud and chooses the CI row; then run mercury cloud ci again."
@@ -57,11 +57,11 @@ function noBudget(name: string | null): string {
 }
 
 function budgetStarted(runner: string, target: string, status: string): string {
-  return `CI started on ${target} \u{b7} runner ${runner} \u{b7} ${status}`
+  return `CI started on ${target}${itemGap.GAP}runner ${runner}${itemGap.GAP}${status}`
 }
 
 function budgetNote(name: string, left: string, target: string): string {
-  return `The operator gave this chat a ${name} budget for this project\u{2019}s CI now: ${left} left. Bash: mercury cloud ci run --target ${target} [CI options] [-- COMMAND [ARG \u{2026}]] \u{b7} mercury cloud ci status`
+  return `The operator gave this chat a ${name} budget for this project\u{2019}s CI now: ${left} left. Bash: mercury cloud ci run --target ${target} [CI options] [-- COMMAND [ARG \u{2026}]]${itemGap.GAP}mercury cloud ci status`
 }
 
 function runsAsked(target: string): string {
@@ -69,7 +69,7 @@ function runsAsked(target: string): string {
 }
 
 function grants(runs: int): string {
-  return `GRANTS \u{b7} this session may start it ${runs == 1 ? "once" : `${runs} times`} without asking you again \u{b7} a start that fails counts, an ask that is refused does not \u{b7} only you change the machine, the command, the bound or the count, here`
+  return `GRANTS${itemGap.GAP}this session may start it ${runs == 1 ? "once" : `${runs} times`} without asking you again${itemGap.GAP}a start that fails counts, an ask that is refused does not${itemGap.GAP}only you change the machine, the command, the bound or the count, here`
 }
 
 function hostUntold(why: string): string {
@@ -89,7 +89,7 @@ function stopped(vendor: string | null): string {
 }
 
 function started(runner: string, target: string, left: int): string {
-  return `CI started on ${target} \u{b7} runner ${runner} \u{b7} ${left} more ${left == 1 ? "run" : "runs"} granted`
+  return `CI started on ${target}${itemGap.GAP}runner ${runner}${itemGap.GAP}${left} more ${left == 1 ? "run" : "runs"} granted`
 }
 
 function inside(why: string): string {
@@ -109,5 +109,5 @@ function agentEnded(runner: string, last: string): string {
 }
 
 function agentRuns(runner: string, target: string): string {
-  return `The agent is running on ${target} \u{b7} runner ${runner} \u{b7} follow or stop it under RUNNERS \u{b7} quitting this Mercury stops it`
+  return `The agent is running on ${target}${itemGap.GAP}runner ${runner}${itemGap.GAP}follow or stop it under RUNNERS${itemGap.GAP}quitting this Mercury stops it`
 }

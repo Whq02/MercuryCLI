@@ -30,6 +30,6 @@ function PermissionRuleInput(field: input.Input, ruleBehavior: permissions.Permi
   for (const row of BaseTextInput.BaseTextInput(field.text, field.at, max(1, columns - 6), 1, "", "", BaseTextInput.OWN_INK, true, null, [], null).rows) {
     rows.push(row)
   }
-  rows.push(color.paint(exitNotice != "" ? exitNotice : "enter submit \u{b7} esc cancel", theme.subtle))
+  rows.push(color.paint(exitNotice != "" ? exitNotice : `enter submit${itemGap.GAP}esc cancel`, theme.subtle))
   return compositor.box(rows, columns, rows.length + 2, color.ink(theme.permission), 1)
 }

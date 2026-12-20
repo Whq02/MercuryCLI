@@ -146,7 +146,7 @@ function advisorUsageLine(): string | null {
   if (spend.models == 0) {
     return null
   }
-  return `${ADVISOR_WORK_WORD} ${textFormat.formatTokens(spend.inputTokens + spend.outputTokens)} spent \u{b7} ${spendSpelling.formatLaneSpend(spend)}`
+  return `${ADVISOR_WORK_WORD} ${textFormat.formatTokens(spend.inputTokens + spend.outputTokens)} spent${itemGap.GAP}${spendSpelling.formatLaneSpend(spend)}`
 }
 
 function scheduledUsageLine(): string | null {
@@ -154,7 +154,7 @@ function scheduledUsageLine(): string | null {
   if (spend.models == 0) {
     return null
   }
-  return `${SCHEDULED_WORK_WORD} ${textFormat.formatTokens(spend.inputTokens + spend.outputTokens)} spent \u{b7} ${spendSpelling.formatLaneSpend(spend)}`
+  return `${SCHEDULED_WORK_WORD} ${textFormat.formatTokens(spend.inputTokens + spend.outputTokens)} spent${itemGap.GAP}${spendSpelling.formatLaneSpend(spend)}`
 }
 
 function spendOf(usage: Map<string, processState.ModelUsage>, unpriced: Map<string, int>, route: string | null): providerUsage.ProviderSessionSpend {

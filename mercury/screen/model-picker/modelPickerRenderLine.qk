@@ -85,7 +85,7 @@ function renderLine(a: LineArgs, line: modelPickerGroups.PickerLine, idx: int): 
     case "heading":
       const heading = headingOf(a, line.group)
       const words = modelPickerGroups.headingWords(heading, line.group, counts(line.live, line.matched, line.total), a.inner - 2)
-      const cut = words.indexOf(" \u{b7} ")
+      const cut = words.indexOf(itemGap.GAP)
       const name = cut < 0 ? words : words.slice(0, cut)
       const rest = cut < 0 ? "" : words.slice(cut)
       const head = lead(a, on, line.fold == "folded" ? menuFold.foldClosedLead() : menuFold.foldOpenLead()) + color.bold(name, a.tokens.info) + color.paint(rest, mercuryPalette.FAINT)

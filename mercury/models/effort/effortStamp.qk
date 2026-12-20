@@ -58,5 +58,5 @@ function effortStampLine(stamp: EffortStampV1 | null): string {
   if (stamp == null) {
     return "effort unstamped"
   }
-  return `effort asked ${stamp.asked} \u{b7} applied ${stamp.applied} \u{b7} wire ${stamp.wire}`
+  return `effort asked ${stamp.asked}${itemGap.GAP}applied ${stamp.applied}${itemGap.GAP}wire ${stamp.wire}`
 }

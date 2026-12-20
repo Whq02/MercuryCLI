@@ -89,7 +89,7 @@ function compactWindowLine(w: providerUsage.UsageWindowView, title: string, zone
     return null
   }
   const reset = usageLines.resetLineOf(w.resetsAtMs, zone)
-  return `  ${title} \u{b7} ${Math.floor(used)}%${reset != null ? ` \u{b7} ${reset}` : ""}`
+  return `  ${title}${itemGap.GAP}${Math.floor(used)}%${reset != null ? `${itemGap.GAP}${reset}` : ""}`
 }
 
 function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look): UsageCompactLine[] {
@@ -104,7 +104,7 @@ function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look
       }
       continue
     }
-    lines.push({ text: `${section.title} \u{b7} ${usageLines.identitySentence(usage, section.family.identityLine)}`, heading: true })
+    lines.push({ text: `${section.title}${itemGap.GAP}${usageLines.identitySentence(usage, section.family.identityLine)}`, heading: true })
     if (!usagePlan.credentialed(section)) {
       continue
     }

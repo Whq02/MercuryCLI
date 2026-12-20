@@ -58,19 +58,19 @@ function idePlane(): healthReport.CheckResult uses files, shell, clock, random, 
   let pyLine = ""
   match (py) {
     { state: "ok", version, envKind } => {
-      pyLine = `python ${version} (${envKind}) \u{b7} pyright ${pyright.available ? `${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}` : "ABSENT"} \u{b7} ruff ${ruff.available ? (ruff.version != "" ? ruff.version : "ok") : "ABSENT"} \u{b7} debugpy ${debugpy.adapterSource}`
+      pyLine = `python ${version} (${envKind})${itemGap.GAP}pyright ${pyright.available ? `${pyright.source}${pyright.version != "" ? ` ${pyright.version}` : ""}` : "ABSENT"}${itemGap.GAP}ruff ${ruff.available ? (ruff.version != "" ? ruff.version : "ok") : "ABSENT"}${itemGap.GAP}debugpy ${debugpy.adapterSource}`
     },
     { state: "unavailable", detail } => {
       pyLine = `python UNAVAILABLE (${detail.slice(0, 80)})`
     }
   }
   const compileDb = db.compileDb
-  const cppLine = (clangd.available ? `clangd ${clangd.clangdPath} \u{b7} compile DB ${compileDb ?? "ABSENT"}` : `clangd ABSENT (${clangd.reason.slice(0, 60)})`) + (debugAuth != null ? ` \u{b7} native debug: ${debugAuth}` : "")
-  const planeLine = `latest transaction ${tx != null ? `${tx.id} [${tx.verdict}]` : "\u{2014}"} \u{b7} latest test run ${test != null ? `${test.id} (${test.counts.failed == 0 ? "green" : `${test.counts.failed} failing`})` : "\u{2014}"}`
+  const cppLine = (clangd.available ? `clangd ${clangd.clangdPath}${itemGap.GAP}compile DB ${compileDb ?? "ABSENT"}` : `clangd ABSENT (${clangd.reason.slice(0, 60)})`) + (debugAuth != null ? `${itemGap.GAP}native debug: ${debugAuth}` : "")
+  const planeLine = `latest transaction ${tx != null ? `${tx.id} [${tx.verdict}]` : "\u{2014}"}${itemGap.GAP}latest test run ${test != null ? `${test.id} (${test.counts.failed == 0 ? "green" : `${test.counts.failed} failing`})` : "\u{2014}"}`
   const healthy = py.state == "ok" || clangd.available
   const result: healthReport.CheckResult = {
     status: healthy && debugAuth == null ? "ok" : "info",
-    evidence: debugAuth != null ? `${pyLine} \u{b7} native debug authorisation OFF` : pyLine,
+    evidence: debugAuth != null ? `${pyLine}${itemGap.GAP}native debug authorisation OFF` : pyLine,
     detail: [cppLine, planeLine].join("\n"),
   }
   if (py.state != "ok") {
@@ -96,7 +96,7 @@ function utilityWorkbench(): healthReport.CheckResult uses files, shell, clock, 
       ok.set(runner, (ok.get(runner) ?? 0) + 1)
     }
   }
-  const runnersLine = found.profiles.length > 0 ? `${runners.map(r => `${r} ${ok.get(r) ?? 0}/${total.get(r) ?? 0}`).join(" \u{b7} ")}${manifestError != null ? ` \u{b7} ${manifestError}` : ""}` : manifestError ?? "no runner manifests in this project"
+  const runnersLine = found.profiles.length > 0 ? `${runners.map(r => `${r} ${ok.get(r) ?? 0}/${total.get(r) ?? 0}`).join(itemGap.GAP)}${manifestError != null ? `${itemGap.GAP}${manifestError}` : ""}` : manifestError ?? "no runner manifests in this project"
   const repoLine = repoHost.repoHostEnabled() ? `repo host: ${which.whichSync("gh") != null ? "gh on PATH (mercury://repo live)" : "gh ABSENT \u{2014} context unavailable (remedy: install gh + gh auth login)"}` : `repo host: OFF (${healthReport.flagAsSet("MERCURY_REPO_HOST")})`
   let engineLine = ""
   if (!structureContracts.structurePolyglotEnabled()) {
@@ -104,7 +104,7 @@ function utilityWorkbench(): healthReport.CheckResult uses files, shell, clock, 
   } else {
     const all = grammarFacility.POLYGLOT_LANGUAGES.length
     const present = grammarFacility.POLYGLOT_LANGUAGES.filter(lang => grammarFacility.grammarBytes(lang.wasm) != null).length
-    engineLine = present == all ? `polyglot patterns: tree-sitter (vendored) \u{b7} ${present} languages` : `polyglot patterns: tree-sitter (vendored) \u{b7} ${present} of ${all} languages present (${all - present} missing from vendor/treesitter)`
+    engineLine = present == all ? `polyglot patterns: tree-sitter (vendored)${itemGap.GAP}${present} languages` : `polyglot patterns: tree-sitter (vendored)${itemGap.GAP}${present} of ${all} languages present (${all - present} missing from vendor/treesitter)`
   }
   let txId: string | null = null
   try {

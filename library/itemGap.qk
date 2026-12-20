@@ -1,0 +1,5 @@
+const GAP = "   "
+
+function join(items: string[]): string {
+  return items.join(GAP)
+}

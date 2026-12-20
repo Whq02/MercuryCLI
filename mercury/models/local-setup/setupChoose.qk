@@ -19,11 +19,11 @@ function currentWireTag(model: string | null): string | null {
 
 function pullRowWords(candidate: setupTypes.SetupPullCandidate, fit: setupTypes.SetupRowFit): string {
   const note = candidate.note
-  return `pull ${candidate.sizeWords} \u{b7} ${fit.fits ? `fits \u{b7} ${localServerMemory.tokensWords(fit.window)}` : "does not fit"}${note != null ? ` \u{b7} ${note}` : ""}`
+  return `pull ${candidate.sizeWords}${itemGap.GAP}${fit.fits ? `fits${itemGap.GAP}${localServerMemory.tokensWords(fit.window)}` : "does not fit"}${note != null ? `${itemGap.GAP}${note}` : ""}`
 }
 
 function markRows(rows: setupTypes.SetupModelRow[], currentTag: string | null): setupTypes.SetupModelRow[] {
-  return rows.map(row => currentTag != null && row.tag == currentTag ? { ...row, words: `${row.words} \u{b7} ${setupTypes.SETUP_CURRENT_WORDS}`, current: true } : row)
+  return rows.map(row => currentTag != null && row.tag == currentTag ? { ...row, words: `${row.words}${itemGap.GAP}${setupTypes.SETUP_CURRENT_WORDS}`, current: true } : row)
 }
 
 function choiceOf(rows: setupTypes.SetupModelRow[], current: string | null, currentTag: string | null, words: string): setupTypes.SetupModelChoice {
@@ -39,11 +39,11 @@ function choiceOf(rows: setupTypes.SetupModelRow[], current: string | null, curr
 
 function otherServerChoice(server: setupTypes.DetectedServer, current: string | null): setupTypes.SetupModelChoice {
   const loaded = server.loaded ?? []
-  const serverRows: setupTypes.SetupModelRow[] = server.models.map(tag => ({ tag, on: "server", words: loaded.includes(tag) ? "on the server \u{b7} loaded now" : "on the server" }))
+  const serverRows: setupTypes.SetupModelRow[] = server.models.map(tag => ({ tag, on: "server", words: loaded.includes(tag) ? `on the server${itemGap.GAP}loaded now` : "on the server" }))
   const currentTag = currentWireTag(current)
   const rows = markRows(serverRows, currentTag)
   const session = current == null ? "no local model is set up yet" : currentTag == null ? `no local model is set up yet (the session is on ${current})` : rows.some(r => r.current == true) ? `the session is on ${current}` : `the session is on ${current}, not on this server`
-  return choiceOf(rows, current, currentTag, `${server.label} at ${server.root} lists ${server.models.length} models (the loaded one first) \u{b7} ${session} \u{b7} nothing is pre-chosen \u{b7} the window is sized by the product when the model loads`)
+  return choiceOf(rows, current, currentTag, `${server.label} at ${server.root} lists ${server.models.length} models (the loaded one first)${itemGap.GAP}${session}${itemGap.GAP}nothing is pre-chosen${itemGap.GAP}the window is sized by the product when the model loads`)
 }
 
 function serverRowWords(sizeBytes: int | null, trainedMax: int | null): string {
@@ -54,7 +54,7 @@ function serverRowWords(sizeBytes: int | null, trainedMax: int | null): string {
   if (trainedMax != null) {
     parts.push(`trained ${localServerMemory.tokensWords(trainedMax)}`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function pullCandidateRows(truth: localServerTruth.LocalServerTruth, listed: string[], slots: int | null): setupTypes.SetupModelRow[] {
@@ -71,7 +71,7 @@ function pullCandidateRows(truth: localServerTruth.LocalServerTruth, listed: str
 }
 
 function chooseKeysLine(current: string | null): string {
-  return current != null ? `${setupTypes.SETUP_CHOOSE_KEYS} \u{b7} esc keeps ${current}` : `${setupTypes.SETUP_CHOOSE_KEYS} \u{b7} esc stop`
+  return current != null ? `${setupTypes.SETUP_CHOOSE_KEYS}${itemGap.GAP}esc keeps ${current}` : `${setupTypes.SETUP_CHOOSE_KEYS}${itemGap.GAP}esc stop`
 }
 
 function choiceWords(label: string, root: string, rows: setupTypes.SetupModelRow[], truth: localServerTruth.LocalServerTruth, current: string | null, currentTag: string | null): string {
@@ -85,7 +85,7 @@ function choiceWords(label: string, root: string, rows: setupTypes.SetupModelRow
       : rows.some(r => r.current == true && r.on == "server")
         ? `the session is on ${current}`
         : `the session is on ${current}, not on this server`
-  return `${listedWords} \u{b7} ${session} \u{b7} nothing is pre-chosen \u{b7} ${box}`
+  return `${listedWords}${itemGap.GAP}${session}${itemGap.GAP}nothing is pre-chosen${itemGap.GAP}${box}`
 }
 
 function readModelChoice(root: string, label: string, now: int): setupTypes.SetupModelChoice uses files, shell, network, clock, secrets {
@@ -144,7 +144,7 @@ function pickLocalModel(tag: string, root: string, server: compatWire.LocalServe
   if (detail != null && detail != "") {
     parts.push(detail)
   }
-  let selection: setupTypes.LocalSelection = { model, wireId: tag, server, settled: switched.settled, settledBy: switched.settledBy, saved: switched.saved, ok, words: ok ? parts.join(" \u{b7} ") : detail ?? model }
+  let selection: setupTypes.LocalSelection = { model, wireId: tag, server, settled: switched.settled, settledBy: switched.settledBy, saved: switched.saved, ok, words: ok ? parts.join(itemGap.GAP) : detail ?? model }
   if (detail != null) {
     selection.settledDetail = detail
   }

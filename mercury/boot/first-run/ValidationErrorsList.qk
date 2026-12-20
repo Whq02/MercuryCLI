@@ -51,7 +51,7 @@ function buildTree(errors: validation.ValidationError[]): treeify.TreeNode {
     if (invalid != null && regex.test(DIGITS, segments[segments.length - 1])) {
       segments[segments.length - 1] = formatInvalidValue(invalid)
     }
-    place(root, segments, 0, error.kept == true ? `${error.message} \u{b7} stays in force` : error.message)
+    place(root, segments, 0, error.kept == true ? `${error.message}${itemGap.GAP}stays in force` : error.message)
   }
   return root
 }

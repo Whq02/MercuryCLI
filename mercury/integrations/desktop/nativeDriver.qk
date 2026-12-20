@@ -1288,7 +1288,7 @@ function drivingWords(): string uses files, shell, clock, random, screen {
 }
 
 function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, random, screen {
-  const onWords = `computer use ${computerUseSwitchOn() ? `on \u{b7} ${computerAccess.computerAccessWords()}` : "off"}`
+  const onWords = `computer use ${computerUseSwitchOn() ? `on${itemGap.GAP}${computerAccess.computerAccessWords()}` : "off"}`
   const driving = drivingWords()
   const load = resolveNativeDesktopDriver()
   const facts = load.state == "ok" ? load.driver.describe() : nativeHost.packFacts()
@@ -1296,14 +1296,14 @@ function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, r
   const packWords = `${facts.version} ${facts.platform} (${source})`
   const location = `pack: ${paths.dirname(filesPath.style(), shell.program())} (${source})`
   if (load.state == "unavailable") {
-    return { ready: false, line: `pack: ${packWords} \u{b7} ${load.note} \u{b7} ${onWords}`, detail: [location, load.note, desktopGrantWords(), driving].join("\n"), fix: null }
+    return { ready: false, line: `pack: ${packWords}${itemGap.GAP}${load.note}${itemGap.GAP}${onWords}`, detail: [location, load.note, desktopGrantWords(), driving].join("\n"), fix: null }
   }
   const driver = load.driver
   const permissions = driver.permissions()
   const displays = driver.displays()
   const frontmost = driver.frontmostApplication()
   const p = permissions.state == "ok" ? permissions.value : null
-  const line = `pack: ${packWords} \u{b7} screen: ${p == null ? "unknown" : p.screenCapture} \u{b7} input: ${p == null ? "unknown" : p.input} \u{b7} session: ${p == null ? "unknown" : p.session} \u{b7} ${onWords}`
+  const line = `pack: ${packWords}${itemGap.GAP}screen: ${p == null ? "unknown" : p.screenCapture}${itemGap.GAP}input: ${p == null ? "unknown" : p.input}${itemGap.GAP}session: ${p == null ? "unknown" : p.session}${itemGap.GAP}${onWords}`
   let displayWords = ""
   if (displays.state == "ok") {
     const list = displays.value.displays
@@ -1312,7 +1312,7 @@ function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, r
     displayWords = `displays: ${displays.error.note}`
   }
   const frontmostWords = frontmost.state == "ok" ? `frontmost: ${frontmost.value.name} (${frontmost.value.identity})` : `frontmost: ${frontmost.error.note}`
-  const permissionWords = p != null ? `screen capture ${p.screenCapture} \u{b7} input ${p.input} \u{b7} session ${p.session}${reasonTail(p)}` : `permissions: ${permissions.state == "ok" ? "unknown" : permissions.error.note}`
+  const permissionWords = p != null ? `screen capture ${p.screenCapture}${itemGap.GAP}input ${p.input}${itemGap.GAP}session ${p.session}${reasonTail(p)}` : `permissions: ${permissions.state == "ok" ? "unknown" : permissions.error.note}`
   const detail = [location, displayWords, frontmostWords, permissionWords, desktopGrantWords(), driving].join("\n")
   const ready = p != null && p.session == "desktop" && granted(p.screenCapture) && granted(p.input) && computerUseSwitchOn()
   const denied = p != null && (p.screenCapture == "denied" || p.input == "denied" || p.session != "desktop")

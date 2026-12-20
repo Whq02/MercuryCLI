@@ -29,7 +29,7 @@ type MediaState = {
 
 const NO_MODELS = "Open /imagesetup to choose a model."
 
-const ROOT_HINT = "Enter keeps the folder \u{b7} esc back"
+const ROOT_HINT = `Enter keeps the folder${itemGap.GAP}esc back`
 
 function over(base: mediaSettings.MediaSettings, draft: mediaSettings.MediaSettings): mediaSettings.MediaSettings {
   return {
@@ -123,7 +123,7 @@ function modelOptions(m: MediaState, kind: mediaSettings.MediaKind): optionMap.S
   }
   for (const model of catalogue.models) {
     if (model.kind == kind && model.control == null && model.upscaler == null) {
-      options.push(optionMap.textOption(model.id, `${model.id} \u{b7} ${model.license}`, ""))
+      options.push(optionMap.textOption(model.id, `${model.id}${itemGap.GAP}${model.license}`, ""))
     }
   }
   return options

@@ -4,7 +4,7 @@ type LegendPart = { text: string, show: bool, drop: int }
 
 type LegendFace = { action: string, keys: string[], exit: string, paged: bool, width: int | null }
 
-const LOGINS_PICK_HINT = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} select \u{b7} esc back \u{b7} click outside closes"
+const LOGINS_PICK_HINT = `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc back${itemGap.GAP}click outside closes`
 
 function idle(): LoginsSearch {
   return { filter: "", filterFocus: false, kept: "" }
@@ -31,7 +31,7 @@ function loginsSearchLegend(search: LoginsSearch, face: LegendFace): string {
   parts.push({ text: focused ? modelPickerFooter.SEARCH_TO_ROWS : modelPickerFooter.SEARCH_TO_SEARCH, show: true, drop: focused ? 2 : 4 })
   const tail = search.filter.trim() == "" ? face.exit : modelPickerFooter.SEARCH_CLEARS
   let shown = parts.filter(part => part.show)
-  const line = (kept: LegendPart[]): string => [modelPickerFooter.SEARCH_SELECT, ...kept.map(part => part.text), tail].join(" \u{b7} ")
+  const line = (kept: LegendPart[]): string => [modelPickerFooter.SEARCH_SELECT, ...kept.map(part => part.text), tail].join(itemGap.GAP)
   const width = face.width
   while (width != null && splashCore.jsLength(line(shown)) > width && shown.length > 0) {
     let victim = 0

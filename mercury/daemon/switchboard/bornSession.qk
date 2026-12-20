@@ -31,7 +31,7 @@ function seatReasonTail(reply: protocol.DaemonReply): string {
 
 function seatRefusalWords(reply: protocol.DaemonReply): string {
   const tail = seatReasonTail(reply)
-  return `${SEAT_LEVERS} \u{2014} ${seatReasonHead(reply)}${tail == "" ? "" : ` \u{2014} ${tail}`} \u{b7} \u{21b5} waits for a seat again`
+  return `${SEAT_LEVERS} \u{2014} ${seatReasonHead(reply)}${tail == "" ? "" : ` \u{2014} ${tail}`}${itemGap.GAP}\u{21b5} waits for a seat again`
 }
 
 function seatWaitWords(reply: protocol.DaemonReply): string {

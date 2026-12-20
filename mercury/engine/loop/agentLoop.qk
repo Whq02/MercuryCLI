@@ -366,7 +366,7 @@ function streamFaultStopped(mut request: dialog.Request, session: chat.Session, 
   const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, max(0, now - startedAt), recoveryBudget.recoveryBudgetMs())
   if (decision.kind == "continue") {
     const cut = request.history.length - 1
-    request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"} \u{b7} context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
+    request.history[cut] = { ...request.history[cut], stop: "stream_cut", recoveryLine: `Continued after ${decision.attempt} stream cut${decision.attempt == 1 ? "" : "s"}${itemGap.GAP}context sent again`, recoveryDetail: apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`) }
     let parts: dialog.Part[] = []
     for (const words of apiErrorRows.streamFaultRecoveryContent(said)) {
       parts.push(noToolReply.recovery(words))

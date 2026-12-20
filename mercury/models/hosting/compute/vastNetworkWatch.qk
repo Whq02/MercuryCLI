@@ -23,15 +23,15 @@ function chargeMoney(value: float): string {
 }
 
 function vastNetworkLimitWords(target: string, charges: VastNetworkCharges, limitUsd: float): string {
-  return `${target} · network charges reached ${chargeMoney(charges.totalUsd)} (limit ${chargeMoney(limitUsd)}: ${chargeMoney(charges.outUsd)} out, ${chargeMoney(charges.inUsd)} in) · Mercury stopped the run and destroyed the machine`
+  return `${target}${itemGap.GAP}network charges reached ${chargeMoney(charges.totalUsd)} (limit ${chargeMoney(limitUsd)}: ${chargeMoney(charges.outUsd)} out, ${chargeMoney(charges.inUsd)} in)${itemGap.GAP}Mercury stopped the run and destroyed the machine`
 }
 
 function vastNetworkBlindWarningWords(target: string, misses: int, cause: string): string {
-  return `${target} · could not read Vast.ai network charges (${misses} tries in a row: ${cause}) · will keep trying and stop the run if it stays unread for 5 min`
+  return `${target}${itemGap.GAP}could not read Vast.ai network charges (${misses} tries in a row: ${cause})${itemGap.GAP}will keep trying and stop the run if it stays unread for 5 min`
 }
 
 function vastNetworkBlindStopWords(target: string, cause: string): string {
-  return `${target} · could not read Vast.ai network charges for 5 min (${cause}) · Mercury stopped the run and destroyed the machine`
+  return `${target}${itemGap.GAP}could not read Vast.ai network charges for 5 min (${cause})${itemGap.GAP}Mercury stopped the run and destroyed the machine`
 }
 
 function watchVastNetworkCharges(options: VastNetworkWatchOptions) uses network, screen, files, shell, clock, random, secrets {

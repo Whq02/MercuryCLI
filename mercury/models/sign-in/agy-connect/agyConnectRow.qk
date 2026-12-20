@@ -28,13 +28,13 @@ function agyConnectRow(facts: AgyRowFacts | null): string[] {
     return [AGY_LOOKING_ROW, AGY_ROW_VALUE]
   }
   if (facts.suspension != null) {
-    return ["Google's agy \u{2014} disabled by Google \u{b7} \u{21b5} shows agy's message", AGY_ROW_VALUE]
+    return [`Google's agy \u{2014} disabled by Google${itemGap.GAP}\u{21b5} shows agy's message`, AGY_ROW_VALUE]
   }
   const agy = facts.found
   if (agy == null) {
-    return ["Google's agy \u{2014} not found \u{b7} \u{21b5} shows Google's install command", AGY_ROW_VALUE]
+    return [`Google's agy \u{2014} not found${itemGap.GAP}\u{21b5} shows Google's install command`, AGY_ROW_VALUE]
   }
-  return [`Google's agy ${agy.version} \u{b7} \u{21b5} starts a session with it`, AGY_ROW_VALUE]
+  return [`Google's agy ${agy.version}${itemGap.GAP}\u{21b5} starts a session with it`, AGY_ROW_VALUE]
 }
 
 function agyRowLines(facts: AgyRowFacts | null): string[] | null uses files {

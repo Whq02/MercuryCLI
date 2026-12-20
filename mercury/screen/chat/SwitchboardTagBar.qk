@@ -11,12 +11,12 @@ function modelStatusWords(modelLabel: string, effortLabel: string): string {
     return ""
   }
   const effort = effortLabel.trim()
-  return effort == "" ? model : `${model} \u{b7} ${effort}`
+  return effort == "" ? model : `${model}${itemGap.GAP}${effort}`
 }
 
 function restingStatusWords(modelLabel: string, effortLabel: string): string {
   const words = modelStatusWords(modelLabel, effortLabel)
-  return words == "" ? "ready" : `ready \u{b7} ${words}`
+  return words == "" ? "ready" : `ready${itemGap.GAP}${words}`
 }
 
 function rightWords(fit: StatusRowFit, folderShown: bool, branchShown: bool): string {
@@ -85,12 +85,12 @@ function runnerStatusWords(runner: seatProjections.RunnerStateFactV1, nowMs: int
   const since = statusDuration(max(0, nowMs - runner.sinceMs))
   switch (runner.state) {
     case "starting":
-      return runner.respawns == 0 ? `the runner is starting \u{b7} ${since}` : `the runner is restarting (${runner.respawns}/${runner.maxRespawns}) \u{b7} ${since}`
+      return runner.respawns == 0 ? `the runner is starting${itemGap.GAP}${since}` : `the runner is restarting (${runner.respawns}/${runner.maxRespawns})${itemGap.GAP}${since}`
     case "crashed":
       const reason = runner.reason
       return `the runner crashed${reason != null ? ` (${reason})` : ""} \u{2014} restarting (${runner.respawns}/${runner.maxRespawns})`
   }
-  return `the runner crashed ${runner.respawns} times \u{2014} the session has no live runner \u{b7} \u{21b5} revives it`
+  return `the runner crashed ${runner.respawns} times \u{2014} the session has no live runner${itemGap.GAP}\u{21b5} revives it`
 }
 
 function waitingStatusWords(live: seatLive.SessionLiveV1): string {
@@ -107,9 +107,9 @@ function requestWaitStatusLine(wait: streamIdleBudget.RequestWait, s: seatLive.S
   const late = wait.kind == "first-byte" && wait.promise != true && quiet != null && quiet > wait.budgetMs ? " \u{2014} the budget is up; the lane reissues or aborts now" : ""
   const age = s.waitAgeMs
   if (wait.kind == "first-byte" && !ownClock && age != null) {
-    return `${streamIdleBudget.requestWaitLine(wait, false, age)}${age >= 10000 ? ` \u{b7} ${statusDuration(age)} so far` : ""}${late}`
+    return `${streamIdleBudget.requestWaitLine(wait, false, age)}${age >= 10000 ? `${itemGap.GAP}${statusDuration(age)} so far` : ""}${late}`
   }
-  const waited = !ownClock && quiet != null && quiet >= 10000 ? ` \u{b7} ${statusDuration(quiet)} so far` : ""
+  const waited = !ownClock && quiet != null && quiet >= 10000 ? `${itemGap.GAP}${statusDuration(quiet)} so far` : ""
   return `${streamIdleBudget.requestWaitLine(wait, false, quiet ?? 0)}${waited}${late}`
 }
 
@@ -178,7 +178,7 @@ function escBackHint(facts: useComposerState.Facts): string {
   const hint = facts.escapeOwned ? "" : escRung.escRungHint(rung)
   const background = facts.shellRunning && rung == "in-flight" ? keyHintLabel.keyHintLabel("\u{21e7}b backgrounds", facts.system) : ""
   const sends = facts.sendNow && rung == "in-flight" ? sendNowChord.SEND_NOW_HINT : ""
-  return `${hint != "" ? `${hint} \u{b7} ` : ""}${background != "" ? `${background} \u{b7} ` : ""}${sends != "" ? `${sends} \u{b7} ` : ""}${keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back", facts.system)}`
+  return `${hint != "" ? `${hint}${itemGap.GAP}` : ""}${background != "" ? `${background}${itemGap.GAP}` : ""}${sends != "" ? `${sends}${itemGap.GAP}` : ""}${keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back", facts.system)}`
 }
 
 type Receipt = { text: string, at: int }
@@ -208,7 +208,7 @@ function statusRowReceiptFits(facts: useComposerState.Facts, columns: int, text:
 function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): string {
   const t = useMercuryTokens.tokens()
   const crewmate = facts.crewmate
-  const line = crewmate == null ? statusLine(facts) : `${crewmate.address} \u{b7} ${crewmate.running} crewmate${crewmate.running == 1 ? "" : "s"} running`
+  const line = crewmate == null ? statusLine(facts) : `${crewmate.address}${itemGap.GAP}${crewmate.running} crewmate${crewmate.running == 1 ? "" : "s"} running`
   const backHint = backHintOf(facts)
   const modelName = crewmate == null ? engineModel.renderModelChip(facts.model) : crewmate.model
   const shownEffort = crewmate == null ? facts.effort : (crewmate.effort ?? "")
@@ -217,7 +217,7 @@ function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): s
   const held = seat != null && statusRowWarns(seat) ? "" : facts.receipt
   const resting = held == "" && line == "ready"
   const signedOut = resting && crewmate == null ? sessionSignIn.signedOutStatusWords(facts.signIn) : null
-  const head = signedOut != null ? [signedOut, modelWords].filter(words => words != "").join(" \u{b7} ") : resting ? restingStatusWords(modelName, shownEffort) : modelWords
+  const head = signedOut != null ? [signedOut, modelWords].filter(words => words != "").join(itemGap.GAP) : resting ? restingStatusWords(modelName, shownEffort) : modelWords
   const rest = held != "" ? held : resting ? "" : line
   const plan = statusRowPlan({ columns, head, rest, folder: facts.folder, branch: facts.branch, backHint })
   let left = signedOut != null
@@ -226,7 +226,7 @@ function FocusedSessionStatusRow(facts: useComposerState.Facts, columns: int): s
       ? color.paint(" ready", t.textInstruction) + color.paint(head.slice(5), t.textMuted)
       : color.paint(` ${head}`, t.textMuted)
   if (plan.rest != "") {
-    left += (head != "" ? color.paint(" \u{b7} ", t.textMuted) : "") + color.paint(plan.rest, held != "" || resting ? t.textMuted : t.textInstruction)
+    left += (head != "" ? color.paint(itemGap.GAP, t.textMuted) : "") + color.paint(plan.rest, held != "" || resting ? t.textMuted : t.textInstruction)
   }
   let right = ""
   if (plan.right != "") {

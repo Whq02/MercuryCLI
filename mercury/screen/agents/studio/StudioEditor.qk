@@ -361,13 +361,13 @@ function guidedView(e: studioEditorModel.Editor, step: string, ctx: Context, wid
     case "method":
       return ["", color.paint("how do you want to start?", mercuryPalette.FAINT)].concat(choices(["Generate with Mercury (describe it, review the result)", "Manual configuration"], e.focus))
     case "describe":
-      return textStep("describe what this agent should do and when it should be used:", e.textBuffer, "e.g. review recently written code for security issues\u{2026}", 78, "\u{21b5} generate \u{b7} esc back")
+      return textStep("describe what this agent should do and when it should be used:", e.textBuffer, "e.g. review recently written code for security issues\u{2026}", 78, `\u{21b5} generate${itemGap.GAP}esc back`)
     case "identity":
-      return textStep("identifier (lowercase, hyphens \u{2014} how it is invoked):", e.textBuffer, "e.g. code-reviewer", 60, "\u{21b5} next \u{b7} esc back")
+      return textStep("identifier (lowercase, hyphens \u{2014} how it is invoked):", e.textBuffer, "e.g. code-reviewer", 60, `\u{21b5} next${itemGap.GAP}esc back`)
     case "prompt":
-      return textStep("system prompt (the agent's complete operating instructions):", e.textBuffer, "You are \u{2026}", 78, "\u{21b5} next \u{b7} esc back (tip: refine long prompts later in the advanced/raw views)")
+      return textStep("system prompt (the agent's complete operating instructions):", e.textBuffer, "You are \u{2026}", 78, `\u{21b5} next${itemGap.GAP}esc back (tip: refine long prompts later in the advanced/raw views)`)
     case "description":
-      return textStep("description \u{2014} tells Mercury WHEN to delegate to this agent:", e.textBuffer, "Use this agent when\u{2026}", 78, "\u{21b5} next \u{b7} esc back")
+      return textStep("description \u{2014} tells Mercury WHEN to delegate to this agent:", e.textBuffer, "Use this agent when\u{2026}", 78, `\u{21b5} next${itemGap.GAP}esc back`)
     case "tools":
       return [""].concat(ToolSelector.ToolSelector(ctx.tools, e.picks, e.advancedTools, e.focus, width))
     case "model":
@@ -378,7 +378,7 @@ function guidedView(e: studioEditorModel.Editor, step: string, ctx: Context, wid
 
 function fieldView(e: studioEditorModel.Editor, field: string, ctx: Context, width: int): string[] {
   if (studioEditorModel.TEXT_FIELDS.includes(field)) {
-    return textStep(`${field}:`, e.textBuffer, "", 78, "\u{21b5} apply \u{b7} esc cancel")
+    return textStep(`${field}:`, e.textBuffer, "", 78, `\u{21b5} apply${itemGap.GAP}esc cancel`)
   }
   switch (field) {
     case "tools", "disallowedTools":
@@ -399,7 +399,7 @@ function fieldView(e: studioEditorModel.Editor, field: string, ctx: Context, wid
 function view(e: studioEditorModel.Editor, ctx: Context, width: int, tok: mercuryTokens.Tokens): string[] uses files, shell {
   const head = header(e, tok)
   if (e.recoverOffer != null) {
-    return head.concat(["", color.paint("an unsaved draft from a previous session exists for this target.", mercuryPalette.AMBER), color.paint("y / \u{21b5} recover it \u{b7} n discard it", mercuryPalette.FAINT)])
+    return head.concat(["", color.paint("an unsaved draft from a previous session exists for this target.", mercuryPalette.AMBER), color.paint(`y / \u{21b5} recover it${itemGap.GAP}n discard it`, mercuryPalette.FAINT)])
   }
   if (e.busy) {
     return head.concat(["", color.paint("\u{25d3} working \u{2026} (esc cancels generation)", mercuryPalette.SECOND)])
@@ -407,7 +407,7 @@ function view(e: studioEditorModel.Editor, ctx: Context, width: int, tok: mercur
   const conflict = e.conflict
   if (conflict != null) {
     const theirs = agentCodec.decodeAgentDocument(conflict)
-    return head.concat([widgetsComponents.SectionHeader("Revision conflict", -1, width, tok), color.paint("the file changed on disk while you edited.", mercuryPalette.AMBER), color.paint(`theirs now: ${glyphs.truncateToWidth(theirs.fields.description != "" ? theirs.fields.description : "(no description)", 60)}`, mercuryPalette.FAINT), color.paint("L load theirs + re-apply your edits \u{b7} esc keep editing (save will keep refusing)", mercuryPalette.FAINT)])
+    return head.concat([widgetsComponents.SectionHeader("Revision conflict", -1, width, tok), color.paint("the file changed on disk while you edited.", mercuryPalette.AMBER), color.paint(`theirs now: ${glyphs.truncateToWidth(theirs.fields.description != "" ? theirs.fields.description : "(no description)", 60)}`, mercuryPalette.FAINT), color.paint(`L load theirs + re-apply your edits${itemGap.GAP}esc keep editing (save will keep refusing)`, mercuryPalette.FAINT)])
   }
   const v = e.view
   switch (v.kind) {
@@ -426,7 +426,7 @@ function view(e: studioEditorModel.Editor, ctx: Context, width: int, tok: mercur
         const at = d.line
         out.push(color.paint(`  \u{2717} line ${at == null ? "?" : `${at}`}: ${d.message}`, mercuryPalette.CRIMSON))
       }
-      out.push("", color.paint("e edit in $EDITOR (same codec + validation) \u{b7} v advanced view \u{b7} \u{21b5} review \u{b7} esc back", mercuryPalette.FAINT))
+      out.push("", color.paint(`e edit in $EDITOR (same codec + validation)${itemGap.GAP}v advanced view${itemGap.GAP}\u{21b5} review${itemGap.GAP}esc back`, mercuryPalette.FAINT))
       return out
     }
     case "review":
@@ -454,7 +454,7 @@ function view(e: studioEditorModel.Editor, ctx: Context, width: int, tok: mercur
       const fields = studioEditorModel.FIELD_IDS.length
       out.push(color.paint(v.cursor == fields ? "\u{25b8} " : "  ", v.cursor == fields ? accent : mercuryPalette.FAINT) + color.paint("raw view (exact bytes)", mercuryPalette.SECOND))
       out.push(color.paint(v.cursor == fields + 1 ? "\u{25b8} " : "  ", v.cursor == fields + 1 ? accent : mercuryPalette.FAINT) + color.paint("review & save", mercuryPalette.TEAL))
-      out.push("", color.paint(`\u{2191}\u{2193} field \u{b7} \u{21b5} edit \u{b7} esc ${e.mode == "create" ? "review" : "cancel"}`, mercuryPalette.FAINT))
+      out.push("", color.paint(`\u{2191}\u{2193} field${itemGap.GAP}\u{21b5} edit${itemGap.GAP}esc ${e.mode == "create" ? "review" : "cancel"}`, mercuryPalette.FAINT))
       return out
     }
   }

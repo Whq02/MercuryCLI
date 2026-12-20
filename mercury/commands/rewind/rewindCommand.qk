@@ -17,7 +17,7 @@ function rewindReceiptLine(receipt: connectorTypes.RewindReceiptV1): string {
     const removed = transcriptMessages.number(wirecore.at(conversation, "removed"))
     parts.push(`conversation wound back \u{2014} ${removed} message${removed == 1 ? "" : "s"} left the model's view (the transcript keeps them)`)
   }
-  return `rewound: ${parts.join(" \u{b7} ")}`
+  return `rewound: ${parts.join(itemGap.GAP)}`
 }
 
 function asked(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceiptV1 uses files, shell, network, clock, random, screen {

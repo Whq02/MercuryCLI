@@ -312,7 +312,7 @@ function startEngine(request: localEngineContracts.EngineServeRequest, io: Serve
   try {
     existing = servedEngineRecordStrict(role)
   } catch (e: EngineRecordUnread) {
-    fail EngineStartError { message: `the record of what is already serving could not be read (${e.message}) \u{b7} nothing was started \u{2014} delete ${recordFile(role)} if nothing is serving, then serve again`, refusal: null, tight: null }
+    fail EngineStartError { message: `the record of what is already serving could not be read (${e.message})${itemGap.GAP}nothing was started \u{2014} delete ${recordFile(role)} if nothing is serving, then serve again`, refusal: null, tight: null }
   }
   const live = existing != null && LIVE_STATES.includes(existing.service.state) ? existing : null
   if (live != null && role == "helper") {
@@ -346,7 +346,7 @@ function startEngine(request: localEngineContracts.EngineServeRequest, io: Serve
     if (holds != null) {
       tight.window = holds
     }
-    fail EngineStartError { message: `${localServerMemory.gibWords(needBytes)} needed \u{b7} ${localServerMemory.gibWords(freeBytes)} free${live != null ? ` once ${live.record.name} stops` : ""} \u{b7} ${localFitEvaluate.freeMemoryGapWords(needBytes, freeBytes)} \u{b7} ${localFitEvaluate.START_REFUSED_WORDS}`, refusal: null, tight }
+    fail EngineStartError { message: `${localServerMemory.gibWords(needBytes)} needed${itemGap.GAP}${localServerMemory.gibWords(freeBytes)} free${live != null ? ` once ${live.record.name} stops` : ""}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(needBytes, freeBytes)}${itemGap.GAP}${localFitEvaluate.START_REFUSED_WORDS}`, refusal: null, tight }
   }
   const servedCacheGib = request.promptCacheGib ?? placed.promptCacheGib
   if (live != null) {

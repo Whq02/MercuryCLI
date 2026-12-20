@@ -1,6 +1,6 @@
 const FAILOVER_LINE_DEFAULT_MS = 120000
 const FAILOVER_LINE_FLOOR_MS = 1000
-const CAP_LANE_LINE_TAIL = " \u{b7} /model to return"
+const CAP_LANE_LINE_TAIL = `${itemGap.GAP}/model to return`
 const FABLE_ID = regex.compile("^claude-fable-(\\d+)(?:-(\\d+))?$", "")
 
 type CapPosture = "off" | "offer" | "auto"
@@ -94,8 +94,8 @@ function failoverLineMs(): int uses files, shell {
 
 function capLaneLineBody(facts: CapLaneLineFacts): string {
   const home = facts.homeWindow
-  const reset = home != null && (home.state == "rejected" || home.state == "warning") && facts.resetText != null ? ` \u{b7} ${facts.homeName} window resets ${facts.resetText}` : ""
-  return `on the ${facts.lane} failover lane \u{b7} ${facts.modelName}${reset}`
+  const reset = home != null && (home.state == "rejected" || home.state == "warning") && facts.resetText != null ? `${itemGap.GAP}${facts.homeName} window resets ${facts.resetText}` : ""
+  return `on the ${facts.lane} failover lane${itemGap.GAP}${facts.modelName}${reset}`
 }
 
 function capLaneLineWords(facts: CapLaneLineFacts): string {
@@ -351,14 +351,14 @@ function liveCapFailoverCandidates(home: string | null): CapFailoverCandidateSet
     if (atCap && hasModel && lane.credential != "none") {
       capped.push({ route, model: model ?? "", window, atCap: true, usable: false, credential: lane.credential, blockers: lane.blockers })
       if (!lane.usable) {
-        excluded.push({ route, why: lane.blockers.length > 0 ? lane.blockers.join(" \u{b7} ") : "lane at its own usage cap" })
+        excluded.push({ route, why: lane.blockers.length > 0 ? lane.blockers.join(itemGap.GAP) : "lane at its own usage cap" })
       } else {
         excluded.push({ route, why: `the ${route} lane is at its own usage cap` })
       }
       continue
     }
     if (!lane.usable) {
-      excluded.push({ route, why: lane.blockers.length > 0 ? lane.blockers.join(" \u{b7} ") : "lane not usable" })
+      excluded.push({ route, why: lane.blockers.length > 0 ? lane.blockers.join(itemGap.GAP) : "lane not usable" })
       continue
     }
     if (!hasModel) {

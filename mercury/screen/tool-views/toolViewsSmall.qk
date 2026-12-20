@@ -60,7 +60,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       const staged = wirecore.at(output, "staged")
       if (staged != null && staged.kind == "bool" && staged.bool) {
         const replaced = wirecore.at(output, "replaced")
-        return MessageResponse.MessageResponse(color.paint(`entry ${replaced != null && replaced.kind == "bool" && replaced.bool ? "replaced" : "staged"} \u{b7} written to the journal at session end`, tok.success), width, 0)
+        return MessageResponse.MessageResponse(color.paint(`entry ${replaced != null && replaced.kind == "bool" && replaced.bool ? "replaced" : "staged"}${itemGap.GAP}written to the journal at session end`, tok.success), width, 0)
       }
       return MessageResponse.MessageResponse(color.paint(`refused \u{2014} ${wrap.plain(wirecore.text(output, "reason"))}`, tok.warning), width, 0)
     }
@@ -71,7 +71,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       if (action == "recorded" || action == "updated") {
         const path = wirecore.text(output, "path")
         const file = path == "" ? "the estate" : path.slice(max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)
-        return MessageResponse.MessageResponse(`${action == "recorded" ? "Recorded" : "Merged"} into ${style.paint(wrap.plain(file), { ...style.plain(), bold: true })}${ThemedText.dimColor(" \u{b7} /memory finds it by its words")}`, width, 0)
+        return MessageResponse.MessageResponse(`${action == "recorded" ? "Recorded" : "Merged"} into ${style.paint(wrap.plain(file), { ...style.plain(), bold: true })}${ThemedText.dimColor(`${itemGap.GAP}/memory finds it by its words`)}`, width, 0)
       }
       return MessageResponse.MessageResponse(ThemedText.dimColor(wrap.plain(wirecore.text(output, "detail"))), width, 0)
     }

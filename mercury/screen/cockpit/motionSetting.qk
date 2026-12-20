@@ -40,14 +40,14 @@ function motionValueWords(setting: string): string uses files, shell {
   if (setting != "auto") {
     return setting
   }
-  return `auto \u{b7} ${motionGovernor.governedMotionLevel(motionGovernor.readMotion(), "clock")}`
+  return `auto${itemGap.GAP}${motionGovernor.governedMotionLevel(motionGovernor.readMotion(), "clock")}`
 }
 
 function motionReceiptWords(setting: string): string uses files, shell {
   if (setting == "auto") {
     return `motion follows the machine again (${motionValueWords("auto")}) \u{2014} applies now`
   }
-  return `motion ${setting} \u{b7} set by you \u{2014} applies now`
+  return `motion ${setting}${itemGap.GAP}set by you \u{2014} applies now`
 }
 
 function motionDetailLines(): string[] uses files, shell {
@@ -59,7 +59,7 @@ function motionDetailLines(): string[] uses files, shell {
   if (!liveGlyphs.liveGlyphsEnabled()) {
     lines.push("MERCURY_LIVE_GLYPHS=0 holds the glyph part off")
   }
-  lines.push("doors: /config \u{b7} Boot Menu")
+  lines.push(`doors: /config${itemGap.GAP}Boot Menu`)
   lines.push("the status line says reduced while reduced")
   return lines
 }

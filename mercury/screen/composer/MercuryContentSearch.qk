@@ -187,7 +187,7 @@ function MercuryContentSearch(s: State, columns: int, termRows: int, cockpit: bo
     }
   }
   const hitCount = found.matches.length
-  const footer = tooShort ? "type \u{2265}2 chars to grep file contents" : (found.searching ? "searching\u{2026}" : `${hitCount}${hitCount >= MAX_MATCHES ? "+" : ""} ${hitCount == 1 ? "hit" : "hits"} \u{b7} \u{2191}\u{2193} move \u{b7} \u{21b5} insert @file#L`)
+  const footer = tooShort ? "type \u{2265}2 chars to grep file contents" : (found.searching ? "searching\u{2026}" : `${hitCount}${hitCount >= MAX_MATCHES ? "+" : ""} ${hitCount == 1 ? "hit" : "hits"}${itemGap.GAP}\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} insert @file#L`)
   const center: widgetsComponents.Center = { view: "search", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
   const rows = widgetsComponents.CommandCenter(center, body, columns, termRows, isCompact, tokens)
   const edge = isCompact ? 0 : 1

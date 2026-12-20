@@ -96,7 +96,7 @@ function transcriptExportText(document: TranscriptExport): string {
   }
   let blocks = [header.join("\n")]
   for (const message of document.messages) {
-    let lines = [`${message.role} \u{b7} ${message.at}`]
+    let lines = [`${message.role}${itemGap.GAP}${message.at}`]
     if (message.text != "") {
       lines.push(message.text)
     }
@@ -299,7 +299,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     const suggested = defaultFilename(transcriptReader.history(chatting.kept.record), localtime.local(localtime.load(), clock.now())) catch {
       return "done"
     }
-    const stats = `${text == "" ? 0 : text.split("\n").length} lines \u{b7} ${formatByteSize(text.length)}`
+    const stats = `${text == "" ? 0 : text.split("\n").length} lines${itemGap.GAP}${formatByteSize(text.length)}`
     if (!chat.modal({ kind: "export", export: ExportDialog.open(stats, shell.env("PWD") ?? ".", suggested) })) {
       processSlashCommand.refuseUnavailable(command)
     }

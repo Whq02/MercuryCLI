@@ -10,7 +10,7 @@ function resolvedAppearance(): healthReport.CheckResult uses files, shell, scree
   const a = appearanceSnapshot.getMercuryAppearanceSnapshot()
   const missing = mercuryTokens.listUnresolvedTokenRoles(mercuryTokens.resolveMercuryTokens(a.concreteTheme, sessionAccentState.getSessionAccent().accent))
   const ground = oasisBg.oasisBgEnabled(a.concreteTheme) ? "oasis ground painted" : mercuryTokens.isDarkThemeFamily(a.concreteTheme) ? "ground off (env/TTY gate)" : "profile ground"
-  const evidence = `theme ${a.requestedTheme}${a.requestedTheme == "auto" ? `\u{2192}${a.concreteTheme}` : ""} \u{b7} ${a.colorMode} \u{b7} accent ${a.accent} \u{b7} motion ${a.motion} \u{b7} ${ground}`
+  const evidence = `theme ${a.requestedTheme}${a.requestedTheme == "auto" ? `\u{2192}${a.concreteTheme}` : ""}${itemGap.GAP}${a.colorMode}${itemGap.GAP}accent ${a.accent}${itemGap.GAP}motion ${a.motion}${itemGap.GAP}${ground}`
   if (missing.length > 0) {
     return {
       status: "fail",

@@ -6,7 +6,7 @@ const GEMINI_KEY_BILLING_NOTE = "Cloud project: free Flash ~20/day, Pro 0; pay f
 const GEMINI_KEY_ROW = "API key \u{2014} the easiest: create one in AI Studio, paste it here"
 const GEMINI_PLAN_ROW = "Sign in with Google \u{2014} your plan's quota: AI Pro, AI Ultra or a free account"
 const GEMINI_AI_PLAN_ROW = "Sign in with Google (AI Ultra) \u{2014} Gemini on your Google AI Ultra plan's daily quota"
-const GEMINI_PLAN_GATE_LINE = "Check Google's latest terms for your plan \u{b7} \u{21b5} twice signs in"
+const GEMINI_PLAN_GATE_LINE = `Check Google's latest terms for your plan${itemGap.GAP}\u{21b5} twice signs in`
 const GEMINI_PLAN_GATE_MS = 20000
 const GEMINI_PLAN_GATE_PRESSES = 3
 const GEMINI_PLAN_LEG_TITLE = "Sign in with Google"
@@ -81,7 +81,7 @@ function planRowLabel(facts: Facts, now: int): string {
     return GEMINI_PLAN_ROW
   }
   const tier = tierWithAge(facts, now)
-  return geminiConnectRowAction(facts, "plan") == "activate" ? `Sign in with Google \u{2014} connected (${tier}), not active \u{b7} \u{21b5} makes it active` : `Sign in with Google \u{2014} connected (${tier}) \u{b7} \u{21b5} signs in again`
+  return geminiConnectRowAction(facts, "plan") == "activate" ? `Sign in with Google \u{2014} connected (${tier}), not active${itemGap.GAP}\u{21b5} makes it active` : `Sign in with Google \u{2014} connected (${tier})${itemGap.GAP}\u{21b5} signs in again`
 }
 
 function envKeyName(source: string): string {
@@ -90,8 +90,8 @@ function envKeyName(source: string): string {
 
 function geminiConnectRows(facts: Facts, now: int): string[][] {
   const activate = (value: string): bool => geminiConnectRowAction(facts, value) == "activate"
-  const keyRow = facts.keySource == "" ? GEMINI_KEY_ROW : activate("key") ? (facts.keySource == "stored" ? "API key \u{2014} stored, not active \u{b7} \u{21b5} makes it active" : `API key \u{2014} ${envKeyName(facts.keySource)} in the environment, not active \u{b7} \u{21b5} makes it active`) : facts.keySource == "stored" ? "API key \u{2014} connected (stored locally) \u{b7} \u{21b5} pastes a replacement" : `API key \u{2014} connected (${envKeyName(facts.keySource)} in the environment) \u{b7} \u{21b5} pastes a stored one`
-  const googleRow = facts.oauthConnected ? (activate("google") ? "Google account \u{2014} connected, not active \u{b7} \u{21b5} makes it active" : "Google account \u{2014} connected \u{b7} \u{21b5} signs in again (step 6)") : facts.clientSource == "env" ? "Google account \u{2014} the client id comes from MERCURY_GEMINI_OAUTH_CLIENT_ID \u{b7} \u{21b5} signs in (step 6)" : facts.clientSource == "stored" ? "Google account \u{2014} the client id is stored \u{b7} \u{21b5} signs in (step 6)" : "Google account \u{2014} six steps, each opens its Console page"
+  const keyRow = facts.keySource == "" ? GEMINI_KEY_ROW : activate("key") ? (facts.keySource == "stored" ? `API key \u{2014} stored, not active${itemGap.GAP}\u{21b5} makes it active` : `API key \u{2014} ${envKeyName(facts.keySource)} in the environment, not active${itemGap.GAP}\u{21b5} makes it active`) : facts.keySource == "stored" ? `API key \u{2014} connected (stored locally)${itemGap.GAP}\u{21b5} pastes a replacement` : `API key \u{2014} connected (${envKeyName(facts.keySource)} in the environment)${itemGap.GAP}\u{21b5} pastes a stored one`
+  const googleRow = facts.oauthConnected ? (activate("google") ? `Google account \u{2014} connected, not active${itemGap.GAP}\u{21b5} makes it active` : `Google account \u{2014} connected${itemGap.GAP}\u{21b5} signs in again (step 6)`) : facts.clientSource == "env" ? `Google account \u{2014} the client id comes from MERCURY_GEMINI_OAUTH_CLIENT_ID${itemGap.GAP}\u{21b5} signs in (step 6)` : facts.clientSource == "stored" ? `Google account \u{2014} the client id is stored${itemGap.GAP}\u{21b5} signs in (step 6)` : "Google account \u{2014} six steps, each opens its Console page"
   let rows = [[planRowLabel(facts, now), "plan"]]
   if (facts.aiPlanClient) {
     rows.push([GEMINI_AI_PLAN_ROW, "ai-plan"])
@@ -144,12 +144,12 @@ function geminiGuidePaneLines(step: int, opened: string, note: string, compact: 
 
 function geminiGuideHint(step: int, field: string): string {
   if (step == 5) {
-    return field == "secret" ? "\u{21b5} stores (secret optional) \u{b7} esc back to the id" : "\u{21b5} continues to the secret \u{b7} esc back"
+    return field == "secret" ? `\u{21b5} stores (secret optional)${itemGap.GAP}esc back to the id` : `\u{21b5} continues to the secret${itemGap.GAP}esc back`
   }
   if (step == 6) {
-    return "c copies the URL \u{b7} ESC cancels."
+    return `c copies the URL${itemGap.GAP}ESC cancels.`
   }
-  return "\u{21b5} done, next step \u{b7} o opens the page again \u{b7} esc back"
+  return `\u{21b5} done, next step${itemGap.GAP}o opens the page again${itemGap.GAP}esc back`
 }
 
 function geminiKeyLegLines(opened: string): string[] {

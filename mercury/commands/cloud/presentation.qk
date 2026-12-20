@@ -93,9 +93,9 @@ type CloudSession = { action: string, term: Terminal, ci: CiView | null, agent: 
 
 failure DownFailed { message: string }
 
-const NODE_DOWNLOAD = "DOWNLOADS \u{b7} a machine that does not hold Mercury\u{2019}s Node yet gets it from nodejs.org itself, if it has curl or wget \u{b7} used only if it is the archive this build pins \u{b7} this computer sends it otherwise"
+const NODE_DOWNLOAD = `DOWNLOADS${itemGap.GAP}a machine that does not hold Mercury\u{2019}s Node yet gets it from nodejs.org itself, if it has curl or wget${itemGap.GAP}used only if it is the archive this build pins${itemGap.GAP}this computer sends it otherwise`
 
-const VAST_START_WAIT = " \u{b7} a rented machine can take several minutes to start, and the wait is billed"
+const VAST_START_WAIT = `${itemGap.GAP}a rented machine can take several minutes to start, and the wait is billed`
 
 const ALLOWED_CI_SGR = [0, 1, 22, 31, 32, 33, 34, 35, 36, 39, 91, 92, 93, 94, 95, 96]
 
@@ -266,7 +266,7 @@ function durationLimit(s: int): string {
 }
 
 function joined(facts: string[]): string {
-  return facts.filter(fact => fact != "").join(" \u{b7} ")
+  return facts.filter(fact => fact != "").join(itemGap.GAP)
 }
 
 function countWord(n: int, one: string, many: string = ""): string {
@@ -311,7 +311,7 @@ function fitStatus(prefix: string, flex: string, suffix: string, optional: strin
   }
   const room = max(1, width - fixedWidth - extraWidth)
   const body = prefix + truncate.truncateToWidth(flex, room) + suffix
-  return truncate.truncateToWidth(kept.length > 0 ? body + " \u{b7} " + kept.join(" \u{b7} ") : body, width)
+  return truncate.truncateToWidth(kept.length > 0 ? body + itemGap.GAP + kept.join(itemGap.GAP) : body, width)
 }
 
 function ownYesReason(text: string): string | null {
@@ -343,12 +343,12 @@ function presentSharedError(action: string, target: string, id: string, vendor: 
       return [
         joined([target, `destroy sent; Vast.ai did not confirm (${cause})`]),
         joined([target, `it may still bill ${money(rate ?? 0.0)}/hr`]),
-        `Try again: mercury cloud down ${id} \u{b7} it is also under /llmhost, Machines I\u{2019}m paying for`
+        `Try again: mercury cloud down ${id}${itemGap.GAP}it is also under /llmhost, Machines I\u{2019}m paying for`
       ]
     }
     return [
       joined([target, vendor == "modal" ? "could not confirm the sandbox ended" : "could not confirm the cleanup", cause]),
-      joined([target, vendor == "modal" ? `if it still runs it bills ${money(rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expires)} at the latest` : `Mercury\u{2019}s folder /tmp/mercury-${id} may still be there with its processes \u{b7} a watchdog on the machine removes them by ${clockAt(expires)}`]),
+      joined([target, vendor == "modal" ? `if it still runs it bills ${money(rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expires)} at the latest` : `Mercury\u{2019}s folder /tmp/mercury-${id} may still be there with its processes${itemGap.GAP}a watchdog on the machine removes them by ${clockAt(expires)}`]),
       `Try again: mercury cloud down ${id}`
     ]
   }
@@ -356,7 +356,7 @@ function presentSharedError(action: string, target: string, id: string, vendor: 
     const lines = text.trim().split("\n")
     let out: string[] = []
     for (let i = 0; i < lines.length; i += 1) {
-      out.push(i < 2 && !lines[i].startsWith(target + " \u{b7} ") ? `${target} \u{b7} ${lines[i]}` : lines[i])
+      out.push(i < 2 && !lines[i].startsWith(target + itemGap.GAP) ? `${target}${itemGap.GAP}${lines[i]}` : lines[i])
     }
     return out
   }
@@ -464,14 +464,14 @@ function rowOf(line: string): Row | null {
 
 function vastNetworkLine(up: float, down: float, free: FreeNetworkOffer | null, maxNetworkUsd: float): string {
   const bound = vastNetworkWatch.chargeMoney(maxNetworkUsd)
-  const bills = `bills ${perGb(up)}/GB out and ${perGb(down)}/GB in \u{b7} Mercury checks Vast.ai\u{2019}s charges every 15 s and destroys the machine at ${bound} or after 5 min unable to read them \u{b7} traffic billed between checks, or while this computer is gone, can pass it`
+  const bills = `bills ${perGb(up)}/GB out and ${perGb(down)}/GB in${itemGap.GAP}Mercury checks Vast.ai\u{2019}s charges every 15 s and destroys the machine at ${bound} or after 5 min unable to read them${itemGap.GAP}traffic billed between checks, or while this computer is gone, can pass it`
   if (free == null) {
-    return `NETWORK \u{b7} this machine ${bills}`
+    return `NETWORK${itemGap.GAP}this machine ${bills}`
   }
   if (!free.listed) {
-    return `NETWORK \u{b7} no machine with free network was on offer \u{b7} this one ${bills}`
+    return `NETWORK${itemGap.GAP}no machine with free network was on offer${itemGap.GAP}this one ${bills}`
   }
-  return `NETWORK \u{b7} this machine ${bills} \u{b7} one with free network is on offer at ${money(free.ratePerHourUsd ?? 0.0)}/hr: --target vast:${free.id ?? 0}`
+  return `NETWORK${itemGap.GAP}this machine ${bills}${itemGap.GAP}one with free network is on offer at ${money(free.ratePerHourUsd ?? 0.0)}/hr: --target vast:${free.id ?? 0}`
 }
 
 function vastStep(event: Progress): string | null {
@@ -495,7 +495,7 @@ function vastCard(facts: VastFactsLike | null, rateOf: float | null, limitOf: in
   const freeNet = up == 0.0 && down == 0.0
   const pricedNet = up != null && down != null && (up > 0.0 || down > 0.0)
   const vastNet = freeNet ? "network free" : up != null && down != null && pricedNet ? `network ${perGb(up)}/GB out and ${perGb(down)}/GB in` : "network extra"
-  const billsLine = freeNet ? `BILLS \u{b7} Vast.ai bills your account for the machine \u{b7} ${money(rate)}/hr with its disk \u{b7} network is free on this machine \u{b7} ~${money(est)} for ${durationLimit(life)} \u{b7} an estimate, not a cap` : pricedNet ? `BILLS \u{b7} Vast.ai bills your account for the machine \u{b7} ${money(rate)}/hr with its disk \u{b7} ~${money(est)} for ${durationLimit(life)} \u{b7} an estimate, not a cap` : `BILLS \u{b7} Vast.ai bills your account for the machine \u{b7} ${money(rate)}/hr with its disk \u{b7} network is extra, at the host\u{2019}s price \u{b7} ~${money(est)} for ${durationLimit(life)} \u{b7} an estimate, not a cap`
+  const billsLine = freeNet ? `BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr with its disk${itemGap.GAP}network is free on this machine${itemGap.GAP}~${money(est)} for ${durationLimit(life)}${itemGap.GAP}an estimate, not a cap` : pricedNet ? `BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr with its disk${itemGap.GAP}~${money(est)} for ${durationLimit(life)}${itemGap.GAP}an estimate, not a cap` : `BILLS${itemGap.GAP}Vast.ai bills your account for the machine${itemGap.GAP}${money(rate)}/hr with its disk${itemGap.GAP}network is extra, at the host\u{2019}s price${itemGap.GAP}~${money(est)} for ${durationLimit(life)}${itemGap.GAP}an estimate, not a cap`
   const maxNet = facts?.maxNetworkUsd ?? maxOf ?? vastNetworkWatch.VAST_DEFAULT_MAX_NETWORK_USD
   const netLine = up != null && down != null && pricedNet ? [vastNetworkLine(up, down, facts?.freeNetworkOffer, maxNet)] : []
   const question = pricedNet ? `Rent a Vast.ai machine at ${money(rate)}/hr, its network billed by the GB (watched to ${vastNetworkWatch.chargeMoney(maxNet)}), and ` : `Rent a Vast.ai machine at ${money(rate)}/hr and `
@@ -586,8 +586,8 @@ function ciSeedAttach(mut v: CiView, seed: ReplaySeed) uses clock {
 function ciEmitDetached(mut v: CiView, expiresAt: string) uses screen, files, shell, clock {
   const elapsed = duration(max(0, clock.now() - (v.reconnectStarted ?? v.started)))
   termLine(v.term, joined([v.target, `gave up reaching the machine after ${elapsed}`, v.lastReconnectWords]))
-  termLine(v.term, v.vendor == "modal" ? `${v.target} \u{b7} if the sandbox still runs it bills ${money(v.rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expiresAt)} at the latest` : v.vendor == "vast" ? `${v.target} \u{b7} if the machine still runs it bills ${money(v.rate ?? 0.0)}/hr until --max-seconds (${clockAt(expiresAt)}) or mercury cloud down ${v.id} \u{b7} mercury cloud ls shows it` : `${v.target} \u{b7} the run goes on there until ${clockAt(expiresAt)}`)
-  termLine(v.term, `Follow it again: mercury cloud attach ${v.id} \u{b7} stop it now: mercury cloud down ${v.id}`)
+  termLine(v.term, v.vendor == "modal" ? `${v.target}${itemGap.GAP}if the sandbox still runs it bills ${money(v.rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expiresAt)} at the latest` : v.vendor == "vast" ? `${v.target}${itemGap.GAP}if the machine still runs it bills ${money(v.rate ?? 0.0)}/hr until --max-seconds (${clockAt(expiresAt)}) or mercury cloud down ${v.id}${itemGap.GAP}mercury cloud ls shows it` : `${v.target}${itemGap.GAP}the run goes on there until ${clockAt(expiresAt)}`)
+  termLine(v.term, `Follow it again: mercury cloud attach ${v.id}${itemGap.GAP}stop it now: mercury cloud down ${v.id}`)
 }
 
 function ciStatus(v: CiView, width: int): string uses clock {
@@ -597,13 +597,13 @@ function ciStatus(v: CiView, width: int): string uses clock {
   const step = lost ? "reconnecting\u{2026}" : v.step
   const waiting = step.endsWith("\u{2026}")
   const age = duration(waiting ? max(0, now - (lost ? v.reconnectStarted ?? now : v.phaseStarted)) : runMs)
-  const suffix = waiting ? " " + age : " \u{b7} " + age
+  const suffix = waiting ? " " + age : itemGap.GAP + age
   const rate = v.rate
   const ratePart = v.vendor == "vast" && rate != null && v.id != "" ? `${money(rate)}/hr` : ""
   const billed = rate == null || v.id == "" ? "" : `${approxMoney(rate * Math.min(runMs / 1000.0, 0.0 + v.life) / 3600.0)} so far`
   const quiet = !lost && v.active != 0 && now - v.lastOutput >= 10000 ? `quiet ${duration(now - v.lastOutput)}` : ""
   const extra = v.buildingImage ? [v.ctrl, v.buildNote] : [ratePart, billed, quiet, v.ctrl]
-  return fitStatus(`${v.target} \u{b7} `, step, suffix, extra, width)
+  return fitStatus(`${v.target}${itemGap.GAP}`, step, suffix, extra, width)
 }
 
 function ciDefaultCtrl(v: CiView, many: bool): string {
@@ -642,7 +642,7 @@ function ciProgress(mut v: CiView, event: Progress) uses screen, clock {
   if (event.type == "image-build-done") {
     v.buildingImage = false
     v.buildNote = ""
-    termLine(v.term, `${v.target} \u{b7} image built \u{b7} ${measuredDuration(event.elapsedMs ?? 0)} \u{b7} kept on Modal for next time`)
+    termLine(v.term, `${v.target}${itemGap.GAP}image built${itemGap.GAP}${measuredDuration(event.elapsedMs ?? 0)}${itemGap.GAP}kept on Modal for next time`)
     ciPhase(v, "renting a sandbox\u{2026}", "Ctrl+C ends it")
   }
 }
@@ -659,7 +659,7 @@ function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses scre
     v.tell(notice)
   }
   const head = joined([`Run on ${v.target}`, v.command, v.parts > 1 ? `${v.parts} parts, ${parallel} at a time` : ""])
-  const sends = "SENDS \u{b7} every file of this commit and your changes to tracked files, secrets in them included \u{b7} not its history, no untracked file, nothing from outside this repository"
+  const sends = `SENDS${itemGap.GAP}every file of this commit and your changes to tracked files, secrets in them included${itemGap.GAP}not its history, no untracked file, nothing from outside this repository`
   if (v.vendor == "vast") {
     const card = vastCard(vast, plan.ratePerHourUsd, plan.limitSeconds, plan.estimatedComputeUsd, plan.inetUpCostPerGb, plan.inetDownCostPerGb, plan.maxNetworkUsd, maxSeconds)
     v.rate = card.rate
@@ -668,13 +668,13 @@ function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses scre
     const lines = [
       head,
       sends,
-      "SEEN BY \u{b7} whoever hosts that Vast.ai machine can read what is sent and everything that runs there",
-      ...(computeRuntime.forcedRuntimeForVendor(v.vendor) == "bare-ssh" ? ["RUNS \u{b7} on the machine itself \u{b7} a Vast.ai machine is a container with no Docker, so a Dockerfile or devcontainer in this repository is not used"] : []),
+      `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent and everything that runs there`,
+      ...(computeRuntime.forcedRuntimeForVendor(v.vendor) == "bare-ssh" ? [`RUNS${itemGap.GAP}on the machine itself${itemGap.GAP}a Vast.ai machine is a container with no Docker, so a Dockerfile or devcontainer in this repository is not used`] : []),
       card.billsLine + VAST_START_WAIT,
       ...card.netLine,
-      `ENDS \u{b7} when the command ends, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
-      "IF THIS COMPUTER IS GONE \u{b7} billing goes on until you next run Mercury, or until your Vast.ai balance runs out \u{b7} a saved card removes that last limit",
-      `KEY \u{b7} ${hostVendors.vendorKeyNotice("vast")}`
+      `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
+      `IF THIS COMPUTER IS GONE${itemGap.GAP}billing goes on until you next run Mercury, or until your Vast.ai balance runs out${itemGap.GAP}a saved card removes that last limit`,
+      `KEY${itemGap.GAP}${hostVendors.vendorKeyNotice("vast")}`
     ]
     v.tell(lines.join("\n"))
     if (ask != null && !ask(`${card.question}run ${v.command}?`)) {
@@ -688,14 +688,14 @@ function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses scre
   const modal = v.vendor == "modal"
   const cap = modal ? modalCapInfo(plan.capUsd ?? 0.0, maxSeconds) : { life: hostCosts.runnerComputeSeconds(0.0, 0.0, maxSeconds * 1000), most: "$0.00" }
   v.life = cap.life
-  const firstTime = modal && plan.buildsDefaultImage == true ? [`FIRST TIME \u{b7} builds Mercury\u{2019}s image on Modal, about ${durationLimit(plan.defaultImageBuildEstimateSeconds ?? 60)}, once \u{b7} its time counts in the same limit`] : []
+  const firstTime = modal && plan.buildsDefaultImage == true ? [`FIRST TIME${itemGap.GAP}builds Mercury\u{2019}s image on Modal, about ${durationLimit(plan.defaultImageBuildEstimateSeconds ?? 60)}, once${itemGap.GAP}its time counts in the same limit`] : []
   const lines = [
     head,
     sends,
-    modal ? "SEEN BY \u{b7} Modal runs the sandbox and can read what is sent and everything that runs there" : `SEEN BY \u{b7} whoever runs ${v.target} can read what is sent and everything that runs there`,
+    modal ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent and everything that runs there` : `SEEN BY${itemGap.GAP}whoever runs ${v.target} can read what is sent and everything that runs there`,
     ...firstTime,
-    modal ? `BILLS \u{b7} Modal bills your account for a sandbox \u{b7} ${money(hostCosts.modalComputeRate())}/hr \u{b7} at most ${cap.most} of compute: Modal stops it after ${durationLimit(v.life)} \u{b7} a volume and network are extra` : `BILLS \u{b7} nothing new \u{b7} ${v.target} is a machine you already run`,
-    modal ? "ENDS \u{b7} when the command ends, on Ctrl+C, or when Modal stops it, with this computer on or off" : `ENDS \u{b7} when the command ends, on Ctrl+C, or after ${durationLimit(v.life)} \u{b7} Mercury removes its folder and the machine stays on`
+    modal ? `BILLS${itemGap.GAP}Modal bills your account for a sandbox${itemGap.GAP}${money(hostCosts.modalComputeRate())}/hr${itemGap.GAP}at most ${cap.most} of compute: Modal stops it after ${durationLimit(v.life)}${itemGap.GAP}a volume and network are extra` : `BILLS${itemGap.GAP}nothing new${itemGap.GAP}${v.target} is a machine you already run`,
+    modal ? `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or when Modal stops it, with this computer on or off` : `ENDS${itemGap.GAP}when the command ends, on Ctrl+C, or after ${durationLimit(v.life)}${itemGap.GAP}Mercury removes its folder and the machine stays on`
   ]
   v.tell(lines.join("\n"))
   if (ask != null && !ask(modal ? `Rent a Modal sandbox (at most ${cap.most} of compute) and run ${v.command}?` : `Run ${v.command} on ${v.target}?`)) {
@@ -703,7 +703,7 @@ function ciConfirm(mut v: CiView, plan: CiPlan, ask: Ask | null): bool uses scre
   }
   v.started = clock.now()
   v.lastOutput = v.started
-  ciPhase(v, modal ? "renting a sandbox\u{2026}" : "connecting\u{2026}", modal ? "Ctrl+C ends it" : "Ctrl+C stops \u{b7} nothing has started")
+  ciPhase(v, modal ? "renting a sandbox\u{2026}" : "connecting\u{2026}", modal ? "Ctrl+C ends it" : `Ctrl+C stops${itemGap.GAP}nothing has started`)
   return true
 }
 
@@ -730,20 +730,20 @@ function ciLog(mut v: CiView, shard: int, text: string, flush: bool) uses screen
 }
 
 function ciSay(mut v: CiView, words: string) uses screen {
-  termLine(v.term, v.target + " \u{b7} " + words)
+  termLine(v.term, v.target + itemGap.GAP + words)
 }
 
 function leaseSaid(vendor: string, rate: float | null, vastNet: string, id: string, expires: string, saved: HostKeySaved | null): string[] uses files, shell {
   let out: string[] = []
   if (saved != null) {
-    out.push(`first connection to ${inline(saved.host)} port ${saved.port} \u{b7} its host key is saved \u{b7} ${inline(saved.key)}`)
+    out.push(`first connection to ${inline(saved.host)} port ${saved.port}${itemGap.GAP}its host key is saved${itemGap.GAP}${inline(saved.key)}`)
   }
   if (vendor == "vast" && rate != null) {
-    out.push(`machine rented \u{b7} ${money(rate)}/hr with its disk, ${vastNet} \u{b7} runner ${id} \u{b7} Mercury destroys it by ${clockAt(expires)}`)
+    out.push(`machine rented${itemGap.GAP}${money(rate)}/hr with its disk, ${vastNet}${itemGap.GAP}runner ${id}${itemGap.GAP}Mercury destroys it by ${clockAt(expires)}`)
   } else if (vendor == "modal" && rate != null) {
-    out.push(`sandbox rented \u{b7} ${money(rate)}/hr \u{b7} Modal stops it by ${clockAt(expires)} \u{b7} runner ${id}`)
+    out.push(`sandbox rented${itemGap.GAP}${money(rate)}/hr${itemGap.GAP}Modal stops it by ${clockAt(expires)}${itemGap.GAP}runner ${id}`)
   } else {
-    out.push(`connected \u{b7} runner ${id} \u{b7} ends by ${clockAt(expires)}`)
+    out.push(`connected${itemGap.GAP}runner ${id}${itemGap.GAP}ends by ${clockAt(expires)}`)
   }
   return out
 }
@@ -816,7 +816,7 @@ function ciWrite(mut v: CiView, line: string) uses screen, files, shell, clock f
       if (code != 0) {
         v.setupFailed = true
       }
-      ciSay(v, `setup ${code == 0 ? "passed" : "failed \u{b7} exit " + code} \u{b7} ${measuredDuration(r.wallMs ?? 0)}`)
+      ciSay(v, `setup ${code == 0 ? "passed" : `failed${itemGap.GAP}exit ` + code}${itemGap.GAP}${measuredDuration(r.wallMs ?? 0)}`)
       if (code != 0) {
         ciPhase(v, endingStep(v.vendor), "")
       }
@@ -840,7 +840,7 @@ function ciWrite(mut v: CiView, line: string) uses screen, files, shell, clock f
       if (code == 0) {
         v.passed += 1
       }
-      ciSay(v, `${v.parts == 1 ? (v.command != "" ? v.command : "command") : `part ${shard + 1} of ${v.parts}`} ${code == 0 ? "passed" : "failed \u{b7} exit " + code} \u{b7} ${measuredDuration(r.wallMs ?? 0)}`)
+      ciSay(v, `${v.parts == 1 ? (v.command != "" ? v.command : "command") : `part ${shard + 1} of ${v.parts}`} ${code == 0 ? "passed" : `failed${itemGap.GAP}exit ` + code}${itemGap.GAP}${measuredDuration(r.wallMs ?? 0)}`)
       if (v.ended == v.parts) {
         ciPhase(v, endingStep(v.vendor), "")
       } else {
@@ -852,7 +852,7 @@ function ciWrite(mut v: CiView, line: string) uses screen, files, shell, clock f
       v.lastReconnectWords = inline(r.words ?? "")
       if (v.linkLost.size == 0) {
         v.reconnectStarted = clock.now()
-        ciSay(v, `connection lost${v.lastReconnectWords != "" ? ` (${v.lastReconnectWords})` : ""} \u{b7} reconnecting \u{b7} the run goes on there`)
+        ciSay(v, `connection lost${v.lastReconnectWords != "" ? ` (${v.lastReconnectWords})` : ""}${itemGap.GAP}reconnecting${itemGap.GAP}the run goes on there`)
       }
       v.linkLost.set(r.shard != null ? `${r.shard}` : r.step ?? "", true)
       termWait(v.term, ciStatus(v, termWidth(v.term)))
@@ -876,7 +876,7 @@ function ciWrite(mut v: CiView, line: string) uses screen, files, shell, clock f
     case "failed": {
       if (v.replayed) {
         const words = r.words ?? ""
-        for (const each of presentSharedError("ci", v.target, v.id, v.vendor, v.rate, v.expires, words) ?? [`${v.target} \u{b7} ${inline(words)}`]) {
+        for (const each of presentSharedError("ci", v.target, v.id, v.vendor, v.rate, v.expires, words) ?? [`${v.target}${itemGap.GAP}${inline(words)}`]) {
           termLine(v.term, each)
         }
       }
@@ -895,13 +895,13 @@ function ciPrint(mut v: CiView, text: string) uses screen, files, shell, clock {
   }
   if (v.buildingImage && v.id == "" && text == "cancelled") {
     v.buildingImage = false
-    termLine(v.term, `${v.target} \u{b7} stopped waiting for the image \u{b7} no sandbox was started \u{b7} the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped waiting for the image${itemGap.GAP}no sandbox was started${itemGap.GAP}the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
     return
   }
   if (v.attachMode && text == "cancelled" && v.attached && v.finish == null) {
     const until = v.expires != "" ? ` until ${clockAt(v.expires)}` : ""
-    termLine(v.term, `${v.target} \u{b7} stopped following \u{b7} the run goes on there${until}`)
-    termLine(v.term, `Follow it again: mercury cloud attach ${v.id} \u{b7} stop it: mercury cloud down ${v.id}`)
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped following${itemGap.GAP}the run goes on there${until}`)
+    termLine(v.term, `Follow it again: mercury cloud attach ${v.id}${itemGap.GAP}stop it: mercury cloud down ${v.id}`)
     return
   }
   const lines = presentCommandUsage(v.attachMode ? "attach" : "ci", text) ?? presentSharedError("ci", v.target, v.id, v.vendor, v.rate, v.expires, text)
@@ -926,7 +926,7 @@ function ciClose(mut v: CiView) uses screen {
   const reason = r.reason ?? ""
   const state = reason == "cancelled" ? "stopped by Ctrl+C" : reason == "deadline" ? "stopped at its time limit" : reason == "idle" ? "stopped after no use" : reason == "operator" ? "stopped by mercury cloud down from another terminal" : reason == "network-limit" ? "stopped at its network charge limit" : v.setupFailed ? "setup failed" : v.parts > 1 && (reason == "completed" || reason == "failed") ? `${v.passed} of ${v.parts} parts passed` : reason == "completed" ? "done" : reason
   const spent = approxMoney(r.estimatedComputeUsd ?? 0.0)
-  const after = v.vendor == "modal" ? `the sandbox is ended \u{b7} ${spent} of compute` + (reason == "completed" || reason == "failed" ? " \u{b7} a volume and network are extra" : "") : v.vendor == "vast" ? `the machine is destroyed, and Vast.ai no longer lists it \u{b7} ${spent} for the machine and its disk, ${v.vastNet == "network free" ? "network free" : "network extra"}` : (reason == "cancelled" && v.active != 0 ? "the command was killed there \u{b7} " : "") + "Mercury\u{2019}s folder is removed \u{b7} the machine stays on"
+  const after = v.vendor == "modal" ? `the sandbox is ended${itemGap.GAP}${spent} of compute` + (reason == "completed" || reason == "failed" ? `${itemGap.GAP}a volume and network are extra` : "") : v.vendor == "vast" ? `the machine is destroyed, and Vast.ai no longer lists it${itemGap.GAP}${spent} for the machine and its disk, ${v.vastNet == "network free" ? "network free" : "network extra"}` : (reason == "cancelled" && v.active != 0 ? `the command was killed there${itemGap.GAP}` : "") + `Mercury\u{2019}s folder is removed${itemGap.GAP}the machine stays on`
   termLine(v.term, joined([v.target, state, measuredDuration(r.elapsedMs ?? 0), after]))
   if (reason == "failed" && v.startedAny) {
     termLine(v.term, `Its log again: mercury cloud logs ${v.id}`)
@@ -973,15 +973,15 @@ function site(address: string | null): string {
 
 function nodeArrivalWords(row: Row): string {
   if (row.road == "fetched") {
-    return `the machine downloaded Mercury\u{2019}s Node from ${site(row.from)} itself \u{b7} it is the archive this build pins`
+    return `the machine downloaded Mercury\u{2019}s Node from ${site(row.from)} itself${itemGap.GAP}it is the archive this build pins`
   }
   const sending = `sending Mercury\u{2019}s Node from this computer (${uploadSize(row.bytes ?? 0)})`
   const tool = inline(row.tool ?? "")
   switch (row.why ?? "") {
-    case "no-tool": return `${sending} \u{b7} the machine has neither curl nor wget to download it itself`
-    case "digest": return `what the machine downloaded from ${site(row.from)} is not the Node archive this build pins, so none of it is used \u{b7} ${sending}`
-    case "timeout": return `the machine\u{2019}s own download of Mercury\u{2019}s Node from ${site(row.from)} did not finish in ${row.seconds ?? 0} s \u{b7} ${sending}`
-    case "failed": return `the machine could not download Mercury\u{2019}s Node from ${site(row.from)} itself (${tool} exited ${row.exit ?? 0}) \u{b7} ${sending}`
+    case "no-tool": return `${sending}${itemGap.GAP}the machine has neither curl nor wget to download it itself`
+    case "digest": return `what the machine downloaded from ${site(row.from)} is not the Node archive this build pins, so none of it is used${itemGap.GAP}${sending}`
+    case "timeout": return `the machine\u{2019}s own download of Mercury\u{2019}s Node from ${site(row.from)} did not finish in ${row.seconds ?? 0} s${itemGap.GAP}${sending}`
+    case "failed": return `the machine could not download Mercury\u{2019}s Node from ${site(row.from)} itself (${tool} exited ${row.exit ?? 0})${itemGap.GAP}${sending}`
   }
   return sending
 }
@@ -1009,7 +1009,7 @@ function formatOutcomeError(message: string, id: string): string {
   }
   const buildDiff = regex.find(BUILD_DIFF_RE, clean, 0)
   if (buildDiff != null && id != "") {
-    return `Mercury on this computer changed during the run (build ${regex.group(buildDiff, clean, 1) ?? ""} there, ${regex.group(buildDiff, clean, 2) ?? ""} here) \u{b7} start the agent again; its commits so far are at refs/mercury/cloud/${id}/head`
+    return `Mercury on this computer changed during the run (build ${regex.group(buildDiff, clean, 1) ?? ""} there, ${regex.group(buildDiff, clean, 2) ?? ""} here)${itemGap.GAP}start the agent again; its commits so far are at refs/mercury/cloud/${id}/head`
   }
   return clean
 }
@@ -1050,7 +1050,7 @@ function agentStatus(v: AgentView, width: int): string uses files, shell, clock 
     const lost = duration(max(0, now - lostAt))
     const waitS = max(0, Math.ceil(((v.nextTryAt ?? now) - now) / 1000.0))
     const stay = v.expires != "" ? `the agent goes on there until ${clockAt(v.expires)}` : ""
-    return fitStatus(`${v.target} \u{b7} `, `no answer from the machine for ${lost}`, "", [`next try in ${waitS}s`, stay], width)
+    return fitStatus(`${v.target}${itemGap.GAP}`, `no answer from the machine for ${lost}`, "", [`next try in ${waitS}s`, stay], width)
   }
   const elapsedMs = max(0, now - v.started)
   const rate = v.rate
@@ -1060,15 +1060,15 @@ function agentStatus(v: AgentView, width: int): string uses files, shell, clock 
   if (step != null) {
     const waiting = step.endsWith("\u{2026}")
     const age = duration(waiting ? max(0, now - v.phaseStarted) : elapsedMs)
-    const suffix = waiting ? " " + age : " \u{b7} " + age
+    const suffix = waiting ? " " + age : itemGap.GAP + age
     const extra = v.buildingImage ? [v.ctrl, v.buildNote] : [ratePart, compute, v.ctrl]
-    return fitStatus(`${v.target} \u{b7} `, step, suffix, extra, width)
+    return fitStatus(`${v.target}${itemGap.GAP}`, step, suffix, extra, width)
   }
   const held = v.modelWait
   if (held != null) {
     const waitAge = duration(max(0, now - held.since))
     const who = held.waiting == 1 ? "1 model call waits" : `${held.waiting} model calls wait`
-    const base = `${v.target} \u{b7} agent \u{b7} ${who} for room in the ${exactMoney(held.budgetUsd)} budget \u{b7} ${waitAge}`
+    const base = `${v.target}${itemGap.GAP}agent${itemGap.GAP}${who} for room in the ${exactMoney(held.budgetUsd)} budget${itemGap.GAP}${waitAge}`
     const shortMoney = `${approxMoney(held.spentUsd)} spent, ${money(held.heldUsd)} held`
     const longMoney = `${shortMoney} for calls still running`
     const extras = [ratePart, compute, v.ctrl].filter(each => each != "")
@@ -1078,15 +1078,15 @@ function agentStatus(v: AgentView, width: int): string uses files, shell, clock 
         if (wrap.width(out) + 3 + wrap.width(extra) > width) {
           break
         }
-        out += " \u{b7} " + extra
+        out += itemGap.GAP + extra
       }
       return truncate.truncateToWidth(out, width)
     }
     if (wrap.width(base) + 3 + wrap.width(longMoney) <= width) {
-      return pick(`${base} \u{b7} ${longMoney}`)
+      return pick(`${base}${itemGap.GAP}${longMoney}`)
     }
     if (wrap.width(base) + 3 + wrap.width(shortMoney) <= width) {
-      return pick(`${base} \u{b7} ${shortMoney}`)
+      return pick(`${base}${itemGap.GAP}${shortMoney}`)
     }
     return truncate.truncateToWidth(base, width)
   }
@@ -1096,7 +1096,7 @@ function agentStatus(v: AgentView, width: int): string uses files, shell, clock 
   const budgetUsd = v.budgetUsd
   const spend = calls != null && spentUsd != null ? budgetUsd != null ? `${countWord(calls, "call")}, ~${money(spentUsd)} of ${exactMoney(budgetUsd)}` : `${countWord(calls, "call")}, ~${money(spentUsd)} so far` : ""
   const quiet = now - v.lastRow >= 10000 ? `quiet ${duration(now - v.lastRow)}` : ""
-  return fitStatus(`${v.target} \u{b7} agent \u{b7} `, v.doing, ` \u{b7} ${age}`, [spend, ratePart, compute, quiet, v.ctrl], width)
+  return fitStatus(`${v.target}${itemGap.GAP}agent${itemGap.GAP}`, v.doing, `${itemGap.GAP}${age}`, [spend, ratePart, compute, quiet, v.ctrl], width)
 }
 
 function agentWait(mut v: AgentView) uses screen, files, shell, clock {
@@ -1129,7 +1129,7 @@ function agentProgress(mut v: AgentView, event: Progress) uses screen, files, sh
   if (event.type == "image-build-done") {
     v.buildingImage = false
     v.buildNote = ""
-    termLine(v.term, `${v.target} \u{b7} image built \u{b7} ${measuredDuration(event.elapsedMs ?? 0)} \u{b7} kept on Modal for next time`)
+    termLine(v.term, `${v.target}${itemGap.GAP}image built${itemGap.GAP}${measuredDuration(event.elapsedMs ?? 0)}${itemGap.GAP}kept on Modal for next time`)
     agentPhase(v, "renting a sandbox\u{2026}", "Ctrl+C ends it")
   }
 }
@@ -1146,16 +1146,16 @@ function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool 
       unpriced.push(name)
     }
   }
-  const unpricedClause = unpriced.length > 0 ? ` \u{b7} Mercury has no price for ${unpriced.join(", ")}: only the ${plan.maxCalls}-call limit stops those` : ""
+  const unpricedClause = unpriced.length > 0 ? `${itemGap.GAP}Mercury has no price for ${unpriced.join(", ")}: only the ${plan.maxCalls}-call limit stops those` : ""
   const vast = plan.vast ?? plan.facts
   for (const notice of vast?.unconfirmedNotices ?? plan.unconfirmedNotices ?? []) {
     v.tell(notice)
   }
   const head = joined([`Start an agent on ${v.target}`, v.task])
-  const sends = "SENDS \u{b7} every file of this commit, secrets in them included, the task, and this build of Mercury \u{b7} not its history, nothing uncommitted, nothing from outside this repository"
-  const runs = "RUNS \u{b7} without permission prompts, as the SSH user on that machine \u{b7} this computer makes its model calls, so no key or sign-in goes there"
-  const modelBills = `BILLS \u{b7} model calls on your accounts \u{b7} ${plan.models.join(", ")} \u{b7} no new call once they have cost ${budget} or after ${plan.maxCalls} calls \u{b7} calls already running can pass it${unpricedClause}`
-  const returns = "RETURNS \u{b7} its commits as refs/mercury/cloud/<runner>/head \u{b7} nothing is merged or checked out \u{b7} they were written on that machine: read them before you merge"
+  const sends = `SENDS${itemGap.GAP}every file of this commit, secrets in them included, the task, and this build of Mercury${itemGap.GAP}not its history, nothing uncommitted, nothing from outside this repository`
+  const runs = `RUNS${itemGap.GAP}without permission prompts, as the SSH user on that machine${itemGap.GAP}this computer makes its model calls, so no key or sign-in goes there`
+  const modelBills = `BILLS${itemGap.GAP}model calls on your accounts${itemGap.GAP}${plan.models.join(", ")}${itemGap.GAP}no new call once they have cost ${budget} or after ${plan.maxCalls} calls${itemGap.GAP}calls already running can pass it${unpricedClause}`
+  const returns = `RETURNS${itemGap.GAP}its commits as refs/mercury/cloud/<runner>/head${itemGap.GAP}nothing is merged or checked out${itemGap.GAP}they were written on that machine: read them before you merge`
   if (v.vendor == "vast") {
     const card = vastCard(vast, plan.ratePerHourUsd, plan.limitSeconds, plan.estimatedComputeUsd, plan.inetUpCostPerGb, plan.inetDownCostPerGb, plan.maxNetworkUsd, maxSeconds)
     v.rate = card.rate
@@ -1165,14 +1165,14 @@ function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool 
       head,
       sends,
       NODE_DOWNLOAD,
-      "SEEN BY \u{b7} whoever hosts that Vast.ai machine can read what is sent and everything that runs there",
+      `SEEN BY${itemGap.GAP}whoever hosts that Vast.ai machine can read what is sent and everything that runs there`,
       runs,
       card.billsLine + VAST_START_WAIT,
       ...card.netLine,
       modelBills,
-      `ENDS \u{b7} when the agent finishes, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
-      "IF THIS COMPUTER IS GONE \u{b7} billing goes on until you next run Mercury, or until your Vast.ai balance runs out \u{b7} a saved card removes that last limit",
-      `KEY \u{b7} ${hostVendors.vendorKeyNotice("vast")}`,
+      `ENDS${itemGap.GAP}when the agent finishes, on Ctrl+C, or after ${durationLimit(v.life)}: Mercury destroys the machine and checks that it is gone`,
+      `IF THIS COMPUTER IS GONE${itemGap.GAP}billing goes on until you next run Mercury, or until your Vast.ai balance runs out${itemGap.GAP}a saved card removes that last limit`,
+      `KEY${itemGap.GAP}${hostVendors.vendorKeyNotice("vast")}`,
       returns
     ]
     v.tell(lines.join("\n"))
@@ -1187,17 +1187,17 @@ function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool 
   const modal = v.vendor == "modal"
   const cap = modal ? modalCapInfo(plan.capUsd ?? 0.0, maxSeconds) : { life: hostCosts.runnerComputeSeconds(0.0, 0.0, maxSeconds * 1000), most: "$0.00" }
   v.life = cap.life
-  const firstTime = modal && plan.buildsDefaultImage == true ? [`FIRST TIME \u{b7} builds Mercury\u{2019}s image on Modal, about ${durationLimit(plan.defaultImageBuildEstimateSeconds ?? 60)}, once \u{b7} its time counts in the same limit`] : []
+  const firstTime = modal && plan.buildsDefaultImage == true ? [`FIRST TIME${itemGap.GAP}builds Mercury\u{2019}s image on Modal, about ${durationLimit(plan.defaultImageBuildEstimateSeconds ?? 60)}, once${itemGap.GAP}its time counts in the same limit`] : []
   const lines = [
     head,
     sends,
     NODE_DOWNLOAD,
-    modal ? "SEEN BY \u{b7} Modal runs the sandbox and can read what is sent and everything that runs there" : `SEEN BY \u{b7} whoever runs ${v.target} can read what is sent and everything that runs there`,
+    modal ? `SEEN BY${itemGap.GAP}Modal runs the sandbox and can read what is sent and everything that runs there` : `SEEN BY${itemGap.GAP}whoever runs ${v.target} can read what is sent and everything that runs there`,
     runs,
     ...firstTime,
-    ...(modal ? [`BILLS \u{b7} Modal bills your account for a sandbox \u{b7} ${money(hostCosts.modalComputeRate())}/hr \u{b7} at most ${cap.most} of compute: Modal stops it after ${durationLimit(v.life)} \u{b7} a volume and network are extra`] : []),
+    ...(modal ? [`BILLS${itemGap.GAP}Modal bills your account for a sandbox${itemGap.GAP}${money(hostCosts.modalComputeRate())}/hr${itemGap.GAP}at most ${cap.most} of compute: Modal stops it after ${durationLimit(v.life)}${itemGap.GAP}a volume and network are extra`] : []),
     modelBills,
-    modal ? `ENDS \u{b7} when the agent finishes, on Ctrl+C, or when Modal stops it after ${durationLimit(v.life)}, with this computer on or off` : `ENDS \u{b7} when the agent finishes, on Ctrl+C, or after ${durationLimit(v.life)} \u{b7} Mercury removes its folder and the machine stays on`,
+    modal ? `ENDS${itemGap.GAP}when the agent finishes, on Ctrl+C, or when Modal stops it after ${durationLimit(v.life)}, with this computer on or off` : `ENDS${itemGap.GAP}when the agent finishes, on Ctrl+C, or after ${durationLimit(v.life)}${itemGap.GAP}Mercury removes its folder and the machine stays on`,
     returns
   ]
   v.tell(lines.join("\n"))
@@ -1206,7 +1206,7 @@ function agentConfirm(mut v: AgentView, plan: AgentPlan, ask: Ask | null): bool 
   }
   v.started = clock.now()
   v.lastRow = v.started
-  agentPhase(v, modal ? "renting a sandbox\u{2026}" : "connecting\u{2026}", modal ? "Ctrl+C ends it" : "Ctrl+C stops \u{b7} nothing has started")
+  agentPhase(v, modal ? "renting a sandbox\u{2026}" : "connecting\u{2026}", modal ? "Ctrl+C ends it" : `Ctrl+C stops${itemGap.GAP}nothing has started`)
   return true
 }
 
@@ -1218,7 +1218,7 @@ function agentReconnected(mut v: AgentView) uses screen, files, shell, clock {
   const down = duration(max(0, clock.now() - lostAt))
   v.reconnectStarted = null
   v.nextTryAt = null
-  termLine(v.term, `${v.target} \u{b7} connected again after ${down}`)
+  termLine(v.term, `${v.target}${itemGap.GAP}connected again after ${down}`)
   agentWait(v)
 }
 
@@ -1238,7 +1238,7 @@ function agentNested(mut v: AgentView, row: json.Value) uses screen, files, shel
     if (callId != null && callId.kind == "string") {
       v.callTools.set(callId.string, tool)
     }
-    v.doing = gist != "" ? `${tool} \u{b7} ${gist}` : tool
+    v.doing = gist != "" ? `${tool}${itemGap.GAP}${gist}` : tool
     v.toolStarted = clock.now()
     if (tool != "CrewBoard") {
       termLine(v.term, truncate.truncateToWidth(joined([v.target, tool, gist]), termWidth(v.term)))
@@ -1286,7 +1286,7 @@ function agentNested(mut v: AgentView, row: json.Value) uses screen, files, shel
     if (lines.length == 0) {
       return
     }
-    termLine(v.term, `${v.target} \u{b7} agent: ${lines[0]}`)
+    termLine(v.term, `${v.target}${itemGap.GAP}agent: ${lines[0]}`)
     for (const each of lines.slice(1)) {
       termLine(v.term, `  ${each}`)
     }
@@ -1309,7 +1309,7 @@ function capped(items: string[]): Fit {
 }
 
 function agentSay(mut v: AgentView, words: string) uses screen {
-  termLine(v.term, v.target + " \u{b7} " + words)
+  termLine(v.term, v.target + itemGap.GAP + words)
 }
 
 function agentCommits(mut v: AgentView, r: Row) uses screen, files, shell, clock {
@@ -1320,16 +1320,16 @@ function agentCommits(mut v: AgentView, r: Row) uses screen, files, shell, clock
   const headCommit = r.head
   const commits = r.commits
   if (failed != null && failed != "") {
-    agentSay(v, `could not fetch its commits \u{b7} ${inline(failed)} \u{b7} tried again when it ends`)
+    agentSay(v, `could not fetch its commits${itemGap.GAP}${inline(failed)}${itemGap.GAP}tried again when it ends`)
   } else if (ref != null && ref != "" && headCommit != null && headCommit != "" && commits != null) {
     v.commits = commits
     v.ref = ref
     const uninspected = r.uninspected
     if (uninspected != null && uninspected != "") {
       const cause = group(PAREN_RE, uninspected, 1) ?? (uninspected.includes("too large") ? "it is too large" : inline(uninspected))
-      agentSay(v, `${countWord(commits, "commit")} fetched, not inspected (${inline(cause)}) \u{b7} nothing in them has been checked: read every file before you merge`)
+      agentSay(v, `${countWord(commits, "commit")} fetched, not inspected (${inline(cause)})${itemGap.GAP}nothing in them has been checked: read every file before you merge`)
     } else {
-      agentSay(v, `${countWord(commits, "commit")} fetched \u{b7} ${headCommit.slice(0, 7)} \u{b7} ${ref}`)
+      agentSay(v, `${countWord(commits, "commit")} fetched${itemGap.GAP}${headCommit.slice(0, 7)}${itemGap.GAP}${ref}`)
     }
     let fresh: CommitLog[] = []
     for (const item of r.log ?? []) {
@@ -1349,7 +1349,7 @@ function agentCommits(mut v: AgentView, r: Row) uses screen, files, shell, clock
     if (steers.length > 0) {
       const list = capped(steers.map(p => truncate.truncateToWidth(inline(p), 60)))
       anyCut = anyCut || list.cut
-      agentSay(v, `these change what Mercury runs or reads here once merged: ${list.text} \u{b7} read them first`)
+      agentSay(v, `these change what Mercury runs or reads here once merged: ${list.text}${itemGap.GAP}read them first`)
     }
     const links = r.links ?? []
     if (links.length > 0) {
@@ -1369,7 +1369,7 @@ function agentCommits(mut v: AgentView, r: Row) uses screen, files, shell, clock
     const controlChars = r.controlChars ?? []
     if (controlChars.length > 0) {
       const list = capped(controlChars.map(p => truncate.truncateToWidth(inline(p), 60)))
-      agentSay(v, `${list.text} ${controlChars.length == 1 ? "holds" : "hold"} characters a terminal hides \u{b7} read ${controlChars.length == 1 ? "it" : "them"} with cat -v`)
+      agentSay(v, `${list.text} ${controlChars.length == 1 ? "holds" : "hold"} characters a terminal hides${itemGap.GAP}read ${controlChars.length == 1 ? "it" : "them"} with cat -v`)
     }
   }
   agentRefresh(v)
@@ -1402,14 +1402,14 @@ function agentWrite(mut v: AgentView, line: string) uses screen, files, shell, c
     case "staged": {
       const uploaded = r.uploaded ?? []
       const commit = (r.commit ?? "").slice(0, 7)
-      agentSay(v, uploaded.length > 0 ? `commit ${commit} sent \u{b7} ${uploadedWhat(uploaded)} sent (${uploadSize(r.uploadedBytes ?? 0)}), kept on the machine for next time` : `commit ${commit} sent \u{b7} Mercury\u{2019}s build was already there`)
+      agentSay(v, uploaded.length > 0 ? `commit ${commit} sent${itemGap.GAP}${uploadedWhat(uploaded)} sent (${uploadSize(r.uploadedBytes ?? 0)}), kept on the machine for next time` : `commit ${commit} sent${itemGap.GAP}Mercury\u{2019}s build was already there`)
       agentPhase(v, "starting the agent\u{2026}", agentDefaultCtrl(v))
     }
     case "started": {
       v.startedAny = true
       v.budgetUsd = r.modelBudgetUsd
       v.ref = r.ref
-      agentSay(v, `agent started \u{b7} ${(r.models ?? []).join(", ")} \u{b7} ${exactMoney(r.modelBudgetUsd ?? 0.0)} or ${r.maxCalls ?? 0} calls`)
+      agentSay(v, `agent started${itemGap.GAP}${(r.models ?? []).join(", ")}${itemGap.GAP}${exactMoney(r.modelBudgetUsd ?? 0.0)} or ${r.maxCalls ?? 0} calls`)
       v.step = null
       v.doing = "waiting for the model"
       v.lastRow = clock.now()
@@ -1423,7 +1423,7 @@ function agentWrite(mut v: AgentView, line: string) uses screen, files, shell, c
       if (nested != null && nested.kind == "map") {
         agentNested(v, nested)
       } else if (r.text != null && inline(r.text) != "") {
-        termLine(v.term, truncate.truncateToWidth(`${v.target} \u{b7} ${inline(r.text)}`, termWidth(v.term)))
+        termLine(v.term, truncate.truncateToWidth(`${v.target}${itemGap.GAP}${inline(r.text)}`, termWidth(v.term)))
       }
     }
     case "board": {
@@ -1473,7 +1473,7 @@ function agentWrite(mut v: AgentView, line: string) uses screen, files, shell, c
       }
       const code = r.code ?? 0
       const result = commits > 0 && ref != null && ref != "" ? `${countWord(commits, "commit")} at ${ref}` : "it made no commit"
-      agentSay(v, `${code == 0 ? "the agent finished" : `the agent stopped early (exit ${code})`} \u{b7} ${result}`)
+      agentSay(v, `${code == 0 ? "the agent finished" : `the agent stopped early (exit ${code})`}${itemGap.GAP}${result}`)
       agentPhase(v, endingStep(v.vendor), "")
     }
     case "attached": {
@@ -1481,7 +1481,7 @@ function agentWrite(mut v: AgentView, line: string) uses screen, files, shell, c
       v.startedAny = true
       v.calls = r.calls
       v.spentUsd = r.spentUsd
-      agentSay(v, `following runner ${v.id} again \u{b7} ${countWord(r.calls ?? 0, "model call")}, ~${money(r.spentUsd ?? 0.0)} so far`)
+      agentSay(v, `following runner ${v.id} again${itemGap.GAP}${countWord(r.calls ?? 0, "model call")}, ~${money(r.spentUsd ?? 0.0)} so far`)
       v.step = null
       v.doing = "waiting for the model"
       v.lastRow = clock.now()
@@ -1499,7 +1499,7 @@ function agentWrite(mut v: AgentView, line: string) uses screen, files, shell, c
     case "failed": {
       if (v.replayed) {
         const words = r.words ?? ""
-        for (const each of presentSharedError("agent", v.target, v.id, v.vendor, v.rate, v.expires, words) ?? [`${v.target} \u{b7} ${inline(words)}`]) {
+        for (const each of presentSharedError("agent", v.target, v.id, v.vendor, v.rate, v.expires, words) ?? [`${v.target}${itemGap.GAP}${inline(words)}`]) {
           termLine(v.term, each)
         }
       }
@@ -1528,8 +1528,8 @@ function agentEmitDetached(mut v: AgentView, words: string, expiresAt: string) u
   const cause = inline(v.lastReconnectWords != "" ? v.lastReconnectWords : fromWords ?? "")
   termLine(v.term, joined([v.target, `gave up reaching the machine after ${elapsed}`, cause, agentSpendWords(v)]))
   const ref = v.ref ?? `refs/mercury/cloud/${v.id}/head`
-  termLine(v.term, v.vendor == "modal" ? `${v.target} \u{b7} if the sandbox still runs it bills ${money(v.rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expiresAt)} at the latest \u{b7} commits fetched so far are at ${ref}` : v.vendor == "vast" ? `${v.target} \u{b7} if the machine still runs it bills ${money(v.rate ?? 0.0)}/hr until you destroy it \u{b7} commits fetched so far are at ${ref}` : `${v.target} \u{b7} the agent goes on there until ${clockAt(expiresAt)}, and your code stays on that machine until then \u{b7} commits fetched so far are at ${ref}`)
-  termLine(v.term, `Follow it again: mercury cloud attach ${v.id} \u{b7} remove it now: mercury cloud down ${v.id}`)
+  termLine(v.term, v.vendor == "modal" ? `${v.target}${itemGap.GAP}if the sandbox still runs it bills ${money(v.rate ?? hostCosts.modalComputeRate())}/hr until Modal stops it, by ${clockAt(expiresAt)} at the latest${itemGap.GAP}commits fetched so far are at ${ref}` : v.vendor == "vast" ? `${v.target}${itemGap.GAP}if the machine still runs it bills ${money(v.rate ?? 0.0)}/hr until you destroy it${itemGap.GAP}commits fetched so far are at ${ref}` : `${v.target}${itemGap.GAP}the agent goes on there until ${clockAt(expiresAt)}, and your code stays on that machine until then${itemGap.GAP}commits fetched so far are at ${ref}`)
+  termLine(v.term, `Follow it again: mercury cloud attach ${v.id}${itemGap.GAP}remove it now: mercury cloud down ${v.id}`)
 }
 
 function agentPrint(mut v: AgentView, text: string) uses screen, files, shell, clock {
@@ -1539,13 +1539,13 @@ function agentPrint(mut v: AgentView, text: string) uses screen, files, shell, c
   }
   if (v.buildingImage && v.id == "" && text == "cancelled") {
     v.buildingImage = false
-    termLine(v.term, `${v.target} \u{b7} stopped waiting for the image \u{b7} no sandbox was started \u{b7} the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped waiting for the image${itemGap.GAP}no sandbox was started${itemGap.GAP}the build may still finish at Modal and bill its seconds; the next run finds it or builds again`)
     return
   }
   if (v.attachMode && text == "cancelled" && v.attached && v.finish == null) {
     const until = v.expires != "" ? ` until ${clockAt(v.expires)}` : ""
-    termLine(v.term, `${v.target} \u{b7} stopped following \u{b7} the agent goes on there${until}`)
-    termLine(v.term, `Follow it again: mercury cloud attach ${v.id} \u{b7} stop it: mercury cloud down ${v.id}`)
+    termLine(v.term, `${v.target}${itemGap.GAP}stopped following${itemGap.GAP}the agent goes on there${until}`)
+    termLine(v.term, `Follow it again: mercury cloud attach ${v.id}${itemGap.GAP}stop it: mercury cloud down ${v.id}`)
     return
   }
   if (v.attachMode) {
@@ -1592,7 +1592,7 @@ function agentClose(mut v: AgentView) uses screen {
   const spend = agentSpendWords(v)
   const state = reason == "cancelled" ? "stopped by Ctrl+C" : reason == "deadline" ? "stopped at its time limit" : reason == "idle" ? "stopped after no use" : reason == "operator" ? "stopped by mercury cloud down from another terminal" : reason == "network-limit" ? "stopped at its network charge limit" : reason == "completed" ? "done" : reason
   const estimate = r.estimatedComputeUsd
-  const after = v.vendor == "modal" ? estimate != null ? `the sandbox is ended \u{b7} ${approxMoney(estimate)} of compute` + (reason == "completed" || reason == "failed" ? " \u{b7} a volume and network are extra" : "") : "the sandbox is ended" : v.vendor == "vast" ? estimate != null ? `the machine is destroyed, and Vast.ai no longer lists it \u{b7} ${approxMoney(estimate)} for the machine and its disk, ${v.vastNet == "network free" ? "network free" : "network extra"}` : "the machine is destroyed, and Vast.ai no longer lists it" : (reason == "cancelled" || reason == "operator" ? "the agent was ended there \u{b7} " : "") + "Mercury\u{2019}s folder is removed \u{b7} the machine stays on"
+  const after = v.vendor == "modal" ? estimate != null ? `the sandbox is ended${itemGap.GAP}${approxMoney(estimate)} of compute` + (reason == "completed" || reason == "failed" ? `${itemGap.GAP}a volume and network are extra` : "") : "the sandbox is ended" : v.vendor == "vast" ? estimate != null ? `the machine is destroyed, and Vast.ai no longer lists it${itemGap.GAP}${approxMoney(estimate)} for the machine and its disk, ${v.vastNet == "network free" ? "network free" : "network extra"}` : "the machine is destroyed, and Vast.ai no longer lists it" : (reason == "cancelled" || reason == "operator" ? `the agent was ended there${itemGap.GAP}` : "") + `Mercury\u{2019}s folder is removed${itemGap.GAP}the machine stays on`
   termLine(v.term, joined([v.target, state, time, spend, after]))
   if (reason == "failed" && v.startedAny) {
     termLine(v.term, `Its log again: mercury cloud logs ${v.id}`)
@@ -1751,15 +1751,15 @@ function close(mut s: CloudSession) uses screen {
 
 function modePrint(mut s: CloudSession, text: string) uses screen, files, shell {
   if (text == "off") {
-    termLine(s.term, s.requested == "off" ? "Cloud runners: off \u{b7} nothing new starts \u{b7} a runner already started goes on: mercury cloud ls" : "Cloud runners: off \u{b7} mercury cloud ci and agent start nothing \u{b7} turn on: mercury cloud mode ask")
+    termLine(s.term, s.requested == "off" ? `Cloud runners: off${itemGap.GAP}nothing new starts${itemGap.GAP}a runner already started goes on: mercury cloud ls` : `Cloud runners: off${itemGap.GAP}mercury cloud ci and agent start nothing${itemGap.GAP}turn on: mercury cloud mode ask`)
     return
   }
   if (text == "ask") {
-    termLine(s.term, "Cloud runners: ask \u{b7} Mercury asks here before each start \u{b7} change: mercury cloud mode off, or auto")
+    termLine(s.term, `Cloud runners: ask${itemGap.GAP}Mercury asks here before each start${itemGap.GAP}change: mercury cloud mode off, or auto`)
     return
   }
   if (text == "auto") {
-    termLine(s.term, "Cloud runners: auto \u{b7} starts are not asked, an agent\u{2019}s included \u{b7} change: mercury cloud mode ask, or off")
+    termLine(s.term, `Cloud runners: auto${itemGap.GAP}starts are not asked, an agent\u{2019}s included${itemGap.GAP}change: mercury cloud mode ask, or off`)
     return
   }
   if (text == "Cloud runner mode unchanged.") {
@@ -1879,19 +1879,19 @@ function renderLs(mut s: CloudSession, records: runnerLease.RunnerRecord[]) uses
     }
   }
   if (recentEnded.length > 0) {
-    termLine(s.term, `ENDED \u{b7} ${recentEnded.length} in the last 24 hours`)
+    termLine(s.term, `ENDED${itemGap.GAP}${recentEnded.length} in the last 24 hours`)
     for (const record of recentEnded) {
       const target = resolveTarget(record, boxes)
       const what = inferRunnerKind(record, false)
       const stamp = record.endedAt ?? (record.status == "unconfirmed" ? record.expiresAt : record.startedAt)
-      const stateText = record.status == "unconfirmed" ? "ended at its time limit \u{b7} cleanup not confirmed" : reasonWords(record.reason)
+      const stateText = record.status == "unconfirmed" ? `ended at its time limit${itemGap.GAP}cleanup not confirmed` : reasonWords(record.reason)
       termLine(s.term, "  " + joined([target, what, stateText, clockAt(stamp), record.id]))
     }
   }
   if (olderCount > 0) {
-    termLine(s.term, `${olderCount} older ${olderCount == 1 ? "runner is" : "runners are"} not shown \u{b7} mercury cloud ls --json lists every one`)
+    termLine(s.term, `${olderCount} older ${olderCount == 1 ? "runner is" : "runners are"} not shown${itemGap.GAP}mercury cloud ls --json lists every one`)
   }
-  termLine(s.term, "mercury cloud attach <id> follows a running runner \u{b7} logs <id> prints its log \u{b7} down <id> stops it")
+  termLine(s.term, `mercury cloud attach <id> follows a running runner${itemGap.GAP}logs <id> prints its log${itemGap.GAP}down <id> stops it`)
 }
 
 function beginLogs(mut s: CloudSession, id: string) uses screen, files, shell, clock fails computeTransport.ComputeFailed {
@@ -1900,7 +1900,7 @@ function beginLogs(mut s: CloudSession, id: string) uses screen, files, shell, c
   const target = resolveTarget(record, hostBoxes.listBoxes())
   const what = inferRunnerKind(record, readRelayLedger(id) != null)
   s.logRunning = record.status == "running" || record.status == "opening"
-  termLine(s.term, `Log of runner ${id} \u{b7} ${target} \u{b7} started ${clockAt(record.startedAt)}`)
+  termLine(s.term, `Log of runner ${id}${itemGap.GAP}${target}${itemGap.GAP}started ${clockAt(record.startedAt)}`)
   const seed = seedOf(record, target, id)
   const quiet: Tell = (_words: string) => {}
   if (what == "agent") {
@@ -1934,7 +1934,7 @@ function logsWrite(mut s: CloudSession, line: string) uses screen, files, shell,
     logsInnerClose(s)
     const next = wirecore.at(parsed, "next")
     if (s.logRunning && next != null && next.kind == "int") {
-      termLine(s.term, `Still running. Later lines: mercury cloud logs ${s.logId} --from ${next.int} \u{b7} follow it live: mercury cloud attach ${s.logId}`)
+      termLine(s.term, `Still running. Later lines: mercury cloud logs ${s.logId} --from ${next.int}${itemGap.GAP}follow it live: mercury cloud attach ${s.logId}`)
     }
     return
   }
@@ -1965,7 +1965,7 @@ function runDown(mut s: CloudSession, id: string, release: () => void uses files
   const rate = vendor == "box" ? null : record.pricePerHour
   const started = clock.now()
   const waitWord = vendor == "vast" ? "destroying the machine\u{2026}" : "stopping the runner\u{2026}"
-  termWait(s.term, fitStatus(`${target} \u{b7} `, waitWord, ` ${duration(max(0, clock.now() - started))}`, [], termWidth(s.term)))
+  termWait(s.term, fitStatus(`${target}${itemGap.GAP}`, waitWord, ` ${duration(max(0, clock.now() - started))}`, [], termWidth(s.term)))
   release() catch (e) {
     termStop(s.term)
     const lines = presentSharedError("ci", target, id, vendor, rate, record.expiresAt, e.message)
@@ -1980,7 +1980,7 @@ function runDown(mut s: CloudSession, id: string, release: () => void uses files
   }
   forget()
   termStop(s.term)
-  termLine(s.term, vendor == "modal" ? `${target} \u{b7} sandbox ended \u{b7} its compute bills nothing more \u{b7} a volume you named still does` : vendor == "vast" ? `${target} \u{b7} the machine is destroyed, and Vast.ai no longer lists it` : `${target} \u{b7} runner stopped \u{b7} Mercury\u{2019}s folder and its processes are removed \u{b7} the machine stays on`)
+  termLine(s.term, vendor == "modal" ? `${target}${itemGap.GAP}sandbox ended${itemGap.GAP}its compute bills nothing more${itemGap.GAP}a volume you named still does` : vendor == "vast" ? `${target}${itemGap.GAP}the machine is destroyed, and Vast.ai no longer lists it` : `${target}${itemGap.GAP}runner stopped${itemGap.GAP}Mercury\u{2019}s folder and its processes are removed${itemGap.GAP}the machine stays on`)
   return 0
 }
 

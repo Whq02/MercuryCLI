@@ -2,12 +2,12 @@ const LOCAL_SETUP_POPUP_WIDTH = 120
 const LOCAL_SETUP_POPUP_ROWS = 33
 const LOCAL_SETUP_SKIP_VERB = "s skip"
 const LOCAL_SETUP_CLOSE_HINT = "click outside closes"
-const LOCAL_SETUP_POPUP_HINT = "\u{21b5} run \u{b7} s skip \u{b7} esc stop \u{b7} \u{2190}\u{2192} line tail \u{b7} \u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} click outside closes"
-const LOCAL_SETUP_OPENING_LINE = "local models \u{b7} Hugging Face \u{b7} Bank \u{b7} Ollama \u{b7} running server"
-const LOCAL_SETUP_KEYS = "\u{21b5} run \u{b7} s skip \u{b7} esc stop"
+const LOCAL_SETUP_POPUP_HINT = `\u{21b5} run${itemGap.GAP}s skip${itemGap.GAP}esc stop${itemGap.GAP}\u{2190}\u{2192} line tail${itemGap.GAP}\u{2191}\u{2193} scroll${itemGap.GAP}pgup/pgdn page${itemGap.GAP}click outside closes`
+const LOCAL_SETUP_OPENING_LINE = `local models${itemGap.GAP}Hugging Face${itemGap.GAP}Bank${itemGap.GAP}Ollama${itemGap.GAP}running server`
+const LOCAL_SETUP_KEYS = `\u{21b5} run${itemGap.GAP}s skip${itemGap.GAP}esc stop`
 const LOCAL_SETUP_WILL_RUN = "will run"
 const LOCAL_SETUP_RUNNING = "running\u{2026}"
-const LOCAL_SETUP_STOPPED_HERE = "not run \u{b7} stopped here"
+const LOCAL_SETUP_STOPPED_HERE = `not run${itemGap.GAP}stopped here`
 const LOCAL_SETUP_STEP_COUNT = 6
 const STEP_ORDER = ["1", "2", "2b", "3", "4", "4b", "5", "6"]
 const LETTERED = ["2b", "4b"]
@@ -16,7 +16,7 @@ const ROW_INDENT = "    "
 const TAG_COLUMN_MAX = 28
 const ASK_STEP_MS = 50
 const ORDER = "localsetup:"
-const ESC_CLOSES = regex.compile(" \u{b7} esc closes$", "")
+const ESC_CLOSES = regex.compile(`${itemGap.GAP}esc closes$`, "")
 
 type ChoiceRow = { tag: string, words: string, on?: string, current?: bool }
 
@@ -69,12 +69,12 @@ function stepTitle(step: string, title: string | null): string {
 }
 
 function stepLabel(step: string, title: string): string {
-  return `${step} \u{b7} ${stepTitle(step, title)}`
+  return `${step}${itemGap.GAP}${stepTitle(step, title)}`
 }
 
 function readyRow(ready: Ready): string {
   const words = (ready.words ?? "").trim()
-  return `${words != "" ? words : `ready \u{b7} ${ready.model} \u{b7} ${ready.window} window`} \u{b7} esc closes`
+  return `${words != "" ? words : `ready${itemGap.GAP}${ready.model}${itemGap.GAP}${ready.window} window`}${itemGap.GAP}esc closes`
 }
 
 function keptRow(kept: string): string {
@@ -90,7 +90,7 @@ function stepWords(listed: string[], steps: StepState[]): string {
 }
 
 function summaryRows(summary: Summary, steps: StepState[]): string[] {
-  let rows = [summary.stopped ? "stopped \u{b7} nothing more runs \u{b7} esc closes" : "ended \u{b7} esc closes"]
+  let rows = [summary.stopped ? `stopped${itemGap.GAP}nothing more runs${itemGap.GAP}esc closes` : `ended${itemGap.GAP}esc closes`]
   const kept = summary.kept
   if (kept != null && kept != "") {
     rows.push(keptRow(kept))
@@ -112,7 +112,7 @@ function summaryWords(summary: Summary, steps: StepState[]): string {
   if (ready != null) {
     return regex.replace(ESC_CLOSES, readyRow(ready), "")
   }
-  return summaryRows(summary, steps).map(row => regex.replace(ESC_CLOSES, row, "")).join(" \u{b7} ")
+  return summaryRows(summary, steps).map(row => regex.replace(ESC_CLOSES, row, "")).join(itemGap.GAP)
 }
 
 function choiceRows(rows: ChoiceRow[], cursor: int | null, width: int): Row[] {
@@ -364,7 +364,7 @@ function settledWords(settled: string): string {
     "queued" => "model switch queued for the turn's end",
     "no-op" => "already the session's model",
     "cancelled-pending" => "queued switch cancelled",
-    "unavailable" => "session model not switched \u{b7} no session door",
+    "unavailable" => `session model not switched${itemGap.GAP}no session door`,
     "refused" => "model switch refused",
     _ => `session switch: ${settled}`
   }
@@ -373,12 +373,12 @@ function settledWords(settled: string): string {
 function resultWords(result: setupTypes.SetupStepResult): string {
   const line = result.lastLine.trim()
   const selection = result.selection
-  const tail = selection == null ? "" : ` \u{b7} ${settledWords(selection.settled)}`
+  const tail = selection == null ? "" : `${itemGap.GAP}${settledWords(selection.settled)}`
   const rc = result.rc
   if (rc == null) {
     return `${line}${tail}`
   }
-  return `${line == "" ? `rc ${rc}` : `rc ${rc} \u{b7} ${line}`}${tail}`
+  return `${line == "" ? `rc ${rc}` : `rc ${rc}${itemGap.GAP}${line}`}${tail}`
 }
 
 function inLabelOrder(labels: string[]): string[] {
@@ -458,8 +458,8 @@ function running() uses files, shell, network, clock, random, screen, secrets {
 function outcomeRow(step: StepState): Row {
   return match (step.phase) {
     "ran" => { text: `\u{2713} ${step.result ?? "done"}`, tone: "success", bold: false, choice: -1 },
-    "skipped" => { text: `\u{2013} skipped${step.result != null ? ` \u{b7} ${step.result ?? ""}` : ""}`, tone: "muted", bold: false, choice: -1 },
-    "failed" => { text: `\u{2717} failed \u{b7} ${step.result ?? ""}`, tone: "warning", bold: false, choice: -1 },
+    "skipped" => { text: `\u{2013} skipped${step.result != null ? `${itemGap.GAP}${step.result ?? ""}` : ""}`, tone: "muted", bold: false, choice: -1 },
+    "failed" => { text: `\u{2717} failed${itemGap.GAP}${step.result ?? ""}`, tone: "warning", bold: false, choice: -1 },
     "stopped" => { text: `\u{2013} ${step.result ?? LOCAL_SETUP_STOPPED_HERE}`, tone: "warning", bold: false, choice: -1 },
     "running" => { text: step.progress ?? LOCAL_SETUP_RUNNING, tone: "info", bold: false, choice: -1 },
     "asking" => { text: step.keys, tone: "warning", bold: false, choice: -1 }
@@ -475,8 +475,8 @@ function rowsOf(state: DialogState, width: int): Row[] {
   const cell = max(1, width - CELL_INDENT.length - LOCAL_SETUP_WILL_RUN.length - 2)
   for (const step of state.steps) {
     const isAsking = step.phase == "asking"
-    const sudo = step.needsSudo ? " \u{b7} asks for your password (sudo)" : ""
-    rows.push(plainRow(truncate.truncateToWidth(`${stepLabel(step.step, step.title)} \u{b7} ${step.found}${sudo}`, width), isAsking ? "primary" : "secondary", isAsking))
+    const sudo = step.needsSudo ? `${itemGap.GAP}asks for your password (sudo)` : ""
+    rows.push(plainRow(truncate.truncateToWidth(`${stepLabel(step.step, step.title)}${itemGap.GAP}${step.found}${sudo}`, width), isAsking ? "primary" : "secondary", isAsking))
     if (step.willRun != "") {
       const command = state.tail && isAsking ? truncate.truncateStartToWidth(step.willRun, cell) : truncate.truncateToWidth(step.willRun, cell)
       rows.push(plainRow(`${CELL_INDENT}${LOCAL_SETUP_WILL_RUN}  ${command}`, isAsking ? "info" : "muted", false))
@@ -488,11 +488,11 @@ function rowsOf(state: DialogState, width: int): Row[] {
     rows.push(plainRow(truncate.truncateToWidth(`${CELL_INDENT}${outcome.text}`, width), outcome.tone, isAsking))
   }
   if (state.stopRequested && !state.ended && asking(state) == null) {
-    rows.push(plainRow(truncate.truncateToWidth("stopping after this step \u{b7} nothing more runs", width), "warning", false))
+    rows.push(plainRow(truncate.truncateToWidth(`stopping after this step${itemGap.GAP}nothing more runs`, width), "warning", false))
   }
   const error = state.error
   if (error != null) {
-    rows.push(plainRow(truncate.truncateToWidth(`failed \u{b7} ${error}`, width), "warning", true))
+    rows.push(plainRow(truncate.truncateToWidth(`failed${itemGap.GAP}${error}`, width), "warning", true))
   }
   const summary = state.summary
   if (summary != null) {
@@ -546,41 +546,41 @@ function skippable(step: StepState | null): bool {
 function hintOf(state: DialogState): string {
   const open = asking(state)
   if (open != null && open.input != null) {
-    return `${open.keys} \u{b7} ${LOCAL_SETUP_CLOSE_HINT}`
+    return `${open.keys}${itemGap.GAP}${LOCAL_SETUP_CLOSE_HINT}`
   }
   if (open != null && isChoice(open)) {
-    return `${open.keys} \u{b7} ${popupList.POPUP_PAGE_HINT} \u{b7} ${LOCAL_SETUP_CLOSE_HINT}`
+    return `${open.keys}${itemGap.GAP}${popupList.POPUP_PAGE_HINT}${itemGap.GAP}${LOCAL_SETUP_CLOSE_HINT}`
   }
   if (open != null) {
-    return `${open.keys} \u{b7} \u{2190}\u{2192} line tail \u{b7} \u{2191}\u{2193} scroll \u{b7} ${popupList.POPUP_PAGE_HINT} \u{b7} ${LOCAL_SETUP_CLOSE_HINT}`
+    return `${open.keys}${itemGap.GAP}\u{2190}\u{2192} line tail${itemGap.GAP}\u{2191}\u{2193} scroll${itemGap.GAP}${popupList.POPUP_PAGE_HINT}${itemGap.GAP}${LOCAL_SETUP_CLOSE_HINT}`
   }
-  return `${state.ended ? "esc closes" : "esc stop"} \u{b7} \u{2191}\u{2193} scroll \u{b7} ${popupList.POPUP_PAGE_HINT} \u{b7} ${LOCAL_SETUP_CLOSE_HINT}`
+  return `${state.ended ? "esc closes" : "esc stop"}${itemGap.GAP}\u{2191}\u{2193} scroll${itemGap.GAP}${popupList.POPUP_PAGE_HINT}${itemGap.GAP}${LOCAL_SETUP_CLOSE_HINT}`
 }
 
 function lineOf(state: DialogState): string {
   const error = state.error
   if (error != null) {
-    return `failed \u{b7} ${error}`
+    return `failed${itemGap.GAP}${error}`
   }
   const summary = state.summary
   if (summary != null) {
     const ready = summary.ready
     if (ready != null) {
-      return `done \u{b7} ${ready.model} ready \u{b7} ${ready.window} window`
+      return `done${itemGap.GAP}${ready.model} ready${itemGap.GAP}${ready.window} window`
     }
     const kept = summary.kept
     if (kept != null && kept != "") {
-      return `stopped \u{b7} ${keptRow(kept)}`
+      return `stopped${itemGap.GAP}${keptRow(kept)}`
     }
-    return `${summary.stopped ? "stopped" : "ended"} \u{b7} ${summary.done.length} step${summary.done.length == 1 ? "" : "s"} done \u{b7} ${summary.notDone.length} not`
+    return `${summary.stopped ? "stopped" : "ended"}${itemGap.GAP}${summary.done.length} step${summary.done.length == 1 ? "" : "s"} done${itemGap.GAP}${summary.notDone.length} not`
   }
   const open = asking(state)
   if (open != null) {
-    return `step ${open.step} of ${LOCAL_SETUP_STEP_COUNT} \u{b7} ${open.title} \u{b7} ${isChoice(open) ? localsetupWords.LOCAL_SETUP_CHOOSE_LINE : "nothing runs before \u{21b5}"}`
+    return `step ${open.step} of ${LOCAL_SETUP_STEP_COUNT}${itemGap.GAP}${open.title}${itemGap.GAP}${isChoice(open) ? localsetupWords.LOCAL_SETUP_CHOOSE_LINE : "nothing runs before \u{21b5}"}`
   }
   const running = state.steps.find(step => step.phase == "running")
   if (running != null) {
-    return `step ${running.step} of ${LOCAL_SETUP_STEP_COUNT} \u{b7} ${running.title} \u{b7} ${running.progress ?? "running"}`
+    return `step ${running.step} of ${LOCAL_SETUP_STEP_COUNT}${itemGap.GAP}${running.title}${itemGap.GAP}${running.progress ?? "running"}`
   }
   return state.steps.length == 0 ? LOCAL_SETUP_OPENING_LINE : "local model set-up"
 }

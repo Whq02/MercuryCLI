@@ -221,7 +221,7 @@ function debugpyProbe(interpreter: string, vendor: string, timeoutMs: int): stri
       return ""
     }
     const lines = out.stderr.trim().split("\n")
-    const tail = lines.slice(lines.length > 2 ? lines.length - 2 : 0).join(" · ")
+    const tail = lines.slice(lines.length > 2 ? lines.length - 2 : 0).join(itemGap.GAP)
     return `${interpreter}: ${tail != "" ? tail.slice(0, 220) : `probe exited ${out.code}`}`
   } catch (e: shell.NotStarted) {
     return `${interpreter}: spawnSync ${interpreter} ENOENT`

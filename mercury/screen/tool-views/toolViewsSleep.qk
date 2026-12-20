@@ -6,7 +6,7 @@ function paintedSleepWait(input: json.Value): string | null {
   }
   const wait = waitCeiling.clampWait("seconds", seconds, metaSleep.MIN_SLEEP_SECONDS, metaSleep.MAX_SLEEP_SECONDS, "s")
   const label = `${wait.value}s`
-  return wait.clause == null ? label : `${label} \u{b7} ${wait.clause}`
+  return wait.clause == null ? label : `${label}${itemGap.GAP}${wait.clause}`
 }
 
 function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value): string[] {

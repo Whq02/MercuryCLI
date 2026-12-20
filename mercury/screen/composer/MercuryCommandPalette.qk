@@ -194,7 +194,7 @@ function footerOf(total: int, count: int, verb: string): string {
   if (total == 0) {
     return "no commands"
   }
-  return `${count} ${count == 1 ? "command" : "commands"} \u{b7} \u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} ${verb}`
+  return `${count} ${count == 1 ? "command" : "commands"}${itemGap.GAP}\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} ${verb}`
 }
 
 function MercuryCommandPalette(s: State, total: int, found: PaletteItem[], columns: int, termRows: int, cockpit: bool, isCompact: bool): Drawn {
@@ -224,7 +224,7 @@ function MercuryCommandPalette(s: State, total: int, found: PaletteItem[], colum
       body.push(click.zone(banded, `surface ${i}`) + (scrolls ? style.paint(mark, ThemedText.dim()) : ""))
     }
     if (found.length > listRows) {
-      body.push(color.paint(`  ${sel + 1}/${found.length} \u{b7} \u{2191}\u{2193} walks the full list`, tokens.textMuted))
+      body.push(color.paint(`  ${sel + 1}/${found.length}${itemGap.GAP}\u{2191}\u{2193} walks the full list`, tokens.textMuted))
     }
     if (s.unreachable != "") {
       body.push(color.paint(wrap.clip(`  ${s.unreachable} has no owner on screen right now \u{2014} open the surface that owns it first`, inner, "\u{2026}"), tokens.warning))

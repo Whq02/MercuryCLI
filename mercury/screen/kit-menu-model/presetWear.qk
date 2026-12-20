@@ -72,8 +72,8 @@ function wearPresetForNextSession(name: string, rows: kitTypes.KitRow[]): Preset
   }
   bootBirthFacts.setBootBirthFacts({ ...bootBirthFacts.bootBirthFacts(), presetKit: { name, kit: wear.kit } })
   const count = presetStore.presetDeltaCount(resolved.deltas)
-  const kept = wear.keptOff.length > 0 ? ` \u{b7} ${wear.keptOff.length} off delta${wear.keptOff.length == 1 ? "" : "s"} name${wear.keptOff.length == 1 ? "s" : ""} members this repo lacks (${wear.keptOff.join(", ")}) \u{2014} kept off by name` : ""
-  const bite = wear.unmatched.length > 0 ? ` \u{b7} ${wear.unmatched.length} of its ${count} delta${count == 1 ? "" : "s"} name${wear.unmatched.length == 1 ? "s" : ""} members this repo lacks (${wear.unmatched.join(", ")}) \u{2014} they don't bite` : ""
+  const kept = wear.keptOff.length > 0 ? `${itemGap.GAP}${wear.keptOff.length} off delta${wear.keptOff.length == 1 ? "" : "s"} name${wear.keptOff.length == 1 ? "s" : ""} members this repo lacks (${wear.keptOff.join(", ")}) \u{2014} kept off by name` : ""
+  const bite = wear.unmatched.length > 0 ? `${itemGap.GAP}${wear.unmatched.length} of its ${count} delta${count == 1 ? "" : "s"} name${wear.unmatched.length == 1 ? "s" : ""} members this repo lacks (${wear.unmatched.join(", ")}) \u{2014} they don't bite` : ""
   return { ok: true, receipt: `next session wears preset '${name}' \u{2014} one-shot: the menu's default resumes after${kept}${bite}`, reason: "" }
 }
 

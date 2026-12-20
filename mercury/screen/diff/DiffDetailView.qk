@@ -22,7 +22,7 @@ function DiffDetailView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, file
   if (file.isUntracked) {
     return [style.paint(middleTruncatePath(wrap.plain(file.path), max(16, columns - 16)), bold) + ThemedText.dimColor(" (untracked)"), rule, style.paint("New file not yet staged.", { ...style.plain(), dim: true, italic: true }), style.paint(`Run \`git add ${wrap.plain(file.path)}\` to see line counts.`, { ...style.plain(), dim: true, italic: true })]
   }
-  const header = style.paint(middleTruncatePath(wrap.plain(file.path), max(16, columns - 6 - tailWidth)), bold) + (totals != "" ? color.paint(`  ${totals}`, tok.textSecondary) : "") + (position != "" ? color.paint(` \u{b7} ${position}`, tok.textMuted) : "") + (file.isTruncated ? ThemedText.dimColor(" (truncated)") : "")
+  const header = style.paint(middleTruncatePath(wrap.plain(file.path), max(16, columns - 6 - tailWidth)), bold) + (totals != "" ? color.paint(`  ${totals}`, tok.textSecondary) : "") + (position != "" ? color.paint(`${itemGap.GAP}${position}`, tok.textMuted) : "") + (file.isTruncated ? ThemedText.dimColor(" (truncated)") : "")
   if (file.isBinary) {
     return [header, rule, style.paint("Binary file - cannot display diff", { ...style.plain(), dim: true, italic: true })]
   }

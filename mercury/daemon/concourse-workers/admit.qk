@@ -60,7 +60,7 @@ function dashJoined(clauses: string[]): string {
 function modelRefusalWords(refusal: workerModels.WorkerModelValidation): string {
   const action = refusal.action
   const detail = refusal.detail
-  let clauses = [`model refused (${refusal.reason ?? ""})${action == null ? "" : ` \u{b7} ${action}`}`]
+  let clauses = [`model refused (${refusal.reason ?? ""})${action == null ? "" : `${itemGap.GAP}${action}`}`]
   if (detail != null) {
     clauses.push(detail)
   }

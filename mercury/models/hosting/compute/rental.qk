@@ -242,7 +242,7 @@ function listUnconfirmedVastRentals(): UnconfirmedVastRental[] uses files, shell
 }
 
 function unconfirmedVastRentalNotices(): string[] uses files, shell {
-  return listUnconfirmedVastRentals().map(entry => `${entry.instanceId != null ? `Vast.ai instance ${entry.instanceId}` : `Vast.ai instance for runner ${entry.runnerId}`} from a cloud run may still be billing $${entry.pricePerHour.toFixed(2)}/hr \u{b7} end it: mercury cloud down ${entry.runnerId}`)
+  return listUnconfirmedVastRentals().map(entry => `${entry.instanceId != null ? `Vast.ai instance ${entry.instanceId}` : `Vast.ai instance for runner ${entry.runnerId}`} from a cloud run may still be billing $${entry.pricePerHour.toFixed(2)}/hr${itemGap.GAP}end it: mercury cloud down ${entry.runnerId}`)
 }
 
 function vastClient(): vast.VastClient uses secrets fails computeTransport.ComputeFailed {
@@ -554,15 +554,15 @@ function rentVast(spec: VastRentSpec, id: string, stopped: () => bool, beforeCre
     return elapsed < 1000 ? "under 1s" : textFormat.formatDuration(elapsed, false)
   }
   const rateText = `$${rate.toFixed(2)}/hr`
-  const interrupted = `${facts.target} \u{b7} stopped by Ctrl+C before the machine answered`
+  const interrupted = `${facts.target}${itemGap.GAP}stopped by Ctrl+C before the machine answered`
   if (Number.isFinite(created.cost) && created.cost > rate + 0.001) {
-    const lead = `${facts.target} \u{b7} Vast.ai rented it at $${created.cost.toFixed(2)}/hr, above the ${rateText} you agreed to`
-    fail destroyed(end, pinnedHostsFile, `${lead} \u{b7} Mercury destroyed it before sending anything, and Vast.ai no longer lists it \u{b7} it bills the ${existed()} it existed \u{b7} nothing was run`, lead)
+    const lead = `${facts.target}${itemGap.GAP}Vast.ai rented it at $${created.cost.toFixed(2)}/hr, above the ${rateText} you agreed to`
+    fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed it before sending anything, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed${itemGap.GAP}nothing was run`, lead)
   }
-  const lead = `${facts.target} \u{b7} the machine that answered could not prove it is the one Vast.ai rented to you, so nothing was sent to it`
+  const lead = `${facts.target}${itemGap.GAP}the machine that answered could not prove it is the one Vast.ai rented to you, so nothing was sent to it`
   const direct = readied(client, instance, id, rate, deadlineMs, key.path, pinnedHostsFile, rentalSecret, stopped, options.onProgress) catch {
-    computeTransport.ComputeStopped => fail destroyed(end, pinnedHostsFile, `${interrupted} \u{b7} Mercury destroyed it, and Vast.ai no longer lists it \u{b7} it bills the ${existed()} it existed at ${rateText}`, interrupted)
-    Unproven => fail destroyed(end, pinnedHostsFile, `${lead} \u{b7} Mercury destroyed the rental, and Vast.ai no longer lists it \u{b7} it bills the ${existed()} it existed at ${rateText}`, lead)
+    computeTransport.ComputeStopped => fail destroyed(end, pinnedHostsFile, `${interrupted}${itemGap.GAP}Mercury destroyed it, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, interrupted)
+    Unproven => fail destroyed(end, pinnedHostsFile, `${lead}${itemGap.GAP}Mercury destroyed the rental, and Vast.ai no longer lists it${itemGap.GAP}it bills the ${existed()} it existed at ${rateText}`, lead)
     e => fail destroyed(end, pinnedHostsFile, `${e.message} Mercury destroyed it and Vast.ai no longer lists it; it bills the ${existed()} it existed at ${rateText}.`, e.message)
   }
   return { vendor: "vast", resourceId: instance, target: { host: direct.host, user: direct.username, key: key.path, port: direct.port, pinnedHostsFile }, pricePerHour: rate, seconds, totalSeconds: seconds, expiresAt: deadlineIso, diskGb: offer.diskGb, inetUpCostPerGb: offer.inetUpCostPerGb, inetDownCostPerGb: offer.inetDownCostPerGb, networkFree: offer.networkFree, maxNetworkUsd: facts.maxNetworkUsd, watchdogDeadlineEpoch: deadlineEpochSec, cardFacts: facts }
@@ -587,7 +587,7 @@ function endVastRental(record: VastEndRecord): string | null uses files, shell, 
   } catch (e: hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed | computeTransport.ComputeFailed) {
     const cause = regex.replace(LINE_ENDS, e.message, " ").trim()
     recordUnconfirmedVastRental({ runnerId: record.id, instanceId: instance != null && regex.test(INSTANCE_ID, instance) ? instance : null, pricePerHour: record.pricePerHour, target, startedAt: record.startedAt, deadlineAt: record.expiresAt, reason: cause, recordedAt: dates.iso(clock.now()) })
-    fail failed(`${target} \u{b7} destroy sent; Vast.ai did not confirm (${cause})\n${target} \u{b7} it may still bill $${record.pricePerHour.toFixed(2)}/hr\nTry again: mercury cloud down ${record.id} \u{b7} it is also under /llmhost, Machines I\u{2019}m paying for`)
+    fail failed(`${target}${itemGap.GAP}destroy sent; Vast.ai did not confirm (${cause})\n${target}${itemGap.GAP}it may still bill $${record.pricePerHour.toFixed(2)}/hr\nTry again: mercury cloud down ${record.id}${itemGap.GAP}it is also under /llmhost, Machines I\u{2019}m paying for`)
   }
 }
 

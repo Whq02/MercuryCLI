@@ -45,7 +45,7 @@ function contributesWords(manifest: json.Value): string {
       parts.push(part)
     }
   }
-  return parts.length > 0 ? parts.join(" \u{b7} ") : "nothing yet"
+  return parts.length > 0 ? parts.join(itemGap.GAP) : "nothing yet"
 }
 
 function manifestName(manifest: json.Value): string {

@@ -104,7 +104,7 @@ function pickerGeometry(a: GeometryArgs): Geometry {
   if (focused != null && ((focused.gated ?? false) || (focused.pending ?? false))) {
     const why = focused.gatedReason ?? ""
     if (why != "") {
-      reasonLines = BootHealthScreen.wrapPlain((focused.pending ?? false) ? `${focused.id} \u{b7} ${why}` : `${focused.id} \u{b7} ${why} \u{2014} not selectable`, a.inner)
+      reasonLines = BootHealthScreen.wrapPlain((focused.pending ?? false) ? `${focused.id}${itemGap.GAP}${why}` : `${focused.id}${itemGap.GAP}${why} \u{2014} not selectable`, a.inner)
     }
   }
   let pendingLine: Part[] | null = null
@@ -113,10 +113,10 @@ function pickerGeometry(a: GeometryArgs): Geometry {
     pendingLine = [
       { text: "current ", color: mercuryPalette.FAINT },
       { text: nameOf(a.listed, a.currentRow, a.current), color: mercuryPalette.TEAL },
-      { text: " \u{b7} ", color: mercuryPalette.FAINT },
+      { text: itemGap.GAP, color: mercuryPalette.FAINT },
       { text: `${glyphs.GLYPH.pending} next `, color: mercuryPalette.AMBER },
       { text: nameOf(a.listed, next, next), color: mercuryPalette.AMBER },
-      { text: " \u{b7} applies when the turn settles", color: mercuryPalette.FAINT }
+      { text: `${itemGap.GAP}applies when the turn settles`, color: mercuryPalette.FAINT }
     ]
   }
   let localWindowLine: string | null = null

@@ -55,11 +55,11 @@ function framedPickerLegend(opts: FramedLegend): string {
   }
   parts.push(opts.filtering ? SEARCH_CLEARS : opts.words.exit)
   parts.push("pgup/pgdn page")
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function joined(head: string, shown: Segment[], exit: string): string {
-  return [head, ...shown.map(s => s.text), exit].join(" \u{b7} ")
+  return [head, ...shown.map(s => s.text), exit].join(itemGap.GAP)
 }
 
 function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
@@ -70,7 +70,7 @@ function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
   const keys = heading == null && !filterFocus ? opts.keys : null
   const legend = keys?.legend
   if (legend != null) {
-    return legend.join(" \u{b7} ")
+    return legend.join(itemGap.GAP)
   }
   const head = SEARCH_SELECT
   const tail = filtering ? SEARCH_CLEARS : MODEL_PICKER_EXIT_WORDS

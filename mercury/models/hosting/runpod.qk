@@ -230,7 +230,7 @@ function problemDetail(text: string): string {
   for (const each of hostHttp.items(problem, "errors") ?? []) {
     parts.push(stringOf(each))
   }
-  return parts.filter(part => part != "").join(" \u{b7} ")
+  return parts.filter(part => part != "").join(itemGap.GAP)
 }
 
 function response(client: RunpodClient, path: string, method: string, body: json.Value, timeoutMs: int): Response uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError {
@@ -247,8 +247,8 @@ function response(client: RunpodClient, path: string, method: string, body: json
   if (answer.status < 200 || answer.status > 299) {
     const detail = spaced(redacted(client, problemDetail(answer.body))).trim().slice(0, 240)
     const wait = hostHttp.retryAfterSeconds(answer.headers.get("retry-after"), clock.now())
-    const tail = answer.status == 401 || answer.status == 403 ? " \u{2014} check the key and its Pods, Catalog and billing read permissions." : create && refused.includes(answer.status) ? ` \u{b7} Runpod refused it; no ${resource} was created.` : create ? ` \u{2014} no retry was sent. Refresh ${resource}s before retrying; creation may have reached the account.` : ""
-    fail RunpodHttpError { message: `Runpod ${method} ${path.split("?")[0]} returned HTTP ${answer.status}${detail != "" ? ` \u{b7} ${detail}` : ""}${tail}`, status: answer.status, detail, retryAfterSeconds: wait }
+    const tail = answer.status == 401 || answer.status == 403 ? " \u{2014} check the key and its Pods, Catalog and billing read permissions." : create && refused.includes(answer.status) ? `${itemGap.GAP}Runpod refused it; no ${resource} was created.` : create ? ` \u{2014} no retry was sent. Refresh ${resource}s before retrying; creation may have reached the account.` : ""
+    fail RunpodHttpError { message: `Runpod ${method} ${path.split("?")[0]} returned HTTP ${answer.status}${detail != "" ? `${itemGap.GAP}${detail}` : ""}${tail}`, status: answer.status, detail, retryAfterSeconds: wait }
   }
   return { status: answer.status, text: answer.body }
 }
@@ -373,7 +373,7 @@ function messageOf(failed: () => void fails RunpodHttpError | hostHttp.HostVendo
 }
 
 function sameModel(row: recipes.HostRecipe, recipe: recipes.HostRecipe): bool {
-  return row.id != recipe.id && row.label.split(" \u{b7} ")[0] == recipe.label.split(" \u{b7} ")[0] && row.count == recipe.count && row.cuda == recipe.cuda
+  return row.id != recipe.id && row.label.split(itemGap.GAP)[0] == recipe.label.split(itemGap.GAP)[0] && row.count == recipe.count && row.cuda == recipe.cuda
 }
 
 function watchOffer(client: RunpodClient, recipe: recipes.HostRecipe, maxPrice: float): HostOffer | null uses files, shell, network, clock, random, screen fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {

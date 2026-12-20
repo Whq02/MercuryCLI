@@ -57,7 +57,7 @@ function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlo
       name: "api-key",
       kind: "api-key",
       keyFingerprint: credentialIdentity.credentialFingerprint(key),
-      kindLabel: env != null ? "API key \u{b7} env" : "API key",
+      kindLabel: env != null ? `API key${itemGap.GAP}env` : "API key",
       identity: accountSlots.slotLabel([env != null ? "ANTHROPIC_API_KEY (env)" : "/logins managed key", credentialIdentity.maskedKeyTail(key)]),
       active: !subscriberSeat,
       envPinned: env != null,

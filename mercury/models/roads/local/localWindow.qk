@@ -262,9 +262,9 @@ function doubledDecision(record: localDiscovery.LocalModelRecord, estTokens: int
   const doubled = doubledRequestWindow(estTokens, record.modelMaxContext)
   const window = Math.min(doubled, Math.max(LOCAL_WINDOW_AUTO_CEILING, roundedUp(estTokens)))
   if (window < doubled) {
-    return { window, reason: "cap", words: `${fmt(window)} \u{b7} the automatic ceiling (${DOUBLING_RULE} would be ${fmt(doubled)}; \u{2248}${thousands(estTokens)}k asked) \u{2014} ${why}; ${AUTO_CEILING_RULE}` }
+    return { window, reason: "cap", words: `${fmt(window)}${itemGap.GAP}the automatic ceiling (${DOUBLING_RULE} would be ${fmt(doubled)}; \u{2248}${thousands(estTokens)}k asked) \u{2014} ${why}; ${AUTO_CEILING_RULE}` }
   }
-  return { window, reason: "req", words: `${fmt(window)} \u{b7} ${DOUBLING_RULE} (\u{2248}${thousands(estTokens)}k asked) \u{2014} ${why}` }
+  return { window, reason: "req", words: `${fmt(window)}${itemGap.GAP}${DOUBLING_RULE} (\u{2248}${thousands(estTokens)}k asked) \u{2014} ${why}` }
 }
 
 function cappedLocalWindowFit(fit: localWindowFit.LocalWindowFit): localWindowFit.LocalWindowFit {
@@ -276,15 +276,15 @@ function unreadMachineDecision(record: localDiscovery.LocalModelRecord, estToken
   const max = record.modelMaxContext
   if (max != null && max > 0) {
     if (max > LOCAL_WINDOW_AUTO_CEILING) {
-      return { window: LOCAL_WINDOW_AUTO_CEILING, reason: "cap", words: `${fmt(LOCAL_WINDOW_AUTO_CEILING)} \u{b7} the automatic ceiling (${fmt(max)} trained) \u{2014} ${why}; ${UNREAD_MACHINE}; ${AUTO_CEILING_RULE}` }
+      return { window: LOCAL_WINDOW_AUTO_CEILING, reason: "cap", words: `${fmt(LOCAL_WINDOW_AUTO_CEILING)}${itemGap.GAP}the automatic ceiling (${fmt(max)} trained) \u{2014} ${why}; ${UNREAD_MACHINE}; ${AUTO_CEILING_RULE}` }
     }
-    return { window: max, reason: "max", words: `${fmt(max)} \u{b7} the trained max \u{2014} ${why}; ${UNREAD_MACHINE}` }
+    return { window: max, reason: "max", words: `${fmt(max)}${itemGap.GAP}the trained max \u{2014} ${why}; ${UNREAD_MACHINE}` }
   }
   const stated = record.contextWindow
   const served = stated != null && stated.source == "served" ? stated.tokens : null
   const doubled = doubledRequestWindow(estTokens, null)
   if (served != null && served >= doubled) {
-    return { window: served, reason: "srv", words: `${fmt(served)} \u{b7} the served window \u{2014} ${why}; no trained max stated; ${UNREAD_MACHINE}` }
+    return { window: served, reason: "srv", words: `${fmt(served)}${itemGap.GAP}the served window \u{2014} ${why}; no trained max stated; ${UNREAD_MACHINE}` }
   }
   return doubledDecision(record, estTokens, `${why}; no trained max stated${served != null ? ` and the served ${fmt(served)} is under the request` : " and no served window"}; ${UNREAD_MACHINE}`)
 }
@@ -302,14 +302,14 @@ function chooseLocalWindow(record: localDiscovery.LocalModelRecord, estTokens: i
   if (setting != null && setting.kind == "max") {
     const fit = localWindowFitOf(record, truth)
     const refusal = fit != null && max != null ? localWindowFit.localWindowRefusal(fit, max) : null
-    return { window: max, reason: "max", words: max != null ? `${fmt(max)} \u{b7} the trained max \u{2014} your setting${refusal != null ? ` \u{2014} ${refusal}` : ""}` : "trained max not stated \u{2014} the server chooses the window", fit }
+    return { window: max, reason: "max", words: max != null ? `${fmt(max)}${itemGap.GAP}the trained max \u{2014} your setting${refusal != null ? ` \u{2014} ${refusal}` : ""}` : "trained max not stated \u{2014} the server chooses the window", fit }
   }
   const stated = setting != null && setting.kind == "tokens" ? setting.tokens : record.modelfileContext
   if (stated != null) {
     const window = max != null ? Math.min(stated, max) : stated
     const fit = localWindowFitOf(record, truth)
     const refusal = fit != null ? localWindowFit.localWindowRefusal(fit, window) : null
-    return { window, reason: "set", words: `${fmt(window)} \u{b7} ${setting != null ? "your setting" : MODELFILE_RULE}${refusal != null ? ` \u{2014} ${refusal}` : ""}`, fit }
+    return { window, reason: "set", words: `${fmt(window)}${itemGap.GAP}${setting != null ? "your setting" : MODELFILE_RULE}${refusal != null ? ` \u{2014} ${refusal}` : ""}`, fit }
   }
   const fit = localWindowFitOf(record, truth)
   if (fit != null) {
@@ -326,7 +326,7 @@ function autoWindowOfFit(fit: localWindowFit.LocalWindowFit): LocalWindowAuto {
   const chosen = fit.ladder.find(rung => rung.window == fit.window) ?? fit.ladder[0]
   const capped = fit.ladder.filter(rung => rung.fits && rung.window <= LOCAL_WINDOW_AUTO_CEILING).at(-1)
   if (fit.window > LOCAL_WINDOW_AUTO_CEILING && capped != null) {
-    return { window: capped.window, reason: "cap", words: `${fmt(capped.window)} \u{b7} the automatic ceiling (${fmt(fit.window)} fits: ${fit.words.slice(fit.words.indexOf("\u{b7} ") + "\u{b7} ".length)}) \u{b7} ${AUTO_CEILING_RULE}`, rung: capped }
+    return { window: capped.window, reason: "cap", words: `${fmt(capped.window)}${itemGap.GAP}the automatic ceiling (${fmt(fit.window)} fits: ${fit.words.slice(fit.words.indexOf(itemGap.GAP) + itemGap.GAP.length)})${itemGap.GAP}${AUTO_CEILING_RULE}`, rung: capped }
   }
   return { window: fit.window, reason: fit.atMax ? "max" : "fit", words: fit.words, rung: chosen }
 }
@@ -384,7 +384,7 @@ function adoptableLocalWindow(hold: HeldLocalWindow, resident: int | null, estTo
 }
 
 function adoptLocalWindow(record: localDiscovery.LocalModelRecord, hold: HeldLocalWindow, resident: int): HeldLocalWindow {
-  const adopted: HeldLocalWindow = { ...hold, window: resident, reason: "srv", words: `${fmt(resident)} \u{b7} the window the server already holds this model at \u{2014} adopted, so the runner is not reloaded`, adopted: true }
+  const adopted: HeldLocalWindow = { ...hold, window: resident, reason: "srv", words: `${fmt(resident)}${itemGap.GAP}the window the server already holds this model at \u{2014} adopted, so the runner is not reloaded`, adopted: true }
   setHeld(record, adopted)
   return adopted
 }
@@ -483,7 +483,7 @@ function ensureLocalWindowTruth(record: localDiscovery.LocalModelRecord, setting
 
 function localWindowDecisionLine(record: localDiscovery.LocalModelRecord, decision: HeldLocalWindow): string {
   const window = decision.window
-  return `[local-window] ${record.id}: ${window != null ? String(window) : "server default"} \u{b7} ${decision.reason} \u{2014} ${decision.words}`
+  return `[local-window] ${record.id}: ${window != null ? String(window) : "server default"}${itemGap.GAP}${decision.reason} \u{2014} ${decision.words}`
 }
 
 function localWindowSettingWords(setting: LocalWindowSetting | null): string {
@@ -544,9 +544,9 @@ function localWindowValueWords(record: localDiscovery.LocalModelRecord, setting:
   const truth = localWindowTruth()
   const application = localWindowApplication(record)
   const stated = record.contextWindow
-  const served = stated != null && stated.source == "served" ? ` \u{b7} served ${fmt(stated.tokens)}${localDiscovery.lmStudioInstanceIsAnothers(record) ? " by an instance Mercury did not load, used as it is" : ""}` : ""
+  const served = stated != null && stated.source == "served" ? `${itemGap.GAP}served ${fmt(stated.tokens)}${localDiscovery.lmStudioInstanceIsAnothers(record) ? " by an instance Mercury did not load, used as it is" : ""}` : ""
   if (application == "server-start") {
-    return `set at server start${served}${stated == null ? " \u{b7} not stated" : ""} \u{b7} n/a`
+    return `set at server start${served}${stated == null ? `${itemGap.GAP}not stated` : ""}${itemGap.GAP}n/a`
   }
   if (application == "none") {
     return "not applicable to this server"
@@ -563,7 +563,7 @@ function localWindowValueWords(record: localDiscovery.LocalModelRecord, setting:
     chosen = ` \u{2192} ${fmt(auto.window)} (${reasonWords(auto.reason, setting)})`
   }
   const road = application == "request" ? "num_ctx on every request" : "applied when Mercury loads it"
-  return `${localWindowSettingWords(setting)}${refused}${chosen}${served} \u{b7} ${road}`
+  return `${localWindowSettingWords(setting)}${refused}${chosen}${served}${itemGap.GAP}${road}`
 }
 
 function localWindowReasonTag(model: string, window: int): LocalWindowReason | null {
@@ -596,7 +596,7 @@ function rungKey(setting: LocalWindowSetting | null): string {
 
 function localWindowChoiceLine(record: localDiscovery.LocalModelRecord, wide: bool, typing: string | null): string {
   if (typing != null) {
-    return `window \u{b7} type the tokens (49152 or 48k) \u{b7} \u{21b5} sets \u{b7} esc cancels \u{b7} ${typing}\u{258d}`
+    return `window${itemGap.GAP}type the tokens (49152 or 48k)${itemGap.GAP}\u{21b5} sets${itemGap.GAP}esc cancels${itemGap.GAP}${typing}\u{258d}`
   }
   const setting = localWindowSettingOf(record)
   const truth = localWindowTruth()
@@ -611,7 +611,7 @@ function localWindowChoiceLine(record: localDiscovery.LocalModelRecord, wide: bo
     state = `${fmt(stated.tokens)} ${stated.source == "modelfile" ? "num_ctx" : "model max"}`
   }
   const max = record.modelMaxContext
-  const trained = wide && stated == null && max != null ? ` \u{b7} max ${fmt(max)}` : ""
+  const trained = wide && stated == null && max != null ? `${itemGap.GAP}max ${fmt(max)}` : ""
   const predicted = hold == null || hold.setting != null ? predictedAutoWindow(record, truth) : null
   let auto = "auto"
   const heldWindow = hold?.window
@@ -624,14 +624,14 @@ function localWindowChoiceLine(record: localDiscovery.LocalModelRecord, wide: bo
   const notice = localWindowRefusalWords(record, setting, truth) ?? localWindowRoomWords(record, setting, truth)
   const rungs: Rung[] = [{ key: "auto", label: auto }, { key: "server", label: "server" }, { key: "32768", label: "32k" }, { key: "65536", label: "64k" }, { key: "131072", label: "128k" }, { key: "max", label: "max" }, { key: "number", label: number }]
   const shown = wide || rung == "number" ? rungs : rungs.filter(each => each.key != "number")
-  const ladder = shown.map(each => each.key == rung ? `[${each.label}${notice != null ? ` \u{2014} ${notice}` : ""}]` : each.label).join(" \u{b7} ")
+  const ladder = shown.map(each => each.key == rung ? `[${each.label}${notice != null ? ` \u{2014} ${notice}` : ""}]` : each.label).join(itemGap.GAP)
   if (application == "server-start" || application == "none") {
-    return `window \u{b7} ${state} \u{b7} set at server start \u{b7} not a toggle`
+    return `window${itemGap.GAP}${state}${itemGap.GAP}set at server start${itemGap.GAP}not a toggle`
   }
   if (!wide) {
-    return stated == null ? `window \u{b7} not loaded ${ladder} \u{b7} ctrl+w cycles` : `window ${ladder} \u{b7} ctrl+w cycles`
+    return stated == null ? `window${itemGap.GAP}not loaded ${ladder}${itemGap.GAP}ctrl+w cycles` : `window ${ladder}${itemGap.GAP}ctrl+w cycles`
   }
-  return `window \u{b7} ${state}${trained} \u{b7} ${ladder} \u{b7} ctrl+w cycles`
+  return `window${itemGap.GAP}${state}${trained}${itemGap.GAP}${ladder}${itemGap.GAP}ctrl+w cycles`
 }
 
 function localWindowRefusalSpan(line: string): Span | null {

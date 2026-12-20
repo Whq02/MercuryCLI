@@ -25,16 +25,16 @@ function WorkRowLine(tok: mercuryTokens.Tokens, crew: crewFacts.CrewmateFacts, g
   const pending = crew.status == "pending"
   const lead = crew.running ? color.paint(HelmLanesRail.workGlyphForTime(g.now), tok.success) : color.paint(failed ? glyphs.GLYPH.failed : pending ? glyphs.GLYPH.pending : glyphs.GLYPH.done, failed ? tok.failure : pending ? tok.warning : tok.textMuted)
   const tokens = crewFacts.crewTokensLabel(crew)
-  return `${lead} ${wrap.plain(crew.name)}${color.paint(` \u{b7} ${crewFacts.crewStatusWords(crew)}`, tok.textMuted)}${color.paint(` \u{b7} ${crewFacts.crewModelLabel(crew)}${tokens != null ? ` \u{b7} ${tokens}` : ""}`, tok.textMuted)}`
+  return `${lead} ${wrap.plain(crew.name)}${color.paint(`${itemGap.GAP}${crewFacts.crewStatusWords(crew)}`, tok.textMuted)}${color.paint(`${itemGap.GAP}${crewFacts.crewModelLabel(crew)}${tokens != null ? `${itemGap.GAP}${tokens}` : ""}`, tok.textMuted)}`
 }
 
 function shellWorkLine(tok: mercuryTokens.Tokens, work: connectorTypes.WorkRowV1, g: LiveGlyphs.Glyphs): string {
   const mark = HelmLanesRail.runMark(tok, g, workCounts.workRowRuns(work))
-  return `${mark} ${wrap.plain(work.name)}${color.paint(` \u{b7} ${work.status}`, tok.textMuted)}`
+  return `${mark} ${wrap.plain(work.name)}${color.paint(`${itemGap.GAP}${work.status}`, tok.textMuted)}`
 }
 
 function LeadRowLine(tok: mercuryTokens.Tokens): string {
-  return style.paint(`${glyphs.GLYPH.spark} ${crewmateWords.LEAD_ROW_NAME}`, { ...color.ink(tok.accent), bold: true }) + color.paint(" \u{b7} the lead's own chat", tok.textMuted)
+  return style.paint(`${glyphs.GLYPH.spark} ${crewmateWords.LEAD_ROW_NAME}`, { ...color.ink(tok.accent), bold: true }) + color.paint(`${itemGap.GAP}the lead's own chat`, tok.textMuted)
 }
 
 function detailRow(k: string, v: string, tone: int): widgetsComponents.KVRow {

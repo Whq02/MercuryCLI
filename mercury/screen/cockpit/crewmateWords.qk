@@ -26,7 +26,7 @@ function crewmateNextTurnWords(model: string | null, effort: string | null): str
   if (effort != null && effort != "") {
     words.push(effort)
   }
-  return words.length == 0 ? "" : ` \u{2192} ${words.join(" \u{b7} ")} next turn`
+  return words.length == 0 ? "" : ` \u{2192} ${words.join(itemGap.GAP)} next turn`
 }
 
 function crewmateFoldNothingWords(name: string, line: string): string {
@@ -38,7 +38,7 @@ function crewmateModelSwitchWords(name: string, label: string, running: bool): s
 }
 
 function crewmateModelCurrentWords(name: string, label: string, next: string | null): string {
-  return next == null ? `${name} runs ${label}` : `${name} runs ${label} \u{b7} switches to ${next} at its next turn`
+  return next == null ? `${name} runs ${label}` : `${name} runs ${label}${itemGap.GAP}switches to ${next} at its next turn`
 }
 
 function crewmateEffortSwitchWords(name: string, level: string, running: bool): string {
@@ -63,7 +63,7 @@ function crewmateNumbersUnreportedWords(name: string): string {
 
 function crewmateContextWords(name: string, model: string, context: string, window: string | null, pct: int | null): string {
   const fill = window == null ? `${context} tokens of context` : `context ${context} of ${window}${pct == null ? "" : ` (${pct}%)`}`
-  return `${name} \u{b7} ${model} \u{b7} ${fill}`
+  return `${name}${itemGap.GAP}${model}${itemGap.GAP}${fill}`
 }
 
 type UsageFacts = { input: string, output: string, cached: string | null, cost: string, toolUses: int | null, elapsed: string }
@@ -75,8 +75,8 @@ function crewmateUsageWords(name: string, model: string, facts: UsageFacts): str
     tokens.push(`${cached} cached`)
   }
   const count = facts.toolUses
-  const tools = count == null ? "" : ` \u{b7} ${count} tool use${count == 1 ? "" : "s"}`
-  return `${name} \u{b7} ${model} \u{b7} ${tokens.join(" \u{b7} ")} \u{b7} ${facts.cost}${tools} \u{b7} ${facts.elapsed}`
+  const tools = count == null ? "" : `${itemGap.GAP}${count} tool use${count == 1 ? "" : "s"}`
+  return `${name}${itemGap.GAP}${model}${itemGap.GAP}${tokens.join(itemGap.GAP)}${itemGap.GAP}${facts.cost}${tools}${itemGap.GAP}${facts.elapsed}`
 }
 
 function crewmateCommandUnreachableWords(name: string, command: string): string {

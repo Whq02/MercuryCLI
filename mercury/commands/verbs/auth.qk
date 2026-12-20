@@ -272,7 +272,7 @@ function familyStatus(raw: string, asJson: bool): int uses files, shell, screen,
   } else {
     for (const slot of familySlots.filter(each => each.signedIn)) {
       const note = noteOf(slot)
-      screen.print(`${normalized}: ${slot.kindLabel} \u{2014} ${slot.identity}${slot.active ? " (active)" : ""}${note != null && note != "" ? ` \u{b7} ${note}` : ""}`)
+      screen.print(`${normalized}: ${slot.kindLabel} \u{2014} ${slot.identity}${slot.active ? " (active)" : ""}${note != null && note != "" ? `${itemGap.GAP}${note}` : ""}`)
     }
   }
   return signedIn && refused == null ? 0 : 1

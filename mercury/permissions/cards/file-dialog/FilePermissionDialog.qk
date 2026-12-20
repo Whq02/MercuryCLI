@@ -2,7 +2,7 @@ type FileBody = { kind: "write" | "lines" | "edit" | "text" | "note" | "notebook
 
 type FileFacts = { operation: string, title: string, subtitle: string, question: string, body: FileBody, session: permissionOptions.SessionOption | null, symlink: string, remotePath?: bool }
 
-const FOOTER_KEYS = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} confirm \u{b7} esc cancel"
+const FOOTER_KEYS = `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc cancel`
 const FRAME_COLUMNS = 2
 
 function basename(path: string): string {
@@ -89,7 +89,7 @@ function canCycle(s: PermissionPrompt.State): bool {
 }
 
 function footer(s: PermissionPrompt.State, choices: PermissionPrompt.Option[]): string {
-  return PermissionPrompt.canAmend(s, choices) ? `${FOOTER_KEYS} \u{b7} tab amend` : FOOTER_KEYS
+  return PermissionPrompt.canAmend(s, choices) ? `${FOOTER_KEYS}${itemGap.GAP}tab amend` : FOOTER_KEYS
 }
 
 function bodyRows(file: FileFacts, columns: int, termRows: int, expanded: bool): string[] {

@@ -23,8 +23,8 @@ function CrewmateProgressLine(p: CrewmateProgressLineProps, width: int): string[
   const status: string | null = backgrounded ? (description != null ? `${description} continues in the background` : "continues in the background") : p.timeWords != null ? p.statusLine : p.statusLine ?? (p.isResolved ? "done" : p.lastToolInfo ?? "initialising\u{2026}")
   const model = p.model ?? ""
   const time = p.timeWords ?? ""
-  const modelPart = model != "" ? ` \u{b7} ${model}` : ""
-  const timePart = time != "" ? ` \u{b7} ${time}` : ""
+  const modelPart = model != "" ? `${itemGap.GAP}${model}` : ""
+  const timePart = time != "" ? `${itemGap.GAP}${time}` : ""
   let first = ThemedText.dimColor(connector)
   if (p.hideType) {
     first += style.paint(p.name ?? description ?? p.agentType, { ...style.plain(), bold: true, dim })
@@ -52,7 +52,7 @@ function CrewmateProgressLine(p: CrewmateProgressLineProps, width: int): string[
     if (status != null && status != "") {
       parts.push(status)
     }
-    rows.push(wrap.clip(ThemedText.dimColor(`${trunk}${parts.join(" \u{b7} ")}`), max(1, width), "\u{2026}"))
+    rows.push(wrap.clip(ThemedText.dimColor(`${trunk}${parts.join(itemGap.GAP)}`), max(1, width), "\u{2026}"))
   }
   return rows
 }

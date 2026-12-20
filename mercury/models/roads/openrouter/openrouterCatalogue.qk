@@ -246,12 +246,12 @@ function getOpenrouterAvailability(): Availability {
     if (failed.includes("refused the credential")) {
       return { ready: false, why: "auth-invalid", reason: "the OpenRouter credential was refused \u{2014} /logins re-connects", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
     }
-    return { ready: false, why: "catalogue-error", reason: `live catalogue unreachable (${failed})${pinned != "" ? ` \u{b7} base override ${pinned}` : ""}`, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+    return { ready: false, why: "catalogue-error", reason: `live catalogue unreachable (${failed})${pinned != "" ? `${itemGap.GAP}base override ${pinned}` : ""}`, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
   }
   if (snapshot.models.length == 0) {
     return { ready: false, why: "no-models", reason: "the live catalogue listed no models for this credential", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
   }
-  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: pinned != "" ? `${account.label} \u{b7} base override ${pinned}` : account.label, keySource: account.keySource, fetchedAtMs: snapshot.fetchedAtMs }
+  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: pinned != "" ? `${account.label}${itemGap.GAP}base override ${pinned}` : account.label, keySource: account.keySource, fetchedAtMs: snapshot.fetchedAtMs }
 }
 
 door function pricedModel(model: string): OpenrouterLiveModel | null {
@@ -301,7 +301,7 @@ function getOpenrouterModelOptions(): modelOptions.ModelOption[] {
     rows.push(row)
   }
   if (ready.modelCount > OPENROUTER_PICKER_ROW_BOUND) {
-    rows.push({ value: OPENROUTER_EXPAND_OPTION_VALUE, label: `OpenRouter \u{2014} ${ready.modelCount} models live`, description: `\u{21b5} expand \u{b7} ${ready.modelCount} live \u{b7} type to filter`, descriptionForModel: `The connected OpenRouter credential serves ${ready.modelCount} live models; the picker renders the top ${OPENROUTER_PICKER_ROW_BOUND} by the vendor's own most-popular ranking, and this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as openrouter/<vendor>/<model>.`, group: OPENROUTER_MODEL_GROUP, catalogueDoor: { family: "OpenRouter", total: ready.modelCount } })
+    rows.push({ value: OPENROUTER_EXPAND_OPTION_VALUE, label: `OpenRouter \u{2014} ${ready.modelCount} models live`, description: `\u{21b5} expand${itemGap.GAP}${ready.modelCount} live${itemGap.GAP}type to filter`, descriptionForModel: `The connected OpenRouter credential serves ${ready.modelCount} live models; the picker renders the top ${OPENROUTER_PICKER_ROW_BOUND} by the vendor's own most-popular ranking, and this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as openrouter/<vendor>/<model>.`, group: OPENROUTER_MODEL_GROUP, catalogueDoor: { family: "OpenRouter", total: ready.modelCount } })
   }
   return rows
 }

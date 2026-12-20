@@ -22,7 +22,7 @@ type Shown = { asking: bool, rows: Row[], one: Row }
 
 type Pressed = { back: bool, close: bool, note: string | null }
 
-const CHECKLIST_KEYS = "\u{2191}\u{2193} choose \u{b7} \u{21b5} continue \u{b7} esc back to the list"
+const CHECKLIST_KEYS = `\u{2191}\u{2193} choose${itemGap.GAP}\u{21b5} continue${itemGap.GAP}esc back to the list`
 const CHECKLIST_RUNNING_KEYS = "esc stops and goes back to the list"
 const CHECKLIST_DONE_KEYS = "\u{21b5} or esc closes"
 const TITLE_COLUMN = 12
@@ -43,7 +43,7 @@ function fresh(epoch: int, title: string): ChecklistState {
 function mark(state: ggufRoad.SetupLineState): string {
   switch (state) {
     case "waiting":
-      return "\u{b7}"
+      return " "
     case "running":
       return "\u{2026}"
     case "done":
@@ -191,7 +191,7 @@ function checklistRows(state: ChecklistState, width: int, budget: int): Row[] {
     const tone: "primary" | "secondary" | "muted" | "success" | "warning" | "info" = isAsking ? "primary" : shown.state == "done" ? "success" : shown.state == "failed" ? "warning" : shown.state == "running" ? "info" : "secondary"
     const choices: ggufRoad.SetupChoice[] = isAsking && ask != null ? ask.choices : []
     const compact = choices.length > 1 && choices.every(choice => choice.short != null)
-    const head = isAsking && compact ? `${choices[state.cursor].words} \u{b7} \u{21b5} keeps it` : isAsking && ask != null ? ask.words : shown.words
+    const head = isAsking && compact ? `${choices[state.cursor].words}${itemGap.GAP}\u{21b5} keeps it` : isAsking && ask != null ? ask.words : shown.words
     const lead = `${isAsking ? "\u{276f} ?" : `  ${mark(shown.state)}`} ${title}`
     let rows = wrapped(lead, head, pad, width, tone, isAsking)
     if (compact) {
@@ -201,7 +201,7 @@ function checklistRows(state: ChecklistState, width: int, budget: int): Row[] {
           shorts.push(choices[index].short ?? "")
         }
       }
-      rows = rows.concat(wrapped(pad, shorts.join(" \u{b7} "), pad, width, "muted", false))
+      rows = rows.concat(wrapped(pad, shorts.join(itemGap.GAP), pad, width, "muted", false))
     } else {
       for (let index = 0; index < choices.length; index += 1) {
         const on = index == state.cursor

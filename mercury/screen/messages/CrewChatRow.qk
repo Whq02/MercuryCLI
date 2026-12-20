@@ -9,7 +9,7 @@ function ChatLine(tok: mercuryTokens.Tokens, zone: localtime.Zone, message: Crew
   const name = message.owner == true ? tok.textPrimary : boardChat.chatNameColor(message.name, tok, message.slot)
   const body = message.blocker ? tok.failureText : tok.textSecondary
   const target = message.cloud
-  const cloudTag = target == null ? "" : ` [${target != "" ? `cloud \u{b7} ${wrap.plain(target)} \u{b7} outside this computer` : "cloud \u{b7} outside this computer"}]`
+  const cloudTag = target == null ? "" : ` [${target != "" ? `cloud${itemGap.GAP}${wrap.plain(target)}${itemGap.GAP}outside this computer` : `cloud${itemGap.GAP}outside this computer`}]`
   const lines = message.fold ?? []
   const open = message.open == true
   const fold = lines.length == 0 ? "" : `${crewSeatSide.SEAT_SIDE_JOIN}${lines.length} line${lines.length == 1 ? "" : "s"} ${open ? "\u{25be}" : "\u{25b8}"}`

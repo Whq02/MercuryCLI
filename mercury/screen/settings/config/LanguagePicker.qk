@@ -15,7 +15,7 @@ function LanguagePicker(field: input.Input, inner: int, tokens: mercuryTokens.To
     pad(""),
     pad(color.paint("\u{276f} ", tokens.info) + (drawn.rows.length > 0 ? drawn.rows[0] : "")),
     pad(""),
-    pad(ThemedText.dimColor("enter to save \u{b7} esc to cancel"))
+    pad(ThemedText.dimColor(`enter to save${itemGap.GAP}esc to cancel`))
   ]
   return { rows, cursor: { row: 3, column: 3 + max(0, drawn.column) } }
 }

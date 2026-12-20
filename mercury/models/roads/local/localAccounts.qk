@@ -24,11 +24,11 @@ function resolveLocalAccount(): LocalAccountRef | null uses files, shell, secret
   for (const server of snapshot.servers) {
     modelCount += server.models.length
   }
-  const listed = snapshot.servers.map(server => `${server.label} (${server.models.length})`).join(" \u{b7} ")
-  const servers = modelCount == 0 ? `${listed} \u{b7} ${LOCAL_NO_MODEL_REMEDY}` : listed
+  const listed = snapshot.servers.map(server => `${server.label} (${server.models.length})`).join(itemGap.GAP)
+  const servers = modelCount == 0 ? `${listed}${itemGap.GAP}${LOCAL_NO_MODEL_REMEDY}` : listed
   const source = localApiKey.localKeySource()
   if (source == null) {
     return { kind: "keyless", label: servers, serverCount: snapshot.servers.length, modelCount }
   }
-  return { kind: "api-key", label: `${servers} \u{b7} key (${source})`, keySource: source, serverCount: snapshot.servers.length, modelCount }
+  return { kind: "api-key", label: `${servers}${itemGap.GAP}key (${source})`, keySource: source, serverCount: snapshot.servers.length, modelCount }
 }

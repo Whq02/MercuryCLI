@@ -537,7 +537,7 @@ function installLlamaServer(onLine: (line: string) => void uses clock, screen): 
     } else if (step.step == "bytes") {
       onLine(`downloading ${megabytes(step.got ?? 0)} of ${megabytes(step.of ?? 0)} MB`)
     } else if (file != null) {
-      onLine(`sha256 verified \u{b7} ${file.sha256.slice(0, 12)}\u{2026}`)
+      onLine(`sha256 verified${itemGap.GAP}${file.sha256.slice(0, 12)}\u{2026}`)
     }
   }
   const bin = llamaRuntimeBin()

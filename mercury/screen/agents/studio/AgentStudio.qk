@@ -328,16 +328,16 @@ function libraryRow(row: studioData.StudioRow, active: bool, accent: int): strin
   const glyph = disabled ? "\u{25cb}" : row.shadowed ? "\u{25cc}" : "\u{25cf}"
   const glyphColor = disabled ? mercuryPalette.FAINT : row.shadowed ? mercuryPalette.AMBER : mercuryPalette.TEAL
   const overridden = agent.operatorOverride != null
-  return marker + color.paint(`${glyph} `, glyphColor) + color.paint(glyphs.padTo(agent.agentType, 24), disabled ? mercuryPalette.FAINT : mercuryPalette.IVORY) + color.paint(glyphs.padTo(sourceShort(agent.source), 9), mercuryPalette.FAINT) + color.paint(fit(`${agent.model ?? "inherit"}${overridden ? " (override)" : ""}${row.shadowed ? " \u{b7} shadowed" : ""}`, 30), overridden ? mercuryPalette.AMBER : mercuryPalette.SECOND)
+  return marker + color.paint(`${glyph} `, glyphColor) + color.paint(glyphs.padTo(agent.agentType, 24), disabled ? mercuryPalette.FAINT : mercuryPalette.IVORY) + color.paint(glyphs.padTo(sourceShort(agent.source), 9), mercuryPalette.FAINT) + color.paint(fit(`${agent.model ?? "inherit"}${overridden ? " (override)" : ""}${row.shadowed ? `${itemGap.GAP}shadowed` : ""}`, 30), overridden ? mercuryPalette.AMBER : mercuryPalette.SECOND)
 }
 
 function LibraryPane(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
   const accent = sessionAccentState.getSessionAccent().accent
-  let out = ["", color.paint("search: ", mercuryPalette.FAINT) + color.paint(s.query != "" ? s.query : "(type to filter)", s.query != "" ? mercuryPalette.IVORY : mercuryPalette.FAINT) + color.paint("\u{2581}", accent) + color.paint("   scope ", mercuryPalette.FAINT) + color.paint(s.tab, mercuryPalette.SECOND) + color.paint(" \u{b7} filter ", mercuryPalette.FAINT) + color.paint(s.filter, s.filter == "all" ? mercuryPalette.FAINT : mercuryPalette.AMBER)]
+  let out = ["", color.paint("search: ", mercuryPalette.FAINT) + color.paint(s.query != "" ? s.query : "(type to filter)", s.query != "" ? mercuryPalette.IVORY : mercuryPalette.FAINT) + color.paint("\u{2581}", accent) + color.paint("   scope ", mercuryPalette.FAINT) + color.paint(s.tab, mercuryPalette.SECOND) + color.paint(`${itemGap.GAP}filter `, mercuryPalette.FAINT) + color.paint(s.filter, s.filter == "all" ? mercuryPalette.FAINT : mercuryPalette.AMBER)]
   const rows = rowsOf(s).rows
   if (rows.length == 0) {
     out.push("")
-    return out.concat(widgetsComponents.EmptyStateWith("\u{25cb}", s.query != "" ? "nothing matches" : "no agents in this view", s.query != "" ? "different words, or esc clears" : "N creates one \u{b7} tab widens the scope", "idle", tok))
+    return out.concat(widgetsComponents.EmptyStateWith("\u{25cb}", s.query != "" ? "nothing matches" : "no agents in this view", s.query != "" ? "different words, or esc clears" : `N creates one${itemGap.GAP}tab widens the scope`, "idle", tok))
   }
   const at = selectedIndex(s, rows)
   const win = paneWindow.paneWindow(rows.length, at, MAX_ROWS)
@@ -381,7 +381,7 @@ function toolsLine(tools: crewmateLifecycle.ResolvedAgentTools): string {
   if (tools.hasWildcard) {
     return "all session tools"
   }
-  return `${tools.validTools.length} of the session catalog${tools.invalidTools.length > 0 ? ` \u{b7} unknown: ${tools.invalidTools.join(", ")}` : ""}`
+  return `${tools.validTools.length} of the session catalog${tools.invalidTools.length > 0 ? `${itemGap.GAP}unknown: ${tools.invalidTools.join(", ")}` : ""}`
 }
 
 function InspectorPane(s: State, row: studioData.StudioRow, tok: mercuryTokens.Tokens): string[] uses files, shell {
@@ -404,7 +404,7 @@ function InspectorPane(s: State, row: studioData.StudioRow, tok: mercuryTokens.T
   out.push(line("description", agent.whenToUse.split("\n").join(" "), mercuryPalette.IVORY))
   const override = agent.operatorOverride
   const overrideModel = override == null ? null : override.model ?? null
-  out.push(line("model", `${eff.modelIntent} \u{2192} ${eff.model}${override != null && overrideModel != null ? ` \u{b7} override(${override.from})` : ""}`, mercuryPalette.TEAL))
+  out.push(line("model", `${eff.modelIntent} \u{2192} ${eff.model}${override != null && overrideModel != null ? `${itemGap.GAP}override(${override.from})` : ""}`, mercuryPalette.TEAL))
   const availability = agentModelPicker.agentModelAvailabilityNote(overrideModel ?? agent.model ?? null)
   if (availability != null) {
     out.push(line("availability", `${availability} \u{2014} /logins signs in`, mercuryPalette.AMBER))
@@ -432,7 +432,7 @@ function InspectorPane(s: State, row: studioData.StudioRow, tok: mercuryTokens.T
     out.push("", color.paint("shadow chain:", mercuryPalette.FAINT))
     for (const candidate of entry.candidates) {
       const where = candidate.agent.filePath
-      out.push(color.paint(fit(`  ${candidate.winner ? "\u{25cf} wins" : `\u{25cc} ${candidate.shadowReason != "" ? candidate.shadowReason : "shadowed"}`} \u{2014} ${agentsUtils.getAgentSourceDisplayName(candidate.agent.source)}${where != null ? ` \u{b7} ${where}` : ""}`, 76), candidate.winner ? mercuryPalette.TEAL : mercuryPalette.FAINT))
+      out.push(color.paint(fit(`  ${candidate.winner ? "\u{25cf} wins" : `\u{25cc} ${candidate.shadowReason != "" ? candidate.shadowReason : "shadowed"}`} \u{2014} ${agentsUtils.getAgentSourceDisplayName(candidate.agent.source)}${where != null ? `${itemGap.GAP}${where}` : ""}`, 76), candidate.winner ? mercuryPalette.TEAL : mercuryPalette.FAINT))
     }
   }
   return out
@@ -453,7 +453,7 @@ function TestDrivePane(s: State, agent: agentDefinition.AgentDefinition, buffer:
   const eff = agentResolver.resolveEffectiveAgentRuntime(agent, { parentModel: s.parentModel, sessionEffort: s.sessionEffort, tools: s.tools, defaultModel: s.defaultModel })
   const tools = eff.tools
   const toolWords = tools == null ? "0 tools" : tools.readOnly ? "read-only tools" : tools.hasWildcard ? "all tools" : `${tools.validTools.length} tools`
-  return ["", widgetsComponents.SectionHeader(`Test drive ${agent.agentType}`, -1, width, tok), color.paint(fit(`will run: model ${eff.model} \u{b7} effort ${eff.effort.label} \u{b7} ${toolWords} \u{b7} revision ${agent.revision ?? "in-memory"} \u{b7} disposable worktree`, 78), mercuryPalette.FAINT), color.paint("small prompt for the drive (lands in the composer for your review \u{2014} never auto-runs):", mercuryPalette.FAINT), TextInput(buffer, "e.g. summarize what this repository does", 78), color.paint("\u{21b5} stage in composer \u{b7} esc cancel", mercuryPalette.FAINT)]
+  return ["", widgetsComponents.SectionHeader(`Test drive ${agent.agentType}`, -1, width, tok), color.paint(fit(`will run: model ${eff.model}${itemGap.GAP}effort ${eff.effort.label}${itemGap.GAP}${toolWords}${itemGap.GAP}revision ${agent.revision ?? "in-memory"}${itemGap.GAP}disposable worktree`, 78), mercuryPalette.FAINT), color.paint("small prompt for the drive (lands in the composer for your review \u{2014} never auto-runs):", mercuryPalette.FAINT), TextInput(buffer, "e.g. summarize what this repository does", 78), color.paint(`\u{21b5} stage in composer${itemGap.GAP}esc cancel`, mercuryPalette.FAINT)]
 }
 
 function TrashView(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
@@ -466,7 +466,7 @@ function TrashView(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
   let body: string[] = []
   for (let i = win.start; i < win.end; i += 1) {
     const e = entries[i]
-    body.push(popupList.row(color.paint(i == sel ? "\u{25b8} " : "  ", i == sel ? mercuryPalette.TEAL : mercuryPalette.FAINT) + color.paint(glyphs.padTo(e.agentType, 24), mercuryPalette.IVORY) + color.paint(fit(`${e.deletedAt.slice(0, 16)} \u{b7} was ${e.originalPath}`, 48), mercuryPalette.FAINT), i, width))
+    body.push(popupList.row(color.paint(i == sel ? "\u{25b8} " : "  ", i == sel ? mercuryPalette.TEAL : mercuryPalette.FAINT) + color.paint(glyphs.padTo(e.agentType, 24), mercuryPalette.IVORY) + color.paint(fit(`${e.deletedAt.slice(0, 16)}${itemGap.GAP}was ${e.originalPath}`, 48), mercuryPalette.FAINT), i, width))
   }
   return ["", widgetsComponents.SectionHeader("Deleted agents (restorable)", entries.length, width, tok)].concat(popupList.PopupListViewport(body, width, win.above, win.below))
 }

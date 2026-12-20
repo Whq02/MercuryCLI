@@ -6,7 +6,7 @@ function signInSlots(signIn: signInList.SignIn, now: int | null): accountSlots.A
   const pinned = ambient != null && ambient.login != null ? ambient.envName : null
   let slots: accountSlots.AccountSlot[] = []
   if (pinned != null) {
-    slots.push({ family: "openai-compat", id: `openai-compat:${signIn.id}:env-token`, name: signIn.id, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(shell.env(pinned)), kindLabel: `${signIn.label} \u{b7} token \u{b7} env`, identity: `${pinned} (env)`, active: true, envPinned: true, signedIn: true, removal: { kind: "env", envVar: pinned } })
+    slots.push({ family: "openai-compat", id: `openai-compat:${signIn.id}:env-token`, name: signIn.id, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(shell.env(pinned)), kindLabel: `${signIn.label}${itemGap.GAP}token${itemGap.GAP}env`, identity: `${pinned} (env)`, active: true, envPinned: true, signedIn: true, removal: { kind: "env", envVar: pinned } })
   }
   const login = stored.login
   if (stored.state != "absent" && login != null) {
@@ -16,7 +16,7 @@ function signInSlots(signIn: signInList.SignIn, now: int | null): accountSlots.A
       id: `openai-compat:${signIn.id}:sign-in`,
       name: signIn.id,
       kind: "oauth",
-      kindLabel: `${signIn.label} \u{b7} sign-in`,
+      kindLabel: `${signIn.label}${itemGap.GAP}sign-in`,
       identity: ended ? login.who ?? "" : slotStore.signedInWords(signIn, login, stored.borrowed),
       active: !ended && pinned == null,
       envPinned: false,

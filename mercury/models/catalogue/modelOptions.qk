@@ -20,7 +20,7 @@ const QWEN_MODEL_GROUP = "Mercury \u{2014} Qwen models"
 const DEVIN_MODEL_GROUP = "Mercury \u{2014} Devin models"
 const BEDROCK_MODEL_GROUP = "Mercury \u{2014} Amazon Bedrock models"
 
-const LIVE_UNKNOWN_ROW_WORDS = "live \u{b7} unknown to mercury"
+const LIVE_UNKNOWN_ROW_WORDS = `live${itemGap.GAP}unknown to mercury`
 const GPT_CONNECT_OPTION_VALUE = "__hermes_gpt_connect__"
 const ANTHROPIC_CONNECT_OPTION_VALUE = "__mercury_anthropic_connect__"
 const KEY_CONNECT_PREFIX = "__mercury_connect__:"
@@ -417,7 +417,7 @@ function getQualifiedGptOptions(): ModelOption[] {
 
 function keyLanePinLabel(pin: KeyLanePin): string {
   const served = pin.servedAs
-  return served == null ? pin.displayName : `${pin.displayName} \u{b7} ${served.displayName}`
+  return served == null ? pin.displayName : `${pin.displayName}${itemGap.GAP}${served.displayName}`
 }
 
 function keyConnectValue(provider: string): string {
@@ -560,7 +560,7 @@ function compatRows(): ModelOption[] {
     return [{
       value: keyConnectValue("compat"),
       label: "Custom endpoint \u{2014} configure",
-      description: "OpenAI-compatible slot (vLLM \u{b7} LM Studio \u{b7} Ollama \u{b7} proxies) \u{2014} MERCURY_COMPAT_BASE_URL configures it",
+      description: `OpenAI-compatible slot (vLLM${itemGap.GAP}LM Studio${itemGap.GAP}Ollama${itemGap.GAP}proxies) \u{2014} MERCURY_COMPAT_BASE_URL configures it`,
       descriptionForModel: "The OpenAI-compatible endpoint slot is unconfigured \u{2014} the operator sets MERCURY_COMPAT_BASE_URL (plus MERCURY_COMPAT_MODELS / an optional key) to light it.",
       group: COMPAT_MODEL_GROUP
     }]

@@ -12,7 +12,7 @@ function relativeTo(cwd: string, path: string): string uses files {
 }
 
 function linkLine(cwd: string, link: discovery.HeldInstructionLink, where: string): string uses files {
-  return `INSTRUCTION FILE \u{b7} ${hiddenCodePoints.escapeControlCharacters(relativeTo(cwd, link.link), false)} \u{2192} ${hiddenCodePoints.escapeControlCharacters(link.target, false)} \u{b7} ${where}`
+  return `INSTRUCTION FILE${itemGap.GAP}${hiddenCodePoints.escapeControlCharacters(relativeTo(cwd, link.link), false)} \u{2192} ${hiddenCodePoints.escapeControlCharacters(link.target, false)}${itemGap.GAP}${where}`
 }
 
 function externalIncludesApproved(): bool uses files, shell {
@@ -82,7 +82,7 @@ function trustVerb(yes: bool): int uses files, shell, clock, random, screen {
     return 1
   }
   if (asked && !installerUpgrade.askYesNo("Use these settings?")) {
-    screen.print("Approved settings kept \u{b7} mercury trust shows the changes again")
+    screen.print(`Approved settings kept${itemGap.GAP}mercury trust shows the changes again`)
     return 0
   }
   if (changes.length > 0) {
@@ -95,7 +95,7 @@ function trustVerb(yes: bool): int uses files, shell, clock, random, screen {
       screen.error(problem)
       return 1
     }
-    screen.print(`Approved \u{b7} ${approvable.length} instruction ${approvable.length == 1 ? "file" : "files"} will be read from the next run.`)
+    screen.print(`Approved${itemGap.GAP}${approvable.length} instruction ${approvable.length == 1 ? "file" : "files"} will be read from the next run.`)
   }
   return 0
 }

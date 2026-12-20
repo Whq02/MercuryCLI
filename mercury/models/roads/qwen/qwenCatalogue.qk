@@ -324,7 +324,7 @@ function qwenCatalogueSourceWords(): string | null uses files, shell, clock, ran
     return null
   }
   const count = snapshot.models.length
-  return `${count} text ${count == 1 ? "model" : "models"} live on ${snapshot.endpointLabel ?? qwenAccounts.QWEN_CONSOLES}${snapshot.otherLines > 0 ? ` \u{b7} ${snapshot.otherLines} of other lines not listed` : ""}`
+  return `${count} text ${count == 1 ? "model" : "models"} live on ${snapshot.endpointLabel ?? qwenAccounts.QWEN_CONSOLES}${snapshot.otherLines > 0 ? `${itemGap.GAP}${snapshot.otherLines} of other lines not listed` : ""}`
 }
 
 function qwenModelFacts(id: string): Facts {

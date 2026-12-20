@@ -514,7 +514,7 @@ function mcpServerSkippedForApprovalLine(name: string, config: mcpServerRecords.
     return null
   }
   if (status == "pending") {
-    return `MCP server ${name} (project) skipped: not approved \u{b7} open Mercury in this folder to approve it`
+    return `MCP server ${name} (project) skipped: not approved${itemGap.GAP}open Mercury in this folder to approve it`
   }
   const local = settings.getEnabledSettingsForSource("localSettings")
   let declinedHere = false
@@ -523,7 +523,7 @@ function mcpServerSkippedForApprovalLine(name: string, config: mcpServerRecords.
       declinedHere = true
     }
   }
-  return declinedHere ? `MCP server ${name} (project) skipped: declined \u{b7} run mercury mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it` : `MCP server ${name} (project) skipped: declined in your user settings \u{b7} remove it from kit.projectOff there, then open Mercury in this folder to approve it`
+  return declinedHere ? `MCP server ${name} (project) skipped: declined${itemGap.GAP}run mercury mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it` : `MCP server ${name} (project) skipped: declined in your user settings${itemGap.GAP}remove it from kit.projectOff there, then open Mercury in this folder to approve it`
 }
 
 function mcpServersSkippedForApprovalLines(): SkippedLine[] uses files, shell {

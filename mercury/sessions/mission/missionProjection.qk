@@ -90,12 +90,12 @@ function buildMissionRow(view: missionContracts.MissionView | null): MissionRow 
   if (view == null) {
     return null
   }
-  const line = `${view.policy.model ?? "the session model"} \u{b7} goal[${view.goal.source}]`
+  const line = `${view.policy.model ?? "the session model"}${itemGap.GAP}goal[${view.goal.source}]`
   const fingerprint = view.fingerprint
   let detail: string[] = [
-    `mission: ${view.missionId} \u{b7} goal[${view.goal.source}]: ${view.goal.text ?? "\u{2014}"}`,
+    `mission: ${view.missionId}${itemGap.GAP}goal[${view.goal.source}]: ${view.goal.text ?? "\u{2014}"}`,
     `model: ${view.policy.model ?? "\u{2014}"} (the session model)`,
-    `fingerprint: ${fingerprint.available ? `${fingerprint.branch ?? "?"}@${fingerprint.headSha == null ? "?" : fingerprint.headSha.slice(0, 8)} \u{b7} ${fingerprint.changedCount} changed \u{b7} ${fingerprint.provenance ?? ""}` : "unavailable"}`,
+    `fingerprint: ${fingerprint.available ? `${fingerprint.branch ?? "?"}@${fingerprint.headSha == null ? "?" : fingerprint.headSha.slice(0, 8)}${itemGap.GAP}${fingerprint.changedCount} changed${itemGap.GAP}${fingerprint.provenance ?? ""}` : "unavailable"}`,
     `evidence: ${view.evidence.available ? `digest ${(view.evidence.treeDigest ?? "").slice(0, 12)}` : "unavailable"}`,
   ]
   for (const ref of view.memory) {

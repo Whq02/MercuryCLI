@@ -6,5 +6,5 @@ function failoverMarkFor(model: string): string | null {
 
 function FailoverMark(model: string): string {
   const mark = failoverMarkFor(model)
-  return mark == null ? "" : color.paint(` \u{b7} ${mark}`, mercuryPalette.AMBER)
+  return mark == null ? "" : color.paint(`${itemGap.GAP}${mark}`, mercuryPalette.AMBER)
 }

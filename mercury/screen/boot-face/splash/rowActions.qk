@@ -9,7 +9,7 @@ type Outcome = { kind: "none" | "chat" | "open" | "door", record: string, dir: s
 function assembleCardRows(continueTarget: ContinueTarget | null, menuAvailable: bool, concourse: ConcourseRow | null, loginsCtx: string): BootRow[] {
   let rows: BootRow[] = [{ key: "new", label: "New Session", ctx: "start fresh here", dim: false }]
   if (continueTarget != null) {
-    rows.push({ key: "continue", label: "Continue Last", ctx: continueTarget.cross ? `in ${continueTarget.base}` : `${continueTarget.base} \u{b7} ${splashCore.fmtAge(continueTarget.ageMs)}`, dim: false })
+    rows.push({ key: "continue", label: "Continue Last", ctx: continueTarget.cross ? `in ${continueTarget.base}` : `${continueTarget.base}${itemGap.GAP}${splashCore.fmtAge(continueTarget.ageMs)}`, dim: false })
   }
   if (menuAvailable) {
     rows.push({ key: "logins", label: "Logins/Keys", ctx: loginsCtx != "" ? loginsCtx : "sign in to providers", dim: false })
@@ -35,7 +35,7 @@ function concourseRowCtx(live: bool, why: string, liveCount: int): string {
   if (!live) {
     return "unregistered in this build"
   }
-  const count = liveCount > 0 ? ` \u{b7} ${liveCount} live` : ""
+  const count = liveCount > 0 ? `${itemGap.GAP}${liveCount} live` : ""
   return why != "" ? `live view only \u{2014} ${why}${count}` : `the live board${count}`
 }
 

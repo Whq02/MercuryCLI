@@ -1,6 +1,5 @@
 type Glyphs = {
   sep: string,
-  dot: string,
   branch: string,
   mission: string,
   lease: string,
@@ -57,7 +56,6 @@ type Glyphs = {
 
 const GLYPH: Glyphs = {
   sep: "\u{2502}",
-  dot: "\u{b7}",
   branch: "\u{2325}",
   mission: "\u{25c6}",
   lease: "\u{2301}",
@@ -83,7 +81,7 @@ const GLYPH: Glyphs = {
   pending: "\u{25cb}",
   inProgress: "\u{25d0}",
   done: "\u{25cf}",
-  idle: "\u{b7}",
+  idle: " ",
   busy: "\u{25d0}",
   drifting: "\u{25d3}",
   check: "\u{2713}",

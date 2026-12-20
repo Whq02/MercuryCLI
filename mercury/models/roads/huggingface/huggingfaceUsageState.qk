@@ -50,10 +50,10 @@ function huggingfaceAccountFactsFailure(): HuggingfaceAccountFactsFailure | null
 function huggingfaceAccountFactsFailureWords(failure: HuggingfaceAccountFactsFailure): string {
   if (failure.kind == "unreachable") {
     const said = (failure.message ?? "").trim()
-    return `no plan read (Hub unreachable \u{b7} ${said != "" ? said : "no answer"})`
+    return `no plan read (Hub unreachable${itemGap.GAP}${said != "" ? said : "no answer"})`
   }
   const status = failure.status
-  return `no plan read (the Hub refused the token \u{b7} HTTP ${status != null ? `${status}` : "?"})`
+  return `no plan read (the Hub refused the token${itemGap.GAP}HTTP ${status != null ? `${status}` : "?"})`
 }
 
 function decodeHuggingfaceAccountFacts(body: json.Value, nowMs: int): HuggingfaceAccountFacts | null {

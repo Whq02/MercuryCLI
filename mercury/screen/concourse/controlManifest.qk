@@ -27,7 +27,7 @@ const LIST_KEYS: Key[] = [
   { keys: "r", label: "rename" },
   { keys: "\u{2192}", label: "peek" },
   { keys: "/", label: "filter" },
-  { keys: "\u{2303}x \u{2303}x", label: "stop \u{b7} archive \u{b7} delete" },
+  { keys: "\u{2303}x \u{2303}x", label: `stop${itemGap.GAP}archive${itemGap.GAP}delete` },
   { keys: "m", label: "message queued" },
   { keys: "space", label: "mark" },
   { keys: "s", label: "split" }
@@ -89,7 +89,7 @@ function browseKeysFor(chatPresent: bool, region: string | null): Key[] {
     if (k.keys == "esc") {
       out.push({ keys: "esc", label: chatPresent ? "focused chat" : "boot face" })
     } else if (k.keys == "\u{2191}\u{2193}" && region == null) {
-      out.push({ keys: "\u{2191}\u{2193}", label: "browse (list \u{b7} live \u{b7} split)" })
+      out.push({ keys: "\u{2191}\u{2193}", label: `browse (list${itemGap.GAP}live${itemGap.GAP}split)` })
     } else {
       out.push(k)
     }
@@ -133,7 +133,7 @@ function closeChordHintOf(rung: CloseChordRung, newborn: bool): string | null {
     "stop" => "\u{2303}x again stops \u{2014} esc keeps it",
     "resend-stop" => "\u{2303}x again re-sends the stop (the row reads stopped once its runner is gone)",
     "archive" => newborn ? "\u{2303}x again removes it (the chat held no message)" : "\u{2303}x again archives it (the chat stands parked)",
-    "arm-delete" => `\u{2303}x again arms the delete \u{b7} \u{2303}x \u{2303}x in ${CLOSE_CHORD_STAGE_WINDOW_MS / 1000} s ends it`,
+    "arm-delete" => `\u{2303}x again arms the delete${itemGap.GAP}\u{2303}x \u{2303}x in ${CLOSE_CHORD_STAGE_WINDOW_MS / 1000} s ends it`,
     _ => "\u{2303}x again deletes it (the record ends)"
   }
 }
@@ -142,9 +142,9 @@ function closeChordLegendOf(rung: CloseChordRung): string | null {
   return match (rung) {
     "none" => null,
     "withdraw" => "withdraw",
-    "stop" | "resend-stop" => "stop \u{b7} archive \u{b7} delete",
-    "archive" => "archive \u{b7} delete",
-    "arm-delete" => "arm \u{b7} delete",
+    "stop" | "resend-stop" => `stop${itemGap.GAP}archive${itemGap.GAP}delete`,
+    "archive" => `archive${itemGap.GAP}delete`,
+    "arm-delete" => `arm${itemGap.GAP}delete`,
     _ => "delete"
   }
 }
@@ -209,7 +209,7 @@ function listRowsFor(selection: BoardSelectionClass, o: RegionOpts): Key[] {
     "live" | "paused" => stageFilter([...keep(["\u{21b5}\u{21b5}"]), { keys: "i", label: "interrupt" }, { keys: "p", label: selection == "paused" ? "resume" : "pause" }, { keys: "m", label: "model" }, { keys: "e", label: "effort" }, ...keep(["r", "\u{2192}", "/"]), ...chordRow(selection, staged), ...keep(["n", "space", "s"])], o.newSession),
     "attached" => stageFilter([...keep(["\u{21b5}\u{21b5}", "n", "r", "\u{2192}", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
     "queued" => stageFilter([...keep(["n", "m", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
-    "parked" => stageFilter([{ keys: o.parkedAs ?? "parked", label: "\u{b7} \u{21b5} brings it back" }, ...keep(["n", "r", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
+    "parked" => stageFilter([{ keys: o.parkedAs ?? "parked", label: "  \u{21b5} brings it back" }, ...keep(["n", "r", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
     "stopped" => stageFilter([...keep(["n", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
     "door" => stageFilter([{ keys: "\u{21b5}", label: "open" }, ...keep(["n", "/", "space", "s"])], o.newSession),
     _ => stageFilter([...keep(["n"]), ...(o.modelDefault ? [{ keys: "m", label: sessionDefaultsKey.SESSION_DEFAULTS_KEY_HINT }] : []), ...keep(["/", "s"])], o.newSession)
@@ -291,7 +291,7 @@ function legendPriorityOf(keys: string, splitOn: bool): int {
 }
 
 function newSessionTabLabel(region: string, filtering: bool): string {
-  return region == "list" && !filtering ? "+ new \u{b7} n" : "+ new"
+  return region == "list" && !filtering ? `+ new${itemGap.GAP}n` : "+ new"
 }
 
 function helpKeyFiresFor(region: string, focusedComposerEmpty: bool): bool {

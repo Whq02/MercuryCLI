@@ -103,7 +103,7 @@ function listAction(_operands: string[], _given: Map<string, string[]>): int use
     }
   }
   screen.print("")
-  screen.print(`${installed} of ${rows.length} installed \u{b7} install one with: ${product.binaryName()} lsp install <server> \u{b7} a server is never installed on its own`)
+  screen.print(`${installed} of ${rows.length} installed${itemGap.GAP}install one with: ${product.binaryName()} lsp install <server>${itemGap.GAP}a server is never installed on its own`)
   return 0
 }
 

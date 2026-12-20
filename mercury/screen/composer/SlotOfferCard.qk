@@ -33,13 +33,13 @@ function SlotOfferCard(s: State, system: string, columns: int, exitNotice: strin
   let body: string[] = [...wrap.lines(color.paint(g.warn, mercuryPalette.AMBER) + ` the ${offer.fromLabel} usage window is reached \u{2014} requests on it are refused until reset`, width)]
   const reset = offer.resetText
   if (reset != null && reset != "") {
-    body.push(color.paint(`${g.dot} resets ${reset}`, mercuryPalette.FAINT))
+    body.push(color.paint(`  resets ${reset}`, mercuryPalette.FAINT))
   }
   const carry = offer.carryWords
   if (carry != null && carry != "") {
-    body = [...body, ...wrap.lines(color.paint(`${g.dot} ${carry}`, mercuryPalette.FAINT), width)]
+    body = [...body, ...wrap.lines(color.paint(`  ${carry}`, mercuryPalette.FAINT), width)]
   }
-  const headroom = offer.headroomObserved ? `${g.dot} the ${offer.toLabel} slot is signed in with headroom \u{2014} same family, same session; the next turn rides it` : `${g.dot} the ${offer.toLabel} slot is signed in \u{2014} its own usage window is unobserved from here (it may hold its own limits); same family, same session; the next turn rides it`
-  body = [...body, ...wrap.lines(color.paint(headroom, mercuryPalette.FAINT), width), ...wrap.lines(color.paint(`${g.dot} nothing signs out: both slots stay connected, and the switch back is the same one key when the window resets`, mercuryPalette.FAINT), width)]
-  return Dialog.Dialog(`${slotSwitch.familyDisplayName(offer.family)} usage window \u{2014} switch account slot?`, `${g.handoff} ${offer.toLabel}`, body, columns, false, exitNotice != "" ? exitNotice : `enter switches the active slot ${g.dot} ${escKey} stays put`, t)
+  const headroom = offer.headroomObserved ? `  the ${offer.toLabel} slot is signed in with headroom \u{2014} same family, same session; the next turn rides it` : `  the ${offer.toLabel} slot is signed in \u{2014} its own usage window is unobserved from here (it may hold its own limits); same family, same session; the next turn rides it`
+  body = [...body, ...wrap.lines(color.paint(headroom, mercuryPalette.FAINT), width), ...wrap.lines(color.paint(`  nothing signs out: both slots stay connected, and the switch back is the same one key when the window resets`, mercuryPalette.FAINT), width)]
+  return Dialog.Dialog(`${slotSwitch.familyDisplayName(offer.family)} usage window \u{2014} switch account slot?`, `${g.handoff} ${offer.toLabel}`, body, columns, false, exitNotice != "" ? exitNotice : `enter switches the active slot${itemGap.GAP}${escKey} stays put`, t)
 }

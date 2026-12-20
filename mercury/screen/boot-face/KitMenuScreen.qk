@@ -6,11 +6,11 @@ const HELD = 30
 
 const PASTE = 1048576
 
-const KIT_LEGEND_PRESET = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} change (saved) \u{b7} \u{232b} default \u{b7} p save as preset\u{2026} \u{b7} w presets\u{2026} \u{b7} esc back"
+const KIT_LEGEND_PRESET = `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} change (saved)${itemGap.GAP}\u{232b} default${itemGap.GAP}p save as preset\u{2026}${itemGap.GAP}w presets\u{2026}${itemGap.GAP}esc back`
 
-const KIT_LEGEND_PROMPT = "type a name \u{b7} \u{21b5} save \u{b7} esc cancel"
+const KIT_LEGEND_PROMPT = `type a name${itemGap.GAP}\u{21b5} save${itemGap.GAP}esc cancel`
 
-const KIT_LEGEND_PRESETS = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} wear next session \u{b7} \u{232b} delete \u{b7} esc back"
+const KIT_LEGEND_PRESETS = `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} wear next session${itemGap.GAP}\u{232b} delete${itemGap.GAP}esc back`
 
 const PRESET_LAYER_EMPTY = "no presets saved \u{2014} 'p' on the menu saves the current record under a name"
 
@@ -51,7 +51,7 @@ type Kit = {
 }
 
 function presetPromptLines(name: string, note: string | null): string[] {
-  return ["save as preset", "", `name: ${name}\u{258c}`, "", "a preset is this record under a name \u{2014}", "the next session can start from it.", "", note ?? "\u{21b5} save \u{b7} esc cancel"]
+  return ["save as preset", "", `name: ${name}\u{258c}`, "", "a preset is this record under a name \u{2014}", "the next session can start from it.", "", note ?? `\u{21b5} save${itemGap.GAP}esc cancel`]
 }
 
 function kitStatusLine(changed: int): string {
@@ -64,7 +64,7 @@ function entry(label: string, group: string, summary: string, valueLabel: string
 
 function presetLayerEntryOf(fact: PresetRowFact, armed: string | null): splashCore.BootMenuEntry {
   const count = fact.count
-  const summary = count == null ? "damaged in the config \u{2014} \u{21b5} says the reason; save it again from the menu" : `${count} delta${count == 1 ? "" : "s"} from all-on \u{b7} \u{21b5} wears it for the NEXT session (one-shot: the menu's default resumes after) \u{b7} \u{232b} deletes it`
+  const summary = count == null ? "damaged in the config \u{2014} \u{21b5} says the reason; save it again from the menu" : `${count} delta${count == 1 ? "" : "s"} from all-on${itemGap.GAP}\u{21b5} wears it for the NEXT session (one-shot: the menu's default resumes after)${itemGap.GAP}\u{232b} deletes it`
   const extra: string[] = count == null ? [] : ["\u{21b5} \u{2014} the next session wears it, one-shot", armed == fact.name ? "\u{21b5} again \u{2014} disarm (the menu\u{2019}s default stands)" : "\u{232b} \u{2014} delete the preset"]
   return entry(fact.name, "saved presets", summary, armed == fact.name ? "armed" : "\u{2014}", armed != fact.name, extra, false)
 }
@@ -93,8 +93,8 @@ function kitValueLabel(row: kitTypes.KitRow, view: kitTypes.KitRowView): string 
 
 function kitSummaryRows(counts: kitTypes.KitCounts): splashCore.BootMenuSummaryRow[] {
   return [
-    { key: "MCPs", value: `${counts.mcp.on} on \u{b7} ${counts.mcp.off} off`, tone: "" },
-    { key: "Skills", value: `${counts.skill.on} on \u{b7} ${counts.skill.invocable} invocable \u{b7} ${counts.skill.off} off`, tone: "" },
+    { key: "MCPs", value: `${counts.mcp.on} on${itemGap.GAP}${counts.mcp.off} off`, tone: "" },
+    { key: "Skills", value: `${counts.skill.on} on${itemGap.GAP}${counts.skill.invocable} invocable${itemGap.GAP}${counts.skill.off} off`, tone: "" },
     { key: "Applies", value: "\u{25cf} the next session", tone: "teal" }
   ]
 }
@@ -104,8 +104,8 @@ function kitEntryOf(row: kitTypes.KitRow, view: kitTypes.KitRowView): splashCore
   const valueLabel = kitValueLabel(row, view)
   const valueIsDefault = kitTypes.isKitMember(row) && !view.masterOff && view.own == "on"
   return match (row.kind) {
-    "mcp" => entry(row.name, group, `MCP server \u{b7} ${row.scope} scope${row.extension != null ? ` \u{b7} from the ${row.extension} extension` : ""} \u{2014} on connects it for the next session; off leaves it out of that session's process entirely.`, valueLabel, valueIsDefault, ["on \u{2014} connected for the next session", "off \u{2014} absent from that session's process", ...(view.masterOff ? [`${row.extension ?? ""} (extension) is off \u{2014} this server follows it`] : [])], false),
-    "skill" => entry(row.name, group, `skill \u{b7} ${row.source} \u{2014} on is ambient (the agent can reach for it); invocable is listed but loads only when you /${row.name}; off is absent from the next session.`, valueLabel, valueIsDefault, ["on \u{2014} ambient: the agent can reach for it", `invocable \u{2014} listed; loads only when you /${row.name}`, "off \u{2014} absent from the next session", ...(view.masterOff ? [`${row.extension ?? ""} (extension) is off \u{2014} this skill follows it`] : [])], false),
+    "mcp" => entry(row.name, group, `MCP server${itemGap.GAP}${row.scope} scope${row.extension != null ? `${itemGap.GAP}from the ${row.extension} extension` : ""} \u{2014} on connects it for the next session; off leaves it out of that session's process entirely.`, valueLabel, valueIsDefault, ["on \u{2014} connected for the next session", "off \u{2014} absent from that session's process", ...(view.masterOff ? [`${row.extension ?? ""} (extension) is off \u{2014} this server follows it`] : [])], false),
+    "skill" => entry(row.name, group, `skill${itemGap.GAP}${row.source} \u{2014} on is ambient (the agent can reach for it); invocable is listed but loads only when you /${row.name}; off is absent from the next session.`, valueLabel, valueIsDefault, ["on \u{2014} ambient: the agent can reach for it", `invocable \u{2014} listed; loads only when you /${row.name}`, "off \u{2014} absent from the next session", ...(view.masterOff ? [`${row.extension ?? ""} (extension) is off \u{2014} this skill follows it`] : [])], false),
     "extension" => entry(`${row.name} (extension)`, group, `the ${row.name} extension \u{2014} off turns off EVERYTHING it contributes for the next session: ${row.contributes}.`, valueLabel, valueIsDefault, ["off turns off everything it contributes:", row.contributes], false),
     _ => entry(row.text, group, "", valueLabel, true, [], true)
   }
@@ -142,7 +142,7 @@ function commitRow(mut k: Kit, row: kitTypes.KitRow, next: string): string uses 
   k.states = menuStore.read(k.workspaceDir)
   const carry = resolvedKit.carryNextSessionKit(k.rows, k.states)
   if (!carry.carried) {
-    const note = `${res.receipt} \u{b7} not carried (${carry.reason}) \u{2014} the birth derives from the record`
+    const note = `${res.receipt}${itemGap.GAP}not carried (${carry.reason}) \u{2014} the birth derives from the record`
     k.lastReceipt = note
     return note
   }
@@ -356,7 +356,7 @@ function press(mut k: Kit, key: keys.Key) uses files, shell, clock {
 }
 
 function liveTail(k: Kit): string {
-  return `  \u{b7}  ${k.liveCount} established session${k.liveCount == 1 ? "" : "s"} unchanged`
+  return ` ${itemGap.GAP} ${k.liveCount} established session${k.liveCount == 1 ? "" : "s"} unchanged`
 }
 
 function menuOf(k: Kit, glow: splashCore.Phase | null): splashCore.BootMenuData uses files, shell {

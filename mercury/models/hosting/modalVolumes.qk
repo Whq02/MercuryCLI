@@ -2,13 +2,13 @@ const MODAL_VOLUME_ROW = "modalvolume:"
 
 function volumeWords(volume: hostVendor.HostKeptVolume): string {
   const model = volume.model
-  return [volume.name, ...(model != null && model != "" ? [model] : []), hostBank.bytesWords(volume.bytes), modal.MODAL_VOLUME_PRICE].join(" \u{b7} ")
+  return [volume.name, ...(model != null && model != "" ? [model] : []), hostBank.bytesWords(volume.bytes), modal.MODAL_VOLUME_PRICE].join(itemGap.GAP)
 }
 
 function listModalVolumes(api: modal.ModalClient): llmHost.LlmHostRow[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
   const volumes = modal.keptVolumes(api)
   const use = modal.volumeUse(api)
-  return volumes.map(volume => ({ value: `${MODAL_VOLUME_ROW}${volume.name}`, label: `Modal Volume ${volumeWords(volume)} \u{b7} weights${modal.modalVolumeUseWords(use, volume.name).row}` }))
+  return volumes.map(volume => ({ value: `${MODAL_VOLUME_ROW}${volume.name}`, label: `Modal Volume ${volumeWords(volume)}${itemGap.GAP}weights${modal.modalVolumeUseWords(use, volume.name).row}` }))
 }
 
 function modalVolumeDeleteDoor(api: modal.ModalClient, name: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit | null): llmHost.LlmHostResult uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
@@ -24,11 +24,11 @@ function modalVolumeDeleteDoor(api: modal.ModalClient, name: string, ask: llmHos
   if (choice != "delete") {
     return { ok: true, words: `Kept the Modal Volume. It bills ${modal.MODAL_VOLUME_PRICE} until deleted.` }
   }
-  emit?.({ title: "Delete Modal Volume", words: `${name} \u{b7} deleting \u{b7} waiting for Modal to drop it from the volume list` })
+  emit?.({ title: "Delete Modal Volume", words: `${name}${itemGap.GAP}deleting${itemGap.GAP}waiting for Modal to drop it from the volume list` })
   try {
     modal.deleteKeptVolume(api, name)
   } catch (e: hostVendors.VendorFailure) {
     return { ok: false, words: e.message }
   }
-  return { ok: true, words: "Modal Volume deleted \u{b7} verified absent from the volume list \u{b7} Modal may still bill its data for up to four days \u{b7} the next rental downloads the weights again." }
+  return { ok: true, words: `Modal Volume deleted${itemGap.GAP}verified absent from the volume list${itemGap.GAP}Modal may still bill its data for up to four days${itemGap.GAP}the next rental downloads the weights again.` }
 }

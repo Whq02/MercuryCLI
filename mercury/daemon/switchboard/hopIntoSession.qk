@@ -59,7 +59,7 @@ function hopIntoBoardSession(sessionId: string): HopOutcome uses files, shell, n
 }
 
 function composeNoRunnerLine(title: string, reason: string): string {
-  return `${title}: the session has no live runner \u{2014} a replay revives it and delivers into the same chat \u{b7} ${reason.toLowerCase().includes("not ready") ? "the daemon is starting" : reason} \u{b7} \u{21b5} revives it`
+  return `${title}: the session has no live runner \u{2014} a replay revives it and delivers into the same chat${itemGap.GAP}${reason.toLowerCase().includes("not ready") ? "the daemon is starting" : reason}${itemGap.GAP}\u{21b5} revives it`
 }
 
 function heldLiveUnderDaemon(sessionId: string): bool uses files, shell, network, clock {

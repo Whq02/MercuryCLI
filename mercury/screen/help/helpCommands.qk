@@ -44,7 +44,7 @@ function Commands(listed: useSelectNavigation.Option[], nav: useSelectNavigation
     rows.push(line)
   }
   rows.push("")
-  rows.push(style.paint("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} stage \u{b7} esc close", quiet))
+  rows.push(style.paint(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} stage${itemGap.GAP}esc close`, quiet))
   rows.push(style.paint("\u{21b5} stages the command in the composer \u{2014} nothing runs until you send it", quiet))
   rows.push("")
   return rows

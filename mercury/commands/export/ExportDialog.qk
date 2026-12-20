@@ -37,7 +37,7 @@ function ExportDialog(h: Held, columns: int): composerSurface.Surface {
     }
     row = 1 + 4 + h.position
     lines.push("")
-    lines.push(style.paint("\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc cancel", dim))
+    lines.push(style.paint(`\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc cancel`, dim))
   } else {
     const drawn = BaseTextInput.BaseTextInput(h.field.text, h.field.at, max(1, inner - FILENAME_LABEL.length), 1, "", "", -1, true, null, [], null)
     const cwd = h.cwd.endsWith("/") ? h.cwd.slice(0, h.cwd.length - 1) : h.cwd
@@ -47,7 +47,7 @@ function ExportDialog(h: Held, columns: int): composerSurface.Surface {
     lines.push("")
     lines.push(style.paint(wrap.clip(`Will write to: ${cwd}/${normalizeTxtFilename(h.field.text)}`, inner, "\u{2026}"), dim))
     lines.push("")
-    lines.push(style.paint("enter to save \u{b7} esc back", dim))
+    lines.push(style.paint(`enter to save${itemGap.GAP}esc back`, dim))
   }
   return { rows: compositor.box(lines, columns, lines.length + 2, color.ink(tok.borderSubtle), 1), row, column }
 }

@@ -49,6 +49,6 @@ function ColorPicker(agentName: string, focus: int): string[] {
   const chosen = list[min(max(0, focus), list.length - 1)]
   const ground = chosen == AUTOMATIC ? theme.suggestion : agentColors.themeColorOf(theme, chosen) ?? theme.suggestion
   out.push("", `Preview: ${celltint.paint(color.bold(`@${agentName}`, theme.inverseText), 0, wrap.width(`@${agentName}`), celltint.ground(ground), "49")}`)
-  out.push(ThemedText.dimColor("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} confirm \u{b7} esc back"))
+  out.push(ThemedText.dimColor(`\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} confirm${itemGap.GAP}esc back`))
   return out
 }

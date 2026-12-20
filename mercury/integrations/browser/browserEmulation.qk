@@ -1240,7 +1240,7 @@ function networkWords(fields: sessionShapes.Fields, environment: sessionShapes.E
   } else if (fields.offline == false) {
     parts.push(prompts.BROWSER_ONLINE)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function identityWords(identity: sessionShapes.PageIdentity): string {

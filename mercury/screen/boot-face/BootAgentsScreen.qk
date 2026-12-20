@@ -198,7 +198,7 @@ function save(mut a: Agents, e: studioEditorModel.Editor) uses files, shell, clo
       } catch (gone: NotFound | Denied) {
         current = ""
       }
-      a.form = { ...e, conflict: current, note: { text: "the file changed outside this draft \u{2014} L loads theirs + re-applies your field edits \u{b7} esc keeps editing", tone: mercuryPalette.AMBER } }
+      a.form = { ...e, conflict: current, note: { text: `the file changed outside this draft \u{2014} L loads theirs + re-applies your field edits${itemGap.GAP}esc keeps editing`, tone: mercuryPalette.AMBER } }
       return
     }
     a.form = studioEditorModel.noted(e, err.message, mercuryPalette.CRIMSON)
@@ -207,7 +207,7 @@ function save(mut a: Agents, e: studioEditorModel.Editor) uses files, shell, clo
   const draftWarn = discardDrafts(e)
   const savedLine = `${e.mode == "create" ? "Created" : "Updated"} agent ${e.doc.fields.name} \u{2192} ${receipt.path} (rev ${receipt.afterRevision}${receipt.semanticChanges.length > 0 ? `; changed: ${receipt.semanticChanges.join(", ")}` : ""})`
   closeForm(a)
-  a.note = draftWarn != "" ? `${savedLine} \u{b7} ${draftWarn}` : savedLine
+  a.note = draftWarn != "" ? `${savedLine}${itemGap.GAP}${draftWarn}` : savedLine
   reload(a)
 }
 
@@ -744,7 +744,7 @@ function formData(a: Agents, e: studioEditorModel.Editor, data: splashCore.BootM
   const availability = agentModelPicker.agentModelAvailabilityNote(e.doc.fields.model ?? null)
   const run = studioEditorModel.effectiveStudioRuntime(loose, runtime(a))
   const effortWord = run.effortIntent == null && run.effort.supportsEffort && run.effort.label == "default" ? "session" : run.effort.label
-  const effective = `${run.modelIntent} \u{2192} ${run.model} \u{b7} effort ${effortWord}${availability != null ? ` \u{b7} ${availability}` : ""}`
+  const effective = `${run.modelIntent} \u{2192} ${run.model}${itemGap.GAP}effort ${effortWord}${availability != null ? `${itemGap.GAP}${availability}` : ""}`
   const detail = agentsFace.agentFormDetailLines(e, validation, destination, effective)
   const pick = a.formPick
   if (pick != null) {
@@ -757,11 +757,11 @@ function formData(a: Agents, e: studioEditorModel.Editor, data: splashCore.BootM
     const text = fieldText(e.doc, pick.field)
     const current = text != "" ? text : pick.field == "model" ? "inherit" : ""
     const entries = pick.options.map(o => agentsFace.entryIn(o, pick.field, `pick ${pick.field}`, "", pick.toggles ? list != null && list.includes(o) ? "in" : "" : current == o ? "current" : "", true, false))
-    return { ...data, entries, selIdx: a.pickSel, statusRight: `${pick.options.length} option${pick.options.length == 1 ? "" : "s"}${pick.toggles ? " \u{b7} \u{21b5} toggles membership" : ""}`, legend: agentsFace.AGENT_FACE_LEGEND_PICK, detailOverride: detail }
+    return { ...data, entries, selIdx: a.pickSel, statusRight: `${pick.options.length} option${pick.options.length == 1 ? "" : "s"}${pick.toggles ? `${itemGap.GAP}\u{21b5} toggles membership` : ""}`, legend: agentsFace.AGENT_FACE_LEGEND_PICK, detailOverride: detail }
   }
   const open = a.formPrompt != ""
   const promptLine = open ? `${a.formPrompt}: ${e.textBuffer == "" ? "(type)" : e.textBuffer}\u{258c}` : null
-  const status = promptLine ?? e.note?.text ?? a.note ?? "the agent form \u{2014} \u{21b5} edits a row \u{b7} s saves"
+  const status = promptLine ?? e.note?.text ?? a.note ?? `the agent form \u{2014} \u{21b5} edits a row${itemGap.GAP}s saves`
   return { ...data, entries: agentsFace.agentFormRowIds(e.mode).map(id => agentsFace.agentFormEntryOf(id, e)), selIdx: open ? -1 : a.formSel, statusRight: status, legend: open ? agentsFace.AGENT_FACE_LEGEND_PROMPT : agentsFace.AGENT_FACE_LEGEND_FORM, detailOverride: detail }
 }
 

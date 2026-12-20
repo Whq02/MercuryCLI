@@ -308,7 +308,7 @@ function sourceWords(lane: string): string | null {
   if (source.kind != "live") {
     return null
   }
-  return `${source.count} text ${source.count == 1 ? "model" : "models"} live${source.tally > 0 ? ` \u{b7} ${source.tally} of other lines not listed` : ""}`
+  return `${source.count} text ${source.count == 1 ? "model" : "models"} live${source.tally > 0 ? `${itemGap.GAP}${source.tally} of other lines not listed` : ""}`
 }
 
 function contextWindowFor(lane: string, model: string): int | null {

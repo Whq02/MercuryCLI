@@ -48,7 +48,7 @@ function runsLines(manifest: json.Value, root: string, resolution: extensionCont
       continue
     }
     const args = extensionManifest.strings(raw.map.get("args")).join(" ")
-    lines.push(plain(`language  ${key}  \u{2192}  ${extensionRecords.textOr(raw.map, "command")}${args != "" ? ` ${args}` : ""}  \u{b7}  ${jsonvalue.mapOf(raw.map.get("extensionToLanguage")).keys().join(" ")}`))
+    lines.push(plain(`language  ${key}  \u{2192}  ${extensionRecords.textOr(raw.map, "command")}${args != "" ? ` ${args}` : ""} ${itemGap.GAP} ${jsonvalue.mapOf(raw.map.get("extensionToLanguage")).keys().join(" ")}`))
   }
   return lines
 }
@@ -58,10 +58,10 @@ function reachLines(manifest: json.Value, resolution: extensionContributions.Res
   const given = extensionManifest.contributes(manifest)
   const skills = resolution.skills.map(s => `/${s.name}`).concat(resolution.commands.map(c => `/${c.name}`))
   if (skills.length > 0) {
-    lines.push(plain(`skills    ${skills.join(" \u{b7} ")}`))
+    lines.push(plain(`skills    ${skills.join(itemGap.GAP)}`))
   }
   if (resolution.agents.length > 0) {
-    lines.push(plain(`agents    ${resolution.agents.map(a => a.agentType).join(" \u{b7} ")}`))
+    lines.push(plain(`agents    ${resolution.agents.map(a => a.agentType).join(itemGap.GAP)}`))
   }
   for (const key of jsonvalue.mapOf(given.get("servers")).keys()) {
     lines.push(plain(`tools     the ${key} server's tools, asking by your permission mode like any MCP tool`))
@@ -77,20 +77,20 @@ function needsLines(manifest: json.Value, id: string): Line[] uses files, shell,
   const wanted = extensionManifest.needsOf(manifest)
   const binaries = extensionManifest.strings(wanted.get("binaries"))
   if (binaries.length > 0) {
-    lines.push(plain(`binaries  ${binaries.map(b => `${b} ${extensionContributions.onPath(b) ? "\u{2713}" : "\u{2715} not on PATH"}`).join(" \u{b7} ")}`))
+    lines.push(plain(`binaries  ${binaries.map(b => `${b} ${extensionContributions.onPath(b) ? "\u{2713}" : "\u{2715} not on PATH"}`).join(itemGap.GAP)}`))
   }
   const env = extensionManifest.strings(wanted.get("env"))
   if (env.length > 0) {
-    lines.push(plain(`env       ${env.map(e => `${e} ${extensionContributions.envSet(e) ? "\u{2713} set" : "\u{2715} unset"}`).join(" \u{b7} ")}`))
+    lines.push(plain(`env       ${env.map(e => `${e} ${extensionContributions.envSet(e) ? "\u{2713} set" : "\u{2715} unset"}`).join(itemGap.GAP)}`))
   }
   const network = extensionManifest.strings(wanted.get("network"))
   if (network.length > 0) {
-    lines.push(plain(`network   ${network.join(" \u{b7} ")}`))
+    lines.push(plain(`network   ${network.join(itemGap.GAP)}`))
   }
   const options = jsonvalue.mapOf(wanted.get("options"))
   for (const [key, raw] of options) {
     const option = raw != null && raw.kind == "map" ? raw.map : new Map()
-    lines.push(plain(`option    ${key}${extensionRecords.flag(option, "sensitive") ? " (sensitive)" : ""}${extensionRecords.flag(option, "required") ? " required" : ""} ${extensionOptions.isOptionSet(id, options, key) ? "\u{2713} set" : "\u{b7} unset"}`))
+    lines.push(plain(`option    ${key}${extensionRecords.flag(option, "sensitive") ? " (sensitive)" : ""}${extensionRecords.flag(option, "required") ? " required" : ""} ${extensionOptions.isOptionSet(id, options, key) ? "\u{2713} set" : "  unset"}`))
   }
   return lines
 }
@@ -130,7 +130,7 @@ function approvalCardLines(manifest: json.Value, root: string, kind: string, lab
   const options = jsonvalue.mapOf(extensionManifest.needsOf(manifest).get("options"))
   const resolution = extensionContributions.resolveContributions(manifest, root, id, options, null)
   let out: string[] = [kind == "update" && previous != null ? `approve ${name} ${previous.version} \u{2192} ${version}  (${kind})` : `approve ${name} ${version}  (${kind})`]
-  out.push(`from      ${label}${where != null ? ` \u{b7} ${where}` : ""}${commit != null ? ` \u{b7} commit ${commit.slice(0, 7)}` : ""}`)
+  out.push(`from      ${label}${where != null ? `${itemGap.GAP}${where}` : ""}${commit != null ? `${itemGap.GAP}commit ${commit.slice(0, 7)}` : ""}`)
   const description = extensionManifest.textOf(manifest, "description")
   if (description != "") {
     out.push(`about     ${description}`)
@@ -144,7 +144,7 @@ function approvalCardLines(manifest: json.Value, root: string, kind: string, lab
     runs = diff(runsLines(previous.manifest, previous.root, prevResolution), runs)
     reach = diff(reachLines(previous.manifest, prevResolution), reach)
     needed = diff(needsLines(previous.manifest, id), needed)
-    out.push(`changes   ${[counted(runs, "runs"), counted(reach, "reaches"), counted(needed, "needs")].join(" \u{b7} ")}`)
+    out.push(`changes   ${[counted(runs, "runs"), counted(reach, "reaches"), counted(needed, "needs")].join(itemGap.GAP)}`)
   }
   out.push("")
   out.push("runs on your machine")
@@ -156,7 +156,7 @@ function approvalCardLines(manifest: json.Value, root: string, kind: string, lab
   out.push("needs")
   out = out.concat(needed.length > 0 ? render(needed, "  ") : ["    nothing"])
   out.push("")
-  out.push(`version   ${version} \u{b7} contributions ${extensionManifest.shortHash(extensionManifest.contributionsHash(manifest, root))}`)
+  out.push(`version   ${version}${itemGap.GAP}contributions ${extensionManifest.shortHash(extensionManifest.contributionsHash(manifest, root))}`)
   out.push("nothing above runs until you approve")
   return out
 }

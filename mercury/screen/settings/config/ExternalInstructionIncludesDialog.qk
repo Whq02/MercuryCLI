@@ -19,8 +19,8 @@ function ExternalInstructionIncludesDialog(includes: discovery.HeldShare[], sele
   }
   for (const line of wrap.lines("Important: Only use Mercury with files you trust. Accessing untrusted files may pose security risks.", width)) out.push(color.paint(line, t.warning))
   for (const line of Select.view(select, Select.props(choices()), columns, width)) out.push(line)
-  out.push(color.paint("↑↓ choose · ↵ answers · esc answers No — the answer is saved for this project", t.textMuted))
+  out.push(color.paint(`↑↓ choose${itemGap.GAP}↵ answers${itemGap.GAP}esc answers No — the answer is saved for this project`, t.textMuted))
   out.push("")
-  out.push(color.paint("↑↓ move · pgup/pgdn page · ↵ confirm · esc cancel", t.textMuted))
+  out.push(color.paint(`↑↓ move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}↵ confirm${itemGap.GAP}esc cancel`, t.textMuted))
   return Pane.Pane(out, columns, true, t.warning, t)
 }

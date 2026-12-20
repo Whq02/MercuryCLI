@@ -98,16 +98,16 @@ function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, networ
 function workerRowWords(row: Map<string, json.Value>): string {
   const pid = protocol.number(row, "pid")
   const session = protocol.text(row, "sessionId")
-  const model = protocol.text(row, "model") == "" ? "" : ` \u{b7} ${protocol.text(row, "model")}${protocol.text(row, "effort") == "" ? "" : `@${protocol.text(row, "effort")}`}`
+  const model = protocol.text(row, "model") == "" ? "" : `${itemGap.GAP}${protocol.text(row, "model")}${protocol.text(row, "effort") == "" ? "" : `@${protocol.text(row, "effort")}`}`
   const at = pid == null ? "pid not yet recorded" : `pid ${pid}`
-  return protocol.flag(row, "warm") ? `${protocol.text(row, "short")}: ${at} \u{b7} warm runner \u{b7} pre-booted, unclaimed${model}` : `${protocol.text(row, "short")}: ${at} \u{b7} session ${session.length > 8 ? session.slice(0, 8) : session} \u{b7} ${protocol.text(row, "state")}${model}`
+  return protocol.flag(row, "warm") ? `${protocol.text(row, "short")}: ${at}${itemGap.GAP}warm runner${itemGap.GAP}pre-booted, unclaimed${model}` : `${protocol.text(row, "short")}: ${at}${itemGap.GAP}session ${session.length > 8 ? session.slice(0, 8) : session}${itemGap.GAP}${protocol.text(row, "state")}${model}`
 }
 
 function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): string {
   let lines = ["", `${product.binaryName()} daemon:`]
   const s = status.daemon
   if (s != null) {
-    lines.push(status.controlReachable ? `  daemon:       running \u{b7} pid ${s.pid} \u{b7} v${s.version} \u{b7} up ${s.uptimeSec}s` : `  daemon:       record present, not answering \u{b7} pid ${s.pid} \u{b7} v${s.version} \u{b7} recorded up ${s.uptimeSec}s`)
+    lines.push(status.controlReachable ? `  daemon:       running${itemGap.GAP}pid ${s.pid}${itemGap.GAP}v${s.version}${itemGap.GAP}up ${s.uptimeSec}s` : `  daemon:       record present, not answering${itemGap.GAP}pid ${s.pid}${itemGap.GAP}v${s.version}${itemGap.GAP}recorded up ${s.uptimeSec}s`)
     lines.push(`  dir:          ${s.dir}`)
     if (s.buildTree != null || s.script != null) {
       lines.push(`  build:        ${s.buildTree ?? "unstamped"}${s.script == null ? "" : ` at ${s.script}`}`)

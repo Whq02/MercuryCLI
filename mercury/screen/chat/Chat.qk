@@ -1077,6 +1077,6 @@ function adviseWords(): string uses files, shell {
   if (words == null) {
     return "off"
   }
-  const prefix = "advisor \u{b7} "
+  const prefix = `advisor${itemGap.GAP}`
   return words.startsWith(prefix) ? words.slice(prefix.length) : words
 }

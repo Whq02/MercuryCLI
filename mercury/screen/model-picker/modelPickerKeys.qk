@@ -192,18 +192,18 @@ function chordKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: Mercur
   if (gpt != null) {
     const ceiling = gpt.ceiling
     if (ceiling == null) {
-      s.ctxNotice = `${modelPickerChoice.fmtCtx(gpt.served, false)} ctx \u{b7} no alternate window`
+      s.ctxNotice = `${modelPickerChoice.fmtCtx(gpt.served, false)} ctx${itemGap.GAP}no alternate window`
       return true
     }
     const big = !s.context1m
     s.context1m = big
     s.ctxNotice = big
-      ? `${modelPickerChoice.fmtCtx(ceiling, false)} ctx active \u{b7} default ${modelPickerChoice.fmtCtx(gpt.served, false)} \u{b7} ${words} toggles`
-      : `${modelPickerChoice.fmtCtx(gpt.served, false)} ctx active \u{b7} max ${modelPickerChoice.fmtCtx(ceiling, false)} \u{b7} ${words} toggles`
+      ? `${modelPickerChoice.fmtCtx(ceiling, false)} ctx active${itemGap.GAP}default ${modelPickerChoice.fmtCtx(gpt.served, false)}${itemGap.GAP}${words} toggles`
+      : `${modelPickerChoice.fmtCtx(gpt.served, false)} ctx active${itemGap.GAP}max ${modelPickerChoice.fmtCtx(ceiling, false)}${itemGap.GAP}${words} toggles`
     return true
   }
   if (v.focusedNative1m) {
-    s.ctxNotice = "1M ctx \u{b7} no alternate window"
+    s.ctxNotice = `1M ctx${itemGap.GAP}no alternate window`
     return true
   }
   const focused = v.focusedModel
@@ -228,16 +228,16 @@ function chordKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: Mercur
     return true
   }
   if (focused != null && modelPickerGroups.isModelRow(focused)) {
-    s.ctxNotice = focused.ctx != "" ? `${focused.ctx} \u{b7} stated by the provider \u{b7} not a toggle` : "context window unknown \u{b7} the provider states none \u{b7} not a toggle"
+    s.ctxNotice = focused.ctx != "" ? `${focused.ctx}${itemGap.GAP}stated by the provider${itemGap.GAP}not a toggle` : `context window unknown${itemGap.GAP}the provider states none${itemGap.GAP}not a toggle`
     return true
   }
   if (focused != null) {
-    s.ctxNotice = focused.choice ?? `${focused.name} \u{b7} not a model \u{b7} no context window`
+    s.ctxNotice = focused.choice ?? `${focused.name}${itemGap.GAP}not a model${itemGap.GAP}no context window`
     return true
   }
   const line = MercuryModelPicker.lineAt(v.lines, v.i)
   if (line != null && line.kind == "heading") {
-    s.ctxNotice = "no context window on a provider heading \u{b7} \u{2193} reaches its rows"
+    s.ctxNotice = `no context window on a provider heading${itemGap.GAP}\u{2193} reaches its rows`
     return true
   }
   return false

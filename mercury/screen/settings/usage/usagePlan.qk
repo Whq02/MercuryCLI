@@ -121,7 +121,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   local: {
     title: "Local models usage",
     connect: `start Ollama, LM Studio, vLLM or llama.cpp-server (or set MERCURY_LOCAL_BASE_URL), then ollama pull qwen3.5:9b (tool-capable), ${localsetupWords.LOCAL_SETUP_OFFER}`,
-    limitsNote: "local \u{b7} no metering"
+    limitsNote: `local${itemGap.GAP}no metering`
   },
   nous: {
     title: "Nous Portal usage",

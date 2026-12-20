@@ -52,7 +52,7 @@ function storeQwenApiKeyLogin(raw: string): compatRoadLogin.Stored uses files, s
     try {
       const result = listForSignIn(override, key, now)
       boundBase = override
-      note = `bound to ${qwenAccounts.qwenEndpointLabelOf(override)} (${qwenAccounts.bareHost(override)}, from ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV}) \u{b7} ${listedWords(result.models.length, result.otherLines)}`
+      note = `bound to ${qwenAccounts.qwenEndpointLabelOf(override)} (${qwenAccounts.bareHost(override)}, from ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV})${itemGap.GAP}${listedWords(result.models.length, result.otherLines)}`
     } catch (e: qwenCatalogue.QwenHttp) {
       if (e.status == 401 || e.status == 403) {
         return { ok: false, stored: false, receipt: `${safe(e.message)} \u{2014} nothing stored; ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV} names ${qwenAccounts.bareHost(override)}, which is not the endpoint this key was minted for.` }
@@ -71,7 +71,7 @@ function storeQwenApiKeyLogin(raw: string): compatRoadLogin.Stored uses files, s
     if (probe.kind == "bound" && endpoint != null && baseUrl != null) {
       boundBase = baseUrl
       const plan = qwenCatalogue.qwenPinRows("coding-plan")
-      note = endpoint.plan == "coding-plan" ? `bound to ${endpoint.label} (${qwenAccounts.bareHost(baseUrl)}) \u{b7} the plan's ${plan.length} documented models, ${qwenPins.qwenDisplayName(plan.length > 0 ? plan[0].id : "")} first (the endpoint's own model list answers every caller and is not the plan's)` : `bound to ${endpoint.label} (${qwenAccounts.bareHost(baseUrl)}) \u{b7} ${listedWords(probe.models.length, probe.otherLines)}`
+      note = endpoint.plan == "coding-plan" ? `bound to ${endpoint.label} (${qwenAccounts.bareHost(baseUrl)})${itemGap.GAP}the plan's ${plan.length} documented models, ${qwenPins.qwenDisplayName(plan.length > 0 ? plan[0].id : "")} first (the endpoint's own model list answers every caller and is not the plan's)` : `bound to ${endpoint.label} (${qwenAccounts.bareHost(baseUrl)})${itemGap.GAP}${listedWords(probe.models.length, probe.otherLines)}`
     } else {
       note = `UNVERIFIED \u{2014} no endpoint confirmed the key: ${safe(probe.words)}; the first turn probes the endpoints again`
     }
@@ -92,5 +92,5 @@ function storeQwenApiKeyLogin(raw: string): compatRoadLogin.Stored uses files, s
   const skipped = qwenAccounts.qwenBaseOverrideSkipped()
   const unused = skipped != null ? ` NOTE: ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV} is not a usable URL (${skipped}), so it is not used and requests go to the endpoint above; fix or unset it.` : ""
   const origin = qwenAccounts.qwenConsoleOfBase(boundBase)
-  return { ok: true, stored: true, receipt: `${qwenAccounts.qwenConsoleWords(origin)} API key stored (auth-scoped, mode 600) \u{b7} ${note}. ${qwenKeyReceiptTail(origin)}${shadow}${unused}` }
+  return { ok: true, stored: true, receipt: `${qwenAccounts.qwenConsoleWords(origin)} API key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. ${qwenKeyReceiptTail(origin)}${shadow}${unused}` }
 }

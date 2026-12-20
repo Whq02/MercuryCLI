@@ -84,7 +84,7 @@ function gitTail(cwd: string): string uses files, shell {
     return ""
   }
   const status = worktreeGit.runGitProgram([gitExe.gitExe(), ...spawnArgs.gitArgs(["status", "--porcelain", "-uno"], cwd)], cwd, 1500)
-  return `  ${glyphs.branchChip(name)}` + (status.code != 0 ? "" : status.stdout.trim() == "" ? " \u{b7} clean" : " \u{b7} uncommitted")
+  return `  ${glyphs.branchChip(name)}` + (status.code != 0 ? "" : status.stdout.trim() == "" ? `${itemGap.GAP}clean` : `${itemGap.GAP}uncommitted`)
 }
 
 function contextOf(now: int): settingsContext.SettingsContext uses files, shell, clock, secrets, random {

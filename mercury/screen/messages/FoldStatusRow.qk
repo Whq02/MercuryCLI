@@ -19,5 +19,5 @@ function FoldStatusRow(tok: mercuryTokens.Tokens, status: foldStatus.FoldStatus,
       cells.push(color.paint(glyphs.GLYPH.barFull, cell == "done" ? tok.textSecondary : tok.accent))
     }
   }
-  return MessageResponse.MessageResponse(`${ThemedText.dimColor(`${lead.join(" \u{b7} ")} \u{b7} `)}${cells.join("")}${ThemedText.dimColor(` \u{b7} ${words.elapsed}`)}`, width, 1)
+  return MessageResponse.MessageResponse(`${ThemedText.dimColor(`${lead.join(itemGap.GAP)}${itemGap.GAP}`)}${cells.join("")}${ThemedText.dimColor(`${itemGap.GAP}${words.elapsed}`)}`, width, 1)
 }

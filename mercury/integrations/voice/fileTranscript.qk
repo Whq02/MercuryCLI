@@ -137,9 +137,9 @@ function isTranscript(row: MediaTranscript): bool {
 }
 
 function renderTranscript(result: MediaTranscript, downloaded: transcribe.Downloaded | null): string {
-  const download = downloaded == null ? "" : ` \u{b7} downloaded ${downloaded.file} (${whisperModels.mbWords(downloaded.bytes)}) \u{2014} one-time speech model download`
+  const download = downloaded == null ? "" : `${itemGap.GAP}downloaded ${downloaded.file} (${whisperModels.mbWords(downloaded.bytes)}) \u{2014} one-time speech model download`
   const engine = result.engine
-  let lines = [`Transcript \u{b7} ${timestamp(result.durationMs)} \u{b7} ${engine == null ? "" : `${engineWords(engine)} `}${result.model}${download}`]
+  let lines = [`Transcript${itemGap.GAP}${timestamp(result.durationMs)}${itemGap.GAP}${engine == null ? "" : `${engineWords(engine)} `}${result.model}${download}`]
   for (const segment of result.segments) {
     lines.push(`[${timestamp(segment.startMs)}] ${segment.text}`)
   }

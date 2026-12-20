@@ -272,9 +272,9 @@ function describeCaptureResult(result: CaptureResult): string uses files {
   const system = fsOperations.style()
   switch (result.action) {
     case "recorded":
-      return `Recorded in ${paths.basename(system, result.path)}${result.created ? " (born now)" : ""} \u{2014} ${result.path} \u{b7} the user finds it in /memory by its words`
+      return `Recorded in ${paths.basename(system, result.path)}${result.created ? " (born now)" : ""} \u{2014} ${result.path}${itemGap.GAP}the user finds it in /memory by its words`
     case "updated":
-      return `Updated the existing rule in ${paths.basename(system, result.path)} \u{2014} ${result.path} \u{b7} the user finds it in /memory by its words`
+      return `Updated the existing rule in ${paths.basename(system, result.path)} \u{2014} ${result.path}${itemGap.GAP}the user finds it in /memory by its words`
     case "already-recorded":
       return `Already recorded in ${paths.basename(system, result.path)} \u{2014} nothing written`
     case "replace-miss":

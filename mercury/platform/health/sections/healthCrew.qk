@@ -58,12 +58,12 @@ function historyAppends(): healthReport.CheckResult uses files, shell {
   }
   return {
     status: "ok",
-    evidence: h.pending == 0 ? (failure == null && h.streak == 0 && !promptHistory.historyEverFlushedThisProcess() ? "no append attempted this run \u{b7} store path writable-shaped" : "appends healthy") : `${h.pending} pending (flush scheduled)`
+    evidence: h.pending == 0 ? (failure == null && h.streak == 0 && !promptHistory.historyEverFlushedThisProcess() ? `no append attempted this run${itemGap.GAP}store path writable-shaped` : "appends healthy") : `${h.pending} pending (flush scheduled)`
   }
 }
 
 function imageDecode(): healthReport.CheckResult uses shell, screen {
-  return { status: "ok", evidence: `native decode available \u{b7} detected tier: ${imageDisplay.detectImageProtocol(null)}` }
+  return { status: "ok", evidence: `native decode available${itemGap.GAP}detected tier: ${imageDisplay.detectImageProtocol(null)}` }
 }
 
 function mercuryProcesses(): healthReport.CheckResult uses files, shell, network, clock {
@@ -71,8 +71,8 @@ function mercuryProcesses(): healthReport.CheckResult uses files, shell, network
   const counts = processSweep.processSweepCounts(census.entries)
   const stale = census.entries.filter(entry => entry.classification == "stale")
   const cannotEnd = census.entries.filter(entry => entry.classification == "cannot-end")
-  const evidence = census.complete ? processSweep.countsWords(counts) : `${processSweep.countsWords(counts)} \u{b7} ${census.error ?? "the process table could not be read"}`
-  const detail = stale.concat(cannotEnd).map(entry => processSweep.processSweepLine(entry, census.readAt)).join(" \u{b7} ")
+  const evidence = census.complete ? processSweep.countsWords(counts) : `${processSweep.countsWords(counts)}${itemGap.GAP}${census.error ?? "the process table could not be read"}`
+  const detail = stale.concat(cannotEnd).map(entry => processSweep.processSweepLine(entry, census.readAt)).join(itemGap.GAP)
   if (stale.length == 0) {
     return detail == "" ? { status: census.complete ? "ok" : "warn", evidence, link: "/daemon" } : { status: census.complete ? "ok" : "warn", evidence, detail, link: "/daemon" }
   }
@@ -83,7 +83,7 @@ function mercuryProcesses(): healthReport.CheckResult uses files, shell, network
     fix: `Review stale processes: press f here, or run \`${product.binaryName()} health processes --end-stale\``,
     link: "/daemon",
     remedy: {
-      plan: `${processSweep.confirmWords(stale.length)} ${stale.map(entry => processSweep.processSweepLine(entry, census.readAt)).join(" \u{b7} ")}`,
+      plan: `${processSweep.confirmWords(stale.length)} ${stale.map(entry => processSweep.processSweepLine(entry, census.readAt)).join(itemGap.GAP)}`,
       class: "destructive",
       apply: () => endedStale(stale),
       verify: () => staleLeft()
@@ -99,7 +99,7 @@ function endedStale(reviewed: processSweep.ProcessSweepEntry[]): healthCertCore.
 function staleLeft(): healthCertCore.RemedyOutcome uses files, shell, network, clock {
   const again = processSweepRun.readMercuryProcesses()
   const left = again.entries.filter(entry => entry.classification == "stale").length
-  return { ok: left == 0, note: left == 0 ? `no stale Mercury process remains \u{b7} ${processSweep.countsWords(processSweep.processSweepCounts(again.entries))}` : `${left} stale Mercury process(es) remain` }
+  return { ok: left == 0, note: left == 0 ? `no stale Mercury process remains${itemGap.GAP}${processSweep.countsWords(processSweep.processSweepCounts(again.entries))}` : `${left} stale Mercury process(es) remain` }
 }
 
 function traceAppends(): healthReport.CheckResult uses files, shell, clock {
@@ -127,7 +127,7 @@ function traceAppends(): healthReport.CheckResult uses files, shell, clock {
       ageNote = `prior trace unreadable (${e.path} could not be read)`
     }
   }
-  return { status: "ok", evidence: t.pending == 0 ? `appends healthy \u{b7} ${ageNote}` : `${t.pending} pending (flush scheduled) \u{b7} ${ageNote}` }
+  return { status: "ok", evidence: t.pending == 0 ? `appends healthy${itemGap.GAP}${ageNote}` : `${t.pending} pending (flush scheduled)${itemGap.GAP}${ageNote}` }
 }
 
 function scratchLeases(): healthReport.CheckResult uses files, shell, clock, random, screen {
@@ -143,7 +143,7 @@ function scratchLeases(): healthReport.CheckResult uses files, shell, clock, ran
       rows.push(`${l.lease.owner.kind}:${l.lease.owner.id.slice(0, 12)} ${fixed1(l.sizeBytes)}MB ${l.lease.root} (${l.lease.recovery})`)
     }
   }
-  return { status: "warn", evidence: `${leftovers.length} leftover lease(s), ${fixed1(total)}MB total \u{b7} ${rows.join(" \u{b7} ")}`, fix: "Delete only the named lease paths, not all of /tmp." }
+  return { status: "warn", evidence: `${leftovers.length} leftover lease(s), ${fixed1(total)}MB total${itemGap.GAP}${rows.join(itemGap.GAP)}`, fix: "Delete only the named lease paths, not all of /tmp." }
 }
 
 function daemonControlDoor(): healthReport.CheckResult uses files {
@@ -168,7 +168,7 @@ function usageMetering(): healthReport.CheckResult uses shell, clock, secrets, f
   const age = okAt != null ? `last rollup ${Math.max(0, Math.round(float(`${clock.now() - okAt}`) / 1000.0))}s ago` : "no rollup written yet (flushes at 3 requests, then on cadence)"
   const ttl = snap.ttl
   const cls = snap.cls
-  return { status: "ok", evidence: `ttl ${ttl != null ? `${ttl}` : "?"} (${cls != null ? `${cls}` : "?"}) \u{b7} ${age}` }
+  return { status: "ok", evidence: `ttl ${ttl != null ? `${ttl}` : "?"} (${cls != null ? `${cls}` : "?"})${itemGap.GAP}${age}` }
 }
 
 function word(value: json.Value | null): string {
@@ -187,7 +187,7 @@ function sovereignMode(): healthReport.CheckResult uses files, shell {
         fix: `Open Mercury interactively once in this project (${configProjectConfig.getProjectPathForConfig()}) \u{2014} its boot records the permission composition; an interactive Mercury open in another folder records that folder's.`
       }
     }
-    return { status: "ok", evidence: `${off} \u{b7} no posture recorded yet for this project` }
+    return { status: "ok", evidence: `${off}${itemGap.GAP}no posture recorded yet for this project` }
   }
   const accepted = wirecore.at(posture, "trustDialogAccepted")
   const trust = accepted != null && accepted.kind == "bool" && accepted.bool ? "trust dialog accepted" : "trust dialog NOT accepted"
@@ -195,9 +195,9 @@ function sovereignMode(): healthReport.CheckResult uses files, shell {
     const armedBy = word(wirecore.at(posture, "armedBy"))
     const armed = armedBy == "env-standing-consent" ? "saved in the Boot Menu's Sovereign mode row (standing consent)" : armedBy == "cli-flag" ? "armed by the launch flag" : "armed by the session's own choice"
     const dialog = word(wirecore.at(posture, "consentDialog")) == "suppressed-by-standing-consent" ? "consent dialog suppressed by settings" : "consent dialog shown and accepted"
-    return { status: "ok", evidence: `sovereign mode on \u{2014} no permission question is asked, computer use included \u{b7} ${armed} \u{b7} ${dialog} \u{b7} ${trust}` }
+    return { status: "ok", evidence: `sovereign mode on \u{2014} no permission question is asked, computer use included${itemGap.GAP}${armed}${itemGap.GAP}${dialog}${itemGap.GAP}${trust}` }
   }
-  return { status: "ok", evidence: `${off} \u{b7} ${trust}` }
+  return { status: "ok", evidence: `${off}${itemGap.GAP}${trust}` }
 }
 
 function daemonSignIns(): healthReport.CheckResult uses files, shell, network, clock, secrets {
@@ -223,10 +223,10 @@ function daemonSignIns(): healthReport.CheckResult uses files, shell, network, c
   const sameEstate = theirs.home == mine.home && theirs.store == mine.store
   const where = `daemon read ${theirs.store} in ${theirs.home}; this process reads ${mine.store} in ${mine.home}`
   if (gaps.length == 0 && sameEstate) {
-    return { status: "ok", evidence: `daemon and client agree \u{2014} ${signInView.summarizeSignInView(theirs)} \u{b7} ${where}`, link: "/daemon" }
+    return { status: "ok", evidence: `daemon and client agree \u{2014} ${signInView.summarizeSignInView(theirs)}${itemGap.GAP}${where}`, link: "/daemon" }
   }
   const named = gaps.map(g => `${g.family}: client ${g.client} vs daemon ${g.daemon}`).join("; ")
-  const lists = `daemon: [${signInView.summarizeSignInView(theirs)}] \u{b7} client: [${signInView.summarizeSignInView(mine)}]`
+  const lists = `daemon: [${signInView.summarizeSignInView(theirs)}]${itemGap.GAP}client: [${signInView.summarizeSignInView(mine)}]`
   const now = clock.now()
   let older: string[] = []
   for (const gap of gaps) {
@@ -239,11 +239,11 @@ function daemonSignIns(): healthReport.CheckResult uses files, shell, network, c
     }
   }
   if (sameEstate && gaps.length > 0 && older.length == gaps.length) {
-    return { status: "info", evidence: `daemon model lists are older \u{2014} ${older.join("; ")} \u{b7} ${lists} \u{b7} ${where}`, link: "/daemon" }
+    return { status: "info", evidence: `daemon model lists are older \u{2014} ${older.join("; ")}${itemGap.GAP}${lists}${itemGap.GAP}${where}`, link: "/daemon" }
   }
   return {
     status: "fail",
-    evidence: `daemon \u{2260} client${named != "" ? ` \u{2014} ${named}` : " \u{2014} different home or store"} \u{b7} ${lists} \u{b7} ${where}`,
+    evidence: `daemon \u{2260} client${named != "" ? ` \u{2014} ${named}` : " \u{2014} different home or store"}${itemGap.GAP}${lists}${itemGap.GAP}${where}`,
     fix: "the daemon and this screen read different homes, stores or env keys, or a family is signed in on one estate and not the other \u{2014} point both at the same home or sign in there; the evidence names both reads.",
     link: "/daemon",
   }
@@ -253,7 +253,7 @@ function schedulerDaemon(): healthReport.CheckResult uses files, shell, network,
   const d = daemonSnapshot.daemonSnapshot()
   if (d.state == "live") {
     const hs = handshake.handshakeDaemon(1000)
-    const evidence = `daemon.json: ${d.reason} \u{b7} ${handshake.daemonHandshakeEvidence(hs)}`
+    const evidence = `daemon.json: ${d.reason}${itemGap.GAP}${handshake.daemonHandshakeEvidence(hs)}`
     const line = hs.line
     if (line != null) {
       return { status: "warn", evidence, fix: hs.heal == "reopen" ? handshake.reopenWayOut(hs) : line, link: "/daemon" }
@@ -268,11 +268,11 @@ function schedulerDaemon(): healthReport.CheckResult uses files, shell, network,
   const receipt = rec.state == "reconciled" && rec.cleaned.length > 0 ? `reconciled stale records: removed ${rec.cleaned.join(", ")}${rec.deadPid != null ? ` (pid ${rec.deadPid} gone)` : ""}` : ""
   if (d.state == "unavailable") {
     if (receipt != "") {
-      return { status: "ok", evidence: `${receipt} \u{b7} daemon off (opt-in)`, link: "/daemon" }
+      return { status: "ok", evidence: `${receipt}${itemGap.GAP}daemon off (opt-in)`, link: "/daemon" }
     }
     return { status: "warn", evidence: `daemon.json: ${d.reason}`, fix: `Run \`${product.binaryName()} daemon\` to restart, or clear the stale record.`, link: "/daemon" }
   }
-  return { status: "off", evidence: `no daemon record \u{2014} ${d.reason}${receipt != "" ? ` \u{b7} ${receipt}` : ""}`, link: "/daemon" }
+  return { status: "off", evidence: `no daemon record \u{2014} ${d.reason}${receipt != "" ? `${itemGap.GAP}${receipt}` : ""}`, link: "/daemon" }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
@@ -326,9 +326,9 @@ function configHome(): healthReport.CheckResult uses files, shell {
     problems.push(`crash dir ${crashDir} outside the resolved home \u{2014} forensics split`)
   }
   if (problems.length > 0) {
-    return { status: "fail", evidence: problems.join(" \u{b7} "), fix: "The config home resolved two ways \u{2014} report this with `mercury health --json`." }
+    return { status: "fail", evidence: problems.join(itemGap.GAP), fix: "The config home resolved two ways \u{2014} report this with `mercury health --json`." }
   }
-  return { status: "ok", evidence: `${home} via Mercury default home resolution \u{b7} global config + daemon plane inside the home` }
+  return { status: "ok", evidence: `${home} via Mercury default home resolution${itemGap.GAP}global config + daemon plane inside the home` }
 }
 
 function transcriptStore(): healthReport.CheckResult uses files, shell {
@@ -343,7 +343,7 @@ function transcriptStore(): healthReport.CheckResult uses files, shell {
     return { status: "fail", evidence: `${dir} exists but is not a directory \u{2014} session transcripts cannot be stored or resumed`, fix: "Move or remove the file at <config-home>/projects so Mercury can recreate the transcript store." }
   }
   const count = files.list(dir).length
-  return { status: "ok", evidence: `${dir} \u{b7} ${count} project dir(s), the folder is writable \u{b7} this session has no transcript file yet` }
+  return { status: "ok", evidence: `${dir}${itemGap.GAP}${count} project dir(s), the folder is writable${itemGap.GAP}this session has no transcript file yet` }
 }
 
 function configWrites(): healthReport.CheckResult {
@@ -362,7 +362,7 @@ function storeIsolation(): healthReport.CheckResult uses files, shell, clock {
   const home = envUtils.getMercuryHome() ?? ""
   const report = knownAgentClis.classifyHarnessHome(home, product.MERCURY_VERSION)
   if (report.foreign.length == 0) {
-    const staleNote = report.oursStale.length > 0 ? ` \u{b7} ${report.oursStale.map(a => a.evidence).join(" \u{b7} ")}` : ""
+    const staleNote = report.oursStale.length > 0 ? `${itemGap.GAP}${report.oursStale.map(a => a.evidence).join(itemGap.GAP)}` : ""
     return { status: "ok", evidence: `no foreign-harness artifacts in ${home}${staleNote}` }
   }
   let writers: string[] = []
@@ -374,7 +374,7 @@ function storeIsolation(): healthReport.CheckResult uses files, shell, clock {
   }
   const result: healthReport.CheckResult = {
     status: "warn",
-    evidence: `foreign harness artifacts in ${home}: ${report.foreign.map(a => a.evidence).join(" \u{b7} ")}`,
+    evidence: `foreign harness artifacts in ${home}: ${report.foreign.map(a => a.evidence).join(itemGap.GAP)}`,
     fix: `${writers.join(" + ")} wrote harness-state into the Mercury home (another tool was pointed at this home while it ran). Move or remove the foreign records.`,
   }
   if (!healthFix.healthFixEnabled()) {
@@ -418,7 +418,7 @@ function foreignRecordsGone(home: string): healthCertCore.RemedyOutcome uses fil
 function agentDefinitions(): healthReport.CheckResult uses files, shell {
   const style = filesPath.style()
   const parts = [describeAgentDir("user", paths.join(style, envUtils.getMercuryHome() ?? "", "agents")), describeAgentDir("project", projectConfig.projectLocalPath(processState.getOriginalCwd(), "agents"))]
-  return { status: "info", evidence: `${parts.join(" \u{b7} ")} \u{2014} files on disk; a nameless .md is a reference document, so the loaded roster (${product.binaryName()} roster) can be smaller` }
+  return { status: "info", evidence: `${parts.join(itemGap.GAP)} \u{2014} files on disk; a nameless .md is a reference document, so the loaded roster (${product.binaryName()} roster) can be smaller` }
 }
 
 function describeAgentDir(label: string, dir: string): string uses files {
@@ -442,7 +442,7 @@ function seatsRow(): healthReport.CheckResult uses files, shell, clock {
   const warning = capacityCheck.seatCostWarning(facts)
   return {
     status: warning != null ? "info" : "ok",
-    evidence: `${capacityCheck.seatCeilingValueWords(facts)} \u{b7} ${facts.readingSentence} \u{b7} ${seats} delegated lane${seats == 1 ? "" : "s"} for the crew (the seats)`,
+    evidence: `${capacityCheck.seatCeilingValueWords(facts)}${itemGap.GAP}${facts.readingSentence}${itemGap.GAP}${seats} delegated lane${seats == 1 ? "" : "s"} for the crew (the seats)`,
     detail: `Sessions and crewmates all run under this one number; a seat is held only while a model call is in flight, and a call past the ceiling waits with its row saying so.${warning != null ? ` ${warning}.` : ""} Setting: ${facts.lever}.`,
   }
 }
@@ -451,7 +451,7 @@ function crewmatesSwitch(): healthReport.CheckResult uses files, shell {
   const focused = focusedConnector.hasFocusedSession()
   const subagents = focused ? focusedSpawnSwitch() : spawnSwitches.spawnSwitchFacts().subagents
   const scope = focused ? "the focused session" : "this process \u{2014} the next session is born with it"
-  const backgrounded = backgroundLaunch.backgroundSessionsLaunchCrewmates() ? ` \u{b7} backgrounded sessions launch too (${backgroundLaunch.BACKGROUND_LAUNCH_LABEL} on)` : ""
+  const backgrounded = backgroundLaunch.backgroundSessionsLaunchCrewmates() ? `${itemGap.GAP}backgrounded sessions launch too (${backgroundLaunch.BACKGROUND_LAUNCH_LABEL} on)` : ""
   return {
     status: subagents.on ? "ok" : "info",
     evidence: `${spawnSwitches.spawnSwitchLine("subagents", subagents)} \u{2014} ${scope}${backgrounded}`,
@@ -474,7 +474,7 @@ function configFields(): healthReport.CheckResult uses files, shell {
   }
   return {
     status: "warn",
-    evidence: `${drops.length} field(s) ignored and read as their defaults: ${drops.map(d => `${d.field} expected ${globalConfig.shapeWords(d.expected)}, found ${d.found}`).join(" \u{b7} ")}`,
+    evidence: `${drops.length} field(s) ignored and read as their defaults: ${drops.map(d => `${d.field} expected ${globalConfig.shapeWords(d.expected)}, found ${d.found}`).join(itemGap.GAP)}`,
     fix: `Correct or remove the named field(s) in ${globalConfig.getGlobalMercuryFile()}.`,
   }
 }
@@ -496,8 +496,8 @@ function sessionScratch(): healthReport.CheckResult uses files, shell, clock {
   }
   const one = idle.length == 1
   const held = `${unread > 0 ? "at least " : ""}${textFormat.formatFileSize(bytes)}`
-  const aged = retentionSweep.retentionCutoffMs() == null || unread == idle.length ? "" : ` \u{b7} removed ${retentionSweep.retentionWindowDays()} days after ${one ? "its" : "their"} last write`
-  const large = unread == 0 ? "" : ` \u{b7} ${unread} too large to scan ${unread == 1 ? "stays" : "stay"} until removed here`
+  const aged = retentionSweep.retentionCutoffMs() == null || unread == idle.length ? "" : `${itemGap.GAP}removed ${retentionSweep.retentionWindowDays()} days after ${one ? "its" : "their"} last write`
+  const large = unread == 0 ? "" : `${itemGap.GAP}${unread} too large to scan ${unread == 1 ? "stays" : "stay"} until removed here`
   const evidence = `${one ? "1 session that is not running holds" : `${idle.length} sessions that are not running hold`} ${held} of scratch${aged}${large}`
   if (bytes < 1073741824 && unread == 0) {
     return { status: "info", evidence }
@@ -517,7 +517,7 @@ function sessionScratch(): healthReport.CheckResult uses files, shell, clock {
 
 function sweptScratch(): healthCertCore.RemedyOutcome uses files, shell {
   const receipt = scratchpadRetention.sweepIdleScratchpads()
-  return { ok: receipt.kept.length == 0, note: `removed ${receipt.swept.length} scratchpad${receipt.swept.length == 1 ? "" : "s"}${receipt.kept.length == 0 ? "" : ` \u{b7} ${receipt.kept.length} could not be removed`}` }
+  return { ok: receipt.kept.length == 0, note: `removed ${receipt.swept.length} scratchpad${receipt.swept.length == 1 ? "" : "s"}${receipt.kept.length == 0 ? "" : `${itemGap.GAP}${receipt.kept.length} could not be removed`}` }
 }
 
 function leftScratch(nothing: string): healthCertCore.RemedyOutcome uses files, shell {
@@ -539,9 +539,9 @@ function lifecycleCollection(): healthReport.CheckResult uses files, shell, cloc
     }
   }
   const history = retentionSweep.fileHistoryStorage()
-  sentinelAge += ` \u{b7} file history ${fixed1(history.bytes)} MB / ${history.limit / 1048576} MB`
+  sentinelAge += `${itemGap.GAP}file history ${fixed1(history.bytes)} MB / ${history.limit / 1048576} MB`
   if (history.bytes > history.limit) {
-    return { status: "warn", evidence: `${sentinelAge} \u{b7} cleanup pending` }
+    return { status: "warn", evidence: `${sentinelAge}${itemGap.GAP}cleanup pending` }
   }
   const pass = stateLifecycle.getLifecycleHealth()
   if (pass != null && pass.cycleFailures > 0) {
@@ -553,10 +553,10 @@ function lifecycleCollection(): healthReport.CheckResult uses files, shell, cloc
         }
       }
     }
-    return { status: "warn", evidence: `collection failing \u{2014} ${pass.cycleFailures} failure(s) this cycle${first != "" ? `; first: ${first}` : ""} \u{b7} ${sentinelAge}`, fix: "Check permissions/AV holds on the named path; the sentinel is withheld until a cycle completes clean, so the sweep keeps retrying on its cadence." }
+    return { status: "warn", evidence: `collection failing \u{2014} ${pass.cycleFailures} failure(s) this cycle${first != "" ? `; first: ${first}` : ""}${itemGap.GAP}${sentinelAge}`, fix: "Check permissions/AV holds on the named path; the sentinel is withheld until a cycle completes clean, so the sweep keeps retrying on its cadence." }
   }
   const passNote = pass != null ? `last pass removed ${pass.removed}, ${pass.cycleComplete ? "cycle complete" : "cursor mid-cycle"}` : "no pass this session"
-  return { status: "ok", evidence: `${passNote} \u{b7} ${sentinelAge}` }
+  return { status: "ok", evidence: `${passNote}${itemGap.GAP}${sentinelAge}` }
 }
 
 function fixed1(bytes: int): string {

@@ -8,7 +8,7 @@ const ROSTER: subcommands.Sub = {
 
 const SOURCE_GROUP_ORDER = ["built-in", "extension", "policySettings", "projectSettings", "localSettings", "userSettings", "flagSettings"]
 
-const SEPARATOR = " \u{b7} "
+const SEPARATOR = itemGap.GAP
 
 const INVENTORY_HOSTILE = regex.compile("[\\x00-\\x1f\\x7f]", "")
 

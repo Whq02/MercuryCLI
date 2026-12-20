@@ -12,8 +12,8 @@ const COPYEDIT_WORDS = {
   paraphrase: "For this machine there is /paraphrase, which sends your text to Scribbr's site to rewrite it: enable paraphrase in /extensions (press space on paraphrase), then use /paraphrase.",
   off: "Off",
   offWords: "turn Copyedit off",
-  footer: "\u{2191}\u{2193} select \u{b7} \u{21b5} pick \u{b7} esc closes",
-  askFooter: "\u{21b5} downloads \u{b7} esc goes back",
+  footer: `\u{2191}\u{2193} select${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc closes`,
+  askFooter: `\u{21b5} downloads${itemGap.GAP}esc goes back`,
   busyFooter: "esc stops"
 }
 
@@ -35,8 +35,8 @@ function copyeditMachineWords(facts: copyeditFacts.CopyeditFacts): string {
   const machine = facts.machine
   const est = machine.gpuEstimated == true ? ` est. (allows ${((machine.gpuContextAllowanceBytes ?? 350 * MIB) + MIB / 2) / MIB} MiB context)` : ""
   const gpuUsable = machine.gpuUsableBytes
-  const gpu = gpuUsable != null && gpuUsable != machine.usableBytes ? ` \u{b7} ${localServerMemory.gibWords(gpuUsable)} GPU${est}` : ""
-  return `${localServerMemory.gibWords(machine.ramBytes)} memory${gpu} \u{b7} ${localServerMemory.gibWords(machine.usableBytes)} for a model`
+  const gpu = gpuUsable != null && gpuUsable != machine.usableBytes ? `${itemGap.GAP}${localServerMemory.gibWords(gpuUsable)} GPU${est}` : ""
+  return `${localServerMemory.gibWords(machine.ramBytes)} memory${gpu}${itemGap.GAP}${localServerMemory.gibWords(machine.usableBytes)} for a model`
 }
 
 function copyeditStateWords(facts: copyeditFacts.CopyeditFacts): string {
@@ -44,7 +44,7 @@ function copyeditStateWords(facts: copyeditFacts.CopyeditFacts): string {
   if (on == null) {
     return "Copyedit is off"
   }
-  return `Copyedit is on \u{b7} ${facts.rows.find(candidate => candidate.row.id == on)?.row.label ?? on}`
+  return `Copyedit is on${itemGap.GAP}${facts.rows.find(candidate => candidate.row.id == on)?.row.label ?? on}`
 }
 
 function copyeditAdvice(facts: copyeditFacts.CopyeditFacts): string[] {
@@ -76,7 +76,7 @@ function fitText(facts: copyeditFacts.CopyeditFacts, candidate: copyeditFacts.Co
     return "does not fit"
   }
   const short = copyeditShortBytes(facts, candidate)
-  return short != null ? `free ${localServerMemory.gibWords(short)}` : candidate.fit.placement == "gpu-cpu" ? "GPU + CPU" : candidate.fit.onCpu ? "CPU \u{b7} slow" : "fits"
+  return short != null ? `free ${localServerMemory.gibWords(short)}` : candidate.fit.placement == "gpu-cpu" ? "GPU + CPU" : candidate.fit.onCpu ? `CPU${itemGap.GAP}slow` : "fits"
 }
 
 function copyeditCells(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.CopyeditRowFacts, width: int): CopyeditCell[] {
@@ -86,7 +86,7 @@ function copyeditCells(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.Co
   let cells: KeyedCell[] = [
     { key: "size", text: hostBank.bytesWords(row.row.bytes), tone: "faint", width: widest(sizes) },
     { key: "needs", text: `needs ${localServerMemory.gibWords(row.fit.neededBytes)}`, tone: "faint", width: widest(needs) },
-    { key: "fit", text: fit, tone: fit == "fits" ? "faint" : "warn", width: widest(["does not fit", "CPU \u{b7} slow", "GPU + CPU", ...facts.rows.map(candidate => fitText(facts, candidate))]) },
+    { key: "fit", text: fit, tone: fit == "fits" ? "faint" : "warn", width: widest(["does not fit", `CPU${itemGap.GAP}slow`, "GPU + CPU", ...facts.rows.map(candidate => fitText(facts, candidate))]) },
     { key: "state", text: stateWords(row.place.state), tone: "faint", width: widest(STATE_WORDS) },
     { key: "best", text: row.best ? "best fit" : "", tone: "info", width: glyphs.displayWidth("best fit") }
   ]
@@ -107,7 +107,7 @@ function copyeditCard(facts: copyeditFacts.CopyeditFacts, row: copyeditFacts.Cop
   if (!row.fit.fits) {
     return `needs ${localServerMemory.gibWords(row.fit.neededBytes)}, and this machine can give a model ${localServerMemory.gibWords(facts.machine.usableBytes)}`
   }
-  const cpuNote = row.fit.placement == "gpu-cpu" ? "runs partly on the GPU and partly on the CPU \u{b7} " : row.fit.onCpu ? "runs on the CPU (slow) \u{b7} " : ""
+  const cpuNote = row.fit.placement == "gpu-cpu" ? `runs partly on the GPU and partly on the CPU${itemGap.GAP}` : row.fit.onCpu ? `runs on the CPU (slow)${itemGap.GAP}` : ""
   if (row.place.state == "absent") {
     return `${cpuNote}\u{21b5} downloads ${hostBank.bytesWords(row.row.bytes)} to ${hostBank.shortFolder(copyeditFolder(row))}, then turns Copyedit on`
   }

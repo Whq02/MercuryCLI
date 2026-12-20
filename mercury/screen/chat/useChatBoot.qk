@@ -99,8 +99,8 @@ function noRunnerLine(now: int): bool uses files, shell, screen, clock {
   }
   paintedNow(RESUME_HOP_KEY, refusal)
   const title = daemonConnector.seatOf(id)?.record.title ?? ""
-  const segments = hopIntoSession.composeNoRunnerLine(title == "" ? id.slice(0, 8) : title, refusal).split(" \u{b7} ")
-  chat.toast({ key: RESUME_HOP_KEY, text: segments.join(" \u{b7} "), block: segments.map(segment => color.paint(segment, useMercuryTokens.tokens().failure)), priority: "high", timeoutMs: chat.RECEIPT * 2 }, now)
+  const segments = hopIntoSession.composeNoRunnerLine(title == "" ? id.slice(0, 8) : title, refusal).split(itemGap.GAP)
+  chat.toast({ key: RESUME_HOP_KEY, text: segments.join(itemGap.GAP), block: segments.map(segment => color.paint(segment, useMercuryTokens.tokens().failure)), priority: "high", timeoutMs: chat.RECEIPT * 2 }, now)
   return true
 }
 
@@ -117,7 +117,7 @@ function lostLine(now: int): bool uses screen, clock {
 function useChatBootNotices(now: int) uses files, shell, screen, network, clock, random, secrets {
   const shellRoad = windowsShellRoad.windowsShellRoadNotice()
   if (shellRoad != null) {
-    chat.toast({ key: "shell-road", text: `${shellRoad} \u{b7} /health`, priority: "high", timeoutMs: 60000 }, now)
+    chat.toast({ key: "shell-road", text: `${shellRoad}${itemGap.GAP}/health`, priority: "high", timeoutMs: 60000 }, now)
   }
   const terminal = terminalProfile.unrecognisedTerminalNotice()
   if (terminal != null) {
@@ -159,7 +159,7 @@ function crashNotice(now: int) uses files, shell, screen, network, clock, random
   }
   const component = newest.component
   const wayBack = backInside ? " \u{2014} this is that session, back in" : " \u{2014} its transcript is gone, so no re-entry is offered"
-  chat.toast({ key: "crash-reports", text: `a previous session crashed (${newest.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${newest.message.slice(0, 80)})${identity.length > 0 ? ` \u{b7} ${identity.join(" ")}` : ""}${wayBack}${more > 0 ? ` +${more} more` : ""} \u{b7} reports in ${crashReport.crashReportDirDisplay()}`, priority: "high", timeoutMs: 60000 }, now)
+  chat.toast({ key: "crash-reports", text: `a previous session crashed (${newest.origin}${component != null && component != "" ? ` in ${component}` : ""} \u{2014} ${newest.message.slice(0, 80)})${identity.length > 0 ? `${itemGap.GAP}${identity.join(" ")}` : ""}${wayBack}${more > 0 ? ` +${more} more` : ""}${itemGap.GAP}reports in ${crashReport.crashReportDirDisplay()}`, priority: "high", timeoutMs: 60000 }, now)
   crashReport.markCrashReportsNoticed()
 }
 

@@ -6,14 +6,14 @@ type AttentionLine = { label: string, status: string, evidence: string, fix: str
 
 function summaryLine(counts: Map<string, int>, verdict: string, source: string): string {
   const n = (status: string) => counts.get(status) ?? 0
-  return `verdict ${verdict} \u{b7} ok ${n("ok")} \u{b7} warn ${n("warn")} \u{b7} fail ${n("fail")} \u{b7} stale ${n("stale")} \u{b7} unknown ${n("unknown")} \u{b7} ${source}`
+  return `verdict ${verdict}${itemGap.GAP}ok ${n("ok")}${itemGap.GAP}warn ${n("warn")}${itemGap.GAP}fail ${n("fail")}${itemGap.GAP}stale ${n("stale")}${itemGap.GAP}unknown ${n("unknown")}${itemGap.GAP}${source}`
 }
 
 function attentionRows(rows: AttentionLine[]): string[] {
   if (rows.length == 0) {
     return ["- no failing or warning rows"]
   }
-  return rows.map(r => `- ${r.label}: ${r.status} \u{2014} ${r.evidence}${r.fix != "" ? ` \u{b7} fix: ${r.fix}` : ""}`)
+  return rows.map(r => `- ${r.label}: ${r.status} \u{2014} ${r.evidence}${r.fix != "" ? `${itemGap.GAP}fix: ${r.fix}` : ""}`)
 }
 
 function renderLastCertSection(summary: healthCertCore.LastCertSummary): string {

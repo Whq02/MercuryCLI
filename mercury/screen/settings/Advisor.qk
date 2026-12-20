@@ -32,10 +32,10 @@ function advisorModelWords(model: subModelSlots.SubModelResolution): string {
 
 function advisorConfigItems(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
   const chosen = advisorSettings.advisorSettingsFromStored(settings.valueAt(kit.config, ["advisor"]))
-  const ladder = advisorSettings.ADVISOR_MINUTES_LADDER.join(" \u{b7} ")
+  const ladder = advisorSettings.ADVISOR_MINUTES_LADDER.join(itemGap.GAP)
   return [
-    { ...configItems.item("advisor", "Advisor", ADVISOR_SEARCH, "boolean", color.paint(advisorSettings.advisorValueWords(chosen), chosen.enabled ? kit.tokens.success : kit.tokens.textSecondary)), warning: `the settings for every chat: a second model reads a chat ${advisorSettings.advisorIntervalWords(chosen.minutes)} and writes the agent one note, addressed to the agent, never to you \u{b7} each chat turns its own advisor on with /advise (a new chat starts off); off here stops every chat at once \u{b7} never crewmates \u{b7} ${advisorModelWords(kit.facts.advisorModel)} \u{b7} off by default`, setByYou: chosen.enabled },
-    { ...configItems.item("advisorInterval", "Advisor interval", `${ADVISOR_SEARCH} every`, "enum", chosen.enabled ? advisorIntervalValueWords(chosen.minutes) : color.paint(advisorIntervalValueWords(chosen.minutes), kit.tokens.textSecondary)), warning: `how many minutes pass between notes \u{b7} ${ladder} \u{b7} ${advisorSettings.advisorReceiptWords(chosen, kit.facts.advisorModel)}`, setByYou: chosen.minutes != advisorSettings.ADVISOR_DEFAULT_MINUTES }
+    { ...configItems.item("advisor", "Advisor", ADVISOR_SEARCH, "boolean", color.paint(advisorSettings.advisorValueWords(chosen), chosen.enabled ? kit.tokens.success : kit.tokens.textSecondary)), warning: `the settings for every chat: a second model reads a chat ${advisorSettings.advisorIntervalWords(chosen.minutes)} and writes the agent one note, addressed to the agent, never to you${itemGap.GAP}each chat turns its own advisor on with /advise (a new chat starts off); off here stops every chat at once${itemGap.GAP}never crewmates${itemGap.GAP}${advisorModelWords(kit.facts.advisorModel)}${itemGap.GAP}off by default`, setByYou: chosen.enabled },
+    { ...configItems.item("advisorInterval", "Advisor interval", `${ADVISOR_SEARCH} every`, "enum", chosen.enabled ? advisorIntervalValueWords(chosen.minutes) : color.paint(advisorIntervalValueWords(chosen.minutes), kit.tokens.textSecondary)), warning: `how many minutes pass between notes${itemGap.GAP}${ladder}${itemGap.GAP}${advisorSettings.advisorReceiptWords(chosen, kit.facts.advisorModel)}`, setByYou: chosen.minutes != advisorSettings.ADVISOR_DEFAULT_MINUTES }
   ]
 }
 

@@ -154,13 +154,13 @@ function back() {
 function pickTitle(row: setupList.SetupRow | null, pick: ggufRoad.GgufPick): string {
   match (pick) {
     { kind: "server", wireId, label } => {
-      return `${row?.name ?? wireId} \u{b7} on ${label}`
+      return `${row?.name ?? wireId}${itemGap.GAP}on ${label}`
     },
     { kind: "hub" } => {
-      return `${row?.name ?? ""} \u{b7} from Hugging Face`
+      return `${row?.name ?? ""}${itemGap.GAP}from Hugging Face`
     },
     _ => {
-      return `${row?.name ?? ""} \u{b7} from the Bank`
+      return `${row?.name ?? ""}${itemGap.GAP}from the Bank`
     }
   }
 }

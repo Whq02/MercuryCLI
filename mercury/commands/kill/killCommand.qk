@@ -1,7 +1,7 @@
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const arg = args.trim()
   if (arg == "") {
-    return processSlashCommand.said("kill", args, `${shared.formatKills()}\n\nUsage: \`/kill <tool>\` (all agents) or \`/kill <agent>:<tool>\` \u{b7} restore with \`/unkill\`.`, true, chatting)
+    return processSlashCommand.said("kill", args, `${shared.formatKills()}\n\nUsage: \`/kill <tool>\` (all agents) or \`/kill <agent>:<tool>\`${itemGap.GAP}restore with \`/unkill\`.`, true, chatting)
   }
   const token = shared.parseKillToken(arg)
   if (token.toolName == "") {

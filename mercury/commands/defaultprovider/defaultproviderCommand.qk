@@ -1,5 +1,5 @@
 const ORDER = "defaultprovider "
-const HINT = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} sets \u{b7} esc closes"
+const HINT = `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} sets${itemGap.GAP}esc closes`
 const BLANKS = regex.compile("\\s+", "")
 
 type Picker = { select: Select.State, options: optionMap.SelectOption[], explanation: string }
@@ -62,7 +62,7 @@ function opened(): Picker uses files, shell, secrets, clock {
       marks.push("current")
     }
     marks.push(defaultProviderRowWords(id, presences.find(p => p.id == id)))
-    options.push(optionMap.textOption(id, `${routeLaw.providerDisplayName(id)} \u{2014} ${marks.join(" \u{b7} ")}`, ""))
+    options.push(optionMap.textOption(id, `${routeLaw.providerDisplayName(id)} \u{2014} ${marks.join(itemGap.GAP)}`, ""))
   }
   const explanation = `${currentLine(decision)} The default is the provider of the most recent sign-in; a switch here is your word that a provider is the most recent, and the next sign-in moves it again. Explicit /model picks always win.`
   return { select: Select.start(options, options.length, null, current), options, explanation }
@@ -122,7 +122,7 @@ function call(args: string): processSlashCommand.Answer uses files, shell, scree
   if (token != null) {
     const family = parseDefaultProviderWord(token)
     if (family == null) {
-      chat.note(`Unknown provider '${token}' \u{2014} the vocabulary: anthropic \u{b7} openai \u{b7} openrouter \u{b7} gemini \u{b7} huggingface \u{b7} moonshot \u{b7} zai \u{b7} deepseek \u{b7} xai \u{b7} meta \u{b7} mistral \u{b7} compat \u{b7} local \u{b7} nous \u{b7} zen \u{b7} minimax \u{b7} together \u{b7} cohere \u{b7} groq \u{b7} orcarouter \u{b7} melious \u{b7} cerebras \u{b7} fireworks \u{b7} qwen \u{b7} devin \u{b7} bedrock.`)
+      chat.note(`Unknown provider '${token}' \u{2014} the vocabulary: anthropic${itemGap.GAP}openai${itemGap.GAP}openrouter${itemGap.GAP}gemini${itemGap.GAP}huggingface${itemGap.GAP}moonshot${itemGap.GAP}zai${itemGap.GAP}deepseek${itemGap.GAP}xai${itemGap.GAP}meta${itemGap.GAP}mistral${itemGap.GAP}compat${itemGap.GAP}local${itemGap.GAP}nous${itemGap.GAP}zen${itemGap.GAP}minimax${itemGap.GAP}together${itemGap.GAP}cohere${itemGap.GAP}groq${itemGap.GAP}orcarouter${itemGap.GAP}melious${itemGap.GAP}cerebras${itemGap.GAP}fireworks${itemGap.GAP}qwen${itemGap.GAP}devin${itemGap.GAP}bedrock.`)
       return "done"
     }
     chat.note(switchReceipt(family, defaultProviderRung.switchDefaultProvider(family)))

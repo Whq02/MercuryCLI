@@ -15,8 +15,8 @@ function contextPercentLabel(usedPct: int | null): string {
 function modelFacts(state: AppStateStore.AppState, tok: mercuryTokens.Tokens): string {
   const used = state.contextUsedPct
   const ctxColor = used != null && used >= 90 ? tok.failure : used != null && used >= 75 ? tok.warning : tok.textSecondary
-  const effort = state.effort == "" ? "" : color.paint(` \u{b7} effort ${state.effort}`, tok.textSecondary)
-  return color.paint(state.model == "" ? "model unreported" : engineModel.renderModelChip(state.model), tok.textSecondary) + FailoverMark.FailoverMark(state.model) + effort + color.paint(" \u{b7} ctx ", tok.textMuted) + color.paint(contextPercentLabel(used), ctxColor)
+  const effort = state.effort == "" ? "" : color.paint(`${itemGap.GAP}effort ${state.effort}`, tok.textSecondary)
+  return color.paint(state.model == "" ? "model unreported" : engineModel.renderModelChip(state.model), tok.textSecondary) + FailoverMark.FailoverMark(state.model) + effort + color.paint(`${itemGap.GAP}ctx `, tok.textMuted) + color.paint(contextPercentLabel(used), ctxColor)
 }
 
 function placeFacts(state: AppStateStore.AppState, tok: mercuryTokens.Tokens): string {
@@ -26,7 +26,7 @@ function placeFacts(state: AppStateStore.AppState, tok: mercuryTokens.Tokens): s
 
 function identityLine(state: AppStateStore.AppState, tok: mercuryTokens.Tokens, tail: string, columns: int): string {
   const idle = !state.busy
-  const head = color.paint(`${glyphs.GLYPH.spark} `, tok.accent) + assets.Wordmark("") + (idle ? color.paint(" \u{b7} ", tok.textMuted) : "")
+  const head = color.paint(`${glyphs.GLYPH.spark} `, tok.accent) + assets.Wordmark("") + (idle ? color.paint(itemGap.GAP, tok.textMuted) : "")
   const rest = (idle ? color.paint("ready", tok.success) : "") + tail
   return head + wrap.clip(rest, max(0, columns - wrap.width(head)), "\u{2026}")
 }
@@ -37,7 +37,7 @@ function rows(state: AppStateStore.AppState, columns: int, rows: int): string[] 
     return []
   }
   const tok = useMercuryTokens.tokens()
-  const dot = color.paint(" \u{b7} ", tok.textMuted)
+  const dot = color.paint(itemGap.GAP, tok.textMuted)
   const rule = color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderStrong)
   if (form == "line") {
     return [identityLine(state, tok, dot + modelFacts(state, tok) + dot + placeFacts(state, tok), columns), rule]

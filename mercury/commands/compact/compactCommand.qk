@@ -9,7 +9,7 @@ function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, note
   if (kept > 0) {
     facts.push(`last ${kept} message${kept == 1 ? "" : "s"} kept verbatim`)
   }
-  const head = facts.length > 0 ? `Compacted \u{2014} ${facts.join(" \u{b7} ")}` : "Compacted"
+  const head = facts.length > 0 ? `Compacted \u{2014} ${facts.join(itemGap.GAP)}` : "Compacted"
   const live = !processState.getIsNonInteractiveSession() || flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1"
   let parts: string[] = live ? ["(ctrl+o reads the full summary \u{2014} what the agent retains)"] : []
   for (const note of notes) {

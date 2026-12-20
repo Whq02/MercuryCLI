@@ -87,7 +87,7 @@ function resolveCaptureBackend(env: Map<string, string>): CaptureBackendResoluti
   if (pin != "") {
     const kind = backendKind(pin)
     if (kind == null) {
-      return { state: "none", note: `MERCURY_VOICE_BACKEND=${pin} is not one of ${CAPTURE_BACKEND_KINDS.join(" \u{b7} ")}`, tried: [pin] }
+      return { state: "none", note: `MERCURY_VOICE_BACKEND=${pin} is not one of ${CAPTURE_BACKEND_KINDS.join(itemGap.GAP)}`, tried: [pin] }
     }
     match (resolutionOf(kind, env)) {
       { state: "ok", kind: found, detail } => {

@@ -87,9 +87,9 @@ function moreLine(l: Layout, view: usageCompact.Window): string {
     parts.push(`\u{2191} ${above} more`)
   }
   if (below.length > 0) {
-    parts.push(`\u{2193} ${below.length} more \u{b7} ${below.join(" \u{b7} ")}`)
+    parts.push(`\u{2193} ${below.length} more${itemGap.GAP}${below.join(itemGap.GAP)}`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function UsageFull(state: AppStateStore.AppState, width: int, rowBudget: int, position: int): string[] {
@@ -136,7 +136,7 @@ function line(state: AppStateStore.AppState): string {
   return usageLine.usagePopupLine(usage != null && usage.provider == "unrecognised" ? usage : providerUsage.absent("unrecognised"), subscriptions, session, state.now)
 }
 
-const USAGE_HINT = "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} esc or click outside closes"
+const USAGE_HINT = `\u{2191}\u{2193} scroll${itemGap.GAP}pgup/pgdn page${itemGap.GAP}esc or click outside closes`
 
 function showingError(state: AppStateStore.AppState): bool {
   for (const family of state.usageFamilies) {

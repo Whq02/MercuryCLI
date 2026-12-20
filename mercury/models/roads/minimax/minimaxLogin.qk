@@ -19,18 +19,18 @@ function storeMinimaxApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   switch (probe.state) {
     case "confirmed":
       const zone = localtime.load()
-      note += ` \u{b7} M Plan \u{b7} ${probe.usage.windows.map(window => minimaxUsageState.minimaxPlanWindowLine(window, zone)).join(" \u{b7} ")}`
+      note += `${itemGap.GAP}M Plan${itemGap.GAP}${probe.usage.windows.map(window => minimaxUsageState.minimaxPlanWindowLine(window, zone)).join(itemGap.GAP)}`
     case "no-plan":
-      note += " \u{b7} no M Plan window \u{2014} pay-as-you-go"
+      note += `${itemGap.GAP}no M Plan window \u{2014} pay-as-you-go`
     case "refused":
       if (probe.status == 401 || probe.status == 403) {
         return { ok: false, stored: false, receipt: `MiniMax refused this key on the plan read (HTTP ${probe.status}${probe.detail != null && probe.detail != "" ? `, ${safe(probe.detail)}` : ""}) \u{2014} nothing stored; paste a current key.` }
       }
-      note += ` \u{b7} the plan read answered HTTP ${probe.status}`
+      note += `${itemGap.GAP}the plan read answered HTTP ${probe.status}`
     case "invalid":
-      note += " \u{b7} the plan read returned an unrecognised response"
+      note += `${itemGap.GAP}the plan read returned an unrecognised response`
     case "unreachable":
-      note += ` \u{b7} the plan read could not be made (${safe(probe.message)})`
+      note += `${itemGap.GAP}the plan read could not be made (${safe(probe.message)})`
   }
   const trouble = signin.kept("minimax", key)
   if (trouble != "") {
@@ -38,5 +38,5 @@ function storeMinimaxApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   }
   const ambient = compatRoadAccounts.envKey("minimax")
   const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
-  return { ok: true, stored: true, receipt: `MiniMax API key stored (auth-scoped, mode 600) \u{b7} ${note}. ${MINIMAX_KEY_RECEIPT_TAIL}${shadow}` }
+  return { ok: true, stored: true, receipt: `MiniMax API key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. ${MINIMAX_KEY_RECEIPT_TAIL}${shadow}` }
 }

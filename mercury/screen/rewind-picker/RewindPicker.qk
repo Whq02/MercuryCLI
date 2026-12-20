@@ -242,7 +242,7 @@ function betweenLine(s: State, entryIndex: int): string {
   }
   const changed = `${rewindStats.describeFiles(between.files)} +${between.insertions} -${between.deletions}`
   if (between.shellCommands > 0) {
-    return `${changed} \u{b7} ${between.shellCommands == 1 ? "1 shell command ran (not put back)" : `${between.shellCommands} shell commands ran (not put back)`}`
+    return `${changed}${itemGap.GAP}${between.shellCommands == 1 ? "1 shell command ran (not put back)" : `${between.shellCommands} shell commands ran (not put back)`}`
   }
   return changed
 }
@@ -279,7 +279,7 @@ function pickView(s: State, columns: int, t: mercuryTokens.Tokens): string[] {
       rows[i] = popupList.row(rows[i], at, max(1, columns - 2))
     }
   }
-  rows.push(style.paint("\u{2191}\u{2193} select \u{b7} \u{21b5} choose \u{b7} esc close", dim))
+  rows.push(style.paint(`\u{2191}\u{2193} select${itemGap.GAP}\u{21b5} choose${itemGap.GAP}esc close`, dim))
   return rows.map(row => ` ${wrap.clip(row, max(1, columns - 2), "\u{2026}")}`)
 }
 

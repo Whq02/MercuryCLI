@@ -1,5 +1,5 @@
 function composerEffortNotice(label: string): string {
-  return label == "" ? "" : `${effortIndicator.effortLevelToSymbol(modelEffort.convertEffortValueToLevel(label))} effort: ${label} \u{b7} /effort to change`
+  return label == "" ? "" : `${effortIndicator.effortLevelToSymbol(modelEffort.convertEffortValueToLevel(label))} effort: ${label}${itemGap.GAP}/effort to change`
 }
 
 function useComposerEffortNotice(c: useComposerState.Composer, label: string, now: int): useComposerState.Composer {

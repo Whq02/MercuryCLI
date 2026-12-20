@@ -195,7 +195,7 @@ function getHuggingfaceModelOptions(credentialed: bool): modelOptions.ModelOptio
   if (models.length > 0) {
     let rows = catalogueRows(models, source(), PICKER_ROW_BOUND)
     if (models.length > PICKER_ROW_BOUND) {
-      rows.push({ value: HUGGINGFACE_EXPAND_OPTION_VALUE, label: `Hugging Face \u{2014} ${models.length} models live`, description: `\u{21b5} expand \u{b7} ${models.length} live \u{b7} type to filter`, descriptionForModel: `The Hugging Face router lists ${models.length} live chat models; the picker renders the first ${PICKER_ROW_BOUND} in the router's order, and this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as huggingface/<org>/<model>.`, group: HUGGINGFACE_MODEL_GROUP, catalogueDoor: { family: "Hugging Face", total: models.length } })
+      rows.push({ value: HUGGINGFACE_EXPAND_OPTION_VALUE, label: `Hugging Face \u{2014} ${models.length} models live`, description: `\u{21b5} expand${itemGap.GAP}${models.length} live${itemGap.GAP}type to filter`, descriptionForModel: `The Hugging Face router lists ${models.length} live chat models; the picker renders the first ${PICKER_ROW_BOUND} in the router's order, and this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as huggingface/<org>/<model>.`, group: HUGGINGFACE_MODEL_GROUP, catalogueDoor: { family: "Hugging Face", total: models.length } })
     }
     return rows
   }

@@ -91,7 +91,7 @@ function rebuiltWho(v: DaemonHandshakeVerdict): string {
 function reopenLine(v: DaemonHandshakeVerdict): string {
   const d = v.daemon
   if (d != null && d.version == v.client.version) {
-    return `chat engine: the installed build ${d.buildTree ?? "?"}, not this Mercury's \u{b7} /daemon`
+    return `chat engine: the installed build ${d.buildTree ?? "?"}, not this Mercury's${itemGap.GAP}/daemon`
   }
   return `Mercury v${d?.version ?? "?"} is installed \u{2014} ${REOPEN_WORDS}`
 }
@@ -115,13 +115,13 @@ function honestLine(v: DaemonHandshakeVerdict): string | null {
       return reopenLine(v)
     }
     if (v.heal == "operator") {
-      return `${rebuiltWho(v)} \u{2014} build order unknown; ${REBUILT_UNTIL} \u{b7} /daemon shows the builds`
+      return `${rebuiltWho(v)} \u{2014} build order unknown; ${REBUILT_UNTIL}${itemGap.GAP}/daemon shows the builds`
     }
     if (v.healState == "refused") {
-      return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL} \u{b7} ${v.healDetail ?? "it cannot restart itself"}`
+      return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}${v.healDetail ?? "it cannot restart itself"}`
     }
     if (v.healState == "armed" && v.live > 0) {
-      return `${rebuiltWho(v)} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${REBUILT_UNTIL} \u{b7} /daemon restart when ready`
+      return `${rebuiltWho(v)} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}/daemon restart when ready`
     }
     return null
   }
@@ -137,16 +137,16 @@ function honestLine(v: DaemonHandshakeVerdict): string | null {
   }
   const wait = v.state == "newer" ? "this Mercury's features wait until it restarts" : "new features wait until it restarts"
   if (v.healState == "refused") {
-    return `${who} \u{2014} ${wait} \u{b7} ${v.healDetail ?? "it cannot restart itself"}`
+    return `${who} \u{2014} ${wait}${itemGap.GAP}${v.healDetail ?? "it cannot restart itself"}`
   }
   if (v.healState == "restarting") {
     return null
   }
   if (v.live > 0) {
-    return `${who} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${wait} \u{b7} /daemon restart when ready`
+    return `${who} running with ${liveNoun(v.live, v.liveSessions)} \u{2014} ${wait}${itemGap.GAP}/daemon restart when ready`
   }
   if (v.heal == "operator") {
-    return `${who} running with nothing live \u{2014} ${wait} \u{b7} /daemon restart`
+    return `${who} running with nothing live \u{2014} ${wait}${itemGap.GAP}/daemon restart`
   }
   return null
 }
@@ -212,7 +212,7 @@ function daemonHandshakeEvidence(v: DaemonHandshakeVerdict | null): string {
   if (v == null) {
     return "version handshake not run"
   }
-  const c = `this Mercury v${v.client.version} \u{b7} protocol ${v.client.proto}`
+  const c = `this Mercury v${v.client.version}${itemGap.GAP}protocol ${v.client.proto}`
   const d = v.daemon
   if (v.state == "absent") {
     return `no daemon answering (${c})`
@@ -221,15 +221,15 @@ function daemonHandshakeEvidence(v: DaemonHandshakeVerdict | null): string {
     return d != null ? `daemon v${d.version} starting (${c})` : `daemon starting (${c})`
   }
   if (v.state == "matched") {
-    return `version matched \u{2014} daemon v${d.version} \u{b7} protocol ${d.proto}${d.buildTree == null ? "" : ` \u{b7} tree ${d.buildTree}`}`
+    return `version matched \u{2014} daemon v${d.version}${itemGap.GAP}protocol ${d.proto}${d.buildTree == null ? "" : `${itemGap.GAP}tree ${d.buildTree}`}`
   }
   if (v.state == "rebuilt") {
     return `daemon v${d.version} is another build of protocol ${d.proto} (tree ${d.buildTree ?? "null"} vs ${v.client.buildTree ?? "null"} of this Mercury v${v.client.version}) \u{2014} ${healWords(v)}`
   }
   if (v.state == "older") {
-    return `daemon v${d.version} \u{b7} protocol ${d.proto}${d.preHandshake ? " (pre-handshake)" : ""} vs ${c} \u{2014} ${healWords(v)}`
+    return `daemon v${d.version}${itemGap.GAP}protocol ${d.proto}${d.preHandshake ? " (pre-handshake)" : ""} vs ${c} \u{2014} ${healWords(v)}`
   }
-  return `daemon v${d.version} \u{b7} protocol ${d.proto} is newer than ${c} \u{2014} ${healWords(v)}`
+  return `daemon v${d.version}${itemGap.GAP}protocol ${d.proto} is newer than ${c} \u{2014} ${healWords(v)}`
 }
 
 function daemonSkewLine(v: DaemonHandshakeVerdict | null): string | null {
@@ -242,7 +242,7 @@ function daemonSkewLine(v: DaemonHandshakeVerdict | null): string | null {
   if (v.healState == "restarting") {
     return null
   }
-  return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL} \u{b7} /daemon restart moves it`
+  return `${rebuiltWho(v)} \u{2014} ${REBUILT_UNTIL}${itemGap.GAP}/daemon restart moves it`
 }
 
 function daemonBuildBesideScreen(v: DaemonHandshakeVerdict | null): string | null {
@@ -253,7 +253,7 @@ function daemonBuildBesideScreen(v: DaemonHandshakeVerdict | null): string | nul
   if (v.state != "rebuilt" && v.state != "older" && v.state != "newer") {
     return null
   }
-  const tree = d.buildTree == null ? "" : ` \u{b7} tree ${d.buildTree}`
+  const tree = d.buildTree == null ? "" : `${itemGap.GAP}tree ${d.buildTree}`
   if (v.heal == "reopen") {
     return `daemon v${d.version}${tree} (the installed build \u{2014} ${REOPEN_WORDS})`
   }
@@ -276,7 +276,7 @@ function healWords(v: DaemonHandshakeVerdict): string {
     return `this Mercury is not the installed build \u{2014} ${REOPEN_WORDS}`
   }
   if (v.state == "rebuilt" && v.heal == "operator") {
-    return `build order unknown; ${REBUILT_UNTIL} \u{b7} /daemon shows the builds`
+    return `build order unknown; ${REBUILT_UNTIL}${itemGap.GAP}/daemon shows the builds`
   }
   switch (v.healState) {
     case "restarting":
@@ -572,7 +572,7 @@ function restartDaemon(by: string, persistent: bool, dir: string | null): Restar
       return { state: "refused", line: `daemon v${d.version} stopped, but the new one could not be started \u{2014} the next session starts it` }
     }
     const posture = persistent ? `persistent \u{2014} \`${product.binaryName()} daemon stop\` ends it` : `this Mercury's own daemon \u{2014} it stops when this Mercury exits; a \`${product.binaryName()} daemon\` you had started yourself for cron needs starting again`
-    return waitForState("matched") != null ? { state: "restarted", line: `daemon restarted as v${first.client.version} \u{b7} protocol ${first.client.proto} (${posture})` } : { state: "restarting", line: `daemon v${d.version} stopped; the new one (pid ${pid}) is still starting (${posture})` }
+    return waitForState("matched") != null ? { state: "restarted", line: `daemon restarted as v${first.client.version}${itemGap.GAP}protocol ${first.client.proto} (${posture})` } : { state: "restarting", line: `daemon v${d.version} stopped; the new one (pid ${pid}) is still starting (${posture})` }
   }
   const reply = restartWhenIdleAsk(by)
   if (!reply.ok || protocol.text(reply.fields, "op") != "restart-when-idle") {
@@ -588,7 +588,7 @@ function restartDaemon(by: string, persistent: bool, dir: string | null): Restar
       if (successor == null) {
         return { state: "restarting", line: `${handed} \u{2014} the successor is not answering yet` }
       }
-      return { state: "restarted", line: `daemon handed over \u{2014} v${successor.version} \u{b7} protocol ${successor.proto} (pid ${successor.pid ?? 0}) takes new sessions; daemon v${d.version} (pid ${d.pid ?? 0}) keeps its ${waits} ${untilFinished(heal.live)}` }
+      return { state: "restarted", line: `daemon handed over \u{2014} v${successor.version}${itemGap.GAP}protocol ${successor.proto} (pid ${successor.pid ?? 0}) takes new sessions; daemon v${d.version} (pid ${d.pid ?? 0}) keeps its ${waits} ${untilFinished(heal.live)}` }
     }
   }
   if (heal.state == "armed") {
@@ -602,7 +602,7 @@ function restartDaemon(by: string, persistent: bool, dir: string | null): Restar
   if (back == null) {
     return { state: "restarting", line: `daemon v${d.version} is restarting \u{2014} not back yet` }
   }
-  return { state: "restarted", line: `daemon restarted \u{2014} v${back.version} \u{b7} protocol ${back.proto} (pid ${back.pid ?? 0})` }
+  return { state: "restarted", line: `daemon restarted \u{2014} v${back.version}${itemGap.GAP}protocol ${back.proto} (pid ${back.pid ?? 0})` }
 }
 
 function absentDaemonMoveLine(to: string): string {

@@ -67,7 +67,7 @@ function signInNotice(flow: OpenFlow, copied: bool): string {
       for (let i = 0; i < asking.choices.length; i += 1) {
         labels.push(i == flow.sel ? `\u{276f} ${asking.choices[i][1]}` : asking.choices[i][1])
       }
-      parts.push(labels.join(" \u{b7} "))
+      parts.push(labels.join(itemGap.GAP))
     } else {
       parts.push(closedWords(asking.label, ":"))
       parts.push(signInTyped(view, flow.typed))
@@ -116,7 +116,7 @@ function expiryWords(expiresAt: int, now: int): string {
     return ""
   }
   const minutes = max(0, (expiresAt - now + 30000) / 60000)
-  return minutes <= 0 ? " \u{b7} expiring now" : ` \u{b7} expires in ${minutes}m`
+  return minutes <= 0 ? `${itemGap.GAP}expiring now` : `${itemGap.GAP}expires in ${minutes}m`
 }
 
 function clippedNote(note: string, width: int): string[] {
@@ -147,7 +147,7 @@ function deviceRunLines(family: string, wait: SignInFlow.RunWait, copied: bool, 
   if (wait.note != "") {
     lines = [...lines, ...clippedNote(wait.note, loginsFacts.DETAIL_W)]
   }
-  lines.push(copyWay(copied, "c copies the URL \u{b7} esc cancels"))
+  lines.push(copyWay(copied, `c copies the URL${itemGap.GAP}esc cancels`))
   return lines
 }
 
@@ -157,7 +157,7 @@ function handlesWayOut(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int, 
   }
   const copy = draftLen == 0 && wait.url != ""
   const device = draftLen == 0 && flow.family == "openai"
-  return copy && device ? "c copy \u{b7} d device \u{b7} esc cancel" : copy ? "c copy url \u{b7} esc cancel" : device ? "d device \u{b7} esc cancel" : "esc cancel"
+  return copy && device ? `c copy${itemGap.GAP}d device${itemGap.GAP}esc cancel` : copy ? `c copy url${itemGap.GAP}esc cancel` : device ? `d device${itemGap.GAP}esc cancel` : "esc cancel"
 }
 
 function handlesRunLines(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int, copied: bool): string[] {
@@ -198,11 +198,11 @@ function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: i
 
 function loginsFlowLegendOf(flow: OpenFlow, draftLen: int): string {
   return match (flow.kind) {
-    "pick" => "\u{2191}\u{2193} move \u{b7} \u{21b5} pick \u{b7} esc back",
-    "key" => flow.storing ? "checking\u{2026}" : flow.leg == "xai-management" || flow.leg == "mistral-admin" ? "\u{21b5} store key \u{b7} empty/esc skip" : "\u{21b5} store key \u{b7} esc back",
+    "pick" => `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc back`,
+    "key" => flow.storing ? "checking\u{2026}" : flow.leg == "xai-management" || flow.leg == "mistral-admin" ? `\u{21b5} store key${itemGap.GAP}empty/esc skip` : `\u{21b5} store key${itemGap.GAP}esc back`,
     "run" => runLegend(flow, draftLen),
     "signin" => slotCard.legend(slotCard.current(), flow.typed.length),
-    _ => retryable(flow) ? "\u{21b5} retry \u{b7} esc close" : "\u{21b5} done"
+    _ => retryable(flow) ? `\u{21b5} retry${itemGap.GAP}esc close` : "\u{21b5} done"
   }
 }
 
@@ -210,17 +210,17 @@ function runLegend(flow: OpenFlow, draftLen: int): string {
   const wait = SignInFlow.runWait()
   const kind = runKind(flow)
   if (kind == "anthropic") {
-    return wait.url == "" ? "esc cancel" : draftLen > 0 ? "\u{21b5} submit code \u{b7} esc cancel" : "\u{21b5} submit code \u{b7} c copy url \u{b7} esc cancel"
+    return wait.url == "" ? "esc cancel" : draftLen > 0 ? `\u{21b5} submit code${itemGap.GAP}esc cancel` : `\u{21b5} submit code${itemGap.GAP}c copy url${itemGap.GAP}esc cancel`
   }
   if (kind == "device") {
-    return wait.phase == "waiting" ? "c copy url \u{b7} esc cancel" : "esc cancel"
+    return wait.phase == "waiting" ? `c copy url${itemGap.GAP}esc cancel` : "esc cancel"
   }
   if (wait.phase != "waiting") {
     return "esc cancel"
   }
   const copy = draftLen == 0 && wait.url != ""
   const device = draftLen == 0 && flow.family == "openai"
-  return `\u{21b5} submit paste${copy ? " \u{b7} c copy" : ""}${device ? " \u{b7} d device" : ""} \u{b7} esc cancel`
+  return `\u{21b5} submit paste${copy ? `${itemGap.GAP}c copy` : ""}${device ? `${itemGap.GAP}d device` : ""}${itemGap.GAP}esc cancel`
 }
 
 function runStatus(flow: OpenFlow): string {

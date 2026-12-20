@@ -71,7 +71,7 @@ function receiptRowText(e: sessionReceipts.SessionReceiptEntry): string {
 }
 
 function mirrorHeaderFit(titleShown: string, facts: string[], paneWidth: int, hintWidth: int, noteReserve: int | null, nowWords: string | null, nowTextIn: string | null, nowLive: bool): HeaderFit {
-  const factsText = facts.length > 0 ? ` \u{b7} ${facts.join(" \u{b7} ")}` : ""
+  const factsText = facts.length > 0 ? `${itemGap.GAP}${facts.join(itemGap.GAP)}` : ""
   if (noteReserve != null || hintWidth == 0 || nowWords == null || nowLive) {
     const cluster = noteReserve ?? min(hintWidth > 0 ? hintWidth + (nowTextIn != null ? wrap.width(nowTextIn) + 3 : 0) : 0, max(10, paneWidth / 2))
     const room = max(0, max(8, paneWidth - cluster - 2) - wrap.width(titleShown))
@@ -86,7 +86,7 @@ function mirrorHeaderFit(titleShown: string, facts: string[], paneWidth: int, hi
   const room = max(0, max(8, paneWidth - cluster - 2) - wrap.width(titleShown))
   let factsShown = ""
   for (const fact of facts) {
-    const next = `${factsShown} \u{b7} ${fact}`
+    const next = `${factsShown}${itemGap.GAP}${fact}`
     if (wrap.width(next) > room) {
       break
     }
@@ -130,7 +130,7 @@ function mirrorStatusNote(note: contracts.ControlNote | null, fold: Fold): contr
 
 function noteText(n: contracts.ControlNote): string {
   return match (n.state) {
-    "refused" | "failed" => `\u{2715} ${n.reason ?? "refused"}${n.next != null ? ` \u{b7} ${n.next}` : ""}`,
+    "refused" | "failed" => `\u{2715} ${n.reason ?? "refused"}${n.next != null ? `${itemGap.GAP}${n.next}` : ""}`,
     "applied" => `\u{2713} ${n.reason ?? "entering"}`,
     _ => n.reason ?? "working\u{2026}"
   }
@@ -175,7 +175,7 @@ function titleRow(m: Mirror, g: LiveGlyphs.Glyphs, t: mercuryTokens.Tokens): str
 function emptyWords(state: string): string {
   return match (state) {
     "parked" => "parked \u{2014} \u{21b5} brings it back",
-    "ready-to-review" => "no chat yet \u{2014} ready for your first words \u{b7} \u{21b5} enters it",
+    "ready-to-review" => `no chat yet \u{2014} ready for your first words${itemGap.GAP}\u{21b5} enters it`,
     _ => "no chat yet \u{2014} the session is starting"
   }
 }
@@ -208,7 +208,7 @@ function laid(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionReceiptEnt
   const plan = planReceiptSection(receipts.length, receipts.length > 0 && receipts[0].kind == "agent-close", m.paneRows)
   let tail: string[] = []
   if (plan != null) {
-    tail.push(color.paint(`\u{b7} receipt \u{b7} ${receipts.length} ${receipts.length == 1 ? "entry" : "entries"}`, t.textMuted))
+    tail.push(color.paint(`  receipt${itemGap.GAP}${receipts.length} ${receipts.length == 1 ? "entry" : "entries"}`, t.textMuted))
     for (let i = 0; i < plan.shown; i += 1) {
       const e = receipts[i]
       const ink = e.kind == "machine-floor" ? t.textMuted : t.textSecondary
@@ -227,10 +227,10 @@ function laid(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionReceiptEnt
   const tailLine = m.liveTailLine ?? ""
   if (tailLine.length > 0) {
     const shown = wrap.width(tailLine) + 2 > m.paneWidth ? "\u{2026}" + wrap.drop(tailLine, wrap.width(tailLine) - (m.paneWidth - 3)) : tailLine
-    tail.push(color.paint(`\u{b7} ${shown}`, t.textMuted))
+    tail.push(color.paint(`  ${shown}`, t.textMuted))
   }
   if (m.scroll > 0) {
-    tail.push(click.zone(color.paint(`\u{2193} ${m.newSince > 0 ? `+${m.newSince} new \u{b7} ` : ""}return to newest`, m.newSince > 0 ? t.warning : t.textMuted), "mirror-newest"))
+    tail.push(click.zone(color.paint(`\u{2193} ${m.newSince > 0 ? `+${m.newSince} new${itemGap.GAP}` : ""}return to newest`, m.newSince > 0 ? t.warning : t.textMuted), "mirror-newest"))
   }
   const room = max(0, m.paneRows - out.length - tail.length)
   if (fold.history.length == 0) {
@@ -244,7 +244,7 @@ function laid(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionReceiptEnt
       out.push("")
     }
     if (fold.shed > 0) {
-      out.push(color.paint(glyphs.truncateToWidth(`${glyphs.GLYPH.dot} older history capped here \u{2014} ${fold.shed} earlier record${fold.shed == 1 ? "" : "s"} stay in the session's transcript`, m.paneWidth), t.textMuted))
+      out.push(color.paint(glyphs.truncateToWidth(`  older history capped here \u{2014} ${fold.shed} earlier record${fold.shed == 1 ? "" : "s"} stay in the session's transcript`, m.paneWidth), t.textMuted))
     }
     const all = transcriptRows(fold, m, app, viewport + m.scroll - (fold.shed > 0 ? 1 : 0))
     scroll = min(m.scroll, max(0, all.length - viewport))

@@ -449,7 +449,7 @@ function seatSourceWords(source: SeatCeilingSource): string {
 }
 
 function seatCeilingValueWords(facts: SeatCeilingFacts): string {
-  return `${facts.seats} \u{b7} ${seatSourceWords(facts.source)}`
+  return `${facts.seats}${itemGap.GAP}${seatSourceWords(facts.source)}`
 }
 
 function seatCostWarning(facts: SeatCeilingFacts): string | null {
@@ -464,7 +464,7 @@ function seatCeilingDetailLines(facts: SeatCeilingFacts): string[] uses shell {
   let lines: string[] = [`reading: ${numerals.plural(facts.reading, "seat")} (${stamped ? "the daemon's, at spawn" : "this machine"})`]
   const sample = facts.sample
   if (sample != null) {
-    lines.push(`${numerals.plural(sample.cores, "core")} \u{b7} ${gbWords(sample.availableBytes)} GB available`)
+    lines.push(`${numerals.plural(sample.cores, "core")}${itemGap.GAP}${gbWords(sample.availableBytes)} GB available`)
   }
   lines.push(`${SEAT_COST_BYTES.runner / MB} MB a seat (a session runner)`)
   const consented = facts.consented
@@ -474,7 +474,7 @@ function seatCeilingDetailLines(facts: SeatCeilingFacts): string[] uses shell {
   if (seatCostWarning(facts) != null) {
     lines.push("above the reading \u{2014} the machine may swap")
   }
-  lines.push("doors: /seats N \u{b7} Boot Menu \u{b7} /config")
+  lines.push(`doors: /seats N${itemGap.GAP}Boot Menu${itemGap.GAP}/config`)
   lines.push("/seats auto returns to the reading")
   return lines
 }

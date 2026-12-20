@@ -100,7 +100,7 @@ function hostLogTail(record: hostStore.HostRecord): string uses files {
     return ""
   }
   const tail = text.length > 16384 ? text.slice(text.length - 16384) : text
-  return tail.replaceAll("MERCURY_STEP ", "").replaceAll("\r", "\n").split("\n").filter(line => line != "").slice(-3).join(" \u{b7} ")
+  return tail.replaceAll("MERCURY_STEP ", "").replaceAll("\r", "\n").split("\n").filter(line => line != "").slice(-3).join(itemGap.GAP)
 }
 
 const QUOTA = regex.compile("\"(minute|hour|day)\";q=(\\d+)", "")
@@ -122,16 +122,16 @@ function watchRateWords(pollMs: int, policy: string | null, vendors: string[]): 
   const many = vendors.length > 1
   const runpodWords = policy == null ? "Runpod meters each account per minute, hour and day" : quota(policy) != "" ? `this account\u{2019}s Runpod quota: ${quota(policy)}` : "Runpod sent no rate-limit policy for this account"
   const every: float = pollMs
-  return `one catalogue read${many ? ` per provider (${vendors.length})` : ""} every ${pollMs % 1000 == 0 ? `${pollMs / 1000}` : `${every / 1000.0}`} s (${Math.round(60000.0 / every)} a minute${many ? " each" : ""}) \u{b7} ${vendors.includes("runpod") ? runpodWords : "each provider meters its own account"}`
+  return `one catalogue read${many ? ` per provider (${vendors.length})` : ""} every ${pollMs % 1000 == 0 ? `${pollMs / 1000}` : `${every / 1000.0}`} s (${Math.round(60000.0 / every)} a minute${many ? " each" : ""})${itemGap.GAP}${vendors.includes("runpod") ? runpodWords : "each provider meters its own account"}`
 }
 
 function watchModel(record: hostStore.HostRecord): string uses files, shell, clock, random, screen {
   const label = recipesFile.currentHostRecipes().find(recipe => recipe.id == record.recipe)?.label ?? record.name
-  return label.split(" \u{b7} ")[0]
+  return label.split(itemGap.GAP)[0]
 }
 
 function bankWords(record: hostStore.HostRecord, detail: string): string {
-  return `${record.name} \u{b7} ${record.bankTask == "verify" ? "bank verification" : "banking"} ${detail} \u{b7} nothing was rented \u{b7} /llmhost \u{2192} Bank to try again`
+  return `${record.name}${itemGap.GAP}${record.bankTask == "verify" ? "bank verification" : "banking"} ${detail}${itemGap.GAP}nothing was rented${itemGap.GAP}/llmhost \u{2192} Bank to try again`
 }
 
 function billsWords(row: hostStore.HostRecord): string {
@@ -170,7 +170,7 @@ function sweepHostJobs(records: hostStore.HostRecord[]) uses files, shell, clock
       const refused = startJob(record)
       if (refused != "") {
         setState(record.id, "failed", refused)
-        hostNotices.hostNotice(record, "failed", bank ? bankWords(record, `could not start \u{b7} ${refused}`) : watch ? `${record.name} \u{b7} stock watch could not start \u{b7} ${refused} \u{b7} no machine was created` : `${record.name} \u{b7} setup could not start at ${record.step ?? "undefined"}: ${refused} \u{b7} ${billsWords(record)} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`)
+        hostNotices.hostNotice(record, "failed", bank ? bankWords(record, `could not start${itemGap.GAP}${refused}`) : watch ? `${record.name}${itemGap.GAP}stock watch could not start${itemGap.GAP}${refused}${itemGap.GAP}no machine was created` : `${record.name}${itemGap.GAP}setup could not start at ${record.step ?? "undefined"}: ${refused}${itemGap.GAP}${billsWords(record)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`)
       }
       continue
     }
@@ -201,9 +201,9 @@ function sweepHostJobs(records: hostStore.HostRecord[]) uses files, shell, clock
         continue
       }
       const creating = current.creating
-      const words = creating != null ? `${creating} may exist: the stock watch stopped while creating it \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for` : "stock watch stopped \u{b7} no machine was created \u{b7} /llmhost \u{2192} the model \u{2192} Watch stock to watch again"
+      const words = creating != null ? `${creating} may exist: the stock watch stopped while creating it${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for` : `stock watch stopped${itemGap.GAP}no machine was created${itemGap.GAP}/llmhost \u{2192} the model \u{2192} Watch stock to watch again`
       setState(record.id, "failed", words)
-      hostNotices.hostNotice(current, "failed", `${current.name} \u{b7} ${words}`)
+      hostNotices.hostNotice(current, "failed", `${current.name}${itemGap.GAP}${words}`)
       continue
     }
     if ((moving && (!alive || clock.now() - (record.advancedAt ?? 0) >= STALL_MS)) || (state == "ready" && !alive)) {
@@ -213,7 +213,7 @@ function sweepHostJobs(records: hostStore.HostRecord[]) uses files, shell, clock
       }
       const watched = record.watchVendors ?? []
       const since = dates.iso(record.advancedAt ?? 0)
-      const words = watch ? ` \u{b7} stock watch has not read ${watched.length > 1 ? "any provider\u{2019}s stock" : `${hostVendors.vendorLabel(watched.length > 0 ? watched[0] : record.vendor ?? "runpod")}\u{2019}s stock`} since ${since} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Cancel` : dropped ? ` \u{b7} the tunnel to the ${record.cluster != null ? "cluster" : "pod"} closed \u{b7} ${billsWords(record)} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume to reconnect, Terminate to stop the bill` : ` \u{b7} setup stalled at ${record.step ?? "undefined"} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`
+      const words = watch ? `${itemGap.GAP}stock watch has not read ${watched.length > 1 ? "any provider\u{2019}s stock" : `${hostVendors.vendorLabel(watched.length > 0 ? watched[0] : record.vendor ?? "runpod")}\u{2019}s stock`} since ${since}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Cancel` : dropped ? `${itemGap.GAP}the tunnel to the ${record.cluster != null ? "cluster" : "pod"} closed${itemGap.GAP}${billsWords(record)}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume to reconnect, Terminate to stop the bill` : `${itemGap.GAP}setup stalled at ${record.step ?? "undefined"}${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`
       hostNotices.hostNotice(record, "stalled", `${record.name}${words}`)
     }
   }

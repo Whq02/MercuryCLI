@@ -49,7 +49,7 @@ function validateExtensionFolder(root: string): ValidationReport uses files, she
     counts.push(plural(resolution.keybindings.length, "keybinding"))
   }
   report.summary.push(`${name} ${extensionManifest.textOf(manifest, "version")} \u{2014} ${extensionManifest.textOf(manifest, "description")}`)
-  report.summary.push(`adds ${counts.length > 0 ? counts.join(" \u{b7} ") : "nothing"}`)
+  report.summary.push(`adds ${counts.length > 0 ? counts.join(itemGap.GAP) : "nothing"}`)
   report.summary.push(`contributions hash ${extensionManifest.shortHash(extensionManifest.contributionsHash(manifest, root))} (re-approval is asked when it changes)`)
   report.ok = report.errors.length == 0
   return report

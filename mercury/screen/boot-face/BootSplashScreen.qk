@@ -59,7 +59,7 @@ function faceKeyMapHintOf(stripHint: string, modelDefaultDoor: bool): string {
     return stripHint
   }
   const phrase = `m ${sessionDefaultsKey.SESSION_DEFAULTS_KEY_HINT}`
-  return stripHint == "" ? phrase : `${stripHint} \u{b7} ${phrase}`
+  return stripHint == "" ? phrase : `${stripHint}${itemGap.GAP}${phrase}`
 }
 
 function chipsOf(cwd: string): splashCore.Chips uses files, shell, secrets {

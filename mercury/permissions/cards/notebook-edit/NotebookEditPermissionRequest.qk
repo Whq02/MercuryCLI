@@ -83,7 +83,7 @@ function NotebookEditDiff(theme: themeTheme.Theme, facts: NotebookFacts, width: 
     body = body.concat(FileWritePermissionRequest.numbered(bounded.lines, paintWidth, facts.language))
   }
   if (hidden > 0) {
-    body.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"} \u{b7} ctrl+f expands (the whole edit applies)`))
+    body.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"}${itemGap.GAP}ctrl+f expands (the whole edit applies)`))
   }
   if (budget == null) {
     body.push(ThemedText.dimColor("ctrl+f collapses the preview"))

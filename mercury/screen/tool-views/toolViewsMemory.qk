@@ -18,7 +18,7 @@ function retainResult(tok: mercuryTokens.Tokens, output: json.Value, width: int)
   const refused = wirecore.number(output, "refused")
   const shelf = output["shelf"]
   const status = shelf != null && shelf.kind == "bool" ? (shelf.bool ? "pinned rule on the shelf" : "pinned rule waits for the next maintenance pass") : "pending until consolidation"
-  const head = refused > 0 ? color.paint(`${stored} stored \u{b7} ${refused} REFUSED`, tok.warning) : color.paint(`${stored} stored`, tok.success)
+  const head = refused > 0 ? color.paint(`${stored} stored${itemGap.GAP}${refused} REFUSED`, tok.warning) : color.paint(`${stored} stored`, tok.success)
   let rows = [head + ThemedText.dimColor(` (${status})`)]
   for (const notice of wirecore.list(output, "conflicts")) {
     if (notice.kind == "string") {
@@ -69,7 +69,7 @@ function recallResult(output: json.Value, width: int): string[] {
   let rows = [ThemedText.dimColor(pointers.length == 0 ? "no memory matched" : `${pointers.length} pointer(s)`)]
   for (let i = 0; i < min(pointers.length, 5); i += 1) {
     const pointer = pointers[i]
-    const line = `[${wirecore.text(pointer, "id")}] ${wirecore.text(pointer, "kind")} \u{b7} ${wirecore.text(pointer, "title")}`
+    const line = `[${wirecore.text(pointer, "id")}] ${wirecore.text(pointer, "kind")}${itemGap.GAP}${wirecore.text(pointer, "title")}`
     rows.push(ThemedText.dimColor(glyphs.truncateToWidth(wrap.plain(line), max(1, width - 4))))
   }
   return MessageResponse.MessageResponse(rows.join("\n"), width, 0)

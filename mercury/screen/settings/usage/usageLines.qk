@@ -47,8 +47,8 @@ function Meter(title: string, usedPct: float, resetsAtMs: int | null, subtext: s
   const barWidth = available >= FULL_BAR_MIN_WIDTH ? FULL_BAR_WIDTH : available
   const fill = fillFor(pct, look.tok)
   const head = pct >= WARN_PCT
-    ? color.bold(`${title} `, fill) + color.paint(`\u{b7} ${pct}%`, fill)
-    : style.paint(`${title} `, { ...style.plain(), bold: true }) + `\u{b7} ${pct}%`
+    ? color.bold(title, fill) + color.paint(`${itemGap.GAP}${pct}%`, fill)
+    : style.paint(title, { ...style.plain(), bold: true }) + `${itemGap.GAP}${pct}%`
   const share: float = pct
   let rows = ["", ...wrap.lines(head, look.colW), ProgressBar.ProgressBar(share / 100.0, barWidth, fill, look.tok.textMuted)]
   if (subtext != null) {
@@ -85,7 +85,7 @@ function usageCreditsLine(credits: providerUsage.UsageCreditsView | null, now: i
     return `credits: ${credits.reason ?? providerUsage.CREDITS_UNREPORTED_WORDS}`
   }
   const words = usageFreshness.usageSourceWords({ source: credits.source, observedAtMs: credits.observedAtMs, freshForMs: credits.freshForMs }, now)
-  return `credits: ${credits.display ?? ""}${words != null ? ` \u{b7} ${words}` : ""}`
+  return `credits: ${credits.display ?? ""}${words != null ? `${itemGap.GAP}${words}` : ""}`
 }
 
 function IdentityLine(usage: providerUsage.ActiveSourceUsage, line: providerIdentityLine.ProviderIdentityLine | null, look: Look): string[] {
@@ -100,7 +100,7 @@ function IdentityLine(usage: providerUsage.ActiveSourceUsage, line: providerIden
 }
 
 function tokensLine(label: string, spend: providerUsage.ProviderSessionSpend, withCost: bool): string {
-  return `${label}: ${providerUsage.groupedDigits(`${spend.inputTokens}`)} input \u{b7} ${providerUsage.groupedDigits(`${spend.outputTokens}`)} output tokens${withCost ? ` \u{b7} ${spendSpelling.formatLaneSpend(spend)}` : ""}`
+  return `${label}: ${providerUsage.groupedDigits(`${spend.inputTokens}`)} input${itemGap.GAP}${providerUsage.groupedDigits(`${spend.outputTokens}`)} output tokens${withCost ? `${itemGap.GAP}${spendSpelling.formatLaneSpend(spend)}` : ""}`
 }
 
 function workloadLines(spend: providerUsage.ProviderSessionSpend, withCost: bool): string[] {
@@ -198,11 +198,11 @@ function figuresLine(usage: providerUsage.ActiveSourceUsage, now: int): string |
   const parts = figures.map(f => `${f.value} ${f.label}`)
   const first = figures[0]
   const stamp = usageFreshness.usageSourceWords({ source: first.source, observedAtMs: first.observedAtMs, freshForMs: first.freshForMs }, now)
-  return `${parts.join(" \u{b7} ")}${stamp != null ? ` \u{b7} ${stamp}` : ""}`
+  return `${parts.join(itemGap.GAP)}${stamp != null ? `${itemGap.GAP}${stamp}` : ""}`
 }
 
 function absentSlotLine(route: string): string {
-  return `none \u{2014} ${route} \u{b7} n/a`
+  return `none \u{2014} ${route}${itemGap.GAP}n/a`
 }
 
 function ApiKeySlot(presentLabel: string | null, isActive: bool, route: string, spend: providerUsage.ProviderSessionSpend, note: string | null, look: Look): string[] {
@@ -234,7 +234,7 @@ function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
   }
   const facts: usageFreshness.UsageFreshnessFacts = { source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }
   const age = usageFreshness.usageFreshness(facts, now).state == "stale" ? usageFreshness.usageAgeWords(facts, now) : null
-  return ` \u{b7} ${carry.display}${age != null ? ` \u{b7} ${age}` : ""}`
+  return `${itemGap.GAP}${carry.display}${age != null ? `${itemGap.GAP}${age}` : ""}`
 }
 
 function localeString(ms: int, zone: localtime.Zone): string {
@@ -266,7 +266,7 @@ function fullWindowLine(usage: providerUsage.ActiveSourceUsage, look: Look): str
   if (reached == "wall" && limited != null) {
     const name = limited.windowName
     const window = name != null ? `The ${name}` : "A usage window"
-    return `${window} is reached \u{2014} resets ${localeString(limited.resetsAtMs, look.zone)} \u{b7} ${providerUsage.limitBindsWords(limited.claim, look.model)}${carryTail(usage, look.now)}.`
+    return `${window} is reached \u{2014} resets ${localeString(limited.resetsAtMs, look.zone)}${itemGap.GAP}${providerUsage.limitBindsWords(limited.claim, look.model)}${carryTail(usage, look.now)}.`
   }
   return reached == "full" ? `A usage window reads 100%${carryTail(usage, look.now)}.` : null
 }

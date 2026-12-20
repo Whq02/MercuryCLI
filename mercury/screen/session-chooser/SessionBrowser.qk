@@ -110,7 +110,7 @@ function metadataOf(log: transcriptEntries.SessionListing): textFormat.ListingMe
 function describeListing(log: transcriptEntries.SessionListing, withProjectPath: bool, nowMs: int): string {
   const base = textFormat.formatListingMetadata(metadataOf(log), nowMs)
   const place = log.projectPath ?? ""
-  return withProjectPath && place != "" ? `${base} \u{b7} ${place}` : base
+  return withProjectPath && place != "" ? `${base}${itemGap.GAP}${place}` : base
 }
 
 function describeListingFitted(log: transcriptEntries.SessionListing, withProjectPath: bool, width: int, nowMs: int): string {

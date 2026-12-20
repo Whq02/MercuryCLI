@@ -18,7 +18,7 @@ function windowsObservation(raw: WindowsRawRow): processSweep.ProcessSweepObserv
   const console = raw.consoleAttached == true ? "attached" : raw.consoleAttached == false ? "absent" : "unknown"
   const terminalAlive: processSweep.ProcessSweepRead = raw.consoleAttached == true ? true : raw.consoleAttached == false ? (raw.sessionId == null ? null : false) : raw.sessionConnected == true ? true : null
   return {
-    process: { pid: raw.pid, ppid: raw.ppid, exe: raw.exe ?? "", args: raw.args ?? [], startedAtMs: raw.startedAtMs ?? 0, user: raw.user ?? "", terminal: raw.sessionId == null ? null : `session ${raw.sessionId} \u{b7} console ${console}` },
+    process: { pid: raw.pid, ppid: raw.ppid, exe: raw.exe ?? "", args: raw.args ?? [], startedAtMs: raw.startedAtMs ?? 0, user: raw.user ?? "", terminal: raw.sessionId == null ? null : `session ${raw.sessionId}${itemGap.GAP}console ${console}` },
     startToken: raw.startToken,
     state: "running",
     terminalAlive,

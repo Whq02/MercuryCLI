@@ -1,4 +1,4 @@
-const SEAT_SIDE_JOIN = " \u{b7} "
+const SEAT_SIDE_JOIN = itemGap.GAP
 const SEAT_PLATE_COLUMNS = 24
 const SEAT_SIDE_FLOOR = 12
 const SEAT_STARTING_WORDS = "initialising\u{2026}"

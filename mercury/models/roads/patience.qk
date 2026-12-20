@@ -81,7 +81,7 @@ function patienceSeconds(ms: int, kind: "configured" | "elapsed"): string {
 
 function patienceWords(numbers: PatienceNumbers): string {
   const budget = numbers.recoveryBudgetMinutes == 0 ? "no retry budget" : `retry budget ${patienceSeconds(numbers.recoveryBudgetMinutes * 60000, "configured")}`
-  return `idle ${patienceSeconds(numbers.streamIdleMs, "configured")} (silent ${patienceSeconds(numbers.quietStreamIdleMs, "configured")}) \u{b7} fallback ${patienceSeconds(numbers.fallbackCeilingMs, "configured")} \u{b7} ${budget}`
+  return `idle ${patienceSeconds(numbers.streamIdleMs, "configured")} (silent ${patienceSeconds(numbers.quietStreamIdleMs, "configured")})${itemGap.GAP}fallback ${patienceSeconds(numbers.fallbackCeilingMs, "configured")}${itemGap.GAP}${budget}`
 }
 
 function patienceEnvPins(): string[] uses shell {

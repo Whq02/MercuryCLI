@@ -26,7 +26,7 @@ function cardToneOf(t: mercuryTokens.Tokens, state: string): CardTone {
   }
   const spine = spineOf(state)
   if (spine == null) {
-    return { glyph: "\u{b7}", tone: t.textMuted }
+    return { glyph: " ", tone: t.textMuted }
   }
   const s = widgetsTheme.stateStyleOf(t, spine)
   return { glyph: spine == "ready" ? glyphs.GLYPH.check : s.glyph, tone: s.color }

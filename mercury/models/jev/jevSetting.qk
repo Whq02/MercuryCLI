@@ -159,7 +159,7 @@ function setJevSubagents(next: bool): JevSettings uses files, shell, clock {
 }
 
 function jevValueWords(settings: JevSettings): string {
-  return `${settings.enabled ? "on" : "off"} \u{b7} ${jevContract.jevRoadWords(settings.road)}`
+  return `${settings.enabled ? "on" : "off"}${itemGap.GAP}${jevContract.jevRoadWords(settings.road)}`
 }
 
 function jevReceiptWords(settings: JevSettings): string {

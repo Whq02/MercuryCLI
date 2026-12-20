@@ -212,8 +212,8 @@ function anthropicExtraUsageCredits(record: anthropicLimits.AnthropicExtraUsageR
   }
   const figure = extraUsageFigure(record, used)
   const balance = record.balance
-  const reached = record.limitReached ? " \u{b7} limit reached" : ""
-  const held = balance != null ? ` \u{b7} balance ${moneyWords(balance)}` : ""
+  const reached = record.limitReached ? `${itemGap.GAP}limit reached` : ""
+  const held = balance != null ? `${itemGap.GAP}balance ${moneyWords(balance)}` : ""
   return { state: "reported", display: `extra usage ${figure.display}${reached}${held}`, compact: `extra ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
 }
 
@@ -249,7 +249,7 @@ function anthropicExtraUsageCarry(record: anthropicLimits.AnthropicExtraUsageRec
     return { state: "carries", display: "on extra usage \u{2014} the endpoint states no figure", compact: "on extra usage", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
   }
   const figure = extraUsageFigure(record, used)
-  return { state: "carries", display: `on extra usage \u{b7} ${figure.display}`, compact: `on extra usage ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  return { state: "carries", display: `on extra usage${itemGap.GAP}${figure.display}`, compact: `on extra usage ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
 }
 
 function limitBindsWords(claim: string | null, model: string): string {
@@ -492,7 +492,7 @@ function openaiCreditsCarry(credits: openaiLimitState.OpenaiObservedCredits | nu
   const source: usageFreshness.UsageFeed = credits.source ?? "headers"
   const freshForMs = usageFreshness.usageFreshHorizonMs(source)
   if (credits.unlimited) {
-    return { state: "carries", display: "on credits \u{b7} unlimited", compact: "on credits unlimited", source, observedAtMs: credits.observedAtMs, freshForMs }
+    return { state: "carries", display: `on credits${itemGap.GAP}unlimited`, compact: "on credits unlimited", source, observedAtMs: credits.observedAtMs, freshForMs }
   }
   if (!credits.hasCredits) {
     return { state: "nothing", display: `no credits \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "no credits", source, observedAtMs: credits.observedAtMs, freshForMs }
@@ -502,7 +502,7 @@ function openaiCreditsCarry(credits: openaiLimitState.OpenaiObservedCredits | nu
     return { state: "carries", display: "on credits \u{2014} the balance is not stated", compact: "on credits", source, observedAtMs: credits.observedAtMs, freshForMs }
   }
   const balance = openaiBalanceWords(stated)
-  return { state: "carries", display: `on credits \u{b7} ${balance.display} left`, compact: `on credits ${balance.compact}`, source, observedAtMs: credits.observedAtMs, freshForMs }
+  return { state: "carries", display: `on credits${itemGap.GAP}${balance.display} left`, compact: `on credits ${balance.compact}`, source, observedAtMs: credits.observedAtMs, freshForMs }
 }
 
 function openaiSubscriptionUsage(): ActiveSourceUsage uses files, shell {
@@ -629,7 +629,7 @@ function keyTailOf(identity: string): string {
 
 function doorWordOf(slot: accountSlots.AccountSlot): string {
   let bare = slot.kindLabel
-  for (const tail of [" \u{b7} env", " \u{b7} helper"]) {
+  for (const tail of [`${itemGap.GAP}env`, `${itemGap.GAP}helper`]) {
     if (bare.endsWith(tail)) {
       bare = bare.slice(0, bare.length - tail.length)
     }
@@ -659,7 +659,7 @@ function providerIdentityLineOf(row: modelRegistry.ProviderRow | null, group: ac
   if (active != null && (active.kind == "api-key" || active.kindLabel == "OAuth-minted key")) {
     const tail = keyTailOf(active.identity)
     if (tail != "") {
-      return { kind: "label", text: shown ? `${doorWordOf(active)} \u{b7} ${tail}` : doorWordOf(active) }
+      return { kind: "label", text: shown ? `${doorWordOf(active)}${itemGap.GAP}${tail}` : doorWordOf(active) }
     }
   }
   return { kind: "label", text: row.account.label }
@@ -741,7 +741,7 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       const account = localAccounts.resolveLocalAccount()
       const snapshot = localDiscovery.getCachedLocalDiscovery()
       if (account != null && snapshot != null) {
-        presence.servers = snapshot.servers.map(server => `${server.label} \u{b7} ${localCatalogue.localServerName(server.kind)} at ${server.root} \u{b7} ${server.models.length} model${server.models.length == 1 ? "" : "s"}${server.models.some(model => model.toolsDeclared == false) ? " \u{b7} some declare no tool support" : ""}`)
+        presence.servers = snapshot.servers.map(server => `${server.label}${itemGap.GAP}${localCatalogue.localServerName(server.kind)} at ${server.root}${itemGap.GAP}${server.models.length} model${server.models.length == 1 ? "" : "s"}${server.models.some(model => model.toolsDeclared == false) ? `${itemGap.GAP}some declare no tool support` : ""}`)
       }
       const source = account?.keySource
       if (account != null) {
@@ -883,7 +883,7 @@ function usageCarryProse(carry: UsageCarryView | null, now: int): string | null 
   }
   const facts: usageFreshness.UsageFreshnessFacts = { source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }
   const age = usageFreshness.usageStaleTail(facts, now) != null ? usageFreshness.usageAgeWords(facts, now) : null
-  return age == null ? carry.display : `${carry.display} \u{b7} ${age}`
+  return age == null ? carry.display : `${carry.display}${itemGap.GAP}${age}`
 }
 
 function usageWindowReached(view: ActiveSourceUsage, now: int): string | null {
@@ -941,9 +941,9 @@ function usageReachedWords(zone: localtime.Zone, view: ActiveSourceUsage, now: i
     if (carry != null) {
       parts.push(carry)
     }
-    return parts.join(" \u{b7} ")
+    return parts.join(itemGap.GAP)
   }
-  return carry != null ? `100% \u{b7} ${carry}` : "100%"
+  return carry != null ? `100%${itemGap.GAP}${carry}` : "100%"
 }
 
 function usageCreditsProseLine(credits: UsageCreditsView | null, now: int): string | null {
@@ -954,7 +954,7 @@ function usageCreditsProseLine(credits: UsageCreditsView | null, now: int): stri
     return `credits: ${credits.reason ?? CREDITS_UNREPORTED_WORDS}`
   }
   const words = usageFreshness.usageSourceWords({ source: credits.source, observedAtMs: credits.observedAtMs, freshForMs: credits.freshForMs }, now)
-  return `credits: ${credits.display ?? ""}${words != null ? ` \u{b7} ${words}` : ""}`
+  return `credits: ${credits.display ?? ""}${words != null ? `${itemGap.GAP}${words}` : ""}`
 }
 
 function freshestUsageView(views: UsageWindowView[]): UsageWindowView | null {
@@ -980,7 +980,7 @@ function usageSummaryWords(view: ActiveSourceUsage, now: int): string uses files
   const metered = view.windows.concat(view.pools).filter(w => w.state == "live" && w.usedPct != null)
   for (const w of metered) {
     const reset = usageResetWords(zone, w.resetsAtMs, now)
-    parts.push(`${w.label} ${Math.round(w.usedPct ?? 0.0)}%${reset != null ? ` \u{b7} ${reset}` : ""}`)
+    parts.push(`${w.label} ${Math.round(w.usedPct ?? 0.0)}%${reset != null ? `${itemGap.GAP}${reset}` : ""}`)
   }
   const stamped = freshestUsageView(metered)
   const source = stamped != null ? usageFreshness.usageSourceWords(windowFacts(stamped), now) : null
@@ -1010,7 +1010,7 @@ function usageSummaryWords(view: ActiveSourceUsage, now: int): string uses files
   if (reached != null) {
     parts.push(reached)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 

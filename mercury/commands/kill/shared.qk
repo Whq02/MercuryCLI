@@ -18,7 +18,7 @@ function formatKills(): string uses shell {
   let lines: string[] = []
   for (const [agent, tools] of capabilityGate.listCapabilityKills()) {
     for (const tool of tools) {
-      lines.push(`  - \`${tool}\` \u{b7} ${scopeLabel(agent)}`)
+      lines.push(`  - \`${tool}\`${itemGap.GAP}${scopeLabel(agent)}`)
     }
   }
   return lines.length > 0 ? `Capabilities killed this session:\n${lines.join("\n")}` : "No capabilities killed this session."

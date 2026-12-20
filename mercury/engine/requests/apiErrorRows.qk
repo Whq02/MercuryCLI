@@ -3,8 +3,8 @@ const STREAM_FAULT_AFTER_PARTIAL_MARKER = "stream fault after partial content"
 const STREAM_FAULT_RECOVERY_TAIL_CHARS = 160
 const PROMPT_TOO_LONG_ERROR_MESSAGE = "Prompt is too long"
 const CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE = "Credit balance is too low"
-const INVALID_API_KEY_ERROR_MESSAGE = "Not logged in \u{b7} Please run /logins"
-const INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL = "Invalid API key \u{b7} Fix external API key"
+const INVALID_API_KEY_ERROR_MESSAGE = `Not logged in${itemGap.GAP}Please run /logins`
+const INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL = `Invalid API key${itemGap.GAP}Fix external API key`
 const REPEATED_529_ERROR_MESSAGE = "Repeated API overload errors (529). The provider is under sustained load; try again shortly."
 const CUSTOM_OFF_SWITCH_MESSAGE = "The top-tier model is under high load. Switch to the mid-tier model with /model for faster replies."
 const API_TIMEOUT_ERROR_MESSAGE = "Request timed out. Check your internet connection and proxy settings."
@@ -127,7 +127,7 @@ function isStreamFaultRecoveryNudgeEcho(text: string): bool {
 }
 
 function isInvalidCredentialWords(text: string): bool {
-  return text == INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL || text.startsWith("Invalid API key \u{b7} Fix ") || text.startsWith("Invalid credential \u{b7} Fix ")
+  return text == INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL || text.startsWith(`Invalid API key${itemGap.GAP}Fix `) || text.startsWith(`Invalid credential${itemGap.GAP}Fix `)
 }
 
 function getPromptTooLongTokenGap(text: string): int | null {
@@ -195,7 +195,7 @@ door function wireCredentialSource(): string uses secrets, files, shell {
 
 function invalidCredentialWords(source: string): string {
   if (source == "ANTHROPIC_API_KEY") {
-    return "Invalid API key \u{b7} Fix ANTHROPIC_API_KEY"
+    return `Invalid API key${itemGap.GAP}Fix ANTHROPIC_API_KEY`
   }
   return INVALID_API_KEY_ERROR_MESSAGE
 }
@@ -317,7 +317,7 @@ function composeAssistantMessageFromError(fault: dialog.Fault, model: string, no
       modelRefusal.noteModelRefusal(refused)
       let row: ApiErrorRow = { content: `${PREFIX} (${status ?? 0}): ${refused.words}`, error: "invalid_request" }
       if (status == 404) {
-        row.errorDetails = `HTTP 404 \u{b7} model: ${model} \u{b7} request_id: ${requestIdOf(fault)}`
+        row.errorDetails = `HTTP 404${itemGap.GAP}model: ${model}${itemGap.GAP}request_id: ${requestIdOf(fault)}`
       }
       return row
     }
@@ -396,5 +396,5 @@ function getErrorMessageIfRefusal(stopReason: string, model: string, requestId: 
   if (light != null && model != light) {
     content = `${content} ${prompts.refusalLighter(light)}`
   }
-  return { content, error: "invalid_request", errorDetails: `stop_reason: refusal \u{b7} model: ${model} \u{b7} request_id: ${requestId ?? "unknown"}` }
+  return { content, error: "invalid_request", errorDetails: `stop_reason: refusal${itemGap.GAP}model: ${model}${itemGap.GAP}request_id: ${requestId ?? "unknown"}` }
 }

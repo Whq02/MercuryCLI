@@ -32,9 +32,9 @@ function ggufModelName(recipe: recipes.HostRecipe): string {
 
 function ggufRowName(recipe: recipes.HostRecipe): string {
   const name = ggufModelName(recipe)
-  const parts = recipe.label.split(" \u{b7} ")
+  const parts = recipe.label.split(itemGap.GAP)
   const quant = parts[parts.length - 1]
-  return quant != recipe.label && name.length > quant.length && name.toUpperCase().endsWith(quant.toUpperCase()) ? `${regex.replace(LOOSE_END, name.slice(0, name.length - quant.length), "")} \u{b7} ${quant}` : name
+  return quant != recipe.label && name.length > quant.length && name.toUpperCase().endsWith(quant.toUpperCase()) ? `${regex.replace(LOOSE_END, name.slice(0, name.length - quant.length), "")}${itemGap.GAP}${quant}` : name
 }
 
 function kvOf(header: ggufHeader.GgufHeader): json.Value {
@@ -93,7 +93,7 @@ function ggufSizeWords(recipe: recipes.HostRecipe): string {
 
 function ggufTooLargeWords(recipe: recipes.HostRecipe, limitBytes: int): string | null {
   const bytes = bytesOfGb(recipe.weightsGb)
-  return bytes > limitBytes ? `does not fit \u{b7} needs ${localServerMemory.gibWords(bytes)} of ${localServerMemory.gibWords(limitBytes)}` : null
+  return bytes > limitBytes ? `does not fit${itemGap.GAP}needs ${localServerMemory.gibWords(bytes)} of ${localServerMemory.gibWords(limitBytes)}` : null
 }
 
 function ggufHubOptions(): HubOptions uses files, shell, secrets {
@@ -132,7 +132,7 @@ function ggufSized(model: GgufModel, derived: ggufFit.GgufFit, today: ggufFit.Gg
     sized.today = today
   }
   const fitWords = ggufFitWords(sized)
-  return { ...sized, words: `${ggufSizeWords(model.recipe)} \u{b7} ${fitWords ?? ""}` }
+  return { ...sized, words: `${ggufSizeWords(model.recipe)}${itemGap.GAP}${fitWords ?? ""}` }
 }
 
 function ggufTodayOffered(model: GgufModel): bool {
@@ -174,7 +174,7 @@ function ggufFitWords(model: GgufModel): string | null {
   }
   const choice = ggufDefaultChoice(model)
   if (choice != null && choice.kind == "today") {
-    return `fits \u{b7} ${localServerMemory.tokensWords(model.fit?.window ?? 0)} ctx ${ggufFit.ggufCacheWords("f16")}`
+    return `fits${itemGap.GAP}${localServerMemory.tokensWords(model.fit?.window ?? 0)} ctx ${ggufFit.ggufCacheWords("f16")}`
   }
   return ggufFit.ggufFitRowWords(derived)
 }
@@ -253,11 +253,11 @@ function localGgufHeaders(directory: string, weightFile: string): ggufHeader.Ggu
     try {
       headers.push(localGgufHeader(path))
     } catch (e: files.NotFound) {
-      fail GgufFailed { message: `${shardWords(index, shards)} was not read: it is not in ${directory} \u{b7} pull the model again, or choose another file` }
+      fail GgufFailed { message: `${shardWords(index, shards)} was not read: it is not in ${directory}${itemGap.GAP}pull the model again, or choose another file` }
     } catch (e: files.Denied) {
-      fail GgufFailed { message: `${shardWords(index, shards)} was not read: ${path} could not be read \u{b7} pull the model again, or choose another file` }
+      fail GgufFailed { message: `${shardWords(index, shards)} was not read: ${path} could not be read${itemGap.GAP}pull the model again, or choose another file` }
     } catch (e: GgufFailed) {
-      fail GgufFailed { message: `${shardWords(index, shards)} was not read: ${e.message} \u{b7} pull the model again, or choose another file` }
+      fail GgufFailed { message: `${shardWords(index, shards)} was not read: ${e.message}${itemGap.GAP}pull the model again, or choose another file` }
     }
   }
   return headers
@@ -318,7 +318,7 @@ function ggufLocalRecipe(repo: string, revision: string, quant: string, files: h
   const bytes = filesBytes(sorted)
   let recipe: recipes.HostRecipe = {
     image: template?.image ?? "", cuda: template?.cuda ?? "", engine: "llamacpp", gpu: "local", count: 1, vramGb: machineBytes / 1000000000, diskGb: Math.max(1, bytes / 1000000000),
-    id: `local-${hash.sha256Hex(`${repo}/${first}`).slice(0, 20)}`, label: `${repo} \u{b7} ${quant}`, model: repo, weightFile: first, include: first, weightsGb: gbOf(bytes),
+    id: `local-${hash.sha256Hex(`${repo}/${first}`).slice(0, 20)}`, label: `${repo}${itemGap.GAP}${quant}`, model: repo, weightFile: first, include: first, weightsGb: gbOf(bytes),
     weightManifest: { model: repo, revision, include: first, files: sorted.map(file => asWeightFile(file)) }, source, verification: "Hugging Face file manifest", verified: { by: "unverified", source }, flags: []
   }
   const install = template?.install

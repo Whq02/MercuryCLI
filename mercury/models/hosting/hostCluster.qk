@@ -15,7 +15,7 @@ function gpuWord(id: string): string {
 
 function hostResourceLabel(pod: runpod.HostPod): string {
   const family = pod.family
-  return family == null ? pod.name : `${pod.name} \u{b7} ${family.compute.podCount} nodes \u{d7} ${family.compute.gpuCountPerPod}\u{d7} ${gpuWord(family.compute.gpuTypeId)}`
+  return family == null ? pod.name : `${pod.name}${itemGap.GAP}${family.compute.podCount} nodes \u{d7} ${family.compute.gpuCountPerPod}\u{d7} ${gpuWord(family.compute.gpuTypeId)}`
 }
 
 function familyPod(cluster: runpod.HostCluster, nodes: runpod.HostClusterPod[], price: float | null): runpod.HostPod {
@@ -190,7 +190,7 @@ function privateIp(value: string | null): bool {
 }
 
 function endHostCluster(record: hostStore.HostRecord, reason: string, detail: string): hostStore.HostFailed {
-  return { message: `Cluster ${record.id} ${reason}${detail != "" ? ` \u{b7} ${detail}` : ""}` }
+  return { message: `Cluster ${record.id} ${reason}${detail != "" ? `${itemGap.GAP}${detail}` : ""}` }
 }
 
 function cudaParts(version: string): int[] {
@@ -257,7 +257,7 @@ function startHostCluster(api: runpod.RunpodClient, record: hostStore.HostRecord
           null
         }
         if (repriced != null && runpod.cents(billed) > runpod.cents(confirmed.price)) {
-          hostNotices.hostNotice(repriced, "rate", `${repriced.name} \u{b7} Runpod bills this cluster at $${spendSpelling.fixed(billed, 2)}/hr, above the $${spendSpelling.fixed(confirmed.price, 2)}/hr catalogue figure that was confirmed \u{b7} setup continues \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
+          hostNotices.hostNotice(repriced, "rate", `${repriced.name}${itemGap.GAP}Runpod bills this cluster at $${spendSpelling.fixed(billed, 2)}/hr, above the $${spendSpelling.fixed(confirmed.price, 2)}/hr catalogue figure that was confirmed${itemGap.GAP}setup continues${itemGap.GAP}/llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Terminate stops it`)
         }
       }
       rated = true

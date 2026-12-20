@@ -9,7 +9,7 @@ function part(key: string, priority: int, chunks: Chunk[]): TailPart {
 }
 
 function railTailParts(o: contracts.NeedsYouRowV1, budget: int, door: bool): TailPart[] {
-  let parts = [part("meta", 10, [{ text: `${o.projectLabel} \u{b7} ${o.ageLabel}`, tone: "muted" }]), part("answer", 40, [{ text: " \u{2502} ", tone: "muted" }, { text: door ? "switch & open" : "answer & resume", tone: "affordance-primary" }])]
+  let parts = [part("meta", 10, [{ text: `${o.projectLabel}${itemGap.GAP}${o.ageLabel}`, tone: "muted" }]), part("answer", 40, [{ text: " \u{2502} ", tone: "muted" }, { text: door ? "switch & open" : "answer & resume", tone: "affordance-primary" }])]
   if (!door) {
     parts.push(part("open", 30, [{ text: " \u{2502} ", tone: "muted" }, { text: "open session", tone: "affordance" }]))
   }
@@ -46,9 +46,9 @@ function NeedsYouRail(snapshot: contracts.ConcourseSnapshotV1, focused: bool, se
   const rowWidth = bare ? width : width - 4
   let out: string[] = []
   if (total == 0) {
-    out.push(color.paint("needs you \u{b7} 0", t.textMuted))
+    out.push(color.paint(`needs you${itemGap.GAP}0`, t.textMuted))
   } else {
-    out.push(color.bold("\u{25c6} needs you", t.warning) + color.paint(` \u{b7} ${total}`, t.textSecondary) + (win.above > 0 ? color.paint(` \u{b7} \u{2191}${win.above}`, t.textMuted) : "") + (win.below > 0 ? color.paint(` \u{b7} \u{2193}${win.below}`, t.textMuted) : ""))
+    out.push(color.bold("\u{25c6} needs you", t.warning) + color.paint(`${itemGap.GAP}${total}`, t.textSecondary) + (win.above > 0 ? color.paint(`${itemGap.GAP}\u{2191}${win.above}`, t.textMuted) : "") + (win.below > 0 ? color.paint(`${itemGap.GAP}\u{2193}${win.below}`, t.textMuted) : ""))
   }
   let titleBand = 14
   let questionBand = 18

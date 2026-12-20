@@ -14,7 +14,7 @@ function CrewmateFactsOrInitialising(facts: crewFacts.CrewmateFacts | null, now:
   if (activity != null && activity != "") {
     parts.push(activity)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function ExpandHint(parens: bool): string {
@@ -114,7 +114,7 @@ function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, out
   if (duration != null && duration.kind == "int") {
     stats.push(formatDuration(duration.int))
   }
-  const statsText = stats.join(" \u{b7} ")
+  const statsText = stats.join(itemGap.GAP)
   let rows: string[] = []
   if (isTranscriptMode && prompt != "") {
     rows = rows.concat(MessageResponse.MessageResponse(CrewmatePromptDisplay(theme, prompt, max(1, width - 4)).join("\n"), width, 0))

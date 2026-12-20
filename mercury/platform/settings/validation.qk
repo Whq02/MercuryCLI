@@ -600,5 +600,5 @@ function settingsFaultLine(error: ValidationError): string {
       parts.push(part)
     }
   }
-  return `settings: ${parts.join(" \u{b7} ")} \u{2014} ${settingsFaultEffect(error)}`
+  return `settings: ${parts.join(itemGap.GAP)} \u{2014} ${settingsFaultEffect(error)}`
 }

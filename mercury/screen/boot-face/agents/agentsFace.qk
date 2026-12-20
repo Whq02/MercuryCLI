@@ -1,9 +1,9 @@
-const AGENT_FACE_LEGEND = "\u{2191}\u{2193} move \u{b7} \u{21b5} edit \u{b7} n new \u{b7} x on/off \u{b7} \u{232b} delete \u{b7} u trash \u{b7} esc back"
-const AGENT_FACE_LEGEND_FORM = "\u{2191}\u{2193} move \u{b7} \u{21b5} edit field \u{b7} g generate \u{b7} s save \u{b7} \u{232b} clear \u{b7} esc back"
-const AGENT_FACE_LEGEND_PROMPT = "type \u{b7} \u{21b5} apply \u{b7} esc cancel"
-const AGENT_FACE_LEGEND_PICK = "\u{2191}\u{2193} move \u{b7} \u{21b5} pick \u{b7} esc back"
-const AGENT_FACE_LEGEND_TRASH = "\u{2191}\u{2193} move \u{b7} \u{21b5} restore \u{b7} esc back"
-const AGENT_FACE_LEGEND_CONFIRM = "y / \u{21b5} delete (recoverable) \u{b7} n / esc cancel"
+const AGENT_FACE_LEGEND = `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} edit${itemGap.GAP}n new${itemGap.GAP}x on/off${itemGap.GAP}\u{232b} delete${itemGap.GAP}u trash${itemGap.GAP}esc back`
+const AGENT_FACE_LEGEND_FORM = `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} edit field${itemGap.GAP}g generate${itemGap.GAP}s save${itemGap.GAP}\u{232b} clear${itemGap.GAP}esc back`
+const AGENT_FACE_LEGEND_PROMPT = `type${itemGap.GAP}\u{21b5} apply${itemGap.GAP}esc cancel`
+const AGENT_FACE_LEGEND_PICK = `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} pick${itemGap.GAP}esc back`
+const AGENT_FACE_LEGEND_TRASH = `\u{2191}\u{2193} move${itemGap.GAP}\u{21b5} restore${itemGap.GAP}esc back`
+const AGENT_FACE_LEGEND_CONFIRM = `y / \u{21b5} delete (recoverable)${itemGap.GAP}n / esc cancel`
 const BODY_CAP = 20000
 const TEXT_CAP = 4096
 
@@ -28,7 +28,7 @@ function agentFaceEntryOf(row: studioData.StudioRow): splashCore.BootMenuEntry {
   }
   const disabled = agent.disabled ?? false
   const group = agentsUtils.getAgentSourceDisplayName(agent.source)
-  const value = disabled ? "off" : `${agent.model ?? "inherit"}${agent.operatorOverride != null ? " (override)" : ""}${row.shadowed ? " \u{b7} shadowed" : ""}`
+  const value = disabled ? "off" : `${agent.model ?? "inherit"}${agent.operatorOverride != null ? " (override)" : ""}${row.shadowed ? `${itemGap.GAP}shadowed` : ""}`
   return entry(agent.agentType, group, agent.whenToUse.split("\n").join(" "), value, !disabled && agent.operatorOverride == null && !row.shadowed, false)
 }
 
@@ -57,7 +57,7 @@ function agentFaceDetailLines(row: studioData.StudioRow, estate: Map<string, age
     }
     const tools = eff.tools
     if (tools != null) {
-      lines.push(tools.readOnly ? `tools: ${scoutPolicy.SCOUT_TOOLS_DESCRIPTION}` : tools.hasWildcard ? "tools: all (MCP tools join at session time)" : `tools: ${tools.validTools.length} of the base roster${tools.invalidTools.length > 0 ? ` \u{b7} unknown: ${tools.invalidTools.join(", ")}` : ""}`)
+      lines.push(tools.readOnly ? `tools: ${scoutPolicy.SCOUT_TOOLS_DESCRIPTION}` : tools.hasWildcard ? "tools: all (MCP tools join at session time)" : `tools: ${tools.validTools.length} of the base roster${tools.invalidTools.length > 0 ? `${itemGap.GAP}unknown: ${tools.invalidTools.join(", ")}` : ""}`)
     }
   }
   const skills = agent.skills ?? []
@@ -83,7 +83,7 @@ type FaceCounts = { active: int, disabled: int, issues: int }
 
 function agentFaceSummaryRows(counts: FaceCounts): splashCore.BootMenuSummaryRow[] {
   return [
-    { key: "Agents", value: `${counts.active} active \u{b7} ${counts.disabled} off`, tone: "" },
+    { key: "Agents", value: `${counts.active} active${itemGap.GAP}${counts.disabled} off`, tone: "" },
     { key: "Issues", value: counts.issues > 0 ? `${counts.issues} need attention` : "none", tone: "" },
     { key: "Applies", value: "\u{25cf} live sessions see new agents", tone: "teal" }
   ]
@@ -98,7 +98,7 @@ function agentDeleteConfirmLines(agent: agentDefinition.AgentDefinition): string
 }
 
 function agentTrashEntryOf(trashed: agentStore.AgentTrashEntry): splashCore.BootMenuEntry {
-  return entry(trashed.agentType, "recovery area", `deleted ${trashed.deletedAt.slice(0, 16)} \u{b7} was ${trashed.originalPath}`, "restorable", true, false)
+  return entry(trashed.agentType, "recovery area", `deleted ${trashed.deletedAt.slice(0, 16)}${itemGap.GAP}was ${trashed.originalPath}`, "restorable", true, false)
 }
 
 function agentFormRowIds(mode: "create" | "edit"): string[] {
@@ -114,7 +114,7 @@ function agentFormEntryOf(id: string, editor: studioEditorModel.Editor): splashC
 
 function agentFormDetailLines(editor: studioEditorModel.Editor, validation: studioEditorModel.StudioValidation, destination: string, effectiveLine: string | null): string[] {
   if (editor.recoverOffer != null) {
-    return ["unsaved draft found", "", "an unsaved draft from a previous session", "exists for this target.", "", "y / \u{21b5} recover it \u{b7} n discard it"]
+    return ["unsaved draft found", "", "an unsaved draft from a previous session", "exists for this target.", "", `y / \u{21b5} recover it${itemGap.GAP}n discard it`]
   }
   if (editor.conflict != null) {
     return ["revision conflict", "", "the file changed on disk while you edited.", "", "L load theirs + re-apply your edits", "esc keep editing (save will keep refusing)"]

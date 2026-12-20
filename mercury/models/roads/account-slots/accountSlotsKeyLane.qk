@@ -24,7 +24,7 @@ function usageOnlySlots(family: string, name: string, kindWord: string, envVar: 
   const storedKey = heldKey(store, false)
   let slots: accountSlots.AccountSlot[] = []
   if (envKey != "") {
-    slots.push({ family, id: `${family}:${name}-env`, name, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(envKey), kindLabel: `${kindWord} \u{b7} env`, identity: `${envVar} (env)`, active: false, envPinned: true, signedIn: true, stateNote: "usage only \u{2014} not an inference credential", removal: { kind: "env", envVar } })
+    slots.push({ family, id: `${family}:${name}-env`, name, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(envKey), kindLabel: `${kindWord}${itemGap.GAP}env`, identity: `${envVar} (env)`, active: false, envPinned: true, signedIn: true, stateNote: "usage only \u{2014} not an inference credential", removal: { kind: "env", envVar } })
   }
   if (storedKey != "") {
     slots.push({ family, id: `${family}:${name}-stored`, name, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(storedKey), kindLabel: kindWord, identity: storedWords, active: false, envPinned: false, signedIn: true, stateNote: envKey != "" ? `usage only \u{2014} shadowed by ${envVar}` : "usage only \u{2014} not an inference credential", removal: { kind: "stored", route, store } })

@@ -21,7 +21,7 @@ function summary(theme: themeTheme.Theme, added: int, removed: int): string {
 }
 
 function noted(summary: string, filePath: string): string {
-  return sqliteRowTarget.isSqliteRowTarget(filePath) ? `${summary} \u{b7} not checkpointed` : summary
+  return sqliteRowTarget.isSqliteRowTarget(filePath) ? `${summary}${itemGap.GAP}not checkpointed` : summary
 }
 
 function boxed(theme: themeTheme.Theme, title: string, rows: string[], inner: int): string[] {
@@ -47,7 +47,7 @@ function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: di
   }
   if (hasChanges) {
     const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner, filePath)
-    for (const row of railed ? boxed(theme, ` diff \u{b7} ${basename(filePath)} `, diff, inner) : diff) {
+    for (const row of railed ? boxed(theme, ` diff${itemGap.GAP}${basename(filePath)} `, diff, inner) : diff) {
       body.push(row)
     }
   }

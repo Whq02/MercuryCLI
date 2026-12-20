@@ -68,7 +68,7 @@ function subModelConnectHome(route: string): SubModelConnect {
     return { note: "MERCURY_COMPAT_BASE_URL configures the endpoint (key optional \u{2014} MERCURY_COMPAT_API_KEY)" }
   }
   if (route == "local") {
-    return { note: "no sign-in \u{2014} start a local server (Ollama \u{b7} LM Studio \u{b7} vLLM \u{b7} llama.cpp) or set MERCURY_LOCAL_BASE_URL" }
+    return { note: `no sign-in \u{2014} start a local server (Ollama${itemGap.GAP}LM Studio${itemGap.GAP}vLLM${itemGap.GAP}llama.cpp) or set MERCURY_LOCAL_BASE_URL` }
   }
   return { command: "/logins", note: "sign in \u{2014} /logins" }
 }
@@ -159,7 +159,7 @@ function setSubModel(container: string, modelId: string | null): SubModelSetResu
   }
   if (entry.state != "selectable") {
     const home = entry.connect
-    return { ok: false, receipt: "", reason: `${entry.displayName}: ${entry.reason ?? "not selectable"}${home != null ? ` \u{b7} ${home.note}` : ""}` }
+    return { ok: false, receipt: "", reason: `${entry.displayName}: ${entry.reason ?? "not selectable"}${home != null ? `${itemGap.GAP}${home.note}` : ""}` }
   }
   saved.set(container, wanted)
   globalConfig.saveGlobalConfig("subModels", saved)

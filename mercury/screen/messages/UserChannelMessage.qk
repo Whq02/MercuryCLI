@@ -14,5 +14,5 @@ function UserChannelMessage(theme: themeTheme.Theme, text: string): string[] {
   const colon = source.lastIndexOf(":")
   const serverName = colon >= 0 ? source.slice(colon + 1) : source
   const preview = glyphs.truncateToWidth(body.trim().split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" "), 60)
-  return [`${color.paint(rowGlyphs.CHANNEL_ARROW, theme.suggestion)} ${ThemedText.dimColor(`${wrap.plain(serverName)}${user != "" ? ` \u{b7} ${wrap.plain(user)}` : ""}:`)} ${wrap.plain(preview)}`]
+  return [`${color.paint(rowGlyphs.CHANNEL_ARROW, theme.suggestion)} ${ThemedText.dimColor(`${wrap.plain(serverName)}${user != "" ? `${itemGap.GAP}${wrap.plain(user)}` : ""}:`)} ${wrap.plain(preview)}`]
 }

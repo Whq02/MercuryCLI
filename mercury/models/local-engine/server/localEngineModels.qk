@@ -53,7 +53,7 @@ function engineGgufOf(repo: string): GgufSource | null {
 }
 
 function ggufWords(point: EngineCheckpoint): string {
-  return `${point.gguf.repo} \u{b7} ${point.gguf.file} (${point.gguf.quant})`
+  return `${point.gguf.repo}${itemGap.GAP}${point.gguf.file} (${point.gguf.quant})`
 }
 
 type EngineGpu = { backend: "metal" | "cuda" | "vulkan", name: string, totalBytes: int, usableBytes: int, freeBytes: int, estimated?: bool, contextAllowanceBytes?: int }

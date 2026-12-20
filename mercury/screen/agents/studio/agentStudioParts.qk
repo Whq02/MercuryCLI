@@ -16,7 +16,7 @@ function inspectFooter(agent: agentDefinition.AgentDefinition): string {
     verbs.push("o editor")
   }
   verbs.push("esc back")
-  return verbs.join(" \u{b7} ")
+  return verbs.join(itemGap.GAP)
 }
 
 function footerOf(s: AgentStudio.State): string {
@@ -24,24 +24,24 @@ function footerOf(s: AgentStudio.State): string {
   switch (mode.kind) {
     case "inspect": {
       const agent = mode.row.agent
-      return mode.row.kind == "invalid" ? "o open in editor \u{b7} esc back" : agent != null ? inspectFooter(agent) : "esc back"
+      return mode.row.kind == "invalid" ? `o open in editor${itemGap.GAP}esc back` : agent != null ? inspectFooter(agent) : "esc back"
     }
     case "trash":
-      return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5}/u restore \u{b7} esc back"
+      return `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5}/u restore${itemGap.GAP}esc back`
     case "delete-confirm":
-      return "y / \u{21b5} delete (recoverable) \u{b7} n / esc cancel"
+      return `y / \u{21b5} delete (recoverable)${itemGap.GAP}n / esc cancel`
     case "clone":
-      return "\u{21b5} clone under the new identifier \u{b7} esc back"
+      return `\u{21b5} clone under the new identifier${itemGap.GAP}esc back`
     case "testdrive":
-      return "\u{21b5} stage in composer \u{b7} esc cancel"
+      return `\u{21b5} stage in composer${itemGap.GAP}esc cancel`
   }
   if (s.query != "") {
-    return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} inspect \u{b7} esc clear search"
+    return `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} inspect${itemGap.GAP}esc clear search`
   }
   const row = AgentStudio.selected(s)
   const agent = row == null ? null : row.agent
-  const space = agent != null && agent.source != "built-in" ? "Space toggle \u{b7} " : ""
-  return `type to search \u{b7} \u{2191}\u{2193} \u{b7} pgup/pgdn page \u{b7} \u{21b5} inspect \u{b7} ${space}N new \u{b7} U trash \u{b7} R reload \u{b7} tab scope \u{b7} shift+tab filter \u{b7} esc close`
+  const space = agent != null && agent.source != "built-in" ? `Space toggle${itemGap.GAP}` : ""
+  return `type to search${itemGap.GAP}\u{2191}\u{2193}${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} inspect${itemGap.GAP}${space}N new${itemGap.GAP}U trash${itemGap.GAP}R reload${itemGap.GAP}tab scope${itemGap.GAP}shift+tab filter${itemGap.GAP}esc close`
 }
 
 function noteLine(note: AgentStudio.Note): string {
@@ -85,7 +85,7 @@ function modelOverrideView(s: AgentStudio.State, agent: agentDefinition.AgentDef
   if (note != null) {
     body.push("", noteLine(note))
   }
-  const center: widgetsComponents.Center = { view: "agents", subtitle: "agent studio \u{b7} model override", footer: "", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "agents", subtitle: `agent studio${itemGap.GAP}model override`, footer: "", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body.map(row => wrap.clip(row, width, "\u{2026}")), columns, slotRows, isCompact, tok)
 }
 
@@ -93,7 +93,7 @@ function studioEditorPane(s: AgentStudio.State, editor: studioEditorModel.Editor
   const tok = useMercuryTokens.tokens()
   const width = isCompact ? max(1, columns) : max(1, columns - 4)
   const body = StudioEditor.view(editor, AgentStudio.editorContext(s), width, tok)
-  const center: widgetsComponents.Center = { view: "agents", subtitle: editor.mode == "create" ? "agent studio \u{b7} create" : "agent studio \u{b7} edit", footer: "", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const center: widgetsComponents.Center = { view: "agents", subtitle: editor.mode == "create" ? `agent studio${itemGap.GAP}create` : `agent studio${itemGap.GAP}edit`, footer: "", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body.map(row => wrap.clip(row, width, "\u{2026}")), columns, slotRows, isCompact, tok)
 }
 

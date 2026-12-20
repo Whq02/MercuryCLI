@@ -17,7 +17,7 @@ type StreamErrorNotice = { kind: "fatal", text: string } | { kind: "transient", 
 const HOLD_TO_TALK_MS = 1000
 const HOLD_WORDS = "hold space for 1 s to speak, release it to stop, esc cancels"
 const NO_REPEAT_WORDS = "/voice starts and stops a take without the key \u{2014} the road for a terminal whose key repeat is off (a held key that never repeats cannot open a take)"
-const RECORDING_FOOTER = "recording \u{b7} release space to stop \u{b7} esc cancels"
+const RECORDING_FOOTER = `recording${itemGap.GAP}release space to stop${itemGap.GAP}esc cancels`
 const TRANSCRIBING_FOOTER = "transcribing\u{2026}"
 const VOICE_OFF_RECEIPT = "voice input is off \u{2014} /voice on turns it on; then hold space for 1 s to speak, release it to stop, esc cancels"
 const ALREADY_RECORDING_RECEIPT = "already recording \u{2014} /voice again or esc ends the take"
@@ -210,7 +210,7 @@ function finishCapture(reason: "key" | "bound"): int uses files, shell, clock, r
     receipt(`${take.transcriber} heard no words in this take (${seconds(result.durationMs)})`, "info")
   } else {
     land(transcript.text)
-    receipt(`transcribed on this machine (${transcript.model}) \u{b7} ${seconds(result.durationMs)}`, "info")
+    receipt(`transcribed on this machine (${transcript.model})${itemGap.GAP}${seconds(result.durationMs)}`, "info")
   }
   idle()
   return 0
@@ -433,7 +433,7 @@ function describeVoiceReadiness(): VoiceReadiness uses files, shell {
   const transcriber = transcribe.resolveTranscriber()
   const on = voiceInputEnabled()
   const permission = files.system() == "macos" ? "microphone permission: macOS asks for the terminal on the first capture \u{2014} not knowable before it" : "microphone permission: the operating system decides at the first capture"
-  const line = `backend: ${backendWords(backend)} \u{b7} transcriber: ${transcriberWords(transcriber)} \u{b7} /voice ${on ? "on" : "off"}`
+  const line = `backend: ${backendWords(backend)}${itemGap.GAP}transcriber: ${transcriberWords(transcriber)}${itemGap.GAP}/voice ${on ? "on" : "off"}`
   const cost = onDeviceCostWords(transcriber)
   const door = downloadDoorWords(transcriber)
   let detail: string[] = []

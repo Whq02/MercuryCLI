@@ -173,8 +173,8 @@ function boxTargetSummary(box: HostBox): string {
 }
 
 function boxHardwareWords(box: HostBox): string {
-  const engines = box.engines.map(engine => `${engine.kind} ${engine.version}`).join(" \u{b7} ")
-  return `${box.os} \u{b7} ${Math.round(box.memoryGb)} GB ${box.unifiedMemory ? "unified memory" : "RAM"} \u{b7} ${engines != "" ? engines : "no engine found"}`
+  const engines = box.engines.map(engine => `${engine.kind} ${engine.version}`).join(itemGap.GAP)
+  return `${box.os}${itemGap.GAP}${Math.round(box.memoryGb)} GB ${box.unifiedMemory ? "unified memory" : "RAM"}${itemGap.GAP}${engines != "" ? engines : "no engine found"}`
 }
 
 type Discovered = { box: HostBox, hostKeySaved: firstContact.HostKeySaved | null }

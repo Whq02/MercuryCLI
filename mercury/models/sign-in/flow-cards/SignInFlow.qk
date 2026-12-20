@@ -1,11 +1,11 @@
 const INTRO = "Choose a provider to sign in."
-const LOGINS_PICK_HINT = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} select \u{b7} esc back \u{b7} click outside closes"
+const LOGINS_PICK_HINT = `\u{2191}\u{2193} move${itemGap.GAP}pgup/pgdn page${itemGap.GAP}\u{21b5} select${itemGap.GAP}esc back${itemGap.GAP}click outside closes`
 const SEARCH_SELECT = "\u{2191}\u{2193} select"
 const SEARCH_CLEARS = "esc clears the search"
 const SEARCH_TYPING = "type to search"
 const SEARCH_TO_ROWS = "tab back to the rows"
 const SEARCH_TO_SEARCH = "tab to search"
-const LOGINS_EXIT = "esc back \u{b7} click outside closes"
+const LOGINS_EXIT = `esc back${itemGap.GAP}click outside closes`
 const KEY_CARD_HINT = "esc or click outside closes"
 const START_LINE = "/logins --start"
 const COPY_LINE = "/logins --copy"
@@ -803,7 +803,7 @@ door function pressed(key: keys.Key, capacity: int, header: int, compact: bool, 
       }
       const slot = account.slots[at - (account.switchable != null ? 2 : 1)]
       if (removable(slot) && (flow.armed != slot.id || now - flow.armedAt > CONFIRM_MS)) {
-        flow = { ...flow, armed: slot.id, armedAt: now, note: `Confirm again to remove ${slotSwitch.familyDisplayName(slot.family)} \u{b7} ${slot.identity != "" ? slot.identity : slot.kindLabel} (signs it out and drops the stored credential) \u{2014} any other row keeps it` }
+        flow = { ...flow, armed: slot.id, armedAt: now, note: `Confirm again to remove ${slotSwitch.familyDisplayName(slot.family)}${itemGap.GAP}${slot.identity != "" ? slot.identity : slot.kindLabel} (signs it out and drops the stored credential) \u{2014} any other row keeps it` }
         return { position: 0 }
       }
       flow = { ...flow, pending: `remove ${slot.id}`, armed: "" }
@@ -1339,14 +1339,14 @@ function keyText(view: Shot): KeyText | null {
 }
 
 function keyCardTitle(title: string, family: string, inner: int, tok: mercuryTokens.Tokens): string {
-  const page = ` \u{b7} ${loginFamilyRows.cardOf(family)?.keyPage ?? ""}`
-  const back = ` \u{b7} ${KEY_CARD_BACK}`
+  const page = `${itemGap.GAP}${loginFamilyRows.cardOf(family)?.keyPage ?? ""}`
+  const back = `${itemGap.GAP}${KEY_CARD_BACK}`
   const tail = wrap.width(title + page + back) <= inner ? page + back : back
   return wrap.clip(color.bold(title, tok.accent) + color.paint(tail, tok.textMuted), inner, "\u{2026}")
 }
 
 function keyLegend(view: Shot): string {
-  return view.name == "anthropic" ? "\u{21b5} save \u{b7} esc back" : view.name == "xai" ? (view.way == "management" ? "enter empty or esc skips \u{2014} API key stays" : "enter empty keeps an existing API key \u{b7} esc back") : KEY_CARD_BACK
+  return view.name == "anthropic" ? `\u{21b5} save${itemGap.GAP}esc back` : view.name == "xai" ? (view.way == "management" ? "enter empty or esc skips \u{2014} API key stays" : `enter empty keeps an existing API key${itemGap.GAP}esc back`) : KEY_CARD_BACK
 }
 
 function keyCard(mut rows: string[], view: Shot, inner: int, compact: bool, tok: mercuryTokens.Tokens) {
@@ -1642,7 +1642,7 @@ function anthropicCard(mut rows: string[], view: Shot, inner: int, compact: bool
     }
     blocks.push([field("Paste code here if prompted > ", view.typed, inner, tok)])
     if (compact) {
-      blocks.push([color.paint("c copies the URL \u{b7} esc cancels", tok.textMuted)])
+      blocks.push([color.paint(`c copies the URL${itemGap.GAP}esc cancels`, tok.textMuted)])
     }
   } else if (view.status == 0) {
     const landed = landedShot()
@@ -1706,13 +1706,13 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
         rows.push(clickable(compositor.fit("    " + style.paint(wrap.clip(described.get(all[i].value) ?? "", max(0, room - 4), "\u{2026}"), ThemedText.dim()), room) + mark, i))
       } else {
         const chip = geometry.compact ? described.get(all[i].value) ?? "" : ""
-        rows.push(clickable(selectRow(chip == "" ? all[i].label : `${all[i].label} \u{b7} ${chip}`, i == view.cursor, room) + mark, i))
+        rows.push(clickable(selectRow(chip == "" ? all[i].label : `${all[i].label}${itemGap.GAP}${chip}`, i == view.cursor, room) + mark, i))
       }
     }
     const line = menuFold.MenuFilterLine(view.searching, view.filter, view.searching ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER, tok.accent, tok.textMuted, tok.textPrimary, inner, "")
     const parts = view.searching ? [SEARCH_SELECT, "pgup/pgdn page", SEARCH_TYPING, "\u{21b5} sign in", SEARCH_TO_ROWS] : [SEARCH_SELECT, "pgup/pgdn page", "\u{21b5} sign in", SEARCH_TO_SEARCH]
     parts.push(view.filter.trim() == "" ? LOGINS_EXIT : SEARCH_CLEARS)
-    const drawn: settingsPopup.Body = geometry.compact ? { rows, search: line, hint: parts.join(" \u{b7} "), marker: settingsPopup.settingsPopupMarker(view.cursor + 1, all.length) } : { rows, search: line, hint: parts.join(" \u{b7} ") }
+    const drawn: settingsPopup.Body = geometry.compact ? { rows, search: line, hint: parts.join(itemGap.GAP), marker: settingsPopup.settingsPopupMarker(view.cursor + 1, all.length) } : { rows, search: line, hint: parts.join(itemGap.GAP) }
     return view.filter.trim() == "" ? drawn : { ...drawn, subtitle: modelPickerGroups.matchWords(all.length, total) }
   }
   if (view.level == "account") {
@@ -1798,7 +1798,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
     rows.push("")
     wrapped(rows, "The choice picks the sign-in host and the base your turns ride; it is remembered with the login.", inner - 2, " ", tok.textSecondary)
     rows.push("")
-    const regions = ["Global \u{2014} kimi.ai (auth.kimi.ai \u{b7} api.kimi.ai/coding/v1)", "Mainland China \u{2014} kimi.com (auth.kimi.com \u{b7} api.kimi.com/coding/v1)"]
+    const regions = [`Global \u{2014} kimi.ai (auth.kimi.ai${itemGap.GAP}api.kimi.ai/coding/v1)`, `Mainland China \u{2014} kimi.com (auth.kimi.com${itemGap.GAP}api.kimi.com/coding/v1)`]
     for (let i = 0; i < regions.length; i += 1) {
       rows.push(clickable(" " + chosen(`${i + 1}. ${regions[i]}`, i == view.leg, tok), i))
     }
@@ -1940,7 +1940,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
     } else if ((spaced || chatgpt) && said == view.lines[0]) {
       rows.push(cardPad + color.bold(wrap.clip(said, inner - 2, "\u{2026}"), tok.accent))
     } else if (chatgpt && view.way == "device" && said == view.offered) {
-      rows.push(cardPad + wrap.clip(color.bold(said, tok.info) + (compactOpenai && deviceHint != "" ? color.paint(` \u{b7} ${deviceHint}`, tok.textMuted) : ""), inner - 2, "\u{2026}"))
+      rows.push(cardPad + wrap.clip(color.bold(said, tok.info) + (compactOpenai && deviceHint != "" ? color.paint(`${itemGap.GAP}${deviceHint}`, tok.textMuted) : ""), inner - 2, "\u{2026}"))
     } else if (compactOpenai && view.way == "browser" && said == view.offered && !noted) {
       rows.push(color.paint(wrap.clip(said, inner, "\u{2026}"), tok.info))
     } else {
@@ -1955,7 +1955,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   }
   const device = view.way == "device"
   copyRows(rows, view.offered, inner - 2 * cardPad.length, cardPad, now, device && (view.id == "xai" || view.id == "nous" || view.id == "orcarouter"), geometry.compact && device && (view.id == "moonshot" || view.id == "huggingface" || view.id == "xai" || view.id == "nous" || view.id == "meta"), tok)
-  const hint = view.way == "browser" || view.way == "headless" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : coded ? "c copies the URL \u{b7} ESC cancels." : spaced ? "c copies the URL \u{b7} esc cancels" : view.way == "device" && (view.id != "openai" || view.offered != "") ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : ""
+  const hint = view.way == "browser" || view.way == "headless" ? `c copies the URL${view.id == "openai" ? `${itemGap.GAP}d device code (headless)` : ""}${itemGap.GAP}ESC cancels.` : coded ? `c copies the URL${itemGap.GAP}ESC cancels.` : spaced ? `c copies the URL${itemGap.GAP}esc cancels` : view.way == "device" && (view.id != "openai" || view.offered != "") ? `Waiting for approval\u{2026} c copies the code${itemGap.GAP}ESC stops watching.` : ""
   if (hint != "") {
     rows.push(cardPad + color.paint(hint, tok.textMuted))
   }

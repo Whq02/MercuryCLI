@@ -6,7 +6,7 @@ const BACKGROUND_LAUNCH_KEY = "backgroundSessionsLaunchCrewmates"
 
 const BACKGROUND_LAUNCH_LABEL = "Crewmates while backgrounded"
 
-const BACKGROUND_LAUNCH_DOORS = "/config \u{b7} Boot Menu (one switch)"
+const BACKGROUND_LAUNCH_DOORS = `/config${itemGap.GAP}Boot Menu (one switch)`
 
 const BACKGROUND_LAUNCH_SUMMARY = "whether a session you have left in the background may launch crewmates when its brief says so \u{2014} off keeps it waiting for your visit or the crewmates-allowed tag"
 

@@ -104,13 +104,13 @@ function saved(s: AgentStudio.State, e: studioEditorModel.Editor): AgentStudio.S
       } catch (gone: NotFound | Denied) {
         current = ""
       }
-      return withEditor(s, { ...e, conflict: current, note: { text: "the file changed outside this draft \u{2014} L loads theirs + re-applies your field edits \u{b7} esc keeps editing", tone: mercuryPalette.AMBER } })
+      return withEditor(s, { ...e, conflict: current, note: { text: `the file changed outside this draft \u{2014} L loads theirs + re-applies your field edits${itemGap.GAP}esc keeps editing`, tone: mercuryPalette.AMBER } })
     }
     return withEditor(s, studioEditorModel.noted(e, err.message, mercuryPalette.CRIMSON))
   }
   const draftWarn = discardDraftFile(e)
   const savedLine = `${e.mode == "create" ? "Created" : "Updated"} agent ${e.doc.fields.name} \u{2192} ${receipt.path} (rev ${receipt.afterRevision}${receipt.semanticChanges.length > 0 ? `; changed: ${receipt.semanticChanges.join(", ")}` : ""})`
-  return AgentStudio.done(s, draftWarn != "" ? `${savedLine} \u{b7} ${draftWarn}` : savedLine)
+  return AgentStudio.done(s, draftWarn != "" ? `${savedLine}${itemGap.GAP}${draftWarn}` : savedLine)
 }
 
 function withEditor(s: AgentStudio.State, e: studioEditorModel.Editor): AgentStudio.State {

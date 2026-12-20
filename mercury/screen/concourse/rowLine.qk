@@ -11,10 +11,10 @@ function rowLineLines(words: string, cellWidth: int): string[] {
   }
   let lines: string[] = []
   let line = ""
-  const clauses = words.split(" \u{b7} ")
+  const clauses = words.split(itemGap.GAP)
   for (let at = 0; at < clauses.length; at += 1) {
-    const piece = at < clauses.length - 1 ? `${clauses[at]} \u{b7}` : clauses[at]
-    const joined = line == "" ? piece : `${line} ${piece}`
+    const piece = clauses[at]
+    const joined = line == "" ? piece : `${line}${itemGap.GAP}${piece}`
     if (wrap.width(joined) <= width) {
       line = joined
       continue

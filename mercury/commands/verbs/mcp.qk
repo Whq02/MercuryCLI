@@ -343,7 +343,7 @@ function describeMcpConfigIssues(parsed: json.Value): string {
   if (issues.length == 0) {
     issues.push(serverConfigs.configProblem(parsed))
   }
-  return typeWord == null ? issues.join(" \u{b7} ") : `for a ${typeWord} server \u{2014} ${issues.join(" \u{b7} ")}`
+  return typeWord == null ? issues.join(itemGap.GAP) : `for a ${typeWord} server \u{2014} ${issues.join(itemGap.GAP)}`
 }
 
 function importAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {

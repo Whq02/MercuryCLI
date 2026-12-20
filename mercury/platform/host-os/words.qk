@@ -37,7 +37,7 @@ function systemBashLabel(): string uses files {
 }
 
 function clearEnvVarCommandWords(varName: string): string uses files {
-  return windows() ? `clear ${varName} (PowerShell: Remove-Item Env:\\${varName} \u{b7} cmd: set ${varName}=)` : `unset ${varName}`
+  return windows() ? `clear ${varName} (PowerShell: Remove-Item Env:\\${varName}${itemGap.GAP}cmd: set ${varName}=)` : `unset ${varName}`
 }
 
 function portListenerLookupCommand(port: int): string uses files {
@@ -77,9 +77,9 @@ function quoteResumeTitleForShell(title: string): string uses files {
 
 function ollamaProbeCommandWords(platform: string, apps: string[], bins: string[], brewWords: string, windowsExe: string): string {
   return match (platform) {
-    "darwin" => `which ollama \u{b7} ls ${apps.join(" ")}${brewWords}`,
-    "linux" => `which ollama \u{b7} systemctl status ollama \u{b7} ls ${bins.join(" ")}${brewWords}`,
-    "win32" => `where ollama \u{b7} dir "${windowsExe}"`,
+    "darwin" => `which ollama${itemGap.GAP}ls ${apps.join(" ")}${brewWords}`,
+    "linux" => `which ollama${itemGap.GAP}systemctl status ollama${itemGap.GAP}ls ${bins.join(" ")}${brewWords}`,
+    "win32" => `where ollama${itemGap.GAP}dir "${windowsExe}"`,
     _ => "which ollama"
   }
 }

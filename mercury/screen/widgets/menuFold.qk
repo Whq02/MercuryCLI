@@ -6,7 +6,7 @@ function wholeToWidth(text: string, width: int): string {
   if (wrap.width(text) <= width) {
     return text
   }
-  for (const gap of [" \u{b7} ", " "]) {
+  for (const gap of [itemGap.GAP, " "]) {
     let parts = text.split(gap)
     while (parts.length > 1) {
       parts = parts.slice(0, parts.length - 1)

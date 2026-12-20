@@ -234,7 +234,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   const p = current()
   const panelWidth = geometry.width
   const inner = panelWidth - 4
-  let lines: string[] = [widgetsComponents.ProductLockup("copyedit", "", " \u{b7} ", true, tok)]
+  let lines: string[] = [widgetsComponents.ProductLockup("copyedit", "", itemGap.GAP, true, tok)]
   const facts = p.facts
   if (facts == null) {
     const failure = p.failure

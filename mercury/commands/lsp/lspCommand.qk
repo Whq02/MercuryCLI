@@ -1,4 +1,4 @@
-const USAGE = "Usage: `/lsp status` lists the language servers of this workspace \u{b7} `/lsp restart [<server>]` restarts one of them, or all of them."
+const USAGE = `Usage: \`/lsp status\` lists the language servers of this workspace${itemGap.GAP}\`/lsp restart [<server>]\` restarts one of them, or all of them.`
 const NOT_RUNNING = "The language servers are not running in this session."
 
 function notStarted(why: string): string {

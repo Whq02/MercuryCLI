@@ -49,9 +49,9 @@ function noteWords(entry: extensionRoster.RosterEntry, health: extensionHealth.H
     case "pending": {
       if (entry.pending == "update") {
         const previous = record == null ? null : extensionRecords.sub(record, "previous")
-        parts.push(`${previous == null ? "?" : extensionRecords.textOr(previous, "version")} \u{2192} ${entry.version} \u{b7} r reloads`)
+        parts.push(`${previous == null ? "?" : extensionRecords.textOr(previous, "version")} \u{2192} ${entry.version}${itemGap.GAP}r reloads`)
       } else {
-        parts.push(entry.pending == "on" ? "turned on \u{b7} r reloads" : "turned off \u{b7} r reloads")
+        parts.push(entry.pending == "on" ? `turned on${itemGap.GAP}r reloads` : `turned off${itemGap.GAP}r reloads`)
       }
     }
     case "off": {
@@ -60,13 +60,13 @@ function noteWords(entry: extensionRoster.RosterEntry, health: extensionHealth.H
       } else if (entry.changedSinceApproval) {
         parts.push("changed \u{2014} re-approve")
       } else if (!entry.approved) {
-        parts.push("not approved \u{b7} i approves")
+        parts.push(`not approved${itemGap.GAP}i approves`)
       } else if (entry.untrustedFolder) {
-        parts.push("folder not trusted \u{b7} start Mercury here once")
+        parts.push(`folder not trusted${itemGap.GAP}start Mercury here once`)
       }
     }
     case "found":
-      parts.push(entry.home == "proposal" ? "proposed \u{b7} i fetches" : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR} \u{b7} i installs`)
+      parts.push(entry.home == "proposal" ? `proposed${itemGap.GAP}i fetches` : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR}${itemGap.GAP}i installs`)
     case "blocked":
       parts.push(entry.blockedBy == "policy" ? "blocked by policy" : "b unblocks")
   }
@@ -86,7 +86,7 @@ function noteWords(entry: extensionRoster.RosterEntry, health: extensionHealth.H
   if (record != null && extensionRecords.flag(record, "pendingFirstLoad") && previous != null) {
     parts.push(`previous ${previous.version} kept`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function sourceStateWord(state: string): StateWord {
@@ -155,7 +155,7 @@ function sourceWhereWords(row: extensionSources.SourceRow, now: int): string {
   if (extensionRecords.textOr(row.record, "kind") != "folder") {
     parts.push(age(extensionRecords.text(row.record, "checkedAt"), now))
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function installedRollup(summary: extensionRoster.RosterSummary, wide: bool): string {
@@ -178,7 +178,7 @@ function installedRollup(summary: extensionRoster.RosterSummary, wide: bool): st
   if (wide) {
     parts.push(`${summary.sources} source${summary.sources == 1 ? "" : "s"}`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function sourcesRollup(rows: extensionSources.SourceRow[]): string {
@@ -200,5 +200,5 @@ function sourcesRollup(rows: extensionSources.SourceRow[]): string {
   if (updates > 0) {
     parts.push(`${updates} update${updates == 1 ? "" : "s"}`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }

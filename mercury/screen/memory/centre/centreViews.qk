@@ -65,7 +65,7 @@ function legendLines(text: string, inner: int, detailLines: int): string[] {
 
 function subHeading(c: MemoryCentreView.Centre, count: int): string {
   switch (c.view) {
-    case "facts": return `${memoryCentreLayout.plurals(count, "fact")}, newest first \u{b7} \u{21b5} opens one with its keys`
+    case "facts": return `${memoryCentreLayout.plurals(count, "fact")}, newest first${itemGap.GAP}\u{21b5} opens one with its keys`
     case "pinned", "lineage": return c.heading
     case "topics": return memoryCentreLayout.topicsHeading(count)
     case "journal": return memoryCentreLayout.journalHeading(count)
@@ -80,11 +80,11 @@ function selectedWhy(c: MemoryCentreView.Centre): string {
   }
   const hit = row.convention
   if (row.kind == "convention" && hit != null) {
-    return `instruction file \u{b7} line ${hit.line} \u{b7} loads every session \u{b7} \u{21b5} opens it there \u{b7} ${hit.path}`
+    return `instruction file${itemGap.GAP}line ${hit.line}${itemGap.GAP}loads every session${itemGap.GAP}\u{21b5} opens it there${itemGap.GAP}${hit.path}`
   }
   const ref = row.ref
   if (ref != null) {
-    return `${centreRefs.refWhyLine(ref, c.pins, c.zone)} \u{b7} ${centreRefs.statusWordsOf(ref)}`
+    return `${centreRefs.refWhyLine(ref, c.pins, c.zone)}${itemGap.GAP}${centreRefs.statusWordsOf(ref)}`
   }
   return memoryCentreLayout.MEMORY_SEARCH_READS
 }
@@ -100,9 +100,9 @@ function footerOf(c: MemoryCentreView.Centre, pageRows: int): string {
     let verbs: string | null = null
     if (detail.acts) {
       if (detail.pendingTs != null) {
-        verbs = ["c correct", "x retire", detail.pendingPinned ? "" : "p pin"].filter(v => v != "").join(" \u{b7} ")
+        verbs = ["c correct", "x retire", detail.pendingPinned ? "" : "p pin"].filter(v => v != "").join(itemGap.GAP)
       } else {
-        verbs = [detail.live ? "c correct" : "", detail.live ? "x retire" : "", detail.pinned ? "u unpin" : detail.live ? "p pin" : ""].filter(v => v != "").join(" \u{b7} ")
+        verbs = [detail.live ? "c correct" : "", detail.live ? "x retire" : "", detail.pinned ? "u unpin" : detail.live ? "p pin" : ""].filter(v => v != "").join(itemGap.GAP)
       }
     }
     return memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("fact"), verbs })
@@ -184,19 +184,19 @@ function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
     out.push(color.paint("\u{25d3} reading memory stores \u{2026}", tok.textMuted))
   } else if (c.loadError != null) {
     out.push(color.paint(`\u{25b2} memory unreadable \u{2014} ${glyphs.truncateToWidth(c.loadError, inner - 22)}`, mercuryPalette.AMBER))
-    out.push(color.paint("the stores are unknown, not empty \u{b7} r retries", tok.textMuted))
+    out.push(color.paint(`the stores are unknown, not empty${itemGap.GAP}r retries`, tok.textMuted))
   } else {
     const widths = c.view == "lineage" ? memoryCentreLayout.lineageWidths(inner) : memoryCentreLayout.overviewWidths(inner)
     const columns = c.view == "lineage" ? memoryCentreLayout.LINEAGE_COLUMNS : memoryCentreLayout.OVERVIEW_COLUMNS
     if (c.view == "overview" && !searching) {
       out.push(color.paint(glyphs.truncateToWidth(`  ${memoryCentreLayout.tableLine(columns, widths)}`, inner), tok.textInstruction))
     } else if (c.view == "lineage") {
-      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${centreRefs.viewWords("lineage")} \u{b7} ${subHeading(c, list.length)}`, inner), tok.textMuted))
+      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${centreRefs.viewWords("lineage")}${itemGap.GAP}${subHeading(c, list.length)}`, inner), tok.textMuted))
       out.push(color.paint(glyphs.truncateToWidth(`  ${memoryCentreLayout.tableLine(columns, widths)}`, inner), tok.textInstruction))
     } else if (searching) {
-      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} matches for \u{201c}${c.query}\u{201d} \u{b7} ${memoryCentreLayout.plural(list.length, "match", "matches")}`, inner), tok.textMuted))
+      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} matches for \u{201c}${c.query}\u{201d}${itemGap.GAP}${memoryCentreLayout.plural(list.length, "match", "matches")}`, inner), tok.textMuted))
     } else {
-      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${centreRefs.viewWords(c.view)} \u{b7} ${subHeading(c, list.length)}`, inner), tok.textMuted))
+      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${centreRefs.viewWords(c.view)}${itemGap.GAP}${subHeading(c, list.length)}`, inner), tok.textMuted))
     }
     if (list.length == 0) {
       out.push("")

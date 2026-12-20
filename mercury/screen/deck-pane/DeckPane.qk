@@ -34,7 +34,7 @@ function opsRow(tok: mercuryTokens.Tokens, vitals: vitalsBus.VitalsSnapshots): s
     const verdict = agent.data.verdict
     const said = verdict == null ? "" : verdict.needs != "" ? verdict.needs : verdict.detail
     const head = verdict?.state == "failed" ? `${glyphs.GLYPH.failed} agent failed` : `${glyphs.GLYPH.warn} agent needs you`
-    out += color.bold(`${head}${said != "" ? ` \u{b7} ${glyphs.truncateToWidth(said, 48)}` : ""} \u{b7} `, tok.failure)
+    out += color.bold(`${head}${said != "" ? `${itemGap.GAP}${glyphs.truncateToWidth(said, 48)}` : ""}${itemGap.GAP}`, tok.failure)
   }
   const daemon = daemonSnapshot.daemonSnapshot()
   const daemonStyle = widgetsTheme.stateStyleOf(tok, daemon.state)
@@ -45,7 +45,7 @@ function opsRow(tok: mercuryTokens.Tokens, vitals: vitalsBus.VitalsSnapshots): s
   }
   const fleet = vitals.fleet
   const fleetStyle = widgetsTheme.stateStyleOf(tok, snapshotState(fleet.state))
-  out += color.paint(" \u{b7} fleet ", tok.textMuted) + color.paint(fleetStyle.glyph, fleetStyle.color) + color.paint(fleet.crew != null && fleet.crew != "" ? ` ${fleet.crew}` : "", tok.textSecondary)
+  out += color.paint(`${itemGap.GAP}fleet `, tok.textMuted) + color.paint(fleetStyle.glyph, fleetStyle.color) + color.paint(fleet.crew != null && fleet.crew != "" ? ` ${fleet.crew}` : "", tok.textSecondary)
   if (fleet.conflicts > 0) {
     out += color.paint(` ${glyphs.GLYPH.conflict}${fleet.conflicts}`, tok.failure)
   }
@@ -54,7 +54,7 @@ function opsRow(tok: mercuryTokens.Tokens, vitals: vitalsBus.VitalsSnapshots): s
   }
   const traced = vitals.trace
   const own = traced != null ? traceSnapshot.sessionTrace(traced, focusedConnector.conversationIdHere()) : null
-  out += color.paint(" \u{b7} trace ", tok.textMuted)
+  out += color.paint(`${itemGap.GAP}trace `, tok.textMuted)
   let killed = 0
   if (own != null && own.state == "live") {
     out += color.paint(`${own.total}`, tok.textPrimary)
@@ -73,7 +73,7 @@ function opsRow(tok: mercuryTokens.Tokens, vitals: vitalsBus.VitalsSnapshots): s
     killCount += kills.length
   }
   if (killCount > 0) {
-    out += color.paint(` \u{b7} ${glyphs.GLYPH.failed}kill ${killCount}`, tok.failure)
+    out += color.paint(`${itemGap.GAP}${glyphs.GLYPH.failed}kill ${killCount}`, tok.failure)
   }
   return out
 }
@@ -124,7 +124,7 @@ function DeckPane(state: AppStateStore.AppState, width: int): string[] uses file
   const usedTokens = ctx.usedTokens
   const usedPct = ctx.usedPct
   const ctxUsedK = usedTokens != null ? Math.round((0.0 + usedTokens) / 1000.0) : usedPct != null ? Math.round((0.0 + ctx.window) * usedPct / 100.0 / 1000.0) : 0
-  const effort = state.effort != "" ? color.paint(" \u{b7} ", mercuryPalette.FAINT) + color.paint(`${effortIndicator.effortLevelToSymbol(state.effort)} `, mercuryPalette.FAINT) + color.paint(state.effort, tok.textSecondary) : ""
+  const effort = state.effort != "" ? color.paint(itemGap.GAP, mercuryPalette.FAINT) + color.paint(`${effortIndicator.effortLevelToSymbol(state.effort)} `, mercuryPalette.FAINT) + color.paint(state.effort, tok.textSecondary) : ""
   const deck: deckPaneView.Deck = {
     terra: sessionAccentState.getSessionAccent().accent,
     cols,

@@ -141,10 +141,10 @@ function keepAliveWords(text: string | null): string {
     return text == null ? "unset" : `${text} (not a duration)`
   }
   if (parsed.kind == "forever") {
-    return `${text ?? ""} \u{b7} never unloads`
+    return `${text ?? ""}${itemGap.GAP}never unloads`
   }
   if (parsed.kind == "unload") {
-    return `${text ?? ""} \u{b7} unloads after each reply`
+    return `${text ?? ""}${itemGap.GAP}unloads after each reply`
   }
   const s = parsed.seconds
   if (Number.isInteger(s) && Math.round(s) % 3600 == 0) {
@@ -235,17 +235,17 @@ function knobValueWords(reading: KnobReading, envReadable: bool): string {
   const fact = reading.runnerFact
   if (setting != null) {
     if (running == null) {
-      return envReadable ? `${setting} \u{b7} server: unset (${reading.documentedDefault}) \u{b7} apply to take effect` : `${setting} \u{b7} apply to take effect`
+      return envReadable ? `${setting}${itemGap.GAP}server: unset (${reading.documentedDefault})${itemGap.GAP}apply to take effect` : `${setting}${itemGap.GAP}apply to take effect`
     }
-    return reading.setting == reading.running ? `${setting} \u{b7} running` : `${setting} \u{b7} running ${running} \u{b7} apply to take effect`
+    return reading.setting == reading.running ? `${setting}${itemGap.GAP}running` : `${setting}${itemGap.GAP}running ${running}${itemGap.GAP}apply to take effect`
   }
   if (running != null) {
-    return `${running} \u{b7} running${fact != null ? ` \u{b7} ${fact}` : ""}`
+    return `${running}${itemGap.GAP}running${fact != null ? `${itemGap.GAP}${fact}` : ""}`
   }
   if (envReadable) {
-    return `unset \u{b7} server default ${reading.documentedDefault}${fact != null ? ` \u{b7} ${fact}` : ""}`
+    return `unset${itemGap.GAP}server default ${reading.documentedDefault}${fact != null ? `${itemGap.GAP}${fact}` : ""}`
   }
-  return `unset \u{b7} documented default ${reading.documentedDefault}`
+  return `unset${itemGap.GAP}documented default ${reading.documentedDefault}`
 }
 
 function memoryFactsOf(truth: localServerTruth.LocalServerTruth | null): MemoryFacts {
@@ -331,7 +331,7 @@ function fitVerdict(facts: MemoryFacts, chosen: ChosenKnobs): FitVerdict {
   const fits = usableBytes <= 0 || models.length == 0 || projectedBytes <= usableBytes
   const named = models.length == 0 ? "" : models.length == 1 ? ` with ${models[0].name} loaded` : ` with ${models.map(model => model.name).join(" and ")} loaded`
   const figures = `${localServerMemory.gibWords(projectedBytes).replace(" GiB", "")} of ${localServerMemory.gibWords(usableBytes)} usable`
-  const short = models.length == 0 ? "nothing to project" : fits ? `fits \u{b7} ${figures}` : `does not fit \u{b7} ${figures}`
+  const short = models.length == 0 ? "nothing to project" : fits ? `fits${itemGap.GAP}${figures}` : `does not fit${itemGap.GAP}${figures}`
   const words = models.length == 0 ? "no model geometry read \u{2014} nothing to project" : fits ? `${short}${named}` : `${short}${named} \u{2014} ${FIT_REMEDY}`
   return { fits, projectedBytes, usableBytes, models, short, words }
 }
@@ -353,20 +353,20 @@ function knobDetailWords(id: LocalServerKnobId, facts: MemoryFacts, chosen: Chos
       total += bytes
       loads.push(`${model.name} ${localServerMemory.gibWords(bytes)} at ${localServerMemory.tokensWords(window)}${model.loadedBytes != null ? "" : " (estimate)"}`)
     }
-    const together = loads.length > 1 ? ` \u{b7} all ${loads.length} together ${localServerMemory.gibWords(total)} \u{2014} ${total <= facts.usableBytes ? `fit in ${usable}` : `do not fit in ${usable}`}` : ""
-    return `how many models stay loaded before one is evicted; the box has ${machine}: ${loads.length > 0 ? loads.join(", ") : "no model sizes read"}${together} \u{b7} one loaded copy serves many sessions: seven crewmates on one model need one copy and seven slots, not seven copies \u{b7} \u{2190}/\u{2192} move it`
+    const together = loads.length > 1 ? `${itemGap.GAP}all ${loads.length} together ${localServerMemory.gibWords(total)} \u{2014} ${total <= facts.usableBytes ? `fit in ${usable}` : `do not fit in ${usable}`}` : ""
+    return `how many models stay loaded before one is evicted; the box has ${machine}: ${loads.length > 0 ? loads.join(", ") : "no model sizes read"}${together}${itemGap.GAP}one loaded copy serves many sessions: seven crewmates on one model need one copy and seven slots, not seven copies${itemGap.GAP}\u{2190}/\u{2192} move it`
   }
   if (id == "parallelSlots") {
     if (largest == null) {
-      return "how many requests one loaded model answers at once; each slot holds its own window of cache \u{b7} one slot for a single session; 2\u{2013}4 slots with a 32k window for a crew \u{b7} \u{2190}/\u{2192} move it"
+      return `how many requests one loaded model answers at once; each slot holds its own window of cache${itemGap.GAP}one slot for a single session; 2\u{2013}4 slots with a 32k window for a crew${itemGap.GAP}\u{2190}/\u{2192} move it`
     }
     const perSlot = localServerMemory.gibWords(localServerMemory.kvCacheBytes(largest.geometry, chosen.window, 1, cacheType))
     const at32k = localServerMemory.gibWords(localServerMemory.kvCacheBytes(largest.geometry, 32768, 1, cacheType))
     const fleet = localWindowFit.localWindowLoad(loadInput(largest, facts, chosen.slots), 32768)
-    return `how many requests one loaded model answers at once; each slot holds a full window of cache (${largest.name}: ${perSlot} per slot at ${localServerMemory.tokensWords(chosen.window)}, ${at32k} at 32k) \u{b7} one slot for a single session; 2\u{2013}4 slots with a 32k window for a crew \u{2014} ${chosen.slots} slot${chosen.slots == 1 ? "" : "s"} at 32k load ${largest.name} as ${localServerMemory.gibWords(fleet.totalBytes)} of ${usable} usable \u{b7} \u{2190}/\u{2192} move it`
+    return `how many requests one loaded model answers at once; each slot holds a full window of cache (${largest.name}: ${perSlot} per slot at ${localServerMemory.tokensWords(chosen.window)}, ${at32k} at 32k)${itemGap.GAP}one slot for a single session; 2\u{2013}4 slots with a 32k window for a crew \u{2014} ${chosen.slots} slot${chosen.slots == 1 ? "" : "s"} at 32k load ${largest.name} as ${localServerMemory.gibWords(fleet.totalBytes)} of ${usable} usable${itemGap.GAP}\u{2190}/\u{2192} move it`
   }
   if (id == "keepAlive") {
-    return "how long an idle model stays loaded before it unloads; a reload ingests the session's prompt again from scratch \u{b7} -1 keeps it loaded, 0 unloads after every reply, a request's own keep_alive outranks it \u{b7} \u{2190}/\u{2192} move it"
+    return `how long an idle model stays loaded before it unloads; a reload ingests the session's prompt again from scratch${itemGap.GAP}-1 keeps it loaded, 0 unloads after every reply, a request's own keep_alive outranks it${itemGap.GAP}\u{2190}/\u{2192} move it`
   }
   const fitsWords = facts.models.map(model => `${model.name} ${localServerMemory.gibWords(localWindowFit.localWindowLoad(loadInput(model, facts, chosen.slots), chosen.window).totalBytes)}`)
   const biggest = facts.models.map(model => {
@@ -383,5 +383,5 @@ function knobDetailWords(id: LocalServerKnobId, facts: MemoryFacts, chosen: Chos
     }
     return `${model.name} ${localServerMemory.tokensWords(localWindowFit.fitLocalWindow(input).window)}`
   })
-  return `the window a request gets when it names none; a bigger window costs cache per slot \u{b7} at ${localServerMemory.tokensWords(chosen.window)} with ${chosen.slots} slot${chosen.slots == 1 ? "" : "s"}: ${fitsWords.length > 0 ? fitsWords.join(", ") : "no model geometry read"} of ${usable} usable${biggest.length > 0 ? ` \u{b7} the biggest window that fits each alone (auto's rule, which tops out at 128k): ${biggest.join(", ")}` : ""} \u{b7} a model's own window setting outranks this \u{b7} \u{2190}/\u{2192} move it`
+  return `the window a request gets when it names none; a bigger window costs cache per slot${itemGap.GAP}at ${localServerMemory.tokensWords(chosen.window)} with ${chosen.slots} slot${chosen.slots == 1 ? "" : "s"}: ${fitsWords.length > 0 ? fitsWords.join(", ") : "no model geometry read"} of ${usable} usable${biggest.length > 0 ? `${itemGap.GAP}the biggest window that fits each alone (auto's rule, which tops out at 128k): ${biggest.join(", ")}` : ""}${itemGap.GAP}a model's own window setting outranks this${itemGap.GAP}\u{2190}/\u{2192} move it`
 }

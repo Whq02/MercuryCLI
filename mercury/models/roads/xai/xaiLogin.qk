@@ -19,7 +19,7 @@ function storeXaiApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
     return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble)}` }
   }
   const shadow = signin.shadowOf(["XAI_API_KEY"]) != "" ? " (XAI_API_KEY is set and overrides this stored key.)" : ""
-  return { ok: true, stored: true, receipt: `xAI API key stored (auth-scoped, mode 600) \u{b7} ${note}. Requests use api.x.ai under usage-based billing.${shadow}` }
+  return { ok: true, stored: true, receipt: `xAI API key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. Requests use api.x.ai under usage-based billing.${shadow}` }
 }
 
 function storeXaiManagementKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
@@ -43,7 +43,7 @@ function storeXaiManagementKeyLogin(typed: string): compatRoadLogin.Stored uses 
   }
   const note = probe.state == "confirmed" || failure == null ? "team usage confirmed" : `UNVERIFIED \u{2014} ${xaiUsageState.xaiUsageFailureWords(failure)}`
   const shadow = signin.shadowOf(["XAI_MANAGEMENT_API_KEY"]) != "" ? " (XAI_MANAGEMENT_API_KEY is set and overrides this stored key.)" : ""
-  return { ok: true, stored: true, receipt: `xAI management key stored (auth-scoped, mode 600) \u{b7} ${note}. /usage reads the team meter.${shadow}` }
+  return { ok: true, stored: true, receipt: `xAI management key stored (auth-scoped, mode 600)${itemGap.GAP}${note}. /usage reads the team meter.${shadow}` }
 }
 
 const XAI_CONNECT_STOPPED_RECEIPT = "Grok sign-in cancelled \u{2014} an approval already in flight still lands; /accounts shows and removes it."
@@ -52,7 +52,7 @@ const XAI_LATE_RECEIPT = "Grok sign-in completed after cancel \u{2014} the appro
 const XAI_UNANSWERED_NOTE = "xAI did not return a token answer \u{2014} waiting until the code expires."
 
 function xaiWaitLines(start: xaiOauth.XaiDeviceAuthStart, address: string, polls: int, note: string): string[] uses files, shell {
-  let lines = [XAI_CONNECT_TITLE, "", `Enter this code on the xAI sign-in page: ${start.userCode}`, "", address, "", `Waiting for approval (${polls} checks) \u{b7} expires ${slotSwitch.timeWords(start.expiresAtMs)}`]
+  let lines = [XAI_CONNECT_TITLE, "", `Enter this code on the xAI sign-in page: ${start.userCode}`, "", address, "", `Waiting for approval (${polls} checks)${itemGap.GAP}expires ${slotSwitch.timeWords(start.expiresAtMs)}`]
   if (note != "") {
     lines.push("")
     lines.push(note)
@@ -131,7 +131,7 @@ door function runXaiDeviceLogin(): int uses files, screen, shell, network, clock
       screen.error(XAI_LATE_RECEIPT)
       return 0
     }
-    return SignInFlow.landed(`Grok subscription sign-in stored (auth-scoped, mode 600) \u{b7} ${note}. Requests use cli-chat-proxy.grok.com on the subscription's included pool. Subscription wins over API keys; /accounts manages it. The consent page may call the shared public client Grok Build.`, true)
+    return SignInFlow.landed(`Grok subscription sign-in stored (auth-scoped, mode 600)${itemGap.GAP}${note}. Requests use cli-chat-proxy.grok.com on the subscription's included pool. Subscription wins over API keys; /accounts manages it. The consent page may call the shared public client Grok Build.`, true)
   }
   return SignInFlow.landed(SignInFlow.asked().cancel ? "Grok sign-in cancelled \u{2014} nothing stored." : "Grok device code expired \u{2014} /logins xai retries.", false)
 }

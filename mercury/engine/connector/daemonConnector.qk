@@ -80,7 +80,7 @@ function lostLine(words: string): string {
 }
 
 function lostWithRunnerLine(lines: string[]): string {
-  const named = lines.map(quoteWords).join(" \u{b7} ")
+  const named = lines.map(quoteWords).join(itemGap.GAP)
   return lines.length == 1 ? `the runner restarted (${named} not taken); type it again` : `the runner restarted (${named} not taken); type them again`
 }
 

@@ -37,7 +37,7 @@ function diagnosticsText(d: json.Value): string | null {
     return planned > 0 ? `diagnostics planned: ${planned} file${planned == 1 ? "" : "s"}` : null
   }
   const failed = wirecore.number(d, "failed")
-  return `diagnostics: ${wirecore.number(d, "clean")} clean${failed > 0 ? ` \u{b7} ${failed} FAILED` : ""}`
+  return `diagnostics: ${wirecore.number(d, "clean")} clean${failed > 0 ? `${itemGap.GAP}${failed} FAILED` : ""}`
 }
 
 function texts(values: json.Value[]): string[] {
@@ -69,21 +69,21 @@ function InlineChangeView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, da
   const noChange = texts(wirecore.list(data, "noChangePaths"))
   const counted = (n: int) => color.bold(`${n}`, theme.text)
   let summary = color.paint(`${tone.glyph} `, tone.tone) + color.paint(`${wirecore.text(data, "action")} `, mercuryPalette.FAINT) + color.paint(state, tone.tone)
-  summary += ` \u{b7} ${counted(files.length)} file${files.length == 1 ? "" : "s"}`
+  summary += `${itemGap.GAP}${counted(files.length)} file${files.length == 1 ? "" : "s"}`
   const matches = wirecore.at(data, "matchCount")
   if (matches != null && matches.kind == "int") {
-    summary += ` \u{b7} ${counted(matches.int)} match${matches.int == 1 ? "" : "es"}`
+    summary += `${itemGap.GAP}${counted(matches.int)} match${matches.int == 1 ? "" : "es"}`
   }
   const hunkCount = wirecore.at(data, "hunkCount")
   if (hunkCount != null && hunkCount.kind == "int") {
-    summary += ` \u{b7} ${counted(hunkCount.int)} hunk${hunkCount.int == 1 ? "" : "s"}`
+    summary += `${itemGap.GAP}${counted(hunkCount.int)} hunk${hunkCount.int == 1 ? "" : "s"}`
   }
-  summary += ` \u{b7} ${color.bold(`+${additions}`, theme.text)}/${color.bold(`\u{2212}${removals}`, theme.text)}`
+  summary += `${itemGap.GAP}${color.bold(`+${additions}`, theme.text)}/${color.bold(`\u{2212}${removals}`, theme.text)}`
   if (noChange.length > 0) {
-    summary += color.paint(` \u{b7} ${noChange.length} already satisfied`, mercuryPalette.FAINT)
+    summary += color.paint(`${itemGap.GAP}${noChange.length} already satisfied`, mercuryPalette.FAINT)
   }
   if (diag != null && wirecore.number(diagnostics, "failed") > 0) {
-    summary += color.paint(` \u{b7} ${diag}`, tok.failure)
+    summary += color.paint(`${itemGap.GAP}${diag}`, tok.failure)
   }
   const next = wrap.plain(wirecore.text(data, "nextAction"))
   if (!verbose) {
@@ -105,7 +105,7 @@ function InlineChangeView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, da
     const path = wirecore.text(file, "file")
     const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner, path)
     if (railed) {
-      body = body.concat(EditUpdatedMessage.boxed(theme, ` diff \u{b7} ${EditUpdatedMessage.basename(path)} `, diff, inner))
+      body = body.concat(EditUpdatedMessage.boxed(theme, ` diff${itemGap.GAP}${EditUpdatedMessage.basename(path)} `, diff, inner))
     } else {
       body.push(color.paint(wrap.plain(path), mercuryPalette.FAINT))
       body = body.concat(diff)
@@ -124,8 +124,8 @@ function InlineChangeView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, da
   const plan = wirecore.at(data, "planMeta")
   if (plan != null && plan.kind == "map") {
     const expires = wirecore.at(plan, "expiresInMs")
-    const expiry = expires == null || expires.kind != "int" ? "" : expires.int > 0 ? ` \u{b7} expires in ${shortAge(expires.int)}` : " \u{b7} EXPIRED"
-    body.push(ThemedText.dimColor(`plan ${wrap.plain(wirecore.text(plan, "id"))} \u{b7} digest ${wrap.plain(wirecore.text(plan, "digest12"))} \u{b7} age ${shortAge(wirecore.number(plan, "ageMs"))}${expiry}`))
+    const expiry = expires == null || expires.kind != "int" ? "" : expires.int > 0 ? `${itemGap.GAP}expires in ${shortAge(expires.int)}` : `${itemGap.GAP}EXPIRED`
+    body.push(ThemedText.dimColor(`plan ${wrap.plain(wirecore.text(plan, "id"))}${itemGap.GAP}digest ${wrap.plain(wirecore.text(plan, "digest12"))}${itemGap.GAP}age ${shortAge(wirecore.number(plan, "ageMs"))}${expiry}`))
   }
   if (next != "") {
     body.push(color.paint(`\u{2192} ${next}`, tone.tone))

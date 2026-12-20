@@ -28,12 +28,12 @@ function compactWorkSummaryText(counts: CompactWorkCounts, columns: int): string
   if (counts.samples > 0) {
     words.push(`${counts.samples} sample${counts.samples == 1 ? "" : "s"}`)
   }
-  const full = words.join(" \u{b7} ")
+  const full = words.join(itemGap.GAP)
   if (glyphs.displayWidth(full) <= columns) {
     return full
   }
   while (fields.length > 0) {
-    const text = fields.join(" \u{b7} ") + (unavailable || fields.length < parts.length ? " \u{2026}" : "")
+    const text = fields.join(itemGap.GAP) + (unavailable || fields.length < parts.length ? " \u{2026}" : "")
     if (glyphs.displayWidth(text) <= columns) {
       return text
     }

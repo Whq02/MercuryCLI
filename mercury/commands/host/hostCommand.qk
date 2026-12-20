@@ -72,7 +72,7 @@ function given(args: string[]): Given fails hostStore.HostFailed {
 
 function checkName(candidate: string) fails hostStore.HostFailed {
   if (!hostBoxes.boxNameFits(candidate)) {
-    fail hostStore.HostFailed { message: `Unknown computer: ${candidate} \u{b7} a saved name uses a-z, 0-9 and - \u{b7} mercury host status lists saved computers` }
+    fail hostStore.HostFailed { message: `Unknown computer: ${candidate}${itemGap.GAP}a saved name uses a-z, 0-9 and -${itemGap.GAP}mercury host status lists saved computers` }
   }
 }
 
@@ -109,7 +109,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
     const target: hostSsh.SshTarget = { host: ssh, user: value.get("user"), key: hostSsh.localKeyPath(value.get("key") ?? ""), port: port == "" ? null : int(port.trim()) }
     const found = hostBoxes.discoverBox({ name, kind: "ssh", target }, os, parsed.on.includes("replace"), clock.now())
     const box = found.box
-    screen.print(previous != null && json.stringify(previous.target) != json.stringify(box.target) ? `Updated computer ${box.name} \u{b7} now ${hostBoxes.boxTargetSummary(box)}, was ${hostBoxes.boxTargetSummary(previous)}` : `Saved computer ${box.name}`)
+    screen.print(previous != null && json.stringify(previous.target) != json.stringify(box.target) ? `Updated computer ${box.name}${itemGap.GAP}now ${hostBoxes.boxTargetSummary(box)}, was ${hostBoxes.boxTargetSummary(previous)}` : `Saved computer ${box.name}`)
     const saved = found.hostKeySaved
     if (saved != null) {
       screen.print(firstContact.hostKeySavedWords(saved))
@@ -125,7 +125,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
     }
     checkName(name)
     if (!hostBoxes.removeBox(name)) {
-      fail hostStore.HostFailed { message: `Unknown computer: ${name} \u{b7} mercury host status lists saved computers` }
+      fail hostStore.HostFailed { message: `Unknown computer: ${name}${itemGap.GAP}mercury host status lists saved computers` }
     }
     screen.print(`Removed ${name} from this computer. The machine itself was not touched: any model service started there still runs, and stopping it needs the machine saved again.`)
     return 0
@@ -139,7 +139,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
       fail hostStore.HostFailed { message: `Unknown computer: ${name}` }
     }
     for (const recipe of boxRecipes.BOX_RECIPES) {
-      screen.print(`${recipe.id} \u{b7} ${recipe.label} \u{b7} ${recipe.verified.by} \u{b7} ${shown != null ? boxRecipes.boxFitWords(recipe, shown) : `needs ${recipe.memoryGb} GB`}`)
+      screen.print(`${recipe.id}${itemGap.GAP}${recipe.label}${itemGap.GAP}${recipe.verified.by}${itemGap.GAP}${shown != null ? boxRecipes.boxFitWords(recipe, shown) : `needs ${recipe.memoryGb} GB`}`)
     }
     return 0
   }
@@ -153,7 +153,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
       try {
         screen.print(boxEngine.boxEngineStatus(each).words)
       } catch (e: hostStore.HostFailed) {
-        screen.print(`${each.name} \u{b7} status unavailable \u{b7} Error: ${e.message}`)
+        screen.print(`${each.name}${itemGap.GAP}status unavailable${itemGap.GAP}Error: ${e.message}`)
       }
     }
     return 0
@@ -164,7 +164,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
   checkName(name)
   const box = hostBoxes.readBox(name) ?? (name == "this-computer" ? hostBoxes.discoverBox({ name, kind: "this-computer" }, null, false, clock.now()).box : null)
   if (box == null) {
-    fail hostStore.HostFailed { message: `Unknown computer: ${name} \u{b7} mercury host add or /llmhost \u{2192} One of my computers` }
+    fail hostStore.HostFailed { message: `Unknown computer: ${name}${itemGap.GAP}mercury host add or /llmhost \u{2192} One of my computers` }
   }
   if (action == "start") {
     const recipe = boxRecipes.BOX_RECIPES.find(row => row.id == recipeId)
@@ -186,7 +186,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
       screen.print("Add --yes to confirm this plan. No service changed.")
       return 0
     }
-    boxEngine.startBoxEngine(box, recipe, { port: null, destination, bank: bank != "", confirmed: true }, words => screen.print(`${box.name} \u{b7} ${words}`))
+    boxEngine.startBoxEngine(box, recipe, { port: null, destination, bank: bank != "", confirmed: true }, words => screen.print(`${box.name}${itemGap.GAP}${words}`))
   } else if (action == "stop" || action == "uninstall") {
     boxEngine.stopBoxEngine(box, action == "uninstall")
     boxRegistration.stopBoxTunnel(box, action == "uninstall")
@@ -199,7 +199,7 @@ function act(args: string[]): int uses files, shell, network, clock, random, scr
     return 0
   }
   if (action == "start" || action == "restart") {
-    screen.print(`${boxRegistration.registerBoxServer(box)} \u{b7} available in /model in every session`)
+    screen.print(`${boxRegistration.registerBoxServer(box)}${itemGap.GAP}available in /model in every session`)
   }
   screen.print(boxEngine.boxEngineStatus(box).words)
   return 0

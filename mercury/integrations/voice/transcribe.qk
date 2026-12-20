@@ -181,7 +181,7 @@ function transcribeWav(take: string, deadlineMs: int | null, cancelled: () => bo
     fail TranscribeError { message: `the take is not a PCM WAV: ${read.reason}` }
   }
   if (!wav.isVoiceWavShape(read.header)) {
-    fail TranscribeError { message: `the take is ${read.header.sampleRate} Hz \u{b7} ${read.header.channels} ch \u{b7} ${read.header.bitsPerSample}-bit; the on-device transcriber decodes 16000 Hz \u{b7} 1 ch \u{b7} 16-bit` }
+    fail TranscribeError { message: `the take is ${read.header.sampleRate} Hz${itemGap.GAP}${read.header.channels} ch${itemGap.GAP}${read.header.bitsPerSample}-bit; the on-device transcriber decodes 16000 Hz${itemGap.GAP}1 ch${itemGap.GAP}16-bit` }
   }
   match (localTranscriberRead()) {
     { state: "absent", reason, note } => {

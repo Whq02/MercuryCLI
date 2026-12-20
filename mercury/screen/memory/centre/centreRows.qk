@@ -41,7 +41,7 @@ function buildCentreRows(view: centreRefs.View, query: string, zone: localtime.Z
           break
         }
         const seq = centreRefs.seqOf(r)
-        rows.push({ id: r.refId, kind: "ref", label: `${seq != null && pinSeqs.includes(seq) ? "pinned \u{b7} " : r.status == "stale" ? "stale \u{b7} " : ""}${r.summary}`, ref: r })
+        rows.push({ id: r.refId, kind: "ref", label: `${seq != null && pinSeqs.includes(seq) ? `pinned${itemGap.GAP}` : r.status == "stale" ? `stale${itemGap.GAP}` : ""}${r.summary}`, ref: r })
       }
     }
     for (const hit of memoryCentreLayout.conventionHits(query, MemoryCentreView.instructionTexts())) {
@@ -58,7 +58,7 @@ function buildCentreRows(view: centreRefs.View, query: string, zone: localtime.Z
     }
     for (let i = 0; i < lib.pending.length; i += 1) {
       const row = lib.pending[i]
-      const label = `${memoryCentreLayout.humanStamp(zone, row.ts)}  recent \u{b7} ${row.text}`
+      const label = `${memoryCentreLayout.humanStamp(zone, row.ts)}  recent${itemGap.GAP}${row.text}`
       if (centreRefs.matches(query, label)) {
         const first: centreRefs.CentreRow = { id: `pending-${i}`, kind: "ref", label, ref: centreRefs.pendingRef(row, i, zone) }
         rows = [first].concat(rows)

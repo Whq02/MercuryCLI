@@ -8,7 +8,7 @@ type Notifications = { current: Notification | null, queue: Notification[], expi
 
 type WayOut = { text: string, wayOut?: string }
 
-const NOTICE_SEAM = " \u{b7} "
+const NOTICE_SEAM = itemGap.GAP
 const DEFAULT_TIMEOUT_MS = 8000
 const STANDS = -1
 

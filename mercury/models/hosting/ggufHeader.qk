@@ -317,7 +317,7 @@ function pinFault(header: GgufHeader | null, table: EngineTable, ownEngine: bool
     return null
   }
   const unknown = `its ${missing.kind} "${missing.name}" is not known to ${engineWords(table, ownEngine)}`
-  return { fault: unknown + (ownEngine ? " \u{b7} a newer llama.cpp is needed" : `, the engine Mercury runs \u{b7} choose another model; its other quantisations carry the same ${missing.kind}`), firstBuild: firstBuildOf(names) }
+  return { fault: unknown + (ownEngine ? `${itemGap.GAP}a newer llama.cpp is needed` : `, the engine Mercury runs${itemGap.GAP}choose another model; its other quantisations carry the same ${missing.kind}`), firstBuild: firstBuildOf(names) }
 }
 
 function buildVerdict(header: GgufHeader | null, build: int, table: EngineTable): GgufEngineVerdict {
@@ -336,17 +336,17 @@ function buildVerdict(header: GgufHeader | null, build: int, table: EngineTable)
   if (unread != null) {
     return build > through
       ? { state: "unchecked", words: `not checked: its ${unread.kind} "${unread.name}" is newer than llama.cpp b${through}, the newest build Mercury has read` }
-      : { state: "unknown", words: `engine cannot load this file: its ${unread.kind} "${unread.name}" is not known to ${at} \u{b7} a newer llama.cpp is needed` }
+      : { state: "unknown", words: `engine cannot load this file: its ${unread.kind} "${unread.name}" is not known to ${at}${itemGap.GAP}a newer llama.cpp is needed` }
   }
   const firstBuild = firstBuildOf(names) ?? 0
   const late = names.find(name => (name.first ?? 0) > max(build, floor))
   if (late != null) {
-    return { state: "unknown", words: `engine cannot load this file: its ${late.kind} "${late.name}" is not known to ${at} \u{b7} llama.cpp b${firstBuild} or newer knows it`, firstBuild }
+    return { state: "unknown", words: `engine cannot load this file: its ${late.kind} "${late.name}" is not known to ${at}${itemGap.GAP}llama.cpp b${firstBuild} or newer knows it`, firstBuild }
   }
   if (build < floor) {
     return { state: "unchecked", words: `not checked: ${at} is older than b${floor}, the oldest build Mercury has read` }
   }
-  return { state: "known", words: `header read \u{b7} ${names.map(name => `${name.kind} ${name.name}`).join(" \u{b7} ")} \u{b7} known to ${at}`, firstBuild }
+  return { state: "known", words: `header read${itemGap.GAP}${names.map(name => `${name.kind} ${name.name}`).join(itemGap.GAP)}${itemGap.GAP}known to ${at}`, firstBuild }
 }
 
 function tensorTypeFault(headers: GgufHeader[], table: EngineTable, ownEngine: bool): string | null {
@@ -362,8 +362,8 @@ function tensorTypeFault(headers: GgufHeader[], table: EngineTable, ownEngine: b
       }
       const example = ` (e.g. ${header.tensors[i]})`
       return type >= table.typeCount
-        ? `tensor type ${type} is unknown to ${engineWords(table, ownEngine)}${example}${ownEngine ? " \u{b7} a newer llama.cpp is needed" : " \u{b7} choose another quantisation of this model"}`
-        : `tensor type ${type} was removed from llama.cpp${example} \u{b7} look for another quantisation of this model`
+        ? `tensor type ${type} is unknown to ${engineWords(table, ownEngine)}${example}${ownEngine ? `${itemGap.GAP}a newer llama.cpp is needed` : `${itemGap.GAP}choose another quantisation of this model`}`
+        : `tensor type ${type} was removed from llama.cpp${example}${itemGap.GAP}look for another quantisation of this model`
     }
   }
   return null
@@ -394,7 +394,7 @@ function shardFault(headers: GgufHeader[]): string | null {
   for (let index = 0; index < headers.length; index += 1) {
     const no = headers[index].kv.get("split.no")
     if (no == null || no.kind != "int" || no.int != index) {
-      return `shard ${index + 1} of ${counted} carries split.no ${no == null ? "nothing" : json.stringify(no)} \u{b7} llama.cpp expects ${index}`
+      return `shard ${index + 1} of ${counted} carries split.no ${no == null ? "nothing" : json.stringify(no)}${itemGap.GAP}llama.cpp expects ${index}`
     }
   }
   const declared = kvNumber(headers[0], "split.tensors.count")
@@ -443,7 +443,7 @@ function compareGgufWithEngine(headers: GgufHeader[], build: int | null): GgufEn
   }
   const unknown = families.filter(family => !knownTensors.has(family))
   if (unknown.length > 0) {
-    return { state: "unknown", words: `engine cannot load this file: ${unknown.length} tensor famil${unknown.length == 1 ? "y is" : "ies are"} unknown to ${engine} (e.g. ${unknown[0]}) \u{b7} ${ownEngine ? "a newer llama.cpp is needed" : "choose another model"}` }
+    return { state: "unknown", words: `engine cannot load this file: ${unknown.length} tensor famil${unknown.length == 1 ? "y is" : "ies are"} unknown to ${engine} (e.g. ${unknown[0]})${itemGap.GAP}${ownEngine ? "a newer llama.cpp is needed" : "choose another model"}` }
   }
   const type = tensorTypeFault(headers, table, ownEngine)
   if (type != null) {
@@ -458,7 +458,7 @@ function compareGgufWithEngine(headers: GgufHeader[], build: int | null): GgufEn
     const unreadWords = count - headers.length == 1 ? `shard ${count} of ${count} was` : `shards ${headers.length + 1} to ${count} of ${count} were`
     return { state: "unchecked", words: `not checked: ${unreadWords} not read` }
   }
-  return { state: "known", words: `header read \u{b7} architecture ${head.architecture ?? ""} \u{b7} ${names.length} tensors in ${families.length} families, all known to ${engine}`, firstBuild }
+  return { state: "known", words: `header read${itemGap.GAP}architecture ${head.architecture ?? ""}${itemGap.GAP}${names.length} tensors in ${families.length} families, all known to ${engine}`, firstBuild }
 }
 
 function readRange(url: string, start: int, end: int, token: string | null): Ranged uses network {
@@ -601,9 +601,9 @@ function checkGgufAgainstEngine(base: string, repo: string, revision: string, we
       return { state: "unknown", words: `engine cannot load this file: ${first.words}` }
     }
     if (first.status == 401 || first.status == 403) {
-      return { state: "unread", words: `engine check skipped \u{b7} Hugging Face answered HTTP ${first.status} for the file header (gated \u{b7} sign in with /logins huggingface or accept the terms at https://huggingface.co/${repo})` }
+      return { state: "unread", words: `engine check skipped${itemGap.GAP}Hugging Face answered HTTP ${first.status} for the file header (gated${itemGap.GAP}sign in with /logins huggingface or accept the terms at https://huggingface.co/${repo})` }
     }
-    return { state: "unread", words: `engine check skipped \u{b7} ${first.words}` }
+    return { state: "unread", words: `engine check skipped${itemGap.GAP}${first.words}` }
   }
   const early = pinFault(head, LLAMACPP_ENGINE_TABLE, false)
   if (early != null) {
@@ -629,13 +629,13 @@ function checkGgufAgainstEngine(base: string, repo: string, revision: string, we
       const read = shard.header
       if (!shard.ok || read == null) {
         if (shard.bad) {
-          return { state: "unknown", words: `engine cannot load this file: shard ${index} of ${total} \u{b7} ${shard.words}` }
+          return { state: "unknown", words: `engine cannot load this file: shard ${index} of ${total}${itemGap.GAP}${shard.words}` }
         }
-        return { state: "unread", words: `engine check skipped \u{b7} shard ${index} of ${total} \u{b7} ${shard.words}` }
+        return { state: "unread", words: `engine check skipped${itemGap.GAP}shard ${index} of ${total}${itemGap.GAP}${shard.words}` }
       }
       headers.push(read)
     }
   }
   const verdict = compareGgufWithEngine(headers, null)
-  return verdict.state == "unchecked" ? { state: "unread", words: `engine check skipped \u{b7} ${verdict.words}` } : { state: verdict.state == "known" ? "known" : "unknown", words: verdict.words }
+  return verdict.state == "unchecked" ? { state: "unread", words: `engine check skipped${itemGap.GAP}${verdict.words}` } : { state: verdict.state == "known" ? "known" : "unknown", words: verdict.words }
 }

@@ -36,7 +36,7 @@ const HUGGINGFACE_CONNECT_TITLE = "Connect Hugging Face (device code)"
 const RFC_SLOW_DOWN_STEP_SEC = 5
 
 function huggingfaceWaitLines(start: huggingfaceAccounts.HuggingfaceDeviceAuthStart, address: string, polls: int, note: string, expires: string): string[] {
-  let lines = [HUGGINGFACE_CONNECT_TITLE, "A browser window should be opening. On the Hugging Face page, enter this code:", `    ${start.userCode}`, "If nothing opened, visit:", address, `waiting for the Hub to confirm${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""} \u{b7} expires ${expires}`]
+  let lines = [HUGGINGFACE_CONNECT_TITLE, "A browser window should be opening. On the Hugging Face page, enter this code:", `    ${start.userCode}`, "If nothing opened, visit:", address, `waiting for the Hub to confirm${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""}${itemGap.GAP}expires ${expires}`]
   if (note != "") {
     lines.push(note)
   }
@@ -47,9 +47,9 @@ function catalogueNote(): string {
   const snapshot = compatRoadCatalogue.held("huggingface")
   const failed = snapshot?.lastError ?? ""
   if (failed != "") {
-    return ` \u{b7} catalogue: unavailable (${failed})`
+    return `${itemGap.GAP}catalogue: unavailable (${failed})`
   }
-  return snapshot != null && snapshot.models.length > 0 ? ` \u{b7} live catalogue: ${snapshot.models.length} model(s)` : ""
+  return snapshot != null && snapshot.models.length > 0 ? `${itemGap.GAP}live catalogue: ${snapshot.models.length} model(s)` : ""
 }
 
 function signInBoard(): DeviceBoard {

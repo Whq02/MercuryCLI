@@ -105,18 +105,18 @@ function settlePendingAtBoundary(prev: TransitionStateSlice): Boundary | null {
 function crossProviderNote(next: string | null): string {
   const family = providerFamilyOfSetting(next)
   if (family == "openai") {
-    return " \u{b7} cross-provider: turns move to the native OpenAI Responses transport (history replays statelessly; Anthropic thinking never round-trips)"
+    return `${itemGap.GAP}cross-provider: turns move to the native OpenAI Responses transport (history replays statelessly; Anthropic thinking never round-trips)`
   }
   if (family == "zai") {
-    return " \u{b7} cross-provider: turns move to the native Z.AI transport"
+    return `${itemGap.GAP}cross-provider: turns move to the native Z.AI transport`
   }
   if (family == "anthropic") {
-    return " \u{b7} cross-provider: turns return to the Anthropic transport"
+    return `${itemGap.GAP}cross-provider: turns return to the Anthropic transport`
   }
   if (family == "unrecognised") {
-    return " \u{b7} cross-provider: the transport changes with it"
+    return `${itemGap.GAP}cross-provider: the transport changes with it`
   }
-  return ` \u{b7} cross-provider: turns move to the ${routeLaw.providerDisplayName(family)} transport`
+  return `${itemGap.GAP}cross-provider: turns move to the ${routeLaw.providerDisplayName(family)} transport`
 }
 
 function confirmTransitionPlan(plan: TransitionPlan, current: Current): Confirmed {

@@ -259,7 +259,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       clock.sleep(100)
       continue
     }
-    daemonLogStamp.say(`[daemon] ${stamp}: ${decision.road == "wait-lock" ? `after ${SUCCESSOR_LOCK_WAIT_MS / 1000}s: ${waitingFor}` : decision.why} (${home}) \u{2014} refusing to start so the live one is not clobbered \u{b7} ${freeThePlaneWords()}`)
+    daemonLogStamp.say(`[daemon] ${stamp}: ${decision.road == "wait-lock" ? `after ${SUCCESSOR_LOCK_WAIT_MS / 1000}s: ${waitingFor}` : decision.why} (${home}) \u{2014} refusing to start so the live one is not clobbered${itemGap.GAP}${freeThePlaneWords()}`)
     daemonRunState.askToLeave(`refused to start: ${decision.road == "wait-lock" ? waitingFor : decision.why}`, shell.here())
     return 1
   }

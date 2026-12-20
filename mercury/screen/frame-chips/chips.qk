@@ -18,7 +18,7 @@ function usageChip(tier: useLayoutTier.LayoutTier, usageNow: int, tok: mercuryTo
   if (first == null && limited == null) {
     return ""
   }
-  const dot = color.paint(` ${glyphs.GLYPH.dot} `, tok.textMuted)
+  const dot = color.paint(itemGap.GAP, tok.textMuted)
   let out = widgetsComponents.Sep(tok)
   if (first != null) {
     out += widgetsComponents.UsageMeter(tok, first.label, first.usedPct ?? null, 100, "", first.state, "", 4, true, tier.numberOnlyGauges)
@@ -31,7 +31,7 @@ function usageChip(tier: useLayoutTier.LayoutTier, usageNow: int, tok: mercuryTo
     out += dot + color.paint(ageTail, providerUsage.usageViewIsStale(first, usageNow) ? tok.warning : tok.textMuted)
   }
   if (limited != null) {
-    out += (first != null ? dot : "") + color.paint(`limit \u{b7} resets ${quota.formatCountdown(limited.resetsAtMs - usageNow)}`, tok.warning)
+    out += (first != null ? dot : "") + color.paint(`limit${itemGap.GAP}resets ${quota.formatCountdown(limited.resetsAtMs - usageNow)}`, tok.warning)
   }
   return out
 }
@@ -52,5 +52,5 @@ function healthChipNode(helmActive: bool, now: int, tok: mercuryTokens.Tokens): 
   }
   const age = chip.ageLabel != "" && chip.ageLabel != "never" ? chip.ageLabel.endsWith(" ago") ? chip.ageLabel.slice(0, chip.ageLabel.length - 4) : chip.ageLabel : ""
   const verdict = alarm ? color.bold(`${glyphs.GLYPH.failed} fault`, tok.failure) : color.paint(`${glyphs.GLYPH.warn} ${chip.stale ? "stale" : "caution"}`, tok.warning)
-  return widgetsComponents.Sep(tok) + color.paint("health ", tok.textMuted) + verdict + (age != "" ? color.paint(` \u{b7} ${age}`, tok.textMuted) : "")
+  return widgetsComponents.Sep(tok) + color.paint("health ", tok.textMuted) + verdict + (age != "" ? color.paint(`${itemGap.GAP}${age}`, tok.textMuted) : "")
 }

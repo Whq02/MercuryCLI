@@ -138,7 +138,7 @@ function watchModelDoors(now: int): bool uses files, screen, shell, clock, rando
     }
     const homeCarry = carryOf(homeFamily, effective, now)
     chat.modelDoorOrdered(`${ORDER}handoff\u{1f}${homeFamily}\u{1f}${effective}\u{1f}${picked.model}`)
-    chat.toast({ key: "cap-failover", text: `Usage handoff: ${engineModel.renderModelName(picked.model)} \u{2014} the ${homeName} ${windowName ?? "usage"} window is reached${resetText != null ? ` \u{b7} resets ${resetText}` : ""}${homeCarry != null ? ` \u{b7} ${homeCarry}` : ""}`, priority: "high", timeoutMs: composerModelDoorsParts.DOOR_NOTICE_MS }, now)
+    chat.toast({ key: "cap-failover", text: `Usage handoff: ${engineModel.renderModelName(picked.model)} \u{2014} the ${homeName} ${windowName ?? "usage"} window is reached${resetText != null ? `${itemGap.GAP}resets ${resetText}` : ""}${homeCarry != null ? `${itemGap.GAP}${homeCarry}` : ""}`, priority: "high", timeoutMs: composerModelDoorsParts.DOOR_NOTICE_MS }, now)
     return true
   }
   const home = noted?.homeModel ?? null

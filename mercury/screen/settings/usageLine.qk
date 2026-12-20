@@ -13,7 +13,7 @@ function sessionFamilyLabel(label: string): string {
 function usageLead(usage: providerUsage.ActiveSourceUsage, session: UsageSession): string {
   if (usage.provider == "local") {
     const server = session.localServer
-    return server == null ? `${session.model} \u{b7} ${localAccounts.LOCAL_NO_SERVER_ANSWERING}` : `${session.model} on ${server}`
+    return server == null ? `${session.model}${itemGap.GAP}${localAccounts.LOCAL_NO_SERVER_ANSWERING}` : `${session.model} on ${server}`
   }
   const family = sessionFamilyLabel(usage.label)
   return usage.sourceKind == "none" ? `${family} not signed in` : `${family} session on`
@@ -40,7 +40,7 @@ function usagePopupLine(usage: providerUsage.ActiveSourceUsage, subscriptions: i
   }
   const limited = usage.limited
   if (limited != null && limited.resetsAtMs > now) {
-    meters.push(`${limited.windowName ?? "limit"} reached \u{b7} resets ${quota.formatCountdown(limited.resetsAtMs - now)} \u{b7} ${providerUsage.limitBindsWords(limited.claim, session.model)}`)
+    meters.push(`${limited.windowName ?? "limit"} reached${itemGap.GAP}resets ${quota.formatCountdown(limited.resetsAtMs - now)}${itemGap.GAP}${providerUsage.limitBindsWords(limited.claim, session.model)}`)
   }
-  return `${usageLead(usage, session)} \u{b7} ${subscriptions} subscription${subscriptions == 1 ? "" : "s"} signed in${meters.length > 0 ? ` \u{b7} ${meters.join(" \u{b7} ")}` : ""}`
+  return `${usageLead(usage, session)}${itemGap.GAP}${subscriptions} subscription${subscriptions == 1 ? "" : "s"} signed in${meters.length > 0 ? `${itemGap.GAP}${meters.join(itemGap.GAP)}` : ""}`
 }

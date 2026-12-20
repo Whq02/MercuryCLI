@@ -1,7 +1,7 @@
 const UNNAMED_SESSION_WORD = "new session"
 
 function newSessionTitle(workspaceDir: string): string {
-  return `${UNNAMED_SESSION_WORD} \u{b7} ${bootCardFacts.projectDisplayName(workspaceDir)} \u{b7} ready`
+  return `${UNNAMED_SESSION_WORD}${itemGap.GAP}${bootCardFacts.projectDisplayName(workspaceDir)}${itemGap.GAP}ready`
 }
 
 function sessionTitleOf(title: string | null, workspaceId: string, brief: string | null): string {

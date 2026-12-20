@@ -161,7 +161,7 @@ function pullWords(bytes: int, totalBytes: int | null, pace: enginePull.PullPace
   if (left != null) {
     parts.push(left < 90 ? "under 2 min" : `about ${Math.round(left / 60)} min`)
   }
-  return parts.join(" \u{b7} ")
+  return parts.join(itemGap.GAP)
 }
 
 function pullActOf(bytes: int, totalBytes: int | null, pace: enginePull.PullPace): EngineRoadAct {
@@ -179,7 +179,7 @@ function machineWords(platform: string): string {
 }
 
 function tightWords(needBytes: int, freeBytes: int, offers: string[], holds: int | null, platform: string): string {
-  return [`${localServerMemory.gibWords(needBytes)} needed \u{b7} ${localServerMemory.gibWords(freeBytes)} free on ${machineWords(platform)} \u{b7} ${localFitEvaluate.freeMemoryGapWords(needBytes, freeBytes)}`, ...holdsWords(holds), ...offers].join(" \u{b7} ")
+  return [`${localServerMemory.gibWords(needBytes)} needed${itemGap.GAP}${localServerMemory.gibWords(freeBytes)} free on ${machineWords(platform)}${itemGap.GAP}${localFitEvaluate.freeMemoryGapWords(needBytes, freeBytes)}`, ...holdsWords(holds), ...offers].join(itemGap.GAP)
 }
 
 function gibBytes(gib: float): int {
@@ -190,13 +190,13 @@ function refusedStripWords(refusal: localEngineRefusal.EngineRefusal, row: local
   const cacheAt = refusal.cacheGibAt
   const left = refusal.leftGib
   if (cacheAt != null && left != null) {
-    return `${localServerMemory.tokensWords(window)} takes ${cacheAt.toFixed(1)} GiB of cache \u{b7} ${left.toFixed(2)} GiB left`
+    return `${localServerMemory.tokensWords(window)} takes ${cacheAt.toFixed(1)} GiB of cache${itemGap.GAP}${left.toFixed(2)} GiB left`
   }
   const rung = row.ladder.find(candidate => candidate.window == window)
   if (rung != null && rung.fit.verdict != "fits") {
     const fitting = row.ladder.filter(candidate => candidate.fit.verdict == "fits")
     const best = fitting.length > 0 ? fitting[fitting.length - 1] : null
-    return `${localServerMemory.tokensWords(window)} needs ${localServerMemory.gibWords(gibBytes(rung.fit.neededGib))}, ${localServerMemory.gibWords(gibBytes(usableGib))} usable \u{b7} ${best != null ? `\u{2190} ${localServerMemory.tokensWords(best.window)} fits` : "no window fits this machine"}`
+    return `${localServerMemory.tokensWords(window)} needs ${localServerMemory.gibWords(gibBytes(rung.fit.neededGib))}, ${localServerMemory.gibWords(gibBytes(usableGib))} usable${itemGap.GAP}${best != null ? `\u{2190} ${localServerMemory.tokensWords(best.window)} fits` : "no window fits this machine"}`
   }
   return "\u{2190}\u{2192} changes it"
 }
@@ -282,40 +282,40 @@ function enginePickerFactsOf(facts: EngineFacts): engineRows.EnginePickerFacts {
 }
 
 function feedServes(name: string, window: int, port: int, switched: bool): string {
-  return `${localEngineIdentity.ENGINE_WORDS} serves ${name} \u{b7} ${localServerMemory.tokensWords(window)} on ${servedAddress(port)} \u{b7} ${switched ? "this session's model" : "your default model"}`
+  return `${localEngineIdentity.ENGINE_WORDS} serves ${name}${itemGap.GAP}${localServerMemory.tokensWords(window)} on ${servedAddress(port)}${itemGap.GAP}${switched ? "this session's model" : "your default model"}`
 }
 
 function feedServesElsewhere(name: string, port: int, busy: int, window: int, switched: bool): string {
-  return `${localEngineIdentity.ENGINE_WORDS} serves ${name} on ${servedAddress(port)} \u{b7} ${busy} was in use \u{b7} ${localServerMemory.tokensWords(window)}${switched ? "" : " \u{b7} your default model"}`
+  return `${localEngineIdentity.ENGINE_WORDS} serves ${name} on ${servedAddress(port)}${itemGap.GAP}${busy} was in use${itemGap.GAP}${localServerMemory.tokensWords(window)}${switched ? "" : `${itemGap.GAP}your default model`}`
 }
 
 function feedPulled(label: string, bytes: int): string {
-  return `${localEngineIdentity.ENGINE_WORDS} pulled ${label} \u{b7} ${hostBank.bytesWords(bytes)} \u{b7} sha256 verified \u{b7} starting it`
+  return `${localEngineIdentity.ENGINE_WORDS} pulled ${label}${itemGap.GAP}${hostBank.bytesWords(bytes)}${itemGap.GAP}sha256 verified${itemGap.GAP}starting it`
 }
 
 function feedStopped(name: string): string {
-  return `\u{25cc} ${localEngineIdentity.ENGINE_WORDS} stopped ${name} \u{b7} /model serves it again`
+  return `\u{25cc} ${localEngineIdentity.ENGINE_WORDS} stopped ${name}${itemGap.GAP}/model serves it again`
 }
 
 function feedRefused(name: string, window: int, refusal: localEngineRefusal.EngineRefusal): string {
   const need = refusal.needGib
   const left = refusal.leftGib
   const numbers = need != null && left != null ? ` (needs ${need.toFixed(1)} GiB, ${left.toFixed(1)} GiB left)` : ""
-  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} refused ${name} at ${localServerMemory.tokensWords(window)}${numbers} \u{b7} /model`
+  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} refused ${name} at ${localServerMemory.tokensWords(window)}${numbers}${itemGap.GAP}/model`
 }
 
 function feedPortBusy(port: int): string {
-  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} could not listen on ${servedAddress(port)} \u{b7} /model takes the next free port`
+  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} could not listen on ${servedAddress(port)}${itemGap.GAP}/model takes the next free port`
 }
 
 function feedExited(name: string, port: int): string {
-  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} exited \u{b7} ${name} on ${servedAddress(port)} \u{b7} /model starts it again`
+  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} exited${itemGap.GAP}${name} on ${servedAddress(port)}${itemGap.GAP}/model starts it again`
 }
 
 function feedPullFailed(label: string, line: string): string {
-  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} could not pull ${label} \u{b7} ${line} \u{b7} /model tries again`
+  return `\u{25b2} ${localEngineIdentity.ENGINE_WORDS} could not pull ${label}${itemGap.GAP}${line}${itemGap.GAP}/model tries again`
 }
 
 function feedTight(need: int, free: int, offers: string[], holds: int | null): string {
-  return [`\u{25b2} ${localEngineIdentity.ENGINE_WORDS} needs ${localServerMemory.gibWords(need)} \u{b7} ${localServerMemory.gibWords(free)} free`, ...holdsWords(holds), ...offers].join(" \u{b7} ")
+  return [`\u{25b2} ${localEngineIdentity.ENGINE_WORDS} needs ${localServerMemory.gibWords(need)}${itemGap.GAP}${localServerMemory.gibWords(free)} free`, ...holdsWords(holds), ...offers].join(itemGap.GAP)
 }

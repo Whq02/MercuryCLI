@@ -4,7 +4,7 @@ function huggingfacePlanFigures(facts: huggingfaceUsageState.HuggingfaceAccountF
     return []
   }
   const pays = facts.canPay
-  return [{ key: "plan", label: pays == null ? "plan" : pays ? "plan \u{b7} payment method on file" : "plan \u{b7} no payment method", value: pro ? "PRO" : "free", observedAtMs: facts.observedAtMs, resetsAtMs: facts.periodEndMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }]
+  return [{ key: "plan", label: pays == null ? "plan" : pays ? `plan${itemGap.GAP}payment method on file` : `plan${itemGap.GAP}no payment method`, value: pro ? "PRO" : "free", observedAtMs: facts.observedAtMs, resetsAtMs: facts.periodEndMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }]
 }
 
 function huggingfaceUsageView(): providerUsage.ActiveSourceUsage uses files, shell, clock, secrets {

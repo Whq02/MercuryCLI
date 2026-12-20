@@ -68,7 +68,7 @@ function modelsJson(root: string): string uses files, shell, screen {
 function modelsText(root: string): string uses files, shell {
   const rows = localEngineModels.ENGINE_CHECKPOINTS.map(point => {
     const disk = hfCache.ggufOnDisk(root, point.gguf)
-    return `${point.repo}: ${point.label} (${point.family}) \u{2192} ${point.gguf.file} \u{b7} ${disk.complete ? "on disk" : disk.bytes > 0 ? `${disk.bytes} of ${point.gguf.bytes} bytes on disk` : "not pulled"}`
+    return `${point.repo}: ${point.label} (${point.family}) \u{2192} ${point.gguf.file}${itemGap.GAP}${disk.complete ? "on disk" : disk.bytes > 0 ? `${disk.bytes} of ${point.gguf.bytes} bytes on disk` : "not pulled"}`
   })
   return `${rows.join("\n")}\n`
 }
@@ -120,11 +120,11 @@ function runLocalEngine(argv: string[]): int uses files, shell, network, clock, 
     const root = hfCache.hfCacheRoot()
     const named = `${gguf.repo}@${gguf.revision.slice(0, 7)} ${gguf.file}`
     const onStart = (have: int) => {
-      out(have == 0 ? `[${localEngineIdentity.ENGINE_SPEAKER}] downloading ${named} (${gb(gguf.bytes)} GB) from Hugging Face\n` : `[${localEngineIdentity.ENGINE_SPEAKER}] resuming ${named} from Hugging Face \u{b7} ${gb(have)} of ${gb(gguf.bytes)} GB on disk, ${gb(gguf.bytes - have)} GB left\n`)
+      out(have == 0 ? `[${localEngineIdentity.ENGINE_SPEAKER}] downloading ${named} (${gb(gguf.bytes)} GB) from Hugging Face\n` : `[${localEngineIdentity.ENGINE_SPEAKER}] resuming ${named} from Hugging Face${itemGap.GAP}${gb(have)} of ${gb(gguf.bytes)} GB on disk, ${gb(gguf.bytes - have)} GB left\n`)
     }
     try {
       const outcome = localEnginePull.pullGguf(root, gguf, onStart)
-      out(`[${localEngineIdentity.ENGINE_SPEAKER}] ${gguf.repo}: ${outcome.bytes} bytes on disk \u{b7} sha256 verified${outcome.downloaded ? "" : " \u{b7} already in the cache"}\n`)
+      out(`[${localEngineIdentity.ENGINE_SPEAKER}] ${gguf.repo}: ${outcome.bytes} bytes on disk${itemGap.GAP}sha256 verified${outcome.downloaded ? "" : `${itemGap.GAP}already in the cache`}\n`)
       return 0
     } catch (e: localEnginePull.GgufPullError) {
       err(`${localEngineIdentity.ENGINE_SPEAKER}: ${e.message}\n`)
