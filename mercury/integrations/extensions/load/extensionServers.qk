@@ -22,11 +22,10 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
         continue
       }
       const chosen = media.serverPath
-      const installed = optionalAdapters.installedOptionalAdapter("node")
       for (const server of ext.resolution.servers) {
         let config = mcpServerRecords.blank("dynamic")
         config.type = "stdio"
-        config.command = installed ?? ""
+        config.command = extensionContributions.nodeCommand()
         const local = chosen ?? paths.join(filesPath.style(), paths.join(filesPath.style(), ext.root, "server"), "server.js")
         if (media.host == null) {
           config.args = [local]
@@ -70,8 +69,15 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
           }
         }
         const declared = extensionRecords.textOr(server.config, "command")
+        const carried = declared == "${MERCURY_NODE}"
+        if (carried) {
+          const libraries = optionalAdapters.nodeLibraryPath()
+          if (libraries != null) {
+            env.set("LD_LIBRARY_PATH", libraries)
+          }
+        }
         config.type = "stdio"
-        config.command = declared == "${MERCURY_NODE}" ? extensionContributions.nodeCommand() : substitute(ext, declared)
+        config.command = carried ? extensionContributions.nodeCommand() : substitute(ext, declared)
         config.args = extensionManifest.strings(server.config.get("args")).map(arg => substitute(ext, arg))
         config.env = env
       } else {
