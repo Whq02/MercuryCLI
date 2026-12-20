@@ -81,7 +81,7 @@ function isNullRendering(attachment: string): bool {
 
 function queuedPrompt(fields: json.Value, isTranscriptMode: bool): string | null {
   const meta = wirecore.at(fields, "isMeta")
-  if (!isTranscriptMode && (wirecore.at(fields, "boardEventIds") != null || meta != null && meta.kind == "bool" && meta.bool)) {
+  if (wirecore.at(fields, "boardEventIds") != null || !isTranscriptMode && meta != null && meta.kind == "bool" && meta.bool) {
     return null
   }
   const prompt = wirecore.at(fields, "prompt")

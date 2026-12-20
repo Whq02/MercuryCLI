@@ -1226,7 +1226,7 @@ function appendBoardLines(previous: Line[], events: boardStore.Event[], chat: bo
     const view: boardStore.Selection = window < windows.length ? { filter: windows[window].filter, team: windows[window].team } : { filter: chat.filter, team: chat.team }
     const parked = event.post.lifecycle.kind == "parked"
     const filtered = !parked && event.authorRole != "owner" && !party.partyAdmits(event, view)
-    let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "", agent: event.agent }
+    let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: party.addressees(event), kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: parked ? VIA_REPLY : event.post.lifecycle.kind == "joined" ? VIA_LAUNCH : "", agent: event.agent }
     if (!filtered && !event.mirror && event.agent != LEAD && event.post.lifecycle.kind == "" && (event.authorRole == "peer" || event.authorRole == "cloud")) {
       line.posting = true
     }
@@ -1312,6 +1312,7 @@ function origin(board: Line[], heard: Line): Line {
     const agent = heard.agent
     const replied = heard.via == VIA_REPLY && row.via == VIA_REPLY && agent != null && agent != "" && row.agent == agent && row.text == heard.text
     if (heard.eventId != null ? row.eventId == heard.eventId : replied || (row.from == heard.from && row.text == heard.text)) {
+      if (row.posting == true) return row
       return { ...heard, from: heard.from == "" ? row.from : heard.from, at: row.at, to: row.to, filtered: row.filtered, cloud: row.cloud, owner: row.owner, waiting: row.waiting }
     }
   }

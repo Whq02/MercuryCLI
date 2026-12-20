@@ -196,9 +196,8 @@ function allRows(state: AppStateStore.AppState, mirror: bool = false): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text" || block.round < state.live.round) } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
   const hosted = focusedConnector.hasFocusedSession()
-  const board = state.crewmatePlate == null ? state.boardLines : null
   const launchedAt = hosted ? state.swarmLaunchedAt : boardStore.launchedAt()
-  let list = transcriptRows(history, live, noticesOf(state), board, state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0, mirror)
+  let list = transcriptRows(history, live, noticesOf(state), state.boardLines, state.crewmatePlate != null, state.messages.expanded, launchedAt, state.fold, state.composer.asks.length == 0, hosted && state.transcript.frozen < 0, mirror)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -319,20 +318,20 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
   return found.reverse()
 }
 
-type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool }
+type TranscriptInputs = { history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool }
 
 let lastTranscript: { inputs: TranscriptInputs, list: Row[] } | null = null
 
-door function transcriptRows(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool): Row[] {
-  const inputs: TranscriptInputs = { history, live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 }, notices, board, verbose, launchedAt, fold, unblocked, follow, mirror }
+door function transcriptRows(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool): Row[] {
+  const inputs: TranscriptInputs = { history, live: { ...live, sampledAt: 0, sampled: 0, smoothed: 0.0, rate: 0 }, notices, timeline, focused, verbose, launchedAt, fold, unblocked, follow, mirror }
   const last = lastTranscript
   if (last != null && last.inputs == inputs) return last.list
-  const list = compose(history, live, notices, board, verbose, launchedAt, fold, unblocked, follow, mirror)
+  const list = compose(history, live, notices, timeline, focused, verbose, launchedAt, fold, unblocked, follow, mirror)
   lastTranscript = { inputs, list }
   return list
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool): Row[] {
+function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], timeline: crew.Line[], focused: bool, verbose: bool, launchedAt: int, fold: foldResult.Fold | null, unblocked: bool, follow: bool, mirror: bool): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
     if (turn.role == "user") {
@@ -349,23 +348,29 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   let calls: Map<string, dialog.Part> = new Map()
+  const board: crew.Line[] | null = focused ? null : timeline
   let byEvent: Map<string, crew.Line> = new Map()
-  if (board != null) {
-    for (const line of board) {
-      const id = line.eventId
-      if (id != null && line.posting == true) byEvent.set(id, line)
-    }
+  let slots: Map<string, int> = new Map()
+  for (const line of timeline) {
+    const id = line.eventId
+    if (id != null && line.posting == true) byEvent.set(id, line)
+    if (focused && line.via == crew.VIA_LAUNCH && !slots.has(line.from)) slots.set(line.from, slots.size + 1)
   }
-  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map(), posted: new Set(), thoughts: 0, launchedAt }
+  const posts: crew.Line[] = follow ? [...byEvent.values()] : []
+  let sent = 0
+  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots, posted: new Set(), thoughts: 0, launchedAt }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
   let called: string[] = []
   for (let at = 0; at < history.length; at += 1) {
     const turn = history[at]
     while (noticed < notices.length && notices[noticed].at <= at) {
+      const pending = notices[noticed].pending
+      if (pending != null) showThrough(w, posts, sent, pending.sentAt)
       placeNotice(w, tally, notices[noticed], board)
       noticed += 1
     }
+    showThrough(w, posts, sent, turn.at ?? 0)
     const recoveryLine = turn.recoveryLine
     if (recoveryLine != null && turn.stop != "stream_cut") {
       w.rows.push({ kind: "notice", level: "info", text: recoveryLine, detail: turn.recoveryDetail ?? "" })
@@ -539,6 +544,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       enlistRound = block.round
     }
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
+      const pending = notices[noticed].pending
+      if (pending != null) showThrough(w, posts, sent, pending.sentAt)
       placeNotice(w, tally, notices[noticed], board)
       noticed += 1
     }
@@ -581,26 +588,16 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (retry != null) {
     w.rows.push({ kind: "retry", retry })
   }
-  const posts: crew.Line[] = follow ? [...byEvent.values()] : []
-  let sent = 0
   for (let rest = noticed; rest < notices.length; rest += 1) {
     const pending = notices[rest].pending
-    if (pending != null) {
-      while (sent < posts.length && posts[sent].at <= pending.sentAt) {
-        showPost(w, posts[sent], posts[sent].at)
-        sent += 1
-      }
-    }
+    if (pending != null) showThrough(w, posts, sent, pending.sentAt)
     if (notices[rest].system != null || pending != null) {
       placeNotice(w, tally, notices[rest], board)
     } else {
       w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
     }
   }
-  while (sent < posts.length) {
-    showPost(w, posts[sent], posts[sent].at)
-    sent += 1
-  }
+  showThrough(w, posts, sent, null)
   if (live.view != "") {
     w.rows.push({ kind: "view", text: live.view })
   }
@@ -921,6 +918,14 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, a
   }
   w.joined.set(name, w.rows.length)
   w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: team == "" ? party.JOINED : `${party.JOINED} \u{b7} team ${team}`, seat: launching ? "" : crew.seatOf(agent) == "" ? agent : crew.seatOf(agent), blocker: false })
+}
+
+function showThrough(mut w: Walk, posts: crew.Line[], mut sent: int, until: int | null) {
+  while (sent < posts.length && (until == null || posts[sent].at <= until)) {
+    const line = posts[sent]
+    showPost(w, line, line.at)
+    sent += 1
+  }
 }
 
 function showPost(mut w: Walk, line: crew.Line, at: int | null) {
