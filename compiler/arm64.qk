@@ -108,12 +108,10 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   if (callbackAbi.present(program)) { callbackAbi.armBind(a, target) }
   word(a, 0x910003e9)
   word(a, 0xf9000000 | (layout.FLOOR >> 3) << 10 | 28 << 5 | 9)
-  if (target.system == "macos") {
-    word(a, 0xaa1c03e0)
-    locate(a, assembly.named(a, "rt_fault.caught"), 1)
-    call(a, "rt_os.faulty")
-    word(a, 0xaa1c03e0)
-  }
+  word(a, 0xaa1c03e0)
+  locate(a, assembly.named(a, "rt_fault.caught"), 1)
+  call(a, "rt_os.faulty")
+  word(a, 0xaa1c03e0)
   call(a, "rt_os.begin")
   const arguments = reachable.arguments(program)
   if (arguments) {
@@ -1441,6 +1439,26 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     for (const w of [0xf9400000 | 6 << 10 | 4 << 5 | 9, 0xf9400000 | 30 << 10 | 9 << 5 | 28, 0xf9400000 | 34 << 10 | 9 << 5 | 1, 0xf9400000 | 33 << 10 | 9 << 5 | 3, 0xf9400000 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
     call(a, "rt_fault.signalled")
     word(a, 0xd4200000)
+  } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "linux") {
+    for (const w of [0xaa0203e9, 0xf840402a, 0xaa000142, 0xf9400824, 0xf9400000 | 51 << 10 | 9 << 5 | 28, 0xf9400000 | 55 << 10 | 9 << 5 | 1, 0xf9400000 | 54 << 10 | 9 << 5 | 3, 0xaa1c03e0]) { word(a, w) }
+    call(a, "rt_fault.signalled")
+    word(a, 0xd4200000)
+  } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "windows") {
+    const away = assembly.fresh(a, 1)
+    word(a, 0xf940040a)
+    word(a, 0xf9400000 | 33 << 10 | 10 << 5 | 1)
+    locate(a, assembly.literal(a, "@places"), 11)
+    word(a, 0xf9400000 | (layout.LENGTH >> 3) << 10 | 11 << 5 | 12)
+    word(a, 0xf100419f)
+    fixup(a, assembly.BRANCH19, away, 0x54000003)
+    for (const w of [0xf9400000 | (layout.TEXT >> 3) << 10 | 11 << 5 | 13, 0x91000000 | layout.TEXT << 10 | 11 << 5 | 11, 0xcb0d016b, 0xcb0b002e, 0xeb0d01df]) { word(a, w) }
+    fixup(a, assembly.BRANCH19, away, 0x54000008)
+    for (const w of [0xf9400009, 0xf9400000 | 29 << 10 | 10 << 5 | 28, 0xb9400122, 0xf9400000 | 32 << 10 | 10 << 5 | 3, 0xf9400000 | 5 << 10 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
+    call(a, "rt_fault.signalled")
+    word(a, 0xd4200000)
+    assembly.place(a, away)
+    word(a, 0xd2800000)
+    word(a, 0xd65f03c0)
   }
 }
 

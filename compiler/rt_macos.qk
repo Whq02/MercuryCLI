@@ -96,9 +96,18 @@ function faulty(h: int, entry: int): int {
   store(cell, entry)
   store(cell + 8, entry)
   store(cell + 16, 0x50 << 32)
-  syscall(46, 10, cell, 0, 0, 0, 0)
-  syscall(46, 11, cell, 0, 0, 0, 0)
+  for (const signal of [4, 8, 10, 11]) {
+    syscall(46, signal, cell, 0, 0, 0, 0)
+  }
   return 0
+}
+
+function posted(signal: int): bool {
+  return signal < 0
+}
+
+function sender(address: int): int {
+  return address - address
 }
 
 function leave(status: int): int {

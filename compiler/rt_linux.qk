@@ -185,7 +185,23 @@ function begin(h: int): int {
 }
 
 function faulty(h: int, entry: int): int {
-  return h - h + entry - entry
+  const cell = stackBytes(32)
+  store(cell, entry)
+  store(cell + 8, 0x44000004)
+  store(cell + 16, entry)
+  store(cell + 24, 0)
+  for (const signal of [4, 7, 8, 11]) {
+    syscall(ACTION, signal, cell, 0, 8, 0, 0)
+  }
+  return h - h
+}
+
+function posted(signal: int): bool {
+  return signal >> 32 <= 0
+}
+
+function sender(address: int): int {
+  return address & 0xffffffff
 }
 
 function leave(status: int): int {

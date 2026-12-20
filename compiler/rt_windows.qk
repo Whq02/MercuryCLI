@@ -123,8 +123,19 @@ function usage(h: int, pid: int): int {
   return packed
 }
 
+const VECTORED_HANDLER = 191
+
 function faulty(h: int, entry: int): int {
-  return h - h + entry - entry
+  syscall(VECTORED_HANDLER, 1, entry, 0, 0, 0, 0)
+  return h - h
+}
+
+function posted(signal: int): bool {
+  return signal < 0
+}
+
+function sender(address: int): int {
+  return address - address
 }
 
 function leave(status: int): int {

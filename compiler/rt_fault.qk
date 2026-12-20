@@ -43,7 +43,82 @@ function caught(): int {
 }
 
 function signalled(h: int, pc: int, signal: int, sp: int, address: int): int {
-  return raise(h, signal - signal + (address >= 0 && address < 4096 ? literal("a field or an item of nothing was read") : literal("memory the program does not hold was read")), pc, sp)
+  const number = signal & 0xffffffff
+  const line = stackBytes(640)
+  if (rt_os.posted(signal)) {
+    let told = counted(line, worded(line, 0, literal("the process was sent signal ")), number)
+    const sender = rt_os.sender(address)
+    if (sender > 0) {
+      told = counted(line, worded(line, told, literal(" by process ")), sender)
+    }
+    rt_screen.cooked(h)
+    store8(line + told, 10)
+    rt_stream.send(2, line, told + 1)
+    return rt_os.leave(70)
+  }
+  const access = number == 7 || number == 10 || number == 11 || number == 0xc0000005 || number == 0xc0000006
+  let size = worded(line, 0, !access ? literal("the processor stopped the program") : address >= 0 && address < 4096 ? literal("a field or an item of nothing was read") : literal("memory the program does not hold was read"))
+  size = worded(line, size, number > 255 ? literal(" (exception ") : literal(" (signal "))
+  size = number > 255 ? hexed(line, size, number) : counted(line, size, number)
+  size = hexed(line, worded(line, size, literal(", address ")), access ? address : pc)
+  return struck(h, line, worded(line, size, literal(")")), pc, sp)
+}
+
+function struck(h: int, line: int, size: int, pc: int, sp: int): int {
+  if (load(h + rt_arena.TEAM) > 0 || handler(h) != 0) {
+    return raise(h, rt_text.from(h, line, size), pc, sp)
+  }
+  rt_screen.cooked(h)
+  const found = stackBytes(24)
+  let end = size
+  if (sought(h, pc, sp, found)) {
+    end = worded(line, end, literal(" at "))
+    const length = load(found + 8) < 400 ? load(found + 8) : 400
+    rt_bytes.copy(line + end, load(found), length)
+    end = counted(line, worded(line, end + length, literal(":")), load(found + 16))
+  }
+  store8(line + end, 10)
+  rt_stream.send(2, line, end + 1)
+  return rt_os.leave(70)
+}
+
+function worded(line: int, size: int, text: int): int {
+  const length = load(text + layout.LENGTH)
+  rt_bytes.copy(line + size, text + layout.TEXT, length)
+  return size + length
+}
+
+function counted(line: int, size: int, value: int): int {
+  let digits = 1
+  let rest = value / 10
+  while (rest != 0) {
+    digits += 1
+    rest = rest / 10
+  }
+  rest = value
+  for (let at = line + size + digits - 1; at >= line + size; at -= 1) {
+    store8(at, 48 + rest % 10)
+    rest = rest / 10
+  }
+  return size + digits
+}
+
+function hexed(line: int, size: int, value: int): int {
+  let digits = 1
+  let rest = value >> 4 & 0x0fffffffffffffff
+  while (rest != 0) {
+    digits += 1
+    rest = rest >> 4
+  }
+  store8(line + size, 48)
+  store8(line + size + 1, 120)
+  rest = value
+  for (let at = line + size + digits + 1; at > line + size + 1; at -= 1) {
+    const digit = rest & 15
+    store8(at, digit < 10 ? 48 + digit : 87 + digit)
+    rest = rest >> 4
+  }
+  return size + digits + 2
 }
 
 function raise(h: int, what: int, pc: int, sp: int): int {
@@ -101,14 +176,27 @@ function tell(text: int): int {
 }
 
 function place(h: int, pc: int, sp: int): int {
-  let found = pc == 0 ? 0 : spot(h, pc)
+  const found = stackBytes(24)
+  if (!sought(h, pc, sp, found)) {
+    return literal("")
+  }
+  const path = rt_text.from(h, load(found), load(found + 8))
+  return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, load(found + 16)))
+}
+
+function sought(h: int, pc: int, sp: int, found: int): bool {
+  if (pc != 0 && spot(h, pc, found)) {
+    return true
+  }
   const floor = load(h + layout.FLOOR)
   let at = sp
-  while (found == 0 && sp != 0 && at < floor) {
-    found = spot(h, load(at) - 4)
+  while (sp != 0 && at < floor) {
+    if (spot(h, load(at) - 4, found)) {
+      return true
+    }
     at += 8
   }
-  return found == 0 ? literal("") : found
+  return false
 }
 
 function uleb(cell: int): int {
@@ -126,16 +214,16 @@ function uleb(cell: int): int {
   return value | (byte << shift)
 }
 
-function spot(h: int, pc: int): int {
+function spot(h: int, pc: int, found: int): bool {
   const table = literal("@places")
   const size = load(table + layout.LENGTH)
   const text = table + layout.TEXT
   if (size < 16) {
-    return 0
+    return false
   }
   const target = pc - (text - load(text))
   if (target < 0 || target > load(text)) {
-    return 0
+    return false
   }
   const cell = h + layout.SCRATCH
   store(cell, text + 8)
@@ -168,7 +256,7 @@ function spot(h: int, pc: int): int {
     foundLine = line
   }
   if (foundFile == 0) {
-    return 0
+    return false
   }
   store(cell, names)
   let length = 0
@@ -178,6 +266,8 @@ function spot(h: int, pc: int): int {
       store(cell, load(cell) + length)
     }
   }
-  const path = rt_text.from(h, load(cell), length)
-  return rt_text.joined(h, rt_text.joined(h, path, literal(":")), rt_num.text(h, foundLine))
+  store(found, load(cell))
+  store(found + 8, length)
+  store(found + 16, foundLine)
+  return true
 }

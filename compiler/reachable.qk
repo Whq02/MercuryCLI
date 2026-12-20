@@ -10,10 +10,8 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   }
   number(w, "rt_heap.begin", true)
   number(w, "rt_fault.overflow", true)
-  if (t.target.system == "macos") {
-    number(w, "rt_fault.caught", true)
-    number(w, "rt_os.faulty", true)
-  }
+  number(w, "rt_fault.caught", true)
+  number(w, "rt_os.faulty", true)
   number(w, "rt_os.begin", true)
   if (arguments(lowered)) {
     number(w, "rt_os.args", true)
