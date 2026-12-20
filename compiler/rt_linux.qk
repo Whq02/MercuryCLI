@@ -2057,7 +2057,9 @@ const PICKER_MAKE = 0x140123
 const PICKER_CHANGE = 0x1500e9
 const WAKER_MAKE = 0x130122
 const WATCH_STATE = 208
-const POLL_SECONDS = 2
+const POLL_LEAST_MS = 250
+const POLL_MOST_MS = 2000
+const POLL_SHARE = 20
 const QUIET_MS = 900000
 const WALK_CAP = 2048
 
@@ -2269,14 +2271,18 @@ function watchTicker(state: int) {
   if (fd < 0) {
     return
   }
-  const spec = stackBytes(32)
-  store(spec, POLL_SECONDS)
-  store(spec + 8, 0)
-  store(spec + 16, POLL_SECONDS)
-  store(spec + 24, 0)
-  syscall(TICKER_SET, fd, 0, spec, 0, 0, 0)
   store(state + 64, fd)
+  watchPace(state, POLL_LEAST_MS)
   watchPick(state, fd, 1)
+}
+
+function watchPace(state: int, ms: int) {
+  const spec = stackBytes(32)
+  store(spec, ms / 1000)
+  store(spec + 8, ms % 1000 * 1000000)
+  store(spec + 16, ms / 1000)
+  store(spec + 24, ms % 1000 * 1000000)
+  syscall(TICKER_SET, load(state + 64), 0, spec, 0, 0, 0)
 }
 
 function watchSpill(h: int, state: int, rel: int, size: int) {
@@ -2459,6 +2465,7 @@ function watchDropPrints(h: int, state: int) {
 }
 
 function watchPoll(h: int, state: int) {
+  const began = steady(h)
   const old = load(state + 96)
   const oldBytes = load(state + 104)
   store(state + 96, 0)
@@ -2482,6 +2489,8 @@ function watchPoll(h: int, state: int) {
   if (old != 0) {
     rt_heap.free(h, old)
   }
+  const spent = POLL_SHARE * ((steady(h) - began) / 1000000)
+  watchPace(state, spent < POLL_LEAST_MS ? POLL_LEAST_MS : spent > POLL_MOST_MS ? POLL_MOST_MS : spent)
   if (load(state + 160) == 1 && load(state + 48) != 0) {
     watchWake(h, state)
   }

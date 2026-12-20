@@ -1,6 +1,6 @@
 type Arm = { folder: string, every: bool, names: string[], watched: watchRoot.WatchedRoot }
 
-type Pending = { path: string, change: string, size: int, stableSince: int }
+type Pending = { path: string, change: string, size: int, stableSince: int, due: int }
 
 const STABILITY_THRESHOLD_MS = 500
 
@@ -199,119 +199,108 @@ function armed(targets: string[]): Arm[] uses files, shell, clock, random, scree
   return arms
 }
 
-function presentIn(arms: Arm[]): string[] uses files {
+function presentIn(arm: Arm): string[] uses files {
   const style = filesPath.style()
   let present: string[] = []
-  for (const arm of arms) {
-    const listed = files.list(arm.folder) catch {
-      continue
-    }
-    for (const entry of listed) {
-      const path = paths.join(style, arm.folder, entry.name)
-      if ((arm.every || arm.names.includes(entry.name)) && fileSize(path) != null) {
-        present.push(path)
-      }
+  const listed = files.list(arm.folder) catch {
+    return present
+  }
+  for (const entry of listed) {
+    const path = paths.join(style, arm.folder, entry.name)
+    if ((arm.every || arm.names.includes(entry.name)) && fileSize(path) != null) {
+      present.push(path)
     }
   }
   return present
 }
 
-function stopArms(arms: Arm[]) uses files {
-  for (const arm of arms) {
-    watchRoot.stopWatch(arm.watched)
-  }
-}
-
-function watchLoop(): int uses files, shell, clock, random, screen, network, secrets {
+function watchArm(arm: Arm, seen: int, watchedPaths: string[]): int uses files, shell, clock, random, screen, network, secrets {
   const style = filesPath.style()
-  let seen = -1
-  let arms: Arm[] = []
-  let watchedPaths: string[] = []
-  let present: string[] = []
+  let present = presentIn(arm)
   let pending: Pending[] = []
-  while (true) {
-    const now = generationNow()
-    if (!initializedNow() || now != seen) {
-      stopArms(arms)
-      arms = []
-      pending = []
-      seen = now
-      if (initializedNow()) {
-        watchedPaths = resolveWatchPaths()
-        arms = watchedPaths.length > 0 ? armed(watchedPaths) : []
-        present = presentIn(arms)
-      }
-      if (arms.length == 0) {
-        if (release(seen)) {
-          return 0
-        }
-        continue
-      }
+  while (initializedNow() && generationNow() == seen) {
+    let limit = POLL_INTERVAL_MS
+    for (const p of pending) {
+      limit = Math.min(limit, Math.max(0, p.due - clock.now()))
     }
-    let kept: Arm[] = []
-    for (const arm of arms) {
-      const read = watchRoot.readWatch(arm.watched, POLL_INTERVAL_MS / arms.length) catch {
+    const read = watchRoot.readWatch(arm.watched, limit) catch {
+      watchRoot.stopWatch(arm.watched)
+      return 0
+    }
+    if (read.gone) {
+      return 0
+    }
+    for (const change of read.changes) {
+      if (change.name == "" || change.name.includes("/") || change.name.includes("\\") || !(arm.every || arm.names.includes(change.name))) {
         continue
       }
-      if (read.gone) {
-        continue
-      }
-      kept.push(arm)
-      for (const change of read.changes) {
-        if (change.name == "" || change.name.includes("/") || change.name.includes("\\") || !(arm.every || arm.names.includes(change.name))) {
-          continue
-        }
-        const path = paths.join(style, arm.folder, change.name)
-        const size = fileSize(path)
-        const at = pending.findIndex(p => p.path == path)
-        if (size == null) {
-          if (at >= 0) {
-            const was = pending[at].change
-            pending.splice(at, 1)
-            if (was == "add") {
-              present = present.filter(p => p != path)
-              continue
-            }
-          }
-          if (present.includes(path)) {
-            present = present.filter(p => p != path)
-            handleWatchEvent("unlink", path, watchedPaths)
-          }
-          continue
-        }
+      const path = paths.join(style, arm.folder, change.name)
+      const size = fileSize(path)
+      const at = pending.findIndex(p => p.path == path)
+      if (size == null) {
         if (at >= 0) {
-          pending[at].size = size
-          pending[at].stableSince = clock.now()
-          continue
+          const was = pending[at].change
+          pending.splice(at, 1)
+          if (was == "add") {
+            present = present.filter(p => p != path)
+            continue
+          }
         }
-        pending.push({ path, change: present.includes(path) ? "change" : "add", size, stableSince: clock.now() })
-        if (!present.includes(path)) {
-          present.push(path)
+        if (present.includes(path)) {
+          present = present.filter(p => p != path)
+          handleWatchEvent("unlink", path, watchedPaths)
         }
+        continue
       }
-    }
-    arms = kept
-    if (arms.length == 0) {
-      if (release(seen)) {
-        return 0
+      const now = clock.now()
+      if (at >= 0) {
+        pending[at].size = size
+        pending[at].stableSince = now
+        continue
       }
-      continue
+      pending.push({ path, change: present.includes(path) ? "change" : "add", size, stableSince: now, due: now + POLL_INTERVAL_MS })
+      if (!present.includes(path)) {
+        present.push(path)
+      }
     }
     let waiting: Pending[] = []
     for (const p of pending) {
+      const now = clock.now()
+      if (now < p.due) {
+        waiting.push(p)
+        continue
+      }
       const size = fileSize(p.path)
       if (size == null) {
         continue
       }
       if (size != p.size) {
-        waiting.push({ ...p, size, stableSince: clock.now() })
-      } else if (clock.now() - p.stableSince >= STABILITY_THRESHOLD_MS) {
+        waiting.push({ ...p, size, stableSince: now, due: now + POLL_INTERVAL_MS })
+      } else if (now - p.stableSince >= STABILITY_THRESHOLD_MS) {
         handleWatchEvent(p.change, p.path, watchedPaths)
       } else {
-        waiting.push(p)
+        waiting.push({ ...p, due: p.due + POLL_INTERVAL_MS })
       }
     }
     pending = waiting
+  }
+  watchRoot.stopWatch(arm.watched)
+  return 0
+}
+
+function watchLoop(): int uses files, shell, clock, random, screen, network, secrets {
+  while (true) {
+    const seen = generationNow()
+    const watchedPaths = initializedNow() ? resolveWatchPaths() : []
+    const arms = watchedPaths.length > 0 ? armed(watchedPaths) : []
+    let running: Job<int fails files.Denied>[] = []
+    for (const arm of arms) {
+      running.push(spawn watchArm(arm, seen, watchedPaths))
+    }
+    await running
+    if (release(seen)) {
+      return 0
+    }
   }
 }
 
