@@ -185,10 +185,11 @@ function boundPrefixRecordToEmit(rosterOwnerKey: string, messages: dialog.Turn[]
     return null
   }
   const signature = rosterSignatureOf(data.boundKey, data.rosterEnabled, data.rosterModel, data.roster, data.toolSteps)
-  if (emittedAt(data.boundKey) == signature) {
+  const kept = hash.sha1Hex(signature)
+  if (emittedAt(data.boundKey) == kept) {
     return null
   }
-  emitted(data.boundKey, signature)
+  emitted(data.boundKey, kept)
   let recorded: Recorded | null = null
   for (const record of recordsOf(messages)) {
     if (record.boundKey == data.boundKey) {
