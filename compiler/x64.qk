@@ -253,7 +253,7 @@ function fault(mut a: schema.Code, f: schema.Piece, target: schema.Target): bool
     out(a, 0x15741)
     out(a, 0x1b2ff)
     imm(a, 0xf8, 4)
-    out(a, 0x151088b)
+    for (const step of [0x1088b, 0x120408b4c, 0x1c0ff49, 0x120e0c149, 0x1c1094c, 0x151]) { out(a, step) }
     out(a, 0x1b2ff)
     imm(a, 0x98, 4)
     out(a, 0x12870ff)

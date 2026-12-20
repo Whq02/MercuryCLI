@@ -1468,7 +1468,7 @@ function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
     fixup(a, assembly.BRANCH19, away, 0x54000003)
     for (const w of [0xf9400000 | (layout.TEXT >> 3) << 10 | 11 << 5 | 13, 0x91000000 | layout.TEXT << 10 | 11 << 5 | 11, 0xcb0d016b, 0xcb0b002e, 0xeb0d01df]) { word(a, w) }
     fixup(a, assembly.BRANCH19, away, 0x54000008)
-    for (const w of [0xf9400009, 0xf9400000 | 29 << 10 | 10 << 5 | 28, 0xb9400122, 0xf9400000 | 32 << 10 | 10 << 5 | 3, 0xf9400000 | 5 << 10 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
+    for (const w of [0xf9400009, 0xf9400000 | 29 << 10 | 10 << 5 | 28, 0xb9400122, 0xf9401125, 0x910004a5, 0xaa058042, 0xf9400000 | 32 << 10 | 10 << 5 | 3, 0xf9400000 | 5 << 10 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
     call(a, "rt_fault.signalled")
     word(a, 0xd4200000)
     assembly.place(a, away)
