@@ -1,19 +1,14 @@
 const IDLE_NAP = 10
+const REST_NAP = 1000
 const SETTLE_WINDOW_MS = 1000
-
-let waitingForWords = 0
 
 door function awaitWords(): int {
   if (commandQueue.queuedOperatorLines().length != 0) return 0
-  waitingForWords = jobs.signal()
-  return waitingForWords
+  return runnerPorts.restTicket()
 }
 
 door function wordsArrived() {
-  if (waitingForWords != 0) {
-    jobs.wake(waitingForWords)
-    waitingForWords = 0
-  }
+  runnerPorts.rouse()
 }
 
 function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null uses files, clock, shell, screen, random {
@@ -131,7 +126,8 @@ function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, 
         return live.wire && !runnerRows.completed() ? 1 : 0
       }
       const ticket = awaitWords()
-      if (ticket != 0) clock.wait(ticket, IDLE_NAP)
+      const resting = agents == 0 && settleAt == 0 && shellTaskState.owned("").length == 0 && crew.pendingNotes().length == 0
+      if (ticket != 0) clock.wait(ticket, resting ? REST_NAP : IDLE_NAP)
       continue
     }
     runnerRows.agentsWaiting(0, false, clock.now())

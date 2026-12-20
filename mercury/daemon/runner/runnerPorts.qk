@@ -125,8 +125,23 @@ door function booted(modelPinned: bool, bypassAvailable: bool) {
   live.bypassAvailable = bypassAvailable
 }
 
+let resting = 0
+
+door function restTicket(): int {
+  resting = jobs.signal()
+  return resting
+}
+
+door function rouse() {
+  if (resting != 0) {
+    jobs.wake(resting)
+    resting = 0
+  }
+}
+
 door function settlingAs(on: bool) {
   live.settling = on
+  rouse()
 }
 
 door function resumed(resumeOf: string) {
@@ -145,6 +160,7 @@ door function endWith(code: int, at: string) {
   live.exitCode = code
   live.inputClosed = true
   endedAt = at
+  rouse()
 }
 
 door function endAsked(): string {
@@ -299,6 +315,7 @@ door function cutWords(): string | null {
 
 door function closeInput() {
   live.inputClosed = true
+  rouse()
 }
 
 door function holdModel(selector: string, words: string, replacedDefault: string) {
