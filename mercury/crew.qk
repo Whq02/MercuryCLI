@@ -14,6 +14,7 @@ type Crew = { name: string, target: route.Target, selector: string, allowed: boo
 type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[], shelf?: string }
 type Review = { receipt: string, worktree: string }
+type SeatConfig = { effort?: string, permissionMode?: string, maxTurns?: int }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
 type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, stoppedByUser?: bool, compactOnResume?: bool, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
@@ -39,18 +40,18 @@ let ticks = 0
 let launches: Map<string, Launch> = new Map()
 let leading = ""
 let opening: Map<string, string[]> = new Map()
-let definitions: Map<string, agentDefinition.AgentDefinition> = new Map()
+let configs: Map<string, SeatConfig> = new Map()
 let reconciled = ""
 let posters: string[] = []
 let forks: Map<string, string> = new Map()
 let hushed: Map<string, bool> = new Map()
 
-door function defined(name: string, definition: agentDefinition.AgentDefinition) {
-  definitions.set(name, definition)
+door function configure(name: string, config: SeatConfig) {
+  configs.set(name, config)
 }
 
-door function definitionOf(name: string): agentDefinition.AgentDefinition | null {
-  return definitions.get(name)
+door function configOf(name: string): SeatConfig | null {
+  return configs.get(name)
 }
 
 function kit(selector: string, name: string): dialog.Tool[] uses files, clock, shell, screen, random, secrets {
@@ -62,11 +63,8 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, clock, s
     read.push({ name: StructuredOutputTool.TOOL.name, description: structuredOutputWords.DESCRIPTION.text, schema: structuredOutputContract.modelSchema(contractOf(name)) })
     return read
   }
-  const definition = definitionOf(name)
-  if (definition != null) {
-    const resolved = crewmateLifecycle.resolveAgentTools(definition, pool.map(each => each.name), false).resolvedTools
-    const declared = crewmateMcp.available(name)
-    pool = pool.filter(each => resolved.includes(each.name) || declared.includes(each.name))
+  if (configOf(name) != null) {
+    pool = pool.filter(each => !crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(each.name))
   }
   if (agentNamed(name)?.fork == true) {
     return pool
@@ -74,14 +72,12 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, clock, s
   let offered = pool.filter(each => !each.name.startsWith("mcp__")).sorted((a, b) => tools.localeOrder(a.name, b.name)).concat(pool.filter(each => each.name.startsWith("mcp__")))
   offered.push({ name: StructuredOutputTool.TOOL.name, description: structuredOutputWords.DESCRIPTION.text, schema: structuredOutputContract.modelSchema(contractOf(name)) })
   const reviewed = reviewOf(name) == null ? offered : reviewerPolicy.restrictReviewerTools(offered)
-  return isScout(name) ? scoutPolicy.restrictScoutTools(reviewed) : reviewed
+  return reviewed
 }
 
 door function contractOf(seat: string): structuredOutputContract.StructuredContract {
   const agent = agents.get(seat)
-  const definition = definitions.get(seat)
-  const schema = definition?.outputSchema
-  return agent == null ? structuredOutputContract.resolveStructuredContract("", "", "", "") : structuredOutputContract.resolveStructuredContract(agent.outputSchema, agent.schemaMode, schema == null ? "" : json.stringify(schema), definition?.schemaMode ?? "")
+  return agent == null ? structuredOutputContract.resolveStructuredContract("", "", "", "") : structuredOutputContract.resolveStructuredContract(agent.outputSchema, agent.schemaMode, "", "")
 }
 
 door function openWith(name: string, notices: string[]) {
@@ -108,11 +104,6 @@ door function reviewOf(seat: string): Review | null {
 door function seatHolder(seat: string): string {
   const agent = agents.get(seat)
   return agent == null ? "" : agent.description != "" ? agent.description : agent.agentType
-}
-
-door function isScout(seat: string): bool {
-  const agent = agents.get(seat)
-  return agent != null && agent.agentType == crewmate.MERCURY_SCOUT_AGENT_TYPE
 }
 
 door function seated(): helmLanesModelTypes.CrewSeat[] {
@@ -1187,7 +1178,7 @@ door function forkDropped(name: string) {
   forks.delete(name)
   agents.delete(name)
   talks.delete(name)
-  definitions.delete(name)
+  configs.delete(name)
   halts.delete(name)
   cuts.delete(name)
 }
@@ -1256,13 +1247,12 @@ door function finish(token: int): string uses files, shell, screen, network, clo
 function asked(selector: string, name: string, effort: string): dialog.Request uses files, clock, shell, screen, random, secrets {
   const agent = agentNamed(name)
   const offered = kit(selector, name)
-  const agentType = agent == null ? crewmate.MERCURY_CREW_AGENT_TYPE : agent.agentType
   const own = agent?.prompt
   if (own != null) {
     return { model: selector, systemPrompt: own, history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: "hook_agent", strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
   }
-  const context = requestContext.getSystemContext(name).filter(pair => agentType != crewmate.MERCURY_SCOUT_AGENT_TYPE || !pair[0].toLowerCase().includes("gitstatus"))
-  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
+  const context = requestContext.getSystemContext(name)
+  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: structuredOutputContract.modelSchema(contractOf(name)) } }
 }
 
 type Timeline = { wave: string, chat: boardStore.Chat, lines: Line[] }

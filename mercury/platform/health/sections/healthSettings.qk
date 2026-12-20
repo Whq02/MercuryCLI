@@ -248,7 +248,7 @@ function relativeToCwd(cwd: string, filePath: string): string {
 
 type ManagedPolicyWarning = { issue: string, fix: string }
 
-const CUSTOMIZATION_SURFACES = ["skills", "agents", "hooks", "mcp"]
+const CUSTOMIZATION_SURFACES = ["skills", "hooks", "mcp"]
 
 function jsType(value: json.Value): string {
   if (typeof value == "string") {

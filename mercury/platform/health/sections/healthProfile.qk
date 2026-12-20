@@ -1,7 +1,6 @@
 function profileChecks(): healthReport.CheckSpec[] {
   return [
     { id: "appearance", label: "Resolved appearance", run: () => resolvedAppearance() },
-    { id: "roster-normalization", label: "Agent roster", run: () => agentRoster() },
     { id: "crew-launch", label: "Crewmate launch", run: () => ({ status: "info", evidence: "in-process \u{2014} crewmates run inside this session's runner", link: "/crewmates" }) },
   ]
 }
@@ -22,6 +21,3 @@ function resolvedAppearance(): healthReport.CheckResult uses files, shell, scree
   return { status: "info", evidence, link: "/appearance" }
 }
 
-function agentRoster(): healthReport.CheckResult uses shell {
-  return { status: "ok", evidence: `${builtInAgents.getBuiltInAgents(processState.getIsNonInteractiveSession()).length} built-in roles ship` }
-}

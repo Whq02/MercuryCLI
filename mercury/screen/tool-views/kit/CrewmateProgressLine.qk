@@ -1,9 +1,5 @@
 type CrewmateProgressLineProps = {
-  agentType: string,
-  name: string | null,
   description: string | null,
-  color: int | null,
-  hideType: bool,
   model: string | null,
   timeWords: string | null,
   tokensLabel: string | null,
@@ -26,18 +22,10 @@ function CrewmateProgressLine(p: CrewmateProgressLineProps, width: int): string[
   const modelPart = model != "" ? `${itemGap.GAP}${model}` : ""
   const timePart = time != "" ? `${itemGap.GAP}${time}` : ""
   let first = ThemedText.dimColor(connector)
-  if (p.hideType) {
-    first += style.paint(p.name ?? description ?? p.agentType, { ...style.plain(), bold: true, dim })
-    if (p.name != null && description != null) {
-      first += ThemedText.dimColor(` (${description})`)
-    }
-  } else {
-    const ink = p.color
-    const chip: style.Style = { ...(ink == null ? style.plain() : color.ink(ink)), inverse: true, dim }
-    first += style.paint(` ${p.agentType} `, chip)
-    if (description != null) {
-      first += style.paint(` (${description}) `, chip)
-    }
+  const chip: style.Style = { ...style.plain(), inverse: true, dim }
+  first += style.paint(` ${metaCrewmate.GENERIC_CREWMATE_LABEL} `, chip)
+  if (description != null) {
+    first += style.paint(` (${description}) `, chip)
   }
   if (!backgrounded && (modelPart != "" || timePart != "")) {
     first += ThemedText.dimColor(`${modelPart}${timePart}`)

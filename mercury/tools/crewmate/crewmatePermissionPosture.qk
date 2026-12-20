@@ -90,8 +90,7 @@ function contextFor(seat: string): permissions.ToolPermissionContext {
   if (agent == null) {
     return parent
   }
-  const definition = crew.definitionOf(seat)
-  const definitionMode = definition == null ? null : definition.permissionMode
+  const definitionMode = crew.configOf(seat)?.permissionMode ?? null
   const posture = resolveCrewmatePromptPosture(null, definitionMode, parent.shouldAvoidPermissionPrompts == true, null, null)
-  return composeCrewmateContext(parent, { definitionMode, avoidPrompts: posture.avoidPrompts, isAsync: agent.background, allowedTools: agent.allowedTools ?? [], tools: definition == null ? null : definition.tools, disallowedTools: definition == null ? null : definition.disallowedTools })
+  return composeCrewmateContext(parent, { definitionMode, avoidPrompts: posture.avoidPrompts, isAsync: agent.background, allowedTools: agent.allowedTools ?? [], tools: null, disallowedTools: null })
 }

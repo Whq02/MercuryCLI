@@ -18,6 +18,14 @@ type SaturnFormPreflightV1 = { ok: bool, account: saturn.ScheduleAccountV1 | nul
 
 type SaturnCompiled = { ok: bool, when: saturn.SaturnWhenV1 | null, reason: string }
 
+function entryIn(label: string, group: string, groupTitle: string, summary: string, valueLabel: string, valueIsDefault: bool, inert: bool): splashCore.BootMenuEntry {
+  return { label, detailLabel: null, group, groupTitle, summary, valueLabel, valueIsDefault, pinnedVal: null, detail: null, detailExtra: [], inert, warn: null }
+}
+
+function entry(label: string, group: string, summary: string, valueLabel: string, valueIsDefault: bool, inert: bool): splashCore.BootMenuEntry {
+  return entryIn(label, group, group, summary, valueLabel, valueIsDefault, inert)
+}
+
 function groupKey(row: SaturnScreenRowV1): string {
   return row.box ? "box" : row.sessionId
 }
@@ -102,7 +110,7 @@ function saturnEntryOf(row: SaturnScreenRowV1, nowMs: int): splashCore.BootMenuE
   const words = saturn.saturnStandingWords(standing, nowMs)
   const group = row.box ? "box" : row.sessionId
   const title = row.box ? "box (machine)" : `${row.sessionTitle}${row.parked ? `${itemGap.GAP}parked` : ""}`
-  return agentsFace.entryIn(`${row.facts.id}  ${clampText(row.facts.when, 34)}`, group, title, `${row.facts.kind}${itemGap.GAP}${words}`, words, standing.held == 0 && !standing.paused && standing.nextFireMs != null, false)
+  return entryIn(`${row.facts.id}  ${clampText(row.facts.when, 34)}`, group, title, `${row.facts.kind}${itemGap.GAP}${words}`, words, standing.held == 0 && !standing.paused && standing.nextFireMs != null, false)
 }
 
 function wrapped(mut lines: string[], text: string) {
@@ -242,14 +250,14 @@ function saturnOpeningRowIsCurrent(row: string, opening: string | null): bool {
 
 function saturnFormEntries(form: SaturnFormStateV1): splashCore.BootMenuEntry[] {
   return [
-    agentsFace.entry("When", "the birth", `e.g. ${saturnWhenExamples(4)}`, form.when == "" ? "\u{2014} say when (\u{21b5})" : clampText(form.when, 28), form.when != "", false),
-    agentsFace.entry("Model", "the birth", "the model the session is born on (\u{21b5} picks)", clampText(form.modelKey, 28), true, false),
-    agentsFace.entry("Workspace", "the birth", "the project it is born in (\u{21b5} picks; custom path too)", clampText(form.workspaceDir, 28), true, false),
-    agentsFace.entry("Presence", "the birth", "\u{21b5} flips the arm", form.presence == "headless" ? "headless \u{2014} unattended" : "screen-present \u{2014} Mercury open", true, false),
-    agentsFace.entry("Kit preset", "born wearing", "the extensions it is born wearing (\u{21b5} picks)", form.kitPreset ?? "none", true, false),
-    agentsFace.entry("Opening mission", "born wearing", `\u{21b5} picks: audit${itemGap.GAP}review${itemGap.GAP}custom \u{2014} born-waiting when none`, form.opening != null ? clampText(form.opening ?? "", 28) : "born-waiting", true, false),
-    agentsFace.entry("Title", "words", "the born session\u{2019}s name (\u{21b5} edits)", form.title ?? "(the door names it)", true, false),
-    agentsFace.entry("Note", "words", "a word for the board (\u{21b5} edits)", form.note ?? "\u{2014}", true, false)
+    entry("When", "the birth", `e.g. ${saturnWhenExamples(4)}`, form.when == "" ? "\u{2014} say when (\u{21b5})" : clampText(form.when, 28), form.when != "", false),
+    entry("Model", "the birth", "the model the session is born on (\u{21b5} picks)", clampText(form.modelKey, 28), true, false),
+    entry("Workspace", "the birth", "the project it is born in (\u{21b5} picks; custom path too)", clampText(form.workspaceDir, 28), true, false),
+    entry("Presence", "the birth", "\u{21b5} flips the arm", form.presence == "headless" ? "headless \u{2014} unattended" : "screen-present \u{2014} Mercury open", true, false),
+    entry("Kit preset", "born wearing", "the extensions it is born wearing (\u{21b5} picks)", form.kitPreset ?? "none", true, false),
+    entry("Opening mission", "born wearing", `\u{21b5} picks: audit${itemGap.GAP}review${itemGap.GAP}custom \u{2014} born-waiting when none`, form.opening != null ? clampText(form.opening ?? "", 28) : "born-waiting", true, false),
+    entry("Title", "words", "the born session\u{2019}s name (\u{21b5} edits)", form.title ?? "(the door names it)", true, false),
+    entry("Note", "words", "a word for the board (\u{21b5} edits)", form.note ?? "\u{2014}", true, false)
   ]
 }
 

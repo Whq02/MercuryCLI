@@ -60,7 +60,7 @@ function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: 
   fields.set("tool", tool)
   fields.set("input", input)
   fields.set("call_id", callId)
-  const prepared = hookFire.prepareHooks("tool.before", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" }, settings)
+  const prepared = hookFire.prepareHooks("tool.before", fields, { scope, budgetMs: 0, permissionMode }, settings)
   return runToolHooks(callId, prepared)
 }
 
@@ -80,7 +80,7 @@ function afterToolHooks(tool: string, callId: string, input: json.Value, result:
   }
   fields.set("cut", false)
   fields.set("wall_ms", wallMs > 0 ? wallMs : 0)
-  const prepared = hookFire.prepareHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" })
+  const prepared = hookFire.prepareHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode })
   return runToolHooks(callId, prepared)
 }
 
@@ -94,7 +94,7 @@ function permissionDecidedHooks(tool: string, callId: string, input: json.Value,
   if (reason != "") {
     fields.set("reason", reason)
   }
-  return hookFire.fireHooks("permission.decided", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode, crewmateType: "" })
+  return hookFire.fireHooks("permission.decided", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode })
 }
 
 function hookPermissionOutcomeOf(result: hookFire.HookFireResult, tool: string): HookPermissionOutcome | null {

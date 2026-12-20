@@ -634,9 +634,6 @@ function homeSpellings(path: string): string[] uses files, shell {
 }
 
 function editableInternalCategory(path: string): string | null uses files, shell, random {
-  if (agentMemory.isAgentMemoryPath(path)) {
-    return "agent-memory directory"
-  }
   return ownGround.ownGroundCategory(path)
 }
 
@@ -664,9 +661,6 @@ function readableInternalCategory(path: string): string | null uses files, shell
   const results = toolResultStorage.getToolResultsDir()
   if (results != null && pathHasSegmentContainment(folded, normalizeCaseForComparison(results))) {
     return "tool-results directory"
-  }
-  if (agentMemory.isAgentMemoryPath(path)) {
-    return "agent-memory directory"
   }
   const mneme = mnemePaths.getMnemeHome()
   if (mneme != null && paths.normalize(filesPath.style(), path).startsWith(mneme)) {

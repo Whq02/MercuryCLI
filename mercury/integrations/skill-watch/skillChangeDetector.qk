@@ -18,7 +18,7 @@ function arm(dirs: string[]): Arm[] uses files {
   let active: Arm[] = []
   for (const dir of dirs) {
     const recursive = folders.exists(dir)
-    const root = recursive ? dir : agentWatch.nearestExistingAncestor(dir)
+    const root = recursive ? dir : nearestExistingAncestor(dir)
     if (active.some(entry => entry.watched.root == root && entry.recursive == recursive)) {
       continue
     }
@@ -36,7 +36,7 @@ function macStream(dirs: string[]): directoryEvents.MacStream | null uses files,
   }
   let targets: string[] = []
   for (const dir of dirs) {
-    const target = folders.exists(dir) ? dir : agentWatch.nearestExistingAncestor(dir)
+    const target = folders.exists(dir) ? dir : nearestExistingAncestor(dir)
     if (!targets.includes(target)) {
       targets.push(target)
     }
@@ -112,4 +112,13 @@ function changed(mut detector: Detector): bool uses files, shell, clock {
     loadSkillsDir.clearSkillCaches()
   }
   return different
+}
+
+function nearestExistingAncestor(root: string): string uses files {
+  const style = gitRoot.style()
+  let dir = paths.dirname(style, root)
+  while (dir != paths.dirname(style, dir) && !folders.exists(dir)) {
+    dir = paths.dirname(style, dir)
+  }
+  return dir
 }

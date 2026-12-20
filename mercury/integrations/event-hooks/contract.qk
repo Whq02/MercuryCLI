@@ -35,7 +35,7 @@ const HOOK_EVENT_TABLE: HookEventRow[] = [
   { ...row("tool.after", "A tool call ended: it returned, returned an error, or threw.", "tool", [], ["block", "stop", "context", "notice", "output"]), budgetMs: HOOK_CUT_BUDGET_MS, budgetWhen: "cut", roads: ["runner", "crewmate"] },
   { ...row("permission.ask", "A permission ask is about to reach the operator, or a crewmate that cannot ask would be denied.", "tool", [], ["block", "stop", "notice", "permission", "input", "rules"]), roads: ["runner", "crewmate"] },
   { ...row("permission.decided", "A tool call's permission was decided without the hook's own answer.", "tool", [], ["notice"]), roads: ["runner", "crewmate"] },
-  { ...row("crewmate.start", "A crewmate is launched; the crewmate fields name it.", "crewmate_type", [], ["context", "notice"]), stdoutIsContext: true },
+  { ...row("crewmate.start", "A crewmate is launched; the crewmate fields name it.", "", [], ["context", "notice"]), stdoutIsContext: true },
   row("crewmate.end", "A crewmate ended; the crewmate fields name it.", "status", ["finished", "failed", "stopped"], ["notice"]),
   row("compaction.before", "The conversation is about to be summarised.", "trigger", ["manual", "auto", "overflow"], ["instructions", "notice"]),
   { ...row("compaction.after", "A compaction rung landed: the summary, the memory notes, or the digest that cleared old tool results.", "method", ["summary", "notes", "digest"], ["context", "notice"]), stdoutIsContext: true },

@@ -59,7 +59,7 @@ src/screen/composer/promptIntent.ts -> mercury/screen/composer/promptIntent.qk
 src/screen/composer/text-input/BaseTextInput.tsx -> mercury/screen/composer/text-input/BaseTextInput.qk
 src/screen/composer/textHighlighting.ts -> mercury/screen/composer/textHighlighting.qk
 src/screen/composer/typeahead/fileSuggestions.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk
-src/screen/composer/typeahead/unifiedSuggestions.ts -> mercury/screen/composer/typeahead/unifiedSuggestions.qk
+src/screen/composer/typeahead/unifiedSuggestions.ts -> not needed: one crewmate kind, so no agent definitions; the @ list holds files
 src/screen/composer/typeahead/useTypeahead.tsx -> mercury/screen/composer/typeahead/useTypeahead.qk
 src/screen/composer/useArrowKeyHistory.tsx -> mercury/screen/composer/useArrowKeyHistory.qk
 src/screen/composer/useClipboardImageHint.ts -> mercury/screen/composer/useClipboardImageHint.qk
@@ -618,24 +618,24 @@ src/screen/widgets/faces/keyPasteGuards.ts -> mercury/screen/widgets/faces/keyPa
 src/screen/rewind-picker/RewindPicker.tsx -> mercury/screen/rewind-picker/RewindPicker.qk
 src/screen/rewind-picker/views.tsx -> mercury/screen/rewind-picker/RewindPicker.qk (folded; the summary question selects the stretch the session folds)
 src/screen/chat/useChatRewindPicker.tsx -> mercury/commands/rewind/rewindCommand.qk (folded: the restore goes to the focused session's rewind, a chat with no daemon session is refused by noSessionConnector; message actions not here)
-src/screen/agents/utils.ts -> mercury/screen/agents/agentsUtils.qk (renamed: utils is too wide a namespace)
-src/screen/agents/ModelSelector.tsx -> mercury/screen/agents/ModelSelector.qk
-src/screen/agents/useAgentsChange.ts -> mercury/screen/agents/useAgentsChange.qk (reloadAgentDefinitions; the chat starts the watch and an open /agents reloads on a change)
-src/screen/agents/studio/AgentStudio.tsx -> mercury/screen/agents/studio/AgentStudio.qk
-src/screen/agents/studio/agentStudioParts.tsx -> mercury/screen/agents/studio/agentStudioParts.qk (keys folded into AgentStudio.qk)
-src/screen/agents/studio/studioData.ts -> mercury/screen/agents/studio/studioData.qk
+src/screen/agents/utils.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/ModelSelector.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/useAgentsChange.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/AgentStudio.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/agentStudioParts.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/studioData.ts -> not needed: one crewmate kind, so no agent definitions
 src/screen/boot-face/BootProfilesScreen.tsx -> mercury/screen/boot-face/BootProfilesScreen.qk (new profiles copy user skills and keep them off by name)
 src/screen/boot-face/typedName.ts -> mercury/screen/boot-face/typedName.qk
 src/screen/skills/SkillsMenu.tsx -> mercury/screen/skills/SkillsMenu.qk (extension and MCP skills join when their loaders hand them over)
 src/screen/skills/SessionSkillsDial.tsx -> mercury/screen/skills/SessionSkillsDial.qk
 src/screen/concourse/GitOfferCard.tsx -> mercury/screen/concourse/GitOfferCard.qk
 src/screen/concourse/route/useConcourseDraftDispatch.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: nothing in today's screen calls submitSessionDraft, so the dispatch has no road here either; the board's n starts a session through the face's New Session)
-src/screen/agents/studio/StudioEditor.tsx -> mercury/screen/agents/studio/StudioEditor.qk
-src/screen/agents/studio/studioEditorModel.ts -> mercury/screen/agents/studio/studioEditorModel.qk (the draft autosave runs on each applied edit)
-src/screen/agents/studio/studioEditorView.tsx -> mercury/screen/agents/studio/studioEditorView.qk
-src/screen/agents/ToolSelector.tsx -> mercury/screen/agents/ToolSelector.qk
-src/screen/agents/ColorPicker.tsx -> mercury/screen/agents/ColorPicker.qk
-src/screen/agents/generateAgent.ts -> mercury/screen/agents/generateAgent.qk (runs in a kept job; the answer lands through chat.agentsGenerated)
+src/screen/agents/studio/StudioEditor.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/studioEditorModel.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/studio/studioEditorView.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/ToolSelector.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/ColorPicker.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/agents/generateAgent.ts -> not needed: one crewmate kind, so no agent definitions
 src/screen/concourse/SessionWaitingRoom.tsx -> mercury/screen/concourse/SessionWaitingRoom.qk
 src/screen/concourse/SplitChatPane.tsx -> mercury/screen/concourse/SplitChatPane.qk
 src/screen/messages/GroupedToolUseContent.tsx -> mercury/screen/messages/GroupedToolUseContent.qk
@@ -668,16 +668,15 @@ src/screen/cockpit/realConversation.ts -> mercury/screen/cockpit/realConversatio
 src/screen/image-display/imageDisplay.ts -> mercury/screen/image-display/imageDisplay.qk (decoded and resized by platform/images/imageProcessor in place of sharp; the cells tier paints at the terminal's own depth)
 src/screen/image-display/spriteToAnsi.ts -> mercury/screen/image-display/imageDisplay.qk (folded: groundRgb)
 src/screen/tool-views/kit/FileEditToolUseRejectedMessage.tsx -> missing: the view of an interrupted Write or Edit (Operator rejected … with the file's diff); a declined card's row is drawn by FallbackToolUseErrorMessage, as today's draws it
-src/screen/boot-face/BootAgentsScreen.tsx -> mercury/screen/boot-face/BootAgentsScreen.qk
-src/screen/boot-face/agents/face.ts -> mercury/screen/boot-face/agents/agentsFace.qk (renamed: face is the splash's)
-src/screen/boot-face/agents/menuModel.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
-src/screen/boot-face/agents/actions.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
-src/screen/boot-face/agents/keys.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
-src/screen/boot-face/agents/rows.tsx -> mercury/screen/boot-face/BootAgentsScreen.qk (folded: the hovered row's label lights as the Boot Menu's)
-src/screen/boot-face/agents/context.ts -> not needed: the screen's state is one record
-src/screen/boot-face/agents/useAgentDefinitions.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
-src/screen/boot-face/agents/useAgentFormState.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
-src/screen/boot-face/useBootComposition.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded: composeBootMenu and placeBlock in paint)
+src/screen/boot-face/BootAgentsScreen.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/face.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/menuModel.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/actions.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/keys.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/rows.tsx -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/context.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/useAgentDefinitions.ts -> not needed: one crewmate kind, so no agent definitions
+src/screen/boot-face/agents/useAgentFormState.ts -> not needed: one crewmate kind, so no agent definitions
 src/screen/tool-views/memory.tsx -> mercury/screen/tool-views/toolViewsMemory.qk (the call and result rows of Retain, Recall, Reflect and Correct, from the structured output each tool hands the screen)
 src/screen/tool-views/powershell.tsx -> mercury/screen/tool-views/toolViewsPowerShell.qk (a running call reads running…, as today's does before the first progress; the live output rows wait for PowerShell's progress)
 src/screen/tool-views/kit/primitives.ts -> not needed: it re-exports the renderer's Box, Text, Ansi and NoSelect for React
@@ -784,7 +783,7 @@ src/screen/renderer/termio/display-types.ts -> library/style.qk (folded: SGR run
 src/screen/renderer/termio/displayParser.ts -> library/style.qk (folded: SGR runs are read where text is drawn)
 src/screen/renderer/tabstops.ts -> library/wrap.qk (folded: tabs stop every 8 columns)
 src/screen/widgets/useCursorFollow.ts -> mercury/screen/widgets/paneWindow.qk (folded: a pane keeps its cursor row inside the window it draws)
-src/screen/widgets/useFlatList.ts -> mercury/screen/agents/studio/AgentStudio.qk (folded: the studio keeps its own list; the memory centre waits on the user)
+src/screen/widgets/useFlatList.ts -> missing: the memory centre waits on the user
 src/screen/attention/needsYouCount.ts -> mercury/screen/attention/needsYouCount.qk
 src/screen/attention/agentStateHeuristic.ts -> mercury/screen/attention/agentStateHeuristic.qk
 src/screen/attention/agentNeedsYou.ts -> mercury/screen/attention/agentNeedsYou.qk (NotYet inside: MERCURY_AGENT_NEEDS_YOU_LLM's model refinement waits for models/catalogue/utilityModel)
@@ -989,7 +988,7 @@ src/screen/event-hooks-menu/SelectHookMode.tsx -> mercury/screen/event-hooks-men
 src/screen/event-hooks-menu/ViewHookMode.tsx -> mercury/screen/event-hooks-menu/ViewHookMode.qk
 src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dialog/elicitationForm.qk
 src/screen/mcp/ElicitationDialog.tsx -> mercury/screen/mcp/ElicitationDialog.qk (the elicitation modal opens on the window's tick when nothing covers the input; a URL that fails to open says so without the system's reason)
-src/screen/status-notices/agentDescriptionTokens.ts -> mercury/screen/status-notices/agentDescriptionTokens.qk
+src/screen/status-notices/agentDescriptionTokens.ts -> not needed: one crewmate kind, so no agent definitions
 src/screen/model-picker/useProviderUsageOnShow.ts -> mercury/screen/chat/Chat.qk (folded: the metering job refreshes the session model's family on open, on a model switch and on sign-in, through anthropicUsageState.want)
 src/screen/scroll-keys/scrollKeyHandlers.ts -> mercury/screen/scroll-keys/scrollKeyHandlers.qk (a key the composer leaves goes through the Scroll context's bindings to it)
 src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, sovereign and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)

@@ -62,7 +62,6 @@ const ATTACHMENT_BODY_SHAPES = [
   ["critical_system_reminder", "content:s"],
   ["mcp_resource", "server:s,uri:s,name:s,content:o"],
   ["command_permissions", "allowedTools:ss"],
-  ["agent_mention", "agentType:s"],
   ["samples_road", "on:b"],
   ["budget_usd", "used:n,total:n,remaining:n"],
   ["output_token_usage", "turn:n,session:n,budget:n!"],

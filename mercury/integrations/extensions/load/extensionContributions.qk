@@ -1,15 +1,12 @@
 const SKILL_FILE = "SKILL.md"
 const SCRIPT_RUNNERS: string[] = ["sh", "bash", "zsh", "node", "bun", "python", "python3", "ruby", "perl", "pwsh", "powershell", "deno"]
-const PRIVILEGED = ["permissionMode", "hooks", "mcpServers", "servers"]
 const FRONTMATTER_BLOCK = regex.compile("^---\\r?\\n([\\s\\S]*?)\\r?\\n---", "")
 const SKILL_NAME_HOSTILE = regex.compile("[\\x00-\\x1f\\x7f\\s/\\\\:]", "")
-const AGENT_IDENTIFIER = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]$", "")
 
 type ResolvedSkill = { name: string, skillName: string, dir: string, file: string, body: string, frontmatter: Map<string, json.Value> }
 
 type ResolvedCommand = { name: string, file: string, body: string, frontmatter: Map<string, json.Value> }
 
-type ResolvedAgent = { agentType: string, file: string, body: string, frontmatter: Map<string, json.Value>, ignoredFields: string[] }
 
 type ResolvedHook = { event: string, hook: Map<string, json.Value>, commandLine: string, scriptPath: string | null }
 
@@ -22,7 +19,6 @@ type ResolvedKeybinding = { chord: string, target: string }
 type Resolution = {
   skills: ResolvedSkill[],
   commands: ResolvedCommand[],
-  agents: ResolvedAgent[],
   hooks: ResolvedHook[],
   servers: ResolvedServer[],
   language: ResolvedLanguage[],
@@ -238,7 +234,7 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
   const name = extensionManifest.textOf(manifest, "name")
   const given = extensionManifest.contributes(manifest)
   const wanted = extensionManifest.needsOf(manifest)
-  let result: Resolution = { skills: [], commands: [], agents: [], hooks: [], servers: [], language: [], keybindings: [], defects: [], notes: [] }
+  let result: Resolution = { skills: [], commands: [], hooks: [], servers: [], language: [], keybindings: [], defects: [], notes: [] }
   const rootStands = catch files.stat(root)
   const content: Content = { root, shipped: rootStands.ok ? null : shipped }
   const style = filesPath.style()
@@ -299,48 +295,6 @@ function resolveContributions(manifest: json.Value, root: string, id: string, op
     visitCommands(content, dir, name, abs, [], 0, result)
     if (result.commands.length == before) {
       result.defects.push(`commands ${dir}: no command found (a command is a <cmd>.md prompt file)`)
-    }
-  }
-
-  for (const dir of extensionManifest.strings(given.get("agents"))) {
-    const abs = extensionManifest.resolveInsideRoot(root, dir)
-    if (abs == null) {
-      continue
-    }
-    const listed = listDir(content, abs)
-    if (!listed.ok) {
-      result.defects.push(listed.missing ? `agents ${dir}: folder missing` : `agents ${dir}: folder unreadable: ${listed.reason}`)
-      continue
-    }
-    let loaded = 0
-    for (const entry of listed.entries) {
-      if (entry.isDir || !entry.name.toLowerCase().endsWith(".md")) {
-        continue
-      }
-      const file = paths.join(style, abs, entry.name)
-      const md = readMarkdown(content, file)
-      if (!md.ok) {
-        result.defects.push(`agent ${dir}/${entry.name}: file unreadable: ${md.reason} \u{2014} skipped`)
-        continue
-      }
-      if (!md.parsed) {
-        result.defects.push(`agent ${dir}/${entry.name}: frontmatter did not parse \u{2014} skipped`)
-        continue
-      }
-      const base = declaredName(md.frontmatter) ?? entry.name.slice(0, entry.name.length - 3)
-      if (!regex.test(AGENT_IDENTIFIER, base) || base.length < 3 || base.length > 50) {
-        result.defects.push(`agent ${dir}/${entry.name}: name is not a legal agent identifier \u{2014} skipped`)
-        continue
-      }
-      const ignored = PRIVILEGED.filter(key => { const value = md.frontmatter.get(key); return value != null })
-      for (const key of ignored) {
-        result.notes.push(`agent ${base}: ${key} field ignored`)
-      }
-      result.agents.push({ agentType: `${name}:${base}`, file, body: md.body, frontmatter: md.frontmatter, ignoredFields: ignored })
-      loaded += 1
-    }
-    if (loaded == 0) {
-      result.defects.push(`agents ${dir}: no agent found (an agent is an <agent>.md definition)`)
     }
   }
 

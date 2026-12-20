@@ -40,7 +40,7 @@ function counted(counts: Map<string, int>, kind: string, one: string, many: stri
 function contributesWords(manifest: json.Value): string {
   const c = extensionManifest.contributionCounts(manifest)
   let parts: string[] = []
-  for (const part of [counted(c, "skills", "skill", "skills"), counted(c, "servers", "server", "servers"), counted(c, "commands", "command", "commands"), counted(c, "agents", "agent", "agents"), c.has("hooks") ? "hooks" : null, counted(c, "language", "language server", "language servers"), c.has("keybindings") ? "keybindings" : null]) {
+  for (const part of [counted(c, "skills", "skill", "skills"), counted(c, "servers", "server", "servers"), counted(c, "commands", "command", "commands"), c.has("hooks") ? "hooks" : null, counted(c, "language", "language server", "language servers"), c.has("keybindings") ? "keybindings" : null]) {
     if (part != null) {
       parts.push(part)
     }

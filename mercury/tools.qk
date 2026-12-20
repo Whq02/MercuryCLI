@@ -261,7 +261,7 @@ function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offere
 function called(t: tool.Tool, given: json.Value, path: offeredInput.BackfilledPath | null, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const review = crew.reviewOf(use.seat)
   const reviewed = review == null ? "" : reviewerPolicy.reviewerRefusal(t, given, review.receipt, review.worktree, use.seat, false)
-  const refusal = reviewed != "" ? reviewed : crew.isScout(use.seat) ? scoutPolicy.scoutRefusal(t, given, use.seat) : ""
+  const refusal = reviewed
   if (refusal != "") {
     return dialog.result(use.id, cut(prompts.toolUseError(refusal)), true)
   }

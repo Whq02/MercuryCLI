@@ -1,7 +1,6 @@
 function read(model: string): statusNoticeDefinitions.NoticeLine[] uses files, shell, secrets, clock {
   const context: statusNoticeDefinitions.StatusNoticeContext = {
     memoryFiles: instructionFiles.getInstructionFiles(),
-    agentDefinitions: loadAgentsDir.getAgentDefinitionsWithOverrides(filesCwd.getOriginalCwd(), processState.getIsNonInteractiveSession()),
     model
   }
   try {

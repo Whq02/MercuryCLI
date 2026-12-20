@@ -110,10 +110,10 @@ door function nextId(name: string): int {
   return id
 }
 
-door function connections(seat?: string): Conn[] {
+door function connections(): Conn[] {
   let out: Conn[] = []
   for (const [_, conn] of conns) {
-    if (crewmateMcp.visible(conn.name, seat ?? "")) out.push(conn)
+    out.push(conn)
   }
   return out
 }
@@ -127,10 +127,9 @@ door function toolsOf(name: string): ToolDef[] {
   return toolDefs.get(name) ?? []
 }
 
-door function allTools(seat?: string): ToolDef[] {
+door function allTools(): ToolDef[] {
   let out: ToolDef[] = []
-  for (const [transport, defs] of toolDefs) {
-    if (!crewmateMcp.visible(transport, seat ?? "")) continue
+  for (const [_, defs] of toolDefs) {
     for (const def of defs) {
       out.push(def)
     }
@@ -771,7 +770,7 @@ function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, 
   }
   let defs: ToolDef[] = []
   for (const tool of raw) {
-    const def = buildMcpTool({ ...conn, name: crewmateMcp.label(conn.name) }, tool)
+    const def = buildMcpTool(conn, tool)
     if (def != null && toolPolicy.mcpToolAllowed(def.server, def.annotations)) {
       defs.push(def)
     }

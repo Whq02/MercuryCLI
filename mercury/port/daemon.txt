@@ -203,7 +203,7 @@ src/daemon/process-sweep/processSweepWindowsHost.ts -> mercury/daemon/process-sw
 src/daemon/runner/boot/warnAtBoot.ts -> mercury/daemon/runner/boot/warnAtBoot.qk (missing: the hooks skipped in an untrusted folder, which ours' hooks snapshot does not count yet)
 src/daemon/runner/boot/tellMcpNotices.ts -> mercury/daemon/runner/boot/tellMcpNotices.qk
 src/daemon/runner/boot/restoreRecordedModel.ts -> mercury/daemon/runner/boot/restoreRecordedModel.qk (a compat model the wire door cannot open is told as a notice, since no target stands for it here)
-src/daemon/runner/boot/restoreRecordedAgent.ts -> missing: waits for --agent (tools/crewmate/loadAgentsDir), which ours does not take yet
+src/daemon/runner/boot/restoreRecordedAgent.ts -> not needed: one crewmate kind, so no agent definitions
 src/daemon/runner/boot/nudgeWhenIdle.ts -> mercury/daemon/runner/boot/nudgeWhenIdle.qk (the sweep runs on the runner's idle beat, as soon as a notice is due or a second after the last)
 src/daemon/control/scratchpadRetention.ts -> mercury/daemon/control/scratchpadRetention.qk
 src/daemon/concourse-workers/store.ts -> mercury/daemon/concourse-workers/concourseStore.qk (missing: the delta file and its subscribers, the working-time memo, the session rows snapshot, the writes that hold or ride out a busy lock)
@@ -253,8 +253,8 @@ src/daemon/runner/boot/kickHeldNotices.ts -> mercury/daemon/runner/turnDriver.qk
 src/daemon/runner/boot/bindNotificationFrames.ts -> mercury/daemon/runner/boot/bindNotificationFrames.qk
 src/daemon/runner/boot/watchDrainedFrames.ts -> mercury/daemon/runner/boot/bindNotificationFrames.qk (emitted on the command and shell notice drains)
 src/daemon/runner/boot/armLocalWake.ts -> missing: the runner's local wake sink (sessionScheduleBridge.registerLocalWakeSink is on main, the window registers it)
-src/daemon/runner/boot/armAgentFreshness.ts -> mercury/daemon/runner/boot/armAgentFreshness.qk (the watch is armed a second and a half after boot)
-src/daemon/runner/agentFreshness.ts -> mercury/daemon/runner/boot/armAgentFreshness.qk (folded: a change clears the definitions cache, which every Crewmate call reads; no roster copy to refresh)
+src/daemon/runner/boot/armAgentFreshness.ts -> not needed: one crewmate kind, so no agent definitions
+src/daemon/runner/agentFreshness.ts -> not needed: one crewmate kind, so no agent definitions
 src/daemon/runner/boot/bindAdvisor.ts -> missing: the runner's advisor road and the spawn switch landing
 src/daemon/runner/spawnSwitchLanding.ts -> missing: the runner's spawn switch landing (setSpawnSwitch with the roster transition row)
 src/daemon/runner/boot/bindIdleAndPark.ts -> mercury/daemon/runner-link/runnerQuiescence.qk (folded: quiescence and the park refusal; missing: background shells stopped when the input closes)

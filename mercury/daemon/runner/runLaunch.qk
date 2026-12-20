@@ -41,7 +41,6 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
   runtimePosture.markSessionPosture(sessionKind.consumeSessionKindPin().kind == "oculus" ? "oculus" : "host")
   ownSignals.ownSignals()
   hostedCaller.armWorkerParentWatch()
-  armAgentFreshness.armAgentFreshness()
   watchSkills.start(filesCwd.getOriginalCwd())
   localWarm.armLocalWarm()
   receipts.installChangeReceiptObserver()

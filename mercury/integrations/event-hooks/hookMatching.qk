@@ -60,16 +60,6 @@ function argumentMatches(name: string, content: string, input: json.Value): bool
       const parsed = webUrl.parse(url.string)
       return parsed != null && webFetchRuleMatches.webFetchRuleMatches(content, `domain:${parsed.hostname}`)
     }
-    case "crewmate": {
-      let kind = "Crewmate"
-      if (input != null && input.kind == "map") {
-        const given = input.map.get("crewmate_type")
-        if (given != null && given.kind == "string") {
-          kind = given.string
-        }
-      }
-      return kind == content
-    }
   }
   return false
 }

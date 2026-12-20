@@ -93,7 +93,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       resultRoom.bindResultRoomRound(request.seat ?? "", null)
       const roundID = `${turnId}:${rounds + 1}`
       seenLines.settleRequest(request.seat ?? "", roundID, asking.history)
-      const closing = budgetGuard.maxTurnsExceeded(turnCount, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.definitionOf(request.seat ?? "")?.maxTurns)
+      const closing = budgetGuard.maxTurnsExceeded(turnCount, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(request.seat ?? "")?.maxTurns)
       if (closing) {
         earlyStarts.closeRound(request.seat ?? "")
       } else {
@@ -195,7 +195,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       crew.replied(session.crew, reply, request.model)
       crew.spoken(session.crew, request.history, reply.parts)
       const halted = crew.halted(request.seat ?? "")
-      const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.definitionOf(request.seat ?? "")?.maxTurns, turnCount, clock.now(), processState.getTotalCostUSD())
+      const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.configOf(request.seat ?? "")?.maxTurns, turnCount, clock.now(), processState.getTotalCostUSD())
       if (over != null) {
         earlyStarts.closeRound(request.seat ?? "")
         let cutOff: dialog.Part[] = []
@@ -288,7 +288,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (guarded.row != "" && session.crew.name == crew.LEAD) {
         chat.noticed(guarded.rowLevel, guarded.row)
       }
-      if (!cut && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.definitionOf(seat)?.maxTurns)) {
+      if (!cut && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.configOf(seat)?.maxTurns)) {
         results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })

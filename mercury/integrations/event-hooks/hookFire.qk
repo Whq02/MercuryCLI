@@ -1,4 +1,4 @@
-type HookFireOptions = { scope: sessionHooks.HookScope, budgetMs: int, permissionMode: string, crewmateType: string }
+type HookFireOptions = { scope: sessionHooks.HookScope, budgetMs: int, permissionMode: string }
 
 type HookFireResult = { event: string, answer: hookAnswer.FoldedAnswer, outcomes: hookAnswer.HookOutcome[] }
 
@@ -30,10 +30,6 @@ function buildHookPayload(event: string, fields: Map<string, json.Value>, option
   const crewmateId = options.scope.crewmateId
   if (crewmateId != "") {
     payload.set("crewmate_id", crewmateId)
-  }
-  const crewmateType = options.crewmateType != "" ? options.crewmateType : crewmateId == "" ? "" : crew.agentNamed(crewmateId)?.agentType ?? ""
-  if (crewmateType != "") {
-    payload.set("crewmate_type", crewmateType)
   }
   payload.set("event", event)
   for (const [key, value] of fields) {

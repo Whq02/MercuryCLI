@@ -4,7 +4,7 @@ type DomainGroup = { key: string, label: string, commands: commands.Command[] }
 
 const COMMAND_DOMAINS: CommandDomain[] = [
   { key: "work", label: "current work", names: ["run", "runs", "workbench", "diff", "goal", "samples"] },
-  { key: "crew", label: "crew & delegation", names: ["agents", "crewmates", "crew", "swarm", "swarmchat", "general", "team", "whisper", "daemon", "schedule", "seats", "kill", "unkill"] },
+  { key: "crew", label: "crew & delegation", names: ["crewmates", "crew", "swarm", "swarmchat", "general", "team", "whisper", "daemon", "schedule", "seats", "kill", "unkill"] },
   { key: "session", label: "session & context", names: ["clear", "compact", "context", "rewind", "sessions", "concourse", "export", "usage", "rename", "title", "copy", "restart"] },
   { key: "memory", label: "memory & goals", names: ["memory"] },
   { key: "model", label: "model & effort", names: ["model", "effort", "submodels", "advise", "codemode", "caching", "copyedit"] },

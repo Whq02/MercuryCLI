@@ -15,7 +15,6 @@ type MemoryFile = { path: string, type: string, tokens: int }
 
 type McpToolDetail = { name: string, serverName: string, tokens: int, isLoaded: bool }
 
-type AgentDetail = { agentType: string, source: string, tokens: int }
 
 type SlashCommands = { totalCommands: int, includedCommands: int, tokens: int }
 
@@ -44,7 +43,6 @@ type ContextData = {
   memoryFiles: MemoryFile[],
   systemPromptSections: SystemPromptSectionDetail[],
   mcpTools: McpToolDetail[],
-  agents: AgentDetail[],
   slashCommands: SlashCommands | null,
   skills: Skills | null,
   isAutoFoldEnabled: bool,
@@ -463,17 +461,6 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
     }
   }
   const mcp = measureMcpTools(counter, mcpTools, usedToolNames, toolSearchActive)
-  let agents: AgentDetail[] = []
-  let agentTokens = 0
-  const cwd = filesCwd.getCwd("")
-  for (const agent of loadAgentsDir.getAgentDefinitionsWithOverrides(cwd, processState.getIsNonInteractiveSession()).activeAgents) {
-    if (agentDefinition.isBuiltInAgent(agent)) {
-      continue
-    }
-    const tokens = countStringTokens(counter, `${agent.agentType} ${agent.whenToUse}`) ?? 0
-    agentTokens += tokens
-    agents.push({ agentType: agent.agentType, source: `${agent.source}`, tokens })
-  }
   const skillTool = tools.find(tool => tool.name == manifest.SKILL_TOOL_NAME)
   const skillToolTokens = skillTool == null ? 0 : countToolDefinitionTokens(counter, [skillTool])
   const messageBreakdown = computeMessageBreakdown(prunedMessages)
@@ -492,7 +479,7 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
   let skillsTokens = 0
   let skillCommandCount = 0
   if (skillTool != null) {
-    const limited = loadSkillsDir.getSkillToolCommands(cwd)
+    const limited = loadSkillsDir.getSkillToolCommands(filesCwd.getCwd(""))
     skillCommandCount = limited.length
     let frontmatter: SkillFrontmatter[] = []
     for (const skill of limited) {
@@ -511,7 +498,6 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
     { name: "MCP tools", tokens: mcp.mcpToolTokens, tint: theme.cyan_FOR_SUBAGENTS_ONLY, isDeferred: false },
     { name: "MCP tools (deferred)", tokens: mcp.deferredToolTokens, tint: theme.inactive, isDeferred: true },
     { name: "System tools (deferred)", tokens: builtinDeferredTokens, tint: theme.inactive, isDeferred: true },
-    { name: "Custom agents", tokens: agentTokens, tint: theme.permission, isDeferred: false },
     { name: "Memory files", tokens: memoryTokens, tint: theme.brand, isDeferred: false },
     { name: "Skills", tokens: skillsTokens, tint: theme.warning, isDeferred: false },
     { name: "Messages", tokens: messageTokens, tint: theme.purple_FOR_SUBAGENTS_ONLY, isDeferred: false }
@@ -552,7 +538,6 @@ function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, ef
     memoryFiles,
     systemPromptSections: system.sections,
     mcpTools: mcp.mcpToolDetails,
-    agents,
     slashCommands: skillToolTokens > 0 ? { totalCommands: skillCommandCount, includedCommands: skillCommandCount, tokens: skillToolTokens } : null,
     skills: skills != null && skills.tokens > 0 ? skills : null,
     isAutoFoldEnabled: autoFoldOn,
