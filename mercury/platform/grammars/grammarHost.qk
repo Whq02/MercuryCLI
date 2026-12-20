@@ -11,6 +11,7 @@ type Projection = { name: string, kinds: string[], tree: treesitter.Tree, weight
 type Worker = { projections: Projection[], weight: int, engine: grammarFacility.LoadedEngine, confined: bool, channel: rpcChild.Channel, languages: Map<string, Language> }
 
 let idle: Worker | null = null
+let warming = false
 ring(256) let auditioned: string[] = []
 growing with quarantinedGrammars let quarantined: Map<string, string> = new Map()
 
@@ -45,6 +46,43 @@ door function release(worker: Worker) uses shell, network {
   if (spare != null) {
     rpcChild.close(spare.channel)
   }
+}
+
+door function warmingNow(): bool {
+  return warming
+}
+
+door function warmBegun(): bool {
+  if (warming || idle != null) {
+    return false
+  }
+  warming = true
+  return true
+}
+
+door function warmEnded() {
+  warming = false
+}
+
+door function warm(lang: grammarRegistry.GrammarRegistryEntry) uses files, shell, network, clock {
+  if (warmBegun()) {
+    jobs.kept(spawn warmed(lang))
+  }
+}
+
+function warmed(lang: grammarRegistry.GrammarRegistryEntry): int uses files, shell, network, clock {
+  try {
+    const session = start(open(), false)
+    try {
+      request(session, lang, "", [])
+      release(session)
+    } catch (e: grammarFacility.Unavailable | ShellError | NetError | FileError) {
+      rpcChild.close(session.channel)
+    }
+  } catch (e: grammarFacility.Unavailable) {
+  }
+  warmEnded()
+  return 0
 }
 
 function installedEntry(): respawnEntry.Entry uses files, shell {
@@ -108,7 +146,11 @@ function parse(engine: grammarFacility.LoadedEngine, lang: grammarRegistry.Gramm
     fail grammarFacility.Unavailable { note: held }
   }
   const confined = toolExecution.confined()
-  let session = checkout(engine, confined) ?? start(engine, confined)
+  const spare = checkout(engine, confined)
+  if (spare == null && warmingNow()) {
+    fail grammarFacility.Unavailable { note: "the grammar host is starting" }
+  }
+  let session = spare ?? start(engine, confined)
   try {
     for (const prior of session.projections) {
       if (prior.name == lang.name && prior.tree.text == source && prior.kinds.length == candidates.length && candidates.every((kind, i) => kind == prior.kinds[i])) {

@@ -1355,6 +1355,7 @@ const LSP_NO_SIDECAR_HOME = "no home folder to lay the language sidecar out in"
 function lspSidecarNotWritten(path: string): string { return `${path} could not be written` }
 function lspNoRuntimePack(platform: string): string { return `no Node.js pack exists for ${platform}` }
 function lspPackNotFetched(pack: string, cause: string): string { return `the ${pack} pack could not be fetched: ${cause}` }
+function lspPacksLayingOut(server: string, packs: string[]): string { return `${server} waits for its ${packs.join(", ")} pack${packs.length == 1 ? "" : "s"}, laid out in the background` }
 function lspProjectCompilerNoExecutable(project: string, platform: string, answers: string): string { return `the project's typescript@${project} has no executable for ${platform}, so ${answers} answers; run the project's install on this machine` }
 function lspNoTypescript(cwd: string): string { return `no resolvable 'typescript' package from ${cwd} and no packaged compiler beside the artifact` }
 function lspRemedyInstallTypescript(typecheck: string): string { return `install typescript in the project (npm install -D typescript), or check the files with ${typecheck}` }
