@@ -337,6 +337,8 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1
     processSlashCommand.refuseUnavailable(command)
+    return "done"
   }
-  return "done"
+  const run = asked == "" ? "" : SignInFlow.entered(clock.now())
+  return run.startsWith("/logins ") ? call(run.slice("/logins ".length), chatting, command) : "done"
 }
