@@ -502,7 +502,7 @@ function recordsOf(mut tail: Tail, text: string, line: string, fold?: foldResult
         folds(line, note, past.history, source.prefix ?? null, tail, now, out)
       } else {
         const prefix = note.fromMessageId == null ? null : transcriptsFold.fold(text, note.fromMessageId).prefix
-        folds(line, note, anchored(text, fold.history), prefix ?? null, tail, now, out)
+        folds(line, note, recorded(text, fold.history), prefix ?? null, tail, now, out)
       }
     case "rewound":
       tail.parent = note.turn
@@ -724,10 +724,11 @@ function closeAsksLeftStanding(record: string): int uses files, shell, clock, ra
   return closed
 }
 
-function anchored(text: string, history: dialog.Turn[]): dialog.Turn[] {
+function recorded(text: string, history: dialog.Turn[]): dialog.Turn[] {
+  let results: Map<string, json.Value> = new Map()
   let anchors: Map<string, dialog.RequestGaugeAnchor> = new Map()
   for (const raw of text.split("\n")) {
-    if (!raw.includes("\"contextGauge\"")) {
+    if (!raw.includes("\"toolUseResult\"") && !raw.includes("\"contextGauge\"")) {
       continue
     }
     const parsed = json.parse(raw) catch {
@@ -741,10 +742,23 @@ function anchored(text: string, history: dialog.Turn[]): dialog.Turn[] {
     if (anchor != null) {
       anchors.set(rowGraph.messageIdOf(row), anchor)
     }
+    const shaped = row.get("toolUseResult") ?? null
+    const content = rowGraph.messageOf(row).get("content") ?? null
+    if (shaped == null || shaped.kind == "string" || content == null || content.kind != "list") {
+      continue
+    }
+    for (const block of content.list) {
+      if (wirecore.text(block, "type") == "tool_result") {
+        results.set(wirecore.text(block, "tool_use_id"), shaped)
+      }
+    }
   }
   return history.map(turn => {
-    const anchor = turn.role == "assistant" && turn.contextGauge == null ? anchors.get(turn.id ?? "") : null
-    return anchor == null ? turn : { ...turn, contextGauge: anchor }
+    if (turn.role == "assistant") {
+      const anchor = turn.contextGauge == null ? anchors.get(turn.id ?? "") : null
+      return anchor == null ? turn : { ...turn, contextGauge: anchor }
+    }
+    return turn.role != "user" ? turn : { ...turn, parts: turn.parts.map(part => part.kind == "result" && results.has(part.id) ? { ...part, toolUseResult: results.get(part.id) ?? null } : part) }
   })
 }
 

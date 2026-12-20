@@ -1,5 +1,9 @@
 type Pending = { signal: overflowSignal.OverflowSignal, rung: string, detail?: string }
 
+const SETTLED_TOOLS = ["Bash", "PowerShell", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch"]
+
+const SETTLED_TEXT = 1024
+
 type Turning = {
   tracking: autoFold.AutoFoldTrackingState | null,
   episode: overflowRecovery.OverflowEpisode,
@@ -54,16 +58,77 @@ function unwritten(history: dialog.Turn[], fold: Turning, upTo: int): dialog.Tur
 }
 
 function flush(mut request: dialog.Request, mut session: chat.Session, upTo: int) uses files, shell, screen, clock, random {
-  if (upTo > session.fold.recorded && session.fold.record != "") {
+  const from = session.fold.recorded
+  if (upTo > from && session.fold.record != "") {
     const pending = unwritten(request.history, session.fold, upTo)
     if (pending.length > 0 && !transcriptsWriter.keep(session.fold.record, transcriptsWriter.partNote(session.fold.turn, pending, session.user, session.model))) return
   }
-  if (upTo > session.fold.recorded) {
+  if (upTo > from) {
     session.fold.submitted = null
     session.fold.recorded = upTo
     sessionFactsArm.committed(session.fold.record, request.history, upTo)
     requestGauge.newestAnchorOnly(request.history, upTo)
+    settled(request.history, from, upTo)
   }
+}
+
+function settled(mut history: dialog.Turn[], from: int, to: int) {
+  let start = from
+  while (start > 0 && history[start].role != "assistant") {
+    start -= 1
+  }
+  let names: Map<string, string> = new Map()
+  for (let at = start; at < to; at += 1) {
+    for (const part of history[at].parts) {
+      if (part.kind == "call") {
+        names.set(part.id, part.name)
+      }
+    }
+    if (at < from || history[at].role != "user") {
+      continue
+    }
+    for (let i = 0; i < history[at].parts.length; i += 1) {
+      const part = history[at].parts[i]
+      if (part.kind == "result" && heavy(part.toolUseResult ?? null) && SETTLED_TOOLS.includes(names.get(part.id) ?? "")) {
+        history[at].parts[i] = { ...part, toolUseResult: settledValue(part.toolUseResult ?? null) }
+      }
+    }
+  }
+}
+
+function heavy(value: json.Value): bool {
+  if (value != null && value.kind == "string") {
+    return value.string.length > SETTLED_TEXT
+  }
+  if (value != null && value.kind == "list") {
+    return value.list.some(item => heavy(item))
+  }
+  if (value == null || value.kind != "map") {
+    return false
+  }
+  for (const member of value.map.values()) {
+    if (heavy(member)) {
+      return true
+    }
+  }
+  return false
+}
+
+function settledValue(value: json.Value): json.Value {
+  if (value != null && value.kind == "string") {
+    return value.string.length > SETTLED_TEXT ? { kind: "string", string: "" } : value
+  }
+  if (value != null && value.kind == "list") {
+    return { kind: "list", list: value.list.map(item => settledValue(item)) }
+  }
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  let kept: Map<string, json.Value> = new Map()
+  for (const [key, member] of value.map) {
+    kept.set(key, settledValue(member))
+  }
+  return { kind: "map", map: kept }
 }
 
 function noted(session: chat.Session, note: string, history: dialog.Turn[], through: int) uses files, shell, screen, clock, random {
