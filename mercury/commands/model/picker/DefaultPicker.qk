@@ -1,10 +1,11 @@
 type DefaultPick = { props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot, done: bool, signIn: string | null, signInAsked: bool }
 
-function targetOf(model: string): route.Target | null {
-  return route.pick(engineModel.parseUserSpecifiedModel(model))
+function targetOf(model: string): route.Target | null uses shell {
+  const selector = engineModel.parseUserSpecifiedModel(model)
+  return route.pick(selector) ?? callModelRouter.homeLaneOf(selector)
 }
 
-function effortsOf(model: string): string[] {
+function effortsOf(model: string): string[] uses shell {
   const target = targetOf(model)
   return target != null && modelEffort.modelSupportsEffort(target) ? modelEffort.selectableEffortLevels(target) : []
 }
