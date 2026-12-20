@@ -489,14 +489,39 @@ function terminalIdentity(program: string): string | null {
   return null
 }
 
-function concourseTerminal(): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, random {
-  const session = processState.getSessionId()
-  for (const record of concourseStore.readSessionWorkers().values()) {
-    if (record.sessionId == session && record.endedAt == null) {
-      return record
+type TerminalSnapshot = { text: string, session: string, record: concourseRecord.ConcourseWorkerRecordV1 }
+
+let lastTerminal: TerminalSnapshot | null = null
+
+door function forgetTerminal() {
+  lastTerminal = null
+}
+
+door function terminalRecord(text: string, session: string): concourseRecord.ConcourseWorkerRecordV1 | null {
+  const held = lastTerminal
+  if (held != null && held.session == session && held.text == text) {
+    return held.record
+  }
+  lastTerminal = null
+  const read = concourseStore.decodeWorkers(text)
+  if (read.kind == "known") {
+    for (const record of read.workers.values()) {
+      if (record.sessionId == session && record.endedAt == null) {
+        lastTerminal = { text, session, record }
+        return record
+      }
     }
   }
   return null
+}
+
+function concourseTerminal(): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, random {
+  const dir = concourseStore.daemonHome()
+  if (dir == null) {
+    return null
+  }
+  const text = files.read(concourseStore.concourseWorkersPath(dir)) catch { return null }
+  return terminalRecord(text, processState.getSessionId())
 }
 
 function stillOwned(record: concourseRecord.ConcourseWorkerRecordV1, attached: concourseRecord.TerminalApplication, pid: int): bool uses files, shell {
@@ -1109,6 +1134,7 @@ function releaseHeld() uses files, shell, clock, screen {
 }
 
 function finishTurn() uses files, shell, clock, screen {
+  forgetTerminal()
   releaseHeld()
   desktopTransport.close()
 }

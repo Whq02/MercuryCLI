@@ -34,6 +34,10 @@ function readFromDisk(path: string): Reading uses files {
     NotFound => return { kind: "absent" }
     Denied => return { kind: "unavailable", why: "EACCES" }
   }
+  return decodeWorkers(text)
+}
+
+function decodeWorkers(text: string): Reading {
   const raw = json.parse<ConcourseWorkerFileV1>(text) catch {
     BadJson => return { kind: "unusable", why: "it is not valid JSON" }
     Mismatch => return { kind: "unusable", why: "it is not a version 1 session file" }
