@@ -35,7 +35,10 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   const admitted = compatChatCallModel.admit(target, request, clock.now(), show)
   if (stopped(request)) return { parts: [], stop: "end_turn", usage: wirecore.unknown(), fault: null }
   if (admitted.refusal != "") {
-    return problem(admitted.kind, admitted.worded == true || apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)
+    if (admitted.worded == true) {
+      return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: admitted.kind, message: admitted.refusal, retryMs: -1, error: "server_error" } }
+    }
+    return problem(admitted.kind, apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)
   }
   target = admitted.target
   const joining = show ? signin.claim() : ""
@@ -565,7 +568,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (outage != null) {
       const dead = target.family == "openai-compat" ? compatCallModel.deadEngineOf(target) : null
       if (dead != null) {
-        reply.fault = { ...fault, kind: "server_error", code: null, message: dead, said: dead, retryable: false, retryMs: -1 }
+        reply.fault = { ...fault, kind: "server_error", code: null, message: dead, said: dead, retryable: false, retryMs: -1, error: "server_error" }
         return reply
       }
       const now = clock.now()
