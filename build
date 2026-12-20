@@ -53,8 +53,9 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
     fi
 fi
 if [ "$from" != compiler ]; then
-  for source in "$from"/*.qk; do
-    if [ ! -f "compiler/${source##*/}" ]; then
+  for source in "$from"/*.qk compiler/rt_*.qk; do
+    name=${source##*/}
+    if [ ! -f "compiler/$name" ] || [ ! -f "$from/$name" ]; then
       seed/build
       quick=$d/seed/quick
       from=compiler
