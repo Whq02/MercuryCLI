@@ -1,0 +1,113 @@
+const OPENCODE_CLIENT_CONTRACT_VERSION = "2.6.6"
+const OPENCODE_CLIENT_CHANNEL = "latest"
+const OPENCODE_CLIENT_NAME = "cli"
+const OPENCODE_RELEASE_URL = "https://api.github.com/repos/anomalyco/opencode/releases/latest"
+const OPENCODE_CLIENT_CONTRACT_FILE = ".opencode-client-contract.json"
+const OPENCODE_RELEASE_DEADLINE_MS = 5000
+const OPENCODE_CLIENT_PEEK_EVERY_MS = 86400000
+const RECORD_MAX_BYTES = 8192
+const ANSWER_MAX_BYTES = 262144
+
+type Learned = { version: string, learnedAtMs: int, from: string }
+
+type Failure = { atMs: int, words: string }
+
+type Record = { version?: int, learned?: Learned, lastPeekAtMs?: int, lastFailure?: Failure }
+
+type Release = { ok: bool, version: string, words: string }
+
+function contractPath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", OPENCODE_CLIENT_CONTRACT_FILE)
+}
+
+function isVersion(value: string): bool {
+  const parts = value.split(".")
+  if (parts.length != 3) {
+    return false
+  }
+  for (const part of parts) {
+    if (part == "" || part.length > 9 || (part.length > 1 && part.startsWith("0")) || !part.split("").every(c => c >= "0" && c <= "9")) {
+      return false
+    }
+  }
+  return true
+}
+
+function readRecord(): Record uses files, shell {
+  try {
+    const path = contractPath()
+    if (files.stat(path).size > RECORD_MAX_BYTES) {
+      return {}
+    }
+    const read: Record = json.parse(files.read(path))
+    const learned = read.learned
+    return { learned: learned != null && isVersion(learned.version) ? learned : null, lastPeekAtMs: read.lastPeekAtMs, lastFailure: read.lastFailure }
+  } catch {
+    return {}
+  }
+}
+
+function writeRecord(next: Record) uses files, shell {
+  try {
+    const record: Record = { ...next, version: 1 }
+    signInLedger.publishSignInRecord(contractPath(), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+  }
+}
+
+function presentedVersion(): string uses files, shell {
+  const learned = readRecord().learned
+  return learned != null && clientContractLearned.compareClientContractVersions(learned.version, OPENCODE_CLIENT_CONTRACT_VERSION) > 0 ? learned.version : OPENCODE_CLIENT_CONTRACT_VERSION
+}
+
+function zenUserAgent(): string uses files, shell {
+  return `opencode/${OPENCODE_CLIENT_CHANNEL}/${presentedVersion()}/${OPENCODE_CLIENT_NAME}`
+}
+
+function zenClientName(): string {
+  return OPENCODE_CLIENT_NAME
+}
+
+function readRelease(): Release uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline("zen", OPENCODE_RELEASE_DEADLINE_MS, "GET", OPENCODE_RELEASE_URL, { accept: "application/vnd.github+json", "user-agent": requestHeaders.getMercuryUserAgent() }, "")
+  if (answer.status == 0) {
+    return { ok: false, version: "", words: answer.error.includes("timed out") || answer.error.includes("did not answer") ? `timeout after ${OPENCODE_RELEASE_DEADLINE_MS / 1000} s` : "no network" }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return { ok: false, version: "", words: `HTTP ${answer.status}` }
+  }
+  if (answer.body.length > ANSWER_MAX_BYTES) {
+    return { ok: false, version: "", words: `the release ran past ${ANSWER_MAX_BYTES / 1024} KiB` }
+  }
+  const tag = wirecore.text(wirecore.parse(answer.body), "tag_name")
+  const version = tag.startsWith("v") ? tag.slice(1) : tag
+  return isVersion(version) ? { ok: true, version, words: "" } : { ok: false, version: "", words: "the latest release named no three-part version" }
+}
+
+function peekZenClient() uses files, shell, network, clock {
+  if (privacyLevel.getEssentialTrafficOnlyReason() != null) {
+    return
+  }
+  const before = readRecord()
+  const at = clock.now()
+  const last = before.lastPeekAtMs
+  if (last != null && at - last >= 0 && at - last < OPENCODE_CLIENT_PEEK_EVERY_MS) {
+    return
+  }
+  const answer = readRelease()
+  const fresh = readRecord()
+  if (!answer.ok) {
+    writeRecord({ ...fresh, lastFailure: { atMs: clock.now(), words: answer.words.slice(0, 256) } })
+    return
+  }
+  const learned = fresh.learned
+  const floor = learned != null && clientContractLearned.compareClientContractVersions(learned.version, OPENCODE_CLIENT_CONTRACT_VERSION) > 0 ? learned.version : OPENCODE_CLIENT_CONTRACT_VERSION
+  const newest = clientContractLearned.compareClientContractVersions(answer.version, floor) > 0
+  writeRecord({ learned: newest ? { version: answer.version, learnedAtMs: clock.now(), from: OPENCODE_RELEASE_URL } : learned, lastPeekAtMs: clock.now() })
+}
+
+function startZenClientPeek() uses files, shell, network, clock, secrets {
+  if (compatRoadAccounts.keyed("zen")) {
+    peekZenClient()
+  }
+}
