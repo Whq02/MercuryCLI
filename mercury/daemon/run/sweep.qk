@@ -152,7 +152,7 @@ function processSweepAnswer(raw: Map<string, json.Value>): string uses files, sh
       return endRefusal("an open session record is held here", "daemon")
     }
     debugLog.logForDebugging(`[daemon] process sweep: no owner, session, schedule or persistence holds pid ${shell.self()} \u{2014} shutting down at the operator's request`, "debug")
-    daemonRunState.askToLeave("control:processSweep")
+    daemonRunState.askToLeave("control:processSweep", shell.here())
     const ended: SweepEndReply = { ok: true, op: "processSweep", action: "end", ended: true, road: "daemon", reason: "the daemon confirmed nothing uses it and shut itself down" }
     return json.stringify(ended)
   }

@@ -78,6 +78,8 @@ growing(live.received) with receivedMessages let live: Live = {
   wire: false,
 }
 
+let endedAt = ""
+
 door function state(): Live {
   return live
 }
@@ -139,9 +141,14 @@ door function joinedSession(key: string) {
   live.joinedFor = key
 }
 
-door function endWith(code: int) {
+door function endWith(code: int, at: string) {
   live.exitCode = code
   live.inputClosed = true
+  endedAt = at
+}
+
+door function endAsked(): string {
+  return endedAt
 }
 
 door function capable(capabilities: wireMethods.Capabilities) {

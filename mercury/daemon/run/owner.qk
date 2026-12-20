@@ -79,7 +79,7 @@ function settleAfterAWindow(gone: int | null, signal: string, by: string) uses f
     return
   }
   daemonLogStamp.say(`[daemon] ${gone == null ? "no window is open" : `the last window (pid ${gone}) is gone`} (${signal}) \u{2014} every session is parked and the daemon leaves`)
-  daemonRunState.askToLeave(signal)
+  daemonRunState.askToLeave(signal, shell.here())
 }
 
 function windowLeaves(by: string) uses files, shell, screen, network, clock, random, secrets {
@@ -110,7 +110,7 @@ function sessionlessBeat(now: int) uses files, shell, screen, clock {
     return
   }
   daemonLogStamp.say(`[daemon] ${verdict.words} \u{2014} shutting down`)
-  daemonRunState.askToLeave("sessionless")
+  daemonRunState.askToLeave("sessionless", shell.here())
 }
 
 function titled(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell {
@@ -139,7 +139,7 @@ function thePhoneLetGo(why: string, sessions: string[]): hold.Settled uses files
   stopWhatNoWindowHolds(by, null, true, null, why == "unpaired" ? turnCut.PHONE_UNPAIRED : turnCut.PHONE_DOOR_CLOSED)
   if (!daemonRunState.isShuttingDown() && !daemonRunState.facts().persist && concourseWindowHold.openWindows(null).length == 0 && !phoneDoor.keepsTheDaemon()) {
     daemonLogStamp.say(`[daemon] no window is open (phone-${why}) \u{2014} every session is parked and the daemon leaves`)
-    daemonRunState.askToLeave(`phone-${why}`)
+    daemonRunState.askToLeave(`phone-${why}`, shell.here())
   }
   return { stopped, unanswered }
 }

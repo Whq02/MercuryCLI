@@ -15,7 +15,7 @@ function reader(p: int): int uses files, shell, screen, network, clock, random, 
   }
   if (desync > 0) {
     screen.error(`mercury runner: ${desync} consecutive unreadable lines on stdin — the stream is out of step`)
-    runnerPorts.endWith(1)
+    runnerPorts.endWith(1, shell.here())
     return 1
   }
   peer.deliver(p, peer.finish(p, "input ended"))
@@ -23,7 +23,7 @@ function reader(p: int): int uses files, shell, screen, network, clock, random, 
   if (watchBuildBehind.concourseWorker()) {
     interruptArm.haltHostedCrew()
     runnerPorts.interrupt(hostCut.hostCutWords(true))
-    runnerPorts.endWith(0)
+    runnerPorts.endWith(0, shell.here())
   }
   return 0
 }
@@ -84,7 +84,7 @@ function rowReader(): int uses files, shell, screen, network, clock, random, sec
     }
     const row = json.parse(line) catch (e: json.BadJson) {
       screen.error(`Error parsing stdin line: ${line}`)
-      runnerPorts.endWith(1)
+      runnerPorts.endWith(1, shell.here())
       return 1
     }
     const refusal = inputRefusal(row)

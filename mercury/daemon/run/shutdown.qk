@@ -12,7 +12,7 @@ function stopVerb(reapWorkers: bool): Stopped uses files, shell, screen, network
       }
     }
   }
-  daemonRunState.askToLeave("control:shutdown")
+  daemonRunState.askToLeave("control:shutdown", shell.here())
   return { reaped: workers.length, workers }
 }
 

@@ -53,18 +53,18 @@ function watchWorkerParent(pid: int) uses files, shell, clock, random, screen, n
       runnerPorts.interrupt(null)
       finishOrphan()
       cleanupRegistry.runCleanupFunctions()
-      runnerPorts.endWith(0)
+      runnerPorts.endWith(0, shell.here())
       return
     }
   }
 }
 
-function orphanDeadline() uses clock {
+function orphanDeadline() uses clock, shell {
   clock.sleep(WORKER_ORPHAN_CLEANUP_CAP_MS)
-  runnerPorts.endWith(0)
+  runnerPorts.endWith(0, shell.here())
 }
 
-door function finishOrphan() uses clock {
+door function finishOrphan() uses clock, shell {
   jobs.kept(spawn orphanDeadline())
 }
 

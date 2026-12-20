@@ -93,7 +93,7 @@ function restartWhenIdle(by: string): RestartAnswer uses files, shell, screen, n
       daemonRunState.armRestart()
       return { state: "armed", live, detail: "" }
     }
-    daemonRunState.askToLeave("control:restart-when-idle")
+    daemonRunState.askToLeave("control:restart-when-idle", shell.here())
     return { state: "refused", live, detail }
   }
   if (installed != null && isScreenHealAsk(by) && planeBoot.sameBuildTree(installed.buildTree, boot.bootBuildTree)) {
@@ -117,7 +117,7 @@ function restartWhenIdle(by: string): RestartAnswer uses files, shell, screen, n
   }
   daemonLogStamp.say(`[daemon] restart requested by ${by} \u{2014} idle, re-executing as the deployed build`)
   daemonRunState.restartAfter()
-  daemonRunState.askToLeave("control:restart-when-idle")
+  daemonRunState.askToLeave("control:restart-when-idle", shell.here())
   return { state: "restarting", live: 0, detail: "" }
 }
 
@@ -136,12 +136,12 @@ function armedRestartBeat() uses files, shell, screen, clock {
   const other = successorRuntime()
   if (other != null) {
     daemonLogStamp.say(`[daemon] armed restart \u{2014} idle now; ${otherBuildInstalledDetail(other, 0)}`)
-    daemonRunState.askToLeave("restart-when-idle:armed")
+    daemonRunState.askToLeave("restart-when-idle:armed", shell.here())
     return
   }
   daemonRunState.restartAfter()
   daemonLogStamp.say("[daemon] armed restart \u{2014} idle now, re-executing as the deployed build")
-  daemonRunState.askToLeave("restart-when-idle:armed")
+  daemonRunState.askToLeave("restart-when-idle:armed", shell.here())
 }
 
 function spawnSuccessorDaemon(workspace: string): int | null uses files, shell, screen, clock, secrets {
