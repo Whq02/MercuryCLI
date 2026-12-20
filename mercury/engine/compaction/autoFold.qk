@@ -49,7 +49,7 @@ type AutoFolded = {
 
 type Asking = {
   target: route.Target,
-  selector: string,
+  seated: autoFoldWindow.Seated,
   seat: string,
   request: dialog.Request,
   head: dialog.Turn[],
@@ -126,7 +126,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
   if ((priorFailures ?? 0) >= MAX_CONSECUTIVE_FAILURES || (suppressBreakerEnabled() && !foldPolicy.foldBreakerAllows(priorFailures))) {
     return notFolded(priorFailures, null, forced ? foldBreakerText(a.nonInteractive) : null)
   }
-  const s = autoFoldWindow.seated(a.selector)
+  const s = a.seated
   const fixedTokens = summariserFit.fixedRequestTokens(a.head, a.request)
   const manual = a.seat != "" && crew.takeCompact(a.seat) && !forced
   let shouldFold = forced || (manual && a.head.length > 0)
@@ -187,7 +187,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
     }
     const result = foldConversation.foldConversation({
       target: a.target,
-      selector: foldModelFor(a.selector),
+      selector: foldModelFor(s.model),
       seat: a.seat,
       request: a.request,
       history: a.head,

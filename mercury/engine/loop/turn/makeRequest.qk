@@ -157,7 +157,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     let advance = session.fold.advance
     asked = autoFold.autoFoldIfNeeded({
       target,
-      selector: request.model,
+      seated,
       seat,
       request,
       head,
