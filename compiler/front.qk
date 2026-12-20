@@ -205,7 +205,8 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     return again(next, tree, timing)
   }
   if (b.error == "" && b.deferred < 0) {
-    memory.check(tree, b)
+    if (b.issued.length > 0) { loophandles.check(tree, b) }
+    if (b.error == "") { memory.check(tree, b) }
     times.mark(timing, "check")
   }
   needs.publish(tree, b)
@@ -280,7 +281,7 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
   for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
     statements.judge(tree, table, table.functions[i])
   }
-  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.floating.size > 0 || table.effectError != "" || table.owed.size > 0 || table.more.length > 0 || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
+  if (tree.error != "" || table.error != "" || table.issued.length > 0 || table.misfit >= 0 || table.floating.size > 0 || table.effectError != "" || table.owed.size > 0 || table.more.length > 0 || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
     return { pieces: pieces, whole: true, claims: false }
   }
   arenas.verify(tree, table)
