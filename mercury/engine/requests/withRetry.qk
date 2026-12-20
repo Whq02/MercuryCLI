@@ -34,7 +34,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     return relayClient.receive(target, request, show)
   }
   if (chooseAModel.isChooseAModel(target.model)) {
-    return problem("auth", chooseAModel.CHOOSE_A_MODEL_DOOR)
+    return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: "auth", message: chooseAModel.CHOOSE_A_MODEL_DOOR, retryMs: -1, error: "authentication_failed" } }
   }
   if (target.family == "anthropic") {
     const refusal = homeLaneAdmission.homeLaneAdmissionRefusal(request.model) ?? catalogueAdmission.anthropicCatalogueRefusal(request.model)
