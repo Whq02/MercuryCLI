@@ -27,7 +27,7 @@ function composition(request: dialog.Request, entry: string | null, task: string
 
 function composed(request: dialog.Request, entry: string | null, task: string): dialog.Request uses files, clock, shell, screen, random {
   const parts = composition(request, entry, task)
-  return { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model, prompts.CHECK_AFTER_CHANGE) }
+  return { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }
 }
 
 function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen, secrets {
@@ -38,7 +38,7 @@ function offeredParts(selector: string): Offered uses shell, random, files, cloc
   const entry = lineage.page()
   const request = bare(selector)
   const parts = composition(request, entry == "" ? null : entry, "")
-  return { request: { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model, prompts.CHECK_AFTER_CHANGE) }, effective: parts.effective, context: parts.context }
+  return { request: { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }, effective: parts.effective, context: parts.context }
 }
 
 function joined(record: string, selector: string): string uses files, shell, screen, clock, random, secrets {
