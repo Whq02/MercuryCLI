@@ -15,8 +15,6 @@ type BootBirthFacts = {
   landing: LandingWords | null,
 }
 
-type Fallback = { setting: string, family: string, row: string }
-
 let facts: BootBirthFacts = { title: null, model: null, effort: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], kit: null, presetKit: null, bypassConsent: false, landing: null }
 
 door function setBootBirthFacts(next: BootBirthFacts) {
@@ -57,11 +55,6 @@ door function takeWornPresetKit(): PresetKit | null {
 
 function birthModelOf(record: BootBirthFacts, doorModel: string | null, screenModel: string | null): string | null {
   return record.model ?? doorModel ?? screenModel
-}
-
-function passedOverDefaultReceipt(saved: string, family: string, words: string, fallback: Fallback | null): string {
-  const runsOn = fallback == null ? ";" : `. This chat runs on ${fallback.row} (${routeLaw.providerDisplayName(fallback.family)}, the most recent sign-in);`
-  return `\u{25b2} the saved default ${saved} is passed over: ${words}${runsOn} /model or /defaultprovider ${family} picks it again`
 }
 
 function screenBirthModel(): string | null uses files, shell, clock, random, screen, secrets {

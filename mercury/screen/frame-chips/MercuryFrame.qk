@@ -49,7 +49,7 @@ function compact(state: AppStateStore.AppState, columns: int, rows: int): string
     if (part.id == "mode" && chip != null) {
       line += color.paint(part.text, chip.tone == "bypass" ? tok.failure : permissionMode.modeColorOf(state.permissionMode, useMercuryTokens.theme()))
     } else if (part.id == "model") {
-      line += color.paint(part.text, tok.textSecondary) + FailoverMark.FailoverMark(state.model) + (effort != "" && wrap.width(effort) <= effortRoom ? color.paint(effort, tok.textSecondary) : "")
+      line += color.paint(part.text, tok.textSecondary) + (effort != "" && wrap.width(effort) <= effortRoom ? color.paint(effort, tok.textSecondary) : "")
     } else if (part.id == "attention") {
       line += color.paint(needs, tok.warning) + color.paint(`${itemGap.GAP}${jump}`, tok.textMuted)
     } else {

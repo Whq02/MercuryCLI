@@ -175,22 +175,12 @@ function composeAnthropicWallRemedies(carry: string | null): string uses files, 
   const appendix = slotSwitch.slotWallAppendix("anthropic").trim()
   const slotRemedy: string | null = appendix == "" ? null : appendix
   const upsell = getUpsellMessage(oauthLifecycle.subscribed())
-  const laneRemedy = crossFamilyLaneRemedy("anthropic")
   const carried: string | null = carry == null || carry == "" ? null : carry
   let lines: string[] = []
-  for (const line of [carried, slotRemedy, upsell, laneRemedy]) {
+  for (const line of [carried, slotRemedy, upsell]) {
     if (line != null) {
       lines.push(line)
     }
   }
   return lines.length == 0 ? "" : `\n${lines.join("\n")}`
-}
-
-function crossFamilyLaneRemedy(home: string): string | null uses files, screen, shell, clock, random, secrets {
-  const target = capFailover.liveCapFailoverTarget(home)
-  if (target == null) {
-    return null
-  }
-  const name = routeLaw.providerDisplayName(target.route)
-  return target.route == "local" ? `The ${name} lane is usable now \u{2014} /model moves there (your own server; no API billing, not this window).` : `The ${name} lane is usable now \u{2014} /model moves there (bills under your ${name} account, not this window).`
 }
