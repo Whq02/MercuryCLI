@@ -210,7 +210,7 @@ src/daemon/concourse-workers/store.ts -> mercury/daemon/concourse-workers/concou
 src/daemon/concourse-workers/storeLock.ts -> mercury/daemon/concourse-workers/storeLock.qk
 src/daemon/concourse-workers/queries.ts -> mercury/daemon/concourse-workers/queries.qk
 src/daemon/concourse-workers/sessionKind.ts -> mercury/daemon/concourse-workers/sessionKind.qk
-src/daemon/concourse-workers/workerIdentity.ts -> mercury/daemon/concourse-workers/workerIdentity.qk (the board reads cached starts and refreshes in the background; control operations probe directly)
+src/daemon/concourse-workers/workerIdentity.ts -> mercury/daemon/concourse-workers/workerIdentity.qk (the board reads cached starts and refreshes in the background; control operations probe directly) · Check the PID and its start time on each live delivery. Use the kernel start time on macOS.
 src/daemon/switchboard/sessionReceipts.ts -> mercury/daemon/switchboard/sessionReceipts.qk (the source session, model and note on /clear)
 src/daemon/saturn/saturnAccount.ts -> mercury/daemon/saturn/saturnAccount.qk
 src/daemon/runner/projectQuery.ts -> mercury/daemon/runner/projectQuery.qk (NotYet inside: a saved session's rows wait for sessions/transcripts/transcriptReader readTranscriptChainSince)
