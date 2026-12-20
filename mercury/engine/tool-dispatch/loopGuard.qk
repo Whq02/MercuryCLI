@@ -139,7 +139,7 @@ function failureText(result: dialog.Part | null): resultText.Pair | null {
     return null
   }
   const said = rejectionText.unwrapToolUseError(result.text)
-  const model = result.modelText == null ? said : rejectionText.unwrapToolUseError(result.modelText)
+  const model = result.modelText == null ? said : rejectionText.unwrapToolUseError(dialog.words(result.modelText))
   return { today: said == "" ? loopResultWords.ERROR.today : said, text: model == "" ? loopResultWords.ERROR.text : model }
 }
 
@@ -361,7 +361,7 @@ door function repeatedResultPointer(owner: string, boundary: string, roundID: st
   states.set(owner, state)
   const slots: resultText.Slots = [["tag", toolLimits.REPEATED_RESULT_TAG], ["tool", toolName], ["preview", argumentPreview(args)], ["earlier", known.toolUseID]]
   const words = resultText.fill(loopResultWords.POINTER.today, slots.concat([["chars", `${utf8.count(said)}`]]))
-  const modelWords = resultText.fill(loopResultWords.POINTER.text, slots.concat([["chars", `${utf8.count(result.modelText ?? said)}`]]))
+  const modelWords = resultText.fill(loopResultWords.POINTER.text, slots.concat([["chars", `${utf8.count(dialog.said(said, result.modelText))}`]]))
   return { earlier: known.toolUseID, words, modelWords }
 }
 

@@ -140,5 +140,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     message = gitResult.worktreeRemoved(held.worktreePath, branch ?? "", discarded, held.originalCwd)
   }
   out.set("message", message.today)
-  return { ...tool.answer(use, message.today), modelText: resultText.changed(message.today, message.text), toolUseResult: out }
+  return { ...dialog.result(use.id, message.today, false, resultText.changed(message.today, message.text)), toolUseResult: out }
 }

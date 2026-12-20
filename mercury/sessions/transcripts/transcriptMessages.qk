@@ -69,7 +69,7 @@ function resultBlock(part: dialog.Part): json.Value {
   }
   block.set("type", "tool_result")
   block.set("tool_use_id", part.id)
-  if (part.modelText != null) block.set("modelText", part.modelText)
+  if (part.modelText != null) block.set("modelText", dialog.words(part.modelText))
   const images = part.images ?? []
   const references = part.references ?? []
   const blocks = part.blocks ?? []
@@ -641,7 +641,8 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
       const body = b.get("content")
       const images = pictures(body)
       const references = referencesOf(body)
-      let result = dialog.result(rowGraph.str(b.get("tool_use_id")), resultText(body), entryCodec.yes(b.get("is_error")), entryCodec.string(b.get("modelText")))
+      const said = resultText(body)
+      let result = dialog.result(rowGraph.str(b.get("tool_use_id")), said, entryCodec.yes(b.get("is_error")), dialog.shared(said, entryCodec.string(b.get("modelText"))))
       const stated = b.get("is_error")
       if (result.kind == "result" && stated != null && stated.kind == "bool" && !stated) {
         result.statesError = true

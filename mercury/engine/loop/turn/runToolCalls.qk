@@ -69,7 +69,7 @@ function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut sess
         const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, dialog.nameOf(call.part), dialog.idOf(call.part), args, result, request.history)
         if (result.kind == "result" && !result.failed && toolExecution.showsSourceRows(dialog.nameOf(call.part))) {
           const shown: seenLines.Repeat | null = pointer == null ? null : { words: pointer.modelWords, earlier: pointer.earlier }
-          seenLines.shownRowsHandedOn(seat, result.id, result.modelText ?? result.text, shown, roundID)
+          seenLines.shownRowsHandedOn(seat, result.id, dialog.said(result.text, result.modelText), shown, roundID)
         }
         loopGuard.recordToolCall(seat, turnId, roundID, call.ordinal, dialog.nameOf(call.part), dialog.idOf(call.part), args, result)
         if (pointer != null && result.kind == "result") {

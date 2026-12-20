@@ -18,6 +18,8 @@ type HookRow = { outcome: string, event: string, name: string, words: string, no
 
 type Block = { kind: "text", text: string, modelText?: string } | { kind: "image", media: string, data: string }
 
+type Lent = { base: string, from: int, count: int, head: string, tail: string }
+
 type Part =
   | {
     kind: "text",
@@ -43,7 +45,7 @@ type Part =
     id: string,
     text: string,
     failed: bool,
-    modelText?: string,
+    modelText?: string | Lent,
     images?: Picture[],
     references?: string[],
     hooks?: HookRow[],
@@ -284,8 +286,47 @@ function call(id: string, name: string, arguments: string): Part {
   return { kind: "call", id: id, name: name, text: arguments }
 }
 
-function result(id: string, value: string, failed: bool, modelText?: string): Part {
+function result(id: string, value: string, failed: bool, modelText?: string | Lent): Part {
   return { kind: "result", id, text: value, failed, modelText }
+}
+
+const LEND_FROM = 1024
+
+function lend(base: string, from: int, count: int, head: string, tail: string): string | Lent {
+  return count < LEND_FROM ? head + base.slice(from, from + count) + tail : { base, from, count, head, tail }
+}
+
+function words(model: string | Lent): string {
+  return typeof model == "string" ? model : model.head + model.base.slice(model.from, model.from + model.count) + model.tail
+}
+
+function said(text: string, model: string | Lent | null): string {
+  return model == null ? text : words(model)
+}
+
+function lean(part: Part): Part {
+  if (part.kind != "result") return part
+  const model = part.modelText
+  if (model == null || typeof model != "string") return part
+  return { ...part, modelText: shared(part.text, model) }
+}
+
+const PROBE = 64
+
+function shared(text: string, model: string | null): string | Lent | null {
+  if (model == null || model.length < LEND_FROM || text.length < LEND_FROM) return model
+  const middle = (model.length - PROBE) >> 1
+  const probe = model.slice(middle, middle + PROBE)
+  const found = text.slice(middle, middle + PROBE) == probe ? middle : text.indexOf(probe)
+  if (found < 0) return model
+  const shift = found - middle
+  let first = middle
+  while (first > 0 && first + shift > 0 && model.charCodeAt(first - 1) == text.charCodeAt(first - 1 + shift)) first -= 1
+  let last = middle + PROBE
+  while (last < model.length && last + shift < text.length && model.charCodeAt(last) == text.charCodeAt(last + shift)) last += 1
+  while (first < last && model.charCodeAt(first) >> 6 == 2) first += 1
+  while (last > first && last < model.length && model.charCodeAt(last) >> 6 == 2) last -= 1
+  return lend(text, first + shift, last - first, model.slice(0, first), model.slice(last))
 }
 
 function rowOf(part: Part): string | null {
