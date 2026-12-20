@@ -17,8 +17,8 @@ function getPromptCachingEnabled(model: string): bool uses shell, files {
 
 const CACHE_CONTROL: dialog.CacheControl = { type: "ephemeral" }
 
-function headCacheControl(road: anthropicClient.Road): dialog.CacheControl uses shell {
-  return road.kind == "key" && providers.isFirstPartyAnthropicBaseUrl() ? { type: "ephemeral", ttl: "1h" } : CACHE_CONTROL
+function headCacheControl(): dialog.CacheControl uses shell {
+  return providers.isFirstPartyAnthropicBaseUrl() ? { type: "ephemeral", ttl: "1h" } : CACHE_CONTROL
 }
 
 function getAPIMetadata(road: anthropicClient.Road): string uses files, shell, random {

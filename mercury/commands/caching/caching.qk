@@ -60,8 +60,8 @@ function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
     {
       route: "anthropic",
       lines: [
-        `with an API key: tools, system prompt and standing reminders kept 1h${itemGap.GAP}conversation kept 5m`,
-        "with a claude.ai subscription: kept 5m",
+        `tools, system prompt and standing reminders kept 1h${itemGap.GAP}conversation kept 5m`,
+        "through a gateway: kept 5m",
         `cache economy: reads 0.1\u{d7} input price${itemGap.GAP}5m writes 1.25\u{d7}${itemGap.GAP}1h writes 2\u{d7}`
       ]
     },

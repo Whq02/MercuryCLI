@@ -86,7 +86,7 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   }
   const maxTokens = fit.tokens
   const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
-  const headControl = requestParams.headCacheControl(road)
+  const headControl = requestParams.headCacheControl()
   const prefix: dialog.WirePrefix = {
     system: headControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl: headControl } : block) : planned.system,
     marker: cacheAndUsage.addCacheBreakpoints(messages.turns, enablePromptCaching, request.skipCacheWrite ?? false, requestParams.CACHE_CONTROL, outsideMarkedPrefix(messages.turns)),
