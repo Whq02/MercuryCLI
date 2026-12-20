@@ -319,7 +319,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     for (const [name, value] of slotHeaders) {
       joined.set(name, value)
     }
-    if (target.family == "anthropic" && target.wire == "anthropic" && shaping == null && request.oneShot != true && request.relayCall == null && (request.seat ?? "") == "") {
+    if (target.family == "anthropic" && target.wire == "anthropic" && shaping == null && request.relayCall == null && (request.seat ?? "") == "") {
       const marker = request.prefix?.marker
       const thinking = request.thinking ?? ""
       if (marker != null && (request.outputFormat ?? "") == "" && (request.toolChoiceWire ?? "") == "" && (thinking == "" || wirecore.text(wirecore.parse(thinking), "type") != "enabled")) {

@@ -171,7 +171,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int, sho
     if (dead != null) return machineRefused(dead, target)
     const waking = wake.hostWaking(road.endpoint, key.key)
     if (waking != null) {
-      const publish = show && request.oneShot != true && runnerRows.isArmed()
+      const publish = show && runnerRows.isArmed()
       if (publish) engineLoading.reportLoading(waking.wait.model, waking.wait.sinceMs, waking.wait.budgetMs)
       const awake = wake.hostAwake(road.endpoint, key.key, waking, () => withRetry.stopped(request))
       if (publish) runnerRows.waited(clock.now())

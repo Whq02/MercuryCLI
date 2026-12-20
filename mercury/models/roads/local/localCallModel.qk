@@ -219,7 +219,7 @@ function admit(target: route.Target, request: dialog.Request, now: int, show: bo
   }
   const loading = record == null ? engineLoading.engineLoading(target.model, clock.now()) : null
   if (loading != null) {
-    const publish = show && request.oneShot != true && runnerRows.isArmed()
+    const publish = show && runnerRows.isArmed()
     if (publish) engineLoading.reportLoading(loading.model, loading.sinceMs, loading.budgetMs)
     const refused = engineLoading.engineLoaded(loading, request)
     if (publish) runnerRows.waited(clock.now())

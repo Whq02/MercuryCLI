@@ -87,10 +87,6 @@ function words(refused: Refused): string uses shell {
 }
 
 function streamWindows(target: route.Target, request: dialog.Request): driver.Windows uses files, shell, clock, random, screen, secrets {
-  if (request.oneShot == true) {
-    const ceiling = patience.nonstreamingFallbackCeilingMs()
-    return { firstByteMs: ceiling, quietMs: 0, idleMs: ceiling }
-  }
   const idleMs = streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null)
   const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
   const promptTokens = streamIdleBudget.estimateRequestTokens(request)

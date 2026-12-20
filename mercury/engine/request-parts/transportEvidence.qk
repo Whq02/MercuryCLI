@@ -42,7 +42,3 @@ function isStaleSocketCode(code: string | null): bool {
   return code != null && STALE_SOCKET_CODES.includes(code)
 }
 
-function transportCutWords(road: string, fault: dialog.Fault): string {
-  const cut = fault.cut
-  return `${road} cut the connection mid-response \u{2014} ${cut == null ? fault.message : cut.words} (${fault.code ?? "read-failed"})`
-}

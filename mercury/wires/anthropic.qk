@@ -167,7 +167,7 @@ function tail(r: dialog.Request, refresh: bool): string {
     }
     out.push("}")
   }
-  out.push(refresh ? ",\"stream\":false}" : r.oneShot == true ? "}" : ",\"stream\":true}")
+  out.push(refresh ? ",\"stream\":false}" : ",\"stream\":true}")
   return out.join("")
 }
 

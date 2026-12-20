@@ -204,7 +204,6 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   return reply
 }
 
-const MAX_NON_STREAMING_TOKENS = 64000
 
 function relayNote(note: string) uses screen, clock, files, shell {
   const event: dialog.Event = { kind: "text", index: -1, id: "", name: "", text: `${note}\n\n`, usage: null, fault: null }
@@ -249,32 +248,6 @@ function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: sig
 
 function silentEnd(fault: dialog.Fault): bool {
   return fault.code == "idle-timeout" || fault.code == "silent-after-headers"
-}
-
-function preEventSilenceWords(fault: dialog.Fault, model: string, idleMs: int, promptTokens: int): string {
-  const cut = fault.cut
-  if (fault.code == "silent-after-headers" && cut != null) {
-    return streamIdleBudget.silentAfterHeadersFaultWords(model, cut.silentMs, promptTokens)
-  }
-  return `no stream events within ${patience.patienceSeconds(idleMs, "configured")} of dispatch \u{2014} the request was accepted and the wait is provider-side (a switched or uncached prompt can ingest slowly)`
-}
-
-function oneShotNoticeWords(fault: dialog.Fault, sawFirstEvent: bool, cutReissued: bool, model: string, idleMs: int, promptTokens: int): string uses files, shell {
-  const fallbackWaitWords = `waiting up to ${patience.patienceSeconds(patience.nonstreamingFallbackCeilingMs(), "configured")} for ONE non-streamed completion (no tokens stream while it runs; esc abandons it)`
-  const cut = fault.cut
-  if (silentEnd(fault)) {
-    if (sawFirstEvent) {
-      return `stream idle watchdog fired after ${patience.patienceSeconds(idleMs, "configured")} of mid-stream silence (${cut == null ? 0 : cut.events} event(s) arrived, then the stream went quiet \u{2014} the connection likely dropped) \u{2014} ${fallbackWaitWords}`
-    }
-    if (fault.code == "silent-after-headers") {
-      return `${preEventSilenceWords(fault, model, idleMs, promptTokens)}, TWICE (the request authenticates and is accepted, then nothing arrives) \u{2014} ${fallbackWaitWords}; /model can switch families meanwhile`
-    }
-    return `stream idle watchdog fired after ${patience.patienceSeconds(idleMs, "configured")} with no first event, TWICE (the request authenticates and is accepted, then nothing arrives \u{2014} a dead connection, or a request the server parks) \u{2014} ${fallbackWaitWords}; /model can switch families meanwhile`
-  }
-  if (fault.code == "read-failed" && cut != null) {
-    return `${transportEvidence.transportCutWords("Anthropic", fault)}${cutReissued ? ", twice" : ""} \u{2014} ${fallbackWaitWords}`
-  }
-  return fault.message
 }
 
 function overflowed(target: route.Target, fault: dialog.Fault): bool {
@@ -493,9 +466,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   let consecutive529Errors = 0
   let emptyStreamEnds = 0
   let afterHeaders: streamFaultPolicy.StreamCutLadder | null = null
-  let preEventReissued = false
   let hadInvisible = false
-  let cutReissued = false
   let reconnect: reconnectLadder.ReconnectLadder | null = null
   let waitStartedAtMs = -1
   let contractHealed = false
@@ -577,32 +548,8 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     }
     const cutFacts = fault.cut
     const sawFirstEvent = reply.id != null
-    const nothingSettled = !sawFirstEvent || (cutFacts != null && cutFacts.blocks > 0)
     const silent = silentEnd(fault)
-    if (target.wire == "anthropic" && asking.oneShot != true && (fault.status ?? 0) == 0 && ((fault.kind == "cut_off" && (silent || !nothingSettled)) || fault.kind == "overloaded" || fault.kind == "rate_limit")) {
-      if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DISABLE_NONSTREAMING_FALLBACK"))) {
-        return reply
-      }
-      const idleMs = streamIdleBudget.streamIdleTimeoutMsForRoute("anthropic", null)
-      const model = engineModel.getPublicModelDisplayName(request.model) ?? request.model
-      const promptTokens = streamIdleBudget.estimateRequestTokens(request)
-      if (silent && !sawFirstEvent && !preEventReissued) {
-        preEventReissued = true
-        notice(fault, 0, 1, 2, show, request, `${preEventSilenceWords(fault, model, idleMs, promptTokens)}; reissuing the stream`)
-        continue
-      }
-      if (fault.code == "read-failed" && !cutReissued) {
-        cutReissued = true
-        notice(fault, 0, 1, 1, show, request, `${transportEvidence.transportCutWords("Anthropic", fault)}; the request was sent again on a fresh connection (reissue 1 of 1)`)
-        continue
-      }
-      const asked = asking.maxOutput == 0 ? wireParams.getMaxOutputTokensForModel(target.model) : asking.maxOutput
-      asking.oneShot = true
-      asking.maxOutput = min(asked, MAX_NON_STREAMING_TOKENS)
-      notice(fault, 0, 1, 1, show, request, oneShotNoticeWords(fault, sawFirstEvent, cutReissued, model, idleMs, promptTokens))
-      continue
-    }
-    if (fault.kind == "cut_off" && (fault.status ?? 0) == 0 && (target.wire == "anthropic" ? nothingSettled : reply.id == null)) {
+    if (fault.kind == "cut_off" && (fault.status ?? 0) == 0 && (target.wire == "anthropic" || reply.id == null)) {
       if (streamFaultPolicy.roadStreamFaultPolicy(target.family).empty200 == "stop") {
         return reply
       }
