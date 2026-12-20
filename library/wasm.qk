@@ -870,30 +870,59 @@ function moved(mut mem: int[], to: int, from: int, count: int) {
   if (to <= from || to >= from + count) {
     let i = 0
     while (i < count && ((to + i) & 7) != 0) {
-      poke(mem, to + i, 1, read(mem, from + i, 1))
+      const b = read(mem, from + i, 1)
+      poke(mem, to + i, 1, b)
       i += 1
     }
+    const blocks = count - 32
+    while (i <= blocks) {
+      const w = read(mem, from + i, 8)
+      poke(mem, to + i, 8, w)
+      const x = read(mem, from + i + 8, 8)
+      poke(mem, to + i + 8, 8, x)
+      const y = read(mem, from + i + 16, 8)
+      poke(mem, to + i + 16, 8, y)
+      const z = read(mem, from + i + 24, 8)
+      poke(mem, to + i + 24, 8, z)
+      i += 32
+    }
     while (i + 8 <= count) {
-      poke(mem, to + i, 8, read(mem, from + i, 8))
+      const w = read(mem, from + i, 8)
+      poke(mem, to + i, 8, w)
       i += 8
     }
     while (i < count) {
-      poke(mem, to + i, 1, read(mem, from + i, 1))
+      const b = read(mem, from + i, 1)
+      poke(mem, to + i, 1, b)
       i += 1
     }
   } else {
     let i = count
     while (i > 0 && ((to + i) & 7) != 0) {
       i -= 1
-      poke(mem, to + i, 1, read(mem, from + i, 1))
+      const b = read(mem, from + i, 1)
+      poke(mem, to + i, 1, b)
+    }
+    while (i >= 32) {
+      i -= 32
+      const z = read(mem, from + i + 24, 8)
+      poke(mem, to + i + 24, 8, z)
+      const y = read(mem, from + i + 16, 8)
+      poke(mem, to + i + 16, 8, y)
+      const x = read(mem, from + i + 8, 8)
+      poke(mem, to + i + 8, 8, x)
+      const w = read(mem, from + i, 8)
+      poke(mem, to + i, 8, w)
     }
     while (i >= 8) {
       i -= 8
-      poke(mem, to + i, 8, read(mem, from + i, 8))
+      const w = read(mem, from + i, 8)
+      poke(mem, to + i, 8, w)
     }
     while (i > 0) {
       i -= 1
-      poke(mem, to + i, 1, read(mem, from + i, 1))
+      const b = read(mem, from + i, 1)
+      poke(mem, to + i, 1, b)
     }
   }
 }
@@ -906,18 +935,27 @@ function spread(mut mem: int[], to: int, value: int, count: int) {
   const byte = value & 255
   const half = byte | byte << 8 | byte << 16 | byte << 24
   const word = half | half << 32
-  let i = 0
-  while (i < count && ((to + i) & 7) != 0) {
-    poke(mem, to + i, 1, byte)
-    i += 1
+  const end = to + count
+  let at = to
+  while (at < end && (at & 7) != 0) {
+    poke(mem, at, 1, byte)
+    at += 1
   }
-  while (i + 8 <= count) {
-    poke(mem, to + i, 8, word)
-    i += 8
+  const blocks = end - 32
+  while (at <= blocks) {
+    poke(mem, at, 8, word)
+    poke(mem, at + 8, 8, word)
+    poke(mem, at + 16, 8, word)
+    poke(mem, at + 24, 8, word)
+    at += 32
   }
-  while (i < count) {
-    poke(mem, to + i, 1, byte)
-    i += 1
+  while (at + 8 <= end) {
+    poke(mem, at, 8, word)
+    at += 8
+  }
+  while (at < end) {
+    poke(mem, at, 1, byte)
+    at += 1
   }
 }
 

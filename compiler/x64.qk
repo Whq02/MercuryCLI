@@ -20,7 +20,7 @@ const VIEW_LENGTH = 10
 
 type Cell = { kind: int, n: int, k: int }
 
-type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[], pins: int, homes: int[], entry: int[], view: int, shifted: int, through: bool, to: int[], gone: bool[] }
+type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[], pins: int, homes: int[], entry: int[], view: int, shifted: int, through: bool, to: int[], gone: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -753,10 +753,12 @@ function refresh(mut a: schema.Code, p: int) {
   move(a, 0x18b, VIEW_DATA, VIEW_DATA, layout.DATA)
 }
 
-function dead(f: schema.Piece): bool[] {
-  let gone: bool[] = []
+function dead(f: schema.Piece): int[] {
+  let gone: int[] = []
+  let after: int[] = []
   for (let i = 0; i < f.ops.length; i += 1) {
-    gone.push(false)
+    gone.push(0)
+    after.push(1)
   }
   let taken: bool[] = []
   for (let k = 0; k < f.slots; k += 1) {
@@ -839,10 +841,13 @@ function dead(f: schema.Piece): bool[] {
         const code = f.ops[i] & 127
         const k = (f.ops[i] >> 32) - base
         if (code == opcode.LOAD && k >= 0 && k < 62) {
+          after[i] = (live >> k) & 1
           live = live | (1 << k)
         } else if (code == opcode.SAVE && k >= 0 && k < 62) {
-          if (((live >> k) & 1) == 0 && !taken[k + base] && i > 0 && (f.ops[i - 1] & 127) == opcode.CONST) {
-            gone[i] = true
+          if (!taken[k + base] && ((live >> k) & 1) == 0) {
+            gone[i] = 1
+          } else if (!taken[k + base] && i + 1 < f.ops.length && f.ops[i + 1] == (f.ops[i] - opcode.SAVE + opcode.LOAD) && after[i + 1] == 0) {
+            gone[i] = 2
           }
           live = live & ((1 << k) ^ -1)
         }
@@ -992,9 +997,13 @@ function reload(mut a: schema.Code, s: Stack, f: schema.Piece) {
 function save(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
   const n = f.ops[i] >> 32
   const c = take(a, s)
-  if (s.gone.length > 0 && s.gone[i]) {
+  if (s.gone.length > 0 && s.gone[i] == 1) {
     release(s, c)
     return 1
+  }
+  if (s.gone.length > 0 && s.gone[i] == 2) {
+    s.cells.push(c)
+    return 2
   }
   detach(a, s, true, n)
   const v = settle(a, s, c)

@@ -13,7 +13,7 @@ const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
 
-type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int, gone: bool[], to: int[] }
+type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, spilled: bool, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[], view: int, vk: int, gone: int[], to: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   parallel.register(a, program)
@@ -352,7 +352,8 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
         read(a, s, 0xf9400000)
       case opcode.LABEL: here(a, s, n)
       case opcode.SAVE:
-        if (s.gone.length > 0 && s.gone[i]) { drop(a, s) }
+        if (s.gone.length > 0 && s.gone[i] == 1) { drop(a, s) }
+        else if (s.gone.length > 0 && s.gone[i] == 2) { i += 1 }
         else if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
       case opcode.ZERO:
