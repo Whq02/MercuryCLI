@@ -32,7 +32,7 @@ function selfScriptPath(): string uses files, shell {
 }
 
 function invokedScriptPath(): string uses files, shell {
-  return selfScriptPath()
+  return nixInstallRoot.profilePath(selfScriptPath())
 }
 
 function manifestBeside(): bool uses files, shell {
