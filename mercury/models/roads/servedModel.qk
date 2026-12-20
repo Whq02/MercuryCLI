@@ -5,6 +5,7 @@ const SNAPSHOT = regex.compile("(?:-(?:\\d{8}|\\d{4}-\\d{2}-\\d{2}|\\d{2}-\\d{2}
 const OWN_NAMES = ["local", "openai-compat"]
 const ALIAS_ROADS = ["moonshot"]
 const ROUTER = "auto"
+const TOLD_CEILING = 64
 
 type Departure = { asked: string, served: string, blocked: bool, words: string }
 
@@ -37,19 +38,26 @@ function departure(target: route.Target, reply: dialog.Reply): Departure | null 
   return { asked: target.model, served, blocked: false, words: fallback == null || fallback.category == "" ? "" : `refusal: ${fallback.category}` }
 }
 
+function way(): string uses files, shell {
+  return shortcutFormat.getShortcutDisplay("chat:modelPicker", "Chat", "alt+p", files.system())
+}
+
 function line(d: Departure, key: string): string {
   const asked = engineModel.renderModelName(d.asked)
-  const out = `${key} picks another model`
+  const out = key == "" ? "" : ` \u{b7} ${key} picks another model`
   if (d.blocked) {
-    return `${asked} blocked this turn${d.words == "" ? "" : `: ${d.words}`} \u{b7} ${out}`
+    return `${asked} blocked this turn${d.words == "" ? "" : `: ${d.words}`}${out}`
   }
-  return `asked ${asked} \u{b7} answered ${engineModel.renderModelName(d.served)}${d.words == "" ? "" : ` (${d.words})`} \u{b7} ${out}`
+  return `asked ${asked} \u{b7} answered ${engineModel.renderModelName(d.served)}${d.words == "" ? "" : ` (${d.words})`}${out}`
 }
 
 door function firstTold(seat: string, d: Departure): bool {
   const key = `${seat}\u{1f}${plain(d.asked)}\u{1f}${plain(d.served)}`
   if (told.includes(key)) {
     return false
+  }
+  if (told.length >= TOLD_CEILING) {
+    told = told.slice(1)
   }
   told.push(key)
   return true
