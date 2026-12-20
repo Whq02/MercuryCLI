@@ -509,9 +509,6 @@ function listStateOf(source: compatRoadCatalogue.Source, failed: string | null):
   if (source.kind == "live") {
     return { kind: "live", count: source.count, reading: false }
   }
-  if (source.kind == "pins") {
-    return { kind: "pin", count: 0, reading: false }
-  }
   return { kind: "unread", count: 0, reading: failed == null, error: failed }
 }
 

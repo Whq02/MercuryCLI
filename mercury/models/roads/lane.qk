@@ -19,6 +19,5 @@ type Lane = {
   outputFromTotal?: bool,
   stable?: bool,
   listLabel?: string,
-  pinsUnread?: bool,
   codes?: string,
 }

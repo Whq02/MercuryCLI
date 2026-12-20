@@ -22,10 +22,6 @@ function fireworksRank(model: compatRoadCatalogue.Live): int {
   return fireworksPins.FIREWORKS_DISPLAY_PINS.length
 }
 
-function fireworksPinRows(): compatRoadCatalogue.Row[] {
-  return fireworksPins.FIREWORKS_DISPLAY_PINS.map(pin => ({ id: fireworksPins.fireworksQualifiedId(pin.id), displayName: pin.displayName, observedAt: pin.observedAt ?? fireworksPins.FIREWORKS_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
-}
-
 function fireworksRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = fireworksPins.fireworksDisplayPin(model.id)
   return { id: fireworksPins.fireworksQualifiedId(model.id), displayName: fireworksPins.fireworksDisplayName(model.id), observedAt: pin != null ? (pin.observedAt ?? fireworksPins.FIREWORKS_OBSERVED_AT) : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }

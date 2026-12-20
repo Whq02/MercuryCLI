@@ -17,10 +17,6 @@ function cerebrasRank(model: compatRoadCatalogue.Live): int {
   return cerebrasPins.CEREBRAS_DISPLAY_PINS.length
 }
 
-function cerebrasPinRows(): compatRoadCatalogue.Row[] {
-  return cerebrasPins.CEREBRAS_DISPLAY_PINS.map(pin => ({ id: cerebrasPins.cerebrasQualifiedId(pin.id), displayName: pin.displayName, observedAt: cerebrasPins.CEREBRAS_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
-}
-
 function cerebrasRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = cerebrasPins.cerebrasDisplayPin(model.id)
   return { id: cerebrasPins.cerebrasQualifiedId(model.id), displayName: cerebrasPins.cerebrasDisplayName(model.id), observedAt: pin != null ? cerebrasPins.CEREBRAS_OBSERVED_AT : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }

@@ -158,9 +158,6 @@ function keyLaneListState(family: string): KeyLaneList uses files, shell, secret
   if (source.kind == "live") {
     return { kind: "live", count: source.count }
   }
-  if (source.kind == "pins") {
-    return { kind: "pin" }
-  }
   const gate = catalogueGate.catalogueTrafficVerdict(family)
   const error = !gate.allowed ? gate.reason : compatRoadCatalogue.getCached(family)?.lastError
   return { kind: "unread", reading: error == null, error }

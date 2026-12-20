@@ -4,7 +4,7 @@ type Reading = { fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, ta
 
 type Body = { parsed: json.Value, status: int, error: string, said?: string }
 
-type Source = { kind: "live" | "pins" | "unread", count: int, tally: int, fetchedAtMs: int }
+type Source = { kind: "live" | "unread", count: int, tally: int, fetchedAtMs: int }
 
 type Row = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool, free?: bool }
 
@@ -102,10 +102,6 @@ door function forget() {
 
 function unread(): Source {
   return { kind: "unread", count: 0, tally: 0, fetchedAtMs: 0 }
-}
-
-function pins(): Source {
-  return { kind: "pins", count: 0, tally: 0, fetchedAtMs: 0 }
 }
 
 function live(count: int, tally: int, fetchedAtMs: int): Source {
@@ -285,17 +281,9 @@ function rows(lane: string): Rows {
   if (road == null) {
     return { rows: [], source: unread() }
   }
-  const pinned = road.pinRows
   const snapshot = getCached(lane)
-  const state = snapshot == null ? "unread" : catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
-  if (pinned != null && (route.lane(lane)?.pinsUnread ?? false) && (state == "unread" || state == "pins")) {
-    return { rows: pinned(), source: pins() }
-  }
-  if (snapshot == null || state == "unread") {
+  if (snapshot == null || snapshot.fetchedAtMs <= 0) {
     return { rows: [], source: unread() }
-  }
-  if (state == "pins") {
-    return pinned == null ? { rows: [], source: unread() } : { rows: pinned(), source: pins() }
   }
   const flavors = route.lane(lane)?.flavors ?? []
   let out: Row[] = []
@@ -315,9 +303,6 @@ function sourceWords(lane: string): string | null {
   const snapshot = getCached(lane)
   const source = rows(lane).source
   const failedWith = snapshot?.lastError
-  if (source.kind == "pins") {
-    return `pinned list \u{2014} ${failedWith != null && failedWith != "" ? `the live list could not be read: ${failedWith}` : "the live list returned no text models"}`
-  }
   if (failedWith != null && failedWith != "") {
     return failedWith
   }
@@ -341,11 +326,5 @@ function newest(lane: string): string | null {
   if (snapshot == null || road == null) {
     return null
   }
-  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
-  const pinned = road.pinRows
-  if (state == "pins" && pinned != null) {
-    const rows = pinned()
-    return rows.length > 0 ? rows[0].id : null
-  }
-  return state == "live" && snapshot.models.length > 0 ? road.row(snapshot.models[0], snapshot.fetchedAtMs).id : null
+  return snapshot.fetchedAtMs > 0 && snapshot.models.length > 0 ? road.row(snapshot.models[0], snapshot.fetchedAtMs).id : null
 }

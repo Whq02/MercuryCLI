@@ -26,10 +26,6 @@ function togetherRank(model: compatRoadCatalogue.Live): int {
   return togetherPins.TOGETHER_DISPLAY_PINS.length
 }
 
-function togetherPinRows(): compatRoadCatalogue.Row[] {
-  return togetherPins.TOGETHER_DISPLAY_PINS.map(pin => ({ id: togetherPins.togetherQualifiedId(pin.id), displayName: pin.displayName, observedAt: togetherPins.TOGETHER_OBSERVED_AT, contextWindow: pin.contextWindow, free: pin.free ?? false, listedLive: false }))
-}
-
 function togetherRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
   const pin = togetherPins.togetherDisplayPin(model.id)
   return { id: togetherPins.togetherQualifiedId(model.id), displayName: pin?.displayName ?? model.displayName ?? model.id, observedAt: pin != null ? togetherPins.TOGETHER_OBSERVED_AT : compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, free: (pin?.free ?? false) || (model.free ?? false), listedLive: true }

@@ -90,10 +90,6 @@ function moonshotRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatR
   return { id: model.id, displayName: pin?.displayName ?? model.displayName ?? kimiPins.kimiMechanicalName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: listedWindow(model) ?? pin?.contextWindow, listedLive: true }
 }
 
-function moonshotPinRows(): compatRoadCatalogue.Row[] {
-  return kimiPins.KIMI_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
-}
-
 function moonshotPin(id: string): compatRoadCatalogue.Pin | null {
   const pin = kimiPins.kimiDisplayPin(id)
   return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
