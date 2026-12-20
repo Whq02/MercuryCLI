@@ -834,7 +834,7 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
     } else if (kind == "attachment") {
       const said = attachmentText(row)
       if (said != null) {
-        parts.push(said)
+        parts.push(entryCodec.yes(row.get("isVirtual")) ? { ...said, virtual: true } : said)
       }
     } else if (command) {
       parts.push({ kind: "text", id: "", text: rowGraph.str(row.get("content")), asWritten: entryCodec.yes(row.get("asWritten")), system: true })
