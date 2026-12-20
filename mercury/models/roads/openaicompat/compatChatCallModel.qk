@@ -368,6 +368,9 @@ function unknownModel(fault: dialog.Fault): dialog.Fault {
 }
 
 function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recovery: string, asked: dialog.Request): dialog.Fault uses files, shell, clock, random, screen, secrets {
+  if (fault.kind == "outage") {
+    return apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault : { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}` }
+  }
   if (target.family == "openai-compat") {
     const own = compatCallModel.roadOf(target)
     const endpoint = own?.endpoint
