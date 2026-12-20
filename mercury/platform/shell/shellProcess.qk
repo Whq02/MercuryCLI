@@ -4,6 +4,21 @@ const POLL_SAMPLE_BYTES = 4096
 const TAIL_BYTES = 8192
 const RECENT_VIEW_LINES = 5
 const FULL_VIEW_LINES = 100
+const OUTPUT_RETRY_DELAY_MS = 50
+
+type OutputLoss = { chars: int, error: string }
+
+let losses: Map<string, OutputLoss> = new Map()
+
+door function lost(path: string, chars: int, error: string) {
+  losses.set(path, { chars: (losses.get(path)?.chars ?? 0) + chars, error })
+}
+
+door function owed(path: string): OutputLoss | null {
+  const loss = losses.get(path) ?? null
+  losses.delete(path)
+  return loss
+}
 
 door function begin(id: string) uses files, shell, clock, random, screen, network, secrets {
   jobs.kept(spawn watched(id))
@@ -113,13 +128,33 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   return 0
 }
 
-function pumped(path: string, piece: string) uses files {
+function pumped(path: string, piece: string) uses files, clock {
   if (piece == "") {
     return
   }
+  const failed = appended(path, piece)
+  if (failed == "") {
+    return
+  }
+  clock.sleep(OUTPUT_RETRY_DELAY_MS)
+  const again = appended(path, piece)
+  if (again != "") {
+    lost(path, piece.length, again)
+  }
+}
+
+function appended(path: string, piece: string): string uses files {
+  const loss = owed(path)
+  const note = loss == null ? "" : resultText.render(shellResultWords.OUTPUT_LOST, [["count", numerals.grouped(loss.chars)], ["error", loss.error]], true)
   try {
-    files.append(path, piece)
-  } catch (e: NotFound | Denied) {
+    files.append(path, note == "" ? piece : `\n${note}\n${piece}`)
+    return ""
+  } catch (e: NotFound) {
+    if (loss != null) lost(path, loss.chars, loss.error)
+    return `ENOENT: ${e.path}`
+  } catch (e: Denied) {
+    if (loss != null) lost(path, loss.chars, loss.error)
+    return `${e.code}: ${e.path}`
   }
 }
 

@@ -84,6 +84,8 @@ const PREVIEW: resultText.Pair = { today: "Preview (head + tail, ~{chars} chars)
 
 const TOO_LONG: resultText.Pair = { today: "Command timed out after {limit}.", text: "The command reached the timeout ({limit})." }
 
+const OUTPUT_LOST: resultText.Pair = { today: "<{count} characters of task output were lost: the output file was unwritable ({error})>", text: "<{count} characters of task output are missing. The output file did not accept the write ({error}).>" }
+
 const TOO_LARGE: resultText.Pair = { today: "Background command killed: its output file exceeded the {display} output limit.", text: "The background command stopped. Its output file was larger than {display}." }
 
 const DEADLINE: resultText.Pair = { today: "Background command killed: the absolute deadline elapsed ({multiplier}x the original {limit} timeout — auto-backgrounding preserves the task's time bound). For a service-style command that should run indefinitely, background it explicitly instead.", text: "The background command stopped at {multiplier} times its original timeout ({limit}). To run without this timeout, start the command in the background." }
