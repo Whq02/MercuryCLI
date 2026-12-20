@@ -316,7 +316,7 @@ function getContextCapsuleAttachment(input: string | null, history: dialog.Turn[
   const unchanged = prior != null && prior.semDigest != null && prior.semDigest == semDigest
   const snapshotRead = projectSnapshot.getProjectSnapshot(workspace, unchanged ? projectSnapshot.FOREVER : SNAPSHOT_FRESH_MS)
   const assembled = capsule.assembleContextCapsule({ workspace, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles, pins: marks.pins, drops: marks.drops, maxItems: null, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead, snapshotGiven: true })
-  if (assembled == null || !assembled.items.some(item => item.tier <= 4)) {
+  if (assembled == null || !assembled.items.some(item => item.tier >= 2 && item.tier <= 4)) {
     return []
   }
   const refs = assembled.items.map(item => item.ref)
