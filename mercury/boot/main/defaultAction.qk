@@ -201,11 +201,13 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     processState.setSdkBetas(betas.filterAllowedSdkBetas(preview))
   }
   if (request.message == null) {
+    startupProfiler.profileCheckpoint("before_workspace_setup")
     const setup = setupScreens.showSetupScreens(commandLine.on(opts, "allowSovereign"))
     if (setup != "done") {
       return setup == "exit" ? 0 : 1
     }
   }
+  startupProfiler.profileCheckpoint("workspace_setup_done")
   foldAtStart.recoverFoldsAtStart(filesCwd.getOriginalCwd())
   const title = (commandLine.text(opts, "title") ?? "").trim()
   if (request.message == null && (interactive || prompt == null)) {
@@ -219,6 +221,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   let chosen = resumed
   let entered = false
   if (chosen == "" && prompt == null && request.message == null) {
+    startupProfiler.profileCheckpoint("before_home_opens")
     const landing = BootSplashScreen.BootSplashScreen()
     if (landing.kind == "quit") {
       return 0
