@@ -362,6 +362,10 @@ function readLocalDiscoveryIfUnlisted(idOrKey: string): bool uses files, shell, 
   if (idOrKey != "local" && routeLaw.declaredRouteOf(idOrKey) != "local") {
     return false
   }
+  const addressed = idOrKey.startsWith(localCatalogue.LOCAL_MODEL_PREFIX) ? localfamily.choose(idOrKey.slice(localCatalogue.LOCAL_MODEL_PREFIX.length)) : null
+  if (addressed != null && addressed.port != 0) {
+    return false
+  }
   const listed = idOrKey == "local" ? (localDiscovery.getCachedLocalDiscovery()?.servers ?? []).some(server => server.models.length > 0) : localCatalogue.localRecordFor(idOrKey) != null
   if (listed) {
     return false
