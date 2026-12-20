@@ -2386,7 +2386,6 @@ function start(now: int, hostSessionId: string, last: BoardVisit | null, preview
   const snapshot = known ?? concourseSnapshot.buildConcourseSnapshot("", hostSessionId, zone, system, now)
   const rows = sessionRowsOf(snapshot.groups)
   const first = rows.length > 0 ? rows[0].sessionId : null
-  const left = held != null && previous == null && rows.find(r => r.sessionId == hostSessionId) != null ? hostSessionId : null
   const carried = last?.capsule ?? null
   return {
     reduced: surfaceRoute.chatOnlyBoot(),
@@ -2400,7 +2399,7 @@ function start(now: int, hostSessionId: string, last: BoardVisit | null, preview
     failing: false,
     peek: "",
     region: carriedRegion(carried),
-    boardSel: left ?? carried?.boardSel ?? first,
+    boardSel: carried?.boardSel ?? first,
     lastIdx: 0,
     railSel: carried?.railSel ?? (snapshot.needsYou.length > 0 ? snapshot.needsYou[0].obligationId : null),
     railLastIdx: 0,
@@ -2408,7 +2407,7 @@ function start(now: int, hostSessionId: string, last: BoardVisit | null, preview
     filter: carried?.filter ?? { text: "", caret: 0 },
     liveDraft: { text: "", caret: 0 },
     liveUndo: lineDraft.newDraftUndo(),
-    boardScroll: left == null ? carried?.boardScroll : null,
+    boardScroll: carried?.boardScroll,
     rowPeekOpen: false,
     olderList: null,
     prune: null,
