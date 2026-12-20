@@ -221,7 +221,7 @@ function unknownFact(family: string): FamilyWindowFact {
   return { family, state: "unknown", basis: "none" }
 }
 
-function billingOrUnknown(family: string, now: int): FamilyWindowFact uses secrets {
+function billingOrUnknown(family: string, now: int): FamilyWindowFact uses files, shell, secrets {
   if (family == "huggingface" && huggingfaceUsageState.hubAllowance(now)?.creditWall == true) {
     return { family, state: "rejected", basis: "observed", windowName: "credits" }
   }
@@ -309,7 +309,7 @@ function openaiWindow(now: int): FamilyWindowFact uses files, shell, secrets {
   return pctFact(family, worst.usedPct ?? 0.0, worst.resetsAtMs, providerUsage.usageWindowWord(worst), "observed")
 }
 
-function laneWall(family: string, now: int): Wall | null uses secrets {
+function laneWall(family: string, now: int): Wall | null uses files, shell, secrets {
   if (family == "openrouter") {
     const limit = openrouterUsageState.limitOf()
     return limit == null ? null : { resetsAtMs: limit.resetsAtMs }
