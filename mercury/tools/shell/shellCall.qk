@@ -191,8 +191,12 @@ function readOutputSoFar(path: string, cap: int): Seen uses files, shell {
 }
 
 function cutWordsFor(seat: string): string {
+  return turnCut.turnCutLine(turnCut.turnCutOf(crew.haltReason(seat)), false)
+}
+
+function holderLeftWords(seat: string): string {
   const cut = turnCut.turnCutOf(crew.haltReason(seat))
-  return turnCut.holderLeftOf(cut) != null ? turnCut.turnCutResultText(cut, "") : turnCut.turnCutLine(cut, false)
+  return turnCut.holderLeftOf(cut) != null ? turnCut.turnCutResultText(cut, "") : ""
 }
 
 type Kept = { path: string, why: string }
@@ -328,6 +332,10 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     }
   }
   dropped(p.output)
+  const left = interrupted ? holderLeftWords(p.seat) : ""
+  if (left != "") {
+    return { ...dialog.result(toolUseId, left, true), shellRan: false, toolUseResult: BashTool.failedValue(code, left, true) }
+  }
   if (read.isError) {
     const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
     const thrown = resultBlock.failedOutput(filtered, p.budget, windowed, persistedPath, persistedSize)
