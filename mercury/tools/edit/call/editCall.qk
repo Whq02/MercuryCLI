@@ -229,7 +229,7 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     const located = mode == "exact" ? editMatching.locateActualString(content, oldString) : { kind: "none" }
     const touched = touchedLines(given, mode, content)
     if (mode != "append") {
-      const missing = mode == "section" ? prompts.MISSING_SECTION : mode == "hunks" ? prompts.MISSING_HUNK : prompts.MISSING_OLD_STRING
+      const missing = mode == "section" ? coverageResultWords.SECTION : mode == "hunks" ? coverageResultWords.HUNK : coverageResultWords.OLD
       const asked: readKnowledge.CarryAsk = { generation: generationAtStat, oldString: mode == "exact" ? (located.kind == "found" ? located.actual : oldString) : null }
       const knowledge = readKnowledge.carriedWhereReadIsFree(seat, readKnowledge.readKnowledge(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "read", { lines: touched, missing, hunks: mode == "hunks" }, asked), expandedPath, content, oldString)
       const refusedUnread = knowledge.verdict == "refused" && knowledge.unread
@@ -241,10 +241,10 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
       }
       if (knowledge.verdict == "refused") {
         const words = located.kind == "none" && !knowledge.unread ? readKnowledge.noMatchWords(seat, expandedPath, given.file_path, given.expected_anchor, content, oldString, newString) : ""
-        fail Refusal { message: `${knowledge.message}${words}` }
+        fail refusedWords(resultText.compose([knowledge.message, words]))
       }
       const entry = fileStateCache.get(seat, expandedPath)
-      if (entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, content) && readKnowledge.readKnowledgeRefusal(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "none") != "") {
+      if (entry != null && !entry.isPartialView && !fileFacts.readStillMatches(entry, content) && readKnowledge.readKnowledgeRefusal(seat, expandedPath, given.file_path, content, given.expected_anchor, touched, "none").today != "") {
         fail refusedWords(otherSession.modified())
       }
     }
@@ -343,8 +343,8 @@ function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode,
     oldString = editMatching.findActualString(content, given.old_string ?? "") ?? given.old_string
   }
   const clipped = readKnowledge.clippedReadRefusal(seat, expandedPath, given.file_path, content, touched, oldString)
-  if (clipped != "") {
-    fail Refusal { message: clipped }
+  if (clipped.today != "") {
+    fail refusedWords(clipped)
   }
   const entry = fileStateCache.get(seat, expandedPath)
   const intact = entry != null && readKnowledge.readCoversRanges(entry, touched) && fileFacts.readStillMatches(entry, content)

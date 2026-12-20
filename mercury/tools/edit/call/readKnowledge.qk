@@ -4,21 +4,21 @@ type Include = "read" | "content" | "none" | "current"
 
 type Carry = { windows: readThrough.CarriedWindow[], ranges: readThrough.LineRange[], rest: readThrough.LineRange[], generation: string }
 
-type Knowledge = { verdict: "known" | "refused" | "carry", message: string, unread: bool, gaps: readThrough.LineRange[], carry: Carry | null, unshown: bool }
+type Knowledge = { verdict: "known" | "refused" | "carry", message: resultText.Pair, unread: bool, gaps: readThrough.LineRange[], carry: Carry | null, unshown: bool }
 
 type ReadLines = { ranges: readThrough.LineRange[], recorded: readThrough.LineRange[], ledger: readThrough.LineRange[], earlier: bool, attachmentOnly: bool, separate: bool }
 
-type Named = { lines: readThrough.LineRange[] | null, missing: string, hunks: bool }
+type Named = { lines: readThrough.LineRange[] | null, missing: resultText.Pair, hunks: bool }
 
 type CarryAsk = { generation: string | null, oldString: string | null }
 
 type SameCall = { text: resultText.Pair, sentence: resultText.Pair, ranges: readThrough.LineRange[] }
 
 function known(): Knowledge {
-  return { verdict: "known", message: "", unread: false, gaps: [], carry: null, unshown: false }
+  return { verdict: "known", message: resultText.data(""), unread: false, gaps: [], carry: null, unshown: false }
 }
 
-function refused(message: string, unread: bool): Knowledge {
+function refused(message: resultText.Pair, unread: bool): Knowledge {
   return { verdict: "refused", message, unread, gaps: [], carry: null, unshown: false }
 }
 
@@ -149,35 +149,34 @@ function readLinesOf(entry: fileStateCache.FileState | null, currentContent: str
   return { ranges: readThrough.coalesceLineRanges(recorded.concat(currentLedger)), recorded, ledger: currentLedger, earlier, attachmentOnly, separate: false }
 }
 
-function readKnowledgeWords(displayPath: string, read: ReadLines, addressed: readThrough.LineRange[] | null, missing: string): string {
+function readKnowledgeWords(displayPath: string, read: ReadLines, addressed: readThrough.LineRange[] | null, missing: resultText.Pair): resultText.Pair {
   const named = read.ranges.slice(0, READ_RANGES_NAMED)
   const rest = read.ranges.length - named.length
-  let reads = ""
+  let reads = resultText.data("")
   if (read.separate) {
-    reads = prompts.separateReadSources(displayPath, readThrough.spellLineRanges(read.ledger), readThrough.spellLineRanges(read.recorded))
+    reads = resultText.format(coverageResultWords.SEPARATE, [["path", displayPath], ["ledger", readThrough.spellLineRanges(read.ledger)], ["recorded", readThrough.spellLineRanges(read.recorded)]])
   } else if (read.ranges.length > 0) {
-    reads = prompts.linesReadThisSession(displayPath, readThrough.spellLineRanges(named), rest, read.earlier)
-  } else if (read.earlier) {
-    return prompts.readOfEarlierFile(displayPath)
-  } else if (read.attachmentOnly) {
-    return prompts.attachmentOnlyRead(displayPath)
+    reads = resultText.format(coverageResultWords.READ, [["path", displayPath], ["ranges", readThrough.spellLineRanges(named)]])
+    if (rest > 0) reads = resultText.append(reads, resultText.format(rest == 1 ? coverageResultWords.RANGE : coverageResultWords.RANGES, [["rest", `${rest}`]]))
+    if (read.earlier) reads = resultText.append(reads, coverageResultWords.PLUS)
   } else {
-    return prompts.noLinesRead(displayPath)
+    return resultText.format(read.earlier ? coverageResultWords.PREVIOUS : read.attachmentOnly ? coverageResultWords.ATTACHMENT : coverageResultWords.NONE, [["path", displayPath]])
   }
   if (addressed == null || addressed.length == 0) {
-    return prompts.touchedUnknown(reads, missing)
+    return resultText.compose([reads, "; ", missing, coverageResultWords.UNKNOWN])
   }
   const one = addressed.length == 1 && addressed[0].start == addressed[0].end
   const gaps = readThrough.linesOutside(addressed, read.ranges)
   const first = gaps.length > 0 ? gaps[0] : addressed[0]
-  const covers = gaps.length == 0 ? prompts.SHOWS_IN_ONE_READ : read.ranges.length == 0 ? prompts.COVERS_THEM : gaps.length == 1 ? prompts.COVERS_THE_GAP : prompts.coversFirstGap(readThrough.spellLineRanges(gaps))
-  return prompts.touchesLines(reads, one, readThrough.spellLineRanges(addressed), first.start, first.end - first.start + 1, covers)
+  const covers = gaps.length == 0 ? coverageResultWords.SHOWS : read.ranges.length == 0 ? coverageResultWords.ALL : gaps.length == 1 ? coverageResultWords.GAP : resultText.format(coverageResultWords.FIRST, [["ranges", readThrough.spellLineRanges(gaps)]])
+  const address = resultText.format(one ? coverageResultWords.LINE : coverageResultWords.LINES, [["ranges", readThrough.spellLineRanges(addressed)], ["offset", `${first.start}`], ["limit", `${first.end - first.start + 1}`]])
+  return resultText.compose([reads, address, covers, "."])
 }
 
-function clippedReadRefusal(owner: string, path: string, displayPath: string, content: string, touched: readThrough.LineRange[] | null, oldString: string | null): string uses files {
+function clippedReadRefusal(owner: string, path: string, displayPath: string, content: string, touched: readThrough.LineRange[] | null, oldString: string | null): resultText.Pair uses files {
   const cuts = seenLines.columnCutsOf(owner, path, seenLines.fileGeneration(path))
   if (cuts.length == 0 || touched == null) {
-    return ""
+    return resultText.data("")
   }
   const lines = content.split("\n")
   for (const cut of cuts) {
@@ -210,9 +209,9 @@ function clippedReadRefusal(owner: string, path: string, displayPath: string, co
         continue
       }
     }
-    return prompts.lineClipped(cut.line, seenLines.losslessReadCall(displayPath, cut.line))
+    return resultText.format(coverageResultWords.CLIPPED, [["line", `${cut.line}`], ["call", seenLines.losslessReadCall(displayPath, cut.line)]])
   }
-  return ""
+  return resultText.data("")
 }
 
 function rangeAnchorWindow(anchor: string): readThrough.LineRange | null {
@@ -225,7 +224,7 @@ function rangeAnchorWindow(anchor: string): readThrough.LineRange | null {
 
 function readKnowledge(owner: string, expandedPath: string, displayPath: string, currentContent: string, expectedAnchor: string, touched: readThrough.LineRange[] | null, includeRead: Include, named: Named | null, carry: CarryAsk | null): Knowledge uses files, shell, random {
   const clipped = clippedReadRefusal(owner, expandedPath, displayPath, currentContent, touched, carry == null ? null : carry.oldString)
-  if (clipped != "") {
+  if (clipped.today != "") {
     return refused(clipped, false)
   }
   const entry = fileStateCache.get(owner, expandedPath)
@@ -268,29 +267,32 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
     const planned = gaps.length > 0 ? planUnreadLines(expandedPath, currentContent, gaps, carry.generation) : null
     if (planned != null && planned.rest.length == 0 && admissible) {
       if (read.ranges.length > 0) {
-        return { verdict: "carry", message: "", unread: false, gaps, carry: planned, unshown: false }
+        return { verdict: "carry", message: resultText.data(""), unread: false, gaps, carry: planned, unshown: false }
       }
       unshown = true
       carried = planned
     }
   }
   const unread = read.ranges.length == 0 && !read.separate
-  let failed: string[] = []
+  let failed: resultText.Pair[] = []
   if (anchorFailed) {
-    failed.push(unread ? prompts.anchorNotFromRead(displayPath) : prompts.anchorCheckFailed(anchorFailure))
+    failed.push(unread ? resultText.format(coverageResultWords.NOT_FROM_READ, [["path", displayPath]]) : resultText.compose([coverageResultWords.CHECK, anchorFailure]))
   }
   if (generation == null) {
-    failed.push(prompts.GENERATION_UNREADABLE)
+    failed.push(coverageResultWords.GENERATION)
   } else if (read.earlier) {
-    failed.push(prompts.GENERATION_EARLIER)
+    failed.push(coverageResultWords.EARLIER)
   }
-  failed.push(prompts.COVERAGE_FAILED)
+  failed.push(coverageResultWords.COVERAGE)
   const neverRead = unread && !read.earlier
-  const words = readKnowledgeWords(displayPath, read, unread ? null : addressed, named == null ? prompts.MISSING_OLD_STRING : named.missing)
-  const why = neverRead ? `${prompts.UNREAD_EXISTING_FILE_NOTE}; ` : read.earlier ? prompts.CHANGED_AFTER_READ : ""
-  const others = why == "" ? "" : otherSession.otherLiveSessionsClause()
-  const lead = unread || (!anchorFailed && !outsideBound) ? prompts.readKnowledgeLead(why, others) : anchorFailed ? prompts.anchorMismatchLead() : prompts.anchorCoversOnly(boundWords(bound))
-  return { verdict: "refused", message: `${lead} ${failed.join(" ")} ${words}`, unread, gaps, carry: carried, unshown: neverRead && others == "" && unshown }
+  const words = readKnowledgeWords(displayPath, read, unread ? null : addressed, named == null ? coverageResultWords.OLD : named.missing)
+  const why = neverRead ? resultText.append(coverageResultWords.UNREAD, coverageResultWords.AFTER_REASON) : read.earlier ? coverageResultWords.CHANGED : resultText.data("")
+  const others = why.today == "" ? resultText.data("") : otherSession.liveSessions()
+  const normal = unread || (!anchorFailed && !outsideBound)
+  const opening = normal ? resultText.append(coverageResultWords.BEFORE, why) : anchorFailed ? coverageResultWords.MISMATCH : resultText.format(coverageResultWords.BOUND, [["ranges", boundWords(bound)]])
+  const lead = resultText.compose([opening, normal ? coverageResultWords.EDIT : coverageResultWords.NEEDS, coverageResultWords.NEED, ".", normal ? others : resultText.data("")])
+  const message = resultText.join([lead, resultText.join(failed, " "), words], " ")
+  return { verdict: "refused", message, unread, gaps, carry: carried, unshown: neverRead && others.today == "" && unshown }
 }
 
 const TOOL_HOOK_EVENTS = ["tool.before", "tool.after", "permission.ask", "permission.decided"]
@@ -333,7 +335,7 @@ function carriedWhereReadIsFree(seat: string, knowledge: Knowledge, expandedPath
   if (actual == null || editResult.matchRangesOf(content, actual).length != 1) {
     return knowledge
   }
-  return readRunsUnasked(seat, expandedPath) ? { ...knowledge, verdict: "carry", message: "" } : knowledge
+  return readRunsUnasked(seat, expandedPath) ? { ...knowledge, verdict: "carry", message: resultText.data("") } : knowledge
 }
 
 function postLineAtOrAfter(line: int, hunks: diff.StructuredPatchHunk[]): int {
@@ -454,7 +456,7 @@ function stampOwnEditAsSeen(owner: string, expandedPath: string, generation: str
   seenLines.recordLinesWritten(owner, expandedPath, generation, seenRanges(authored))
 }
 
-function readKnowledgeRefusal(owner: string, expandedPath: string, displayPath: string, currentContent: string, expectedAnchor: string, touched: readThrough.LineRange[] | null, includeRead: Include): string uses files, shell, random {
+function readKnowledgeRefusal(owner: string, expandedPath: string, displayPath: string, currentContent: string, expectedAnchor: string, touched: readThrough.LineRange[] | null, includeRead: Include): resultText.Pair uses files, shell, random {
   let stale = false
   let lines = touched
   let include = includeRead
@@ -462,12 +464,12 @@ function readKnowledgeRefusal(owner: string, expandedPath: string, displayPath: 
     const window = rangeAnchorWindow(expectedAnchor)
     if (lines != null && window != null && expectedAnchor != "" && snapshotAnchor.checkAnchor(expectedAnchor, currentContent, displayPath).ok) {
       const clipped = clippedReadRefusal(owner, expandedPath, displayPath, currentContent, lines, null)
-      if (clipped != "") {
+      if (clipped.today != "") {
         return clipped
       }
       lines = readThrough.linesOutside(lines, [window])
       if (lines.length == 0) {
-        return ""
+        return resultText.data("")
       }
     }
     const entry = fileStateCache.get(owner, expandedPath)
@@ -476,9 +478,9 @@ function readKnowledgeRefusal(owner: string, expandedPath: string, displayPath: 
   }
   const knowledge = readKnowledge(owner, expandedPath, displayPath, currentContent, expectedAnchor, lines, include, null, null)
   if (knowledge.verdict != "refused") {
-    return ""
+    return resultText.data("")
   }
-  return stale ? otherSession.modifiedSinceReadMessage() : knowledge.message
+  return stale ? otherSession.modified() : knowledge.message
 }
 
 function boundWords(bound: readThrough.LineRange | null): string {

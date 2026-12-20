@@ -8,16 +8,8 @@ function liveSessions(): resultText.Pair uses files, shell, random {
   return resultText.format(names.length == 1 ? writeResultWords.OTHER : writeResultWords.OTHERS, [["sessions", names.join(", ")]])
 }
 
-function otherLiveSessionsClause(): string uses files, shell, random {
-  return liveSessions().today
-}
-
 function modified(): resultText.Pair uses files, shell, random {
   return resultText.append(writeResultWords.CHANGED, liveSessions())
-}
-
-function modifiedSinceReadMessage(): string uses files, shell, random {
-  return modified().today
 }
 
 function unread(): resultText.Pair uses files, shell, random {
