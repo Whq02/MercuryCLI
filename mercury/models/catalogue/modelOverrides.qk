@@ -2,10 +2,16 @@ type OperatorPrices = { input?: float, output?: float, cacheRead?: float, cacheW
 
 type OperatorModelFacts = { contextWindow?: int, maxOutputTokens?: int, prices?: OperatorPrices, efforts?: string[], images?: bool, reasoning?: bool, thinkingBudget?: int }
 
+type Snapshot = { pins: string[][], models: json.Value }
+
+function snapshot(): Snapshot uses files, shell {
+  const read = settings.getInitialSettings()
+  return { pins: pinnedModelIds.overridesOf(read), models: wirecore.at(read, "models") }
+}
+
 type Recorded = { route: string, has: (model: string) => bool uses files, shell }
 
 const RECORDED: Recorded[] = [
-  { route: "anthropic", has: firstPartyRecorded },
   { route: "openai", has: model => gptPins.gptDisplayPin(model) != null },
   { route: "zai", has: model => glmPins.glmDisplayPin(model) != null },
   { route: "moonshot", has: model => kimiPins.kimiDisplayPin(model) != null },
@@ -29,14 +35,13 @@ const RECORDED: Recorded[] = [
   { route: "devin", has: model => devinCatalogue.devinListedModel(devinCatalogue.getCachedDevinCatalogue(), model) != null }
 ]
 
-function firstPartyRecorded(model: string): bool uses files, shell {
-  const canonical = modelNames.getCanonicalName(model)
-  return builtInModelTable.familyHeadOf(model) == null && builtInModelTable.ALL_MODEL_CONFIGS.some(row => row.firstParty == canonical)
-}
-
-function modelHasRecordedFacts(model: string): bool uses files, shell {
+function modelHasRecordedFacts(model: string, pins: string[][]): bool uses files, shell {
   const bare = bareFamilyWords.bareModelIdOf(model)
   const route = routeLaw.declaredRouteOf(bare)
+  if (route == "anthropic") {
+    const canonical = modelNames.getCanonicalName(bare, pins)
+    return builtInModelTable.familyHeadOf(bare) == null && builtInModelTable.ALL_MODEL_CONFIGS.some(row => row.firstParty == canonical)
+  }
   for (const row of RECORDED) {
     if (row.route == route) {
       return row.has(bare)
@@ -69,8 +74,9 @@ function factsOf(value: json.Value): OperatorModelFacts {
   return { contextWindow: catalogueBody.whole(wirecore.at(value, "contextWindow")), maxOutputTokens: catalogueBody.whole(wirecore.at(value, "maxOutputTokens")), prices: pricesOf(wirecore.at(value, "prices")), efforts: strings(wirecore.at(value, "efforts")), images: catalogueBody.flag(value, "images"), reasoning: catalogueBody.flag(value, "reasoning"), thinkingBudget: catalogueBody.whole(wirecore.at(value, "thinkingBudget")) }
 }
 
-function operatorModelFacts(model: string, recorded: OperatorModelFacts): OperatorModelFacts | null uses files, shell {
-  const table = wirecore.at(settings.getInitialSettings(), "models")
+function operatorModelFacts(model: string, recorded: OperatorModelFacts, given: Snapshot | null = null): OperatorModelFacts | null uses files, shell {
+  const current = given ?? snapshot()
+  const table = current.models
   if (table == null || table.kind != "map") {
     return null
   }
@@ -83,7 +89,7 @@ function operatorModelFacts(model: string, recorded: OperatorModelFacts): Operat
   }
   const route = routeLaw.declaredRouteOf(model)
   const fallback = wirecore.at(table, "_default")
-  const shared = fallback != null && route != null && !modelHasRecordedFacts(model) ? wirecore.at(fallback, route) : null
+  const shared = fallback != null && route != null && !modelHasRecordedFacts(model, current.pins) ? wirecore.at(fallback, route) : null
   if (written == null && shared == null) {
     return null
   }

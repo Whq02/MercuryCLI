@@ -42,11 +42,12 @@ type Warning = { level: TokenWarningLevel, pctLeft: int }
 
 function seated(model: string): Seated uses files, shell {
   const config = globalConfig.getGlobalConfig()
+  const limits = factsCapabilities.modelLimits(model)
   return {
     model,
-    modelMax: factsCapabilities.getModelInputCeiling(model),
-    fullWindow: factsCapabilities.getContextWindowForModel(model),
-    upperLimit: factsCapabilities.getModelMaxOutputTokens(model).upperLimit,
+    modelMax: factsCapabilities.getModelInputCeiling(model, limits.window),
+    fullWindow: limits.window,
+    upperLimit: limits.output.upperLimit,
     autoCompactWindow: config.autoCompactWindow,
     compactTailTokens: config.compactTailTokens,
     autoCompactEnabled: config.autoCompactEnabled,
