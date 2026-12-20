@@ -172,7 +172,6 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       return last(t, { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [] })
     }
     program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
-    arenas.route(program)
     times.mark(timing, "reach")
     return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) })
   }
@@ -242,7 +241,6 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     return last(t, { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [] })
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
-  arenas.route(program)
   times.mark(timing, "reach")
   const origin: relink.Origin = { files: tree.files, starts: tree.starts, carried: tree.carried, stamp: tree.stamp }
   return last(t, { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b), origin: origin })

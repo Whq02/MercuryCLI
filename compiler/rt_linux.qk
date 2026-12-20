@@ -44,6 +44,10 @@ function reserve(size: int): int {
   return pages < 0 ? 0 : pages
 }
 
+function discardPages(base: int, size: int): int {
+  return syscall(0xe9001c, base, size, 4, 0, 0, 0)
+}
+
 function unreserve(base: int, size: int): int {
   return syscall(UNMAP_PAGES, base, size, 0, 0, 0, 0)
 }
