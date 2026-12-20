@@ -14,7 +14,9 @@ const NANOS = 72
 const PATH = 80
 const KEPT = 88
 const LEAST = 96
-const CACHE = 104
+const DIRTY = 104
+const WROTE = 112
+const CACHE = 120
 const WAYS = 256
 const TABLE = CACHE + WAYS * 16
 const SIZE = TABLE + ROWS * ROW
@@ -59,6 +61,10 @@ function current(h: int): int {
   return jobs == 0 ? 0 : load(jobs + rt_job.CURRENT)
 }
 
+function ident(task: int): int {
+  return task == 0 ? 0 : load(task + rt_job.ID) + 1
+}
+
 function closed(h: int) {
   const r = state(h)
   if (r == OFF) { return }
@@ -85,7 +91,7 @@ function opened(h: int) {
   const now = tick()
   store(r + DEPTH, load(r + DEPTH) > 0 ? load(r + DEPTH) - 1 : 0)
   store(r + START, now)
-  store(r + TASK, current(h))
+  store(r + TASK, ident(current(h)))
   store(r + OPEN, 1)
   store(r + OWN, load(r + OWN) + tick() - now)
 }
@@ -100,7 +106,7 @@ function resumed(h: int, task: int) {
   const way = r + CACHE + ((task >> 4) & (WAYS - 1)) * 16
   store(r + FROM, load(way) == task ? load(way + 8) : RESUME)
   store(r + START, now)
-  store(r + TASK, task)
+  store(r + TASK, ident(task))
   store(r + OPEN, 1)
   store(r + OWN, load(r + OWN) + tick() - now)
 }
@@ -115,7 +121,7 @@ function yielded(h: int) {
   store(r + OPEN, load(r + DEPTH) == 0 ? 1 : 0)
   store(r + START, now)
   store(r + FROM, YIELD)
-  store(r + TASK, current(h))
+  store(r + TASK, ident(current(h)))
   store(r + OWN, load(r + OWN) + tick() - now)
 }
 
@@ -128,6 +134,13 @@ function waiting(h: int) {
     store(r + OPEN, 0)
   }
   store(r + OWN, load(r + OWN) + tick() - now)
+  if (load(r + DIRTY) != 0) {
+    const clock = rt_os.steady(h)
+    if (clock - load(r + WROTE) > 2000000000) {
+      store(r + WROTE, clock)
+      report(h)
+    }
+  }
 }
 
 function woken(h: int) {
@@ -137,10 +150,10 @@ function woken(h: int) {
   store(r + OPEN, load(r + DEPTH) == 0 ? 1 : 0)
   store(r + START, now)
   store(r + FROM, WAKE)
-  store(r + TASK, current(h))
+  store(r + TASK, ident(current(h)))
 }
 
-function note(r: int, ticks: int, from: int, to: int, task: int) {
+function note(r: int, ticks: int, from: int, to: int, id: int) {
   store(r + COUNT, load(r + COUNT) + 1)
   store(r + SUM, load(r + SUM) + ticks)
   const kept = load(r + KEPT)
@@ -158,7 +171,8 @@ function note(r: int, ticks: int, from: int, to: int, task: int) {
   store(at, ticks)
   store(at + 8, from)
   store(at + 16, to)
-  store(at + 24, task == 0 ? 0 : load(task + rt_job.ID) + 1)
+  store(at + 24, id)
+  store(r + DIRTY, 1)
   if (load(r + KEPT) == ROWS) {
     let least = load(r + TABLE)
     for (let i = 1; i < ROWS; i += 1) {
@@ -189,27 +203,46 @@ function report(h: int) {
       j -= 1
     }
   }
-  let out = literal("segments ")
-  out = rt_text.join(h, out, rt_num.text(h, load(r + COUNT)))
-  out = rt_text.join(h, out, literal(" · run "))
-  out = rt_text.join(h, out, millis(h, spanNanos))
-  out = rt_text.join(h, out, literal(" · in segments "))
-  out = rt_text.join(h, out, millis(h, (load(r + SUM) * rate) >> 16))
-  out = rt_text.join(h, out, literal(" · timing "))
-  out = rt_text.join(h, out, millis(h, (load(r + OWN) * rate) >> 16))
-  out = rt_text.join(h, out, literal("\n\nms\tjob\tfrom\tto\n"))
+  let out = rt_text.append(h, rt_text.make(h, 0), literal("segments "))
+  out = rt_text.append(h, out, rt_num.text(h, load(r + COUNT)))
+  out = rt_text.append(h, out, literal(" · run "))
+  out = rt_text.append(h, out, millis(h, spanNanos))
+  out = rt_text.append(h, out, literal(" · in segments "))
+  out = rt_text.append(h, out, millis(h, (load(r + SUM) * rate) >> 16))
+  out = rt_text.append(h, out, literal(" · timing "))
+  out = rt_text.append(h, out, millis(h, (load(r + OWN) * rate) >> 16))
+  out = rt_text.append(h, out, literal("\n\nms\tjob\tfrom\tto\n"))
+  const seen = rt_heap.alloc(h, ROWS * 32 + 8)
+  store(seen, 0)
   for (let i = 0; i < kept; i += 1) {
     const at = r + TABLE + i * ROW
-    out = rt_text.join(h, out, millis(h, (load(at) * rate) >> 16))
-    out = rt_text.join(h, out, literal("\t"))
-    out = rt_text.join(h, out, load(at + 24) == 0 ? literal("-") : rt_num.text(h, load(at + 24) - 1))
-    out = rt_text.join(h, out, literal("\t"))
-    out = rt_text.join(h, out, place(h, load(at + 8)))
-    out = rt_text.join(h, out, literal("\t"))
-    out = rt_text.join(h, out, place(h, load(at + 16)))
-    out = rt_text.join(h, out, literal("\n"))
+    out = rt_text.append(h, out, millis(h, (load(at) * rate) >> 16))
+    out = rt_text.append(h, out, literal("\t"))
+    out = rt_text.append(h, out, load(at + 24) == 0 ? literal("-") : rt_num.text(h, load(at + 24) - 1))
+    out = rt_text.append(h, out, literal("\t"))
+    out = rt_text.append(h, out, named(h, seen, load(at + 8)))
+    out = rt_text.append(h, out, literal("\t"))
+    out = rt_text.append(h, out, named(h, seen, load(at + 16)))
+    out = rt_text.append(h, out, literal("\n"))
   }
-  rt_files.write(h, load(r + PATH), out)
+  rt_heap.free(h, seen)
+  store(r + DIRTY, 0)
+  const file = rt_text.append(h, rt_text.append(h, rt_text.append(h, rt_text.make(h, 0), load(r + PATH)), literal(".")), rt_num.text(h, rt_os.self(h)))
+  rt_files.write(h, file, out)
+  rt_heap.free(h, file)
+  rt_heap.free(h, out)
+}
+
+function named(h: int, seen: int, site: int): int {
+  const count = load(seen)
+  for (let i = 0; i < count; i += 1) {
+    if (load(seen + 8 + i * 16) == site) { return load(seen + 16 + i * 16) }
+  }
+  const text = place(h, site)
+  store(seen + 8 + count * 16, site)
+  store(seen + 16 + count * 16, text)
+  store(seen, count + 1)
+  return text
 }
 
 function place(h: int, site: int): int {
