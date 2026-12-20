@@ -1,4 +1,4 @@
-type MemoryFacts = { inForce: memorySwitch.MemoryInForce, shelf: mnemeFrontPage.PinnedStatus | null, shelfUnread: string | null, riding: entryKnapsack.MemoryAtStartStatus | null }
+type MemoryFacts = { inForce: memorySwitch.MemoryInForce, shelf: mnemeFrontPage.PinnedStatus | null, shelfUnread: string | null, riding: entryKnapsack.MemoryAtStartStatus | null, models: string[], ranking: string, rankingNote: string | null, pinned: bool }
 
 const PINNED_TEXT_LIMIT_STEP = 1000
 
@@ -6,11 +6,17 @@ const START_TEXT_LIMIT_STEP = 1000
 
 function memoryFacts(): MemoryFacts uses files, shell {
   const dir = mnemePaths.mnemeLibraryDir()
+  const spec = embedModels.configuredModelSpec()
+  const ready = embedModels.describeSemanticReadiness()
   return {
     inForce: memorySwitch.memoryInForce(),
     shelf: dir == null ? null : mnemeFrontPage.readPinnedStatus(dir),
     shelfUnread: dir == null ? null : mnemeUnread.mnemeUnreadSentence([mnemeFrontPage.pinnedStatusPath(dir)], []),
-    riding: entryKnapsack.memoryAtStartStatus()
+    riding: entryKnapsack.memoryAtStartStatus(),
+    models: embedModels.servableEmbedModelNames(),
+    ranking: ready.state == "ok" ? ready.model : spec == "" ? embedModels.EMBED_DEFAULT_MODEL : spec,
+    rankingNote: ready.state == "word-only" ? ready.note : null,
+    pinned: spec != ""
   }
 }
 
@@ -47,6 +53,10 @@ function memoryRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
     rodeWords = ` \u{b7} this session: ${riding.rodeFacts} of ${numerals.plural(riding.facts, "fact")}${notes} rode beside the ${numerals.plural(riding.pinnedCount, "pinned rule")}`
   }
   items.push({ ...configItems.item("memory.startLimit", "Memory at start, beyond the pins", "memory at start beyond the pins allowance relevant facts branch files text size", "enum", `${mnemeUsage.formatTextSize(riding?.used ?? 0)} of ${mnemeUsage.formatTextSize(startLimit(config))}`), setByYou: configItems.isSet(config, ["memory", "startLimit"]), warning: `how much memory text rides at the start of a session beyond the pinned rules, which always ride whole: the facts and earlier notes most relevant to the branch, the files touched lately and the last note${rodeWords} \u{b7} what is left out is a Recall away \u{b7} \u{2190}/\u{2192} move the allowance by ${mnemeUsage.formatTextSize(START_TEXT_LIMIT_STEP)} \u{b7} the next session reads it` })
+  const problem = known.rankingNote
+  const single = known.models.length == 1 && known.models[0] == embedModels.EMBED_DEFAULT_MODEL
+  const hint = problem != null ? "recall runs word match only \u{2014} " + problem : single ? "this install carries one model, the shipped default" : null
+  items.push({ ...configItems.item("memory.embeddingModel", "Memory recall ranking", "memory recall ranking model embedding semantic word match", "enum", known.ranking), setByYou: known.pinned, warning: hint, changes: known.models.length > 1 || known.models.length == 1 && known.models[0] != known.ranking })
   const journalOn = journal.journalSettingOn(config)
   items.push({ ...configItems.item("memory.journal", "Session journal", "session journal model own words what happened how you like to work", "boolean", configItems.boolValue(journalOn, tokens)), setByYou: configItems.isSet(config, ["memory", "journal"]), warning: "off unless you turn it on \u{b7} at session end the model writes, in its own words, what happened, what you wanted, how you like to work and what it got wrong \u{b7} a file in the Mercury home beside the project's memory, never under the project tree \u{b7} Mercury never pushes, syncs or shares it \u{b7} read it in /memory" })
   const onEntryPage = configItems.isTrue(config, ["memory", "journalOnEntryPage"])
@@ -90,6 +100,20 @@ function changeMemory(id: string, direction: int, mut s: Config.ConfigState): bo
       const startNext = max(mnemeUsage.START_TEXT_LIMIT_MIN, startLimit(s.config) + direction * START_TEXT_LIMIT_STEP)
       useConfigWrites.writeSource(s, "userSettings", ["memory", "startLimit"], startNext)
       useConfigWrites.recordSet(s, "memory.startLimit", `set the memory-at-start limit to ${mnemeUsage.formatTextSize(startNext)}`)
+      return true
+    case "memory.embeddingModel":
+      const known = s.facts.mneme
+      const choices = known.models
+      if (choices.length == 0) return true
+      const current = known.ranking
+      const ranking = choices.includes(current) ? configItems.cycleIn(choices, current, direction) : choices[direction < 0 ? choices.length - 1 : 0]
+      if (ranking != current) {
+        useConfigWrites.writeSource(s, "userSettings", ["memory", "embeddingModel"], ranking)
+        useConfigWrites.recordSet(s, "memory.embeddingModel", "set the memory recall ranking to " + ranking)
+        s.facts.mneme.ranking = ranking
+        s.facts.mneme.rankingNote = null
+        s.facts.mneme.pinned = true
+      }
       return true
     case "memory.journal":
       const journalOn = journal.journalSettingOn(s.config)
