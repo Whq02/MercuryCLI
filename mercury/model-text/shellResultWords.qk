@@ -92,6 +92,8 @@ const MISSING_CWD: resultText.Pair = { today: "Path \"{folder}\" does not exist"
 
 const LOST_CWD: resultText.Pair = { today: "The working directory {why}, and the original startup directory is gone too. Restart Mercury from an existing directory.", text: "The working directory {why}. The initial directory is also not available. Start Mercury again from an available directory." }
 
+const MOVED: resultText.Pair = { today: "", text: "Working directory: {folder}" }
+
 const UNREAD: resultText.Pair = { today: "The shell ended before it read this command, so nothing ran. A file the shell reads when it starts can end it or hand it to another program: BASH_ENV names such a file.", text: "The shell stopped before it read this command. Nothing ran. A startup file in `BASH_ENV` can stop the shell or start a different program." }
 
 const MATCH_NONE: resultText.Pair = { today: "no matches found (exit code {code})", text: "No matches (exit code {code})." }

@@ -237,6 +237,14 @@ function followEngineCwd(seat: string, folder: string, path: string) uses files,
   }
 }
 
+function movedTo(p: Prepared): resultText.Pair | null uses files, shell {
+  if (p.preventCwdChanges || p.asked != null) {
+    return null
+  }
+  const now = getShellCwd(p.seat)
+  return now == p.folder ? null : resultText.format(shellResultWords.MOVED, [["folder", now]])
+}
+
 function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded: bool): After uses files, shell {
   let after: After = { code, lines: [], pipelineStatus: [], closingEndedOnOne: false }
   if (p.launch.kind == "engine") {

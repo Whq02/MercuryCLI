@@ -5,8 +5,7 @@ function same(value: string): resultText.Pair {
 }
 
 function join(parts: resultText.Pair[], separator: string): resultText.Pair {
-  const kept = parts.filter(part => part.today != "")
-  return { today: kept.map(part => part.today).join(separator), text: kept.map(part => part.text).join(separator) }
+  return { today: parts.filter(part => part.today != "").map(part => part.today).join(separator), text: parts.filter(part => part.text != "").map(part => part.text).join(separator) }
 }
 
 function noNotices(): Notices {
@@ -36,7 +35,11 @@ function mapResultToBlock(output: BashTool.Out, stdout: resultText.Pair, exit: r
   }
   const background = output.backgroundTaskId == "" ? same("") : backgroundNoticeFor(output)
   const block = join([shown, same(wrap.plain(output.stderr).trimEnd()), exit, clamp, notes.budget, notes.copy, background, env], "\n")
-  return block.today == "" ? resultText.format(shellResultWords.NO_OUTPUT, [["tool", "Bash"]]) : block
+  if (block.today != "") {
+    return block
+  }
+  const empty = resultText.format(shellResultWords.NO_OUTPUT, [["tool", "Bash"]])
+  return block.text == "" ? empty : { today: empty.today, text: `${empty.text}\n${block.text}` }
 }
 
 function backgroundNoticeFor(output: BashTool.Out): resultText.Pair {
