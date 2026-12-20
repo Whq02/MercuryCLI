@@ -49,7 +49,7 @@ function enroll(h: int, root: int): int {
   if (rt_bytes.strlen(root + layout.TEXT) != load(root + layout.LENGTH)) {
     return MISSING
   }
-  const fd = held(h, rt_heap.alloc(h, BLOCK), root, FOLDER)
+  const fd = held(h, rt_heap.scratch(h, BLOCK), root, FOLDER)
   return fd < 0 ? fd : shut(fd, 0)
 }
 
@@ -62,7 +62,7 @@ function reader(h: int, path: int): int {
 }
 
 function opened(h: int, path: int, reading: bool): int {
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const cut = base(path)
   const dir = parent(h, block, path, cut)
   if (dir < 0) {
@@ -111,17 +111,17 @@ function opened(h: int, path: int, reading: bool): int {
 }
 
 function released(h: int, fd: int): int {
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   return describe(block, fd) ? rt_safeopen.unmark(load(guard(h) + MARKS), serial(block), index(block)) : 0
 }
 
 function listless(h: int, fd: int): bool {
-  const facts = rt_heap.alloc(h, 80)
+  const facts = rt_heap.scratch(h, 80)
   return (syscall(QUERY_VOLUME, fd, facts + 64, facts, 64, 5, 0) & 0xffffffff) < 0x80000000 && (load(facts) & 8) == 0
 }
 
 function discard(h: int, dir: int, name: int, length: int, volume: int, file: int) {
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const fd = openAt(block, dir, name, length, 0x110080, 0x200060, 1)
   if (fd < 0) {
     return
@@ -155,7 +155,7 @@ function readIn(h: int, root: int, relative: int): int {
   if (count <= 0) {
     return count == 0 ? REFUSED : count
   }
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const parent = walk(h, block, root, relative, count - 1, FOLDER)
   if (parent < 0) {
     return parent
@@ -180,7 +180,7 @@ function readIn(h: int, root: int, relative: int): int {
 }
 
 function only(h: int, block: int, fd: int, folder: int): bool {
-  const links = rt_heap.alloc(h, LINKS)
+  const links = rt_heap.scratch(h, LINKS)
   const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
   return status < 0x80000000 && (load(links + 4) & 0xffffffff) == 1 && load(links + 16) == folder
 }
@@ -190,7 +190,7 @@ function writeIn(h: int, root: int, relative: int, text: int, exclusive: bool): 
   if (count <= 0) {
     return count == 0 ? REFUSED : count
   }
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const parent = walk(h, block, root, relative, count - 1, FOLDER)
   if (parent < 0) {
     return parent
@@ -213,7 +213,7 @@ function listIn(h: int, root: int, relative: int): int {
   if (count < 0) {
     return count
   }
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const fd = walk(h, block, root, relative, count, LISTING)
   if (fd < 0) {
     return fd
@@ -221,7 +221,7 @@ function listIn(h: int, root: int, relative: int): int {
   if (!outside(h, block, fd)) {
     return shut(fd, REFUSED)
   }
-  const page = rt_heap.alloc(h, PAGE + 16)
+  const page = rt_heap.scratch(h, PAGE + 16)
   const items = rt_list.make(h, 1, 8)
   let size = 0
   let kind = 15
@@ -249,7 +249,7 @@ function mkdirIn(h: int, root: int, relative: int): int {
   if (count <= 0) {
     return count == 0 ? REFUSED : count
   }
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const parent = walk(h, block, root, relative, count - 1, FOLDER)
   if (parent < 0) {
     return parent
@@ -412,7 +412,7 @@ function outside(h: int, block: int, fd: int): bool {
 
 function pin(h: int, folder: int): int {
   const kept = guard(h)
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const pinned = load(kept + VAULT) != 0
   const fd = syscall(CREATE_FILE, folder, pinned ? FOLDER : KEEPING, pinned ? 7 : 3, 0, 3, 0x2200000, 0)
   if (fd == -1) {
@@ -459,7 +459,7 @@ function base(path: int): int {
 }
 
 function parent(h: int, block: int, path: int, cut: int): int {
-  const folder = rt_heap.alloc(h, cut + 2)
+  const folder = rt_heap.scratch(h, cut + 2)
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)
   return rooted(h, block, folder)
@@ -495,11 +495,11 @@ function writable(h: int, block: int, parent: int, name: int, length: int, exclu
 
 function acl(h: int, block: int, fd: int): int {
   let size = 512
-  let kept = rt_heap.alloc(h, size)
+  let kept = rt_heap.scratch(h, size)
   let status = syscall(READ_ACL, fd, 4, kept, size, block + STATUS, 0) & 0xffffffff
   if (status == 0xc0000023) {
     size = load(block + STATUS) & 0xffffffff
-    kept = rt_heap.alloc(h, size)
+    kept = rt_heap.scratch(h, size)
     status = syscall(READ_ACL, fd, 4, kept, size, block + STATUS, 0) & 0xffffffff
   }
   if (status >= 0x80000000) {
@@ -584,12 +584,12 @@ function openAt(block: int, parent: int, name: int, length: int, access: int, op
 }
 
 function replace(h: int, block: int, parent: int, units: int, text: int, kept: int, exclusive: bool): int {
-  const target = rt_heap.alloc(h, 24 + units * 2)
+  const target = rt_heap.scratch(h, 24 + units * 2)
   store(target, exclusive ? 0 : 1)
   store(target + 8, parent)
   store(target + 16, units * 2)
   rt_bytes.copy(target + 20, block + WIDE, units * 2)
-  const noise = rt_heap.alloc(h, 8)
+  const noise = rt_heap.scratch(h, 8)
   if (rt_os.randomFill(noise, 8) != 0) {
     return -5
   }
@@ -718,7 +718,7 @@ function stopRead(h: int, handle: int, stop: int): int {
 }
 
 function away(h: int, fd: int, path: int): bool {
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   if (!describe(block, fd)) {
     return false
   }
@@ -726,7 +726,7 @@ function away(h: int, fd: int, path: int): bool {
     return true
   }
   const volume = serial(block)
-  const links = rt_heap.alloc(h, LINKS)
+  const links = rt_heap.scratch(h, LINKS)
   const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
   if (status >= 0x80000000) {
     return !stored(h, volume, -1)
@@ -745,7 +745,7 @@ function away(h: int, fd: int, path: int): bool {
 }
 
 function abroad(h: int, path: int, whole: bool): bool {
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const dir = parent(h, block, path, whole ? load(path + layout.LENGTH) : base(path))
   if (dir < 0) {
     return dir == MISSING || dir == NOT_FOLDER
@@ -792,7 +792,7 @@ function named(h: int, slot: int, dir: int, volume: int, file: int): bool {
   if (dir <= 0) {
     return false
   }
-  const block = rt_heap.alloc(h, BLOCK)
+  const block = rt_heap.scratch(h, BLOCK)
   const held = load(h + rt_job.STATE) == 0 ? REFUSED : frozen(h, block, dir + layout.TEXT)
   if (held >= 0) {
     store(slot, held + 1)
