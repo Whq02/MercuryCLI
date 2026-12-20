@@ -383,6 +383,8 @@ function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses fil
         s.imaging = pendingImage(s, "chord", "")
       case "clipboardPaste":
         s.imaging = pendingImage(s, "empty", "")
+      case "clipboardText":
+        s.imaging = pendingImage(s, "text", "")
       case "imagePaths":
         s.imaging = pendingImage(s, "paths", pressed.text)
       case "shellComplete":
