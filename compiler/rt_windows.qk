@@ -877,7 +877,7 @@ function ready(h: block, s: handle, wait: number, connecting: number): int {
 
 function linux(error: int): int {
   switch (error) {
-    case 2, 3, 161:
+    case 2, 3, 15, 123, 161:
       return -2
     case 4:
       return -24
@@ -897,7 +897,7 @@ function linux(error: int): int {
       return -28
     case 80, 183:
       return -17
-    case 87, 123:
+    case 87:
       return -22
     case 145:
       return -39

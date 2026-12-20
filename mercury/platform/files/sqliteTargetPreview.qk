@@ -250,3 +250,8 @@ function hostPathOfWriteTarget(rawPath: string, cwd: string): string uses files,
   const parsed = parseStructuredWriteTarget(rawPath, cwd)
   return parsed == null ? filesPath.expandPath(rawPath, cwd) : parsed.hostPath
 }
+
+function expandStructuredTargetPath(rawPath: string, cwd: string): string uses files, shell {
+  const parsed = parseStructuredWriteTarget(rawPath, cwd)
+  return parsed == null ? filesPath.expandPath(rawPath, cwd) : parsed.canonicalPath
+}

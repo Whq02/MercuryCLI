@@ -225,7 +225,7 @@ function observable(name: string, input: json.Value, seat: string): json.Value u
     return input
   }
   let filled = input.map
-  filled.set("file_path", target.isRemotePath(given.string) ? target.remoteIdentity(given.string) : filesPath.expandPath(given.string, filesCwd.getCwd(seat)))
+  filled.set("file_path", target.isRemotePath(given.string) ? target.remoteIdentity(given.string) : sqliteTargetPreview.expandStructuredTargetPath(given.string, filesCwd.getCwd(seat)))
   return { kind: "map", map: filled }
 }
 
