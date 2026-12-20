@@ -1578,9 +1578,9 @@ function hold(h: int, delta: int): int {
 }
 
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
-  if (load(h + layout.SEGMENTS) != rt_segment.OFF) { rt_segment.closed(h) }
+  if (load(h + layout.SEGMENTS) != rt_segment.OFF) { rt_segment.closed(h, true) }
   const result = crossing(h, operation, a, b)
-  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.opened(h) }
+  if (load(h + layout.SEGMENTS) > rt_segment.OFF) { rt_segment.opened(h, true) }
   return result
 }
 

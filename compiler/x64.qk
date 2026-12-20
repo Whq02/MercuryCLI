@@ -399,7 +399,7 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
     case opcode.CALL:
       if (!x64call.inline(a, s, n, text)) {
         settled(a, s)
-        if (text == "rt_door.call" || text == "rt_job.door") {
+        if (text == "rt_door.call" || text == "rt_job.door" || text == "rt_segment.budget") {
           out(a, 0x1000000001d8d4c)
           out(a, 0x19f894d)
           imm(a, layout.SITE, 4)

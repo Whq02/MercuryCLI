@@ -2,6 +2,7 @@
 type Draw = { text: string, suffix: string, renderNs: int, diffNs: int, changedRows: int, full: bool, initial: bool }
 
 function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
+  clock.budget(16)
   const draw = prepare(s, now)
   if (draw != null) {
     present(draw, now)

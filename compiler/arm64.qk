@@ -300,7 +300,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
         const name = p.texts[op >> 8 & 0xffffff]
         if (!arm64fast.inline(a, s, n, name)) {
           pass(a, s, n)
-          if (name == "rt_door.call" || name == "rt_job.door") {
+          if (name == "rt_door.call" || name == "rt_job.door" || name == "rt_segment.budget") {
             word(a, 0x10000010)
             word(a, 0xf9000000 | ((layout.SITE >> 3) << 10) | (28 << 5) | 16)
           }
