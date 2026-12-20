@@ -36,10 +36,10 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   }
   out.push("}")
   const begun = out.join("")
-  let opening: string[] = []
-  if (snapshot != null && snapshot != "") opening.push(snapshot)
+  let opening: string[] = consumed ?? []
   opening.push(begun)
-  if (!transcriptsWriter.keep(kept.record, opening.concat(consumed ?? []).join("\n"))) {
+  if (snapshot != null && snapshot != "") opening.push(snapshot)
+  if (!transcriptsWriter.keep(kept.record, opening.join("\n"))) {
     return null
   }
   return pick(target, selector, allowed, kept, found.text, begun, line)
