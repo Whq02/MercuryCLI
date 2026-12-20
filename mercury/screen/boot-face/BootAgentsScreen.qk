@@ -107,7 +107,10 @@ function runtime(a: Agents): agentResolver.RuntimeContext {
 
 function reload(mut a: Agents) uses files, shell, clock {
   loadAgentsDir.clearAgentDefinitionsCache()
-  const fresh = loadAgentsDir.getAgentDefinitionsWithOverrides(a.workspaceDir, false)
+  const fresh = loadAgentsDir.getAgentDefinitionsWithOverrides(a.workspaceDir, false) catch (e) {
+    a.note = `definitions unreadable \u{2014} ${e}`
+    return
+  }
   a.defs = fresh
   a.built = studioData.buildStudioRows(fresh, "all", "all", "")
   a.sel = min(a.sel, max(0, listRows(a).length - 1))

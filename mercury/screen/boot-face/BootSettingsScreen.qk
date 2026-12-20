@@ -146,7 +146,7 @@ function activate(mut m: Menu, direction: int, now: int) uses files, shell, cloc
   refresh(m, now)
 }
 
-function toDefault(mut m: Menu, now: int) uses files, shell, clock, secrets, random {
+function toDefault(mut m: Menu, now: int) uses files, shell, network, clock, secrets, random, screen {
   const menu = selectedMenuRow(m)
   if (menu == null) {
     return
