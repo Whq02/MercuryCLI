@@ -142,6 +142,10 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
         damaged = true
         continue
       }
+      if (!transcriptDecode.validLine(each, value)) {
+        damaged = true
+        continue
+      }
       const rec = entryCodec.object(value) ?? new Map()
       const payload = entryCodec.object(rec.get("payload")) ?? new Map()
       const kind = entryCodec.str(payload.get("kind"))

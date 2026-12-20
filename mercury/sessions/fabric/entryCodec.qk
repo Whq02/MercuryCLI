@@ -462,6 +462,7 @@ function annotated(rec: Map<string, json.Value>): Map<string, json.Value> {
   const annotations = object(rec.get("annotations"))
   if (annotations != null) {
     assign(out, annotations)
+    out.delete("journalChecksum")
   }
   return out
 }
