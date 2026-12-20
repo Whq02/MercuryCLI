@@ -78,6 +78,7 @@ function opened(record: string): string | null uses files, shell, screen, clock,
     text = found
   }
   if (text == "") {
+    if (processState.isSessionPersistenceDisabled()) return ""
     if (!transcriptsWriter.keep(record, "{\"kind\":\"chat\"}")) {
       return null
     }

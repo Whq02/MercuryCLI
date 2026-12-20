@@ -58,6 +58,7 @@ function booted(given: Map<string, string[]>): int uses files, shell, screen, ne
 }
 
 function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumeOf: string | null): int uses files, shell, screen, network, clock, random, secrets, memory {
+  startupProfiler.profileCheckpoint("run_session_open")
   requestHeaders.setEntrypoint("headless")
   const refused = booted(given)
   if (refused != 0) {
@@ -72,6 +73,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   if (!takeSessionWriter.atBoot(record, resumeOf != null)) return 1
   processState.switchSession(sid)
   warnAtBoot.warnAtBoot(false)
+  startupProfiler.profileCheckpoint("run_session_ready")
   runnerRows.arm(sid, commandLine.on(given, "partial"))
   runnerRows.armHookRows()
   if (resumeOf != null) {
@@ -86,11 +88,14 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
       return unusable
     }
   }
+  startupProfiler.profileCheckpoint("run_hooks")
   sessionStart.runSessionStartHooks(resumeOf != null ? "resumed" : "new", sid, runnerPorts.state().selector)
   const title = (commandLine.text(given, "title") ?? "").trim()
   if (title != "" && !processState.isSessionPersistenceDisabled()) sessionListings.saveCustomTitle(record, title, clock.now())
   runnerPorts.seated(sid, record, title)
+  startupProfiler.profileCheckpoint("run_services")
   startSessionServices()
+  startupProfiler.profileCheckpoint("run_services_ready")
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
   const input = commandLine.text(given, "input") == "rows"
@@ -102,11 +107,14 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   }
   const document = commandLine.text(given, "format") == "json"
   structuredIO.openRows(p, input, document)
+  startupProfiler.profileCheckpoint("run_drive")
   const status = turnDriver.drive(p)
   engineSession.endAll()
   dapActor.reap()
   lspActor.reap()
   sessionWriter.releaseAll()
+  startupProfiler.profileCheckpoint("run_settled")
+  startupProfiler.profileReport()
   if (document) {
     return structuredIO.writeDocument(status)
   }
