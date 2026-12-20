@@ -10,7 +10,12 @@ const CPU_FLOOR_HELPER_TIMEOUT_MS = 10000
 const WORKER_ANSWER_BYTES = 65536
 
 const FLAG_SPACES = regex.compile("\\s+", "")
+const ARM64_FLOOR = "arm64 (NEON) \u{2014} met by the architecture"
 const X64_FLOOR = "x86-64 with AVX2, FMA and F16C"
+
+function tensorFloor(): string uses files {
+  return files.target().endsWith("arm64") ? ARM64_FLOOR : "x86-64 baseline \u{2014} met by the architecture"
+}
 let loaded = ""
 let ready = ""
 
@@ -37,7 +42,7 @@ function reportedFlags(): string[] | null uses files, shell {
 }
 
 function checkFloor(): string uses files, shell fails nativeLoader.NativeRefusal {
-  if (files.target().endsWith("arm64")) { return "arm64 (NEON) \u{2014} met by the architecture" }
+  if (files.target().endsWith("arm64")) { return ARM64_FLOOR }
   const flags = reportedFlags()
   if (flags != null) {
     const missing = ["avx2", "fma", "f16c"].filter(feature => !flags.includes(feature))
