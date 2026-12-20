@@ -338,12 +338,16 @@ function encodeUtf16le(text: string): string {
   return out
 }
 
-function writeTextContent(filePath: string, content: string, encoding: syncFileRead.Encoding, endings: syncFileRead.LineEndingType, keepBom: bool) uses files {
+function writeTextContent(filePath: string, content: string, encoding: syncFileRead.Encoding, endings: syncFileRead.LineEndingType, keepBom: bool) uses files fails AtomicWriteRefusal {
   let text = endings == "CRLF" ? content.split("\r\n").join("\n").split("\n").join("\r\n") : content
   if (!text.startsWith("\u{feff}") && (keepBom || (encoding == "utf8" && needsPowerShellBom(filePath)))) {
     text = "\u{feff}" + text
   }
-  files.write(filePath, encoding == "utf16le" ? encodeUtf16le(text) : text)
+  const target = atomicTarget(filePath)
+  files.write(target, encoding == "utf16le" ? encodeUtf16le(text) : text) catch (e: files.NotFound | files.Denied) {
+    const why = e.kind == "NotFound" ? "(ENOENT): the file keeps its previous contents \u{2014} the directory no longer exists" : "(EACCES): the file keeps its previous contents \u{2014} another process holds the file or the directory refuses the write; retry, or check the permissions"
+    fail AtomicWriteRefusal { phase: "write", target, message: `the write to ${target} was refused ${why}` }
+  }
 }
 
 failure AtomicWriteRefusal { phase: string, target: string, message: string }

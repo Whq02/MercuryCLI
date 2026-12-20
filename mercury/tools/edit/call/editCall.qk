@@ -310,7 +310,9 @@ function edit(raw: Input, use: tool.Use, checking: bool, original?: json.Value):
     writtenGeneration = finished.generation
     held = finished.finalContent
   } else {
-    filesFile.writeTextContent(expandedPath, reconciled, meta.encoding, fileExists ? "LF" : meta.lineEndings, false)
+    filesFile.writeTextContent(expandedPath, reconciled, meta.encoding, fileExists ? "LF" : meta.lineEndings, false) catch (e: filesFile.AtomicWriteRefusal) {
+      fail Refusal { message: e.message }
+    }
     writtenAt = files.stat(expandedPath).modified / 1000000
     writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, writtenBytesOf(expandedPath, reconciled, meta.encoding))
   }
