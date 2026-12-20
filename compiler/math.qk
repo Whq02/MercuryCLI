@@ -6,6 +6,7 @@ const LOG2E = 1.4426950408889634
 const LOG10E = 0.4342944819032518
 const SQRT2 = 1.4142135623730951
 const SQRT1_2 = 0.7071067811865476
+const EXP_LIMIT_BITS = 0x40862e42fefa39ef
 const TURNS = [0x0000000000000001, 0x45f306dc9c882a53, 0xf84eafa3ea69bb81, 0xb6c52b3278872083, 0xfca2c757bd778ac3, 0x6e48dc74849ba5c0, 0x0c925dd413a32439, 0xfc3bd63962534e7d, 0xd1046bea5d768909, 0xd338e04d68befc82, 0x7323ac7306a673e9, 0x3908bf177bf25076, 0x3ff12fffbc0b301f, 0xde5e2316b414da3e, 0xda6cfd9e4f96136e, 0x9e8c7ecd3cbfd45a, 0xea4f758fd7cbe2f6, 0x7a0e73ef14a525d4, 0xd7f6bf623f1aba10, 0xac06608df8f6d757]
 
 function max<T>(a: T, b: T): T {
@@ -127,7 +128,7 @@ function exp(x: float): float {
   if (x != x) {
     return x
   }
-  if (x > float.of(0x40862e42fefa39ef)) {
+  if (x > float.of(EXP_LIMIT_BITS)) {
     return infinity()
   }
   if (x < float.of(0xc0874910d52d3051)) {
@@ -672,11 +673,20 @@ function acos(x: float): float {
   return atan2(sqrt((1.0 - x) * (1.0 + x)), x)
 }
 
+function halfExpSquare(x: float): float {
+  const half = exp(x * 0.5)
+  return (0.5 * half) * half
+}
+
 function sinh(x: float): float {
   const t = magnitude(x)
   if (t < 0.3) {
     const z = x * x
     return x + x * z * (float.of(0x3fc5555555555555) + z * (float.of(0x3f81111111111111) + z * (float.of(0x3f2a01a01a01a01a) + z * (float.of(0x3ec71de3a556c734) + z * (float.of(0x3e5ae64567f544e4) + z * float.of(0x3de6124613a86d09))))))
+  }
+  if (t > float.of(EXP_LIMIT_BITS)) {
+    const found = halfExpSquare(t)
+    return x < 0 ? 0.0 - found : found
   }
   const e = exp(t)
   const found = t > 22 ? 0.5 * e : 0.5 * (e - 1.0 / e)
@@ -684,7 +694,11 @@ function sinh(x: float): float {
 }
 
 function cosh(x: float): float {
-  const e = exp(magnitude(x))
+  const t = magnitude(x)
+  if (t > float.of(EXP_LIMIT_BITS)) {
+    return halfExpSquare(t)
+  }
+  const e = exp(t)
   return 0.5 * (e + 1.0 / e)
 }
 
