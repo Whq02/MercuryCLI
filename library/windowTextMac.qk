@@ -7,7 +7,8 @@ door function line(text: string, font: canvas.Font): int uses shell fails system
   const string = system.call(windowMac.cf("CFStringCreateWithBytes"), "ppppp>p", [0, address, text.length, 0x08000100, 0])
   system.release(address)
   if (string == 0) { return 0 }
-  const face = system.call(windowMac.send(), "ppdd>p", [windowMac.cls("NSFont"), windowMac.sel("systemFontOfSize:weight:")], [font.size, font.weight])
+  windowNative.load(windowMac.KIT)
+  const face = system.call(windowMac.send(), "ppdd>p", [windowMac.cls("NSFont"), windowMac.sel(font.mono == true ? "monospacedSystemFontOfSize:weight:" : "systemFontOfSize:weight:")], [font.size, font.weight])
   const keys = system.memory(32)
   system.setWord(keys, 8, system.word(ct("kCTFontAttributeName"), 8))
   system.setWord(keys + 8, 8, system.word(ct("kCTForegroundColorFromContextAttributeName"), 8))

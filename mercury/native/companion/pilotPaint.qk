@@ -23,7 +23,7 @@ function mark(p: Painting, x: float, center: float, alpha: float) uses shell {
 }
 
 function label(p: Painting, text: string, font: canvas.Font, x: float, center: float, alpha: float, rgb: int = 0xede8dd) uses shell fails system.Missing {
-  window.text(p.pane, p.frame, { text, font, x, center, rgb, alpha, left: 0.0, right: 504.0 })
+  window.text(p.pane.platform, p.frame, { text, font, x, center, rgb, alpha, left: 0.0, right: 504.0 })
 }
 
 function flat(text: string): string {
@@ -31,13 +31,13 @@ function flat(text: string): string {
 }
 
 function fits(pane: window.Pane, text: string, width: float): int uses shell fails system.Missing {
-  if (window.measure(pane, text, BODY) <= width) { return text.length }
+  if (window.measure(pane.platform, text, BODY) <= width) { return text.length }
   let first = 0
   let last = text.length
   while (first < last) {
     let cut = (first + last + 1) / 2
     while (cut < last && (text.charCodeAt(cut) & 192) == 128) { cut += 1 }
-    if (window.measure(pane, text.slice(0, cut), BODY) <= width) { first = cut }
+    if (window.measure(pane.platform, text.slice(0, cut), BODY) <= width) { first = cut }
     else { last = pilotUi.adjacent(text, cut, -1) }
   }
   return first
@@ -45,8 +45,8 @@ function fits(pane: window.Pane, text: string, width: float): int uses shell fai
 
 function clipped(pane: window.Pane, words: string, width: float): string uses shell fails system.Missing {
   const text = flat(words)
-  if (window.measure(pane, text, BODY) <= width) { return text }
-  const end = fits(pane, text, width - window.measure(pane, "…", BODY))
+  if (window.measure(pane.platform, text, BODY) <= width) { return text }
+  const end = fits(pane, text, width - window.measure(pane.platform, "…", BODY))
   return text.slice(0, end).trimEnd() + "…"
 }
 
@@ -61,13 +61,13 @@ function block(pane: window.Pane, item: companionWire.CompanionLine, latest: boo
     rows = [text.slice(0, end), clipped(pane, text.slice(end).trimStart(), max)]
   }
   let width = 0.0
-  for (const row of rows) { width = Math.max(width, window.measure(pane, row, BODY)) }
+  for (const row of rows) { width = Math.max(width, window.measure(pane.platform, row, BODY)) }
   return { mine: item.mine, latest, width, height: rows.length * 20.0 + (item.mine ? 16.0 : 0.0), rows }
 }
 
 function buttons(p: Painting, cy: float, pressed: float) uses shell fails system.Missing {
   fill(p, PAD + 6.0, cy - 16.0, 44.0, 32.0, 16.0, 0xffffff, 0.08)
-  label(p, "Off", STRONG, PAD + 28.0 - window.measure(p.pane, "Off", STRONG) * 0.5, cy, 0.9)
+  label(p, "Off", STRONG, PAD + 28.0 - window.measure(p.pane.platform, "Off", STRONG) * 0.5, cy, 0.9)
   const x = PAD + 362.0
   fill(p, x, cy - 16.0, 72.0, 32.0, 16.0, 0xffffff, 0.09 + pressed * 0.1)
   fill(p, x + 11.0, cy - 5.0, 10.0, 10.0, 2.0, RED, 1.0)
@@ -76,9 +76,9 @@ function buttons(p: Painting, cy: float, pressed: float) uses shell fails system
 
 function bubble(p: Painting, line: pilotUi.Submission, y: float, alpha: float): canvas.Rect | null uses shell fails system.Missing {
   const hint = line.stage == "refused" ? "Not sent" : line.stage == "pending" ? "Not confirmed" : ""
-  const extra = window.measure(p.pane, hint, STRONG)
+  const extra = window.measure(p.pane.platform, hint, STRONG)
   const text = clipped(p.pane, line.text, hint == "" ? 360.0 : 396.0 - extra)
-  const w = window.measure(p.pane, text, BODY) + (hint == "" ? 45.0 : 38.0 + extra)
+  const w = window.measure(p.pane.platform, text, BODY) + (hint == "" ? 45.0 : 38.0 + extra)
   const x = PAD + 220.0 - w * 0.5
   glass(p, x, y, w, 36.0, 18.0, alpha)
   label(p, text, BODY, x + 13.0, y + 18.0, alpha)
@@ -100,16 +100,16 @@ function field(p: Painting, draft: pilotUi.Field, cy: float, alpha: float) uses 
   const left = x + 12.0
   const hint = draft.intent == "retired" ? "Edit to send" : ""
   const end = PAD + (draft.over ? 292.0 : 316.0)
-  const right = end - (hint == "" ? 0.0 : 8.0 + window.measure(p.pane, hint, STRONG))
-  const cursor = window.measure(p.pane, draft.text.slice(0, draft.caret), BODY)
+  const right = end - (hint == "" ? 0.0 : 8.0 + window.measure(p.pane.platform, hint, STRONG))
+  const cursor = window.measure(p.pane.platform, draft.text.slice(0, draft.caret), BODY)
   const origin = left - Math.max(0.0, cursor - (right - left - 3.0))
   if (draft.caret != draft.anchor) {
-    const anchor = window.measure(p.pane, draft.text.slice(0, draft.anchor), BODY)
+    const anchor = window.measure(p.pane.platform, draft.text.slice(0, draft.anchor), BODY)
     const a = pilotUi.clamp(origin + Math.min(cursor, anchor), left, right)
     const b = pilotUi.clamp(origin + Math.max(cursor, anchor), left, right)
     fill(p, a, cy - 10.0, b - a, 20.0, 0.0, CREAM, 0.3 * alpha)
   }
-  window.text(p.pane, p.frame, { text: draft.text, font: BODY, x: origin, center: cy, rgb: CREAM, alpha, left, right })
+  window.text(p.pane.platform, p.frame, { text: draft.text, font: BODY, x: origin, center: cy, rgb: CREAM, alpha, left, right })
   fill(p, origin + cursor + 1.0, cy - 9.5, 1.5, 19.0, 0.0, CREAM, alpha)
   label(p, hint, STRONG, right + 8.0, cy, alpha, RED)
   if (draft.over) {
@@ -214,7 +214,7 @@ function draw(pane: window.Pane, mut s: pilotUi.Scene, now: float): Painting use
       const resting = canvas.clamp(1.0 - open * 2.0)
       if (resting > 0.0) {
         mark(p, PAD + 60.0, cy, resting)
-        const keys = PAD + 350.0 - window.measure(pane, s.hint, SHORTCUT)
+        const keys = PAD + 350.0 - window.measure(pane.platform, s.hint, SHORTCUT)
         label(p, clipped(pane, last, keys - PAD - 94.0), BODY, PAD + 82.0, cy, resting)
         label(p, s.hint, SHORTCUT, keys, cy, 0.6 * resting)
       }
