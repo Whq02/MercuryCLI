@@ -20,5 +20,5 @@ function openaiSystemText(contract: behaviourContract.BehaviourContract, model: 
   if (!marksSharedPrefix) {
     return { system: { instructions: split.shared, developer: "", developerCacheBreakpoint: false }, session }
   }
-  return { system: { instructions: turnInInstructions ? split.turn : "", developer: split.shared, developerCacheBreakpoint: !breakpointRefused, developerCacheTtl: promptCacheTtl == "12h" ? "12h" : null }, session }
+  return { system: { instructions: turnInInstructions ? split.turn : "", developer: split.shared, developerCacheBreakpoint: !breakpointRefused, developerCacheTtl: promptCacheTtl == "30m" ? null : "12h" }, session }
 }
