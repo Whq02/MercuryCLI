@@ -288,10 +288,6 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
 }
 
 function bridge(runtime: string, host: schema.Target, fresh: string[]): schema.Image | null uses files, screen, clock fails NotFound | Denied {
-  if (inputs.catalogue() == fresh) {
-    const paths = mercurySources.compiler()
-    return compiled(paths, contents(paths), "", host, false)
-  }
   const old = units(runtime)
   if (old.size == 0) {
     screen.error("this quick carries no runtime catalogue to climb from")
@@ -328,7 +324,12 @@ function bridge(runtime: string, host: schema.Target, fresh: string[]): schema.I
   }
   let paths = given.keys()
   paths.sort()
-  return compiled(paths, given, packed.join(""), host, false)
+  const linked = compiled(paths, given, packed.join(""), host, false)
+  if (linked.error == "" || inputs.catalogue() != fresh || old.get("layout") == given.get("compiler/layout.qk")) {
+    return linked
+  }
+  const sources = mercurySources.compiler()
+  return compiled(sources, contents(sources), "", host, false)
 }
 
 function units(runtime: string): Map<string, string> {
