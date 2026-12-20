@@ -56,9 +56,9 @@ const UPDATED: resultText.Pair = { today: "The file {path} has been updated succ
 
 const EMPTY: resultText.Pair = { today: "the file is now empty", text: "empty file" }
 
-const ONE: resultText.Pair = { today: "the file has {count} line", text: "{count} line" }
+const ONE: resultText.Pair = { today: "the file has {count} line", text: "file: {count} line" }
 
-const MANY: resultText.Pair = { today: "the file has {count} lines", text: "{count} lines" }
+const MANY: resultText.Pair = { today: "the file has {count} lines", text: "file: {count} lines" }
 
 const NO_NEWLINE: resultText.Pair = { today: " and does not end with a newline", text: ", no final newline" }
 

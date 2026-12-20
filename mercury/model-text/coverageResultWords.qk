@@ -1,6 +1,6 @@
 const CHANGED: resultText.Pair = { today: "it changed after the lines you read, which may be another session's work; ", text: "The file changed after your read. Another session possibly changed it. " }
 
-const UNREAD: resultText.Pair = { today: "it exists and was not read in this session, so it may be another session's work", text: "This session did not read the file. It exists and can contain changes from another session." }
+const UNREAD: resultText.Pair = { today: "it exists and was not read in this session, so it may be another session's work; ", text: "This session did not read the file. It exists and can contain changes from another session. " }
 
 const NEED: resultText.Pair = { today: "a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands)", text: "a read of the current content (Read the lines to change or use `expected_anchor` from a full Read of the current file)" }
 
@@ -61,8 +61,6 @@ const BOUND: resultText.Pair = { today: "expected_anchor covers lines {ranges} o
 const CHECK: resultText.Pair = { today: "Anchor check failed: ", text: "Anchor check failed: " }
 
 const NEEDS: resultText.Pair = { today: "The edit needs ", text: "The edit requires " }
-
-const AFTER_REASON: resultText.Pair = { today: "; ", text: " " }
 
 const REFUSED: resultText.Pair = { today: "ChangeSet refused ({code}): ", text: "ChangeSet refused ({code}): " }
 
