@@ -66,7 +66,7 @@ function wake(h: block, ticket: text): int {
   const record = load(task + rt_job.PARK)
   if (record != 0 && load(record + rt_job.KIND) == rt_job.TIMER && (load(record + rt_job.CALL) & layout.OPERATION) == 104 && load(record + rt_job.FIRST) == ticket) {
     store(record + rt_job.END, 0)
-    store(state + rt_job.EMPTY_TICK, -1)
+    rt_job.stir(state)
   }
   return 1
 }
