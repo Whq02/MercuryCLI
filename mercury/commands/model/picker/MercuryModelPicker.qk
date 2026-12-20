@@ -34,7 +34,8 @@ type State = {
   context1m: bool,
   windowTyping: string | null,
   windowStamp: int,
-  touched: bool
+  touched: bool,
+  top: int
 }
 
 type Slot = { rows: int, columns: int, width: int | null }
@@ -355,7 +356,7 @@ function marked(props: Props, state: State): State {
 }
 
 function closed(): State {
-  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, engineSeat: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false }
+  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, engineSeat: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false, top: -1 }
 }
 
 function open(props: Props, slot: Slot): State uses files, shell {
@@ -387,6 +388,7 @@ function open(props: Props, slot: Slot): State uses files, shell {
 
 function refreshed(state: State, before: Props, after: Props, slot: Slot): State uses files, shell {
   const prior = derive(before, state, slot)
+  const priorTop = geometryOf(before, state, prior, useMercuryTokens.tokens()).win.start
   let next = marked(after, state)
   const was = before.frame
   const now = after.frame
@@ -431,6 +433,7 @@ function refreshed(state: State, before: Props, after: Props, slot: Slot): State
     }
     view = derive(after, next, slot)
   }
+  next.top = max(0, priorTop + view.i - prior.i)
   const seatNow = seatGroup(view.groups, view.currentRow)
   if (seatNow != null && seatNow != next.engineSeat) {
     next.engineSeat = seatNow
@@ -453,6 +456,7 @@ function refreshed(state: State, before: Props, after: Props, slot: Slot): State
 
 function geometryOf(props: Props, state: State, v: View, tokens: mercuryTokens.Tokens): modelPickerGeometry.Geometry {
   return modelPickerGeometry.pickerGeometry({
+    top: state.top,
     inner: v.inner,
     lines: v.lines,
     compact: v.compact,
@@ -665,6 +669,7 @@ function landed(props: Props, before: View, mut state: State, mut events: Event[
 function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed uses files, shell {
   let s = state
   s.touched = true
+  s.top = -1
   if (props.frame != null && !pressedOutside && key.name == "mouse" && key.text.startsWith(modelPickerRenderLine.FRAMED_ACTION)) {
     return clicked(props, s, key.text.slice(modelPickerRenderLine.FRAMED_ACTION.length), slot)
   }
