@@ -66,6 +66,9 @@ function booted(given: Map<string, string[]>, chosen: Chosen | null): int uses f
 
 function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumeOf: string | null, chosen: Chosen | null): int uses files, shell, screen, network, clock, random, secrets, memory {
   startupProfiler.profileCheckpoint("run_session_open")
+  if (retentionSweep.transcriptWritingOff()) {
+    processState.setSessionPersistenceDisabled(true)
+  }
   const said = commandLine.text(given, "say")
   if (said != null && prompt == said) {
     const found = transcriptReader.read(record)

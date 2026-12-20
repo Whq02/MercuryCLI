@@ -17,6 +17,10 @@ function retentionWindowDays(): int uses files, shell {
   return days != null && days.kind == "int" ? days.int : DEFAULT_RETENTION_DAYS
 }
 
+function transcriptWritingOff(): bool uses files, shell {
+  return retentionWindowDays() == 0
+}
+
 function retentionCutoffMs(): int | null uses files, shell, clock {
   if (settings.getSettingsWithErrors().errors.length > 0 && settings.rawSettingsContainsKey("records.retentionDays")) {
     return null
