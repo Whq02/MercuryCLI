@@ -770,16 +770,16 @@ function listedSkill(skill: Skill): bool {
 
 function getSkillToolCommands(cwd: string): Skill[] uses files, shell {
   let out: Skill[] = []
-  let names: string[] = []
+  let names: Set<string> = new Set()
   for (const skill of skillCommands(cwd)) {
-    if (names.includes(skill.name)) {
+    if (names.has(skill.name)) {
       continue
     }
     if (skill.disableModelInvocation) {
       continue
     }
     if (listedSkill(skill)) {
-      names.push(skill.name)
+      names.add(skill.name)
       out.push(skill)
     }
   }

@@ -77,6 +77,10 @@ door function keep(conn: Conn) {
   clientsChanged += 1
 }
 
+door function catalogueGeneration(): int {
+  return clientsChanged + toolRevision
+}
+
 door function clientsGeneration(): int {
   return clientsChanged
 }
@@ -821,6 +825,26 @@ function squeeze(value: string): string {
   return out
 }
 
+function connectAndDiscover(name: string, config: mcpServerRecords.ServerConfig): int uses files, network, shell, clock, random, secrets, screen {
+  try {
+    connectToServer(name, config)
+    discover(name)
+  } catch (e: files.Denied | files.NotFound | shell.NotStarted) {
+    keep(failedConn(name, config, `${e}`))
+  }
+  return 0
+}
+
+function joinConnections(work: Job<int>[]) uses files, network, shell, clock, random, secrets, screen {
+  for (const job of work) {
+    try {
+      await job
+    } catch (e: Fault) {
+      debugLog.logForDebugging(`MCP connection failed at ${e.at}: ${e.what}`, "error")
+    }
+  }
+}
+
 function connectConfigured() uses files, network, shell, clock, random, secrets, screen {
   if (!begin(clock.now())) {
     return
@@ -830,14 +854,21 @@ function connectConfigured() uses files, network, shell, clock, random, secrets,
   for (const each of fenced.collided) {
     keep(failedConn(each.name, each.config, each.error))
   }
+  const size = mcpLimits.getMcpServerConnectionBatchSize()
+  let batch: Job<int>[] = []
   for (const [name, config] of fenced.survivors) {
     if (!membership.isMcpCatalogueMember(name)) {
       keep(fresh(name, config, "disabled"))
-    } else {
-      connectToServer(name, config)
-      discover(name)
+      continue
+    }
+    keep(fresh(name, config, "pending"))
+    batch.push(spawn connectAndDiscover(name, config))
+    if (batch.length >= size) {
+      joinConnections(batch)
+      batch = []
     }
   }
+  joinConnections(batch)
   if (mercuryServerConfig.isMercuryServerEnabled()) {
     connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
     discover(mercuryServerConfig.MERCURY_SERVER_NAME)

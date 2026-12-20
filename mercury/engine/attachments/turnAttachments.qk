@@ -4,16 +4,21 @@ function opening(history: dialog.Turn[]): bool {
 
 function told(history: dialog.Turn[], kind: string): string[] {
   let names: string[] = []
+  let present: Set<string> = new Set()
   for (const turn of history) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == kind && part.fields != null) {
         for (const name of jsonvalue.strings(wirecore.at(part.fields, "addedNames"))) {
-          if (!names.includes(name)) {
+          if (!present.has(name)) {
             names.push(name)
+            present.add(name)
           }
         }
         const removed = jsonvalue.strings(wirecore.at(part.fields, "removedNames"))
-        names = names.filter(name => !removed.includes(name))
+        if (removed.length > 0) {
+          for (const name of removed) present.delete(name)
+          names = names.filter(name => present.has(name))
+        }
       }
     }
   }

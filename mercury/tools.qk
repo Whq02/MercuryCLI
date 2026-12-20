@@ -82,11 +82,13 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
 
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock, secrets {
   const roster = selection(model, seat)
+  let deferred: Set<string> = new Set()
+  for (const name of roster.deferred) deferred.add(name)
   let offered: dialog.Tool[] = []
   for (const t of roster.tools) {
     try {
       const form = localPromptProfile.localToolForm(t.name, model, tool.describe(t, model), normalizeToolSchema.wireSchema(t, model))
-      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: roster.deferred.includes(t.name), searchHint: t.searchHint?.text })
+      offered.push({ name: t.name, description: form.description, schema: form.schema, deferred: deferred.has(t.name), searchHint: t.searchHint?.text })
     } catch (e: FileError | ShellError) {
     }
   }
@@ -107,7 +109,7 @@ door function builtins(): tool.Tool[] {
   if (ranked != null) return ranked
   const ordered = toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))
   let pool: tool.Tool[] = []
-  let taken: string[] = []
+  let taken: Set<string> = new Set()
   join(pool, taken, ordered)
   rankedTools = pool
   return pool
@@ -119,21 +121,23 @@ function all(seat?: string): tool.Tool[] {
   const base = builtins()
   if (servers.length == 0 && !cloud) return base
   let pool: tool.Tool[] = []
-  let taken: string[] = []
+  let taken: Set<string> = new Set()
+  let inserted = false
   for (const t of base) {
     if (t.name == ReadMcpResourceTool.TOOL.name) {
       join(pool, taken, servers)
+      inserted = true
     }
     join(pool, taken, [cloud && t.name == CrewBoardTool.TOOL.name ? relayBoard.TOOL : t])
   }
-  join(pool, taken, servers)
+  if (!inserted) join(pool, taken, servers)
   return pool
 }
 
-function join(mut pool: tool.Tool[], mut taken: string[], more: tool.Tool[]) {
+function join(mut pool: tool.Tool[], mut taken: Set<string>, more: tool.Tool[]) {
   for (const t of more) {
-    if (!taken.includes(t.name)) {
-      taken.push(t.name)
+    if (!taken.has(t.name)) {
+      taken.add(t.name)
       pool.push(t)
     }
   }
@@ -149,9 +153,11 @@ function localeOrder(a: string, b: string): int {
 }
 
 function records(names: string[], seat?: string): tool.Tool[] {
+  let wanted: Set<string> = new Set()
+  for (const name of names) wanted.add(name)
   let found: tool.Tool[] = []
   for (const t of all(seat)) {
-    if (names.includes(t.name)) {
+    if (wanted.has(t.name)) {
       found.push(t)
     }
   }
