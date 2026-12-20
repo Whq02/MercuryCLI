@@ -283,6 +283,9 @@ function isSyntheticApiErrorAssistant(row: Map<string, json.Value>): bool {
 }
 
 function asksNoReply(row: Map<string, json.Value>): bool {
+  if (entryCodec.yes(row.get("isVirtual"))) {
+    return true
+  }
   const kind = rowGraph.typeOf(row)
   if (kind == "attachment") {
     return transcriptMessages.attachmentText(row) == null
@@ -354,7 +357,7 @@ function detectInterruption(rows: Map<string, json.Value>[], stops: Map<string, 
       ended = true
     }
     const kind = rowGraph.typeOf(row)
-    if (kind == "system" || kind == "progress" || isSyntheticApiErrorAssistant(row)) {
+    if (kind == "system" || kind == "progress" || isSyntheticApiErrorAssistant(row) || entryCodec.yes(row.get("isVirtual"))) {
       lastIndex -= 1
       continue
     }
