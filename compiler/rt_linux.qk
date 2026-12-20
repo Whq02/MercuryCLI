@@ -612,41 +612,51 @@ const LISTEN = 0xc90032
 const ACCEPT = 0xf20120
 const REUSE = 2
 const ABORTED = -103
-const AF_ALG = 38
-const MORE = 0x8000
-
 function shaStart(h: int, state: int): bool {
-  const algorithm = retrying(SOCKET, AF_ALG, 0x80005, 0, 0)
-  if (algorithm < 0) {
-    return false
+  const drop = symbol(h, 0, literal("dlclose") + layout.TEXT)
+  if (drop == 0) { return false }
+  let provider = library(h, literal("/usr/lib/x86_64-linux-gnu/libcrypto.so.3") + layout.TEXT)
+  if (provider == 0) { provider = library(h, literal("/usr/lib/aarch64-linux-gnu/libcrypto.so.3") + layout.TEXT) }
+  if (provider == 0) { provider = library(h, literal("/usr/lib64/libcrypto.so.3") + layout.TEXT) }
+  if (provider == 0) { provider = library(h, literal("/usr/lib/libcrypto.so.3") + layout.TEXT) }
+  if (provider == 0) { return false }
+  const algorithm = symbol(h, provider, literal("EVP_sha256") + layout.TEXT)
+  const create = symbol(h, provider, literal("EVP_MD_CTX_new") + layout.TEXT)
+  const release = symbol(h, provider, literal("EVP_MD_CTX_free") + layout.TEXT)
+  const begin = symbol(h, provider, literal("EVP_DigestInit_ex") + layout.TEXT)
+  const update = symbol(h, provider, literal("EVP_DigestUpdate") + layout.TEXT)
+  const finish = symbol(h, provider, literal("EVP_DigestFinal_ex") + layout.TEXT)
+  if (algorithm != 0 && create != 0 && release != 0 && begin != 0 && update != 0 && finish != 0) {
+    const method = rt_native.direct(h, algorithm, 0, 0, 0)
+    const context = rt_native.direct(h, create, 0, 0, 0)
+    if (context != 0) {
+      if (method != 0 && (rt_native.direct(h, begin, context, method, 0) & 0xffffffff) == 1) {
+        store(state, context)
+        store(state + 16, update)
+        store(state + 24, finish)
+        store(state + 32, release)
+        store(state + 40, provider)
+        store(state + 48, drop)
+        return true
+      }
+      rt_native.direct(h, release, context, 0, 0)
+    }
   }
-  store(state, AF_ALG)
-  rt_bytes.copy(state + 2, literal("hash") + layout.TEXT, 4)
-  rt_bytes.copy(state + 24, literal("sha256") + layout.TEXT, 6)
-  const bound = retrying(BIND, algorithm, state, 88, 0)
-  const fd = bound == 0 ? retrying(ACCEPT, algorithm, 0, 0, 0x80000) : -1
-  close(algorithm)
-  store(state, fd)
-  return fd >= 0
+  rt_native.direct(h, drop, provider, 0, 0)
+  return false
 }
 
 function shaUpdate(h: int, state: int, bytes: int, size: int): bool {
-  let at = 0
-  while (at < size) {
-    const sent = retrying(SEND, load(state), bytes + at, size - at, MORE | NO_SIGNAL)
-    if (sent <= 0) {
-      return false
-    }
-    at += sent
-  }
-  return true
+  return (rt_native.direct(h, load(state + 16), load(state), bytes, size) & 0xffffffff) == 1
 }
 
 function shaFinish(h: int, state: int, out: int): bool {
-  const fd = load(state)
-  const got = retrying(RECEIVE, fd, out, 32, 0)
-  close(fd)
-  return got == 32
+  const context = load(state)
+  store(state + 8, 0)
+  const status = rt_native.direct(h, load(state + 24), context, out, state + 8)
+  rt_native.direct(h, load(state + 32), context, 0, 0)
+  rt_native.direct(h, load(state + 48), load(state + 40), 0, 0)
+  return (status & 0xffffffff) == 1 && load(state + 8) == 32
 }
 
 function netSend(fd: int, ptr: int, size: int): int {

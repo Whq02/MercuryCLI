@@ -1,5 +1,7 @@
 type Segment = { text: string, startMs: int, endMs: int }
-type Result = { text: string, timedSegments: Segment[] }
+type Result = { text: string, timedSegments: Segment[], language: string }
+
+const LANGUAGES = ["en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu", "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su"]
 type Choice = { id: int, logprob: float, noise: float }
 
 const NON_SPEECH = ["\"","#","(",")","*","+","/",":",";","<","=",">","@","[","\\","]","^","_","\u{60}","{","|","}","~","\u{300c}","\u{300d}","\u{300e}","\u{300f}","<<",">>","<<<",">>>","--","---","-(","-[","('","(\"","((","))","(((",")))","[[","]]","{{","}}","\u{266a}\u{266a}","\u{266a}\u{266a}\u{266a}","\u{2669}","\u{266a}","\u{266b}","\u{266c}","\u{266d}","\u{266e}","\u{266f}"," \""," #"," ("," )"," *"," +"," /"," :"," ;"," <"," ="," >"," @"," ["," \\"," ]"," ^"," _"," \u{60}"," {"," |"," }"," ~"," \u{300c}"," \u{300d}"," \u{300e}"," \u{300f}"," <<"," >>"," <<<"," >>>"," --"," ---"," -("," -["," ('"," (\""," (("," ))"," ((("," )))"," [["," ]]"," {{"," }}"," \u{266a}\u{266a}"," \u{266a}\u{266a}\u{266a}"," \u{2669}"," \u{266a}"," \u{266b}"," \u{266c}"," \u{266d}"," \u{266e}"," \u{266f}"," -"," '"]
@@ -59,6 +61,9 @@ door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Pla
   const frames = 1 + (pcm.length / 2 - 200) / 160
   let seek = 0
   let previous: int[] = []
+  const multilingual = tensor.isMultilingual(m)
+  let language = multilingual ? -1 : 0
+  const firstToken = tensor.transcriptionToken(m)
   try {
     while (seek + 10 < frames) {
       const began2 = clock.ticks()
@@ -71,7 +76,7 @@ door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Pla
         offset = previous.length + 1
       }
       let sequence: int[] = []
-      let token = m.sot
+    let token = firstToken
       let end = 0
       let resultLength = 0
       let gpu = true
@@ -84,11 +89,22 @@ door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Pla
         const began3 = clock.ticks()
         if (gpu && (i == 0 || i == start + 8)) {
           start = i
-          stream = metalDecoder.step(m, state, blocked, offset, i, frames - seek, min(8, limit - i))
+          stream = metalDecoder.step(m, state, blocked, offset, i, frames - seek, min(8, limit - i), language)
+          if (stream != 0 && language < 0) {
+            language = Math.round(system.real(stream - 4, 4)) - 1
+          }
           if (stream == 0) {
             gpu = false
+            if (multilingual) {
+              speechnet.step(m, state, m.sot, offset)
+              if (language < 0) {
+                language = system.argmax(state.logits + (m.sot + 1) * 4, LANGUAGES.length)
+              }
+              speechnet.step(m, state, m.sot + 1 + language, offset + 1)
+              offset += 2
+            }
             for (let j = 0; j < i; j += 1) {
-              speechnet.step(m, state, j == 0 ? m.sot : sequence[j - 1], j + offset)
+              speechnet.step(m, state, j == 0 ? firstToken : sequence[j - 1], j + offset)
             }
           }
         }
@@ -137,5 +153,5 @@ door function decode(m: tensor.Model, state: speechnet.State, plan: acoustic.Pla
     fail e
   }
   system.release(mel)
-  return { text: chunks.map(chunk => chunk.text).join(" "), timedSegments: chunks }
+  return { text: chunks.map(chunk => chunk.text).join(" "), timedSegments: chunks, language: language < 0 ? "" : LANGUAGES[language] }
 }

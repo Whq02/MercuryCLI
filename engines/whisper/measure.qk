@@ -23,7 +23,7 @@ function main(args: string[]): int uses files, shell, screen, clock {
     const ms = clock.now() - before
     const parts = path.split("/")
     const name = parts[parts.length - 1]
-    screen.print(json.stringify({ times: listen.times(), id: name.split(".")[0], name, loadMs, ms, wallMs: [ms], text: result.text, timedSegments: result.timedSegments }))
+    screen.print(json.stringify({ times: listen.times(), id: name.split(".")[0], name, loadMs, ms, wallMs: [ms], text: result.text, language: result.language, timedSegments: result.timedSegments }))
   }
   metalDecoder.release()
   speechnet.release(state)
