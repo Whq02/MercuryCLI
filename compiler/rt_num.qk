@@ -34,7 +34,7 @@ function parse(h: int, text: int, radix: int): int {
 
 function sure(h: int, text: int, radix: int): int {
   const found = parse(h, text, radix)
-  return found == 0 ? rt_fail.unread(text) : load(found + layout.FIELDS)
+  return found == 0 ? rt_fail.unread(text) : unboxed(h, found)
 }
 
 function absent(value: int, real: int): bool {
@@ -43,7 +43,7 @@ function absent(value: int, real: int): bool {
 
 function number(h: int, text: int): int {
   const found = read(h, text, -1)
-  return found == 0 ? rt_fail.stop(11) : load(found + layout.FIELDS)
+  return found == 0 ? rt_fail.stop(11) : unboxed(h, found)
 }
 
 function checked(h: int, text: int): int fails NotANumber {
@@ -51,7 +51,13 @@ function checked(h: int, text: int): int fails NotANumber {
   if (found == 0) {
     fail NotANumber {}
   }
-  return load(found + layout.FIELDS)
+  return unboxed(h, found)
+}
+
+function unboxed(h: int, found: int): int {
+  const value = load(found + layout.FIELDS)
+  rt_heap.free(h, found)
+  return value
 }
 
 function read(h: int, text: int, radix: int): int {
