@@ -520,6 +520,18 @@ door function markReleasing(short: string): bool {
   return true
 }
 
+door function stopIntended(short: string) {
+  const h = handles.get(short)
+  let ll = h?.longLived
+  if (h == null || ll == null) {
+    return
+  }
+  ll.intentionalStop = true
+  ll.respawnDue = null
+  h.longLived = ll
+  handles.set(short, h)
+}
+
 door function killPlan(short: string): KillPlan {
   const h = handles.get(short)
   if (h == null) {

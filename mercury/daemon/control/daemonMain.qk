@@ -351,6 +351,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   let observedWrites = concourseStore.writeCount()
   let nextReconcile = startedAt + sweep.RECONCILE_TICK_MS
   let nextHome = startedAt
+  let nextBeats = startedAt
   let deniedAt = 0
   let previous: daemonHome.HomeObservation = "present"
   while (true) {
@@ -392,17 +393,21 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       controlServer.reap()
       continue
     }
-    controlServer.serveOne(seatState.anyTurnOpen() || phoneDoor.standingBy() != 0 || handover.active() ? ACCEPT_BEAT_MS : REST_BEAT_MS)
+    const lively = seatState.anyTurnOpen() || phoneDoor.standingBy() != 0 || handover.active()
+    controlServer.serveOne(lively ? ACCEPT_BEAT_MS : watch != null ? Math.max(1, Math.min(REST_BEAT_MS, nextOwner - clock.now())) : REST_BEAT_MS)
     const now = clock.now()
-    seatStream.flush(now)
     if (concourseStore.writeCount() != observedWrites) {
       observedWrites = concourseStore.writeCount()
       sessionStateHooks.observeSessionStates(concourseStore.readSessionWorkers())
     }
-    armSaturn.armSaturn(now)
-    heal.beat(now)
-    handoverBeats.beat(now)
-    phoneDoor.beat(now)
+    if (lively || now >= nextBeats) {
+      seatStream.flush(now)
+      armSaturn.armSaturn(now)
+      heal.beat(now)
+      handoverBeats.beat(now)
+      phoneDoor.beat(now)
+      nextBeats = now + REST_BEAT_MS
+    }
     if (now >= nextReconcile) {
       sweep.reconcileTick()
       nextReconcile = now + sweep.RECONCILE_TICK_MS
