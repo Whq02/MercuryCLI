@@ -32,16 +32,23 @@ function cut(reason: string): string {
   return reason.slice(0, 300)
 }
 
-function appendLedger(event: StoreRecoveryEvent): bool uses files, shell, clock, random, screen {
+function ledgerFault(event: StoreRecoveryEvent): string | null uses files, shell {
   const ledger = storeRecoveryLedgerPath()
   try {
     folders.make(paths.dirname(filesPath.style(), ledger))
     files.append(ledger, `${json.stringify(event)}\n`)
-    return true
+    return null
   } catch (e) {
-    debugLog.logForDebugging(`[${event.store}] recovery ledger append failed: ${e}`, "debug")
-    return false
+    return `${e}`
   }
+}
+
+function appendLedger(event: StoreRecoveryEvent): bool uses files, shell, clock, random, screen {
+  const fault = ledgerFault(event)
+  if (fault != null) {
+    debugLog.logForDebugging(`[${event.store}] recovery ledger append failed: ${fault}`, "debug")
+  }
+  return fault == null
 }
 
 function quarantineDamagedStore(store: string, path: string, rawBytes: string | null, reason: string, resumedFrom: "last-good" | "empty"): StoreRecoveryEvent uses files, shell, clock, random, screen {
@@ -107,10 +114,11 @@ function renamedAside(path: string, asideAt: (stamp: int) => string): string use
   return aside
 }
 
-function keepDamagedFileAsideSync(store: string, path: string, reason: string, by: "copy" | "rename", asideAt: (stamp: int) => string): string uses files, shell, clock, random, screen fails files.Exists {
+type KeptAside = { aside: string, ledgerFault: string | null }
+
+function keepDamagedFileAsideSync(store: string, path: string, reason: string, by: "copy" | "rename", asideAt: (stamp: int) => string): KeptAside uses files, shell, clock fails files.Exists {
   const aside = by == "copy" ? copiedAside(path, asideAt) : renamedAside(path, asideAt)
-  appendLedger({ ts: dates.iso(clock.now()), store, path, reason: cut(reason), quarantinePath: aside, resumedFrom: "empty", kind: "quarantine" })
-  return aside
+  return { aside, ledgerFault: ledgerFault({ ts: dates.iso(clock.now()), store, path, reason: cut(reason), quarantinePath: aside, resumedFrom: "empty", kind: "quarantine" }) }
 }
 
 function recordRefusedDurableFile(store: string, path: string, reason: string): StoreRecoveryEvent | null uses files, shell, clock, random, screen {
