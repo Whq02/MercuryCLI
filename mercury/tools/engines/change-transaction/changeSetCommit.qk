@@ -250,13 +250,43 @@ function compactChangeSetBundles(keep: string) uses files, shell {
   }
 }
 
+function writePreimage(path: string, bytes: string): string uses files {
+  files.write(path, bytes) catch (e) {
+    return e.path
+  }
+  return ""
+}
+
+function savePreimages(bundleDir: string, targets: CommitTarget[], journal: JournalTarget[]): string uses files {
+  for (let start = 0; start < targets.length; start += changeSetContracts.CHANGESET_MAX_FILES) {
+    const end = min(targets.length, start + changeSetContracts.CHANGESET_MAX_FILES)
+    let pending: Job<string>[] = []
+    for (let i = start; i < end; i += 1) {
+      const file = journal[i].bundleFile
+      if (file == "") continue
+      const path = `${bundleDir}/${file}`
+      if (targets.length == 1) return writePreimage(path, targets[i].originalBytes)
+      pending.push(spawn writePreimage(path, targets[i].originalBytes))
+    }
+    let failure = ""
+    for (const job of pending) {
+      const error = await job catch (e: Fault) {
+        `${bundleDir} (${e.what} at ${e.at})`
+      }
+      if (failure == "" && error != "") failure = error
+    }
+    if (failure != "") return failure
+  }
+  return ""
+}
+
 function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, shell, clock, random {
-  let seen: string[] = []
+  let seen: Set<string> = new Set()
   for (const t of req.targets) {
-    if (seen.includes(t.canonicalPath)) {
+    if (seen.has(t.canonicalPath)) {
       return { ...outcome("failed-restored"), reason: `${t.canonicalPath} appears more than once in the target set — fold one file's edits into one target` }
     }
-    seen.push(t.canonicalPath)
+    seen.add(t.canonicalPath)
   }
   recoverChangeSetJournal()
   const idempotencyKey = `${req.ownerKey}#${req.planDigest}`
@@ -328,13 +358,14 @@ function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, s
     for (let i = 0; i < req.targets.length; i += 1) {
       const t = req.targets[i]
       const bundleFile = t.kind == "create" ? "" : `t${i}.bin`
-      if (bundleFile != "") {
-        files.write(`${bundleDir}/${bundleFile}`, t.originalBytes)
-      }
       journalTargets.push({ path: t.canonicalPath, originalDigest: t.originalDigest, plannedDigest: t.plannedDigest, bundleFile, kind: t.kind })
     }
   } catch (e: files.NotFound | files.Denied) {
     return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${e.path} — nothing was written` }
+  }
+  const failedAt = savePreimages(bundleDir, req.targets, journalTargets)
+  if (failedAt != "") {
+    return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${failedAt} — nothing was written` }
   }
   let entry: JournalEntry = { operationId, kind: TEXT_CHANGE_SET_KIND, idempotencyKey: effectiveKey, ownerKey: req.ownerKey, writerPid: shell.self(), state: "running", source: req.source, planDigest: req.planDigest, bundleDir, targets: journalTargets, made: [], changedPaths: [], note: "", at: clock.now() }
   let failure = writeJournal(entry)
