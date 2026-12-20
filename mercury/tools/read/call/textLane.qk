@@ -120,7 +120,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
     const generation = seenLines.fileGeneration(resolvedPath)
     if (generation != null) {
       const ranges = shown.count > 0 ? seenLines.recordDisplayedLines(seat, resolvedPath, generation, lineOffset + 1, shown.content, input.lossless ? LOSSLESS_WIDTH : windowText.MAX_DISPLAY_LINE_CHARS) : []
-      view.readBack = { generation, ranges, totalLines }
+      view.readBack = { ranges, totalLines }
     }
     if (anchor != "" && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
       snapshotRing.rememberAnchoredSnapshot(seat, anchor, anchoredContent, resolvedPath, clock.now())
