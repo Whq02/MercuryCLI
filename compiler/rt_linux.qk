@@ -266,11 +266,15 @@ function described(h: int, facts: int): int {
   rt_fileops.put(packed, 25, load(facts + 64) * 1000000000 + (load(facts + 72) & 0xffffffff))
   rt_fileops.put(packed, 33, load(facts + 96) * 1000000000 + (load(facts + 104) & 0xffffffff))
   rt_fileops.put(packed, 41, load(facts + 80) * 1000000000 + (load(facts + 88) & 0xffffffff))
-  rt_fileops.put(packed, 49, load(facts + 136))
+  rt_fileops.put(packed, 49, makedev(load(facts + 136) & 0xffffffff, load(facts + 140) & 0xffffffff))
   rt_fileops.put(packed, 57, load(facts + 32))
   rt_fileops.put(packed, 65, load(facts + 16) & 0xffffffff)
   rt_fileops.put(packed, 73, load(facts + 20) & 0xffffffff)
   return rt_fileops.put(packed, 81, load(facts + 48))
+}
+
+function makedev(major: int, minor: int): int {
+  return (major & 0xfffff000) << 32 | (major & 0xfff) << 8 | (minor & 0xffffff00) << 12 | minor & 0xff
 }
 
 function truncate(h: int, path: int, size: int): int {
