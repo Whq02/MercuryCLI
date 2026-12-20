@@ -45,7 +45,14 @@ function listRowsOf(geometry: settingsPopup.SettingsPopupGeometry): int {
   return bodyBudgetOf(geometry)
 }
 
-function footerOf(model: DiffDialog.Model, now: DiffDialog.Seen): string {
+function composerColumnsOf(geometry: settingsPopup.SettingsPopupGeometry): int {
+  return max(20, columnsOf(geometry) - 14)
+}
+
+function footerOf(model: DiffDialog.Model, now: DiffDialog.Seen, review: DiffDialog.Review): string {
+  if (model.composer != null) {
+    return `enter save${itemGap.GAP}esc discard`
+  }
   let parts: string[] = []
   const files = now.data.files
   if (model.viewMode == "list") {
@@ -70,6 +77,18 @@ function footerOf(model: DiffDialog.Model, now: DiffDialog.Seen): string {
       parts.push("[/] file")
     }
     if (now.hunks.length > 0) {
+      parts.push("a comment")
+    }
+    if (review.marks.byHunk.size > 0) {
+      parts.push("f finding")
+    }
+    if ((review.marks.byHunk.get(now.hunkIndex) ?? []).some(c => c.state == "open")) {
+      parts.push("r resolve")
+    }
+    if (review.counts.open > 0) {
+      parts.push("s/x send")
+    }
+    if (now.hunks.length > 0) {
       parts.push("c copy")
     }
     if (model.editorConfigured) {
@@ -79,7 +98,7 @@ function footerOf(model: DiffDialog.Model, now: DiffDialog.Seen): string {
   return parts.join(itemGap.GAP)
 }
 
-function summaryCardOf(tok: mercuryTokens.Tokens, model: DiffDialog.Model, now: DiffDialog.Seen, file: useDiffData.DiffFile, width: int): string[] {
+function summaryCardOf(tok: mercuryTokens.Tokens, model: DiffDialog.Model, now: DiffDialog.Seen, review: DiffDialog.Review, file: useDiffData.DiffFile, width: int): string[] {
   const inner = max(1, width - 4)
   let lines = [style.paint(glyphs.truncateToWidth(wrap.plain(file.path), inner), { ...style.plain(), bold: true })]
   if (!file.isBinary && !file.isUntracked) {
@@ -103,6 +122,14 @@ function summaryCardOf(tok: mercuryTokens.Tokens, model: DiffDialog.Model, now: 
   }
   if (posture.length > 0) {
     lines.push(ThemedText.dimColor("posture ") + posture.join(itemGap.GAP))
+  }
+  if (review.marks.olderVersion > 0) {
+    lines.push(color.paint(`older: ${review.marks.olderVersion} open on an older stored version`, tok.warning))
+  }
+  const counts = review.counts
+  if (counts.open + counts.resolved + counts.outdated > 0) {
+    const tally = `${counts.open} open${itemGap.GAP}${counts.resolved} resolved${counts.outdated > 0 ? `${itemGap.GAP}${counts.outdated} outdated` : ""}`
+    lines.push(ThemedText.dimColor("review ") + (counts.open > 0 ? color.paint(tally, tok.warning) : tally))
   }
   lines.push(ThemedText.dimColor("source ") + wrap.plain(diffSources.sourceSummaryValue(now.source)))
   const note = model.note
@@ -141,7 +168,26 @@ function emptyMessageOf(now: DiffDialog.Seen): string {
   return "The working tree is clean."
 }
 
-function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, model: DiffDialog.Model, now: DiffDialog.Seen, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function commentRowsOf(comments: reviewContracts.ReviewComment[], width: int): string[] {
+  if (comments.length == 0) {
+    return []
+  }
+  const open = comments.filter(c => c.state == "open").length
+  const outdated = comments.filter(c => c.state == "outdated").length
+  let rows = [ThemedText.dimColor(`${comments.length} ${comments.length == 1 ? "comment" : "comments"} on this hunk${open > 0 ? `${itemGap.GAP}${open} open` : ""}${outdated > 0 ? `${itemGap.GAP}${outdated} outdated (the anchor moved)` : ""}`)]
+  for (const comment of comments.slice(0, 3)) {
+    rows.push(glyphs.truncateToWidth(ThemedText.dimColor(`[${comment.state}] `) + style.paint(wrap.plain(comment.author), { ...style.plain(), bold: true }) + `: ${wrap.plain(comment.body)}`, width))
+  }
+  return rows
+}
+
+function composerRowsOf(tok: mercuryTokens.Tokens, buffer: input.Input, geometry: settingsPopup.SettingsPopupGeometry): string[] {
+  const label = "comment: "
+  const field = BaseTextInput.BaseTextInput(buffer.text, buffer.at, composerColumnsOf(geometry), 1, "", "", BaseTextInput.OWN_INK, true, null, [], null).rows
+  return field.map((row, i) => (i == 0 ? color.paint(label, tok.info) : glyphs.padTo("", label.length)) + row)
+}
+
+function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, model: DiffDialog.Model, now: DiffDialog.Seen, review: DiffDialog.Review, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const columns = columnsOf(geometry)
   const files = now.data.files
   const stats = now.data.stats
@@ -182,7 +228,7 @@ function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, mo
     while (list.length < budget) {
       list.push("")
     }
-    const card = summaryCardOf(tok, model, now, files[now.selectedIndex], summaryWidth)
+    const card = summaryCardOf(tok, model, now, review, files[now.selectedIndex], summaryWidth)
     if (wide) {
       for (let i = 0; i < max(list.length, card.length); i += 1) {
         const left = i < list.length ? list[i] : ""
@@ -193,10 +239,15 @@ function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, mo
     }
   } else {
     rows = rows.concat(DiffDetailView.DiffDetailView(tok, theme, files[now.selectedIndex], now.hunks, now.hunkIndex, columns))
+    rows = rows.concat(commentRowsOf(review.marks.byHunk.get(now.hunkIndex) ?? [], geometry.inner))
+    const buffer = model.composer
+    if (buffer != null) {
+      rows = rows.concat(composerRowsOf(tok, buffer, geometry))
+    }
     const note = model.note
     if (note != null) {
       rows.push(color.paint(wrap.plain(note), tok.info))
     }
   }
-  return { rows, subtitle: statsParts.join(" "), hint: footerOf(model, now) }
+  return { rows, subtitle: statsParts.join(" "), hint: footerOf(model, now, review) }
 }
