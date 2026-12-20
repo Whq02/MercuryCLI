@@ -226,7 +226,7 @@ function collectMemoryRefs(query: string, maxRefs: int, libraryDir: string | nul
   }
   for (const t of tokens) {
     const pattern = wordStart(t)
-    for (const h of mnemeRetrieval.grepLibrary(pattern, [dir], -1)) {
+    for (const h of mnemeRetrieval.grepLibrary(pattern, [mnemeRetrieval.readLibrary(dir)], -1)) {
       const sig = regex.find(SIG, h.text, 0)
       const entry = h.entry
       let seq: int | null = null
@@ -277,7 +277,7 @@ function collectMemoryRefs(query: string, maxRefs: int, libraryDir: string | nul
       }
       push(ref)
     }
-    for (const h of mnemeRetrieval.grepPending(pattern, [dir], 2)) {
+    for (const h of mnemeRetrieval.grepPending(pattern, [mnemeRetrieval.readLibrary(dir)], 2)) {
       const text = `${h.text} [unconsolidated, ${h.ts}, ${h.source}]`
       const stamp = regex.find(PENDING_STAMP, text, 0)
       let ref: MemoryRef = {

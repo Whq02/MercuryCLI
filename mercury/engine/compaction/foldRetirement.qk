@@ -115,7 +115,7 @@ function memoryPointerForId(id: string, dir: string, sessions: ledger.Entry[]): 
     return null
   }
   const hit: memoryVerbs.RecallHit = { id, label: id.startsWith("seq:") ? "consolidated" : "pending", slug: "", preview: "", signature: "", dir }
-  return mnemePointers.factPointer(hit, ledgerPointers.matchers(""), sessions)
+  return mnemePointers.factPointer(hit, ledgerPointers.matchers(""), mnemePointers.pointerRows(mnemeRetrieval.readLibrary(hit.dir), sessions))
 }
 
 function envelopeBase(input: RetireInput, sessionId: string, sessions: ledger.Entry[]): FoldMemoryEnvelope uses files, shell, random {

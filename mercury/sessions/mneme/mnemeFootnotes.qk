@@ -81,8 +81,8 @@ function resolveRulingId(id: string, entries: Map<int, mnemeTopicDocs.MnemeEntry
   return null
 }
 
-function rulingRecords(dir: string, sessions: ledger.Entry[]): RulingRecord[] uses files {
-  const entries = entryIndex(mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir)))
+function rulingRecords(docs: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[], sessions: ledger.Entry[]): RulingRecord[] {
+  const entries = entryIndex(docs)
   let out: Map<int, RulingRecord> = new Map()
   const add = (entry: mnemeTopicDocs.MnemeEntry, ordinal: int | null) => {
     const prior = out.get(entry.seq)
@@ -95,7 +95,7 @@ function rulingRecords(dir: string, sessions: ledger.Entry[]): RulingRecord[] us
     const session = sessionOfSource(entry.source)
     out.set(entry.seq, { seq: entry.seq, time: entry.time, session, ordinal: ordinal ?? sessionOrdinal(session, sessions) })
   }
-  let queue = mnemeUsage.readPins(dir).map(pin => pin.seq)
+  let queue = pins.map(pin => pin.seq)
   let walked: int[] = []
   while (queue.length > 0) {
     const seq = queue.pop() ?? -1
@@ -130,7 +130,7 @@ function rulingRecords(dir: string, sessions: ledger.Entry[]): RulingRecord[] us
 }
 
 function footnoteContext(dir: string, sessions: ledger.Entry[]): FootnoteContext uses files {
-  return { sessions, rulings: rulingRecords(dir, sessions) }
+  return { sessions, rulings: rulingRecords(mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir)), mnemeUsage.readPins(dir), sessions) }
 }
 
 function rulingFor(entry: mnemeTopicDocs.MnemeEntry, session: string | null, ordinal: int | null, ctx: FootnoteContext): int | null {

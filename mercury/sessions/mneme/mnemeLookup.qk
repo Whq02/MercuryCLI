@@ -96,12 +96,14 @@ function lookupTokens(raw: string): string[] {
   return out
 }
 
-function candidates(dirs: string[]): LookupCandidate[] uses files {
+function candidates(readings: mnemeRetrieval.LibraryRead[]): LookupCandidate[] {
   let out: LookupCandidate[] = []
-  for (const dir of dirs) {
-    const pins = mnemeUsage.readPins(dir).map(pin => pin.seq)
-    const usage = mnemeUsage.readUsage(dir)
-    for (const doc of mnemeLibrary.listTopicDocs(dir)) {
+  for (const reading of readings) {
+    const dir = reading.dir
+    const pins = reading.pins.map(pin => pin.seq)
+    const usage = reading.usage
+    for (const page of reading.topics) {
+      const doc = page.doc
       for (const section of doc.sections) {
         for (const entry of section.entries) {
           const pinned = pins.includes(entry.seq)
@@ -110,7 +112,7 @@ function candidates(dirs: string[]): LookupCandidate[] uses files {
         }
       }
     }
-    for (const row of mnemeBuffer.pendingRows(dir)) {
+    for (const row of reading.pending) {
       out.push({ id: `pending:${row.ts}`, text: row.text, signature: `[unconsolidated, ${row.ts}, ${row.source}]`, slug: row.topicHint ?? "general", dir, seq: -1, pending: true, time: row.ts, pinned: false, kind: "pending", useCount: 0 })
     }
   }
