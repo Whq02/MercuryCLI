@@ -756,6 +756,33 @@ function reading(h: int, linux: int, path: int, size: int, stop: int): int {
   return fd
 }
 
+function shelf(h: int, linux: int, at: int, cut: int): int {
+  const block = guard(h)
+  const folder = rt_heap.scratch(h, cut + 2)
+  store8(folder, 46)
+  rt_bytes.copy(folder, at, cut)
+  const there = seen(h, linux, folder, true)
+  if (there < 0 || !beside(h, linux, block, there, folder) || !settled(h, linux, there, load(block + NEAR) - 1)) {
+    return -1
+  }
+  return again(h, linux, load(block + NEAR) - 1)
+}
+
+function fetch(h: int, linux: int, dir: int, name: int, most: int): int {
+  const fd = retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, name, linux == 0 ? MAC_READ : LINUX_READ, 0, 0)
+  if (fd < 0) {
+    return rt_files.AGAIN
+  }
+  const found = describe(h, linux, fd)
+  if (found < 0 || mark(linux, found) != FILE || links(linux, found) != 1) {
+    return shut(fd, rt_files.AGAIN)
+  }
+  const bytes = linux == 0 ? load(found + 96) : (load(found) & 0x200) != 0 ? load(found + 40) : 0
+  const text = rt_files.upto(h, fd, most, bytes > 0 ? bytes : -1)
+  rt_os.close(fd)
+  return text < 0 ? rt_files.AGAIN : text
+}
+
 function releaseParent(block: int) {
   const cached = block == 0 ? 0 : load(block + NEAR)
   if (cached != 0) {

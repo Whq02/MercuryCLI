@@ -6,6 +6,7 @@ const DEFAULT_TIMEOUT_S = 20
 const WSL_TIMEOUT_S = 60
 const BUFFER = 65536
 const PIECE = 8388608
+const BATCH = 256
 const EVERY = 1152921504606846976
 
 type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null, modelReason?: string, documents?: string[] }
@@ -476,11 +477,15 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
     parents(run, root)
   }
   let stack: Frame[] = []
+  let pending: string[] = []
   enter(run, stack, root, "", 0, false)
   while (stack.length > 0 && run.stopped == "") {
     const top = stack.length - 1
     const frame = stack[top]
     if (frame.at >= frame.entries.length) {
+      if (top == 0) {
+        batch(run, re, pending)
+      }
       stack.pop()
       run.dirs.pop()
       continue
@@ -519,7 +524,10 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
     } else if (o.files) {
       emit(run, path)
     } else {
-      file(run, re, path, false)
+      pending.push(path)
+      if (pending.length >= BATCH) {
+        batch(run, re, pending)
+      }
     }
     run.seen += 1
     if (run.seen % 16 == 0) {
@@ -808,14 +816,35 @@ function emit(mut run: Run, line: string) {
   run.out.push(line)
 }
 
+function batch(mut run: Run, mut re: regexscan.Scanner, mut pending: string[]) uses files, clock {
+  let got: files.Part[] = []
+  try {
+    got = files.parts(pending.join("\0"), PIECE)
+  } catch (e: NotFound | Denied) {
+    got = []
+  }
+  for (let i = 0; i < pending.length && run.stopped == ""; i += 1) {
+    if (i < got.length && got[i].read) {
+      scanned(run, re, pending[i], got[i].text, false)
+    } else {
+      file(run, re, pending[i], false)
+    }
+  }
+  pending = []
+}
+
 function file(mut run: Run, mut re: regexscan.Scanner, path: string, explicit: bool) uses files, clock {
-  const o = run.opts
   let head = ""
   try {
     head = files.part(path, 0, PIECE)
   } catch (e: NotFound | Denied) {
     return
   }
+  scanned(run, re, path, head, explicit)
+}
+
+function scanned(mut run: Run, mut re: regexscan.Scanner, path: string, head: string, explicit: bool) uses files, clock {
+  const o = run.opts
   run.searched += 1
   const first = head.indexOf("\0")
   if ((!explicit || run.groups.length > 0) && first >= 0 && first < BUFFER) {
