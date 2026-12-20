@@ -94,7 +94,14 @@ function within(path: string, root: string): bool uses files {
 
 function consentFileOf(path: string): string | null uses files, shell {
   const folder = paths.dirname(style(), path)
-  if (fold(paths.basename(style(), folder)) != fold(projectConfig.MERCURY_PROJECT_DIR)) {
+  const base = fold(paths.basename(style(), folder))
+  let held = false
+  for (const home of projectConfig.PROJECT_CONFIG_DIR_NAMES) {
+    if (fold(home) == base) {
+      held = true
+    }
+  }
+  if (!held) {
     return null
   }
   let found: string | null = null
@@ -460,8 +467,10 @@ function chainFiles(folder: string, top: string): string[] uses files {
   let found: string[] = []
   let current = resolve(folder)
   while (true) {
-    for (const file of CONSENT_FILES) {
-      found.push(paths.join(style(), paths.join(style(), current, projectConfig.MERCURY_PROJECT_DIR), fileName(file)))
+    for (const home of projectConfig.PROJECT_CONFIG_DIR_NAMES) {
+      for (const file of CONSENT_FILES) {
+        found.push(paths.join(style(), paths.join(style(), current, home), fileName(file)))
+      }
     }
     const parent = paths.dirname(style(), current)
     if (sameFolder(current, top) || parent == current) {
@@ -619,7 +628,7 @@ function recordOperatorWrite(path: string, before: string | null, after: string)
 
 function readPlaces(cwd: string): string[] uses files {
   const own = paths.join(style(), cwd, projectConfig.MERCURY_PROJECT_DIR)
-  let found = [paths.join(style(), own, fileName("settings")), paths.join(style(), own, fileName("settings.local"))]
+  let found = [projectConfig.resolveProjectConfigPath(cwd, fileName("settings")) ?? paths.join(style(), own, fileName("settings")), projectConfig.resolveProjectConfigPath(cwd, fileName("settings.local")) ?? paths.join(style(), own, fileName("settings.local"))]
   let current = resolve(cwd)
   while (paths.dirname(style(), current) != current) {
     found.push(paths.join(style(), paths.join(style(), current, projectConfig.MERCURY_PROJECT_DIR), fileName("mcp")))
