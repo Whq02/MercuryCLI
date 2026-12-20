@@ -1,3 +1,4 @@
+const ENDING = 2
 const ESCAPED = 2008
 
 function origin(h: block, at: block): int {
@@ -76,11 +77,14 @@ function struck(h: block, line: block, size: number, pc: block, sp: block): int 
 }
 
 function written(h: block, line: block, size: number, pc: block, sp: block, joint: text): int {
+  const ended = h != 0 && load(h + layout.FAULTING) == ENDING
   entered(h, literal("the program faulted again while it was ending"), 70)
   rt_screen.cooked(h)
   const found = stackBytes(24)
   let end = size
-  if (sought(h, pc, sp, found)) {
+  if (ended) {
+    end = worded(line, end, literal(" while the program was ending, in the runtime's own exit"))
+  } else if (sought(h, pc, sp, found)) {
     end = worded(line, end, joint)
     const length = load(found + 8) < 400 ? load(found + 8) : 400
     rt_bytes.copy(line + end, load(found), length)
@@ -134,10 +138,17 @@ function entered(h: block, what: text, status: number): int {
   if (h == 0) {
     return 0
   }
-  if (load(h + layout.FAULTING) != 0) {
+  if (load(h + layout.FAULTING) == 1) {
     return nested(h, what, status)
   }
   store(h + layout.FAULTING, 1)
+  return 0
+}
+
+function ending(h: block): int {
+  if (h != 0 && load(h + layout.FAULTING) == 0) {
+    store(h + layout.FAULTING, ENDING)
+  }
   return 0
 }
 
