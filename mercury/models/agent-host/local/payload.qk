@@ -96,13 +96,11 @@ function startRefusal(output: string): string {
   return `Mercury will not start on that machine: ${line}. Nothing was started.`
 }
 
-function runnerStarts(target: hostSsh.SshTarget, program: string, local: string, stopped: () => bool) uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
-  const q = boxExecution.shQuote
-  const probe = computeTransport.execute("ssh", [...computeTransport.runnerSshArgs(target), `out=$(${q(program)} ${RUNNER_BUILD_FLAG} 2>&1) && { printf '%s\\n' "$out"; exit 0; }\nprintf '%s\\n' "$out"; exit 1`], NO_INPUT, stopped)
-  const said = probe.stdout.trim()
-  if (probe.code != 0) {
-    fail computeTransport.ComputeFailed { message: startRefusal(said != "" ? said : probe.stderr.trim() != "" ? probe.stderr : `exit ${probe.code}`) }
+function verifyRunnerStart(reply: string, local: string) uses files fails computeTransport.ComputeFailed {
+  if (!reply.startsWith("ready:")) {
+    fail computeTransport.ComputeFailed { message: startRefusal(reply.startsWith("refused:") ? reply.slice(8) : reply) }
   }
+  const said = reply.slice(6).trim()
   if (said != files.build()) {
     if (local.endsWith(`-${files.build()}`)) {
       files.remove(local) catch {
@@ -133,16 +131,18 @@ function stageRunnerPayload(target: hostSsh.SshTarget, cacheRoot: string | null,
   const build = `build-${sha.slice(0, 24)}`
   const program = `${root}/${build}/quicksilver`
   const held = `[ -d "$root/${build}" ] && [ ! -L "$root/${build}" ] && [ -z "$(find "$root/${build}" -type l 2>/dev/null)" ] && [ "$(find "$root/${build}" -type f 2>/dev/null | wc -l)" -eq 1 ] && printf '%s  %s\\n' ${sha} "$root/${build}/quicksilver" | sha256sum -c - >/dev/null 2>&1`
-  const state = computeTransport.remote(target, `set -eu; umask 077; root=${q(root)}\nif ${held}; then echo build-ok; else echo build-bad; fi`, NO_INPUT, stopped)
+  const probe = `if out=$(${q(program)} ${RUNNER_BUILD_FLAG} 2>&1); then printf 'ready:%s\\n' "$out"; else printf 'refused:%s\\n' "$out"; fi`
+  let state = computeTransport.remote(target, `set -eu; umask 077; root=${q(root)}\nif ${held}; then ${probe}; else echo build-missing; fi`, NO_INPUT, stopped)
   let uploaded: string[] = []
-  if (state != "build-ok") {
-    computeTransport.checked("ssh", ["-o", "Compression=yes", ...computeTransport.runnerSshArgs(target), `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT
+  if (state == "build-missing") {
+    state = computeTransport.checked("ssh", [...computeTransport.runnerSshArgs(target), `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT
 mkdir "$t/build"; cat > "$t/build/quicksilver"; chmod 700 "$t/build/quicksilver"
 printf '%s  %s\\n' ${sha} "$t/build/quicksilver" | sha256sum -c - >/dev/null
 rm -rf -- "$root/${build}"
-mv -T "$t/build" "$root/${build}" 2>/dev/null || (${held})`], { cwd: null, inputFile: local, outputFile: null }, stopped)
+mv -T "$t/build" "$root/${build}" 2>/dev/null || (${held})
+${probe}`], { cwd: null, inputFile: local, outputFile: null }, stopped)
     uploaded = ["build"]
   }
-  runnerStarts(target, program, local, stopped)
+  verifyRunnerStart(state, local)
   return { program, uploaded, uploadedBytes: uploaded.length == 0 ? 0 : bytes }
 }
