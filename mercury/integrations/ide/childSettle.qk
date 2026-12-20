@@ -42,7 +42,7 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
   }
   let child = -1
   try {
-    child = shell.start(commandLine(spec.argv, spec.cwd), { env: spec.env, session: true })
+    child = shell.start(commandLine(spec.argv, spec.cwd), { env: spec.env })
   } catch (e: shell.NotStarted) {
     run.spawnError = `spawn ${spec.argv[0]} failed (exit ${e.code})`
     return run
