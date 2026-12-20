@@ -998,13 +998,10 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
   mcpProgress.watchCall(watchKey, conn.name, toolUseId, mcpLimits.mcpCallIdleLimitMs(), clock.now())
   const answer = exchange(conn, protocolClient.request("tools/call", { kind: "map", map: params }, id, conn.era, conn.version), `${id}`, timeoutMs, seat)
   mcpProgress.unwatchCall(watchKey)
-  if (answer.kind == "idle") {
-    exchange(conn, protocolClient.cancelled(id, "no result and no progress notification within the idle limit", conn.era, conn.version), "", 1000, "")
+  if (answer.kind == "idle" || answer.kind == "timeout") {
+    const why = answer.kind == "idle" ? "no result and no progress notification within the idle limit" : "timed out"
+    exchange(conn, protocolClient.cancelled(id, why, conn.era, conn.version), "", 1000, "")
     fail Failed { message: prompts.mcpToolUnknownOutcome(tool, conn.name) }
-  }
-  if (answer.kind == "timeout") {
-    exchange(conn, protocolClient.cancelled(id, "timed out", conn.era, conn.version), "", 1000, "")
-    fail Failed { message: prompts.mcpToolTimedOut(tool, conn.name, textFormat.formatTimeLimit(timeoutMs)) }
   }
   if (answer.kind == "interrupted") {
     exchange(conn, protocolClient.cancelled(id, "interrupted", conn.era, conn.version), "", 1000, "")
