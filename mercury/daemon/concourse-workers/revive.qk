@@ -165,6 +165,29 @@ function refusedRevive(reason: string, detail: string): ConcourseReviveOutcome {
   return { outcome: "refused", runnerId: "", pid: null, reason, detail }
 }
 
+function reopenBlankNewborn(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const records = concourseStore.readSessionWorkers()
+  const rows = records.values().filter(w => w.sessionId == sessionId)
+  if (rows.some(w => w.endedAt == null)) {
+    return null
+  }
+  const last = rows.sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0)
+  if (last == null || !concourseRecord.isNewbornRecord(last) || last.stoppedAt != null || last.attachedAt != null) {
+    return null
+  }
+  const runnerId = roster.has(last.runnerId).present ? admit.coldRunnerIdOf(records) : last.runnerId
+  if (runnerId == null) {
+    return null
+  }
+  const open: concourseRecord.ConcourseWorkerRecordV1 = { ...last, runnerId, endedAt: null, crash: null, pid: null, procStart: null }
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    workers.set(runnerId, open)
+    return workers
+  })
+  return open
+}
+
 function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOptions): ConcourseReviveOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
   const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   if (rec == null) {
@@ -181,7 +204,8 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
   }
   const now = clock.now()
   const transcript = concourseTranscriptPath(rec)
-  if (transcript == null || !folders.exists(transcript)) {
+  const blank = concourseRecord.isNewbornRecord(rec)
+  if (!blank && (transcript == null || !folders.exists(transcript))) {
     const detail = "its transcript is gone \u{2014} nothing to resume it around; start a new session"
     concourseStore.updateConcourseWorkers(held => {
       let workers = held
@@ -198,7 +222,7 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
   const signOuts = modelOverride != null ? providerUsage.choiceSignOuts(reviveModel) : providerUsage.carriedSignOuts(reviveModel, rec.modelSignOuts)
   const typed = opts.permissionMode != null ? opts.permissionModeTyped : rec.permissionModeTyped == true
   const built = spec.buildConcourseWorkerSpec({
-    runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelKey: reviveModel, modelSignOuts: signOuts, keyless: false, effort: rec.effort, title: rec.title, resume: true,
+    runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelKey: reviveModel, modelSignOuts: signOuts, keyless: false, effort: rec.effort, title: rec.title, resume: !blank || (transcript != null && folders.exists(transcript)),
     cwd: rec.worktreePath ?? rec.workspaceId, permissionMode: opts.permissionMode ?? rec.permissionMode, permissionModeTyped: typed, bypassConsent: opts.bypassConsent ?? (rec.bypassConsent == true), runnerArgv: rec.runnerArgv ?? [],
     warm: false, kit: opts.kitOverride ?? seatKit.kitOf(rec), restartReason: runnerRestartReasonOf(rec, opts.restartReason), kind: opts.kind ?? rec.kind ?? sessionKind.sessionKindOfAsker(by)
   })
