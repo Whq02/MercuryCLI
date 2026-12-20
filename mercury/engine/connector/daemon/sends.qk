@@ -132,6 +132,16 @@ function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV
   return out
 }
 
+function settleDelivered(mut s: State, folding: bool): bool {
+  let out: Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
+  for (const send of s.sends.slice()) {
+    if (send.state == "delivered") {
+      dressSend(s, send.clientMessageId, "taken", folding, out)
+    }
+  }
+  return out.taken
+}
+
 function dressSend(mut s: State, clientMessageId: string, state: daemonShared.SendState, folding: bool, mut out: Reconciled) {
   let at = -1
   for (let i = 0; at < 0 && i < s.sends.length; i += 1) {

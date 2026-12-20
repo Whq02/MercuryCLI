@@ -2,8 +2,11 @@ const FACTS_DEBOUNCE_MS = 250
 
 type Refresh = { kind: "waiting", ticket: int } | { kind: "ready", ticket: int } | { kind: "asking", ticket: int, generation: int, again: bool }
 
+type Unwritten = { words: string, text: string }
+
 let refreshes: Map<string, Refresh> = new Map()
 let lastTicket = 0
+let unwritten: Map<string, Unwritten> = new Map()
 
 function zeroUsage(): json.Value {
   let out: Map<string, json.Value> = new Map()
@@ -126,8 +129,52 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
     return
   }
   facts.set("atMs", jsonvalue.number(seatState.factsStamped(short, now, busy)))
-  seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), json.stringify({ kind: "map", map: facts }))
+  const text = json.stringify({ kind: "map", map: facts })
+  try {
+    seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), text)
+  } catch (e: NotFound | Denied) {
+    if (owe(short, `${e}`, text)) {
+      daemonLogStamp.say(`[daemon] ${short}: its facts were not written: ${e}`)
+    }
+    return
+  }
+  if (paid(short)) {
+    daemonLogStamp.say(`[daemon] ${short}: its facts are written again`)
+  }
   phoneDoor.factsPublished(rec.sessionId)
+}
+
+door function owe(short: string, words: string, text: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const first = !unwritten.has(short)
+  unwritten.set(short, { words, text })
+  if (first) {
+    jobs.kept(spawn rewrite(short))
+  }
+  return first
+}
+
+door function paid(short: string): bool {
+  const owed = unwritten.has(short)
+  unwritten.delete(short)
+  return owed
+}
+
+door function unwrittenOf(short: string): Unwritten | null {
+  return unwritten.get(short)
+}
+
+function rewrite(short: string): int uses files, shell, screen, network, clock, random, secrets {
+  let wait = 250
+  while (unwrittenOf(short) != null) {
+    clock.sleep(wait)
+    if (seatState.liveRecordByShort(short) == null) {
+      paid(short)
+      return 0
+    }
+    publishSeatFacts(short)
+    wait = wait >= 2500 ? 5000 : wait * 2
+  }
+  return 0
 }
 
 door function requestSessionFacts(short: string, immediate: bool) uses files, shell, screen, network, clock, random, secrets {

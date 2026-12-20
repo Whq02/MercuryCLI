@@ -40,6 +40,7 @@ type Seat = {
   work: work.State,
   delivery: Delivery,
   clearSettled?: bool,
+  unwrittenSaid?: string,
   version: int
 }
 
@@ -175,6 +176,15 @@ function recomputeSeat(mut seat: Seat, now: int): bool {
   }
   if (seat.turnInFlight != effects.inFlight) {
     seat.turnInFlight = effects.inFlight
+  }
+  if (effects.inFlight != (seat.carrier.busyStallSinceMs != null)) {
+    let carrierPart163 = seat.carrier
+    if (effects.inFlight) {
+      carrier.armBusyStall(carrierPart163, now)
+    } else {
+      carrier.disarmBusyStall(carrierPart163)
+    }
+    seat.carrier = carrierPart163
   }
   let completionPart165 = seat.completion
   const step = completion.stepTurnCompletion(completionPart165, effects.inFlight, seat.facts.busy, daemonTranscript.hasUnreadTranscript(seat.transcript, seat.transcript.lastFingerprint), now)
@@ -793,12 +803,16 @@ door function stallSettled(sessionId: string, now: int): bool {
   carrier.disarmBusyStall(carrierPart)
   seat.carrier = carrierPart
   const busy = seat.facts.busy
-  if (busy) {
-    seat.facts.busy = false
+  seat.facts.busy = false
+  let sendsPart = seat.sends
+  const taken = sends.settleDelivered(sendsPart, folding(seat))
+  seat.sends = sendsPart
+  if (busy || taken) {
     recomputeSeat(seat, now)
+    paintSeat(seat)
   }
   seats.set(sessionId, seat)
-  return busy
+  return busy || taken
 }
 
 door function stallChecked(sessionId: string, now: int) {
@@ -807,11 +821,26 @@ door function stallChecked(sessionId: string, now: int) {
     return
   }
   let seat = found
-  if (seat.facts.busy) {
+  if (seat.live.effective.inFlight) {
     let carrierPart485 = seat.carrier
     carrier.armBusyStall(carrierPart485, now)
     seat.carrier = carrierPart485
   }
+  seats.set(sessionId, seat)
+}
+
+door function unwrittenSaid(sessionId: string, words: string, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null || found.unwrittenSaid == words) {
+    return
+  }
+  let seat = found
+  seat.unwrittenSaid = words
+  let transcriptPart = seat.transcript
+  daemonTranscript.addDisplayRow(transcriptPart, { kind: "seat_receipt", content: `\u{25b2} the session's facts were not written: ${words}`, level: "warning", previous: "", applied: "", atMs: now })
+  seat.transcript = transcriptPart
+  paintSeat(seat)
+  seat.version += 1
   seats.set(sessionId, seat)
 }
 
@@ -945,6 +974,14 @@ function probeStalledTurn(sessionId: string, now: int) uses files, shell, networ
   frame.set("by", "operator")
   const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
   if (reply.ok && controlCarrier.said(reply, "outcome") != "refused") {
+    const unwritten = controlCarrier.said(reply, "unwritten")
+    const facts = unwritten == "" ? null : seatProjections.sessionFactsOf(controlCarrier.said(reply, "facts"))
+    if (facts != null) {
+      factsTaken(sessionId, facts, true, completion.readWorkerMarks(sessionId), now)
+    }
+    if (unwritten != "") {
+      unwrittenSaid(sessionId, unwritten, now)
+    }
     stallChecked(sessionId, now)
     return
   }

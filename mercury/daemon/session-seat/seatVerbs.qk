@@ -366,5 +366,11 @@ function refreshSessionFacts(sessionId: string): SeatVerbReply uses files, shell
     return said("refused", UNKNOWN_SESSION_DETAIL)
   }
   seatFacts.requestSessionFacts(rec.runnerId, true)
-  return said("applied", `facts requested from ${rec.runnerId}`)
+  let reply = said("applied", `facts requested from ${rec.runnerId}`)
+  const owed = seatFacts.unwrittenOf(rec.runnerId)
+  if (owed != null) {
+    reply.more.set("unwritten", jsonvalue.text(owed.words))
+    reply.more.set("facts", jsonvalue.text(owed.text))
+  }
+  return reply
 }
