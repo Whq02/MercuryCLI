@@ -201,8 +201,10 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     if (forced.source == "estimate" && refusal != foldLimits.ERROR_MESSAGE_USER_ABORT && autoFoldWindow.chosenBelowModel(seated) && actual != null && actual < autoFoldWindow.getModelBlockingLimit(seated)) {
       windowHold.holdAt(seat, seated, actual)
     } else {
-      if (seat == "" && forced.source == "provider" && pending?.detail != null) { runnerPorts.refusedForLength(pending?.detail ?? "") }
-      crew.failed(session.crew, overflowRecovery.overflowRefusalText(forced, "fold-failed", refusal, nonInteractive, seated))
+      const text = overflowRecovery.overflowRefusalText(forced, "fold-failed", refusal, nonInteractive, seated)
+      const detail = pending?.detail
+      const error = forced.source == "provider" && detail != null ? project.contextOverflow(detail) : project.outcomeError(text, "context_limit")
+      turnSettle.reportFailure(session.crew, text, error, true)
       return "end"
     }
   }
@@ -223,9 +225,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   const refused = fit?.refusal
   if (refused != null) {
     const text = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refused}`
-    if (session.crew.name != crew.LEAD || !chat.screened()) {
-      crew.failed(session.crew, text)
-    }
+    turnSettle.reportFailure(session.crew, text, project.outcomeError(text, "context_limit"))
     request.history.push({ role: "assistant", parts: [dialog.text(text)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: "invalid_request" })
     crew.spoken(session.crew, request.history)
     return "end"
@@ -267,7 +267,8 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     gauge(seat, request.model, seated, count)
     return "go"
   }
-  crew.failed(session.crew, overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, nonInteractive, seated))
+  const text = overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, nonInteractive, seated)
+  turnSettle.reportFailure(session.crew, text, project.outcomeError(text, "context_limit"), true)
   return "end"
 }
 
@@ -289,8 +290,8 @@ function overflowed(target: route.Target, request: dialog.Request, mut session: 
     session.fold.pending = { signal, rung: decision.rung, detail }
     return "again"
   }
-  if (seat == "") { runnerPorts.refusedForLength(detail) }
-  crew.failed(session.crew, overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, !chat.screened(), seated))
+  const text = overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, !chat.screened(), seated)
+  turnSettle.reportFailure(session.crew, text, project.contextOverflow(detail), true)
   return "end"
 }
 

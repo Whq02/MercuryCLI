@@ -1,8 +1,8 @@
-type Turn = { id: string, watched: bool, started: int, cost: float, unpriced: int, steps: int, usage: dialog.Usage, stop: string, answer: string, calls: Map<string, string>, error: string }
+type Turn = { id: string, watched: bool, started: int, cost: float, unpriced: int, steps: int, usage: dialog.Usage, stop: string, answer: string, calls: Map<string, string>, error: json.Value }
 
 function open(standalone: bool = false): Turn uses clock, random {
   const current = standalone ? "" : runnerPorts.currentTurnId()
-  return { id: current != "" ? current : uuid.randomUUID(), watched: false, started: standalone ? 0 : clock.now(), cost: standalone ? 0.0 : processState.getTotalCostUSD(), unpriced: standalone ? 0 : processState.getTotalUnpricedTurns(), steps: 0, usage: emptyUsage.EMPTY_USAGE, stop: "", answer: "", calls: new Map(), error: "" }
+  return { id: current != "" ? current : uuid.randomUUID(), watched: false, started: standalone ? 0 : clock.now(), cost: standalone ? 0.0 : processState.getTotalCostUSD(), unpriced: standalone ? 0 : processState.getTotalUnpricedTurns(), steps: 0, usage: emptyUsage.EMPTY_USAGE, stop: "", answer: "", calls: new Map(), error: null }
 }
 
 function replied(mut turn: Turn, parts: dialog.Part[], stop: string, usage: dialog.Usage) {
@@ -45,7 +45,7 @@ function finish(turn: Turn, code: int, blocked: bool): dialog.Part[] uses files,
   } else if (why != null) {
     fields.set("error", why)
   } else if (status == "failed") {
-    fields.set("error", runnerPorts.overflowError() ?? project.outcomeError(turn.error == "" ? "the turn failed" : turn.error, "model"))
+    fields.set("error", turn.error ?? runnerPorts.terminalError() ?? project.outcomeError("the turn failed", "model"))
   }
   if (cut) {
     const reason = runnerPorts.cutOf() ?? turnCut.turnCutOf(crew.haltReason(""))

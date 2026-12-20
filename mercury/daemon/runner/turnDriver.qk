@@ -280,7 +280,7 @@ function runTurn(item: runnerPorts.Queued, consumed?: string[]) uses files, shel
   } else if (directTool && ran != null) {
     runnerRows.settled("failed", project.outcomeError(operatorResult == "" ? "the tool command failed" : operatorResult, "command"), clock.now(), crew.working())
   } else {
-    runnerRows.settled("failed", runnerPorts.overflowError() ?? project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
+    runnerRows.settled("failed", runnerPorts.terminalError() ?? project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
   }
   tellMcpNotices.tellFailedMcpServers(live.wire)
   runnerPorts.landed()
