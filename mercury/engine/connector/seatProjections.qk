@@ -296,7 +296,7 @@ function publish(folder: string, path: string, text: string) uses files {
     files.chmod(folder, 0o700)
   } catch (e: NotFound | Denied) {
   }
-  files.write(path, `${text}\n`)
+  files.bufferedWrite(path, `${text}\n`)
   files.chmod(path, 0o600)
 }
 

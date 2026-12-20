@@ -161,7 +161,7 @@ function publishMember(dir: string, path: string, contents: string, program: boo
   if (program) {
     files.writeProgram(stage, contents.bytes())
   } else {
-    files.write(stage, contents)
+    files.bufferedWrite(stage, contents)
   }
   files.rename(stage, path) catch (e) {
     files.remove(stage) catch {}
