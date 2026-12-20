@@ -21,16 +21,18 @@ door function signInExpired(now: int | null): bool uses secrets, files, shell {
 function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlot[] uses files, shell, secrets {
   const scopes = scopeScan.scanAccountScopes()
   const subscriberSeat = oauthLifecycle.subscribed()
+  const tokenGiven = oauthLifecycle.envToken() != null
   let slots: accountSlots.AccountSlot[] = []
   for (const scope of scopes) {
-    if (!(scope.authed || scope.unreadError != null || scope.email != null || scope.uuid != null || scope.foreignHarness)) {
+    const authed = scope.authed || (tokenGiven && scope.isCurrent && !scope.foreignHarness)
+    if (!(authed || scope.unreadError != null || scope.email != null || scope.uuid != null || scope.foreignHarness)) {
       continue
     }
-    const own = scope.authed && !scope.foreignHarness && scope.isCurrent && email != "" ? email : null
-    const expired = scope.isCurrent && scope.authed && !scope.foreignHarness && signInExpired(now)
+    const own = authed && !scope.foreignHarness && scope.isCurrent && email != "" ? email : null
+    const expired = scope.isCurrent && authed && !scope.foreignHarness && signInExpired(now)
     const unread = scope.unreadError
-    const unreadNote = !scope.authed && !scope.foreignHarness && unread != null ? `credentials could not be read (${unread})` : null
-    const identity = scope.foreignHarness ? "another tool's credential scope" : scope.authed ? own ?? "signed in" : unreadNote != null ? scope.email ?? "unverified" : scope.email ?? "not signed in"
+    const unreadNote = !authed && !scope.foreignHarness && unread != null ? `credentials could not be read (${unread})` : null
+    const identity = scope.foreignHarness ? "another tool's credential scope" : authed ? own ?? "signed in" : unreadNote != null ? scope.email ?? "unverified" : scope.email ?? "not signed in"
     slots.push({
       family: "anthropic",
       id: scope.dir,
@@ -41,7 +43,7 @@ function anthropicSlots(email: string, now: int | null): accountSlots.AccountSlo
       signInEmail: own,
       active: scope.foreignHarness ? scope.isCurrent : scope.isCurrent && subscriberSeat,
       envPinned: false,
-      signedIn: scope.authed && !expired,
+      signedIn: authed && !expired,
       expired: expired ? true : null,
       stateNote: unreadNote,
       scope,
