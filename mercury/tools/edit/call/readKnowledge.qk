@@ -12,7 +12,7 @@ type Named = { lines: readThrough.LineRange[] | null, missing: string, hunks: bo
 
 type CarryAsk = { generation: string | null, oldString: string | null }
 
-type SameCall = { text: string, sentence: string, ranges: readThrough.LineRange[] }
+type SameCall = { text: resultText.Pair, sentence: resultText.Pair, ranges: readThrough.LineRange[] }
 
 function known(): Knowledge {
   return { verdict: "known", message: "", unread: false, gaps: [], carry: null, unshown: false }
@@ -380,19 +380,20 @@ function mapRangesThroughPatch(ranges: readThrough.LineRange[], hunks: diff.Stru
 
 function sameCallReadThrough(gaps: readThrough.LineRange[], before: string, after: string, patch: diff.StructuredPatchHunk[], expandedPath: string): SameCall {
   const oneGap = gaps.length == 1 && gaps[0].start == gaps[0].end
-  const unread = prompts.didNotCountAsRead(oneGap, readThrough.spellLineRanges(gaps))
+  const unread = resultText.format(oneGap ? editResultWords.GAP : editResultWords.GAPS, [["ranges", readThrough.spellLineRanges(gaps)]])
   const mapped = after == before ? gaps : mapRangesThroughPatch(gaps, patch, math.max(1, lineCountOf(after)))
   const plan = planCarry(after, expandedPath, mapped)
   if (plan.windows.length == 0) {
-    return { text: `${unread}.`, sentence: `${unread}.`, ranges: [] }
+    const sentence = resultText.compose([unread, "."])
+    return { text: sentence, sentence, ranges: [] }
   }
   let shown: readThrough.LineRange[] = []
   for (const window of plan.windows) {
     shown.push({ start: window.start, end: window.end })
   }
   const one = shown.length == 1 && shown[0].start == shown[0].end
-  const sentence = prompts.carriedBelow(unread, one, readThrough.spellLineRanges(shown))
-  return { text: `${sentence}\n\n${readThrough.renderCarriedWindows(plan.windows)}`, sentence, ranges: shown }
+  const sentence = resultText.append(unread, resultText.format(one ? editResultWords.SHOWN_ONE : editResultWords.SHOWN, [["ranges", readThrough.spellLineRanges(shown)]]))
+  return { text: resultText.compose([sentence, "\n\n", readThrough.renderCarriedWindows(plan.windows)]), sentence, ranges: shown }
 }
 
 function knowledgeBeforeWrite(owner: string, expandedPath: string, displayPath: string, content: string, expectedAnchor: string, generation: string | null, ledger: seenLines.Seen | null): readThrough.LineRange[] uses files {

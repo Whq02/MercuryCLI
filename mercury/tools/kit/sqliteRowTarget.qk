@@ -1,6 +1,6 @@
+const SQLITE_ROW_NOT_CHECKPOINTED = editResultWords.ROW_OLD.today
 const SQLITE_SUBTARGET_RE = regex.compile("^.+?\\.(?:sqlite3|sqlite|db)(?:::|!/|!|:)([\\s\\S]+)$", "i")
 const SQLITE_TABLE_RE = regex.compile("^[A-Za-z_][A-Za-z0-9_]*$", "")
-const SQLITE_ROW_NOT_CHECKPOINTED = "Not checkpointed: a rewind will not restore this row."
 
 function isSqliteRowTarget(path: string): bool {
   const stripped = path.endsWith("#delete") ? path.slice(0, path.length - 7) : path

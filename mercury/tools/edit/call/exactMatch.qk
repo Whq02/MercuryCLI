@@ -36,7 +36,7 @@ function matchExactEdit(path: string, content: string, edit: editMatching.FileEd
     return { ok: false, message: e.message, actual: "", replacement: "" }
   }
   if (oldString == newString) {
-    return { ok: false, message: prompts.IDENTICAL_EDIT_MESSAGE, actual: "", replacement: "" }
+    return { ok: false, message: editResultWords.IDENTICAL.today, actual: "", replacement: "" }
   }
   const located = editMatching.locateActualString(content, oldString)
   const notUnique = notUniqueRefusal(content, oldString, edit.replace_all, located)

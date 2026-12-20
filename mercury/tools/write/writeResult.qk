@@ -146,10 +146,10 @@ function zipNameEmptySegment(name: string): resultText.Pair {
   return resultText.format(writeResultWords.ZIP_NAME_EMPTY_SEGMENT, [["name", name]])
 }
 
-function success(path: string, existing: bool, anchor: string, parseError: string | null, extra: string = ""): resultText.Pair {
+function success(path: string, existing: bool, anchor: string, parseError: string | null, extra: resultText.Words = ""): resultText.Pair {
   const first = resultText.format(existing ? writeResultWords.UPDATED : writeResultWords.CREATED, [["path", path]])
-  const suffix = `${extra}\n(anchor: ${anchor})${parseError == null ? "" : `\n${parseError}`}`
-  return resultText.compose([first, writeResultWords.APPLIED, suffix])
+  const suffix = `\n(anchor: ${anchor})${parseError == null ? "" : `\n${parseError}`}`
+  return resultText.compose([first, writeResultWords.APPLIED, extra, suffix])
 }
 
 function unreadBeforeReplacement(ranges: string, one: bool, single: bool, quoted: string, start: int, limit: int): resultText.Pair {

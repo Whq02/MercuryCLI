@@ -1,6 +1,10 @@
 type Source = { path: string, target: bridge.RemoteWriteTarget, meta: syncFileRead.FileWithMetadata, found: bridge.RemoteFound | null, modified: int, generation: string | null }
 
-failure Refused { message: string }
+failure Refused { message: string, modelMessage?: string }
+
+function refusedWords(words: resultText.Pair): Refused {
+  return { message: words.today, modelMessage: resultText.changed(words.today, words.text) }
+}
 
 function validation(path: string, verb: string): string uses files, shell {
   const entry = bridge.remoteEntryRefusal(path.trim())
@@ -21,14 +25,14 @@ function open(toolName: string, path: string, input: json.Value, use: tool.Use):
     if (remote.kind == "missing") {
       return { path: remote.path, target: remote, meta: { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }, found: null, modified: 0, generation: null }
     }
-    if (remote.kind != "file") fail Refused { message: prompts.notRegularFile(remote.path, remote.kind) }
-    if (toolName == "Edit" && remote.size > fileFacts.ONE_GIB) fail Refused { message: fileFacts.tooLargeToEdit(remote.size) }
+    if (remote.kind != "file") fail refusedWords(resultText.format(notebookResultWords.REGULAR, [["filePath", remote.path], ["kind", remote.kind]]))
+    if (toolName == "Edit" && remote.size > fileFacts.ONE_GIB) fail refusedWords(fileFacts.tooLargeToEdit(remote.size))
     const fresh = bridge.readWholeTextViaRemote(remote.path)
     const { content, rawContent, encoding, lineEndings, losslessDecode } = fresh
     const generation = target.remoteGeneration(remote.path)
     const saved = fileStateCache.get(use.seat, remote.path)
     if (saved != null && (saved.remoteGeneration != null && generation != null ? saved.remoteGeneration != generation : fresh.mtimeMs > saved.timestamp)) {
-      fail Refused { message: otherSession.modifiedSinceReadMessage() }
+      fail refusedWords(otherSession.modified())
     }
     return { path: remote.path, target: remote, meta: { content, rawContent, encoding, lineEndings, losslessDecode }, found: fresh.found, modified: fresh.mtimeMs, generation }
   } catch (e: bridge.RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
@@ -40,7 +44,7 @@ function commit(source: Source, content: string, keepBom: bool): bridge.WrittenT
   try {
     return bridge.writeTextViaRemote(source.path, content, source.meta.encoding, keepBom, source.found)
   } catch (e: ops.RemoteChangedError) {
-    fail Refused { message: otherSession.modifiedSinceReadMessage() }
+    fail refusedWords(otherSession.modified())
   } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
     fail Refused { message: e.message }
   }

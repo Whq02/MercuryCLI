@@ -457,15 +457,15 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
     fail refusedWords(refusal)
   }
   if (given.hunks.length > 0 || given.section != "" || given.append != "") {
-    fail Refusal { message: prompts.STRUCTURED_EDIT_MODES_NOTE }
+    fail refusedWords(editResultWords.STRUCTURED)
   }
   const askedOld = given.old_string
   const askedNew = given.new_string
   if (askedOld == null || askedNew == null) {
-    fail Refusal { message: prompts.OLD_NEW_REQUIRED }
+    fail refusedWords(editResultWords.BOTH)
   }
   if (askedOld != "" && askedOld == askedNew) {
-    fail Refusal { message: prompts.IDENTICAL_EDIT_MESSAGE }
+    fail refusedWords(editResultWords.IDENTICAL)
   }
   if (target.kind == "sqlite-row") {
     return editRow(given, target, use, checking, startedAt, askedOld, askedNew)
@@ -473,11 +473,11 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
   const state = readZipEntryState(target.hostPath, target.entryName)
   const fresh = state.exists ? state.text : ""
   if (!state.exists && askedOld != "") {
-    fail Refusal { message: prompts.noEntryOrRow(target.rawPath, true) }
+    fail refusedWords(resultText.format(editResultWords.NO_ENTRY, [["rawPath", target.rawPath]]))
   }
   if (state.exists) {
     if (askedOld == "") {
-      fail Refusal { message: prompts.CANNOT_CREATE_EXISTING }
+      fail refusedWords(editResultWords.EXISTS)
     }
     const located = editMatching.locateActualString(fresh, askedOld)
     if (located.kind == "none") {
@@ -486,7 +486,7 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
     const touched = located.kind == "found" ? lineSpanOf(fresh, located.actual) : null
     const evidence = structuredReadEvidence(seat, target, fresh, touched, "edit", given.expected_anchor)
     if (evidence != "known") {
-      fail Refusal { message: evidence == "stale" ? otherSession.modifiedSinceReadMessage() : prompts.unreadStructuredEdit(target.rawPath) }
+      fail refusedWords(evidence == "stale" ? otherSession.modified() : resultText.format(editResultWords.UNREAD, [["path", target.rawPath]]))
     }
     const notUnique = exactMatch.notUniqueRefusal(fresh, askedOld, given.replace_all, located)
     if (notUnique != "") {
@@ -500,7 +500,8 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
   const path = target.canonicalPath
   const plan = planEdit(target, fresh, askedOld, askedNew, given.replace_all)
   if (state.exists && plan.updatedFile == fresh) {
-    return { text: prompts.editNoChange(path), result: editOutput(path, askedOld, askedNew, fresh, "[]", given.replace_all, true, null), effect: { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the computed result is byte-identical to the current entry", startedAt, completedAt: clock.now(), details: editCall.editDetails(fresh, false) } }
+    const words = resultText.format(editResultWords.NO_CHANGE, [["path", path]])
+    return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, fresh, "[]", given.replace_all, true, null), effect: { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the computed result is byte-identical to the current entry", startedAt, completedAt: clock.now(), details: editCall.editDetails(fresh, false) } }
   }
   const bytes = writeZipEntry(target.hostPath, target.entryName, plan.updatedFile, state)
   recordWritten(seat, target, plan.updatedFile)
@@ -508,7 +509,8 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
   const what = state.exists ? `${plan.occurrences} occurrence${plan.occurrences == 1 ? "" : "s"} replaced` : "file created"
   const built = editResult.buildEditedLines(plan.updatedFile, plan.patch, what, plan.occurrences, path, null, "", plan.updatedFile)
   const planned: editCall.Planned = editCall.planned(plan.updatedFile, plan.patch, askedOld, askedNew, what)
-  return { text: editCall.answer(path, planned, fresh, built.editedLines, parseError), result: editOutput(path, askedOld, askedNew, fresh, diff.hunksJson(plan.patch), given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: `${state.exists ? "edited" : "created"} zip entry ${target.entryName} in ${target.hostPath} (${bytes} bytes)`, startedAt, completedAt: clock.now(), details: editCall.editDetails(plan.updatedFile, false) } }
+  const words = editCall.answer(path, planned, fresh, built.editedLines, parseError)
+  return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, fresh, diff.hunksJson(plan.patch), given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: `${state.exists ? "edited" : "created"} zip entry ${target.entryName} in ${target.hostPath} (${bytes} bytes)`, startedAt, completedAt: clock.now(), details: editCall.editDetails(plan.updatedFile, false) } }
 }
 
 const SQLITE_WORKER = carried("mercury/platform/files/sqliteTargetPreview.mjs") + "\n" + carried("mercury/tools/write/sqliteWrite.mjs")
@@ -611,7 +613,7 @@ function writeRow(target: sqliteTargetPreview.StructuredWriteTarget, content: st
   }
   const settled = settleRow(seat, target, state, content)
   const after = settled.afterText
-  const words = writeResult.success(settled.resultPath, state.found, snapshotAnchor.mintFileAnchor(after), null, ` ${rowRewind.sqliteRowRewindNote(state)}`)
+  const words = writeResult.success(settled.resultPath, state.found, snapshotAnchor.mintFileAnchor(after), null, resultText.compose([" ", rowRewind.sqliteRowRewindNote(state)]))
   const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.write", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: writeCall.details(after) }
   if (!state.found) {
     return { text: words.today, modelText: words.text, result: writeCall.output("create", settled.resultPath, after, "[]", "null", null), effect }
@@ -676,11 +678,11 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
   const seat = use.seat
   const current = inspectRow(target, seat, "read", "")
   if (!current.found && askedOld != "") {
-    fail Refusal { message: prompts.noEntryOrRow(target.rawPath, false) }
+    fail refusedWords(resultText.format(editResultWords.NO_ROW, [["rawPath", target.rawPath]]))
   }
   if (current.found) {
     if (askedOld == "") {
-      fail Refusal { message: prompts.CANNOT_CREATE_EXISTING }
+      fail refusedWords(editResultWords.EXISTS)
     }
     const located = editMatching.locateActualString(current.text, askedOld)
     if (located.kind == "none") {
@@ -689,7 +691,7 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
     const touched = located.kind == "found" ? lineSpanOf(current.text, located.actual) : null
     const evidence = structuredReadEvidence(seat, target, current.text, touched, "edit", given.expected_anchor)
     if (evidence != "known") {
-      fail Refusal { message: evidence == "stale" ? otherSession.modifiedSinceReadMessage() : prompts.unreadStructuredEdit(target.rawPath) }
+      fail refusedWords(evidence == "stale" ? otherSession.modified() : resultText.format(editResultWords.UNREAD, [["path", target.rawPath]]))
     }
     const notUnique = exactMatch.notUniqueRefusal(current.text, askedOld, given.replace_all, located)
     if (notUnique != "") {
@@ -711,7 +713,8 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
   const path = target.canonicalPath
   if (proposed.same) {
     const unchanged: dialog.ToolEffect = { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the edited text changes no column value of the row", startedAt, completedAt: clock.now(), details: editCall.editDetails(state.text, false) }
-    return { text: prompts.editNoChange(path), result: editOutput(path, askedOld, askedNew, state.text, "[]", given.replace_all, true, null), effect: unchanged }
+    const words = resultText.format(editResultWords.NO_CHANGE, [["path", path]])
+    return { text: words.today, modelText: words.text, result: editOutput(path, askedOld, askedNew, state.text, "[]", given.replace_all, true, null), effect: unchanged }
   }
   const settled = settleRow(seat, target, state, plan.updatedFile)
   const what = state.found ? `${plan.occurrences} occurrence${plan.occurrences == 1 ? "" : "s"} replaced` : "file created"
@@ -719,6 +722,7 @@ function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWr
   const planned: editCall.Planned = editCall.planned(settled.afterText, plan.patch, askedOld, askedNew, what)
   const answer = editCall.answer(settled.resultPath, planned, state.text, built.editedLines, null)
   const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: editCall.editDetails(settled.afterText, false) }
-  const edited: editCall.Edited = { text: `${answer}\n${rowRewind.sqliteRowRewindNote(state)}`, result: editOutput(settled.resultPath, askedOld, askedNew, state.text, diff.hunksJson(plan.patch), given.replace_all, false, null), effect }
+  const words = resultText.join([answer, rowRewind.sqliteRowRewindNote(state)], "\n")
+  const edited: editCall.Edited = { text: words.today, modelText: words.text, result: editOutput(settled.resultPath, askedOld, askedNew, state.text, diff.hunksJson(plan.patch), given.replace_all, false, null), effect }
   return edited
 }
