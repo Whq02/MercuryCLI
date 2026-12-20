@@ -2,6 +2,32 @@ const LONG_TURN_MS = 300000
 const FALLBACK_VERB = "Thinking"
 const MOMENT_DRAWS_IN_THREE = 2
 
+type CustomVerbs = { replace: bool, verbs: string[] }
+
+let custom: CustomVerbs = { replace: false, verbs: [] }
+
+door function noteCustomVerbs(next: CustomVerbs) {
+  custom = next
+}
+
+door function customVerbs(): CustomVerbs {
+  return custom
+}
+
+function readCustomVerbs() uses files, shell {
+  const setting = wirecore.at(wirecore.at(settings.getInitialSettings(), "activity"), "verbs")
+  let verbs: string[] = []
+  const listed = wirecore.at(setting, "verbs")
+  if (listed != null && listed.kind == "list") {
+    for (const entry of listed.list) {
+      if (entry != null && entry.kind == "string") {
+        verbs.push(hiddenCodePoints.escapeControlCharacters(entry, false))
+      }
+    }
+  }
+  noteCustomVerbs({ replace: wirecore.text(setting, "mode") == "replace" && verbs.length > 0, verbs })
+}
+
 type SpinnerVerbTag = "thinking" | "responding" | "preparing" | "after-reading" | "after-editing" | "after-shell" | "after-web" | "crew" | "long"
 
 function spinnerVerbTags(mode: streamToScreen.SpinnerMode, elapsedMs: int, lastTool: toolVerb.ToolKind | null): SpinnerVerbTag[] {
@@ -53,7 +79,7 @@ function tagged(tag: SpinnerVerbTag): string[] {
 }
 
 function general(index: int): string {
-  const lists = [spinnerVerbsText.DESERT, spinnerVerbsText.DESERT_PHRASES, spinnerVerbsText.QUICKSILVER, spinnerVerbsText.QUICKSILVER_CODE, spinnerVerbsText.QUICKSILVER_FLOW, spinnerVerbsText.ANY]
+  const lists = [spinnerVerbsText.DESERT, spinnerVerbsText.DESERT_PHRASES, spinnerVerbsText.QUICKSILVER, spinnerVerbsText.QUICKSILVER_CODE, spinnerVerbsText.QUICKSILVER_FLOW, spinnerVerbsText.ANY, customVerbs().verbs]
   let total = 0
   for (const list of lists) {
     total += list.length
@@ -82,12 +108,16 @@ function mixed(seed: int): int {
 
 function sampleSpinnerVerb(tags: SpinnerVerbTag[], seed: int): string {
   const draw = mixed(seed)
+  const added = customVerbs()
+  if (added.replace) {
+    return added.verbs[draw % added.verbs.length]
+  }
   let moment = 0
   for (const tag of tags) {
     moment += tagged(tag).length
   }
   if (moment > 0 && draw % 3 < MOMENT_DRAWS_IN_THREE) {
-    let at = (draw / 3) % moment
+    let at = (draw / 3) % (moment + added.verbs.length)
     for (const tag of tags) {
       const list = tagged(tag)
       if (at < list.length) {
@@ -95,6 +125,7 @@ function sampleSpinnerVerb(tags: SpinnerVerbTag[], seed: int): string {
       }
       at -= list.length
     }
+    return added.verbs[at]
   }
   return general(draw / 3)
 }

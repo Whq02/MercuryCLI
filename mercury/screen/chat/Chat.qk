@@ -242,6 +242,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       const wasBusy = chat.readAppState(state => state.busy)
       chat.began(input, clock.now())
       if (!wasBusy) {
+        spinnerVerbs.readCustomVerbs()
         const tip = tipScheduler.turnTip(clock.now())
         chat.setAppState(state => ({ ...state, live: { ...state.live, tip } }))
       }
