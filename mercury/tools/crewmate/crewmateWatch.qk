@@ -1,5 +1,6 @@
 const DEFAULT_CREWMATE_IDLE_MINUTES = 15
 const GUARD_STEP_MS = 1000
+const DECLARED_RECOVERY_CAP_MS = 600000
 const PROGRESS_TOOLS = ["Bash", "PowerShell", "Skill", "Crewmate", "WebSearch", "Eval"]
 
 type Run = { turn: int, limitMs: int, startedAt: int, touchedAt: int, eventsSeen: int, toolUsesSeen: int, lively: int, inFlight: bool, produced: bool, retried: bool, stoppedAfterRetry: bool, resend: bool, stalled: bool }
@@ -31,7 +32,7 @@ door function disarmed(name: string): Run | null {
 door function touched(name: string, now: int, events: int, declaredMs: int) {
   const run = runs.get(name)
   if (run != null) {
-    runs.set(name, { ...run, eventsSeen: run.eventsSeen + events, touchedAt: max(run.touchedAt, now + max(0, declaredMs)) })
+    runs.set(name, { ...run, eventsSeen: run.eventsSeen + events, touchedAt: max(run.touchedAt, now + min(max(0, declaredMs), DECLARED_RECOVERY_CAP_MS)) })
   }
 }
 
