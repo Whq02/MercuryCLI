@@ -14,7 +14,7 @@ function restoreDraft(mut state: AppStateStore.AppState, text: string) {
   state.composer.input = input.insert(input.clear(state.composer.input), restored)
 }
 
-function seatedInSession(text: string): bool {
+function sentToSession(text: string): bool {
   if (!text.startsWith("/")) {
     return true
   }
@@ -23,7 +23,16 @@ function seatedInSession(text: string): bool {
   if (command != null && command.name == "copyedit" && space >= 0) {
     return copyeditCommand.isSessionVerb(text.slice(space + 1))
   }
-  return command != null && (commands.commandSeat(command) == "session" || screenCommand.needsBinding(command.name, text))
+  return command != null && commands.commandSeat(command) == "session"
+}
+
+function seatedInSession(text: string): bool {
+  if (sentToSession(text)) {
+    return true
+  }
+  const space = text.indexOf(" ")
+  const command = commands.findCommand(space < 0 ? text.slice(1) : text.slice(1, space), commands.builtinCommands())
+  return command != null && !(command.name == "copyedit" && space >= 0) && screenCommand.needsBinding(command.name, text)
 }
 
 function sessionLine(text: string): bool {

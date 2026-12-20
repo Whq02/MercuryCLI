@@ -78,7 +78,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
       }
       chat.inputQueued()
     }
-    if (useComposerSubmit.seatedInSession(forward)) {
+    if (useComposerSubmit.sentToSession(forward)) {
       s.state.composer.submits += 1
     }
   }
