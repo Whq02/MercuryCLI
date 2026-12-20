@@ -11,6 +11,7 @@ function field(input: json.Value, key: string): string {
 }
 
 function userFacingName(name: string, input: json.Value): string {
+  if (name.startsWith("mcp__") && focusedConnector.hasFocusedSession()) return toolNameDisplay.displayToolName(name)
   return toolMeta.userFacingName(name, input)
 }
 

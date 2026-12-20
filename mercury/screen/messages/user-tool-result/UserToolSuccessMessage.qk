@@ -24,7 +24,7 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
     output = toolViewsRegistry.parsed(part.text)
   }
   const mcp = toolViewsMcp.mcpNameOf(call.name)
-  if (mcp != null && mcp.tool == "authenticate") {
+  if (mcp != null && (mcp.tool == "authenticate" || (focusedConnector.hasFocusedSession() && output?.kind != "string"))) {
     return []
   }
   if (!toolViewsRegistry.hasResultView(call.name)) {
