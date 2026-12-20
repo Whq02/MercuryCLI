@@ -1,4 +1,3 @@
-const ROAD_CATALOGUE_TTL_MS = 300000
 const ROAD_FETCH_TIMEOUT_MS = 15000
 
 type Reading = { fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, tally: int }
@@ -74,7 +73,7 @@ door function due(lane: string, force: bool, now: int): bool {
   if (cached == null || force) {
     return true
   }
-  return now - (cached.lastAttemptAtMs ?? cached.fetchedAtMs) >= ROAD_CATALOGUE_TTL_MS
+  return catalogueKeep.due(cached.lastAttemptAtMs ?? cached.fetchedAtMs, now)
 }
 
 door function landed(lane: string, tally: int, now: int) {
@@ -236,12 +235,29 @@ function refresh(lane: string, force: bool, now: int): Refreshed uses files, she
       attempted(lane, now)
     } else {
       landed(lane, listed.tally, now)
+      const shot: Snapshot = { models: listed.models, tally: listed.tally, fetchedAtMs: now }
+      catalogueKeep.keep(lane, json.stringify(shot))
     }
   } else if (failed(lane, listed.error, listed.status, now)) {
     keep(lane, [])
+    catalogueKeep.drop(lane)
   }
   catalogueEpoch.bumpCatalogueEpoch()
   return changed ? "changed" : "read"
+}
+
+function primed() uses files, shell {
+  for (const each of laneList.LANES) {
+    const text = reading(each.lane) == null ? catalogueKeep.kept(each.lane) : null
+    if (text == null) {
+      continue
+    }
+    try {
+      const shot: Snapshot = json.parse(text)
+      mirror(each.lane, shot.models, { fetchedAtMs: shot.fetchedAtMs, tally: shot.tally })
+    } catch {
+    }
+  }
 }
 
 function readIfPending(lane: string, now: int) uses files, shell, network, secrets {

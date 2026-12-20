@@ -1,4 +1,3 @@
-const STALE_MS = 300000
 
 type Catalogue = { models: string[], contextWindows: Map<string, int>, efforts: Map<string, string[]>, capabilities: Map<string, compatProbe.Caps>, dialect?: string, fetchedAtMs: int, attemptedAtMs: int, error?: string }
 
@@ -197,7 +196,7 @@ function refreshCompatCatalogues(force: bool, name: string | null, now: int) use
       if (held == null) remember(id, catalogueOf(sleeping, now, now, null))
       continue
     }
-    if (!force && held != null && now - held.attemptedAtMs < STALE_MS) {
+    if (!force && held != null && !catalogueKeep.due(held.attemptedAtMs, now)) {
       continue
     }
     const key = keyText(endpoint.name)

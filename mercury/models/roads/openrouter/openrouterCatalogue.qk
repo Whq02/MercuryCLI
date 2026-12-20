@@ -5,7 +5,6 @@ const OPENROUTER_PICKER_ROW_BOUND = 24
 const CATALOGUE_FETCH_TIMEOUT_MS = 15000
 const OPENROUTER_PAGE_LIMIT = 1000
 const OPENROUTER_MAX_PAGES = 5
-const OPENROUTER_CATALOGUE_TTL_MS = 300000
 
 type Pricing = { prompt?: string, completion?: string, request?: string, inputCacheRead?: string, inputCacheWrite?: string }
 
@@ -188,7 +187,7 @@ function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): O
     return before
   }
   const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
-  if (!force && before != null && now - anchor < OPENROUTER_CATALOGUE_TTL_MS) {
+  if (!force && before != null && !catalogueKeep.due(anchor, now)) {
     return before
   }
   const key = openrouterAccounts.resolveOpenrouterApiKey()

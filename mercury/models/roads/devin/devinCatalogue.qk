@@ -1,6 +1,5 @@
 const MODEL_CONFIGS_PATH = "/exa.api_server_pb.ApiServerService/GetCliModelConfigs"
 const USER_STATUS_PATH = "/exa.seat_management_pb.SeatManagementService/GetUserStatus"
-const FRESH_MS = 300000
 
 type DevinCatalogueSnapshot = { source: string, models: devinCodec.DevinModelConfig[], status?: devinCodec.DevinUserStatus, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, credentialRefused?: bool }
 
@@ -57,7 +56,7 @@ function refreshDevinCatalogue(force: bool): DevinCatalogueSnapshot | null uses 
     return cached
   }
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!force && cached != null && clock.now() - anchor < FRESH_MS) {
+  if (!force && cached != null && !catalogueKeep.due(anchor, clock.now())) {
     return cached
   }
   const base = devinAccounts.DEVIN_SERVER_BASE

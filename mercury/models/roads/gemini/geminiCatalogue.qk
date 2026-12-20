@@ -5,7 +5,6 @@ const CATALOGUE_FETCH_TIMEOUT_MS = 15000
 const GEMINI_PAGE_SIZE = 1000
 const GEMINI_MAX_PAGES = 5
 const CATALOGUE_ERROR_BODY_LIMIT = 600
-const GEMINI_CATALOGUE_TTL_MS = 300000
 const GEMINI_PLAN_DISABLED_SUFFIX = "-disabled"
 const ANTIGRAVITY_PLAN_TABLE = "antigravity.google/docs/models"
 const GEMINI_PLAN_ROSTER_PREFIX = "google/"
@@ -171,7 +170,7 @@ function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot 
     return before
   }
   const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
-  if (!force && before != null && now - anchor < GEMINI_CATALOGUE_TTL_MS) {
+  if (!force && before != null && !catalogueKeep.due(anchor, now)) {
     return before
   }
   const fetched = fetchGeminiLiveModels(base, key.key)
@@ -337,7 +336,7 @@ function refreshGeminiPlanCatalogue(force: bool, now: int): GeminiCatalogueSnaps
     return before
   }
   const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
-  if (!force && before != null && now - anchor < GEMINI_CATALOGUE_TTL_MS) {
+  if (!force && before != null && !catalogueKeep.due(anchor, now)) {
     return before
   }
   const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)

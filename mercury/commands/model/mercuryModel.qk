@@ -35,11 +35,11 @@ type Held = {
 type Outcome = { open: bool, order: bool }
 
 let held: Held | null = null
-let ledgerEpoch = 0
+let ledgerEpoch = -1
 let watching = 0
 
 door function moved(epoch: int): bool {
-  const changed = epoch != ledgerEpoch
+  const changed = ledgerEpoch >= 0 && epoch != ledgerEpoch
   ledgerEpoch = epoch
   return changed
 }

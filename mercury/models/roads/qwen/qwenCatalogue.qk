@@ -1,5 +1,4 @@
 const QWEN_BINDING_NOTICE = "For a Qwen Coding Plan key, use /logins qwen or set DASHSCOPE_BASE_URL to the plan endpoint."
-const STALE_MS = 300000
 const FETCH_MS = 15000
 
 type QwenLiveModel = { id: string, created: int, ownedBy?: string }
@@ -195,7 +194,7 @@ function refreshQwenCatalogue(force: bool, now: int): Snapshot | null uses files
     return cached
   }
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!force && cached != null && now - anchor < STALE_MS) {
+  if (!force && cached != null && !catalogueKeep.due(anchor, now)) {
     return cached
   }
   let snapshot: Snapshot = { identity, keySource: key.source, models: [], otherLines: 0, fetchedAtMs: 0, lastAttemptAtMs: now }
