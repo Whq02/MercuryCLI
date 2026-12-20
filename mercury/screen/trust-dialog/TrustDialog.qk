@@ -6,7 +6,7 @@ function stoppedLine(): string {
   return STOPPED.split("mercury").join(product.binaryName())
 }
 
-function TrustDialog(inner: int, rows: int, selected: int, tone: int, folder: string, grantRoot: string): string[] uses files {
+function TrustDialog(inner: int, rows: int, selected: int, tone: int, folder: string, grantRoot: string, exitNotice: string): string[] uses files {
   const shortFrame = rows < 18
   const t = useMercuryTokens.tokens()
   const width = inner
@@ -34,6 +34,10 @@ function TrustDialog(inner: int, rows: int, selected: int, tone: int, folder: st
     const label = `${i + 1}. ${OPTIONS[i]}`
     const chosen = color.paint("\u{276f}", t.accent) + " " + color.paint(label, t.accent)
     content.push(i == selected ? SelectInputOption.banded(chosen, body) : `  ${label}`)
+  }
+  if (exitNotice != "") {
+    content.push("")
+    content.push(ThemedText.dimColor(exitNotice))
   }
   let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, tone)]
   for (const line of content) {
