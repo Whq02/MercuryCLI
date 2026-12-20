@@ -139,7 +139,7 @@ function daemonHomeStands(where: string): bool uses files {
   const dir = homeWatched()
   if (dir == "") return true
   const observation = observe(dir)
-  if (observation == "refused") refused(where)
+  if (observation != "present") refused(where)
   return observation == "present"
 }
 
