@@ -4,7 +4,7 @@ type TraceFlushHealth = { pending: int, streak: int, dropped: int, lastFailure: 
 
 type FoldEvent = "snip" | "microcompact" | "context-collapse" | "auto-compact" | "reactive-compact"
 
-type TraceOutcome = { killed?: bool, durationMs?: int, ok?: bool }
+type TraceOutcome = { durationMs?: int, ok?: bool }
 
 type FoldCounts = { tokensFreed?: int, messagesBefore?: int, messagesAfter?: int }
 
@@ -125,9 +125,6 @@ function emitInvocationTrace(descriptor: manifest.CapabilityDescriptor, outcome:
   const sessionId = processState.getSessionId()
   if (sessionId != "") {
     trace.set("sessionId", { kind: "string", string: sessionId })
-  }
-  if (outcome.killed == true) {
-    trace.set("killed", { kind: "bool", bool: true })
   }
   const durationMs = outcome.durationMs
   if (durationMs != null) {

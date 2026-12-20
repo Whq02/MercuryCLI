@@ -9,7 +9,7 @@ function UserToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Them
     return UserToolRejectMessage.UserToolRejectMessage(call.name, toolViewsRegistry.parsed(call.text), verbose, width)
   }
   if (result.failed) {
-    return UserToolErrorMessage.UserToolErrorMessage(tok, call.name, result.text, result.toolUseResult ?? null, verbose, isTranscriptMode, width)
+    return UserToolErrorMessage.UserToolErrorMessage(tok, call.name, result.text, verbose, isTranscriptMode, width)
   }
   return UserToolSuccessMessage.UserToolSuccessMessage(tok, theme, call, result, verbose, isTranscriptMode, width)
 }

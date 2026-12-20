@@ -61,17 +61,6 @@ function toolRecords(): ReadinessRecord[] uses files, shell, clock, random, scre
     const remedy = withheld.remedy
     records.push(record(`tool:withheld:${withheld.tool.toLowerCase()}`, "tool", `${withheld.tool} tool`, "unavailable", `withheld from the catalog \u{2014} ${strings.collapseAndClip(withheld.why, 180)}`, "catalog withholding census", remedy != null ? strings.collapseAndClip(remedy, 240) : null))
   }
-  let pairs: string[] = []
-  for (const [agentType, tools] of capabilityGate.listCapabilityKills()) {
-    for (const tool of tools) {
-      pairs.push(`${agentType}:${tool}`)
-    }
-  }
-  if (pairs.length == 0) {
-    records.push(record("tool:kill-switch", "tool", "capability kill-switches", "ready", "no capability kill-switches active", "capability kill-switch registry"))
-  } else {
-    records.push(record("tool:kill-switch", "tool", "capability kill-switches", "degraded", `${pairs.length} kill(s) active: ${pairs.slice(0, 4).join(", ")}${pairs.length > 4 ? ", \u{2026}" : ""}`, "capability kill-switch registry", "restore the killed capability (kills clear on restart; MERCURY_KILL re-seeds them at boot)"))
-  }
   return records
 }
 

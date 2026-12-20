@@ -2,7 +2,7 @@ type FullDecisionOutcome = { decision: permissions.PermissionResult, engineTrace
 
 type Granted = { decision: permissions.PermissionResult, rules: permissions.ToolPermissionContext }
 
-type Call = { tool: permissions.PermissionTool, input: json.Value, toolUseID: string, seat: string, agentType: string | null }
+type Call = { tool: permissions.PermissionTool, input: json.Value, toolUseID: string, seat: string }
 
 function guardHookUpdatedInput(rechecked: permissions.PermissionResult | null, toolName: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
   if (rechecked != null && (rechecked.behavior == "deny" || rechecked.behavior == "ask")) {
@@ -43,7 +43,7 @@ function consultHeadlessPermissionHooks(call: Call, read: engine.ContextRead, pe
   const rewritten = answer.input
   if (rewritten != null) {
     finalInput = { kind: "map", map: rewritten }
-    const rechecked = engine.decideRuleBasedPermissions(call.tool, finalInput, read, call.agentType).decision
+    const rechecked = engine.decideRuleBasedPermissions(call.tool, finalInput, read).decision
     const overridden = guardHookUpdatedInput(rechecked, call.tool.name)
     if (overridden != null) {
       if (overridden.behavior == "deny") {
@@ -75,7 +75,7 @@ function decisionOnceGranted(call: Call, held: permissions.ToolPermissionContext
     return null
   }
   const granted = permissionUpdate.applyPermissionUpdates(held, grant, "permission-answer")
-  const decided = engine.decideToolPermission(call.tool, call.input, () => granted, call.agentType).decision
+  const decided = engine.decideToolPermission(call.tool, call.input, () => granted).decision
   if (decided == null) {
     return null
   }
@@ -129,7 +129,7 @@ function decideToolPermissionWithModes(call: Call, read: engine.ContextRead): Fu
 }
 
 function decidedWithModes(call: Call, read: engine.ContextRead): FullDecisionOutcome uses files, shell, clock, random, screen, network, secrets {
-  const decided = engine.decideToolPermission(call.tool, call.input, underStandingAllowRules(read), call.agentType)
+  const decided = engine.decideToolPermission(call.tool, call.input, underStandingAllowRules(read))
   const engineTrace = decided.trace
   const engineDecision = decided.decision ?? { behavior: "ask", message: requestMessage.createPermissionRequestMessage(call.tool.name, null) }
   let stages: permissions.WrapperStageRecord[] = []

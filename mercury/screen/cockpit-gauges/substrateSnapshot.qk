@@ -2,27 +2,19 @@ type Capability = { name: string, on: bool, hint: string }
 
 type SubstrateSection = { title: string, rows: Capability[] }
 
-type SubstrateData = { sections: SubstrateSection[], active: int, total: int, substrateOn: bool, activeKills: string[] }
+type SubstrateData = { sections: SubstrateSection[], active: int, total: int, substrateOn: bool }
 
-type Built = { sections: SubstrateSection[], activeKills: string[] }
-
-function securitySection(activeKills: string[]): SubstrateSection uses shell {
-  const killOn = activeKills.length > 0
+function securitySection(): SubstrateSection uses shell {
   const mcpPolicyOn = toolPolicy.isMcpPolicyActive()
   const mcpPolicyHint = toolPolicy.describeMcpPolicy()
   const trustedRaw = (flagRegistry.flagEnv("MERCURY_MCP_TRUSTED_SERVERS") ?? "").trim()
   const trustedHint = trustedRaw != "" ? `always-on${itemGap.GAP}trusted: ${trustedRaw}` : "always-on"
-  const agentCapPosture = flagRegistry.flagEnv("MERCURY_AGENT_CAP") ?? ""
-  const agentCapRejects = agentCapPosture != "" ? capabilityGate.getAgentCapParseRejects() : []
   const skillSelfAuth = !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SKILL_SELF_AUTH"))
-  const agentCapHint = agentCapPosture == "" ? "MERCURY_AGENT_CAP=worker:max-risk=low" : agentCapRejects.length > 0 ? `active${itemGap.GAP}${agentCapRejects.length} unreadable part(s) FAIL CLOSED (max-risk=low): ${truncate.truncateToWidth(agentCapRejects.join(", "), 24)}` : `active: ${truncate.truncateToWidth(agentCapPosture, 40)}`
   return { title: "Security", rows: [
-    { name: "Capability kill-switch", on: killOn, hint: killOn ? `active: ${activeKills.join(", ")}` : "MERCURY_KILL=Tool" },
     { name: "MCP policy gate", on: mcpPolicyOn, hint: mcpPolicyOn ? mcpPolicyHint : "MERCURY_MCP_MAX_RISK=low|medium" },
     { name: "MCP trust cards", on: true, hint: trustedHint },
     { name: "Capability manifest", on: true, hint: `always-on${itemGap.GAP}ToolSearch` },
     { name: "In-process MCP server (mercury)", on: true, hint: "the lease verbs + render_tui" },
-    { name: "Agent-cap posture", on: agentCapPosture != "", hint: agentCapHint },
     { name: "Skill self-auth", on: skillSelfAuth, hint: skillSelfAuth ? "skill-declared allowlists merge (opt out =0)" : "MERCURY_SKILL_SELF_AUTH off \u{2014} skills prompt like any tool" }
   ] }
 }
@@ -62,17 +54,16 @@ function uiSection(substrate: bool): SubstrateSection uses shell {
   ] }
 }
 
-function buildSections(): Built uses files, shell, network, clock {
+function buildSections(): SubstrateSection[] uses files, shell, network, clock {
   const substrate = derived.isMercurySubstrateProfileOn()
-  const activeKills = permissionsSnapshot.killWords()
-  return { sections: [securitySection(activeKills), autonomySection(), observabilitySection(substrate), uiSection(substrate)], activeKills }
+  return [securitySection(), autonomySection(), observabilitySection(substrate), uiSection(substrate)]
 }
 
 function substrateSnapshot(): cockpitTypes.Snapshot<SubstrateData> uses files, shell, network, clock {
-  const built = buildSections()
+  const sections = buildSections()
   let active = 0
   let total = 0
-  for (const section of built.sections) {
+  for (const section of sections) {
     for (const row of section.rows) {
       total += 1
       if (row.on) {
@@ -80,5 +71,5 @@ function substrateSnapshot(): cockpitTypes.Snapshot<SubstrateData> uses files, s
       }
     }
   }
-  return { state: "live", source: "the substrate gates", data: { sections: built.sections, active, total, substrateOn: derived.isMercurySubstrateProfileOn(), activeKills: built.activeKills } }
+  return { state: "live", source: "the substrate gates", data: { sections, active, total, substrateOn: derived.isMercurySubstrateProfileOn() } }
 }

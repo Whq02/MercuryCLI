@@ -163,11 +163,7 @@ function localFirstTurnFacts(agentId: string | null, task: string): string[][] u
 
 function localRuntimePostureSection(): string | null uses files, shell, random {
   const full = runtimePosture.getRuntimePostureSection()
-  let killed = false
-  for (const [_, names] of capabilityGate.listCapabilityKills()) {
-    killed = killed || names.length > 0
-  }
-  if (full == null || killed || toolPolicy.isMcpPolicyActive()) {
+  if (full == null || toolPolicy.isMcpPolicyActive()) {
     return full
   }
   const words = !runtimePosture.canAnswerAsks() ? prompts.LOCAL_POSTURE_UNATTENDED : runtimePosture.sessionKindOf() == "oculus" ? prompts.LOCAL_POSTURE_OCULUS : prompts.LOCAL_POSTURE_HOST

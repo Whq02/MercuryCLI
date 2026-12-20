@@ -90,11 +90,6 @@ door function openingNotices(name: string): string[] {
   return had
 }
 
-door function agentTypeOf(seat: string): string | null {
-  const agent = agents.get(seat)
-  return agent == null ? null : agent.agentType
-}
-
 door function reviewOf(seat: string): Review | null {
   const agent = agents.get(seat)
   const receipt = agent == null || agent.resumed == true ? null : agent.reviewReceipt

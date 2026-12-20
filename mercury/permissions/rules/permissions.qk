@@ -83,7 +83,7 @@ type PermissionTool = {
 
 type DecisionEntry = "full" | "ruleSubset"
 
-type DecisionStageId = "killSwitch" | "toolDenyRule" | "toolAskRule" | "toolVerdict" | "toolVerdictDeny" | "uncheckedAsk" | "userInteractionAsk" | "toolAskRuleCarried" | "contentAskRule" | "orgAskCeiling" | "safetyCheckAsk" | "bypassPosture" | "toolAllowRule" | "resolution"
+type DecisionStageId = "toolDenyRule" | "toolAskRule" | "toolVerdict" | "toolVerdictDeny" | "uncheckedAsk" | "userInteractionAsk" | "toolAskRuleCarried" | "contentAskRule" | "orgAskCeiling" | "safetyCheckAsk" | "bypassPosture" | "toolAllowRule" | "resolution"
 
 type DecisionStageRecord = { stage: DecisionStageId, outcome: "pass" | "decided", note?: string }
 

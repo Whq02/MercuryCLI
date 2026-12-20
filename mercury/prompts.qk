@@ -1199,7 +1199,6 @@ function posturePushDenied(rule: string): string { return `\`git push\` is refus
 function posturePushAsked(rule: string, mode: string): string { return mode == "dontAsk" ? `\`git push\` is pinned to the operator at boot by the ask rule ${rule}, which dontAsk turns into a denial` : mode == "sovereign" ? `the ask rule ${rule} on \`git push\` stands down under the bypass posture` : `\`git push\` is pinned to the operator at boot by the ask rule ${rule}` }
 function posturePushUnruled(mode: string): string { return mode == "sovereign" ? "`git push` is not pre-authorised at boot by the permission rules this seat carries and runs under the bypass posture" : mode == "dontAsk" ? `\`git push\` is not pre-authorised at boot by the permission rules this seat carries and is denied under dontAsk \u{2014} ${POSTURE_PUSH_ROADS} lets it run` : `\`git push\` is not pre-authorised at boot by the permission rules this seat carries, so a push waits on the operator \u{2014} ${POSTURE_PUSH_ROADS} lets it run without the channel` }
 function postureNeeds(mode: string, push: string | null): string { const tail = push == null ? "" : `; ${push}`; return mode == "dontAsk" ? `- Needs a present operator at boot: nothing travels the channel under dontAsk \u{2014} every ask, a question to the operator included, is denied${tail}.` : `- Needs a present operator at boot (the call travels the channel and waits for the client's answer): ${POSTURE_HUMAN_CALLS}, ${postureModeRoad(mode)}${tail}.` }
-function postureKills(kills: string, nonInteractive: bool): string { return `- Capability kills armed at boot: ${kills} (MERCURY_KILL \u{2014} absolute; no mode, including bypass, overrides a kill).${nonInteractive ? "" : " Live state: /kill."}` }
 function postureMcpPolicy(policy: string): string { return `- MCP tool-risk policy: ${policy} \u{2014} higher-risk MCP tools are blocked by policy, not broken.` }
 const PUSH_ROADS = "an allow rule such as `Bash(git push *)` (guardrails.allow in settings, or --allowed-tools)"
 const HUMAN_CALLS = "a question to the operator (AskUserQuestion) and every other tool that requires a human"
@@ -1218,7 +1217,6 @@ function pushUnruledDontAsk(): string { return `${PUSH_UNRULED} and is denied un
 function pushUnruled(): string { return `${PUSH_UNRULED}, so a push waits on the operator — ${PUSH_ROADS} lets it run without the channel` }
 function operatorNeedsDontAsk(tail: string): string { return `- Needs a present operator at boot: nothing travels the channel under dontAsk — every ask, a question to the operator included, is denied${tail}.` }
 function operatorNeeds(road: string, tail: string): string { return `- Needs a present operator at boot (the call travels the channel and waits for the client's answer): ${HUMAN_CALLS}, ${road}${tail}.` }
-function capabilityKillsLine(kills: string, live: bool): string { return `- Capability kills armed at boot: ${kills} (MERCURY_KILL — absolute; no mode, including bypass, overrides a kill).${live ? " Live state: /kill." : ""}` }
 function mcpPolicyLine(policy: string): string { return `- MCP tool-risk policy: ${policy} — higher-risk MCP tools are blocked by policy, not broken.` }
 const HARNESS_MAP_HEADING = "# Mercury harness map"
 function harnessDiscoveryLine(health: bool): string { return `- Discovery: /help lists commands; /capabilities is the live capability matrix for this build${health ? "; /health runs the evidence-backed health certificate" : ""}; a surface absent here is in the tool roster or gated off.` }
@@ -2189,8 +2187,6 @@ function partsNeedApproval(toolName: string, parts: string[]): string { if (part
 function promptToolApprovalLine(promptToolName: string, toolName: string): string { return `Tool '${promptToolName}' requires approval for this ${toolName} command` }
 function hookBlockedLine(hookName: string, reason: string): string { return `Hook '${hookName}' blocked this action: ${reason}` }
 function hookApprovalLine(hookName: string, toolName: string): string { return `Hook '${hookName}' requires approval for this ${toolName} command` }
-function killedToolLine(toolName: string): string { return `Permission to use ${toolName} has been denied: capability switched off by operator.` }
-function killedToolReason(toolName: string): string { return `Capability '${toolName}' has been switched off for this agent by the operator.` }
 function uncheckedToolLine(toolName: string, error: string): string { return `The permission check for ${toolName} could not run, so this call could not be checked: ${error}` }
 function flowAskSentence(subject: string, why: string): string { return `Flow asks before ${subject}: ${why}.` }
 

@@ -71,7 +71,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /runs · /runs · commands/runs · equal (cbc21932)
 - /memory, /mcp, /browse, /sessions, /copy, /title · each typed alone · commands/* · equal (405c0012)
 - /palette · /palette, typing, ↑↓ ↵ esc · commands/palette, screen/widgets/PaletteView, screen/overlays/picker · equal (4f7a03684): the whole roster with skills, today's ranking as you type, the lit row kept while typing; but for skills of apps not in this port
-- /team, /kill, /mouse, /goal · typed with no words · commands/* · equal (405c0012): echo row, the home banner stays, next card shows the command
+- /team, /mouse, /goal · typed with no words · commands/* · equal (405c0012): echo row, the home banner stays, next card shows the command
 - the samples list · /samples · screen/samples · equal with no samples (bbaa17598); not seen with samples in it
 - /zen · /zen · commands/zen · equal but the header's ◆ and the loopback's effort
 - /seats, /codemode · /seats, /codemode · commands/seats, codemode · equal but the machine's seat reading

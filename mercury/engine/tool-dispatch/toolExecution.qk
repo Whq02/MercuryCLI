@@ -223,7 +223,7 @@ function permissionWithoutPrompt(t: tool.Tool, given: json.Value, use: tool.Use)
 }
 
 function permissionGranting(t: tool.Tool, given: json.Value, use: tool.Use, granted: string[]): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: crew.agentTypeOf(use.seat) }
+  const call: wrapper.Call = { tool: tool.permissionView(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat }
   return decisionDoor.hasPermissionsToUseTool(call, () => ({ ...crewmatePermissionPosture.withAllowedCommandRules(skillTurn.permissionContext(use.seat), granted), invocationHistory: use.history }))
 }
 

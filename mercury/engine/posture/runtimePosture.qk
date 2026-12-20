@@ -127,15 +127,6 @@ function getRuntimePostureSection(): string | null uses files, shell, random {
   } else if (boot.nonInteractive) {
     lines.push(prompts.RUN_POSTURE_LINE)
   }
-  let killList: string[] = []
-  for (const [agent, names] of capabilityGate.listCapabilityKills()) {
-    for (const name of names) {
-      killList.push(agent == "*" || agent == "" ? name : `${agent}:${name}`)
-    }
-  }
-  if (killList.length > 0) {
-    lines.push(prompts.postureKills(killList.join(", "), boot.nonInteractive))
-  }
   if (toolPolicy.isMcpPolicyActive()) {
     lines.push(prompts.postureMcpPolicy(toolPolicy.describeMcpPolicy()))
   }
