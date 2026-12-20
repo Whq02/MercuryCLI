@@ -131,6 +131,32 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
   return true
 }
 
+function viewed(mut a: schema.Code, mut s: x64.Stack, store: bool, args: x64.Cell[], slow: int) {
+  const size = args[2].n
+  const i = x64.own(a, s, args[1])
+  const v = store ? x64.own(a, s, args[3]) : x64.fresh(a, s)
+  x64.pair(a, 0x13b, i, x64.VIEW_LENGTH)
+  x64.branch(a, s, 3, slow)
+  if (store && size == 2) {
+    a.stage.push(0x66)
+  }
+  a.stage.push((size == 8 ? 0x48 : 0x40) | ((v >> 3) << 2) | ((i >> 3) << 1) | (x64.VIEW_DATA >> 3))
+  x64.out(a, store ? (size == 1 ? 0x188 : 0x189) : size == 1 ? 0x1b60f : size == 2 ? 0x1b70f : 0x18b)
+  a.stage.push(0x44 | ((v & 7) << 3))
+  a.stage.push(((i & 7) << 3) | (x64.VIEW_DATA & 7))
+  a.stage.push(0)
+  s.stubs.push(`!@${store ? "wasm.poke" : "wasm.read"}:${args[0].n}:${i}:${size}:${v}`)
+  s.slows.push(slow)
+  x64.mark(a, s, slow + 1)
+  x64.release(s, x64.cell(x64.REG, i))
+  if (store) {
+    x64.release(s, x64.cell(x64.REG, v))
+    s.cells.push(x64.cell(x64.IMM, 0))
+  } else {
+    s.cells.push(x64.cell(x64.REG, v))
+  }
+}
+
 function sized(c: x64.Cell): bool {
   return c.kind == x64.IMM && (c.n == 1 || c.n == 2 || c.n == 4 || c.n == 8)
 }
@@ -142,6 +168,10 @@ function memory(mut a: schema.Code, mut s: x64.Stack, store: bool, text: string)
   s.cells = []
   const size = args[2].n
   const slow = assembly.fresh(a, 2)
+  if (s.view >= 0 && (store ? args[0].kind == x64.PIN && args[0].k == s.view : args[0].kind == x64.VIEW)) {
+    viewed(a, s, store, args, slow)
+    return
+  }
   const where = x64.own(a, s, args[0])
   const i = x64.own(a, s, args[1])
   const v = store ? x64.own(a, s, args[3]) : -1
@@ -204,7 +234,34 @@ function stubs(mut a: schema.Code, mut s: x64.Stack) {
 function shared(mut a: schema.Code, specs: string[]) {
   for (const spec of specs) {
     const label = assembly.named(a, spec)
-    if (a.labels[label] == -1) {
+    if (a.labels[label] == -1 && spec.startsWith("!@")) {
+      const parts = spec.split(":")
+      const store = parts[0] == "!@wasm.poke"
+      const p = parseInt(parts[1])
+      const i = parseInt(parts[2])
+      const size = parseInt(parts[3])
+      const v = parseInt(parts[4])
+      if (p != null && i != null && size != null && v != null) {
+        assembly.place(a, label)
+        if (store) {
+          lay(a, x64.cell(x64.REG, p))
+        } else {
+          x64.move(a, 0x18b, x64.R11, p, 0)
+          lay(a, x64.cell(x64.REG, x64.R11))
+        }
+        lay(a, x64.cell(x64.REG, i))
+        lay(a, x64.cell(x64.IMM, size))
+        if (store) {
+          lay(a, x64.cell(x64.REG, v))
+        }
+        direct(a, store ? "wasm.poke" : "wasm.read")
+        if (!store) {
+          x64.fill(a, v, x64.cell(x64.REG, x64.RAX))
+        }
+        x64.refresh(a, p)
+        a.stage.push(0xc3)
+      }
+    } else if (a.labels[label] == -1) {
       const parts = spec.split(":")
       let cells: x64.Cell[] = []
       for (const part of parts.slice(1, parts.length)) {
